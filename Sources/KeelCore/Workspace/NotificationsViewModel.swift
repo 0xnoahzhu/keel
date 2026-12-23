@@ -656,7 +656,7 @@ public final class NotificationsViewModel {
               let fill = store.liveExecutions.first(where: { "fill-\($0.execId)" == item.id }) else {
             return []
         }
-        let price = KeelFormat.decimal(fill.price, decimals: 2)
+        let price = KeelFormat.price(fill.price)
         let trade = "\(fill.side == .buy ? "BOT" : "SLD") \(KeelFormat.quantity(fill.quantity)) \(fill.contract.displayLabel) @ \(price)"
         var facts = [NotificationFact(label: "Fill", value: "\(trade) \u{00B7} \(fill.venue)")]
         if let commission = fill.commission {
@@ -854,7 +854,7 @@ public final class NotificationsViewModel {
             levelY: frame.y(forPrice: level),
             caption: localizer.slotted(
                 "notifications.sparkline",
-                ["sym": engine.contractLabel(key.contract), "v": KeelFormat.decimal(level, decimals: 2)]
+                ["sym": engine.contractLabel(key.contract), "v": KeelFormat.price(level)]
             )
         )
     }

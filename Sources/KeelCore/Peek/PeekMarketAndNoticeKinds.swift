@@ -77,7 +77,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 PeekStageLevelSpec(
                     id: "hi52",
                     price: w52.high,
-                    priceText: KeelFormat.decimal(w52.high, decimals: dp),
+                    priceText: KeelFormat.price(w52.high),
                     tone: .plain,
                     label: "52-week high",
                     line2: "\(PeekStageBuilder.awayText(price: w52.high, from: lastPx))\(setSuffix)"
@@ -88,7 +88,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             PeekStageLevelSpec(
                 id: "last",
                 price: lastPx,
-                priceText: KeelFormat.decimal(lastPx, decimals: dp),
+                priceText: KeelFormat.price(lastPx),
                 tone: .last,
                 label: "Last",
                 line2: "\(context.clock.sessionLabel) \u{00B7} \(context.clock.formattedTime)"
@@ -98,7 +98,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             PeekStageLevelSpec(
                 id: "prev",
                 price: prevClose,
-                priceText: KeelFormat.decimal(prevClose, decimals: dp),
+                priceText: KeelFormat.price(prevClose),
                 tone: .plain,
                 label: "Previous close",
                 line2: "change counts from here"
@@ -109,7 +109,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 PeekStageLevelSpec(
                     id: "alert-\(al.rule.id)",
                     price: al.price,
-                    priceText: KeelFormat.decimal(al.price, decimals: dp),
+                    priceText: KeelFormat.price(al.price),
                     tone: .warn,
                     label: "Alert \(al.operatorWord)",
                     line2: PeekStageBuilder.awayText(price: al.price, from: lastPx),
@@ -187,13 +187,13 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             PeekStageBuilder.textFact(
                 id: "f-open",
                 label: "Open",
-                value: KeelFormat.decimal(openPx, decimals: dp),
+                value: KeelFormat.price(openPx),
                 note: "\(KeelFormat.percent(openGapPct, decimals: 2)) gap"
             ),
             PeekStageBuilder.textFact(
                 id: "f-vwap",
                 label: "VWAP",
-                value: KeelFormat.decimal(vwapPx, decimals: dp),
+                value: KeelFormat.averagePrice(vwapPx),
                 note: "\(PeekStageBuilder.awayText(price: vwapPx, from: lastPx)) last"
             ),
             PeekStageBuilder.textFact(
@@ -227,7 +227,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         let alertSummaryText: String
         if let firstAlert = priceAlerts.first {
             let extra = priceAlerts.count > 1 ? " +\(priceAlerts.count - 1)" : ""
-            alertSummaryText = "Alert \(firstAlert.operatorWord) \(KeelFormat.decimal(firstAlert.price, decimals: dp))\(extra)"
+            alertSummaryText = "Alert \(firstAlert.operatorWord) \(KeelFormat.price(firstAlert.price))\(extra)"
         } else {
             alertSummaryText = "None"
         }
@@ -238,13 +238,13 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 title: "Quote",
                 trailingNote: "\(context.clock.sessionLabel) \u{00B7} \(context.clock.formattedTime)",
                 rows: [
-                    PeekStageBuilder.textFact(id: "dq-ba", label: "Bid \u{00D7} ask", value: "\(KeelFormat.decimal(q.bid, decimals: dp)) \u{00D7} \(KeelFormat.decimal(q.ask, decimals: dp))"),
+                    PeekStageBuilder.textFact(id: "dq-ba", label: "Bid \u{00D7} ask", value: "\(KeelFormat.price(q.bid)) \u{00D7} \(KeelFormat.price(q.ask))"),
                     PeekStageBuilder.textFact(id: "dq-sz", label: "Sizes", value: "\(KeelFormat.integer(q.bidSize)) \u{00D7} \(KeelFormat.integer(q.askSize))"),
-                    PeekStageBuilder.textFact(id: "dq-prev", label: "Previous close", value: KeelFormat.decimal(prevClose, decimals: dp)),
-                    PeekStageBuilder.textFact(id: "dq-open", label: "Open", value: KeelFormat.decimal(openPx, decimals: dp)),
-                    PeekStageBuilder.textFact(id: "dq-reg", label: "Regular range", value: "\(KeelFormat.decimal(regLow, decimals: dp)) \u{2013} \(KeelFormat.decimal(regHigh, decimals: dp))"),
-                    PeekStageBuilder.textFact(id: "dq-night", label: "Since 8:00 PM", value: "\(KeelFormat.decimal(nightLo, decimals: dp)) \u{2013} \(KeelFormat.decimal(nightHi, decimals: dp))"),
-                    PeekStageBuilder.textFact(id: "dq-vwap", label: "VWAP", value: KeelFormat.decimal(vwapPx, decimals: dp)),
+                    PeekStageBuilder.textFact(id: "dq-prev", label: "Previous close", value: KeelFormat.price(prevClose)),
+                    PeekStageBuilder.textFact(id: "dq-open", label: "Open", value: KeelFormat.price(openPx)),
+                    PeekStageBuilder.textFact(id: "dq-reg", label: "Regular range", value: "\(KeelFormat.price(regLow)) \u{2013} \(KeelFormat.price(regHigh))"),
+                    PeekStageBuilder.textFact(id: "dq-night", label: "Since 8:00 PM", value: "\(KeelFormat.price(nightLo)) \u{2013} \(KeelFormat.price(nightHi))"),
+                    PeekStageBuilder.textFact(id: "dq-vwap", label: "VWAP", value: KeelFormat.averagePrice(vwapPx)),
                     PeekStageBuilder.textFact(id: "dq-lsz", label: "Last size", value: KeelFormat.integer(q.lastSize))
                 ]
             ),
@@ -273,8 +273,8 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                         tooltip: "The dot is the last price, the tick the previous close",
                         isWide: true
                     ),
-                    PeekStageBuilder.textFact(id: "dy-hi", label: "52-week high", value: KeelFormat.decimal(w52.high, decimals: dp), note: hi52DateText),
-                    PeekStageBuilder.textFact(id: "dy-lo", label: "52-week low", value: KeelFormat.decimal(w52.low, decimals: dp), note: lo52DateText),
+                    PeekStageBuilder.textFact(id: "dy-hi", label: "52-week high", value: KeelFormat.price(w52.high), note: hi52DateText),
+                    PeekStageBuilder.textFact(id: "dy-lo", label: "52-week low", value: KeelFormat.price(w52.low), note: lo52DateText),
                     PeekStageBuilder.textFact(id: "dy-vhi", label: "Last against the high", value: vsExtreme(w52.high)),
                     PeekStageBuilder.textFact(id: "dy-vlo", label: "Last against the low", value: vsExtreme(w52.low))
                 ]
@@ -323,7 +323,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         let head = context.makeHead(
             eyebrowBold: sym,
             eyebrowMuted: companyName,
-            answerValue: KeelFormat.decimal(lastPx, decimals: dp),
+            answerValue: KeelFormat.price(lastPx),
             answerTone: .plain,
             answerWord: PeekStageBuilder.changeText(chg, decimals: dp),
             answerWordTone: chgTone,
@@ -446,7 +446,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
 
         let strikeDisplay = strike.isFinite && (abs(strike.rounded() - strike) < 1e-6)
             ? KeelFormat.integer(Int(strike.rounded()))
-            : KeelFormat.decimal(strike, decimals: 2)
+            : KeelFormat.price(strike)
         let contractTitle = "\(und) \(expShort) \(strikeDisplay) \(rightWord)"
 
         // The payoff needs the price of the contract, its volatility and the price of the stock.
@@ -522,13 +522,13 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                     id: "vl-be",
                     x: pf.x(forPrice: breakeven),
                     tone: .plain,
-                    label: "Breakeven \(KeelFormat.decimal(breakeven, decimals: 2))"
+                    label: "Breakeven \(KeelFormat.averagePrice(breakeven))"
                 ),
                 PeekStageVerticalLineSpec(
                     id: "vl-today",
                     x: pf.x(forPrice: spot),
                     tone: .last,
-                    label: "Today \(KeelFormat.decimal(spot, decimals: 2))"
+                    label: "Today \(KeelFormat.price(spot))"
                 )
             ]
             let levels: [PeekStageLevelSpec] = [
@@ -569,7 +569,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 PeekStageLevelSpec(
                     id: "last",
                     price: spot,
-                    priceText: KeelFormat.decimal(spot, decimals: 2),
+                    priceText: KeelFormat.price(spot),
                     tone: .last,
                     label: "Last",
                     line2: "\(und) \u{00B7} \(context.clock.sessionLabel) \u{00B7} \(context.clock.formattedTime)"
@@ -577,7 +577,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 PeekStageLevelSpec(
                     id: "strike",
                     price: strike,
-                    priceText: KeelFormat.decimal(strike, decimals: 2),
+                    priceText: KeelFormat.price(strike),
                     tone: .plain,
                     label: "Strike",
                     line2: PeekStageBuilder.awayText(price: strike, from: spot)
@@ -585,7 +585,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 PeekStageLevelSpec(
                     id: "be",
                     price: breakeven,
-                    priceText: KeelFormat.decimal(breakeven, decimals: 2),
+                    priceText: KeelFormat.averagePrice(breakeven),
                     tone: .avg,
                     label: "Breakeven",
                     line2: PeekStageBuilder.awayText(price: breakeven, from: spot)
@@ -607,9 +607,9 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             PeekStageBuilder.textFact(
                 id: "f-ba",
                 label: "Bid \u{00D7} ask",
-                value: "\(KeelFormat.decimal(optBid, decimals: 2)) \u{00D7} \(KeelFormat.decimal(optAsk, decimals: 2))"
+                value: "\(KeelFormat.price(optBid)) \u{00D7} \(KeelFormat.price(optAsk))"
             ),
-            PeekStageBuilder.textFact(id: "f-last", label: "Last", value: KeelFormat.decimal(optLast, decimals: 2)),
+            PeekStageBuilder.textFact(id: "f-last", label: "Last", value: KeelFormat.price(optLast)),
             PeekStageBuilder.textFact(id: "f-iv", label: "Implied vol.", value: PeekStageBuilder.percentText(optIV)),
             PeekStageBuilder.textFact(
                 id: "f-delta",
@@ -626,7 +626,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             PeekStageBuilder.textFact(
                 id: "f-be",
                 label: "Breakeven",
-                value: KeelFormat.decimal(breakeven, decimals: 2),
+                value: KeelFormat.averagePrice(breakeven),
                 note: "\(dte) \(dte == 1 ? "day" : "days") left"
             )
         ])
@@ -645,9 +645,9 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 id: "g-quote",
                 title: "Contract",
                 rows: [
-                    PeekStageBuilder.textFact(id: "dc-ba", label: "Bid \u{00D7} ask", value: "\(KeelFormat.decimal(optBid, decimals: 2)) \u{00D7} \(KeelFormat.decimal(optAsk, decimals: 2))"),
+                    PeekStageBuilder.textFact(id: "dc-ba", label: "Bid \u{00D7} ask", value: "\(KeelFormat.price(optBid)) \u{00D7} \(KeelFormat.price(optAsk))"),
                     PeekStageBuilder.textFact(id: "dc-mid", label: "Mid", value: KeelFormat.decimal(optMid, decimals: 3)),
-                    PeekStageBuilder.textFact(id: "dc-last", label: "Last", value: KeelFormat.decimal(optLast, decimals: 2)),
+                    PeekStageBuilder.textFact(id: "dc-last", label: "Last", value: KeelFormat.price(optLast)),
                     PeekStageBuilder.textFact(id: "dc-cost", label: "Cost of 1 contract", value: KeelFormat.decimal(contractCost, decimals: 2)),
                     PeekStageBuilder.textFact(id: "dc-vol", label: "Volume", value: KeelFormat.integer(optVol)),
                     PeekStageBuilder.textFact(id: "dc-oi", label: "Open interest", value: KeelFormat.integer(optOI))
@@ -671,8 +671,8 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 rows: [
                     PeekStageBuilder.textFact(id: "de-exp", label: "Expires", value: expLabel),
                     PeekStageBuilder.textFact(id: "de-dte", label: "Days left", value: "\(dte)"),
-                    PeekStageBuilder.textFact(id: "de-k", label: "Strike", value: KeelFormat.decimal(strike, decimals: 2)),
-                    PeekStageBuilder.textFact(id: "de-be", label: "Breakeven", value: KeelFormat.decimal(breakeven, decimals: 2)),
+                    PeekStageBuilder.textFact(id: "de-k", label: "Strike", value: KeelFormat.price(strike)),
+                    PeekStageBuilder.textFact(id: "de-be", label: "Breakeven", value: KeelFormat.averagePrice(breakeven)),
                     PeekStageBuilder.signedFact(id: "de-loss", label: "Max loss (1 bought)", value: maxLoss, decimals: 2, riseAndFall: context.riseAndFall),
                     PeekStageBuilder.textFact(id: "de-gain", label: "Max profit (1 bought)", value: maxProfitText)
                 ]
@@ -726,12 +726,12 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         let head = context.makeHead(
             eyebrowBold: contractTitle,
             eyebrowMuted: companyName,
-            answerValue: KeelFormat.decimal(optAsk, decimals: 2),
+            answerValue: KeelFormat.price(optAsk),
             answerTone: .plain,
             answerWord: "ask",
             pillText: contractCost.isFinite ? "\(KeelFormat.decimal(contractCost, decimals: 2)) a contract" : nil,
             pillTone: .accent,
-            sentence: "Breakeven \(KeelFormat.decimal(breakeven, decimals: 2)) at expiry \u{00B7} \u{0394} \(KeelFormat.decimal(delta, decimals: 2)) \u{00B7} \(dte) \(dte == 1 ? "day" : "days") left",
+            sentence: "Breakeven \(KeelFormat.averagePrice(breakeven)) at expiry \u{00B7} \u{0394} \(KeelFormat.decimal(delta, decimals: 2)) \u{00B7} \(dte) \(dte == 1 ? "day" : "days") left",
             rightColumnMode: .quote,
             quotedSymbol: und
         )
@@ -760,7 +760,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             commandBar: cmdBar,
             footer: PeekFooterViewModel(
                 isVisible: true,
-                text: "1 contract bought at the ask (\(KeelFormat.decimal(optAsk, decimals: 2)), \(KeelFormat.decimal(contractCost, decimals: 2)) total) to \(expLabel).",
+                text: "1 contract bought at the ask (\(KeelFormat.price(optAsk)), \(KeelFormat.decimal(contractCost, decimals: 2)) total) to \(expLabel).",
                 iconName: "info"
             ),
             openReturnAction: .openOptionChain(symbol: und, focusContract: contract)
@@ -941,7 +941,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         let lastLevel = PeekStageLevelSpec(
             id: "last",
             price: lastPx,
-            priceText: KeelFormat.decimal(lastPx, decimals: dp),
+            priceText: KeelFormat.price(lastPx),
             tone: .last,
             label: "Last",
             line2: "\(lastL2Prefix)\(lastL2Time)"
@@ -985,11 +985,11 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 PeekStageLevelSpec(
                     id: "stop",
                     price: rj.stopPrice,
-                    priceText: KeelFormat.decimal(rj.stopPrice, decimals: dp),
+                    priceText: KeelFormat.price(rj.stopPrice),
                     tone: rj.side == "Sell" ? .down : .up,
                     label: "\(rj.side) stop \u{00D7} \(KeelFormat.integer(rj.quantity))",
                     line2: "rejected \u{00B7} never live",
-                    line3: "\(KeelFormat.decimal(gapAmt, decimals: dp)) \(gapDirection) the last then",
+                    line3: "\(KeelFormat.priceDistance(gapAmt)) \(gapDirection) the last then",
                     line3Tone: .warn,
                     span: PeekLevelTimeSpan(
                         from: noticeMoment,
@@ -1053,14 +1053,14 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                     decimals: dp
                 )
 
-            let orderChip = "\(rj.side) stop \(KeelFormat.decimal(rj.stopPrice, decimals: dp)) \u{00D7} \(KeelFormat.integer(rj.quantity))"
+            let orderChip = "\(rj.side) stop \(KeelFormat.price(rj.stopPrice)) \u{00D7} \(KeelFormat.integer(rj.quantity))"
             let stopsText = workingStops.isEmpty
                 ? "None"
-                : workingStops.compactMap { PeekPositionKinds.primaryOrderPrice($0).map { KeelFormat.decimal($0, decimals: dp) } }.joined(separator: ", ")
+                : workingStops.compactMap { PeekPositionKinds.primaryOrderPrice($0).map { KeelFormat.price($0) } }.joined(separator: ", ")
             let workingTip = workingOrdersOnSym.isEmpty
                 ? "No working orders on \(chartSym)"
                 : "Working on \(chartSym): " + workingOrdersOnSym.map {
-                    "\(PeekPositionKinds.orderTitle($0, decimals: dp)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity))"
+                    "\(PeekPositionKinds.orderTitle($0)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity))"
                 }.joined(separator: ", ")
 
             let overviewFacts = PeekStageBuilder.placeFactTooltips([
@@ -1082,12 +1082,12 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                     iconName: rj.side == "Sell" ? "arrow-down-right" : "arrow-up-right",
                     tooltip: "\(factValue("Order")) \u{00B7} never went live"
                 ),
-                PeekStageBuilder.textFact(id: "f-then", label: "Last price then", value: KeelFormat.decimal(thenPx, decimals: dp)),
+                PeekStageBuilder.textFact(id: "f-then", label: "Last price then", value: KeelFormat.price(thenPx)),
                 PeekStageBuilder.textFact(
                     id: "f-held",
                     label: "Held now",
                     value: stockPos.map { "\(KeelFormat.quantity($0.quantity)) shares" } ?? "None",
-                    note: stockPos.map { "@ \(KeelFormat.decimal($0.averagePrice, decimals: dp))" }
+                    note: stockPos.map { "@ \(KeelFormat.averagePrice($0.averagePrice))" }
                 ),
                 PeekStageBuilder.textFact(
                     id: "f-stop",
@@ -1123,15 +1123,15 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                     title: "Now",
                     trailingNote: "at \(context.clock.formattedTime)",
                     rows: [
-                        PeekStageBuilder.textFact(id: "dnow-last", label: "Last", value: KeelFormat.decimal(lastPx, decimals: dp)),
+                        PeekStageBuilder.textFact(id: "dnow-last", label: "Last", value: KeelFormat.price(lastPx)),
                         PeekStageBuilder.textFact(
                             id: "dnow-held",
                             label: "Held",
-                            value: stockPos.map { "\(KeelFormat.quantity($0.quantity)) @ \(KeelFormat.decimal($0.averagePrice, decimals: dp))" } ?? "None"
+                            value: stockPos.map { "\(KeelFormat.quantity($0.quantity)) @ \(KeelFormat.averagePrice($0.averagePrice))" } ?? "None"
                         ),
                         PeekStageBuilder.textFact(
                             id: "dnow-stop",
-                            label: "The stop price \(KeelFormat.decimal(rj.stopPrice, decimals: dp)) against the last",
+                            label: "The stop price \(KeelFormat.price(rj.stopPrice)) against the last",
                             value: PeekStageBuilder.awayText(price: rj.stopPrice, from: lastPx),
                             isWide: true
                         ),
@@ -1140,7 +1140,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                             label: "Working on \(chartSym)",
                             value: workingOrdersOnSym.isEmpty
                                 ? "None"
-                                : workingOrdersOnSym.map { "\(PeekPositionKinds.orderTitle($0, decimals: dp)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity))" }.joined(separator: ", "),
+                                : workingOrdersOnSym.map { "\(PeekPositionKinds.orderTitle($0)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity))" }.joined(separator: ", "),
                             isWide: true
                         )
                     ]
@@ -1189,7 +1189,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
 
             let heldCountStr = stockPos.map { KeelFormat.quantity($0.quantity) } ?? "0"
             let otherClause = otherWorking.first.map {
-                "; \(PeekPositionKinds.orderTitle($0, decimals: dp)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity)) is working."
+                "; \(PeekPositionKinds.orderTitle($0)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity)) is working."
             } ?? "."
             let footText = "Held \(heldCountStr) \(chartSym) with no stop at IB\(otherClause)"
 
@@ -1312,7 +1312,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 PeekStageLevelSpec(
                     id: "note-lv",
                     price: lvPx,
-                    priceText: KeelFormat.decimal(lvPx, decimals: dp),
+                    priceText: KeelFormat.price(lvPx),
                     tone: n.kind == .priceAlert ? .warn : markerAndLevelTone,
                     label: levelLabel,
                     line2: PeekStageBuilder.awayText(price: lvPx, from: lastPx),
@@ -1354,10 +1354,10 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         var candidates: [(key: String, value: String, tip: String?)] = n.facts.map { ($0.label, $0.value, nil) }
         if hasOwnSymbol {
             if n.kind != .optionRisk {
-                let heldVal = stockPos.map { "\(KeelFormat.quantity($0.quantity)) @ \(KeelFormat.decimal($0.averagePrice, decimals: dp))" } ?? "None"
+                let heldVal = stockPos.map { "\(KeelFormat.quantity($0.quantity)) @ \(KeelFormat.averagePrice($0.averagePrice))" } ?? "None"
                 candidates.append(("Held now", heldVal, nil))
             }
-            candidates.append(("\(chartSym) then", KeelFormat.decimal(pxAtMoment, decimals: dp), "At \(whenText) ET, \(dayWord.lowercased())"))
+            candidates.append(("\(chartSym) then", KeelFormat.price(pxAtMoment), "At \(whenText) ET, \(dayWord.lowercased())"))
         } else {
             candidates.append(("Time", "\(dayWord), \(whenText)", nil))
         }
@@ -1444,18 +1444,18 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         )
         if hasOwnSymbol {
             var nowRows: [PeekFactRowViewModel] = [
-                PeekStageBuilder.textFact(id: "dnow-last", label: "Last", value: KeelFormat.decimal(lastPx, decimals: dp)),
+                PeekStageBuilder.textFact(id: "dnow-last", label: "Last", value: KeelFormat.price(lastPx)),
                 PeekStageBuilder.textFact(
                     id: "dnow-held",
                     label: "Held",
-                    value: stockPos.map { "\(KeelFormat.quantity($0.quantity)) @ \(KeelFormat.decimal($0.averagePrice, decimals: dp))" } ?? "None"
+                    value: stockPos.map { "\(KeelFormat.quantity($0.quantity)) @ \(KeelFormat.averagePrice($0.averagePrice))" } ?? "None"
                 )
             ]
             if let lvPx = extractedLevelPrice {
                 nowRows.append(
                     PeekStageBuilder.textFact(
                         id: "dnow-lv",
-                        label: "The price \(KeelFormat.decimal(lvPx, decimals: dp)) against the last",
+                        label: "The price \(KeelFormat.price(lvPx)) against the last",
                         value: PeekStageBuilder.awayText(price: lvPx, from: lastPx),
                         isWide: true
                     )
@@ -1467,7 +1467,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                     label: "Working on \(chartSym)",
                     value: workingOrdersOnSym.isEmpty
                         ? "None"
-                        : workingOrdersOnSym.map { "\(PeekPositionKinds.orderTitle($0, decimals: dp)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity))" }.joined(separator: ", "),
+                        : workingOrdersOnSym.map { "\(PeekPositionKinds.orderTitle($0)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity))" }.joined(separator: ", "),
                     isWide: true
                 )
             )
@@ -1648,7 +1648,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             PeekStageLevelSpec(
                 id: "last",
                 price: lastPx,
-                priceText: KeelFormat.decimal(lastPx, decimals: dp),
+                priceText: KeelFormat.price(lastPx),
                 tone: .last,
                 label: "Last",
                 line2: "\(context.clock.sessionLabel) \u{00B7} \(context.clock.formattedTime)"
@@ -1656,7 +1656,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             PeekStageLevelSpec(
                 id: "prev",
                 price: prevClose,
-                priceText: KeelFormat.decimal(prevClose, decimals: dp),
+                priceText: KeelFormat.price(prevClose),
                 tone: .plain,
                 label: "Prev. close",
                 line2: PeekStageBuilder.awayText(price: prevClose, from: lastPx)
@@ -1693,7 +1693,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 id: "f-gap",
                 label: "Gap at the open",
                 value: KeelFormat.decimal(0.0, decimals: dp),
-                tooltip: "Open against the previous close \(KeelFormat.decimal(prevClose, decimals: dp))"
+                tooltip: "Open against the previous close \(KeelFormat.price(prevClose))"
             )
         } else {
             gapFact = PeekStageBuilder.signedFact(
@@ -1702,7 +1702,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 value: gap,
                 decimals: dp,
                 riseAndFall: context.riseAndFall,
-                tooltip: "Open against the previous close \(KeelFormat.decimal(prevClose, decimals: dp))"
+                tooltip: "Open against the previous close \(KeelFormat.price(prevClose))"
             )
         }
 
@@ -1727,7 +1727,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             fifthFact = PeekStageBuilder.textFact(
                 id: "f-prev",
                 label: "Previous close",
-                value: KeelFormat.decimal(prevClose, decimals: dp)
+                value: KeelFormat.price(prevClose)
             )
         }
 
@@ -1746,7 +1746,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         )
 
         let overviewFacts = PeekStageBuilder.placeFactTooltips([
-            PeekStageBuilder.textFact(id: "f-open", label: "Open", value: KeelFormat.decimal(openPx, decimals: dp)),
+            PeekStageBuilder.textFact(id: "f-open", label: "Open", value: KeelFormat.price(openPx)),
             gapFact,
             PeekStageBuilder.meterFact(
                 id: "f-reg",
@@ -1777,7 +1777,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         let head = context.makeHead(
             eyebrowBold: sym,
             eyebrowMuted: indexName,
-            answerValue: KeelFormat.decimal(lastPx, decimals: dp),
+            answerValue: KeelFormat.price(lastPx),
             answerTone: .plain,
             answerWord: PeekStageBuilder.changeText(chg, decimals: dp),
             answerWordTone: wordTone,

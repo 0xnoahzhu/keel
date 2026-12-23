@@ -3995,3 +3995,8 @@
 "palette.fact.goneHours" = "IBKR 已不再有“%@”这种订单时段。";
 "palette.fact.goneHoursUse" = "输入 24/7 表示昼夜不停、周末也交易，输入 ext 表示延长时段。";
 "portfolio.fact.priorWeekend" = "此笔成交于美东%@，属于交易日 %@：从周五 8:00 PM 开始的周末计入该交易日";
+/* G05: prices as they are, and Portfolio before a connection */
+"portfolio.priceCell.rel" = "相对";
+"portfolio.offline.title" = "Keel 未连接";
+"portfolio.offline.text" = "未连接 IB Gateway 时，Keel 不知道你的持仓、订单和成交。";
+"portfolio.offline.connect" = "连接";

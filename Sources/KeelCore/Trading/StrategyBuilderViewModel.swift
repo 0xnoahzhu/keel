@@ -512,11 +512,11 @@ extension StrategyBuilderViewModel {
 
     /// Return or leaving the field: `bid+0.05` becomes a price. Text that is no price stays, with its reason.
     public mutating func commitNet() {
-        if !draft.netText.isEmpty, let netPrice { draft.netText = phrases.price(netPrice) }
+        if !draft.netText.isEmpty, let netPrice { draft.netText = phrases.offset(netPrice) }
     }
 
     public mutating func pick(_ pick: StrategyPricePick) {
-        if let price = price(pick), price > 0 { draft.netText = phrases.price(price) }
+        if let price = price(pick), price > 0 { draft.netText = phrases.offset(price) }
     }
 
     /// ↑ and ↓ move the price by one step, with Shift by ten.
@@ -525,7 +525,7 @@ extension StrategyBuilderViewModel {
         let contract = pricedContract
         let increment = OrderPriceGrid.increment(forPrice: start, contract: contract)
         let next = OrderPriceGrid.snap(start + Double(steps) * increment, contract: contract)
-        draft.netText = phrases.price(max(increment, next))
+        draft.netText = phrases.offset(max(increment, next))
     }
 
     public mutating func chooseTimeInForce(_ tif: TimeInForce) {
@@ -555,14 +555,14 @@ extension StrategyBuilderViewModel {
 
     public var net: StrategyNetSection {
         let typed = draft.netText.isEmpty ? nil : netPrice
-        let shown = draft.netText.isEmpty ? market.map { phrases.price($0.mid) } ?? "" : draft.netText
+        let shown = draft.netText.isEmpty ? market.map { phrases.offset($0.mid) } ?? "" : draft.netText
         return StrategyNetSection(
             label: t(isCredit ? "review.combo.netCredit" : "review.combo.netDebit"),
             fieldText: shown,
             problem: tradedLegs.isEmpty || netPrice != nil ? nil : noQuoteText ?? t("options.net.problem"),
             unitsText: units > 1 ? t("options.net.units", String(units)) : nil,
             buttons: StrategyPricePick.allCases.map { pick in
-                let text = price(pick).map(phrases.price) ?? KeelFormat.emDash
+                let text = price(pick).map(phrases.offset) ?? KeelFormat.emDash
                 return StrategyPriceButton(
                     id: pick,
                     title: t("ticket.word.\(pick.rawValue)"),
@@ -625,7 +625,7 @@ extension StrategyBuilderViewModel {
         return t(
             "options.net.model",
             "\(KeelFormat.decimal(volatility * 100, decimals: 0))%",
-            modelPrice(atVolatility: volatility).map(phrases.price) ?? KeelFormat.emDash
+            modelPrice(atVolatility: volatility).map(phrases.offset) ?? KeelFormat.emDash
         )
     }
 
@@ -646,7 +646,7 @@ extension StrategyBuilderViewModel {
             )
         }
         return percent.map {
-            t("options.net.implied", phrases.price(price), "\(KeelFormat.decimal($0, decimals: 1))%")
+            t("options.net.implied", phrases.offset(price), "\(KeelFormat.decimal($0, decimals: 1))%")
         }
     }
 }
@@ -695,7 +695,7 @@ extension StrategyBuilderViewModel {
                 increaseDisabledReason: atLimit ? t("options.leg.noMoreShares") : nil,
                 nameText: legWords(leg),
                 priceText: leg.price.map { price in
-                    phrases.price(OrderPriceGrid.snap(price, contract: contract(of: leg) ?? environment.underlying))
+                    phrases.offset(OrderPriceGrid.snap(price, contract: contract(of: leg) ?? environment.underlying))
                 } ?? KeelFormat.emDash
             )
         }

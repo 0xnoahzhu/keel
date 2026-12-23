@@ -236,6 +236,8 @@ struct AccountChangeTests {
             #expect(store.tradeHistory.content.trades.count == 1 && owners(store) == [imported])
             #expect(!store.connectionState.isConnected && store.livePositions.isEmpty && store.liveAccount == nil)
             #expect(store.connectionBanner != nil)
+            let page = await store.portfolioViewModel()
+            #expect(page.isNotConnectedYet && page.tabs.first?.countText == KeelFormat.emDash, "it is not known what the account holds")
             await #expect(throws: (any Error).self) {
                 _ = try await store.placeOrder(BrokerOrderRequest(
                     accountId: imported, contract: Self.nvda, side: .buy, orderType: "MKT", quantity: 1
@@ -245,6 +247,7 @@ struct AccountChangeTests {
             await store.flushBrokerEvents()
             #expect(store.connectionState.isConnected && owners(store) == [Self.paper] && !store.livePositions.isEmpty)
             #expect(store.connectionBanner == nil)
+            #expect(await store.portfolioViewModel().isNotConnectedYet == false)
         }
     }
 

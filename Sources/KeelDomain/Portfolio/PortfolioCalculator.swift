@@ -935,7 +935,8 @@ public enum PortfolioCalculator: Sendable {
 
             let lastPrice: Double?
             if hasAuthoritativePositionPnL, let brokerPrice = position.marketPrice {
-                let priceDecimals = isOpt ? 2 : max(2, OrderPriceGrid.decimalPlaces(of: contract.minTick))
+                // A share also trades between two cents, whatever the step of its orders is.
+                let priceDecimals = isOpt ? 2 : max(4, OrderPriceGrid.decimalPlaces(of: contract.minTick))
                 lastPrice = cleanDecimal(brokerPrice, decimals: priceDecimals)
             } else if isOpt {
                 if let directOptPrice = optionQuote?.markPrice ?? optionQuote?.last ?? optionQuote?.midpoint {
@@ -953,7 +954,7 @@ public enum PortfolioCalculator: Sendable {
                     lastPrice = position.marketPrice.map { cleanDecimal($0, decimals: 2) }
                 }
             } else {
-                let priceDecimals = max(2, OrderPriceGrid.decimalPlaces(of: contract.minTick))
+                let priceDecimals = max(4, OrderPriceGrid.decimalPlaces(of: contract.minTick))
                 lastPrice = (underlyingQuote?.last ?? underlyingQuote?.referencePrice ?? position.marketPrice)
                     .map { cleanDecimal($0, decimals: priceDecimals) }
             }

@@ -44,7 +44,7 @@ extension PeekOrderAndFillKinds {
         levels.append(PeekStageLevelSpec(
             id: "last",
             price: last,
-            priceText: KeelFormat.decimal(last, decimals: decimals),
+            priceText: KeelFormat.price(last),
             tone: .last,
             label: "Last",
             line2: (option == nil ? "" : "\(symbol) \u{00B7} ")
@@ -113,7 +113,7 @@ extension PeekOrderAndFillKinds {
             option == nil ? barFact("f-bar5", isWide: false) : PeekStageBuilder.textFact(
                 id: "f-undthen",
                 label: "\(symbol) then",
-                value: KeelFormat.decimal(markerPrice, decimals: decimals),
+                value: KeelFormat.price(markerPrice),
                 tooltip: "The underlying\u{2019}s price at \(time)"
             )
         ])

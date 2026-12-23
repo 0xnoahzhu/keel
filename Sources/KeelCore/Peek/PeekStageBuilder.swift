@@ -351,7 +351,7 @@ public struct PeekStageLevelSpec: Sendable, Hashable, Codable, Identifiable {
     ) {
         self.id = id
         self.price = price
-        self.priceText = priceText ?? KeelFormat.decimal(price, decimals: 2)
+        self.priceText = priceText ?? KeelFormat.price(price)
         self.tone = tone
         self.label = label
         self.line2 = line2
@@ -790,11 +790,8 @@ public enum PeekStageBuilder: Sendable {
         return bold ? (raw * 1.022) : raw
     }
 
-    /// Display decimal precision of a price (`4` below `$1.00`, otherwise `2`).
-    public static func priceDecimals(forPrice price: Double?) -> Int {
-        if let price, price > 0, price < 1.0 { return 4 }
-        return 2
-    }
+    /// The decimals of a price, as everywhere in Keel.
+    public static func priceDecimals(forPrice price: Double?) -> Int { KeelFormat.priceDecimals(price) }
 
     /// A share of one as a percentage with one decimal (`"38.0%"`), `—` when it is not known.
     static func percentText(_ ratio: Double?) -> String {

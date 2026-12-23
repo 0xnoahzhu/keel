@@ -96,7 +96,7 @@ extension KeelStore {
     /// without notifications.
     public var isPreviewPossible: Bool {
         switch navigation.page {
-        case .portfolio: isPortfolioKnown || portfolioState.activeTab == .history
+        case .portfolio: portfolioState.activeTab == .history || (isPortfolioKnown && !isAccountUnknownWithoutConnection)
         case .notifications: previewSelection != nil
         case .trade, .charts: true
         }

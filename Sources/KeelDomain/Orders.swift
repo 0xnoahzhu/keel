@@ -932,7 +932,7 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
            causes[0] == .entryFill,
            case .triggerPrice(let px) = causes[1] {
             if let px {
-                return "Waits for the entry to fill, then for its trigger price (\(KeelFormat.decimal(px)))."
+                return "Waits for the entry to fill, then for its trigger price (\(KeelFormat.price(px)))."
             }
             return "Waits for the entry to fill, then for its trigger price."
         }
@@ -943,7 +943,7 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
                 return "Waits for the entry to fill"
             case .triggerPrice(let px):
                 if let px {
-                    return "Waits for its trigger price (\(KeelFormat.decimal(px)))"
+                    return "Waits for its trigger price (\(KeelFormat.price(px)))"
                 }
                 return "Waits for its trigger price"
             case .shortLocate:

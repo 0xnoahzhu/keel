@@ -184,6 +184,15 @@ public enum PortfolioSnapshots {
             ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             _ = ctx.store.enterReplay(dayOffset: -1, relativeMinuteET: 850)
         },
+        // G05: after a reset nobody knows the account.
+        SnapshotCase(name: "portfolio-not-connected") { ctx in
+            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
+            _ = await ctx.store.lockWorkspace()
+            let lock = LockScreenViewModel(store: ctx.store)
+            await lock.openReset()
+            await lock.typeResetText("RESET")
+            _ = await lock.confirmReset()
+        },
         // A18: a first start without demo content. The list `Mine` is empty, and there is no alert.
         SnapshotCase(name: "first-start", hasDemoContent: false) { ctx in
             ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false

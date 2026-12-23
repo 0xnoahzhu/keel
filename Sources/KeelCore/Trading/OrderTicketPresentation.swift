@@ -203,7 +203,7 @@ extension OrderTicketViewModel {
             return TicketNotice(t(
                 "ticket.size.riskSum",
                 KeelFormat.usd(draft.riskDollars ?? 0),
-                phrases.price(abs(price - stop)),
+                phrases.offset(abs(price - stop)),
                 KeelFormat.integer(metrics.shares)
             ))
         }
@@ -305,9 +305,9 @@ extension OrderTicketViewModel {
     func storedText(for field: OrderTicketField) -> String {
         switch field {
         case .size: return sizeText
-        case .trailing: return draft.trailing.map { KeelFormat.decimal($0.value) } ?? ""
-        case .limitOffset: return phrases.price(draft.limitOffset ?? 0)
-        case .offset: return KeelFormat.decimal(draft.offsetValue ?? 0)
+        case .trailing: return draft.trailing.map { phrases.offset($0.value) } ?? ""
+        case .limitOffset: return phrases.offset(draft.limitOffset ?? 0)
+        case .offset: return phrases.offset(draft.offsetValue ?? 0)
         case .goodAfterTime: return draft.goodAfterTime ?? ""
         case .displaySize: return draft.displaySize.map { KeelFormat.integer($0) } ?? ""
         default: return price(in: field).map(phrases.price) ?? ""
@@ -343,7 +343,7 @@ extension OrderTicketViewModel {
             guard abs(gap) >= 0.005 else { return t("ticket.price.atLast") }
             return t(
                 gap > 0 ? "ticket.price.aboveLast" : "ticket.price.belowLast",
-                phrases.price(abs(gap)),
+                phrases.offset(abs(gap)),
                 KeelFormat.percent(abs(gap / last) * 100, signed: false)
             )
         case .initialStop:
@@ -677,7 +677,7 @@ extension OrderTicketViewModel {
                 ? "\(phrases.price(metrics.price)) \u{00D7} \(draft.contract.multiplier) \u{00D7} \(KeelFormat.integer(metrics.shares))"
                 : t("ticket.impact.ofNetLiquidation", KeelFormat.percent(metrics.percentOfNetLiquidation, decimals: 1, signed: false))),
             cell("position", after.quantity == 0 ? t("ticket.impact.flat") : afterText,
-                 after.quantity == 0 ? "" : t("ticket.impact.average", KeelFormat.decimal(after.averagePrice)))
+                 after.quantity == 0 ? "" : t("ticket.impact.average", KeelFormat.averagePrice(after.averagePrice)))
         ]
         if isOption {
             if !isBuying, after.quantity < 0 {

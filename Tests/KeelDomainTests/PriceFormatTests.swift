@@ -1,0 +1,95 @@
+import Foundation
+import Testing
+@testable import KeelDomain
+
+/// One format for prices (`PLAN.md` G05).
+@Suite("KeelDomain G05: prices as they are")
+struct PriceFormatTests {
+    @Test("Two decimals; four below a dollar and for more than cents", arguments: [
+        (184.35, "184.35"), (184.355, "184.3550"), (184.3, "184.30"), (0.4567, "0.4567"), (0.45, "0.4500"), (0.9999, "0.9999"), (1, "1.00"),
+        (6_083.27, "6,083.27"), (2_890.25, "2,890.25"), (0, "0.00"), (-1.2, "\u{2212}1.20"), (-0.45, "\u{2212}0.4500"),
+        // What is left of a binary fraction is not a part of the price.
+        (184.35000001, "184.35"), (0.1 + 0.2 + 184, "184.30"), (184.35499999999, "184.3550")
+    ])
+    func price(value: Double, text: String) {
+        #expect(KeelFormat.price(value) == text)
+    }
+
+    @Test("What is not known is a dash")
+    func unknown() {
+        for text in [KeelFormat.price(nil), KeelFormat.price(.nan), KeelFormat.averagePrice(.infinity), KeelFormat.priceDistance(nil)] {
+            #expect(text == KeelFormat.emDash)
+        }
+    }
+
+    @Test("An average cost keeps two decimals from a dollar on")
+    func average() {
+        #expect(KeelFormat.averagePrice(176.2033) == "176.20")
+        #expect(KeelFormat.averagePrice(0.4567) == "0.4567")
+        #expect(KeelFormat.averagePrice(1.00333) == "1.00")
+    }
+
+    @Test("A trail and an offset have four decimals only when they have more than cents", arguments: [
+        (0.005, "0.0050"), (0.1, "0.10"), (3.69, "3.69"), (0, "0.00"), (0.0001, "0.0001"), (2.125, "2.1250")
+    ])
+    func distance(value: Double, text: String) {
+        #expect(KeelFormat.priceDistance(value) == text)
+        #expect(OrderDescriber.formatTrailingDistance(.amount(value)) == text)
+    }
+
+    // MARK: - Words of an Order
+
+    private func order(
+        _ type: String, limit: Double? = nil, aux: Double? = nil, start: Double? = nil, conditions: [OrderConditionSpec] = [], cancels: Bool = false,
+        status: IBOrderStatus = .submitted
+    ) throws -> Order {
+        try Order(
+            orderId: 7, contract: .stock("PNNY", conId: 77, name: "Penny Works", minTick: 0.0001), side: .sell, orderType: type, totalQuantity: 100,
+            limitPrice: limit, auxPrice: aux, trailStopPrice: start, tif: .gtc, conditions: conditions, conditionsCancelOrder: cancels, status: status
+        )
+    }
+
+    private let context = OrderDescriptionContext(
+        quote: Quote(symbol: "PNNY", last: 0.4567, bid: 0.4566, ask: 0.4568, previousClose: 0.45),
+        now: TradeDate(year: 2026, month: 12, day: 4).easternDate(hour: 13, minute: 52)
+    )
+
+    @Test("Title, sentence and rows of the review of an order below a dollar")
+    func words() throws {
+        let stop = OrderDescriber.describe(try order("STP", aux: 0.4321), context: context)
+        #expect(stop.title == "Sell stop 0.4321")
+        #expect(stop.sentence.contains("stop 0.4321,"), "\(stop.sentence)")
+        #expect(stop.chip.hasSuffix("0.4321") && stop.tileFootLabel == "Stop 0.4321")
+        let trail = OrderDescriber.describe(try order("TRAIL", aux: 0.005, start: 0.4517), context: context)
+        #expect(trail.title == "Sell trailing stop 0.0050")
+        #expect(trail.sentence.contains("trailing stop 0.0050 behind (now 0.4517)"), "\(trail.sentence)")
+        let limit = OrderDescriber.describe(try order("LMT", limit: 184.355), context: context)
+        #expect(limit.title == "Sell limit 184.3550")
+
+        let draft = OrderDraft(
+            contract: try .stock("PNNY", conId: 77, name: "Penny Works", minTick: 0.0001), side: .sell, orderType: "STP LMT", quantity: 100,
+            limitPrice: 0.4301, stopPrice: 0.4321, tif: .gtc
+        )
+        let rows = OrderDescriber.reviewRows(draft, context: context).map { "\($0.label): \($0.value)" }
+        #expect(rows.contains { $0.hasPrefix("Stop: 0.4321, ") && $0.hasSuffix("the last price (0.4567)") }, "\(rows)")
+        #expect(rows.contains("Then: a limit order at 0.4301"), "\(rows)")
+    }
+
+    @Test("A condition that cancels the order does not hold it: the note says what does, and the sentence says cancel if")
+    func cancelIf() throws {
+        let condition = OrderConditionSpec(kind: .price, operator: .above, symbol: "SPY", threshold: 612.4)
+        let held = OrderDescriber.describe(try order("STP", aux: 0.4321, conditions: [condition], status: .preSubmitted), context: context)
+        #expect(held.stateNote == "Held at IB until SPY is above 612.40")
+        #expect(held.sentence.hasSuffix("only if SPY is above 612.40"))
+        let cancels = OrderDescriber.describe(
+            try order("STP", aux: 0.4321, conditions: [condition], cancels: true, status: .preSubmitted), context: context
+        )
+        #expect(cancels.stateNote == "Working \u{00B7} held at IB until 0.4321 trades")
+        #expect(cancels.sentence.hasSuffix("cancel if SPY rises above 612.40"))
+        let limit = OrderDescriber.describe(
+            try order("LMT", limit: 0.5, conditions: [condition], cancels: true, status: .preSubmitted), context: context
+        )
+        #expect(!limit.stateNote.contains("until"), "\(limit.stateNote)")
+        #expect(limit.stateNote == limit.state)
+    }
+}

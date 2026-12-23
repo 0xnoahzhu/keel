@@ -18,6 +18,8 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         case nothingYet
         /// Positions, orders and fills of an earlier day, which IB does not keep.
         case pastDay
+        /// Keel has not been connected yet, or not since a reset: nobody knows the account.
+        case notConnected
     }
 
     static let statementsPopoverId = "history.statements"
@@ -36,6 +38,8 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
 
     var onSelectTab: ((PortfolioTabId) -> Void)?
     var onImport: (() -> Void)?
+    /// The button in the middle of the page before a connection.
+    var onConnect: (() -> Void)?
     var onStatements: ((CGRect) -> Void)?
     var onQuery: ((String) -> Void)?
     var onCloseNote: (() -> Void)?
@@ -107,7 +111,10 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
             return true
         }
         importButton.onAction = { [weak self] in self?.onImport?() }
-        emptyButton.onAction = { [weak self] in self?.onImport?() }
+        emptyButton.onAction = { [weak self] in
+            guard let self else { return }
+            self.content == .notConnected ? self.onConnect?() : self.onImport?()
+        }
         periodButton.onPress = { [weak self] _ in
             guard let self else { return }
             self.onStatements?(self.periodButton.frame)
@@ -160,7 +167,8 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         guard portfolio.activeTab == .history else {
             note = nil
             isReading = false
-            return finish(.pastDay)
+            if portfolio.isNotConnectedYet { emptyButton.title = localizer.string("portfolio.offline.connect") }
+            return finish(portfolio.isNotConnectedYet ? .notConnected : .pastDay)
         }
         let model = history.viewModel(localizer: localizer)
         self.model = model
@@ -203,7 +211,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         let hasTrades = next == .trades || next == .gallery
         search.hide(!hasTrades)
         importButton.isHidden = !hasTrades
-        emptyButton.isHidden = next != .empty
+        emptyButton.isHidden = next != .empty && next != .notConnected
         periodButton.isHidden = next != .trades || model?.statements.isEmpty != false
         listScroll.hide(next != .trades || model?.trades.isEmpty != false)
         galleryScroll.hide(next != .gallery || model?.trades.isEmpty != false)
@@ -318,6 +326,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         switch content {
         case .nothingYet: break
         case .pastDay: message("portfolio.past.title", "portfolio.past.text", hasButton: false)
+        case .notConnected: message("portfolio.offline.title", "portfolio.offline.text", hasButton: true)
         case .unreadable: message("history.unreadable.title", "history.unreadable.text", hasButton: false)
         case .empty: message("history.empty.title", "history.empty.text", hasButton: true)
         case .gallery, .trades:
@@ -341,6 +350,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         let texts: [(String, CGRect)] = switch content {
         case .nothingYet: []
         case .pastDay: [words("portfolio.past.title", "portfolio.past.text")]
+        case .notConnected: [words("portfolio.offline.title", "portfolio.offline.text")]
         case .unreadable: [words("history.unreadable.title", "history.unreadable.text")]
         case .empty: [words("history.empty.title", "history.empty.text")]
         case .gallery, .trades:
@@ -381,7 +391,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
     // MARK: A File from Finder
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        isFileOver = content != .pastDay && content != .unreadable && !isReading && StatementDrop.file(of: sender) != nil
+        isFileOver = content != .pastDay && content != .notConnected && content != .unreadable && !isReading && StatementDrop.file(of: sender) != nil
         return isFileOver ? .copy : []
     }
 

@@ -954,7 +954,7 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
                     let anchorName = (target == .limitIfTouched) ? "trigger" : "stop"
                     let directionWord = (side == .buy) ? "under" : "above"
                     notices.append(
-                        "Limit set to the \(anchorName) \(KeelFormat.decimal(anchor)): your limit \(KeelFormat.decimal(carried)) was \(directionWord) it and would fill only if the price came back."
+                        "Limit set to the \(anchorName) \(KeelFormat.price(anchor)): your limit \(KeelFormat.price(carried)) was \(directionWord) it and would fill only if the price came back."
                     )
                     next.limitPrice = anchor
                     next.proposedPrices.insert(.limit)

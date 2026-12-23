@@ -468,7 +468,7 @@ internal struct PeekBuildContext: Sendable {
 
             if resolvedMode == .quote {
                 let baText = clock.isLive
-                    ? "\(KeelFormat.decimal(q.bid, decimals: dp)) \u{00D7} \(KeelFormat.decimal(q.ask, decimals: dp))"
+                    ? "\(KeelFormat.price(q.bid)) \u{00D7} \(KeelFormat.price(q.ask))"
                     : (localizer.language == .english
                         ? "Replay \(clock.formattedTime)"
                         : localizer.format("replay.replayingDate", clock.formattedTime))
@@ -476,7 +476,7 @@ internal struct PeekBuildContext: Sendable {
                 column = PeekHeadQuoteColumnViewModel(
                     symbol: norm,
                     hasSymbolPrefix: norm != eyebrowBold,
-                    lastText: KeelFormat.decimal(q.last, decimals: dp),
+                    lastText: KeelFormat.price(q.last),
                     changeText: PeekStageBuilder.changeText(q, decimals: dp),
                     changeTone: chgTone,
                     changeColorRole: chgTone.colorRole(riseAndFall: riseAndFall),
@@ -493,7 +493,7 @@ internal struct PeekBuildContext: Sendable {
                     sideRows = [
                         PeekSideKeyValue(
                             label: localizer.string("peek.word.regularRange"),
-                            value: "\(KeelFormat.decimal(q.low, decimals: dp)) \u{2013} \(KeelFormat.decimal(q.high, decimals: dp))"
+                            value: "\(KeelFormat.price(q.low)) \u{2013} \(KeelFormat.price(q.high))"
                         )
                     ]
                 } else if !clock.isLive {
@@ -510,7 +510,7 @@ internal struct PeekBuildContext: Sendable {
                     sideRows = [
                         PeekSideKeyValue(
                             label: localizer.language == .english ? "Bid \u{00D7} ask" : localizer.string("trade.bidAskLabel"),
-                            value: "\(KeelFormat.decimal(q.bid, decimals: dp)) \u{00D7} \(KeelFormat.decimal(q.ask, decimals: dp))"
+                            value: "\(KeelFormat.price(q.bid)) \u{00D7} \(KeelFormat.price(q.ask))"
                         ),
                         PeekSideKeyValue(
                             label: localizer.string("portfolio.col.volume"),

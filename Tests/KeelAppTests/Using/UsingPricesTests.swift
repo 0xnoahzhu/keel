@@ -1,0 +1,144 @@
+import AppKit
+import Testing
+@testable import KeelApp
+@testable import KeelCore
+@testable import KeelDomain
+@testable import KeelSimulate
+@testable import KeelUI
+import KeelTestSupport
+
+/// G05: prices with more than cents in the table, and Portfolio before a connection, in front of the real window.
+@Suite("Using the app: prices as they are")
+@MainActor
+struct UsingPricesTests {
+    @Test("0.4567 and 184.3550 are read whole, the points of a column stand under each other, and 2,000% is not cut", arguments: [1_440.0, 960])
+    func table(width: CGFloat) async throws {
+        let app = try await WholeWorkspace()
+        let held: [(symbol: String, quantity: Decimal, price: Double)] = [
+            ("ZZTA", 1_000, 0.4567), ("QRNX", 100, 184.355), ("KLYR", 100, 52.31), ("BRMX", 400_000, 400),
+        ]
+        func hold(_ held: [(symbol: String, quantity: Decimal, price: Double)]) async throws {
+            await app.broker.setPositions(try held.map {
+                try Position(
+                    id: $0.symbol, accountId: OtherMarketBroker.accountId, contract: OtherMarketBroker.contract(for: $0.symbol),
+                    quantity: $0.quantity, averagePrice: $0.price + 1, marketPrice: $0.price, unrealizedPnL: 0
+                )
+            })
+            for one in held { await app.broker.emitQuote(for: OtherMarketBroker.contract(for: one.symbol), lastPrice: one.price) }
+        }
+        try await hold(held)
+        app.window.workspaceRootView.frame = CGRect(x: 0, y: 0, width: width, height: width == 960 ? 600 : 900)
+        await app.store.navigate(to: .portfolio)
+        await app.store.setPortfolioColumnVisible(.percentOfNetLiq, isVisible: true)
+        await app.settle()
+
+        let table = app.window.portfolioPageViewController.tableView
+        let drawn = try drawnTexts(of: table)
+        func place(_ text: String) throws -> DrawnText {
+            try #require(drawn.first { $0.text == text }, "\(text) is not drawn: \(drawn.map(\.text).sorted())")
+        }
+        let rows = table.portfolioViewModel.positionsTab.rows.map(\.cells)
+        let share = try #require(rows.flatMap { $0 }.first { $0.columnKey == PortfolioColumnId.percentOfNetLiq.rawValue && $0.text.contains(",") })
+        let dear = try place("184.3550"), cheap = try place("0.4567"), cents = try place("52.31")
+        // The narrow window has no room for this column.
+        for one in try [dear, cheap, cents] + (width > 1_000 ? [place(share.text)] : []) {
+            #expect(one.neededSize.width <= one.availableSize.width + 0.5, "\(one.text) is cut: \(one.availableSize)")
+        }
+        // Two digits fewer stand behind the point: that much earlier the other price ends.
+        let digits = KeelTypography.measureSingleLine("00", font: KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)).width
+        #expect(abs(dear.availableSize.width - cents.availableSize.width - digits) < 1.5, "\(dear.availableSize) \(cents.availableSize)")
+        // The next trade is at a whole cent: the columns stay where they are.
+        try await hold([("ZZTA", 1_000, 1.02), ("QRNX", 100, 184.36), ("KLYR", 100, 52.31), ("BRMX", 400_000, 400)])
+        await app.settle()
+        let next = try drawnTexts(of: table)
+        #expect(next.contains { $0.text == "184.36" } && !next.contains { $0.text == "184.3550" })
+        #expect(next.first { $0.text == "52.31" }?.availableSize == cents.availableSize)
+        await app.close()
+    }
+
+    @Test("No price with four decimals is cut in the list at the side, the chart, the preview, the tiles and the notifications", arguments: [1_440.0, 960])
+    func nothingIsCut(width: CGFloat) async throws {
+        let app = try await WholeWorkspace()
+        let held = [("ZZTA", 0.4567), ("QRNX", 184.355), ("BRMX", 1_184.3551)]
+        let contracts = held.map { (OtherMarketBroker.contract(for: $0.0), $0.1) }
+        await app.broker.setPositions(try contracts.map {
+            try Position(id: $0.symbol, accountId: OtherMarketBroker.accountId, contract: $0, quantity: 100, averagePrice: $1, marketPrice: $1, unrealizedPnL: 1)
+        })
+        for (contract, price) in contracts { await app.broker.emitQuote(for: contract, lastPrice: price) }
+        for (index, one) in contracts.enumerated() {
+            await app.broker.emit(.orderUpdated(try Order(
+                id: "o\(index)", orderId: index + 1, accountId: OtherMarketBroker.accountId, contract: one.0, side: .sell, orderType: "LMT",
+                totalQuantity: 100, limitPrice: one.1 + 0.0011, tif: .gtc, status: .submitted
+            )))
+            await app.broker.emit(.executionRecorded(try OrderExecution(
+                id: "f\(index)", execId: "f\(index)", orderId: 90 + index, accountId: OtherMarketBroker.accountId, contract: one.0, side: .buy, quantity: 10,
+                price: one.1, venue: "NASDAQ", timestamp: OtherMarketBroker.referenceNow.addingTimeInterval(-60), commission: 1
+            )))
+        }
+        app.window.workspaceRootView.frame = CGRect(x: 0, y: 0, width: width, height: width == 960 ? 600 : 900)
+        let price = /\.\d{4}\b/
+        var seen = 0
+        func look(_ place: String) async throws {
+            await app.settle()
+            let texts = try drawnTexts(of: app.window.workspaceRootView).filter { $0.text.contains(price) }
+            seen += texts.count
+            for one in texts { #expect(!one.isCutOff, "\(place): \(one.text) needs \(one.neededSize), has \(one.availableSize)") }
+            #expect(!texts.isEmpty, "\(place)")
+        }
+        for (contract, _) in contracts {
+            await app.store.selectSymbol(contract.symbol, page: .trade, tradeSubView: .chart)
+            for tab in [TradeDetailTabId.facts, .activity] {
+                app.store.selectTradeDetailTab(tab)
+                try await look("trade \(contract.symbol) \(tab)")
+            }
+        }
+        await app.store.navigate(to: .portfolio)
+        for tab in [PortfolioTabId.positions, .orders, .filled] {
+            app.store.selectPortfolioTab(tab)
+            for mode in [WorkspaceDisplayMode.list, .gallery] {
+                app.store.setDisplayMode(mode, for: .portfolio)
+                try await look("portfolio \(tab) \(mode)")
+            }
+        }
+        app.store.selectPortfolioTab(.positions)
+        app.store.setDisplayMode(.list, for: .portfolio)
+        app.store.setSelection(.position(id: "BRMX"))
+        app.store.openPeek()
+        for _ in 0..<20 where try !drawnTexts(of: app.window.workspaceRootView).contains(where: { $0.text.contains("1,184.3562 \u{00D7}") }) {
+            await app.settle()
+        }
+        #expect(try drawnTexts(of: app.window.workspaceRootView).contains { $0.text.contains("1,184.3562 \u{00D7}") })
+        try await look("preview")
+        #expect(seen > 30)
+        await app.close()
+    }
+
+    private func drawnTexts(of view: NSView) throws -> Set<DrawnText> {
+        let picture = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        DrawnTextRecorder.start()
+        view.cacheDisplay(in: view.bounds, to: picture)
+        return DrawnTextRecorder.stop()
+    }
+
+    @Test("After a reset each tab says that Keel is not connected, and Connect on the page brings the account back")
+    func notConnected() async throws {
+        try await AppUser.opensKeel { user in
+            #expect(await user.store.lockWorkspace())
+            let lock = LockScreenViewModel(store: user.store)
+            await lock.openReset()
+            await lock.typeResetText("RESET")
+            #expect(await lock.confirmReset())
+            #expect(await user.waits { !user.store.isLocked })
+            await user.settle()
+            for tab in ["Orders", "Filled", "Cancelled", "Positions"] {
+                try await user.click(.named(tab, in: KeelTabBar.self))
+                #expect(await user.nowSees("Keel is not connected"), "\(tab)")
+                #expect(!user.drawnTexts().contains { $0.text.hasPrefix("No positions yet") || $0.text.hasPrefix("No working orders") })
+            }
+            try await user.click(.named("Connect", in: HistoryView.self))
+            #expect(await user.waits { user.store.connectionState.isConnected })
+            #expect(await user.nowSees(.row("NVDA", in: PortfolioTableView.self)))
+            #expect(await user.nowMisses("Keel is not connected"))
+        }
+    }
+}

@@ -522,6 +522,8 @@ public final class KeelStore {
     /// The lock screen stays until a reset has cleared everything behind it.
     private var isResettingKeel: Bool = false
     private var isConnectingAfterReset: Bool = false
+    /// `Connect` on the Portfolio page was pressed and is not answered yet (G05).
+    var isConnectingFromPortfolio = false
     private var observerOrder: [UUID] = []
     private var observers: [UUID: ObserverEntry] = [:]
     internal var cachedPositionRowsEntry: (version: UInt64, now: Date, isReplaying: Bool, moment: ReplayMoment, rows: [PositionRow])?
@@ -3132,7 +3134,7 @@ public final class KeelStore {
                     timestamp: execution.timestamp,
                     kind: .fill,
                     symbol: execution.contract.symbol,
-                    title: "\(verb) \(KeelFormat.quantity(execution.quantity)) \(execution.contract.displayLabel) @ \(KeelFormat.decimal(execution.price, decimals: 2))",
+                    title: "\(verb) \(KeelFormat.quantity(execution.quantity)) \(execution.contract.displayLabel) @ \(KeelFormat.price(execution.price))",
                     body: "Filled on \(execution.venue).",
                     destination: "filled",
                     actionLabel: "Show in Filled",

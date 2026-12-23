@@ -547,7 +547,7 @@ public enum OrderCommandParser: Sendable {
                 ? OrderValidator.indexNotTradableReason
                 : "Unknown symbol \(badSym)."
             let qtyPart = qtyInt > 0 ? " \(KeelFormat.integer(qtyInt))" : ""
-            let lmtPart = lmt.map { " limit \(KeelFormat.decimal($0))" } ?? ""
+            let lmtPart = lmt.map { " limit \(KeelFormat.price($0))" } ?? ""
             let summary = "\(resolvedSide.label)\(qtyPart) \(badSym)\(lmtPart)"
             addDiagnostic(.block, blockMsg)
             return ParsedCommand(
@@ -704,10 +704,10 @@ public enum OrderCommandParser: Sendable {
 
             if activeKind.hasPrefix("TRAIL"), let start = levels.start {
                 let word = (activeKind == "TRAIL MIT") ? "trigger" : "trailing stop"
-                defaults.append("The \(word) starts at \(KeelFormat.decimal(start)) and follows the price")
+                defaults.append("The \(word) starts at \(KeelFormat.price(start)) and follows the price")
             }
             if activeKind == "LIT", lmt == nil, let trg {
-                defaults.append("No limit given: the limit is the trigger \(KeelFormat.decimal(trg))")
+                defaults.append("No limit given: the limit is the trigger \(KeelFormat.price(trg))")
             }
             if missingArgs.isEmpty {
                 for fp in levels.fieldProblems where fp.field != "sym" {
@@ -742,7 +742,7 @@ public enum OrderCommandParser: Sendable {
                 }
             }()
             if let trail, trail.mode == .amount, lastPrice > 0, trail.value >= lastPrice {
-                addDiagnostic(.block, "The trail must be smaller than the last price (\(KeelFormat.decimal(lastPrice))).")
+                addDiagnostic(.block, "The trail must be smaller than the last price (\(KeelFormat.price(lastPrice))).")
             } else if let trail, trail.value > 0, lastPrice <= 0, !(trail.mode == .percent && trail.value >= 100.0) {
                 // Complete as it is: IBKR starts it at the price of the moment, which Keel does not know.
             } else if let trail, trailAmt > 0, !(trail.mode == .percent && trail.value >= 100.0) {
@@ -750,7 +750,7 @@ public enum OrderCommandParser: Sendable {
                 resolvedStopPrice = start
                 let trLabel = OrderDescriber.formatTrailingDistance(trail)
                 defaults.append(
-                    "The trailing stop starts at \(KeelFormat.decimal(start)), \(trLabel) \(buy ? "above" : "under") the last price \(KeelFormat.decimal(lastPrice))"
+                    "The trailing stop starts at \(KeelFormat.price(start)), \(trLabel) \(buy ? "above" : "under") the last price \(KeelFormat.price(lastPrice))"
                 )
             } else if missingArgs.isEmpty {
                 addDiagnostic(.block, "Enter a trailing amount or percentage.")
@@ -777,7 +777,7 @@ public enum OrderCommandParser: Sendable {
                 resolvedLimitPrice = lmt
             } else if nearPrice > 0 {
                 resolvedLimitPrice = nearPrice
-                defaults.append("No price given: limit at the \(buy ? "ask" : "bid") \(KeelFormat.decimal(nearPrice))")
+                defaults.append("No price given: limit at the \(buy ? "ask" : "bid") \(KeelFormat.price(nearPrice))")
             } else {
                 addDiagnostic(.block, "No price for \(sym) yet: type one, for example @ 184.")
             }
@@ -1222,7 +1222,7 @@ public enum OrderCommandParser: Sendable {
     }
 
     private static func stopSideMessage(isBuy: Bool, lastPrice: Double) -> String {
-        "A \(isBuy ? "buy" : "sell") stop must sit \(isBuy ? "above" : "below") the market (\(KeelFormat.decimal(lastPrice))), or IBKR rejects it."
+        "A \(isBuy ? "buy" : "sell") stop must sit \(isBuy ? "above" : "below") the market (\(KeelFormat.price(lastPrice))), or IBKR rejects it."
     }
 
     // MARK: Options and dates
@@ -1360,7 +1360,7 @@ public enum OrderCommandParser: Sendable {
     ) -> String {
         let trailText = trailing.map(OrderDescriber.formatTrailingDistance) ?? ""
         let offText = OrderDescriber.formatOffset(value: offsetValue, mode: offsetMode, allowPercent: true)
-        let capSuffix = priceCap.map { " cap \(KeelFormat.decimal($0))" } ?? ""
+        let capSuffix = priceCap.map { " cap \(KeelFormat.price($0))" } ?? ""
 
         let body: String
         if isNewMenuKind, let kind {
@@ -1370,13 +1370,13 @@ public enum OrderCommandParser: Sendable {
             case "MIDPRICE":
                 body = "midprice\(capSuffix)"
             case "MIT":
-                body = "market if touched \(KeelFormat.decimal(triggerPrice ?? 0))"
+                body = "market if touched \(KeelFormat.price(triggerPrice ?? 0))"
             case "LIT":
-                body = "limit if touched \(KeelFormat.decimal(triggerPrice ?? 0)) limit \(KeelFormat.decimal(limitPrice ?? 0))"
+                body = "limit if touched \(KeelFormat.price(triggerPrice ?? 0)) limit \(KeelFormat.price(limitPrice ?? 0))"
             case "MOO":
                 body = "market on open"
             case "LOO":
-                body = "limit on open \(KeelFormat.decimal(limitPrice ?? 0))"
+                body = "limit on open \(KeelFormat.price(limitPrice ?? 0))"
             case "REL":
                 let sign = (side == .buy) ? "+" : KeelFormat.minusSign
                 body = "relative \(sign) \(offText)\(capSuffix)"
@@ -1389,14 +1389,14 @@ public enum OrderCommandParser: Sendable {
             case "TRAIL MIT":
                 body = "trailing market if touched \(trailText)"
             case "TRAIL LIMIT":
-                body = "trailing stop \(trailText), limit offset \(KeelFormat.decimal(limitOffset ?? 0))"
+                body = "trailing stop \(trailText), limit offset \(KeelFormat.priceDistance(limitOffset ?? 0))"
             default:
-                body = "limit \(KeelFormat.decimal(limitPrice ?? 0))"
+                body = "limit \(KeelFormat.price(limitPrice ?? 0))"
             }
         } else if isOpeningAuctionPair {
             body = (orderType == "MKT")
                 ? "market on open"
-                : "limit on open \(KeelFormat.decimal(limitPrice ?? 0))"
+                : "limit on open \(KeelFormat.price(limitPrice ?? 0))"
         } else {
             switch orderType {
             case "MKT":
@@ -1404,16 +1404,16 @@ public enum OrderCommandParser: Sendable {
             case "MOC":
                 body = "market on close"
             case "LOC":
-                body = "limit on close \(KeelFormat.decimal(limitPrice ?? 0))"
+                body = "limit on close \(KeelFormat.price(limitPrice ?? 0))"
             case "TRAIL":
                 body = "trailing stop \(trailText)"
             case "STP":
-                body = "stop \(KeelFormat.decimal(stopPrice ?? 0))"
+                body = "stop \(KeelFormat.price(stopPrice ?? 0))"
             case "STP LMT":
-                body = "stop \(KeelFormat.decimal(stopPrice ?? 0)) limit \(KeelFormat.decimal(limitPrice ?? 0))"
+                body = "stop \(KeelFormat.price(stopPrice ?? 0)) limit \(KeelFormat.price(limitPrice ?? 0))"
             default:
-                let bStop = bracketStop.map { " \u{00B7} stop \(KeelFormat.decimal($0))" } ?? ""
-                body = "limit \(KeelFormat.decimal(limitPrice ?? 0))\(bStop)"
+                let bStop = bracketStop.map { " \u{00B7} stop \(KeelFormat.price($0))" } ?? ""
+                body = "limit \(KeelFormat.price(limitPrice ?? 0))\(bStop)"
             }
         }
 
@@ -1431,7 +1431,7 @@ public enum OrderCommandParser: Sendable {
         let condPart: String
         if let condition {
             let opWord = (condition.operator == .above) ? "above" : "below"
-            condPart = " \u{00B7} only if \(condition.symbol ?? "") is \(opWord) \(KeelFormat.decimal(condition.threshold ?? 0)) (held at IB)"
+            condPart = " \u{00B7} only if \(condition.symbol ?? "") is \(opWord) \(KeelFormat.price(condition.threshold ?? 0)) (held at IB)"
         } else {
             condPart = ""
         }
@@ -1459,16 +1459,16 @@ public enum OrderCommandParser: Sendable {
             let tr = trailing.map(OrderDescriber.formatTrailingDistance) ?? ""
             return tr.isEmpty ? entry.label : "\(entry.label) \(tr)"
         case .stop:
-            return stopPrice.map { "\(entry.label) \(KeelFormat.decimal($0))" } ?? entry.label
+            return stopPrice.map { "\(entry.label) \(KeelFormat.price($0))" } ?? entry.label
         case .stopLimit:
-            let stp = stopPrice.map { " \(KeelFormat.decimal($0))" } ?? ""
-            let lmt = limitPrice.map { ", limit \(KeelFormat.decimal($0))" } ?? ""
+            let stp = stopPrice.map { " \(KeelFormat.price($0))" } ?? ""
+            let lmt = limitPrice.map { ", limit \(KeelFormat.price($0))" } ?? ""
             return "\(entry.label)\(stp)\(lmt)"
         case .marketIfTouched:
-            return triggerPrice.map { "\(entry.label) \(KeelFormat.decimal($0))" } ?? entry.label
+            return triggerPrice.map { "\(entry.label) \(KeelFormat.price($0))" } ?? entry.label
         case .limitIfTouched:
-            let trg = triggerPrice.map { " \(KeelFormat.decimal($0))" } ?? ""
-            let lmt = limitPrice.map { ", limit \(KeelFormat.decimal($0))" } ?? ""
+            let trg = triggerPrice.map { " \(KeelFormat.price($0))" } ?? ""
+            let lmt = limitPrice.map { ", limit \(KeelFormat.price($0))" } ?? ""
             return "\(entry.label)\(trg)\(lmt)"
         case .relative, .snapToMidpoint, .snapToMarket:
             var parts: [String] = [entry.label]
@@ -1481,20 +1481,20 @@ public enum OrderCommandParser: Sendable {
                 }
                 let formatted = (menuEntryId == .relative && offsetMode == .percent)
                     ? "\(sign)\(OrderDescriber.cleanCompactNumber(off)) %"
-                    : "\(sign)\(KeelFormat.decimal(off))"
+                    : "\(sign)\(KeelFormat.priceDistance(off))"
                 parts = ["\(entry.label) \(formatted)"]
             }
             if let cap = priceCap {
-                parts.append("cap \(KeelFormat.decimal(cap))")
+                parts.append("cap \(KeelFormat.price(cap))")
             }
             return parts.joined(separator: " \u{00B7} ")
         case .midPrice:
             if let cap = priceCap {
-                return "\(entry.label) cap \(KeelFormat.decimal(cap))"
+                return "\(entry.label) cap \(KeelFormat.price(cap))"
             }
             return entry.label
         case .limit, .limitOnOpen, .limitOnClose:
-            return limitPrice.map { "\(entry.label) \(KeelFormat.decimal($0))" } ?? entry.label
+            return limitPrice.map { "\(entry.label) \(KeelFormat.price($0))" } ?? entry.label
         case .market, .marketToLimit, .marketOnOpen, .marketOnClose:
             return entry.label
         }

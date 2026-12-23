@@ -28,7 +28,7 @@ final class HistoryPart {
 
     /// True when this part is on show in the place of the lists and tiles of the account.
     func sync(_ portfolio: PortfolioViewModel) -> Bool {
-        let isShown = portfolio.activeTab == .history || !portfolio.isAccountKnown
+        let isShown = portfolio.activeTab == .history || !portfolio.isAccountKnown || portfolio.isNotConnectedYet
         view.hide(!isShown)
         if isShown { view.show(portfolio, of: store) }
         lookAt(hovered: view.table.hoveredTrade)
@@ -51,6 +51,7 @@ final class HistoryPart {
 
     private func connect() {
         view.onSelectTab = { [store] in store.selectPortfolioTab($0) }
+        view.onConnect = { [store] in Task { await store.connectFromPortfolio() } }
         view.onImport = { [weak self] in self?.openImport() }
         view.onQuery = { [store] in store.tradeHistory.setQuery($0) }
         view.onCloseNote = { [store] in store.tradeHistory.closeNote() }

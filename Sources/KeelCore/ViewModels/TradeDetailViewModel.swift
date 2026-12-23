@@ -1222,7 +1222,7 @@ extension KeelStore {
         let underlying = meta?.contract ?? (isOption ? brokerContract(forSymbol: baseSymbol) : contract)
         // IBKR names the price step of a contract; until it has, there is none to show.
         let priceStep = ownMeta.map {
-            localizer.format("tradeDetail.fact.fromIBKR", KeelFormat.decimal($0.contract.minTick, decimals: 2))
+            localizer.format("tradeDetail.fact.fromIBKR", KeelFormat.priceDistance($0.contract.minTick))
         } ?? KeelFormat.emDash
         let isIndex = !isOption && underlying?.kind == .index
         let isETF = !isOption && underlying?.kind == .etf
@@ -1310,12 +1310,12 @@ extension KeelStore {
                         makeRow(
                             id: "opt:und",
                             label: localizer.string("tradeDetail.fact.underlying"),
-                            value: "\(baseSymbol) \(KeelFormat.decimal(lastPx, decimals: 2))",
+                            value: "\(baseSymbol) \(KeelFormat.price(lastPx))",
                             link: baseSymbol
                         ),
                         makeRow(id: "opt:mult", label: localizer.string("tradeDetail.fact.multiplier"), value: localizer.format("tradeDetail.fact.sharesPerContract", "\(opt.multiplier)")),
                         makeRow(id: "opt:dte", label: localizer.string("portfolio.col.daysToExpiry"), value: String(dte)),
-                        makeRow(id: "opt:mark", label: localizer.string("tradeDetail.fact.mark"), value: KeelFormat.decimal(markVal, decimals: 2), tooltip: localizer.string("tradeDetail.tip.mark")),
+                        makeRow(id: "opt:mark", label: localizer.string("tradeDetail.fact.mark"), value: KeelFormat.averagePrice(markVal), tooltip: localizer.string("tradeDetail.tip.mark")),
                         makeRow(id: "opt:greeks", label: "\(localizer.string("portfolio.col.delta")) \u{00B7} \(localizer.string("portfolio.col.theta").lowercased())", value: greeksText, tooltip: localizer.string("tradeDetail.tip.greeks")),
                         makeRow(id: "opt:step", label: localizer.string("tradeDetail.fact.priceStep"), value: priceStep)
                     ]
@@ -1722,7 +1722,7 @@ extension KeelStore {
                         day: wall.calendarDate,
                         minuteET: wall.minuteOfDay,
                         kindWord: localizer.string("tradeDetail.activity.fill"),
-                        summaryText: "\(verb) \(KeelFormat.quantity(exec.quantity)) @ \(KeelFormat.decimal(exec.price, decimals: 2)) \u{00B7} \(vName)",
+                        summaryText: "\(verb) \(KeelFormat.quantity(exec.quantity)) @ \(KeelFormat.price(exec.price)) \u{00B7} \(vName)",
                         sourceLabel: phraseBook.ibGateway,
                         tooltip: localizer.string("portfolio.filledTip"),
                         selectionTarget: .fill(id: fill.id)
@@ -1738,7 +1738,7 @@ extension KeelStore {
             let wall = comp.completedAt.map { EasternWallTime(date: $0) }
             let ord = comp.order
             let px = ord.relevantStopPrice ?? ord.relevantLimitPrice
-            let pxClause = px.map { " \(KeelFormat.decimal($0, decimals: 2))" } ?? ""
+            let pxClause = px.map { " \(KeelFormat.price($0))" } ?? ""
             let reason = !comp.statusText.isEmpty
                 ? comp.statusText
                 : localizer.string(comp.outcome == .expired ? "tradeDetail.activity.expired" : "tradeDetail.activity.cancelled")

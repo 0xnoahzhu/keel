@@ -1650,7 +1650,7 @@ extension KeelStore {
         let rowVMs: [WatchlistSymbolRowViewModel] = orderedSymbols.enumerated().map { idx, sym in
             let q = equityOrIndexQuote(forSymbol: sym)
             let contract = knownContract(forSymbol: sym)
-            let dp = (q?.last ?? 100.0) < 1.0 ? 4 : 2
+            let dp = KeelFormat.priceDecimals(q?.last)
             let flashDir = isFlashing(since: watchlistUIState.flashTickBySymbol[sym], at: tickNow)
                 ? (watchlistUIState.flashDirectionBySymbol[sym] ?? 0)
                 : 0
@@ -1672,7 +1672,7 @@ extension KeelStore {
                 }
                 switch col {
                 case .last:
-                    let txt = q?.last.map { KeelFormat.decimal($0, decimals: dp) } ?? KeelFormat.emDash
+                    let txt = q?.last.map { KeelFormat.price($0) } ?? KeelFormat.emDash
                     return WatchlistRowCellViewModel(
                         id: col,
                         text: txt,

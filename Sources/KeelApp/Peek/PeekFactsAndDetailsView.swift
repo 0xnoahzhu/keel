@@ -291,10 +291,11 @@ internal enum PeekFactGridRenderer {
             }
 
         case .chip(let text, let tone, let iconName):
-            let chipFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: true)
-            let textW = KeelTypography.measureSingleLine(text, font: chipFont).width
             let hasIcon = !iconName.isEmpty
             let iconSpace: CGFloat = hasIcon ? 16.0 : 0.0
+            // `Sell limit 1,184.3562 \u{00D7} 100` is longer than half of the panel.
+            let chipFont = PeekFittingText.font(for: text, size: 12, smallest: 10, weight: .medium, width: availW - iconSpace - 16.0)
+            let textW = KeelTypography.measureSingleLine(text, font: chipFont).width
             let chipW = min(availW, ceil(textW + iconSpace + 16.0))
             let chipRect = CGRect(x: valueMaxX - chipW, y: rect.midY - 11.0, width: chipW, height: 22.0)
 

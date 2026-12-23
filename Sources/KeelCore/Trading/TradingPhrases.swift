@@ -32,16 +32,16 @@ public struct TradingPhrases: Sendable, Hashable {
 
     // MARK: - Figures
 
-    /// A price with two decimals, or four when the price has them.
-    public func price(_ value: Double) -> String {
-        let cents = value * 100
-        return KeelFormat.decimal(value, decimals: abs(cents - cents.rounded()) > 1e-6 ? 4 : 2)
-    }
+    /// A price as Keel writes it everywhere.
+    public func price(_ value: Double) -> String { KeelFormat.price(value) }
+
+    /// A part of a price: an offset, a difference, the net price of a combination. `0.10`, `0.0050`.
+    public func offset(_ value: Double) -> String { KeelFormat.priceDistance(value) }
 
     /// `"3.69"` or `"2 %"`.
     public func distance(_ distance: TrailingDistance?) -> String {
         guard let distance else { return KeelFormat.decimal(0) }
-        guard distance.mode == .percent else { return KeelFormat.decimal(distance.value) }
+        guard distance.mode == .percent else { return KeelFormat.priceDistance(distance.value) }
         var digits = KeelFormat.decimal(distance.value, decimals: 4)
         while digits.hasSuffix("0") { digits.removeLast() }
         if digits.hasSuffix(".") { digits.removeLast() }
@@ -434,7 +434,7 @@ public struct TradingPhrases: Sendable, Hashable {
         func amount(_ distance: TrailingDistance?) -> String { self.distance(distance).replacingOccurrences(of: " %", with: "%") }
         var codes: [String]
         if draft.isCombo {
-            codes = [draft.orderType == "MKT" ? "MKT" : "LMT \(number(draft.limitPrice)) \(isBuying ? "DEBIT" : "CREDIT")"]
+            codes = [draft.orderType == "MKT" ? "MKT" : "LMT \(draft.limitPrice.map { self.offset(abs($0)) } ?? "") \(isBuying ? "DEBIT" : "CREDIT")"]
         } else if let type = draft.menuEntryId {
             codes = [type.entry.chip]
             switch type {
@@ -444,7 +444,7 @@ public struct TradingPhrases: Sendable, Hashable {
             case .stop: codes.append(number(draft.stopPrice))
             case .stopLimit: codes += [number(draft.stopPrice), "LMT", number(draft.limitPrice)]
             case .trailingStop, .trailingMarketIfTouched: codes.append(amount(draft.trailing))
-            case .trailingStopLimit: codes += [amount(draft.trailing), "OFFSET", number(draft.limitOffset)]
+            case .trailingStopLimit: codes += [amount(draft.trailing), "OFFSET", draft.limitOffset.map { self.offset(abs($0)) } ?? ""]
             case .marketIfTouched: codes.append(number(draft.triggerPrice))
             case .limitIfTouched: codes += [number(draft.triggerPrice), "LMT", number(draft.limitPrice)]
             case .relative, .snapToMidpoint, .snapToMarket:
@@ -508,7 +508,7 @@ public struct TradingPhrases: Sendable, Hashable {
     /// `"net debit 2.35"`, or `market`.
     public func comboPrice(_ draft: OrderDraft) -> String {
         guard draft.orderType != "MKT" else { return t("ticket.what.market") }
-        return t(draft.side == .buy ? "ticket.combo.netDebit" : "ticket.combo.netCredit", price(abs(draft.limitPrice ?? 0)))
+        return t(draft.side == .buy ? "ticket.combo.netDebit" : "ticket.combo.netCredit", offset(abs(draft.limitPrice ?? 0)))
     }
 
     /// `"SPY is above 615.00"`, or `"SPY rises above 615.00"` for a cancel condition.
@@ -565,7 +565,7 @@ public struct TradingPhrases: Sendable, Hashable {
         case .trailingStop, .trailingStopLimit:
             let trail = start.map { t("ticket.what.trailingStopNow", distance(draft.trailing), price($0)) }
                 ?? t("ticket.what.trailingStop", distance(draft.trailing))
-            return type == .trailingStop ? trail : joined([trail, key("thenLimitPast", draft.limitOffset.map(abs))])
+            return type == .trailingStop ? trail : joined([trail, t("ticket.what.thenLimitPast", draft.limitOffset.map { self.offset(abs($0)) } ?? "").trimmingCharacters(in: .whitespaces)])
         case .trailingMarketIfTouched:
             return start.map { t("ticket.what.trailingTouchedNow", distance(draft.trailing), price($0)) }
                 ?? t("ticket.what.trailingTouched", distance(draft.trailing))

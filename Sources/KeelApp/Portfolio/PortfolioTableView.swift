@@ -193,6 +193,8 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         let sortDirection: SortDirection?
         let isDragSource: Bool
         let tooltip: String
+        /// The decimals of its prices, when one of them has more than cents.
+        var decimals = 0
     }
 
     fileprivate enum OrdersFlatEntry {
@@ -579,6 +581,76 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         return Set(texts).filter { $0.contains(".") }.map { KeelTypography.measureSingleLine($0, font: font).width + 12 }.max()?.rounded(.up) ?? 0
     }
 
+    // Prices of one column stand with their points under each other, also where one has four decimals and the others two (G05).
+
+    /// The digits behind the point at the end of a figure: 4 of `0.4567`, 2 of `Mid \u{2264} 185.00`, none of a word.
+    static func decimals(of text: String) -> Int {
+        guard let point = text.lastIndex(of: ".") else { return 0 }
+        let digits = text[text.index(after: point)...]
+        return digits.allSatisfy(\.isWholeNumber) ? digits.count : 0
+    }
+
+    /// The decimals that a column of prices leaves room for; 0 when none of them has more than cents.
+    private static func priceDecimals(_ texts: [String]) -> Int {
+        let most = texts.map(decimals(of:)).max() ?? 0
+        return most > 2 ? most : 0
+    }
+
+    /// How far left of the edge of its column a price ends.
+    fileprivate static func pointInset(_ text: String, in track: ResolvedTrack, font: NSFont) -> CGFloat {
+        let own = decimals(of: text)
+        guard own > 0, own < track.decimals else { return 0 }
+        return KeelTypography.measureSingleLine(String(repeating: "0", count: track.decimals - own), font: font).width
+    }
+
+    /// The width that a column of prices needs when one has more than cents; 0 when they fit as they are.
+    private static func priceRoom(_ texts: [String]) -> CGFloat {
+        let most = priceDecimals(texts)
+        guard most > 0 else { return 0 }
+        let font = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        return Set(texts).map { text in
+            let own = decimals(of: text)
+            return KeelTypography.measureSingleLine(text + String(repeating: "0", count: own > 0 ? most - own : 0), font: font).width + 12
+        }.max()?.rounded(.up) ?? 0
+    }
+
+    private static let priceColumns: Set<PortfolioColumnId> = [.averageCost, .last, .bid, .ask, .dayRange]
+
+    private func isPriceColumn(_ header: PortfolioPositionsHeaderCellViewModel) -> Bool {
+        header.columnId.map(Self.priceColumns.contains) ?? (header.id == "pf-th-last" || header.id == "pf-th-spx" || header.editableColumn != nil)
+    }
+
+    /// What the figures of the columns of Positions need beyond their usual width, and the decimals of the prices, by header.
+    private func positionFigureRooms() -> (widths: [String: CGFloat], decimals: [String: Int]) {
+        var widths: [String: CGFloat] = [:], decimals: [String: Int] = [:]
+        let tab = portfolioViewModel.positionsTab
+        for (index, header) in tab.headers.enumerated() where index > 0 {
+            let isPercent = header.columnId == .percentOfNetLiq
+            guard isPercent || (isPriceColumn(header) && header.columnId != .quantity && header.editableColumn != .quantity) else { continue }
+            let texts = tab.rows.compactMap { $0.cells.indices.contains(index - 1) ? $0.cells[index - 1].text : nil }
+            if isPercent {
+                // A thousand percent and more (A48).
+                let font = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+                widths[header.id] = texts.filter { $0.contains(",") }
+                    .map { KeelTypography.measureSingleLine($0, font: font).width + 12 }.max()?.rounded(.up)
+            } else {
+                widths[header.id] = Self.priceRoom(texts)
+                decimals[header.id] = Self.priceDecimals(texts)
+            }
+        }
+        // A last price goes from 184.3550 to 184.36 and back within seconds. The room it once took stays while the same rows and columns
+        // are there: a table whose columns move with every trade cannot be read.
+        let shown = tab.rows.map(\.id) + tab.headers.map(\.id) + ["\(KeelTypography.columnWidth(100))"]
+        if shown == figureRoomsSeen.shown {
+            widths.merge(figureRoomsSeen.widths, uniquingKeysWith: max)
+            decimals.merge(figureRoomsSeen.decimals, uniquingKeysWith: max)
+        }
+        figureRoomsSeen = (shown, widths, decimals)
+        return (widths, decimals)
+    }
+
+    private var figureRoomsSeen: (shown: [String], widths: [String: CGFloat], decimals: [String: Int]) = ([], [:], [:])
+
     private func rebuildColumnTracks() {
         // What the scroll bar leaves free, where macOS always shows one.
         let availW = max(320, activeScrollView.frame.width > 0 ? activeScrollView.contentSize.width : bounds.width - 28)
@@ -600,12 +672,14 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         let positionsRoom = quantityRoom(vm.positionsTab.rows.compactMap { row in
             row.cells.first { $0.columnKey == quantityKey || $0.columnKey == PortfolioColumnId.quantity.rawValue }?.text
         })
+        var figureRooms = positionFigureRooms()
+        if let quantityKey { figureRooms.widths[quantityKey] = positionsRoom }
         positionsDropPercent = false
         if isDockedCompact && !allHeaders.isEmpty {
             let tableW = availW - 8
             let actionReserve: CGFloat = isTight ? 0 : positionsActionsWidth
             func width(_ h: PortfolioPositionsHeaderCellViewModel) -> CGFloat {
-                h.id == "pf-th-sym" ? KeelTypography.columnWidth(150 + contractNameRoom) : dockedWidths[h.columnId] ?? KeelTypography.columnWidth(CGFloat(h.width))
+                h.id == "pf-th-sym" ? KeelTypography.columnWidth(150 + contractNameRoom) : max(dockedWidths[h.columnId] ?? KeelTypography.columnWidth(CGFloat(h.width)), figureRooms.widths[h.id] ?? 0)
             }
             dockedWidths = [
                 .quantity: 54, .last: 54, .dayPnL: 76, .averageCost: 60, .marketValue: 86, .percentOfNetLiq: 58, .unrealized: 126
@@ -645,7 +719,8 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         var pTracks: [ResolvedTrack] = []
         for idx in chosenIndices {
             let h = allHeaders[idx]
-            let w = !isDockedCompact ? max(KeelTypography.columnWidth(CGFloat(h.width)), h.id == quantityKey ? positionsRoom : 0) : (h.id == "pf-th-sym" ? KeelTypography.columnWidth(150 + contractNameRoom) : dockedWidths[h.columnId] ?? KeelTypography.columnWidth(CGFloat(h.width)))
+            let usual = !isDockedCompact ? KeelTypography.columnWidth(CGFloat(h.width)) : (h.id == "pf-th-sym" ? KeelTypography.columnWidth(150 + contractNameRoom) : dockedWidths[h.columnId] ?? KeelTypography.columnWidth(CGFloat(h.width)))
+            let w = max(usual, figureRooms.widths[h.id] ?? 0)
             pTracks.append(
                 ResolvedTrack(
                     id: h.id,
@@ -660,7 +735,8 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
                     hasResizeGrip: h.hasResizeGrip && !isDockedCompact,
                     sortDirection: h.sortDirection,
                     isDragSource: h.isDragSource,
-                    tooltip: h.tooltip
+                    tooltip: h.tooltip,
+                    decimals: figureRooms.decimals[h.id] ?? 0
                 )
             )
             posX += w
@@ -684,7 +760,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         // 2. Orders column tracks (`Order | Symbol | Qty | Price | [Distance | TIF | Hours] | State | [Time] | Actions`)
         var oTracks: [ResolvedTrack] = []
         var ox: CGFloat = 8
-        func addSimpleTrack(to list: inout [ResolvedTrack], x: inout CGFloat, id: String, title: String, width: CGFloat, numeric: Bool = false) {
+        func addSimpleTrack(to list: inout [ResolvedTrack], x: inout CGFloat, id: String, title: String, width: CGFloat, numeric: Bool = false, decimals: Int = 0) {
             list.append(
                 ResolvedTrack(
                     id: id,
@@ -699,18 +775,26 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
                     hasResizeGrip: false,
                     sortDirection: nil,
                     isDragSource: false,
-                    tooltip: ""
+                    tooltip: "",
+                    decimals: decimals
                 )
             )
             x += width
         }
 
         let tifW: CGFloat = localizer.language == .english ? 44 : 48
+        let orderPrices = ordersFlatEntries.compactMap { entry -> String? in
+            switch entry {
+            case .working(let row): row.priceCellText
+            case .done(let row): row.priceText
+            case .emptyWorking, .doneCaption: nil
+            }
+        }
         let orders = orderColumns(in: availW - 16, tifWidth: KeelTypography.columnWidth(tifW))
         addSimpleTrack(to: &oTracks, x: &ox, id: "ord", title: localizer.string("portfolio.col.order"), width: orders.order)
         addSimpleTrack(to: &oTracks, x: &ox, id: "sym", title: localizer.string("portfolio.col.symbol"), width: orders.symbol)
         addSimpleTrack(to: &oTracks, x: &ox, id: "qty", title: localizer.string("portfolio.col.qty"), width: orders.quantity, numeric: true)
-        addSimpleTrack(to: &oTracks, x: &ox, id: "px", title: localizer.string("portfolio.col.price"), width: orders.price, numeric: true)
+        addSimpleTrack(to: &oTracks, x: &ox, id: "px", title: localizer.string("portfolio.col.price"), width: orders.price, numeric: true, decimals: Self.priceDecimals(orderPrices))
         if orders.showsDistance {
             addSimpleTrack(to: &oTracks, x: &ox, id: "dist", title: localizer.string("portfolio.col.distance"), width: KeelTypography.columnWidth(104))
         }
@@ -729,24 +813,27 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         var fTracks: [ResolvedTrack] = []
         var fx: CGFloat = 8
         let filledRoom = quantityRoom(vm.filledTab.daySections.flatMap(\.rows).map(\.quantityText))
+        let filledPrices = vm.filledTab.daySections.flatMap(\.rows).map(\.priceText)
+        let filledPrice = max(KeelTypography.columnWidth(isDockedCompact ? 68 : 70), Self.priceRoom(filledPrices))
+        let filledDecimals = Self.priceDecimals(filledPrices)
         let filledQuantity = max(KeelTypography.columnWidth(isDockedCompact ? 50 : 52), filledRoom)
         if isDockedCompact {
-            let fixedSum: CGFloat = 92 + 128 + contractNameRoom + 58 + 68 + 136
-            let realW = max(84, availW - 16 - KeelTypography.columnWidth(fixedSum) - filledQuantity)
+            let fixedSum: CGFloat = 92 + 128 + contractNameRoom + 58 + 136
+            let realW = max(84, availW - 16 - KeelTypography.columnWidth(fixedSum) - filledQuantity - filledPrice)
             addSimpleTrack(to: &fTracks, x: &fx, id: "time", title: localizer.string("portfolio.col.timeET"), width: KeelTypography.columnWidth(92))
             addSimpleTrack(to: &fTracks, x: &fx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: KeelTypography.columnWidth(128 + contractNameRoom))
             addSimpleTrack(to: &fTracks, x: &fx, id: "side", title: localizer.string("portfolio.col.side"), width: KeelTypography.columnWidth(58))
             addSimpleTrack(to: &fTracks, x: &fx, id: "qty", title: localizer.string("portfolio.col.qty"), width: filledQuantity, numeric: true)
-            addSimpleTrack(to: &fTracks, x: &fx, id: "px", title: localizer.string("portfolio.col.price"), width: KeelTypography.columnWidth(68), numeric: true)
+            addSimpleTrack(to: &fTracks, x: &fx, id: "px", title: localizer.string("portfolio.col.price"), width: filledPrice, numeric: true, decimals: filledDecimals)
             addSimpleTrack(to: &fTracks, x: &fx, id: "real", title: localizer.string("portfolio.col.realizedPnL"), width: realW, numeric: true)
         } else {
-            let fixedSum: CGFloat = 96 + 138 + contractNameRoom + 64 + 70 + 104 + 92 + 148
-            let venueW = max(110, availW - 16 - KeelTypography.columnWidth(fixedSum) - filledQuantity)
+            let fixedSum: CGFloat = 96 + 138 + contractNameRoom + 64 + 104 + 92 + 148
+            let venueW = max(110, availW - 16 - KeelTypography.columnWidth(fixedSum) - filledQuantity - filledPrice)
             addSimpleTrack(to: &fTracks, x: &fx, id: "time", title: localizer.string("portfolio.col.timeET"), width: KeelTypography.columnWidth(96))
             addSimpleTrack(to: &fTracks, x: &fx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: KeelTypography.columnWidth(138 + contractNameRoom))
             addSimpleTrack(to: &fTracks, x: &fx, id: "side", title: localizer.string("portfolio.col.side"), width: KeelTypography.columnWidth(64))
             addSimpleTrack(to: &fTracks, x: &fx, id: "qty", title: localizer.string("portfolio.col.qty"), width: filledQuantity, numeric: true)
-            addSimpleTrack(to: &fTracks, x: &fx, id: "px", title: localizer.string("portfolio.col.price"), width: KeelTypography.columnWidth(70), numeric: true)
+            addSimpleTrack(to: &fTracks, x: &fx, id: "px", title: localizer.string("portfolio.col.price"), width: filledPrice, numeric: true, decimals: filledDecimals)
             addSimpleTrack(to: &fTracks, x: &fx, id: "venue", title: localizer.string("portfolio.col.sessionAndVenue"), width: venueW)
             addSimpleTrack(to: &fTracks, x: &fx, id: "comm", title: localizer.string("portfolio.col.commission"), width: KeelTypography.columnWidth(104), numeric: true)
             addSimpleTrack(to: &fTracks, x: &fx, id: "real", title: localizer.string("portfolio.col.realizedPnL"), width: KeelTypography.columnWidth(92), numeric: true)
@@ -805,11 +892,13 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             for: KeelTagModel(text: localizer.string("portfolio.outsideKeelTag"), tone: .neutral, isCompact: true)
         ).width + 6
         var needed = OrderColumns(order: 0, symbol: 0, quantity: 0)
+        var prices: [String] = []
         func take(_ title: CGFloat, _ symbol: String, _ quantity: String, _ price: String) {
             needed.order = max(needed.order, title)
             needed.symbol = max(needed.symbol, room(symbol, body))
             needed.quantity = max(needed.quantity, room(quantity, body))
             needed.price = max(needed.price, room(price, body))
+            prices.append(price)
         }
         var state: CGFloat = 0
         for entry in ordersFlatEntries {
@@ -823,6 +912,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
                 break
             }
         }
+        needed.price = max(needed.price, Self.priceRoom(prices))
         let usual = isDockedCompact
             ? OrderColumns(order: 126, symbol: 56, quantity: 68, price: 64)
             : OrderColumns(order: 136, symbol: 62, quantity: 74, price: 66)
@@ -2408,9 +2498,11 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             let resolvedCellFont = isUnrealized
                 ? KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
                 : cellFont
+            var figureRect = cellRect.insetBy(dx: 3, dy: 0)
+            figureRect.size.width -= PortfolioTableView.pointInset(cellText, in: tr, font: resolvedCellFont)
             KeelTypography.drawSingleLine(
                 display,
-                in: cellRect.insetBy(dx: 3, dy: 0),
+                in: figureRect,
                 font: resolvedCellFont,
                 color: baseFg.withAlphaComponent(alpha),
                 alignment: .right
@@ -2717,7 +2809,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 }
             }
             if let t = tracks["px"] {
-                KeelTypography.drawSingleLine(r.priceCellText, in: CGRect(x: t.x + 4, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: bodyFont, color: fg, alignment: .right)
+                KeelTypography.drawSingleLine(r.priceCellText, in: CGRect(x: t.x + 4, y: rowRect.minY, width: t.width - 8 - PortfolioTableView.pointInset(r.priceCellText, in: t, font: bodyFont), height: rowRect.height), font: bodyFont, color: fg, alignment: .right)
             }
             if let t = tracks["dist"] {
                 KeelTypography.drawSingleLine(r.distanceText, in: CGRect(x: t.x + 5, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: calloutFont, color: mutedFg, alignment: .left)
@@ -2793,7 +2885,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 KeelTypography.drawSingleLine(d.quantityText, in: CGRect(x: t.x + 4, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: bodyFont, color: fg, alignment: .right)
             }
             if let t = tracks["px"] {
-                KeelTypography.drawSingleLine(d.priceText, in: CGRect(x: t.x + 4, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: bodyFont, color: fg, alignment: .right)
+                KeelTypography.drawSingleLine(d.priceText, in: CGRect(x: t.x + 4, y: rowRect.minY, width: t.width - 8 - PortfolioTableView.pointInset(d.priceText, in: t, font: bodyFont), height: rowRect.height), font: bodyFont, color: fg, alignment: .right)
             }
             if let t = tracks["state"] {
                 let stColor = isFocusedSel ? theme.onTint : (d.isRejected ? theme.danger : theme.muted)
@@ -2915,7 +3007,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 KeelTypography.drawSingleLine(r.quantityText, in: CGRect(x: t.x + 4, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: bodyFont, color: fg, alignment: .right)
             }
             if let t = tracks["px"] {
-                KeelTypography.drawSingleLine(r.priceText, in: CGRect(x: t.x + 4, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: bodyFont, color: fg, alignment: .right)
+                KeelTypography.drawSingleLine(r.priceText, in: CGRect(x: t.x + 4, y: rowRect.minY, width: t.width - 8 - PortfolioTableView.pointInset(r.priceText, in: t, font: bodyFont), height: rowRect.height), font: bodyFont, color: fg, alignment: .right)
             }
             if let t = tracks["venue"] {
                 var vx = t.x + 5

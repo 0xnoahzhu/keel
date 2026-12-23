@@ -2057,7 +2057,7 @@ extension KeelStore {
                 lastPriceTagVM = TradeChartLastPriceTagViewModel(
                     price: lastPrice,
                     y: ChartGeometry.snap(ly),
-                    priceLabel: KeelFormat.decimal(lastPrice, decimals: dp),
+                    priceLabel: KeelFormat.price(lastPrice),
                     countdownOrStatusText: countdownText,
                     isFrozen: isFrozen,
                     tone: lTone,
@@ -2348,7 +2348,7 @@ extension KeelStore {
                 let closeDay = activeSession == .after ? shownDay : schedule.previousTradingDay(before: shownDay)
                 let closeMinute = schedule.regularCloseMinute(on: closeDay) ?? schedule.defaultRegularCloseMinute
                 let closeTime = KeelFormat.timeOfDay(minute: closeMinute)
-                extendedCloseLine = localizer.format("trade.extendedCloseLine", explained(closeTime), KeelFormat.decimal(closePx, decimals: dp), phraseBook.sessionName(activeSession), KeelFormat.decimal(lastPx, decimals: dp), KeelFormat.percent(extPct, decimals: 2, signed: true))
+                extendedCloseLine = localizer.format("trade.extendedCloseLine", explained(closeTime), KeelFormat.price(closePx), phraseBook.sessionName(activeSession), KeelFormat.price(lastPx), KeelFormat.percent(extPct, decimals: 2, signed: true))
             }
         }
         let sessionTag: String? = (activeSession != .regular && extendedCloseLine == nil)
@@ -2383,7 +2383,7 @@ extension KeelStore {
             volText = nil
         } else {
             if let bid = quote?.bid, let ask = quote?.ask {
-                bidAsk = "\(KeelFormat.decimal(bid, decimals: dp)) \u{00D7} \(KeelFormat.decimal(ask, decimals: dp))"
+                bidAsk = "\(KeelFormat.price(bid)) \u{00D7} \(KeelFormat.price(ask))"
             } else {
                 bidAsk = "\(KeelFormat.emDash) \u{00D7} \(KeelFormat.emDash)"
             }
@@ -2394,7 +2394,7 @@ extension KeelStore {
 
         let rangeText: String
         if let lo = quote?.low, let hi = quote?.high {
-            rangeText = "\(KeelFormat.decimal(lo, decimals: dp)) \u{2013} \(KeelFormat.decimal(hi, decimals: dp))"
+            rangeText = "\(KeelFormat.price(lo)) \u{2013} \(KeelFormat.price(hi))"
         } else {
             rangeText = "\(KeelFormat.emDash) \u{2013} \(KeelFormat.emDash)"
         }
@@ -2454,7 +2454,7 @@ extension KeelStore {
             symbol: symbol,
             name: name,
             assetKind: contract?.kind ?? .stock,
-            lastText: KeelFormat.decimal(lastVal, decimals: dp),
+            lastText: KeelFormat.price(lastVal),
             changeText: KeelFormat.signed(chgVal, decimals: dp),
             changePercentText: KeelFormat.percent(chgPctVal, decimals: 2, signed: true),
             directionArrow: chgVal.map { $0 >= 0.0 ? "\u{25B2}" : "\u{25BC}" } ?? "",
@@ -2639,7 +2639,7 @@ extension KeelStore {
                     basePrice: stockPos.averagePrice,
                     label: localizer.format(
                         "trade.chartAvgQty",
-                        KeelFormat.decimal(stockPos.averagePrice, decimals: dp),
+                        KeelFormat.averagePrice(stockPos.averagePrice),
                         KeelFormat.quantity(stockPos.quantity)
                     ),
                     pendingChipText: nil,
@@ -2731,9 +2731,9 @@ extension KeelStore {
             }
             var lineLabel: String
             if localizer.language == .english {
-                lineLabel = "\(sideWord) \(typeWords) \(KeelFormat.decimal(mainPrice, decimals: dp)) \u{00D7} \(KeelFormat.quantity(remainingQty))"
+                lineLabel = "\(sideWord) \(typeWords) \(KeelFormat.price(mainPrice)) \u{00D7} \(KeelFormat.quantity(remainingQty))"
             } else {
-                let pxFmt = KeelFormat.decimal(mainPrice, decimals: dp)
+                let pxFmt = KeelFormat.price(mainPrice)
                 let qtyFmt = KeelFormat.quantity(remainingQty)
                 switch (order.side, upper) {
                 case (.buy, "STP"):
@@ -2762,7 +2762,7 @@ extension KeelStore {
 
             let pendingChip: String?
             if isDragged {
-                pendingChip = localizer.format("portfolio.pendingModifyChip", KeelFormat.decimal(shownPrice, decimals: dp))
+                pendingChip = localizer.format("portfolio.pendingModifyChip", KeelFormat.price(shownPrice))
             } else {
                 pendingChip = pendingMod?.summaryChipText
             }
@@ -2830,7 +2830,7 @@ extension KeelStore {
                     kind: .alert,
                     price: shownPx,
                     basePrice: baseLevel,
-                    label: localizer.format("trade.chartAlertPrice", KeelFormat.decimal(shownPx, decimals: dp)),
+                    label: localizer.format("trade.chartAlertPrice", KeelFormat.price(shownPx)),
                     pendingChipText: nil,
                     isDraggable: movable,
                     isFixedQuoteMark: !movable,
@@ -2939,12 +2939,12 @@ extension KeelStore {
                     fallbackPrice: draft.limitPrice ?? levels.limit,
                     tipFieldWord: "limit"
                 ) { px in
-                    "\(sidePrefix)\(word)\(KeelFormat.decimal(px, decimals: dp))\(qtySuffix)"
+                    "\(sidePrefix)\(word)\(KeelFormat.price(px))\(qtySuffix)"
                 }
 
             case .market, .marketToLimit:
                 if let nearPx {
-                    appendQuoteMark(idSuffix: "mkt", price: nearPx, label: "Market \u{2248} \(KeelFormat.decimal(nearPx, decimals: dp))")
+                    appendQuoteMark(idSuffix: "mkt", price: nearPx, label: "Market \u{2248} \(KeelFormat.price(nearPx))")
                 }
 
             case .midPrice:
@@ -2952,20 +2952,20 @@ extension KeelStore {
                     appendQuoteMark(idSuffix: "mid", price: mid, label: "Mid \u{2248} \(KeelFormat.decimal(mid, decimals: 3))")
                 }
                 appendDraggableDraftLine(target: .draftPriceCap, fallbackPrice: draft.priceCap, tipFieldWord: "price cap") { px in
-                    "Cap \(KeelFormat.decimal(px, decimals: dp))"
+                    "Cap \(KeelFormat.price(px))"
                 }
 
             case .stop:
                 appendDraggableDraftLine(target: .draftStop, fallbackPrice: draft.stopPrice ?? levels.stop, tipFieldWord: "stop") { px in
-                    "\(sidePrefix)stop \(KeelFormat.decimal(px, decimals: dp))\(qtySuffix)"
+                    "\(sidePrefix)stop \(KeelFormat.price(px))\(qtySuffix)"
                 }
 
             case .stopLimit:
                 appendDraggableDraftLine(target: .draftStop, fallbackPrice: draft.stopPrice ?? levels.stop, tipFieldWord: "stop") { px in
-                    "\(sidePrefix)stop \(KeelFormat.decimal(px, decimals: dp))\(qtySuffix)"
+                    "\(sidePrefix)stop \(KeelFormat.price(px))\(qtySuffix)"
                 }
                 appendDraggableDraftLine(target: .draftLimit, fallbackPrice: draft.limitPrice ?? levels.limit, tipFieldWord: "limit") { px in
-                    "Limit \(KeelFormat.decimal(px, decimals: dp))"
+                    "Limit \(KeelFormat.price(px))"
                 }
 
             case .trailingStop, .trailingStopLimit, .trailingMarketIfTouched:
@@ -2976,47 +2976,48 @@ extension KeelStore {
                     hasTrailingBand: true,
                     tipFieldWord: "trail"
                 ) { px in
-                    let gap = KeelFormat.decimal(abs(px - lastPx), decimals: 2)
+                    let gap = KeelFormat.priceDistance(abs(px - lastPx))
                     let dirSuffix = isMit ? (px > lastPx ? " above" : " below") : " behind"
                     let prefix = isMit ? "Trailing trigger " : "Trailing stop "
-                    return "\(prefix)\(KeelFormat.decimal(px, decimals: dp)) \u{00B7} \(gap)\(dirSuffix)"
+                    return "\(prefix)\(KeelFormat.price(px)) \u{00B7} \(gap)\(dirSuffix)"
                 }
                 if entryId == .trailingStopLimit {
                     appendDraggableDraftLine(target: .draftLimitOffset, fallbackPrice: levels.limit, tipFieldWord: "limit offset") { px in
-                        "Limit \(KeelFormat.decimal(px, decimals: dp))"
+                        "Limit \(KeelFormat.price(px))"
                     }
                 }
 
             case .marketIfTouched:
                 appendDraggableDraftLine(target: .draftTrigger, fallbackPrice: draft.triggerPrice ?? levels.trigger, tipFieldWord: "trigger") { px in
-                    "\(sidePrefix)if touched \(KeelFormat.decimal(px, decimals: dp))\(qtySuffix)"
+                    "\(sidePrefix)if touched \(KeelFormat.price(px))\(qtySuffix)"
                 }
 
             case .limitIfTouched:
                 appendDraggableDraftLine(target: .draftTrigger, fallbackPrice: draft.triggerPrice ?? levels.trigger, tipFieldWord: "trigger") { px in
-                    "\(sidePrefix)if touched \(KeelFormat.decimal(px, decimals: dp))\(qtySuffix)"
+                    "\(sidePrefix)if touched \(KeelFormat.price(px))\(qtySuffix)"
                 }
                 appendDraggableDraftLine(target: .draftLimit, fallbackPrice: draft.limitPrice ?? levels.limit, tipFieldWord: "limit") { px in
-                    "Limit \(KeelFormat.decimal(px, decimals: dp))"
+                    "Limit \(KeelFormat.price(px))"
                 }
 
             case .relative:
                 if let peg = levels.peg {
-                    let offVal = KeelFormat.decimal(draft.offsetValue ?? 0.0, decimals: 2)
+                    let offset = draft.offsetValue ?? 0.0
+                    let offVal = draft.offsetMode == .percent ? KeelFormat.decimal(offset, decimals: 2) : KeelFormat.priceDistance(offset)
                     let offUnit = (draft.offsetMode == .percent) ? " %" : ""
                     appendQuoteMark(
                         idSuffix: "peg",
                         price: peg,
-                        label: "\(buy ? "Bid + " : "Ask \u{2212} ")\(offVal)\(offUnit) \u{2248} \(KeelFormat.decimal(peg, decimals: dp))"
+                        label: "\(buy ? "Bid + " : "Ask \u{2212} ")\(offVal)\(offUnit) \u{2248} \(KeelFormat.price(peg))"
                     )
                 }
                 appendDraggableDraftLine(target: .draftPriceCap, fallbackPrice: draft.priceCap, tipFieldWord: "price cap") { px in
-                    "Cap \(KeelFormat.decimal(px, decimals: dp))"
+                    "Cap \(KeelFormat.price(px))"
                 }
 
             case .snapToMidpoint, .snapToMarket:
                 if let peg = levels.peg {
-                    appendQuoteMark(idSuffix: "peg", price: peg, label: "Snaps to \u{2248} \(KeelFormat.decimal(peg, decimals: dp))")
+                    appendQuoteMark(idSuffix: "peg", price: peg, label: "Snaps to \u{2248} \(KeelFormat.price(peg))")
                 }
 
             case .marketOnOpen, .marketOnClose:
@@ -3027,13 +3028,13 @@ extension KeelStore {
             if (draft.hasBracket || draft.sizeMode == .riskDollars), draft.bracketStopPrice != nil {
                 appendDraggableDraftLine(target: .draftBracketStop, fallbackPrice: draft.bracketStopPrice, tipFieldWord: "stop") { px in
                     let riskClause = metrics.riskDollars.map { " \u{00B7} \(KeelFormat.minusSign)$\(KeelFormat.integer(Int($0.rounded())))" } ?? ""
-                    return "Stop \(KeelFormat.decimal(px, decimals: dp))\(riskClause)"
+                    return "Stop \(KeelFormat.price(px))\(riskClause)"
                 }
             }
             if draft.hasBracket, draft.bracketTargetPrice != nil {
                 appendDraggableDraftLine(target: .draftBracketTarget, fallbackPrice: draft.bracketTargetPrice, tipFieldWord: "target") { px in
                     let rClause = metrics.rMultiple.map { " \u{00B7} +\(KeelFormat.decimal($0, decimals: 1)) R" } ?? ""
-                    return "Target \(KeelFormat.decimal(px, decimals: dp))\(rClause)"
+                    return "Target \(KeelFormat.price(px))\(rClause)"
                 }
             }
         }
@@ -3345,7 +3346,6 @@ extension KeelStore {
 
         let tiles: [TradeGalleryTileViewModel] = activeList.symbols.enumerated().map { idx, sym in
             let isIdx = chartContract(forSymbol: sym)?.kind == .index
-            let dp = chartPriceDecimals(forSymbol: sym)
             let q = chartQuote(forSymbol: sym)
             let chgPct = q?.changePercent
             let tone = SemanticValueTone.forChange(chgPct, ofSymbol: sym)
@@ -3376,7 +3376,7 @@ extension KeelStore {
                 symbol: sym,
                 name: chartName(forSymbol: sym),
                 isReadOnlyIndex: isIdx,
-                lastText: KeelFormat.decimal(q?.last, decimals: dp),
+                lastText: KeelFormat.price(q?.last),
                 changePercentText: KeelFormat.percent(chgPct, decimals: 2, signed: true),
                 tone: tone,
                 colorRole: tone.colorRole(riseAndFall: settings.riseAndFall),

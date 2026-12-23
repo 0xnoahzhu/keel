@@ -57,7 +57,7 @@ public struct SentOrderNote: Sendable, Hashable {
     public func text(_ localizer: Localizer) -> String {
         switch fate {
         case .working: return localizer.format("review.sent", sentence)
-        case .filled(let price?): return localizer.format("review.sent.filledAt", KeelFormat.decimal(price, decimals: 2), sentence)
+        case .filled(let price?): return localizer.format("review.sent.filledAt", KeelFormat.price(price), sentence)
         case .filled(nil): return localizer.format("review.sent.filled", sentence)
         case .cancelled: return localizer.format("review.sent.cancelled", sentence)
         case .expired: return localizer.format("review.sent.expired", sentence)

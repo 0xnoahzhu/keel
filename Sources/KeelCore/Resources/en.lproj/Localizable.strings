@@ -3995,3 +3995,8 @@
 "palette.fact.goneHours" = "“%@” is no order choice at IBKR any more.";
 "palette.fact.goneHoursUse" = "Type 24/7 for day and night, weekends too, or ext for extended hours.";
 "portfolio.fact.priorWeekend" = "This fill at %@ ET belongs to the trade date %@: the weekend from 8:00 PM on Friday counts to it";
+/* G05: prices as they are, and Portfolio before a connection */
+"portfolio.priceCell.rel" = "Rel";
+"portfolio.offline.title" = "Keel is not connected";
+"portfolio.offline.text" = "Without IB Gateway Keel does not know your positions, orders and fills.";
+"portfolio.offline.connect" = "Connect";
