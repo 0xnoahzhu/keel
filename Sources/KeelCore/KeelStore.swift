@@ -356,7 +356,11 @@ public final class KeelStore {
     public var accessibilityLabels: AccessibilityLabels { AccessibilityLabels(localizer: localizer) }
 
     public private(set) var navigation: NavigationState = NavigationState(page: .portfolio)
-    public private(set) var selection: WorkspaceSelection?
+    public private(set) var selection: WorkspaceSelection? {
+        didSet { selectionPlace = placeInFront }
+    }
+    /// Where the selection was made (`PeekSelection.swift`).
+    private(set) var selectionPlace: SelectionPlace?
     public private(set) var multiSelectedPositionIds: [String] = []
     public private(set) var overlays: WorkspaceOverlayState = WorkspaceOverlayState()
     /// What the open menu does with a line of its own (`presentContextMenu`).
@@ -426,6 +430,8 @@ public final class KeelStore {
     public private(set) var liveExecutions: [OrderExecution] = [] { didSet { followSelection() } }
     /// The selected order or position that has left the account's lists (`KeelStore+Selection.swift`).
     var departedSelection: DepartedSelection?
+    /// What the selection was led on to when its order or position left the lists.
+    var followedSelection: WorkspaceSelection?
 
     public private(set) var contractsById: [String: Contract] = [:]
     public private(set) var equityAndIndexContractIdsBySymbol: [String: String] = [:]
@@ -1650,6 +1656,7 @@ public final class KeelStore {
         }
         navigation.forwardStack.removeAll()
         navigation.page = page
+        settlePreviewSelection()
         try? await settingsStore.recordVisitedPage(page)
         bumpVersion()
     }
@@ -1686,6 +1693,8 @@ public final class KeelStore {
             navigation.page = targetPage
             navigation.activeSymbol = norm
             navigation.tradeSubView = targetView
+            // It was selected for the page that is in front now.
+            selectionPlace = placeInFront
             try? await settingsStore.recordVisitedPage(targetPage)
         }
         bumpVersion()
@@ -1703,6 +1712,7 @@ public final class KeelStore {
         navigation.page = previous.page
         navigation.activeSymbol = previous.activeSymbol
         navigation.tradeSubView = previous.tradeSubView
+        settlePreviewSelection()
         try? await settingsStore.recordVisitedPage(previous.page)
         bumpVersion()
         return true
@@ -1720,6 +1730,7 @@ public final class KeelStore {
         navigation.page = next.page
         navigation.activeSymbol = next.activeSymbol
         navigation.tradeSubView = next.tradeSubView
+        settlePreviewSelection()
         try? await settingsStore.recordVisitedPage(next.page)
         bumpVersion()
         return true
@@ -1735,6 +1746,7 @@ public final class KeelStore {
         case .charts, .notifications:
             break
         }
+        settlePreviewSelection()
         scheduleWorkspaceLayoutSave()
         bumpVersion()
     }
@@ -1748,17 +1760,18 @@ public final class KeelStore {
     }
 
     /// The selection goes on to what became of the selected thing; the caller tells the observers.
-    func replaceSelection(with next: WorkspaceSelection) { selection = next }
+    func replaceSelection(with next: WorkspaceSelection) {
+        let place = selectionPlace
+        followedSelection = next
+        selection = next
+        selectionPlace = place
+    }
+
+    /// The selection is a row of the place in front, wherever it was made.
+    func rememberSelectionPlace() { selectionPlace = placeInFront }
 
     public func toggleQuickLook() {
-        if overlays.isPeekOpen {
-            closeQuickLook()
-        } else {
-            overlays.isPeekOpen = true
-            overlays.isPeekFloating = false
-            overlays.isPeekMoreMenuOpen = false
-        }
-        bumpVersion()
+        togglePeek()
     }
 
     public func closeQuickLook() {

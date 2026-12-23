@@ -9,11 +9,20 @@ public struct BarPriceIndex: Sendable, Hashable {
     private let opens: [Double]
     private let closes: [Double]
 
-    public init(bars: [Bar], schedule: SessionSchedule = .usEquities) {
+    /// - Parameter contract: the contract of a series of Regular hours only. Its last bar ends with the session: the
+    ///   hour that begins at 3:30 PM is over at 4:00 PM, and its close is the close of the day.
+    public init(bars: [Bar], schedule: SessionSchedule = .usEquities, regularHoursOf contract: Contract? = nil) {
         let ordered = BarStatistics.chronologicalFiniteBars(bars)
         starts = ordered.map { BarStatistics.startTime(of: $0, schedule: schedule) }
+        var sessionEnds: [TradeDate: Date?] = [:]
         ends = ordered.enumerated().map { index, bar in
-            BarStatistics.endTime(of: bar, next: index + 1 < ordered.count ? ordered[index + 1] : nil, schedule: schedule)
+            let end = BarStatistics.endTime(of: bar, next: index + 1 < ordered.count ? ordered[index + 1] : nil, schedule: schedule)
+            guard let contract, bar.interval.isIntraday else { return end }
+            let date = TradeDate(easternCalendarDateOf: bar.timestamp)
+            let sessionEnd = sessionEnds[date] ?? schedule.regularCloseMinute(of: contract, on: date).map { date.easternDate(minuteOfDay: $0) }
+            sessionEnds[date] = .some(sessionEnd)
+            guard let sessionEnd, bar.timestamp < sessionEnd else { return end }
+            return min(end, sessionEnd)
         }
         opens = ordered.map(\.open)
         closes = ordered.map(\.close)
@@ -42,6 +51,13 @@ public struct BarPriceIndex: Sendable, Hashable {
         guard var index = lastIndex(startingAtOrBefore: moment) else { return nil }
         while index >= 0, ends[index] > moment { index -= 1 }
         return index >= 0 ? BarStatistics.roundHalfUp(closes[index], decimals: decimals) : nil
+    }
+
+    /// The close of the bar that ends exactly at `moment`: in a series of closes, the close of that day.
+    public func close(endingAt moment: Date, decimals: Int = 4) -> Double? {
+        guard var index = lastIndex(startingAtOrBefore: moment) else { return nil }
+        while index >= 0, ends[index] > moment { index -= 1 }
+        return index >= 0 && ends[index] == moment ? BarStatistics.roundHalfUp(closes[index], decimals: decimals) : nil
     }
 
     private func lastIndex(startingAtOrBefore moment: Date) -> Int? {

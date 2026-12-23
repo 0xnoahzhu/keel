@@ -141,6 +141,8 @@ public struct PeekHeadQuoteColumnViewModel: Sendable, Hashable, Codable {
     public internal(set) var sessionLabel: String
     public internal(set) var sessionTooltip: String
     public internal(set) var timeText: String
+    /// No new price comes: `sessionLabel` says so in place of the session, and the prices are drawn pale.
+    public var isFrozen = false
 }
 
 /// Region 2 (`94 pt` high): Identity eyebrow, 22 pt answer figure + word + optional capsule pill, plain sentence, and optional right column.
@@ -383,6 +385,25 @@ internal struct PeekBuildContext: Sendable {
     let ownClientId: Int
     let localizer: Localizer
     let phraseBook: PhraseBook
+    /// Keel is not connected and shows today. `lostText` is the time the connection was lost.
+    var isDisconnected = false
+    var lostText: String?
+
+    /// `Frozen since 1:53:48 PM`, for the kinds whose head has no price beside it.
+    var frozenText: String? {
+        isDisconnected ? lostText.map(phraseBook.frozenSince) ?? localizer.string("common.frozen") : nil
+    }
+
+    /// Says in the head's price column that its prices stand still, as the header of Trade does.
+    private func markingFrozen(_ column: PeekHeadQuoteColumnViewModel, quote: Quote) -> PeekHeadQuoteColumnViewModel {
+        guard clock.isLive, isDisconnected || quote.feedKind.isFrozen else { return column }
+        var column = column
+        column.isFrozen = true
+        column.sessionLabel = localizer.string("common.frozen")
+        column.sessionTooltip = localizer.string(isDisconnected && lostText != nil ? "trade.frozenTip" : "common.frozenHelp")
+        if isDisconnected, let lostText { column.timeText = lostText }
+        return column
+    }
 
     /// The whole order in the user's words, long or short as Settings says.
     func orderSentence(_ order: Order, quote: Quote?, schedule: SessionSchedule) -> String {
@@ -441,6 +462,7 @@ internal struct PeekBuildContext: Sendable {
             let dp = PeekStageBuilder.priceDecimals(forPrice: q.last)
             let chg = q.change ?? .nan
             let chgTone = PeekSemanticTone.directional(chg, inverse: Contract.risesWithFear(norm))
+            let column: PeekHeadQuoteColumnViewModel
 
             if resolvedMode == .quote {
                 let baText = clock.isLive
@@ -449,7 +471,7 @@ internal struct PeekBuildContext: Sendable {
                         ? "Replay \(clock.formattedTime)"
                         : localizer.format("replay.replayingDate", clock.formattedTime))
                 let sizesText = "\(KeelFormat.integer(q.bidSize)) \u{00D7} \(KeelFormat.integer(q.askSize))"
-                quoteColumn = PeekHeadQuoteColumnViewModel(
+                column = PeekHeadQuoteColumnViewModel(
                     symbol: norm,
                     hasSymbolPrefix: norm != eyebrowBold,
                     lastText: KeelFormat.decimal(q.last, decimals: dp),
@@ -494,7 +516,7 @@ internal struct PeekBuildContext: Sendable {
                         )
                     ]
                 }
-                quoteColumn = PeekHeadQuoteColumnViewModel(
+                column = PeekHeadQuoteColumnViewModel(
                     symbol: norm,
                     hasSymbolPrefix: false,
                     lastText: "",
@@ -509,6 +531,7 @@ internal struct PeekBuildContext: Sendable {
                     timeText: clock.formattedTime
                 )
             }
+            quoteColumn = markingFrozen(column, quote: q)
         } else {
             quoteColumn = nil
         }
@@ -851,19 +874,23 @@ public struct PeekOptionChainCursorFocus: Sendable, Hashable, Codable {
     public let strike: Double
     public let right: OptionRight
     public let focusAskSide: Bool
+    /// The chain also puts the contract into the strategy beside it.
+    public let addsLeg: Bool
 
     public init(
         underlyingSymbol: String,
         expiryCode: String,
         strike: Double,
         right: OptionRight,
-        focusAskSide: Bool
+        focusAskSide: Bool,
+        addsLeg: Bool = false
     ) {
         self.underlyingSymbol = underlyingSymbol
         self.expiryCode = expiryCode
         self.strike = strike
         self.right = right
         self.focusAskSide = focusAskSide
+        self.addsLeg = addsLeg
     }
 }
 
@@ -1266,15 +1293,17 @@ extension KeelStore {
     }
 
     /// The identifier of the day tile on `Filled`.
-    private static func peekTradeDayId(_ date: TradeDate) -> String {
+    static func peekTradeDayId(_ date: TradeDate) -> String {
         "d-" + String(format: "%04d-%02d-%02d", date.year, date.month, date.day)
     }
 
     /// The selection as the day tiles write it: the same day may have been named by its distance from today.
-    private var selectionOfPeekTile: WorkspaceSelection? {
+    func selectionAsPeekTile(_ selection: WorkspaceSelection) -> WorkspaceSelection {
         guard case .tradeDay(let id) = selection, let date = peekTradeDate(from: id) else { return selection }
         return .tradeDay(id: Self.peekTradeDayId(date))
     }
+
+    private var selectionOfPeekTile: WorkspaceSelection? { previewSelection.map(selectionAsPeekTile) }
 
     /// Starts the replay of `tradeDate`. The replay counts its days from the one it stands on.
     private func enterPeekReplay(tradeDate: TradeDate, relativeMinuteET: Int) {
@@ -1347,7 +1376,8 @@ extension KeelStore {
             openOrders: openOrders,
             completedOrders: completedOrders,
             executions: allExecutions,
-            alerts: alertEngineState.rules,
+            // In a replay an alert that was made later is not there yet.
+            alerts: moment.isLive ? alertEngineState.rules : alertEngineState.rules.filter { $0.createdAt <= moment.timestamp },
             watchlists: watchlists,
             notificationEntries: notificationEntries,
             market: marketData,
@@ -1372,7 +1402,9 @@ extension KeelStore {
             tradeGate: tradeGate,
             ownClientId: gatewayInfo?.clientId ?? 0,
             localizer: localizer,
-            phraseBook: phraseBook
+            phraseBook: phraseBook,
+            isDisconnected: moment.isLive && !connectionState.isConnected,
+            lostText: connectionState.isConnected ? nil : currentLostConnectionClockLabel()
         )
 
         let payload: PeekKindPayload
@@ -1586,6 +1618,7 @@ extension KeelStore {
     public func openPeek() {
         guard !overlays.isPeekOpen else { return }
         snapSelectionToGalleryTileIfNeeded()
+        settlePreviewSelection(isOpening: true)
         // A statement may have been read in since the panel was open last.
         peekState.ledger?.liveFillCount = -1
         peekState.floatingOrigin = nil
@@ -1838,13 +1871,10 @@ extension KeelStore {
         isShift: Bool = false,
         windowWidth: Double = PeekLayoutGeometry.defaultWindowWidth
     ) -> Bool {
-        // 1. Market Strip index walk (`←` / `→` across read-only indices; `↑` / `↓` swallowed while Peek is open on an index)
-        if case .index(let curSym) = selection {
-            if key == .left || key == .right {
-                peekState.previewedOptionContract = nil
-                return stepMarketStripIndex(currentSymbol: curSym, delta: key == .left ? -1 : 1)
-            }
-            return overlays.isPeekOpen
+        // 1. Market Strip index walk (`←` / `→` across read-only indices); `↑` / `↓` go on in the list of the page.
+        if case .index(let curSym) = previewSelection, key == .left || key == .right, !isPeekTileInFront(.index(curSym)) {
+            peekState.previewedOptionContract = nil
+            return stepMarketStripIndex(currentSymbol: curSym, delta: key == .left ? -1 : 1)
         }
 
         // 2. Option Chain contract walk (`↑/↓` walks strikes, `←/→` toggles Call vs Put) when previewing a contract on Option Chain
@@ -2192,7 +2222,8 @@ extension KeelStore {
                     expiryCode: opt.expiry,
                     strike: opt.strike,
                     right: opt.right,
-                    focusAskSide: true
+                    focusAskSide: true,
+                    addsLeg: true
                 )
             }
             await selectSymbol(contract.symbol, page: .trade, tradeSubView: .optionChain)
@@ -2255,7 +2286,7 @@ extension KeelStore {
     }
 
     /// The single contract to preview. The one of the chain counts only while that chain is on the page.
-    var optionPreview: Contract? {
+    public var optionPreview: Contract? {
         guard let contract = peekState.previewedOptionContract, contract.kind == .option else { return nil }
         let isChainShown = navigation.page == .trade && navigation.tradeSubView == .optionChain
             && navigation.activeSymbol == contract.symbol
@@ -2275,29 +2306,10 @@ extension KeelStore {
             return .optionContract(contract)
         }
 
-        // 2. Trading day (`Kind 9`, `.tradeDay(id: "d-1")` on `Filled` Gallery or Replay day)
-        if case .tradeDay(let rawDayId) = selection,
-           let date = peekTradeDate(from: rawDayId) {
-            return .tradingDay(date)
-        }
+        // 2. What the page in front and its tab show (`PeekSelection.swift`).
+        let effectiveSel = previewSelection
 
-        // 3. Notifications page (`Q-Peek.src.html` line 585): the preview shows what the reading column shows, without marking it read (`R4`).
-        var effectiveSel = selection
-        if navigation.page == .notifications {
-            switch effectiveSel {
-            case .alert, .index:
-                break
-            case .symbol where frontPopOutSetId != nil:
-                // The tile chosen in the chart window that the user works in.
-                break
-            default:
-                if let shown = shownNotificationEntry {
-                    effectiveSel = .notification(id: shown.id)
-                }
-            }
-        }
-
-        // 4. Multi-selected positions (`Kind 11`, `Q-Peek.src.html` line 599): 2+ positions selected together on `Portfolio › Positions` (`List`).
+        // 3. Multi-selected positions (`Kind 11`, `Q-Peek.src.html` line 599): 2+ positions selected together on `Portfolio › Positions` (`List`).
         if navigation.page == .portfolio,
            navigation.portfolioDisplayMode == .list,
            portfolioState.activeTab == .positions,
@@ -2394,7 +2406,7 @@ extension KeelStore {
         }
 
         // What was selected is gone and IB has not said yet what became of it: its own stock, never another.
-        if !isTradeOrCharts, let departedSelection, departedSelection.selection == selection {
+        if !isTradeOrCharts, let departedSelection, departedSelection.selection == effectiveSel {
             return departedSelection.contract.kind == .option
                 ? .optionContract(departedSelection.contract)
                 : resolveSymbolOrIndexTarget(departedSelection.contract.symbol)
@@ -2408,7 +2420,7 @@ extension KeelStore {
     }
 
     /// An index is only looked at. What a symbol is, IB says with its contract.
-    private func isPeekIndex(_ symbol: String) -> Bool {
+    func isPeekIndex(_ symbol: String) -> Bool {
         market.knownContract(symbol)?.kind == .index
     }
 
@@ -2454,13 +2466,13 @@ extension KeelStore {
         return activeList.symbols
     }
 
-    private struct GalleryTileWalkEntry {
+    struct GalleryTileWalkEntry {
         let selection: WorkspaceSelection
         let symbols: [String]
         let memberSelections: Set<WorkspaceSelection>
     }
 
-    private func currentGalleryTileEntries() -> [GalleryTileWalkEntry] {
+    func currentGalleryTileEntries() -> [GalleryTileWalkEntry] {
         if navigation.page == .portfolio {
             switch portfolioState.activeTab {
             case .positions:
@@ -2541,6 +2553,11 @@ extension KeelStore {
         }
     }
 
+    /// An index of the list on show is a tile like the others.
+    private func isPeekTileInFront(_ selection: WorkspaceSelection) -> Bool {
+        navigation.activeDisplayMode == .gallery && currentGalleryTileEntries().contains { $0.memberSelections.contains(selection) }
+    }
+
     private func snapSelectionToGalleryTileIfNeeded() {
         guard navigation.activeDisplayMode == .gallery else { return }
         let tiles = currentGalleryTileEntries()
@@ -2549,8 +2566,12 @@ extension KeelStore {
             return
         }
         let targetSym = effectiveTradeSymbol
-        let matched = tiles.first(where: { $0.symbols.contains(targetSym) }) ?? tiles[0]
-        setSelection(matched.selection)
+        let matched = tiles.first(where: { $0.symbols.contains(targetSym) })
+        if matched == nil, navigation.page == .portfolio, case .symbol? = previewSelection {
+            // A stock chosen in the sidebar beside the tiles.
+            return
+        }
+        setSelection((matched ?? tiles[0]).selection)
     }
 
     private func walkGalleryTilesForPeek(key: PeekWalkKey, windowWidth: Double) -> Bool {
@@ -2599,7 +2620,7 @@ extension KeelStore {
         guard !sequence.isEmpty else { return false }
 
         let currentMatchIndex: Int? = {
-            guard let sel = selection else { return nil }
+            guard let sel = previewSelection else { return nil }
             if let exact = sequence.firstIndex(of: sel) {
                 return exact
             }
@@ -2617,10 +2638,12 @@ extension KeelStore {
 
         guard let idx = currentMatchIndex else {
             guard overlays.isPeekOpen else { return false }
-            let fallbackSym = effectiveTradeSymbol
-            let matched = sequence.first { item in
-                symbolOfSelection(item) == fallbackSym
-            } ?? sequence[0]
+            let shownRow = shownNotificationEntry.map { WorkspaceSelection.notification(id: $0.id) }
+            let fallbackSym = previewSelection.flatMap(symbolOfSelection) ?? navigation.activeSymbol
+            let matched = sequence.first { $0 == shownRow }
+                ?? sequence.first { symbolOfSelection($0) == fallbackSym }
+                ?? sequence.first { symbolOfSelection($0) == navigation.activeSymbol }
+                ?? sequence[0]
             peekState.previewedOptionContract = nil
             // INVARIANT R4: `setSelection` never marks a notification read and never changes `navigation.activeSymbol`!
             setSelection(matched)
@@ -2638,8 +2661,9 @@ extension KeelStore {
     }
 
     private func currentLinearSequenceForPeek() -> [WorkspaceSelection] {
+        let shown = previewSelection
         if navigation.page == .notifications || {
-            if case .notification = selection { return true }
+            if case .notification = shown { return true }
             return false
         }() {
             let listed = navigation.page == .notifications ? listedNotificationEntries : notificationEntries
@@ -2647,7 +2671,7 @@ extension KeelStore {
         }
 
         let isSymbolSelection: Bool = {
-            if case .symbol = selection { return true }
+            if case .symbol = shown { return true }
             return navigation.page == .trade || navigation.page == .charts
         }()
         if isSymbolSelection {
@@ -2660,7 +2684,11 @@ extension KeelStore {
         guard navigation.page == .portfolio, navigation.portfolioDisplayMode == .list else {
             return []
         }
+        return currentPortfolioRowsForPeek()
+    }
 
+    /// The rows of the tab of Portfolio as its table draws them.
+    func currentPortfolioRowsForPeek() -> [WorkspaceSelection] {
         switch portfolioState.activeTab {
         case .positions:
             return currentVisiblePortfolioPositionIds().map { .position(id: $0) }
@@ -2706,7 +2734,7 @@ extension KeelStore {
         }
     }
 
-    private func symbolOfSelection(_ sel: WorkspaceSelection) -> String? {
+    func symbolOfSelection(_ sel: WorkspaceSelection) -> String? {
         switch sel {
         case .position(let id):
             return effectivePositions.first(where: { $0.id == id })?.contract.symbol

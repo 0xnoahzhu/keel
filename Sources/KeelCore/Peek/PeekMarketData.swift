@@ -100,13 +100,6 @@ internal enum PeekBarSeries: Sendable, Hashable {
         }
     }
 
-    /// The two series the P&L of `date` takes from one contract: its prices on that day, and those with the close before it.
-    ///
-    /// IB has no daily bars of options: their close is the last price of the trading day before.
-    static func dayPrices(of contract: Contract, on date: TradeDate, today: TradeDate, schedule: SessionSchedule) -> (day: PeekBarSeries, before: PeekBarSeries) {
-        (date == today ? .today : .day(date), contract.kind == .option ? .day(schedule.previousTradingDay(before: date)) : .daily)
-    }
-
     func need(for contract: Contract, replayDate: TradeDate?) -> MarketNeed {
         let request = request(for: contract, replayDate: replayDate)
         return .bars(request.key, count: request.count)
@@ -222,6 +215,9 @@ internal struct PeekMarketData: Sendable {
     func bars(_ series: PeekBarSeries, of contract: Contract) -> MarketReading<[Bar]> {
         barsByKey[series.request(for: contract, replayDate: replayDate).key] ?? .waiting
     }
+
+    /// The closes of the trading days, as the replay and the calendar read them.
+    func closes(of contract: Contract) -> MarketReading<[Bar]> { barsByKey[.closes(of: contract)] ?? .waiting }
 
     func quote(_ symbol: String) -> MarketReading<Quote> { quotesBySymbol[symbol] ?? .waiting }
 

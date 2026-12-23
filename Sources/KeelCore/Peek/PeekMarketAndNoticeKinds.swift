@@ -182,7 +182,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 high: regHigh,
                 at: lastPx,
                 decimals: dp,
-                tooltip: "High and low of the Regular session, 9:30 AM to 4:00 PM ET"
+                tooltip: "High and low of the Regular session, \(context.clock.regularHoursText(on: context.clock.tradeDate))"
             ),
             PeekStageBuilder.textFact(
                 id: "f-open",
@@ -372,12 +372,13 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             moreItems: []
         )
 
-        let prevWeekday = context.clock.schedule.previousTradingDay(before: context.clock.tradeDate).weekday.shortName
-        let footText = "The change counts from \(prevWeekday)\u{2019}s 4:00 PM close; the 1D chart starts at 8:00 PM."
+        let dayBefore = context.clock.schedule.previousTradingDay(before: context.clock.tradeDate)
+        let closeText = KeelFormat.timeOfDay(minute: context.clock.closeMinuteET(on: dayBefore))
+        let footText = "The change counts from \(dayBefore.weekday.shortName)\u{2019}s \(closeText) close; the 1D chart starts at 8:00 PM."
 
         return PeekKindPayload(
             kind: .symbol,
-            accessibilityLabel: "Preview: \(sym), \(kindWord.lowercased())",
+            accessibilityLabel: "Preview: \(sym), \(kindWord == "ETF" ? kindWord : kindWord.lowercased())",
             bodyHeight: PeekPanelMetrics.bodyHeight,
             usesScrollShadowOnActiveTab: tabRow.activeTab == .details,
             titleBar: context.makeTitleBar(

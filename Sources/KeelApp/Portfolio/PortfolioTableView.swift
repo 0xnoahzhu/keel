@@ -231,6 +231,8 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     fileprivate(set) var hoveredRowKey: String?
     fileprivate var statementHintBarFrame: CGRect = .zero
     fileprivate var cancelledProvenanceFrame: CGRect = .zero
+    /// What the controls leave free of each row of the bar.
+    private var freeBarSpans: [CGRect] = []
     fileprivate var activeHeaderDragPointerX: CGFloat?
     fileprivate var isSyncingTableSelection = false
 
@@ -913,6 +915,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
 
         // Beside the docked panel, what does not fit goes into the next row (`.pk-dock .pf-bar`).
         var rowY: CGFloat = 0
+        var controlEnds = [leftX - 8]
         for (control, gap) in [
             (assetFilterSegment, 8), (fillRangeSegment, 8), (symbolFilterChip, 8), (columnsButton, 8),
             (cancelAllButton, 8), (keepOrdersButton, 6), (confirmCancelAllButton, 8)
@@ -921,8 +924,10 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             if isDockedCompact, leftX > padX + 4, leftX + s.width > bounds.width - padX {
                 leftX = padX + 4
                 rowY += barH - 6
+                controlEnds.append(leftX)
             }
             control.frame = CGRect(x: leftX, y: rowY + (barH - s.height) * 0.5, width: s.width, height: s.height)
+            controlEnds[controlEnds.count - 1] = control.frame.maxX
             leftX += s.width + gap
         }
 
@@ -932,6 +937,14 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             rightX -= s.width
             replayTagView.frame = CGRect(x: rightX, y: (barH - s.height) * 0.5, width: s.width, height: s.height)
             rightX -= 8
+        }
+        freeBarSpans = controlEnds.enumerated().map { row, end in
+            let last = row == 0 ? rightX : bounds.width - padX - 4
+            return CGRect(x: end + 12, y: CGFloat(row) * (barH - 6), width: max(0, last - end - 12), height: barH)
+        }
+        if isDockedCompact, portfolioViewModel.isFrozen, frozenMark == nil {
+            rowY += barH - 6
+            freeBarSpans.append(CGRect(x: padX + 4, y: rowY, width: max(0, bounds.width - padX * 2 - 8), height: barH))
         }
         y += rowY + barH
 
@@ -1038,6 +1051,18 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         super.keyDown(with: event)
     }
 
+    /// `Frozen since 1:53:48 PM` at the end of the bar; where the controls leave no room for all of it, `Frozen`.
+    var frozenMark: (text: String, frame: CGRect)? {
+        guard portfolioViewModel.isFrozen, let whole = portfolioViewModel.frozenText else { return nil }
+        for text in [whole, localizer.string("phrase.frozen")] {
+            let width = KeelTypography.measureSingleLine(text, font: KeelTypography.font(.callout)).width + 6
+            if let span = freeBarSpans.first(where: { $0.width >= width }) {
+                return (text, CGRect(x: span.maxX - width, y: span.minY, width: width, height: span.height))
+            }
+        }
+        return nil
+    }
+
     override public func draw(_ dirtyRect: NSRect) {
         theme.background.setFill()
         bounds.fill()
@@ -1055,7 +1080,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
            let hint = portfolioViewModel.positionsTab.topHintText,
            !hint.isEmpty {
             let startX = (!columnsButton.isHidden ? columnsButton.frame.maxX : assetFilterSegment.frame.maxX) + 12
-            let endX = bounds.width - 18
+            let endX = frozenMark.map { $0.frame.minX - 12 } ?? bounds.width - 18
             if endX > startX + 40 {
                 KeelTypography.drawSingleLine(
                     hint,
@@ -1068,12 +1093,10 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         }
 
         // Frozen warning text in bar
-        if portfolioViewModel.isFrozen, let frozenText = portfolioViewModel.frozenText {
-            let rightAnchor = bounds.width - 18
-            let w = KeelTypography.measureSingleLine(frozenText, font: KeelTypography.font(.callout)).width + 6
+        if let frozenMark {
             KeelTypography.drawSingleLine(
-                frozenText,
-                in: CGRect(x: max(200, rightAnchor - w), y: 0, width: w, height: 36),
+                frozenMark.text,
+                in: frozenMark.frame,
                 font: KeelTypography.font(.callout),
                 color: theme.warning,
                 alignment: .right

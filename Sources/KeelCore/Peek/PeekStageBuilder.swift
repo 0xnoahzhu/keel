@@ -271,6 +271,12 @@ public struct PeekClockSnapshot: Sendable, Hashable {
         schedule.regularCloseMinute(on: date) ?? 960
     }
 
+    /// The Regular session of `date`: `"9:30 AM to 4:00 PM ET"`, or to 1:00 PM on a half day.
+    func regularHoursText(on date: TradeDate) -> String {
+        let opening = schedule.regularOpenMinute(on: date) ?? schedule.defaultRegularOpenMinute
+        return "\(KeelFormat.timeOfDay(minute: opening)) to \(KeelFormat.timeOfDay(minute: closeMinuteET(on: date))) ET"
+    }
+
     /// `"Today"` for the calendar date of this moment, else what `label` says.
     func dayWord(_ date: TradeDate, else label: (TradeDate) -> String) -> String {
         date == calendarDate ? "Today" : label(date)

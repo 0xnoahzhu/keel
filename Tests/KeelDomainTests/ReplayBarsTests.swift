@@ -86,4 +86,20 @@ struct ReplayBarsTests {
         #expect(index.lastClose(endedBy: day.easternDate(minuteOfDay: 900)) == 59.25)
         #expect(BarPriceIndex(bars: []).isEmpty)
     }
+
+    @Test("N37: the last hour of an option's Regular session ends with the session, on a half day too")
+    func lastHourOfTheSession() throws {
+        let option = try Contract.option(underlying: "TSLA", expiry: "20271218", strike: 340, right: .put)
+        for (date, close) in [(day, 960), (TradeDate(year: 2027, month: 11, day: 26), 780)] {
+            let bars = stride(from: 570, to: close, by: 60).enumerated().map { index, minute in
+                let price = 10 + Double(index)
+                return bar(date.easternDate(minuteOfDay: minute), .hour1, (price, price, price, price), volume: 1)
+            }
+            let atClose = date.easternDate(minuteOfDay: close)
+            let index = BarPriceIndex(bars: bars, schedule: schedule, regularHoursOf: option)
+            #expect(index.lastClose(endedBy: atClose) == bars.last?.close)
+            #expect(index.lastClose(endedBy: atClose.addingTimeInterval(-60)) == bars.dropLast().last?.close)
+            #expect(BarPriceIndex(bars: bars, schedule: schedule).lastClose(endedBy: atClose) == bars.dropLast().last?.close)
+        }
+    }
 }

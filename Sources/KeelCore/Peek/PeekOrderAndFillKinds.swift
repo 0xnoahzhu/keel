@@ -1470,7 +1470,7 @@ public enum PeekOrderAndFillKinds: Sendable {
 
         let head = context.makeHead(
             eyebrowBold: dayLabel,
-            eyebrowMuted: isKnown ? source.label : "",
+            eyebrowMuted: isRunning ? context.frozenText ?? (isKnown ? source.label : "") : (isKnown ? source.label : ""),
             answerValue: KeelFormat.signed(closePnL, decimals: 2),
             answerTone: PeekSemanticTone.directional(closePnL),
             answerWord: "day P&L",

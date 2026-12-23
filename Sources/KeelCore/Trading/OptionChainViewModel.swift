@@ -270,6 +270,8 @@ public struct OptionChainViewModel: Sendable, Hashable {
     private var firstVisibleExpiry = 0
     /// The contract the page was asked to open at, until the expiries have arrived.
     private var requested: PeekOptionChainCursorFocus?
+    /// The contract the preview adds to the strategy, until its chain has arrived.
+    private var legToAdd: PeekOptionChainCursorFocus?
     /// Every symbol keeps its expiry and its strategy while the page shows another one.
     private var kept: [String: Kept] = [:]
     /// The strategy beside the chain. Its legs are marked in the chain.
@@ -313,6 +315,7 @@ public struct OptionChainViewModel: Sendable, Hashable {
             expiryId = (newEnvironment.expirations.first { $0.dte >= 5 } ?? newEnvironment.expirations.first)?.id
         }
         builder.receive(newEnvironment, expiryId: expiryId)
+        addRequestedLeg()
     }
 
     public var phase: Phase {
@@ -371,6 +374,7 @@ extension OptionChainViewModel {
     public mutating func open(at place: PeekOptionChainCursorFocus) {
         requested = place
         openRequested()
+        addRequestedLeg()
     }
 
     private mutating func openRequested() {
@@ -378,6 +382,15 @@ extension OptionChainViewModel {
         requested = nil
         guard place.expiryCode == expiryId || chooseExpiry(place.expiryCode) else { return }
         cursor = OptionChainCursor(strike: place.strike, cell: Self.cell(right: place.right, side: place.focusAskSide ? .buy : .sell))
+        legToAdd = place.addsLeg ? place : nil
+    }
+
+    /// `Add to Strategy` of the preview: one contract, long, as after a click on its ask. Another expiry chosen meanwhile gives it up.
+    private mutating func addRequestedLeg() {
+        guard let place = legToAdd, chain != nil else { return }
+        legToAdd = nil
+        guard place.expiryCode == expiryId else { return }
+        clickCell(strike: place.strike, right: place.right, side: .buy)
     }
 
     static let chipWidth = 132.0

@@ -1,0 +1,145 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+
+// MARK: - Which Thing the Preview Shows
+
+/// The page, and what of it was in front, when something was selected.
+struct SelectionPlace: Equatable {
+    let page: WorkspacePageId
+    /// The tab of Portfolio.
+    let tab: PortfolioTabId?
+    /// The symbol of the Trade page.
+    let symbol: String?
+}
+
+/// One rule for all pages (`PLAN.md` A40): the page in front and its tab decide. What is selected there is shown; a selection of
+/// another page or tab does not count, and then it is what the page itself shows: the notification of the reading column,
+/// the symbol of Trade, the tile of Charts, a row of the tab of Portfolio.
+extension KeelStore {
+    var placeInFront: SelectionPlace {
+        SelectionPlace(
+            page: navigation.page,
+            tab: navigation.page == .portfolio ? portfolioState.activeTab : nil,
+            symbol: navigation.page == .trade ? navigation.activeSymbol : nil
+        )
+    }
+
+    /// What the preview is about, and where its arrow keys go on from.
+    var previewSelection: WorkspaceSelection? {
+        if let selection, countsInFront(selection) { return selection }
+        return selectionOfPageInFront
+    }
+
+    private func countsInFront(_ selection: WorkspaceSelection) -> Bool {
+        let isMadeHere = selectionPlace == placeInFront
+        switch navigation.page {
+        case .notifications:
+            // A row of the list is what the reading column shows.
+            switch selection {
+            case .alert, .index, .symbol: return isMadeHere
+            default: return false
+            }
+        case .trade:
+            switch selection {
+            case .symbol, .index, .tradeDay: return isMadeHere
+            // Its line in the chart and its row in the details are marked, wherever it was selected.
+            case .order, .fill, .cancelledOrder, .alert, .notification: return symbolOfSelection(selection) == navigation.activeSymbol
+            case .position, .timelineEvent: return false
+            }
+        case .charts:
+            switch selection {
+            case .symbol, .index, .tradeDay: return isMadeHere
+            case .order, .fill, .cancelledOrder, .alert, .notification:
+                return isMadeHere && symbolOfSelection(selection) == navigation.activeSymbol
+            case .position, .timelineEvent: return false
+            }
+        case .portfolio:
+            guard isMadeHere else { return isRowInFront(selection) }
+            return isOnRecord(selection) || departedSelection?.selection == selection
+        }
+    }
+
+    /// What the page in front shows when nothing of it is selected.
+    private var selectionOfPageInFront: WorkspaceSelection? {
+        switch navigation.page {
+        case .notifications: shownNotificationEntry.map { .notification(id: $0.id) }
+        case .trade: selection(ofSymbol: navigation.activeSymbol)
+        case .charts: selection(ofSymbol: chartsGridState.selectedTileSymbol ?? navigation.activeSymbol)
+        case .portfolio: rowInFront(like: selection)
+        }
+    }
+
+    private func selection(ofSymbol symbol: String) -> WorkspaceSelection {
+        isPeekIndex(symbol) ? .index(symbol) : .symbol(symbol)
+    }
+
+    /// With the preview open the selected row is always one that can be seen (`PANEL.md` R3): when a page, a tab, a filter or a
+    /// range takes it away, the selection goes to what the preview shows then.
+    func settlePreviewSelection(isOpening: Bool = false) {
+        guard overlays.isPeekOpen || isOpening else { return }
+        var shown = previewSelection
+        if navigation.page == .portfolio, let selection, shown == selection, isHiddenRow(selection) {
+            shown = rowInFront(like: selection)
+        }
+        if shown == selection {
+            if navigation.page == .portfolio { rememberSelectionPlace() }
+        } else {
+            setT17SelectionAndMulti(selection: shown, multiIds: [])
+        }
+    }
+
+    // MARK: Rows of Portfolio
+
+    /// The rows of the tab, or its tiles, in their order.
+    private var rowsInFront: [WorkspaceSelection] {
+        navigation.portfolioDisplayMode == .gallery ? currentGalleryTileEntries().map(\.selection) : currentPortfolioRowsForPeek()
+    }
+
+    private func isRowInFront(_ selection: WorkspaceSelection) -> Bool {
+        switch (selection, portfolioState.activeTab) {
+        case (.position, .positions), (.order, .orders), (.fill, .orders), (.cancelledOrder, .orders), (.fill, .filled),
+             (.tradeDay, .filled), (.cancelledOrder, .cancelled):
+            break
+        default:
+            return false
+        }
+        guard navigation.portfolioDisplayMode == .gallery else { return currentPortfolioRowsForPeek().contains(selection) }
+        let tile = selectionAsPeekTile(selection)
+        return currentGalleryTileEntries().contains { $0.memberSelections.contains(tile) }
+    }
+
+    /// A row that a filter, a range or the other view hides. What became of a selected order or position is no row of its tab.
+    private func isHiddenRow(_ selection: WorkspaceSelection) -> Bool {
+        switch selection {
+        case .position, .order, .fill, .cancelledOrder, .tradeDay:
+            return !isRowInFront(selection) && followedSelection != selection && departedSelection?.selection != selection
+        case .symbol, .index, .alert, .notification, .timelineEvent:
+            return false
+        }
+    }
+
+    /// The row of the day or the symbol that was looked at, else that of the page's symbol, else the first one.
+    private func rowInFront(like selection: WorkspaceSelection?) -> WorkspaceSelection? {
+        let rows = rowsInFront
+        if case .tradeDay(let id)? = selection, let date = peekTradeDate(from: id) {
+            let fills = resolvedAllExecutionsForPeek().filter { SessionSchedule.usEquities.tradeDate(at: $0.timestamp) == date }
+            if let row = fills.lazy.map({ WorkspaceSelection.fill(id: $0.id) }).first(where: rows.contains) { return row }
+        }
+        let symbols = [selection.flatMap(symbolOfSelection), navigation.activeSymbol].compactMap(\.self)
+        if navigation.portfolioDisplayMode == .gallery {
+            let tiles = currentGalleryTileEntries()
+            return (symbols.lazy.compactMap { symbol in tiles.first { $0.symbols.contains(symbol) } }.first ?? tiles.first)?.selection
+        }
+        return symbols.lazy.compactMap { symbol in rows.first { self.symbolOfSelection($0) == symbol } }.first ?? rows.first
+    }
+
+    /// The thing is in the lists of the moment that is shown: in a replay an order of today is not there yet.
+    private func isOnRecord(_ selection: WorkspaceSelection) -> Bool {
+        switch selection {
+        case .position, .order, .fill, .cancelledOrder: symbolOfSelection(selection) != nil
+        case .timelineEvent: false
+        case .symbol, .index, .alert, .notification, .tradeDay: true
+        }
+    }
+}

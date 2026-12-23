@@ -69,16 +69,21 @@ extension PeekBuildContext {
 
         var prices: [String: PeekContractPrices] = [:]
         for contract in present.contracts {
-            let series = PeekBarSeries.dayPrices(of: contract, on: date, today: clock.tradeDate, schedule: schedule)
-            let day = market.bars(series.day, of: contract)
-            let before = market.bars(series.before, of: contract)
-            if let error = day.error ?? before.error {
+            let day = market.bars(date == clock.tradeDate ? .today : .day(date), of: contract)
+            let closes = market.closes(of: contract)
+            if let error = day.error ?? closes.error {
                 return curve(status: localizer.refusalSentence(error, now: present.now))
             }
-            guard let dayBars = day.value, let beforeBars = before.value else {
+            guard let dayBars = day.value, let closeBars = closes.value else {
                 return curve(status: phraseBook.waitingHistory)
             }
-            prices[contract.id] = PeekContractPrices(date: date, dayBars: dayBars, beforeBars: beforeBars, schedule: schedule)
+            prices[contract.id] = PeekContractPrices(
+                date: date,
+                dayBars: dayBars,
+                dayCloses: BarPriceIndex(bars: closeBars, schedule: schedule, regularHoursOf: contract),
+                isPast: date < schedule.tradeDate(at: present.now),
+                schedule: schedule
+            )
         }
 
         // The last minute belongs to this trade date; the next one begins at its end.
@@ -105,30 +110,28 @@ extension PeekBuildContext {
 private struct PeekContractPrices {
     private let ends: [Date]
     private let closes: [Double]
-    private let previousClose: Double?
+    private let dayCloses: BarPriceIndex
+    private let isPast: Bool
 
-    init(date: TradeDate, dayBars: [Bar], beforeBars: [Bar], schedule: SessionSchedule) {
+    init(date: TradeDate, dayBars: [Bar], dayCloses: BarPriceIndex, isPast: Bool, schedule: SessionSchedule) {
         let bars = dayBars.filter { schedule.tradeDate(at: $0.timestamp) == date }.sorted { $0.timestamp < $1.timestamp }
         let lastMinute = date.easternDate(minuteOfDay: 1_199)
         // The bar that ends with the trade date counts for its last minute.
         ends = bars.map { min($0.timestamp.addingTimeInterval(300), lastMinute) }
         closes = bars.map(\.close)
-        let previous = schedule.previousTradingDay(before: date)
-        let isDaily = beforeBars.first.map { !$0.interval.isIntraday } ?? true
-        previousClose = isDaily
-            ? beforeBars.last { PeekStageBuilder.calendarDate(of: $0) < date }?.close
-            : beforeBars.last {
-                $0.timestamp < previous.easternDate(minuteOfDay: schedule.regularCloseMinute(on: previous) ?? 960)
-            }?.close
+        self.dayCloses = dayCloses
+        self.isPast = isPast
     }
 
     func price(at moment: Date) -> Double? {
+        // At the close of a past day it is the close of that day, as in the replay and the calendar.
+        if isPast, let close = dayCloses.close(endingAt: moment) { return close }
         // The last bar that had ended by then.
         var low = 0, high = ends.count
         while low < high {
             let middle = (low + high) / 2
             if ends[middle] <= moment { low = middle + 1 } else { high = middle }
         }
-        return low > 0 ? closes[low - 1] : previousClose
+        return low > 0 ? closes[low - 1] : dayCloses.lastClose(endedBy: moment)
     }
 }

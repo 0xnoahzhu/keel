@@ -14,8 +14,6 @@ extension MarketSurface {
 public final class ReplayHistorySource: ReplayDataSource {
     /// One-minute bars of a trade date: from 6:00 PM of the evening before a Monday to 8:00 PM.
     static let minutesOfTradeDate = 1_560
-    /// Hourly bars an option has on a day: its prices of past days, as IB has no daily bars of options.
-    private static let optionHoursPerDay = 7
     private static let recentDays = 10
     private static let mostQuotedSymbols = 40
 
@@ -136,10 +134,6 @@ public final class ReplayHistorySource: ReplayDataSource {
         return (store.livePositions.map(\.contract) + fills.map(\.contract)).filter { seen.insert($0.id).inserted }
     }
 
-    private func closesKey(_ contract: Contract) -> MarketBarSeriesKey {
-        MarketBarSeriesKey(contract: contract, interval: contract.kind == .option ? .hour1 : .day1)
-    }
-
     private func minutesKey(_ contract: Contract, on tradeDate: TradeDate) -> MarketBarSeriesKey {
         let isToday = tradeDate == store?.replayEngine.liveTradeDate
         return MarketBarSeriesKey(
@@ -149,12 +143,6 @@ public final class ReplayHistorySource: ReplayDataSource {
             isLive: isToday,
             tradeDate: isToday ? nil : tradeDate
         )
-    }
-
-    private func closesNeed(_ contract: Contract, since first: TradeDate, today: TradeDate) -> MarketNeed {
-        // Weekdays, so holidays are asked for once too often rather than too few.
-        let weekdays = max(0, today.calendarDays(from: first)) * 5 / 7 + 3
-        return .bars(closesKey(contract), count: contract.kind == .option ? weekdays * Self.optionHoursPerDay : weekdays)
     }
 
     private func dayNeeds(on tradeDate: TradeDate, today: TradeDate) -> Set<MarketNeed> {
@@ -178,11 +166,11 @@ public final class ReplayHistorySource: ReplayDataSource {
         let today = store.replayEngine.liveTradeDate
         var needs = dayNeeds(on: day, today: today)
         for contract in accountContracts {
-            needs.insert(closesNeed(contract, since: day.addingCalendarDays(-7), today: today))
+            needs.insert(.closes(of: contract, before: day, today: today))
         }
         for contract in quotedContracts {
             needs.insert(.bars(minutesKey(contract, on: day), count: Self.minutesOfTradeDate))
-            needs.insert(closesNeed(contract, since: day.addingCalendarDays(-7), today: today))
+            needs.insert(.closes(of: contract, before: day, today: today))
         }
         store.market.setNeeds(needs, for: .replay)
     }
@@ -208,7 +196,7 @@ public final class ReplayHistorySource: ReplayDataSource {
         }
         if showsTrack || showsCalendar || !engine.moment.isLive {
             for contract in accountContracts {
-                needs.insert(closesNeed(contract, since: first, today: today))
+                needs.insert(.closes(of: contract, since: first, today: today))
             }
         }
         store.market.setNeeds(needs, for: .replayBar)
@@ -255,7 +243,7 @@ public final class ReplayHistorySource: ReplayDataSource {
         hasher.combine(bars.last)
         let stamp = hasher.finalize()
         if let cached = indexes[key], cached.stamp == stamp { return cached.index }
-        let index = BarPriceIndex(bars: bars, schedule: replaySchedule)
+        let index = BarPriceIndex(bars: bars, schedule: replaySchedule, regularHoursOf: key.extendedHours ? nil : key.contract)
         if indexes.count > 200 { indexes.removeAll() }
         indexes[key] = (stamp, index)
         return index
@@ -264,11 +252,13 @@ public final class ReplayHistorySource: ReplayDataSource {
     /// The price at `instant` of `tradeDate`: from its minutes, or the last close when the contract had not traded that day.
     private func price(of contract: Contract, at instant: Date, on tradeDate: TradeDate) -> Double? {
         guard let minutes = index(minutesKey(contract, on: tradeDate)) else { return nil }
+        // At the close of a past day it is the close of that day, as in the calendar; today's was read before it was over.
+        if tradeDate != store?.replayEngine.liveTradeDate, let close = index(.closes(of: contract))?.close(endingAt: instant) { return close }
         return minutes.price(at: instant) ?? close(of: contract, endedBy: instant)
     }
 
     private func close(of contract: Contract, endedBy instant: Date) -> Double? {
-        index(closesKey(contract))?.lastClose(endedBy: instant)
+        index(.closes(of: contract))?.lastClose(endedBy: instant)
     }
 
     /// Changes when bars of the account's contracts arrive or a new minute begins.
@@ -277,7 +267,7 @@ public final class ReplayHistorySource: ReplayDataSource {
         hasher.combine(historyStamp)
         guard let store else { return hasher.finalize() }
         for contract in accountContracts {
-            var keys = [closesKey(contract)]
+            var keys: [MarketBarSeriesKey] = [.closes(of: contract)]
             if let tradeDate { keys.append(minutesKey(contract, on: tradeDate)) }
             for key in keys {
                 let bars = store.market.bars(key).value
@@ -387,7 +377,7 @@ public final class ReplayHistorySource: ReplayDataSource {
         guard let store, let contract = store.chartContract(forSymbol: symbol) else { return nil }
         let minutesKey = minutesKey(contract, on: moment.tradeDate)
         guard case .ready(let bars, let asOf) = store.market.bars(minutesKey) else { return nil }
-        let closes = store.market.bars(closesKey(contract))
+        let closes = store.market.bars(.closes(of: contract))
         var hasher = Hasher()
         hasher.combine(moment)
         let stamp = hasher.finalize()
@@ -580,5 +570,31 @@ extension SessionSchedule {
     func applyingPastSessions(_ days: [HistoricalDaySchedule]?) -> SessionSchedule {
         guard let days, let first = days.map(\.tradeDate).min(), let last = days.map(\.tradeDate).max() else { return self }
         return applyingHistoricalSchedule(days: days, coveredRange: first...last)
+    }
+}
+
+// MARK: - The Closes of the Trading Days
+
+/// The series that every P&L of a past day takes the close of the day before from: the replay, the calendar and the preview name the same figure.
+extension MarketBarSeriesKey {
+    /// IB has no daily bars of options: theirs are the hours of the Regular session.
+    static func closes(of contract: Contract) -> MarketBarSeriesKey {
+        MarketBarSeriesKey(contract: contract, interval: contract.kind == .option ? .hour1 : .day1)
+    }
+}
+
+extension MarketNeed {
+    /// Hourly bars an option has on a day: its prices of past days, as IB has no daily bars of options.
+    private static let optionHoursPerDay = 7
+
+    static func closes(of contract: Contract, since first: TradeDate, today: TradeDate) -> MarketNeed {
+        // Weekdays, so holidays are asked for once too often rather than too few.
+        let weekdays = max(0, today.calendarDays(from: first)) * 5 / 7 + 3
+        return .bars(.closes(of: contract), count: contract.kind == .option ? weekdays * optionHoursPerDay : weekdays)
+    }
+
+    /// The closes from the week before `date` on, as far as its P&L needs them.
+    static func closes(of contract: Contract, before date: TradeDate, today: TradeDate) -> MarketNeed {
+        closes(of: contract, since: date.addingCalendarDays(-7), today: today)
     }
 }

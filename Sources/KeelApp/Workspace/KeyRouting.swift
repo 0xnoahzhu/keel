@@ -211,7 +211,7 @@ final class KeyRouter {
         let isWalk = [.arrowUp, .arrowDown, .arrowLeft, .arrowRight, .return].contains(key.key)
         guard isWalk, !key.isTimelineFocused, store.overlays.popover == nil, owner?.topSurfaceForKeys == nil else { return false }
         if case .index = store.selection, store.overlays.isPeekOpen { return false }
-        return store.peekState.previewedOptionContract == nil
+        return store.optionPreview == nil
     }
 }
 

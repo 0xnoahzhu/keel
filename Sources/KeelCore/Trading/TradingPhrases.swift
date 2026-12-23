@@ -571,6 +571,9 @@ public struct TradingPhrases: Sendable, Hashable {
             return "\(shortWeekdayName(String(match.1)))\(match.2 ?? "")"
         }
         if let clock = clock(english) { return clock }
+        if let match = english.wholeMatch(of: #/(\d{1,2}:\d{2} [AP]M) to (\d{1,2}:\d{2} [AP]M)/#) {
+            return t("peek.time.span", String(match.1), String(match.2))
+        }
         if let match = english.wholeMatch(of: #/(?:([A-Z][A-Z0-9. ]*) )?([A-Z][a-z]{2} \d{1,2}) ([\d.]+) (Call|Put|C|P)s?/#) {
             let day = dayText(String(match.2))
             let isCall = match.4.hasPrefix("C")
@@ -666,7 +669,8 @@ public struct TradingPhrases: Sendable, Hashable {
     /// Keys of earlier steps whose English text the domain and the broker also use.
     private static let sharedKeys = [
         "phrase.indexNotTradable", "phrase.heldAtIB", "phrase.outsideKeel", "phrase.cancelling", "phrase.arming",
-        "phrase.gateLocked", "phrase.gateDisconnected", "phrase.gateViewOnly"
+        "phrase.gateLocked", "phrase.gateDisconnected", "phrase.gateViewOnly",
+        "phrase.cancelledTodayOnly", "phrase.watchesWhileOpen", "phrase.makeOrderCondition"
     ]
 
     private static let book: Book = {

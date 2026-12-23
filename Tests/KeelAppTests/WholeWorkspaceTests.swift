@@ -159,6 +159,17 @@ final class WholeWorkspace {
     private static func peek(_ name: String, tab: PeekTabId = .overview, _ choose: @escaping @MainActor (KeelStore) -> WorkspaceSelection?) -> Stop {
         Stop(name: "peek \(name) \(tab.rawValue)", page: .portfolio) { workspace in
             guard let selection = choose(workspace.store) else { return }
+            // The row is selected in its own tab: the preview shows nothing that is not in front.
+            switch selection {
+            case .order: workspace.store.selectPortfolioTab(.orders)
+            case .fill: workspace.store.selectPortfolioTab(.filled)
+            case .tradeDay:
+                workspace.store.selectPortfolioTab(.filled)
+                workspace.store.setPortfolioFillRange(.sevenDays)
+                workspace.store.setDisplayMode(.gallery, for: .portfolio)
+            case .cancelledOrder: workspace.store.selectPortfolioTab(.cancelled)
+            default: workspace.store.selectPortfolioTab(.positions)
+            }
             workspace.store.setSelection(selection)
             workspace.store.openPeek()
             await workspace.settle()

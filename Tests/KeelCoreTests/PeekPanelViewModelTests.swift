@@ -295,9 +295,18 @@ struct PeekPanelViewModelTests {
                 )
                 return try #require(bars.last { $0.timestamp.addingTimeInterval(300) <= end }?.close)
             }
-            let close = try await price(before, before.easternDate(minuteOfDay: 960))
-            let now = try await price(date, moment)
-            total += Double((quantities[id] ?? 0) * contract.multiplier) * (now - close)
+            // IB's own close of a day: the daily bar, or the last hour of an option's Regular session.
+            func close(of day: TradeDate) async throws -> Double {
+                let isOption = contract.kind == .option
+                let closes = try await store.broker.bars(
+                    contract: contract, interval: isOption ? .hour1 : .day1, query: .tradeDay(day), extendedHours: false, keepUpToDate: false
+                )
+                return try #require(closes.last { TradeDate(easternCalendarDateOf: $0.timestamp) == day }?.close)
+            }
+            let closeBefore = try await close(of: before)
+            let isAtClose = moment == date.easternDate(minuteOfDay: 960)
+            let now = isAtClose ? try await close(of: date) : try await price(date, moment)
+            total += Double((quantities[id] ?? 0) * contract.multiplier) * (now - closeBefore)
             for fill in fills where fill.contract.id == id && schedule.tradeDate(at: fill.timestamp) == date && fill.timestamp <= moment {
                 total += Double((fill.side == .sell ? -fill.quantity : fill.quantity) * contract.multiplier) * (now - fill.price)
             }

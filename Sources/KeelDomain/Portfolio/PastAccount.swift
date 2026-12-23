@@ -671,15 +671,7 @@ public struct PastAccount: Sendable {
 
     /// The regular close of `priorTradingDay`, by the contract's own hours where it has any (options on some ETFs close at 4:15 PM).
     private func previousRegularCloseTimestamp(for contract: Contract, on priorTradingDay: TradeDate) -> Date? {
-        var closeMinute = schedule.regularCloseMinute(on: priorTradingDay)
-        if contract.tradingHours != nil || contract.liquidHours != nil {
-            let own = contract.sessionSchedule()
-            if own.isHalfDay(priorTradingDay) == schedule.isHalfDay(priorTradingDay),
-               let ownClose = own.regularCloseMinute(on: priorTradingDay) {
-                closeMinute = ownClose
-            }
-        }
-        return closeMinute.map { priorTradingDay.easternDate(minuteOfDay: $0) }
+        schedule.regularCloseMinute(of: contract, on: priorTradingDay).map { priorTradingDay.easternDate(minuteOfDay: $0) }
     }
 
     private func deduplicateContracts(_ list: [Contract]) -> [Contract] {
@@ -689,5 +681,17 @@ public struct PastAccount: Sendable {
             output.append(contract)
         }
         return output
+    }
+}
+
+extension SessionSchedule {
+    /// The minute the Regular session of `contract` ends on `date`, by its own hours where it has any.
+    func regularCloseMinute(of contract: Contract, on date: TradeDate) -> Int? {
+        guard contract.tradingHours != nil || contract.liquidHours != nil else { return regularCloseMinute(on: date) }
+        let own = contract.sessionSchedule()
+        guard own.isHalfDay(date) == isHalfDay(date), let ownClose = own.regularCloseMinute(on: date) else {
+            return regularCloseMinute(on: date)
+        }
+        return ownClose
     }
 }

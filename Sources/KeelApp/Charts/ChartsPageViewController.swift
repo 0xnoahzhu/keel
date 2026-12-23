@@ -645,6 +645,10 @@ public final class ChartsPageViewController: NSViewController {
             isNew = true
         }
         controller.update(title: item.windowTitle, isOnTop: item.keepOnTop)
+        controller.window?.appearance = AppearanceAndAccessibilityApplier.resolveAppearance(
+            for: store.settings.theme,
+            increaseContrast: theme.increaseContrast
+        )
         // A set can show what is held: the lock hides its window and brings it back.
         if isNew || (store.isLocked && controller.window?.isVisible == true) { popOutsToShow.insert(item.setId) }
         if store.isLocked {

@@ -166,7 +166,7 @@ extension KeelStore {
 
         case .tradingDay(let date):
             for contract in peekDayContracts(date, executions: executions) {
-                needs.addDay(contract, date: date, today: today, schedule: schedule)
+                needs.addDay(contract, date: date, today: today, liveDate: schedule.tradeDate(at: clock.now))
             }
         }
         return needs.needs
@@ -305,9 +305,11 @@ private struct PeekNeedBuilder {
     }
 
     /// The prices of one contract on `date`, and its close on the trading day before.
-    mutating func addDay(_ contract: Contract, date: TradeDate, today: TradeDate, schedule: SessionSchedule) {
-        let series = PeekBarSeries.dayPrices(of: contract, on: date, today: today, schedule: schedule)
-        needs.insert(series.day.need(for: contract, replayDate: replayDate))
-        needs.insert(series.before.need(for: contract, replayDate: replayDate))
+    ///
+    /// - Parameter liveDate: the trade date now, also in a replay: the closes are counted back from it.
+    mutating func addDay(_ contract: Contract, date: TradeDate, today: TradeDate, liveDate: TradeDate) {
+        let day: PeekBarSeries = date == today ? .today : .day(date)
+        needs.insert(day.need(for: contract, replayDate: replayDate))
+        needs.insert(.closes(of: contract, before: date, today: liveDate))
     }
 }

@@ -120,7 +120,8 @@ public final class PeekContainerController: NSViewController {
         observerToken = store.addObserver(isVisible: { [weak self, weak store] in
             guard let store else { return false }
             let open = !store.isLocked && store.overlays.isPeekOpen
-            return open && store.isMainWindowSeen || (self?.floatingPanel?.isVisible == true)
+            // A panel of its own hears of everything, also while macOS hides it: the lock has to take it away.
+            return open && store.isMainWindowSeen || self?.floatingPanel?.parent != nil
         }, restsWithMainWindow: false) { [weak self] in
             self?.syncFromStore()
         }
@@ -241,12 +242,25 @@ public final class PeekContainerController: NSViewController {
             panel = created
         }
 
+        panel.appearance = AppearanceAndAccessibilityApplier.resolveAppearance(
+            for: store.settings.theme,
+            increaseContrast: theme.increaseContrast
+        )
         if let hostWindow {
             panel.syncPlacement(workspacePanelRect: rect, inHostWindow: hostWindow)
         } else {
             panel.setContentSize(NSSize(width: Self.dockedWidth, height: fittedPanelHeight))
         }
         return panel
+    }
+
+    /// The dragged preview is a window of its own only while the page behind it can be used. The lock, a sheet, a question, a
+    /// popover or a menu lies over it as over the page: then the card is drawn inside the main window, at the same place.
+    var isWindowOfItsOwn: Bool {
+        let overlays = store.overlays
+        return overlays.isPeekOpen && overlays.isPeekFloating && !store.isLocked
+            && overlays.sheet == nil && overlays.confirmationAlert == nil && !store.isOrderReviewOpen
+            && overlays.popover == nil && overlays.openMenuId == nil && overlays.contextMenu == nil
     }
 
     /// Synchronizes live `NSPanel` detachment when running inside a visible interactive `NSWindow`
@@ -270,7 +284,7 @@ public final class PeekContainerController: NSViewController {
             return
         }
 
-        if store.overlays.isPeekOpen && store.overlays.isPeekFloating {
+        if isWindowOfItsOwn {
             let panel = ensureFloatingPanel(inHostWindow: liveHost)
             if cardView.superview !== panel.contentView {
                 cardView.removeFromSuperview()
@@ -463,6 +477,8 @@ public final class PeekContainerController: NSViewController {
         rootHostView.needsLayout = true
         rootHostView.needsDisplay = true
         cardView.needsDisplay = true
+        // Not left to the next layout of the main window: behind another window it may have none.
+        if floatingPanel?.parent != nil { syncLiveFloatingWindowIfApplicable(hostWindow: rootHostView.window) }
     }
 
     private func syncMoreMenuOverlay(commandBar: PeekCommandBarViewModel) {

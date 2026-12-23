@@ -1044,11 +1044,13 @@ extension KeelStore {
         if let symbolFilter {
             portfolioState.orderSymbolFilter = symbolFilter
         }
+        settlePreviewSelection()
         notifyT16StateChanged()
     }
 
     public func setPortfolioAssetFilter(_ filter: PortfolioAssetFilter) {
         portfolioState.assetFilter = filter
+        settlePreviewSelection()
         notifyT16StateChanged()
     }
 
@@ -1059,11 +1061,13 @@ extension KeelStore {
         } else {
             portfolioState.orderSymbolFilter = nil
         }
+        settlePreviewSelection()
         notifyT16StateChanged()
     }
 
     public func setPortfolioFillRange(_ range: FillHistoryRange) {
         portfolioState.fillRange = range
+        settlePreviewSelection()
         notifyT16StateChanged()
     }
 
@@ -1612,6 +1616,7 @@ extension KeelStore {
         guard !cancellable.isEmpty else { return false }
         portfolioState.activeTab = .orders
         portfolioState.isCancelAllArmed = true
+        settlePreviewSelection()
         notifyT16StateChanged()
         return true
     }

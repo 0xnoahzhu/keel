@@ -835,11 +835,13 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
         let wordFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
         let pillFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: true)
 
+        // Beside the side column the answer is the price itself.
+        let isFrozen = head.rightColumnMode == .side && head.quoteColumn?.isFrozen == true
         let valColor = PeekThemePalette.foreground(
             for: head.answerTone,
             colorRole: head.answerColorRole,
             theme: theme
-        )
+        ).withAlphaComponent(isFrozen ? Self.frozenAlpha : 1)
         let valSize = (head.answerValue as NSString).size(withAttributes: [.font: valFont])
         let valDrawW = min(max(0, maxX - minX), ceil(valSize.width) + 1.0)
         let valDrawY = ansY + (32.0 - valSize.height) * 0.5
@@ -860,7 +862,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
                 for: head.answerWordTone,
                 colorRole: head.answerWordColorRole,
                 theme: theme
-            )
+            ).withAlphaComponent(isFrozen ? Self.frozenAlpha : 1)
             let wordSize = (head.answerWord as NSString).size(withAttributes: [.font: wordFont])
             let wordW = min(max(0, maxX - cursorX), ceil(wordSize.width) + 1.0)
             if wordW > 4.0 {
@@ -900,6 +902,9 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    /// How pale a price is drawn that stands still, as in the tiles of Charts.
+    private static let frozenAlpha: CGFloat = 0.55
+
     private func drawHeadStandardQuoteColumn(
         _ q: PeekHeadQuoteColumnViewModel,
         topY: CGFloat,
@@ -922,7 +927,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
             q.lastText,
             in: CGRect(x: lastX, y: row1Y, width: lastW, height: 24.0),
             font: lastFont,
-            color: theme.text,
+            color: theme.text.withAlphaComponent(q.isFrozen ? Self.frozenAlpha : 1),
             alignment: .right
         )
         minColX = min(minColX, lastX)
@@ -948,7 +953,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
             for: q.changeTone,
             colorRole: q.changeColorRole,
             theme: theme
-        )
+        ).withAlphaComponent(q.isFrozen ? Self.frozenAlpha : 1)
         KeelTypography.drawSingleLine(
             q.changeText,
             in: CGRect(x: chgX, y: row2Y, width: chgW, height: 16.0),
@@ -975,12 +980,12 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
             let sessW = ceil(KeelTypography.measureSingleLine(q.sessionLabel, font: sessFont).width + 14.0)
             let sessRect = CGRect(x: baX - 7.0 - sessW, y: row3Y, width: sessW, height: 18.0)
             sessionBadgeRect = sessRect
-            KeelDrawing.fillRoundedRect(sessRect, radius: 9.0, color: theme.accentSoft)
+            KeelDrawing.fillRoundedRect(sessRect, radius: 9.0, color: q.isFrozen ? theme.warningSoft : theme.accentSoft)
             KeelTypography.drawSingleLine(
                 q.sessionLabel,
                 in: sessRect,
                 font: sessFont,
-                color: theme.accent,
+                color: q.isFrozen ? theme.warning : theme.accent,
                 alignment: .center
             )
             minColX = min(minColX, sessRect.minX)
@@ -1009,7 +1014,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
                 row.value,
                 in: CGRect(x: valX, y: cursorY, width: valW, height: 20.0),
                 font: valFont,
-                color: theme.text,
+                color: theme.text.withAlphaComponent(q.isFrozen ? Self.frozenAlpha : 1),
                 alignment: .right
             )
 
@@ -1042,12 +1047,12 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
             let sessW = ceil(KeelTypography.measureSingleLine(q.sessionLabel, font: sessFont).width + 14.0)
             let sessRect = CGRect(x: timeX - 7.0 - sessW, y: sessionRowY, width: sessW, height: 18.0)
             sessionBadgeRect = sessRect
-            KeelDrawing.fillRoundedRect(sessRect, radius: 9.0, color: theme.accentSoft)
+            KeelDrawing.fillRoundedRect(sessRect, radius: 9.0, color: q.isFrozen ? theme.warningSoft : theme.accentSoft)
             KeelTypography.drawSingleLine(
                 q.sessionLabel,
                 in: sessRect,
                 font: sessFont,
-                color: theme.accent,
+                color: q.isFrozen ? theme.warning : theme.accent,
                 alignment: .center
             )
             minColX = min(minColX, sessRect.minX)

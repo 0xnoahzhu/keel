@@ -482,9 +482,16 @@ struct PeekOtherMarketTests {
         for (symbol, quantity) in [("ZZTA", 300.0), ("QRNX", 10.0)] {
             let contract = OtherMarketBroker.contract(for: symbol)
             let bars = try await desk.broker.bars(contract: contract, interval: .minute5, query: .tradeDay(monday, count: 320), extendedHours: true, keepUpToDate: false)
-            let daily = try await desk.broker.bars(contract: contract, interval: .day1, query: .latest(count: 252), extendedHours: true, keepUpToDate: false)
-            let close = try #require(bars.filter { schedule.tradeDate(at: $0.timestamp) == monday }.last { $0.timestamp.addingTimeInterval(300) <= monday.easternDate(minuteOfDay: 960) }?.close)
-            let before = try #require(daily.last { PeekStageBuilder.calendarDate(of: $0) < monday }?.close)
+            // This broker's daily bars depend on how many are asked for: as many as the preview asks for.
+            let count = try #require(store.market.needs(for: .peek).compactMap { need -> Int? in
+                if case .bars(let key, let count) = need, key == .closes(of: contract) { count } else { nil }
+            }.first)
+            let daily = try await desk.broker.bars(contract: contract, interval: .day1, query: .latest(count: count), extendedHours: false, keepUpToDate: false)
+            #expect(bars.contains { schedule.tradeDate(at: $0.timestamp) == monday })
+            // The close of the day is IB's own, as in the calendar and in the replay (N37).
+            let close = try #require(daily.last { PeekStageBuilder.calendarDate(of: $0) == monday }?.close)
+            // Friday's: this broker also sends bars for Saturday and Sunday, which are no trading days.
+            let before = try #require(daily.last { PeekStageBuilder.calendarDate(of: $0) == schedule.previousTradingDay(before: monday) }?.close)
             byHand += quantity * (close - before)
         }
         #expect(panel.head.answerValue == KeelFormat.signed(byHand, decimals: 2))

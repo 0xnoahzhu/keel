@@ -276,7 +276,7 @@ public enum PeekPositionKinds: Sendable {
                 high: regHigh,
                 at: lastPx,
                 decimals: dp,
-                tooltip: "High and low of the Regular session, 9:30 AM to 4:00 PM ET"
+                tooltip: "High and low of the Regular session, \(context.clock.regularHoursText(on: context.clock.tradeDate))"
             )
         ])
 
@@ -1165,7 +1165,7 @@ public enum PeekPositionKinds: Sendable {
 
         let head = context.makeHead(
             eyebrowBold: eyebrowSymbols,
-            eyebrowMuted: "selected in Positions",
+            eyebrowMuted: context.frozenText ?? "selected in Positions",
             answerValue: KeelFormat.signed(totalDayPnL, decimals: 2),
             answerTone: PeekSemanticTone.directional(totalDayPnL),
             answerWord: "day P&L",
