@@ -20,11 +20,14 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
         case entry(TicketTypeEntry)
     }
 
-    public static let minimumMenuWidth: CGFloat = 212
-    private static let verticalPadding: CGFloat = 6
-    private static let headerHeight: CGFloat = 19
-    private static let itemHeight: CGFloat = 23
-    private static let separatorHeight: CGFloat = 9
+    private static let verticalPadding = KeelMetrics.menuPadding
+    private static let headerHeight = KeelMetrics.menuHeaderHeight
+    private static let itemHeight = KeelMetrics.menuItemHeight
+    private static let separatorHeight = KeelMetrics.menuSeparatorHeight
+    /// Where the names of the groups and of the types begin, and what stays free after them.
+    fileprivate static let headerInset: CGFloat = 17
+    fileprivate static let titleInset: CGFloat = 31
+    fileprivate static let trailingInset: CGFloat = 17
 
     public private(set) var groups: [TicketTypeGroup] = []
     public private(set) var rows: [Row] = []
@@ -116,16 +119,9 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
                return false
            }) {
             highlightedRowIndex = explicitIdx
-        } else if let currentIdx = highlightedRowIndex,
-                  built.indices.contains(currentIdx),
-                  case .entry(let existing) = built[currentIdx],
-                  existing.isEnabled {
-            highlightedRowIndex = currentIdx
         } else {
-            highlightedRowIndex = built.firstIndex(where: {
-                if case .entry(let e) = $0 { return e.isSelected && e.isEnabled }
-                return false
-            })
+            // Nothing is highlighted until the pointer or a key does it: the check mark shows the chosen type.
+            highlightedRowIndex = nil
         }
 
         if let accessibilityTitle, !accessibilityTitle.isEmpty {
@@ -140,7 +136,7 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
     public var preferredMenuSize: CGSize {
         let itemFont = KeelTypography.font(.body)
         let headFont = KeelTypography.font(.subheadline, emphasized: true)
-        var maxWidth: CGFloat = Self.minimumMenuWidth
+        var maxWidth: CGFloat = 0
         var totalHeight: CGFloat = Self.verticalPadding * 2
 
         for row in rows {
@@ -149,11 +145,11 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
                 totalHeight += Self.separatorHeight
             case .header(_, let title):
                 totalHeight += Self.headerHeight
-                let w = 14 + KeelTypography.measureSingleLine(title, font: headFont).width + 18
+                let w = Self.headerInset + KeelTypography.measureSingleLine(title, font: headFont).width + Self.trailingInset
                 maxWidth = max(maxWidth, w)
             case .entry(let entry):
                 totalHeight += Self.itemHeight
-                let w = 28 + KeelTypography.measureSingleLine(entry.title, font: itemFont).width + 18
+                let w = Self.titleInset + KeelTypography.measureSingleLine(entry.title, font: itemFont).width + Self.trailingInset
                 maxWidth = max(maxWidth, w)
             }
         }
@@ -165,7 +161,8 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
         menuCardView.frame
     }
 
-    /// Positions the menu card aligned with `anchorRect` (in window coordinates) while keeping all 18 items inside `windowBounds`.
+    /// Lays the menu over the pop-up button at `anchorRect`, so that the chosen type stands on it, and keeps all 18 types inside
+    /// `windowBounds`.
     public func place(anchorRect: CGRect, within windowBounds: CGRect) {
         frame = windowBounds
         let size = preferredMenuSize
@@ -173,17 +170,20 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
 
         let preferredX: CGFloat
         if theme.layoutDirection == .rightToLeft {
-            preferredX = anchorRect.maxX - size.width
+            preferredX = anchorRect.maxX + 8 - size.width
         } else {
-            preferredX = anchorRect.minX
+            preferredX = anchorRect.minX - 8
         }
         let clampedX = min(
             max(margin, preferredX.rounded()),
             max(margin, windowBounds.width - size.width - margin)
         )
 
-        // Align near the pop-up button while clamping bottom edge inside `windowBounds` (`ticket-order-type-menu-dark.png`).
-        let idealY = anchorRect.minY - 56
+        let chosen = zip(rows, rowRects(width: size.width)).first { row, _ in
+            if case .entry(let entry) = row { return entry.isSelected }
+            return false
+        }?.1
+        let idealY = anchorRect.midY - (chosen?.midY ?? size.height / 2)
         let clampedY = min(
             max(KeelMetrics.menuBarHeight + 4, idealY.rounded()),
             max(margin, windowBounds.height - size.height - margin)
@@ -288,9 +288,10 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
 
     // MARK: - Row Geometry & Interaction
 
-    fileprivate func rowRectsInCard() -> [CGRect] {
+    fileprivate func rowRectsInCard() -> [CGRect] { rowRects(width: menuCardView.bounds.width) }
+
+    private func rowRects(width: CGFloat) -> [CGRect] {
         var y = Self.verticalPadding
-        let width = menuCardView.bounds.width
         var rects: [CGRect] = []
         rects.reserveCapacity(rows.count)
         for row in rows {
@@ -334,6 +335,7 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
 
     fileprivate func handleCardHoverExit() {
         hoveredRowIndex = nil
+        highlightedRowIndex = nil
         menuCardView.toolTip = nil
         reasonTooltipView.isHidden = true
         menuCardView.needsDisplay = true
@@ -414,7 +416,12 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
     public func moveHighlight(delta: Int) {
         guard !rows.isEmpty, delta != 0 else { return }
         let stepDir = delta > 0 ? 1 : -1
-        let start = highlightedRowIndex ?? (stepDir > 0 ? -1 : rows.count)
+        // Opened with the mouse, the arrows start from the chosen type.
+        let chosen = rows.firstIndex { row in
+            if case .entry(let entry) = row { return entry.isSelected }
+            return false
+        }
+        let start = highlightedRowIndex ?? chosen ?? (stepDir > 0 ? -1 : rows.count)
         for offset in 1...rows.count {
             let candidate = (start + stepDir * offset + rows.count * 2) % rows.count
             if case .entry(let entry) = rows[candidate], entry.isEnabled {
@@ -529,15 +536,13 @@ private final class OrderTypeMenuCardView: KeelFlippedView {
             let r = rects[idx]
             switch row {
             case .separator:
-                let path = NSBezierPath()
-                path.lineWidth = 1.0
-                path.move(to: CGPoint(x: 12, y: r.midY))
-                path.line(to: CGPoint(x: rect.width - 12, y: r.midY))
-                activeTheme.separator.setStroke()
-                path.stroke()
+                activeTheme.separator.setFill()
+                CGRect(x: isRTL ? 16 : 30, y: r.midY - 0.25, width: max(0, rect.width - 46), height: 0.5).fill()
 
             case .header(_, let title):
-                let hRect = CGRect(x: 14, y: r.minY + 1, width: max(0, rect.width - 28), height: r.height - 1)
+                let hRect = CGRect(
+                    x: OrderTypeMenuView.headerInset, y: r.minY + 2, width: max(0, rect.width - OrderTypeMenuView.headerInset * 2), height: r.height
+                )
                 KeelTypography.drawSingleLine(
                     title,
                     in: hRect,
@@ -549,7 +554,7 @@ private final class OrderTypeMenuCardView: KeelFlippedView {
             case .entry(let entry):
                 let isHighlighted = (owner.highlightedRowIndex == idx && entry.isEnabled)
                 if isHighlighted {
-                    let hiRect = r.insetBy(dx: 5, dy: 0.5)
+                    let hiRect = r.insetBy(dx: KeelMetrics.menuPadding, dy: 0)
                     KeelDrawing.fillRoundedRect(hiRect, radius: KeelMetrics.menuHighlightRadius, color: activeTheme.tint)
                 }
 
@@ -563,13 +568,13 @@ private final class OrderTypeMenuCardView: KeelFlippedView {
                 }
 
                 if entry.isSelected {
-                    let checkX: CGFloat = isRTL ? (rect.width - 23) : 13.5
+                    let checkX: CGFloat = isRTL ? (rect.width - 25) : 15.5
                     let checkRect = CGRect(x: checkX, y: r.midY - 4.5, width: 9.5, height: 9.5)
                     KeelDrawing.drawCheckmark(in: checkRect, lineWidth: 1.65, color: fg)
                 }
 
-                let titleX: CGFloat = isRTL ? 14 : 28
-                let titleW = max(0, rect.width - 42)
+                let titleX = isRTL ? OrderTypeMenuView.trailingInset - 2 : OrderTypeMenuView.titleInset
+                let titleW = max(0, rect.width - OrderTypeMenuView.titleInset - OrderTypeMenuView.trailingInset + 2)
                 let titleRect = CGRect(x: titleX, y: r.minY, width: titleW, height: r.height)
                 KeelTypography.drawSingleLine(
                     entry.title,

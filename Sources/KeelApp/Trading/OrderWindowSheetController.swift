@@ -120,7 +120,7 @@ public final class OrderWindowSheetController: NSViewController {
         typeMenuView.resetTypeSelect()
         typeMenuView.configure(
             groups: ticket.type.groups,
-            highlightedType: highlightedType ?? ticket.draft.menuEntryId,
+            highlightedType: highlightedType,
             accessibilityTitle: store.localizer.string("ticket.ui.orderType")
         )
         typeMenuView.isHidden = false
@@ -312,8 +312,9 @@ public final class OrderWindowSheetController: NSViewController {
                 ticketChart: reviewTicket?.chart,
                 fallbackCornerNote: contract.kind == .option ? localizer.string("ticket.chart.optionNote") : nil,
                 optionQuote: review.optionQuote,
-                optionDisplayTitle: contractLabel(contract),
+                optionDisplayTitle: review.environment.phrases.contractNameWithYear(contract),
                 excludedOrderId: reviewTicket?.modifiedOrder?.id,
+                changedOrder: reviewTicket.flatMap(Self.changedOrder),
                 allowsInteraction: false
             )
             reviewView.configure(review: review, localizer: localizer)
@@ -328,8 +329,9 @@ public final class OrderWindowSheetController: NSViewController {
                 contract: ticket.draft.contract,
                 ticketChart: ticket.chart,
                 optionQuote: ticket.optionQuote,
-                optionDisplayTitle: contractLabel(ticket.draft.contract),
+                optionDisplayTitle: ticket.environment.phrases.contractNameWithYear(ticket.draft.contract),
                 excludedOrderId: ticket.modifiedOrder?.id,
+                changedOrder: Self.changedOrder(ticket),
                 allowsInteraction: true
             )
 
@@ -350,7 +352,7 @@ public final class OrderWindowSheetController: NSViewController {
             if isTypeMenuOpen {
                 typeMenuView.configure(
                     groups: ticket.type.groups,
-                    highlightedType: typeMenuView.highlightedEntry?.id ?? ticket.draft.menuEntryId,
+                    highlightedType: typeMenuView.highlightedEntry?.id,
                     accessibilityTitle: localizer.string("ticket.ui.orderType")
                 )
                 typeMenuView.isHidden = false
@@ -375,7 +377,7 @@ public final class OrderWindowSheetController: NSViewController {
                 goodTillDatePopover.configure(
                     title: ticket.timeInForce.datesTitle,
                     dates: ticket.timeInForce.dates,
-                    footnote: localizer.string("ticket.ui.gtdEndNote")
+                    footnote: ticket.timeInForce.datesNote
                 )
                 goodTillDatePopover.isHidden = false
                 overlayRootView.layoutSubtreeIfNeeded()
@@ -388,8 +390,16 @@ public final class OrderWindowSheetController: NSViewController {
         }
     }
 
-    private func contractLabel(_ contract: Contract) -> String {
-        store.engineText.contractLabel(contract)
+    private static func changedOrder(_ ticket: OrderTicketViewModel) -> OrderLeftChartAndBookView.ChangedOrder? {
+        guard ticket.isModifying else { return nil }
+        let patch = ticket.patch
+        let prices = [
+            patch.limitPrice, patch.stopPrice, patch.triggerPrice, patch.initialStop, patch.limitPriceOffset, patch.offsetValue,
+            patch.priceCap
+        ]
+        return .init(
+            side: ticket.draft.side, isChanged: !patch.isEmpty, movesPrice: patch.trailing != nil || prices.contains { $0 != nil }
+        )
     }
 
     private func syncActiveTicketFromStore() {
@@ -478,12 +488,12 @@ public final class OrderWindowSheetController: NSViewController {
         formView.onAddStop = { [weak self] in
             self?.mutateTicket { $0.addStop() }
         }
-        formView.onOpenTypeMenu = { [weak self] _ in
+        formView.onOpenTypeMenu = { [weak self] _, byKey in
             guard let self else { return }
             if self.isTypeMenuOpen {
                 self.closeOrderTypeMenu()
             } else {
-                self.openOrderTypeMenu()
+                self.openOrderTypeMenu(highlightedType: byKey ? self.activeTicket?.draft.menuEntryId : nil)
             }
         }
         formView.onTypeSelectOrderType = { [weak self] chars, ts in
@@ -659,23 +669,25 @@ public final class OrderWindowSheetController: NSViewController {
             self?.reloadFromStore()
         }
 
+        leftColumnView.onDropChange = { [weak self] in
+            self?.mutateTicket { _ = $0.clear() }
+        }
+
         // Footer buttons & keyboard routing
-        overlayRootView.onClearOrDiscard = { [weak self] in
-            guard let self, let ticket = self.activeTicket else { return }
-            if ticket.isModifying {
-                self.mutateTicket { _ = $0.clear() }
-            } else {
-                Task { @MainActor in
-                    await self.store.clearOrderDraft()
-                    self.activeTicket = self.store.orderTicket()
-                    self.reloadFromStore()
-                }
+        overlayRootView.onClear = { [weak self] in
+            guard let self, self.activeTicket?.isModifying == false else { return }
+            Task { @MainActor in
+                await self.store.clearOrderDraft()
+                self.activeTicket = self.store.orderTicket()
+                self.reloadFromStore()
             }
         }
         overlayRootView.onCloseWindow = { [weak self] in
             guard let self else { return }
+            let isModifying = self.activeTicket?.isModifying == true
             Task { @MainActor in
-                await self.store.closeOrderWindow()
+                // Escape leaves a change on its order; this button throws it away.
+                if isModifying { await self.store.discardOrderChange() } else { await self.store.closeOrderWindow() }
                 self.reloadFromStore()
             }
         }
@@ -757,7 +769,7 @@ public final class OrderWindowSheetController: NSViewController {
         let isCancel = (editor.kind == .cancelIf)
         let condWords = ticket.environment.phrases.condition(spec, isCancel: isCancel)
         return localizer.format(
-            isCancel ? "ticket.condition.cancelIfText" : "ticket.condition.sendOnlyWhen",
+            isCancel ? "ticket.condition.cancelIfPreview" : "ticket.condition.sendOnlyPreview",
             condWords
         )
     }
@@ -777,6 +789,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
     let reviewButton: KeelButton
     let reviewCancelButton: KeelButton
     let confirmButton: KeelButton
+    private let confirmFace: ConfirmFaceView
 
     var theme: KeelTheme {
         didSet {
@@ -786,12 +799,13 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
             reviewButton.theme = theme
             reviewCancelButton.theme = theme
             confirmButton.theme = theme
+            confirmFace.theme = theme
             needsLayout = true
             needsDisplay = true
         }
     }
 
-    var onClearOrDiscard: (() -> Void)?
+    var onClear: (() -> Void)?
     var onCloseWindow: (() -> Void)?
     var onOpenReview: (() -> Void)?
     var onCancelReview: (() -> Void)?
@@ -811,6 +825,8 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
     private var changeTone: TradingTone = .neutral
     private var bidTimesAskLabel: String = ""
     private var bidAskValueText: String = ""
+    private var lastHelp: String = ""
+    private var sizesHelp: String = ""
     private var headerMarks: [TicketMark] = []
     private var modeTagText: String = ""
     private var isLiveAccount: Bool = false
@@ -826,7 +842,6 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
     private var footerSentenceIsError: Bool = false
     private var reviewLeadingHintText: String = ""
     private var reviewStatusText: String = ""
-    private var showsConfirmArmingBar: Bool = false
 
     init(
         cardSize: CGSize,
@@ -844,11 +859,13 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         self.reviewView = reviewView
         self.theme = theme
 
-        self.clearButton = KeelButton(title: "", role: .standard, size: .largeCapsule, theme: theme)
-        self.closeButton = KeelButton(title: "", role: .standard, size: .largeCapsule, theme: theme)
-        self.reviewButton = KeelButton(title: "", role: .primary, size: .largeCapsule, theme: theme)
+        self.clearButton = KeelButton(title: "", role: .standard, size: .medium, theme: theme)
+        self.closeButton = KeelButton(title: "", role: .standard, size: .medium, theme: theme)
+        self.reviewButton = KeelButton(title: "", role: .primary, size: .medium, theme: theme)
         self.reviewCancelButton = KeelButton(title: "", role: .standard, size: .largeCapsule, theme: theme)
         self.confirmButton = KeelButton(title: "", role: .primary, size: .largeCapsule, theme: theme)
+
+        self.confirmFace = ConfirmFaceView(theme: theme)
 
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
@@ -863,6 +880,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         addSubview(reviewButton)
         addSubview(reviewCancelButton)
         addSubview(confirmButton)
+        addSubview(confirmFace)
 
         // Unclipped floating glass menus & popovers sit above every sheet control
         typeMenuView.isHidden = true
@@ -877,7 +895,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         reviewView.takesKeyboardAsPage { [weak self] in self }
         typeMenuView.takesKeyboard(first: { [weak typeMenuView] in typeMenuView })
 
-        clearButton.onAction = { [weak self] in self?.onClearOrDiscard?() }
+        clearButton.onAction = { [weak self] in self?.onClear?() }
         closeButton.onAction = { [weak self] in self?.onCloseWindow?() }
         reviewButton.onAction = { [weak self] in self?.onOpenReview?() }
         reviewCancelButton.onAction = { [weak self] in self?.onCancelReview?() }
@@ -935,6 +953,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
 
         bidTimesAskLabel = localizer.string("ticket.ui.bidTimesAsk")
         bidAskValueText = head.bidAskText
+        tellQuoteHelp(ticket.environment.quote, localizer: localizer)
         headerMarks = head.marks
         modeTagText = head.modeTag
         isLiveAccount = head.isLive
@@ -948,7 +967,8 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         impactChanges = foot.changes
         impactEmptyText = foot.emptyText
 
-        if let blocking = foot.reviewDisabledReason, !blocking.isEmpty {
+        // That nothing was changed yet stands above already; the order as it works is said here.
+        if let blocking = foot.reviewDisabledReason, !blocking.isEmpty, blocking != foot.emptyText {
             footerSentenceText = blocking
             footerSentenceIsError = true
         } else {
@@ -956,27 +976,36 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
             footerSentenceIsError = false
         }
 
-        clearButton.isHidden = false
-        clearButton.title = foot.clearTitle
-        clearButton.isEnabled = foot.isClearEnabled
+        clearButton.isHidden = foot.clearTitle == nil
+        clearButton.title = foot.clearTitle ?? ""
+        clearButton.customToolTip = localizer.string("ticket.tip.clear")
 
         closeButton.isHidden = false
         closeButton.title = foot.closeTitle
-        closeButton.isEnabled = true
+        closeButton.customToolTip = localizer.string(ticket.isModifying ? "ticket.tip.discardChange" : "ticket.tip.close")
 
         reviewButton.isHidden = false
         reviewButton.title = foot.reviewTitle
         reviewButton.isEnabled = (foot.reviewDisabledReason == nil)
         reviewButton.disabledReason = foot.reviewDisabledReason
+        reviewButton.customToolTip = localizer.string(ticket.isModifying ? "ticket.tip.reviewChange" : "ticket.tip.review")
 
         reviewCancelButton.isHidden = true
         confirmButton.isHidden = true
-        showsConfirmArmingBar = false
+        confirmFace.isHidden = true
         speakHead(and: footerSentenceText)
         // Last, when the fields and the buttons of the form are back: the one with the keyboard before the review gets it again.
         reviewView.isHidden = true
 
         needsLayout = true  // which also draws what changed
+    }
+
+    private func tellQuoteHelp(_ quote: Quote?, localizer: Localizer) {
+        lastHelp = localizer.string("ticket.tip.last")
+        sizesHelp = quote.flatMap { quote in
+            guard let bid = quote.bidSize, let ask = quote.askSize else { return nil }
+            return localizer.format("ticket.tip.sizes", KeelFormat.quantity(bid), KeelFormat.quantity(ask))
+        } ?? ""
     }
 
     func configureForReview(review: OrderReviewViewModel, store: KeelStore, localizer: Localizer) {
@@ -1017,6 +1046,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
 
         bidTimesAskLabel = localizer.string("ticket.ui.bidTimesAsk")
         bidAskValueText = "\(quote?.bid.map(phrases.price) ?? KeelFormat.emDash) \u{00D7} \(quote?.ask.map(phrases.price) ?? KeelFormat.emDash)"
+        tellQuoteHelp(quote, localizer: localizer)
         headerMarks = review.ticket?.header.marks ?? []
         modeTagText = review.modeTag
         isLiveAccount = review.isLive
@@ -1049,16 +1079,22 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         reviewCancelButton.isHidden = false
         reviewCancelButton.title = rFoot.cancelTitle
         reviewCancelButton.isEnabled = rFoot.isCancelEnabled
+        reviewCancelButton.customToolTip = localizer.string("ticket.tip.reviewCancel")
 
         confirmButton.isHidden = false
         confirmButton.title = rFoot.confirmTitle
-        confirmButton.role = rFoot.isLive ? .destructive : .primary
+        confirmButton.role = rFoot.isLive ? .standard : .primary
         confirmButton.isEnabled = rFoot.isConfirmEnabled
         confirmButton.customToolTip = rFoot.confirmHelp
         confirmButton.disabledReason = rFoot.statusText.isEmpty ? nil : rFoot.statusText
 
-        showsConfirmArmingBar = (review.arming.elapsedSeconds < ReviewArmingState.requiredArmingDelaySeconds)
-            && review.arming.previewPhase != .refused
+        confirmFace.isHidden = false
+        confirmFace.show(
+            liveTitle: rFoot.isLive ? rFoot.confirmTitle : nil,
+            isEnabled: rFoot.isConfirmEnabled,
+            armedShare: review.arming.previewPhase == .refused
+                ? 1 : review.arming.elapsedSeconds / ReviewArmingState.requiredArmingDelaySeconds
+        )
         speak(review)
 
         needsLayout = true  // which also draws what changed
@@ -1117,11 +1153,11 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
             head: head, foot: foot,
             headContent: [
                 headerTitle, headerTitleTone, headerSubtitle, lastPriceText, changeOrSpotText, changeTone, bidTimesAskLabel, bidAskValueText,
-                headerMarks, modeTagText, isLiveAccount, accountText,
+                headerMarks, modeTagText, isLiveAccount, accountText, sizesHelp,
             ],
             footContent: [
                 isReviewMode, showsImpactRow, impactTitle, impactCells, impactChanges, impactEmptyText, footerSentenceText,
-                footerSentenceIsError, reviewLeadingHintText, reviewStatusText, showsConfirmArmingBar,
+                footerSentenceIsError, reviewLeadingHintText, reviewStatusText,
             ] + [closeButton, reviewButton, reviewCancelButton, confirmButton].map { NSStringFromRect($0.frame) as AnyHashable }
         )
         let last = strips
@@ -1158,33 +1194,27 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         }
 
         let actionsCenterY = card.maxY - 28
-        let btnH = KeelControlSize.largeCapsule.height
-
+        func place(_ button: KeelButton, width: CGFloat, fromLeading leading: CGFloat) {
+            let height = button.controlSize.height
+            button.frame = CGRect(
+                x: isRTL ? card.maxX - leading - width : card.minX + leading, y: actionsCenterY - height * 0.5, width: width, height: height
+            )
+        }
         if !isReviewMode {
-            let clearW = max(68, clearButton.intrinsicContentSize.width)
-            let closeW = max(68, closeButton.intrinsicContentSize.width)
-            let revW = max(104, reviewButton.intrinsicContentSize.width)
-
-            if isRTL {
-                clearButton.frame = CGRect(x: card.maxX - 20 - clearW, y: actionsCenterY - btnH * 0.5, width: clearW, height: btnH)
-                closeButton.frame = CGRect(x: clearButton.frame.minX - 8 - closeW, y: actionsCenterY - btnH * 0.5, width: closeW, height: btnH)
-                reviewButton.frame = CGRect(x: card.minX + 20, y: actionsCenterY - btnH * 0.5, width: revW, height: btnH)
-            } else {
-                clearButton.frame = CGRect(x: card.minX + 20, y: actionsCenterY - btnH * 0.5, width: clearW, height: btnH)
-                closeButton.frame = CGRect(x: clearButton.frame.maxX + 8, y: actionsCenterY - btnH * 0.5, width: closeW, height: btnH)
-                reviewButton.frame = CGRect(x: card.maxX - 20 - revW, y: actionsCenterY - btnH * 0.5, width: revW, height: btnH)
+            var leading: CGFloat = 20
+            for button in [clearButton, closeButton] where !button.isHidden {
+                let width = button.intrinsicContentSize.width
+                place(button, width: width, fromLeading: leading)
+                leading += width + 8
             }
+            let width = max(104, reviewButton.intrinsicContentSize.width)
+            place(reviewButton, width: width, fromLeading: card.width - 20 - width)
         } else {
-            let confirmW = max(98, confirmButton.intrinsicContentSize.width)
-            let cancelW = max(84, reviewCancelButton.intrinsicContentSize.width)
-
-            if isRTL {
-                confirmButton.frame = CGRect(x: card.minX + 20, y: actionsCenterY - btnH * 0.5, width: confirmW, height: btnH)
-                reviewCancelButton.frame = CGRect(x: confirmButton.frame.maxX + 8, y: actionsCenterY - btnH * 0.5, width: cancelW, height: btnH)
-            } else {
-                confirmButton.frame = CGRect(x: card.maxX - 20 - confirmW, y: actionsCenterY - btnH * 0.5, width: confirmW, height: btnH)
-                reviewCancelButton.frame = CGRect(x: confirmButton.frame.minX - 8 - cancelW, y: actionsCenterY - btnH * 0.5, width: cancelW, height: btnH)
-            }
+            let confirmW = max(96, confirmButton.intrinsicContentSize.width)
+            let cancelW = reviewCancelButton.intrinsicContentSize.width
+            place(confirmButton, width: confirmW, fromLeading: card.width - 20 - confirmW)
+            place(reviewCancelButton, width: cancelW, fromLeading: card.width - 28 - confirmW - cancelW)
+            confirmFace.frame = confirmButton.frame
         }
         drawsWhatChanged(
             head: CGRect(x: card.minX, y: card.minY, width: card.width, height: headerH),
@@ -1234,13 +1264,9 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         let isRTL = (theme.layoutDirection == .rightToLeft)
         let padX: CGFloat = 20
 
-        // Bottom hairline
-        let sep = NSBezierPath()
-        sep.lineWidth = 1.0
-        sep.move(to: CGPoint(x: rect.minX, y: rect.maxY))
-        sep.line(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        theme.separator.setStroke()
-        sep.stroke()
+        theme.separator.setFill()
+        CGRect(x: rect.minX, y: rect.maxY - 0.5, width: rect.width, height: 0.5).fill()
+        headTips = []
 
         // Trailing `PAPER` / `LIVE` tag + `Account DU0000000`
         let acctFont = KeelTypography.font(.body, emphasized: false, tabularDigits: true)
@@ -1269,7 +1295,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
                 in: CGRect(x: acctX, y: rect.minY, width: acctW + 2, height: rect.height),
                 font: acctFont,
                 color: theme.muted,
-                alignment: .right
+                alignment: .left
             )
             KeelTagView.draw(
                 model: modeModel,
@@ -1309,16 +1335,13 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
                 color: theme.muted,
                 alignment: .left
             )
-            cursorX += subW + 12
+            headTips.append((CGRect(x: cursorX, y: rect.midY - 10, width: subW, height: 20), headerSubtitle))
+            cursorX += subW + 10
         }
 
-        // Vertical hairline before quote cluster
-        let div = NSBezierPath()
-        div.lineWidth = 1.0
-        div.move(to: CGPoint(x: cursorX, y: rect.minY + 18))
-        div.line(to: CGPoint(x: cursorX, y: rect.maxY - 18))
-        theme.separator.setStroke()
-        div.stroke()
+        // The quotes stand behind a line.
+        theme.separator.setFill()
+        CGRect(x: cursorX, y: rect.midY - 10, width: 0.5, height: 20).fill()
         cursorX += 12
 
         let lastFont = KeelTypography.systemFont(ofSize: 15, weight: .semibold, tabularDigits: true)
@@ -1330,6 +1353,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
             color: theme.text,
             alignment: .left
         )
+        headTips.append((CGRect(x: cursorX, y: rect.midY - 10, width: lastW, height: 20), lastHelp))
         cursorX += lastW + 8
 
         if !changeOrSpotText.isEmpty && cursorX < maxLeadX - 40 {
@@ -1348,14 +1372,14 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
                 color: chgColor,
                 alignment: .left
             )
-            cursorX += chgW + 10
+            cursorX += chgW + 8
         }
 
         let baLabelFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
         let baValFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
         let baLblW = KeelTypography.measureSingleLine(bidTimesAskLabel, font: baLabelFont).width
         let baValW = KeelTypography.measureSingleLine(bidAskValueText, font: baValFont).width
-        if cursorX + baLblW + 6 + baValW <= maxLeadX {
+        if cursorX + baLblW + 8 + baValW <= maxLeadX {
             KeelTypography.drawSingleLine(
                 bidTimesAskLabel,
                 in: CGRect(x: cursorX, y: rect.minY, width: baLblW + 2, height: rect.height),
@@ -1363,7 +1387,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
                 color: theme.muted,
                 alignment: .left
             )
-            cursorX += baLblW + 7
+            cursorX += baLblW + 8
             KeelTypography.drawSingleLine(
                 bidAskValueText,
                 in: CGRect(x: cursorX, y: rect.minY, width: baValW + 2, height: rect.height),
@@ -1371,6 +1395,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
                 color: theme.text,
                 alignment: .left
             )
+            headTips.append((CGRect(x: cursorX, y: rect.midY - 10, width: baValW, height: 20), sizesHelp))
             cursorX += baValW + 8
         }
 
@@ -1383,8 +1408,29 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
                 in: CGRect(x: cursorX, y: rect.midY - ms.height * 0.5, width: ms.width, height: ms.height),
                 theme: theme
             )
+            headTips.append((CGRect(x: cursorX, y: rect.midY - 10, width: ms.width, height: 20), mark.help))
             cursorX += ms.width + 6
         }
+        tellHeadTips()
+    }
+
+    /// What the texts of the head say under the pointer, where they were drawn last.
+    private var headTips: [(rect: CGRect, text: String)] = []
+    private var shownHeadTips: [String] = []
+
+    private func tellHeadTips() {
+        headTips.removeAll { $0.text.isEmpty }
+        let now = headTips.map { "\(NSStringFromRect($0.rect)) \($0.text)" }
+        guard now != shownHeadTips else { return }
+        shownHeadTips = now
+        removeAllToolTips()
+        for tip in headTips { addToolTip(tip.rect, owner: self, userData: nil) }
+    }
+
+    @objc func view(
+        _ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?
+    ) -> String {
+        headTips.first { $0.rect.contains(point) }?.text ?? ""
     }
 
     private func drawFooter(in rect: CGRect) {
@@ -1392,21 +1438,17 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         let padX: CGFloat = 20
 
         // Top hairline separating body (`512 pt`) from footer (`112 pt`)
-        let topSep = NSBezierPath()
-        topSep.lineWidth = 1.0
-        topSep.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        topSep.line(to: CGPoint(x: rect.maxX, y: rect.minY))
-        theme.separator.setStroke()
-        topSep.stroke()
+        theme.separator.setFill()
+        CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: 0.5).fill()
 
         // 1. Upper `56 pt`: `"If it fills"` / `"Change"` impact strip
         if showsImpactRow {
-            let impY = rect.minY + 10
+            let impY = rect.minY + 11
             let capW = Self.impactTitleWidth
             let capX = isRTL ? (rect.maxX - padX - capW) : (rect.minX + padX)
             KeelTypography.drawSingleLine(
                 impactTitle,
-                in: CGRect(x: capX, y: impY, width: capW, height: 15),
+                in: CGRect(x: capX, y: impactCells.isEmpty ? impY + 11 : impY, width: capW, height: 15),
                 font: KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false),
                 color: theme.muted,
                 alignment: isRTL ? .right : .left
@@ -1421,19 +1463,15 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
                     let column = columns[idx]
                     let colW = column.width
                     let cx = cellsStartX + (isRTL ? cellsTotalW - column.x - colW : column.x)
-                    let div = NSBezierPath()
-                    div.lineWidth = 1.0
-                    div.move(to: CGPoint(x: cx, y: impY))
-                    div.line(to: CGPoint(x: cx, y: impY + 44 + impactLayout.extraHeight))
-                    theme.separator.setStroke()
-                    div.stroke()
+                    theme.separator.setFill()
+                    CGRect(x: isRTL ? cx + colW : cx, y: impY, width: 0.5, height: 45 + impactLayout.extraHeight).fill()
 
-                    let inner = CGRect(x: cx + 9, y: impY, width: max(0, colW - 14), height: 44)
+                    let inner = CGRect(x: cx + 9, y: impY, width: max(0, colW - 18), height: 45)
                     let valColor: NSColor
                     switch cell.tone {
                     case .up: valColor = theme.rise
                     case .down: valColor = theme.fall
-                    case .neutral: valColor = theme.text
+                    case .neutral: valColor = cell.isLater ? theme.muted : theme.text
                     }
                     let align: NSTextAlignment = isRTL ? .right : .left
                     func draw(_ line: String, y: CGFloat, height: CGFloat, font: NSFont, color: NSColor) {
@@ -1450,28 +1488,12 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
                         draw(line, y: valueY + 17 + CGFloat(row) * ImpactLayout.lineHeight, height: 13, font: small, color: theme.muted)
                     }
                 }
-            } else if !impactChanges.isEmpty {
-                let colW = floor(cellsTotalW / CGFloat(impactChanges.count))
-                let lblFont = KeelTypography.font(.subheadline)
-                let valFont = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: true)
-                for (idx, row) in impactChanges.enumerated() {
-                    let cx = cellsStartX + CGFloat(idx) * colW
-                    let div = NSBezierPath()
-                    div.lineWidth = 1.0
-                    div.move(to: CGPoint(x: cx, y: impY))
-                    div.line(to: CGPoint(x: cx, y: impY + 40))
-                    theme.separator.setStroke()
-                    div.stroke()
-
-                    let inner = CGRect(x: cx + 9, y: impY, width: max(0, colW - 14), height: 40)
-                    KeelTypography.drawSingleLine(row.label, in: CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: 14), font: lblFont, color: theme.muted, alignment: .left)
-                    KeelTypography.drawSingleLine("\(row.before) \u{2192} \(row.after)", in: CGRect(x: inner.minX, y: inner.minY + 15, width: inner.width, height: 18), font: valFont, color: theme.text, alignment: .left)
-                }
-            } else if !impactEmptyText.isEmpty {
+            } else {
+                let changes = impactChanges.map { "\($0.label) \($0.before) \u{2192} \($0.after)" }.joined(separator: " \u{00B7} ")
                 KeelTypography.drawSingleLine(
-                    impactEmptyText,
-                    in: CGRect(x: cellsStartX + 9, y: impY + 4, width: cellsTotalW - 12, height: 18),
-                    font: KeelTypography.font(.callout),
+                    changes.isEmpty ? impactEmptyText : changes,
+                    in: CGRect(x: cellsStartX, y: impY + 11, width: cellsTotalW, height: 16),
+                    font: KeelTypography.systemFont(ofSize: 12, tabularDigits: true),
                     color: theme.muted,
                     alignment: isRTL ? .right : .left
                 )
@@ -1482,8 +1504,8 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         let actionsY = rect.maxY - 56
         if !isReviewMode {
             guard !footerSentenceText.isEmpty else { return }
-            let leftEdge = isRTL ? (reviewButton.frame.maxX + 12) : (closeButton.frame.maxX + 12)
-            let rightEdge = isRTL ? (closeButton.frame.minX - 12) : (reviewButton.frame.minX - 12)
+            let leftEdge = isRTL ? (reviewButton.frame.maxX + 16) : (closeButton.frame.maxX + 16)
+            let rightEdge = isRTL ? (closeButton.frame.minX - 16) : (reviewButton.frame.minX - 16)
             let sentW = max(0, rightEdge - leftEdge)
             guard sentW > 20 else { return }
 
@@ -1513,49 +1535,97 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
                 attributes: attrs
             )
         } else {
-            if !reviewLeadingHintText.isEmpty {
-                let hintX = isRTL ? (reviewCancelButton.frame.maxX + 12) : (rect.minX + padX)
-                let hintW = max(0, (isRTL ? (rect.maxX - padX - hintX) : (reviewCancelButton.frame.minX - 12 - hintX)))
-                KeelTypography.drawSingleLine(
-                    reviewLeadingHintText,
-                    in: CGRect(x: hintX, y: actionsY, width: hintW, height: 56),
-                    font: KeelTypography.font(.subheadline),
-                    color: theme.muted,
-                    alignment: isRTL ? .right : .left
-                )
-            }
-
-            if !reviewStatusText.isEmpty {
-                let statusMaxX = isRTL ? (rect.maxX - padX) : (reviewCancelButton.frame.minX - 12)
-                let statusMinX = isRTL ? (reviewCancelButton.frame.maxX + 12) : (rect.minX + padX + 200)
-                if statusMaxX > statusMinX {
-                    KeelTypography.drawSingleLine(
-                        reviewStatusText,
-                        in: CGRect(x: statusMinX, y: actionsY, width: statusMaxX - statusMinX, height: 56),
-                        font: KeelTypography.font(.callout),
-                        color: theme.muted,
-                        alignment: isRTL ? .left : .right
-                    )
-                }
-            }
-
-            if showsConfirmArmingBar {
-                let barRect = CGRect(
-                    x: confirmButton.frame.minX + 14,
-                    y: confirmButton.frame.maxY - 5,
-                    width: max(8, confirmButton.frame.width - 28),
-                    height: 2
-                )
-                KeelDrawing.fillRoundedRect(barRect, radius: 1, color: theme.accent.withAlphaComponent(0.75))
-            }
+            let lead = reviewStatusText.isEmpty ? reviewLeadingHintText : reviewStatusText
+            guard !lead.isEmpty else { return }
+            let leadX = isRTL ? (reviewCancelButton.frame.maxX + 16) : (rect.minX + padX + 8)
+            let leadW = max(0, (isRTL ? rect.maxX - padX - 8 : reviewCancelButton.frame.minX - 16) - leadX)
+            KeelTypography.drawSingleLine(
+                lead,
+                in: CGRect(x: leadX, y: actionsY, width: leadW, height: 56),
+                font: KeelTypography.font(.callout),
+                color: theme.muted,
+                alignment: isRTL ? .right : .left
+            )
         }
+    }
+}
+
+// MARK: - Face of Confirm
+
+/// What lies on Confirm and takes no click: the line that grows while the review arms, and the amber face on a live account.
+@MainActor
+private final class ConfirmFaceView: KeelFlippedView, KeelThemeable {
+    var theme: KeelTheme { didSet { needsDisplay = true } }
+    private var liveTitle: String?
+    private var isEnabled = false
+    /// 0 when the review opens, 1 when Confirm may be pressed.
+    private var armedShare: CGFloat = 1 { didSet { needsDisplay = true } }
+    private var isGrowing = false
+    private let growing = EvenChange()
+
+    init(theme: KeelTheme) {
+        self.theme = theme
+        super.init(frame: .zero)
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func show(liveTitle: String?, isEnabled: Bool, armedShare share: Double) {
+        if liveTitle != self.liveTitle || isEnabled != self.isEnabled {
+            (self.liveTitle, self.isEnabled) = (liveTitle, isEnabled)
+            needsDisplay = true
+        }
+        let share = min(1, max(0, CGFloat(share)))
+        guard share < 1 else {
+            isGrowing = false
+            growing.stop()
+            if armedShare != 1 || needsDisplay { armedShare = 1 }
+            return
+        }
+        // The line grows by itself; with Reduce Motion it stands there whole until Confirm is armed.
+        // A line that is far ahead belongs to a review that was closed before.
+        guard !isGrowing || share < armedShare - 0.2 else { return }
+        isGrowing = true
+        guard window?.isVisible == true, !theme.reduceMotion else { return needsDisplay = true }
+        growing.run(for: ReviewArmingState.requiredArmingDelaySeconds * Double(1 - share)) { [weak self] part in
+            self?.armedShare = share + (1 - share) * part
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        var ink = isEnabled ? theme.onTint : theme.faint
+        if let liveTitle {
+            let radius = bounds.height / 2
+            NSGraphicsContext.saveGraphicsState()
+            if !isEnabled { NSGraphicsContext.current?.cgContext.setAlpha(0.6) }
+            KeelDrawing.fillRoundedRect(bounds, radius: radius, color: theme.warningSoft)
+            KeelDrawing.strokeRoundedRect(bounds, radius: radius, lineWidth: 1, color: theme.warningFill)
+            KeelTypography.drawSingleLine(
+                liveTitle, in: bounds, font: KeelTypography.font(.body), color: theme.warning, alignment: .center
+            )
+            NSGraphicsContext.restoreGraphicsState()
+            ink = theme.warning
+        }
+        guard isGrowing else { return }
+        let width = max(0, bounds.width - 28)
+        let grown = width * armedShare
+        let x = theme.layoutDirection == .rightToLeft ? bounds.maxX - 14 - grown : bounds.minX + 14
+        KeelDrawing.fillRoundedRect(
+            CGRect(x: x, y: bounds.maxY - 6, width: grown, height: 2), radius: 1, color: ink.withAlphaComponent(0.7)
+        )
     }
 }
 
 // MARK: - Columns of the Footer
 
-/// The columns of `If it fills`: as wide as their texts need when they all fit, else the long ones share what is left and
-/// continue on a second line. No text is cut that has room somewhere in the row.
+/// The columns of `If it fills`: as wide as their texts need, with an equal part of what is left over; when they do not all fit,
+/// the long ones share the room and continue on a second line. No text is cut that has room somewhere in the row.
 @MainActor
 struct ImpactLayout {
     struct Column {
@@ -1568,7 +1638,7 @@ struct ImpactLayout {
     static let lineHeight: CGFloat = 13
     static var smallFont: NSFont { KeelTypography.font(.subheadline, emphasized: false, tabularDigits: true) }
     static var valueFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true) }
-    private static let padding: CGFloat = 16
+    private static let padding: CGFloat = 18
 
     private(set) var columns: [Column] = []
     private(set) var extraTitleHeight: CGFloat = 0
@@ -1583,11 +1653,10 @@ struct ImpactLayout {
                 KeelTypography.measureSingleLine(cell.detail, font: Self.smallFont).width
             ).rounded(.up) + Self.padding
         }
-        let equal = floor(width / CGFloat(cells.count))
-        let widths = needed.allSatisfy { $0 <= equal } ? needed.map { _ in equal } : Self.shared(width, among: needed)
+        let widths = Self.shared(width, among: needed)
         var x: CGFloat = 0
         for (cell, columnWidth) in zip(cells, widths) {
-            let inner = columnWidth - 14
+            let inner = columnWidth - Self.padding
             columns.append(Column(
                 x: x,
                 width: columnWidth,
@@ -1602,6 +1671,8 @@ struct ImpactLayout {
 
     /// Short columns get what they need, the others an equal part of the rest.
     private static func shared(_ width: CGFloat, among needed: [CGFloat]) -> [CGFloat] {
+        let left = width - needed.reduce(0, +)
+        guard left < 0 else { return needed.map { floor($0 + left / CGFloat(needed.count)) } }
         var result = needed
         var rest = width
         var open = Array(needed.indices)
@@ -1615,8 +1686,7 @@ struct ImpactLayout {
             for index in fitting { rest -= needed[index] }
             open.removeAll { fitting.contains($0) }
         }
-        // Everything fits: what is left goes to all of them.
-        return result.map { floor($0 + rest / CGFloat(result.count)) }
+        return result
     }
 }
 

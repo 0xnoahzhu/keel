@@ -8,7 +8,7 @@ import KeelUI
 /// 2. `OrderGoodTillDatePopover`: picks one of the next 10 trading days for a `GTD` order.
 @MainActor
 public final class OrderConditionsPopover: KeelFlippedView, KeelThemeable {
-    public static let preferredWidth: CGFloat = 292
+    public static let preferredWidth: CGFloat = 300
 
     public let popoverView: KeelPopoverView
 
@@ -89,10 +89,10 @@ public final class OrderConditionsPopover: KeelFlippedView, KeelThemeable {
     public func place(at anchorRect: CGRect, within windowBounds: CGRect) {
         frame = windowBounds
         _ = popoverView.place(
-            at: anchorRect,
+            at: anchorRect.besideTopOfPopover,
             bodySize: preferredBodySize,
-            preferredSide: .bottom,
-            alignment: .end,
+            preferredSide: .left,
+            alignment: .start,
             bounds: windowBounds.insetBy(dx: 8, dy: 8)
         )
     }
@@ -144,9 +144,9 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
         self.localizer = localizer
         self.theme = theme
         self.kindSegmented = KeelSegmentedControl(segments: [], size: .small, theme: theme)
-        self.symbolField = KeelTextField(size: .small, alignment: .left, theme: theme)
+        self.symbolField = KeelTextField(size: .medium, alignment: .left, theme: theme)
         self.operatorSegmented = KeelSegmentedControl(segments: [], size: .small, theme: theme)
-        self.priceField = KeelTextField(size: .small, alignment: .right, theme: theme)
+        self.priceField = KeelTextField(size: .medium, alignment: .right, theme: theme)
         self.cancelButton = KeelButton(
             title: localizer.string("settings.cancel"),
             role: .standard,
@@ -213,14 +213,17 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
-    var preferredHeight: CGFloat {
-        var h: CGFloat = 22 + 8 + 24 + 8 + 24 + 6 + 16
-        if !previewText.isEmpty {
-            h += 22
-        }
-        h += 10 + 24
-        return h
+    /// The rows stand 8 apart. The last-price line stays free while there is nothing to say, so that no row moves while the user types.
+    private var rows: (symbol: CGFloat, price: CGFloat, note: CGFloat, preview: CGFloat, buttons: CGFloat) {
+        let symbol = KeelControlSize.small.height + 8
+        let price = symbol + 24 + 8
+        let note = price + 24 + 8
+        let preview = note + 14 + 8
+        // The empty line for the sentence keeps its gap.
+        return (symbol, price, note, preview, preview + (previewText.isEmpty ? 8 : 16 + 8))
     }
+
+    var preferredHeight: CGFloat { rows.buttons + KeelControlSize.small.height }
 
     func configure(
         section: TicketConditionEditorSection,
@@ -266,8 +269,8 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
 
         cancelButton.title = localizer.string("settings.cancel")
         doneButton.title = localizer.string("ticket.ui.done")
-        doneButton.isEnabled = section.canCommit
-        doneButton.disabledReason = section.note.isRefusal ? section.note.text : nil
+        doneButton.isEnabled = section.commitReason == nil
+        doneButton.disabledReason = section.commitReason
 
         needsLayout = true
         needsDisplay = true
@@ -278,33 +281,23 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
         let w = bounds.width
         let isRTL = (theme.layoutDirection == .rightToLeft)
 
-        kindSegmented.frame = CGRect(x: 0, y: 0, width: w, height: 22)
+        let rows = rows
+        let controlH = KeelControlSize.small.height
+        kindSegmented.frame = CGRect(x: 0, y: 0, width: w, height: controlH)
 
-        let symW: CGFloat = 84
-        let symX: CGFloat = isRTL ? 0 : max(0, w - symW)
-        symbolField.frame = CGRect(x: symX, y: 30, width: symW, height: 22)
+        let fieldW: CGFloat = 72
+        let fieldX: CGFloat = isRTL ? 0 : max(0, w - fieldW)
+        symbolField.frame = CGRect(x: fieldX, y: rows.symbol, width: fieldW, height: 24)
+        priceField.frame = CGRect(x: fieldX, y: rows.price, width: fieldW, height: 24)
+        let opW = operatorSegmented.intrinsicContentSize.width
+        operatorSegmented.frame = CGRect(
+            x: isRTL ? fieldW + 6 : max(0, w - fieldW - 6 - opW), y: rows.price + ((24 - controlH) / 2).rounded(), width: opW, height: controlH
+        )
 
-        let pxW: CGFloat = 78
-        let opSize = operatorSegmented.intrinsicContentSize
-        let opW = min(124, max(96, opSize.width))
-        if isRTL {
-            priceField.frame = CGRect(x: 0, y: 62, width: pxW, height: 22)
-            operatorSegmented.frame = CGRect(x: pxW + 6, y: 62, width: opW, height: 22)
-        } else {
-            priceField.frame = CGRect(x: max(0, w - pxW), y: 62, width: pxW, height: 22)
-            operatorSegmented.frame = CGRect(x: max(0, w - pxW - 6 - opW), y: 62, width: opW, height: 22)
-        }
-
-        let btnY = bounds.height - 22
-        let doneW = max(56, doneButton.intrinsicContentSize.width)
-        let cancelW = max(58, cancelButton.intrinsicContentSize.width)
-        if isRTL {
-            doneButton.frame = CGRect(x: 0, y: btnY, width: doneW, height: 22)
-            cancelButton.frame = CGRect(x: doneW + 6, y: btnY, width: cancelW, height: 22)
-        } else {
-            doneButton.frame = CGRect(x: max(0, w - doneW), y: btnY, width: doneW, height: 22)
-            cancelButton.frame = CGRect(x: max(0, w - doneW - 6 - cancelW), y: btnY, width: cancelW, height: 22)
-        }
+        let doneW = doneButton.intrinsicContentSize.width
+        let cancelW = cancelButton.intrinsicContentSize.width
+        doneButton.frame = CGRect(x: isRTL ? 0 : max(0, w - doneW), y: rows.buttons, width: doneW, height: controlH)
+        cancelButton.frame = CGRect(x: isRTL ? doneW + 6 : max(0, w - doneW - 6 - cancelW), y: rows.buttons, width: cancelW, height: controlH)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -312,11 +305,12 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
         let isRTL = (theme.layoutDirection == .rightToLeft)
         let align: NSTextAlignment = isRTL ? .right : .left
         let labelFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
+        let rows = rows
 
         // "Symbol" row label
         let symLabelRect: CGRect = isRTL
-            ? CGRect(x: 90, y: 30, width: max(0, w - 90), height: 22)
-            : CGRect(x: 0, y: 30, width: max(0, symbolField.frame.minX - 8), height: 22)
+            ? CGRect(x: symbolField.frame.maxX + 8, y: rows.symbol, width: max(0, w - symbolField.frame.maxX - 8), height: 24)
+            : CGRect(x: 0, y: rows.symbol, width: max(0, symbolField.frame.minX - 8), height: 24)
         KeelTypography.drawSingleLine(
             localizer.string("settings.strip.field"),
             in: symLabelRect,
@@ -327,8 +321,8 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
 
         // "Price is" row label
         let priceLabelRect: CGRect = isRTL
-            ? CGRect(x: operatorSegmented.frame.maxX + 8, y: 62, width: max(0, w - operatorSegmented.frame.maxX - 8), height: 22)
-            : CGRect(x: 0, y: 62, width: max(0, operatorSegmented.frame.minX - 8), height: 22)
+            ? CGRect(x: operatorSegmented.frame.maxX + 8, y: rows.price, width: max(0, w - operatorSegmented.frame.maxX - 8), height: 24)
+            : CGRect(x: 0, y: rows.price, width: max(0, operatorSegmented.frame.minX - 8), height: 24)
         KeelTypography.drawSingleLine(
             localizer.string("ticket.ui.priceIs"),
             in: priceLabelRect,
@@ -342,7 +336,7 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
             let noteColor = note.isRefusal ? theme.danger : theme.glassSecondaryInk
             KeelTypography.drawSingleLine(
                 note.text,
-                in: CGRect(x: 0, y: 90, width: w, height: 15),
+                in: CGRect(x: 0, y: rows.note, width: w, height: 14),
                 font: KeelTypography.font(.subheadline),
                 color: noteColor,
                 alignment: align
@@ -353,8 +347,8 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
         if !previewText.isEmpty {
             KeelTypography.drawSingleLine(
                 previewText,
-                in: CGRect(x: 0, y: 110, width: w, height: 18),
-                font: KeelTypography.font(.callout, emphasized: true),
+                in: CGRect(x: 0, y: rows.preview, width: w, height: 16),
+                font: KeelTypography.font(.body, emphasized: true),
                 color: theme.glassInk,
                 alignment: align
             )
@@ -367,7 +361,7 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
 /// Anchored Liquid Glass `5 × 2` trading-day picker popover for `Time in force = GTD` (`ticket.html` `tk-gtd-pop`).
 @MainActor
 public final class OrderGoodTillDatePopover: KeelFlippedView, KeelThemeable {
-    public static let preferredBodySize = CGSize(width: 276, height: 138)
+    public static let preferredBodySize = CGSize(width: 236, height: 160)
     /// The body, wider when the days of a language need more room than `Dec 11`.
     private var bodySize = OrderGoodTillDatePopover.preferredBodySize
 
@@ -399,7 +393,7 @@ public final class OrderGoodTillDatePopover: KeelFlippedView, KeelThemeable {
         self.bodyView = body
         self.popoverView = KeelPopoverView(
             contentView: body,
-            contentInsets: NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10),
+            contentInsets: NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12),
             theme: theme
         )
         super.init(frame: .zero)
@@ -414,16 +408,17 @@ public final class OrderGoodTillDatePopover: KeelFlippedView, KeelThemeable {
 
     public func configure(title: String, dates: [TicketDateOption], footnote: String) {
         bodyView.configure(title: title, dates: dates, footnote: footnote)
-        bodySize.width = max(Self.preferredBodySize.width, bodyView.neededWidth + 20)
+        bodySize.width = max(Self.preferredBodySize.width, bodyView.neededWidth + 24)
+        bodySize.height = 24 + bodyView.height(forWidth: bodySize.width - 24)
     }
 
     public func place(at anchorRect: CGRect, within windowBounds: CGRect) {
         frame = windowBounds
         _ = popoverView.place(
-            at: anchorRect,
+            at: anchorRect.besideTopOfPopover,
             bodySize: bodySize,
-            preferredSide: .bottom,
-            alignment: .end,
+            preferredSide: .left,
+            alignment: .start,
             bounds: windowBounds.insetBy(dx: 8, dy: 8)
         )
     }
@@ -469,29 +464,43 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
         needsDisplay = true
     }
 
-    /// The weekday above, the date below: `Fri, Dec 11` in English, the date first and a space in Chinese.
-    private static func lines(of title: String) -> (weekday: String, date: String)? {
-        let isDateFirst = !title.contains(",")
-        let parts = title.split(separator: isDateFirst ? " " : ",", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-        guard parts.count == 2 else { return nil }
-        return isDateFirst ? (parts[1], parts[0]) : (parts[0], parts[1])
-    }
+    private static let dayFont = KeelTypography.systemFont(ofSize: 11, tabularDigits: true)
+    private static let cellHeight: CGFloat = 36
+    private static let gap: CGFloat = 4
+    private static let firstRow: CGFloat = 16 + 8
 
     /// Room for five days in a row with nothing cut off.
     var neededWidth: CGFloat {
-        let font = KeelTypography.font(.callout, emphasized: true, tabularDigits: true)
-        let widest = dates.compactMap { Self.lines(of: $0.title)?.date }
-            .map { KeelTypography.measureSingleLine($0, font: font).width }.max() ?? 0
-        return 5 * (widest + 4) + 4 * 4
+        let widest = dates.map { max(
+            KeelTypography.measureSingleLine($0.weekday, font: Self.dayFont).width,
+            KeelTypography.measureSingleLine($0.dayOfMonth, font: Self.dayFont).width
+        ) }.max() ?? 0
+        return max(
+            5 * (widest + 4) + 4 * Self.gap,
+            KeelTypography.measureSingleLine(titleText, font: KeelTypography.font(.body, emphasized: true)).width
+        )
+    }
+
+    private var footnoteTop: CGFloat {
+        let lines = CGFloat((dates.count + 4) / 5)
+        return Self.firstRow + lines * Self.cellHeight + max(0, lines - 1) * Self.gap + 8
+    }
+
+    func height(forWidth width: CGFloat) -> CGFloat {
+        let box = (footnoteText as NSString).boundingRect(
+            with: CGSize(width: width, height: 200),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: KeelTypography.attributes(style: .subheadline, color: theme.text, lineBreakMode: .byWordWrapping)
+        )
+        return footnoteTop + ceil(box.height)
     }
 
     private func dayCellRects() -> [CGRect] {
         let cols = 5
-        let gap: CGFloat = 4
-        let totalW = bounds.width
-        let cellW = max(24, floor((totalW - CGFloat(cols - 1) * gap) / CGFloat(cols)))
-        let cellH: CGFloat = 34
-        let startY: CGFloat = 22
+        let gap = Self.gap
+        let cellW = max(24, (bounds.width - CGFloat(cols - 1) * gap) / CGFloat(cols))
+        let cellH = Self.cellHeight
+        let startY = Self.firstRow
 
         return dates.enumerated().map { idx, _ in
             let row = idx / cols
@@ -505,6 +514,27 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
             )
         }
     }
+
+    /// The day under the pointer.
+    private var hovered: Int? { didSet { if hovered != oldValue { needsDisplay = true } } }
+    private var pointerArea: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let pointerArea { removeTrackingArea(pointerArea) }
+        let area = KeelTrackingArea(
+            rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self
+        )
+        addTrackingArea(area)
+        pointerArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        hovered = dayCellRects().firstIndex { $0.contains(point) }
+    }
+
+    override func mouseExited(with event: NSEvent) { hovered = nil }
 
     override func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
@@ -521,7 +551,7 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
         KeelTypography.drawSingleLine(
             titleText,
             in: CGRect(x: 0, y: 0, width: bounds.width, height: 16),
-            font: KeelTypography.font(.callout, emphasized: true, tabularDigits: false),
+            font: KeelTypography.font(.body, emphasized: true, tabularDigits: false),
             color: theme.glassInk,
             alignment: align
         )
@@ -530,46 +560,34 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
         for (idx, item) in dates.enumerated() where idx < rects.count {
             let r = rects[idx]
             let fill = item.isSelected ? theme.tint : theme.controlFill
-            let fg = item.isSelected ? theme.onTint : theme.text
-            let subFg = item.isSelected ? theme.onTint.withAlphaComponent(0.85) : theme.muted
+            let ink = item.isSelected ? theme.onTint : theme.glassInk
 
-            KeelDrawing.fillRoundedRect(r, radius: 6, color: fill)
-            if !item.isSelected {
-                KeelDrawing.strokeRoundedRect(r, radius: 6, lineWidth: 0.75, color: theme.line)
+            KeelDrawing.fillRoundedRect(r, radius: 5, color: fill)
+            if hovered == idx {
+                KeelDrawing.fillRoundedRect(r, radius: 5, color: theme.hoverOverlay)
             }
-
-            if let lines = Self.lines(of: item.title) {
+            for (text, y, height) in [(item.weekday, 3.5, 13.0), (item.dayOfMonth, 16.5, 16.0)] {
                 KeelTypography.drawSingleLine(
-                    lines.weekday,
-                    in: CGRect(x: r.minX + 2, y: r.minY + 3, width: r.width - 4, height: 13),
-                    font: KeelTypography.font(.footnote, emphasized: false, tabularDigits: false),
-                    color: subFg,
-                    alignment: .center
-                )
-                KeelTypography.drawSingleLine(
-                    lines.date,
-                    in: CGRect(x: r.minX + 2, y: r.minY + 16, width: r.width - 4, height: 15),
-                    font: KeelTypography.font(.callout, emphasized: item.isSelected, tabularDigits: true),
-                    color: fg,
-                    alignment: .center
-                )
-            } else {
-                KeelTypography.drawSingleLine(
-                    item.title,
-                    in: r.insetBy(dx: 2, dy: 0),
-                    font: KeelTypography.font(.subheadline, emphasized: item.isSelected, tabularDigits: true),
-                    color: fg,
+                    text,
+                    in: CGRect(x: r.minX + 2, y: r.minY + y, width: r.width - 4, height: height),
+                    font: Self.dayFont,
+                    color: ink,
                     alignment: .center
                 )
             }
         }
 
-        KeelTypography.drawSingleLine(
+        KeelTypography.drawWrapped(
             footnoteText,
-            in: CGRect(x: 0, y: bounds.height - 15, width: bounds.width, height: 15),
-            font: KeelTypography.font(.subheadline, emphasized: false, tabularDigits: false),
+            in: CGRect(x: 0, y: footnoteTop, width: bounds.width, height: max(0, bounds.height - footnoteTop)),
+            style: .subheadline,
             color: theme.glassSecondaryInk,
             alignment: align
         )
     }
+}
+
+extension CGRect {
+    /// The arrow stands in the middle of the button and as near to the top of the popover as its corner allows.
+    fileprivate var besideTopOfPopover: CGRect { CGRect(x: minX, y: midY - 13.5, width: width, height: 27) }
 }

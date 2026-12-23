@@ -730,6 +730,8 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
 
         let contributors: [WhatIfContributorRowViewModel] = scenario.topContributors.map { row in
             let tone = SemanticValueTone.forSignedNumber(row.scenarioPnL)
+            // From the amounts: the share of the table is rounded already, and 26.47 % is not 27 %.
+            let share = abs(scenario.totalPnL) > 1e-9 ? row.scenarioPnL / scenario.totalPnL * 100 : 0
             return WhatIfContributorRowViewModel(
                 id: row.id,
                 underlyingSymbol: row.underlyingSymbol,
@@ -737,7 +739,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
                 formattedPnL: KeelFormat.signed(row.scenarioPnL, decimals: 2),
                 tone: tone,
                 colorRole: tone.colorRole(riseAndFall: riseAndFall),
-                shareText: "\(KeelFormat.decimal(row.shareOfMovePercent, decimals: 0))%",
+                shareText: "\(KeelFormat.decimal(share, decimals: 0))%",
                 isFocused: scenario.focusUnderlyingSymbol == row.underlyingSymbol
             )
         }

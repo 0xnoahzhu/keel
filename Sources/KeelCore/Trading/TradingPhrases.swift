@@ -67,6 +67,16 @@ public struct TradingPhrases: Sendable, Hashable {
         return formatted(date, date.year == today.year ? "MMMd" : "MMMdyyyy")
     }
 
+    /// `"Fri"`.
+    public func weekday(_ date: TradeDate) -> String {
+        isEnglish ? date.weekday.shortName : formatted(date, "EEE")
+    }
+
+    /// `"December 2026"`.
+    public func month(_ date: TradeDate) -> String {
+        formatted(date, "MMMMyyyy")
+    }
+
     /// A day the domain wrote in English, in the user's words.
     public func dayText(_ label: String) -> String {
         // The day of an order, `20261204`.
@@ -147,11 +157,21 @@ public struct TradingPhrases: Sendable, Hashable {
         t("hours.choice.\(choice.rawValue)")
     }
 
-    /// `"NVDA"`, or `"NVDA Dec 11 185 Call"` for an option.
-    public func contractName(_ contract: Contract, isPlural: Bool = false) -> String {
+    /// `"NVDA"`, or `"NVDA Dec 11 185 Call"` for an option. An order writes `172.50` where the lists write `172.5`.
+    public func contractName(
+        _ contract: Contract, isPlural: Bool = false, strike: KeyPath<OptionSpec, String> = \.strikeLabel
+    ) -> String {
         guard let option = contract.option else { return contract.symbol }
         let key = "ticket.contract.\(option.right == .call ? "call" : "put")\(isPlural ? "s" : "")"
-        return t(key, contract.symbol, expiryDay(option), option.strikeLabel)
+        return t(key, contract.symbol, expiryDay(option), option[keyPath: strike])
+    }
+
+    /// `"NVDA Dec 11 2026 172.50 Put"`.
+    public func contractNameWithYear(_ contract: Contract) -> String {
+        guard let option = contract.option else { return contract.symbol }
+        let day = isEnglish ? option.longExpiryLabel
+            : TradeDate(yyyymmdd: option.expiry).map { formatted($0, "MMMdyyyy") } ?? option.expiry
+        return t("ticket.contract.\(option.right == .call ? "call" : "put")", contract.symbol, day, option.strikeInFull)
     }
 
     /// `"NVDA Dec 11 185 C"`, as the lists write it.
@@ -355,7 +375,7 @@ public struct TradingPhrases: Sendable, Hashable {
         }
         let head: String
         if draft.isOption {
-            let name = contractName(draft.contract, isPlural: quantity != 1)
+            let name = contractName(draft.contract, isPlural: quantity != 1, strike: \.strikeInFull)
             head = t(isBuying ? "ticket.sentence.buyContracts" : "ticket.sentence.sellContracts", KeelFormat.quantity(quantity), name)
         } else {
             head = t(

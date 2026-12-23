@@ -129,10 +129,13 @@ public struct TicketOption: Sendable, Hashable, Codable, Identifiable {
 public struct TicketNotice: Sendable, Hashable, Codable {
     public let text: String
     public let isRefusal: Bool
+    /// Says something about the order without warning of it.
+    public let isInformation: Bool
 
-    public init(_ text: String, isRefusal: Bool = false) {
+    public init(_ text: String, isRefusal: Bool = false, isInformation: Bool = false) {
         self.text = text
         self.isRefusal = isRefusal
+        self.isInformation = isInformation
     }
 }
 
@@ -269,6 +272,9 @@ public struct TicketBracketSection: Sendable, Hashable, Codable {
 public struct TicketDateOption: Sendable, Hashable, Codable, Identifiable {
     public let date: TradeDate
     public let title: String
+    /// `Fri`, and `11` below it, in the little calendar.
+    public let weekday: String
+    public let dayOfMonth: String
     public let isSelected: Bool
 
     public var id: String { date.yyyymmdd }
@@ -280,6 +286,7 @@ public struct TicketTimeInForceSection: Sendable, Hashable, Codable {
     /// Shown for `GTD` only.
     public let datesTitle: String
     public let dates: [TicketDateOption]
+    public let datesNote: String
 }
 
 /// The trade-date bar of one trading-hours choice, with its words in the user's language (`HOURS-SPEC.md`).
@@ -336,6 +343,8 @@ public struct TicketConditionEditor: Sendable, Hashable, Codable {
     public var symbolText: String
     public var `operator`: OrderConditionOperator
     public var priceText: String
+    /// Whether a price has stood there: an empty field is asked for only then.
+    var hadPrice: Bool?
 }
 
 public struct TicketConditionEditorSection: Sendable, Hashable, Codable {
@@ -345,7 +354,8 @@ public struct TicketConditionEditorSection: Sendable, Hashable, Codable {
     public let priceText: String
     /// `"Last 612.40"`, or what is wrong.
     public let note: TicketNotice
-    public let canCommit: Bool
+    /// Why the condition cannot be taken yet.
+    public let commitReason: String?
 }
 
 public struct TicketMoreSection: Sendable, Hashable, Codable {
@@ -376,6 +386,8 @@ public struct TicketImpactCell: Sendable, Hashable, Codable, Identifiable {
     public let value: String
     public let detail: String
     public let tone: TradingTone
+    /// The value is known in the review only.
+    public var isLater = false
 }
 
 public struct OrderChangeRow: Sendable, Hashable, Codable, Identifiable {
@@ -395,9 +407,9 @@ public struct TicketFooterSection: Sendable, Hashable, Codable {
     public let notices: [TicketNotice]
     public let reviewTitle: String
     public let reviewDisabledReason: String?
-    /// `Clear`, or `Discard Change` for a working order.
-    public let clearTitle: String
-    public let isClearEnabled: Bool
+    /// Nothing for a working order: its change is discarded instead.
+    public let clearTitle: String?
+    /// `Close`, or `Discard Change` for a working order.
     public let closeTitle: String
 }
 

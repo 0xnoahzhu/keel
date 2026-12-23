@@ -343,6 +343,16 @@ extension KeelStore {
         if isKept { await postTradingNote(localizer.string("ticket.draft.kept"), in: Self.draftNotes) }
     }
 
+    /// Discard Change in the order window: the order goes on as it is, and the window closes.
+    public func discardOrderChange() async {
+        let act = LoggedAct(log, "discard-order-change"); defer { act.end() }
+        guard let id = idOfOrderInChange else { act.no("idOfOrderInChange"); return }
+        let hadChange = portfolioState.pendingModificationsByOrderId.removeValue(forKey: id) != nil
+        closeOrderWindowParkingDraft()
+        tradingDidChange()
+        if hadChange { await postTradingNote(localizer.string("ticket.modify.discarded"), in: Self.orderNotes) }
+    }
+
     /// Clear in the order window. Undo brings the old draft back.
     public func clearOrderDraft() async {
         let act = LoggedAct(log, "clear-order-draft"); defer { act.end() }

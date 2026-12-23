@@ -192,6 +192,12 @@ public struct OptionSpec: Sendable, Hashable, Codable {
         return trimmed
     }
 
+    /// The strike as an order names it: whole, or with the cents (`340`, `182.50`, `182.125`).
+    public var strikeInFull: String {
+        let label = strikeLabel
+        return label.split(separator: ".").last?.count == 1 && label.contains(".") ? label + "0" : label
+    }
+
     private var parsedExpiryComponents: (year: Int, month: Int, day: Int)? {
         guard expiry.count == 8,
               let year = Int(expiry.prefix(4)),

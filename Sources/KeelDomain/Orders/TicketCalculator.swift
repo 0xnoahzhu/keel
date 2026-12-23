@@ -1068,10 +1068,13 @@ public enum TicketCalculator: Sendable {
 
     // MARK: - Internal Math Helpers
 
+    public static let optionCommissionPerContract: (low: Double, high: Double) = (0.65, 1.10)
+
     /// What IBKR takes for an option order, all legs together: 0.65 to 1.10 a contract, and at least 1.00 for the order.
     public static func optionCommission(contracts: Int) -> (low: Double, high: Double) {
         guard contracts > 0 else { return (0, 0) }
-        return (max(1.0, round2(0.65 * Double(contracts))), round2(1.10 * Double(contracts)))
+        let rate = optionCommissionPerContract
+        return (max(1.0, round2(rate.low * Double(contracts))), round2(rate.high * Double(contracts)))
     }
 
     public static func stockTieredCommission(shares: Int, price: Double) -> Double {

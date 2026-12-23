@@ -127,6 +127,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         moveField.onCancel = { [weak self] in
             self?.onCloseWhatIf?()
         }
+        moveField.onStep = { [weak self] direction, isLarge in self?.onNudgeMove?(direction, isLarge) }
         sliderView.onScrubMovePercent = { [weak self] pct in
             self?.onChangeMovePercent?(pct)
         }
@@ -135,6 +136,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         }
 
         rebuildPresetButtons()
+        syncHelp()
         syncFromViewModel()
     }
 
@@ -148,6 +150,26 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         closeButton.title = localizer.string("portfolio.whatif.close")
         wholeAccountButton.title = localizer.string("portfolio.whatif.wholeAccount")
         setAccessibilityLabel(localizer.string("portfolio.whatif.title"))
+        syncHelp()
+    }
+
+    private func syncHelp() {
+        resetButton.customToolTip = localizer.string("portfolio.whatif.tip.reset")
+        closeButton.customToolTip = localizer.string("portfolio.whatif.tip.close")
+        wholeAccountButton.customToolTip = localizer.string("portfolio.whatif.tip.wholeAccount")
+        sliderView.toolTip = localizer.string("portfolio.whatif.tip.slider")
+    }
+
+    /// Where the figures after the move stand, and the sentence about them.
+    private var marginFrame: CGRect {
+        let top = (contributorRowFrames.last?.rect.maxY ?? (rightColFrame.minY + 42)) + 8
+        return CGRect(x: rightColFrame.minX, y: top, width: rightColFrame.width, height: max(0, bounds.height - top))
+    }
+
+    @objc func view(
+        _ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?
+    ) -> String {
+        localizer.string("portfolio.whatif.tip.margin")
     }
 
     private func rebuildPresetButtons() {
@@ -188,6 +210,8 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         needsDisplay = true
     }
 
+    private var rowHeight: CGFloat { KeelControlSize.small.height }
+
     override public func layout() {
         super.layout()
         let padX: CGFloat = 12
@@ -196,8 +220,10 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         let innerW = max(240, bounds.width - padX * 2)
         let innerH = max(120, bounds.height - padY * 2)
 
-        let leftW = min(268, max(210, floor(innerW * 0.24)))
-        let rightW = min(268, max(210, floor(innerW * 0.24)))
+        // The chart takes half of the room that is left over, the two columns a quarter each until they are 300 wide.
+        let spare = innerW - gap * 2 - (240 + 260 + 220)
+        let leftW = min(300, max(210, 240 + spare / 4)).rounded(.down)
+        let rightW = min(300, max(210, 220 + (spare - (leftW - 240)) / 3)).rounded(.down)
         let midW = max(180, innerW - leftW - rightW - gap * 2)
 
         leftColFrame = CGRect(x: padX, y: padY, width: leftW, height: innerH)
@@ -207,11 +233,12 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         // Left column controls
         let closeSize = closeButton.intrinsicContentSize
         let resetSize = resetButton.intrinsicContentSize
-        closeButton.frame = CGRect(x: leftColFrame.maxX - closeSize.width, y: leftColFrame.minY, width: closeSize.width, height: 22)
-        resetButton.frame = CGRect(x: closeButton.frame.minX - 6 - resetSize.width, y: leftColFrame.minY, width: resetSize.width, height: 22)
+        closeButton.frame = CGRect(x: leftColFrame.maxX - closeSize.width, y: leftColFrame.minY, width: closeSize.width, height: rowHeight)
+        resetButton.frame = CGRect(x: closeButton.frame.minX - 6 - resetSize.width, y: leftColFrame.minY, width: resetSize.width, height: rowHeight)
 
-        moveField.frame = CGRect(x: leftColFrame.maxX - 16 - 72, y: leftColFrame.minY + 30, width: 72, height: 22)
-        sliderView.frame = CGRect(x: leftColFrame.minX, y: leftColFrame.minY + 60, width: leftColFrame.width, height: 20)
+        moveField.frame = CGRect(x: leftColFrame.maxX - 18 - 72, y: leftColFrame.minY + 26, width: 72, height: rowHeight)
+        sliderView.frame = CGRect(x: leftColFrame.minX, y: leftColFrame.minY + 52, width: leftColFrame.width, height: 26)
+            .insetBy(dx: -WhatIfSliderView.overhang, dy: 0)
 
         if !presetButtons.isEmpty {
             let btnGap: CGFloat = 6
@@ -219,7 +246,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
             var bx = leftColFrame.minX
             for (idx, btn) in presetButtons.enumerated() {
                 let w = (idx == presetButtons.count - 1) ? max(36, leftColFrame.maxX - bx) : btnW
-                btn.frame = CGRect(x: bx, y: leftColFrame.minY + 102, width: w, height: 22)
+                btn.frame = CGRect(x: bx, y: leftColFrame.minY + 104, width: w, height: rowHeight)
                 bx += w + btnGap
             }
         }
@@ -234,8 +261,8 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
                 height: waSize.height
             )
         }
-        let plotTop = midColFrame.minY + 22
-        let plotH = max(90, midColFrame.height - 22 - 18)
+        let plotTop = midColFrame.minY + 20
+        let plotH = max(90, midColFrame.height - 20 - 18)
         plotCanvasView.frame = CGRect(x: midColFrame.minX, y: plotTop, width: midColFrame.width, height: plotH)
 
         // Right column contributor hit rects
@@ -244,8 +271,10 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         for contrib in viewModel.topContributors {
             let r = CGRect(x: rightColFrame.minX, y: cy, width: rightColFrame.width, height: 22)
             contributorRowFrames.append((contrib.id, r))
-            cy += 23
+            cy += 24
         }
+        removeAllToolTips()
+        addToolTip(marginFrame, owner: self, userData: nil)
     }
 
     override public func updateTrackingAreas() {
@@ -301,46 +330,42 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         bounds.fill()
 
         // Top hairline (`hair-t`)
-        let topRule = NSBezierPath()
-        topRule.lineWidth = 0.75
-        topRule.move(to: CGPoint(x: 0, y: 0.5))
-        topRule.line(to: CGPoint(x: bounds.width, y: 0.5))
-        theme.line.setStroke()
-        topRule.stroke()
+        theme.line.setFill()
+        CGRect(x: 0, y: 0, width: bounds.width, height: 0.5).fill()
 
         let headFont = KeelTypography.font(.headline, emphasized: true, tabularDigits: false)
         let bodyFont = KeelTypography.font(.body, tabularDigits: false)
-        let calloutFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: false)
+        let calloutFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
         let subFont = KeelTypography.font(.subheadline, tabularDigits: true)
-        let numFont = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: true)
+        let numFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
         let bigNumFont = KeelTypography.systemFont(ofSize: 15, weight: .semibold, tabularDigits: true)
 
         // Left Column labels
         let titleMaxX = max(leftColFrame.minX, resetButton.frame.minX - 6)
         KeelTypography.drawSingleLine(
             localizer.string("portfolio.whatif.title"),
-            in: CGRect(x: leftColFrame.minX, y: leftColFrame.minY, width: titleMaxX - leftColFrame.minX, height: 22),
+            in: CGRect(x: leftColFrame.minX, y: leftColFrame.minY, width: titleMaxX - leftColFrame.minX, height: rowHeight),
             font: headFont,
             color: theme.text,
             alignment: .left
         )
         KeelTypography.drawSingleLine(
             localizer.string("portfolio.whatif.marketMove"),
-            in: CGRect(x: leftColFrame.minX, y: leftColFrame.minY + 30, width: max(0, moveField.frame.minX - leftColFrame.minX - 6), height: 22),
+            in: CGRect(x: leftColFrame.minX, y: leftColFrame.minY + 26, width: max(0, moveField.frame.minX - leftColFrame.minX - 6), height: rowHeight),
             font: bodyFont,
             color: theme.text,
             alignment: .left
         )
         KeelTypography.drawSingleLine(
             "%",
-            in: CGRect(x: moveField.frame.maxX + 4, y: leftColFrame.minY + 30, width: 14, height: 22),
+            in: CGRect(x: moveField.frame.maxX + 6, y: leftColFrame.minY + 26, width: 14, height: rowHeight),
             font: bodyFont,
             color: theme.muted,
             alignment: .left
         )
 
         // Slider tick labels (`−20%`, `0`, `+20%`)
-        let ticksY = leftColFrame.minY + 83
+        let ticksY = leftColFrame.minY + 84
         KeelTypography.drawSingleLine("\(KeelFormat.minusSign)20%", in: CGRect(x: leftColFrame.minX, y: ticksY, width: 44, height: 14), font: subFont, color: theme.muted, alignment: .left)
         KeelTypography.drawSingleLine("0", in: CGRect(x: leftColFrame.midX - 16, y: ticksY, width: 32, height: 14), font: subFont, color: theme.muted, alignment: .center)
         KeelTypography.drawSingleLine("+20%", in: CGRect(x: leftColFrame.maxX - 44, y: ticksY, width: 44, height: 14), font: subFont, color: theme.muted, alignment: .right)
@@ -348,9 +373,9 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         // Provenance caption
         let provRect = CGRect(
             x: leftColFrame.minX,
-            y: leftColFrame.minY + 132,
+            y: leftColFrame.minY + 130,
             width: leftColFrame.width,
-            height: max(0, leftColFrame.maxY - (leftColFrame.minY + 132))
+            height: max(0, leftColFrame.maxY - (leftColFrame.minY + 130))
         )
         KeelTypography.drawWrapped(
             localizer.string("portfolio.whatif.provenance"),
@@ -366,13 +391,13 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
             : max(0, wholeAccountButton.frame.minX - midColFrame.minX - 8)
         KeelTypography.drawSingleLine(
             viewModel.chartTitle,
-            in: CGRect(x: midColFrame.minX, y: midColFrame.minY, width: chartTitleMaxW, height: 18),
+            in: CGRect(x: midColFrame.minX, y: midColFrame.minY, width: chartTitleMaxW, height: 16),
             font: calloutFont,
             color: theme.text,
             alignment: .left
         )
 
-        let bottomAxisY = plotCanvasView.frame.maxY + 3
+        let bottomAxisY = plotCanvasView.frame.maxY + 4
         KeelTypography.drawSingleLine("\(KeelFormat.minusSign)20%", in: CGRect(x: midColFrame.minX, y: bottomAxisY, width: 48, height: 14), font: subFont, color: theme.muted, alignment: .left)
         KeelTypography.drawSingleLine(
             localizer.string("portfolio.whatif.marketMove"),
@@ -388,14 +413,14 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         let totalW = KeelTypography.measureSingleLine(viewModel.totalPnLText, font: bigNumFont).width + 6
         KeelTypography.drawSingleLine(
             pnlAtText,
-            in: CGRect(x: rightColFrame.minX, y: rightColFrame.minY, width: max(0, rightColFrame.width - totalW - 6), height: 20),
+            in: CGRect(x: rightColFrame.minX, y: rightColFrame.minY, width: max(0, rightColFrame.width - totalW - 6), height: 16),
             font: bodyFont,
             color: theme.muted,
             alignment: .left
         )
         KeelTypography.drawSingleLine(
             viewModel.totalPnLText,
-            in: CGRect(x: rightColFrame.maxX - totalW, y: rightColFrame.minY, width: totalW, height: 20),
+            in: CGRect(x: rightColFrame.maxX - totalW, y: rightColFrame.minY - 2, width: totalW, height: 20),
             font: bigNumFont,
             color: color(for: viewModel.totalTone),
             alignment: .right
@@ -403,7 +428,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
 
         KeelTypography.drawSingleLine(
             localizer.string("portfolio.whatif.largestContributors"),
-            in: CGRect(x: rightColFrame.minX, y: rightColFrame.minY + 25, width: rightColFrame.width, height: 14),
+            in: CGRect(x: rightColFrame.minX, y: rightColFrame.minY + 26, width: rightColFrame.width, height: 14),
             font: KeelTypography.font(.subheadline, tabularDigits: false),
             color: theme.muted,
             alignment: .left
@@ -417,7 +442,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
                 KeelDrawing.fillRoundedRect(rowRect, radius: 5, color: theme.hoverOverlay)
             }
 
-            let shareW: CGFloat = 40
+            let shareW: CGFloat = 42 + 6
             let pnlW = KeelTypography.measureSingleLine(contrib.formattedPnL, font: numFont).width + 6
             let labelW = max(0, rowRect.width - 8 - shareW - pnlW - 8)
             KeelTypography.drawSingleLine(
@@ -443,7 +468,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
             )
         }
 
-        var marginY = (contributorRowFrames.last?.rect.maxY ?? (rightColFrame.minY + 42)) + 8
+        var marginY = marginFrame.minY
         KeelTypography.drawSingleLine(
             localizer.string("portfolio.whatif.marginAfter"),
             in: CGRect(x: rightColFrame.minX, y: marginY, width: rightColFrame.width, height: 14),
@@ -457,19 +482,19 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
             let valW = KeelTypography.measureSingleLine(after.formattedValue, font: numFont).width + 6
             KeelTypography.drawSingleLine(
                 after.caption,
-                in: CGRect(x: rightColFrame.minX + 4, y: marginY, width: max(0, rightColFrame.width - valW - 10), height: 21),
+                in: CGRect(x: rightColFrame.minX + 4, y: marginY, width: max(0, rightColFrame.width - valW - 10), height: 22),
                 font: bodyFont,
                 color: theme.text,
                 alignment: .left
             )
             KeelTypography.drawSingleLine(
                 after.formattedValue,
-                in: CGRect(x: rightColFrame.maxX - 4 - valW, y: marginY, width: valW, height: 21),
+                in: CGRect(x: rightColFrame.maxX - 4 - valW, y: marginY, width: valW, height: 22),
                 font: numFont,
                 color: theme.text,
                 alignment: .right
             )
-            marginY += 21
+            marginY += 24
         }
     }
 }
@@ -478,6 +503,9 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
 
 @MainActor
 private final class WhatIfSliderView: KeelFlippedView, KeelThemeable {
+    /// The knob stands over the end of the track by half its width.
+    static let overhang: CGFloat = 10
+
     var progressPercent: Double {
         didSet { needsDisplay = true }
     }
@@ -511,7 +539,7 @@ private final class WhatIfSliderView: KeelFlippedView, KeelThemeable {
 
     private func scrub(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        let pad: CGFloat = 7
+        let pad = Self.overhang
         let usable = max(1, bounds.width - pad * 2)
         let frac = min(1.0, max(0.0, Double((pt.x - pad) / usable)))
         let rawMove = frac * 40.0 - 20.0
@@ -519,25 +547,23 @@ private final class WhatIfSliderView: KeelFlippedView, KeelThemeable {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let pad: CGFloat = 7
+        let pad = Self.overhang
         let trackW = max(10, bounds.width - pad * 2)
-        let trackH: CGFloat = 5
+        let trackH: CGFloat = 6
         let trackRect = CGRect(x: pad, y: bounds.midY - trackH * 0.5, width: trackW, height: trackH)
 
-        KeelDrawing.fillRoundedRect(trackRect, radius: 2.5, color: theme.sunk)
-        KeelDrawing.strokeRoundedRect(trackRect, radius: 2.5, lineWidth: 0.75, color: theme.line)
+        KeelDrawing.fillRoundedRect(trackRect, radius: 3, color: theme.controlFill)
 
         let frac = CGFloat(min(100.0, max(0.0, progressPercent)) / 100.0)
         let knobCenterX = trackRect.minX + trackRect.width * frac
         let fillRect = CGRect(x: trackRect.minX, y: trackRect.minY, width: max(0, knobCenterX - trackRect.minX), height: trackH)
         if fillRect.width > 0.5 {
-            KeelDrawing.fillRoundedRect(fillRect, radius: 2.5, color: theme.tint)
+            KeelDrawing.fillRoundedRect(fillRect, radius: 3, color: theme.tint)
         }
 
-        let knobR: CGFloat = 7.5
-        let knobRect = CGRect(x: knobCenterX - knobR, y: bounds.midY - knobR, width: knobR * 2, height: knobR * 2)
-        KeelDrawing.fillRoundedRect(knobRect, radius: knobR, color: NSColor.white)
-        KeelDrawing.strokeRoundedRect(knobRect, radius: knobR, lineWidth: 1.0, color: theme.line)
+        let knob = CGRect(x: knobCenterX - 10, y: bounds.midY - 8, width: 20, height: 16)
+        KeelDrawing.fillRoundedRect(knob.offsetBy(dx: 0, dy: 1).insetBy(dx: -0.5, dy: -0.5), radius: 8.5, color: NSColor.black.withAlphaComponent(0.2))
+        KeelDrawing.fillRoundedRect(knob, radius: 8, color: .white)
     }
 }
 
@@ -588,7 +614,6 @@ private final class WhatIfPlotCanvasView: KeelFlippedView, KeelThemeable {
         guard rect.width > 10, rect.height > 10 else { return }
 
         KeelDrawing.fillRoundedRect(rect, radius: 6, color: theme.sunk)
-        KeelDrawing.strokeRoundedRect(rect, radius: 6, lineWidth: 0.75, color: theme.line)
 
         let scaleX = rect.width / CGFloat(WhatIfStressViewModel.plotWidth)
         let scaleY = rect.height / CGFloat(WhatIfStressViewModel.plotHeight)
@@ -661,13 +686,12 @@ private final class WhatIfPlotCanvasView: KeelFlippedView, KeelThemeable {
         )
 
         // Bottom current P&L pill (`ac-curl`)
-        let pillFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: true)
+        let pillFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
         let pillTextW = KeelTypography.measureSingleLine(viewModel.currentCurvePnLText, font: pillFont).width
-        let pillW = pillTextW + 10
+        let pillW = pillTextW + 8
         let pillX = min(max(4, curX - pillW * 0.5), max(4, rect.width - pillW - 4))
         let pillRect = CGRect(x: pillX, y: rect.height - 20, width: pillW, height: 16)
         KeelDrawing.fillRoundedRect(pillRect, radius: 4, color: theme.panel)
-        KeelDrawing.strokeRoundedRect(pillRect, radius: 4, lineWidth: 0.75, color: theme.line)
 
         let pillColor: NSColor
         switch viewModel.currentCurveTone {

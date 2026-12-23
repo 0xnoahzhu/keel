@@ -912,7 +912,8 @@ extension OrderReviewViewModel {
             ticket.metrics.riskDollars.map { t("review.outcome.stop", KeelFormat.usd(-abs($0))) },
             ticket.metrics.rewardDollars.map { t("review.outcome.target", KeelFormat.usd(abs($0), signed: true)) }
         ].compactMap(\.self)
-        return parts.isEmpty ? nil : t("review.outcome.note", parts.joined(separator: " \u{00B7} "))
+        let isLimit = ticket.draft.menuEntryId == .limit
+        return parts.isEmpty ? nil : t(isLimit ? "review.outcome.noteLimit" : "review.outcome.note", parts.joined(separator: " \u{00B7} "))
     }
 
     /// Profit or loss of closing at the order's price, before commission.

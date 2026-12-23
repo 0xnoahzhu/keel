@@ -164,6 +164,11 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
     let cancelButton: KeelButton
     let reviewButton: KeelButton
     private var showsInitialPriceHighlight: Bool = true
+    /// Between two rows, and the first row that can be typed in.
+    private static let gap: CGFloat = 8
+    private static let firstRow: CGFloat = 16 + gap + 15 + gap
+    private static let marketNoteHeight: CGFloat = 30
+    private var rowHeight: CGFloat { KeelControlSize.small.height }
 
     init(viewModel: PortfolioModifyPopoverViewModel, localizer: Localizer, theme: KeelTheme) {
         self.viewModel = viewModel
@@ -246,9 +251,8 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
     }
 
     var preferredHeight: CGFloat {
-        // Title (18) + gap(4) + Detail(16) + gap(10) + Price/Note(24..32) + gap(8) + Qty(22) + gap(8) + Texts(28..) + gap(10) + Buttons(22)
-        let priceRowH: CGFloat = viewModel.showsPriceField ? 22 : 30
-        return 18 + 4 + 16 + 10 + priceRowH + 8 + 22 + 8 + max(28, textsHeight) + 10 + 22
+        let priceRow = viewModel.showsPriceField ? rowHeight : Self.marketNoteHeight
+        return Self.firstRow + priceRow + Self.gap + rowHeight + Self.gap + max(28, textsHeight) + Self.gap + rowHeight
     }
 
     /// What is wrong with the typed value, or how it was read, above the sentence that nothing is sent yet.
@@ -291,22 +295,22 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
         super.layout()
         let w = bounds.width
         let fieldW: CGFloat = 96
-        var y: CGFloat = 48
+        var y = Self.firstRow
 
         if viewModel.showsPriceField {
-            priceField.frame = CGRect(x: w - fieldW, y: y, width: fieldW, height: 22)
-            y += 30
+            priceField.frame = CGRect(x: w - fieldW, y: y, width: fieldW, height: rowHeight)
+            y += rowHeight + Self.gap
         } else {
-            y += 38
+            y += Self.marketNoteHeight + Self.gap
         }
 
-        quantityField.frame = CGRect(x: w - fieldW, y: y, width: fieldW, height: 22)
+        quantityField.frame = CGRect(x: w - fieldW, y: y, width: fieldW, height: rowHeight)
 
         let revSize = reviewButton.intrinsicContentSize
         let canSize = cancelButton.intrinsicContentSize
-        let btnY = bounds.height - 22
-        reviewButton.frame = CGRect(x: w - revSize.width, y: btnY, width: revSize.width, height: 22)
-        cancelButton.frame = CGRect(x: reviewButton.frame.minX - 6 - canSize.width, y: btnY, width: canSize.width, height: 22)
+        let btnY = bounds.height - rowHeight
+        reviewButton.frame = CGRect(x: w - revSize.width, y: btnY, width: revSize.width, height: rowHeight)
+        cancelButton.frame = CGRect(x: reviewButton.frame.minX - Self.gap - canSize.width, y: btnY, width: canSize.width, height: rowHeight)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -317,24 +321,24 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
 
         KeelTypography.drawSingleLine(
             viewModel.titleText,
-            in: CGRect(x: 0, y: 0, width: w, height: 18),
+            in: CGRect(x: 0, y: 0, width: w, height: 16),
             font: headFont,
             color: theme.glassInk,
             alignment: .left
         )
         KeelTypography.drawSingleLine(
             viewModel.detailText,
-            in: CGRect(x: 0, y: 22, width: w, height: 16),
+            in: CGRect(x: 0, y: 16 + Self.gap, width: w, height: 15),
             font: calloutFont,
             color: theme.glassSecondaryInk,
             alignment: .left
         )
 
-        var y: CGFloat = 48
+        var y = Self.firstRow
         if viewModel.showsPriceField {
             KeelTypography.drawSingleLine(
                 viewModel.priceFieldLabel,
-                in: CGRect(x: 0, y: y, width: max(0, priceField.frame.minX - 8), height: 22),
+                in: CGRect(x: 0, y: y, width: max(0, priceField.frame.minX - 8), height: rowHeight),
                 font: bodyFont,
                 color: theme.glassInk,
                 alignment: .left
@@ -344,26 +348,26 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
             if showsInitialPriceHighlight, window == nil || OffscreenRenderer.isRenderingOffscreen {
                 KeelDrawing.drawFocusRing(priceField.frame, radius: 6, color: theme.focusRing)
             }
-            y += 30
+            y += rowHeight + Self.gap
         } else if let marketNote = viewModel.marketPriceOnlyNote {
             KeelTypography.drawWrapped(
                 marketNote,
-                in: CGRect(x: 0, y: y, width: w, height: 32),
+                in: CGRect(x: 0, y: y, width: w, height: Self.marketNoteHeight + 2),
                 style: .callout,
                 color: theme.glassSecondaryInk,
                 alignment: .left
             )
-            y += 38
+            y += Self.marketNoteHeight + Self.gap
         }
 
         KeelTypography.drawSingleLine(
             localizer.string("portfolio.modify.quantity"),
-            in: CGRect(x: 0, y: y, width: max(0, quantityField.frame.minX - 8), height: 22),
+            in: CGRect(x: 0, y: y, width: max(0, quantityField.frame.minX - 8), height: rowHeight),
             font: bodyFont,
             color: theme.glassInk,
             alignment: .left
         )
-        y += 30
+        y += rowHeight + Self.gap
 
         for (text, isRefusal) in texts {
             let height = height(of: text)

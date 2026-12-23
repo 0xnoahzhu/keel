@@ -15,7 +15,7 @@ extension OrderTicketViewModel {
     private var isBuying: Bool { draft.side == .buy }
 
     /// `NVDA`, or the option contract by its full name.
-    private var instrument: String { phrases.contractName(draft.contract) }
+    private var instrument: String { phrases.contractName(draft.contract, strike: \.strikeInFull) }
 
     // MARK: - Header
 
@@ -135,7 +135,7 @@ extension OrderTicketViewModel {
     }
 
     public var size: TicketSizeSection {
-        let modes: [OrderSizeMode] = isOption || isModifying ? [] : OrderSizeMode.allCases
+        let modes: [OrderSizeMode] = isOption ? [] : OrderSizeMode.allCases
         return TicketSizeSection(
             modes: modes.map {
                 TicketOption(id: $0.rawValue, title: t("ticket.size.mode.\($0.rawValue)"), isSelected: $0 == draft.sizeMode)
@@ -169,7 +169,7 @@ extension OrderTicketViewModel {
 
     /// Parts of the position to sell: a quarter, a half, all of it.
     private var sizePicks: [TicketOption] {
-        guard !isModifying, !isBuying, environment.heldQuantity >= 1 else { return [] }
+        guard !isBuying, environment.heldQuantity >= 1 else { return [] }
         return [("25", "25%"), ("50", "50%"), ("100", t("ticket.size.all"))].map { TicketOption(id: $0.0, title: $0.1) }
     }
 
@@ -338,7 +338,7 @@ extension OrderTicketViewModel {
     func help(for field: OrderTicketField) -> String {
         switch field {
         case .limitPrice, .stopPrice, .triggerPrice:
-            guard let price = price(in: field), let last = lastPrice, !isOption else { return "" }
+            guard let price = price(in: field), let last = lastPrice else { return "" }
             let gap = price - last
             guard abs(gap) >= 0.005 else { return t("ticket.price.atLast") }
             return t(
@@ -432,9 +432,27 @@ extension OrderTicketViewModel {
             note: note,
             datesTitle: draft.tif == .gtd ? t("ticket.tif.dates") : "",
             dates: draft.tif == .gtd
-                ? goodTillDates.map { TicketDateOption(date: $0, title: phrases.day($0), isSelected: $0 == goodTillDate) }
-                : []
+                ? goodTillDates.map {
+                    TicketDateOption(
+                        date: $0,
+                        title: phrases.day($0),
+                        weekday: phrases.weekday($0),
+                        dayOfMonth: String($0.day),
+                        isSelected: $0 == goodTillDate
+                    )
+                }
+                : [],
+            datesNote: draft.tif == .gtd ? datesNote : ""
         )
+    }
+
+    /// The months of the days on offer, and what the date means.
+    private var datesNote: String {
+        let months = [goodTillDates.first, goodTillDates.last].compactMap { $0.map(phrases.month) }
+        guard let first = months.first, let last = months.last else { return t("ticket.ui.gtdEndNote") }
+        return first == last
+            ? t("ticket.tif.datesNote", first, t("ticket.ui.gtdEndNote"))
+            : t("ticket.tif.datesNoteTwoMonths", first, last, t("ticket.ui.gtdEndNote"))
     }
 
     // MARK: - Trading Hours
@@ -573,6 +591,7 @@ extension OrderTicketViewModel {
         let inert = metrics.validation.inert
         let problem = conditionProblem(editor)
         let last = conditionQuote(editor.symbolText)?.last
+        let hasPrice = editor.hadPrice == true || !editor.priceText.allSatisfy(\.isWhitespace) || conditionContract(editor.symbolText) == nil
         return TicketConditionEditorSection(
             kinds: TicketConditionEditor.Kind.allCases.map { kind in
                 TicketOption(
@@ -591,9 +610,10 @@ extension OrderTicketViewModel {
             },
             symbolText: editor.symbolText,
             priceText: editor.priceText,
-            note: problem.map { TicketNotice($0, isRefusal: true) }
+            // A price that is still to be typed is no mistake: the button says what is missing.
+            note: problem.flatMap { hasPrice ? TicketNotice($0, isRefusal: true) : nil }
                 ?? TicketNotice(last.map { t("ticket.condition.last", phrases.price($0)) } ?? ""),
-            canCommit: problem == nil
+            commitReason: problem
         )
     }
 
@@ -603,7 +623,7 @@ extension OrderTicketViewModel {
         var notices = blockingProblems.map { TicketNotice($0, isRefusal: true) }
         if !hasPriceProblem {
             notices += metrics.problems.filter(Self.isLeftToIB).map { TicketNotice(phrases.text($0)) }
-            notices += metrics.warnings.map { TicketNotice(phrases.text($0.text)) }
+            notices += metrics.warnings.map { TicketNotice(phrases.text($0.text), isInformation: $0.level == .info) }
         }
         return TicketFooterSection(
             title: t(isModifying ? "ticket.impact.change" : "ticket.impact.title"),
@@ -622,9 +642,8 @@ extension OrderTicketViewModel {
             notices: notices.reduce(into: []) { if !$0.contains($1) { $0.append($1) } },
             reviewTitle: t(isModifying ? "ticket.action.reviewChange" : "ticket.action.review"),
             reviewDisabledReason: reviewDisabledReason,
-            clearTitle: t(isModifying ? "ticket.action.discardChange" : "ticket.action.clear"),
-            isClearEnabled: isModifying ? !patch.isEmpty : draft.isTouched,
-            closeTitle: t("ticket.action.close")
+            clearTitle: isModifying ? nil : t("ticket.action.clear"),
+            closeTitle: t(isModifying ? "ticket.action.discardChange" : "ticket.action.close")
         )
     }
 
@@ -682,7 +701,8 @@ extension OrderTicketViewModel {
                 title: t("ticket.impact.\(id)"),
                 value: isUnknown ? KeelFormat.emDash : value,
                 detail: isUnknown ? "" : detail,
-                tone: isUnknown ? .neutral : tone
+                tone: isUnknown ? .neutral : tone,
+                isLater: !isUnknown && value == t("ticket.impact.inReview")
             )
         }
         let after = metrics.positionAfter
@@ -700,12 +720,15 @@ extension OrderTicketViewModel {
             if !isBuying, after.quantity < 0 {
                 cells.append(cell("margin", t("ticket.impact.inReview"), t("phrase.ibPreview")))
             } else {
-                cells.append(cell("buyingPower", KeelFormat.usd(metrics.buyingPowerAfter), t("phrase.estimate")))
+                cells.append(cell("buyingPower", KeelFormat.decimal(metrics.buyingPowerAfter), t("phrase.estimate")))
             }
-            cells.append(cell("commission", commissionText))
+            let rate = TicketCalculator.optionCommissionPerContract
+            cells.append(cell(
+                "commission", commissionText, t("ticket.impact.perContract", KeelFormat.usd(rate.low), KeelFormat.usd(rate.high))
+            ))
             return cells
         }
-        cells.append(cell("buyingPower", KeelFormat.usd(metrics.buyingPowerAfter)))
+        cells.append(cell("buyingPower", KeelFormat.decimal(metrics.buyingPowerAfter)))
         if let risk = metrics.riskDollars {
             cells.append(cell(
                 "loss",
@@ -848,7 +871,8 @@ extension TicketOptionQuoteSection {
     init(of quote: Quote?, phrases: TradingPhrases, localizer: Localizer) {
         func row(_ id: String, _ value: String?) -> TicketImpactCell {
             TicketImpactCell(
-                id: id, title: localizer.string("ticket.optionQuote.\(id)"), value: value ?? KeelFormat.emDash, detail: "", tone: .neutral
+                id: id, title: localizer.string("ticket.optionQuote.\(id)"), value: value ?? KeelFormat.emDash,
+                detail: localizer.string("ticket.optionQuote.tip.\(id)"), tone: .neutral
             )
         }
         let volatility = quote?.greeks?.impliedVolatility ?? quote?.optionImpliedVolatility

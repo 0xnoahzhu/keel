@@ -149,7 +149,8 @@ struct OrderTicketTests {
         #expect(ticket.header.changeText == "+3.11 (+1.72%)")
         #expect(ticket.header.changeTone == .up)
         #expect(ticket.header.modeTag == "PAPER")
-        #expect(!ticket.footer.isClearEnabled)
+        #expect(ticket.footer.clearTitle == "Clear")
+        #expect(ticket.footer.closeTitle == "Close")
         let firstLimit = try #require(ticket.draft.limitPrice)
 
         var moved = try Fixture.environment(quote: Fixture.quote(last: 185.02, bid: 185.00, ask: 185.04))
@@ -171,7 +172,6 @@ struct OrderTicketTests {
         #expect(ticket.header.lastText == "192.00")
 
         // Clear gives the old draft back for Undo and starts afresh at the new quote.
-        #expect(ticket.footer.isClearEnabled)
         let old = ticket.clear()
         #expect(old.limitPrice == secondLimit)
         #expect(!ticket.draft.isTouched)
@@ -584,10 +584,14 @@ struct OrderTicketTests {
 
         ticket.openConditionEditor()
         #expect(ticket.more.editor?.symbolText == "SPY")
-        #expect(ticket.more.editor?.priceText == "612.40")
+        // The price is the user's: it opens empty, with the last one beside it.
+        #expect(ticket.more.editor?.priceText == "")
         #expect(ticket.more.editor?.note.text == "Last 612.40")
+        #expect(ticket.more.editor?.commitReason != nil)
+        // Once a price stood there, an empty field is asked for.
+        ticket.updateConditionEditor { $0.priceText = "6" }
         ticket.updateConditionEditor { $0.priceText = "" }
-        #expect(ticket.more.editor?.canCommit == false)
+        #expect(ticket.more.editor?.note == TicketNotice("Enter a price.", isRefusal: true))
         #expect(ticket.commitConditionEditor() == false)
         ticket.updateConditionEditor { $0.symbolText = "qqqq" }
         #expect(ticket.more.editor?.note == TicketNotice("Unknown symbol.", isRefusal: true))
@@ -660,7 +664,9 @@ struct OrderTicketTests {
         #expect(ticket.footer.changes.isEmpty)
         #expect(ticket.footer.reviewTitle == "Review Change\u{2026}")
         #expect(ticket.footer.reviewDisabledReason == ticket.footer.emptyText)
-        #expect(!ticket.footer.isClearEnabled)
+        // A change has one button for giving it up, as in the prototype.
+        #expect(ticket.footer.clearTitle == nil)
+        #expect(ticket.footer.closeTitle == "Discard Change")
 
         // Side, type and hours stay; what IB ignores on a working order is locked.
         ticket.chooseSide(.buy)
@@ -670,7 +676,7 @@ struct OrderTicketTests {
         #expect(ticket.draft.menuEntryId == .stop)
         #expect(ticket.hours.rows.map(\.id) == [.regular])
         #expect(ticket.more.goodAfter.lockedReason == "IBKR ignores changes to these on a working order.")
-        #expect(ticket.size.modes.isEmpty)
+        #expect(ticket.size.modes.map(\.title) == ["Shares", "$", "Risk $"])
 
         ticket.type("175.50", in: .stopPrice)
         ticket.type("400", in: .size)

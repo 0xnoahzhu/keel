@@ -1773,7 +1773,7 @@ internal enum ChartOverlays {
         // The line around the label lies outside of its 20 points.
         if let ring { KeelDrawing.strokeRoundedRect(pillRect.insetBy(dx: -1, dy: -1), radius: 6.0, lineWidth: 1.0, color: ring) }
         if item.line.isSelected {
-            KeelDrawing.drawFocusRing(pillRect.insetBy(dx: -2, dy: -2), radius: 7.0, color: theme.focusRing)
+            KeelDrawing.drawFocusRing(pillRect, radius: 5.0, color: theme.focusRing)
         }
 
         var contentX = pillRect.minX + 6.0

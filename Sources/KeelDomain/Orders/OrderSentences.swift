@@ -728,7 +728,7 @@ public enum OrderDescriber: Sendable {
         let detailInstrument: String
         if let opt = input.contract.option {
             let plural = input.quantity == 1 ? "" : "s"
-            sentenceInstrument = "\(input.contract.symbol) \(opt.shortExpiryLabel) \(opt.strikeLabel) \(opt.right.label)\(plural)"
+            sentenceInstrument = "\(input.contract.symbol) \(opt.shortExpiryLabel) \(opt.strikeInFull) \(opt.right.label)\(plural)"
             detailInstrument = input.contract.displayLabel
         } else {
             sentenceInstrument = input.contract.symbol

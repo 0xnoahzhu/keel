@@ -1,0 +1,94 @@
+import AppKit
+import Testing
+@testable import KeelApp
+@testable import KeelCore
+@testable import KeelDomain
+import KeelTestSupport
+@testable import KeelUI
+
+/// What the order window does since it follows the prototype in every part.
+@Suite("Using the app: the form of the order window")
+@MainActor
+struct UsingTheOrderFormTests {
+    @Test("A66: Discard Change gives the change up, says so, and the order works as before")
+    func discardsAChange() async throws {
+        try await AppUser.opensKeel { user in
+            try await opensChange(of: "AMD", user)
+            let sheet = user.controller.orderWindowSheetController
+            #expect(user.button("Clear").title != "Clear")
+            try await user.click(.named("Limit price", in: OrderFormView.self))
+            await user.type("133")
+            #expect(user.store.orderTicket()?.patch.limitPrice == 133)
+            try await user.click(.named("Discard Change"))
+            #expect(await user.waits { !sheet.isTypeMenuOpen && user.store.orderTicket()?.isModifying != true })
+            #expect(await user.waits { user.seesText("Change discarded: the order works as before.") })
+            #expect(user.store.liveOpenOrders.first { $0.contract.symbol == "AMD" }?.limitPrice == 134)
+        }
+    }
+
+    @Test("A66: opened by a click the menu of order types marks nothing, opened by a key it marks the chosen type")
+    func marksTheTypeOnlyForTheKeyboard() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click(.row("NVDA", in: PortfolioTableView.self))
+            await user.press("b")
+            let sheet = user.controller.orderWindowSheetController
+            try await user.click(.named("Order type", in: OrderFormView.self))
+            #expect(sheet.isTypeMenuOpen)
+            #expect(sheet.typeMenuView.highlightedEntry == nil)
+            // From the chosen type, which is Limit, one down.
+            await user.press(.down)
+            #expect(sheet.typeMenuView.highlightedEntry?.id == .market)
+            await user.press(.escape)
+            #expect(!sheet.isTypeMenuOpen)
+        }
+    }
+
+    @Test("A66: + and - beside a field step it, and Shift steps it by more")
+    func stepsAField() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click(.row("NVDA", in: PortfolioTableView.self))
+            await user.press("b")
+            let field = try await user.frame(of: .named("Quantity", in: OrderFormView.self))
+            let before = try #require(user.draft?.quantity)
+            // The buttons stand 6 after the field, 20 wide and 2 apart.
+            let plus = Spot.at(field.maxX + 6 + 20 + 2 + 10, field.midY), minus = Spot.at(field.maxX + 6 + 10, field.midY)
+            try await user.click(plus)
+            let after = try #require(user.draft?.quantity)
+            #expect(after > before)
+            try await user.click(minus)
+            #expect(user.draft?.quantity == before)
+            try await user.click(plus, .shift)
+            #expect(user.draft?.quantity ?? 0 > after)
+        }
+    }
+
+    @Test("A66: the wheel over the field that has the keyboard steps it, over another field it changes nothing")
+    func wheelStepsTheField() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click(.row("NVDA", in: PortfolioTableView.self))
+            await user.press("b")
+            let field = Spot.named("Quantity", in: OrderFormView.self)
+            try await user.click(field)
+            let before = try #require(user.draft?.quantity), price = user.draft?.limitPrice
+            try await user.scroll(over: field, down: -20)
+            let after = try #require(user.draft?.quantity)
+            #expect(after > before)
+            try await user.scroll(over: field, down: 20)
+            #expect(user.draft?.quantity == before)
+            try await user.scroll(over: .named("Limit price", in: OrderFormView.self), down: -20)
+            #expect(user.draft?.quantity == before && user.draft?.limitPrice == price)
+        }
+    }
+
+    private func opensChange(of symbol: String, _ user: AppUser) async throws {
+        let order = try #require(user.store.liveOpenOrders.first { $0.contract.symbol == symbol && $0.status.isWorking })
+        #expect(await user.store.openOrderChange(id: order.id))
+        await user.settle()
+    }
+}
+
+extension AppUser {
+    fileprivate func seesText(_ part: String) -> Bool {
+        sight.things().contains { $0.name.contains(part) || $0.value.contains(part) } || drawnTexts().contains { $0.text.contains(part) }
+    }
+}

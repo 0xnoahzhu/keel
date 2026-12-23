@@ -76,17 +76,21 @@ extension KeptViews {
         segments: [KeelSegmentItem],
         selectedId: String?,
         size: KeelControlSize,
+        isEnabled: Bool = true,
+        fitsTitles: Bool = false,
         accessibilityLabel: String,
         theme: KeelTheme,
         onSelect: @escaping (String) -> Void
     ) -> KeelSegmentedControl {
         let control = view(name) {
             KeelSegmentedControl(
-                segments: segments, selectedId: selectedId, size: size, accessibilityLabel: accessibilityLabel, theme: theme
+                segments: segments, selectedId: selectedId, size: size, fitsTitles: fitsTitles,
+                accessibilityLabel: accessibilityLabel, theme: theme
             )
         }
         control.set(\.segments, segments)
         control.set(\.selectedId, selectedId)
+        control.set(\.isEnabled, isEnabled)
         control.setAccessibilityLabel(accessibilityLabel)
         control.onSelect = onSelect
         return control
@@ -144,4 +148,26 @@ extension KeptViews {
         bar.onDismiss = onDismiss
         return bar
     }
+}
+
+/// Leads a value from 0 to 1 at an even pace. It gets there also in a window that macOS does not draw at the moment, where an
+/// animator stands still.
+@MainActor
+final class EvenChange {
+    private var task: Task<Void, Never>?
+
+    func run(for duration: TimeInterval, step: @escaping (CGFloat) -> Void) {
+        task?.cancel()
+        let start = ProcessInfo.processInfo.systemUptime
+        task = Task { @MainActor in
+            while !Task.isCancelled {
+                let share = min(1, (ProcessInfo.processInfo.systemUptime - start) / max(0.001, duration))
+                step(share)
+                guard share < 1 else { return }
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
+    }
+
+    func stop() { task?.cancel() }
 }

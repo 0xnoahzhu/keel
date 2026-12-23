@@ -413,8 +413,9 @@ struct WholeWorkspaceTests {
         ("peek stock details", ["2,760.00"]), ("account.margin", ["96.4"]),
         // Keel's estimate of the order that closes it, until IBKR answers: from the position and the account that it sent.
         ("closing review", ["184,500.00", "26,000.00", "26,587.20", "31,000.00", "31,734.00", "587.20", "734.00", "1.25"]),
-        // The least step of a US stock, not said to be IBKR's; what the first move of an alert is, its least number, and the strike.
-        ("buy", ["0.01"]), ("sell", ["0.01"]), ("option order", ["0.01", "7.5"]), ("review", ["0.01"]),
+        // The least step of a US stock, not said to be IBKR's; what the first move of an alert is, its least number, and the strike,
+        // which the order window writes in full.
+        ("buy", ["0.01"]), ("sell", ["0.01"]), ("option order", ["0.01", "7.5", "7.50"]), ("review", ["0.01"]),
         ("alert", ["1.5", "0.01"]), ("alert on a position", ["1.5"]), ("alert on an option", ["1.5", "7.5", "0.1"]),
         // Keel, the Gateway and the settings.
         ("about", ["0.1", "10.53"]), ("settings connection", ["127.0", "0.1", "10.53"]), ("settings trading", ["0.6", "184.30"])

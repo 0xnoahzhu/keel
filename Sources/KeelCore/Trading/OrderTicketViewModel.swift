@@ -622,12 +622,11 @@ public struct OrderTicketViewModel: Sendable, Hashable {
         guard !isModifying else { return }
         let current = draft.cancelCondition ?? draft.conditions.first
         let symbol = current?.symbol ?? "SPY"
-        let price = current?.threshold ?? conditionQuote(symbol)?.last
         conditionEditor = TicketConditionEditor(
             kind: draft.cancelCondition == nil ? .sendOnlyWhen : .cancelIf,
             symbolText: symbol,
             operator: current?.operator ?? .above,
-            priceText: price.map { KeelFormat.decimal($0) } ?? ""
+            priceText: current.map { KeelFormat.decimal($0.threshold) } ?? ""
         )
         isMoreFromIBOpen = true
     }
@@ -637,7 +636,8 @@ public struct OrderTicketViewModel: Sendable, Hashable {
         let (symbol, price) = (editor.symbolText, editor.priceText)
         change(&editor)
         editor.symbolText = editor.symbolText.uppercased()
-        if editor.symbolText != symbol, editor.priceText == price, let last = conditionQuote(editor.symbolText)?.last {
+        if !editor.priceText.isEmpty { editor.hadPrice = true }
+        if editor.symbolText != symbol, !price.isEmpty, editor.priceText == price, let last = conditionQuote(editor.symbolText)?.last {
             editor.priceText = KeelFormat.decimal(last)
         }
         conditionEditor = editor
