@@ -33,7 +33,9 @@ extension KeelStore {
             clock: clock,
             settingsStore: settingsStore,
             lockSymbolList: lockSymbols,
-            undoStack: undo
+            undoStack: undo,
+            // As little work as the file allows: five hundred tests make a PIN each, and none of these PINs guards anything.
+            pinHasher: PBKDF2PinHasher(iterations: PBKDF2PinHasher.minimumIterations)
         )
         if let initialPIN {
             _ = try await lockManager.setInitialPIN(initialPIN, lockImmediately: lockOnLaunch)

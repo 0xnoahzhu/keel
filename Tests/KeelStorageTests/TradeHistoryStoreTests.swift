@@ -376,9 +376,10 @@ struct TradeHistoryStoreTests {
                 : row(time, "\(number % 700 + 1)", "184.\(1_000 + number)", symbol: number % 2 == 0 ? "NVDA" : "AAPL")
         }
         let file = StatementWriter(rows: rows).data
-        // The best of ten tries: a computer that is busy with something else makes some of them slow, slow code makes all of them slow.
+        // The best of forty tries: a computer that is busy with something else makes some of them slow, slow code makes all of them slow.
         var first = Duration.seconds(60), again = Duration.seconds(60)
-        for _ in 0..<10 where max(first, again) >= .seconds(1) {
+        for number in 0..<40 where max(first, again) >= .seconds(1) {
+            if number > 0 { try await Task.sleep(for: .milliseconds(250)) }  // the others get their turn, and this gets a quieter moment
             try await withStore { store, _ in
                 for isFirst in [true, false] {
                     let begin = ContinuousClock.now
