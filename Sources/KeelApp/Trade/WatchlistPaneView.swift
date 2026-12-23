@@ -604,12 +604,12 @@ private final class WatchlistPickerCardView: KeelFlippedView, KeelThemeable {
             if isHi {
                 KeelDrawing.fillRoundedRect(fRect, radius: 8, color: theme.selectedRowOverlay)
             }
-            let textRect = CGRect(x: fRect.minX + 24, y: fRect.minY, width: max(0, fRect.width - 46), height: fRect.height)
+            let textRect = CGRect(x: fRect.minX + 26, y: fRect.minY, width: max(0, fRect.width - 52), height: fRect.height)
             KeelTypography.drawSingleLine(titles[i], in: textRect, font: font, color: theme.glassInk, alignment: .left)
 
             if i == 1 {
-                let chevRect = CGRect(x: fRect.maxX - 16, y: fRect.midY - 5, width: 8, height: 10)
-                KeelDrawing.drawChevron(direction: .right, in: chevRect, lineWidth: 1.4, color: theme.glassSecondaryInk)
+                let chevRect = CGRect(x: fRect.maxX - 21, y: fRect.midY - 6.5, width: 13, height: 13)
+                KeelDrawing.drawChevron(direction: .right, in: chevRect, lineWidth: 1.3, color: theme.glassInk)
             }
         }
     }
@@ -707,8 +707,7 @@ private final class WatchlistPickerRowsCanvasView: KeelFlippedView, KeelThemeabl
                 let rBox = CGRect(x: 6, y: y, width: max(0, bounds.width - 12), height: WatchlistPickerPopover.rowHeight)
 
                 if isLifted {
-                    KeelDrawing.fillRoundedRect(rBox, radius: 8, color: theme.liftedSurface)
-                    KeelDrawing.strokeRoundedRect(rBox, radius: 8, lineWidth: 1.0, color: theme.line)
+                    PageLift.draw(rBox, radius: 8, drop: 6, blur: 16, dark: 0.36, light: 0.18, theme: theme)
                 } else if !anyRowLifted && (row.isHighlighted || row.isCurrent) {
                     KeelDrawing.fillRoundedRect(
                         rBox,
@@ -718,8 +717,8 @@ private final class WatchlistPickerRowsCanvasView: KeelFlippedView, KeelThemeabl
                 }
 
                 if row.showsCheckmark {
-                    let ckRect = CGRect(x: rBox.minX + 7, y: rBox.midY - 4.5, width: 9.5, height: 9.5)
-                    KeelDrawing.drawCheckmark(in: ckRect, lineWidth: 1.6, color: theme.glassInk)
+                    let ckRect = CGRect(x: rBox.minX + 6, y: rBox.midY - 6.5, width: 13, height: 13)
+                    KeelDrawing.drawCheckmark(in: ckRect, lineWidth: 1.3, color: theme.glassInk)
                 }
 
                 let countW = ceil(KeelTypography.measureSingleLine(row.symbolCountText, font: countFont).width) + 2
@@ -731,7 +730,7 @@ private final class WatchlistPickerRowsCanvasView: KeelFlippedView, KeelThemeabl
                     weight: row.isCurrent ? .semibold : .regular,
                     tabularDigits: false
                 )
-                let nameX = rBox.minX + 24
+                let nameX = rBox.minX + 25
                 var ibReserve: CGFloat = 0
                 let ibModel = KeelTagModel(text: "IB", tone: .scannerIB, isCompact: true)
                 let ibSize = KeelTagView.measuredSize(for: ibModel)
@@ -740,7 +739,7 @@ private final class WatchlistPickerRowsCanvasView: KeelFlippedView, KeelThemeabl
                 }
 
                 let maxNameW = max(24, countRect.minX - 8 - ibReserve - nameX)
-                let measuredNameW = min(maxNameW, ceil(KeelTypography.measureSingleLine(row.name, font: nameFont).width) + 2)
+                let measuredNameW = min(maxNameW, KeelTypography.measureSingleLine(row.name, font: nameFont).width)
                 let nameRect = CGRect(x: nameX, y: rBox.minY, width: measuredNameW, height: rBox.height)
                 KeelTypography.drawSingleLine(row.name, in: nameRect, font: nameFont, color: theme.glassInk, alignment: .left)
 

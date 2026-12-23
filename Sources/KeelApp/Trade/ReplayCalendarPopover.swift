@@ -48,7 +48,7 @@ public final class ReplayCalendarPopover: KeelFlippedView, KeelThemeable {
     /// A click outside. Escape is answered by the store, which closes one layer at a time.
     public var onClose: (() -> Void)?
 
-    public let popoverView: KeelPopoverView
+    let popoverView: PagePopoverCard
     public let previousMonthButton: KeelIconButton
     public let nextMonthButton: KeelIconButton
     let headerLabel: PageLabelView
@@ -66,7 +66,7 @@ public final class ReplayCalendarPopover: KeelFlippedView, KeelThemeable {
         self.monthView = ReplayCalendarMonthView(viewModel: viewModel, localizer: localizer, theme: theme)
         self.headerLabel = PageLabelView(
             text: viewModel.title,
-            font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false),
+            font: KeelTypography.systemFont(ofSize: 13, weight: .bold),
             color: theme.glassInk,
             alignment: .center
         )
@@ -83,17 +83,14 @@ public final class ReplayCalendarPopover: KeelFlippedView, KeelThemeable {
             isEnabled: viewModel.canAdvanceToNextMonth,
             theme: theme
         )
-        self.popoverView = KeelPopoverView(
-            contentView: contentView,
-            contentInsets: NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10),
-            theme: theme
-        )
+        self.popoverView = PagePopoverCard(theme: theme)
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
         contentView.addSubview(previousMonthButton)
         contentView.addSubview(headerLabel)
         contentView.addSubview(nextMonthButton)
         contentView.addSubview(monthView)
+        popoverView.addSubview(contentView)
         addSubview(popoverView)
         popoverView.onCancel = { [weak self] in self?.onClose?() }
         previousMonthButton.onAction = { [weak self] in self?.onStepMonth?(-1) }
@@ -122,7 +119,7 @@ public final class ReplayCalendarPopover: KeelFlippedView, KeelThemeable {
         nextMonthButton.symbolName = isMirrored ? "chevron.left" : "chevron.right"
     }
 
-    /// Size of the card without its arrow for the weeks on show.
+    /// Size of the card for the weeks on show.
     public var preferredBodySize: CGSize {
         CGSize(width: Self.bodyWidth, height: 20 + 30 + monthView.preferredHeight(forWidth: Self.bodyWidth - 20))
     }
@@ -131,14 +128,16 @@ public final class ReplayCalendarPopover: KeelFlippedView, KeelThemeable {
     @discardableResult
     public func place(at anchor: CGRect, within containerBounds: CGRect) -> KeelPlacedGeometry {
         frame = containerBounds
-        let placed = popoverView.place(
-            at: anchor,
-            bodySize: preferredBodySize,
+        let placed = KeelPlacement.place(
+            anchor: anchor,
+            size: preferredBodySize,
             preferredSide: .bottom,
             alignment: .start,
+            gap: 6,
             bounds: containerBounds.insetBy(dx: 8, dy: 8)
         )
-        popoverView.layoutSubtreeIfNeeded()
+        popoverView.frame = placed.frame
+        contentView.frame = popoverView.bounds.insetBy(dx: 10, dy: 10)
         layoutContent()
         return placed
     }
@@ -169,8 +168,8 @@ public final class ReplayCalendarPopover: KeelFlippedView, KeelThemeable {
 final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
     static let cellHeight: CGFloat = 30
     static let gap: CGFloat = 4
-    private static let headHeight: CGFloat = 15
-    private static let legendLineHeight: CGFloat = 16
+    private static let headHeight: CGFloat = 16
+    private static let legendLineHeight: CGFloat = 14
 
     var viewModel: ReplayCalendarMonthViewModel {
         didSet { needsDisplay = true }
@@ -255,7 +254,7 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
     private func legendHeight(forWidth width: CGFloat) -> CGFloat {
         guard hasHalfDay else { return 0 }
         let isLong = KeelTypography.measureSingleLine(localizer.string("replayCalendar.legend"), font: KeelTypography.font(.subheadline)).width > width
-        return 2 + Self.legendLineHeight * (isLong ? 2 : 1)
+        return Self.legendLineHeight * (isLong ? 2 : 1)
     }
 
     private var hasHalfDay: Bool { viewModel.weeks.joined().contains { $0.cell.isHalfDay } }
@@ -366,7 +365,7 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
         let legend = localizer.string("replayCalendar.legend")
         let legendAlignment: NSTextAlignment = theme.layoutDirection == .rightToLeft ? .right : .left
         let legendHeight = legendHeight(forWidth: bounds.width)
-        let legendRect = CGRect(x: 0, y: bounds.height - legendHeight + 2, width: bounds.width, height: legendHeight - 2)
+        let legendRect = CGRect(x: 0, y: bounds.height - legendHeight, width: bounds.width, height: legendHeight)
         if legendRect.height > Self.legendLineHeight {
             KeelTypography.drawWrapped(
                 legend,
@@ -403,19 +402,23 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
         let color = ink.withAlphaComponent(ink.alphaComponent * alpha)
         let font = KeelTypography.systemFont(ofSize: 12, weight: day.isCurrentReplayDay ? .semibold : .regular)
         let number = "\(cell.dayOfMonth)"
+        let half = "\u{00BD}"
+        let halfFont = KeelTypography.font(.footnote)
+        let numberWidth = KeelTypography.measureSingleLine(number, font: font).width
+        let halfWidth = cell.isHalfDay ? KeelTypography.measureSingleLine(half, font: halfFont).width : 0
+        // The number and the sign for a half day stand in the middle together.
+        let left = rect.midX - (numberWidth + (cell.isHalfDay ? 2 + halfWidth : 0)) / 2
         KeelTypography.drawSingleLine(
-            number, in: CGRect(x: rect.minX, y: rect.minY + 6, width: rect.width, height: 16), font: font, color: color, alignment: .center
+            number, in: CGRect(x: left, y: rect.minY + 7, width: numberWidth, height: 16), font: font, color: color, alignment: .left
         )
         if cell.isHalfDay {
-            let width = KeelTypography.measureSingleLine(number, font: font).width
             KeelTypography.drawSingleLine(
-                "\u{00BD}",
-                in: CGRect(x: rect.midX + width / 2 + 2, y: rect.minY + 3, width: 14, height: 12),
-                font: KeelTypography.font(.footnote), color: color, alignment: .left
+                half, in: CGRect(x: left + numberWidth + 2, y: rect.minY + 6, width: halfWidth, height: 12), font: halfFont,
+                color: theme.glassSecondaryInk.withAlphaComponent(alpha), alignment: .left
             )
         }
         if day.tradeCount > 0 {
-            theme.tint.withAlphaComponent(alpha).setFill()
+            theme.accent.withAlphaComponent(alpha).setFill()
             NSBezierPath(ovalIn: CGRect(x: rect.midX - 2, y: rect.maxY - 7, width: 4, height: 4)).fill()
         }
     }

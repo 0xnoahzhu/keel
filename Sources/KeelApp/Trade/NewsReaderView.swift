@@ -345,8 +345,9 @@ final class NewsArticleTextView: KeelFlippedView, KeelThemeable {
             ? article.metadataLine
             : "\(article.metadataLine) \u{00B7} \(article.relatedSymbolsLine)"
         append(meta, font: KeelTypography.font(.callout), color: theme.muted, lineHeight: 15, before: 4)
-        for paragraph in article.paragraphs {
-            append(paragraph, font: KeelTypography.font(.body), color: theme.text, lineHeight: 19, before: 10)
+        for (index, paragraph) in article.paragraphs.enumerated() {
+            // The text stands low in a line of 19: under the small line above it 9 look like the 10 between two paragraphs.
+            append(paragraph, font: KeelTypography.font(.body), color: theme.text, lineHeight: 19, before: index == 0 ? 9 : 10)
         }
         textView.textStorage?.setAttributedString(text)
         textView.selectedTextAttributes = [.backgroundColor: theme.selectionSoft]

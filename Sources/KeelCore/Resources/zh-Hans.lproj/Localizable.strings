@@ -4437,3 +4437,9 @@
 "trade.tip.newAlert" = "为 %@ 新建提醒：价格、涨跌、成交量、指标或事件（⌥⌘A）";
 "trade.tip.extendedLine" = "常规时段收盘价，以及盘外最近一笔成交";
 "trade.tip.bidAsk" = "买价 × 卖价，数量以百股为单位";
+/* A65: Trade and the list in the sidebar */
+"watchlist.asTiles" = "以图块显示此列表";
+"watchlist.backToOneSymbol" = "返回单只股票";
+"watchlist.draftTip" = "草稿：此股票有一份暂存的订单草稿";
+"watchlist.delayedTip" = "延时 15–20 分钟：此股票没有实时行情订阅";
+"watchlist.frozenTip" = "未连接：价格为最后的数值";

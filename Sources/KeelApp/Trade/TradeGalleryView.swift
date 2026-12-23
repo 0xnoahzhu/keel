@@ -109,7 +109,7 @@ public final class TradeGalleryView: KeelFlippedView, KeelThemeable {
                 frame: store.tradeGalleryTileFrame(
                     symbol: tile.symbol,
                     width: Double(Self.chartSize.width),
-                    height: Double(Self.chartSize.height)
+                    height: Double(Self.chartSize.height - 4)
                 )
             )
         }
@@ -172,7 +172,7 @@ public final class TradeGalleryView: KeelFlippedView, KeelThemeable {
         let isIndex = tile.isReadOnlyIndex
         let tradeReason = isIndex ? phrases.indexNotTradable : (gate.isAllowed ? nil : gate.reason)
         return [
-            .item(.init(id: "look", title: loc.string("portfolio.menu.quickLook"))),
+            .item(.init(id: "look", title: loc.string("portfolio.menu.quickLook"), shortcutText: "Space")),
             .separator,
             .item(.init(id: "open", title: loc.format("portfolio.menu.openSymbolOnTrade", symbol))),
             .separator,
@@ -243,24 +243,24 @@ public final class TradeGalleryView: KeelFlippedView, KeelThemeable {
         bounds.fill()
 
         let place = PageLeadingLayout(width: bounds.width, theme: theme)
-        let titleFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold)
+        let titleFont = KeelTypography.systemFont(ofSize: 13, weight: .bold)
         let countFont = KeelTypography.systemFont(ofSize: 13)
         let noteFont = KeelTypography.font(.callout)
-        let titleWidth = ceil(KeelTypography.measureSingleLine(viewModel.listTitle, font: titleFont).width) + 2
+        let titleWidth = KeelTypography.measureSingleLine(viewModel.listTitle, font: titleFont).width
         place.draw(
             viewModel.listTitle,
             in: CGRect(x: 24, y: 0, width: titleWidth, height: Self.headHeight),
             font: titleFont,
             color: theme.text
         )
-        let countWidth = ceil(KeelTypography.measureSingleLine(viewModel.symbolCountText, font: countFont).width) + 2
+        let countWidth = KeelTypography.measureSingleLine(viewModel.symbolCountText, font: countFont).width
         place.draw(
             viewModel.symbolCountText,
-            in: CGRect(x: 24 + titleWidth + 6, y: 0, width: countWidth, height: Self.headHeight),
+            in: CGRect(x: 24 + titleWidth + 8, y: 0, width: countWidth, height: Self.headHeight),
             font: countFont,
             color: theme.muted
         )
-        let noteX = 24 + titleWidth + 6 + countWidth + 16
+        let noteX = 24 + titleWidth + 8 + countWidth + 16
         place.draw(
             viewModel.footerNote,
             in: CGRect(x: noteX, y: 0, width: max(0, bounds.width - 24 - noteX), height: Self.headHeight),
@@ -440,12 +440,12 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
     private func draw(_ tile: Tile, in box: CGRect) {
         let model = tile.model
         KeelDrawing.fillRoundedRect(box, radius: 10, color: theme.panel)
-        KeelDrawing.strokeRoundedRect(
-            box,
-            radius: 10,
-            lineWidth: model.isSelected ? 2 : 0.75,
-            color: model.isSelected ? theme.tint : theme.line
-        )
+        if model.isSelected {
+            KeelDrawing.strokeRoundedRect(box.insetBy(dx: -1, dy: -1), radius: 11, lineWidth: 2, color: theme.tint)
+        } else {
+            // A hairline round the tile, outside of it.
+            KeelDrawing.strokeRoundedRect(box.insetBy(dx: -0.25, dy: -0.25), radius: 10.25, lineWidth: 0.5, color: theme.line)
+        }
 
         let inner = box.insetBy(dx: 12, dy: 0)
         let alpha: CGFloat = model.isFrozen ? 0.55 : 1
@@ -464,7 +464,7 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
         )
         row.trailing(
             model.lastText,
-            font: KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: true),
+            font: KeelTypography.systemFont(ofSize: 13, tabularDigits: true),
             color: theme.text.withAlphaComponent(alpha),
             gap: 6
         )
@@ -472,10 +472,10 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
             row.dot(diameter: 6, color: theme.muted)
         }
         let tag = KeelTagModel(text: localizer.string("phrase.frozen"), tone: .warning)
-        let marksWidth = (model.activeAlertCount > 0 ? 16 : 0) + (model.isFrozen ? KeelTagView.measuredSize(for: tag).width + 6 : 0)
-        row.leading(model.symbol, font: KeelTypography.systemFont(ofSize: 13, weight: .semibold), color: theme.text, reserving: marksWidth)
+        let marksWidth = (model.activeAlertCount > 0 ? 19 : 0) + (model.isFrozen ? KeelTagView.measuredSize(for: tag).width + 6 : 0)
+        row.leading(model.symbol, font: KeelTypography.systemFont(ofSize: 13, weight: .bold), color: theme.text, reserving: marksWidth)
         if model.activeAlertCount > 0 {
-            row.symbol("bell", size: 11, color: theme.muted)
+            row.symbol("bell", size: 13, pointSize: 10, color: theme.muted)
         }
         if model.isFrozen {
             row.tag(tag)
@@ -489,7 +489,7 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
         sub.leading(model.name, font: subFont, color: theme.muted)
 
         MiniLineDrawing(frame: tile.frame, isRising: isGoodNews, alpha: alpha).draw(
-            in: CGRect(x: inner.minX, y: box.minY + 48, width: inner.width, height: TradeGalleryView.chartSize.height),
+            in: CGRect(x: inner.minX, y: box.minY + 50, width: inner.width, height: TradeGalleryView.chartSize.height - 4),
             theme: theme
         )
     }

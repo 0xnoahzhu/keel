@@ -83,10 +83,10 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
     private func measureCellWidth(_ item: MarketStripItemViewModel) -> CGFloat {
         let symFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: false)
         let numFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
-        var w: CGFloat = 16 // 8 pt left & right padding
+        var w: CGFloat = 16
         w += KeelTypography.measureSingleLine(item.displaySymbol, font: symFont).width
         if let tagText = item.tagText, !tagText.isEmpty {
-            let tagModel = KeelTagModel(text: tagText, tone: .neutral, isCompact: true)
+            let tagModel = KeelTagModel(text: tagText, tone: tagTone(of: item), isCompact: false)
             w += 6 + KeelTagView.measuredSize(for: tagModel).width
         }
         w += 6 + KeelTypography.measureSingleLine(item.formattedLast, font: numFont).width
@@ -97,10 +97,12 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
         return ceil(w)
     }
 
+    private func tagTone(of item: MarketStripItemViewModel) -> KeelTagTone { item.tag == .delayed ? .warning : .neutral }
+
     override public func layout() {
         super.layout()
         let editSize = editButton.intrinsicContentSize
-        let editX = max(8, bounds.width - editSize.width - 6)
+        let editX = max(8, bounds.width - editSize.width - 12)
         editButton.frame = CGRect(
             x: editX,
             y: (bounds.height - editSize.height) * 0.5,
@@ -110,7 +112,7 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
 
         var rightLimit = editX - 8
         if viewModel.isFrozen {
-            let fzModel = KeelTagModel(text: store.phraseBook.frozen, tone: .warning, isCompact: true)
+            let fzModel = KeelTagModel(text: store.phraseBook.frozen, tone: .warning, isCompact: false)
             let fzSize = KeelTagView.measuredSize(for: fzModel)
             let fzX = max(8, rightLimit - fzSize.width)
             frozenTagRect = CGRect(
@@ -126,12 +128,12 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
 
         // Fit ticker cells from left to right; cells that do not fit drop cleanly (`strip.html`).
         cellRects.removeAll()
-        var x: CGFloat = 6
+        var x: CGFloat = 10
         for item in viewModel.items {
             let cellW = measureCellWidth(item)
             if x + cellW > rightLimit { break }
             cellRects.append((item, CGRect(x: x, y: 3, width: cellW, height: 22)))
-            x += cellW + 4
+            x += cellW
         }
     }
 
@@ -219,15 +221,10 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
             case .red: baseChangeColor = theme.danger
             case .neutral: baseChangeColor = theme.muted
             }
-            let chgFg: NSColor
-            if isFrozen {
-                chgFg = baseChangeColor.withAlphaComponent(0.55)
-            } else {
-                chgFg = baseChangeColor
-            }
+            let chgFg = isFrozen ? theme.muted : baseChangeColor
 
             var cursorX = cellRect.minX + 8
-            let symW = KeelTypography.measureSingleLine(item.displaySymbol, font: symFont).width + 1
+            let symW = KeelTypography.measureSingleLine(item.displaySymbol, font: symFont).width
             KeelTypography.drawSingleLine(
                 item.displaySymbol,
                 in: CGRect(x: cursorX, y: cellRect.minY, width: symW, height: cellRect.height),
@@ -238,14 +235,7 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
             cursorX += symW + 6
 
             if let tagText = item.tagText, !tagText.isEmpty {
-                let tone: KeelTagTone
-                switch item.tag {
-                case .etf: tone = .info
-                case .closed: tone = .neutral
-                case .delayed: tone = .warning
-                case .none: tone = .neutral
-                }
-                let tagModel = KeelTagModel(text: tagText, tone: tone, isCompact: true)
+                let tagModel = KeelTagModel(text: tagText, tone: tagTone(of: item), isCompact: false)
                 let tSize = KeelTagView.measuredSize(for: tagModel)
                 let tRect = CGRect(
                     x: cursorX,
@@ -257,7 +247,7 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
                 cursorX += tSize.width + 6
             }
 
-            let lastW = KeelTypography.measureSingleLine(item.formattedLast, font: numFont).width + 1
+            let lastW = KeelTypography.measureSingleLine(item.formattedLast, font: numFont).width
             KeelTypography.drawSingleLine(
                 item.formattedLast,
                 in: CGRect(x: cursorX, y: cellRect.minY, width: lastW, height: cellRect.height),
@@ -267,7 +257,7 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
             )
             cursorX += lastW + 6
 
-            let chgW = KeelTypography.measureSingleLine(item.formattedChangePercent, font: numFont).width + 1
+            let chgW = KeelTypography.measureSingleLine(item.formattedChangePercent, font: numFont).width
             // A first cell that is squeezed gives up its percentage instead of running under `Edit`.
             guard cursorX + chgW <= cellRect.maxX else { continue }
             KeelTypography.drawSingleLine(
@@ -291,7 +281,7 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
         }
 
         if let fzRect = frozenTagRect {
-            let fzModel = KeelTagModel(text: store.phraseBook.frozen, tone: .warning, isCompact: true)
+            let fzModel = KeelTagModel(text: store.phraseBook.frozen, tone: .warning, isCompact: false)
             KeelTagView.draw(model: fzModel, in: fzRect, theme: theme)
         }
     }

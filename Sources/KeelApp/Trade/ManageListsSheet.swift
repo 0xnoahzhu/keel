@@ -392,12 +392,16 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
         needsDisplay = true
     }
 
+    /// The title and the sentence stand above the box of the lists, the button below it.
+    private static let boxTop: CGFloat = 71
+    private static let footHeight: CGFloat = 64
+
     public var sheetCardFrame: CGRect {
         let w = min(max(280, bounds.width - 32), Self.cardWidth)
         let rowsContentH = CGFloat(max(1, rows.count)) * Self.rowHeight + 8
-        let maxListViewportH = min(rowsContentH, max(160, bounds.height - 220))
         let noteH: CGFloat = (noteBarView != nil) ? 36 : 0
-        let totalH = min(max(200, bounds.height - 32), 78 + maxListViewportH + noteH + 54)
+        let around = Self.boxTop + noteH + Self.footHeight
+        let totalH = around + min(rowsContentH, max(160, bounds.height - 32 - around))
         return CGRect(
             x: ((bounds.width - w) * 0.5).rounded(),
             y: ((bounds.height - totalH) * 0.5).rounded(),
@@ -409,13 +413,11 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
     private var sunkBoxFrame: CGRect {
         let card = sheetCardFrame
         let noteH: CGFloat = (noteBarView != nil) ? 36 : 0
-        let topOffset: CGFloat = 74
-        let bottomReserve: CGFloat = 52 + noteH
         return CGRect(
             x: card.minX + 20,
-            y: card.minY + topOffset,
+            y: card.minY + Self.boxTop,
             width: max(0, card.width - 40),
-            height: max(40, card.height - topOffset - bottomReserve)
+            height: max(40, card.height - Self.boxTop - Self.footHeight - noteH)
         )
     }
 
@@ -447,7 +449,7 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
                 }
                 if let rBtn = renameButtonsByListId[row.id] {
                     let s = rBtn.intrinsicContentSize
-                    rBtn.frame = CGRect(x: rowRect.maxX - 6 - s.width * 2 - 4, y: rowRect.midY - s.height * 0.5, width: s.width, height: s.height)
+                    rBtn.frame = CGRect(x: rowRect.maxX - 6 - s.width * 2 - 8, y: rowRect.midY - s.height * 0.5, width: s.width, height: s.height)
                 }
             }
 
@@ -475,7 +477,7 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
         let doneSize = doneButton.intrinsicContentSize
         doneButton.frame = CGRect(
             x: card.maxX - 20 - doneSize.width,
-            y: card.maxY - 16 - doneSize.height,
+            y: card.maxY - 20 - doneSize.height,
             width: doneSize.width,
             height: doneSize.height
         )
@@ -538,16 +540,16 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
         KeelLayerCard.draw(card, radius: KeelMetrics.sheetCornerRadius, theme: theme)
 
         let loc = store.localizer
-        let titleRect = CGRect(x: card.minX + 20, y: card.minY + 18, width: max(0, card.width - 40), height: 22)
+        let titleRect = CGRect(x: card.minX + 20, y: card.minY + 20, width: max(0, card.width - 40), height: 16)
         KeelTypography.drawSingleLine(
             loc.string("watchlist.manageTitle"),
             in: titleRect,
-            font: KeelTypography.systemFont(ofSize: 16, weight: .bold, tabularDigits: false),
+            font: KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: false),
             color: theme.text,
             alignment: theme.layoutDirection == .rightToLeft ? .right : .left
         )
 
-        let capRect = CGRect(x: card.minX + 20, y: card.minY + 44, width: max(0, card.width - 40), height: 18)
+        let capRect = CGRect(x: card.minX + 20, y: card.minY + 48, width: max(0, card.width - 40), height: 15)
         KeelTypography.drawSingleLine(
             loc.string("watchlist.manageCaption"),
             in: capRect,
@@ -650,20 +652,16 @@ private final class ManageListsRowsCanvasView: KeelFlippedView, KeelThemeable {
 
     private func drawManageRow(_ row: ManageListsRowDisplayItem, in rowRect: CGRect, isLifted: Bool) {
         if isLifted {
-            KeelDrawing.fillRoundedRect(rowRect, radius: 6, color: theme.liftedSurface)
-            KeelDrawing.strokeRoundedRect(rowRect, radius: 6, lineWidth: 1.0, color: theme.line)
+            PageLift.draw(rowRect, radius: 6, drop: 6, blur: 16, dark: 0.36, light: 0.18, theme: theme)
         } else if row.isFocused {
             KeelDrawing.fillRoundedRect(rowRect, radius: 6, color: theme.selectedRowOverlay)
         }
 
         // 6-dot drag grip (`2 × 3` dots in `20 × 24` box)
-        let gripCenterY = rowRect.midY
-        let dotColor = theme.muted.withAlphaComponent(0.8)
-        for col in 0..<2 {
-            for r in 0..<3 {
-                let dx = rowRect.minX + 12 + CGFloat(col) * 4.5
-                let dy = gripCenterY - 5.0 + CGFloat(r) * 4.5
-                KeelDrawing.fillRoundedRect(CGRect(x: dx, y: dy, width: 2.2, height: 2.2), radius: 1.1, color: dotColor)
+        for column in [14.4, 17.65] {
+            for step in [-3.25, 0, 3.25] {
+                let dot = CGRect(x: rowRect.minX + column - 0.95, y: rowRect.midY + step - 0.95, width: 1.9, height: 1.9)
+                KeelDrawing.fillRoundedRect(dot, radius: 0.95, color: theme.muted)
             }
         }
 
@@ -673,16 +671,16 @@ private final class ManageListsRowsCanvasView: KeelFlippedView, KeelThemeable {
             let swW = KeelMetrics.switchSize.width
             let statusText = row.isHidden ? hiddenLabel : shownLabel
             let statusFont = KeelTypography.font(.callout, tabularDigits: false)
-            let statusW = ceil(KeelTypography.measureSingleLine(statusText, font: statusFont).width) + 4
+            let statusW = ceil(KeelTypography.measureSingleLine(statusText, font: statusFont).width)
             let statusX = rowRect.maxX - 6 - swW - 8 - statusW
             let statusRect = CGRect(x: statusX, y: rowRect.minY, width: statusW, height: rowRect.height)
             KeelTypography.drawSingleLine(statusText, in: statusRect, font: statusFont, color: theme.muted, alignment: .right)
 
-            let countRect = CGRect(x: statusX - 34, y: rowRect.minY, width: 28, height: rowRect.height)
+            let countRect = CGRect(x: statusX - 36, y: rowRect.minY, width: 28, height: rowRect.height)
             KeelTypography.drawSingleLine(row.symbolCountText, in: countRect, font: countFont, color: theme.muted, alignment: .right)
             trailingEnd = countRect.minX - 8
         } else {
-            let btnsReserve: CGFloat = 6 + 20 + 4 + 20 + 8
+            let btnsReserve: CGFloat = 6 + 20 + 8 + 20 + 8
             let countRect = CGRect(x: rowRect.maxX - btnsReserve - 28, y: rowRect.minY, width: 28, height: rowRect.height)
             KeelTypography.drawSingleLine(row.symbolCountText, in: countRect, font: countFont, color: theme.muted, alignment: .right)
             trailingEnd = countRect.minX - 8

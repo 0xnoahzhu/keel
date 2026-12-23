@@ -152,9 +152,9 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
             let labelFont = KeelTypography.font(.callout)
             let valueFont = KeelTypography.font(.body)
             let labelWidth = KeelTypography.measureSingleLine(fact.label, font: labelFont).width
-            let lowWidth = ceil(KeelTypography.measureSingleLine(low, font: valueFont).width) + 1
-            let highWidth = ceil(KeelTypography.measureSingleLine(high, font: valueFont).width) + 1
-            row.place.draw(fact.label, in: row.box(x: 10, width: labelWidth + 2), font: labelFont, color: row.theme.muted)
+            let lowWidth = KeelTypography.measureSingleLine(low, font: valueFont).width
+            let highWidth = KeelTypography.measureSingleLine(high, font: valueFont).width
+            row.place.draw(fact.label, in: row.box(x: 10, width: labelWidth), font: labelFont, color: row.theme.muted)
             let lowX = 10 + labelWidth + 8
             let highX = row.frame.width - 10 - highWidth
             row.place.draw(low, in: row.box(x: lowX, width: lowWidth), font: valueFont, color: row.theme.text)

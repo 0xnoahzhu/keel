@@ -217,7 +217,7 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
             preferredSide: .bottom,
             alignment: .start,
             gap: 6,
-            bounds: windowBounds.insetBy(dx: 6, dy: 8)
+            bounds: windowBounds.insetBy(dx: 8, dy: 8)
         )
         cardView.frame = placed.frame
         surface.place(in: bounds, card: placed.frame, radius: KeelMetrics.popoverCornerRadius, theme: theme)
@@ -419,7 +419,10 @@ private final class AddSymbolPopoverCardView: KeelFlippedView, KeelThemeable {
                 width: tagSize.width,
                 height: tagSize.height
             )
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current?.cgContext.setAlpha(alpha)
             KeelTagView.draw(model: tagModel, in: tagRect, theme: theme)
+            NSGraphicsContext.restoreGraphicsState()
 
             let symRect = CGRect(x: rBox.minX + 8, y: rBox.minY, width: 48, height: rBox.height)
             KeelTypography.drawSingleLine(row.symbol, in: symRect, font: symFont, color: primaryColor, alignment: .left)

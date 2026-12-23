@@ -69,12 +69,14 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         didSet {
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
             plusButton.theme = theme
+            tilesButton.theme = theme
             titleRenameField?.theme = theme
             addSymbolField?.theme = theme
             noteBarView?.theme = theme
             scrollView.applyKeelTheme(theme)
             rowsView.theme = theme
             heldOrderPill.theme = theme
+            stateLine.theme = theme
             for btn in headerButtons { btn.theme = theme }
             needsLayout = true
             needsDisplay = true
@@ -96,6 +98,8 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     }
 
     private let plusButton: KeelIconButton
+    /// Shows the symbols of this list as tiles in the place of the chart, and the chart again.
+    let tilesButton: KeelIconButton
     private var titleRenameField: KeelTextField?
     private var activeRenameListId: String?
     private var addSymbolField: KeelTextField?
@@ -126,10 +130,15 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     private var sortPresses = 0
     private var sortsNotWritten = 0
     let heldOrderPill = HeldOrderPill()
+    /// "Frozen since 1:52 PM ET" without a connection, "As of Dec 3, 1:52 PM ET" in a replay; above the rows.
+    let stateLine = ListStateLine()
+    private var isTitlePointedAt = false
     private let gestures = OrderedWork()
     private var trackingAreaRef: NSTrackingArea?
     private var lastRenderedPricesBySymbol: [String: Double] = [:]
-    private var flashStateBySymbol: [String: (isUp: Bool, tick: Int)] = [:]
+    private var pricesListId: String?
+    /// Prices that moved since the rows were shown last, and whether up: their cells light up once.
+    private var movedPrices: [String: Bool] = [:]
     private var lastSeenStoreVersion: UInt64 = 0
     private var lastAsyncStructureKey: AsyncStructureKey?
 
@@ -158,7 +167,13 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         self.plusButton = KeelIconButton(
             symbolName: "plus",
             accessibilityTitle: store.localizer.string("menu.item.addSymbol"),
-            sizeStyle: .regular24,
+            sizeStyle: .compact20,
+            theme: theme
+        )
+        self.tilesButton = KeelIconButton(
+            symbolName: "square.grid.2x2",
+            accessibilityTitle: store.localizer.string("watchlist.asTiles"),
+            sizeStyle: .compact20,
             theme: theme
         )
         self.rowsView = ListRowsContentView(theme: theme)
@@ -170,6 +185,12 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         plusButton.onAction = { [weak self] in
             self?.handlePlusButtonPressed()
         }
+        tilesButton.onAction = { [weak self] in
+            guard let self else { return }
+            let command: CommandId = self.store.navigation.tradeDisplayMode == .gallery ? .asList : .asGallery
+            Task { @MainActor in _ = await self.store.dispatchCommand(command) }
+        }
+        addSubview(tilesButton)
         addSubview(plusButton)
 
         scrollView.drawsBackground = false
@@ -180,6 +201,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         scrollView.documentView = rowsView
         addSubview(scrollView)
         addSubview(heldOrderPill)
+        addSubview(stateLine)
         scrollView.contentView.postsBoundsChangedNotifications = true
         scrollObserver = NotificationCenter.default.addObserver(
             forName: NSView.boundsDidChangeNotification, object: scrollView.contentView, queue: nil
@@ -238,6 +260,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             self.takeKeyboard()
             self.gestures.add { await self.choose(symbol) }
         }
+        rowsView.markTip = { [weak self] in self?.tip(of: $0, for: $1) ?? "" }
         rowsView.spokenValue = { [weak self] row in self?.spokenValue(of: row) ?? "" }
 
         observerToken = store.addObserver(isVisible: { [weak store, isEmbeddedInSidebar] in
@@ -318,6 +341,15 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         parts += marks.filter(\.0).map { store.localizer.string($0.1) }
         if let refusal = row.refusal { parts.append(refusal) }
         return parts.joined(separator: ", ")
+    }
+
+    private func tip(of mark: ListRowMark, for symbol: String) -> String {
+        switch mark {
+        case .held: store.localizer.format("watchlist.youHoldTip", symbol)
+        case .alert: store.localizer.format("watchlist.alertSetTip", symbol)
+        case .draft: store.localizer.string("watchlist.draftTip")
+        case .delayed: store.localizer.string("watchlist.delayedTip")
+        }
     }
 
     private func togglePicker() {
@@ -545,7 +577,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     }
 
     public func addFieldAnchorInRoot(_ rootView: NSView) -> CGRect {
-        let rect = addSymbolField?.frame ?? CGRect(x: 8, y: 5, width: max(120, bounds.width - 44), height: 26)
+        let rect = addSymbolField?.frame ?? CGRect(x: 10, y: 10, width: max(120, bounds.width - 66), height: 20)
         return convert(rect, to: rootView)
     }
 
@@ -628,12 +660,21 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             ? loc.format("watchlist.addSymbolToTip", listDisplayName)
             : (list.fillReason.map(store.explained) ?? loc.string("menu.item.addSymbol"))
 
+        let isGallery = store.navigation.tradeDisplayMode == .gallery
+        tilesButton.isHidden = store.navigation.page != .trade || store.navigation.tradeSubView != .chart
+        tilesButton.isToggled = isGallery
+        tilesButton.accessibilityTitle = loc.string("watchlist.asTiles")
+        tilesButton.toolTip = loc.string(isGallery ? "watchlist.backToOneSymbol" : "watchlist.asTiles")
+
         syncTitleFields(list: list, listDisplayName: listDisplayName, isRenaming: isRenaming, isAdding: isAdding)
         syncInlineNote(for: list)
+        syncStateLine()
 
         // The rows first: the heads are as wide as what stands below them.
         let rows = buildDisplayRows(for: list)
         rowsView.rows = rows
+        rowsView.lightUp(movedPrices)
+        movedPrices = [:]
         let headers = buildEffectiveHeaderModels(for: list)
         syncHeaderButtons(with: headers)
         rowsView.columnFramesProvider = { [weak self] width in
@@ -649,6 +690,21 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         rowsView.setAccessibilityLabel(listDisplayName)
         needsLayout = true
         needsDisplay = true
+    }
+
+    private func syncStateLine() {
+        let loc = store.localizer
+        stateLine.isHidden = !isShowingFrozenLine && !isShowingReplayLine
+        if isShowingFrozenLine {
+            let since = "\(EasternWallTime(date: store.lastDisconnectedAt ?? store.clock.now).timeLabel) ET"
+            stateLine.show(store.phraseBook.frozenSince(since), isWarning: true, tip: loc.string("watchlist.frozenTip"))
+        } else if isShowingReplayLine {
+            let moment = store.replayEngine.moment
+            let day = WorkspaceDayNames(language: loc.language).translated(moment.calendarDate.shortLabel)
+            stateLine.show(
+                loc.format("watchlist.replayAsOf", day, KeelFormat.timeOfDay(minute: moment.calendarMinuteET)), isWarning: false, tip: nil
+            )
+        }
     }
 
     private func handlePlusButtonPressed() {
@@ -1093,6 +1149,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     // MARK: - Row Building, Live Flash, & Sorting
 
     private func buildDisplayRows(for list: WatchlistSet) -> [ListRowDisplayItem] {
+        if pricesListId != list.id { (pricesListId, lastRenderedPricesBySymbol) = (list.id, [:]) }
         let heldSymbols = store.effectivePositions
             .filter { $0.quantity != 0 }
             .map { $0.contract.symbol }
@@ -1145,17 +1202,10 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
                    abs(prevPrice - last) > 1e-6,
                    isLiveConnected,
                    !theme.reduceMotion {
-                    flashStateBySymbol[sym] = (isUp: last > prevPrice, tick: Int(store.stateVersion & 0xFFFF))
+                    movedPrices[sym] = last > prevPrice
                 }
                 lastRenderedPricesBySymbol[sym] = last
             }
-            let activeFlash: Int
-            if let f = flashStateBySymbol[sym], f.tick == Int(store.stateVersion & 0xFFFF) {
-                activeFlash = f.isUp ? 1 : -1
-            } else {
-                activeFlash = 0
-            }
-
             let scannerRow = scannerRows[sym]
             let changeColText = formatThirdColumn(
                 scannerCode: list.scannerCode,
@@ -1186,7 +1236,6 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
                 isDelayed: quote?.feedKind.isDelayed == true,
                 refusal: store.refusal(ofSymbol: sym),
                 isSelected: selectedSym == sym,
-                flashDirection: activeFlash,
                 isLiftedForDrag: false,
                 dragTranslationY: 0
             )
@@ -1320,11 +1369,21 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         let font = KeelTypography.systemFont(ofSize: 14, weight: .bold, tabularDigits: false)
         let listName = activeList.localizedDisplayName(using: store.localizer)
         let nameW = KeelTypography.measureSingleLine(listName, font: font).width
-        let ibExtra: CGFloat = activeList.isScanner ? 28 : 0
-        let maxW = max(64, bounds.width - 54 - ibExtra)
-        let w = min(maxW, ceil(nameW + 26))
-        return CGRect(x: 8, y: 5, width: w, height: 26)
+        let ibExtra: CGFloat = activeList.isScanner ? 4 + Self.ibTagSize.width : 0
+        let maxW = max(64, buttonsMinX - 2 - 8 - ibExtra)
+        return CGRect(x: 8, y: 7, width: min(maxW, nameW + 30), height: 26)
     }
+
+    private var ibTagRect: CGRect {
+        let size = Self.ibTagSize
+        return CGRect(x: titleButtonRect.maxX + 4, y: titleButtonRect.midY - size.height * 0.5, width: size.width, height: size.height)
+    }
+
+    private static let ibTag = KeelTagModel(text: "IB", tone: .scannerIB, isCompact: true)
+    private static var ibTagSize: CGSize { KeelTagView.measuredSize(for: ibTag) }
+
+    /// Where the buttons at the right of the name begin.
+    private var buttonsMinX: CGFloat { bounds.width - 28 - (tilesButton.isHidden ? 0 : 22) }
 
     private var headerRowRect: CGRect {
         CGRect(x: 6, y: 36, width: max(0, rowsWidth - 12), height: 22)
@@ -1364,7 +1423,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             let w: CGFloat = (colId == .symbol)
                 ? symW
                 : CGFloat(resolved.widthsByColumn[colId] ?? colId.defaultWidth)
-            out.append((SortColumn(colId), CGRect(x: x, y: 0, width: w, height: 22)))
+            out.append((SortColumn(colId), CGRect(x: x, y: 0, width: w, height: 20)))
             x += w
         }
         return out
@@ -1376,36 +1435,25 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
 
     override public func layout() {
         super.layout()
-        let plusSize = plusButton.intrinsicContentSize
-        plusButton.frame = CGRect(
-            x: max(8, bounds.width - plusSize.width - 8),
-            y: 6,
-            width: plusSize.width,
-            height: plusSize.height
-        )
+        plusButton.frame = CGRect(x: bounds.width - 28, y: 10, width: 20, height: 20)
+        tilesButton.frame = CGRect(x: bounds.width - 50, y: 10, width: 20, height: 20)
         heldOrderPill.isHidden = !isHoldingOrderOverlayVisible
         heldOrderPill.text = store.localizer.string("watchlist.orderHeldOverlay")
-        heldOrderPill.frame = CGRect(x: 10, y: max(60, bounds.height - 28), width: max(0, bounds.width - 20), height: 22)
+        heldOrderPill.frame = CGRect(x: 10, y: max(60, bounds.height - 27), width: max(0, bounds.width - 20), height: 21)
 
-        let fieldMaxX = max(48, plusButton.frame.minX - 6)
-        if let titleRenameField {
-            titleRenameField.frame = CGRect(x: 8, y: 5, width: max(40, fieldMaxX - 8), height: 26)
+        for field in [titleRenameField, addSymbolField].compactMap(\.self) {
+            let height = field.intrinsicContentSize.height
+            field.frame = CGRect(x: 10, y: 20 - height * 0.5, width: max(40, buttonsMinX - 6 - 10), height: height)
         }
-        if let addSymbolField {
-            addSymbolField.frame = CGRect(x: 8, y: 5, width: max(40, fieldMaxX - 8), height: 26)
-        }
-
 
         var yCursor: CGFloat = 60
         if let noteBarView {
             noteBarView.frame = CGRect(x: 10, y: yCursor, width: max(0, bounds.width - 20), height: noteHeight)
-            yCursor += noteHeight + 4
+            yCursor += noteHeight
         }
-        if isShowingFrozenLine {
-            yCursor += 26
-        }
-        if isShowingReplayLine {
-            yCursor += 26
+        if isShowingFrozenLine || isShowingReplayLine {
+            stateLine.frame = CGRect(x: 10, y: yCursor + 2, width: max(0, bounds.width - 20), height: 21)
+            yCursor += 25
         }
 
         let listHeight = max(0, bounds.height - yCursor)
@@ -1429,6 +1477,9 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         }
     }
 
+    /// What the marks beside a symbol say under the pointer, from left to right.
+    func markTips(ofSymbol symbol: String) -> [String] { rowsView.markTips(ofSymbol: symbol) }
+
     /// The symbols whose rows can be seen, whole or in part: a replay asks for their past prices only.
     var symbolsInSight: [String] {
         let shown = scrollView.contentView.bounds
@@ -1450,12 +1501,29 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         }
         let area = KeelTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
         addTrackingArea(area)
         trackingAreaRef = area
+    }
+
+    /// The name of the list and the tag beside it are drawn: the pointer is followed for them.
+    override public func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        let point = convert(event.locationInWindow, from: nil)
+        let showsName = titleRenameField == nil && addSymbolField == nil
+        pointAtTitle(showsName && titleButtonRect.contains(point))
+        let isOnTag = showsName && activeList.isScanner && ibTagRect.contains(point)
+        let tip = isOnTag ? cachedViewModel?.ibScannerTagTooltip : isTitlePointedAt ? cachedViewModel?.titlePullDownTooltip : nil
+        if toolTip != tip { toolTip = tip }
+    }
+
+    private func pointAtTitle(_ isPointedAt: Bool) {
+        guard isPointedAt != isTitlePointedAt else { return }
+        isTitlePointedAt = isPointedAt
+        setNeedsDisplay(titleButtonRect)
     }
 
     override public func mouseEntered(with event: NSEvent) {
@@ -1471,6 +1539,8 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
 
     override public func mouseExited(with event: NSEvent) {
         isPointerInsideList = false
+        pointAtTitle(false)
+        toolTip = nil
         if heldOrderWhilePointing != nil || store.watchlistUIState.isPointerOverRows {
             heldOrderWhilePointing = nil
             Task { @MainActor in
@@ -1559,20 +1629,16 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             let titleFont = KeelTypography.systemFont(ofSize: 14, weight: .bold, tabularDigits: false)
             let titleBtn = titleButtonRect
             if store.overlays.popover?.id == WatchlistPickerPopoverViewModel.popoverId {
-                KeelDrawing.fillRoundedRect(titleBtn, radius: 6, color: theme.selectedRowOverlay)
+                KeelDrawing.fillRoundedRect(titleBtn, radius: 6, color: theme.pressOverlay)
+            } else if isTitlePointedAt {
+                KeelDrawing.fillRoundedRect(titleBtn, radius: 6, color: theme.hoverOverlay)
             }
-            let nameWidth = min(max(36, titleBtn.width - 20), KeelTypography.measureSingleLine(listDisplayName, font: titleFont).width + 2)
-            let nameRect = CGRect(x: titleBtn.minX + 6, y: titleBtn.minY, width: nameWidth, height: titleBtn.height)
+            let nameRect = CGRect(x: titleBtn.minX + 7, y: titleBtn.minY, width: titleBtn.width - 30, height: titleBtn.height)
             KeelTypography.drawSingleLine(listDisplayName, in: nameRect, font: titleFont, color: primaryInk, alignment: .left)
-            let chevRect = CGRect(x: nameRect.maxX + 3, y: titleBtn.midY - 4.5, width: 9, height: 9)
-            KeelDrawing.drawChevron(direction: .down, in: chevRect, lineWidth: 1.4, color: secondaryInk)
+            let chevRect = CGRect(x: nameRect.maxX + 3, y: titleBtn.midY - 6.5, width: 13, height: 13)
+            KeelDrawing.drawChevron(direction: .down, in: chevRect, lineWidth: 1.3, color: secondaryInk)
 
-            if list.isScanner {
-                let ibModel = KeelTagModel(text: "IB", tone: .scannerIB, isCompact: true)
-                let ibSize = KeelTagView.measuredSize(for: ibModel)
-                let ibRect = CGRect(x: chevRect.maxX + 6, y: titleBtn.midY - ibSize.height * 0.5, width: ibSize.width, height: ibSize.height)
-                KeelTagView.draw(model: ibModel, in: ibRect, theme: theme)
-            }
+            if list.isScanner { KeelTagView.draw(model: Self.ibTag, in: ibTagRect, theme: theme) }
         }
 
         // 2. Column header bottom divider, drop indicator, resize width badge, & floating column-move chip
@@ -1590,15 +1656,14 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             if frames.indices.contains(moveDrag.destinationVisibleIndex), moveDrag.destinationVisibleIndex != srcIdx {
                 let targetFrame = frames[moveDrag.destinationVisibleIndex].rect.offsetBy(dx: headBox.minX, dy: headBox.minY)
                 let barX = (moveDrag.destinationVisibleIndex < srcIdx) ? targetFrame.minX : (targetFrame.maxX - 2)
-                KeelDrawing.fillRoundedRect(CGRect(x: barX, y: targetFrame.minY + 1, width: 2, height: 20), radius: 1, color: theme.accent)
+                KeelDrawing.fillRoundedRect(CGRect(x: barX, y: targetFrame.minY, width: 2, height: 20), radius: 1, color: theme.accent)
             }
             let chipText = moveDrag.column.localizedLabel(using: loc)
-            let chipFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
+            let chipFont = KeelTypography.systemFont(ofSize: 11, weight: .medium, tabularDigits: false)
             let chipW = ceil(KeelTypography.measureSingleLine(chipText, font: chipFont).width) + 20
-            let chipX = min(max(headBox.minX, headBox.minX + CGFloat(moveDrag.currentX) - chipW * 0.5), max(headBox.minX, headBox.maxX - chipW))
+            let chipX = min(max(headBox.minX, headBox.minX + CGFloat(moveDrag.currentX) - 26), max(headBox.minX, headBox.maxX - chipW))
             let chipRect = CGRect(x: chipX, y: headBox.minY, width: chipW, height: 22)
-            KeelDrawing.fillRoundedRect(chipRect, radius: 6, color: theme.liftedSurface)
-            KeelDrawing.strokeRoundedRect(chipRect, radius: 6, lineWidth: 0.75, color: theme.line)
+            PageLift.draw(chipRect, radius: 6, drop: 2, blur: 8, dark: 0.3, light: 0.3, theme: theme)
             KeelTypography.drawSingleLine(chipText, in: chipRect, font: chipFont, color: theme.text, alignment: .center)
         }
 
@@ -1613,40 +1678,40 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
                 KeelTypography.drawSingleLine(resize.badgeText, in: badgeRect, font: bFont, color: theme.onTint, alignment: .center)
             }
         }
+    }
+}
 
-        // 3. Frozen / Replay status lines
-        var statusY = 60.0 + (noteBarView != nil ? noteHeight + 4 : 0.0)
-        if isShowingFrozenLine {
-            let pillRect = CGRect(x: 10, y: statusY, width: max(0, bounds.width - 20), height: 22)
-            KeelDrawing.fillRoundedRect(pillRect, radius: 6, color: theme.warningSoft)
-            let sinceTime = "\(EasternWallTime(date: store.lastDisconnectedAt ?? store.clock.now).timeLabel) ET"
-            let frozenText = store.phraseBook.frozenSince(sinceTime)
-            KeelTypography.drawSingleLine(
-                frozenText,
-                in: pillRect.insetBy(dx: 8, dy: 0),
-                font: KeelTypography.font(.callout),
-                color: theme.warning,
-                alignment: .left
-            )
-            statusY += 26
-        }
-        if isShowingReplayLine {
-            let pillRect = CGRect(x: 10, y: statusY, width: max(0, bounds.width - 20), height: 22)
-            KeelDrawing.fillRoundedRect(pillRect, radius: 6, color: theme.sunk)
-            let m = store.replayEngine.moment
-            let dayText = WorkspaceDayNames(language: loc.language).translated(
-                m.calendarDate.shortLabel
-            )
-            let timeText = KeelFormat.timeOfDay(minute: m.calendarMinuteET)
-            let replayText = loc.format("watchlist.replayAsOf", dayText, timeText)
-            KeelTypography.drawSingleLine(
-                replayText,
-                in: pillRect.insetBy(dx: 8, dy: 0),
-                font: KeelTypography.font(.callout),
-                color: theme.muted,
-                alignment: .left
-            )
-        }
+/// The line above the rows that says of which moment the prices are.
+@MainActor
+final class ListStateLine: KeelFlippedView {
+    private(set) var text = ""
+    private var isWarning = false
+    var theme: KeelTheme = .default { didSet { needsDisplay = true } }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("Programmatic AppKit only") }
+
+    func show(_ text: String, isWarning: Bool, tip: String?) {
+        if toolTip != tip { toolTip = tip }
+        guard text != self.text || isWarning != self.isWarning else { return }
+        self.text = text
+        self.isWarning = isWarning
+        setAccessibilityLabel(text)
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        KeelDrawing.fillRoundedRect(bounds, radius: 6, color: isWarning ? theme.warningSoft : theme.sunk)
+        KeelTypography.drawSingleLine(
+            text, in: bounds.insetBy(dx: 8, dy: 0), font: KeelTypography.font(.callout), color: isWarning ? theme.warning : theme.muted,
+            alignment: .left
+        )
     }
 }
 
@@ -1659,9 +1724,8 @@ final class HeldOrderPill: KeelFlippedView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        let shape = bounds.insetBy(dx: 0.5, dy: 0.5)
-        KeelDrawing.fillRoundedRect(shape, radius: 6, color: theme.liftedSurface)
-        KeelDrawing.strokeRoundedRect(shape, radius: 6, lineWidth: 0.75, color: theme.line)
+        PageLift.draw(bounds, radius: 6, drop: 4, blur: 12, dark: 0.28, light: 0.14, theme: theme)
+        KeelDrawing.strokeRoundedRect(bounds.insetBy(dx: -0.25, dy: -0.25), radius: 6, lineWidth: 0.5, color: theme.line)
         KeelTypography.drawSingleLine(
             text, in: bounds.insetBy(dx: 8, dy: 0), font: KeelTypography.font(.callout), color: theme.text, alignment: .center
         )
@@ -1897,23 +1961,38 @@ final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemeable {
             KeelTypography.drawSingleLine(model.label, in: textRect, font: font, color: fg, alignment: .left)
             if let dir = model.sortArrowDirection {
                 let labelW = KeelTypography.measureSingleLine(model.label, font: font).width
-                let arrX = min(rect.maxX - 10, textRect.minX + labelW + 3)
-                let arrRect = CGRect(x: arrX, y: rect.midY - 3.5, width: 7, height: 7)
-                KeelDrawing.drawChevron(direction: dir == .ascending ? .up : .down, in: arrRect, lineWidth: 1.3, color: fg)
+                let arrX = min(rect.maxX - 10, textRect.minX + labelW + 2)
+                drawSortArrow(dir, in: CGRect(x: arrX, y: rect.midY - 4, width: 8, height: 8), color: fg)
             }
         } else {
-            let arrowReserve: CGFloat = model.sortArrowDirection != nil ? 10 : 0
+            let arrowReserve: CGFloat = model.sortArrowDirection != nil ? 10 : 2
             let textRect = CGRect(x: 2, y: 0, width: max(0, rect.width - 2 - arrowReserve), height: rect.height)
             KeelTypography.drawSingleLine(model.label, in: textRect, font: font, color: fg, alignment: .right)
             if let dir = model.sortArrowDirection {
-                let arrRect = CGRect(x: rect.maxX - 8, y: rect.midY - 3.5, width: 7, height: 7)
-                KeelDrawing.drawChevron(direction: dir == .ascending ? .up : .down, in: arrRect, lineWidth: 1.3, color: fg)
+                drawSortArrow(dir, in: CGRect(x: rect.maxX - 8, y: rect.midY - 4, width: 8, height: 8), color: fg)
             }
         }
+    }
+
+    /// A thin arrow, 5.5 wide and 2.75 high in a place of 8 points.
+    private func drawSortArrow(_ direction: SortDirection, in box: CGRect, color: NSColor) {
+        let arrow = NSBezierPath()
+        arrow.lineWidth = 0.9
+        arrow.lineCapStyle = .round
+        arrow.lineJoinStyle = .round
+        let rise: CGFloat = direction == .ascending ? 1.4 : -1.4
+        arrow.move(to: CGPoint(x: box.midX - 2.75, y: box.midY + rise))
+        arrow.line(to: CGPoint(x: box.midX, y: box.midY - rise))
+        arrow.line(to: CGPoint(x: box.midX + 2.75, y: box.midY + rise))
+        color.setStroke()
+        arrow.stroke()
     }
 }
 
 // MARK: - Internal Watchlist Rows Document View
+
+/// The small marks beside a symbol, in their order.
+enum ListRowMark { case held, alert, draft, delayed }
 
 struct ListRowDisplayItem: Sendable, Hashable {
     let symbol: String
@@ -1935,7 +2014,6 @@ struct ListRowDisplayItem: Sendable, Hashable {
     /// One sentence when IB Gateway refuses the symbol or its quotes.
     let refusal: String?
     let isSelected: Bool
-    let flashDirection: Int
     var isLiftedForDrag: Bool
     var dragTranslationY: CGFloat
 }
@@ -1945,7 +2023,7 @@ private final class ListRowsContentView: NSView, KeelThemeable {
     var rows: [ListRowDisplayItem] = [] {
         didSet {
             needsDisplay = true
-            if rows.map(\.refusal) != oldValue.map(\.refusal) { updateRefusalTips() }
+            updateTips()
         }
     }
 
@@ -2025,6 +2103,7 @@ private final class ListRowsContentView: NSView, KeelThemeable {
     var onContextMenu: ((Int, CGPoint) -> Void)?
     var onChoose: ((String) -> Void)?
     var spokenValue: ((ListRowDisplayItem) -> String)?
+    var markTip: ((ListRowMark, String) -> String)?
 
     private var pressedIndex: Int?
     private var pressStartY: CGFloat = 0
@@ -2095,12 +2174,77 @@ private final class ListRowsContentView: NSView, KeelThemeable {
         onContextMenu?(idx, pt)
     }
 
-    /// The rows whose symbol IB refuses say so under the pointer.
-    private func updateRefusalTips() {
-        removeAllToolTips()
-        for (index, row) in rows.enumerated() where row.refusal != nil {
-            addToolTip(CGRect(x: 0, y: CGFloat(index) * 28.0, width: 10_000, height: 28), owner: self, userData: nil)
+    private struct Tip: Equatable {
+        let rect: CGRect
+        let symbol: String
+        let mark: ListRowMark?
+        let refusal: String?
+    }
+
+    private var tips: [Tip] = []
+
+    /// Each mark says what it means under the pointer, and a row whose symbol IB refuses says so anywhere.
+    private func updateTips() {
+        var tips: [Tip] = []
+        let symbolFrame = columnFramesProvider?(bounds.width).first { $0.column == .symbol }?.rect
+        for (index, row) in rows.enumerated() {
+            let y = CGFloat(index) * 28
+            if let refusal = row.refusal {
+                tips.append(Tip(rect: CGRect(x: 0, y: y, width: 10_000, height: 28), symbol: row.symbol, mark: nil, refusal: refusal))
+            } else if let symbolFrame {
+                let cell = CGRect(x: 6 + symbolFrame.minX, y: y, width: symbolFrame.width, height: 28)
+                tips += marks(of: row, in: cell).map { Tip(rect: $0.rect.insetBy(dx: -1, dy: -4), symbol: row.symbol, mark: $0.mark, refusal: nil) }
+            }
         }
+        guard tips != self.tips else { return }
+        self.tips = tips
+        removeAllToolTips()
+        for tip in tips { addToolTip(tip.rect, owner: self, userData: nil) }
+    }
+
+    /// The blue row: selected, with the keyboard in the list or its menu open.
+    private func isStrong(_ row: ListRowDisplayItem) -> Bool {
+        !row.isLiftedForDrag && (
+            contextMenuHighlightedSymbol == row.symbol
+                || (row.isSelected && isListFocused)
+        )
+    }
+
+    /// A price that moved lights up in its colour and fades. The light lies in layers of its own: no row is drawn again for it.
+    func lightUp(_ moved: [String: Bool]) {
+        guard !moved.isEmpty, window?.occlusionState.contains(.visible) == true, !isHiddenOrHasHiddenAncestor,
+              let column = columnFramesProvider?(bounds.width).first(where: { $0.column == .last })?.rect else { return }
+        wantsLayer = true
+        let shown = visibleRect
+        for (index, row) in rows.enumerated() {
+            let cell = CGRect(x: 6 + column.minX, y: CGFloat(index) * 28 + 6, width: column.width + 1, height: 16)
+            guard let isUp = moved[row.symbol], !row.isLiftedForDrag, !isStrong(row), shown.intersects(cell) else { continue }
+            let light = CALayer()
+            light.frame = cell
+            light.cornerRadius = 4
+            light.backgroundColor = (isUp ? theme.riseSoft : theme.fallSoft).cgColor
+            light.opacity = 0
+            layer?.addSublayer(light)
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 1
+            fade.toValue = 0
+            fade.duration = 0.9
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            CATransaction.begin()
+            CATransaction.setCompletionBlock { light.removeFromSuperlayer() }
+            light.add(fade, forKey: "fade")
+            CATransaction.commit()
+        }
+    }
+
+    func markTips(ofSymbol symbol: String) -> [String] {
+        tips.filter { $0.symbol == symbol && $0.mark != nil }.map { view(self, stringForToolTip: 0, point: CGPoint(x: $0.rect.midX, y: $0.rect.midY), userData: nil) }
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let isOtherWidth = newSize.width != frame.width
+        super.setFrameSize(newSize)
+        if isOtherWidth { updateTips() }
     }
 
     @objc func view(
@@ -2109,8 +2253,32 @@ private final class ListRowsContentView: NSView, KeelThemeable {
         point: NSPoint,
         userData data: UnsafeMutableRawPointer?
     ) -> String {
-        let index = Int(point.y / 28.0)
-        return rows.indices.contains(index) ? rows[index].refusal ?? "" : ""
+        guard let tip = tips.first(where: { $0.rect.contains(point) }) else { return "" }
+        return tip.refusal ?? tip.mark.flatMap { markTip?($0, tip.symbol) } ?? ""
+    }
+
+    private static let delayedTag = KeelTagModel(text: "D", tone: .warning, isCompact: true)
+
+    private func symbolRect(of row: ListRowDisplayItem, in cell: CGRect) -> CGRect {
+        let x = cell.minX + 10
+        let width = min(max(24, cell.maxX - x), KeelTypography.measureSingleLine(row.symbol, font: Self.symbolFont).width)
+        return CGRect(x: x, y: cell.minY, width: width, height: cell.height)
+    }
+
+    /// The marks that have room beside the symbol, with their places.
+    private func marks(of row: ListRowDisplayItem, in cell: CGRect) -> [(mark: ListRowMark, rect: CGRect)] {
+        var marks: [(ListRowMark, CGRect)] = []
+        if row.isHeld { marks.append((.held, CGRect(x: cell.minX, y: cell.midY - 3, width: 6, height: 6))) }
+        var x = symbolRect(of: row, in: cell).maxX + 4
+        func add(_ mark: ListRowMark, _ size: CGSize) {
+            guard x + size.width <= cell.maxX + 1 else { return }
+            marks.append((mark, CGRect(x: x, y: cell.midY - size.height * 0.5, width: size.width, height: size.height)))
+            x += size.width + 3
+        }
+        if row.hasActiveAlert { add(.alert, CGSize(width: 12, height: 12)) }
+        if row.hasParkedDraft { add(.draft, CGSize(width: 12, height: 12)) }
+        if row.isDelayed { add(.delayed, KeelTagView.measuredSize(for: Self.delayedTag)) }
+        return marks
     }
 
     private func changeInk(_ row: ListRowDisplayItem, none: NSColor) -> NSColor {
@@ -2152,14 +2320,10 @@ private final class ListRowsContentView: NSView, KeelThemeable {
                 let y = CGFloat(idx) * 28.0 + row.dragTranslationY
                 let rowBox = CGRect(x: 6, y: y, width: max(0, bounds.width - 12), height: 28)
 
-                let showStrongSelection = !row.isLiftedForDrag && (
-                    contextMenuHighlightedSymbol == row.symbol
-                        || (row.isSelected && isListFocused)
-                )
+                let showStrongSelection = isStrong(row)
 
                 if row.isLiftedForDrag {
-                    KeelDrawing.fillRoundedRect(rowBox, radius: 7.5, color: theme.liftedSurface)
-                    KeelDrawing.strokeRoundedRect(rowBox, radius: 7.5, lineWidth: 1.0, color: theme.line)
+                    PageLift.draw(rowBox, radius: 7.5, drop: 6, blur: 16, dark: 0.36, light: 0.18, theme: theme)
                 } else if showStrongSelection {
                     KeelDrawing.fillRoundedRect(rowBox, radius: 7.5, color: theme.selectedRowFocused)
                 } else if row.isSelected {
@@ -2179,41 +2343,23 @@ private final class ListRowsContentView: NSView, KeelThemeable {
 
                     switch col {
                     case .symbol:
-                        if row.isHeld {
-                            let dotRect = CGRect(x: cellRect.minX, y: cellRect.midY - 3, width: 6, height: 6)
-                            KeelDrawing.fillRoundedRect(dotRect, radius: 3, color: rowSecondary)
-                        }
-                        let symStartX = cellRect.minX + 10
-                        let measuredSymW = min(
-                            max(24, cellRect.maxX - symStartX - 4),
-                            ceil(KeelTypography.measureSingleLine(row.symbol, font: symFont).width) + 2
+                        KeelTypography.drawSingleLine(
+                            row.symbol, in: symbolRect(of: row, in: cellRect), font: symFont, color: rowPrimary, alignment: .left
                         )
-                        let symRect = CGRect(x: symStartX, y: cellRect.minY, width: measuredSymW, height: cellRect.height)
-                        KeelTypography.drawSingleLine(row.symbol, in: symRect, font: symFont, color: rowPrimary, alignment: .left)
-
-                        var markX = symRect.maxX + 3
-                        if row.hasActiveAlert && markX + 12 <= cellRect.maxX {
-                            let bellBox = CGRect(x: markX, y: cellRect.midY - 6, width: 12, height: 12)
-                            KeelDrawing.drawSymbol(named: "bell", in: bellBox, pointSize: 10.5, weight: .regular, color: rowSecondary)
-                            markX += 15
-                        }
-                        if row.hasParkedDraft && markX + 12 <= cellRect.maxX {
-                            let penBox = CGRect(x: markX, y: cellRect.midY - 6, width: 12, height: 12)
-                            KeelDrawing.drawSymbol(named: "pencil", in: penBox, pointSize: 10.5, weight: .regular, color: rowSecondary)
-                            markX += 15
-                        }
-                        if row.isDelayed && markX + 14 <= cellRect.maxX {
-                            let dTag = KeelTagModel(text: "D", tone: .warning, isCompact: true)
-                            let dSize = KeelTagView.measuredSize(for: dTag)
-                            let dRect = CGRect(x: markX, y: cellRect.midY - dSize.height * 0.5, width: dSize.width, height: dSize.height)
-                            KeelTagView.draw(model: dTag, in: dRect, theme: theme)
+                        for (mark, rect) in marks(of: row, in: cellRect) {
+                            switch mark {
+                            case .held:
+                                KeelDrawing.fillRoundedRect(rect, radius: 3, color: secondaryInk)
+                            case .alert:
+                                KeelDrawing.drawSymbol(named: "bell", in: rect, pointSize: 10.5, weight: .regular, color: rowSecondary)
+                            case .draft:
+                                KeelDrawing.drawSymbol(named: "pencil", in: rect, pointSize: 10.5, weight: .regular, color: rowSecondary)
+                            case .delayed:
+                                KeelTagView.draw(model: Self.delayedTag, in: rect, theme: theme)
+                            }
                         }
 
                     case .last:
-                        if row.flashDirection != 0 && !showStrongSelection {
-                            let flashColor = row.flashDirection > 0 ? theme.riseSoft : theme.fallSoft
-                            KeelDrawing.fillRoundedRect(cellRect.insetBy(dx: 1, dy: 4), radius: 4, color: flashColor)
-                        }
                         KeelTypography.drawSingleLine(
                             row.formattedLast,
                             in: cellRect,

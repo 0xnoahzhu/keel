@@ -135,6 +135,34 @@ struct UsingTheListsTests {
         }
     }
 
+    // MARK: - A65. The head of the list and the marks of its rows
+
+    @Test("the button beside + shows the list as tiles on Trade and goes back, and is not there on other pages")
+    func listAsTiles() async throws {
+        try await AppUser.opensKeel { user in
+            let pane = try #require(try await user.finds(.kind(ListPaneView.self)).view as? ListPaneView)
+            #expect(pane.tilesButton.isHidden)
+            try await user.chooses("View", "Trade")
+            #expect(!pane.tilesButton.isHidden && !pane.tilesButton.isToggled)
+            #expect(pane.tilesButton.toolTip == "Show this list as tiles")
+            try await user.click(.view(pane.tilesButton))
+            #expect(await user.nowSees(.kind(TradeGalleryTilesView.self)))
+            #expect(pane.tilesButton.isToggled && pane.tilesButton.toolTip == "Back to one symbol")
+            try await user.click(.view(pane.tilesButton))
+            #expect(await user.nowMisses(.kind(TradeGalleryTilesView.self)))
+            #expect(user.store.navigation.tradeDisplayMode == .list && !pane.tilesButton.isToggled)
+        }
+    }
+
+    @Test("the dot and the bell beside a symbol say what they mean, and the symbol itself says nothing")
+    func marksSayWhatTheyMean() async throws {
+        try await AppUser.opensKeel { user in
+            _ = try await user.finds(.row("NVDA", in: ListPaneView.self))
+            let pane = try #require(try await user.finds(.kind(ListPaneView.self)).view as? ListPaneView)
+            #expect(pane.markTips(ofSymbol: "NVDA") == ["You hold NVDA", "An alert is set on NVDA"])
+        }
+    }
+
     // MARK: - 5. The lock
 
     @Test("Keel does not lock while only the preview that was dragged off its place is used, and locks when that ends")

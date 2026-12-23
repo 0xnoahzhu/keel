@@ -394,7 +394,7 @@ struct UsingTradeTests {
     func arrowInTradeGallery() async throws {
         try await AppUser.opensKeel { user in
             try await user.chooses("View", "Trade")
-            try await user.chooses("View", "as Gallery")
+            try await user.click("Show this list as tiles")
             let list = user.symbolsOfList
             try await user.click(.at(393, 192))  // the first tile
             #expect(user.store.selection == .symbol(list[0]))

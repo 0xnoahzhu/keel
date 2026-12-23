@@ -42,6 +42,70 @@ struct PageLeadingLayout {
     }
 }
 
+/// What lies above the page for a moment, such as a row that is dragged: a plate with a soft shadow under it, and no line.
+@MainActor
+enum PageLift {
+    /// `drop`, `blur` and the two strengths are those of the shadow in the mockup.
+    static func draw(_ rect: CGRect, radius: CGFloat, drop: CGFloat, blur: CGFloat, dark: CGFloat, light: CGFloat, theme: KeelTheme) {
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowOffset = CGSize(width: 0, height: -drop)
+        shadow.shadowBlurRadius = blur
+        shadow.shadowColor = NSColor(name: nil) {
+            NSColor.black.withAlphaComponent($0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light)
+        }
+        shadow.set()
+        KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.liftedSurface)
+        NSGraphicsContext.restoreGraphicsState()
+    }
+}
+
+/// Short moves of parts that already stand in their new place: what is drawn glides there. Nothing waits for them, and a layout on the
+/// way does not stop them. None with Reduce Motion, and none in a window that nobody sees.
+@MainActor
+enum PageMotion {
+    static let duration: TimeInterval = 0.2
+
+    static func isWanted(for view: NSView, theme: KeelTheme) -> Bool {
+        !theme.reduceMotion && view.window?.occlusionState.contains(.visible) == true && !view.isHiddenOrHasHiddenAncestor
+    }
+
+    /// Down from `distance` above its place, or up from below it when `distance` is negative.
+    static func glide(_ view: NSView, by distance: CGFloat) {
+        let move = CABasicAnimation(keyPath: "position.y")
+        move.isAdditive = true
+        move.fromValue = -distance
+        move.toValue = 0
+        run(move, on: view, key: "glide")
+    }
+
+    static func fadeIn(_ view: NSView) {
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        run(fade, on: view, key: "fade")
+    }
+
+    /// Half a turn round its middle.
+    static func turn(_ view: NSView) {
+        let middle = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+        let turn = CAKeyframeAnimation(keyPath: "transform")
+        turn.values = (0...8).map { step in
+            let toMiddle = CATransform3DMakeTranslation(middle.x, middle.y, 0)
+            let turned = CATransform3DRotate(toMiddle, .pi * (1 - CGFloat(step) / 8), 0, 0, 1)
+            return NSValue(caTransform3D: CATransform3DTranslate(turned, -middle.x, -middle.y, 0))
+        }
+        run(turn, on: view, key: "turn")
+    }
+
+    private static func run(_ animation: CAAnimation, on view: NSView, key: String) {
+        view.wantsLayer = true
+        animation.duration = duration
+        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        view.layer?.add(animation, forKey: key)
+    }
+}
+
 /// A drawn row or cell that VoiceOver can read and press.
 final class PageAccessibilityElement: NSAccessibilityElement {
     private let onPress: (@MainActor () -> Void)?
@@ -277,7 +341,7 @@ struct TileRow {
     }
 
     mutating func leading(_ text: String, font: NSFont, color: NSColor, reserving: CGFloat = 0, gap: CGFloat = 6) {
-        let width = min(ceil(KeelTypography.measureSingleLine(text, font: font).width) + 2, max(0, room - reserving))
+        let width = min(KeelTypography.measureSingleLine(text, font: font).width, max(0, room - reserving))
         KeelTypography.drawSingleLine(
             text,
             in: fromLeading(leadingX, width: width),
@@ -285,12 +349,12 @@ struct TileRow {
             color: color,
             alignment: isMirrored ? .right : .left
         )
-        leadingX += width - 2 + gap
+        leadingX += width + gap
     }
 
     mutating func trailing(_ text: String, font: NSFont, color: NSColor, inset: CGFloat = 0, gap: CGFloat = 6) {
         trailingX += inset
-        let width = min(ceil(KeelTypography.measureSingleLine(text, font: font).width) + 2, room)
+        let width = min(KeelTypography.measureSingleLine(text, font: font).width, room)
         KeelTypography.drawSingleLine(
             text,
             in: fromLeading(box.width - trailingX - width, width: width),
@@ -298,7 +362,7 @@ struct TileRow {
             color: color,
             alignment: isMirrored ? .left : .right
         )
-        trailingX += width - 2 + gap
+        trailingX += width + gap
     }
 
     /// Leaves room for a control that stands in the row.
@@ -312,12 +376,12 @@ struct TileRow {
         leadingX += diameter + gap
     }
 
-    mutating func symbol(_ name: String, size: CGFloat, color: NSColor, gap: CGFloat = 6) {
+    mutating func symbol(_ name: String, size: CGFloat, pointSize: CGFloat? = nil, color: NSColor, gap: CGFloat = 6) {
         let rect = fromLeading(leadingX, width: size)
         KeelDrawing.drawSymbol(
             named: name,
             in: CGRect(x: rect.minX, y: rect.midY - size * 0.5, width: size, height: size),
-            pointSize: size,
+            pointSize: pointSize ?? size,
             color: color
         )
         leadingX += size + gap

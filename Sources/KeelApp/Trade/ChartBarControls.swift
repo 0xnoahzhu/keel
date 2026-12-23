@@ -183,7 +183,7 @@ public final class TradeAlertHeaderButton: ChartBarControl {
         drawGround(fill: theme.controlFill)
         let left = ChartButtonLook.padding
         KeelDrawing.drawSymbol(
-            named: "bell", in: CGRect(x: left, y: bounds.midY - 6, width: 12, height: 12), pointSize: 10.5, weight: .regular, color: ink(theme.warning)
+            named: "bell", in: CGRect(x: left, y: bounds.midY - 6, width: 12, height: 12), pointSize: 10.5, weight: .regular, color: ink(theme.warningFill)
         )
         KeelTypography.drawSingleLine(
             title, in: CGRect(x: left + 17, y: 0, width: max(0, bounds.width - left - 17 - 4), height: bounds.height), font: Self.font, color: ink(theme.text)

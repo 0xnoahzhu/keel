@@ -178,6 +178,9 @@ public final class TradePageViewController: NSViewController {
         containerView.needsDisplay = true
     }
 
+    /// Whether the lower half was there at the last layout: when that changes, the line under the chart glides to its new place.
+    private var laidOutDetails: Bool?
+
     private func layoutRegions() {
         let bounds = containerView.bounds
         guard bounds.width > 0, bounds.height > 0 else { return }
@@ -233,10 +236,19 @@ public final class TradePageViewController: NSViewController {
             )
         }
 
+        let barY = replayTimelineBarView.frame.minY
         replayTimelineBarView.frame = CGRect(x: mainX, y: headH + chartH, width: mainW, height: tlH)
         if showDetails {
             detailViewController.view.frame = CGRect(x: mainX, y: headH + chartH + tlH, width: mainW, height: detailH)
         }
+        if let laidOutDetails, laidOutDetails != showDetails, PageMotion.isWanted(for: containerView, theme: theme) {
+            PageMotion.glide(replayTimelineBarView, by: headH + chartH - barY)
+            if showDetails {
+                PageMotion.glide(detailViewController.view, by: -12)
+                PageMotion.fadeIn(detailViewController.view)
+            }
+        }
+        laidOutDetails = showDetails
 
         if mainW >= 200, chartH >= 120 {
             let newBox = ChartBox(x: 0, y: 0, width: Double(mainW), height: Double(chartH))

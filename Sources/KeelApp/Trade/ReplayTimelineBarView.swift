@@ -64,7 +64,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         self.nextDayButton = KeelIconButton(symbolName: "chevron.right", accessibilityTitle: "", sizeStyle: .compact20, theme: theme)
         self.trackView = ReplayTrackView(viewModel: initial, localizer: loc, theme: theme)
         self.playButton = KeelIconButton(symbolName: "play.fill", accessibilityTitle: "", sizeStyle: .compact20, theme: theme)
-        self.speedSegments = KeelSegmentedControl(segments: [], size: .mini, theme: theme)
+        self.speedSegments = KeelSegmentedControl(segments: [], size: .mini, fitsTitles: true, theme: theme)
         self.speedButton = KeelButton(title: "", role: .plain, size: .small, theme: theme)
         self.detailsButton = KeelIconButton(symbolName: "chevron.down", accessibilityTitle: "", sizeStyle: .compact20, theme: theme)
         self.liveTag = ReplayLiveTagView(theme: theme)
@@ -79,7 +79,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
 
-        dateLabel.fontSource = { KeelTypography.systemFont(ofSize: 12, weight: .semibold) }
+        dateLabel.fontSource = { KeelTypography.systemFont(ofSize: 11, weight: .semibold) }
         dateLabel.setAccessibilityElement(false)
         // On top of its button, whose hover and press colors would cover it otherwise.
         dateLabel.letsClicksThrough = true
@@ -307,7 +307,11 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         liveTag.text = loc.string("replay.live")
         liveTag.toolTip = loc.string("replay.liveTooltip")
 
-        detailsButton.symbolName = vm.areTradeDetailsVisible ? "chevron.down" : "chevron.up"
+        let detailsSymbol = vm.areTradeDetailsVisible ? "chevron.down" : "chevron.up"
+        if detailsButton.symbolName != detailsSymbol {
+            detailsButton.symbolName = detailsSymbol
+            if PageMotion.isWanted(for: detailsButton, theme: theme) { PageMotion.turn(detailsButton) }
+        }
         detailsButton.accessibilityTitle = vm.detailsToggleLabel
         detailsButton.toolTip = loc.format("replayBar.detailsTip", vm.detailsToggleLabel)
 
@@ -381,10 +385,10 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
 
     private func widths(of form: RowForm) -> RowWidths {
         let gap = form.gap
-        let date = max(form.smallestDate, ceil(dateLabel.measuredWidth) + 16)
-        let time = max(70, ceil(timeLabel.measuredWidth) + 2)
-        let pnl = ceil(pnlLabel.measuredWidth) + 2
-        let speed: CGFloat = form.foldsSpeeds ? speedButton.intrinsicContentSize.width : 92
+        let date = max(form.smallestDate, ceil(dateLabel.measuredWidth) + 14)
+        let time = max(70, timeLabel.measuredWidth)
+        let pnl = pnlLabel.measuredWidth
+        let speed = form.foldsSpeeds ? speedButton.intrinsicContentSize.width : speedSegments.intrinsicContentSize.width
         // The way back to today stands in the toolbar.
         let live = viewModel.moment.isLive ? liveTag.intrinsicContentSize.width + gap : 0
         let leading = 12 + 20 + gap + date + gap + 20 + form.trackInset
@@ -442,8 +446,9 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         var x: CGFloat = 12
         place(previousDayButton, x: x, width: 20, height: 20)
         x += 20 + gap
-        place(dateButton, x: x, width: widths.date, height: 22)
-        place(dateLabel, x: x, width: widths.date, height: 22)
+        let dateHeight = dateButton.intrinsicContentSize.height
+        place(dateButton, x: x, width: widths.date, height: dateHeight)
+        place(dateLabel, x: x, width: widths.date, height: dateHeight)
         x += widths.date + gap
         place(nextDayButton, x: x, width: 20, height: 20)
         x += 20 + form.trackInset
@@ -472,8 +477,8 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         place(playButton, x: x, width: 20, height: 20)
         x += 20 + gap
         if form.showsSpeed {
-            place(speedSegments, x: x, width: 92, height: 18)
-            place(speedButton, x: x, width: widths.speed, height: 20)
+            place(speedSegments, x: x, width: widths.speed, height: speedSegments.intrinsicContentSize.height)
+            place(speedButton, x: x, width: widths.speed, height: speedButton.intrinsicContentSize.height)
             x += widths.speed + gap
         }
         eventsLabel.isHidden = !isCollapsed || eventsX + eventsWidth + gap > x
@@ -755,8 +760,10 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
             gap.fill(using: .sourceOver)
         }
 
-        drawZeroLine(in: track)
-        drawCurve(in: track)
+        if viewModel.pnlCurvePoints.count > 1 {
+            drawZeroLine(in: track)
+            drawCurve(in: track)
+        }
 
         let playheadX = track.minX + CGFloat(viewModel.playheadX)
         theme.tint.setFill()
@@ -834,7 +841,6 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
 
     private func drawCurve(in track: CGRect) {
         let points = viewModel.pnlCurvePoints
-        guard points.count > 1 else { return }
         let curve = NSBezierPath()
         curve.lineWidth = 1.4
         curve.lineJoinStyle = .round

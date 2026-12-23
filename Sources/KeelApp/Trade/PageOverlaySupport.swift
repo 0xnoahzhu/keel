@@ -55,6 +55,44 @@ enum PageOverlaySupport {
     }
 }
 
+/// The plate of a popover that opens under its button without an arrow.
+@MainActor
+final class PagePopoverCard: KeelFlippedView, KeelThemeable {
+    var theme: KeelTheme { didSet { glass.theme = theme } }
+    var onCancel: (() -> Void)?
+
+    /// Blurs what lies below: the figures of the page must not be read through it.
+    private let glass: KeelGlassSurfaceView
+
+    init(theme: KeelTheme) {
+        self.theme = theme
+        self.glass = KeelGlassSurfaceView(kind: .popover, cornerRadius: KeelMetrics.popoverCornerRadius, theme: theme)
+        super.init(frame: .zero)
+        addSubview(glass)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.popover)
+        takesKeyboard()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        guard event.keyCode == 53 else { return super.keyDown(with: event) }
+        // Asked after the store, which hears the key too: Esc closes one thing.
+        Task { @MainActor in onCancel?() }
+    }
+
+    override func layout() {
+        super.layout()
+        glass.frame = bounds
+    }
+}
+
 /// A pull-down or right-click menu of a page: headings, check marks and dimmed items with their reason, closed by a
 /// choice, Escape or a click outside.
 @MainActor

@@ -231,7 +231,6 @@ public final class TradeDetailViewController: NSViewController {
                 id: "cancelOrder",
                 title: loc.string("tradeDetail.cancelOrder"),
                 isEnabled: reason == nil,
-                isDestructive: true,
                 disabledReason: reason
             )))
         }
@@ -383,9 +382,7 @@ public final class TradeDetailViewController: NSViewController {
         let place = PageLeadingLayout(width: size.width, theme: theme)
         let top = Self.topRowHeight
         let tabsHeight = tabBar.intrinsicContentSize.height
-        let titleFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold)
-        let widest = viewModel.tabs.map { KeelTypography.measureSingleLine($0.title, font: titleFont).width }.max() ?? 0
-        let tabsWidth = CGFloat(viewModel.tabs.count) * (ceil(widest) + 16) + 6
+        let tabsWidth = tabBar.intrinsicContentSize.width
         tabBar.frame = place.rect(x: 10, y: (top - tabsHeight) * 0.5, width: tabsWidth, height: tabsHeight)
         let titleX = 10 + tabsWidth + 10
         titleLabel.frame = place.rect(x: titleX, y: 0, width: max(0, size.width - titleX - 10), height: top)

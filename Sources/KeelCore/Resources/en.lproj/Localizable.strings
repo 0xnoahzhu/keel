@@ -4437,3 +4437,9 @@
 "trade.tip.newAlert" = "New Alert for %@: a price, a move, volume, an indicator or an event (⌥⌘A)";
 "trade.tip.extendedLine" = "Regular close and the latest trade outside regular hours";
 "trade.tip.bidAsk" = "Bid × ask, sizes in hundreds of shares";
+/* A65: Trade and the list in the sidebar */
+"watchlist.asTiles" = "Show this list as tiles";
+"watchlist.backToOneSymbol" = "Back to one symbol";
+"watchlist.draftTip" = "Draft: an order draft is parked for this symbol";
+"watchlist.delayedTip" = "Delayed 15–20 min: no live data subscription for this symbol";
+"watchlist.frozenTip" = "Not connected: prices show their last values";

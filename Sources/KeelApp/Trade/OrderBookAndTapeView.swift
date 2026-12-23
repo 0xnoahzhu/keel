@@ -42,7 +42,8 @@ public final class OrderBookAndTapeView: KeelFlippedView, KeelThemeable {
 
     private var bookFrame: CGRect {
         if isSideBySide {
-            return CGRect(x: 0, y: 0, width: min(420, (bounds.width * 0.52).rounded()), height: bounds.height)
+            // The hairline beside it is part of its width.
+            return CGRect(x: 0, y: 0, width: min(420, (bounds.width * 0.52).rounded()) - 0.5, height: bounds.height)
         }
         return CGRect(x: 0, y: 0, width: bounds.width, height: (bounds.height * 0.6).rounded())
     }
@@ -53,7 +54,7 @@ public final class OrderBookAndTapeView: KeelFlippedView, KeelThemeable {
         let book = bookFrame
         bookPane.frame = place.mirrored(book)
         if isSideBySide {
-            tapePane.frame = place.rect(x: book.maxX + 1, y: 0, width: max(0, bounds.width - book.maxX - 1), height: bounds.height)
+            tapePane.frame = place.rect(x: book.maxX + 0.5, y: 0, width: max(0, bounds.width - book.maxX - 0.5), height: bounds.height)
         } else {
             tapePane.frame = CGRect(x: 0, y: book.maxY + 1, width: bounds.width, height: max(0, bounds.height - book.maxY - 1))
         }
@@ -736,7 +737,7 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
     private func drawCaption(_ vm: TradeTapeViewModel, place: PageLeadingLayout) {
         let height = BookTabParts.headHeight
         let title = localizer.string("tradeDetail.timeAndSales")
-        let titleEnd = BookTabParts.padding + KeelTypography.measureSingleLine(title, font: KeelTypography.font(.headline, emphasized: true)).width + 2
+        let titleEnd = BookTabParts.padding + KeelTypography.measureSingleLine(title, font: KeelTypography.font(.headline, emphasized: true)).width
         guard vm.isPausedOnHover else {
             let room = max(0, bounds.width - titleEnd - 8 - BookTabParts.padding)
             let fits = KeelTypography.measureSingleLine(vm.caption, font: KeelTypography.font(.callout)).width <= room
@@ -774,7 +775,7 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
             ("\u{2022} \(localizer.string("tradeDetail.between"))", theme.muted)
         ]
         for item in items {
-            let width = ceil(KeelTypography.measureSingleLine(item.text, font: font).width) + 1
+            let width = KeelTypography.measureSingleLine(item.text, font: font).width
             place.draw(item.text, in: CGRect(x: x, y: y, width: width, height: 18), font: font, color: item.color)
             x += width + 10
         }
