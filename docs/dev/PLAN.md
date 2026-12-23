@@ -1413,6 +1413,15 @@ From `docs/dev/reviews/READ-1.md`: `IN-1`, `IN-12`, `IN-X3` and all findings `DI
 - **Decided for the open choices:** `DISK-2` and `DISK-3`: an alert that could not be looked up waits and is looked up again when the history answers; until then it says so in the list of alerts, and nothing sounds from a guess. `DISK-4`: the way back to an older app is not supported; Keel writes the version that must not be opened any more into the file that the older app reads first, when that is possible without harm, else the report says why not. `DISK-6` stays as it is when the second reader's doubt holds.
 - **Tests:** each finding gets one that fails without the repair. Charts: bars as the gateway sends them on 2026-12-23, on both sides of 8 PM New York time, over the change of the year and of the clock, with the Mac in Pacific time.
 
+### A75 Numbers and Time
+From `docs/dev/reviews/READ-1.md`: all findings `NUM` except `NUM-7` (it is `IN-X3`, in `A74`) and `NUM-12` (it is `IN-X4`, in `A73`).
+
+- **Rule:** a figure that Keel works out is worked out in one place, says that it is Keel's own estimate, and gives way to IBKR's figure as soon as that is there. A figure that is not known is a dash, also in a sum: a sum with a part missing says so.
+- **Together:** commission and buying power (`NUM-1`, `NUM-2`, `NUM-3`, `NUM-8`) in one place of `KeelDomain/Orders`, used by the order window, the review, the preview of an order and What-If. Days and time to an expiry (`NUM-5`, `NUM-6`, `NUM-X3`) from one function that takes the moment and the close of the day of expiry. The time that is typed (`NUM-4`) from one function for the order window, its sentences and the wire.
+- **Decided for the open choices:** the commission range covers both plans of IBKR (fixed and tiered), with the fees of a sale, because the interface does not say which plan the account has. `NUM-X1`: What-If prices the options anew at the moved price and never lets one lose or gain more than it can. `NUM-X2`: on a day without a close the daily chart counts down to the next close, and a chart of minutes counts nothing while nothing trades. `NUM-9`: hours of a contract in another time zone are turned into New York time once, where they arrive.
+- **Not here:** what only a real Gateway answers goes into `HOOKUP.md`, "The First Trial": when the results of the day start again and whether fields then come unset, the date of the running weekly and monthly bar, whether hourly bars of regular hours begin at 9:30, when the previous close changes in the evening and at the weekend.
+- **Tests:** the numbers of each finding as written there, and for the time: a weekday at 9 PM, Friday 9 PM, Saturday, Christmas Day, the day of expiry before and after the close, both changes of the clock.
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 
 ### 3.1 `design/docs/FEATURE-SPEC.md` and Core Design Specifications
