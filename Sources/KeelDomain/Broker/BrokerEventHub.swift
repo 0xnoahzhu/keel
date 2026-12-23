@@ -270,6 +270,8 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
 /// 2. Connection, gateway, account, position, order, and execution events are never dropped.
 /// 3. For a slow reader, unread `quoteUpdated`, `depthUpdated`, and `optionGreeksUpdated` events are merged
 ///    in `O(1)` amortized time to at most one newest waiting event per `Contract.id`, keeping memory bounded.
+/// 4. A reader that watches alerts (`feed()`) also gets the prices and deltas at which the course turned while it did not read,
+///    at most `mostTurns` for each contract: a level that was crossed and left again meanwhile is not lost.
 public final class BrokerEventHub: Sendable {
     private enum CoalesceKey: Hashable, Sendable {
         case quote(contractId: String)
@@ -277,7 +279,11 @@ public final class BrokerEventHub: Sendable {
         case greeks(contractId: String)
     }
 
+    /// How many turns of one contract wait at most. Beyond that the smallest move goes, never the highest or the lowest.
+    private static let mostTurns = 16
+
     private struct SubscriberQueue: Sendable {
+        var keepsTurns: Bool = false
         var slots: [BrokerEvent?] = []
         var head: Int = 0
         var liveCount: Int = 0
@@ -285,6 +291,12 @@ public final class BrokerEventHub: Sendable {
         var isTerminated: Bool = false
         var waitingConsumer: CheckedContinuation<BrokerEvent?, Never>?
         var indexByCoalesceKey: [CoalesceKey: Int] = [:]
+        /// The waiting turns before the newest event of a key, oldest first.
+        private var turnsByKey: [CoalesceKey: [Int]] = [:]
+        private var lastValueRead: [CoalesceKey: Double] = [:]
+
+        /// Nothing waits, and what was taken last has been worked off: the reader has come back for more.
+        var isRead: Bool { liveCount == 0 && (waitingConsumer != nil || isTerminated) }
 
         private static func coalesceKey(for event: BrokerEvent) -> CoalesceKey? {
             switch event {
@@ -299,6 +311,44 @@ public final class BrokerEventHub: Sendable {
             }
         }
 
+        /// What alerts measure on an event that is merged. A book has none.
+        private static func value(of event: BrokerEvent?) -> Double? {
+            switch event {
+            case .quoteUpdated(let contractId, let quote):
+                Contract.isOptionId(contractId) ? quote.midpoint ?? quote.last : quote.last ?? quote.midpoint
+            case .optionGreeksUpdated(_, let greeks):
+                greeks.delta
+            default:
+                nil
+            }
+        }
+
+        /// Whether the course turned at the waiting event `idx`, seen from the one before it and from `next`.
+        private func isTurn(at idx: Int, of key: CoalesceKey, before next: BrokerEvent) -> Bool {
+            guard keepsTurns, let here = Self.value(of: slots[idx]), let after = Self.value(of: next) else { return false }
+            let before = turnsByKey[key]?.last.flatMap { Self.value(of: slots[$0]) } ?? lastValueRead[key]
+            guard let before else { return here != after }
+            return (here - before) * (after - here) < 0
+        }
+
+        private mutating func keepTurn(at idx: Int, of key: CoalesceKey, before next: BrokerEvent) {
+            var turns = turnsByKey[key, default: []]
+            turns.append(idx)
+            if turns.count > BrokerEventHub.mostTurns {
+                let values = turns.map { Self.value(of: slots[$0]) ?? 0 }
+                func move(_ place: Int) -> Double { values[place] - values[place + 1] }
+                let place = (0..<turns.count - 1).min { abs(move($0)) < abs(move($1)) } ?? 0
+                // The turns on either side go at least as far, so the pair takes no extreme with it. At the two ends one side is open:
+                // there only the turn goes that the other side outdoes.
+                let isOpenAfter = place == turns.count - 2 && ((Self.value(of: next) ?? 0) - values[place]) * move(place) <= 0
+                let gone = place == 0 ? 0..<1 : isOpenAfter ? place + 1..<place + 2 : place..<place + 2
+                for turn in turns[gone] { slots[turn] = nil }
+                turns.removeSubrange(gone)
+                liveCount -= gone.count
+            }
+            turnsByKey[key] = turns
+        }
+
         mutating func enqueue(_ event: BrokerEvent) {
             guard !isTerminated else { return }
             let key = Self.coalesceKey(for: event)
@@ -307,8 +357,12 @@ public final class BrokerEventHub: Sendable {
                oldIdx >= head,
                oldIdx < slots.count,
                slots[oldIdx] != nil {
-                slots[oldIdx] = nil
-                liveCount -= 1
+                if isTurn(at: oldIdx, of: key, before: event) {
+                    keepTurn(at: oldIdx, of: key, before: event)
+                } else {
+                    slots[oldIdx] = nil
+                    liveCount -= 1
+                }
             }
 
             let newIdx = slots.count
@@ -327,9 +381,14 @@ public final class BrokerEventHub: Sendable {
                 guard let event = slots[idx] else { continue }
                 slots[idx] = nil
                 liveCount -= 1
-                if let key = Self.coalesceKey(for: event),
-                   indexByCoalesceKey[key] == idx {
-                    indexByCoalesceKey.removeValue(forKey: key)
+                if let key = Self.coalesceKey(for: event) {
+                    if indexByCoalesceKey[key] == idx {
+                        indexByCoalesceKey.removeValue(forKey: key)
+                    }
+                    if keepsTurns {
+                        if turnsByKey[key]?.first == idx { turnsByKey[key]?.removeFirst() }
+                        lastValueRead[key] = Self.value(of: event)
+                    }
                 }
                 if liveCount == 0 {
                     slots.removeAll(keepingCapacity: true)
@@ -353,6 +412,7 @@ public final class BrokerEventHub: Sendable {
 
             var compacted: [BrokerEvent?] = []
             compacted.reserveCapacity(liveCount)
+            var rebuiltTurns: [CoalesceKey: [Int]] = [:]
             var rebuiltKeys: [CoalesceKey: Int] = [:]
             rebuiltKeys.reserveCapacity(indexByCoalesceKey.count)
 
@@ -361,6 +421,7 @@ public final class BrokerEventHub: Sendable {
                 let newIdx = compacted.count
                 compacted.append(event)
                 if let key = Self.coalesceKey(for: event) {
+                    if let turn = rebuiltKeys[key] { rebuiltTurns[key, default: []].append(turn) }
                     rebuiltKeys[key] = newIdx
                 }
             }
@@ -369,6 +430,7 @@ public final class BrokerEventHub: Sendable {
             head = 0
             liveCount = compacted.count
             indexByCoalesceKey = rebuiltKeys
+            turnsByKey = rebuiltTurns
         }
     }
 
@@ -436,9 +498,21 @@ public final class BrokerEventHub: Sendable {
 
     /// Creates an independent `AsyncStream<BrokerEvent>` alongside its subscriber `UUID` for diagnostics and deterministic test watermarks.
     public func subscribeTracked() -> (id: UUID, stream: AsyncStream<BrokerEvent>) {
+        subscribe(keepsTurns: false)
+    }
+
+    /// The stream for a reader that watches alerts, with word whether it has read everything.
+    public func feed() -> BrokerEventFeed {
+        let (id, stream) = subscribe(keepsTurns: true)
+        return BrokerEventFeed(events: stream) { [weak self] in
+            self?.state.withLock { $0.subscribers[id]?.isRead ?? true } ?? true
+        }
+    }
+
+    private func subscribe(keepsTurns: Bool) -> (id: UUID, stream: AsyncStream<BrokerEvent>) {
         let id = UUID()
         state.withLock { hubState in
-            var queue = SubscriberQueue()
+            var queue = SubscriberQueue(keepsTurns: keepsTurns)
             for initial in hubState.snapshot.initialEvents {
                 queue.enqueue(initial)
             }

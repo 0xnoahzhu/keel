@@ -187,6 +187,7 @@ public final class MarketHub {
     private var eventStreamTask: Task<Void, Never>?
     private var isProcessingDirectEvent: Bool = false
     private var directProcessedEventCount: UInt64 = 0
+    private var hasReadDirectEvents: @Sendable () -> Bool = { true }
 
     // MARK: - Initialization
 
@@ -222,7 +223,9 @@ public final class MarketHub {
         guard !isStarted else { return }
         await symbolDirectory.loadFromDisk(diskStore: diskStore, now: clock.now)
 
-        let stream: AsyncStream<BrokerEvent>? = attachEventStream ? broker.events() : nil
+        let feed = attachEventStream ? broker.eventFeed() : nil
+        let stream = feed?.events
+        if let feed { hasReadDirectEvents = feed.isRead }
         connectionState = await broker.connectionState()
         isStarted = true
 
@@ -988,6 +991,7 @@ public final class MarketHub {
 
     private func drainDirectEventStreamTurns(cycles: Int = 8) async {
         guard eventStreamTask != nil else { return }
+        await KeelStore.wait(until: hasReadDirectEvents)
         var idleTurns = 0
         while idleTurns < cycles {
             let countBefore = directProcessedEventCount

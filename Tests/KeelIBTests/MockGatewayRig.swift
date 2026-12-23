@@ -55,7 +55,8 @@ struct MockGatewayRig {
         return configuration
     }
 
-    /// Runs `body` and returns every wire event the client heard until the gateway had answered all of it.
+    /// Runs `body` and returns every wire event the client heard until the gateway had answered all of it. What makes the gateway
+    /// speak, a fill or a step of the clock, belongs into `body`: before it the answer may already stand in the log.
     func heard(sourceLocation: SourceLocation = #_sourceLocation, _ body: () async throws -> Void = {}) async throws -> [IBEvent] {
         let start = await log.count
         try await body()

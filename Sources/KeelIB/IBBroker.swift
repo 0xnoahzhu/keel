@@ -202,6 +202,8 @@ public actor IBBroker: KeelBroker {
 
     public nonisolated func events() -> AsyncStream<BrokerEvent> { hub.subscribe() }
 
+    public nonisolated func eventFeed() -> BrokerEventFeed { hub.feed() }
+
     public func connectionState() async -> BrokerConnectionState { connection }
 
     public func gatewayInfo() async -> GatewayInfoSnapshot { makeGatewayInfo() }

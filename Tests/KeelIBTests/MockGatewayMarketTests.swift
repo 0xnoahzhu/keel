@@ -322,6 +322,8 @@ struct MockGatewayMarketTests {
         limits.depthLines = 1
         let rig = await MockGatewayRig(timing: .recorded, limits: limits)
         try await rig.client.connect()
+        // What the Gateway says by itself after a connect belongs before the question.
+        _ = try await rig.heard()
         let request = IBMarketDepthRequest(reqId: 7, contract: Self.spy, numRows: 1)
         let quick = try await rig.heard {
             try await rig.client.send(.reqMktDepth(request))

@@ -342,8 +342,7 @@ struct MockGatewayOrderTests {
             try await rig.client.send(Self.place(5_000, Self.apple, IBWireOrder(action: "BUY", totalQuantity: 9_000, orderType: "MKT")))
         }
         #expect(placed.statuses.map(\.status) == ["Inactive"] && placed.errors.isEmpty)
-        rig.clock.advance(seconds: 0.5)
-        let reason = try await rig.heard()
+        let reason = try await rig.heard { rig.clock.advance(seconds: 0.5) }
         #expect(reason.errors.map { [$0.id, $0.errorCode] } == [[5_000, 201]])
         #expect(reason.errors.first?.errorMsg.contains("MUST EXCEED THE INITIAL MARGIN") == true)
         #expect(await rig.gateway.book.order(5_000, of: 0) == nil)
@@ -369,8 +368,7 @@ struct MockGatewayOrderTests {
         let permId = placed.openOrders.first?.order.permId
         let pending = try await rig.heard { try await rig.client.send(Self.place(5_000, Self.coke, Self.limit("BUY", 10, 70.90))) }
         #expect(pending.statuses.map(\.status) == ["PendingSubmit"])
-        rig.clock.advance(seconds: 1)
-        let done = try await rig.heard()
+        let done = try await rig.heard { rig.clock.advance(seconds: 1) }
         #expect(done.statuses.map(\.status) == ["Submitted"] && done.openOrders.first?.order.lmtPrice == 70.90)
         #expect(done.openOrders.first?.order.permId == permId && done.openOrders.first?.orderId == 5_000)
 
@@ -395,8 +393,7 @@ struct MockGatewayOrderTests {
         func cancel(_ orderId: Int32) -> IBRequest { .cancelOrder(IBCancelOrderRequest(orderId: orderId)) }
         let asked = try await rig.heard { try await rig.client.send(cancel(4_102)) }
         #expect(asked.statuses.map(\.status) == ["PendingCancel"] && asked.errors.isEmpty)
-        rig.clock.advance(seconds: 1)
-        let done = try await rig.heard()
+        let done = try await rig.heard { rig.clock.advance(seconds: 1) }
         #expect(done.statuses.map(\.status) == ["Cancelled"] && done.errors.map { [$0.id, $0.errorCode] } == [[4_102, 202]])
         let wrong = try await rig.heard {
             try await rig.client.send(cancel(4_102))
@@ -608,8 +605,7 @@ struct MockGatewayOrderTests {
             try await rig.client.send(Self.place(5_000, Self.coke, Self.limit("BUY", 10, 71)))
             try await rig.client.send(Self.place(5_001, Self.coke, Self.limit("BUY", 10, 70, tif: "GTC")))
         }
-        await rig.gateway.fill(orderId: 5_000, price: 71)
-        let before = try await rig.heard()
+        let before = try await rig.heard { await rig.gateway.fill(orderId: 5_000, price: 71) }
         #expect(before.statuses.map(\.status) == ["Filled"])
 
         let start = await rig.log.count

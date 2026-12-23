@@ -489,6 +489,8 @@ struct UsingAlertsTests {
             #expect(await user.nowSees("Enter 6-character PIN"))
             let cells = user.controller.lockScreenCoverView.pinCellsView
             let place = cells.frame
+            // The shake is over in a third of a second, and a busy Mac may look later than that: its time stands still until it was seen.
+            cells.layer?.speed = 0
             for _ in 0..<6 { await user.press("9") }
             var hasShaken = false
             #expect(await user.waits {
@@ -496,6 +498,8 @@ struct UsingAlertsTests {
                 return user.controller.lockScreenCoverView.messageView.text == "Incorrect PIN" && (hasShaken || reduceMotion)
             })
             #expect(hasShaken == !reduceMotion)
+            cells.layer?.speed = 1
+            #expect(await user.waits { cells.layer?.animation(forKey: LockPinCellsView.shakeKey) == nil })
             #expect(cells.frame == place)
         }
     }

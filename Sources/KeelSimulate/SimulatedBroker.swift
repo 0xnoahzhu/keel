@@ -289,6 +289,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         eventHub.subscribe()
     }
 
+    public nonisolated func eventFeed() -> BrokerEventFeed {
+        eventHub.feed()
+    }
+
     /// Sends messages as they would come from the market, for tests that need a burst of their own.
     internal nonisolated func publishForTests(_ events: [BrokerEvent]) {
         eventHub.publish(events)

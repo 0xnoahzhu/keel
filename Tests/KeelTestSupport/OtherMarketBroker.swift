@@ -488,6 +488,10 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         eventHub.subscribe()
     }
 
+    public nonisolated func eventFeed() -> BrokerEventFeed {
+        eventHub.feed()
+    }
+
     public func connectionState() async -> BrokerConnectionState {
         currentConnectionState()
     }

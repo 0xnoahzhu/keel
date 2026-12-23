@@ -513,6 +513,8 @@ public final class KeelStore {
     private var hasPendingCollectedChanges: Bool = false
     private var isProcessingBrokerEvent: Bool = false
     private var processedBrokerEventCount: UInt64 = 0
+    /// Whether the reader below is done with everything the broker has sent.
+    private var hasReadBrokerEvents: @Sendable () -> Bool = { true }
     private var simulationTickCount: Int = 0
     private var questionTask: Task<Void, Never>?
     private var nextNotificationSequence: Int = 1
@@ -666,7 +668,9 @@ public final class KeelStore {
         market.track { [weak self] in await self?.tradeHistory.load() }
         try await broker.connect()
         // Listened to from here on: what the broker said before it was connected is not a lost connection.
-        let stream = broker.events()
+        let feed = broker.eventFeed()
+        let stream = feed.events
+        hasReadBrokerEvents = feed.isRead
 
         // Prime initial broker state synchronously before returning so callers never race the async event task.
         connectionState = await broker.connectionState()
@@ -879,6 +883,8 @@ public final class KeelStore {
 
     /// Drains all pending `broker.events()` emissions and any in-flight actor persistence triggered by them deterministically.
     public func flushBrokerEvents(cycles: Int = 12) async {
+        // How many turns a message needs on its way to the reader is not known: on a busy Mac more than a few.
+        await Self.wait(until: hasReadBrokerEvents)
         let requiredIdleTurns = max(2, cycles)
         var idleTurns = 0
         while idleTurns < requiredIdleTurns {
@@ -889,6 +895,15 @@ public final class KeelStore {
             } else {
                 idleTurns += 1
             }
+        }
+    }
+
+    /// Gives way until the condition holds. A wait that takes longer rests between two looks.
+    static func wait(until isDone: @Sendable () -> Bool) async {
+        var looks = 0
+        while !isDone() {
+            looks += 1
+            if looks < 200 { await Task.yield() } else { try? await Task.sleep(for: .milliseconds(1)) }
         }
     }
 

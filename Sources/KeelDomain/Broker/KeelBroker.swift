@@ -8,6 +8,8 @@ public protocol KeelBroker: Sendable {
     func connect() async throws
     func disconnect() async
     func events() -> AsyncStream<BrokerEvent>
+    /// The events for the reader that watches alerts: when it is slow, prices are merged, but not those at which the course turned.
+    func eventFeed() -> BrokerEventFeed
 
     func connectionState() async -> BrokerConnectionState
     func gatewayInfo() async -> GatewayInfoSnapshot
@@ -115,6 +117,11 @@ public struct BarAnswer: Sendable, Hashable {
 }
 
 extension KeelBroker {
+    /// Of a broker without a `BrokerEventHub` nobody knows how far it was read.
+    public func eventFeed() -> BrokerEventFeed {
+        BrokerEventFeed(events: events()) { true }
+    }
+
     public func barAnswer(
         contract: Contract,
         interval: BarInterval,
@@ -158,6 +165,18 @@ extension KeelBroker {
             code: 162,
             message: "Historical volatility data is not available."
         )
+    }
+}
+
+/// A stream of events, with word whether its reader is done with everything that was sent.
+public struct BrokerEventFeed: Sendable {
+    public let events: AsyncStream<BrokerEvent>
+    /// True when nothing waits and the reader has come back for more, or when nobody reads the stream any longer.
+    public let isRead: @Sendable () -> Bool
+
+    public init(events: AsyncStream<BrokerEvent>, isRead: @escaping @Sendable () -> Bool) {
+        self.events = events
+        self.isRead = isRead
     }
 }
 

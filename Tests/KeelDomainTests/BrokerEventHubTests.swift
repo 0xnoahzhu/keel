@@ -297,6 +297,97 @@ struct BrokerEventHubTests {
         #expect(receivedGreekDeltasByContract[tslaPut.id] == latestGreekDeltaByContractId[tslaPut.id])
     }
 
+    private static func prices(of events: [BrokerEvent], contractId: String) -> [Double] {
+        events.compactMap { event in
+            guard case .quoteUpdated(contractId, let quote) = event else { return nil }
+            return quote.last
+        }
+    }
+
+    @Test("The reader that watches alerts gets the prices and deltas at which the course turned while it did not read, any other the newest")
+    func alertReaderGetsTheTurns() async throws {
+        let nvda = try Contract.stock("NVDA", conId: 4_815_747, name: "NVIDIA Corp")
+        let call = try Contract.option(underlying: "NVDA", expiry: "20261218", strike: 185, right: .call)
+        let hub = BrokerEventHub()
+        let feed = hub.feed()
+        let plain = hub.subscribe()
+        for (price, delta) in zip([100.0, 101, 103, 103, 102, 99, 100], [0.50, 0.52, 0.55, 0.55, 0.53, 0.41, 0.40]) {
+            hub.publish([
+                .quoteUpdated(contractId: nvda.id, quote: Quote(symbol: "NVDA", last: price)),
+                // The last price of an option is an old one: alerts are measured on the middle.
+                .quoteUpdated(contractId: call.id, quote: Quote(symbol: "NVDA", last: price / 10, bid: 4.9, ask: 5.1)),
+                .optionGreeksUpdated(contract: call, greeks: OptionGreeks(delta: delta))
+            ])
+        }
+        hub.finishAll()
+
+        var read: [BrokerEvent] = [], merged: [BrokerEvent] = []
+        for await event in feed.events { read.append(event) }
+        for await event in plain { merged.append(event) }
+        #expect(Self.prices(of: read, contractId: nvda.id) == [100, 103, 99, 100])
+        #expect(Self.prices(of: read, contractId: call.id) == [10])
+        #expect(read.compactMap { event -> Double? in
+            guard case .optionGreeksUpdated(_, let greeks) = event else { return nil }
+            return greeks.delta
+        } == [0.50, 0.55, 0.40])
+        #expect(Self.prices(of: merged, contractId: nvda.id) == [100])
+    }
+
+    @Test("However long the reader that watches alerts is away, a few turns wait for it, with the highest and the lowest price")
+    func waitingTurnsAreFew() async throws {
+        let nvda = try Contract.stock("NVDA", conId: 4_815_747, name: "NVIDIA Corp")
+        var state: UInt64 = 1
+        func random() -> Double {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Double(state >> 33) / Double(UInt32.max >> 1)
+        }
+        for round in 0..<100 {
+            let hub = BrokerEventHub()
+            let feed = hub.feed()
+            var sent = [150.0]
+            for _ in 0..<1_000 {
+                // Every other round jumps about, the others walk.
+                sent.append(round.isMultiple(of: 2) ? 100 + 100 * random() : max(1, sent[sent.count - 1] + random() - 0.5))
+                hub.publish(.quoteUpdated(contractId: nvda.id, quote: Quote(symbol: "NVDA", last: sent.last)))
+            }
+            sent.removeFirst()
+            hub.finishAll()
+
+            var read: [BrokerEvent] = []
+            for await event in feed.events { read.append(event) }
+            let prices = Self.prices(of: read, contractId: nvda.id)
+            #expect(prices.count <= 17)
+            #expect(prices.max() == sent.max())
+            #expect(prices.min() == sent.min())
+            #expect(prices.last == sent.last)
+        }
+    }
+
+    @Test("A feed is read when its reader has worked off the last event, not when it has taken it")
+    func feedKnowsWhenItIsRead() async throws {
+        let hub = BrokerEventHub()
+        let feed = hub.feed()
+        #expect(!feed.isRead(), "the state at the start waits")
+        let (worked, work) = AsyncStream.makeStream(of: Void.self)
+        let (taken, take) = AsyncStream.makeStream(of: Void.self)
+        let reader = Task {
+            var steps = worked.makeAsyncIterator()
+            for await _ in feed.events {
+                take.yield()
+                await steps.next()
+            }
+        }
+        var arrivals = taken.makeAsyncIterator()
+        await arrivals.next()
+        #expect(!feed.isRead(), "the reader is still busy with it")
+        work.yield()
+        while !feed.isRead() { await Task.yield() }
+        reader.cancel()
+        await reader.value
+        hub.publish(.dataBudgetUpdated(BrokerDataBudget()))
+        #expect(feed.isRead(), "nobody reads any longer")
+    }
+
     @Test("Subscriber queues unregister automatically on early loop break and on Task cancellation")
     func subscriberUnregistersOnBreakAndOnCancellation() async {
         let hub = BrokerEventHub()
