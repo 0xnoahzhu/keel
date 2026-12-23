@@ -216,12 +216,40 @@ public enum KeelTypography {
         ]
     }
 
+    // MARK: - Sizes are kept
+
+    private struct SizeKey: Hashable {
+        let text: String
+        let font: ObjectIdentifier
+    }
+
+    /// The font is held, so that no other one gets its identity. Nobody changes it, or reads it here.
+    private struct KeptSize: @unchecked Sendable {
+        let font: NSFont
+        let size: CGSize
+    }
+
+    private static let keptSizes = Mutex<[SizeKey: KeptSize]>([:])
+
+    /// The size of a line. The same prices and names are measured with every tick and every move of the pointer.
+    private static func lineSize(_ text: String, font: NSFont) -> CGSize {
+        let key = SizeKey(text: text, font: ObjectIdentifier(font))
+        if let kept = keptSizes.withLock({ $0[key]?.size }) { return kept }
+        let size = (text as NSString).size(withAttributes: [.font: font])
+        let kept = KeptSize(font: font, size: size)
+        keptSizes.withLock { sizes in
+            if sizes.count >= 4_000 { sizes.removeAll(keepingCapacity: true) }
+            sizes[key] = kept
+        }
+        return size
+    }
+
     /// Measures single-line advance size for `text` in `font`.
     public static func measureSingleLine(_ text: String, font: NSFont) -> CGSize {
         guard !text.isEmpty else {
             return CGSize(width: 0, height: ceil(font.ascender - font.descender + font.leading))
         }
-        let size = (text as NSString).size(withAttributes: [.font: font])
+        let size = lineSize(text, font: font)
         return CGSize(width: ceil(size.width), height: ceil(size.height))
     }
 
@@ -263,7 +291,7 @@ public enum KeelTypography {
             .foregroundColor: color,
             .paragraphStyle: paragraph
         ]
-        var measured = (text as NSString).size(withAttributes: attrs)
+        var measured = lineSize(text, font: font)
         let step = textStep
         if step > 0, measured.width > rect.width {
             attrs[.font] = font.withSize(font.pointSize - step)

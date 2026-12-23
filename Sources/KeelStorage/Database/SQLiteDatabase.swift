@@ -12,6 +12,11 @@ public final class SQLiteDatabase {
     public let url: URL
     private let migrations: [String]
     private let clock: any KeelClock
+    /// What is in it can be fetched again: a damaged file is thrown away without a word, and nobody waits at the start until the
+    /// whole of it has been read (`isWhole`).
+    private let isCache: Bool
+    private var mustCheck: Bool
+    private var wasOpened = false
     private var connection: SQLiteConnection?
     /// The file that `connection` has open. Another one can have its name by now.
     private var openFile: FileIdentity?
@@ -22,10 +27,12 @@ public final class SQLiteDatabase {
     private static let filesAreMine = NSLock()
 
     /// `migrations[n]` is the script that takes a file from version n to n + 1. One that was given out is never changed again.
-    public init(url: URL, migrations: [String], clock: any KeelClock) {
+    public init(url: URL, migrations: [String], clock: any KeelClock, isCache: Bool = false) {
         self.url = url
         self.migrations = migrations
         self.clock = clock
+        self.isCache = isCache
+        mustCheck = !isCache
     }
 
     /// Gives `body` the open database. When the file turns out to be damaged, it is put aside, and `body` runs again on a new one.
@@ -34,7 +41,7 @@ public final class SQLiteDatabase {
             return try body(try opened())
         } catch let error as DatabaseError {
             guard case .damaged = error else { throw error }
-            connection = nil
+            checkAtNextUse()
             // A whole file with one bad answer keeps its place: `opened` looks at it again and decides.
             return try body(try opened())
         }
@@ -43,6 +50,31 @@ public final class SQLiteDatabase {
     /// Writes everything into the one file and lets go of it. The next use opens it again.
     public func close() {
         connection = nil
+    }
+
+    /// The next use opens the file anew and reads the whole of it before.
+    func checkAtNextUse() {
+        connection = nil
+        mustCheck = true
+    }
+
+    /// Whether the file was opened since the last call.
+    func takeWasOpened() -> Bool {
+        defer { wasOpened = false }
+        return wasOpened
+    }
+
+    /// Reads the whole file beside those who use it, for as long as that takes. `false` only for one that is damaged.
+    static func isWhole(_ url: URL) -> Bool {
+        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return true }
+        do {
+            let findings = try SQLiteConnection(path: url.path(percentEncoded: false)).rows("PRAGMA quick_check(1)") { $0.text(0) }
+            return findings == ["ok"]
+        } catch DatabaseError.damaged {
+            return false
+        } catch {
+            return true
+        }
     }
 
     /// What was found since the last call, for the person.
@@ -88,6 +120,8 @@ public final class SQLiteDatabase {
             let opened = try openedOrBegun()
             openFile = FileIdentity(url)
             connection = opened
+            wasOpened = true
+            mustCheck = !isCache
             return opened
         }
     }
@@ -122,7 +156,7 @@ public final class SQLiteDatabase {
             // Another program's tables are not taken over.
             let tables = try connection.first("SELECT count(*) FROM sqlite_master") { $0.integer(0) }
             guard tables == 0 else { throw DatabaseError.damaged("not a database of Keel") }
-        } else {
+        } else if mustCheck {
             let findings = try connection.rows("PRAGMA quick_check(1)") { $0.text(0) }
             guard findings == ["ok"] else { throw DatabaseError.damaged(findings.first ?? "no answer") }
         }
@@ -169,6 +203,11 @@ public final class SQLiteDatabase {
 
     /// The damaged file and its log get a name with the date in it and stay beside the new one.
     private func putAside(because error: DatabaseError) throws {
+        if isCache {
+            let path = url.path(percentEncoded: false)
+            for file in [path, path + "-wal", path + "-shm"] { unlink(file) }
+            return
+        }
         let stamp = DiskStore.dateInName(clock.now)
         let folder = url.deletingLastPathComponent()
         for attempt in 1...99 {
@@ -191,7 +230,7 @@ public final class SQLiteDatabase {
 
     /// Once: every use tries again, and nobody wants to read it each time.
     private func report(_ finding: KeptFileNotice.Finding) {
-        guard reported.insert(finding).inserted else { return }
+        guard !isCache, reported.insert(finding).inserted else { return }
         notices.append(KeptFileNotice(fileName: url.lastPathComponent, finding: finding))
     }
 }

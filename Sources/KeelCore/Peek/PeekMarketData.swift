@@ -116,6 +116,7 @@ internal struct PeekMarketData: Sendable {
     private var factsBySymbol: [String: MarketReading<ContractMetadata>] = [:]
     private var quotesBySymbol: [String: MarketReading<Quote>] = [:]
     private var barsByKey: [MarketBarSeriesKey: MarketReading<[Bar]>] = [:]
+    private var keptBarsByKey: [MarketBarSeriesKey: [Bar]] = [:]
     private var booksBySymbol: [String: MarketReading<OrderBookSnapshot>] = [:]
     private var tradesBySymbol: [String: MarketReading<[TradePrint]>] = [:]
     private var chainsByKey: [String: MarketReading<OptionChainSnapshot>] = [:]
@@ -152,6 +153,7 @@ internal struct PeekMarketData: Sendable {
             case .bars(let key, _):
                 let reading = current(hub.bars(key), of: need)
                 barsByKey[key] = reading
+                if case .waiting = reading { keptBarsByKey[key] = hub.keptBars(key) }
                 if key.contract.kind != .option {
                     contracts[key.contract.symbol] = contracts[key.contract.symbol] ?? key.contract
                 }
@@ -227,6 +229,13 @@ internal struct PeekMarketData: Sendable {
             return .waiting
         }
         return barsByKey[series.request(for: contract, replayDate: replayDate).key] ?? .waiting
+    }
+
+    /// The bars, or the finished ones that Keel has while the answer is on its way: for a line over many days, not for numbers.
+    func barsSoFar(_ series: PeekBarSeries, _ symbol: String) -> [Bar] {
+        if let bars = bars(series, symbol).value { return bars }
+        guard replayDate == nil, let contract = contracts[symbol] else { return [] }
+        return keptBarsByKey[series.request(for: contract, replayDate: nil).key] ?? []
     }
 
     func book(_ symbol: String) -> MarketReading<OrderBookSnapshot> { booksBySymbol[symbol] ?? .waiting }
@@ -390,7 +399,7 @@ extension PeekBuildContext {
         case .fiveDays:
             kind = .fiveDays
             let schedule = market.schedule(symbol)
-            let all = market.bars(.fiveDays, symbol).value ?? []
+            let all = market.barsSoFar(.fiveDays, symbol)
             let known = clock.isLive ? all : Self.known(all, at: clock.timestamp, minutes: 30)
             var dates: [TradeDate] = []
             for bar in known.reversed() {
@@ -403,10 +412,10 @@ extension PeekBuildContext {
             bars = known.filter { dates.contains(schedule.tradeDate(at: $0.timestamp)) }
         case .oneMonth:
             kind = .daily
-            bars = Array(dailyBars(symbol).suffix(22))
+            bars = Array((clock.isLive ? market.barsSoFar(.daily, symbol) : dailyBars(symbol)).suffix(22))
         case .oneYear:
             kind = .daily
-            bars = dailyBars(symbol)
+            bars = clock.isLive ? Array(market.barsSoFar(.daily, symbol).suffix(PeekBarSeries.dailyCount)) : dailyBars(symbol)
         }
         return PeekChartSeries(
             bars: bars,

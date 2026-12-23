@@ -24,6 +24,9 @@ struct TradeAndWatchlistAppTests {
         _ = await store.dispatchCommand(.trade)
         _ = await store.dispatchCommand(.vap)
         await winCtrl.tradePageViewController.refreshAsyncState()
+        // The candles are looked for on the disk before the broker is asked.
+        await store.market.settled()
+        await winCtrl.tradePageViewController.refreshAsyncState()
         winCtrl.syncFromStore()
         winCtrl.workspaceRootView.frame = CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize)
         winCtrl.workspaceRootView.layoutSubtreeIfNeeded()

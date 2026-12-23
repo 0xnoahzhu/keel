@@ -1028,4 +1028,59 @@ struct ChartCanvasTests {
         #expect(shown(canvas).count == count)
         #expect(shown(canvas).last == canvas.model.bars.last?.timestamp, "it goes along with the newest bar")
     }
+
+    @Test("A43: a move of the pointer draws its lines and the two axes and leaves the candles alone")
+    func pointerLeavesTheChartAlone() async throws {
+        let data = try await loadCanonicalNVDA()
+        let (model, size) = buildStyleConfiguration(style: .full, data: data)
+        let canvas = ChartCanvasView(frame: CGRect(origin: .zero, size: size), model: model, style: .full)
+        func picture() throws -> NSBitmapImageRep {
+            try OffscreenRenderer.renderBitmap(view: canvas, size: size, appearance: .darkAqua, scale: 1)
+        }
+        canvas.simulateHoverExit()
+        let without = try picture()
+        let rebuilt = canvas.staticLayerRebuildCount
+        let plot = canvas.currentLayout.frame.plot
+        let place = CGPoint(x: plot.x + plot.width * 0.4, y: plot.y + plot.height * 0.6)
+        canvas.needsDisplay = false
+        canvas.simulateHover(at: place)
+        #expect(!canvas.needsDisplay)
+        guard case .full(let x, let y?, _, _, _, _)? = canvas.currentOverlayPlan.crosshairGeometry?.kind else {
+            Issue.record("no crosshair")
+            return
+        }
+        let with = try picture()
+        #expect(canvas.staticLayerRebuildCount == rebuilt)
+
+        // Both lines are there, dashed, and nothing but them and the axes is another picture.
+        let column = Int(ChartMath.pixelAligned(Double(x)) - 0.5), line = Int(ChartMath.pixelAligned(Double(y)) - 0.5)
+        var onColumn = 0, onLine = 0, elsewhere = 0
+        for py in 0..<with.pixelsHigh {
+            for px in 0..<with.pixelsWide where !pixelsEqual(with, without, x: px, y: py) {
+                if canvas.currentLayout.priceAxisRect.insetBy(dx: -4, dy: -4).contains(CGPoint(x: px, y: py))
+                    || canvas.currentLayout.timeAxisRect.insetBy(dx: -4, dy: -4).contains(CGPoint(x: px, y: py)) { continue }
+                if abs(px - column) <= 1 { onColumn += 1 } else if abs(py - line) <= 1 { onLine += 1 } else { elsewhere += 1 }
+            }
+        }
+        #expect(onColumn > Int(plot.height * 0.3), "\(onColumn) points of the upright line")
+        #expect(onLine > Int(plot.width * 0.3), "\(onLine) points of the level line")
+        #expect(elsewhere == 0, "\(elsewhere) points beside the crosshair")
+
+        canvas.simulateHover(at: CGPoint(x: place.x + 60, y: place.y - 40))
+        #expect(!canvas.needsDisplay)
+        canvas.simulateHoverExit()
+        let gone = try picture()
+        #expect(countDifferingPixels(gone, without) == 0)
+    }
+
+    @Test("A43: the same chart again draws nothing")
+    func sameModelDrawsNothing() async throws {
+        let data = try await loadCanonicalNVDA()
+        let (model, size) = buildStyleConfiguration(style: .full, data: data)
+        let canvas = ChartCanvasView(frame: CGRect(origin: .zero, size: size), model: model, style: .full)
+        _ = try OffscreenRenderer.renderBitmap(view: canvas, size: size, appearance: .darkAqua, scale: 1)
+        canvas.needsDisplay = false
+        canvas.model = model
+        #expect(!canvas.needsDisplay)
+    }
 }

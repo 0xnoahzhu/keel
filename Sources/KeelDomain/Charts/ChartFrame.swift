@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Axis-aligned rectangle in framework-free chart points (`CHART-KIT-SPEC.md`).
 public struct ChartBox: Sendable, Hashable, Codable {
@@ -117,6 +118,9 @@ public struct ChartFrameOptions: Sendable, Hashable, Codable {
     public var dayLabelStyle: ChartDayLabelStyle
     public var customDayLabels: [Int: String]
     public var schedule: SessionSchedule
+    /// Whether the frame also has its candles and averages as the path texts of the prototype. A chart that is drawn has no use for
+    /// them, and they cost more than all the rest.
+    public var writesPaths = true
 
     public init(
         showVolume: Bool = true,
@@ -1697,6 +1701,48 @@ public enum ChartGeometry: Sendable {
         return NiceTickScale(step: step, ticks: generateTicks(min: minVal, max: maxVal, step: step))
     }
 
+    // MARK: - Time Axis
+
+    /// What the ticks, the days and the bands under the candles depend on: not on any price, so a tick changes none of it.
+    private struct TimeAxisKey: Equatable, Sendable {
+        struct Place: Equatable, Sendable {
+            let time: Date
+            let session: String?
+            let day: Int?
+        }
+
+        let places: [Place]
+        let from: Int
+        let step: Double
+        let x: Double
+        let width: Double
+        let interval: BarInterval
+        let dayLabelStyle: ChartDayLabelStyle
+        let customDayLabels: [Int: String]
+        let schedule: SessionSchedule
+
+        init(bars: [Bar], from: Int, to: Int, step: Double, plot: ChartBox, options: ChartFrameOptions) {
+            places = bars[max(0, from - 1)...to].map { Place(time: $0.timestamp, session: $0.session, day: $0.tradeDayOffset) }
+            self.from = from
+            self.step = step
+            x = plot.x
+            width = plot.width
+            interval = options.interval ?? bars[from].interval
+            dayLabelStyle = options.dayLabelStyle
+            customDayLabels = options.customDayLabels
+            schedule = options.schedule
+        }
+    }
+
+    private struct TimeAxis: Sendable {
+        let ticks: [TimeTick]
+        let bands: [ChartSessionBand]
+        let separators: [ChartDaySeparator]
+    }
+
+    /// Those of the last charts, newest first: a page of small charts has a dozen, and the large one is worked out twice.
+    private static let timeAxes = Mutex<[(key: TimeAxisKey, axis: TimeAxis)]>([])
+
     private static func buildFrame(
         bars: [Bar],
         box: ChartBox,
@@ -1850,6 +1896,7 @@ public enum ChartGeometry: Sendable {
 
         if visibleCount > 0 {
             let bw = round1(barWidth)
+            let writes = options.writesPaths
             let backCmd = "h\(svgNumber(-bw))z"
             let volScale: Double
             let volBottom: Double
@@ -1869,11 +1916,11 @@ public enum ChartGeometry: Sendable {
                 let cx = xAt(i)
                 let isUp = bar.close >= bar.open
                 let leftX = round1(cx - bw / 2.0)
-                let moveLeft = "M\(svgNumber(leftX)) "
+                let moveLeft = writes ? "M\(svgNumber(leftX)) " : ""
 
                 let closePt = ChartPoint(x: round1(cx), y: round1(yAt(bar.close)))
                 closePoints.append(closePt)
-                lineCoordParts.append("\(svgNumber(closePt.x)) \(svgNumber(closePt.y))")
+                if writes { lineCoordParts.append("\(svgNumber(closePt.x)) \(svgNumber(closePt.y))") }
 
                 if !lineMode {
                     var yt = yAt(isUp ? bar.close : bar.open)
@@ -1892,40 +1939,40 @@ public enum ChartGeometry: Sendable {
                         width: bw,
                         height: round1(yb - yt)
                     )
-                    let rectCmd = "\(moveLeft)\(svgNumber(yt))h\(svgNumber(bw))V\(svgNumber(yb))\(backCmd)"
+                    let rectCmd = !writes ? "" : "\(moveLeft)\(svgNumber(yt))h\(svgNumber(bw))V\(svgNumber(yb))\(backCmd)"
                     if isUp {
                         upBodies.append(bodyRect)
-                        upBodyParts.append(rectCmd)
+                        if writes { upBodyParts.append(rectCmd) }
                     } else {
                         downBodies.append(bodyRect)
-                        downBodyParts.append(rectCmd)
+                        if writes { downBodyParts.append(rectCmd) }
                     }
 
                     let roundedCx = round1(cx)
-                    let wickPrefix = "M\(svgNumber(roundedCx)) "
+                    let wickPrefix = !writes ? "" : "M\(svgNumber(roundedCx)) "
                     let yh = round1(yAt(bar.high))
                     let yl = round1(yAt(bar.low))
 
                     if yh < yt {
                         let seg = VerticalSegment(index: i, x: roundedCx, y0: yh, y1: yt)
-                        let cmd = "\(wickPrefix)\(svgNumber(yh))V\(svgNumber(yt))"
+                        let cmd = !writes ? "" : "\(wickPrefix)\(svgNumber(yh))V\(svgNumber(yt))"
                         if isUp {
                             upWicks.append(seg)
-                            upWickParts.append(cmd)
+                            if writes { upWickParts.append(cmd) }
                         } else {
                             downWicks.append(seg)
-                            downWickParts.append(cmd)
+                            if writes { downWickParts.append(cmd) }
                         }
                     }
                     if yl > yb {
                         let seg = VerticalSegment(index: i, x: roundedCx, y0: yb, y1: yl)
-                        let cmd = "\(wickPrefix)\(svgNumber(yb))V\(svgNumber(yl))"
+                        let cmd = !writes ? "" : "\(wickPrefix)\(svgNumber(yb))V\(svgNumber(yl))"
                         if isUp {
                             upWicks.append(seg)
-                            upWickParts.append(cmd)
+                            if writes { upWickParts.append(cmd) }
                         } else {
                             downWicks.append(seg)
-                            downWickParts.append(cmd)
+                            if writes { downWickParts.append(cmd) }
                         }
                     }
                 }
@@ -1940,18 +1987,20 @@ public enum ChartGeometry: Sendable {
                         width: bw,
                         height: round1(botY - topY)
                     )
-                    let cmd = "\(moveLeft)\(svgNumber(topY))h\(svgNumber(bw))V\(svgNumber(botY))\(backCmd)"
+                    let cmd = !writes ? "" : "\(moveLeft)\(svgNumber(topY))h\(svgNumber(bw))V\(svgNumber(botY))\(backCmd)"
                     if isUp {
                         volUpBars.append(rect)
-                        volUpParts.append(cmd)
+                        if writes { volUpParts.append(cmd) }
                     } else {
                         volDownBars.append(rect)
-                        volDownParts.append(cmd)
+                        if writes { volDownParts.append(cmd) }
                     }
                 }
             }
 
-            if closePoints.count > 1 {
+            if !writes {
+                // Nobody reads them.
+            } else if closePoints.count > 1 {
                 let firstX = closePoints[0].x
                 let lastX = closePoints[closePoints.count - 1].x
                 linePath = "M" + lineCoordParts.joined(separator: "L")
@@ -1963,7 +2012,7 @@ public enum ChartGeometry: Sendable {
                 areaPath = "\(linePath)V\(svgNumber(round1(plotBottom)))\(backCmd)"
             }
 
-            for period in options.movingAverages where period > 0 {
+            for period in options.movingAverages where period > 0 && writes {
                 let startIdx = max(fromIndex, period - 1)
                 guard startIdx <= toIndex else { continue }
                 let maSeries = Indicators.ma(bars, period: period)
@@ -2052,7 +2101,11 @@ public enum ChartGeometry: Sendable {
         var bands: [ChartSessionBand] = []
         var separators: [ChartDaySeparator] = []
 
-        if !isMini && visibleCount > 0 && plot.width > 0 {
+        let timeAxisKey = isMini || visibleCount == 0 || plot.width <= 0
+            ? nil : TimeAxisKey(bars: bars, from: fromIndex, to: toIndex, step: step, plot: plot, options: options)
+        if let timeAxisKey, let known = timeAxes.withLock({ $0.first { $0.key == timeAxisKey }?.axis }) {
+            (xTicks, bands, separators) = (known.ticks, known.bands, known.separators)
+        } else if let timeAxisKey {
             let resolvedInterval = options.interval ?? bars[fromIndex].interval
             let isIntraday = resolvedInterval.isIntraday
             let barSeconds: Int
@@ -2062,20 +2115,22 @@ public enum ChartGeometry: Sendable {
                 barSeconds = 86_400
             }
 
-            let wallTimes: [EasternWallTime] = (0..<totalBars).map { EasternWallTime(date: bars[$0].timestamp) }
+            let firstWall = max(0, fromIndex - 1)
+            let wallTimes: [EasternWallTime] = (firstWall...toIndex).map { EasternWallTime(date: bars[$0].timestamp) }
+            func wallTime(_ idx: Int) -> EasternWallTime { wallTimes[idx - firstWall] }
 
             func tradeDayOf(_ idx: Int) -> Int {
                 if let offset = bars[idx].tradeDayOffset {
                     return offset
                 }
-                return options.schedule.tradeDate(wallTime: wallTimes[idx]).mockDayOffset
+                return options.schedule.tradeDate(wallTime: wallTime(idx)).mockDayOffset
             }
 
             func sessionOf(_ idx: Int) -> SessionKind {
                 if let raw = bars[idx].session, let parsed = SessionKind(rawValue: raw) {
                     return parsed
                 }
-                return options.schedule.session(wallTime: wallTimes[idx])
+                return options.schedule.session(wallTime: wallTime(idx))
             }
 
             func dayText(for offset: Int) -> String {
@@ -2093,7 +2148,7 @@ public enum ChartGeometry: Sendable {
             }
 
             func nonIntradayLabel(_ idx: Int) -> String {
-                let d = wallTimes[idx].calendarDate
+                let d = wallTime(idx).calendarDate
                 if resolvedInterval == .year1 { return String(d.year) }
                 if resolvedInterval == .month1 || resolvedInterval == .quarter1 {
                     let monthStr = d.shortLabel.split(separator: " ").first.map(String.init) ?? ""
@@ -2103,7 +2158,7 @@ public enum ChartGeometry: Sendable {
             }
 
             func majorGroup(_ idx: Int) -> String {
-                let d = wallTimes[idx].calendarDate
+                let d = wallTime(idx).calendarDate
                 if resolvedInterval == .year1 { return "" }
                 if resolvedInterval == .month1 || resolvedInterval == .quarter1 {
                     return String(d.year)
@@ -2194,11 +2249,11 @@ public enum ChartGeometry: Sendable {
                     label = dayText(for: tradeDayOf(i))
                 } else if everySeconds > 0 {
                     if hasPrev {
-                        if slot(wallTimes[i]) != slot(wallTimes[i - 1]) {
-                            label = clockTick(wallTimes[i])
+                        if slot(wallTime(i)) != slot(wallTime(i - 1)) {
+                            label = clockTick(wallTime(i))
                         }
-                    } else if slot(wallTimes[i]) == secondOfDay(wallTimes[i]) {
-                        label = clockTick(wallTimes[i])
+                    } else if slot(wallTime(i)) == secondOfDay(wallTime(i)) {
+                        label = clockTick(wallTime(i))
                     }
                 }
 
@@ -2287,6 +2342,11 @@ public enum ChartGeometry: Sendable {
                 nextTickX = c.x
             }
             xTicks = selected.reversed()
+            let axis = TimeAxis(ticks: xTicks, bands: bands, separators: separators)
+            timeAxes.withLock { known in
+                known.insert((timeAxisKey, axis), at: 0)
+                if known.count > 24 { known.removeLast() }
+            }
         }
 
         func makeExtremeMark(index: Int, price: Double) -> PriceExtremeMark {

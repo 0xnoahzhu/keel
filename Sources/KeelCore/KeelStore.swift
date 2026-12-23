@@ -576,7 +576,10 @@ public final class KeelStore {
         self.lockSymbolList = resolvedLockSymbols
         self.lockManager = resolvedLockManager
         self.replayEngine = replayEngine ?? ReplayEngine(now: clock.now)
-        self.market = MarketHub(broker: broker, clock: clock, diskStore: transientAccountDisk)
+        self.market = MarketHub(
+            broker: broker, clock: clock, diskStore: transientAccountDisk,
+            candles: Self.candleStore(on: transientAccountDisk, clock: clock, isSimulated: simulationControl != nil)
+        )
         self.firstStart = firstStart
         self.replayEngine.updateLiveClock(date: clock.now)
         self.configureT27MarketHubCallbacks()
@@ -812,7 +815,12 @@ public final class KeelStore {
         replayEngine.source = nil
         connectReplaySource()
         market.onChange = nil
-        market = MarketHub(broker: broker, clock: clock, diskStore: sampleDayDiskStore ?? diskStore)
+        let candleDisk = sampleDayDiskStore ?? diskStore
+        try? await market.candles?.clear()
+        market = MarketHub(
+            broker: broker, clock: clock, diskStore: candleDisk,
+            candles: Self.candleStore(on: candleDisk, clock: clock, isSimulated: simulationControl != nil)
+        )
         configureT27MarketHubCallbacks()
 
         navigation = NavigationState(page: .portfolio)
@@ -4375,6 +4383,7 @@ public final class KeelStore {
 
     private func stopT27MarketHub() async {
         await market.stop()
+        await market.candles?.close()
     }
 
     private func forwardT27BrokerEvent(_ event: BrokerEvent) {

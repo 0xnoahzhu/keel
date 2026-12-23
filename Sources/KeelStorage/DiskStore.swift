@@ -276,6 +276,11 @@ public actor DiskStore {
         dataDirectory.appendingPathComponent("history.sqlite", isDirectory: false)
     }
 
+    /// Finished candles (`PLAN.md` `A43`).
+    public nonisolated var candleDatabaseURL: URL {
+        cachesDirectory.appendingPathComponent("candles.sqlite", isDirectory: false)
+    }
+
     public nonisolated var ledgerRootDirectory: URL {
         dataDirectory.appendingPathComponent("ledger", isDirectory: true)
     }

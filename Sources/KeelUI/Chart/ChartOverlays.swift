@@ -1288,24 +1288,7 @@ internal enum ChartOverlays {
             }
         }
 
-        // 10. Right Y-axis tick labels & pills
-        let yTickFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
-        for tick in plan.priceAxisTicks {
-            KeelTypography.drawSingleLine(tick.text, in: tick.rect, font: yTickFont, color: theme.muted, alignment: .left)
-        }
-        for pill in plan.priceAxisPills {
-            drawAxisPill(in: ctx, pill: pill, theme: theme)
-        }
-
-        // 11. Bottom X-axis tick labels & pills
-        for tick in plan.timeAxisTicks {
-            let xFont = KeelTypography.systemFont(ofSize: 11, weight: tick.isMajor ? .semibold : .regular)
-            let color = tick.isMajor ? theme.text : theme.muted
-            KeelTypography.drawSingleLine(tick.text, in: tick.rect, font: xFont, color: color, alignment: tick.alignment)
-        }
-        for pill in plan.timeAxisPills {
-            drawAxisPill(in: ctx, pill: pill, theme: theme)
-        }
+        drawAxes(in: ctx, plan: plan, theme: theme)
 
         // 12. Bottom-left corner note (e.g. option/auction note in `.order`)
         if let note = model.cornerNote, !note.isEmpty, !layout.isCompactSparkTile {
@@ -1322,6 +1305,28 @@ internal enum ChartOverlays {
         // 13. Empty state overlay when `bars.isEmpty`
         if model.bars.isEmpty, let empty = model.emptyState {
             drawEmptyState(in: ctx, spec: empty, actionRect: plan.emptyStateActionRect, plotRect: plotRect, theme: theme)
+        }
+    }
+
+    static func drawAxes(in ctx: CGContext, plan: ChartOverlayPlan, theme: KeelTheme) {
+        let shown = ctx.boundingBoxOfClipPath
+        // 10. Right Y-axis tick labels & pills
+        let yTickFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+        for tick in plan.priceAxisTicks where tick.rect.intersects(shown) {
+            KeelTypography.drawSingleLine(tick.text, in: tick.rect, font: yTickFont, color: theme.muted, alignment: .left)
+        }
+        for pill in plan.priceAxisPills where pill.rect.intersects(shown) {
+            drawAxisPill(in: ctx, pill: pill, theme: theme)
+        }
+
+        // 11. Bottom X-axis tick labels & pills
+        for tick in plan.timeAxisTicks where tick.rect.intersects(shown) {
+            let xFont = KeelTypography.systemFont(ofSize: 11, weight: tick.isMajor ? .semibold : .regular)
+            let color = tick.isMajor ? theme.text : theme.muted
+            KeelTypography.drawSingleLine(tick.text, in: tick.rect, font: xFont, color: color, alignment: tick.alignment)
+        }
+        for pill in plan.timeAxisPills where pill.rect.intersects(shown) {
+            drawAxisPill(in: ctx, pill: pill, theme: theme)
         }
     }
 

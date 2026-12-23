@@ -782,9 +782,9 @@ public struct TradeChartViewModel: Sendable, Hashable, Codable {
     public let toolbar: TradeChartToolbarViewModel
     public let bars: [Bar]
     public let frame: ChartFrame
-    public let readout: TradeChartReadoutViewModel
+    public internal(set) var readout: TradeChartReadoutViewModel
     public let pinnedVolumeHighlight: PinnedVolumeColumnViewModel?
-    public let crosshair: TradeChartCrosshairViewModel?
+    public internal(set) var crosshair: TradeChartCrosshairViewModel?
     public let lastPriceTag: TradeChartLastPriceTagViewModel?
     public let volumeProfile: TradeChartVolumeProfileViewModel?
     public let horizontalLevels: [TradeChartHorizontalLineViewModel]
@@ -795,6 +795,10 @@ public struct TradeChartViewModel: Sendable, Hashable, Codable {
     public let gallery: TradeGalleryViewModel
     /// The prices of lines and tags that the scale takes in besides the candles.
     public internal(set) var scalePrices: [Double] = []
+    /// The close of the bar before the first one.
+    var closeBefore: Double?
+    /// Why the candles end in the past.
+    public internal(set) var historyNote: String?
 
     /// Computes the Trade chart container height for `viewportHeight`, expanding into the lower half when `Hide Details` (`⇧⌘Y`) is active (`Q-Peek.src.html` line 522).
     public static func recommendedChartHeight(
@@ -940,9 +944,10 @@ extension KeelStore {
             barCount: range.count,
             followsNewest: range.upperBound == bars.count - 1
         )
+        let isNew = tradeChartState.instancesById[instanceId]?.viewedPart != inst.viewedPart
         tradeChartState.instancesById[instanceId] = inst
         if range.lowerBound == 0 { showOlderTradeChartBars(instanceId: instanceId, in: box) }
-        notifyT16StateChanged()
+        if isNew { notifyT16StateChanged() }
     }
 
     private func chartSubject(of instance: ChartInstanceState, symbol: String) -> ChartViewedPart.Subject {
@@ -1747,7 +1752,7 @@ extension KeelStore {
 
         let visible = bars.isEmpty ? [] : bars[fromIndex...(toIndex ?? bars.count - 1)]
         let scalePrices = includePrices + Self.pricesInReach(pricesIfNear, of: visible)
-        let options = ChartFrameOptions(
+        var options = ChartFrameOptions(
             showVolume: tradeChartState.showVolume,
             movingAverages: mas,
             includePrices: scalePrices,
@@ -1762,6 +1767,7 @@ extension KeelStore {
             dayLabelStyle: .shortDate,
             schedule: schedule
         )
+        options.writesPaths = false
         let frame = ChartGeometry.frame(
             bars: bars,
             box: ChartBox(x: 0.0, y: 0.0, width: fw, height: fh),
@@ -1874,9 +1880,10 @@ extension KeelStore {
         let width = max(80.0, max(200.0, floor(box.width)) - TradeChartViewModel.axisWidthPoints)
         let count = Self.fittingBarCount(plotWidth: width, interval: spec.barInterval, zoomLevel: instance.zoomLevel)
         guard let request = tradeChartRequest(symbol: navigation.activeSymbol, instance: instance, visibleCount: count) else { return }
-        // Those asked for last time are not all there yet, or there are no older ones.
+        // Those asked for last time are on their way, or there are no older ones. Fewer than asked for may have come: a half day.
         let shown = chartSeries(request, quote: nil).bars.count
-        guard shown > 0, shown >= instance.shownBarCountBeforeOlder + instance.olderBarCount else { return }
+        guard shown > 0, shown >= instance.shownBarCountBeforeOlder + instance.olderBarCount
+            || market.mayHaveOlderBars(chartSeriesKey(request)) else { return }
         if instance.olderBarCount == 0 { instance.shownBarCountBeforeOlder = shown }
         instance.olderBarCount += count
         tradeChartState.instancesById[instanceId] = instance
@@ -1962,24 +1969,8 @@ extension KeelStore {
                 px = computed.frame.x(forBarAt: index)
                 py = computed.frame.y(forPrice: computed.bars[index].close)
             }
-            let cross = ChartGeometry.crosshair(in: computed.frame, px: px, py: py)
-            if computed.bars.indices.contains(cross.barIndex) {
-                hoveredIndex = cross.barIndex
-                let tLabel = formatChartBarTimestamp(computed.bars[cross.barIndex], interval: computed.spec.barInterval)
-                let hSegment = cross.isInsidePlot ? "M0 \(ChartGeometry.snap(cross.y))H\(ChartGeometry.snap(computed.plotWidth))" : ""
-                let svgPath = "M\(ChartGeometry.snap(cross.x)) 0V\(ChartGeometry.snap(computed.frameHeight))\(hSegment)"
-                crosshairVM = TradeChartCrosshairViewModel(
-                    barIndex: cross.barIndex,
-                    x: cross.x,
-                    y: cross.y,
-                    price: cross.price,
-                    priceLabel: cross.priceLabel,
-                    timeLabel: tLabel,
-                    isInsidePlot: cross.isInsidePlot,
-                    isInsideVolume: cross.isInsideVolume,
-                    svgPath: svgPath
-                )
-            }
+            crosshairVM = chartCrosshair(x: px, y: py, bars: computed.bars, frame: computed.frame, plotWidth: computed.plotWidth)
+            hoveredIndex = crosshairVM?.barIndex
         }
 
         let pinnedIndex = resolvePinnedBarIndex(anchor: inst.pinnedBar, in: computed.bars, schedule: computed.schedule)
@@ -2000,42 +1991,9 @@ extension KeelStore {
             readoutTag = localizer.string("trade.latest")
         }
 
-        let barReadout = ChartGeometry.readout(
-            bars: computed.bars,
-            at: readoutIndex,
-            closeBefore: computed.series.closeBefore,
-            decimals: dp
-        )
-        let readoutTime = computed.bars.indices.contains(readoutIndex)
-            ? formatChartBarTimestamp(computed.bars[readoutIndex], interval: computed.spec.barInterval)
-            : ""
-        let readoutTone: SemanticValueTone = barReadout.direction == 0
-            ? .neutral
-            : .forChange(Double(barReadout.direction), ofSymbol: symbol)
-        let maReadouts: [ChartReadoutMovingAverageViewModel] = computed.enabledMAs.map { period in
-            let series = Indicators.ma(computed.bars, period: period)
-            let val = series.indices.contains(readoutIndex) ? series[readoutIndex] : nil
-            return ChartReadoutMovingAverageViewModel(
-                period: period,
-                label: "MA \(period)",
-                formattedValue: val.map { KeelFormat.decimal($0, decimals: dp) } ?? ""
-            )
-        }
-        let readoutVM = TradeChartReadoutViewModel(
-            source: readoutSource,
-            barIndex: readoutIndex,
-            tagText: readoutTag,
-            timeLabel: readoutTime,
-            openText: barReadout.open,
-            highText: barReadout.high,
-            lowText: barReadout.low,
-            closeText: barReadout.close,
-            changeSummaryText: barReadout.changeSummary,
-            volumeText: barReadout.volume,
-            direction: barReadout.direction,
-            tone: readoutTone,
-            colorRole: readoutTone.colorRole(riseAndFall: settings.riseAndFall),
-            movingAverages: maReadouts
+        let readoutVM = chartReadout(
+            symbol: symbol, bars: computed.bars, at: readoutIndex, closeBefore: computed.series.closeBefore,
+            averages: computed.enabledMAs, decimals: dp, source: readoutSource, tag: readoutTag
         )
 
         let pinnedVolumeVM: PinnedVolumeColumnViewModel?
@@ -2208,7 +2166,8 @@ extension KeelStore {
 
         // Empty-bars state
         let emptyState: TradeChartEmptyStateViewModel?
-        if let message = chartSeriesMessage(computed.series) {
+        let seriesMessage = chartSeriesMessage(computed.series)
+        if computed.bars.isEmpty, let message = seriesMessage {
             if case .unavailable = computed.series.status {
                 emptyState = TradeChartEmptyStateViewModel(message: message, actionTitle: localizer.string("trade.empty.showHours"), action: .showHourBars)
             } else {
@@ -2266,7 +2225,81 @@ extension KeelStore {
             gallery: gallery
         )
         model.scalePrices = computed.scalePrices
+        model.closeBefore = computed.series.closeBefore
+        model.historyNote = computed.bars.isEmpty ? nil : seriesMessage
         return model
+    }
+
+    // MARK: - Pointer
+
+    /// The chart with the crosshair at the pointer and the bar there in the readout. No other view is told: nothing else changes.
+    public func pointAtTradeChart(x: Double, y: Double, in model: TradeChartViewModel) -> TradeChartViewModel {
+        guard let cross = chartCrosshair(x: x, y: y, bars: model.bars, frame: model.frame, plotWidth: model.plotWidth) else { return model }
+        let wall = EasternWallTime(date: model.bars[cross.barIndex].timestamp)
+        tradeChartState.hover = ChartHoverState(
+            instanceId: model.instanceId, x: x, y: y, barIndex: cross.barIndex, date: wall.calendarDate,
+            minuteOfDayET: Double(wall.minuteOfDay) + Double(wall.second) / 60.0, isKeyboardDriven: false
+        )
+        var next = model
+        next.crosshair = cross
+        if model.readout.source != .hovered || model.readout.barIndex != cross.barIndex {
+            next.readout = chartReadout(
+                symbol: model.symbol, bars: model.bars, at: cross.barIndex, closeBefore: model.closeBefore,
+                averages: model.readout.movingAverages.map(\.period), decimals: chartPriceDecimals(forSymbol: model.symbol),
+                source: .hovered, tag: nil
+            )
+        }
+        return next
+    }
+
+    private func chartCrosshair(
+        x: Double, y: Double, bars: [Bar], frame: ChartFrame, plotWidth: Double
+    ) -> TradeChartCrosshairViewModel? {
+        let cross = ChartGeometry.crosshair(in: frame, px: x, py: y)
+        guard bars.indices.contains(cross.barIndex) else { return nil }
+        let bar = bars[cross.barIndex]
+        let hSegment = cross.isInsidePlot ? "M0 \(ChartGeometry.snap(cross.y))H\(ChartGeometry.snap(plotWidth))" : ""
+        return TradeChartCrosshairViewModel(
+            barIndex: cross.barIndex,
+            x: cross.x,
+            y: cross.y,
+            price: cross.price,
+            priceLabel: cross.priceLabel,
+            timeLabel: formatChartBarTimestamp(bar, interval: bar.interval),
+            isInsidePlot: cross.isInsidePlot,
+            isInsideVolume: cross.isInsideVolume,
+            svgPath: "M\(ChartGeometry.snap(cross.x)) 0V\(ChartGeometry.snap(frame.box.height))\(hSegment)"
+        )
+    }
+
+    private func chartReadout(
+        symbol: String, bars: [Bar], at index: Int, closeBefore: Double?, averages: [Int], decimals: Int,
+        source: TradeChartReadoutViewModel.SourceKind, tag: String?
+    ) -> TradeChartReadoutViewModel {
+        let numbers = ChartGeometry.readout(bars: bars, at: index, closeBefore: closeBefore, decimals: decimals)
+        let tone: SemanticValueTone = numbers.direction == 0 ? .neutral : .forChange(Double(numbers.direction), ofSymbol: symbol)
+        return TradeChartReadoutViewModel(
+            source: source,
+            barIndex: index,
+            tagText: tag,
+            timeLabel: bars.indices.contains(index) ? formatChartBarTimestamp(bars[index], interval: bars[index].interval) : "",
+            openText: numbers.open,
+            highText: numbers.high,
+            lowText: numbers.low,
+            closeText: numbers.close,
+            changeSummaryText: numbers.changeSummary,
+            volumeText: numbers.volume,
+            direction: numbers.direction,
+            tone: tone,
+            colorRole: tone.colorRole(riseAndFall: settings.riseAndFall),
+            movingAverages: averages.map { period in
+                ChartReadoutMovingAverageViewModel(
+                    period: period,
+                    label: "MA \(period)",
+                    formattedValue: Indicators.ma(bars, period: period, at: index).map { KeelFormat.decimal($0, decimals: decimals) } ?? ""
+                )
+            }
+        )
     }
 
     // MARK: - Quote Header, Toolbar, Lines, Zones, Tool Overlay, & Gallery Builders

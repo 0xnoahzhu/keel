@@ -352,6 +352,10 @@ extension MockGateway {
             refuse(id, reqId, 162, "Historical Market Data Service error message:Historical data request pacing violation")
             return
         }
+        if venue == "EARLY", !answersEarlyHistory {
+            refuse(id, reqId, 162, "Historical Market Data Service error message:HMDS server disconnect occurred. Attempting reconnection...")
+            return
+        }
         let end = request.text("endDateTime")
         if !end.isEmpty, WireTime.date(from: end) == nil {
             refuse(id, reqId, 2174, "Warning: You submitted request with date-time attributes without explicit time zone. "

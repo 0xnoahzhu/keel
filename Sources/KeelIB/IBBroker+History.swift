@@ -52,15 +52,30 @@ extension IBBroker {
     public func bars(
         contract: Contract, interval: BarInterval, query: BarQuery, extendedHours: Bool, keepUpToDate: Bool
     ) async throws -> [Bar] {
+        try await barAnswer(
+            contract: contract, interval: interval, query: query, extendedHours: extendedHours, keepUpToDate: keepUpToDate
+        ).bars
+    }
+
+    public func barAnswer(
+        contract: Contract, interval: BarInterval, query: BarQuery, extendedHours: Bool, keepUpToDate: Bool
+    ) async throws -> BarAnswer {
         try requireConnected()
         let known = try await resolved(contract)
         let hours = extendedHours && interval.isIntraday && known.kind != .index
         let schedule = await self.schedule(for: known)
         let plan = Self.plan(query, interval: interval, extendedHours: hours, schedule: schedule, now: clock.now)
         if keepUpToDate, plan.end == nil, interval == .second1, known.kind == .stock || known.kind == .etf {
-            return try await openSeconds(contract, known: known, extendedHours: hours, plan: plan, schedule: schedule)
+            return BarAnswer(bars: try await openSeconds(contract, known: known, extendedHours: hours, plan: plan, schedule: schedule))
         }
         let keepUpToDate = keepUpToDate && interval != .second1
+        // On SMART the night begins at 9:00 PM; its first hour is traded, and kept, on the exchange EARLY. Finished trade dates are
+        // kept (`A43`), so each of them is asked for whole, also in a long answer.
+        let isStock = known.kind == .stock || known.kind == .etf
+        let hasEarlyHour = hours && isStock && (plan.tradeDate != nil || plan.duration.hasSuffix(" D"))
+        async let earlyAnswer = hasEarlyHour ? try? history(
+            IBContractMapper.wire(known, exchange: "EARLY"), interval: interval, plan: plan, extendedHours: true, schedule: schedule
+        ) : []
         var bars: [Bar]
         let running = keepUpToDate ? liveKey(contract, interval, hours) : nil
         if let running { barLines[running]?.readers += 1 }
@@ -69,16 +84,14 @@ extension IBBroker {
         } else {
             bars = try await history(IBContractMapper.wire(known), interval: interval, plan: plan, extendedHours: hours, schedule: schedule)
         }
-        // On SMART the night begins at 9:00 PM; its first hour is traded, and kept, on the exchange EARLY.
-        if hours, known.kind == .stock || known.kind == .etf, plan.tradeDate != nil || plan.duration == "1 D" || plan.duration == "2 D" {
-            let early = (try? await history(
-                IBContractMapper.wire(known, exchange: "EARLY"), interval: interval, plan: plan, extendedHours: true, schedule: schedule
-            )) ?? []
+        let early = await earlyAnswer
+        if let early, !early.isEmpty {
             let taken = Set(bars.map(\.timestamp))
             bars = (early.filter { $0.session == SessionKind.early.rawValue && !taken.contains($0.timestamp) } + bars)
                 .sorted { $0.timestamp < $1.timestamp }
         }
-        return Self.keep(plan, of: bars, schedule: schedule, now: clock.now)
+        let misses = early == nil
+        return BarAnswer(bars: Self.keep(plan, of: bars, schedule: schedule, now: clock.now), misses: misses)
     }
 
     public func stopLiveBars(contract: Contract, interval: BarInterval, extendedHours: Bool) async {

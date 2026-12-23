@@ -232,7 +232,7 @@ public struct ChartResolvedLayout: Sendable, Hashable {
         if !compactTile, style != .lock, let bollSpec = model.bollinger {
             bollingerCurves = ComputedBollingerCurves(
                 spec: bollSpec,
-                points: Indicators.bollinger(model.bars, period: bollSpec.period, width: bollSpec.width)
+                points: KeptIndicators.bollinger(model.bars, period: bollSpec.period, width: bollSpec.width)
             )
         } else {
             bollingerCurves = nil
@@ -270,7 +270,7 @@ public struct ChartResolvedLayout: Sendable, Hashable {
             let fromIdx = model.visibleRange.map { max(0, $0.lowerBound) }
             let toIdx = model.visibleRange.map { min(max(0, model.bars.count - 1), $0.upperBound) }
             let targetTicks = max(3, Int((mainH / (style == .lock ? 64.0 : 58.0)).rounded()))
-            let opts = ChartFrameOptions(
+            var opts = ChartFrameOptions(
                 showVolume: showVolume,
                 volumeFraction: volFrac,
                 padTop: style == .lock ? 24.0 : 16.0,
@@ -292,6 +292,7 @@ public struct ChartResolvedLayout: Sendable, Hashable {
                 customDayLabels: model.customDayLabels,
                 schedule: model.schedule
             )
+            opts.writesPaths = false
             frame = ChartGeometry.frame(bars: model.bars, box: mainBox, options: opts)
         }
 
@@ -390,7 +391,7 @@ public struct ChartResolvedLayout: Sendable, Hashable {
         let fromIdx = model.visibleRange.map { max(0, $0.lowerBound) }
         let toIdx = model.visibleRange.map { min(max(0, model.bars.count - 1), $0.upperBound) }
 
-        let opts = ChartFrameOptions(
+        var opts = ChartFrameOptions(
             showVolume: false,
             padTop: 10.0,
             padBottom: 8.0,
@@ -409,6 +410,7 @@ public struct ChartResolvedLayout: Sendable, Hashable {
             customDayLabels: model.customDayLabels,
             schedule: model.schedule
         )
+        opts.writesPaths = false
         let frame = ChartGeometry.frame(bars: model.bars, box: stageGeom.plot, options: opts)
 
         let payoffGeom: PayoffChartGeometry?
@@ -510,9 +512,9 @@ public struct ChartResolvedLayout: Sendable, Hashable {
             }
             switch spec.kind {
             case .simple:
-                return ComputedAverageCurve(spec: spec, values: Indicators.ma(bars, period: spec.period))
+                return ComputedAverageCurve(spec: spec, values: KeptIndicators.ma(bars, period: spec.period))
             case .exponential:
-                return ComputedAverageCurve(spec: spec, values: Indicators.ema(bars, period: spec.period).map(Optional.some))
+                return ComputedAverageCurve(spec: spec, values: KeptIndicators.ema(bars, period: spec.period))
             }
         }
     }
@@ -538,14 +540,14 @@ public struct ChartResolvedLayout: Sendable, Hashable {
 
         switch spec.indicator {
         case .rsi(let period, let referenceLevels):
-            let vals = Indicators.rsi(bars, period: period)
+            let vals = KeptIndicators.rsi(bars, period: period)
             lines = [ChartSubPaneLayout.LinePath(role: .primary, values: vals)]
             refs = referenceLevels
             fixedMin = 0.0
             fixedMax = 100.0
 
         case .macd(let fast, let slow, let signal):
-            let pts = Indicators.macd(bars, fast: fast, slow: slow, signal: signal)
+            let pts = KeptIndicators.macd(bars, fast: fast, slow: slow, signal: signal)
             lines = [
                 ChartSubPaneLayout.LinePath(role: .primary, values: pts.map { Optional($0.dif) }),
                 ChartSubPaneLayout.LinePath(role: .secondary, values: pts.map { Optional($0.dea) })
@@ -554,7 +556,7 @@ public struct ChartResolvedLayout: Sendable, Hashable {
             refs = [0.0]
 
         case .kdj(let period, let kSmooth, let dSmooth, let referenceLevels):
-            let pts = Indicators.kdj(bars, period: period, kSmooth: kSmooth, dSmooth: dSmooth)
+            let pts = KeptIndicators.kdj(bars, period: period, kSmooth: kSmooth, dSmooth: dSmooth)
             lines = [
                 ChartSubPaneLayout.LinePath(role: .primary, values: pts.map { Optional($0.k) }),
                 ChartSubPaneLayout.LinePath(role: .secondary, values: pts.map { Optional($0.d) }),

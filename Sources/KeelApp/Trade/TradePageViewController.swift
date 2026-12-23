@@ -260,11 +260,11 @@ public final class TradePageViewController: NSViewController {
             self.isUpdatingFromCanvasHover = true
             defer { self.isUpdatingFromCanvasHover = false }
             if let ev = hoverEvent {
-                self.store.hoverTradeChart(
-                    x: Double(ev.locationInView.x),
-                    y: Double(ev.locationInView.y),
-                    in: self.lastProjectedBox
-                )
+                // The canvas moves its crosshair itself; of everything else only the readout follows.
+                guard let shown = self.currentChartViewModel else { return }
+                let next = self.store.pointAtTradeChart(x: Double(ev.locationInView.x), y: Double(ev.locationInView.y), in: shown)
+                self.currentChartViewModel = next
+                if next.readout != shown.readout { self.chartReadoutView.displayModel = ChartReadoutDisplayModel(next.readout) }
             } else {
                 self.store.clearTradeChartHover()
                 self.chartCanvasView.model.crosshair = nil
@@ -719,7 +719,7 @@ public final class TradePageViewController: NSViewController {
             visibleRange: visibleRange,
             gapRightBars: 3.0,
             includePrices: vm.scalePrices,
-            cornerNote: cornerNote,
+            cornerNote: vm.historyNote ?? cornerNote,
             emptyState: emptySpec,
             accessibilitySummary: "\(vm.symbol) \(vm.toolbar.activeIntervalShortLabel)"
         ).withDates(inLocale: loc.language.localeIdentifier)

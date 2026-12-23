@@ -31,6 +31,9 @@ Wait about 4 s after opening. At the end quit every copy you opened.
 | `mark`, `changes` | remembers what is there; prints what appeared and disappeared since (numbers are replaced by #). `NOTHING CHANGED` after a click is a hint for a dead control, but texts that Keel draws itself are not seen here: look at a picture too |
 | `windows`, `front N`, `size W H` | the windows; sends the commands to window N (0 = by itself); resizes |
 | `touchid yes\|no\|off`, `file PATH`, `clipboard` | what Touch ID answers; the file that a file panel gives; what was copied |
+| `sweep X1 Y1 X2 Y2 S` | moves the pointer there and back twice for S seconds, sixty moves a second, and says what one move costs with everything that is drawn for it, in processor time and in instructions |
+| `cpu` | the processor time and the instructions of the app since the last `cpu`. The time depends on the core and on what else runs; the instructions repeat within a few percent |
+| `repeat N S COMMAND` | the command N times, S seconds apart (0.05 at least), for example `repeat 50 0.2 menu Simulate > Next Price Tick` |
 | `wait S` | seconds |
 
 ## Traps

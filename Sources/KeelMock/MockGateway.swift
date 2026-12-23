@@ -212,6 +212,8 @@ public actor MockGateway {
     public var timing: Timing
     public var limits: Limits
     public var slicing = Slicing.whole
+    /// Whether the exchange EARLY has a history; 162 when not.
+    var answersEarlyHistory = true
     public var welcome = Welcome.usual
 
     /// The market and the account as they are now.
@@ -695,6 +697,7 @@ public actor MockGateway {
     public func setLimits(_ limits: Limits) { self.limits = limits }
     public func setSlicing(_ slicing: Slicing) { self.slicing = slicing }
     public func setWelcome(_ welcome: Welcome) { self.welcome = welcome }
+    public func setEarlyHistory(isAnswering: Bool) { answersEarlyHistory = isAnswering }
     /// Client numbers other programs use at this Gateway: connecting with one gives 326.
     public func setTakenClientIds(_ ids: Set<Int>) { takenClientIds = ids }
 }

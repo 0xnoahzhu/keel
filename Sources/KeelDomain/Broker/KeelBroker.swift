@@ -38,6 +38,14 @@ public protocol KeelBroker: Sendable {
         extendedHours: Bool,
         keepUpToDate: Bool
     ) async throws -> [Bar]
+    /// `bars` with what the broker knows about its answer.
+    func barAnswer(
+        contract: Contract,
+        interval: BarInterval,
+        query: BarQuery,
+        extendedHours: Bool,
+        keepUpToDate: Bool
+    ) async throws -> BarAnswer
     func stopLiveBars(
         contract: Contract,
         interval: BarInterval,
@@ -82,7 +90,31 @@ public protocol KeelBroker: Sendable {
     func exerciseOption(_ request: OptionExerciseRequest) async throws
 }
 
+/// Bars, and whether a part of them could not be read.
+public struct BarAnswer: Sendable, Hashable {
+    public var bars: [Bar]
+    /// The hour from 8:00 to 9:00 PM comes from another exchange, which did not answer: trade dates without it are not whole.
+    public var misses: Bool
+
+    public init(bars: [Bar], misses: Bool = false) {
+        self.bars = bars
+        self.misses = misses
+    }
+}
+
 extension KeelBroker {
+    public func barAnswer(
+        contract: Contract,
+        interval: BarInterval,
+        query: BarQuery,
+        extendedHours: Bool,
+        keepUpToDate: Bool
+    ) async throws -> BarAnswer {
+        BarAnswer(bars: try await bars(
+            contract: contract, interval: interval, query: query, extendedHours: extendedHours, keepUpToDate: keepUpToDate
+        ))
+    }
+
     public func subscribeQuotes(_ contracts: [Contract], for role: QuoteReaderRole) async {
         _ = role
         await subscribeQuotes(contracts)

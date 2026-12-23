@@ -1,0 +1,322 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+
+// Finished candles are kept, and the broker is asked for the rest (`PLAN.md` `A43`).
+
+/// The history of IBKR is silent: which series wait, and when one of them tries again.
+struct HistorySilence {
+    var trials = 0
+    /// Newest last.
+    var waiting: [(key: MarketBarSeriesKey, count: Int)] = []
+    var timer: Task<Void, Never>?
+
+    /// Growing distances. One series asks for all of them, so ten minutes take a handful of the sixty questions.
+    static func pause(afterTrials trials: Int) -> TimeInterval { min(300, 15 * pow(2, Double(min(trials, 8)))) }
+}
+
+struct AnsweredBars {
+    var bars: [Bar]
+    var answeredAt: Date
+}
+
+extension MarketHub {
+    /// The finished candles of a series while its answer is on its way, or does not come. The newest are missing.
+    public func keptBars(_ key: MarketBarSeriesKey) -> [Bar] {
+        seriesStore.keptBars(for: key)
+    }
+
+    /// Whether the history of IBKR does not answer at the moment.
+    public var isHistorySilent: Bool { historySilence?.waiting.isEmpty == false }
+
+    /// Its question is repeated by itself.
+    func waitsForHistory(_ key: MarketBarSeriesKey) -> Bool { historySilence?.waiting.contains { $0.key == key } == true }
+
+    // MARK: - Asking
+
+    /// The bars of `key`: those that are kept, joined with the answer for the missing end. `nil` when nobody waits any more.
+    func askForBars(
+        _ key: MarketBarSeriesKey, count: Int, isTrial: Bool, isCurrent: @MainActor () -> Bool
+    ) async throws -> AnsweredBars? {
+        if let shared = await barsOfRunningSeries(key, count: count) { return shared }
+        guard isCurrent() else { return nil }
+        guard let candles, KeptCandles.keeps(key.interval) else {
+            if historySilence != nil, !isTrial { throw Self.silence }
+            let answer = try await ask(key, key.tradeDate.map { .tradeDay($0, count: count) } ?? .latest(count: count))
+            return AnsweredBars(bars: answer.bars, answeredAt: clock.now)
+        }
+
+        let series = CandleSeriesID(contract: key.contract, interval: key.interval, extendedHours: key.extendedHours)
+        let wanted = max(count, key.tradeDate == nil ? seriesStore.cachedBarCount(for: key) : 0)
+        let kept = (try? await candles.days(series, endingWith: key.tradeDate, count: wanted)) ?? []
+        guard isCurrent() else { return nil }
+        let schedule = schedule(for: key.contract)
+        let keptBars = KeptCandles.bars(of: kept, now: clock.now, schedule: schedule)
+
+        if let day = key.tradeDate {
+            // A finished day does not change, and of less than a day the broker gives this day only.
+            if keptBars.count >= count || (key.interval.isIntraday && !keptBars.isEmpty) {
+                return AnsweredBars(bars: Array(keptBars.suffix(count)), answeredAt: clock.now)
+            }
+            if seriesStore.storeKept(keptBars, for: key) { notifyChanged() }
+            if historySilence != nil, !isTrial { throw Self.silence }
+            let answer = try await ask(key, .tradeDay(day, count: count))
+            let now = clock.now
+            keep(answer, answeredAt: now, startsWhole: answer.bars.count < count, of: series, schedule: schedule)
+            return AnsweredBars(bars: Array(KeptCandles.joined(keptBars, answer.bars).suffix(count)), answeredAt: now)
+        }
+
+        if seriesStore.storeKept(keptBars, for: key) { notifyChanged() }
+        if historySilence != nil, !isTrial { throw Self.silence }
+
+        var isRunning = false
+        let days = daysHolding(wanted, of: key, schedule: schedule)
+        if let newest = kept.last?.tradeDate {
+            let reach = KeptCandles.reach(since: newest, interval: key.interval, now: clock.now, schedule: schedule)
+            let isIntraday = key.interval.isIntraday
+            let isLongEnough = isIntraday
+                ? keptBars.count >= wanted || kept.count + reach >= days
+                : keptBars.count + reach - KeptCandles.overlap > wanted
+            if isLongEnough, isIntraday ? reach < days : reach < wanted {
+                let answer = try await ask(key, isIntraday ? BarQuery(durationTradingDays: reach) : .latest(count: reach))
+                isRunning = true
+                guard isCurrent() else { return nil }
+                let now = clock.now
+                switch KeptCandles.compare(kept, with: answer.bars) {
+                case .fits(let corrected):
+                    await replace(corrected, of: series, with: answer, answeredAt: now, kept: kept, schedule: schedule)
+                    return AnsweredBars(bars: Array(KeptCandles.joined(keptBars, answer.bars).suffix(wanted)), answeredAt: now)
+                case .split:
+                    await forgetEverything(of: key)
+                case .doesNotFit:
+                    try? await candles.forget(kept.map(\.tradeDate), of: series)
+                }
+                guard isCurrent() else { return nil }
+            }
+        }
+
+        // The whole of it. A series that runs since the first question is not opened a second time.
+        let answer = try await ask(
+            key, key.interval.isIntraday ? BarQuery(durationTradingDays: days) : .latest(count: wanted), keepsUpToDate: !isRunning
+        )
+        guard isCurrent() else { return nil }
+        let now = clock.now
+        if !kept.isEmpty, !isRunning {
+            switch KeptCandles.compare(kept, with: answer.bars) {
+            case .fits(let corrected): await replace(corrected, of: series, with: answer, answeredAt: now, kept: kept, schedule: schedule)
+            case .split: await forgetEverything(of: key)
+            case .doesNotFit: try? await candles.forget(kept.map(\.tradeDate), of: series)
+            }
+        }
+        keep(answer, answeredAt: now, startsWhole: false, of: series, schedule: schedule)
+        return AnsweredBars(bars: Array(answer.bars.suffix(wanted)), answeredAt: now)
+    }
+
+    /// The same bars for a surface that does not need them live: a running series has them, or gets them in a moment.
+    private func barsOfRunningSeries(_ key: MarketBarSeriesKey, count: Int) async -> AnsweredBars? {
+        guard !key.isLive, key.tradeDate == nil else { return nil }
+        let running = MarketBarSeriesKey(contract: key.contract, interval: key.interval, extendedHours: key.extendedHours, isLive: true)
+        guard let lease = barLeasesByKey[running], lease.isLiveSubscribed, lease.graceTask == nil, lease.requestedCount >= count else { return nil }
+        await activeTaskByGenerationKey[Self.barsGenKey(for: running)]?.task.value
+        guard let bars = seriesStore.reading(for: running).value, let answeredAt = seriesStore.answeredAt(for: running) else { return nil }
+        return AnsweredBars(bars: bars, answeredAt: answeredAt)
+    }
+
+    private func ask(_ key: MarketBarSeriesKey, _ query: BarQuery, keepsUpToDate: Bool = true) async throws -> BarAnswer {
+        let answer = try await broker.barAnswer(
+            contract: key.contract, interval: key.interval, query: query, extendedHours: key.extendedHours,
+            keepUpToDate: key.isLive && keepsUpToDate
+        )
+        if historySilence != nil { historyCameBack(asked: key) }
+        return answer
+    }
+
+    /// Trade dates that surely hold `count` candles: one more, because the running one has only begun, and another, because the first
+    /// one of an answer may not be whole and is not kept.
+    private func daysHolding(_ count: Int, of key: MarketBarSeriesKey, schedule: SessionSchedule) -> Int {
+        (max(1, count) + candlesPerDay(key) - 1) / candlesPerDay(key) + 2
+    }
+
+    private func candlesPerDay(_ key: MarketBarSeriesKey) -> Int {
+        let hasNight = key.extendedHours && (key.contract.kind == .stock || key.contract.kind == .etf)
+        return max(1, (hasNight ? 82_800 : 23_400) / max(60, key.interval.durationSeconds ?? 82_800))
+    }
+
+    // MARK: - Keeping
+
+    private func keep(_ answer: BarAnswer, answeredAt: Date, startsWhole: Bool, of series: CandleSeriesID, schedule: SessionSchedule) {
+        guard let candles, !answer.misses else { return }
+        let days = KeptCandles.finishedDays(
+            of: answer.bars, answeredAt: answeredAt, startsWhole: startsWhole, interval: series.interval, schedule: schedule
+        )
+        guard !days.isEmpty else { return }
+        track { try? await candles.keep(days, of: series) }
+    }
+
+    /// Keeps what the answer has, and forgets a corrected trade date that it has only a part of.
+    private func replace(
+        _ corrected: [TradeDate], of series: CandleSeriesID, with answer: BarAnswer, answeredAt: Date, kept: [CandleDay],
+        schedule: SessionSchedule
+    ) async {
+        guard let first = answer.bars.first else { return }
+        let day = BarStatistics.barTradeDate(of: first, schedule: schedule)
+        let startsWhole = kept.first { $0.tradeDate == day }?.bars.first.map { first.timestamp <= $0.timestamp } ?? false
+        if series.interval.isIntraday, corrected.contains(day), !startsWhole || answer.misses { try? await candles?.forget([day], of: series) }
+        keep(answer, answeredAt: answeredAt, startsWhole: startsWhole, of: series, schedule: schedule)
+    }
+
+    /// The shares of a contract were split: what is known of its earlier prices is wrong in every series.
+    private func forgetEverything(of key: MarketBarSeriesKey) async {
+        try? await candles?.forgetEverything(ofContract: key.contract.id)
+        for other in seriesStore.forgetBars(ofContract: key.contract.id, except: key) {
+            guard let lease = barLeasesByKey[other] else { continue }
+            if lease.isLiveSubscribed { stopLiveBars(other) }
+            fetchBarSeries(key: other, count: lease.requestedCount)
+        }
+        notifyChanged()
+    }
+
+    // MARK: - Older bars
+
+    /// Whether a question for older bars of `key` would be asked now, and may have an answer.
+    func mayHaveOlderBars(_ key: MarketBarSeriesKey) -> Bool {
+        !inFlightLoadOlderKeys.contains(key) && !seriesStore.hasReachedEarliestHistory(for: key) && historySilence == nil
+    }
+
+    /// `count` bars from before `earliest`: the kept ones, and the rest from the broker.
+    func bringOlderBars(before earliest: Bar, for key: MarketBarSeriesKey, count: Int, isCurrent: @MainActor () -> Bool) async {
+        let schedule = schedule(for: key.contract)
+        let contract = symbolDirectory.knownContract(id: key.contract.id) ?? key.contract
+        let series = CandleSeriesID(contract: contract, interval: key.interval, extendedHours: key.extendedHours)
+        let isKept = candles != nil && KeptCandles.keeps(key.interval)
+        var edge = earliest
+        var missing = count
+        if isKept, let candles {
+            let day = BarStatistics.barTradeDate(of: earliest, schedule: schedule)
+            let days = (try? await candles.days(series, endingWith: day, count: count + candlesPerDay(key))) ?? []
+            guard isCurrent() else { return }
+            let older = KeptCandles.bars(of: days, now: clock.now, schedule: schedule).prefix { $0.timestamp < earliest.timestamp }.suffix(count)
+            if let first = older.first {
+                if seriesStore.mergeOlderBars(Array(older), for: key, asOf: clock.now) { notifyChanged() }
+                edge = first
+                missing -= older.count
+            }
+        }
+        guard missing > 0, historySilence == nil else { return }
+
+        // One more than is missing: some brokers count the bar at the end, some do not, and the store drops what it has twice.
+        let query = isKept && key.interval.isIntraday
+            ? BarQuery.ending(at: edge.timestamp, durationTradingDays: daysHolding(missing, of: key, schedule: schedule))
+            : BarQuery.ending(at: edge.timestamp, count: missing + 1)
+        let older = MarketBarSeriesKey(contract: contract, interval: key.interval, extendedHours: key.extendedHours)
+        guard let answer = try? await ask(older, query), isCurrent() else { return }
+        let before = answer.bars.filter { $0.timestamp < edge.timestamp }
+        if isKept, let answeredAt = seriesStore.answeredAt(for: key) {
+            // The trade date that was cut off here is whole now.
+            let day = BarStatistics.barTradeDate(of: edge, schedule: schedule)
+            let rest = (seriesStore.reading(for: key).value ?? []).drop { $0.timestamp < edge.timestamp }
+                .prefix { BarStatistics.barTradeDate(of: $0, schedule: schedule) == day }
+            keep(
+                BarAnswer(bars: before + rest, misses: answer.misses), answeredAt: answeredAt, startsWhole: false, of: series, schedule: schedule
+            )
+        }
+        if seriesStore.mergeOlderBars(Array(before.suffix(missing)), for: key, asOf: clock.now) { notifyChanged() }
+    }
+
+    // MARK: - When the history does not answer
+
+    static let silence = BrokerError.gatewayError(code: 2_105, message: "The history of IBKR does not answer at the moment.")
+
+    /// Whether the error says that nobody answers, and not that there is nothing to answer.
+    private static func isSilence(_ error: BrokerError) -> Bool {
+        guard case .gatewayError(let code, let message) = error else { return false }
+        switch code {
+        case 0: return message.contains("did not answer in time")
+        case 162:
+            return ["disconnect", "unavailable", "timed out", "timeout"].contains { message.localizedCaseInsensitiveContains($0) }
+        case 2_103, 2_105: return true
+        default: return false
+        }
+    }
+
+    /// The bars of `key` did not come.
+    func barsDidNotCome(_ error: BrokerError, key: MarketBarSeriesKey, count: Int) {
+        guard connectionState.isConnected, Self.isSilence(error) else {
+            seriesStore.storeFailure(error, for: key, preserveExistingReadyOnDisconnect: !connectionState.isConnected)
+            return
+        }
+        seriesStore.storeSilence(error, for: key)
+        var silence = historySilence ?? HistorySilence()
+        silence.waiting.removeAll { $0.key == key }
+        silence.waiting.append((key, count))
+        let isNew = silence.timer == nil
+        historySilence = silence
+        if isNew { startTrials() }
+    }
+
+    private func startTrials() {
+        historySilence?.timer = Task { @MainActor [weak self, clock] in
+            while !Task.isCancelled, let trials = self?.historySilence?.trials {
+                guard (try? await clock.sleep(seconds: HistorySilence.pause(afterTrials: trials))) != nil else { return }
+                guard !Task.isCancelled, let trial = self?.tryHistoryAgain() else { return }
+                await trial.value
+            }
+        }
+    }
+
+    /// The series that somebody looks at and that was asked for last asks for all.
+    private func tryHistoryAgain() -> Task<Void, Never>? {
+        guard isStarted, connectionState.isConnected, var silence = historySilence else { return nil }
+        silence.waiting.removeAll { !isBarSeriesNeededNow($0.key) }
+        silence.trials += 1
+        historySilence = silence
+        guard let next = silence.waiting.last else {
+            endHistorySilence()
+            return nil
+        }
+        fetchAgain(next.key, count: next.count, isTrial: true)
+        return activeTaskByGenerationKey[Self.barsGenKey(for: next.key)]?.task
+    }
+
+    private func fetchAgain(_ key: MarketBarSeriesKey, count: Int, isTrial: Bool = false) {
+        guard let lease = barLeasesByKey[key] else { return }
+        // Where no answer came, the broker has no reader of it.
+        if lease.isLiveSubscribed, seriesStore.reading(for: key).isReady { stopLiveBars(key) }
+        fetchBarSeries(key: key, count: max(count, lease.requestedCount), isTrial: isTrial)
+    }
+
+    private func historyCameBack(asked: MarketBarSeriesKey) {
+        let waiting = historySilence?.waiting ?? []
+        endHistorySilence()
+        for one in waiting where one.key != asked && isBarSeriesNeededNow(one.key) { fetchAgain(one.key, count: one.count) }
+    }
+
+    func endHistorySilence() {
+        historySilence?.timer?.cancel()
+        historySilence = nil
+    }
+
+    /// The Gateway says when it has lost the history farm and when it has it again.
+    func historyFarmChanged(_ farms: [BrokerDataFarmStatus]) {
+        guard connectionState.isConnected, let farm = farms.first(where: { $0.name.lowercased().hasSuffix("hmds") }) else { return }
+        let before = historyFarm
+        historyFarm = farm.connectivity
+        if farm.connectivity == .broken {
+            guard historySilence == nil else { return }
+            historySilence = HistorySilence()
+            startTrials()
+        } else if let before, before != farm.connectivity, let silence = historySilence {
+            // Every other change of the connection says again that the farm is there; the silence of a question weighs more than that.
+            endHistorySilence()
+            for one in silence.waiting where isBarSeriesNeededNow(one.key) { fetchAgain(one.key, count: one.count) }
+            if !silence.waiting.isEmpty { notifyChanged() }
+        }
+    }
+}
+
+extension KeelStore {
+    /// Paper and live look at the same market and share the candles; those of the simulated one lie in the folder of the sample day.
+    nonisolated static func candleStore(on disk: DiskStore, clock: any KeelClock, isSimulated: Bool) -> CandleStore {
+        CandleStore(diskStore: disk, source: isSimulated ? .simulated : .ibkr, clock: clock)
+    }
+}

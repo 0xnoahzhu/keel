@@ -183,6 +183,9 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
     private var silentWaiters: [UInt64: CheckedContinuation<Void, any Error>] = [:]
     private var holdNextBars: Bool = false
     private var givenBars: [String: [Bar]] = [:]
+    private var historyBySeries: [String: [Bar]] = [:]
+    private var barQuestions: [BarQuery] = []
+    private var missesEarlyHour = false
     private var givenPositions: [Position]?
     private var givenAccount: AccountFigures?
     private var heldBarsWaiters: [HeldReply<[Bar]>] = []
@@ -364,6 +367,44 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
     /// Answers bar questions for this symbol and length with these bars, in every mode.
     public func setBars(_ bars: [Bar], for symbol: String, interval: BarInterval) {
         givenBars["\(symbol) \(interval.rawValue)"] = bars
+    }
+
+    /// Everything that was traded of a symbol, by interval. Questions are answered from it the way IB does: what the query says of it.
+    public func setHistory(_ bars: [Bar], for symbol: String, interval: BarInterval) {
+        historyBySeries["\(symbol) \(interval.rawValue)"] = bars
+    }
+
+    /// The questions for bars since the last call, oldest first.
+    public func takeBarQuestions() -> [BarQuery] {
+        defer { barQuestions = [] }
+        return barQuestions
+    }
+
+    /// Whether the exchange of the first night hour stays silent (`BarAnswer.misses`).
+    public func setMissesEarlyHour(_ misses: Bool) { missesEarlyHour = misses }
+
+    public func barAnswer(
+        contract: Contract, interval: BarInterval, query: BarQuery, extendedHours: Bool, keepUpToDate: Bool
+    ) async throws -> BarAnswer {
+        let bars = try await bars(
+            contract: contract, interval: interval, query: query, extendedHours: extendedHours, keepUpToDate: keepUpToDate
+        )
+        return BarAnswer(bars: bars, misses: missesEarlyHour)
+    }
+
+    private static func part(of bars: [Bar], for query: BarQuery) -> [Bar] {
+        func day(_ bar: Bar) -> TradeDate {
+            bar.interval.isIntraday
+                ? SessionSchedule.usEquities.tradeDate(at: bar.timestamp) : TradeDate(easternCalendarDateOf: bar.timestamp)
+        }
+        var found = bars
+        if let end = query.endTimestamp { found = found.filter { $0.timestamp < end } }
+        if let date = query.tradeDate { found = found.filter { $0.interval.isIntraday ? day($0) == date : day($0) <= date } }
+        if let count = query.durationTradingDays {
+            let days = Set(Set(found.map(day)).sorted().suffix(count))
+            found = found.filter { days.contains(day($0)) }
+        }
+        return query.maxCount.map { Array(found.suffix($0)) } ?? found
     }
 
     /// Pushes a synthetic quote update for `contract`.
@@ -636,6 +677,7 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         keepUpToDate: Bool
     ) async throws -> [Bar] {
         questionCounts.bars += 1
+        barQuestions.append(query)
         guard interval.composition == nil else { throw BrokerError.noBars(of: interval) }
         if keepUpToDate {
             let liveKey = Self.liveBarKey(contract: contract, interval: interval, extendedHours: extendedHours)
@@ -659,6 +701,7 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         guard isKnownSymbol(contract.symbol) else {
             throw BrokerError.unknownSymbol(contract.symbol)
         }
+        if let history = historyBySeries["\(contract.symbol) \(interval.rawValue)"] { return Self.part(of: history, for: query) }
         return generateBars(for: contract, interval: interval, query: query)
     }
 
@@ -1460,9 +1503,9 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         interval: BarInterval,
         query: BarQuery
     ) -> [Bar] {
-        let count = max(1, query.maxCount ?? 24)
-        let base = currentPrice(for: contract)
         let stepSeconds = Double(interval.durationSeconds ?? 86_400)
+        let count = max(1, query.maxCount ?? query.durationTradingDays.map { $0 * Int(86_400 / stepSeconds) } ?? 24)
+        let base = currentPrice(for: contract)
         let anchorEnd: Date
         if let endTs = query.endTimestamp {
             // Inclusive of `endTs` (matching IB `endDateTime`), spaced strictly by `stepSeconds` backwards.

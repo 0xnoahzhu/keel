@@ -16,6 +16,10 @@ public final class SeriesStore {
         var isNeeded: Bool
         var hasReachedEarliestHistory: Bool
         var lastTouchedSequence: UInt64
+        /// Finished candles that are there before the answer is. Between their end and now some are missing (`A43`).
+        var kept: [Bar] = []
+        /// When the broker answered with the end of `reading`; what came later was built from single updates.
+        var answeredAt: Date?
     }
 
     private struct TradeTapeRecord {
@@ -54,6 +58,46 @@ public final class SeriesStore {
     /// Synchronous reading for `key` (never starts a fetch; returns `.waiting` when unknown).
     public func reading(for key: MarketBarSeriesKey) -> MarketReading<[Bar]> {
         seriesByKey[key]?.reading ?? .waiting
+    }
+
+    /// The finished candles of a series whose answer has not come; empty as soon as `reading(for:)` has it.
+    public func keptBars(for key: MarketBarSeriesKey) -> [Bar] {
+        guard let record = seriesByKey[key], !record.reading.isReady else { return [] }
+        return record.kept
+    }
+
+    /// Shows `bars` until the answer comes. `false` when there is one already.
+    func storeKept(_ bars: [Bar], for key: MarketBarSeriesKey) -> Bool {
+        guard var record = seriesByKey[key], !record.reading.isReady, record.kept != bars else { return false }
+        record.kept = bars
+        seriesByKey[key] = record
+        return true
+    }
+
+    /// The broker does not answer for the moment. What is there stays, as the part before a gap; without anything there is the reason.
+    func storeSilence(_ error: BrokerError, for key: MarketBarSeriesKey) {
+        guard var record = seriesByKey[key] else { return }
+        if case .ready(let bars, _) = record.reading { record.kept = bars }
+        record.reading = record.kept.isEmpty ? .refused(error) : .waiting
+        seriesByKey[key] = record
+    }
+
+    func answeredAt(for key: MarketBarSeriesKey) -> Date? { seriesByKey[key]?.answeredAt }
+
+    /// Every series of a contract but `key`: they are asked for again, or forgotten.
+    func forgetBars(ofContract contractId: String, except key: MarketBarSeriesKey) -> [MarketBarSeriesKey] {
+        var needed: [MarketBarSeriesKey] = []
+        for (other, var record) in seriesByKey where other.contract.id == contractId && other != key {
+            guard record.isNeeded else {
+                seriesByKey[other] = nil
+                continue
+            }
+            record.reading = .waiting
+            record.kept = []
+            seriesByKey[other] = record
+            needed.append(other)
+        }
+        return needed
     }
 
     /// Whether `key` has already paged back to the earliest bar the broker can supply.
@@ -111,7 +155,8 @@ public final class SeriesStore {
     public func storeInitialBars(
         _ incoming: [Bar],
         for key: MarketBarSeriesKey,
-        asOf: Date
+        asOf: Date,
+        answeredAt: Date? = nil
     ) {
         let cleaned = Self.deduplicatedSortedBars(incoming)
         touchCounter &+= 1
@@ -121,7 +166,8 @@ public final class SeriesStore {
             reading: .ready(cleaned, asOf: asOf),
             isNeeded: wasNeeded,
             hasReachedEarliestHistory: incoming.isEmpty,
-            lastTouchedSequence: touchCounter
+            lastTouchedSequence: touchCounter,
+            answeredAt: answeredAt
         )
         evictOverflowUnneededSeries()
     }

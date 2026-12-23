@@ -1,0 +1,172 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+
+/// Which candles may be kept, and what an answer of the broker says about those that were (`PLAN.md` `A43`).
+enum KeptCandles {
+    /// Series under a minute never reach over a whole trade date, and lengths that Keel puts together are never asked for.
+    static func keeps(_ interval: BarInterval) -> Bool {
+        interval.composition == nil && (interval.durationSeconds ?? 60) >= 60
+    }
+
+    // MARK: - Trade dates
+
+    /// `bars`, oldest first, by the trade date they belong to.
+    static func byTradeDate(_ bars: [Bar], schedule: SessionSchedule) -> [(day: TradeDate, bars: ArraySlice<Bar>)] {
+        var parts: [(day: TradeDate, bars: ArraySlice<Bar>)] = []
+        var start = bars.startIndex
+        var day: TradeDate?
+        for index in bars.indices {
+            let own = BarStatistics.barTradeDate(of: bars[index], schedule: schedule)
+            guard own != day else { continue }
+            if let day { parts.append((day, bars[start..<index])) }
+            (start, day) = (index, own)
+        }
+        if let day { parts.append((day, bars[start...])) }
+        return parts
+    }
+
+    /// Whether nothing is traded any more, at `moment`, that belongs to the candles of `day`: its last session is over, and for a week
+    /// or a month that of its last trade date.
+    static func isFinished(_ day: TradeDate, interval: BarInterval, at moment: Date, schedule: SessionSchedule) -> Bool {
+        let last: TradeDate
+        switch interval {
+        case .week1:
+            // Whichever day of its week names the candle.
+            last = schedule.previousTradingDay(before: day.addingCalendarDays(8 - isoWeekday(day)))
+        case .month1:
+            let next = TradeDate(year: day.month == 12 ? day.year + 1 : day.year, month: day.month % 12 + 1, day: 1)
+            last = schedule.previousTradingDay(before: next)
+        default:
+            last = day
+        }
+        if let end = schedule.segments(for: last).last(where: { $0.kind != .closed })?.end.toDate() { return end <= moment }
+        // Not a trading day in Keel's calendar, but there are candles: it is over when the trade date is another one.
+        return last < schedule.tradeDate(at: moment)
+    }
+
+    /// Monday 1 to Sunday 7.
+    private static func isoWeekday(_ day: TradeDate) -> Int {
+        // 1970-01-05 was a Monday.
+        let days = day.calendarDays(from: TradeDate(year: 1970, month: 1, day: 5))
+        return ((days % 7) + 7) % 7 + 1
+    }
+
+    /// The whole finished trade dates of `bars`, an unbroken row of candles of which the broker knew the end at `answeredAt`.
+    /// The first trade date can have begun before the first candle, unless `startsWhole`.
+    static func finishedDays(
+        of bars: [Bar], answeredAt: Date, startsWhole: Bool, interval: BarInterval, schedule: SessionSchedule
+    ) -> [CandleDay] {
+        let parts = byTradeDate(bars, schedule: schedule)
+        var days: [CandleDay] = []
+        for (index, part) in parts.enumerated() {
+            if index == 0, !startsWhole, interval.isIntraday { continue }
+            guard isFinished(part.day, interval: interval, at: answeredAt, schedule: schedule) else { break }
+            days.append(CandleDay(tradeDate: part.day, follows: index > 0 ? parts[index - 1].day : nil, bars: Array(part.bars)))
+        }
+        return days
+    }
+
+    /// Kept candles as an answer of now would bring them: IB's models count the trade dates from today's.
+    static func bars(of days: [CandleDay], now: Date, schedule: SessionSchedule) -> [Bar] {
+        let today = schedule.tradeDate(at: now)
+        return days.flatMap { day in
+            let offset = day.tradeDate.calendarDays(from: today)
+            return day.bars.map { bar in
+                Bar(
+                    timestamp: bar.timestamp, open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: bar.volume,
+                    vwap: bar.vwap, tradeCount: bar.tradeCount, interval: bar.interval, session: bar.session, tradeDayOffset: offset
+                )
+            }
+        }
+    }
+
+    // MARK: - What to ask for
+
+    /// How far back a question reaches so that it brings the whole newest kept trade date again, and everything since: in trade
+    /// dates, or in candles of the interval from a day on.
+    static func reach(since newest: TradeDate, interval: BarInterval, now: Date, schedule: SessionSchedule) -> Int {
+        let today = schedule.tradeDate(at: now)
+        switch interval {
+        case .week1: return max(0, today.calendarDays(from: newest)) / 7 + 1 + overlap
+        case .month1: return max(0, (today.year - newest.year) * 12 + today.month - newest.month) + 1 + overlap
+        default:
+            var count = 1
+            var day = newest
+            // Ten years are more than any chart shows.
+            while day < today, count < 2_600 {
+                day = schedule.nextTradingDay(after: day)
+                count += 1
+            }
+            return interval.isIntraday ? count : count + overlap
+        }
+    }
+
+    /// Candles that a question brings again, to compare them.
+    static let overlap = 5
+
+    // MARK: - Comparison
+
+    enum Comparison: Equatable {
+        /// The candles that both have are the same, or a few were corrected: those trade dates.
+        case fits(corrected: [TradeDate])
+        /// The shares were split: all of them differ by the same factor.
+        case split(Double)
+        /// They have no candle in common, so something may be missing between them, or they are of two different things.
+        case doesNotFit
+    }
+
+    /// Compares kept candles with an answer that reaches over their end.
+    static func compare(_ kept: [CandleDay], with answer: [Bar]) -> Comparison {
+        guard let start = answer.first?.timestamp else { return .fits(corrected: []) }
+        let found = Dictionary(answer.map { ($0.timestamp, $0) }) { _, last in last }
+        var common = 0
+        var different = 0
+        var factors: [Double] = []
+        var pairs: [(old: Double, new: Double)] = []
+        var corrected: [TradeDate] = []
+        for day in kept {
+            var isCorrected = false
+            var matched = 0
+            for bar in day.bars where bar.timestamp >= start {
+                guard let new = found[bar.timestamp] else {
+                    isCorrected = true
+                    continue
+                }
+                matched += 1
+                if hasSamePrices(bar, new) {
+                    if bar.volume != new.volume { isCorrected = true }
+                } else {
+                    different += 1
+                    isCorrected = true
+                }
+                if bar.close > 0 {
+                    factors.append(new.close / bar.close)
+                    pairs.append((bar.close, new.close))
+                }
+            }
+            common += matched
+            if isCorrected { corrected.append(day.tradeDate) }
+        }
+        guard common > 0 else { return .doesNotFit }
+        guard different * 2 > common, common >= 3 else { return .fits(corrected: corrected) }
+        let factor = factors.sorted()[factors.count / 2]
+        // Both prices are rounded to a cent.
+        let alike = pairs.filter { abs($0.new - $0.old * factor) <= 0.006 * (1 + factor) }.count
+        if abs(factor - 1) > 0.01, alike * 2 > common { return .split(factor) }
+        // A correction moves a price by cents. When most of them are far away, these are not the same shares.
+        let far = pairs.filter { abs($0.new - $0.old) > max(0.05, $0.old * 0.005) }.count
+        return far * 2 > common ? .doesNotFit : .fits(corrected: corrected)
+    }
+
+    private static func hasSamePrices(_ one: Bar, _ other: Bar) -> Bool {
+        func same(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-6 }
+        return same(one.open, other.open) && same(one.high, other.high) && same(one.low, other.low) && same(one.close, other.close)
+    }
+
+    /// The answer, with the kept candles from before its first one.
+    static func joined(_ kept: [Bar], _ answer: [Bar]) -> [Bar] {
+        guard let start = answer.first?.timestamp else { return kept }
+        return kept.prefix { $0.timestamp < start } + answer
+    }
+}

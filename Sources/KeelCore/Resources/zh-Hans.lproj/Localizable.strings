@@ -3921,3 +3921,12 @@
 "review.exercise.sellLoss" = "%@ 现价 %@：行权比在市场上卖出股票少收 %@。";
 "review.exercise.lapseLoss" = "%@ 现价 %@：放弃行权会白白失去 %@。";
 "review.impact.noFigure" = "IBKR 未提供";
+
+/* A43 */
+"chart.note.historySilent" = "IBKR 的历史数据暂无应答，K 线到%@为止。";
+"settings.group.candles" = "K 线";
+"settings.candles.size" = "本机保存的已完成 K 线";
+"settings.candles.used" = "{n} / {max} MB";
+"settings.candles.clear" = "清除";
+"settings.candles.none" = "还没有保存 K 线。";
+"settings.candles.help" = "看过的图表会立即显示，只向 IBKR 补取缺少的部分。";

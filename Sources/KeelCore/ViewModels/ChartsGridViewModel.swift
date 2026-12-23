@@ -1454,7 +1454,7 @@ extension KeelStore {
 
             let want = Self.fittingBarCount(plotWidth: fw, interval: effectiveIv.barInterval, zoomLevel: 0)
             let fromIdx = max(0, bars.count - want)
-            let opts = ChartFrameOptions(
+            var opts = ChartFrameOptions(
                 showVolume: tradeChartState.showVolume,
                 movingAverages: settings.showMovingAverages ? tradeChartState.enabledMovingAverages : [],
                 fromIndex: fromIdx,
@@ -1466,6 +1466,7 @@ extension KeelStore {
                 interval: effectiveIv.barInterval,
                 schedule: schedule
             )
+            opts.writesPaths = false
             frame = ChartGeometry.frame(
                 bars: bars,
                 box: ChartBox(x: 0.0, y: 0.0, width: fw, height: fh),
@@ -1848,10 +1849,10 @@ extension KeelStore {
         let id = ChartsTileSeriesId(hostId: tile.hostId, symbol: tile.symbol, interval: tile.interval)
         var request = chartsTileRequest(contract, interval: tile.interval, renderMode: tile.renderMode, cellWidth: tile.cell.width)
         request.olderCount = chartsGridState.olderBars[id]?.count ?? 0
-        // Those asked for last time are not all there yet, or there are no older ones.
+        // Those asked for last time are on their way, or there are no older ones.
         let shown = chartSeries(request, quote: nil).bars.count
         var older = chartsGridState.olderBars[id] ?? ChartsTileOlderBars(shownBefore: shown)
-        guard shown > 0, shown >= older.shownBefore + older.count else { return }
+        guard shown > 0, shown >= older.shownBefore + older.count || market.mayHaveOlderBars(chartSeriesKey(request)) else { return }
         older.count += request.visibleCount
         chartsGridState.olderBars[id] = older
         request.olderCount = older.count

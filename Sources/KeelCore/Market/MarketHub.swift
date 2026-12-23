@@ -64,7 +64,7 @@ public final class MarketHub {
         var graceTask: Task<Void, Never>?
     }
 
-    private struct BarLease {
+    struct BarLease {
         var key: MarketBarSeriesKey
         var requestedCount: Int
         var isLiveSubscribed: Bool
@@ -112,11 +112,16 @@ public final class MarketHub {
     private var marketDataLinesLimit = BrokerDataBudget.defaultMarketDataLinesLimit
     /// Lines of the running bars that the alerts watch; the store asks for those itself.
     var linesOfAlertBars = 0
+    /// Finished candles on the disk (`A43`); `nil` in tests of the hub alone.
+    let candles: CandleStore?
+    /// The history of IBKR does not answer at the moment, and what waits for it.
+    var historySilence: HistorySilence?
+    var historyFarm: BrokerFarmConnectivity?
     /// Lines that were given back to make room; whoever needs one of them waits until the broker has them.
     private var linesOnTheirWayBack: [Task<Void, Never>] = []
     private var bookSlotsByContractId: [String: BookSlot] = [:]
     private var tradesSlotsByContractId: [String: TradesSlot] = [:]
-    private var barLeasesByKey: [MarketBarSeriesKey: BarLease] = [:]
+    var barLeasesByKey: [MarketBarSeriesKey: BarLease] = [:]
 
     /// What the broker has no line for at the moment. It opens each of them again by itself as soon as one is free.
     public private(set) var contractIdsWithoutLine: [MarketLineKind: Set<String>] = [:]
@@ -168,9 +173,9 @@ public final class MarketHub {
 
     private var generationCounter: UInt64 = 0
     private var currentGenerationByKey: [String: UInt64] = [:]
-    internal private(set) var activeTaskByGenerationKey: [String: (token: UInt64, task: Task<Void, Never>)] = [:]
+    internal var activeTaskByGenerationKey: [String: (token: UInt64, task: Task<Void, Never>)] = [:]
     private var inFlightFactsKeys: Set<String> = []
-    private var inFlightLoadOlderKeys: Set<MarketBarSeriesKey> = []
+    var inFlightLoadOlderKeys: Set<MarketBarSeriesKey> = []
     private var inFlightArticleKeys: Set<MarketArticleKey> = []
     private var inFlightOptionModelKeys: Set<MarketOptionModelKey> = []
 
@@ -189,8 +194,10 @@ public final class MarketHub {
         broker: any KeelBroker,
         clock: any KeelClock,
         diskStore: DiskStore,
-        configuration: MarketHubConfiguration = MarketHubConfiguration()
+        configuration: MarketHubConfiguration = MarketHubConfiguration(),
+        candles: CandleStore? = nil
     ) {
+        self.candles = candles
         self.broker = broker
         self.clock = clock
         self.diskStore = diskStore
@@ -249,6 +256,7 @@ public final class MarketHub {
 
         cancelAllGraceTasks()
         cancelAllInFlightTasks()
+        endHistorySilence()
 
         quoteSlotsByContractId.removeAll()
         bookSlotsByContractId.removeAll()
@@ -404,6 +412,9 @@ public final class MarketHub {
         case .headlineReceived(let headline):
             prependLiveHeadline(headline, asOf: now)
             notifyChanged()
+
+        case .gatewayInfoUpdated(let info):
+            historyFarmChanged(info.farms)
 
         case .dataBudgetUpdated(let budget):
             marketDataLinesLimit = budget.marketDataLinesLimit
@@ -741,39 +752,16 @@ public final class MarketHub {
             return
         }
 
-        let clampedCount = max(1, count)
         let baseGenKey = Self.barsGenKey(for: key)
         let seriesGenerationAtStart = currentGenerationByKey[baseGenKey] ?? 0
         let loadGenKey = "older|\(baseGenKey)"
         inFlightLoadOlderKeys.insert(key)
 
-        // Request `clampedCount + 1` ending at `earliest.timestamp` so both inclusive and exclusive
-        // broker `endTimestamp` implementations join without a gap, while `SeriesStore` deduplicates any overlap.
-        let resolvedContract = symbolDirectory.knownContract(id: key.contract.id) ?? key.contract
-        let query = BarQuery.ending(at: earliest.timestamp, count: clampedCount + 1)
-
-        launchGenerationGuardedOperation(key: loadGenKey) { [weak self, broker] isCurrent in
-            do {
-                let olderBars = try await broker.bars(
-                    contract: resolvedContract,
-                    interval: key.interval,
-                    query: query,
-                    extendedHours: key.extendedHours,
-                    keepUpToDate: false
-                )
-                guard let self else { return }
-                self.inFlightLoadOlderKeys.remove(key)
-                guard isCurrent(),
-                      (self.currentGenerationByKey[baseGenKey] ?? 0) == seriesGenerationAtStart else {
-                    return
-                }
-                if self.seriesStore.mergeOlderBars(olderBars, for: key, asOf: self.clock.now) {
-                    self.notifyChanged()
-                }
-            } catch {
-                guard let self else { return }
-                self.inFlightLoadOlderKeys.remove(key)
+        launchGenerationGuardedOperation(key: loadGenKey) { [weak self] isCurrent in
+            await self?.bringOlderBars(before: earliest, for: key, count: max(1, count)) { [weak self] in
+                isCurrent() && (self?.currentGenerationByKey[baseGenKey] ?? 0) == seriesGenerationAtStart
             }
+            self?.inFlightLoadOlderKeys.remove(key)
         }
     }
 
@@ -1050,6 +1038,7 @@ public final class MarketHub {
     }
 
     private func handleConnectionRestored() {
+        endHistorySilence()
         reconcileAllNeeds(forceAfterReconnect: true)
     }
 
@@ -1705,7 +1694,8 @@ public final class MarketHub {
 
         seriesStore.setNeededKeys(Set(desiredByKey.keys))
 
-        for (key, desired) in desiredByKey {
+        // Those that run first: another surface that wants the same bars takes them from there (`barsOfRunningSeries`).
+        for (key, desired) in desiredByKey.sorted(by: { $0.key.isLive && !$1.key.isLive }) {
             let genKey = Self.barsGenKey(for: key)
             if var existingLease = barLeasesByKey[key] {
                 existingLease.key = desired.key
@@ -1722,6 +1712,7 @@ public final class MarketHub {
                     && seriesStore.reading(for: key).error == nil
                     && activeTaskByGenerationKey[genKey] == nil
                     && connectionState.isConnected
+                    && !waitsForHistory(key)
 
                 // Asked for again while it runs: the broker would count a second reader.
                 let endsRunningSeries = existingLease.isLiveSubscribed
@@ -1786,7 +1777,7 @@ public final class MarketHub {
 
     /// Ends the running series that was asked for last. The request may still be on its way: a stop that overtakes it ends nothing,
     /// and the series would keep its line for good.
-    private func stopLiveBars(_ key: MarketBarSeriesKey) {
+    func stopLiveBars(_ key: MarketBarSeriesKey) {
         let request = activeTaskByGenerationKey[Self.barsGenKey(for: key)]?.task
         launchTrackedOperation { [broker] in
             await request?.value
@@ -1794,45 +1785,28 @@ public final class MarketHub {
         }
     }
 
-    private func fetchBarSeries(key: MarketBarSeriesKey, count: Int) {
+    func fetchBarSeries(key: MarketBarSeriesKey, count: Int, isTrial: Bool = false) {
         let genKey = Self.barsGenKey(for: key)
-        let query: BarQuery
-        if let td = key.tradeDate {
-            query = .tradeDay(td, count: count)
-        } else {
-            query = .latest(count: count)
-        }
-
         let room = key.isLive ? linesOnTheirWayBack : []
-        launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
+        launchGenerationGuardedOperation(key: genKey) { [weak self] isCurrent in
             for line in room { await line.value }
             do {
-                let bars = try await broker.bars(
-                    contract: key.contract,
-                    interval: key.interval,
-                    query: query,
-                    extendedHours: key.extendedHours,
-                    keepUpToDate: key.isLive
-                )
-                guard let self, isCurrent() else { return }
-                self.seriesStore.storeInitialBars(bars, for: key, asOf: self.clock.now)
+                guard let answer = try await self?.askForBars(key, count: count, isTrial: isTrial, isCurrent: isCurrent),
+                      let self, isCurrent() else { return }
+                self.seriesStore.storeInitialBars(answer.bars, for: key, asOf: self.clock.now, answeredAt: answer.answeredAt)
                 // Whoever is told now finds that nothing more is on its way.
                 self.activeTaskByGenerationKey.removeValue(forKey: genKey)
                 self.notifyChanged()
             } catch {
                 guard let self, isCurrent() else { return }
-                self.seriesStore.storeFailure(
-                    Self.asBrokerError(error),
-                    for: key,
-                    preserveExistingReadyOnDisconnect: !self.connectionState.isConnected
-                )
+                self.barsDidNotCome(Self.asBrokerError(error), key: key, count: count)
                 self.activeTaskByGenerationKey.removeValue(forKey: genKey)
                 self.notifyChanged()
             }
         }
     }
 
-    private func isBarSeriesNeededNow(_ target: MarketBarSeriesKey) -> Bool {
+    func isBarSeriesNeededNow(_ target: MarketBarSeriesKey) -> Bool {
         for needs in needsBySurface.values {
             for need in needs {
                 if case .bars(let key, _) = need, key == target {
@@ -2485,7 +2459,7 @@ public final class MarketHub {
         _ = bumpGeneration(for: key)
     }
 
-    private func launchGenerationGuardedOperation(
+    func launchGenerationGuardedOperation(
         key: String,
         operation: @escaping @MainActor (_ isCurrent: @MainActor () -> Bool) async -> Void
     ) {
@@ -2594,7 +2568,7 @@ public final class MarketHub {
 
     // MARK: - Helpers
 
-    private func notifyChanged() {
+    func notifyChanged() {
         onChange?()
     }
 
@@ -2934,12 +2908,12 @@ public final class MarketHub {
         return out.reversed()
     }
 
-    private static func barsGenKey(for key: MarketBarSeriesKey) -> String {
+    static func barsGenKey(for key: MarketBarSeriesKey) -> String {
         let tdPart = key.tradeDate?.yyyymmdd ?? "live"
         return "bars|\(key.contract.id)|\(key.interval.rawValue)|\(key.extendedHours)|\(key.isLive)|\(tdPart)"
     }
 
-    private static func asBrokerError(_ error: any Error) -> BrokerError {
+    static func asBrokerError(_ error: any Error) -> BrokerError {
         if let brokerErr = error as? BrokerError {
             return brokerErr
         }

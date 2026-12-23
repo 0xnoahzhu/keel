@@ -406,13 +406,22 @@ public final class LockScreenViewModel {
     /// The candles of the hub, which follow the market; those of the disk until they are there.
     private var bars: [Bar] {
         guard let series else { return [] }
-        return fetchedBars ?? series.keptBars
+        if let fetchedBars { return fetchedBars }
+        let finished = series.key.map { Self.shown(store.market.keptBars($0)) } ?? []
+        guard let end = finished.last?.timestamp, let other = series.keptBars.last?.timestamp, other >= end else {
+            return finished.isEmpty ? series.keptBars : finished
+        }
+        return series.keptBars
     }
 
     /// IB's bars of all exchanges have no Early session.
     private var fetchedBars: [Bar]? {
         guard let key = series?.key, let bars = store.market.bars(key).value else { return nil }
-        return Array(bars.filter { SessionSchedule.usEquities.session(at: $0.timestamp) != .early }.suffix(Self.barCount))
+        return Self.shown(bars)
+    }
+
+    private static func shown(_ bars: [Bar]) -> [Bar] {
+        Array(bars.filter { SessionSchedule.usEquities.session(at: $0.timestamp) != .early }.suffix(barCount))
     }
 
     private var hasBarsToKeep: Bool {

@@ -8,6 +8,8 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <dlfcn.h>
+#import <libproc.h>
+#import <sys/resource.h>
 
 static NSString *folder;
 static NSMutableString *answer;
@@ -23,6 +25,7 @@ static NSURL *fileToOpen;
 static NSHashTable *hovered;
 static NSPoint pointer;
 static NSUInteger buttons;
+static double gap;
 static double now(void) { return NSProcessInfo.processInfo.systemUptime; }
 static void say(NSString *f, ...) {
     va_list a;
@@ -325,6 +328,49 @@ static void hover(NSWindow *w, NSPoint p) {
                                                        pressure:0]];
     }
 }
+// ---- what the app costs
+// Seconds of processor time and millions of instructions. The time depends on what else the Mac does and on which of its processors
+// the app runs; the instructions hardly do.
+typedef struct { double seconds, instructions; } Cost;
+static Cost cost(void) {
+    struct rusage u;
+    getrusage(RUSAGE_SELF, &u);
+    struct rusage_info_v4 more = {0};
+    proc_pid_rusage(getpid(), RUSAGE_INFO_V4, (rusage_info_t *)&more);
+    return (Cost){u.ru_utime.tv_sec + u.ru_stime.tv_sec + (u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6, more.ri_instructions / 1e6};
+}
+// Sixty moves a second, only to those who are under the pointer at the start: looking for them each time would cost more than the app.
+static void sweep(NSWindow *w, NSPoint a, NSPoint b, double seconds) {
+    hover(w, a);
+    NSArray<NSTrackingArea *> *who = hovered.allObjects;
+    int steps = MAX(1, (int)(seconds * 60));
+    __block int i = 0;
+    __block Cost first = {0};
+    NSTimer *t = [NSTimer timerWithTimeInterval:1.0 / 60 repeats:YES block:^(NSTimer *timer) {
+        double part = fmod(i * 4.0 / steps, 2), at = part > 1 ? 2 - part : part;
+        if (i == 0) first = cost();
+        NSPoint p = NSMakePoint(a.x + (b.x - a.x) * at, a.y + (b.y - a.y) * at);
+        pointer = [w convertPointToScreen:p];
+        NSEvent *e = [NSEvent mouseEventWithType:NSEventTypeMouseMoved
+                                        location:p
+                                   modifierFlags:0
+                                       timestamp:now()
+                                    windowNumber:w.windowNumber
+                                         context:nil
+                                     eventNumber:serial++
+                                      clickCount:0
+                                        pressure:0];
+        for (NSTrackingArea *z in who)
+            if ((z.options & NSTrackingMouseMoved) && [z.owner respondsToSelector:@selector(mouseMoved:)]) [(id)z.owner mouseMoved:e];
+        if (i++ < steps) return;
+        [timer invalidate];
+        // What the app draws after the event counts too, and so does what it does by itself in that time.
+        Cost last = cost();
+        say(@"  %d moves, each %.2f ms of processor time, %.1f million instructions", steps, (last.seconds - first.seconds) / steps * 1000,
+            (last.instructions - first.instructions) / steps);
+    }];
+    [NSRunLoop.mainRunLoop addTimer:t forMode:NSRunLoopCommonModes];
+}
 // A person holds the button for a moment. The app gets its turn between press and release: what is rebuilt under the pointer loses the
 // click here as it does in life.
 static void click(NSWindow *w, NSPoint p, int times, BOOL right, NSUInteger flags) {
@@ -564,7 +610,7 @@ static void run(NSString *line) {
     double (^n)(NSUInteger) = ^double(NSUInteger i) { return i < a.count ? a[i].doubleValue : 0; };
     NSWindow *w = front();
     double pause = 0.35;
-    if (![line hasPrefix:@"-"]) say(@"> %@", line);
+    if (![line hasPrefix:@"-"] && gap == 0) say(@"> %@", line);
     if ([c isEqualToString:@"wait"])
         pause = n(0);
     else if ([c isEqualToString:@"windows"]) {
@@ -661,6 +707,28 @@ static void run(NSString *line) {
         for (NSTrackingArea *z in hovered)
             if (z.owner) [who addObject:NSStringFromClass([(id)z.owner class])];
         say(@"  told: %@", [who.allObjects componentsJoinedByString:@", "]);
+    } else if ([c isEqualToString:@"sweep"]) {
+        sweep(w, toWindow(w, n(0), n(1)), toWindow(w, n(2), n(3)), n(4));
+        pause = n(4) * 1.5 + 1;
+    } else if ([c isEqualToString:@"repeat"] && a.count > 2) {
+        NSString *what = [[a subarrayWithRange:NSMakeRange(2, a.count - 2)] componentsJoinedByString:@" "];
+        NSMutableArray *more = [NSMutableArray arrayWithObject:[NSString stringWithFormat:@"-gap %f", n(1)]];
+        for (int i = 0; i < n(0); i++) [more addObject:what];
+        [more addObject:@"-gap 0"];
+        [todo insertObjects:more atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, more.count)]];
+        pause = 0;
+    } else if ([c isEqualToString:@"-gap"]) {
+        gap = n(0), pause = 0;
+    } else if ([c isEqualToString:@"cpu"]) {
+        static double lastTime;
+        static Cost last;
+        double t = now(), used;
+        Cost c = cost();
+        used = c.seconds - last.seconds;
+        if (lastTime > 0)
+            say(@"  %.2f s: %.3f s of processor time, %.2f percent of a core, %.0f million instructions", t - lastTime, used,
+                used / (t - lastTime) * 100, c.instructions - last.instructions);
+        lastTime = t, last = c, pause = 0;
     } else if ([c isEqualToString:@"drag"]) {
         int steps = 14;
         NSMutableArray *more = [NSMutableArray new];

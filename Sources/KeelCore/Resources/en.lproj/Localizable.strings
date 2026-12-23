@@ -3921,3 +3921,12 @@
 "review.exercise.sellLoss" = "%@ is at %@: exercising brings %@ less than selling the shares in the market.";
 "review.exercise.lapseLoss" = "%@ is at %@: letting the option lapse gives away %@.";
 "review.impact.noFigure" = "IBKR sent none";
+
+/* A43 */
+"chart.note.historySilent" = "IBKR’s history is not answering. Candles until %@.";
+"settings.group.candles" = "Candles";
+"settings.candles.size" = "Finished candles on this Mac";
+"settings.candles.used" = "{n} of {max} MB";
+"settings.candles.clear" = "Clear";
+"settings.candles.none" = "No candles are kept yet.";
+"settings.candles.help" = "A chart seen before opens at once, and IBKR is asked only for what is missing.";

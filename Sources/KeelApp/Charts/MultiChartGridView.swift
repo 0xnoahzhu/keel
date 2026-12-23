@@ -497,6 +497,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             lines: content.context.lines.map(taggedLine),
             crosshair: hoveredBar == nil ? linkedBar.map { .linkedBar(barIndex: $0) } : nil,
             visibleRange: tile.bars.isEmpty ? nil : range,
+            cornerNote: tile.bars.isEmpty ? nil : tile.messageText,
             emptyState: tile.messageText.map { ChartEmptyStateSpec(message: $0) },
             accessibilitySummary: "\(tile.symbol) \(tile.interval.localizedLabel(using: localizer))"
         ).withDates(inLocale: localizer.language.localeIdentifier)

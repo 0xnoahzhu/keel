@@ -123,6 +123,8 @@ struct ChartSeries: Sendable, Hashable {
     var status: Status
     /// The close of the bar before the first one shown, when it is known.
     var closeBefore: Double?
+    /// These are the finished candles that Keel has; those since then are asked for (`A43`).
+    var lacksEnd = false
 
     static let waiting = ChartSeries(bars: [], status: .waiting)
 }
@@ -188,8 +190,12 @@ extension KeelStore {
             return ChartSeries(bars: [], status: .unavailable(reason))
         }
         let bars: [Bar]
+        var lacksEnd = false
         switch market.bars(chartSeriesKey(request)) {
-        case .waiting: return .waiting
+        case .waiting:
+            bars = replayEngine.isReplaying ? [] : market.keptBars(chartSeriesKey(request))
+            guard !bars.isEmpty else { return .waiting }
+            lacksEnd = true
         case .refused(let error): return ChartSeries(bars: [], status: .refused(error))
         case .ready(let ready, _): bars = ready
         }
@@ -212,11 +218,12 @@ extension KeelStore {
         }
         usable = BarFolding.fold(usable, into: request.interval)
         var shown = request.shownBars(of: usable) { BarStatistics.barTradeDate(of: $0, schedule: schedule) }
-        if !replayEngine.isReplaying, let last = quote?.last, last.isFinite, let tail = shown.last, abs(tail.close - last) > 1e-9 {
+        // The price of now belongs to a candle that is not there yet.
+        if !lacksEnd, !replayEngine.isReplaying, let last = quote?.last, last.isFinite, let tail = shown.last, abs(tail.close - last) > 1e-9 {
             shown[shown.count - 1] = tail.following(last)
         }
         let before = shown.first.flatMap { first in usable.last { $0.timestamp < first.timestamp } }
-        return ChartSeries(bars: shown, status: .ready, closeBefore: before?.close)
+        return ChartSeries(bars: shown, status: .ready, closeBefore: before?.close, lacksEnd: lacksEnd)
     }
 
     /// More candles on the left. The broker is asked only for those that are not there yet.
@@ -252,11 +259,17 @@ extension KeelStore {
     /// The sentence of a chart without candles because they are on their way or IB refused them; `nil` when they came.
     func chartSeriesMessage(_ series: ChartSeries) -> String? {
         switch series.status {
-        case .ready: return nil
+        case .ready: return series.lacksEnd ? silentHistoryNote(lastBar: series.bars.last) : nil
         case .waiting: return phraseBook.waitingHistory
         case .refused(let error): return refusalText(for: error)
         case .unavailable(let reason): return reason
         }
+    }
+
+    /// Why the candles end in the past, once the history of IBKR has not answered.
+    func silentHistoryNote(lastBar: Bar?) -> String? {
+        guard market.isHistorySilent, let lastBar else { return nil }
+        return localizer.format("chart.note.historySilent", chartDayLabel(BarStatistics.barTradeDate(of: lastBar, schedule: .usEquities)))
     }
 
     /// `Fri, Dec 4` in the words of the language.

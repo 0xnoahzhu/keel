@@ -154,6 +154,28 @@ struct IBBrokerMarketTests {
         await rig.end()
     }
 
+    @Test("A43: an answer of several trade dates has the first hour too, and says when it could not get it")
+    func earlyHourOfSeveralDays() async throws {
+        let rig = try await BrokerRig.connected(WireScenarioBuilder.recordedNight())
+        func answer(_ count: Int) async throws -> BarAnswer {
+            try await rig.broker.barAnswer(
+                contract: Self.apple, interval: .minute5, query: .latest(count: count), extendedHours: true, keepUpToDate: false
+            )
+        }
+        let whole = try await answer(900)
+        #expect(!whole.misses)
+        let early = Dictionary(grouping: whole.bars.filter { $0.session == SessionKind.early.rawValue }) { $0.tradeDayOffset ?? 0 }
+        // The night of the recording was the first long one.
+        #expect(early.mapValues(\.count) == [0: 12] && Set(whole.bars.map(\.tradeDayOffset)).count == 4)
+        #expect(zip(whole.bars, whole.bars.dropFirst()).allSatisfy { $0.timestamp < $1.timestamp })
+
+        await rig.gateway.setEarlyHistory(isAnswering: false)
+        let short = try await answer(901)
+        #expect(short.misses && !short.bars.isEmpty)
+        #expect(short.bars.allSatisfy { $0.session != SessionKind.early.rawValue })
+        await rig.end()
+    }
+
     @Test("An index has daily bars without volume and no order book, and its volume profile is empty")
     func indexBars() async throws {
         let rig = try await BrokerRig.connected()

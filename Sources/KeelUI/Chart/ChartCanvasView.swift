@@ -22,6 +22,7 @@ private struct StaticHistoricalCacheKey: Equatable {
     let scaleTimes100: Int
     let appearanceName: String
     let theme: KeelTheme
+    let colorSpace: CGColorSpace?
 }
 
 // MARK: - ChartCanvasView
@@ -87,7 +88,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     public func releaseHover() {
         guard interaction.liveHoverPoint != nil else { return }
         interaction.releaseHover()
-        invalidateOverlaysOnly()
+        pointerMoved()
     }
 
     // MARK: - Inspection & Performance Telemetry
@@ -107,6 +108,12 @@ public final class ChartCanvasView: NSView, KeelThemeable {
 
     private var staticCacheKey: StaticHistoricalCacheKey?
     private var staticCacheImage: CGImage?
+    private var staticCacheLayoutSize: CGSize = .zero
+
+    private let pointerViews = ChartPointerViews()
+    private var pointerWasShown = false
+    /// The crosshair of the pointer lies in views of its own; the large chart of the preview draws it itself.
+    private var isPointerApart: Bool { style != .stage && interaction.liveHoverPoint != nil }
 
     // MARK: - Initialization
 
@@ -187,14 +194,14 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             model: current.effectiveModel,
             layout: current.layout,
             onHover: onHover,
-            requestRedraw: { [weak self] in self?.invalidateOverlaysOnly() }
+            requestRedraw: { [weak self] in self?.pointerMoved() }
         )
     }
 
     public func simulateHoverExit() {
         interaction.handleHoverExit(
             onHover: onHover,
-            requestRedraw: { [weak self] in self?.invalidateOverlaysOnly() }
+            requestRedraw: { [weak self] in self?.pointerMoved() }
         )
     }
 
@@ -469,36 +476,13 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         let targetRect = dirtyRect.intersection(bounds)
         guard targetRect.width > 0, targetRect.height > 0 else { return }
 
-        let state = ensureLayoutAndPlan()
-        let scale = resolvedBackingScale()
-        let appearanceSig = currentAppearanceSignature()
-
-        // 1. Obtain or render the 2x static historical bitmap (`bars[fromIndex ..< toIndex]`, grid, bands, VAP, MAs)
-        let staticImage = resolveStaticHistoricalImage(
-            effectiveModel: state.effectiveModel,
-            layout: state.layout,
-            scale: scale,
-            appearanceSignature: appearanceSig
-        )
+        let state = ensureLayoutAndPlan(withPointer: !isPointerApart)
 
         cgCtx.saveGState()
         cgCtx.clip(to: targetRect)
 
-        if let staticImage {
-            // Blit cached static image right-side-up inside flipped `NSView` coordinates
-            cgCtx.saveGState()
-            cgCtx.translateBy(x: 0.0, y: state.layout.viewSize.height)
-            cgCtx.scaleBy(x: 1.0, y: -1.0)
-            cgCtx.draw(staticImage, in: CGRect(origin: .zero, size: state.layout.viewSize))
-            cgCtx.restoreGState()
-        } else {
-            ChartDrawing.drawStaticHistoricalLayer(
-                in: cgCtx,
-                model: state.effectiveModel,
-                layout: state.layout,
-                theme: theme
-            )
-        }
+        // 1. The 2x static historical bitmap (`bars[fromIndex ..< toIndex]`, grid, bands, VAP, MAs)
+        drawHistory(in: cgCtx, effectiveModel: state.effectiveModel, layout: state.layout)
 
         // 2. Draw forming last bar (`toIndex`) and its final indicator segment (`toIndex - 1 ... toIndex`)
         ChartDrawing.drawLiveLastBarLayer(
@@ -520,9 +504,79 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         cgCtx.restoreGState()
     }
 
+    private func drawHistory(in cgCtx: CGContext, effectiveModel: ChartCanvasModel, layout: ChartResolvedLayout) {
+        let staticImage = resolveStaticHistoricalImage(
+            effectiveModel: effectiveModel,
+            layout: layout,
+            scale: resolvedBackingScale(),
+            appearanceSignature: currentAppearanceSignature()
+        )
+        guard let staticImage else {
+            ChartDrawing.drawStaticHistoricalLayer(in: cgCtx, model: effectiveModel, layout: layout, theme: theme)
+            return
+        }
+        Self.drawPart(of: staticImage, size: layout.viewSize, in: cgCtx)
+    }
+
+    private static func drawPart(of staticImage: CGImage, size: CGSize, in cgCtx: CGContext) {
+        // Only the part that is drawn: Core Graphics works through all of a picture, however small the clip is.
+        let scaleX = CGFloat(staticImage.width) / size.width
+        let scaleY = CGFloat(staticImage.height) / size.height
+        let wanted = cgCtx.boundingBoxOfClipPath.intersection(CGRect(origin: .zero, size: size))
+        let pixels = CGRect(x: wanted.minX * scaleX, y: wanted.minY * scaleY, width: wanted.width * scaleX, height: wanted.height * scaleY)
+            .integral.intersection(CGRect(x: 0, y: 0, width: staticImage.width, height: staticImage.height))
+        guard !pixels.isEmpty, let part = staticImage.cropping(to: pixels) else { return }
+        // Blit it right-side-up inside flipped `NSView` coordinates
+        cgCtx.saveGState()
+        cgCtx.translateBy(x: pixels.minX / scaleX, y: pixels.maxY / scaleY)
+        cgCtx.scaleBy(x: 1.0, y: -1.0)
+        cgCtx.draw(part, in: CGRect(x: 0, y: 0, width: pixels.width / scaleX, height: pixels.height / scaleY))
+        cgCtx.restoreGState()
+    }
+
+    // MARK: - The Pointer
+
+    /// The pointer moved, came or left: only its own views follow, and the chart when it had a crosshair of its own to show or to hide.
+    private func pointerMoved() {
+        guard style != .stage else {
+            invalidateOverlaysOnly()
+            return
+        }
+        if model.crosshair != nil, pointerWasShown != isPointerApart { invalidateOverlaysOnly() }
+        showPointer(isChartNew: false)
+    }
+
+    private func showPointer(isChartNew: Bool) {
+        pointerWasShown = isPointerApart
+        guard isPointerApart else {
+            pointerViews.hide()
+            return
+        }
+        let state = ensureLayoutAndPlan()
+        pointerViews.show(state.plan, layout: state.layout, theme: theme, in: self, isChartNew: isChartNew) { [weak self] ctx, plan in
+            guard let self else { return }
+            // The chart below is as it was, unless it is drawn anew itself.
+            if let image = self.staticCacheImage, self.staticCacheLayoutSize == state.layout.viewSize, !self.needsDisplay {
+                Self.drawPart(of: image, size: state.layout.viewSize, in: ctx)
+            } else {
+                self.drawHistory(in: ctx, effectiveModel: state.effectiveModel, layout: state.layout)
+            }
+            ChartOverlays.drawAxes(in: ctx, plan: plan, theme: self.theme)
+        }
+    }
+
     // MARK: - Incremental Tick Diffing & Cache Management
 
     private func handleModelTransition(from oldModel: ChartCanvasModel, to newModel: ChartCanvasModel) {
+        if newModel == oldModel {
+            // The same chart again. What the user moved may go back to it, and nothing else has to be drawn.
+            guard !interaction.isDraggingLine else { return }
+            let before = (interaction.liveVisibleRange, interaction.livePinnedBarIndex, interaction.liveToolOverlay)
+            interaction.syncWithModel(newModel, from: oldModel)
+            if before != (interaction.liveVisibleRange, interaction.livePinnedBarIndex, interaction.liveToolOverlay) { invalidateFullChart() }
+            return
+        }
+        defer { if isPointerApart { showPointer(isChartNew: true) } }
         if !interaction.isDraggingLine {
             interaction.syncWithModel(newModel, from: oldModel)
         }
@@ -544,7 +598,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             model: nextEffective,
             layout: nextLayout,
             activeDragPriceByLineId: interaction.activeDragPrices,
-            hoverCrosshairOverride: liveHoverCrosshairState()
+            hoverCrosshairOverride: isPointerApart ? nil : liveHoverCrosshairState()
         )
 
         if let dirtyRects = computeIncrementalTickDirtyRects(
@@ -694,14 +748,16 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             content: ChartStaticLayerContent(model: effectiveModel, layout: layout),
             scaleTimes100: Int((scale * 100.0).rounded()),
             appearanceName: appearanceSignature,
-            theme: theme
+            theme: theme,
+            // That of the screen: a picture in another one is converted at every draw.
+            colorSpace: window?.colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)
         )
 
         if key == staticCacheKey, let cached = staticCacheImage {
             return cached
         }
 
-        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+        guard let colorSpace = key.colorSpace,
               let bitmapCtx = CGContext(
                   data: nil,
                   width: pixelW,
@@ -737,13 +793,14 @@ public final class ChartCanvasView: NSView, KeelThemeable {
 
         staticCacheKey = key
         staticCacheImage = builtImage
+        staticCacheLayoutSize = layout.viewSize
         staticLayerRebuildCount += 1
         return builtImage
     }
 
     // MARK: - Layout & Invalidation Helpers
 
-    private func ensureLayoutAndPlan() -> (
+    private func ensureLayoutAndPlan(withPointer: Bool = true) -> (
         effectiveModel: ChartCanvasModel,
         layout: ChartResolvedLayout,
         plan: ChartOverlayPlan
@@ -767,14 +824,15 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             model: effective,
             layout: resolvedLayout,
             activeDragPriceByLineId: interaction.activeDragPrices,
-            hoverCrosshairOverride: liveHoverCrosshairState()
+            hoverCrosshairOverride: withPointer ? liveHoverCrosshairState() : nil
         )
-        cachedOverlayPlan = plan
+        if !withPointer || interaction.liveHoverPoint == nil || !isPointerApart { cachedOverlayPlan = plan }
         return (effective, resolvedLayout, plan)
     }
 
     private func buildEffectiveModel(base: ChartCanvasModel) -> ChartCanvasModel {
         var copy = base
+        if isPointerApart { copy.crosshair = nil }
         if let liveRange = interaction.liveVisibleRange {
             copy.visibleRange = liveRange
         }
@@ -803,6 +861,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         cachedEffectiveModel = nil
         lastUpdateMode = .full
         needsDisplay = true
+        if isPointerApart { showPointer(isChartNew: true) }
     }
 
     private func invalidateViewportOrOverlays() {
@@ -810,11 +869,13 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         cachedOverlayPlan = nil
         cachedEffectiveModel = nil
         needsDisplay = true
+        if isPointerApart { showPointer(isChartNew: true) }
     }
 
     private func invalidateOverlaysOnly() {
         cachedOverlayPlan = nil
         needsDisplay = true
+        if isPointerApart { showPointer(isChartNew: true) }
     }
 
     private func resolvedCanvasSize() -> CGSize {

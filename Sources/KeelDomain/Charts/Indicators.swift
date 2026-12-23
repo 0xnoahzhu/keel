@@ -80,6 +80,14 @@ public enum Indicators: Sendable {
         ma(bars.map(\.close), period: period)
     }
 
+    /// `ma(bars, period:)[index]` alone.
+    public static func ma(_ bars: [Bar], period: Int, at index: Int) -> Double? {
+        guard period >= 1, bars.indices.contains(index), index >= period - 1 else { return nil }
+        var sum = 0.0
+        for bar in bars[(index - period + 1)...index] { sum += bar.close }
+        return sum.isFinite ? sum / Double(period) : nil
+    }
+
     /// Simple moving average `MA(X, period)` over raw values, returning `nil` for the first `period - 1` elements (or all `nil` if `period < 1`).
     public static func ma(_ values: [Double], period: Int = 20) -> [Double?] {
         let n = values.count

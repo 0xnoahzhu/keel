@@ -504,6 +504,9 @@ internal final class ChartInteractionController {
                 isUserViewport = true
                 requestRedraw()
                 onViewportChange?(ChartViewportEvent(visibleRange: updated))
+            } else if stepBars < 0 {
+                // At the oldest candle: who has more of them hears that they are wanted.
+                onViewportChange?(ChartViewportEvent(visibleRange: current))
             }
         } else if abs(deltaY) > 0.1 {
             // Positive deltaY (scroll up) zooms in; negative zooms out.
@@ -721,7 +724,10 @@ internal final class ChartInteractionController {
             desiredCount = factor < 1.0 ? (currentCount - 1) : (currentCount + 1)
         }
         let clampedCount = min(max(minBars, desiredCount), total)
-        guard clampedCount != currentCount else { return }
+        guard clampedCount != currentCount else {
+            if factor > 1.0 { onViewportChange?(ChartViewportEvent(visibleRange: currentRange)) }
+            return
+        }
 
         let anchorBar = layout.frame.barIndex(atX: Double(anchorPoint.x))
         let validAnchor = (anchorBar >= currentRange.lowerBound && anchorBar <= currentRange.upperBound)

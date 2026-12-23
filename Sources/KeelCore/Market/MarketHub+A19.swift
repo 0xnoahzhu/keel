@@ -411,7 +411,12 @@ extension KeelStore {
     /// The bars of the small chart: those of one trade date, up to the moment that is replayed.
     public func orderChartBars(of underlying: Contract) -> MarketReading<[Bar]> {
         let series = orderChartSeries(of: underlying)
-        guard case .ready(var bars, let asOf) = market.bars(series.key) else { return market.bars(series.key) }
+        var reading = market.bars(series.key)
+        // A small chart of more than today can stand there before the end of it has come.
+        if case .waiting = reading, !replayEngine.isReplaying, let last = market.keptBars(series.key).last {
+            reading = .ready(market.keptBars(series.key), asOf: last.timestamp)
+        }
+        guard case .ready(var bars, let asOf) = reading else { return reading }
         if replayEngine.isReplaying {
             let minutes = market.bars(replayMinutesKey(underlying))
             guard case .ready(let minutes, _) = minutes else { return minutes }

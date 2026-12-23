@@ -71,6 +71,7 @@ public struct SettingsMeter: Sendable, Hashable {
 public enum SettingsCommand: String, Sendable, Hashable {
     case changePIN
     case reconnect
+    case clearCandles
 }
 
 public struct SettingsButton: Sendable, Hashable {
@@ -313,6 +314,9 @@ public final class SettingsViewModel {
     public private(set) var pinForm: PINChangeForm?
 
     private var drafts: [SettingsField: String] = [:]
+    /// The bytes of the kept candles, and when they were counted.
+    private var candleSize: Int?
+    private var candleSizeAsked: Date?
     private let stripSearch = DelayedSearch()
     /// The typed strip symbol that IB was asked about last.
     private var searchedStripSymbol: String?
@@ -1014,10 +1018,36 @@ public final class SettingsViewModel {
         switch command {
         case .changePIN: beginPINChange()
         case .reconnect: await store.reconnectNow()
+        case .clearCandles:
+            try? await store.market.candles?.clear()
+            candleSizeAsked = nil
+            await countCandles()
         }
     }
 
     // MARK: Data Budget
+
+    private func countCandles() async {
+        let now = store.clock.now
+        if let asked = candleSizeAsked, abs(now.timeIntervalSince(asked)) < 10 { return }
+        candleSizeAsked = now
+        let size = try? await store.market.candles?.size()
+        guard size != candleSize else { return }
+        candleSize = size
+        onChange?()
+    }
+
+    private var candlesRow: SettingsRow {
+        Task { await countCandles() }
+        let bytes = candleSize ?? 0
+        let size = bytes > 0 ? KeelFormat.decimal(max(0.1, Double(bytes) / 1_000_000), decimals: 1) : "0"
+        return row("candles.size", .button(SettingsButton(
+            text: text("candles.used", ["n": size, "max": KeelFormat.integer(CandleStore.defaultLimit / 1_000_000)]),
+            title: text("candles.clear"),
+            command: .clearCandles,
+            offReason: bytes > 0 ? nil : text("candles.none")
+        )), help: text("candles.help"))
+    }
 
     private var budgetSections: [SettingsSection] {
         let budget = store.dataBudget
@@ -1041,6 +1071,7 @@ public final class SettingsViewModel {
                 meter("scanners", used: budget.scannersUsed, limit: budget.scannersLimit),
                 meter("history", used: budget.historyRequestsLast10Min, limit: budget.historyRequestsPer10MinLimit)
             ]),
+            section("candles", [candlesRow]),
             section("subscriptions", [
                 row("budget.books", .info(held.isEmpty ? text("budget.books.none") : held.joined(separator: ", "))),
                 row("budget.delayed", .info(store.phraseBook.delayed15To20Min))
