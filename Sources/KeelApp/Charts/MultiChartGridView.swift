@@ -481,7 +481,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
 
     private func canvasModel() -> ChartCanvasModel {
         let range = tile.frame.fromIndex...max(tile.frame.fromIndex, tile.frame.toIndex)
-        return ChartCanvasModel(
+        var model = ChartCanvasModel(
             bars: tile.bars,
             interval: tile.interval.barInterval,
             decimals: tile.frame.decimals,
@@ -501,7 +501,11 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             cornerNote: tile.bars.isEmpty ? nil : tile.messageText,
             emptyState: tile.messageText.map { ChartEmptyStateSpec(message: $0) },
             accessibilitySummary: "\(tile.symbol) \(tile.interval.localizedLabel(using: localizer))"
-        ).withDates(inLocale: localizer.language.localeIdentifier)
+        )
+        model.lastPriceTooltip = tile.isFrozen
+            ? tile.frozenTooltip
+            : localizer.string(tile.interval.barInterval.isIntraday ? "trade.tag.timeLeftBar" : "trade.tag.timeLeftSession")
+        return model.withDates(inLocale: localizer.language.localeIdentifier)
     }
 
     private func taggedLine(_ line: ChartTilePriceLine) -> ChartTaggedLine {
@@ -680,6 +684,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
 
     private func toolTipText(at point: CGPoint) -> String? {
         if let mark = marks.first(where: { $0.rect.contains(point) }) { return mark.toolTip }
+        if let canvas, canvas.frame.contains(point) { return canvas.toolTipText(at: canvas.convert(point, from: self)) }
         guard headRect.contains(point) else { return nil }
         let symbolWidth = KeelTypography.measureSingleLine(tile.symbol, font: Self.symbolFont).width
         return placed(x: 0, y: 0, width: 9 + symbolWidth + 4, height: headRect.height).contains(point) ? tile.name : nil

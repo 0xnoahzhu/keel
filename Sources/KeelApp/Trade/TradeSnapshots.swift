@@ -199,14 +199,7 @@ public enum TradeSnapshots {
             let startIdx = max(0, bars.count - 48)
             let endIdx = max(startIdx + 1, bars.count - 6)
             ctx.store.setTradeChartTool(.measure(.ruler))
-            var inst = ctx.store.tradeChartState.instance()
-            inst.toolDrawing = ChartToolDragState(
-                tool: .measure(.ruler),
-                start: KeelCore.ChartToolAnchor(barIndex: startIdx, price: bars[startIdx].low),
-                end: KeelCore.ChartToolAnchor(barIndex: endIdx, price: bars[endIdx].high),
-                isActivelyDragging: false
-            )
-            ctx.store.tradeChartState.instancesById[ChartInstanceState.mainInstanceId] = inst
+            ctx.store.drawOnTradeChart(.measure(.ruler), from: (startIdx, bars[startIdx].low), to: (endIdx, bars[endIdx].high), of: bars)
             await syncAndLayout(ctx)
         },
         SnapshotCase(name: "trade-chart-pattern-overlay") { ctx in
@@ -217,14 +210,7 @@ public enum TradeSnapshots {
             let startIdx = max(0, bars.count - 44)
             let endIdx = max(startIdx + 8, bars.count - 4)
             ctx.store.setTradeChartTool(.pattern(.triangle))
-            var inst = ctx.store.tradeChartState.instance()
-            inst.toolDrawing = ChartToolDragState(
-                tool: .pattern(.triangle),
-                start: KeelCore.ChartToolAnchor(barIndex: startIdx, price: bars[startIdx].low),
-                end: KeelCore.ChartToolAnchor(barIndex: endIdx, price: bars[endIdx].high),
-                isActivelyDragging: false
-            )
-            ctx.store.tradeChartState.instancesById[ChartInstanceState.mainInstanceId] = inst
+            ctx.store.drawOnTradeChart(.pattern(.triangle), from: (startIdx, bars[startIdx].low), to: (endIdx, bars[endIdx].high), of: bars)
             await syncAndLayout(ctx)
         },
         SnapshotCase(name: "trade-chart-pinned-bar") { ctx in

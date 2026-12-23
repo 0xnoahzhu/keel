@@ -497,8 +497,7 @@ extension KeelStore {
     public func selectChartsGridSet(id: String) {
         let act = LoggedAct(log, "select-charts-grid-set", ["id": id]); defer { act.end() }
         chartsGridState.activeSetId = id
-        chartsGridState.hoveredLensIndex = nil
-        chartsGridState.pinnedLensIndex = nil
+        letGoOfChartsLens()
         chartsGridState.renamingSetId = nil
         notifyT16StateChanged()
     }
@@ -683,6 +682,7 @@ extension KeelStore {
         if chartsGridState.activeSetId == id,
            let snap = (await act.attempt("read the lists") { try await watchlistStore.snapshot() }) {
             chartsGridState.activeSetId = snap.selectedListId
+            letGoOfChartsLens()
         }
         await refreshT16UndoAndWatchlists()
         return true
@@ -1086,6 +1086,7 @@ extension KeelStore {
     public func returnChartsPopOutToMainWindow(setId: String) async {
         let act = LoggedAct(log, "return-charts-pop-out-to-main-window", ["setId": setId]); defer { act.end() }
         closeChartsPopOutWindow(setId: setId)
+        if chartsGridState.activeSetId != setId { letGoOfChartsLens() }
         chartsGridState.activeSetId = setId
         await navigate(to: .charts)
         notifyT16StateChanged()
@@ -1757,6 +1758,13 @@ extension KeelStore {
             statusText: statusText,
             footerText: footer
         )
+    }
+
+    /// Another set is shown: the pinned tile was one of the old set, and the mark it had goes back, so that the next Esc does something.
+    func letGoOfChartsLens() {
+        chartsGridState.hoveredLensIndex = nil
+        chartsGridState.pinnedLensIndex = nil
+        updateChartsTransientMarker()
     }
 
     private func updateChartsTransientMarker() {

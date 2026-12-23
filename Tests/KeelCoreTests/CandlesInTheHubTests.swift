@@ -111,6 +111,22 @@ struct CandlesInTheHubTests {
         }
     }
 
+    @Test("G07: who holds a series itself gets the trade dates asked for, and after a restart only their end is a question")
+    func daysForAReader() async throws {
+        try await withRig { rig in
+            await rig.broker.setHistory(traded(rig), for: "ZZTA", interval: .minute5)
+            let key = MarketBarSeriesKey(contract: contract, interval: .minute5, extendedHours: true, isLive: true)
+            // The half day after Thanksgiving is one of them.
+            let days = Set(Self.days.filter { $0 <= MadeHistory.date(12, 3) }.suffix(10))
+            let wanted = traded(rig).filter { days.contains(MadeHistory.schedule.tradeDate(at: $0.timestamp)) }
+            #expect(isSame(try #require(try await rig.hub.bars(ofDays: 10, key)), wanted))
+
+            try await rig.startAgain()
+            #expect(isSame(try #require(try await rig.hub.bars(ofDays: 10, key)), wanted))
+            #expect(await rig.broker.takeBarQuestions() == [BarQuery(durationTradingDays: 2)])
+        }
+    }
+
     @Test("After days away the gap is asked for, and the row on the disk is whole again")
     func gapIsAskedFor() async throws {
         try await withRig(at: MadeHistory.date(11, 24).easternDate(hour: 11, minute: 0, second: 0)) { rig in

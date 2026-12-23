@@ -2971,8 +2971,7 @@ extension KeelStore {
             await log.attempt("select list") { try await watchlistStore.selectList(id: list.id) }
             await refreshT16UndoAndWatchlists()
             chartsGridState.activeSetId = list.id
-            chartsGridState.pinnedLensIndex = nil
-            chartsGridState.hoveredLensIndex = nil
+            letGoOfChartsLens()
         }
 
         await navigate(to: .charts)

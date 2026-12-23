@@ -21,6 +21,7 @@ final class ChartPointerViews {
     /// `drawAxis` draws the chart's ground and the ticks and pills of `plan` where the context is clipped to.
     func show(
         _ plan: ChartOverlayPlan, layout: ChartResolvedLayout, theme: KeelTheme, in canvas: NSView, isChartNew: Bool,
+        showsAxes: Bool = true,
         drawAxis: @escaping (CGContext, ChartOverlayPlan) -> Void
     ) {
         guard case .full(let x, let y, let topY, let bottomY, let minX, let maxX)? = plan.crosshairGeometry?.kind else {
@@ -36,6 +37,8 @@ final class ChartPointerViews {
             horizontal.hide()
         }
 
+        // The large chart of the preview has no labels for the pointer.
+        guard showsAxes else { return }
         let prices = Labels(pills: plan.priceAxisPills, ticks: plan.priceAxisTicks)
         if isChartNew || prices != shownPrices {
             shownPrices = prices

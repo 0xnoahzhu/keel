@@ -147,7 +147,10 @@ internal final class ChartInteractionController {
     var keepsUserViewport = false
     private(set) var isUserViewport = false
 
+    private var swipe = ChartSwipe()
+
     func resetViewport() {
+        swipe = ChartSwipe()
         isUserViewport = false
         liveVisibleRange = nil
     }
@@ -179,6 +182,7 @@ internal final class ChartInteractionController {
                 startPoint: start, initialRange: (initial.lowerBound + shift)...(initial.upperBound + shift), stepWidth: step, didPan: didPan
             )
         }
+        moveToolDrag(from: oldModel, to: model)
         if let oldModel, let kept = movedUserRange(from: oldModel, to: model) {
             liveVisibleRange = kept
         } else if let modelRange = model.visibleRange {
@@ -195,6 +199,24 @@ internal final class ChartInteractionController {
         if model.toolOverlay != nil {
             liveToolOverlay = nil
         }
+    }
+
+    /// A tool that is being drawn stays on its candles when others join on the left; on other candles it is dropped.
+    private func moveToolDrag(from oldModel: ChartCanvasModel?, to model: ChartCanvasModel) {
+        guard case .tool(let selection, let start, let startPoint, let didMove) = activeDrag, let oldModel, oldModel.bars != model.bars,
+              oldModel.bars.first?.timestamp != model.bars.first?.timestamp || oldModel.interval != model.interval else { return }
+        func moved(_ anchor: ChartToolAnchor) -> ChartToolAnchor? {
+            guard oldModel.interval == model.interval, oldModel.bars.indices.contains(anchor.barIndex) else { return nil }
+            let moment = oldModel.bars[anchor.barIndex].timestamp
+            return model.bars.firstIndex { $0.timestamp == moment }.map { ChartToolAnchor(barIndex: $0, price: anchor.price) }
+        }
+        guard let next = moved(start) else {
+            activeDrag = nil
+            liveToolOverlay = nil
+            return
+        }
+        activeDrag = .tool(selection: selection, startAnchor: next, startPoint: startPoint, didMove: didMove)
+        liveToolOverlay = liveToolOverlay.flatMap { moved($0.end) }.map { ChartToolOverlay(tool: selection, start: next, end: $0) }
     }
 
     var isDraggingLine: Bool {
@@ -297,7 +319,7 @@ internal final class ChartInteractionController {
         }
 
         // 5. Line tag pill or draggable horizontal price line hit
-        if let hitLine = hitTestLine(at: point, model: model, plan: plan) {
+        if let hitLine = line(at: point, model: model, plan: plan) {
             if hitLine.isDraggable {
                 activeDrag = .line(
                     id: hitLine.id,
@@ -484,8 +506,7 @@ internal final class ChartInteractionController {
     // MARK: - Scroll & Pinch Zoom / Pan
 
     func handleScroll(
-        deltaX: Double,
-        deltaY: Double,
+        _ scroll: ChartScroll,
         at point: CGPoint,
         model: ChartCanvasModel,
         layout: ChartResolvedLayout,
@@ -495,9 +516,11 @@ internal final class ChartInteractionController {
         guard layout.style != .lock, !model.bars.isEmpty, layout.frame.visibleCount > 0 else { return }
         let current = liveVisibleRange ?? (layout.frame.fromIndex...layout.frame.toIndex)
 
-        if abs(deltaX) > abs(deltaY), abs(deltaX) > 0.1 {
-            let stepBars = Int((-deltaX / max(2.0, layout.frame.step)).rounded())
-            guard stepBars != 0 else { return }
+        switch swipe.take(scroll, pointsPerBar: max(2.0, layout.frame.step)) {
+        case .none:
+            return
+        case .bars(let right):
+            let stepBars = -right
             let updated = shiftedRange(current, by: stepBars, totalBars: model.bars.count)
             if updated != current {
                 liveVisibleRange = updated
@@ -508,7 +531,7 @@ internal final class ChartInteractionController {
                 // At the oldest candle: who has more of them hears that they are wanted.
                 onViewportChange?(ChartViewportEvent(visibleRange: current))
             }
-        } else if abs(deltaY) > 0.1 {
+        case .zoom(let deltaY):
             // Positive deltaY (scroll up) zooms in; negative zooms out.
             let factor = pow(1.04, -deltaY)
             applyZoomFactor(
@@ -605,7 +628,8 @@ internal final class ChartInteractionController {
 
     // MARK: - Private Helpers
 
-    private func hitTestLine(
+    /// The line whose label or stroke is at `point`; the label drawn last lies on top.
+    func line(
         at point: CGPoint,
         model: ChartCanvasModel,
         plan: ChartOverlayPlan

@@ -1029,11 +1029,60 @@ struct ChartCanvasTests {
         #expect(shown(canvas).last == canvas.model.bars.last?.timestamp, "it goes along with the newest bar")
     }
 
-    @Test("A43: a move of the pointer draws its lines and the two axes and leaves the candles alone")
-    func pointerLeavesTheChartAlone() async throws {
+    @Test("G07: a tool that is held stays on its candles when older ones join; on other candles it is let go")
+    func heldToolStaysOnItsCandles() throws {
+        func model(_ range: Range<Int>, _ interval: BarInterval = .minute5) -> ChartCanvasModel {
+            let bars = range.map { index in
+                let price = 50 + Double(index % 7)
+                return Bar(
+                    timestamp: Date(timeIntervalSince1970: 1_810_000_000 + Double(index * (interval.durationSeconds ?? 0))), open: price, high: price + 1,
+                    low: price - 1, close: price + 0.5, volume: 100, interval: interval
+                )
+            }
+            var model = ChartCanvasModel(bars: bars, interval: interval, visibleRange: 0...(bars.count - 1))
+            model.activeTool = .measure(.ruler)
+            return model
+        }
+        func held() throws -> (canvas: ChartCanvasView, end: CGPoint, times: [Date]) {
+            let canvas = ChartCanvasView(frame: CGRect(x: 0, y: 0, width: 900, height: 400), model: model(100..<200), style: .full, theme: .default)
+            canvas.keepsUserViewport = true
+            canvas.simulateMagnify(1.0, at: CGPoint(x: 40, y: 100))
+            let frame = canvas.currentLayout.frame
+            let (from, to) = (frame.fromIndex + 5, frame.fromIndex + 20)
+            let end = CGPoint(x: frame.x(forBarAt: to), y: 100)
+            canvas.simulateDrag(from: CGPoint(x: frame.x(forBarAt: from), y: 200), to: end, releaseOnEnd: false)
+            return (canvas, end, [from, to].map { canvas.model.bars[$0].timestamp })
+        }
+        func letGo(_ canvas: ChartCanvasView, at point: CGPoint) throws {
+            canvas.mouseUp(with: try #require(NSEvent.mouseEvent(
+                with: .leftMouseUp, location: canvas.convert(point, to: nil), modifierFlags: [], timestamp: 0, windowNumber: 0,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 0
+            )))
+        }
+
+        let first = try held()
+        var drawn: [Date]?
+        first.canvas.onToolUpdate = { [canvas = first.canvas] event in
+            guard let event, event.isCompleted else { return }
+            drawn = [event.overlay.start, event.overlay.end].map { canvas.model.bars[$0.barIndex].timestamp }
+        }
+        first.canvas.model = model(40..<200)
+        try letGo(first.canvas, at: first.end)
+        #expect(drawn == first.times)
+
+        let second = try held()
+        var isCompleted = false
+        second.canvas.onToolUpdate = { if $0?.isCompleted == true { isCompleted = true } }
+        second.canvas.model = model(40..<200, .minute15)
+        try letGo(second.canvas, at: second.end)
+        #expect(!isCompleted)
+    }
+
+    @Test("A43: a move of the pointer draws its lines and the two axes and leaves the candles alone", arguments: [ChartStyle.full, .stage])
+    func pointerLeavesTheChartAlone(style: ChartStyle) async throws {
         let data = try await loadCanonicalNVDA()
-        let (model, size) = buildStyleConfiguration(style: .full, data: data)
-        let canvas = ChartCanvasView(frame: CGRect(origin: .zero, size: size), model: model, style: .full)
+        let (model, size) = buildStyleConfiguration(style: style, data: data)
+        let canvas = ChartCanvasView(frame: CGRect(origin: .zero, size: size), model: model, style: style)
         func picture() throws -> NSBitmapImageRep {
             try OffscreenRenderer.renderBitmap(view: canvas, size: size, appearance: .darkAqua, scale: 1)
         }

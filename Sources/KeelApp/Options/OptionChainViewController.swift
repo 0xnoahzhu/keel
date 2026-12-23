@@ -70,7 +70,7 @@ public final class OptionChainViewController: NSViewController {
         self.theme = theme
 
         let initialEnv = Self.makeEnvironment(from: store)
-        let initialVM = OptionChainViewModel(environment: initialEnv)
+        let initialVM = OptionChainViewModel(environment: initialEnv, columns: store.optionChainColumns)
         self.viewModel = initialVM
         let loc = store.localizer
 
@@ -277,6 +277,7 @@ public final class OptionChainViewController: NSViewController {
     private func receiveEnvironment() {
         let shownExpiry = viewModel.expiryId
         viewModel.receive(Self.makeEnvironment(from: store))
+        if viewModel.chosenColumns != store.optionChainColumns { viewModel.chooseColumns(store.optionChainColumns) }
         if viewModel.expiryId != shownExpiry { viewModel.revealExpiry(width: Double(currentChainColumnWidth)) }
     }
 
@@ -667,6 +668,7 @@ public final class OptionChainViewController: NSViewController {
         columnChooserPopover.onToggleColumn = { [weak self] col in
             guard let self else { return }
             if self.viewModel.toggleColumn(col) {
+                self.store.chooseOptionChainColumns(self.viewModel.chosenColumns)
                 self.syncViews()
             }
         }

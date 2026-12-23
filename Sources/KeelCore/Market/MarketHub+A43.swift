@@ -134,6 +134,19 @@ extension MarketHub {
         return answer
     }
 
+    /// The candles of the last `days` trade dates for a reader that holds the series itself: the kept ones and the missing end (`G07`).
+    func bars(ofDays days: Int, _ key: MarketBarSeriesKey) async throws -> [Bar]? {
+        let isIntraday = key.interval.isIntraday
+        // One day more: a Monday begins on Sunday, two hours early, and after a short day as many candles reach farther back.
+        let count = isIntraday ? (days + 1) * candlesPerDay(key) : days
+        guard let bars = try await askForBars(key, count: count, isTrial: false, isCurrent: { true })?.bars else { return nil }
+        guard isIntraday else { return bars }
+        let schedule = schedule(for: key.contract)
+        let dates = bars.map { schedule.tradeDate(at: $0.timestamp) }
+        guard let first = Set(dates).sorted().suffix(days).first else { return bars }
+        return Array(bars[(dates.firstIndex(of: first) ?? 0)...])
+    }
+
     /// Trade dates that surely hold `count` candles: one more, because the running one has only begun, and another, because the first
     /// one of an answer may not be whole and is not kept.
     private func daysHolding(_ count: Int, of key: MarketBarSeriesKey, schedule: SessionSchedule) -> Int {
@@ -199,6 +212,9 @@ extension MarketHub {
     func mayHaveOlderBars(_ key: MarketBarSeriesKey) -> Bool {
         !inFlightLoadOlderKeys.contains(key) && !seriesStore.hasReachedEarliestHistory(for: key) && historySilence == nil
     }
+
+    /// Whether the oldest bar there is has come.
+    func hasOldestBar(_ key: MarketBarSeriesKey) -> Bool { seriesStore.hasReachedEarliestHistory(for: key) }
 
     /// `count` bars from before `earliest`: the kept ones, and the rest from the broker.
     func bringOlderBars(before earliest: Bar, for key: MarketBarSeriesKey, count: Int, isCurrent: @MainActor () -> Bool) async {

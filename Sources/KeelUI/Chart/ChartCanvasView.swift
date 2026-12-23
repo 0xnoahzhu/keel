@@ -112,8 +112,10 @@ public final class ChartCanvasView: NSView, KeelThemeable {
 
     private let pointerViews = ChartPointerViews()
     private var pointerWasShown = false
-    /// The crosshair of the pointer lies in views of its own; the large chart of the preview draws it itself.
-    private var isPointerApart: Bool { style != .stage && interaction.liveHoverPoint != nil }
+    /// The crosshair of the pointer lies in views of its own.
+    private var isPointerApart: Bool { interaction.liveHoverPoint != nil }
+    /// Where the pointer is, on the axes too.
+    private var pointerPlace: CGPoint?
 
     // MARK: - Initialization
 
@@ -188,6 +190,8 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     // MARK: - Programmatic Interaction Entry Points (Headless Testing & Accessibility)
 
     public func simulateHover(at point: CGPoint) {
+        pointerPlace = point
+        defer { showToolTip() }
         let current = ensureLayoutAndPlan()
         interaction.handleHover(
             at: point,
@@ -199,6 +203,8 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     }
 
     public func simulateHoverExit() {
+        pointerPlace = nil
+        defer { showToolTip() }
         interaction.handleHoverExit(
             onHover: onHover,
             requestRedraw: { [weak self] in self?.pointerMoved() }
@@ -300,10 +306,13 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     }
 
     public func simulateScroll(deltaX: Double, deltaY: Double, at point: CGPoint) {
+        scroll(ChartScroll(deltaX: deltaX, deltaY: deltaY), at: point)
+    }
+
+    private func scroll(_ scroll: ChartScroll, at point: CGPoint) {
         let current = ensureLayoutAndPlan()
         interaction.handleScroll(
-            deltaX: deltaX,
-            deltaY: deltaY,
+            scroll,
             at: point,
             model: current.effectiveModel,
             layout: current.layout,
@@ -424,11 +433,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
 
     override public func scrollWheel(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        simulateScroll(
-            deltaX: Double(event.scrollingDeltaX),
-            deltaY: Double(event.scrollingDeltaY),
-            at: pt
-        )
+        scroll(ChartScroll(event), at: pt)
     }
 
     override public func magnify(with event: NSEvent) {
@@ -538,10 +543,6 @@ public final class ChartCanvasView: NSView, KeelThemeable {
 
     /// The pointer moved, came or left: only its own views follow, and the chart when it had a crosshair of its own to show or to hide.
     private func pointerMoved() {
-        guard style != .stage else {
-            invalidateOverlaysOnly()
-            return
-        }
         if model.crosshair != nil, pointerWasShown != isPointerApart { invalidateOverlaysOnly() }
         showPointer(isChartNew: false)
     }
@@ -553,7 +554,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             return
         }
         let state = ensureLayoutAndPlan()
-        pointerViews.show(state.plan, layout: state.layout, theme: theme, in: self, isChartNew: isChartNew) { [weak self] ctx, plan in
+        pointerViews.show(state.plan, layout: state.layout, theme: theme, in: self, isChartNew: isChartNew, showsAxes: style != .stage) { [weak self] ctx, plan in
             guard let self else { return }
             // The chart below is as it was, unless it is drawn anew itself.
             if let image = self.staticCacheImage, self.staticCacheLayoutSize == state.layout.viewSize, !self.needsDisplay {
@@ -563,6 +564,27 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             }
             ChartOverlays.drawAxes(in: ctx, plan: plan, theme: self.theme)
         }
+    }
+
+    /// The text of the line or label under the pointer goes to macOS, which shows it after its usual wait; none while something is dragged.
+    private func showToolTip() {
+        let text = pointerPlace.flatMap { interaction.isDragging ? nil : toolTipText(at: $0) }
+        if toolTip != text { toolTip = text }
+    }
+
+    /// What stands at `point` says about itself: a label, or the line itself where no label is.
+    public func toolTipText(at point: CGPoint) -> String? {
+        guard model.lastPriceTooltip != nil || model.lines.contains(where: { $0.tooltip != nil }) else { return nil }
+        let plan = cachedOverlayPlan ?? ensureLayoutAndPlan().plan
+        if let line = interaction.line(at: point, model: model, plan: plan) { return line.tooltip }
+        if plan.lastPriceTagRect?.contains(point) == true { return model.lastPriceTooltip }
+        let frame = currentLayout.frame
+        guard frame.visibleCount > 0, point.x >= CGFloat(frame.plot.minX), point.x <= CGFloat(frame.plot.maxX),
+              point.y >= CGFloat(frame.plot.minY), point.y <= CGFloat(frame.plot.maxY) else { return nil }
+        let near = model.lines.filter { $0.tooltip != nil && $0.price.isFinite }
+            .map { (line: $0, distance: abs(frame.y(forPrice: $0.price) - Double(point.y))) }
+            .min { $0.distance < $1.distance }
+        return near.flatMap { $0.distance <= 5.5 ? $0.line.tooltip : nil }
     }
 
     // MARK: - Incremental Tick Diffing & Cache Management
@@ -576,7 +598,11 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             if before != (interaction.liveVisibleRange, interaction.livePinnedBarIndex, interaction.liveToolOverlay) { invalidateFullChart() }
             return
         }
-        defer { if isPointerApart { showPointer(isChartNew: true) } }
+        defer {
+            if isPointerApart { showPointer(isChartNew: true) }
+            // A line can move away under a pointer that rests.
+            if pointerPlace != nil { showToolTip() }
+        }
         if !interaction.isDraggingLine {
             interaction.syncWithModel(newModel, from: oldModel)
         }

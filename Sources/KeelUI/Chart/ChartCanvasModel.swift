@@ -559,6 +559,8 @@ public struct ChartCanvasModel: Sendable, Hashable, Codable {
     public var cornerNote: String?
     public var emptyState: ChartEmptyStateSpec?
     public var accessibilitySummary: String?
+    /// What the label of the last price says when it is asked.
+    public var lastPriceTooltip: String?
     /// The language of the dates on the time axis and beside the crosshair; `nil` is English.
     public var dateLocaleIdentifier: String?
 

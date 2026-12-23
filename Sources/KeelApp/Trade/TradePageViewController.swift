@@ -344,26 +344,15 @@ public final class TradePageViewController: NSViewController {
                 return
             }
             guard toolEvent.isCompleted else { return }
-            var inst = self.store.tradeChartState.instance()
             let activeTool: ActiveChartTool
             switch toolEvent.overlay.tool {
             case .measure(let m): activeTool = .measure(m)
             case .pattern(let p): activeTool = .pattern(p)
             }
-            inst.activeTool = activeTool
-            inst.toolDrawing = ChartToolDragState(
-                tool: activeTool,
-                start: KeelCore.ChartToolAnchor(
-                    barIndex: toolEvent.overlay.start.barIndex,
-                    price: toolEvent.overlay.start.price
-                ),
-                end: KeelCore.ChartToolAnchor(
-                    barIndex: toolEvent.overlay.end.barIndex,
-                    price: toolEvent.overlay.end.price
-                ),
-                isActivelyDragging: false
+            let (start, end) = (toolEvent.overlay.start, toolEvent.overlay.end)
+            self.store.drawOnTradeChart(
+                activeTool, from: (start.barIndex, start.price), to: (end.barIndex, end.price), of: self.chartCanvasView.model.bars
             )
-            self.store.tradeChartState.instancesById[ChartInstanceState.mainInstanceId] = inst
             self.lastProjectedStoreVersion = .max
             self.syncChartProjectionSynchronously(forBox: self.lastProjectedBox)
         }
@@ -440,8 +429,8 @@ public final class TradePageViewController: NSViewController {
             )
         )
         items.append(TradeMenuSpecCodec.separator(2))
-        items.append(ContextMenuItemSpec(id: "ch-zoomIn", title: loc.string("trade.zoomIn")))
-        items.append(ContextMenuItemSpec(id: "ch-zoomOut", title: loc.string("trade.zoomOut")))
+        items.append(ContextMenuItemSpec(id: "ch-zoomIn", title: loc.string("trade.zoomIn"), isEnabled: store.canZoomTradeChart(by: 1)))
+        items.append(ContextMenuItemSpec(id: "ch-zoomOut", title: loc.string("trade.zoomOut"), isEnabled: store.canZoomTradeChart(by: -1)))
         items.append(
             TradeMenuSpecCodec.checkable(
                 actionId: "ch-ext",
@@ -662,21 +651,21 @@ public final class TradePageViewController: NSViewController {
         }
 
         let toolOverlay: ChartToolOverlay?
-        if let drawing = store.tradeChartState.instance().toolDrawing, let end = drawing.end {
+        if let drawn = vm.toolOverlay {
             let sel: ChartToolSelection
-            switch drawing.tool {
+            switch drawn.tool {
             case .measure(let m): sel = .measure(m)
             case .pattern(let p): sel = .pattern(p)
             }
             toolOverlay = ChartToolOverlay(
                 tool: sel,
-                start: KeelUI.ChartToolAnchor(barIndex: drawing.start.barIndex, price: drawing.start.price),
-                end: KeelUI.ChartToolAnchor(barIndex: end.barIndex, price: end.price),
-                titleOverride: vm.toolOverlay?.title,
+                start: KeelUI.ChartToolAnchor(barIndex: drawn.place.startBar, price: drawn.place.startPrice),
+                end: KeelUI.ChartToolAnchor(barIndex: drawn.place.endBar, price: drawn.place.endPrice),
+                titleOverride: drawn.title,
                 clearActionTitle: loc.string("trade.clear"),
                 necklinePrefix: loc.string("trade.necklinePrefix"),
                 targetPrefix: loc.string("trade.targetPrefix"),
-                ruleTexts: vm.toolOverlay?.ruleLines.map(\.text)
+                ruleTexts: drawn.ruleLines.map(\.text)
             )
         } else {
             toolOverlay = nil
@@ -692,7 +681,7 @@ public final class TradePageViewController: NSViewController {
             ChartEmptyStateSpec(message: $0.message, actionTitle: $0.actionTitle)
         }
 
-        return ChartCanvasModel(
+        var model = ChartCanvasModel(
             bars: vm.bars,
             interval: spec.barInterval,
             decimals: 2,
@@ -723,7 +712,9 @@ public final class TradePageViewController: NSViewController {
             cornerNote: vm.historyNote ?? cornerNote,
             emptyState: emptySpec,
             accessibilitySummary: "\(vm.symbol) \(vm.toolbar.activeIntervalShortLabel)"
-        ).withDates(inLocale: loc.language.localeIdentifier)
+        )
+        model.lastPriceTooltip = vm.lastPriceTag?.tooltip
+        return model.withDates(inLocale: loc.language.localeIdentifier)
     }
 
     private static func mapLineTone(level: TradeChartHorizontalLineViewModel) -> ChartLineTone {

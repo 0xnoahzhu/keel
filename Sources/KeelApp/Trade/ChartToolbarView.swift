@@ -38,6 +38,10 @@ public struct TradeQuoteHeaderDisplayModel: Sendable, Hashable {
     public let activeAlertCount: Int
     public let activeAlertBadgeText: String?
     public let activeAlertBadgeTooltip: String?
+    /// What the last price, the session and Frozen say when they are asked.
+    public var lastTradeTooltip: String?
+    public var sessionTooltip: String?
+    public var frozenTooltip: String?
 
     public init(
         symbol: String,
@@ -142,6 +146,7 @@ public struct TradeQuoteHeaderDisplayModel: Sendable, Hashable {
             activeAlertBadgeText: vm.activeAlertBadgeText,
             activeAlertBadgeTooltip: vm.activeAlertBadgeTooltip
         )
+        (lastTradeTooltip, sessionTooltip, frozenTooltip) = (vm.lastTradeTooltip, vm.sessionTooltip, vm.frozenTooltip)
     }
 }
 
@@ -550,9 +555,40 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    // MARK: - Tool Tips
+
+    /// Where the figures stand that explain themselves, as they were drawn last.
+    private var tips: [(rect: CGRect, text: String)] = []
+    private var tipArea: NSTrackingArea?
+
+    private func addTip(_ text: String?, from start: CGFloat, to end: CGFloat) {
+        if let text, !text.isEmpty { tips.append((CGRect(x: start, y: 0, width: end - start, height: bounds.height), text)) }
+    }
+
+    override public func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tipArea { removeTrackingArea(tipArea) }
+        let area = KeelTrackingArea(
+            rect: bounds, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self, userInfo: nil
+        )
+        addTrackingArea(area)
+        tipArea = area
+    }
+
+    override public func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let text = tips.first { $0.rect.contains(point) }?.text
+        if toolTip != text { toolTip = text }
+    }
+
+    override public func mouseExited(with event: NSEvent) {
+        toolTip = nil
+    }
+
     override public func draw(_ dirtyRect: NSRect) {
         theme.background.setFill()
         bounds.fill()
+        tips = []
 
         guard let vm = displayModel, bounds.width > 80, bounds.height > 0 else { return }
         let loc = store.localizer
@@ -582,6 +618,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         let lastW = ceil(KeelTypography.measureSingleLine(vm.lastText, font: lastFont).width) + 2
         let lastColor = vm.isFrozen ? theme.muted : theme.text
         KeelTypography.drawSingleLine(vm.lastText, in: CGRect(x: x, y: 0, width: lastW, height: h), font: lastFont, color: lastColor, alignment: .left)
+        addTip(vm.lastTradeTooltip, from: x, to: x + lastW)
         x += lastW + 8
 
         let chgColor: NSColor
@@ -602,23 +639,24 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         x += deltaW + 12
 
         // 3. Status badges (`Session`, `Delayed 15–20 min`, `Frozen`)
-        func drawBadge(_ text: String, tone: KeelTagTone) {
+        func drawBadge(_ text: String, tone: KeelTagTone, tip: String? = nil) {
             let tagModel = KeelTagModel(text: text, tone: tone, isCompact: false)
             let size = KeelTagView.measuredSize(for: tagModel)
             guard x + size.width <= maxContentX else { return }
             let rect = CGRect(x: x, y: (h - size.height) * 0.5, width: size.width, height: size.height)
             KeelTagView.draw(model: tagModel, in: rect, theme: theme)
+            addTip(tip, from: rect.minX, to: rect.maxX)
             x += size.width + 6
         }
 
         if let ses = vm.sessionTag, !ses.isEmpty {
-            drawBadge(ses, tone: .info)
+            drawBadge(ses, tone: .info, tip: vm.sessionTooltip)
         }
         if vm.isDelayed {
             drawBadge(loc.string("trade.delayedBadge"), tone: .warning)
         }
         if vm.isFrozen, let frozenText = vm.frozenText, !frozenText.isEmpty {
-            drawBadge(frozenText, tone: .warning)
+            drawBadge(frozenText, tone: .warning, tip: vm.frozenTooltip)
         }
         x += 6
 
@@ -652,6 +690,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
             let ew = ceil(KeelTypography.measureSingleLine(extLine, font: statNumFont).width) + 2
             if x + ew <= maxContentX {
                 KeelTypography.drawSingleLine(extLine, in: CGRect(x: x, y: 1, width: ew, height: h - 1), font: statNumFont, color: theme.text, alignment: .left)
+                addTip(vm.sessionTooltip, from: x, to: x + ew)
                 x += ew + 12
             }
         }

@@ -468,7 +468,7 @@ extension OptionChainViewModel {
 
     // MARK: Columns
 
-    private static func ordered(_ columns: [OptionChainColumn]) -> [OptionChainColumn] {
+    static func ordered(_ columns: [OptionChainColumn]) -> [OptionChainColumn] {
         OptionChainColumn.allCases.filter { $0.isAlwaysVisible || columns.contains($0) }
     }
 
@@ -481,6 +481,11 @@ extension OptionChainViewModel {
                 lockedReason: column.isAlwaysVisible ? t("options.columns.fixed") : nil
             )
         }
+    }
+
+    /// The columns that were chosen before, also before a restart.
+    public mutating func chooseColumns(_ columns: [OptionChainColumn]) {
+        chosenColumns = Self.ordered(columns)
     }
 
     @discardableResult

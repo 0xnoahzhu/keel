@@ -527,8 +527,7 @@ extension KeelStore {
 
         if navigation.page == .charts {
             chartsGridState.activeSetId = id
-            chartsGridState.pinnedLensIndex = nil
-            chartsGridState.hoveredLensIndex = nil
+            letGoOfChartsLens()
         }
 
         await refreshT16UndoAndWatchlists()
@@ -574,8 +573,7 @@ extension KeelStore {
         }
         if navigation.page == .charts {
             chartsGridState.activeSetId = created.id
-            chartsGridState.pinnedLensIndex = nil
-            chartsGridState.hoveredLensIndex = nil
+            letGoOfChartsLens()
         }
         watchlistUIState.isAddFieldActive = false
         watchlistUIState.addQuery = ""
@@ -599,8 +597,7 @@ extension KeelStore {
         }
         if navigation.page == .charts {
             chartsGridState.activeSetId = created.id
-            chartsGridState.pinnedLensIndex = nil
-            chartsGridState.hoveredLensIndex = nil
+            letGoOfChartsLens()
         }
         await refreshT16UndoAndWatchlists()
         return created

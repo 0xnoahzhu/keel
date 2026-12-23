@@ -4608,12 +4608,9 @@ public final class KeelStore {
         }
         var hasNewBars = false
         for key in wanted where alertBarFeeds[key] == nil && nextAlertBarRequests[key].map({ clock.now >= $0 }) ?? true {
-            guard let contract = equityOrIndexContract(forSymbol: key.symbol), let bars = try? await broker.bars(
-                contract: contract,
-                interval: key.interval,
-                query: key.interval == .day1 ? .dailyHistory(days: 120) : BarQuery(durationTradingDays: 10),
-                extendedHours: key.interval != .day1,
-                keepUpToDate: true
+            guard let contract = equityOrIndexContract(forSymbol: key.symbol), let bars = try? await market.bars(
+                ofDays: key.interval == .day1 ? 120 : 10,
+                MarketBarSeriesKey(contract: contract, interval: key.interval, extendedHours: key.interval != .day1, isLive: true)
             ) else {
                 nextAlertBarRequests[key] = clock.now.addingTimeInterval(60)
                 continue
@@ -5085,6 +5082,9 @@ public final class KeelStore {
         var mainWindowFrame: OverlayAnchorRect?
         // A28
         var isQuickLookHintClosed: Bool?
+        // G07: a name that this Keel does not know is passed over.
+        var tradeInterval: String?
+        var chainColumns: [String]?
 
         /// What of it goes along to another Mac (A50): not the places of windows, nor which set is on show.
         var personSettings: [PersonSetting: SettingValue] {
@@ -5205,7 +5205,9 @@ public final class KeelStore {
             chartWindows: chartsGridState.poppedOutWindows,
             chartWindowFrames: chartsGridState.popOutScreenFrames,
             mainWindowFrame: mainWindowFrame,
-            isQuickLookHintClosed: isQuickLookHintClosed ? true : nil
+            isQuickLookHintClosed: isQuickLookHintClosed ? true : nil,
+            tradeInterval: tradeChartState.instance().intervalId,
+            chainColumns: optionChainColumns.map(\.rawValue)
         )
     }
 
@@ -5241,6 +5243,23 @@ public final class KeelStore {
         )
         if let frame = loaded.mainWindowFrame { mainWindowFrame = frame }
         isQuickLookHintClosed = loaded.isQuickLookHintClosed ?? false
+        var mainChart = tradeChartState.instance()
+        mainChart.intervalId = ChartIntervalCatalog.spec(for: loaded.tradeInterval ?? ChartInstanceState().intervalId).id
+        tradeChartState.instancesById[ChartInstanceState.mainInstanceId] = mainChart
+        optionChainColumns = OptionChainViewModel.ordered(
+            loaded.chainColumns?.compactMap(OptionChainColumn.init(rawValue:)) ?? OptionChainColumn.defaultColumns
+        )
+    }
+
+    /// The columns of the option chain; its page follows them (`PLAN.md` G07).
+    public private(set) var optionChainColumns = OptionChainViewModel.ordered(OptionChainColumn.defaultColumns)
+
+    public func chooseOptionChainColumns(_ columns: [OptionChainColumn]) {
+        let act = LoggedAct(log, "choose-option-chain-columns", ["columns": columns.map(\.rawValue).joined(separator: " ")]); defer { act.end() }
+        let next = OptionChainViewModel.ordered(columns)
+        guard next != optionChainColumns else { act.no("next != optionChainColumns"); return }
+        optionChainColumns = next
+        bumpVersion()
     }
 
     private static let defaultWorkspaceLayoutRecord = WorkspaceLayoutRecord(
@@ -5259,7 +5278,9 @@ public final class KeelStore {
         chartsActiveSetId: ChartsGridWorkspaceState().activeSetId,
         chartsIntervalsBySymbol: [:],
         chartWindows: [],
-        chartWindowFrames: [:]
+        chartWindowFrames: [:],
+        tradeInterval: ChartInstanceState().intervalId,
+        chainColumns: OptionChainViewModel.ordered(OptionChainColumn.defaultColumns).map(\.rawValue)
     )
 
     private func persistWorkspaceLayoutIfModified() async {

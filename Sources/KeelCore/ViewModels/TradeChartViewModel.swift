@@ -236,37 +236,6 @@ public enum ActiveChartTool: Sendable, Hashable, Codable {
     }
 }
 
-/// Anchor coordinate `(barIndex, price)` of a Measure or Pattern tool drag (`chart.js` `draw.a` / `draw.b`).
-public struct ChartToolAnchor: Sendable, Hashable, Codable {
-    public let barIndex: Int
-    public let price: Double
-
-    public init(barIndex: Int, price: Double) {
-        self.barIndex = barIndex
-        self.price = price
-    }
-}
-
-/// Active or completed Measure/Pattern drawing on a chart instance (`chart.js` `draw`).
-public struct ChartToolDragState: Sendable, Hashable, Codable {
-    public let tool: ActiveChartTool
-    public let start: ChartToolAnchor
-    public var end: ChartToolAnchor?
-    public var isActivelyDragging: Bool
-
-    public init(
-        tool: ActiveChartTool,
-        start: ChartToolAnchor,
-        end: ChartToolAnchor? = nil,
-        isActivelyDragging: Bool = false
-    ) {
-        self.tool = tool
-        self.start = start
-        self.end = end
-        self.isActivelyDragging = isActivelyDragging
-    }
-}
-
 /// The part of a chart the user went to by scrolling, dragging or zooming. It stays while bars join on either side.
 public struct ChartViewedPart: Sendable, Hashable, Codable {
     /// The chart it belongs to; another symbol, interval, trading hours or replayed day shows the newest candles again.
@@ -717,6 +686,8 @@ public struct TradeChartToolOverlayViewModel: Sendable, Hashable, Codable {
     public let ruleLines: [TradeChartToolRuleLineViewModel]
     public let measurement: ChartMeasurement?
     public let patternAnalysis: PatternAnalysis?
+    /// The candles it stands on now.
+    public let place: ChartToolPlace
 }
 
 /// Empty-bars recovery prompt (e.g. pre-market when `Extended Hours` is turned off; `chart.js` `empty`).
@@ -913,18 +884,53 @@ extension KeelStore {
 
     public func zoomTradeChart(by delta: Int, instanceId: String = ChartInstanceState.mainInstanceId) {
         let act = LoggedAct(log, "zoom-trade-chart", ["delta": delta, "instanceId": instanceId]); defer { act.end() }
-        guard delta != 0 else { act.no("delta != 0"); return }
         isRangeSetByPerson = true
         defer { isRangeSetByPerson = false }
-        var inst = tradeChartState.instance(for: instanceId)
-        if let part = viewedPart(of: inst, symbol: navigation.activeSymbol) {
-            inst.viewedPart = zoomed(part, by: delta, instance: inst)
-        } else {
-            inst.zoomLevel = max(-6, min(8, inst.zoomLevel + delta))
-        }
-        tradeChartState.instancesById[instanceId] = inst
+        guard let next = zoomedTradeChart(by: delta, instanceId: instanceId) else { act.no("a zoom step that is left"); return }
+        tradeChartState.instancesById[instanceId] = next
         refreshTradeChartNeeds()
         notifyT16StateChanged()
+    }
+
+    /// Whether a zoom step changes what the chart shows; Zoom In and Zoom Out are dimmed at the limit.
+    public func canZoomTradeChart(by delta: Int, instanceId: String = ChartInstanceState.mainInstanceId) -> Bool {
+        zoomedTradeChart(by: delta, instanceId: instanceId) != nil
+    }
+
+    /// The chart a zoom step closer or farther; `nil` when it stays as it is. 1M to Max begin from the range they show, as pinching does.
+    private func zoomedTradeChart(by delta: Int, instanceId: String) -> ChartInstanceState? {
+        guard delta != 0 else { return nil }
+        let symbol = navigation.activeSymbol
+        var inst = tradeChartState.instance(for: instanceId)
+        let spec = ChartIntervalCatalog.spec(for: inst.intervalId)
+        let isWholeRange = spec.isRangePreset || spec.isFullHistoryRange
+        let box = tradeChartState.visibleBoxesByInstanceId[instanceId] ?? ChartBox(x: 0.0, y: 0.0, width: 860.0, height: 420.0)
+        let width = max(80.0, max(200.0, floor(box.width)) - TradeChartViewModel.axisWidthPoints)
+        let fitting = Self.fittingBarCount(plotWidth: width, interval: spec.barInterval, zoomLevel: inst.zoomLevel)
+        guard let request = tradeChartRequest(symbol: symbol, instance: inst, visibleCount: fitting) else { return nil }
+        let bars = chartSeries(request, quote: nil).bars
+        guard let first = bars.first else { return nil }
+        let hasMore = !isWholeRange && !market.hasOldestBar(chartSeriesKey(request))
+
+        var part = viewedPart(of: inst, symbol: symbol)
+        if part == nil, isWholeRange {
+            part = ChartViewedPart(
+                subject: chartSubject(of: inst, symbol: symbol), firstBar: first.timestamp, barCount: bars.count, followsNewest: true
+            )
+        }
+        guard let part else {
+            let level = max(-6, min(8, inst.zoomLevel + delta))
+            let next = Self.fittingBarCount(plotWidth: width, interval: spec.barInterval, zoomLevel: level)
+            guard next != fitting, hasMore || min(next, bars.count) != min(fitting, bars.count) else { return nil }
+            inst.zoomLevel = level
+            return inst
+        }
+        var next = zoomed(part, by: delta, instance: inst)
+        if !hasMore { next.barCount = min(next.barCount, bars.count) }
+        guard next.barCount != min(part.barCount, hasMore ? .max : bars.count) else { return nil }
+        // The whole range again: it takes in the candles that come.
+        inst.viewedPart = isWholeRange && next.barCount == bars.count ? nil : next
+        return inst
     }
 
     public func setTradeChartZoom(_ zoom: Int, instanceId: String = ChartInstanceState.mainInstanceId) {
@@ -1510,8 +1516,8 @@ extension KeelStore {
                 disabledReason: isIndex ? localizer.string("trade.indexNoOptions") : nil
             )
         )
-        items.append(ContextMenuItemSpec(id: "zoomIn", title: localizer.string("trade.zoomIn")))
-        items.append(ContextMenuItemSpec(id: "zoomOut", title: localizer.string("trade.zoomOut")))
+        items.append(ContextMenuItemSpec(id: "zoomIn", title: localizer.string("trade.zoomIn"), isEnabled: canZoomTradeChart(by: 1)))
+        items.append(ContextMenuItemSpec(id: "zoomOut", title: localizer.string("trade.zoomOut"), isEnabled: canZoomTradeChart(by: -1)))
         items.append(
             ContextMenuItemSpec(
                 id: "extendedHours",
@@ -1569,9 +1575,11 @@ extension KeelStore {
         guard !computed.bars.isEmpty else { return false }
         let cross = ChartGeometry.crosshair(in: computed.frame, px: startX, py: startY)
         guard cross.barIndex >= 0 else { return false }
+        guard let start = chartToolAnchor(atBar: cross.barIndex, price: cross.price, of: computed.bars, symbol: sym) else { return false }
         inst.toolDrawing = ChartToolDragState(
+            symbol: sym,
             tool: tool,
-            start: ChartToolAnchor(barIndex: cross.barIndex, price: cross.price),
+            start: start,
             end: nil,
             isActivelyDragging: true
         )
@@ -1593,8 +1601,8 @@ extension KeelStore {
         let sym = resolveTradeChartSymbol(explicitSymbol)
         let computed = computeChartBarsAndFrame(symbol: sym, instanceId: instanceId, box: box)
         let cross = ChartGeometry.crosshair(in: computed.frame, px: currentX, py: currentY)
-        guard cross.barIndex >= 0 else { return }
-        drawing.end = ChartToolAnchor(barIndex: cross.barIndex, price: cross.price)
+        guard let end = chartToolAnchor(atBar: cross.barIndex, price: cross.price, of: computed.bars, symbol: sym) else { return }
+        drawing.end = end
         inst.toolDrawing = drawing
         tradeChartState.instancesById[instanceId] = inst
         notifyT16StateChanged()
@@ -2195,7 +2203,8 @@ extension KeelStore {
 
         // Active tool drawing overlay
         let toolOverlay = buildToolOverlay(
-            drawing: inst.toolDrawing,
+            tool: inst.toolDrawing?.tool,
+            place: chartToolPlace(of: inst.toolDrawing, in: computed.bars, symbol: symbol),
             bars: computed.bars,
             frame: computed.frame,
             interval: computed.spec.barInterval,
@@ -2791,8 +2800,9 @@ extension KeelStore {
                 lineLabel += localizer.string("trade.extSuffix")
             }
 
+            let isOwnOrder = order.isPlacedByKeel(clientId: ownClientId)
             let canModifyOrder = gate.isAllowed
-                && order.clientId == ownClientId
+                && isOwnOrder
                 && order.status != .pendingCancel
                 && order.status != .preCancelled
                 && !OrderWaitingReason.hasChildHold(order.whyHeld)
@@ -2812,8 +2822,10 @@ extension KeelStore {
                     : gate.reason
             } else if canModifyOrder {
                 tip = localizer.string("trade.tag.dragTip")
+            } else if gate.isAllowed {
+                tip = isOwnOrder ? localizer.string("trade.tag.fixedTip") : phraseBook.outsideKeel
             } else {
-                tip = gate.isAllowed ? localizer.string("trade.tag.fixedTip") : gate.reason
+                tip = gate.reason
             }
 
             items.append(
@@ -3179,51 +3191,27 @@ extension KeelStore {
         return zones
     }
 
-    /// The title and the lines on the result card of a drawn tool, in the user's language.
-    public func toolCardTexts(
-        of drawing: ChartToolDragState,
-        bars: [Bar],
-        interval: BarInterval,
-        decimals: Int
-    ) -> (title: String, rules: [String])? {
-        guard let end = drawing.end else { return nil }
-        let start = drawing.start
-        switch drawing.tool {
-        case .measure(let kind):
-            let measurement = PatternDetector.measure(
-                kind: kind, bars: bars, from: start.barIndex, startPrice: start.price,
-                to: end.barIndex, endPrice: end.price, interval: interval, decimals: decimals
-            )
-            return (kind.localizedTitle(using: localizer), measurement.summaryLines.map(explained))
-        case .pattern(let kind):
-            let analysis = PatternDetector.analyze(
-                kind: kind, bars: bars, from: start.barIndex, to: end.barIndex, startPrice: start.price, endPrice: end.price
-            )
-            return (kind.localizedTitle(using: localizer), analysis.displayRules.map(explained))
-        }
-    }
-
     private func buildToolOverlay(
-        drawing: ChartToolDragState?,
+        tool: ActiveChartTool?,
+        place: ChartToolPlace?,
         bars: [Bar],
         frame: ChartFrame,
         interval: BarInterval,
         decimals dp: Int
     ) -> TradeChartToolOverlayViewModel? {
-        guard let drawing, let end = drawing.end, !bars.isEmpty else { return nil }
-        let start = drawing.start
-        let i0 = max(0, min(start.barIndex, end.barIndex, bars.count - 1))
-        let i1 = min(bars.count - 1, max(0, start.barIndex, end.barIndex))
+        guard let tool, let place, !bars.isEmpty else { return nil }
+        let i0 = min(place.startBar, place.endBar)
+        let i1 = max(place.startBar, place.endBar)
 
-        switch drawing.tool {
+        switch tool {
         case .measure(let kind):
             let m = PatternDetector.measure(
                 kind: kind,
                 bars: bars,
-                from: start.barIndex,
-                startPrice: start.price,
-                to: end.barIndex,
-                endPrice: end.price,
+                from: place.startBar,
+                startPrice: place.startPrice,
+                to: place.endBar,
+                endPrice: place.endPrice,
                 interval: interval,
                 decimals: dp
             )
@@ -3247,7 +3235,7 @@ extension KeelStore {
                 TradeChartToolRuleLineViewModel(id: "m:\(idx)", text: explained(line), isFailedRule: false)
             }
             return TradeChartToolOverlayViewModel(
-                tool: drawing.tool,
+                tool: tool,
                 title: kind.localizedTitle(using: localizer),
                 solidSVGPaths: solidPaths,
                 dashedSVGPaths: [],
@@ -3255,17 +3243,18 @@ extension KeelStore {
                 marks: [],
                 ruleLines: rules,
                 measurement: m,
-                patternAnalysis: nil
+                patternAnalysis: nil,
+                place: place
             )
 
         case .pattern(let kind):
             let analysis = PatternDetector.analyze(
                 kind: kind,
                 bars: bars,
-                from: start.barIndex,
-                to: end.barIndex,
-                startPrice: start.price,
-                endPrice: end.price
+                from: place.startBar,
+                to: place.endBar,
+                startPrice: place.startPrice,
+                endPrice: place.endPrice
             )
             var solidPaths: [String] = []
             var dashedPaths: [String] = []
@@ -3323,7 +3312,7 @@ extension KeelStore {
                 )
             }
             return TradeChartToolOverlayViewModel(
-                tool: drawing.tool,
+                tool: tool,
                 title: kind.localizedTitle(using: localizer),
                 solidSVGPaths: solidPaths,
                 dashedSVGPaths: dashedPaths,
@@ -3331,7 +3320,8 @@ extension KeelStore {
                 marks: marks,
                 ruleLines: ruleLines,
                 measurement: nil,
-                patternAnalysis: analysis
+                patternAnalysis: analysis,
+                place: place
             )
         }
     }
@@ -3499,9 +3489,16 @@ extension KeelStore {
                 label: $0.label,
                 side: $0.side,
                 hasBellIcon: $0.hasBellIcon,
-                tooltip: $0.tooltip
+                tooltip: tileTooltip($0)
             )
         }
+    }
+
+    /// Nothing is dragged on a tile: a line that can be moved on Trade says here what it is, not how to move it (`G07`).
+    private func tileTooltip(_ line: RawChartLineDescriptor) -> String {
+        guard line.isDraggable else { return line.tooltip }
+        guard let rule = alertEngineState.rules.first(where: { $0.id == line.alertId }) else { return line.label }
+        return engineText.alertSentence(rule) + (rule.note.isEmpty ? "" : " \u{00B7} \(rule.note)")
     }
 
     private func applyDraggedPriceToActiveOrderDraft(target: ChartDraggableTagTarget, price: Double) {
@@ -3559,7 +3556,7 @@ extension KeelStore {
         return dayLabel
     }
 
-    private func updateChartTransientToolMarker() {
+    func updateChartTransientToolMarker() {
         let hasActiveToolOrPin = (tradeChartState.tagDrag != nil)
             || tradeChartState.instancesById.values.contains {
                 $0.activeTool != nil || $0.toolDrawing != nil || $0.pinnedBar != nil
