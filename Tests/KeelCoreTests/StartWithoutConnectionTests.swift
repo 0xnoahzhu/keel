@@ -117,6 +117,24 @@ struct StartWithoutConnectionTests {
         }
     }
 
+    @Test("A reason that only the person can change ends the attempts; every other one is tried again (H01)", arguments: GatewayProblem.allCases)
+    func reasonsOfAGateway(_ problem: GatewayProblem) async throws {
+        try await run(.refuses(.gatewayProblem(problem))) { store, broker, clock in
+            await store.connect()
+            #expect(banner(store)?.more.isEmpty == problem.isFinal)
+            await broker.meetConnections(with: nil)
+            for _ in 0..<200 { await Task.yield() }
+            clock.advance(seconds: 120)
+            for _ in 0..<400 where store.liveAccount == nil { await Task.yield() }
+            if problem.isFinal {
+                expectNoNumbers(store)
+                await store.reconnectNow()
+            }
+            for _ in 0..<2_000 where store.liveAccount == nil { try await Task.sleep(for: .milliseconds(2)) }
+            #expect(store.liveAccount != nil, "It connects by itself, or when the person asks.")
+        }
+    }
+
     @Test("Connect while a connection hangs begins anew")
     func connectAgain() async throws {
         try await run(.silent) { store, broker, _ in

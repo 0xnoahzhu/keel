@@ -24,6 +24,10 @@ public struct IBBrokerConfiguration: Sendable {
     /// The pauses between the attempts to connect again; the last one repeats.
     public var reconnectPauses: [TimeInterval] = [1, 2, 4, 8, 15, 30]
     public var autoReconnect = true
+    /// How many one-time quotes are asked for at the same moment. The Gateway has about a hundred lines, and others need theirs.
+    public var quotesAtOnce = 62
+    /// How long a line that was refused may take to bring delayed prices before the person is told that there are none.
+    public var delayedPriceSeconds: TimeInterval = 5
 
     public init(host: String, port: Int) {
         self.host = host
@@ -106,14 +110,18 @@ public actor IBBroker: KeelBroker {
 
     let client: IBClient
     let hub = BrokerEventHub()
-    let configuration: IBBrokerConfiguration
+    /// Host and port change with `use(_:)`, between two connections.
+    var configuration: IBBrokerConfiguration
     let clock: any KeelClock
 
     // The connection
     var connection: BrokerConnectionState = .disconnected
     var session: IBSessionSnapshot?
     var farms: [BrokerDataFarmStatus] = []
-    var isReadOnly = false
+    /// The Gateway's own switch, as far as it has told. Keel's own stands in the client, where every message passes it.
+    var isGatewayReadOnly = false
+    /// Why there is no connection.
+    var problem: GatewayProblem?
     var isPausedByCompetingSession = false
     var nightlyRestartMinute: Int?
     var budget = BrokerDataBudget()
@@ -170,6 +178,8 @@ public actor IBBroker: KeelBroker {
     var barLines: [IBLiveBarStreamKey: BarLine] = [:]
     var secondLines: [SecondKey: SecondLine] = [:]
     var isAskingForDelayed = false
+    /// Lines that were refused a moment ago: when no delayed price comes, the person is told.
+    var awaitedDelayed: Set<IBSubscriptionTarget> = []
 
     // Reference data
     var contractLookups: [String: Task<Contract, any Error>] = [:]
@@ -239,15 +249,9 @@ public actor IBBroker: KeelBroker {
             return
         }
         await disconnect()
-        // The Gateway frees the number of a client a moment after the connection ended.
-        for _ in 0..<5 {
-            do {
-                return try await connect(only: number)
-            } catch BrokerError.gatewayError(code: 326, _) {
-                guard wantedAccount == number, (try? await clock.sleep(seconds: 1)) != nil else { throw BrokerError.accountNotReachable(number) }
-            }
+        do { try await connect(only: number) } catch BrokerError.gatewayProblem(.clientNumberInUse) {
+            throw BrokerError.accountNotReachable(number)
         }
-        throw BrokerError.accountNotReachable(number)
     }
 
     public func connect() async throws { try await connect(only: nil) }
@@ -269,14 +273,16 @@ public actor IBBroker: KeelBroker {
         // Before the first request: its answers can be here before the call returns.
         let number = beginLoad()
         do {
-            let snapshot = isRecovery ? try await client.reconnect() : try await client.connect()
+            let snapshot = isRecovery ? try await client.reconnect() : try await openFirst(number: number)
             if let wanted, !snapshot.managedAccounts.contains(wanted.text) { throw BrokerError.accountNotReachable(wanted) }
             try await load(snapshot, isRecovery: isRecovery, number: number)
         } catch {
+            let told = await failed(error)
             if number == loadNumber {
-                if isRecovery, !Self.isFinal(error) { startReconnecting() } else { await disconnect() }
+                note(told)
+                if isRecovery, !Self.isFinal(told, isRecovery: true) { startReconnecting() } else { await disconnect() }
             }
-            throw Self.brokerError(error)
+            throw told
         }
         // IB's servers may be away: then the lines are opened when they are back.
         guard connection.isConnected else { return }
@@ -285,16 +291,25 @@ public actor IBBroker: KeelBroker {
         if isRecovery { await finishOutage(preserved: false) }
     }
 
+    /// The first attempt. A number that another connection holds is freed a moment after that one has ended: five times, a second apart.
+    private func openFirst(number: Int) async throws -> IBSessionSnapshot {
+        var attempt = 1
+        while true {
+            do { return try await client.connect() } catch {
+                guard attempt < 5, Self.problem(of: error) == .clientNumberInUse else { throw error }
+                attempt += 1
+                try await clock.sleep(seconds: 1)
+                try requireLatest(number)
+            }
+        }
+    }
+
     private func beginLoad() -> Int {
         loadNumber += 1
         reached = []
         return loadNumber
     }
 
-    /// Whether another attempt would end the same way.
-    private static func isFinal(_ error: any Error) -> Bool {
-        if case BrokerError.accountNotInDollars = error { true } else { false }
-    }
 
     public func disconnect() async {
         loadNumber += 1
@@ -330,7 +345,7 @@ public actor IBBroker: KeelBroker {
         cancelsAsked = []
         session = snapshot
         farms = snapshot.farms
-        isReadOnly = snapshot.isReadOnlyAPI
+        isGatewayReadOnly = snapshot.isReadOnlyAPI
         isPausedByCompetingSession = snapshot.isPausedByCompetingSession
         canReadOrders = true
         if former != accountId {
@@ -355,7 +370,7 @@ public actor IBBroker: KeelBroker {
         let config = await log.attempt("read the settings of IB Gateway") { try await client.fetchConfig() }
         try requireLatest(number)
         if let config {
-            isReadOnly = isReadOnly || config.api?.settings?.readOnlyApi == true
+            isGatewayReadOnly = isGatewayReadOnly || config.api?.settings?.readOnlyApi == true
             nightlyRestartMinute = config.lockAndExit.flatMap(Self.restartMinute)
         }
         // After an outage the client has asked for its standing lines again by itself, but for the account it knew.
@@ -387,6 +402,7 @@ public actor IBBroker: KeelBroker {
         let now = await client.state
         try requireLatest(number)
         guard now.isConnectedToGateway, let state = connectedState() else { throw BrokerError.notConnected }
+        problem = nil
         budget = latestBudget
         isLoaded = true
         guard now.isUpstreamHealthy, losses == upstreamLosses else {
@@ -473,13 +489,13 @@ public actor IBBroker: KeelBroker {
         let permission: BrokerMarketDataPermission = isPausedByCompetingSession ? .competingSessionPaused
             : connection.isConnected ? .streaming : .unknown
         return GatewayInfoSnapshot(
-            host: configuration.host, port: configuration.port, clientId: session.map { Int($0.clientId) } ?? 0,
+            host: configuration.host, port: configuration.port, clientId: Int(clamping: session?.clientId ?? 0),
             accountId: account?.accountId, serverVersion: version,
             gatewayVersionLabel: version > 0 ? "IB Gateway, API version \(version)" : "IB Gateway",
-            isReadOnlyAPI: isReadOnly, nightlyRestartMinuteET: nightlyRestartMinute, nightlyRestartLabel: nil,
+            isReadOnlyAPI: isGatewayReadOnly, nightlyRestartMinuteET: nightlyRestartMinute, nightlyRestartLabel: nil,
             autoReconnect: configuration.autoReconnect, usEquitiesPermission: permission, usOptionsPermission: permission,
             delayedSymbols: delayedSymbols.sorted(), farms: farms, budget: budget,
-            unreadMessages: skippedMessages
+            unreadMessages: skippedMessages, readOnlyReasons: readOnlyReasons, problem: problem, showsOrders: canReadOrders
         )
     }
 
@@ -538,12 +554,15 @@ public actor IBBroker: KeelBroker {
             let snapshot = try await client.reconnect()
             try await load(snapshot, isRecovery: true, number: number)
         } catch {
-            log.write(.gateway, "still-away", ["attempt": attempt + 1, "why": String(describing: error)])
+            let told = await failed(error)
+            log.write(.gateway, "still-away", ["attempt": attempt + 1, "why": String(describing: told)])
             guard number == loadNumber, !Task.isCancelled, outage != nil else { return false }
-            guard !Self.isFinal(error) else {
+            note(told)
+            guard !Self.isFinal(told, isRecovery: true) else {
                 await disconnect()
                 return false
             }
+            hub.publish(.gatewayInfoUpdated(makeGatewayInfo()))
             return true
         }
         // Connected to a Gateway whose own connection is away: it says when that is back.
@@ -627,7 +646,7 @@ public actor IBBroker: KeelBroker {
         case .lineEvent(let owner, let wire): handleLine(owner, wire)
         case .quoteSnapshotUpdated(let target, _, let snapshot): quoteChanged(target, snapshot)
         case .mark(let id): arrive(.mark(id))
-        case .sessionStateChanged(let state): stateChanged(state)
+        case .sessionStateChanged(let state): await stateChanged(state)
         case .lineChanged(let owner, let hasLine): lineChanged(owner, hasLine: hasLine)
         case .lineRefused(let owner, let error): lineRefused(owner, error)
         case .connectivityLost(_, let lostAt, _):
@@ -645,8 +664,8 @@ public actor IBBroker: KeelBroker {
             if let place = farms.firstIndex(where: { $0.name == status.name }) { farms[place] = status } else { farms.append(status) }
             publishConnectionDetails()
         case .readOnlyDetected:
-            guard !isReadOnly else { return }
-            isReadOnly = true
+            guard !isGatewayReadOnly else { return }
+            isGatewayReadOnly = true
             publishConnectionDetails()
         case .competingSessionPaused(let message):
             setPaused(true)
@@ -665,7 +684,7 @@ public actor IBBroker: KeelBroker {
         }
     }
 
-    private func stateChanged(_ state: IBClientSessionState) {
+    private func stateChanged(_ state: IBClientSessionState) async {
         let wasHealthy = clientState.isUpstreamHealthy
         clientState = state
         switch state {
@@ -681,6 +700,9 @@ public actor IBBroker: KeelBroker {
         case .disconnected(let reason):
             abandonWaits()
             guard isLoaded, reason != .clientRequested, outage?.isTransport != true || connection.isConnected else { return }
+            problem = reason.flatMap { Self.problem(of: $0) }
+            // Final, also in the middle of a session: no attempt follows by itself.
+            guard reason != .notPaper else { return await disconnect() }
             connectionLost(isTransport: true, at: clock.now)
         }
     }
@@ -696,7 +718,7 @@ public actor IBBroker: KeelBroker {
         publishConnectionDetails()
     }
 
-    private func publishConnectionDetails() {
+    func publishConnectionDetails() {
         guard connection.isConnected, let state = connectedState() else { return }
         connection = state
         hub.publish([.connectionChanged(state), .gatewayInfoUpdated(makeGatewayInfo())])
@@ -904,6 +926,7 @@ public actor IBBroker: KeelBroker {
         case let error as DomainScopeError: return BrokerError.scopeViolation(error)
         case let error as CancellationError: return error
         case IBClientError.classifiedGatewayError(let classified): return refusal(classified)
+        case IBClientError.readOnly: return BrokerError.readOnlyAPI(code: 0, message: BrokerError.viewOnlyMessage)
         case IBClientError.answerTimedOut: return BrokerError.gatewayError(code: 0, message: "IB Gateway did not answer in time.")
         case IBClientError.unsupportedServerVersion(let actual, _):
             return BrokerError.gatewayError(code: 0, message: "This IB Gateway is too old for Keel (API version \(actual.rawValue)).")

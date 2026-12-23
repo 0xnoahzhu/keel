@@ -119,6 +119,10 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         let symbols: [String]
     }
     private var heldOrderWhilePointing: HeldOrder?
+    /// How often a head was pressed, and how many of these presses the disk does not have yet. An answer of the disk that was asked
+    /// for before the last press was written knows nothing of it: it must not take the sorting back.
+    private var sortPresses = 0
+    private var sortsNotWritten = 0
     private let gestures = OrderedWork()
     private var trackingAreaRef: NSTrackingArea?
     private var lastRenderedPricesBySymbol: [String: Double] = [:]
@@ -361,12 +365,14 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     /// Synchronizes asynchronously with `WatchlistStore` actor and `store.watchlistViewModel(containerWidth:)`.
     public func refreshAsyncState() async {
         guard !Task.isCancelled else { return }
+        let presses = sortPresses
+        let knowsEveryPress = sortsNotWritten == 0
         let snap = await store.log.attempt("read the lists") { try await store.watchlistStore.snapshot() }
         guard !Task.isCancelled else { return }
         if let snap {
             cachedSnapshot = snap
             columnLayout = snap.columnLayout
-            syncLocalSortMap(from: snap)
+            if knowsEveryPress, presses == sortPresses { syncLocalSortMap(from: snap) }
         }
         let vm = await store.watchlistViewModel(containerWidth: containerWidthInt)
         guard !Task.isCancelled else { return }
@@ -500,6 +506,8 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         } else {
             sortStateByListId.removeValue(forKey: listId)
         }
+        sortPresses += 1
+        sortsNotWritten += 1
         applySyncedState()
 
         Task { @MainActor in
@@ -517,11 +525,8 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             } else {
                 nextStoreSort = WatchlistSortState(field: .myOrder)
             }
-            await store.log.attempt("set sort") { try await store.watchlistStore.setSort(nextStoreSort, forListId: listId) }
-            store.watchlistUIState.heldSymbolOrderByListId.removeValue(forKey: listId)
-            if nextStoreSort.field == .myOrder, store.watchlistUIState.sortedDragRefusal?.listId == listId {
-                store.watchlistUIState.sortedDragRefusal = nil
-            }
+            await store.sortWatchlist(nextStoreSort, forListId: listId)
+            sortsNotWritten -= 1
             await refreshAsyncState()
         }
     }
@@ -930,10 +935,12 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
                 self.applySyncedState()
             }
         }
-        button.onColumnMoveEnd = { [weak self] cancelled in
+        button.onColumnMoveEnd = { [weak self] colId, end in
             guard let self else { return }
+            // Pressed and released in its place, a head sorts at once: the store asks the disk before it moves a column.
+            if end == .inItsPlace { self.cycleSort(on: SortColumn(colId)) }
             self.gestures.add {
-                await self.store.endWatchlistColumnMoveOrSort(cancelled: cancelled)
+                await self.store.endWatchlistColumnMoveOrSort(cancelled: end != .moved)
                 await self.refreshAsyncState()
             }
         }
@@ -1670,7 +1677,9 @@ final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemeable {
     var onSortClicked: ((WatchlistColumnId) -> Void)?
     var onColumnMoveStart: ((WatchlistColumnId, CGFloat) -> Void)?
     var onColumnMoveUpdate: ((CGFloat) -> Void)?
-    var onColumnMoveEnd: ((Bool) -> Void)?
+    /// How a press on a head ends: released where it was pressed, moved to another place, or taken back with Esc.
+    enum PressEnd { case inItsPlace, moved, takenBack }
+    var onColumnMoveEnd: ((WatchlistColumnId, PressEnd) -> Void)?
     var onResizeStart: ((WatchlistColumnId, CGFloat) -> Void)?
     var onResizeUpdate: ((CGFloat) -> Void)?
     var onResizeEnd: ((Bool) -> Void)?
@@ -1684,6 +1693,9 @@ final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemeable {
     }
 
     private var dragMode: DragMode = .none
+    /// Where the head was pressed, and whether the pointer has gone far enough since to move the column.
+    private var pressedX: CGFloat = 0
+    private var movesColumn = false
     private var isHovered = false
     private var isGripHovered = false
     private var trackingAreaRef: NSTrackingArea?
@@ -1774,14 +1786,18 @@ final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemeable {
                 return
             }
             dragMode = .resizing
+            letsEscTakeItBack()
             if let parent = superview {
                 onResizeStart?(model.id, convert(pt, to: parent).x)
             }
             return
         }
         dragMode = .movingOrClicking
+        letsEscTakeItBack()
         if let parent = superview {
             let xInHeader = convert(pt, to: parent).x - 6
+            pressedX = xInHeader
+            movesColumn = false
             onColumnMoveStart?(model.id, xInHeader)
         }
     }
@@ -1795,21 +1811,34 @@ final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemeable {
         case .resizing:
             onResizeUpdate?(ptInParent.x)
         case .movingOrClicking:
+            if abs(ptInParent.x - 6 - pressedX) > WatchlistColumnMoveDragSession.dragThresholdPoints { movesColumn = true }
             onColumnMoveUpdate?(ptInParent.x - 6)
         }
     }
 
     override func mouseUp(with event: NSEvent) {
+        KeelPointer.cancelDrag = nil
+        endPress(takenBack: false)
+    }
+
+    private func letsEscTakeItBack() {
+        KeelPointer.cancelDrag = { [weak self] in self?.endPress(takenBack: true) ?? false }
+    }
+
+    /// True when the head was pressed, moved or made wider at this moment.
+    @discardableResult
+    private func endPress(takenBack: Bool) -> Bool {
         let mode = dragMode
         dragMode = .none
         switch mode {
         case .none:
-            break
+            return false
         case .resizing:
-            onResizeEnd?(false)
+            onResizeEnd?(takenBack)
         case .movingOrClicking:
-            onColumnMoveEnd?(false)
+            onColumnMoveEnd?(model.id, takenBack ? .takenBack : movesColumn ? .moved : .inItsPlace)
         }
+        return true
     }
 
     override func rightMouseDown(with event: NSEvent) {

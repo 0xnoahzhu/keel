@@ -7,6 +7,10 @@ public enum IBTransportError: Error, Sendable, Equatable {
     case connectionClosed
     case connectionRefused(String)
     case timedOut
+    /// No computer of this name was found.
+    case unknownName
+    /// There is no way to the address, or macOS does not let Keel use the local network.
+    case noWay
     case ioFailure(String)
 }
 
@@ -40,9 +44,9 @@ public enum IBWireError: Error, Sendable, Equatable {
     case protoRecursionLimitExceeded(maxDepth: Int)
 }
 
-/// Byte-stream transport boundary for IB Gateway wire sessions (`PLAN.md` §1.1, `T09`; Rule 13: zero socket/network imports).
+/// Byte-stream transport boundary for IB Gateway wire sessions (`PLAN.md` §1.1, `T09`; rule 13).
 ///
-/// Production socket transports (not compiled or opened in this run) and in-memory `MockTransport` pipes conform to
+/// `SocketTransport` of `KeelGateway` and in-memory `MockTransport` pipes conform to
 /// this single byte-stream protocol so `KeelWire` and `KeelIB` operate exclusively on `Data` chunks.
 public protocol IBTransport: Sendable {
     /// Whether this transport endpoint is currently open for sending and receiving bytes.

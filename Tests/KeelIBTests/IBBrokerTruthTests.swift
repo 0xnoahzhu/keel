@@ -377,6 +377,7 @@ struct IBBrokerTruthTests {
         let rig = await BrokerRig(scenario)
         let error = await #expect(throws: BrokerError.self) { try await rig.broker.connect() }
         #expect(error?.description.contains("HKD") == true)
+        #expect(await rig.broker.gatewayInfo().problem == .notInDollars)
         #expect(await !rig.broker.connectionState().isConnected)
         #expect(await rig.broker.accountFigures(of: .sample) == nil)
         #expect(await !rig.log.since(0).contains { if case .accountUpdated = $0 { true } else { false } })

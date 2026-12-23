@@ -7,12 +7,19 @@ import KeelWire
 /// Configuration for `IBClient` (`PLAN.md` §1.6, `T11`, `IB-INTERFACES.md`, `GATEWAY-FACTS.md`).
 public struct IBClientConfiguration: Sendable, Equatable {
     public var clientId: Int32
+    /// Keel's own switch when the client is made. Shut until somebody says otherwise (`H01`).
+    public var isReadOnly = true
+    /// This run was opened for reading only: the switch cannot be turned off.
+    public var isForcedReadOnly = false
+    /// Only a test may say so (`accept.sh`): Keel leaves a Gateway with any account that is not a paper account.
+    package var admitsLiveAccounts = false
     public var optionalCapabilities: String?
     public var connectOptions: String?
     public var minServerVersion: IBServerVersion
     public var maxServerVersion: IBServerVersion
     public var handshakeTimeoutSeconds: TimeInterval
-    /// Maximum wait after `NextValidId` for an out-of-order `ManagedAccounts` frame before sending `reqManagedAccts` and falling back (`2.0 s`).
+    /// Maximum wait after `NextValidId` for an out-of-order `ManagedAccounts` frame before asking for it with `reqManagedAccts` (`2.0 s`).
+    /// Without a list there is no session.
     public var managedAccountsFallbackDelaySeconds: TimeInterval
     /// Periodic `reqCurrentTime` liveness probe interval (`30.0 s`).
     public var heartbeatIntervalSeconds: TimeInterval
@@ -75,6 +82,8 @@ public enum IBSessionDisconnectReason: Sendable, Equatable {
     case transportFailed(String)
     case heartbeatTimedOut(missedCount: Int)
     case fatalGatewayError(code: Int, message: String)
+    /// The Gateway named an account that is not a paper account.
+    case notPaper
 }
 
 /// Established IB Gateway session metadata.
@@ -166,6 +175,16 @@ public enum IBClientError: Error, Sendable, Equatable {
     case sessionClosed(IBSessionDisconnectReason)
     /// The Gateway never finished the answer to a request.
     case answerTimedOut
+    /// The lock kept the message back: Keel may only read. It never left.
+    case readOnly
+    /// The Gateway named an account that is not a paper account, and Keel has left it.
+    case notPaper
+    /// The Gateway never named an account.
+    case namedNoAccount
+    /// The place cannot be connected to: no address, no such port, or the client number 0, which belongs to TWS.
+    case unusablePlace
+    /// The place can be changed only while there is no connection.
+    case placeInUse
     case classifiedGatewayError(IBClassifiedError)
     case wireError(IBWireError)
     case schemaError(IBMessageSchemaError)
@@ -689,7 +708,9 @@ public actor IBClient {
 
     // MARK: - Stored Properties
 
-    public let configuration: IBClientConfiguration
+    public private(set) var configuration: IBClientConfiguration
+    /// Whether Keel may only read, for this connection and all later ones (`H01`).
+    public nonisolated let readOnly: IBReadOnlySwitch
     public let pacing: PacingScheduler
     let clock: any KeelClock
     /// What is written into the log, and kept for the last minutes (`A53`).
@@ -701,7 +722,9 @@ public actor IBClient {
     private var timedOut: Set<Wait> = []
 
     private var currentTransport: (any IBTransport)?
-    private let transportFactory: (@Sendable () async throws -> any IBTransport)?
+    private let transportFactory: (@Sendable (GatewayPlace) async throws -> any IBTransport)?
+    /// Where the next attempt goes. `nil` for a client that was handed its transport.
+    private var place: GatewayPlace?
     private var frameConnection: IBFrameConnection?
     private var connectionGeneration: UInt64 = 0
     /// Asks for every line again after 1101, beside the loop that reads.
@@ -728,6 +751,8 @@ public actor IBClient {
     private var activeHandshake: HandshakeAttempt?
     /// Why an attempt ended before `connect()` had begun to wait for it: `326` is the first thing such a Gateway says.
     private var earlyHandshakeFailure: (generation: UInt64, error: IBClientError)?
+    /// The connection that ended last, and why. It is known from the first moment of the end; `state` says it only when all is shut.
+    private var lastEnd: (generation: UInt64, reason: IBSessionDisconnectReason)?
 
     // Farm & Outage state
     private var farmStatusesByName: [String: BrokerDataFarmStatus] = [:]
@@ -790,6 +815,7 @@ public actor IBClient {
         self.log = log
         self.lastMinutes = log.isSilent ? nil : lastMinutes
         self.logbook = IBLogbook(log: log, keeper: lastMinutes)
+        self.readOnly = IBReadOnlySwitch(isOn: configuration.isReadOnly, isForced: configuration.isForcedReadOnly)
         self.currentTransport = transport
         self.transportFactory = nil
         self.pacing = PacingScheduler(configuration: configuration.pacing, clock: clock)
@@ -809,11 +835,64 @@ public actor IBClient {
         self.log = log
         self.lastMinutes = log.isSilent ? nil : lastMinutes
         self.logbook = IBLogbook(log: log, keeper: lastMinutes)
+        self.readOnly = IBReadOnlySwitch(isOn: configuration.isReadOnly, isForced: configuration.isForcedReadOnly)
         self.currentTransport = nil
-        self.transportFactory = transportFactory
+        self.transportFactory = { _ in try await transportFactory() }
         self.pacing = PacingScheduler(configuration: configuration.pacing, clock: clock)
         self.marketDataBudget = MarketDataBudget(configuration: configuration.budget)
         self.nextRequestIdCounter = configuration.initialRequestId
+    }
+
+    /// A client that is told where to go, and can be told anew between two connections. The client number of `place` counts.
+    public init(
+        place: GatewayPlace,
+        transportTo: @escaping @Sendable (GatewayPlace) async throws -> any IBTransport,
+        configuration: IBClientConfiguration,
+        clock: any KeelClock,
+        log: KeelLog = .silent,
+        lastMinutes: (any LastMinutesKeeper)? = nil
+    ) {
+        var configuration = configuration
+        configuration.clientId = Int32(clamping: place.clientId)
+        self.configuration = configuration
+        self.clock = clock
+        self.log = log
+        self.lastMinutes = log.isSilent ? nil : lastMinutes
+        self.logbook = IBLogbook(log: log, keeper: lastMinutes)
+        self.readOnly = IBReadOnlySwitch(isOn: configuration.isReadOnly, isForced: configuration.isForcedReadOnly)
+        self.currentTransport = nil
+        self.place = place
+        self.transportFactory = transportTo
+        self.pacing = PacingScheduler(configuration: configuration.pacing, clock: clock)
+        self.marketDataBudget = MarketDataBudget(configuration: configuration.budget)
+        self.nextRequestIdCounter = configuration.initialRequestId
+    }
+
+    /// Another place for the next attempt.
+    public func use(_ place: GatewayPlace) throws {
+        guard !state.isConnectedToGateway else { throw IBClientError.placeInUse }
+        guard Self.isUsable(place) else { throw IBClientError.unusablePlace }
+        self.place = place
+        configuration.clientId = Int32(clamping: place.clientId)
+        // The number of the next order is the one that the other place names.
+        nextOrderIdCounter = nil
+    }
+
+    private static func isUsable(_ place: GatewayPlace) -> Bool {
+        !place.host.isEmpty && (1...65_535).contains(place.port) && (1...Int(Int32.max)).contains(place.clientId)
+    }
+
+    /// A new transport, or the one the client was handed.
+    private func nextTransport() async throws -> any IBTransport {
+        guard let transportFactory else {
+            guard let currentTransport else { throw IBClientError.missingTransportFactory }
+            return currentTransport
+        }
+        if let place, !Self.isUsable(place) { throw IBClientError.unusablePlace }
+        let place = self.place ?? GatewayPlace(host: "", port: 0, clientId: Int(configuration.clientId))
+        let created = try await wrapTransportCall { try await transportFactory(place) }
+        currentTransport = created
+        return created
     }
 
     deinit {
@@ -913,18 +992,7 @@ public actor IBClient {
         }
 
         // The transport of an earlier session is closed for good: with a factory every session gets its own.
-        let transportToUse: any IBTransport
-        if let factory = transportFactory {
-            let created = try await wrapTransportCall { try await factory() }
-            self.currentTransport = created
-            transportToUse = created
-        } else if let existing = currentTransport {
-            transportToUse = existing
-        } else {
-            throw IBClientError.missingTransportFactory
-        }
-
-        return try await establishSession(on: transportToUse, replaySubscriptions: false)
+        return try await establishSession(on: try await nextTransport(), replaySubscriptions: false)
     }
 
     /// Reconnects over `newTransport` (or `transportFactory`) after a transport loss/timeout and replays all active subscriptions.
@@ -938,14 +1006,8 @@ public actor IBClient {
         if let explicit = newTransport {
             self.currentTransport = explicit
             transportToUse = explicit
-        } else if let factory = transportFactory {
-            let created = try await wrapTransportCall { try await factory() }
-            self.currentTransport = created
-            transportToUse = created
-        } else if let existing = currentTransport {
-            transportToUse = existing
         } else {
-            throw IBClientError.missingTransportFactory
+            transportToUse = try await nextTransport()
         }
 
         outageRetryAttempts += 1
@@ -963,12 +1025,14 @@ public actor IBClient {
     ) async throws -> IBSessionSnapshot {
         connectionGeneration += 1
         let generation = connectionGeneration
+        // The place may change while this attempt goes on: that counts for the next one.
+        let clientId = configuration.clientId
 
         state = .connecting
         emit(.sessionStateChanged(state))
         let versions = configuration.minServerVersion ... configuration.maxServerVersion
         let beganAt = clock.now
-        logbook.connecting(attempt: max(1, outageRetryAttempts), clientId: configuration.clientId, versions: versions)
+        logbook.connecting(attempt: max(1, outageRetryAttempts), clientId: clientId, versions: versions)
 
         await pacing.resetMessageRate()
         await pacing.resetSessionDuplicateCooldowns()
@@ -981,7 +1045,14 @@ public actor IBClient {
                 try await wrapTransportCall { try await transport.connect() }
             }
 
-            let connection = IBFrameConnection(transport: transport)
+            // Somebody ended the attempt while the way was opened.
+            guard generation == connectionGeneration else {
+                await transport.close()
+                throw IBClientError.sessionClosed(.clientRequested)
+            }
+
+            // Its lock is shut until the accounts are checked.
+            let connection = IBFrameConnection(transport: transport, readOnly: readOnly)
             self.frameConnection = connection
 
             logbook.handshakeLeaves(versions: versions)
@@ -1018,7 +1089,7 @@ public actor IBClient {
             try await sendRawWithoutSessionGate(
                 .startApi(
                     IBStartApiRequest(
-                        clientId: configuration.clientId,
+                        clientId: clientId,
                         optionalCapabilities: configuration.optionalCapabilities
                     )
                 ),
@@ -1029,12 +1100,14 @@ public actor IBClient {
             // Wait for `NextValidId` + `ManagedAccounts` (or 2 s `ManagedAccounts` fallback), bounded by `handshakeTimeoutSeconds`.
             try await awaitHandshakeCompletion(generation: generation)
 
+            // A second list right behind the first one can have ended it already.
+            guard generation == connectionGeneration else { throw errorOfEnd(of: generation) }
             guard let completedHandshake = activeHandshake,
                   let resolvedNextOrderId = completedHandshake.receivedNextValidId
             else {
                 throw IBClientError.handshakeTimedOut
             }
-            let accounts = completedHandshake.receivedManagedAccounts ?? []
+            guard let accounts = completedHandshake.receivedManagedAccounts, !accounts.isEmpty else { throw IBClientError.namedNoAccount }
             let usedFallback = completedHandshake.usedManagedAccountsFallback
             activeHandshake?.fallbackTask?.cancel()
             activeHandshake = nil
@@ -1048,7 +1121,7 @@ public actor IBClient {
             let snapshot = IBSessionSnapshot(
                 serverVersion: serverVersion,
                 connectionTime: banner.connectionTime,
-                clientId: configuration.clientId,
+                clientId: clientId,
                 nextValidOrderId: nextOrderIdCounter ?? resolvedNextOrderId,
                 managedAccounts: accounts,
                 usedManagedAccountsFallback: usedFallback,
@@ -1056,6 +1129,9 @@ public actor IBClient {
                 isPausedByCompetingSession: false,
                 farms: orderedFarms()
             )
+
+            // Every list of accounts was checked when it came (`handleManagedAccounts`). From here on orders may leave, when Keel may send.
+            connection.lock.open()
 
             // IB's servers can be away from the first moment on (2110), before there is a session to say so.
             func opened() -> IBClientSessionState {
@@ -1069,7 +1145,7 @@ public actor IBClient {
                 startHeartbeatLoop(generation: generation)
 
                 let replayed = try await replayAllActiveSubscriptions()
-                guard generation == connectionGeneration else { throw IBClientError.notConnected }
+                guard generation == connectionGeneration else { throw errorOfEnd(of: generation) }
                 // Connected to a Gateway that lost IB's servers meanwhile (2110, 1100): that outage goes on.
                 guard state.isUpstreamHealthy else {
                     await emitBudgetSnapshot()
@@ -1097,18 +1173,24 @@ public actor IBClient {
                     _ = try await replayAllActiveSubscriptions()
                     await emitBudgetSnapshot()
                 }
-                guard generation == connectionGeneration else { throw IBClientError.notConnected }
+                guard generation == connectionGeneration else { throw errorOfEnd(of: generation) }
                 return snapshot
             }
         } catch {
             if generation == connectionGeneration {
                 await tearDownSession(
-                    reason: .transportFailed(String(describing: error)),
+                    reason: .transportFailed(String(describing: mapToClientError(error))),
                     clearSubscriptions: false
                 )
             }
             throw mapToClientError(error)
         }
+    }
+
+    /// What an attempt says whose connection was ended before it was done.
+    private func errorOfEnd(of generation: UInt64) -> IBClientError {
+        guard let lastEnd, lastEnd.generation == generation, lastEnd.reason == .notPaper else { return .notConnected }
+        return .notPaper
     }
 
     private func wrapSendHandshake(on connection: IBFrameConnection) async throws {
@@ -1164,8 +1246,9 @@ public actor IBClient {
             }
             group.addTask {
                 try await clock.sleep(seconds: timeoutSeconds)
-                await self.failHandshakeIfPending(generation: generation, error: .handshakeTimedOut)
-                throw IBClientError.handshakeTimedOut
+                let error = await self.handshakeTookTooLong(generation: generation)
+                await self.failHandshakeIfPending(generation: generation, error: error)
+                throw error
             }
             _ = try await group.next()
             group.cancelAll()
@@ -1204,19 +1287,23 @@ public actor IBClient {
         }
 
         handshake.usedManagedAccountsFallback = true
-        handshake.completed = true
-        let waiter = handshake.continuation
-        handshake.continuation = nil
         activeHandshake = handshake
 
-        // Request `REQ_MANAGED_ACCTS` (`OUT 17`) so Gateway delivers the account list if it omitted the initial push.
+        // Request `REQ_MANAGED_ACCTS` (`OUT 17`) so Gateway delivers the account list if it omitted the initial push. There is no
+        // session without one: the limit of the handshake ends the wait.
         if let connection = frameConnection {
             let sv = state.session?.serverVersion ?? configuration.minServerVersion
             log.write(.gateway, "accounts-asked-again", ["connection": logbook.connection, "waited": configuration.managedAccountsFallbackDelaySeconds])
             try? await sendRawWithoutSessionGate(.reqManagedAccts, on: connection, serverVersion: sv)
         }
+    }
 
-        waiter?.resume()
+    /// The limit of the handshake is over. A Gateway that has said everything but its accounts has named none.
+    private func handshakeTookTooLong(generation: UInt64) -> IBClientError {
+        guard generation == connectionGeneration, let handshake = activeHandshake, handshake.receivedNextValidId != nil else {
+            return .handshakeTimedOut
+        }
+        return .namedNoAccount
     }
 
     private func failHandshakeIfPending(generation: UInt64, error: IBClientError) {
@@ -1343,6 +1430,8 @@ public actor IBClient {
             logbook.drop(question, why: "there is no connection", now: clock.now)
             throw IBClientError.notConnected
         }
+        // Nobody waits for the turn of a message that may not leave.
+        try requireLeave(for: request, over: connection, question: question)
         let generation = connectionGeneration
         try await acquireTurn(for: request, question: question)
         guard generation == connectionGeneration,
@@ -1351,7 +1440,8 @@ public actor IBClient {
             logbook.drop(question, why: "the connection was lost before its turn", now: clock.now)
             throw IBClientError.notConnected
         }
-        _ = connection
+        // The switch may have gone on while it waited.
+        try requireLeave(for: request, over: liveConnection, question: question)
         if let lineNumber {
             guard isStillWanted(request) else {
                 logbook.drop(question, why: "nobody wants the line any more", now: clock.now)
@@ -1365,6 +1455,19 @@ public actor IBClient {
         } catch {
             logbook.didNotLeave(request, question: question, error, now: clock.now)
             throw mapToClientError(error)
+        }
+    }
+
+    /// The lock of the connection is asked again directly before the bytes leave; here the log hears of it, and no line says that the
+    /// message has left.
+    private func requireLeave(for request: IBRequest, over connection: IBFrameConnection, question: IBQuestion.ID?) throws(IBClientError) {
+        do { try connection.lock.check(request) } catch {
+            guard error == .readOnly else {
+                logbook.drop(question, why: "the connection was given up", now: clock.now)
+                throw .notConnected
+            }
+            logbook.keptBack(request, question: question, switches: readOnly, now: clock.now)
+            throw .readOnly
         }
     }
 
@@ -2241,7 +2344,7 @@ public actor IBClient {
             handleNextValidId(nextValid, generation: generation)
 
         case .managedAccounts(let managed):
-            handleManagedAccounts(managed)
+            await handleManagedAccounts(managed, generation: generation)
 
         case .currentTime(let timeEvent):
             awaitingHeartbeatReply = false
@@ -2372,8 +2475,31 @@ public actor IBClient {
         }
     }
 
-    private func handleManagedAccounts(_ event: IBManagedAccountsEvent) {
+    /// Paper accounts only (`H01`): every name, as IBKR wrote it, is a D, perhaps more capital letters, and digits. Whatever looks
+    /// different is not let in; an empty piece of the list is no such name either, but for the one after the last comma.
+    private func mayStay(with names: [Substring]) -> Bool {
+        configuration.admitsLiveAccounts || names.allSatisfy { name in
+            name.wholeMatch(of: /D[A-Z]*[0-9]+/) != nil && (try? AccountNumber(String(name)))?.mode == .paper
+        }
+    }
+
+    private func handleManagedAccounts(_ event: IBManagedAccountsEvent, generation: UInt64) async {
+        var names = event.accountsList.split(separator: ",", omittingEmptySubsequences: false)
+        if names.last?.isEmpty == true { names.removeLast() }
+        guard mayStay(with: names) else {
+            // In the same moment nothing leaves any more, not even a question.
+            frameConnection?.lock.end()
+            log.write(.gateway, "not-paper", ["connection": logbook.connection, "accounts": names.count])
+            failHandshakeIfPending(generation: generation, error: .notPaper)
+            await tearDownSession(reason: .notPaper, clearSubscriptions: false)
+            return
+        }
         let accounts = event.accounts
+        guard !accounts.isEmpty else {
+            // It names nobody. A new connection goes on waiting for a list; a session whose accounts nobody knows any more ends.
+            if state.isConnectedToGateway { await handleUnexpectedTransportEnd(reason: .transportFailed("the list of accounts is empty")) }
+            return
+        }
 
         if var handshake = activeHandshake, !handshake.completed {
             handshake.receivedManagedAccounts = accounts
@@ -2924,6 +3050,10 @@ public actor IBClient {
     }
 
     private func updateSessionReadOnly(_ readOnly: Bool) {
+        // The accounts were checked before there was a session: only then the lock can be open at all.
+        if state.isConnectedToGateway, let lock = frameConnection?.lock {
+            if readOnly { lock.shut() } else { lock.open() }
+        }
         switch state {
         case .connected(var snap):
             guard snap.isReadOnlyAPI != readOnly else { return }
@@ -3003,7 +3133,10 @@ public actor IBClient {
         reason: IBSessionDisconnectReason,
         clearSubscriptions: Bool
     ) async {
+        lastEnd = (connectionGeneration, reason)
         connectionGeneration += 1
+        // What still waits for this connection does not leave over it any more.
+        frameConnection?.lock.end()
 
         inboundTask?.cancel()
         inboundTask = nil
@@ -3212,6 +3345,9 @@ public actor IBClient {
     private func mapToClientError(_ error: any Error) -> IBClientError {
         if let clientErr = error as? IBClientError {
             return clientErr
+        }
+        if let kept = error as? IBSendLockError {
+            return kept == .readOnly ? .readOnly : .notConnected
         }
         if let classified = error as? IBClassifiedError {
             return .classifiedGatewayError(classified)

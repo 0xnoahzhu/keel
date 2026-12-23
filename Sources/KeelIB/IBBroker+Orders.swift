@@ -174,7 +174,7 @@ extension IBBroker {
             }
         } catch BrokerError.readOnlyAPI {
             // A Gateway in Read-Only mode does not show orders. Asking again would only repeat its message.
-            canReadOrders = false
+            noteOrdersAreHidden()
             return false
         } catch {
             return false
@@ -201,7 +201,7 @@ extension IBBroker {
                 }
                 isRead = true
             } catch BrokerError.readOnlyAPI {
-                canReadOrders = false
+                noteOrdersAreHidden()
             } catch {}
             await catchUp()
             registry.explainSiblings()
@@ -352,9 +352,11 @@ extension IBBroker {
 
     private func requestsFailed(for orderId: Int32, _ id: UUID, afterFirst: Bool, _ error: any Error) {
         guard let waiter = orderWaiters[orderId]?[id] else { return }
-        // The client says these two before it writes anything. Every other failure comes from the connection while it was written to.
-        let neverLeft = error is CancellationError || error as? IBClientError == .notConnected
-        stopWaiting(for: orderId, id, error: neverLeft && !afterFirst ? BrokerError.notConnected : Self.unknown(orderId, waiter))
+        // The client says these three before it writes anything. Every other failure comes from the connection while it was written to.
+        let isKeptBack = error as? IBClientError == .readOnly
+        let neverLeft = isKeptBack || error is CancellationError || error as? IBClientError == .notConnected
+        guard neverLeft, !afterFirst else { return stopWaiting(for: orderId, id, error: Self.unknown(orderId, waiter)) }
+        stopWaiting(for: orderId, id, error: isKeptBack ? told(error) : BrokerError.notConnected)
     }
 
     private func stopWaiting(for orderId: Int32, _ id: UUID, error: (any Error)? = nil) {
@@ -392,7 +394,8 @@ extension IBBroker {
 
     /// Orders of an earlier run: IB names them by client and order number, and one that has ended only by what it is.
     public func findOrders(_ questions: [OrderQuestion], in number: AccountNumber) async throws -> [OrderFinding] {
-        guard connection.isConnected, account?.accountId == number, let clientId = session?.clientId, await readFills(), await sweepOpenOrders(),
+        // A Gateway that does not show orders cannot be asked for them; nothing of it leaves every few seconds.
+        guard connection.isConnected, canReadOrders, account?.accountId == number, let clientId = session?.clientId, await readFills(), await sweepOpenOrders(),
               await readFinishedOrders(), connection.isConnected, account?.accountId == number else { throw BrokerError.notConnected }
         return questions.map { finding(for: $0, clientId: clientId) }
     }
@@ -590,9 +593,17 @@ extension IBBroker {
 
     /// An order goes out for the account it was made for, or not at all.
     private func requireTrading(in number: AccountNumber) throws {
+        try requirePreviewing(in: number)
+        let reasons = readOnlyReasons
+        guard reasons.isEmpty else {
+            throw reasons == [.gateway] ? BrokerError.readOnlyAPI() : BrokerError.readOnlyAPI(code: 0, message: BrokerError.viewOnlyMessage)
+        }
+    }
+
+    /// A preview places nothing: it needs a connection and the right account, and goes out while Keel may only read.
+    private func requirePreviewing(in number: AccountNumber) throws {
         try requireConnected()
         guard number == account?.accountId else { throw ofAnotherAccount(number) }
-        guard !isReadOnly else { throw BrokerError.readOnlyAPI() }
     }
 
     /// A request with IB's number on every contract in it, or the reason why it cannot be sent.
@@ -617,14 +628,13 @@ extension IBBroker {
         }
         var legs: [ComboOrderLeg] = []
         for leg in request.comboLegs {
-            var known = leg.contract
-            if leg.conId <= 0 {
-                guard let contract = leg.contract else {
-                    throw BrokerError.invalidOrderRequest("Every combination leg must specify a tradable US stock, ETF, or option contract.")
-                }
-                known = try await resolved(contract)
+            guard leg.conId > 0 || leg.contract != nil else {
+                throw BrokerError.invalidOrderRequest("Every combination leg must specify a tradable US stock, ETF, or option contract.")
             }
-            let conId = leg.conId > 0 ? leg.conId : known?.conId ?? 0
+            // The contract is what the person sees; a number beside it can be of another one.
+            var known: Contract?
+            if let contract = leg.contract { known = try await resolved(contract) }
+            let conId = known?.conId ?? leg.conId
             guard conId > 0 else { throw BrokerError.unknownSymbol(leg.contract?.displayLabel ?? request.contract.symbol) }
             legs.append(try ComboOrderLeg(
                 conId: conId, ratio: leg.ratio, side: leg.side, exchange: leg.exchange, contract: known, perLegPrice: leg.perLegPrice
@@ -633,7 +643,7 @@ extension IBBroker {
         var conditions: [OrderConditionSpec] = []
         for condition in request.conditions {
             var conId = condition.conId
-            if conId ?? 0 <= 0, let symbol = condition.symbol { conId = try await resolved(listing: symbol).conId }
+            if let symbol = condition.symbol { conId = try await resolved(listing: symbol).conId }
             conditions.append(OrderConditionSpec(
                 kind: condition.kind, operator: condition.operator, symbol: condition.symbol, conId: conId, exchange: condition.exchange,
                 threshold: condition.threshold, timeString: condition.timeString, conjunctionIsAnd: condition.conjunctionIsAnd
@@ -656,9 +666,9 @@ extension IBBroker {
     /// Asks IB what an order would do to the margin, without placing it. A combination that IB does not preview is refused with `360`:
     /// the review then shows Keel's own estimate and says so. 24/7 is refused with `10378` for a stock that IBKR does not trade around the clock.
     public func previewOrder(_ request: BrokerOrderRequest) async throws -> OrderWhatIfPreview {
-        try requireTrading(in: request.accountId)
+        try requirePreviewing(in: request.accountId)
         let request = try await prepared(request)
-        try requireTrading(in: request.accountId)
+        try requirePreviewing(in: request.accountId)
         do {
             let result = try await client.previewOrder(
                 contract: try IBOrderMapper.wireContract(for: request),
@@ -735,6 +745,12 @@ extension IBBroker {
                 if case BrokerError.notConnected = error {
                     // Nothing of it left Keel.
                     registry.forget("order-\(ids[0])")
+                    throw error
+                }
+                if case BrokerError.readOnlyAPI(code: 0, let message) = error {
+                    // Kept back in Keel: there never was such an order.
+                    registry.forget("order-\(ids[0])")
+                    if !cancelled.isEmpty { throw BrokerError.closeRefused(code: nil, reason: message, cancelled: cancelled) }
                     throw error
                 }
                 let reason = (error as? BrokerError).map(Self.words) ?? String(describing: error)
@@ -881,7 +897,7 @@ extension IBBroker {
             try await client.send(.cancelOrder(IBCancelOrderRequest(orderId: orderId)))
         } catch {
             cancelsAsked.remove(entry.id)
-            throw Self.brokerError(error)
+            throw told(error)
         }
         // The refusal can be here already.
         guard cancelsAsked.contains(entry.id) else { return }
@@ -906,7 +922,7 @@ extension IBBroker {
             try await client.send(.reqGlobalCancel(IBGlobalCancelRequest()))
         } catch {
             cancelsAsked.subtract(asked)
-            throw Self.brokerError(error)
+            throw told(error)
         }
         for order in registry.open where !OrderWaitingReason.hasChildHold(order.whyHeld) && cancelsAsked.contains(order.id) {
             publish(registry.markCancelRequested(order.id, book: book))

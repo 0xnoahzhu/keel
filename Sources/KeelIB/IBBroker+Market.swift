@@ -36,6 +36,8 @@ extension IBBroker {
         var dividend: DividendInfo?
         var direction = 0
         var hasAskedForDelayed = false
+        /// A price has come since the line was refused last.
+        var hasPriceSinceRefusal = false
         var published: Quote?
 
         var isWanted: Bool { readers.values.contains { $0 > 0 } }
@@ -357,12 +359,16 @@ extension IBBroker {
             if error.category == .unknownContract, target.wireContract.exchange == Self.earlyVenue {
                 earlyQuoteRefused(target, ids: quoteIds(of: target))
             } else if error.shouldFallbackToDelayedMarketData {
-                askForDelayed(target)
+                if hasAskedForDelayed(target) { for id in quoteIds(of: target) { standStill(id) } } else { askForDelayed(target) }
+                tellWhenNoneCome(target, error)
             } else {
                 if !error.isNonFailingNotice { for id in quoteIds(of: target) { standStill(id) } }
                 tellLineError(error)
             }
             return
+        }
+        if case .tickPrice(let tick) = event, tick.rawPrice ?? 0 > 0 {
+            for id in quoteIds(of: target) { quoteLines[id]?.hasPriceSinceRefusal = true }
         }
         if case .tickPrice(let tick) = event, tick.tickKind?.isTradable == true {
             for id in quoteIds(of: target) { quoteLines[id]?.isCurrent = true }
@@ -445,7 +451,7 @@ extension IBBroker {
         )
     }
 
-    /// Without a subscription IB gives delayed data when it is asked for it (`354`, `10168`). The type counts for every request after
+    /// Without a subscription IB gives delayed data when it is asked for it (`354`, `10168`, `10089`). The type counts for every request after
     /// it, and live data stays live.
     private func askForDelayed(_ target: IBSubscriptionTarget) {
         let ids = quoteIds(of: target)
@@ -458,6 +464,28 @@ extension IBBroker {
             if isFirst { try? await client.setMarketDataType(.delayed) }
             try? await client.renewMarketData(target: target)
         }
+    }
+
+    private func hasAskedForDelayed(_ target: IBSubscriptionTarget) -> Bool {
+        quoteIds(of: target).allSatisfy { quoteLines[$0]?.hasAskedForDelayed == true }
+    }
+
+    /// Delayed prices were asked for. When none come, whether IBKR refuses them too or says nothing more, the person is told why, once.
+    private func tellWhenNoneCome(_ target: IBSubscriptionTarget, _ error: IBClassifiedError) {
+        for id in quoteIds(of: target) { quoteLines[id]?.hasPriceSinceRefusal = false }
+        guard awaitedDelayed.insert(target).inserted else { return }
+        let clock = self.clock
+        let seconds = configuration.delayedPriceSeconds
+        Task { [weak self] in
+            guard (try? await clock.sleep(seconds: seconds)) != nil else { return }
+            await self?.tellWhenStillWithoutPrices(target, error)
+        }
+    }
+
+    private func tellWhenStillWithoutPrices(_ target: IBSubscriptionTarget, _ error: IBClassifiedError) {
+        awaitedDelayed.remove(target)
+        guard connection.isConnected, quoteIds(of: target).contains(where: { quoteLines[$0]?.hasPriceSinceRefusal == false }) else { return }
+        tellLineError(error)
     }
 
     private func tellLineError(_ error: IBClassifiedError) {

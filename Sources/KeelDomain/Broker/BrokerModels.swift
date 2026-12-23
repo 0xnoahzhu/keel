@@ -42,11 +42,16 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
     case anotherAccount(AccountNumber)
     /// No IB Gateway that Keel can reach is signed in to this account.
     case accountNotReachable(AccountNumber)
+    /// There is no connection, and this is why (`H01`).
+    case gatewayProblem(GatewayProblem)
 
     public static let defaultNotConnectedMessage =
         "Not connected to IB Gateway. Orders cannot be sent until the connection is back."
     public static let defaultReadOnlyMessage =
         "View only: the Read-Only API is on in IB Gateway. Orders cannot be sent, changed or cancelled."
+    /// Keel's own switch is on, or this copy was opened for reading only.
+    public static let viewOnlyMessage =
+        "Keel is set to view only. Orders cannot be sent, changed or cancelled."
     public static let defaultForeignClientOrderMessage =
         "Placed in another app. Keel can only cancel it with Cancel all."
 
@@ -105,6 +110,19 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
             return "Not sent: this is for \(account.mode.rawValue) \(account.masked), and another account is connected."
         case .accountNotReachable(let account):
             return "No IB Gateway is signed in to \(account.mode.rawValue) \(account.masked)."
+        case .gatewayProblem(let problem):
+            switch problem {
+            case .refused: return "IB Gateway refused the connection."
+            case .noAnswer: return "IB Gateway did not answer in time."
+            case .unknownName: return "No computer of this name was found."
+            case .localNetwork: return "There is no way to IB Gateway, or macOS does not let Keel use the local network."
+            case .endedAtOnce: return "IB Gateway ended the connection at once."
+            case .namedNoAccount: return "IB Gateway named no account."
+            case .clientNumberInUse: return "Another program is connected to IB Gateway under the same client number."
+            case .notPaper: return "This IB Gateway is not signed in to a paper account only. Keel has closed the connection."
+            case .tooOld: return "This IB Gateway is too old for Keel."
+            case .notInDollars: return "This account is not kept in US dollars. Keel works with accounts in US dollars only."
+            }
         }
     }
 }
@@ -397,6 +415,12 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
     public let budget: BrokerDataBudget
     /// Messages of the Gateway that Keel does not know or could not read, and left out.
     public let unreadMessages: Int
+    /// Why Keel sends no orders: empty when it may.
+    public let readOnlyReasons: Set<ReadOnlyReason>
+    /// Why there is no connection. `nil` as long as there is one, or nobody has tried.
+    public let problem: GatewayProblem?
+    /// `false` when IB Gateway refused to show orders: a list without orders does not mean that there are none.
+    public let showsOrders: Bool
 
     public init(
         host: String = "127.0.0.1",
@@ -417,7 +441,10 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
         delayedSymbols: [String] = ["F", "PFE"],
         farms: [BrokerDataFarmStatus] = [],
         budget: BrokerDataBudget = BrokerDataBudget(),
-        unreadMessages: Int = 0
+        unreadMessages: Int = 0,
+        readOnlyReasons: Set<ReadOnlyReason> = [],
+        problem: GatewayProblem? = nil,
+        showsOrders: Bool = true
     ) {
         _ = accountMode
         self.host = host
@@ -462,6 +489,9 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
         self.farms = farms
         self.budget = budget
         self.unreadMessages = max(0, unreadMessages)
+        self.readOnlyReasons = readOnlyReasons
+        self.problem = problem
+        self.showsOrders = showsOrders
     }
 
     public init(from decoder: any Decoder) throws {
@@ -485,7 +515,10 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
             delayedSymbols: try container.decodeIfPresent([String].self, forKey: .delayedSymbols) ?? [],
             farms: try container.decodeIfPresent([BrokerDataFarmStatus].self, forKey: .farms) ?? [],
             budget: try container.decodeIfPresent(BrokerDataBudget.self, forKey: .budget) ?? BrokerDataBudget(),
-            unreadMessages: try container.decodeIfPresent(Int.self, forKey: .unreadMessages) ?? 0
+            unreadMessages: try container.decodeIfPresent(Int.self, forKey: .unreadMessages) ?? 0,
+            readOnlyReasons: try container.decodeIfPresent(Set<ReadOnlyReason>.self, forKey: .readOnlyReasons) ?? [],
+            problem: try container.decodeIfPresent(GatewayProblem.self, forKey: .problem),
+            showsOrders: try container.decodeIfPresent(Bool.self, forKey: .showsOrders) ?? true
         )
     }
 }

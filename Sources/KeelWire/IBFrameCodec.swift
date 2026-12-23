@@ -533,7 +533,9 @@ public struct IBFrameTraffic: Sendable, Equatable {
 /// Reassembles fragmented transport reads and splits coalesced multi-frame reads cleanly, throwing
 /// `IBWireError.unexpectedEOF` if the underlying stream closes mid-header or mid-frame.
 public actor IBFrameConnection {
-    public let transport: any IBTransport
+    let transport: any IBTransport
+    /// What may leave (`H01`). Shut in every new connection.
+    public nonisolated let lock: IBSendLock
     /// What went through since the connection was made (`A53`): the log proves with it that no message is missing.
     public private(set) var traffic = IBFrameTraffic()
     private var decoder: IBFrameStreamDecoder
@@ -541,9 +543,11 @@ public actor IBFrameConnection {
 
     public init(
         transport: any IBTransport,
-        mode: IBFrameStreamDecoder.Mode = .lengthPrefixed
+        mode: IBFrameStreamDecoder.Mode = .lengthPrefixed,
+        readOnly: IBReadOnlySwitch = IBReadOnlySwitch()
     ) {
         self.transport = transport
+        self.lock = IBSendLock(readOnly: readOnly)
         self.decoder = IBFrameStreamDecoder(mode: mode)
     }
 
@@ -563,7 +567,8 @@ public actor IBFrameConnection {
         noteSent(packet.count)
     }
 
-    public func sendServerHandshakeBanner(
+    /// The other side of the wire: for tests.
+    package func sendServerHandshakeBanner(
         serverVersion: IBServerVersion,
         connectionTime: String
     ) async throws {
@@ -575,13 +580,15 @@ public actor IBFrameConnection {
         noteSent(packet.count)
     }
 
-    public func sendFrame(payload: Data) async throws {
+    /// Past the lock: nobody outside of `KeelWire` can call this.
+    func sendFrame(payload: Data) async throws {
         let frame = try IBFrameCodec.encodeFrame(payload: payload)
         try await transport.send(frame)
         noteSent(frame.count)
     }
 
-    public func sendMessage(
+    /// Past the lock: nobody outside of `KeelWire` can call this.
+    func sendMessage(
         messageId: Int,
         encoding: IBWirePayloadEncoding,
         body: Data,

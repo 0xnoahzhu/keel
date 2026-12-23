@@ -920,10 +920,15 @@ extension KeelStore {
             }
         }
         let current = snap.sortState(forListId: listId)
-        let next = current.next(toggling: effectiveField)
-        await act.attempt("set sort") { try await watchlistStore.setSort(next, forListId: listId) }
+        await sortWatchlist(current.next(toggling: effectiveField), forListId: listId)
+    }
+
+    /// Sorts a list and keeps it so.
+    public func sortWatchlist(_ sort: WatchlistSortState, forListId listId: String) async {
+        let act = LoggedAct(log, "sort-watchlist", ["listId": listId, "field": String(describing: sort.field), "ascending": sort.ascending]); defer { act.end() }
+        await act.attempt("set sort") { try await watchlistStore.setSort(sort, forListId: listId) }
         watchlistUIState.heldSymbolOrderByListId.removeValue(forKey: listId)
-        if next.field == .myOrder, watchlistUIState.sortedDragRefusal?.listId == listId {
+        if sort.field == .myOrder, watchlistUIState.sortedDragRefusal?.listId == listId {
             watchlistUIState.sortedDragRefusal = nil
         }
         await refreshT16UndoAndWatchlists()

@@ -346,6 +346,16 @@ final class IBLogbook {
         if let question { drop(question, why: "it could not be written: \(error)", now: now) }
     }
 
+    /// The lock kept it back (`H01`): it never left, so nothing stands under `out`.
+    func keptBack(_ request: IBRequest, question: IBQuestion.ID?, switches: IBReadOnlySwitch, now: Date) {
+        guard !isSilent else { return }
+        log.write(.order, "kept-back", [
+            "connection": connection, "message": LogFields.naming(request).name, "question": question, "why": "Keel may only read",
+            "keel": switches.isOwnOn, "forced": switches.isForced
+        ])
+        drop(question, why: "Keel may only read", now: now)
+    }
+
     // MARK: - Questions
 
     func ask(_ request: IBRequest, by place: String, now: Date) -> IBQuestion.ID? {

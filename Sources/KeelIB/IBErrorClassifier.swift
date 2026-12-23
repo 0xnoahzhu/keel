@@ -57,11 +57,11 @@ public enum IBErrorCategory: Sendable, Hashable {
     case requestValidationError
 
     // Market Data Permissions & Competing Session
-    /// Error `354` or `10168`: market data is not subscribed (and delayed data is not enabled on `10168`; triggers index delayed fallback in `T20`).
+    /// Error `354`, `10168` or `10089`: market data is not subscribed (and delayed data is not enabled on `10168`; triggers index delayed fallback in `T20`).
     case marketDataNotSubscribed(delayedEnabled: Bool)
     /// Notice `10167`: displaying delayed market data.
     case displayingDelayedMarketData
-    /// Notice `10089`, `10090`, `10091`: partial/additional subscription required, delayed data available.
+    /// Notice `10090`, `10091`: partial/additional subscription required, delayed data available.
     case marketDataSubscriptionNotice
     /// Error `10186`: market data not subscribed and delayed data unavailable.
     case delayedMarketDataUnavailable
@@ -173,9 +173,9 @@ public struct IBClassifiedError: Error, Sendable, Equatable, Hashable {
         severity == .note || severity == .warning
     }
 
-    /// True when this error triggers delayed market-data fallback for index or equity quotes (`354` or `10168`, `ANSWERS.md` & `GATEWAY-FACTS.md`).
+    /// True when this error triggers delayed market-data fallback for index or equity quotes (`354`, `10168` or `10089`, `ANSWERS.md` & `GATEWAY-FACTS.md`).
     public var shouldFallbackToDelayedMarketData: Bool {
-        code == 354 || code == 10_168
+        code == 354 || code == 10_168 || code == 10_089
     }
 
     /// Converts this classified wire error into a domain `BrokerError` where applicable.
@@ -400,7 +400,11 @@ public enum IBErrorClassifier: Sendable {
         case 2_161:
             return (.orderPriceCappedNotice, .warning)
 
-        case 10_089, 10_090, 10_091:
+        case 10_089:
+            // The prices need a subscription of their own for programs: nothing comes over the line, as with `10168`.
+            return (.marketDataNotSubscribed(delayedEnabled: false), .requestError)
+
+        case 10_090, 10_091:
             return (.marketDataSubscriptionNotice, .warning)
 
         case 161, 10_147, 10_148:

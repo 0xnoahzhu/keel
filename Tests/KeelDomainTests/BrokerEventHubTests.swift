@@ -602,3 +602,44 @@ struct BrokerEventHubTests {
         #expect(nyseBook.limitation == .nyseTopOfBookOnly)
     }
 }
+
+@Suite("What a real Gateway adds to its details")
+struct GatewayControlTests {
+    @Test("An older text without the new fields is read with their defaults")
+    func readsAnOlderText() throws {
+        let old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(GatewayInfoSnapshot(isReadOnlyAPI: true))) as? [String: Any]
+        var fields = try #require(old)
+        for name in ["readOnlyReasons", "problem", "showsOrders"] { fields[name] = nil }
+        let read = try JSONDecoder().decode(GatewayInfoSnapshot.self, from: JSONSerialization.data(withJSONObject: fields))
+        #expect(read.readOnlyReasons.isEmpty && read.problem == nil && read.showsOrders && read.isReadOnlyAPI)
+    }
+
+    @Test("The new fields come back from a text, and a new budget leaves them as they are")
+    func newFieldsStay() throws {
+        let info = GatewayInfoSnapshot(
+            accountId: nil, unreadMessages: 3, readOnlyReasons: [.keel, .gateway], problem: .notPaper, showsOrders: false
+        )
+        #expect(try JSONDecoder().decode(GatewayInfoSnapshot.self, from: JSONEncoder().encode(info)) == info)
+        var snapshot = BrokerStateSnapshot()
+        snapshot.apply(.gatewayInfoUpdated(info))
+        snapshot.apply(.dataBudgetUpdated(BrokerDataBudget(marketDataLinesUsed: 9)))
+        let after = try #require(snapshot.gatewayInfo)
+        #expect(after.budget.marketDataLinesUsed == 9 && after.unreadMessages == 3 && !after.showsOrders)
+        #expect(after.readOnlyReasons == [.keel, .gateway] && after.problem == .notPaper)
+    }
+
+    @Test("A place never comes into a text")
+    func aPlaceIsSilent() {
+        let place = GatewayPlace(host: "192.0.2.7", port: 9, clientId: 41)
+        var dumped = ""
+        dump(place, to: &dumped)
+        for text in ["\(place)", String(reflecting: place), dumped, "\([place])", "\(Optional(place) as Any)"] {
+            #expect(!text.contains("192.0.2.7"))
+        }
+    }
+
+    @Test("Six problems are worth another attempt, four are not")
+    func finalProblems() {
+        #expect(GatewayProblem.allCases.filter(\.isFinal) == [.clientNumberInUse, .notPaper, .tooOld, .notInDollars])
+    }
+}

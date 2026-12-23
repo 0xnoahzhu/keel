@@ -540,9 +540,8 @@ struct MockGatewaySessionTests {
         #expect(config.api?.settings?.exposeTradingScheduleToApi == true)
         #expect(config.api?.settings?.masterClientId == nil)
 
+        // Keel has not heard of the switch yet, so its own lock (`H01`) is open and the Gateway is the one that refuses.
         await rig.gateway.setReadOnly(true)
-        #expect(try await rig.client.fetchConfig().api?.settings?.readOnlyApi == true)
-        #expect(await rig.client.state.session?.isReadOnlyAPI == true)
         let heard = try await rig.heard {
             try await rig.client.send(.placeOrder(IBPlaceOrderRequest(
                 orderId: 5_000, contract: Self.apple, order: IBWireOrder(totalQuantity: 1, lmtPrice: 200)
@@ -555,6 +554,12 @@ struct MockGatewaySessionTests {
         #expect(heard.errors.map(\.id) == [5_000, 4_102, -1])
         #expect(heard.errors.first?.errorMsg == "Error validating request.-'bW' : cause - API interface is currently in Read-Only mode.")
         #expect(await rig.gateway.book.working.count == 4)
+
+        #expect(try await rig.client.fetchConfig().api?.settings?.readOnlyApi == true)
+        #expect(await rig.client.state.session?.isReadOnlyAPI == true)
+        let count = await rig.gateway.requests.count
+        await #expect(throws: IBClientError.readOnly) { try await rig.client.send(.cancelOrder(IBCancelOrderRequest(orderId: 4_102))) }
+        #expect(await rig.gateway.requests.count == count)
         await rig.end()
     }
 

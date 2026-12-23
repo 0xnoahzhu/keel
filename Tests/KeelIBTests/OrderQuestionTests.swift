@@ -14,9 +14,10 @@ struct OrderQuestionTests {
     private static let paper = AccountNumber(written: "DU0000000")
 
     /// Another run of Keel at the same Gateway.
-    private static func nextRun(_ rig: BrokerRig) async throws -> IBBroker {
+    private static func nextRun(_ rig: BrokerRig, isReadOnly: Bool = false) async throws -> IBBroker {
         await rig.broker.disconnect()
         var session = MockGatewayRig.wideOpen()
+        session.isReadOnly = isReadOnly
         session.heartbeatIntervalSeconds = 1_000_000
         session.handshakeTimeoutSeconds = 1_000_000
         var configuration = IBBrokerConfiguration(host: "gateway.test", port: 9)
@@ -49,6 +50,36 @@ struct OrderQuestionTests {
         }
         #expect(await rig.gateway.requests(named: "PlaceOrderRequest").count == sent)
         await broker.disconnect()
+        await rig.end()
+    }
+
+    @Test("A run that may only read finds the order as well: the questions leave, and nothing that changes anything (H01)")
+    func whileKeelMayOnlyRead() async throws {
+        let rig = try await BrokerRig.connected { $0.autoReconnect = false }
+        await rig.gateway.interruptNext("PlaceOrderRequest", .hangUpUnheard)
+        let error = await #expect(throws: BrokerError.self) { _ = try await rig.broker.placeOrder(Self.request) }
+        guard case .answerUnknown(let id, false)? = error else { Issue.record("\(String(describing: error))"); return }
+        let before = await NothingLeavesTests.harmful(rig.gateway)
+        let broker = try await Self.nextRun(rig, isReadOnly: true)
+        #expect(await broker.gatewayInfo().readOnlyReasons == [.keel])
+        let found = try await broker.findOrders([Self.question(id, .order(Self.request), rig)], in: Self.paper)
+        guard case .arrived? = found.first else { Issue.record("\(found)"); return }
+        #expect(await NothingLeavesTests.harmful(rig.gateway) == before)
+        await broker.disconnect()
+        await rig.end()
+    }
+
+    @Test("A Gateway that hides its orders knows no answer, and is not asked again and again (H01)")
+    func hiddenOrders() async throws {
+        let rig = await BrokerRig()
+        await rig.gateway.setReadOnly(true)
+        try await rig.broker.connect()
+        let question = Self.question("order-1", .order(Self.request), rig)
+        await #expect(throws: BrokerError.notConnected) { _ = try await rig.broker.findOrders([question], in: Self.paper) }
+        #expect(await !rig.broker.gatewayInfo().showsOrders)
+        let asked = await rig.gateway.requests.count
+        await #expect(throws: BrokerError.notConnected) { _ = try await rig.broker.findOrders([question], in: Self.paper) }
+        #expect(await rig.gateway.requests.count == asked)
         await rig.end()
     }
 

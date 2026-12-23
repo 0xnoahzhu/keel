@@ -271,7 +271,8 @@ struct IBClientSessionTests {
 
         await clientA.disconnect()
 
-        // Case B: `ManagedAccounts` is omitted after `NextValidId` -> `connect()` waits 2.0 s, sends `REQ_MANAGED_ACCTS`, and falls back.
+        // Case B: `ManagedAccounts` is omitted after `NextValidId` -> `connect()` waits 2.0 s, sends `REQ_MANAGED_ACCTS`, and
+        // waits for the list: without one there is no session (`H01`).
         let clockB = TestClock()
         let pairB = MockTransportPair()
         let clientB = IBClient(
@@ -297,15 +298,10 @@ struct IBClientSessionTests {
 
         // Reaching 2.0 s triggers the fallback and emits `REQ_MANAGED_ACCTS`.
         clockB.advance(seconds: 0.5)
-        let snapB = try await connectTaskB.value
-        #expect(snapB.usedManagedAccountsFallback == true)
-        #expect(snapB.managedAccounts.isEmpty)
-        #expect(snapB.nextValidOrderId == 90)
-
         let fallbackReq = try await peerB.nextRequest()
         #expect(fallbackReq == .reqManagedAccts)
+        #expect((await clientB.state) == .connecting)
 
-        // Late `ManagedAccounts` reply updates the live session snapshot cleanly.
         try await peerB.send(.managedAccounts(IBManagedAccountsEvent(accountsList: "DU0000000")))
         _ = await recorderB.waitForEvent { event in
             if case .managedAccountsUpdated(let accts) = event {
@@ -313,7 +309,10 @@ struct IBClientSessionTests {
             }
             return false
         }
-        #expect((await clientB.state.session?.managedAccounts) == ["DU0000000"])
+        let snapB = try await connectTaskB.value
+        #expect(snapB.usedManagedAccountsFallback == true)
+        #expect(snapB.managedAccounts == ["DU0000000"])
+        #expect(snapB.nextValidOrderId == 90)
 
         await clientB.disconnect()
     }

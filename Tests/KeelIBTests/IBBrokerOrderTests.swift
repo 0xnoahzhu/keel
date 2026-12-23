@@ -79,8 +79,10 @@ struct IBBrokerOrderTests {
         let sent = await rig.gateway.requests(named: "PlaceOrderRequest").suffix(3).compactMap { $0.group("order") }
         #expect(sent.map { $0.flag("transmit") } == [false, false, true])
         #expect(sent.dropFirst().allSatisfy { $0.integer("parentId") == entry.orderId && $0.text("action") == "SELL" })
+        // The entry counts as placed when IB has answered for it; what IB says about its two parts comes a moment later.
+        try await rig.until("IB told of both parts") { await rig.broker.openOrders().count { $0.parentId == entry.orderId && $0.ocaGroup != nil } == 2 }
         let children = await rig.broker.openOrders().filter { $0.parentId == entry.orderId }
-        #expect(Set(children.map(\.orderType)) == ["STP", "LMT"] && children.allSatisfy { $0.tif == .gtc && $0.ocaGroup != nil })
+        #expect(Set(children.map(\.orderType)) == ["STP", "LMT"] && children.allSatisfy { $0.tif == .gtc })
         let stop = try #require(children.first { $0.orderType == "STP" })
         let target = try #require(children.first { $0.orderType == "LMT" })
         await #expect(throws: BrokerError.self, "Held for its entry.") { try await rig.broker.cancelOrder(id: stop.id) }
@@ -187,8 +189,13 @@ struct IBBrokerOrderTests {
         #expect(await rig.broker.gatewayInfo().isReadOnlyAPI)
         #expect(await rig.broker.positions().count == 8)
         await #expect(throws: BrokerError.readOnlyAPI()) { _ = try await rig.broker.placeOrder(Self.limit(.buy, 1, 200)) }
-        await #expect(throws: BrokerError.readOnlyAPI()) { _ = try await rig.broker.previewOrder(Self.limit(.buy, 1, 200)) }
+        // A preview places nothing: it goes out, and the Gateway refuses it in its own words.
+        await #expect(throws: BrokerError.readOnlyAPI(message: "Error validating request.-'bW' : cause - API interface is currently in Read-Only mode.")) {
+            _ = try await rig.broker.previewOrder(Self.limit(.buy, 1, 200))
+        }
         await #expect(throws: BrokerError.readOnlyAPI()) { try await rig.broker.cancelAllOrders() }
+        #expect(await !rig.broker.gatewayInfo().showsOrders)
+        #expect(await rig.broker.gatewayInfo().readOnlyReasons == [.gateway])
         await rig.end()
     }
 

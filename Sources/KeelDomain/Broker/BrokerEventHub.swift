@@ -95,7 +95,11 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
                     usOptionsPermissionLabel: gw.usOptionsPermissionLabel,
                     delayedSymbols: gw.delayedSymbols,
                     farms: gw.farms,
-                    budget: nextBudget
+                    budget: nextBudget,
+                    unreadMessages: gw.unreadMessages,
+                    readOnlyReasons: gw.readOnlyReasons,
+                    problem: gw.problem,
+                    showsOrders: gw.showsOrders
                 )
             }
 

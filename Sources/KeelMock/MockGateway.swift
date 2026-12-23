@@ -238,6 +238,8 @@ public actor MockGateway {
     var hasCompetitor = false
     var scripted: [(name: String, code: Int, text: String)] = []
     var takenClientIds: Set<Int> = []
+    /// The list of accounts as a test wrote it, with its commas.
+    var rawAccountsList: String?
     var bonds: [Int: WireMessage] = [:]
     private var interruptions: [(name: String, kind: Interruption)] = []
     /// What a new connection meets: `nil` when the Gateway answers.
@@ -620,7 +622,7 @@ public actor MockGateway {
     }
 
     /// The numbers as `managedAccounts` gives them.
-    var accountsList: String { ([market.accountId] + market.cashAccounts.map(\.number)).joined(separator: ",") }
+    var accountsList: String { rawAccountsList ?? ([market.accountId] + market.cashAccounts.map(\.number)).joined(separator: ",") }
 
     /// The user changed the port in the Gateway: 1300, then every connection closes. `port` is only text in the message.
     public func changePort(to port: Int) {
@@ -711,6 +713,13 @@ public actor MockGateway {
     public func setEarlyHistory(isAnswering: Bool) { answersEarlyHistory = isAnswering }
     /// History without the candles that begin in this time, as IB sends it now and then.
     public func loseCandles(_ time: DateInterval?) { lostCandles = time }
+    /// What `managedAccounts` names from now on, letter by letter; `nil` for the accounts of the scenario.
+    public func setAccountsList(_ raw: String?) { rawAccountsList = raw }
+    /// The Gateway names other accounts while its clients are connected.
+    public func nameAccounts(_ raw: String) {
+        rawAccountsList = raw
+        say(WireMessage("ManagedAccounts", ["accountsList": raw]))
+    }
     /// Client numbers other programs use at this Gateway: connecting with one gives 326.
     public func setTakenClientIds(_ ids: Set<Int>) { takenClientIds = ids }
 }

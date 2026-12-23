@@ -40,7 +40,7 @@ struct IBBrokerAccountTests {
 
     @Test("Somebody signs in to another account in the Gateway: the broker names it, and nothing it tells from then on is of the first one")
     func signedInToAnother() async throws {
-        let rig = try await BrokerRig.connected()
+        let rig = try await BrokerRig.connected(configureClient: { $0.admitsLiveAccounts = true })
         #expect(await rig.broker.positions(of: .sample).count == 8)
         #expect(await !rig.broker.openOrders(of: .sample).isEmpty)
         let start = await rig.log.count
@@ -67,7 +67,7 @@ struct IBBrokerAccountTests {
 
     @Test("The answer about an order was lost, and the Gateway comes back with another account: nobody says that the order never arrived")
     func lostAnswer() async throws {
-        let rig = try await BrokerRig.connected()
+        let rig = try await BrokerRig.connected(configureClient: { $0.admitsLiveAccounts = true })
         let start = await rig.log.count
         await rig.gateway.interruptNext("PlaceOrderRequest", .hangUp)
         let sending = Task { try await rig.broker.placeOrder(Self.order) }

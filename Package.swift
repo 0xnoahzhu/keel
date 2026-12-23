@@ -87,7 +87,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "KeelApp",
-            dependencies: ["KeelDomain", "KeelStorage", "KeelSimulate", "KeelCore", "KeelUI"],
+            dependencies: ["KeelDomain", "KeelStorage", "KeelSimulate", "KeelCore", "KeelUI", "KeelGateway"],
             exclude: [
                 "Resources/Info.plist"
             ],
@@ -179,6 +179,24 @@ let package = Package(
         .testTarget(
             name: "KeelIBTests",
             dependencies: ["KeelDomain", "KeelStorage", "KeelCore", "KeelWire", "KeelIB", "KeelMock", "KeelSimulate", "KeelTestSupport"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        // H01 — the way to a real IB Gateway
+        .target(
+            name: "KeelGateway",
+            dependencies: ["KeelDomain", "KeelWire", "KeelIB"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .testTarget(
+            name: "KeelGatewayTests",
+            dependencies: [
+                "KeelDomain", "KeelStorage", "KeelSimulate", "KeelCore", "KeelUI", "KeelApp", "KeelWire", "KeelIB", "KeelMock", "KeelGateway",
+                "KeelTestSupport"
+            ],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

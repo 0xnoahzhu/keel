@@ -22,7 +22,8 @@ struct BrokerRig {
         _ scenario: WireScenario = WireScenarioBuilder.paperDay(), serverVersion: Int = 228, limits: MockGateway.Limits = .none,
         budget: IBMarketDataBudgetConfiguration = IBMarketDataBudgetConfiguration(),
         configure: (inout IBBrokerConfiguration) -> Void = { _ in }, configureClient: (inout IBClientConfiguration) -> Void = { _ in },
-        keelLog: KeelLog = .silent, lastMinutes: (any LastMinutesKeeper)? = nil
+        keelLog: KeelLog = .silent, lastMinutes: (any LastMinutesKeeper)? = nil,
+        wrap: @escaping @Sendable (any IBTransport) -> any IBTransport = { $0 }
     ) async {
         let clock = TestClock(now: scenario.moment)
         let gateway = MockGateway(scenario, serverVersion: serverVersion, clock: clock, timing: .immediate, limits: limits)
@@ -33,7 +34,9 @@ struct BrokerRig {
         session.previewMarginWaitTimeoutSeconds = 1_000_000
         session.budget = budget
         configureClient(&session)
-        let client = IBClient(transportFactory: gateway.transportFactory, configuration: session, clock: clock, log: keelLog, lastMinutes: lastMinutes)
+        let client = IBClient(
+            transportFactory: { wrap(try await gateway.openTransport()) }, configuration: session, clock: clock, log: keelLog, lastMinutes: lastMinutes
+        )
         var configuration = IBBrokerConfiguration(host: "gateway.test", port: 9)
         configuration.answerSeconds = 1_000_000
         configuration.loadSeconds = 1_000_000

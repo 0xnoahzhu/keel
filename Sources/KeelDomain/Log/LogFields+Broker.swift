@@ -105,7 +105,9 @@ extension KeelLog {
             if let account = info.accountId { learn(.account(account.text)) }
             writeWhenChanged(.broker, "gateway", of: "gateway", [
                 "account": info.accountId, "mode": info.accountMode, "serverVersion": info.serverVersion, "client": info.clientId,
-                "readOnly": info.isReadOnlyAPI, "farms": info.farms.map { "\($0.name) \($0.connectivity.rawValue)" }
+                "readOnly": info.isReadOnlyAPI, "farms": info.farms.map { "\($0.name) \($0.connectivity.rawValue)" },
+                "sendsNothing": info.readOnlyReasons.isEmpty ? nil : info.readOnlyReasons.map { String(describing: $0) }.sorted(),
+                "problem": info.problem.map { String(describing: $0) }, "hidesOrders": info.showsOrders ? nil : true
             ])
         case .accountUpdated(let account): count(.broker, "account", of: "account", LogFields(account: account))
         case .accountPnLUpdated(_, let pnl):

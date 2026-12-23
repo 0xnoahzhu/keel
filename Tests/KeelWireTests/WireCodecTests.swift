@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import KeelDomain
-import KeelWire
+@testable import KeelWire
 import KeelMock
 
 @Suite("KeelWire T09 — Transport, v100+ Framing, Classic & Protobuf Wire Codecs")

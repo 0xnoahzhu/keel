@@ -2723,8 +2723,11 @@ public final class KeelStore {
         do {
             return try await work()
         } catch {
-            // An order of the account that has left the screen does not reach the broker.
-            let isStopped = if case .anotherAccount? = error as? BrokerError { true } else { false }
+            // An order of the account that has left the screen does not reach the broker, and what the lock keeps back never leaves (`H01`).
+            let isStopped = switch error as? BrokerError {
+            case .anotherAccount, .readOnlyAPI(code: 0, _): true
+            default: false
+            }
             orderThreads.refused(what, number: number, by: isStopped ? "Keel" : "the broker", ["error": LogFields(error: error)])
             throw error
         }
@@ -3289,7 +3292,10 @@ public final class KeelStore {
                     delayedSymbols: info.delayedSymbols,
                     farms: info.farms,
                     budget: previous.budget,
-                    unreadMessages: info.unreadMessages
+                    unreadMessages: info.unreadMessages,
+                    readOnlyReasons: info.readOnlyReasons,
+                    problem: info.problem,
+                    showsOrders: info.showsOrders
                 )
                 onlyBudgetChanged = (normalizedInfo == previous)
             } else {

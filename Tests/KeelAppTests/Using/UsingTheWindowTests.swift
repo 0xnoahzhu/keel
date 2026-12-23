@@ -307,12 +307,75 @@ struct UsingTheWindowTests {
         }
     }
 
+    @Test("S7: what the disk answered before a head was pressed does not take the sorting back, not for a moment")
+    func olderAnswerKeepsTheSorting() async throws {
+        try await AppUser.opensKeel { user in
+            let pane = user.controller.sidebarViewController.listPaneView
+            @MainActor func sortings(after press: () -> Void) async -> Set<ListPaneView.ListSortState?> {
+                press()
+                var seen: Set<ListPaneView.ListSortState?> = []
+                for _ in 0..<300 {
+                    seen.insert(user.listSort)
+                    await Task.yield()
+                }
+                return seen
+            }
+            for column in [ListPaneView.SortColumn.last, .changePercent, .symbol] {
+                let older = Task { await pane.refreshAsyncState() }
+                await Task.yield()
+                #expect(await sortings { pane.cycleSort(on: column) }.map { $0?.column } == [column])
+                await older.value
+            }
+            // Two heads, one soon after the other: the answer after the first press comes when the second one is written already.
+            for pause in 0..<24 {
+                pane.cycleSort(on: .last)
+                for _ in 0..<pause { await Task.yield() }
+                #expect(await sortings { pane.cycleSort(on: .changePercent) } == [.init(column: .changePercent, order: .descending)], "\(pause)")
+            }
+        }
+    }
+
     @Test("S25: however short the press is, the head that was pressed sorts")
     func shortPressSortsByThisHead() async throws {
         try await AppUser.opensKeel { user in
             for (column, x) in [(ListPaneView.SortColumn.last, CGFloat(120)), (.change, 172), (.changePercent, 224), (.last, 120)] {
                 user.tapsWithoutATurn(CGPoint(x: x, y: 234))
-                #expect(await user.waits { user.listSort?.column == column }, "\(column)")
+                #expect(user.listSort?.column == column, "\(column), before the disk has answered")
+                await user.settle()
+                #expect(user.listSort?.column == column, "\(column)")
+            }
+        }
+    }
+
+    @Test("S25: Esc takes back a head that is still pressed")
+    func escTakesThePressBack() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.holdMouse(on: .named("Last", in: ListPaneView.self))
+            #expect(await user.waits { user.store.watchlistUIState.columnMoveDrag != nil })
+            await user.press(.escape)
+            #expect(await user.waits { user.store.watchlistUIState.columnMoveDrag == nil })
+            await user.letGo()
+            #expect(user.listSort == nil)
+            try await user.click(.named("Last", in: ListPaneView.self))
+            #expect(user.listSort == .init(column: .last, order: .descending))
+        }
+    }
+
+    @Test("S25: Esc gives a column back its width and its place while the pointer still holds it")
+    func escTakesTheDragBack() async throws {
+        try await AppUser.opensKeel { user in
+            let last = Spot.named("Last", in: ListPaneView.self)
+            let before = try await user.finds(last).view.frame
+            for (part, distance) in [(last.part(0.05, 0.5), CGFloat(-30)), (last.part(0.6, 0.5), 60)] {
+                try await user.holdMouse(on: part)
+                await user.dragPointer(by: CGVector(dx: distance, dy: 0), steps: 4)
+                #expect(await user.waits { user.store.watchlistUIState.columnResize != nil || user.store.watchlistUIState.columnMoveDrag?.hasExceededThreshold == true })
+                await user.press(.escape)
+                await user.letGo()
+                await user.settle()
+                #expect(user.store.watchlistUIState.columnResize == nil && user.store.watchlistUIState.columnMoveDrag == nil)
+                #expect(try await user.finds(last).view.frame == before)
+                #expect(user.listSort == nil)
             }
         }
     }

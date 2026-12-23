@@ -168,6 +168,26 @@ struct LoggedGatewayTests {
         room.end()
     }
 
+    @Test("What the lock keeps back stands in the log by its name and with the switch, and never as a message that left (H01)")
+    func keptBack() async throws {
+        let room = try Room()
+        let rig = try await BrokerRig.connected(keelLog: room.writer.log, lastMinutes: room.minutes)
+        let order = try await rig.broker.placeOrder(Self.limit(.buy, 5, 200))
+        let left = room.lines(.out, "placeOrder").count
+        #expect(left == 1)
+        rig.client.readOnly.set(true)
+        // Past the broker, which says no by itself before anything is written.
+        let number = try #require(order.id.split(separator: "-").last.flatMap { Int32($0) })
+        await #expect(throws: IBClientError.readOnly) { try await rig.client.send(.cancelOrder(IBCancelOrderRequest(orderId: number))) }
+        await #expect(throws: IBClientError.readOnly) { try await rig.client.send(.reqGlobalCancel(IBGlobalCancelRequest())) }
+        let kept = room.lines(.order, "kept-back")
+        #expect(kept.map { $0["message"]?.text } == ["cancelOrder", "reqGlobalCancel"])
+        #expect(kept.allSatisfy { $0["keel"] == .flag(true) && $0["forced"] == .flag(false) })
+        #expect(room.lines(.out, "placeOrder").count == left && room.lines(.out, "cancelOrder").isEmpty && room.lines(.out, "reqGlobalCancel").isEmpty)
+        await rig.end()
+        room.end()
+    }
+
     @Test("Three orders, a refusal and a lost connection: the messages in the log give every order the same last state")
     func ordersFromTheLog() async throws {
         let room = try Room()
@@ -204,7 +224,7 @@ struct LoggedGatewayTests {
         first.accountId = "DU7654321"
         first.cashAccounts = [("DU7659876", 10_000)]
         let paper: AccountNumber = "DU7654321", second: AccountNumber = "DU7659876", live: AccountNumber = "U7651234"
-        let rig = try await BrokerRig.connected(first, keelLog: room.writer.log, lastMinutes: room.minutes)
+        let rig = try await BrokerRig.connected(first, configureClient: { $0.admitsLiveAccounts = true }, keelLog: room.writer.log, lastMinutes: room.minutes)
         #expect(room.lines(.gateway, "account-shown").count == 1)
 
         // A second account of the same Gateway: the values of each stand apart.

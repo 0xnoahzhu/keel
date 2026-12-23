@@ -9,9 +9,16 @@ chk() { local name="$1" pat="$2"; shift 2
 chk "no SwiftUI" 'import +SwiftUI' Sources Tests
 chk "no third-party package" '\.package\(' Package.swift
 chk "no Gateway port in tests" '(^|[^0-9])(4001|4002|7496|7497)([^0-9]|$)' Tests
-chk "no real network in tests" 'NWConnection|CFStream|getaddrinfo|URLSession' Tests
+chk "no real network in tests, but for the helper that listens on this Mac" 'import +Network|NWConnection|NWListener|CFStream|getaddrinfo|URLSession' --exclude=SocketListener.swift Tests
 chk "no private strings" '/[U]sers/|@[g]mail|AI[z]a' Sources Tests Package.swift
-chk "no networking code (rule 13)" 'import +Network|NWConnection|URLSession|CFStream|getaddrinfo' Sources
+chk "networking code only in SocketTransport.swift (rule 13)" 'import +Network|NWConnection|NWListener|URLSession|CFStream|getaddrinfo|[^a-zA-Z.]socket\(' --exclude=SocketTransport.swift Sources
+# H01: the lock on what leaves. One place opens it, nobody writes past it, and no live account gets in.
+n=$(ls Sources/**/SocketTransport.swift Tests/**/SocketListener.swift 2>/dev/null | tr '\n' ' ')
+if [ "$n" != "Sources/KeelGateway/SocketTransport.swift Tests/KeelGatewayTests/SocketListener.swift " ]; then echo "FAIL one socket and one listener (rule 13): $n"; fail=1; else echo "ok   one socket and one listener (rule 13)"; fi
+chk "nothing is written to a transport past the lock (rule 1)" '[tT]ransport[a-zA-Z]*[?!]?\.send|\.sendFrame|\.sendMessage|\.sendEvent|@testable +import' --exclude=IBFrameCodec.swift --exclude=IBMessageCodec.swift Sources/KeelWire Sources/KeelIB Sources/KeelGateway
+chk "the app knows no code of IB but GatewayMarket (rule 12)" 'import +(KeelWire|KeelIB|KeelMock)' Sources/KeelCore Sources/KeelUI Sources/KeelApp
+n=$(grep -rnE 'lock[?!]?\.open\(\)' Sources | grep -v '^Sources/KeelIB/IBClient.swift:'; grep -rnE 'admitsLiveAccounts' Sources | grep -vE '^Sources/KeelIB/IBClient.swift:[0-9]+:( *package var admitsLiveAccounts = false$|.*configuration\.admitsLiveAccounts \|\|)')
+if [ -n "$n" ]; then echo "FAIL only IBClient opens the lock, and only tests let a live account in (rule 1)"; print -r -- "$n" | head -5; fail=1; else echo "ok   only IBClient opens the lock, and only tests let a live account in (rule 1)"; fi
 chk "no Keychain (rule 21)" 'import +([a-z]+ +)?Security|"Security"|SecItem[A-Z]|SecKey[A-Z]|SecKeychain|SecCertificate|SecIdentity|SecPKCS12|kSec[A-Z]|URLCredentialStorage' Sources Tests Package.swift
 chk "no storyboard or xib (rule 14)" '\.(storyboard|xib)"' Package.swift
 chk "system fonts only from KeelTypography (rule 14)" 'NSFont\.([a-zA-Z]*[sS]ystemFont|preferredFont|userFont|userFixedPitchFont)' --exclude=KeelTypography.swift Sources

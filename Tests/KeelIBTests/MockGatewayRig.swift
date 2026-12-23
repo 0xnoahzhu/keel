@@ -42,6 +42,8 @@ struct MockGatewayRig {
                 symbolSearchSpacingSeconds: 0
             )
         )
+        // The lock has tests of its own.
+        configuration.isReadOnly = false
         configuration.requestAnswerSeconds = .infinity
         configuration.previewAnswerSeconds = .infinity
         return configuration

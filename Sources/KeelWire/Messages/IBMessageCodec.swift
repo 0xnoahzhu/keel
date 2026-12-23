@@ -1521,12 +1521,14 @@ extension IBFrameStreamDecoder {
 }
 
 extension IBFrameConnection {
-    /// Encodes and sends a typed `IBRequest` frame for `serverVersion`.
+    /// Encodes and sends a typed `IBRequest` frame for `serverVersion`, when the lock lets it pass. Nothing waits between its answer and
+    /// the bytes.
     public func sendRequest(
         _ request: IBRequest,
         serverVersion: IBServerVersion = .keelMaximum,
         encodingOverride: IBWirePayloadEncoding? = nil
     ) async throws {
+        try lock.check(request)
         let frame = try IBMessageCodec.encodeRequestFrame(
             request,
             serverVersion: serverVersion,
@@ -1544,8 +1546,8 @@ extension IBFrameConnection {
         return try IBMessageCodec.decodeRequest(from: envelope, serverVersion: serverVersion)
     }
 
-    /// Encodes and sends a typed `IBEvent` frame for `serverVersion`.
-    public func sendEvent(
+    /// Encodes and sends a typed `IBEvent` frame for `serverVersion`. The other side of the wire: for tests.
+    package func sendEvent(
         _ event: IBEvent,
         serverVersion: IBServerVersion = .keelMaximum,
         encodingOverride: IBWirePayloadEncoding? = nil

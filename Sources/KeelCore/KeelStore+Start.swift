@@ -132,9 +132,13 @@ extension KeelStore {
     /// What `BrokerConnectionState` says of a Gateway without the servers of IBKR (1100).
     static let serversAway = BrokerError.gatewayError(code: 1100, message: "")
 
-    /// An account in another currency stays one.
+    /// An account in another currency stays one, and a Gateway that is not signed in to paper accounts only is left alone (`H01`).
     static func isWorthAnotherAttempt(_ error: BrokerError) -> Bool {
-        if case .accountNotInDollars = error { false } else { true }
+        switch error {
+        case .accountNotInDollars: false
+        case .gatewayProblem(let problem): !problem.isFinal
+        default: true
+        }
     }
 
     // MARK: - What Is Said

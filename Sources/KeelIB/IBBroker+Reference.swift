@@ -15,17 +15,41 @@ extension IBBroker {
             return known
         }
         var wire = IBContractMapper.wire(contract)
+        wire.conId = nil
+        // The exchange of a listing the app has typed in is a guess. IB finds a US stock by its symbol.
+        wire.primaryExch = nil
+        if contract.kind != .index { wire.exchange = "SMART" }
         if let conId = contract.conId, conId > 0 {
-            wire = IBWireContract(
+            let numbered = IBWireContract(
                 conId: Int32(clamping: conId), symbol: contract.symbol, secType: contract.kind.ibSecType,
                 exchange: contract.kind == .index ? contract.exchange : "SMART", currency: contract.currency
             )
-        } else {
-            // The exchange of a listing the app has typed in is a guess. IB finds a US stock by its symbol.
-            wire.primaryExch = nil
-            if contract.kind != .index { wire.exchange = "SMART" }
+            // The number can be of another market or of a time before: what counts is what the person sees. Who asks without a number, or
+            // with another one, does not wait for this answer.
+            do {
+                return try await look(up: numbered, asFor: wire, name: "\(contract.id)#\(conId)", primaryExchange: contract.primaryExchange)
+            } catch BrokerError.unknownSymbol {
+                log.write(.data, "number-of-another-contract", LogFields(contract: contract))
+            }
         }
-        return try await look(up: wire, name: contract.id, primaryExchange: contract.primaryExchange)
+        return try await look(up: wire, asFor: wire, name: contract.id, primaryExchange: contract.primaryExchange)
+    }
+
+    /// Whether IB's answer is the instrument that was asked for: the kind and the symbol, and for an option also expiry, strike and right.
+    /// What the question left open is not compared.
+    package static func isAnswer(_ answer: IBWireContract, to wanted: IBWireContract) -> Bool {
+        func plain(_ text: String?) -> String { (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
+        func symbol(_ text: String) -> String { (try? Contract.normalizeUSSymbol(text)) ?? plain(text) }
+        guard plain(wanted.secType).isEmpty || plain(answer.secType) == plain(wanted.secType),
+              plain(wanted.symbol).isEmpty || symbol(answer.symbol) == symbol(wanted.symbol) else { return false }
+        if let expiry = wanted.lastTradeDateOrContractMonth, !expiry.isEmpty {
+            guard plain(answer.lastTradeDateOrContractMonth).prefix(8) == plain(expiry).prefix(8) else { return false }
+        }
+        if let strike = wanted.strike, strike > 0 {
+            guard let found = answer.strike, abs(found - strike) < 0.000_1 else { return false }
+        }
+        guard !plain(wanted.right).isEmpty else { return true }
+        return plain(answer.right).prefix(1) == plain(wanted.right).prefix(1)
     }
 
     /// A stock, an ETF or one of Keel's four indices by its symbol.
@@ -36,12 +60,13 @@ extension IBBroker {
         return try await resolved(try Contract.stock(symbol))
     }
 
-    private func look(up wire: IBWireContract, name: String, primaryExchange: String?) async throws -> Contract {
+    /// `asFor`: what the answer has to be. An answer about something else is none.
+    private func look(up wire: IBWireContract, asFor wanted: IBWireContract, name: String, primaryExchange: String?) async throws -> Contract {
         if let running = contractLookups[name] { return try await running.value }
         let client = self.client
         let lookup = Task { () throws -> Contract in
             do {
-                let answers = try await client.fetchContractDetails(wire)
+                let answers = try await client.fetchContractDetails(wire).filter { Self.isAnswer($0.contract, to: wanted) }
                 let best = answers.first { primaryExchange != nil && $0.contract.primaryExch == primaryExchange } ?? answers.first
                 guard let best else { throw BrokerError.unknownSymbol(wire.symbol) }
                 let contract = try IBContractMapper.contract(from: best.contract, details: best.contractDetails)
@@ -90,7 +115,7 @@ extension IBBroker {
         let missing = await withTaskGroup(of: Int32?.self) { group in
             for (conId, wire) in wanted {
                 group.addTask {
-                    do { _ = try await self.look(up: wire, name: "conId-\(conId)", primaryExchange: nil) } catch { return conId }
+                    do { _ = try await self.look(up: wire, asFor: wire, name: "conId-\(conId)", primaryExchange: nil) } catch { return conId }
                     return nil
                 }
             }
@@ -279,8 +304,6 @@ extension IBBroker {
 
     /// How many strikes on each side of the price get a one-time quote. Every one costs two requests.
     private static let quotedStrikesEachSide = 15
-    /// How many one-time quotes are asked for at the same moment. The Gateway has about a hundred lines, and others need theirs.
-    private static let quotesAtOnce = 62
 
     /// One expiration with every strike it is listed at, from the contract details: the strikes of the option parameters are those of
     /// all expirations together (`GATEWAY-FACTS.md`). One-time quotes, which take no market data line for long, are asked for the
@@ -367,7 +390,7 @@ extension IBBroker {
                 guard let contract = waiting.popFirst() else { return }
                 group.addTask { (contract.id, await self.snapshot(of: contract)) }
             }
-            for _ in 0..<Self.quotesAtOnce { askNext() }
+            for _ in 0..<max(1, configuration.quotesAtOnce) { askNext() }
             for await (id, quote) in group {
                 quotes[id] = quote
                 askNext()
