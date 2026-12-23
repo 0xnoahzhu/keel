@@ -29,6 +29,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         var deltaCostToday: Double
         var sessionRealizedPnL: Double
         var wasTouchedThisSession: Bool
+        /// The initial margin the open contracts were booked with. Nil for what the account began the day with.
+        var bookedInitMargin: Double?
     }
 
     // MARK: - Configuration & Clock
@@ -1625,6 +1627,12 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         guard var optHolding = holdingsByKey[key] else {
             throw BrokerError.exerciseNotAllowed(reason: "Option position not found.")
         }
+        if optHolding.bookedInitMargin != nil {
+            let released = releasedOptionMargin(of: optHolding, closing: request.quantity, atTick: effectiveQuoteTick)
+            optHolding.bookedInitMargin = optHolding.bookedInitMargin.map { KDMath.r2($0 - released) }
+            sessionInitMarginDelta = KDMath.r2(sessionInitMarginDelta - released)
+            sessionMaintMarginDelta = KDMath.r2(sessionMaintMarginDelta - KDMath.r2(released * 0.8))
+        }
 
         if request.action == .exercise {
             // Settle option contracts into underlying stock shares at strike (`review.js` line 99),
@@ -2354,7 +2362,13 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
         // Record executions & update ledger.
         let tradeDayOffset = BarGenerator.tradeDateOffset(dayOffset: dayOffset, minuteET: minuteET)
-        for slice in outcome.fillSlices {
+        var orderCosts: [String: OptionOrderCost] = [:]
+        for (place, slice) in outcome.fillSlices.enumerated() {
+            if slice.contract.kind == .option || slice.isComboLeg, orderCosts[slice.orderId] == nil {
+                let slices = outcome.fillSlices[place...].filter { $0.orderId == slice.orderId }
+                let order = outcome.updatedOrders.first { $0.id == slice.orderId }
+                orderCosts[slice.orderId] = optionOrderCost(of: slices, order: order, atTick: effectiveQuoteTick, now: timestamp)
+            }
             let execTimestamp = slice.auctionTimestamp.map { min($0, timestamp) } ?? timestamp
             let fillSession: SessionKind
             let sliceTradeDayOffset: Int
@@ -2376,7 +2390,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 slice,
                 timestamp: execTimestamp,
                 session: fillSession,
-                tradeDayOffset: sliceTradeDayOffset
+                tradeDayOffset: sliceTradeDayOffset,
+                orderCost: orderCosts[slice.orderId]
             ) {
                 emitted.append(.executionRecorded(exec))
             }
@@ -2411,11 +2426,76 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         return (outcome.totalOrderFillEvents, emitted)
     }
 
+    /// What a filled option order or combination costs: margin and commission as its preview said them.
+    private struct OptionOrderCost {
+        var commissionPerContract = 0.65
+        /// The new initial margin, shared out over the contracts that were opened.
+        var marginByKey: [String: Double] = [:]
+    }
+
+    private func closedUnits(held: Int, by signedQuantity: Int) -> Int {
+        held != 0 && (held > 0) != (signedQuantity > 0) ? min(abs(signedQuantity), abs(held)) : 0
+    }
+
+    /// The initial margin that closing contracts sets free: their part of what was booked, or what a short option takes alone.
+    private func releasedOptionMargin(of entry: SessionPositionEntry, closing units: Int, atTick tick: Int) -> Double {
+        guard units > 0, entry.quantity != 0 else { return 0 }
+        if let booked = entry.bookedInitMargin { return KDMath.r2(booked * Double(units) / Double(abs(entry.quantity))) }
+        guard entry.quantity < 0 else { return 0 }
+        let spot = resolveUnderlyingSpot(symbol: entry.contract.symbol, atTick: tick)
+        return KDMath.r2(Double(units * entry.contract.multiplier) * spot * 0.20)
+    }
+
+    private func optionOrderCost(of slices: [SimulatedFillSlice], order: Order?, atTick tick: Int, now: Date) -> OptionOrderCost {
+        var cost = OptionOrderCost()
+        let total = order.map { order in
+            order.isCombo
+                ? order.comboLegs.reduce(0) { $0 + ($1.contract?.kind == .option ? $1.ratio * order.totalQuantity : 0) }
+                : order.totalQuantity
+        } ?? 0
+        if total > 0 { cost.commissionPerContract = TicketCalculator.optionCommission(contracts: total).low / Double(total) }
+
+        guard let order, let first = slices.first else { return cost }
+        let combinations = order.comboLegs.first { $0.contract?.id == first.contract.id }.map { first.quantity / max(1, $0.ratio) }
+        var opening = computeOptionStrategyBuyingPower(
+            for: BrokerOrderRequest(
+                accountId: accountId, clientId: order.clientId, contract: order.contract, comboLegs: order.comboLegs,
+                side: order.side, orderType: order.orderType, quantity: combinations ?? first.quantity,
+                limitPrice: order.limitPrice, cancelsWorkingOrderIds: [order.id]
+            ),
+            referencePrice: order.isCombo ? 0 : order.limitPrice ?? first.price,
+            atTick: tick,
+            now: now,
+            overrides: priceOverrides
+        )
+        // Shares in a combination are booked as shares are; the options carry the rest.
+        var shares: [(key: String, units: Int)] = []
+        for slice in slices {
+            let key = SimulatedSubscriptionTracker.subscriptionKey(for: slice.contract)
+            let signed = slice.side == .buy ? slice.quantity : -slice.quantity
+            let held = holdingsByKey[key]?.quantity ?? 0
+            if slice.contract.kind == .option {
+                let opened = slice.quantity - closedUnits(held: held, by: signed)
+                if opened > 0 { shares.append((key, signed > 0 ? opened : -opened)) }
+            } else {
+                opening -= max(0, TicketCalculator.stockInitialMarginChange(
+                    contract: slice.contract, side: slice.side, heldQuantity: held, orderQuantity: slice.quantity, price: slice.price
+                ))
+            }
+        }
+        // What is sold needs the margin; without a short leg it is what the long ones cost.
+        let carrying = shares.contains { $0.units < 0 } ? shares.filter { $0.units < 0 } : shares
+        let count = carrying.reduce(0) { $0 + abs($1.units) }
+        for item in carrying { cost.marginByKey[item.key, default: 0] += KDMath.r2(opening * Double(abs(item.units)) / Double(count)) }
+        return cost
+    }
+
     private func applyFillSliceToLedger(
         _ slice: SimulatedFillSlice,
         timestamp: Date,
         session: SessionKind,
-        tradeDayOffset: Int
+        tradeDayOffset: Int,
+        orderCost: OptionOrderCost?
     ) -> OrderExecution? {
         let contract = slice.contract
         let key = SimulatedSubscriptionTracker.subscriptionKey(for: contract)
@@ -2429,13 +2509,19 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
         let commission: Double
         let initMarginChange: Double
+        var bookedInitMargin: Double?
         if isOption {
-            commission = KDMath.r2(0.65 * Double(slice.quantity))
-            let underlyingSpot = resolveUnderlyingSpot(symbol: contract.symbol, atTick: effectiveQuoteTick)
-            let nextQty = prevQty + signedQty
-            let prevShortUnits = max(0, -prevQty)
-            let nextShortUnits = max(0, -nextQty)
-            initMarginChange = KDMath.r2(Double(nextShortUnits - prevShortUnits) * Double(mult) * underlyingSpot * 0.20)
+            commission = KDMath.r2((orderCost?.commissionPerContract ?? 0.65) * Double(slice.quantity))
+            let released = existing.map {
+                releasedOptionMargin(of: $0, closing: closedUnits(held: prevQty, by: signedQty), atTick: effectiveQuoteTick)
+            } ?? 0
+            let opened = orderCost?.marginByKey[key] ?? 0
+            initMarginChange = KDMath.r2(opened - released)
+            if existing?.bookedInitMargin != nil || prevQty == 0 || (prevQty > 0) != (prevQty + signedQty > 0) {
+                bookedInitMargin = max(0, KDMath.r2((existing?.bookedInitMargin ?? 0) - (existing?.bookedInitMargin == nil ? 0 : released) + opened))
+            } else if opened != 0, let existing {
+                bookedInitMargin = KDMath.r2(releasedOptionMargin(of: existing, closing: abs(prevQty), atTick: effectiveQuoteTick) + opened)
+            }
         } else {
             commission = TicketCalculator.stockTieredCommission(shares: slice.quantity, price: slice.price)
             initMarginChange = KDMath.r2(
@@ -2450,12 +2536,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         }
         let maintMarginChange = KDMath.r2(initMarginChange * 0.8)
 
-        let closedUnits: Int
-        if prevQty != 0 && ((prevQty > 0) != (signedQty > 0)) {
-            closedUnits = min(slice.quantity, abs(prevQty))
-        } else {
-            closedUnits = 0
-        }
+        let closedUnits = closedUnits(held: prevQty, by: signedQty)
         let realized: Double?
         if closedUnits > 0 {
             let dir: Double = (prevQty > 0) ? 1.0 : -1.0
@@ -2486,6 +2567,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             entry.deltaCostToday = KDMath.rd(entry.deltaCostToday + Double(signedQty) * slice.price, 6)
             entry.sessionRealizedPnL = KDMath.r2(entry.sessionRealizedPnL + (realized ?? 0.0))
             entry.wasTouchedThisSession = true
+            entry.bookedInitMargin = bookedInitMargin
             holdingsByKey[key] = entry
         } else {
             let posId = isOption ? contract.id : contract.symbol
@@ -2502,7 +2584,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 deltaUnitsToday: signedQty,
                 deltaCostToday: KDMath.rd(Double(signedQty) * slice.price, 6),
                 sessionRealizedPnL: realized ?? 0.0,
-                wasTouchedThisSession: true
+                wasTouchedThisSession: true,
+                bookedInitMargin: bookedInitMargin
             )
             holdingKeyOrder.append(key)
         }
@@ -2982,9 +3065,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             let spot = resolveUnderlyingSpot(symbol: request.contract.symbol, atTick: tick)
             let stkMin = stkShares > 0 ? TicketCalculator.stockTieredCommission(shares: stkShares, price: spot) : 0.0
             let stkMax = stkShares > 0 ? KDMath.r2(stkMin + Double(stkShares) * 0.003) : 0.0
-            commMin = KDMath.r2(0.65 * Double(optContracts) + stkMin)
-            commMax = KDMath.r2(1.10 * Double(optContracts) + stkMax)
-            di = computeOptionStrategyBuyingPower(
+            let optCommission = TicketCalculator.optionCommission(contracts: optContracts)
+            commMin = KDMath.r2(optCommission.low + stkMin)
+            commMax = KDMath.r2(optCommission.high + stkMax)
+            di = optionMarginChange(
                 for: request,
                 referencePrice: px,
                 atTick: tick,
@@ -2993,9 +3077,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             )
             dm = KDMath.r2(di * 0.8)
         } else if request.contract.kind == .option {
-            commMin = KDMath.r2(0.65 * Double(request.quantity))
-            commMax = KDMath.r2(1.10 * Double(request.quantity))
-            di = computeOptionStrategyBuyingPower(
+            (commMin, commMax) = TicketCalculator.optionCommission(contracts: request.quantity)
+            di = optionMarginChange(
                 for: request,
                 referencePrice: px,
                 atTick: tick,
@@ -3336,6 +3419,35 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         )
     }
 
+    /// The change of the initial margin: what the opened part needs, less what the closed part sets free.
+    private func optionMarginChange(
+        for request: BrokerOrderRequest,
+        referencePrice: Double,
+        atTick tick: Int,
+        now: Date,
+        overrides: [String: Double]
+    ) -> Double {
+        let opened = computeOptionStrategyBuyingPower(
+            for: request, referencePrice: referencePrice, atTick: tick, now: now, overrides: overrides
+        )
+        let legs: [(contract: Contract, units: Int)] = request.comboLegs.isEmpty
+            ? [(request.contract, request.side == .buy ? request.quantity : -request.quantity)]
+            : request.comboLegs.compactMap { leg in
+                leg.contract.map { ($0, (leg.side == .buy ? leg.ratio : -leg.ratio) * request.quantity) }
+            }
+        let released = legs.reduce(0.0) { sum, leg in
+            guard let entry = holdingsByKey[SimulatedSubscriptionTracker.subscriptionKey(for: leg.contract)] else { return sum }
+            guard leg.contract.kind == .option else {
+                return sum - min(0, TicketCalculator.stockInitialMarginChange(
+                    contract: leg.contract, side: leg.units > 0 ? .buy : .sell, heldQuantity: entry.quantity,
+                    orderQuantity: abs(leg.units), price: resolveUnderlyingSpot(symbol: leg.contract.symbol, atTick: tick)
+                ))
+            }
+            return sum + releasedOptionMargin(of: entry, closing: closedUnits(held: entry.quantity, by: leg.units), atTick: tick)
+        }
+        return KDMath.r2(opened - released)
+    }
+
     private func computeOptionStrategyBuyingPower(
         for request: BrokerOrderRequest,
         referencePrice px: Double,
@@ -3517,123 +3629,26 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             }
         }
 
-        // Count already-held underlying shares that cover uncovered short call legs (`PLAN.md` T25).
-        let openingStockShares = strategyLegs.reduce(0) { acc, leg in
-            leg.kind == .stock ? (acc + leg.quantity * leg.multiplier) : acc
-        }
-        let longCallShareEquiv = strategyLegs.reduce(0) { acc, leg in
-            (leg.kind == .option && leg.right == .call && leg.quantity > 0)
-                ? (acc + leg.quantity * leg.multiplier)
-                : acc
-        }
-        let shortCallShareEquiv = strategyLegs.reduce(0) { acc, leg in
-            (leg.kind == .option && leg.right == .call && leg.quantity < 0)
-                ? (acc + abs(leg.quantity) * leg.multiplier)
-                : acc
-        }
-        let uncoveredShortCallShares = max(0, shortCallShareEquiv - longCallShareEquiv - max(0, openingStockShares))
-        if uncoveredShortCallShares > 0,
-           let stockContract = CanonicalMarket.contract(for: underlyingSymbol) {
+        // The shares of the account that cover the short calls, as the builder and the warning count them.
+        let needed = StrategyCalculator.sharesNeededToCover(strategyLegs, dte: defaultDTE)
+        if needed > 0, let stockContract = CanonicalMarket.contract(for: underlyingSymbol) {
             let stockKey = SimulatedSubscriptionTracker.subscriptionKey(for: stockContract)
-            let heldStockAfterOrder = max(0, remainingHeldByKey[stockKey] ?? 0)
-            let pledgedToExistingShortCalls = holdingsByKey.reduce(0) { acc, pair in
-                let entry = pair.value
-                let remQty = remainingHeldByKey[pair.key] ?? 0
-                guard entry.contract.kind == .option,
-                      entry.contract.symbol == underlyingSymbol,
-                      entry.contract.option?.right == .call,
-                      remQty < 0 else {
-                    return acc
-                }
-                return acc + abs(remQty) * entry.contract.multiplier
-            }
-            let freeHeldShares = max(0, heldStockAfterOrder - pledgedToExistingShortCalls)
-            let usableHeldShares = min((freeHeldShares / 100) * 100, uncoveredShortCallShares)
-            if usableHeldShares >= uncoveredShortCallShares {
-                strategyLegs.insert(
-                    StrategyLeg.stock(
-                        quantity: usableHeldShares,
-                        price: spot,
-                        isHeld: true,
-                        symbol: underlyingSymbol
-                    ),
-                    at: 0
+            let replaced = Set(request.cancelsWorkingOrderIds)
+            let bought = rawLegs.filter { $0.originalSignedUnits > 0 && $0.contract.kind == .option }.map { leg in
+                StrategyLeg.option(
+                    right: leg.contract.option?.right ?? .call, strike: leg.contract.option?.strike ?? 0,
+                    quantity: leg.originalSignedUnits, expiryId: leg.contract.option?.expiry
                 )
-            } else if usableHeldShares > 0 {
-                // Split covered calls (`usableHeldShares`) from remaining uncovered legs so partial coverage is exact.
-                var remainingCoverShares = usableHeldShares
-                var coveredGroup: [StrategyLeg] = [
-                    StrategyLeg.stock(
-                        quantity: usableHeldShares,
-                        price: spot,
-                        isHeld: true,
-                        symbol: underlyingSymbol
-                    )
-                ]
-                var remainderGroup: [StrategyLeg] = []
-                for leg in strategyLegs {
-                    if leg.kind == .option, leg.right == .call, leg.quantity < 0, remainingCoverShares >= leg.multiplier {
-                        let maxCoverContracts = remainingCoverShares / leg.multiplier
-                        let coveredContracts = min(abs(leg.quantity), maxCoverContracts)
-                        let leftoverContracts = abs(leg.quantity) - coveredContracts
-                        remainingCoverShares -= coveredContracts * leg.multiplier
-                        coveredGroup.append(
-                            StrategyLeg(
-                                kind: .option,
-                                symbol: leg.symbol,
-                                right: leg.right,
-                                strike: leg.strike,
-                                expiryId: leg.expiryId,
-                                dte: leg.dte,
-                                quantity: -coveredContracts,
-                                price: leg.price,
-                                bid: leg.bid,
-                                ask: leg.ask,
-                                impliedVolatility: leg.impliedVolatility,
-                                greeks: leg.greeks,
-                                multiplier: leg.multiplier,
-                                isHeld: false
-                            )
-                        )
-                        if leftoverContracts > 0 {
-                            remainderGroup.append(
-                                StrategyLeg(
-                                    kind: .option,
-                                    symbol: leg.symbol,
-                                    right: leg.right,
-                                    strike: leg.strike,
-                                    expiryId: leg.expiryId,
-                                    dte: leg.dte,
-                                    quantity: -leftoverContracts,
-                                    price: leg.price,
-                                    bid: leg.bid,
-                                    ask: leg.ask,
-                                    impliedVolatility: leg.impliedVolatility,
-                                    greeks: leg.greeks,
-                                    multiplier: leg.multiplier,
-                                    isHeld: false
-                                )
-                            )
-                        }
-                    } else {
-                        remainderGroup.append(leg)
-                    }
-                }
-                let coveredBP = StrategyCalculator.evaluate(
-                    legs: coveredGroup,
-                    spot: spot,
-                    iv: defaultIV,
-                    dte: defaultDTE,
-                    currentMinuteET: BarGenerator.canonicalNowMinuteET
-                ).buyingPower
-                let remainderBP = StrategyCalculator.evaluate(
-                    legs: remainderGroup,
-                    spot: spot,
-                    iv: defaultIV,
-                    dte: defaultDTE,
-                    currentMinuteET: BarGenerator.canonicalNowMinuteET
-                ).buyingPower
-                return KDMath.r2(coveredBP + remainderBP)
+            }
+            let free = StrategyCalculator.freeShares(
+                of: underlyingSymbol,
+                positions: buildPositions(atTick: tick),
+                workingOrders: currentOpenOrdersList().filter { !replaced.contains($0.id) },
+                strategy: bought
+            )
+            let covering = min(needed, free, max(0, remainingHeldByKey[stockKey] ?? 0)) / 100 * 100
+            if covering > 0 {
+                strategyLegs.insert(.stock(quantity: covering, price: spot, isHeld: true, symbol: underlyingSymbol), at: 0)
             }
         }
 
@@ -3642,7 +3657,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             spot: spot,
             iv: defaultIV,
             dte: defaultDTE,
-            currentMinuteET: BarGenerator.canonicalNowMinuteET
+            currentMinuteET: EasternWallTime(date: now).minuteOfDay
         )
         return KDMath.r2(summary.buyingPower)
     }

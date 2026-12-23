@@ -146,9 +146,29 @@ public enum OrderPriceGrid: Sendable {
         guard price.isFinite else { return price }
         let tick = rawTick > 0 ? rawTick : 0.01
         let ratio = price / tick
-        let slack = max(1e-9, abs(ratio) * 1e-12)
-        let ticks = floor(ratio + 0.5 + slack)
+        let ticks = floor(ratio + 0.5 + slack(of: ratio))
         return cleanDecimal(ticks * tick, decimals: decimalPlaces(of: tick))
+    }
+
+    /// How far a count of steps may lie from the whole number it means: a few of the last places a `Double` has at that size.
+    private static func slack(of ratio: Double) -> Double {
+        min(0.25, max(1e-9, abs(ratio) * 1e-15))
+    }
+
+    /// Why IBKR would not take `price` for `contract` (its error 110): it lies between two steps. Nil when it fits.
+    public static func offStepReason(_ price: Double, contract: Contract, rule: PriceIncrementRule? = nil) -> String? {
+        guard isBoundedFinite(price), price > 0 else { return nil }
+        let step = increment(forPrice: price, contract: contract, rule: rule)
+        guard step > 0 else { return nil }
+        let ratio = price / step
+        guard abs(ratio - ratio.rounded()) > max(1e-6, slack(of: ratio)) else { return nil }
+        let places = max(2, decimalPlaces(of: step))
+        func label(_ value: Double) -> String { KeelFormat.decimal(value, decimals: places) }
+        let below = snapDown(price, contract: contract, rule: rule)
+        let above = snapUp(price, contract: contract, rule: rule)
+        return below > 0
+            ? "The price step is \(label(step)): enter \(label(below)) or \(label(above))."
+            : "The price step is \(label(step)): enter at least \(label(above))."
     }
 
     /// Rounds `price` away from the market upward onto the tick grid, re-snapping upward if crossing into a coarser band.
@@ -159,11 +179,11 @@ public enum OrderPriceGrid: Sendable {
     ) -> Double {
         guard price.isFinite else { return price }
         let tick = increment(forPrice: price, contract: contract, rule: rule)
-        let ticks = ceil((price / tick) - 1e-9)
+        let ticks = ceil((price / tick) - slack(of: price / tick))
         let snapped = cleanDecimal(ticks * tick, decimals: decimalPlaces(of: tick))
         let postTick = increment(forPrice: snapped, contract: contract, rule: rule)
         if postTick != tick {
-            let postTicks = ceil((snapped / postTick) - 1e-9)
+            let postTicks = ceil((snapped / postTick) - slack(of: snapped / postTick))
             return cleanDecimal(postTicks * postTick, decimals: decimalPlaces(of: postTick))
         }
         return snapped
@@ -177,11 +197,11 @@ public enum OrderPriceGrid: Sendable {
     ) -> Double {
         guard price.isFinite else { return price }
         let tick = increment(forPrice: price, contract: contract, rule: rule)
-        let ticks = floor((price / tick) + 1e-9)
+        let ticks = floor((price / tick) + slack(of: price / tick))
         let snapped = cleanDecimal(ticks * tick, decimals: decimalPlaces(of: tick))
         let postTick = increment(forPrice: snapped, contract: contract, rule: rule)
         if postTick != tick {
-            let postTicks = floor((snapped / postTick) + 1e-9)
+            let postTicks = floor((snapped / postTick) + slack(of: snapped / postTick))
             return cleanDecimal(postTicks * postTick, decimals: decimalPlaces(of: postTick))
         }
         return snapped
@@ -207,16 +227,14 @@ public enum OrderPriceGrid: Sendable {
             if direction > 0 {
                 let tick = increment(forPrice: cursor, contract: contract, rule: rule)
                 let ratio = cursor / tick
-                let slack = max(1e-9, abs(ratio) * 1e-12)
-                let nextTicks = floor(ratio + slack) + 1.0
+                let nextTicks = floor(ratio + slack(of: ratio)) + 1.0
                 cursor = cleanDecimal(nextTicks * tick, decimals: decimalPlaces(of: tick))
             } else {
                 // Probe slightly below boundary so 3.00 steps down by 0.01 to 2.99 on 0.01/0.05 option rules.
                 let probe = max(0, cursor - 1e-7)
                 let tick = increment(forPrice: probe, contract: contract, rule: rule)
                 let ratio = cursor / tick
-                let slack = max(1e-9, abs(ratio) * 1e-12)
-                let nextTicks = max(1.0, ceil(ratio - slack) - 1.0)
+                let nextTicks = max(1.0, ceil(ratio - slack(of: ratio)) - 1.0)
                 cursor = cleanDecimal(nextTicks * tick, decimals: decimalPlaces(of: tick))
             }
         }
@@ -794,6 +812,25 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
             updated.limitOffset = max(tick, OrderPriceGrid.snap(last * 0.001, increment: tick))
         }
         return updated
+    }
+
+    /// The same draft with every price on a step of the contract. For the prices that Keel fills in itself: a distance from the
+    /// market, or a bid or ask between two steps.
+    public func onPriceSteps(rule: PriceIncrementRule? = nil) -> OrderDraft {
+        guard !isCombo else { return self }
+        var copy = self
+        func fit(_ price: inout Double?) {
+            guard let value = price, OrderPriceGrid.offStepReason(value, contract: contract, rule: rule) != nil else { return }
+            price = OrderPriceGrid.snap(value, contract: contract, rule: rule)
+        }
+        fit(&copy.limitPrice)
+        fit(&copy.stopPrice)
+        fit(&copy.triggerPrice)
+        fit(&copy.priceCap)
+        fit(&copy.initialStop)
+        fit(&copy.bracketStopPrice)
+        fit(&copy.bracketTargetPrice)
+        return copy
     }
 
     /// Marks the draft as user-edited (`isTouched = true`), applying `mutate` to a copy. A price that changes with it is the

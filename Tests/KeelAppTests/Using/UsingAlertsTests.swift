@@ -329,6 +329,24 @@ struct UsingAlertsTests {
             #expect(!user.store.watchlists.isEmpty)
         }
     }
+
+    @Test("A20: the alert on the account shows the profit of the day that its head shows")
+    func profitOfTheDay() async throws {
+        try await AppUser.opensKeel { user in
+            await user.press("a", [.command, .option])
+            #expect(await user.nowSees("New Alert"))
+            try await user.click(.at(273, 104))
+            try await user.click(.row("My Account"))
+            for _ in 0..<3 {
+                await user.marketMovesOnce()
+                await user.settle()
+                let account = user.store.accountOfThisMoment
+                let profit = KeelFormat.usd(try #require(account).dayPnL, decimals: 0, signed: true)
+                #expect(user.sees(.named("now \(profit)")))
+                #expect(user.sees(.named("today \(profit)")))
+            }
+        }
+    }
 }
 
 extension AppUser {

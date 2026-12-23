@@ -417,9 +417,11 @@ public enum OptionChainColumn: String, Sendable, Hashable, Codable, CaseIterable
 public struct OptionChainQuote: Sendable, Hashable, Codable {
     private static let pennyPilotRoots: Set<String> = ["SPY", "QQQ", "IWM"]
 
-    public let bid: Double
-    public let ask: Double
-    public let mid: Double
+    /// Nil when IB sent none. A bid of 0.00 is a price; an ask of 0.00 is none, nobody gives a contract away.
+    public let bid: Double?
+    public let ask: Double?
+    /// The middle, or nil while one side has no quote.
+    public let mid: Double?
     public let last: Double?
     public let mark: Double?
     public let impliedVolatility: Double?
@@ -434,8 +436,8 @@ public struct OptionChainQuote: Sendable, Hashable, Codable {
     public let isAdjustedNonStandard: Bool
 
     public init(
-        bid: Double,
-        ask: Double,
+        bid: Double?,
+        ask: Double?,
         mid: Double? = nil,
         last: Double? = nil,
         mark: Double? = nil,
@@ -460,9 +462,14 @@ public struct OptionChainQuote: Sendable, Hashable, Codable {
             return value
         }
 
-        let cleanBid = sanitizeOptionPrice(bid) ?? 0.0
-        let cleanAsk = max(cleanBid, sanitizeOptionPrice(ask) ?? cleanBid)
-        let resolvedMid = sanitizeOptionPrice(mid) ?? (((cleanBid + cleanAsk) / 2.0 * 100.0).rounded() / 100.0)
+        let cleanBid = sanitizeOptionPrice(bid)
+        let cleanAsk = sanitizeOptionPrice(ask).flatMap { $0 > 0 ? max(cleanBid ?? 0, $0) : nil }
+        let resolvedMid: Double?
+        if let cleanBid, let cleanAsk {
+            resolvedMid = sanitizeOptionPrice(mid) ?? (((cleanBid + cleanAsk) / 2.0 * 100.0).rounded() / 100.0)
+        } else {
+            resolvedMid = nil
+        }
         self.bid = cleanBid
         self.ask = cleanAsk
         self.mid = resolvedMid
@@ -501,7 +508,7 @@ public struct OptionChainQuote: Sendable, Hashable, Codable {
     /// IB option price increment (`0.01` for `SPY`/`QQQ`/`IWM` or option price `< 3.00`, else `0.05`).
     public func priceIncrement(forUnderlyingSymbol symbol: String) -> Double {
         let normalized = (try? Contract.normalizeUSSymbol(symbol)) ?? symbol.uppercased()
-        let refPrice = last ?? mid
+        let refPrice = last ?? mid ?? 0
         if Self.pennyPilotRoots.contains(normalized) || refPrice < 3.0 {
             return 0.01
         }

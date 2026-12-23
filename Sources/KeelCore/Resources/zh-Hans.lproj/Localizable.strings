@@ -3703,3 +3703,19 @@
 "notifications.fact.sample.notChanged" = "未改单：%@";
 "review.fact.accountNotInDollars" = "这个账户以 %@ 计价。";
 "review.fact.dollarsOnly" = "Keel 只支持以美元计价的账户。";
+
+/* A34: market data lines */
+"common.frozenHelp" = "价格暂不更新：IB Gateway 目前没有为该代码发送新的价格。";
+"tradeDetail.refused.pdf" = "这篇文章是 PDF，Keel 不显示。";
+
+/* A32: sentences, steps and sums */
+"options.net.noQuote" = "%@ 没有报价。";
+"ticket.sentence.goodAfter" = "美东 %@ 起生效";
+"ticket.sentence.showsOnly" = "仅显示 %@";
+"ticket.short.buy" = "买入 %@ %@ %@";
+"ticket.short.sell" = "卖出 %@ %@ %@";
+"ticket.fact.offStep" = "最小价位为 %@：请输入 %@ 或 %@。";
+"ticket.fact.offStepLowest" = "最小价位为 %@：最低请输入 %@。";
+"ticket.fact.goodAfterOver" = "今天美东 %@ 已过：IBKR 会立即执行此订单。";
+"review.fact.addsToShort" = "你已有 %@ 股 %@ 空仓：这会增加空仓。";
+"review.fact.addsToShortOption" = "你已有 %@ 张 %@ 空仓：这会增加空仓，IBKR 可能对你指派行权。";

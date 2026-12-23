@@ -215,6 +215,64 @@ struct UsingPortfolioTests {
             #expect(!mac.hasEnded, "the app waited for macOS")
         }
     }
+
+    @Test("P12: the line of an order tile ends at the last price, and the order's price is the dashed one")
+    func orderTileDrawsTrades() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click("Orders 4")
+            try await user.click("Show as a gallery of tiles")
+            #expect(await user.nowSees(.row("NVDA", in: PortfolioGalleryView.self)))
+            let gallery = try #require(try await user.finds(.kind(PortfolioGalleryView.self)).view as? PortfolioGalleryView)
+            let tiles = gallery.portfolioViewModel.gallery.tiles
+            #expect(tiles.count == 4)
+            for tile in tiles {
+                let spark = try #require(tile.sparkline), level = try #require(tile.dashedOrderLevelY)
+                let end = try #require(spark.points.last), former = try #require(spark.points.dropLast().last)
+                #expect(abs(end.y - level) > 1 && abs(end.y - former.y) < abs(end.y - level), "\(tile.id)")
+            }
+        }
+    }
+
+    @Test("P15, P16: Add on a short option proposes a price on its step, and the review counts the short position")
+    func addsToShortOption() async throws {
+        try await AppUser.opensKeel { user in
+            for _ in 0..<4 {
+                let row = Spot.row("TSLA Dec 18 340 Put", in: PortfolioTableView.self)
+                try await user.rightClick(row)
+                try await user.click(.row("Add to Position…"))
+                #expect(await user.waits { user.draft?.limitPrice != nil })
+                let draft = try #require(user.draft)
+                #expect(draft.side == .sell)
+                #expect(OrderPriceGrid.offStepReason(try #require(draft.limitPrice), contract: draft.contract) == nil, "\(draft.limitPrice ?? 0)")
+                await user.press(.escape)
+                await user.marketMovesOnce()
+            }
+            try await user.rightClick(.row("TSLA Dec 18 340 Put", in: PortfolioTableView.self))
+            try await user.click(.row("Add to Position…"))
+            try await user.click(user.button("Review…"))
+            #expect(await user.nowSees(.kind(OrderReviewView.self)))
+            #expect(user.sees(.named("You are short 2 TSLA Dec 18 340 Put already", in: OrderReviewView.self)))
+            #expect(!user.sees(.named("You hold no", in: OrderReviewView.self)))
+        }
+    }
+
+    @Test("C19: the preview of the running day has one number for its profit, the account's")
+    func oneProfitOfTheDay() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click("Filled 3")
+            try await user.click("Show as a gallery of tiles")
+            try await user.click(.at(340, 300))
+            await user.press(.space)
+            #expect(await user.nowSees(.kind(PeekCommandBarView.self)))
+            let peek = user.controller.peekContainerController
+            for _ in 0..<3 {
+                await user.waits(.seconds(5))
+                let facts = peek.viewModel.overviewFacts
+                let day = facts.first { $0.label == "Day P&L" }?.kind, now = facts.first { $0.label == "Now" }?.kind
+                #expect(day != nil && day == now, "\(String(describing: day)) \(String(describing: now))")
+            }
+        }
+    }
 }
 
 extension AppUser {

@@ -423,7 +423,7 @@ struct IndicatorAndOptionTests {
             last: .greatestFiniteMagnitude,
             mark: .greatestFiniteMagnitude
         )
-        #expect(sentinelQuote.bid == 0.0 && sentinelQuote.ask == 0.0 && sentinelQuote.mid == 0.0 && sentinelQuote.last == nil && sentinelQuote.mark == 0.0)
+        #expect(sentinelQuote.bid == nil && sentinelQuote.ask == nil && sentinelQuote.mid == nil && sentinelQuote.last == nil && sentinelQuote.mark == nil)
 
         let T14 = BlackScholes.timeToExpiryYears(dte: 14, currentMinuteET: 832)
         #expect(BlackScholes.impliedVolatility(targetPrice: 185.0, spot: 184.35, strike: 185.0, timeToExpiryYears: T14, right: .call) == nil)

@@ -416,6 +416,10 @@ public final class KeelStore {
 
     public private(set) var liveAccount: AccountFigures?
     public private(set) var liveAccountPnL: LiveAccountPnLUpdate?
+    /// The account with IB's running profit and loss in it: the numbers of the header, for everything that names them.
+    var accountOfThisMoment: AccountFigures? {
+        liveAccount.map { AccountProjection.mergingLivePnL(snapshot: $0, livePnL: liveAccountPnL) }
+    }
     public private(set) var livePositions: [Position] = [] { didSet { followSelection(gone: oldValue) } }
     public private(set) var liveOpenOrders: [Order] = [] { didSet { followSelection(gone: oldValue) } }
     public private(set) var liveCompletedOrders: [CompletedOrder] = [] { didSet { followSelection() } }
@@ -3011,40 +3015,6 @@ public final class KeelStore {
             }
         }
 
-        var effectiveAccountForAlerts = liveAccount
-        if let base = liveAccount, let pnl = liveAccountPnL {
-            effectiveAccountForAlerts = try? AccountFigures(
-                accountId: base.accountId,
-                mode: base.mode,
-                currency: base.currency,
-                netLiquidation: base.netLiquidation,
-                dayPnL: pnl.dayPnL ?? base.dayPnL,
-                unrealizedPnL: pnl.unrealizedPnL ?? base.unrealizedPnL,
-                realizedPnL: pnl.realizedPnL ?? base.realizedPnL,
-                excessLiquidity: base.excessLiquidity,
-                buyingPower: base.buyingPower,
-                initialMargin: base.initialMargin,
-                maintenanceMargin: base.maintenanceMargin,
-                cash: base.cash,
-                stockMarketValue: base.stockMarketValue,
-                optionMarketValue: base.optionMarketValue,
-                equityWithLoan: base.equityWithLoan,
-                availableFunds: base.availableFunds,
-                leverage: base.leverage,
-                accruedDividends: base.accruedDividends,
-                accruedInterest: base.accruedInterest,
-                sma: base.sma,
-                cushion: base.cushion,
-                dayTradesRemaining: base.dayTradesRemaining,
-                dayTradesRemainingWindow: base.dayTradesRemainingWindow,
-                asOfLabel: base.asOfLabel,
-                asOfMinuteET: base.asOfMinuteET,
-                asOfTimestamp: base.asOfTimestamp,
-                lookAhead: base.lookAhead,
-                postExpiration: base.postExpiration
-            )
-        }
-
         return AlertMarketSnapshot(
             timestamp: clock.now,
             isConnected: connectionState.isConnected,
@@ -3054,7 +3024,7 @@ public final class KeelStore {
             quotesByContractId: onlyAccount ? [:] : liveQuotesByContractId,
             positionsById: positionsById,
             workingOrders: onlyAccount ? [] : liveOpenOrders,
-            account: effectiveAccountForAlerts,
+            account: accountOfThisMoment,
             barsBySeries: onlyAccount ? [:] : liveBarsBySeries,
             usualSlotVolumeBySymbolAndMinute: onlyAccount ? [:] : usualSlotVolumes,
             headlines: incomingHeadlines,
@@ -3542,8 +3512,13 @@ public final class KeelStore {
         registerContract(contract)
     }
 
+    /// A draft that Keel filled in, with its prices on the contract's steps.
+    private func onPriceSteps(_ draft: OrderDraft) -> OrderDraft {
+        draft.onPriceSteps(rule: (trading.facts[draft.contract.id] ?? market.facts(draft.contract).value)?.priceIncrementRule)
+    }
+
     internal func parkOrderDraftDirectly(_ draft: OrderDraft) {
-        parkedOrderDraftsByKey[draft.contract.id] = draft
+        parkedOrderDraftsByKey[draft.contract.id] = onPriceSteps(draft)
         bumpVersion()
     }
 
@@ -3551,7 +3526,7 @@ public final class KeelStore {
         if let key = removeParkedKey {
             parkedOrderDraftsByKey.removeValue(forKey: key)
         }
-        activeOrderDraft = draft
+        activeOrderDraft = onPriceSteps(draft)
         isActiveOrderDraftTouched = true
         isOrderReviewOpen = false
         overlays.sheet = SheetOverlay(id: "orderWindow")
@@ -4085,7 +4060,7 @@ public final class KeelStore {
             orderType: "STP",
             sizeMode: .shares,
             quantity: rejected?.quantity ?? (held == 0 ? 100 : abs(held)),
-            stopPrice: price.map { AlertKindCatalog.snapToTick($0, minTick: 0.01) },
+            stopPrice: price,
             tif: .gtc,
             isTouched: true
         ))
@@ -4100,7 +4075,7 @@ public final class KeelStore {
         closeOrderWindowParkingDraft()
         registerContract(draft.contract)
         parkedOrderDraftsByKey.removeValue(forKey: draft.contract.id)
-        activeOrderDraft = draft
+        activeOrderDraft = onPriceSteps(draft)
         isActiveOrderDraftTouched = true
         openSheet("orderWindow")
         return true

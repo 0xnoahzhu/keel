@@ -375,7 +375,8 @@ public struct OrderReviewViewModel: Sendable, Hashable {
             resolvedQuantity: draft.quantity,
             accountId: environment.account.accountId,
             bracketStopType: environment.settings.defaultBracketStopType.rawValue,
-            cancelsWorkingOrderIds: cancelledOrders.map(\.id)
+            // A change replaces its order: the preview must not count both.
+            cancelsWorkingOrderIds: (kind == .modify ? ticket?.modifiedOrder.map { [$0.id] } : nil) ?? cancelledOrders.map(\.id)
         )
     }
 
@@ -610,7 +611,8 @@ extension OrderReviewViewModel {
                 accountNetLiquidation: environment.account.netLiquidation,
                 accountMode: environment.account.mode,
                 ordersCancelledByClose: cancelledOrders,
-                priceIncrementRule: environment.priceIncrementRule
+                priceIncrementRule: environment.priceIncrementRule,
+                now: kind == .modify ? nil : environment.now
             )
             var warnings = OrderDescriber.warnings(
                 draft,
@@ -720,7 +722,8 @@ extension OrderReviewViewModel {
             quote: quoteAtReview,
             rule: environment.priceIncrementRule,
             schedule: environment.schedule,
-            now: environment.now
+            now: environment.now,
+            wording: environment.settings.orderWording
         )
     }
 

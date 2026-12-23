@@ -3703,3 +3703,19 @@
 "notifications.fact.sample.notChanged" = "%@ not changed";
 "review.fact.accountNotInDollars" = "This account is kept in %@.";
 "review.fact.dollarsOnly" = "Keel works with accounts in US dollars only.";
+
+/* A34: market data lines */
+"common.frozenHelp" = "The price stands still: IB Gateway sends no new one for this symbol at the moment.";
+"tradeDetail.refused.pdf" = "This article is a PDF, which Keel does not show.";
+
+/* A32: sentences, steps and sums */
+"options.net.noQuote" = "No quote for %@.";
+"ticket.sentence.goodAfter" = "not before %@ ET";
+"ticket.sentence.showsOnly" = "showing only %@";
+"ticket.short.buy" = "Buy %@ %@ %@";
+"ticket.short.sell" = "Sell %@ %@ %@";
+"ticket.fact.offStep" = "The price step is %@: enter %@ or %@.";
+"ticket.fact.offStepLowest" = "The price step is %@: enter at least %@.";
+"ticket.fact.goodAfterOver" = "%@ ET is over today: IBKR works this order at once.";
+"review.fact.addsToShort" = "You are short %@ %@ already: this adds to the short position.";
+"review.fact.addsToShortOption" = "You are short %@ %@ already: this adds to it, and IBKR may assign you.";

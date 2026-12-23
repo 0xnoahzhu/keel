@@ -83,6 +83,13 @@ public struct OptionChainEnvironment: Sendable, Hashable {
         positions.filter { $0.contract.id == underlying.id }.reduce(0) { $0 + $1.quantity }
     }
 
+    /// Those of them that no other call needs (`StrategyCalculator.freeShares`).
+    func freeShares(for strategy: [StrategyLeg] = []) -> Int {
+        StrategyCalculator.freeShares(
+            of: underlying.symbol, positions: positions, workingOrders: workingOrders, strategy: strategy
+        )
+    }
+
     func held(_ contract: Contract) -> Int {
         positions.first { $0.contract.id == contract.id }?.quantity ?? 0
     }
@@ -670,7 +677,9 @@ extension OptionChainViewModel {
         case .bid, .ask:
             let price = column == .bid ? quote.bid : quote.ask
             text = KeelFormat.decimal(price)
-            help = t(column == .ask ? "options.cell.buy" : "options.cell.sell", name, text)
+            help = price == nil
+                ? t("options.net.noQuote", name)
+                : t(column == .ask ? "options.cell.buy" : "options.cell.sell", name, text)
         case .last: text = KeelFormat.decimal(quote.last)
         case .mark: text = KeelFormat.decimal(quote.mark)
         case .iv: text = quote.impliedVolatility.map { KeelFormat.decimal($0 * 100, decimals: 1) } ?? KeelFormat.emDash

@@ -440,6 +440,61 @@ struct UsingTradeTests {
             #expect(user.store.tradeChartState.instance().activeTool == nil)
         }
     }
+
+    // MARK: A32: what covers a call, the curve, the last day
+
+    @Test("T17: a call sold on the shares in the account is covered: no warning, a loss with an end, no buying power")
+    func soldCallIsCovered() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("Trade", "Option Chain")
+            #expect(await user.nowSees(.kind(StrategyBuilderView.self)))
+            try await user.click(.at(543, 502))  // the bid of the call at 190
+            #expect(await user.waits { user.builder?.legRows.count == 1 })
+            let builder = try #require(user.builder)
+            #expect(builder.legRows.first?.sideTitle == "Sell")
+            #expect(!builder.warnings.contains { $0.hasPrefix("Naked short call") })
+            #expect(builder.figures.first { $0.id == .largestLoss }?.value.hasPrefix("\u{2212}$") == true)
+            #expect(builder.figures.first { $0.id == .buyingPower }?.value == "$0")
+        }
+    }
+
+    @Test("T23: the lowest point of a straddle's picture is its largest loss")
+    func straddlePicture() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("Trade", "Option Chain")
+            #expect(await user.nowSees(.kind(StrategyBuilderView.self)))
+            try await user.click(.at(1359, 158))  // Straddle
+            #expect(await user.waits { user.builder?.legRows.count == 2 })
+            let builder = try #require(user.builder)
+            let loss = builder.figures.first { $0.id == .largestLoss }?.value
+            #expect(loss != nil && builder.payoff(in: ChartBox(width: 300, height: 110))?.lowText == loss)
+        }
+    }
+
+    @Test("money-10: on the last day an option costs now what it is worth now")
+    func lastDayOfOption() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("Trade", "Option Chain")
+            try await user.click(.at(366, 158))  // Dec 4, today
+            #expect(await user.waits { user.builder != nil })
+            try await user.click(.at(1147, 128))  // Long Call
+            #expect(await user.waits { user.builder?.legRows.count == 1 })
+            var builder = try #require(user.builder)
+            let box = ChartBox(width: 300, height: 110)
+            builder.point(atX: try #require(builder.payoff(in: box)).spotX, in: box)
+            let today = try #require(builder.payoff(in: box)?.pointer?.today)
+            let price = try #require(builder.netPrice) * 100
+            #expect(builder.legRows.first?.nameText.hasPrefix("Dec 4") == true)
+            #expect(abs(today) < price * 0.25, "\(today) of \(price)")
+        }
+    }
+}
+
+extension AppUser {
+    fileprivate var builder: StrategyBuilderViewModel? {
+        let chain = controller.tradePageViewController.optionChainViewController
+        return chain.strategyBuilderView.builder
+    }
 }
 
 @MainActor

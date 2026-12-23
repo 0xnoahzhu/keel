@@ -339,6 +339,15 @@ public enum TicketCalculator: Sendable {
             bracketTarget = nil
         }
 
+        for (field, price) in [
+            ("bracketStop", protectiveStop), ("bracketTarget", bracketTarget),
+            ("adjustTrigger", draft.adjustableStop?.triggerPrice), ("adjustStop", draft.adjustableStop?.adjustedStopPrice)
+        ] {
+            guard let price, let reason = OrderPriceGrid.offStepReason(price, contract: draft.contract, rule: rule) else { continue }
+            fieldProblems.append(OrderFieldProblem(field: field, text: reason))
+            appendProblem(reason)
+        }
+
         // Share / contract count across sizing modes.
         let units = draft.resolvedUnitCount(levels: levels)
         if isOption || isCombo {
@@ -418,7 +427,7 @@ public enum TicketCalculator: Sendable {
                 optionContracts = Double(units)
                 stockShares = 0
             }
-            let optComm = units > 0 ? max(1.0, 0.65 * optionContracts) : 0.0
+            let optComm = optionCommission(contracts: Int(optionContracts)).low
             let stkComm = (stockShares > 0 && (quote?.last ?? 0) > 0)
                 ? stockTieredCommission(shares: stockShares, price: quote?.last ?? 0)
                 : 0.0
@@ -478,7 +487,9 @@ public enum TicketCalculator: Sendable {
                 if !buy && !draft.isClosingPosition && units > max(0, held) {
                     let text = held > 0
                         ? "Sells \(KeelFormat.integer(units)) but you hold \(KeelFormat.integer(held)): \(KeelFormat.integer(units - held)) shares would open a short position."
-                        : "You hold no \(draft.contract.symbol): this opens a short position."
+                        : held < 0
+                            ? OrderDescriber.addsToShortText(held: held, contract: draft.contract)
+                            : "You hold no \(draft.contract.symbol): this opens a short position."
                     diagnostics.append(TicketDiagnostic(level: .warning, text: text))
                 }
 
@@ -526,7 +537,12 @@ public enum TicketCalculator: Sendable {
                 )
             }
 
-            let reviewTypeWarnings = OrderDescriber.warnings(draft, quoteAtReview: quote, position: position)
+            let reviewTypeWarnings = OrderDescriber.warnings(
+                draft,
+                quoteAtReview: quote,
+                position: position,
+                context: ReviewWarningContext(priceIncrementRule: rule, now: context.isWorkingOrder ? nil : now)
+            )
             for rw in reviewTypeWarnings where !rw.mustTick && rw.id.hasPrefix("W") && rw.id != "W10" {
                 if !diagnostics.contains(where: { $0.text == rw.text }) {
                     diagnostics.append(TicketDiagnostic(level: .warning, text: rw.text))
@@ -596,6 +612,9 @@ public enum TicketCalculator: Sendable {
                 if let lmt = draft.limitPrice, OrderPriceGrid.isBoundedFinite(lmt) {
                     ref = lmt
                     cleanComboLimit = lmt
+                    if let reason = OrderPriceGrid.offStepReason(abs(lmt), contract: draft.contract, rule: rule) {
+                        probs.append(OrderFieldProblem(field: "limitPrice", text: reason))
+                    }
                 } else {
                     probs.append(OrderFieldProblem(field: "limitPrice", text: "Enter a limit price."))
                     ref = quote?.midpoint ?? quote?.last ?? 0.0
@@ -626,6 +645,9 @@ public enum TicketCalculator: Sendable {
             guard !problems.contains(where: { $0.field == field }) else { return }
             problems.append(OrderFieldProblem(field: field, text: text))
         }
+        func checkStep(_ field: String, _ price: Double) {
+            if let reason = OrderPriceGrid.offStepReason(price, contract: draft.contract, rule: rule) { addFieldProblem(field, reason) }
+        }
 
         let last = quote?.last
         let near = buy ? (quote?.ask ?? last) : (quote?.bid ?? last)
@@ -634,6 +656,7 @@ public enum TicketCalculator: Sendable {
         if entry.fields.contains(.priceCap), let rawCap = draft.priceCap {
             if OrderPriceGrid.isBoundedFinite(rawCap), rawCap > 0 {
                 cap = rawCap
+                checkStep("priceCap", rawCap)
             } else {
                 cap = nil
                 addFieldProblem(
@@ -649,6 +672,7 @@ public enum TicketCalculator: Sendable {
         if entry.fields.contains(.limitPrice) {
             if let v = draft.limitPrice, OrderPriceGrid.isBoundedFinite(v), v > 0 {
                 limitVal = v
+                checkStep("limitPrice", v)
             } else {
                 addFieldProblem("limitPrice", "Enter a limit price.")
             }
@@ -666,6 +690,7 @@ public enum TicketCalculator: Sendable {
                         )
                     }
                 }
+                checkStep("stopPrice", v)
             } else {
                 addFieldProblem("stopPrice", "Enter a stop price.")
             }
@@ -675,6 +700,7 @@ public enum TicketCalculator: Sendable {
         if entry.fields.contains(.triggerPrice) {
             if let v = draft.triggerPrice, OrderPriceGrid.isBoundedFinite(v), v > 0 {
                 triggerVal = v
+                checkStep("triggerPrice", v)
             } else {
                 addFieldProblem("triggerPrice", "Enter a trigger price.")
             }
@@ -697,6 +723,7 @@ public enum TicketCalculator: Sendable {
                         addFieldProblem("trailing", "The trail must be smaller than the last price (\(KeelFormat.decimal(last))).")
                     } else {
                         trailAmount = round4(tr.value)
+                        checkStep("trailing", tr.value)
                     }
                 }
             } else {
@@ -720,6 +747,7 @@ public enum TicketCalculator: Sendable {
                         addFieldProblem("initialStop", msg)
                     }
                 }
+                checkStep("initialStop", explicitInit)
             } else if let last, last > 0, let amt = trailAmount, amt > 0 {
                 let rawStart = last + (sitsAboveLast ? amt : -amt)
                 startVal = OrderPriceGrid.snap(rawStart, contract: draft.contract, rule: rule)
@@ -734,6 +762,7 @@ public enum TicketCalculator: Sendable {
 
         if entry.fields.contains(.limitOffset) {
             if let lmtOff = draft.limitOffset, OrderPriceGrid.isBoundedFinite(lmtOff), lmtOff >= 0 {
+                checkStep("limitOffset", lmtOff)
                 if let stp = stopVal {
                     limitVal = OrderPriceGrid.snap(stp + (buy ? lmtOff : -lmtOff), contract: draft.contract, rule: rule)
                 }
@@ -758,6 +787,7 @@ public enum TicketCalculator: Sendable {
                 } else {
                     dollarOffset = rawOff
                     offsetValid = true
+                    checkStep("offset", rawOff)
                 }
             } else {
                 addFieldProblem("offset", "Enter an offset of 0 or more.")
@@ -922,8 +952,9 @@ public enum TicketCalculator: Sendable {
                 ? stockTieredCommission(shares: stockShares, price: quote?.last ?? 0)
                 : 0.0
             let stkCommMax = stockShares > 0 ? stkCommMin + Double(stockShares) * 0.003 : 0.0
-            commMin = qty > 0 ? round2(max(1.0, 0.65 * optionContracts) + stkCommMin) : 0.0
-            commMax = qty > 0 ? round2(max(1.10, 1.10 * optionContracts) + stkCommMax) : 0.0
+            let optComm = optionCommission(contracts: qty > 0 ? Int(optionContracts) : 0)
+            commMin = qty > 0 ? round2(optComm.low + stkCommMin) : 0.0
+            commMax = qty > 0 ? round2(optComm.high + stkCommMax) : 0.0
         } else {
             initDelta = round2(
                 stockInitialMarginChange(
@@ -981,6 +1012,12 @@ public enum TicketCalculator: Sendable {
     }
 
     // MARK: - Internal Math Helpers
+
+    /// What IBKR takes for an option order, all legs together: 0.65 to 1.10 a contract, and at least 1.00 for the order.
+    public static func optionCommission(contracts: Int) -> (low: Double, high: Double) {
+        guard contracts > 0 else { return (0, 0) }
+        return (max(1.0, round2(0.65 * Double(contracts))), round2(1.10 * Double(contracts)))
+    }
 
     public static func stockTieredCommission(shares: Int, price: Double) -> Double {
         guard shares > 0, price > 0 else { return 0.0 }

@@ -601,7 +601,8 @@ extension OrderTicketViewModel {
                 quote: environment.quote,
                 rule: environment.priceIncrementRule,
                 schedule: environment.schedule,
-                now: environment.now
+                now: environment.now,
+                wording: environment.settings.orderWording
             ),
             notices: notices.reduce(into: []) { if !$0.contains($1) { $0.append($1) } },
             reviewTitle: t(isModifying ? "ticket.action.reviewChange" : "ticket.action.review"),

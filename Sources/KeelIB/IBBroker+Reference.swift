@@ -321,7 +321,7 @@ extension IBBroker {
         func side(_ contract: Contract?) -> OptionChainQuote {
             let quote = contract.flatMap { quotes[$0.id] }
             return OptionChainQuote(
-                bid: quote?.bid ?? 0, ask: quote?.ask ?? 0, last: quote?.last, mark: quote?.greeks?.optionPrice,
+                bid: quote?.bid, ask: quote?.ask, last: quote?.last, mark: quote?.greeks?.optionPrice,
                 impliedVolatility: quote?.greeks?.impliedVolatility, delta: quote?.greeks?.delta, gamma: quote?.greeks?.gamma,
                 theta: quote?.greeks?.theta, vega: quote?.greeks?.vega, volume: quote?.volume,
                 heldQuantity: contract.flatMap { held in positions.first { $0.contract.id == held.id }?.quantity } ?? 0,

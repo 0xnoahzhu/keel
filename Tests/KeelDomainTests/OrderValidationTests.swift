@@ -1252,8 +1252,9 @@ struct OrderValidationTests {
         #expect(try riskDraft.toOrder(orderId: 702, quote: q).totalQuantity == 125)
 
         // Exact 0.005 decimal stop gap (184.01 vs 184.005) succeeds without IEEE-754 binary64 undershoot
+        let halfCent = try Contract.stock("NVDA", minTick: 0.005)
         let tightRiskDraft = OrderDraft(
-            contract: nvda,
+            contract: halfCent,
             side: .buy,
             orderType: "LMT",
             sizeMode: .riskDollars,

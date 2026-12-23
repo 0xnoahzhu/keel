@@ -94,9 +94,8 @@ public final class CancelOrderAlert: KeelFlippedView, KeelThemeable {
         localizer: Localizer = .english,
         wording: OrderWordingChoice = .long
     ) -> ConfirmationAlertOverlay {
-        let sentence = localizer.language == .english && wording == .long
-            ? OrderDescriber.describe(order, context: OrderDescriptionContext(quote: quote, now: now)).sentence
-            : TradingPhrases(localizer: localizer, now: now, wording: wording).sentence(for: order, quote: quote, schedule: .usEquities, now: now)
+        let sentence = TradingPhrases(localizer: localizer, now: now)
+            .sentence(for: order, quote: quote, schedule: .usEquities, now: now, wording: wording)
         return ConfirmationAlertOverlay(
             kind: .cancelSingleOrder(orderId: order.id),
             title: localizer.string("portfolio.alert.cancelOrderTitle"),

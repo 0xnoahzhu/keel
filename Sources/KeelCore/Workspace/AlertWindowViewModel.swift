@@ -602,7 +602,7 @@ public final class AlertWindowViewModel {
             optionQuote: optionQuote,
             position: stockPosition,
             workingStopPrice: symbol.flatMap { store.workingStopPrice(forSymbol: $0, position: position) },
-            account: store.liveAccount,
+            account: store.accountOfThisMoment,
             dailyBars: history.daily,
             fiveMinuteBars: history.fiveMinute,
             oneMinuteBars: history.oneMinute,
@@ -645,10 +645,10 @@ public final class AlertWindowViewModel {
         guard subject.category == .account else {
             return subject.underlyingSymbol.flatMap { store.equityOrIndexContract(forSymbol: $0)?.name } ?? ""
         }
-        guard let account = store.liveAccount else { return "" }
+        guard let account = store.accountOfThisMoment else { return "" }
         return localizer.slotted("alertwin.subject.accountDetail", [
             "v": AlertKindCatalog.formatUSD(account.netLiquidation, signed: false),
-            "p": AlertKindCatalog.formatUSD(store.liveAccountPnL?.dayPnL ?? account.dayPnL, signed: true)
+            "p": AlertKindCatalog.formatUSD(account.dayPnL, signed: true)
         ])
     }
 

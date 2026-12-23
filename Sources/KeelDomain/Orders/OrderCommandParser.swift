@@ -736,6 +736,9 @@ public enum OrderCommandParser: Sendable {
                (limCheck <= 0 || !OrderPriceGrid.isBoundedFinite(limCheck)) {
                 addDiagnostic(.block, "Enter a limit price.")
             }
+            for typed in [resolvedLimitPrice, resolvedStopPrice, resolvedBracketStop] {
+                if let typed, let reason = OrderPriceGrid.offStepReason(typed, contract: contract) { addDiagnostic(.block, reason) }
+            }
             if (resolvedOrderType == "STP" || resolvedOrderType == "STP LMT"),
                let stpCheck = resolvedStopPrice,
                (stpCheck <= 0 || !OrderPriceGrid.isBoundedFinite(stpCheck)) {

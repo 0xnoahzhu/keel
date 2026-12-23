@@ -378,10 +378,17 @@ internal struct PeekBuildContext: Sendable {
     let isMoreMenuOpen: Bool
     let isDocked: Bool
     let riseAndFall: RiseAndFallColorChoice
+    let orderWording: OrderWordingChoice
     let tradeGate: TradeActionGate
     let ownClientId: Int
     let localizer: Localizer
     let phraseBook: PhraseBook
+
+    /// The whole order in the user's words, long or short as Settings says.
+    func orderSentence(_ order: Order, quote: Quote?, schedule: SessionSchedule) -> String {
+        TradingPhrases(localizer: localizer, now: clock.timestamp)
+            .sentence(for: order, quote: quote, schedule: schedule, now: clock.timestamp, wording: orderWording)
+    }
 
     func makeTitleBar(
         glyphName: String,
@@ -1361,6 +1368,7 @@ extension KeelStore {
             isMoreMenuOpen: overlays.isPeekMoreMenuOpen,
             isDocked: isDockedNow,
             riseAndFall: settings.riseAndFall,
+            orderWording: settings.orderWording,
             tradeGate: tradeGate,
             ownClientId: gatewayInfo?.clientId ?? 0,
             localizer: localizer,

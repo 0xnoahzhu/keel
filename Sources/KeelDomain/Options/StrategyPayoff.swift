@@ -303,6 +303,7 @@ public enum StrategyCalculator: Sendable {
         iv: Double,
         dte: Int,
         currentMinuteET: Int,
+        schedule: SessionSchedule = .usEquities,
         riskFreeRate: Double = BlackScholes.defaultRiskFreeRate
     ) -> StrategySummary {
         evaluate(
@@ -311,6 +312,7 @@ public enum StrategyCalculator: Sendable {
             iv: iv,
             dte: Double(max(0, dte)),
             currentMinuteET: currentMinuteET,
+            schedule: schedule,
             riskFreeRate: riskFreeRate
         )
     }
@@ -322,6 +324,7 @@ public enum StrategyCalculator: Sendable {
         iv: Double,
         dte: Double,
         currentMinuteET: Int,
+        schedule: SessionSchedule = .usEquities,
         riskFreeRate: Double = BlackScholes.defaultRiskFreeRate
     ) -> StrategySummary {
         let activeLegs = legs.filter { $0.quantity != 0 }
@@ -356,6 +359,7 @@ public enum StrategyCalculator: Sendable {
             iv: cleanIV,
             defaultDTE: cleanDTE,
             currentMinuteET: currentMinuteET,
+            schedule: schedule,
             riskFreeRate: riskFreeRate
         )
 
@@ -378,8 +382,9 @@ public enum StrategyCalculator: Sendable {
                 return acc
             }
         }
+        let coverage = callCoverage(resolved.legs)
         let unlimitedProfit = asymptoticSlope > 1e-9
-        let unlimitedLoss = asymptoticSlope < -1e-9
+        let unlimitedLoss = coverage.isLossUnlimited
 
         // Build exact evaluation grid containing S = 0, every option strike, and 400 dense samples up to 2.5 * max(spot, maxStrike).
         let optionStrikes = resolved.legs.compactMap { $0.leg.kind == .option ? $0.strike : nil }
@@ -462,28 +467,14 @@ public enum StrategyCalculator: Sendable {
         }
 
         // Buying power & risk warnings (`keel-data.js` `strategyStats`).
-        let stockShares = resolved.legs.reduce(0) { acc, item in
-            item.leg.kind == .stock ? (acc + item.leg.quantity) : acc
-        }
-        let longCalls = resolved.legs.reduce(0) { acc, item in
-            (item.leg.kind == .option && item.right == .call && item.leg.quantity > 0)
-                ? (acc + item.leg.quantity)
-                : acc
-        }
-        let shortCalls = resolved.legs.reduce(0) { acc, item in
-            (item.leg.kind == .option && item.right == .call && item.leg.quantity < 0)
-                ? (acc + abs(item.leg.quantity))
-                : acc
-        }
         let hasHeldShares = resolved.legs.contains { $0.leg.isHeld }
 
         let buyingPower: Double
         if unlimitedLoss {
-            if shortCalls > 0 {
-                buyingPower = round2(Double(shortCalls) * 20.0 * cleanSpot + max(0.0, -net))
+            if coverage.nakedCallUnits > 0 {
+                buyingPower = round2(coverage.nakedCallUnits * 0.2 * cleanSpot + max(0.0, -net))
             } else {
-                let uncoveredShortShares = max(0.0, -asymptoticSlope)
-                buyingPower = round2(max(uncoveredShortShares * 0.5 * cleanSpot, max(0.0, -net), max(0.0, net)))
+                buyingPower = round2(max(coverage.nakedShortShares * 0.5 * cleanSpot, max(0.0, -net), max(0.0, net)))
             }
         } else if hasHeldShares {
             func heldShareDownsideAt(_ x: Double) -> Double {
@@ -504,8 +495,8 @@ public enum StrategyCalculator: Sendable {
         }
 
         var warnings: [String] = []
-        let coveredCallCapacity = longCalls + Int(floor(Double(stockShares) / 100.0))
-        if shortCalls > coveredCallCapacity {
+        // The long call that covers a sold one is no longer there for the short shares: the loss is the sold call's doing.
+        if coverage.hasShortCalls && coverage.isLossUnlimited {
             warnings.append("Naked short call: the loss has no limit if the stock keeps rising.")
         }
 
@@ -552,6 +543,58 @@ public enum StrategyCalculator: Sendable {
         )
     }
 
+    /// What limits the loss of short calls and short shares when the stock keeps rising, in shares.
+    private struct CallCoverage {
+        var nakedCallUnits = 0.0
+        var nakedShortShares = 0.0
+        var hasShortCalls = false
+
+        var isLossUnlimited: Bool { nakedCallUnits + nakedShortShares > 1e-9 }
+    }
+
+    /// A short call is covered by a long call that lives at least as long, or by shares; nothing else covers it. Short
+    /// shares are covered by the long calls that are left.
+    private static func callCoverage(_ legs: [ResolvedLeg]) -> CallCoverage {
+        func units(_ item: ResolvedLeg) -> Double { Double(item.leg.quantity * item.leg.multiplier) }
+        let calls = legs.filter { $0.leg.kind == .option && $0.right == .call }
+        var long = calls.filter { $0.leg.quantity > 0 }.map { (dte: $0.dteDays, units: units($0)) }
+        let short = calls.filter { $0.leg.quantity < 0 }.sorted { $0.dteDays > $1.dteDays }
+        let shares = legs.filter { $0.leg.kind == .stock }.reduce(0.0) { $0 + units($1) }
+        var freeShares = max(0, shares)
+
+        var result = CallCoverage(hasShortCalls: !short.isEmpty)
+        // The short call that lives longest has the fewest long calls that can cover it, so it chooses first.
+        for item in short {
+            var open = -units(item)
+            for index in long.indices where long[index].dte >= item.dteDays - 1e-9 && open > 0 {
+                let used = min(open, long[index].units)
+                long[index].units -= used
+                open -= used
+            }
+            // Shares cover whole contracts only.
+            let contract = Double(item.leg.multiplier)
+            let byShares = min((open / contract).rounded(.up), (freeShares / contract).rounded(.down)) * contract
+            freeShares -= byShares
+            result.nakedCallUnits += max(0, open - byShares)
+        }
+        if shares < 0 { result.nakedShortShares = max(0, -shares - long.reduce(0.0) { $0 + $1.units }) }
+        return result
+    }
+
+    /// The shares that the short calls of `legs` still need: nothing in `legs` covers them.
+    public static func sharesNeededToCover(_ legs: [StrategyLeg], dte: Double) -> Int {
+        let active = legs.filter { $0.quantity != 0 }
+        let firstExpiry = earliestExpiry(of: active)
+        let resolved = active.map { leg in
+            ResolvedLeg(
+                leg: leg, right: leg.right ?? .call, strike: leg.strike ?? 0,
+                dteDays: daysLeft(of: leg, firstExpiry: firstExpiry, defaultDTE: dte),
+                timeYears: 0, volatility: 0, entryPrice: 0
+            )
+        }
+        return Int(callCoverage(resolved).nakedCallUnits.rounded(.up))
+    }
+
     /// Computes sampled `PayoffPoint` values (`atExpiry` and `today`) across `lowPrice...highPrice` (defaulting to `±20%` around `spot`, `80` points) (`KD.payoff`).
     public static func payoff(
         legs: [StrategyLeg],
@@ -562,6 +605,7 @@ public enum StrategyCalculator: Sendable {
         lowPrice: Double? = nil,
         highPrice: Double? = nil,
         sampleCount: Int = 80,
+        schedule: SessionSchedule = .usEquities,
         riskFreeRate: Double = BlackScholes.defaultRiskFreeRate
     ) -> [PayoffPoint] {
         let count = max(1, sampleCount)
@@ -589,12 +633,26 @@ public enum StrategyCalculator: Sendable {
             iv: cleanIV,
             defaultDTE: cleanDTE,
             currentMinuteET: currentMinuteET,
+            schedule: schedule,
             riskFreeRate: riskFreeRate
         )
 
-        return (0..<count).map { idx in
-            let t = count > 1 ? Double(idx) / Double(count - 1) : 0.0
-            let px = round2(lo + (hi - lo) * t)
+        var prices = (0..<count).map { idx in
+            round2(lo + (hi - lo) * (count > 1 ? Double(idx) / Double(count - 1) : 0.0))
+        }
+        // The curve bends at the strikes: the sample beside each one moves onto it, so that no tip is cut off.
+        var isStrike = Array(repeating: false, count: prices.count)
+        for strike in Set(resolved.legs.filter { $0.leg.kind == .option }.map(\.strike)).sorted() where strike > lo && strike < hi {
+            let free = prices.indices.dropFirst().dropLast().filter { !isStrike[$0] }
+            if let nearest = free.min(by: { abs(prices[$0] - strike) < abs(prices[$1] - strike) }) {
+                prices[nearest] = strike
+                isStrike[nearest] = true
+            } else {
+                prices.append(strike)
+                isStrike.append(true)
+            }
+        }
+        return prices.sorted().map { px in
             let expPnL = round2(pnl(context: resolved, underlyingPrice: px, atNearestExpiry: true))
             let todayPnL = round2(pnl(context: resolved, underlyingPrice: px, atNearestExpiry: false))
             return PayoffPoint(price: px, atExpiry: expPnL, today: todayPnL)
@@ -668,12 +726,17 @@ public enum StrategyCalculator: Sendable {
         expiryId: String,
         strikeStep: Double? = nil,
         heldShares: Int = 0,
+        schedule: SessionSchedule = .usEquities,
         riskFreeRate: Double = BlackScholes.defaultRiskFreeRate
     ) -> [StrategyTemplate] {
         guard spot.isFinite, spot > 0, iv.isFinite, iv > 0 else { return [] }
         let normalizedSym = (try? Contract.normalizeUSSymbol(symbol)) ?? symbol.uppercased()
         let step = strikeStep ?? OptionChain.defaultStrikeStep(forSpot: spot)
-        let T = optionTimeYears(dteDays: max(0.0, dte), currentMinuteET: currentMinuteET)
+        let T = optionTimeYears(
+            dteDays: max(0.0, dte),
+            currentMinuteET: currentMinuteET,
+            closingMinuteET: closingMinute(ofExpiry: expiryId, schedule: schedule)
+        )
         let em = spot * iv * T.squareRoot()
 
         func nearestStrike(_ x: Double) -> Double {
@@ -778,17 +841,37 @@ public enum StrategyCalculator: Sendable {
         let legs: [ResolvedLeg]
     }
 
+    /// The minute an option stops on its day of expiry: the close of the stock market, at 1:00 PM on a half day.
+    private static func closingMinute(ofExpiry expiryId: String?, schedule: SessionSchedule) -> Int {
+        let day = expiryId.flatMap { TradeDate(yyyymmdd: String($0.prefix(8))) }
+        return min(960, day.flatMap { schedule.regularCloseMinute(on: $0) } ?? 960)
+    }
+
+    /// The time from `currentMinuteET` of today to `closingMinuteET` of the day that is `dteDays` whole days away.
     private static func optionTimeYears(
         dteDays: Double,
         currentMinuteET: Int,
-        regularCloseMinuteET: Int = 960
+        closingMinuteET: Int
     ) -> Double {
         let cleanDTE = dteDays.isFinite ? max(0.0, dteDays) : 0.0
         if abs(cleanDTE - cleanDTE.rounded()) <= 1e-9 {
-            let intradayFraction = Double(max(0, regularCloseMinuteET - currentMinuteET)) / 1_440.0
-            return (cleanDTE.rounded() + intradayFraction) / 365.0
+            let days = cleanDTE.rounded() + Double(closingMinuteET - currentMinuteET) / 1_440.0
+            return max(0.0, days) / 365.0
         }
         return BlackScholes.timeToExpiryYears(dte: cleanDTE)
+    }
+
+    private static func earliestExpiry(of legs: [StrategyLeg]) -> TradeDate? {
+        legs.compactMap { $0.kind == .option ? $0.expiryId.flatMap { TradeDate(yyyymmdd: $0) } : nil }.min()
+    }
+
+    /// The days a leg has left: its own, or `defaultDTE` for the first expiry and more for the later ones.
+    private static func daysLeft(of leg: StrategyLeg, firstExpiry: TradeDate?, defaultDTE: Double) -> Double {
+        if let own = leg.dte { return max(0.0, own) }
+        guard leg.kind == .option, let firstExpiry, let expiry = leg.expiryId.flatMap({ TradeDate(yyyymmdd: $0) }) else {
+            return max(0.0, defaultDTE)
+        }
+        return max(0.0, defaultDTE + Double(max(0, expiry.calendarDays(from: firstExpiry))))
     }
 
     private static func resolveContext(
@@ -797,32 +880,22 @@ public enum StrategyCalculator: Sendable {
         iv: Double,
         defaultDTE: Double,
         currentMinuteET: Int,
+        schedule: SessionSchedule,
         riskFreeRate: Double
     ) -> ResolvedStrategyContext {
-        let parsedExpiryDates: [TradeDate] = legs.compactMap { leg in
-            guard leg.kind == .option, let rawExp = leg.expiryId else { return nil }
-            return TradeDate(yyyymmdd: rawExp)
-        }
-        let earliestExpiryDate = parsedExpiryDates.min()
+        let earliestExpiryDate = earliestExpiry(of: legs)
 
         var nearestT = Double.greatestFiniteMagnitude
         var tempLegs: [ResolvedLeg] = []
         tempLegs.reserveCapacity(legs.count)
 
         for leg in legs {
-            let inferredDTE: Double
-            if let explicitLegDTE = leg.dte {
-                inferredDTE = explicitLegDTE
-            } else if leg.kind == .option,
-                      let rawExp = leg.expiryId,
-                      let legDate = TradeDate(yyyymmdd: rawExp),
-                      let minDate = earliestExpiryDate {
-                inferredDTE = defaultDTE + Double(max(0, legDate.calendarDays(from: minDate)))
-            } else {
-                inferredDTE = defaultDTE
-            }
-            let legDTE = max(0.0, inferredDTE)
-            let legT = optionTimeYears(dteDays: legDTE, currentMinuteET: currentMinuteET)
+            let legDTE = daysLeft(of: leg, firstExpiry: earliestExpiryDate, defaultDTE: defaultDTE)
+            let legT = optionTimeYears(
+                dteDays: legDTE,
+                currentMinuteET: currentMinuteET,
+                closingMinuteET: closingMinute(ofExpiry: leg.expiryId, schedule: schedule)
+            )
             let right = leg.right ?? .call
             let strike = max(0.01, leg.strike ?? spot)
             let legVol: Double

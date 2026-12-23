@@ -85,17 +85,21 @@ public struct ReviewWarningContext: Sendable, Hashable, Codable {
     public let accountMode: AccountMode
     public let ordersCancelledByClose: [Order]
     public let priceIncrementRule: PriceIncrementRule?
+    /// The moment of the review. An order that works already has none: its `Good after` has done its part.
+    public let now: Date?
 
     public init(
         accountNetLiquidation: Double? = nil,
         accountMode: AccountMode = .paper,
         ordersCancelledByClose: [Order] = [],
-        priceIncrementRule: PriceIncrementRule? = nil
+        priceIncrementRule: PriceIncrementRule? = nil,
+        now: Date? = nil
     ) {
         self.accountNetLiquidation = accountNetLiquidation
         self.accountMode = accountMode
         self.ordersCancelledByClose = ordersCancelledByClose
         self.priceIncrementRule = priceIncrementRule
+        self.now = now
     }
 }
 
@@ -484,6 +488,8 @@ public enum OrderDescriber: Sendable {
         let adaptivePriority: String?
         let conditions: [OrderConditionSpec]
         let conditionsCancelOrder: Bool
+        let goodAfterTime: String?
+        let displaySize: Int?
         let status: IBOrderStatus
         let whyHeld: String?
         let rejectReason: String?
@@ -531,6 +537,8 @@ public enum OrderDescriber: Sendable {
             adaptivePriority: draft.adaptivePriority?.rawValue,
             conditions: activeConds,
             conditionsCancelOrder: cancelFlag,
+            goodAfterTime: draft.goodAfterTime,
+            displaySize: draft.displaySize,
             status: !activeConds.isEmpty ? .preSubmitted : .submitted,
             whyHeld: nil,
             rejectReason: nil,
@@ -636,6 +644,8 @@ public enum OrderDescriber: Sendable {
             adaptivePriority: order.algoParams["adaptivePriority"],
             conditions: order.conditions,
             conditionsCancelOrder: order.conditionsCancelOrder,
+            goodAfterTime: order.goodAfterTime,
+            displaySize: order.displaySize,
             status: order.status,
             whyHeld: order.whyHeld,
             rejectReason: order.rejectReason,
@@ -758,6 +768,11 @@ public enum OrderDescriber: Sendable {
             what,
             tifAndHoursClause
         ]
+        let onlyParts = [
+            input.goodAfterTime.flatMap { $0.isEmpty ? nil : "not before \($0) ET" },
+            input.displaySize.flatMap { $0 > 0 ? "showing only \(KeelFormat.integer($0))" : nil }
+        ].compactMap(\.self)
+        sentenceParts += onlyParts
         if let algoClause { sentenceParts.append(algoClause) }
         if let conditionClause { sentenceParts.append(conditionClause) }
         let fullSentence = sentenceParts.joined(separator: ", ")
@@ -772,6 +787,7 @@ public enum OrderDescriber: Sendable {
         if !input.tradingHours.badgeMark.isEmpty {
             detailParts.append(input.tradingHours.reviewWords)
         }
+        detailParts += onlyParts
         if let algoClause { detailParts.append(algoClause) }
         if let conditionClause { detailParts.append(conditionClause) }
         let detail = detailParts.joined(separator: " \u{00B7} ")
@@ -1240,13 +1256,22 @@ public enum OrderDescriber: Sendable {
                 let contractLabel = "\(input.contract.symbol) \(opt.shortExpiryLabel) \(opt.strikeLabel) \(opt.right.label)"
                 text = held > 0
                     ? "Sells \(KeelFormat.integer(excess)) more than you hold: that part opens a short option position, and IBKR may assign you."
-                    : "You hold no \(contractLabel): this opens a short option position, and IBKR may assign you."
+                    : held < 0
+                        ? addsToShortText(held: held, contract: input.contract)
+                        : "You hold no \(contractLabel): this opens a short option position, and IBKR may assign you."
             } else {
                 text = held > 0
                     ? "Sells \(KeelFormat.integer(excess)) more than you hold: that part is a short sale."
-                    : "You hold no \(input.contract.symbol): this is a short sale."
+                    : held < 0
+                        ? addsToShortText(held: held, contract: input.contract)
+                        : "You hold no \(input.contract.symbol): this is a short sale."
             }
             out.append(ReviewWarning(id: "short", text: text, mustTick: true))
+        }
+
+        // `Good after` with a time that is over holds nothing back.
+        if input.comboLegs.isEmpty, let now = context.now, let time = input.goodAfterTime, isOver(goodAfterTime: time, at: now) {
+            out.append(ReviewWarning(id: "W11", text: "\(time) ET is over today: IBKR works this order at once.", mustTick: false))
         }
 
         // Large order (> 25% of net liquidation).
@@ -1384,6 +1409,27 @@ public enum OrderDescriber: Sendable {
         }
 
         return out
+    }
+
+    /// What selling more of something that is sold short already does.
+    static func addsToShortText(held: Int, contract: Contract) -> String {
+        let count = KeelFormat.integer(abs(held))
+        guard let option = contract.option else {
+            return "You are short \(count) \(contract.symbol) already: this adds to the short position."
+        }
+        let label = "\(contract.symbol) \(option.shortExpiryLabel) \(option.strikeLabel) \(option.right.label)"
+        return "You are short \(count) \(label) already: this adds to it, and IBKR may assign you."
+    }
+
+    /// Whether a time of day (`"3:45 PM"`) lies behind `now` in the trade date that runs. The evening belongs to the day after it.
+    static func isOver(goodAfterTime raw: String, at now: Date) -> Bool {
+        guard let match = raw.uppercased().trimmingCharacters(in: .whitespaces).wholeMatch(of: #/(\d{1,2}):(\d{2})\s?(AM|PM)?/#),
+              var hour = Int(match.1), let minute = Int(match.2) else { return false }
+        if let half = match.3 { hour = hour % 12 + (half == "PM" ? 12 : 0) }
+        let day = SessionSchedule.usEquities.tradeDate(at: now)
+        let clock = hour * 60 + minute
+        let evening = SessionSchedule.usEquities.tradeDate(at: day.easternDate(minuteOfDay: 1_200)) > day ? 1_200 : 1_440
+        return (clock >= evening ? day.addingCalendarDays(-1) : day).easternDate(minuteOfDay: clock) <= now
     }
 
     private static func primaryTriggerOrLimitLevel(_ input: DescriptorInput) -> Double? {

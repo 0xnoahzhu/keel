@@ -14,17 +14,14 @@ public struct TradingPhrases: Sendable, Hashable {
     public let localizer: Localizer
     /// The calendar day the user reads this on: dates of another year show their year.
     public let today: TradeDate
-    /// What the user chose under `Order wording` in Settings.
-    public let wording: OrderWordingChoice
 
-    public init(localizer: Localizer = .english, today: TradeDate, wording: OrderWordingChoice = .long) {
+    public init(localizer: Localizer = .english, today: TradeDate) {
         self.localizer = localizer
         self.today = today
-        self.wording = wording
     }
 
-    public init(localizer: Localizer = .english, now: Date, wording: OrderWordingChoice = .long) {
-        self.init(localizer: localizer, today: EasternWallTime(date: now).calendarDate, wording: wording)
+    public init(localizer: Localizer = .english, now: Date) {
+        self.init(localizer: localizer, today: EasternWallTime(date: now).calendarDate)
     }
 
     private var isEnglish: Bool { localizer.language == .english }
@@ -231,8 +228,10 @@ public struct TradingPhrases: Sendable, Hashable {
         quote: Quote? = nil,
         rule: PriceIncrementRule? = nil,
         schedule: SessionSchedule,
-        now: Date
+        now: Date,
+        wording: OrderWordingChoice = .long
     ) -> String {
+        guard wording == .long else { return shortSentence(for: draft, quantity: quantity) }
         let isBuying = draft.side == .buy
         let hours = hoursClause(draft.isCombo ? .regular : draft.tradingHours, tif: draft.tif, schedule: schedule, now: now)
         guard !draft.isCombo else {
@@ -249,20 +248,13 @@ public struct TradingPhrases: Sendable, Hashable {
                 draft.contract.symbol
             )
         }
-        let short = shortTerms(draft)
         var parts = [head, what(draft, quote: quote, rule: rule)]
-        if let short {
-            let name = draft.isOption ? contractName(draft.contract, isPlural: quantity != 1) : draft.contract.symbol
-            parts = [shortHead(draft.side, quantity: quantity, name: name, terms: short)]
-        }
         if let auction = draft.menuEntryId.flatMap({ OrderDescriber.auctionTiming(for: $0, now: now, schedule: schedule) }) {
             switch (auction.kind, auction.isToday) {
             case (.opening, _): parts.append(t("ticket.sentence.openingAuction", auction.timeLabel, day(auction.tradeDate)))
             case (.closing, true): parts.append(t("ticket.sentence.closingAuctionToday", auction.timeLabel))
             case (.closing, false): parts.append(t("ticket.sentence.closingAuction", auction.timeLabel, day(auction.tradeDate)))
             }
-        } else if short != nil {
-            if draft.tradingHours != .regular { parts.append(hours) }
         } else {
             if draft.tif == .gtd, let date = draft.goodTillDate, !date.isEmpty {
                 parts.append(t("ticket.tif.words.untilDate", dayText(date)))
@@ -271,6 +263,8 @@ public struct TradingPhrases: Sendable, Hashable {
             }
             parts.append(hours)
         }
+        if let time = draft.goodAfterTime, !time.isEmpty { parts.append(t("ticket.sentence.goodAfter", time)) }
+        if let shown = draft.displaySize, shown > 0 { parts.append(t("ticket.sentence.showsOnly", KeelFormat.integer(shown))) }
         if let algorithm = draft.algoStrategy, !algorithm.isEmpty {
             parts.append(algorithm == "Adaptive"
                 ? t("ticket.sentence.adaptive", t("ticket.priority.\((draft.adaptivePriority ?? .normal).rawValue)"))
@@ -287,42 +281,86 @@ public struct TradingPhrases: Sendable, Hashable {
         return joined(parts)
     }
 
-    /// `"Buy 100 NVDA LMT 184.30 DAY"`.
-    func shortHead(_ side: OrderSide, quantity: Int, name: String, terms: String) -> String {
-        t(side == .buy ? "ticket.title.buy" : "ticket.title.sell", "\(KeelFormat.integer(quantity)) \(name) \(terms)")
-    }
-
-    /// `"LMT 184.30 DAY"` when the user wants short orders. Nil for an order that IB's words for its type, one price and the
-    /// time in force would not say completely: it keeps the long sentence.
-    func shortTerms(_ draft: OrderDraft) -> String? {
-        guard wording == .short, !draft.isCombo, let type = draft.menuEntryId else { return nil }
-        let value: Double?
-        switch type {
-        case .limit, .limitOnOpen, .limitOnClose: value = draft.limitPrice
-        case .stop: value = draft.stopPrice
-        case .marketIfTouched: value = draft.triggerPrice
-        case .market, .marketToLimit, .marketOnOpen, .marketOnClose: return finished(type.entry.chip, draft)
-        default: return nil
-        }
-        return value.flatMap { finished("\(type.entry.chip) \(price($0))", draft) }
-    }
-
-    private func finished(_ terms: String, _ draft: OrderDraft) -> String? {
-        switch draft.tif {
-        case .gtd: return nil
-        case .opg: return terms
-        default: return "\(terms) \(draft.tif.rawValue)"
-        }
-    }
-
     /// A working order as one sentence.
-    public func sentence(for order: Order, quote: Quote? = nil, schedule: SessionSchedule, now: Date) -> String {
+    public func sentence(
+        for order: Order,
+        quote: Quote? = nil,
+        schedule: SessionSchedule,
+        now: Date,
+        wording: OrderWordingChoice = .long
+    ) -> String {
         sentence(
             for: OrderTicketViewModel.draft(for: order),
             quantity: order.totalQuantity,
             quote: quote,
             schedule: schedule,
-            now: now
+            now: now,
+            wording: wording
+        )
+    }
+
+    /// The order as traders write it: `"Buy 100 NVDA LMT 184.30 DAY"`. The type, the time in force and the hours stand in IBKR's own
+    /// abbreviations, the same in both languages, and whatever was set is there.
+    private func shortSentence(for draft: OrderDraft, quantity: Int) -> String {
+        let isBuying = draft.side == .buy
+        func number(_ value: Double?) -> String { value.map { price(abs($0)) } ?? "" }
+        func amount(_ distance: TrailingDistance?) -> String { self.distance(distance).replacingOccurrences(of: " %", with: "%") }
+        var codes: [String]
+        if draft.isCombo {
+            codes = [draft.orderType == "MKT" ? "MKT" : "LMT \(number(draft.limitPrice)) \(isBuying ? "DEBIT" : "CREDIT")"]
+        } else if let type = draft.menuEntryId {
+            codes = [type.entry.chip]
+            switch type {
+            case .market, .marketToLimit, .marketOnOpen, .marketOnClose: break
+            case .limit, .limitOnOpen, .limitOnClose: codes.append(number(draft.limitPrice))
+            case .midPrice: break
+            case .stop: codes.append(number(draft.stopPrice))
+            case .stopLimit: codes += [number(draft.stopPrice), "LMT", number(draft.limitPrice)]
+            case .trailingStop, .trailingMarketIfTouched: codes.append(amount(draft.trailing))
+            case .trailingStopLimit: codes += [amount(draft.trailing), "OFFSET", number(draft.limitOffset)]
+            case .marketIfTouched: codes.append(number(draft.triggerPrice))
+            case .limitIfTouched: codes += [number(draft.triggerPrice), "LMT", number(draft.limitPrice)]
+            case .relative, .snapToMidpoint, .snapToMarket:
+                let offset = abs(draft.offsetValue ?? 0)
+                let sign = (type == .relative) == isBuying ? "+" : KeelFormat.minusSign
+                if offset > 1e-9 { codes.append(sign + amount(TrailingDistance(mode: draft.offsetMode, value: offset))) }
+            }
+            if type.entry.group == .trailing, let start = draft.initialStop { codes += ["START", number(start)] }
+            if type.entry.fields.contains(.priceCap), let cap = draft.priceCap, cap > 0 { codes += ["CAP", number(cap)] }
+        } else {
+            codes = [draft.orderType, number(draft.limitPrice ?? draft.stopPrice)]
+        }
+        // An order for an auction says so by its type.
+        if !["MOO", "LOO", "MOC", "LOC"].contains(codes.first ?? "") {
+            codes.append(draft.tif.rawValue)
+            if draft.tif == .gtd, let date = draft.goodTillDate, !date.isEmpty { codes.append(dayText(date)) }
+        }
+        if !draft.isCombo {
+            switch draft.tradingHours {
+            case .regular: break
+            case .extended: codes.append("EXT")
+            case .early: codes.append("EARLY")
+            case .earlyDay: codes.append("EARLY+DAY")
+            }
+        }
+        if let time = draft.goodAfterTime, !time.isEmpty { codes += ["GAT", time] }
+        if let shown = draft.displaySize, shown > 0 { codes += ["DISPLAY", KeelFormat.integer(shown)] }
+        if let algorithm = draft.algoStrategy, !algorithm.isEmpty {
+            codes.append(algorithm == "Adaptive" ? "ADAPTIVE \((draft.adaptivePriority ?? .normal).rawValue.uppercased())" : algorithm)
+        }
+        let conditions = draft.cancelCondition.map { [$0] } ?? draft.conditions
+        if !conditions.isEmpty {
+            codes.append(draft.cancelCondition == nil ? "IF" : "CANCEL IF")
+            codes.append(conditions.map { condition in
+                "\(condition.symbol ?? "") \(condition.operator == .above ? ">" : "<") \(number(condition.threshold))"
+            }.joined(separator: " AND "))
+        }
+        let name = draft.isCombo
+            ? "\(draft.contract.symbol) \(comboName(draft.comboName))"
+            : draft.isOption ? contractLabel(draft.contract) : draft.contract.symbol
+        return t(
+            isBuying ? "ticket.short.buy" : "ticket.short.sell",
+            KeelFormat.integer(quantity), name, codes.filter { !$0.isEmpty }.joined(separator: " ")
         )
     }
 

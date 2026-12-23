@@ -362,7 +362,7 @@ public enum PeekPositionKinds: Sendable {
                     id: "g-ord-\(ord.id)",
                     title: grpTitle,
                     rows: [
-                        PeekStageBuilder.textFact(id: "do-s-\(ord.id)", label: "Order", value: PeekStageBuilder.nonBreakingClockAndParens(desc.sentence), isWide: true, isTall: true),
+                        PeekStageBuilder.textFact(id: "do-s-\(ord.id)", label: "Order", value: PeekStageBuilder.nonBreakingClockAndParens(context.orderSentence(ord, quote: q, schedule: .schedule(for: ord.contract))), isWide: true, isTall: true),
                         PeekStageBuilder.textFact(id: "do-st-\(ord.id)", label: "State", value: desc.state),
                         PeekStageBuilder.textFact(id: "do-id-\(ord.id)", label: "Order id", value: placedText),
                         PeekStageBuilder.textFact(id: "do-n-\(ord.id)", label: "Note", value: desc.stateNote, isWide: true, isTall: true)

@@ -1384,7 +1384,7 @@ struct SimulatedBrokerTests {
         let aaplExtPreview = try await broker.previewOrder(
             BrokerOrderRequest(contract: aaplCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: marketableLimit, tradingHours: .extended)
         )
-        #expect(aaplExtPreview.commissionMin == 0.65)
+        #expect(aaplExtPreview.commissionMin == TicketCalculator.optionCommission(contracts: 1).low)
 
         let extOrder = try await broker.placeOrder(
             BrokerOrderRequest(contract: aaplCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: marketableLimit, tradingHours: .extended)
@@ -2544,7 +2544,7 @@ struct SimulatedBrokerTests {
         )
         #expect(nakedCallPreview.initMarginChange == KDMath.r2(20.0 * amznSpot + 450.0))
 
-        // 5. Closing a held spread uses 0.0 buying power (`initMarginChange == 0.0`, `maintMarginChange == 0.0`):
+        // 5. Closing a held spread needs no margin of its own and sets free what its opening booked (O13):
         _ = try await broker.placeOrder(
             BrokerOrderRequest(contract: nvda, comboLegs: bullCallLegs, side: .buy, orderType: "MKT", quantity: 2)
         )
@@ -2564,10 +2564,13 @@ struct SimulatedBrokerTests {
             try ComboOrderLeg(conId: aapl220C.conId ?? 930_220, ratio: 1, side: .buy, contract: aapl220C),
             try ComboOrderLeg(conId: aapl230C.conId ?? 930_230, ratio: 1, side: .sell, contract: aapl230C)
         ]
+        let marginBeforeOpening = await broker.accountFigures().initialMargin
         _ = try await broker.placeOrder(
             BrokerOrderRequest(contract: aapl, comboLegs: openAaplSpreadLegs, side: .buy, orderType: "MKT", quantity: 2)
         )
         await broker.stepTick()
+        let bookedMargin = await broker.accountFigures().initialMargin - marginBeforeOpening
+        #expect(bookedMargin > 0)
         let posWithAaplSpread = await broker.positions()
         #expect(posWithAaplSpread.first(where: { $0.contract == aapl220C })?.quantity == 2)
         #expect(posWithAaplSpread.first(where: { $0.contract == aapl230C })?.quantity == -2)
@@ -2579,8 +2582,8 @@ struct SimulatedBrokerTests {
         let closeSpreadPreview = try await broker.previewOrder(
             BrokerOrderRequest(contract: aapl, comboLegs: closeAaplSpreadLegs, side: .sell, orderType: "LMT", quantity: 2, limitPrice: 4.20)
         )
-        #expect(closeSpreadPreview.initMarginChange == 0.0)
-        #expect(closeSpreadPreview.maintMarginChange == 0.0)
+        #expect(abs((closeSpreadPreview.initMarginChange ?? 0) + bookedMargin) < 0.02)
+        #expect(abs((closeSpreadPreview.maintMarginChange ?? 0) + bookedMargin * 0.8) < 0.02)
 
         await broker.disconnect()
     }
@@ -2606,5 +2609,87 @@ struct SimulatedBrokerTests {
         await broker.subscribeTimeAndSales(nvda)
         #expect(await prints().count == 1)
         await broker.disconnect()
+    }
+}
+
+// MARK: - A32: the account moves as the preview said
+
+@Suite("KeelSimulate A32: preview and account name the same margin and commission")
+struct PreviewAndAccountTests {
+    /// Previews an order, lets it fill and tells what the preview said and what the account did.
+    private func outcome(
+        _ request: BrokerOrderRequest, in broker: SimulatedBroker
+    ) async throws -> (said: Double, commission: Double, margin: Double, paid: Double) {
+        let preview = try await broker.previewOrder(request)
+        let before = await broker.accountFigures()
+        let known = Set(await broker.executions(lastNDays: 1).map(\.id))
+        let order = try await broker.placeOrder(request)
+        for _ in 0..<6 where !(await broker.completedOrders().contains { $0.id == order.id }) { await broker.stepTick() }
+        let after = await broker.accountFigures()
+        let fills = await broker.executions(lastNDays: 1).filter { !known.contains($0.id) }
+        #expect(!fills.isEmpty)
+        return (
+            try #require(preview.initMarginChange), try #require(preview.commissionMin),
+            after.initialMargin - before.initialMargin, fills.reduce(0) { $0 + ($1.commission ?? 0) }
+        )
+    }
+
+    private func connected() async throws -> SimulatedBroker {
+        let broker = SimulatedBroker(clock: TestClock(now: TestClock.canonicalNow))
+        try await broker.connect()
+        await broker.setHoldPrices(true)
+        return broker
+    }
+
+    private func leg(_ strike: Double, _ right: OptionRight, _ side: OrderSide) throws -> ComboOrderLeg {
+        let contract = try CanonicalMarket.optionContract(underlying: "NVDA", expiry: "20261218", strike: strike, right: right)
+        return try ComboOrderLeg(conId: contract.conId ?? 1, ratio: 1, side: side, contract: contract)
+    }
+
+    @Test("O13: an iron condor raises the margin by what its review said, and closing it gives that back")
+    func condor() async throws {
+        let broker = try await connected()
+        let nvda = try #require(CanonicalMarket.contract(for: "NVDA"))
+        let legs = [try leg(175, .put, .buy), try leg(180, .put, .sell), try leg(190, .call, .sell), try leg(195, .call, .buy)]
+        let begin = await broker.accountFigures()
+        let opened = try await outcome(
+            BrokerOrderRequest(contract: nvda, comboLegs: legs, side: .sell, orderType: "LMT", quantity: 1, limitPrice: 3.00), in: broker
+        )
+        // Five dollars between the strikes, less the credit.
+        #expect(opened.said == 200)
+        #expect(abs(opened.margin - opened.said) < 0.05)
+        #expect(abs(opened.commission - 2.60) < 0.001 && abs(opened.paid - 2.60) < 0.001)
+
+        let back = try legs.map { try ComboOrderLeg(conId: $0.conId, ratio: 1, side: $0.side.opposite, contract: $0.contract) }
+        let closed = try await outcome(
+            BrokerOrderRequest(contract: nvda, comboLegs: back, side: .buy, orderType: "MKT", quantity: 1), in: broker
+        )
+        #expect(abs(closed.margin - closed.said) < 0.05 && closed.said < 0)
+        #expect(abs(await broker.accountFigures().initialMargin - begin.initialMargin) < 0.05)
+    }
+
+    @Test("O20: a single option costs in the account what footer and preview said")
+    func singleOption() async throws {
+        let broker = try await connected()
+        let call = try CanonicalMarket.optionContract(underlying: "NVDA", expiry: "20261211", strike: 190, right: .call)
+        for quantity in [1, 3] {
+            let result = try await outcome(
+                BrokerOrderRequest(contract: call, side: .buy, orderType: "MKT", quantity: quantity), in: broker
+            )
+            let expected = TicketCalculator.optionCommission(contracts: quantity).low
+            #expect(abs(result.commission - expected) < 0.001 && abs(result.paid - expected) < 0.001)
+            #expect(abs(result.margin - result.said) < 60)
+        }
+    }
+
+    @Test("O13: calls sold on shares need no margin until the shares run out")
+    func coveredCalls() async throws {
+        let broker = try await connected()
+        let call = try CanonicalMarket.optionContract(underlying: "NVDA", expiry: "20261218", strike: 195, right: .call)
+        let covered = try await outcome(BrokerOrderRequest(contract: call, side: .sell, orderType: "MKT", quantity: 6), in: broker)
+        #expect(covered.said == 0 && abs(covered.margin) < 0.05)
+        // The 600 shares are promised now: the next call stands alone.
+        let preview = try await broker.previewOrder(BrokerOrderRequest(contract: call, side: .sell, orderType: "LMT", quantity: 1, limitPrice: 2.15))
+        #expect(try #require(preview.initMarginChange) > 3_000)
     }
 }

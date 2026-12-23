@@ -153,8 +153,8 @@ public enum CancelOrderAlerts {
         localizer: Localizer,
         wording: OrderWordingChoice = .long
     ) -> ConfirmationAlertOverlay {
-        let sentence = TradingPhrases(localizer: localizer, now: now, wording: wording)
-            .sentence(for: order, quote: quote, schedule: schedule, now: now)
+        let sentence = TradingPhrases(localizer: localizer, now: now)
+            .sentence(for: order, quote: quote, schedule: schedule, now: now, wording: wording)
         return ConfirmationAlertOverlay(
             kind: .cancelSingleOrder(orderId: order.id),
             title: localizer.string("review.cancelAlert.title"),

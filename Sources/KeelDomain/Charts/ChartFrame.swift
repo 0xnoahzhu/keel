@@ -598,6 +598,8 @@ public struct SparklineGeometry: Sendable, Hashable, Codable {
     public let lastY: Double
     public let baseY: Double
     public let isUp: Bool
+    /// Where a price that is no trade, such as an order's, stands in the scale of the line.
+    public let levelY: Double?
 
     public init(
         line: String,
@@ -606,8 +608,10 @@ public struct SparklineGeometry: Sendable, Hashable, Codable {
         lastX: Double,
         lastY: Double,
         baseY: Double,
-        isUp: Bool
+        isUp: Bool,
+        levelY: Double? = nil
     ) {
+        self.levelY = levelY
         self.line = line
         self.area = area
         self.points = points
@@ -1098,13 +1102,15 @@ public enum ChartGeometry: Sendable {
 
     // MARK: - Sparkline, Depth Ladder & 24h Day Axis
 
-    /// Computes a compact sparkline and closed area fill in `width × height` (`KC.spark`).
+    /// Computes a compact sparkline and closed area fill in `width × height` (`KC.spark`). `level` counts in the scale only: it is
+    /// no point of the line.
     public static func spark(
         values: [Double],
         width: Double,
         height: Double,
         baseline: Double? = nil,
-        padding: Double = 2.0
+        padding: Double = 2.0,
+        level: Double? = nil
     ) -> SparklineGeometry {
         let finiteValues = values.filter(\.isFinite)
         let n = finiteValues.count
@@ -1118,6 +1124,11 @@ public enum ChartGeometry: Sendable {
         for v in finiteValues {
             if v < lo { lo = v }
             if v > hi { hi = v }
+        }
+        let shownLevel = level.flatMap { $0.isFinite ? $0 : nil }
+        if let shownLevel {
+            lo = min(lo, shownLevel)
+            hi = max(hi, shownLevel)
         }
 
         let innerW = max(0.0, w - 2.0 * pad)
@@ -1172,7 +1183,8 @@ public enum ChartGeometry: Sendable {
             lastX: lastX,
             lastY: lastY,
             baseY: baseY,
-            isUp: isUp
+            isUp: isUp,
+            levelY: shownLevel.map { round1(yAt($0)) }
         )
     }
 

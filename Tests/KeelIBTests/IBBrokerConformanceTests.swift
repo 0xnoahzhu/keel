@@ -308,7 +308,8 @@ struct IBBrokerConformanceTests {
         #expect(chain.symbol == "AAPL" && chain.expiryDate == month.tradeDate && chain.spot > 0 && !chain.rows.isEmpty)
         #expect(zip(chain.rows, chain.rows.dropFirst()).allSatisfy { $0.strike < $1.strike })
         let atm = chain.rows[chain.atmIndex]
-        #expect(abs(atm.strike - chain.spot) <= chain.strikeStep && atm.call.bid > 0 && atm.call.ask > atm.call.bid)
+        let (bid, ask) = (try #require(atm.call.bid), try #require(atm.call.ask))
+        #expect(abs(atm.strike - chain.spot) <= chain.strikeStep && bid > 0 && ask > bid)
         let (delta, volatility) = (try #require(atm.call.delta), try #require(atm.call.impliedVolatility))
         #expect(delta > 0.3 && delta < 0.7 && volatility > 0.05 && volatility < 2)
         #expect((atm.put.delta ?? 1) < 0)

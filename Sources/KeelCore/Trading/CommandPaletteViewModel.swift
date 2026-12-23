@@ -128,6 +128,7 @@ public struct PaletteEnvironment: Sendable {
         localizer: Localizer = .english,
         orderWording: OrderWordingChoice = .long
     ) {
+        self.orderWording = orderWording
         self.contracts = contracts
         self.quotes = quotes
         self.positions = positions
@@ -277,7 +278,7 @@ public struct CommandPaletteViewModel: Sendable {
 
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var phrases: TradingPhrases {
-        TradingPhrases(localizer: environment.localizer, now: environment.now, wording: environment.orderWording)
+        TradingPhrases(localizer: environment.localizer, now: environment.now)
     }
 
     private func t(_ key: String, _ arguments: String...) -> String {
@@ -423,6 +424,13 @@ extension CommandPaletteViewModel {
             return t(command.side == .buy ? "ticket.title.buy" : "ticket.title.sell", command.symbol)
         }
         let phrases = phrases
+        if environment.orderWording == .short {
+            let short = phrases.sentence(
+                for: draft, quantity: command.quantity, schedule: environment.schedule, now: environment.now, wording: .short
+            )
+            guard draft.hasBracket, let stop = draft.bracketStopPrice else { return short }
+            return "\(short) \u{00B7} STP \(phrases.price(stop))"
+        }
         let key = command.isClosingPosition
             ? "palette.order.close"
             : draft.side == .buy ? "ticket.sentence.buyShares" : "ticket.sentence.sellShares"
@@ -431,12 +439,8 @@ extension CommandPaletteViewModel {
             t(key, KeelFormat.integer(command.quantity), command.symbol),
             phrases.what(draft, quote: quote)
         ])]
-        let short = command.isClosingPosition ? nil : phrases.shortTerms(draft)
-        if let short {
-            parts = [phrases.shortHead(draft.side, quantity: command.quantity, name: command.symbol, terms: short)]
-        }
         if draft.hasBracket, let stop = draft.bracketStopPrice { parts.append(t("ticket.what.stop", phrases.price(stop))) }
-        if short == nil, draft.tif != .day, draft.tif != .opg { parts.append(timeInForce(draft)) }
+        if draft.tif != .day, draft.tif != .opg { parts.append(timeInForce(draft)) }
         if draft.tradingHours != .regular { parts.append(t("ticket.sentence.hours.\(draft.tradingHours.rawValue)")) }
         if draft.algoStrategy != nil {
             parts.append(t("ticket.sentence.adaptive", t("ticket.priority.\((draft.adaptivePriority ?? .normal).rawValue)")))

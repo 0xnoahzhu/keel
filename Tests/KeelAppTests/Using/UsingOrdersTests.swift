@@ -393,7 +393,7 @@ struct UsingOrdersTests {
     }
 
     @Test("A6: with short order wording the order window, the review and the question of Cancel use IB's words")
-    func shortWording() async throws {
+    func shortWordingWhileOpen() async throws {
         var settings = KeelSettings()
         settings.orderWording = .short
         try await AppUser.opensKeel(settings: settings) { user in
@@ -415,18 +415,100 @@ struct UsingOrdersTests {
         }
     }
 
-    @Test("A6: an order that a type, one price and a time in force do not say completely keeps its sentence")
-    func shortWordingSaysAll() async throws {
+    @Test("O10: with the short Order wording footer, review and question write the short form", arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    func shortWording(language: AppLanguageChoice) async throws {
+        try await AppUser.opensKeel(settings: KeelSettings(language: language, orderWording: .short)) { user in
+            try await user.typesOrder("sell 100 nvda @ 195")
+            #expect(await user.waits { user.draft != nil })
+            let sentence = (language == .english ? "Sell" : "\u{5356}\u{51FA}") + " 100 NVDA LMT 195.00 DAY"
+            #expect(user.store.orderTicket()?.footer.sentence == sentence)
+            #expect(await user.nowSees(.named(sentence)))
+            try await user.click(user.button(user.store.localizer.string("ticket.action.review")))
+            #expect(await user.nowSees(.kind(OrderReviewView.self)))
+            #expect(user.store.openedReview()?.review.sentence == sentence)
+        }
+    }
+
+    // MARK: A32: prices on the step, sentences, sums
+
+    @Test("O9: a price between two steps goes no further than the palette, which says what to enter")
+    func priceBetweenSteps() async throws {
         try await AppUser.opensKeel { user in
-            try await user.typesInPalette("buy 100 nvda @ 170")
-            await user.press(.return)
-            #expect(await user.nowSees("Buy NVDA"))
-            var draft = try #require(user.draft)
-            let short = TradingPhrases(now: user.clock.now, wording: .short)
-            #expect(short.shortTerms(draft) == "LMT 170.00 DAY")
-            #expect(TradingPhrases(now: user.clock.now).shortTerms(draft) == nil)
-            draft.tif = .gtd
-            #expect(short.shortTerms(draft) == nil)
+            try await user.typesOrder("buy 100 nvda @ 184.005")
+            let row = try #require(user.controller.commandPalettePopover.viewModel?.highlightedRow)
+            #expect(row.disabledReason == "The price step is 0.01: enter 184.00 or 184.01.")
+            #expect(user.draft == nil && !user.sees("Buy NVDA"))
+        }
+    }
+
+    @Test("O9: a price of ten digits is taken as it was typed")
+    func largePrice() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.typesOrder("buy 100 nvda @ 184")
+            try await user.click(.named("Limit price", in: OrderFormView.self))
+            await user.press("a", .command)
+            await user.type("9999999999")
+            await user.press(.tab)
+            #expect(user.draft?.limitPrice == 9_999_999_999)
+            #expect(!user.sees(.named("rounded to", in: OrderFormView.self)))
+        }
+    }
+
+    @Test("O10: footer and review say that the order waits, that it shows only a part, and that the time is over")
+    func waitsAndShowsPart() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.typesOrder("buy 100 amd @ 140")
+            #expect(await user.nowSees("Buy AMD"))
+            try await user.click("More from IB")
+            try await user.click(.named("Good after", in: OrderFormView.self))
+            await user.type("10:00 AM")
+            await user.press(.tab)
+            try await user.click(.named("Show only", in: OrderFormView.self))
+            await user.type("20")
+            await user.press(.tab)
+            let sentence = "Buy 100 AMD, limit 140.00, day order, regular hours (until 4:00 PM ET), not before 10:00 AM ET, showing only 20"
+            #expect(await user.nowSees(.named(sentence)))
+            try await user.click(user.button("Review…"))
+            #expect(await user.nowSees(.kind(OrderReviewView.self)))
+            #expect(user.store.openedReview()?.review.sentence == sentence)
+            #expect(user.sees(.named("10:00 AM ET is over today", in: OrderReviewView.self)))
+        }
+    }
+
+    @Test("O13, O20: after an iron condor margin and commission of the account are those of its review")
+    func condorCostsWhatItSaid() async throws {
+        try await AppUser.opensKeel { user in
+            let before = await user.broker.accountFigures()
+            try await user.chooses("Trade", "Option Chain")
+            try await user.click(.at(1273, 158))  // Iron Condor
+            try await user.click(.named("Review…", in: StrategyBuilderView.self))
+            #expect(await user.nowSees(.kind(OrderReviewView.self)))
+            #expect(await user.waits { user.store.openedReview()?.review.preview.marginRows.isEmpty == false })
+            let preview = try #require(user.store.openedReview()?.review.preview)
+            let said = try #require(preview.marginRows.first.flatMap { Double($0.change.dropFirst()) })
+            #expect(said > 100 && said < 500)
+            #expect(preview.lines.contains { $0.value == "Est. $2.60 \u{2013} $4.40" })
+            await user.waits(.seconds(2))
+            try await user.click(user.button("Confirm"))
+            #expect(await user.waits { user.store.effectivePositions.filter { $0.contract.symbol == "NVDA" }.count == 5 })
+            let after = await user.broker.accountFigures()
+            #expect(abs(after.initialMargin - before.initialMargin - said) < 6, "\(after.initialMargin - before.initialMargin) \(said)")
+            let paid = await user.broker.executions(lastNDays: 1).filter { $0.contract.kind == .option }.reduce(0) { $0 + ($1.commission ?? 0) }
+            #expect(abs(paid - 2.60) < 0.001)
+        }
+    }
+
+    @Test("O20: footer and review of an option order name one commission")
+    func oneCommission() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.rightClick(.row("TSLA Dec 18 340 Put", in: PortfolioTableView.self))
+            try await user.click(.row("Add to Position…"))
+            #expect(await user.waits { user.store.orderTicket() != nil })
+            let footer = try #require(user.store.orderTicket()?.footer.cells.first { $0.id == "commission" }?.value)
+            try await user.click(user.button("Review…"))
+            #expect(await user.waits { user.store.openedReview()?.review.preview.lines.isEmpty == false })
+            let review = user.store.openedReview()?.review.preview.lines.first { $0.id == "commission" }?.value
+            #expect(footer == "Est. $1.00 \u{2013} $1.10" && review == footer, "\(footer) \(review ?? "none")")
         }
     }
 }

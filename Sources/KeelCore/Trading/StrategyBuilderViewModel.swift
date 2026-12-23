@@ -182,7 +182,7 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
 
     private mutating func refresh() {
         draft.legs = draft.legs.map(priced)
-        summary = hasLegs ? evaluate(draft.legs) : nil
+        summary = hasLegs && unquotedLeg == nil ? evaluate(calculatedLegs) : nil
         if !hasLegs { pointerPrice = nil }
     }
 
@@ -227,6 +227,36 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
         }
     }
 
+    /// The first leg to be traded that IBKR gives no bid and ask for. Without its price the combination has none.
+    private var unquotedLeg: StrategyLeg? { tradedLegs.first { $0.price == nil } }
+
+    /// `"No quote for Dec 11 185 Call."`
+    private var noQuoteText: String? { unquotedLeg.map { t("options.net.noQuote", legWords($0)) } }
+
+    /// The shares of the account a template can take. A put protects any of them; a call needs shares that no other call has.
+    private func usableShares(for template: StrategyTemplateId) -> Int {
+        template == .coveredCall ? environment.freeShares() : environment.heldShares
+    }
+
+    private var usableShares: Int {
+        let sellsCalls = draft.legs.contains { $0.right == .call && $0.quantity < 0 }
+        return sellsCalls ? environment.freeShares(for: tradedLegs) : environment.heldShares
+    }
+
+    /// The legs with the shares of the account that cover a call sold here, as Covered Call counts them: warning, largest
+    /// loss, buying power and the curve are those of what the user then has.
+    private var calculatedLegs: [StrategyLeg] {
+        let needed = StrategyCalculator.sharesNeededToCover(draft.legs, dte: Double(leadingChain?.dte ?? 0))
+        let used = draft.legs.filter(\.isHeld).reduce(0) { $0 + $1.quantity }
+        let covering = min(needed, max(0, environment.freeShares(for: tradedLegs) - used)) / Self.sharesPerStep * Self.sharesPerStep
+        guard covering > 0 else { return draft.legs }
+        var legs = draft.legs.filter { !$0.isHeld }
+        legs.insert(
+            .stock(quantity: used + covering, price: spot, isHeld: true, symbol: environment.underlying.symbol), at: 0
+        )
+        return legs
+    }
+
     private func evaluate(_ legs: [StrategyLeg]) -> StrategySummary? {
         guard let spot else { return nil }
         return StrategyCalculator.evaluate(
@@ -234,11 +264,20 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
             spot: spot,
             iv: leadingChain?.impliedVolatility ?? averageVolatility ?? 0.3,
             dte: Double(leadingChain?.dte ?? 0),
-            currentMinuteET: minuteNow
+            currentMinuteET: minuteNow,
+            schedule: environment.schedule
         )
     }
 
-    private var minuteNow: Int { EasternWallTime(date: environment.now).minuteOfDay }
+    /// The store's clock in minutes of the day the chain counts its days from: on the evening before, the trade date of
+    /// tomorrow has begun and the minute is below zero.
+    private var minuteNow: Int {
+        let wall = EasternWallTime(date: environment.now)
+        guard let chain = leadingChain, let expiry = TradeDate(yyyymmdd: String(chain.expiryId.prefix(8))) else {
+            return wall.minuteOfDay
+        }
+        return wall.minuteOfDay + 1_440 * wall.calendarDate.calendarDays(from: expiry.addingCalendarDays(-chain.dte))
+    }
 
     /// The volatility of the legs, by their size. Nil when IBKR gives none.
     private var averageVolatility: Double? {
@@ -310,7 +349,7 @@ extension StrategyBuilderViewModel {
     /// One contract or 100 shares more, on the side the leg has.
     @discardableResult
     public mutating func increase(_ id: String) -> Bool {
-        let limit = environment.heldShares
+        let limit = usableShares
         return change(id) { leg in
             let step = leg.kind == .stock ? Self.sharesPerStep : 1
             guard leg.isHeld else { return leg.quantity + (leg.quantity > 0 ? step : -step) }
@@ -361,7 +400,8 @@ extension StrategyBuilderViewModel {
             currentMinuteET: minuteNow,
             expiryId: expiryId,
             strikeStep: chain.strikeStep,
-            heldShares: environment.heldShares
+            heldShares: usableShares(for: template),
+            schedule: environment.schedule
         ).first { $0.id == template }
         guard let legs = found?.legs.map({ leg -> StrategyLeg in
             guard let right = leg.right, let strike = leg.strike,
@@ -431,7 +471,7 @@ extension StrategyBuilderViewModel {
 
     /// The market for one combination, per share, without a sign.
     private var market: (bid: Double, mid: Double, ask: Double)? {
-        guard let quote = summary?.comboQuote, !tradedLegs.isEmpty else { return nil }
+        guard let quote = summary?.comboQuote, !tradedLegs.isEmpty, unquotedLeg == nil else { return nil }
         let count = Double(units)
         func price(_ value: Double) -> Double {
             OrderPriceGrid.snap(abs(value) / count, contract: pricedContract)
@@ -518,7 +558,7 @@ extension StrategyBuilderViewModel {
         return StrategyNetSection(
             label: t(isCredit ? "review.combo.netCredit" : "review.combo.netDebit"),
             fieldText: shown,
-            problem: tradedLegs.isEmpty || netPrice != nil ? nil : t("options.net.problem"),
+            problem: tradedLegs.isEmpty || netPrice != nil ? nil : noQuoteText ?? t("options.net.problem"),
             unitsText: units > 1 ? t("options.net.units", String(units)) : nil,
             buttons: StrategyPricePick.allCases.map { pick in
                 let text = price(pick).map(phrases.price) ?? KeelFormat.emDash
@@ -624,7 +664,7 @@ extension StrategyBuilderViewModel {
 
     public var templates: [StrategyTemplateChip] {
         StrategyTemplateId.allCases.map { id in
-            let usesShares = (id == .coveredCall || id == .protectivePut) && environment.heldShares >= Self.sharesPerStep
+            let usesShares = (id == .coveredCall || id == .protectivePut) && usableShares(for: id) >= Self.sharesPerStep
             return StrategyTemplateChip(
                 id: id,
                 title: t("options.template.\(id.rawValue)"),
@@ -637,7 +677,7 @@ extension StrategyBuilderViewModel {
 
     public var legRows: [StrategyLegRow] {
         draft.legs.map { leg in
-            let atLimit = leg.isHeld && leg.quantity + Self.sharesPerStep > environment.heldShares
+            let atLimit = leg.isHeld && leg.quantity + Self.sharesPerStep > usableShares
             return StrategyLegRow(
                 id: Self.rowId(leg),
                 side: leg.side,
@@ -665,13 +705,23 @@ extension StrategyBuilderViewModel {
 
     /// `"Uses the 600 NVDA shares you hold."`
     public var heldSharesText: String? {
-        draft.legs.first(where: \.isHeld).map {
+        calculatedLegs.first(where: \.isHeld).map {
             t("options.usesHeld", KeelFormat.integer($0.quantity), environment.underlying.symbol)
         }
     }
 
     public var figures: [StrategyFigure] {
-        guard let summary else { return [] }
+        guard let summary else {
+            // Without a price of every leg nothing can be worked out.
+            return hasLegs ? StrategyFigureId.allCases.map {
+                StrategyFigure(
+                    id: $0,
+                    label: t($0 == .net ? "review.combo.netDebit" : "options.figure.\($0.rawValue)"),
+                    value: KeelFormat.emDash,
+                    tone: .neutral
+                )
+            } : []
+        }
         func dollars(_ value: Double?) -> String { KeelFormat.usd(value, decimals: 0) }
         let unlimited = t("review.combo.unlimited")
         let points = summary.breakevens.map { KeelFormat.decimal($0) }.joined(separator: " \u{00B7} ")
@@ -728,8 +778,8 @@ extension StrategyBuilderViewModel {
     public func payoff(in box: ChartBox) -> StrategyPayoffSection? {
         guard let range = payoffRange, let summary, let spot, let chain = leadingChain else { return nil }
         let points = StrategyCalculator.payoff(
-            legs: draft.legs, spot: spot, iv: chain.impliedVolatility, dte: Double(chain.dte), currentMinuteET: minuteNow,
-            lowPrice: range.low, highPrice: range.high, sampleCount: 80
+            legs: calculatedLegs, spot: spot, iv: chain.impliedVolatility, dte: Double(chain.dte), currentMinuteET: minuteNow,
+            lowPrice: range.low, highPrice: range.high, sampleCount: 80, schedule: environment.schedule
         )
         let geometry = ChartGeometry.payoff(points: points, box: box)
         let values = points.flatMap { [$0.atExpiry, $0.today ?? $0.atExpiry] }
@@ -777,7 +827,7 @@ extension StrategyBuilderViewModel {
     public var reviewDisabledReason: String? {
         if tradedLegs.isEmpty { return t("options.review.noLegs") }
         if !environment.gate.isAllowed { return environment.gate.reason }
-        return netPrice == nil ? t("options.review.noPrice") : nil
+        return netPrice == nil ? noQuoteText ?? t("options.review.noPrice") : nil
     }
 
     /// The order for the combo review. One leg alone goes to IBKR as an order for that contract: a combination needs two.
@@ -820,17 +870,18 @@ extension StrategyBuilderViewModel {
             guard order.comboLegs.count == traded.count else { return nil }
         }
         guard let summary = summary(at: price) else { return nil }
-        return ComboReviewSubject(draft: order, legs: draft.legs, summary: summary, marketPrice: market?.mid)
+        return ComboReviewSubject(draft: order, legs: calculatedLegs, summary: summary, marketPrice: market?.mid)
     }
 
     /// Profit and loss at the price of the order instead of the middle of the market.
     private func summary(at price: Double) -> StrategySummary? {
-        guard let summary, let index = draft.legs.firstIndex(where: { !$0.isHeld }) else { return nil }
+        let calculated = calculatedLegs
+        guard let summary, let index = calculated.firstIndex(where: { !$0.isHeld }) else { return nil }
         let target = (isCredit ? -price : price) * Double(units)
-        let leg = draft.legs[index]
+        let leg = calculated[index]
         let share = Double(leg.quantity * leg.multiplier) / 100
         guard share != 0, let legPrice = leg.price else { return summary }
-        var legs = draft.legs
+        var legs = calculated
         legs[index] = StrategyLeg(
             kind: leg.kind, symbol: leg.symbol, right: leg.right, strike: leg.strike, expiryId: leg.expiryId, dte: leg.dte,
             quantity: leg.quantity, price: legPrice + (target - summary.comboQuote.mid) / share,
@@ -848,6 +899,6 @@ extension StrategyBuilderViewModel {
     /// Takes IBKR's preview, unless the legs changed since it was asked for.
     public mutating func receive(preview: OrderWhatIfPreview, for subject: ComboReviewSubject) {
         func shape(_ legs: [StrategyLeg]) -> [String] { legs.map { "\(Self.rowId($0)) \($0.quantity)" } }
-        if shape(subject.legs) == shape(draft.legs) { self.preview = preview }
+        if shape(subject.legs) == shape(calculatedLegs) { self.preview = preview }
     }
 }

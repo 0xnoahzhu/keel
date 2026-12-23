@@ -377,7 +377,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             .stopGapWarning
 
         var orderDetailRows: [PeekFactRowViewModel] = [
-            PeekStageBuilder.sentenceFact(id: "do-sent", text: desc.sentence),
+            PeekStageBuilder.sentenceFact(id: "do-sent", text: context.orderSentence(order, quote: q, schedule: orderSchedule)),
             PeekStageBuilder.textFact(id: "do-id", label: "IB order id", value: order.orderId > 0 ? String(order.orderId) : "Not yet"),
             PeekStageBuilder.textFact(id: "do-placed", label: "Placed", value: placedDisplayValue, tone: placedTone),
             PeekStageBuilder.textFact(id: "do-tif", label: "Time in force", value: order.tif.label, tooltip: order.tif.note),
@@ -1331,7 +1331,8 @@ public enum PeekOrderAndFillKinds: Sendable {
         let closeLine2 = isBeforeClose
             ? "at \(context.clock.formattedTime)"
             : "at the \(KeelFormat.timeOfDay(minute: closeMinute)) close"
-        let endOfDayPnL = isRunning && !isBeforeClose && day.points.isEmpty ? context.account.dayPnL : (values.last ?? .nan)
+        // `Now` is the account's number, the one the header shows; the curve ends at its last bar.
+        let endOfDayPnL = isRunning ? context.account.dayPnL : (values.last ?? .nan)
 
         var levels: [PeekStageLevelSpec] = day.points.isEmpty ? [] : [
             PeekStageLevelSpec(
