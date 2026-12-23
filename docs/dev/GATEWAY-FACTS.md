@@ -76,7 +76,9 @@ Placed by the owner in Tape (client 7) on the paper account on 2026-12-22 betwee
 - **An entry with target and stop**: the two children have `parentId`, `parentPermId` and `ocaGroup` (the permId of the entry, as text), ocaType 3. While the entry works they are `PreSubmitted` with `whyHeld` `child` (target) and `child,trigger` (stop). Tape's stop was an STP without outsideRth: if its entry fills at night, nothing protects the position until 9:30 AM.
 - **Fields of other order types are filled in as well**: `trailStopPrice` on market, limit and stop orders, `lmtPrice` on a stop. Read a field only when the type of the order uses it.
 - Symbol search also returns prediction-market contracts (type IND on KALSHI and FORECASTX), bonds without a symbol, funds, and delisted stocks (primary exchange VALUE).
-- `lastNDays` and `specificDates` in the executions filter are accepted at server version 228; whether they reach back further than today is checked on the evening of Dec 22.
+- **A day order that expired** (Dec 22) stands among the finished orders as `Cancelled` with `completedStatus` `Expired (5)`. Orders for regular hours ended between 16:30:07 and 16:31:42 New York time, half an hour after the close; orders with outsideRth between 20:30:19 and 20:30:45, half an hour after the after-hours session. Until then they are still in the open orders.
+- **At 10:01 PM New York time**, two hours after the trade date had changed (8 PM), the Gateway still gave all 28 finished orders and all fills of Dec 22.
+- **After midnight in New York everything of the day before is gone** (read at 12:45 AM on Dec 23 with a fresh connection, server version 228): no finished order, and no execution, neither without a filter nor with `lastNDays` 7 nor with `specificDates` for the day itself. The filters are accepted and reach back no further than today. So the interface gives orders and fills of the current New York calendar day only; what is older exists only in IB's statements.
 
 ## Settings and connection
 
@@ -85,7 +87,7 @@ Placed by the owner in Tape (client 7) on the paper account on 2026-12-22 betwee
 
 ## Still open
 
-The Early hour itself (8:00 to 9:00 PM: quotes, previews), exercise, changing the hours of a working order. Being watched on Dec 22: how an expired day order is reported, and whether finished orders and fills are still given after the trade date changes and after midnight in New York.
+The Early hour itself (8:00 to 9:00 PM: quotes, previews), exercise, changing the hours of a working order.
 
 Questions of the code review (2026-12-22, `docs/dev/reviews/CODE-1.md`), to be answered when Keel is connected to a real Gateway for the first time:
 - **Orders.** After a change is refused, does the original order go on working in every case, and does the unchanged order always come before the error? Are there codes after which a new order works all the same (10349, a time in force set by a preset)? The sign of the limit offset of `TRAIL LIMIT` and of the offsets of snap orders, for a buy and for a sell. Does IB take a closing order while the stop is still being cancelled?

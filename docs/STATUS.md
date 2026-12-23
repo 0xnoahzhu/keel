@@ -18,7 +18,7 @@ The pages below this section were written before development started and are out
 - **Not checked yet:** the code has not been read line by line; the lock screen has not been operated in the opened app; no native speaker has read the translations; nothing was tested against a real Gateway except by the assistant's own reading scripts.
 - **The paper Gateway** was read on 2026-12-21 and 22, what-if previews included; the owner placed the test orders. What it answered: `docs/dev/GATEWAY-FACTS.md`. Finished orders and today's fills are still given after the Gateway's nightly restart. Still being recorded: how an expired day order is reported, and whether finished orders and fills of earlier days are given.
 - **The repository is on GitHub** since 2026-12-22, public, and holds English only (`docs/DECISIONS.md`, last entries). Later commits wait for the owner's word before they are pushed.
-- **Waits for the owner:** nothing blocks the work. Open for later: whether older fills are imported from IB statements.
+- **Waits for the owner:** nothing blocks the work. Open for later: whether older fills are imported from IB statements, now that it is known that the Gateway gives the fills of the current day only.
 
 ## In one paragraph
 
