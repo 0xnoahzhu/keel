@@ -48,7 +48,7 @@ struct KeptFilesTests {
     func oneAlertOfAnUnknownKind() async throws {
         try await withFiles { disk, root in
             let before = try text(disk.alertsFileURL)
-            let rules = try #require(await disk.loadAlerts())
+            let rules = try #require(await disk.loadAlerts(for: .sample))
             #expect(rules.count > 2)
             let kind = "\"\(rules[1].condition.kind.rawValue)\""
             let place = try #require(before.range(of: kind))
@@ -74,7 +74,7 @@ struct KeptFilesTests {
     @Test("A damaged byte that breaks the whole file costs the alert it stands in and no other")
     func damagedByte() async throws {
         try await withFiles { disk, root in
-            let count = try #require(await disk.loadAlerts()).count
+            let count = try #require(await disk.loadAlerts(for: .sample)).count
             var bytes = try Data(contentsOf: disk.alertsFileURL)
             // A quotation mark in the middle becomes a byte that no text has.
             let middle = try #require(bytes[(bytes.count / 2)...].firstIndex(of: UInt8(ascii: "\"")))

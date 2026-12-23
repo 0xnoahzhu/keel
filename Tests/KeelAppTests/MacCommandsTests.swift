@@ -141,7 +141,8 @@ struct MacCommandsTests {
         for page in [CommandId.portfolio, .trade, .charts] {
             let ids = store.menus().flatMap { Self.commands(of: $0.entries) }
             #expect(ids.count > 40)
-            for id in ids where !Self.systemIds.contains(id) {
+            // A line of the submenu Account needs the number behind it (`UsingAccountsTests`).
+            for id in ids where !Self.systemIds.contains(id) && id != .chooseAccount {
                 await reset(to: page)
                 guard let item = CommandRouter.find(id, in: store.menus()), item.submenu == nil else { continue }
                 let version = store.stateVersion
@@ -253,6 +254,7 @@ struct MacCommandsTests {
         Opening(id: "grid.set", page: .charts, argument: { $0.store.chartsGridState.activeSetId }),
         Opening(id: "grid.tile", page: .charts, argument: { _ in "NVDA" }),
         Opening(id: "grid.add", page: .charts),
+        Opening(id: "account", page: .portfolio),
         Opening(id: "account.margin", page: .portfolio),
         Opening(id: "history.statements", page: .portfolio, prepare: { f in
             await f.store.market.settled()

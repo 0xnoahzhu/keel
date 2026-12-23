@@ -25,7 +25,7 @@ extension MockGateway {
 
         switch request.name {
         case "StartApiRequest": start(request.integer("clientId") ?? 0, on: id)
-        case "ManagedAccountsRequest": send(WireMessage("ManagedAccounts", ["accountsList": market.accountId]), to: id)
+        case "ManagedAccountsRequest": send(WireMessage("ManagedAccounts", ["accountsList": accountsList]), to: id)
         case "IdsRequest": send(WireMessage("NextValidId", ["orderId": nextOrderId(for: sessions[id]?.clientId ?? 0)]), to: id)
         case "CurrentTimeRequest": send(WireMessage("CurrentTime", ["currentTime": Int(clock.now.timeIntervalSince1970)]), to: id)
         case "CurrentTimeInMillisRequest":
@@ -85,7 +85,7 @@ extension MockGateway {
             if request.flag("allMessages") { market.bulletins.forEach { send(bulletin($0), to: id) } }
         case "CancelNewsBulletins": sessions[id]?.followsBulletins = false
 
-        case "AccountDataRequest": followAccount(request.flag("subscribe"), on: id)
+        case "AccountDataRequest": followAccount(request.flag("subscribe"), request.text("acctCode"), on: id)
         case "AccountSummaryRequest":
             sessions[id]?.summaries[reqId] = request.text("tags").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
             sendSummary(reqId, to: id)
@@ -105,6 +105,8 @@ extension MockGateway {
             for position in book.positions { send(groupPosition(position, reqId), to: id) }
             send(WireMessage("PositionMultiEnd", ["reqId": reqId]), to: id)
         case "CancelPositionsMulti": sessions[id]?.positionGroups.remove(reqId)
+        case "PnLRequest" where market.cashAccounts.contains { $0.number == request.text("account") }:
+            send(WireMessage("PnL", ["reqId": reqId, "dailyPnL": 0.0, "unrealizedPnL": 0.0, "realizedPnL": 0.0]), to: id)
         case "PnLRequest":
             sessions[id]?.profits.insert(reqId)
             sendProfit(reqId, to: id)

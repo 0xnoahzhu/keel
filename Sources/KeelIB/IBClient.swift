@@ -746,6 +746,8 @@ public actor IBClient {
     private var subscribedAccountUpdatesCode: String?
     private var standingAccountSummaries: [String: StandingAccountSummarySub] = [:]
     private var standingPnLSubscriptions: [String: StandingPnLSub] = [:]
+    /// The profit of an account carries only the number of its request: what still comes on one of these is of an account of before.
+    private var givenUpPnLLines: Set<Int32> = []
     var standingPnLSingleSubscriptions: [String: StandingPnLSingleSub] = [:]
     private var standingNewsBulletinsAllMessages: Bool?
 
@@ -1675,9 +1677,14 @@ public actor IBClient {
         return reqId
     }
 
+    public func unsubscribePnL(account: String) async throws {
+        for line in standingPnLSubscriptions.values where line.account == account { try await unsubscribePnL(reqId: line.reqId) }
+    }
+
     public func unsubscribePnL(reqId: Int32) async throws {
         if let match = standingPnLSubscriptions.first(where: { $0.value.reqId == reqId }) {
             standingPnLSubscriptions.removeValue(forKey: match.key)
+            givenUpPnLLines.insert(reqId)
         }
         if state.isConnectedToGateway {
             try await send(.cancelPnL(IBCancelPnLRequest(reqId: reqId)))
@@ -2143,6 +2150,7 @@ public actor IBClient {
     }
 
     private func handleInboundWireEvent(_ event: IBEvent, generation: UInt64) async {
+        if case .pnl(let pnl) = event, givenUpPnLLines.contains(pnl.reqId) { return }
         emit(.wireEvent(event))
         if let owner = lineOwner(of: event) { emit(.lineEvent(owner, event)) }
         feedAnswers(event)

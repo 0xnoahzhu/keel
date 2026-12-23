@@ -412,7 +412,7 @@ extension KeelStore {
                 orderType: "LMT",
                 sizeMode: settings.defaultQuantityMode,
                 quantity: 100,
-                riskDollars: settings.defaultRiskPerTradeUSD,
+                riskDollars: settings.riskPerTrade(in: shownAccount),
                 limitPrice: snapped,
                 tif: settings.defaultTimeInForce,
                 tradingHours: settings.defaultTradingHours,

@@ -3845,7 +3845,6 @@
 "history.note.newOtherOne" = "新增 1 笔交易，在该账户的历史里。";
 "history.note.newOther" = "新增 %@ 笔交易，在该账户的历史里。";
 "history.note.ofAccount" = "这份报表属于 %@。";
-"history.note.shows" = "历史现在显示 %@。";
 "history.note.noTrades" = "这份报表里没有交易。";
 "history.note.nothingNewOne" = "没有新内容。这笔交易已经有了。";
 "history.note.nothingNew" = "没有新内容。全部 %@ 笔交易都已经有了。";
@@ -3938,3 +3937,31 @@
 "ticket.title.sellType" = "卖出%@";
 "news.noneForIndex" = "IBKR 不提供指数的新闻。";
 "alertwin.notSaved" = "提醒没能保存。请检查这台 Mac 的剩余空间，然后重试。";
+
+/* A49: each account has its own data. */
+"account.title" = "账户";
+"account.foot" = "持仓、订单、交易历史和订单通知属于各个账户。图表、列表和价格提醒是共用的。";
+"account.place.thisMac" = "这台 Mac 上的 IB Gateway，端口 %@";
+"account.place.other" = "%@ 上的 IB Gateway，端口 %@";
+"account.place.statement" = "只有导入的报表";
+"account.button.help" = "显示另一个账户";
+"account.button.label" = "账户：%@";
+"account.row.shown" = "%@，正在显示";
+"account.ask.live.title" = "切换到实盘账户？";
+"account.ask.live.text" = "在那里确认的订单是真实的，会动用真实资金。";
+"account.ask.paper.title" = "切换到模拟账户？";
+"account.ask.paper.text" = "在那里确认的订单只用于练习。";
+"account.ask.order" = "正在填写的订单会关闭，不会发送。";
+"account.ask.go" = "切换到 %@";
+"account.ask.cancel" = "取消";
+"account.changed.title" = "IB Gateway 现在登录的是 %@。";
+"account.changed.text" = "Keel 显示这个账户。";
+"account.changed.order" = "正在填写的订单已关闭，没有发送。";
+"account.unreachable.title" = "没有 IB Gateway 为 %@ 应答。";
+"account.unreachable.text" = "这里有它的交易历史和通知，其他内容需要连接。";
+"review.anotherAccount" = "什么都没有发送。这个订单是为 %@ 填写的，而 Keel 现在显示另一个账户。";
+"review.fact.accountChanged" = "在 IBKR 应答之前，Keel 切换到了另一个账户。再次发送之前，请先在“订单”中查看它是否已经在那里。";
+"notifications.fact.answerLost" = "一个订单没有收到应答";
+"history.note.goThere" = "显示该账户";
+"menu.item.account" = "账户";
+"menu.item.simulateGateway" = "IB Gateway 登录另一个账户";

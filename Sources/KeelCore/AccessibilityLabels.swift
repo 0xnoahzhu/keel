@@ -164,7 +164,8 @@ public struct AccessibilityLabels: Sendable, Hashable {
         case .lost(_, _, let title, let body, let attemptSubtitle, _, _):
             return "\(title) \(body) \(attemptSubtitle)"
         case .restored(_, _, let title, let body, _),
-             .viewOnly(let title, let body, _):
+             .viewOnly(let title, let body, _),
+             .accountChanged(let title, let body, _):
             return "\(title) \(body)"
         }
     }

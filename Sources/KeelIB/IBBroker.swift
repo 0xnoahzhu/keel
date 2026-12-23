@@ -133,8 +133,10 @@ public actor IBBroker: KeelBroker {
     private var milestoneWaiters: [Milestone: [UUID: CheckedContinuation<Void, Never>]] = [:]
 
     // The account
+    /// The account the person picked. A Gateway of several accounts turns to it.
+    private var wantedAccount: AccountNumber?
     var account: IBAccountAggregator?
-    var positionBook = IBPositionBook(accountId: "")
+    var positionBook = IBPositionBook(accountId: nil)
     var positionLines: [Int: Int32] = [:]
     var lastPositions: [Position] = []
     var lastFigures: AccountFigures?
@@ -146,7 +148,7 @@ public actor IBBroker: KeelBroker {
 
     // Orders
     var book = IBContractBook()
-    var registry = IBOrderRegistry(accountId: "")
+    var registry = IBOrderRegistry(accountId: nil)
     var orderWaiters: [Int32: [UUID: OrderWaiter]] = [:]
     var lostAnswers: [LostAnswer] = []
     /// Why IB did not cancel an order, in its words.
@@ -199,7 +201,43 @@ public actor IBBroker: KeelBroker {
 
     public func gatewayInfo() async -> GatewayInfoSnapshot { makeGatewayInfo() }
 
-    public func connect() async throws {
+    // MARK: - Accounts
+
+    public func accounts() async -> [BrokerAccount] {
+        let named = (session?.managedAccounts ?? []).compactMap { try? AccountNumber($0) }
+        return named.map { BrokerAccount(number: $0, host: configuration.host, port: configuration.port) }
+    }
+
+    public func showAccount(_ number: AccountNumber) async throws {
+        guard number != account?.accountId || !connection.isConnected else { return }
+        wantedAccount = number
+        if connection.isConnected, let session, session.managedAccounts.contains(number.text) {
+            // The same Gateway has it: the market data goes on, only the account changes.
+            let load = beginLoad()
+            do {
+                try await self.load(session, isRecovery: false, number: load)
+            } catch {
+                if load == loadNumber { await disconnect() }
+                throw Self.brokerError(error)
+            }
+            return
+        }
+        await disconnect()
+        // The Gateway frees the number of a client a moment after the connection ended.
+        for _ in 0..<5 {
+            do {
+                return try await connect(only: number)
+            } catch BrokerError.gatewayError(code: 326, _) {
+                guard wantedAccount == number, (try? await clock.sleep(seconds: 1)) != nil else { throw BrokerError.accountNotReachable(number) }
+            }
+        }
+        throw BrokerError.accountNotReachable(number)
+    }
+
+    public func connect() async throws { try await connect(only: nil) }
+
+    /// `only`: the person asked for this account. A Gateway that is signed in to another one is left again.
+    private func connect(only wanted: AccountNumber?) async throws {
         guard !connection.isConnected else { return }
         reconnector?.cancel()
         reconnector = nil
@@ -215,6 +253,7 @@ public actor IBBroker: KeelBroker {
         let number = beginLoad()
         do {
             let snapshot = isRecovery ? try await client.reconnect() : try await client.connect()
+            if let wanted, !snapshot.managedAccounts.contains(wanted.text) { throw BrokerError.accountNotReachable(wanted) }
             try await load(snapshot, isRecovery: isRecovery, number: number)
         } catch {
             if number == loadNumber {
@@ -263,9 +302,12 @@ public actor IBBroker: KeelBroker {
         await catchUp()
         try requireLatest(number)
         let losses = upstreamLosses
-        guard let accountId = snapshot.primaryAccountId else {
+        let named = snapshot.managedAccounts.compactMap { try? AccountNumber($0) }
+        guard let accountId = named.first(where: { $0 == wantedAccount }) ?? named.first else {
             throw BrokerError.gatewayError(code: 0, message: "IB Gateway named no account.")
         }
+        let former = account?.accountId
+        let isAnother = former != nil && former != accountId
         // What was sent when the connection broke may never have arrived: the lists of orders decide.
         registry.doubtUnanswered()
         session = snapshot
@@ -273,7 +315,18 @@ public actor IBBroker: KeelBroker {
         isReadOnly = snapshot.isReadOnlyAPI
         isPausedByCompetingSession = snapshot.isPausedByCompetingSession
         canReadOrders = true
-        if account?.accountId != accountId {
+        if former != accountId {
+            if let former, isAnother, isLoaded {
+                // What is asked for the account before ends first: its answers have nowhere to go any more.
+                isLoaded = false
+                for flush in flushes.values { flush.cancel() }
+                flushes = [:]
+                poller?.cancel()
+                poller = nil
+                loseOrderAnswers()
+                await leave(former)
+                try requireLatest(number)
+            }
             account = IBAccountAggregator(accountId: accountId)
             positionBook = IBPositionBook(accountId: accountId)
             registry = IBOrderRegistry(accountId: accountId)
@@ -286,14 +339,14 @@ public actor IBBroker: KeelBroker {
             isReadOnly = isReadOnly || config.api?.settings?.readOnlyApi == true
             nightlyRestartMinute = config.lockAndExit.flatMap(Self.restartMinute)
         }
-        // After an outage the client has asked for its standing lines again by itself.
-        if !isRecovery {
+        // After an outage the client has asked for its standing lines again by itself, but for the account it knew.
+        if !isRecovery || isAnother {
             firstLoad = clock.now
             positionLines = [:]
             try await client.subscribePositions()
-            try await client.subscribeAccountUpdates(account: accountId)
+            try await client.subscribeAccountUpdates(account: accountId.text)
             _ = try await client.subscribeAccountSummary(tags: IBAccountAggregator.summaryTags)
-            _ = try await client.subscribePnL(account: accountId)
+            _ = try await client.subscribePnL(account: accountId.text)
             try await client.subscribeNewsBulletins()
         }
         for milestone in [Milestone.positions, .account] where clientState.isUpstreamHealthy {
@@ -337,6 +390,16 @@ public actor IBBroker: KeelBroker {
         startPolling()
     }
 
+    /// Ends the lines of an account that is not shown any more.
+    private func leave(_ former: AccountNumber) async {
+        forget(.positions)
+        forget(.account)
+        for line in positionLines.values { try? await client.unsubscribePnLSingle(reqId: line) }
+        try? await client.unsubscribePnL(account: former.text)
+        try? await client.unsubscribeAccountUpdates(account: former.text)
+        try? await client.unsubscribePositions()
+    }
+
     /// The fills come first: they name the permanent number of an order whose answer was lost. While IB's servers are away nobody
     /// answers, so nothing is asked.
     private func readOrdersAndFills() async {
@@ -364,8 +427,8 @@ public actor IBBroker: KeelBroker {
             lastFigures = figures
             events.append(.accountUpdated(figures))
         }
-        events.append(.positionsUpdated(lastPositions))
-        events.append(.ordersSnapshot(open: registry.open, completed: registry.finished))
+        if let account { events.append(.positionsUpdated(accountId: account.accountId, positions: lastPositions)) }
+        events += orderLists
         for finished in registry.finished { registry.markEndPublished(finished.id) }
         hub.publish(events)
         // Fills that came while the app was not looking.
@@ -381,7 +444,7 @@ public actor IBBroker: KeelBroker {
     func connectedState() -> BrokerConnectionState? {
         guard let session, let accountId = account?.accountId else { return nil }
         return .connected(
-            accountId: accountId, mode: AccountMode.inferred(fromAccountId: accountId), serverVersion: Int(session.serverVersion.rawValue),
+            accountId: accountId, mode: accountId.mode, serverVersion: Int(session.serverVersion.rawValue),
             readOnly: isReadOnly, farms: farms
         )
     }
@@ -392,7 +455,7 @@ public actor IBBroker: KeelBroker {
             : connection.isConnected ? .streaming : .unknown
         return GatewayInfoSnapshot(
             host: configuration.host, port: configuration.port, clientId: session.map { Int($0.clientId) } ?? 0,
-            accountId: account?.accountId ?? AccountFigures.defaultMockAccountId, serverVersion: version,
+            accountId: account?.accountId, serverVersion: version,
             gatewayVersionLabel: version >= 228 ? "IB Gateway 10.53 or later" : version > 0 ? "IB Gateway, API version \(version)" : "IB Gateway",
             isReadOnlyAPI: isReadOnly, nightlyRestartMinuteET: nightlyRestartMinute, nightlyRestartLabel: nil,
             autoReconnect: configuration.autoReconnect, usEquitiesPermission: permission, usOptionsPermission: permission,
@@ -630,8 +693,8 @@ public actor IBBroker: KeelBroker {
             account?.endList()
             arrive(.account)
         case .pnl(let pnl):
-            guard let live = account?.apply(pnl), isLoaded else { return }
-            hub.publish(.accountPnLUpdated(live))
+            guard let live = account?.apply(pnl), isLoaded, let number = account?.accountId else { return }
+            hub.publish(.accountPnLUpdated(accountId: number, pnl: live))
         case .position(let position):
             let size = position.contract.conId.flatMap { positionBook.rows[Int($0)]?.size } ?? 0
             positionBook.apply(position)
@@ -725,7 +788,7 @@ public actor IBBroker: KeelBroker {
             hub.publish(.accountUpdated(figures))
         case .positions:
             if await learnGuessedContracts() {
-                hub.publish(.ordersSnapshot(open: registry.open, completed: registry.finished))
+                hub.publish(orderLists)
             }
             await followPositions()
             publishPositions()
@@ -751,25 +814,19 @@ public actor IBBroker: KeelBroker {
 
     // MARK: - Account and positions
 
-    public func accountFigures() async -> AccountFigures {
-        if let figures = makeFigures() { return figures }
-        return lastFigures ?? Self.emptyFigures(accountId: account?.accountId)
+    public func accountFigures(of number: AccountNumber) async -> AccountFigures? {
+        number == account?.accountId ? makeFigures() ?? lastFigures : nil
     }
 
-    public func positions() async -> [Position] { currentPositions() }
+    public func positions(of number: AccountNumber) async -> [Position] {
+        number == account?.accountId ? currentPositions() : []
+    }
 
     func makeFigures() -> AccountFigures? {
         guard let account, account.hasFigures else { return nil }
         let expiries = positionBook.openConIds.compactMap { positionBook.rows[$0]?.contract }.filter { $0.secType == "OPT" }
             .compactMap { TradeDate(yyyymmdd: String(($0.lastTradeDate ?? $0.lastTradeDateOrContractMonth ?? "").prefix(8))) }
         return try? account.figures(postExpirationDate: expiries.min())
-    }
-
-    private static func emptyFigures(accountId: String?) -> AccountFigures {
-        for id in [accountId, AccountFigures.defaultMockAccountId].compactMap({ $0 }) {
-            if let figures = try? AccountProjection.normalizeIBAccountTags(accountId: id, tags: []).figures { return figures }
-        }
-        preconditionFailure("The empty account is always valid.")
     }
 
     func currentPositions() -> [Position] {
@@ -782,7 +839,7 @@ public actor IBBroker: KeelBroker {
         let positions = currentPositions()
         guard positions != lastPositions else { return }
         lastPositions = positions
-        hub.publish(.positionsUpdated(positions))
+        if let account { hub.publish(.positionsUpdated(accountId: account.accountId, positions: positions)) }
         later(.account)
     }
 
@@ -796,7 +853,7 @@ public actor IBBroker: KeelBroker {
         }
         for conId in open where positionLines[conId] == nil {
             positionLines[conId] = 0
-            guard let number = Int32(exactly: conId), let reqId = try? await client.subscribePnLSingle(account: accountId, conId: number)
+            guard let number = Int32(exactly: conId), let reqId = try? await client.subscribePnLSingle(account: accountId.text, conId: number)
             else {
                 positionLines[conId] = nil
                 continue
@@ -809,9 +866,9 @@ public actor IBBroker: KeelBroker {
         let conId = Int(conId)
         guard let row = positionBook.rows[conId], let contract = try? book.resolve(row.contract) else { return }
         positionBook.apply(event, conId: conId, multiplier: contract.multiplier)
-        guard isLoaded, let updated = positionBook.rows[conId], updated.size != 0 else { return }
+        guard isLoaded, let accountId = account?.accountId, let updated = positionBook.rows[conId], updated.size != 0 else { return }
         hub.publish(.positionPnLUpdated(
-            positionId: contract.id, marketPrice: updated.marketPrice, dayPnL: updated.dayPnL, unrealizedPnL: updated.unrealizedPnL,
+            accountId: accountId, positionId: contract.id, marketPrice: updated.marketPrice, dayPnL: updated.dayPnL, unrealizedPnL: updated.unrealizedPnL,
             realizedPnL: realizedToday(contract)
         ))
     }

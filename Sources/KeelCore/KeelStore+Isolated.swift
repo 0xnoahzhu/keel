@@ -50,7 +50,6 @@ extension KeelStore {
             lockSymbolList: lockSymbols,
             undoStack: undo,
             effects: effects,
-            accountId: await broker.gatewayInfo().accountId,
             firstStart: firstStart,
             refreshInterval: refreshInterval
         )

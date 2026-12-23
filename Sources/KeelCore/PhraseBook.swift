@@ -30,7 +30,7 @@ public struct TradeActionGate: Sendable, Hashable, Codable {
 /// Persistent top-of-content connection banner state (`FEATURE-SPEC.md` §9.6, `chrome.js` `bannerVm`).
 ///
 /// No always-on connection indicator exists when connected and writable; the banner appears only during an outage,
-/// after reconnect (until explicitly dismissed by the user), or when IB Gateway's Read-Only API is active.
+/// after reconnect or a change of the account by IB Gateway (until explicitly dismissed by the user), or when IB Gateway's Read-Only API is active.
 public enum ConnectionBannerState: Sendable, Hashable, Codable {
     case lost(
         sinceTimeText: String,
@@ -53,12 +53,15 @@ public enum ConnectionBannerState: Sendable, Hashable, Codable {
         body: String,
         settingsButtonTitle: String
     )
+    /// IB Gateway is signed in to another account, and Keel has gone there with it (A49).
+    case accountChanged(title: String, body: String, dismissButtonTitle: String)
 
     public var title: String {
         switch self {
         case .lost(_, _, let title, _, _, _, _),
              .restored(_, _, let title, _, _),
-             .viewOnly(let title, _, _):
+             .viewOnly(let title, _, _),
+             .accountChanged(let title, _, _):
             return title
         }
     }
@@ -67,7 +70,8 @@ public enum ConnectionBannerState: Sendable, Hashable, Codable {
         switch self {
         case .lost(_, _, _, let body, _, _, _),
              .restored(_, _, _, let body, _),
-             .viewOnly(_, let body, _):
+             .viewOnly(_, let body, _),
+             .accountChanged(_, let body, _):
             return body
         }
     }

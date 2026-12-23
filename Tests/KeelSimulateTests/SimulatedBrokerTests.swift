@@ -3,6 +3,7 @@ import Synchronization
 import Testing
 @testable import KeelDomain
 @testable import KeelSimulate
+import KeelTestSupport
 
 // MARK: - Non-Blocking Deterministic Event Tap
 
@@ -652,7 +653,7 @@ struct SimulatedBrokerTests {
 
         let events = await tap.snapshot()
         let rejectionEvent = events.first {
-            if case .orderRejected(let id, let code, let reason) = $0 {
+            if case .orderRejected(_, let id, let code, let reason) = $0 {
                 return id == placed.id && code == 201 && reason.contains("must exceed the initial margin")
             }
             return false
@@ -1229,8 +1230,8 @@ struct SimulatedBrokerTests {
             .connectionChanged(expectedConn),
             .gatewayInfoUpdated(expectedGw),
             .accountUpdated(expectedAcct),
-            .positionsUpdated(expectedPos),
-            .ordersSnapshot(open: expectedOpen, completed: expectedCompleted)
+            .positionsUpdated(accountId: .sample, positions: expectedPos),
+            .ordersSnapshot(accountId: .sample, open: expectedOpen, completed: expectedCompleted)
         ])
 
         // Turn off read-only and attach a slow reader that does NOT read while 10,000 quotes (25 contracts * 400 ticks) and 4 market fills occur.
@@ -1297,13 +1298,13 @@ struct SimulatedBrokerTests {
     @Test("T23 SimulatedBroker matches all four GATEWAY-FACTS option session groups (Group 1 AAPL, Group 2 SPY, Group 3 DIA, Group 4 QCOM) and infers paper/live from account ID")
     func extendedOptionOrdersPreMarketMatchingAndAccountModeFromId() async throws {
         // 1. Paper vs. live comes strictly from account ID prefix `D`, never from port:
-        let paperOnLivePort = SimulatedBroker(port: 14_001, accountId: "D0000000", accountMode: .live)
+        let paperOnLivePort = SimulatedBroker(port: 14_001, accountId: CanonicalMarket.accountId)
         #expect(await paperOnLivePort.accountMode == .paper)
         #expect((await paperOnLivePort.gatewayInfo()).accountMode == .paper)
         #expect((await paperOnLivePort.accountFigures()).mode == .paper)
         #expect((await paperOnLivePort.accountFigures()).cushion == 0.490511)
 
-        let liveOnPaperPort = SimulatedBroker(port: 14_002, accountId: "U0000000", accountMode: .paper)
+        let liveOnPaperPort = SimulatedBroker(port: 14_002, accountId: CanonicalMarket.liveAccountId)
         #expect(await liveOnPaperPort.accountMode == .live)
         #expect((await liveOnPaperPort.gatewayInfo()).accountMode == .live)
         #expect((await liveOnPaperPort.accountFigures()).mode == .live)
@@ -2335,7 +2336,7 @@ struct SimulatedBrokerTests {
         await broker.setPriceOverride(200.00, for: nvda)
         var overrideSnapshotPos: [Position] = []
         for await ev in broker.events() {
-            if case .positionsUpdated(let pos) = ev {
+            if case .positionsUpdated(_, let pos) = ev {
                 overrideSnapshotPos = pos
                 break
             }
@@ -2344,7 +2345,7 @@ struct SimulatedBrokerTests {
         await broker.clearPriceOverrides()
         var clearedSnapshotPos: [Position] = []
         for await ev in broker.events() {
-            if case .positionsUpdated(let pos) = ev {
+            if case .positionsUpdated(_, let pos) = ev {
                 clearedSnapshotPos = pos
                 break
             }
@@ -2720,6 +2721,40 @@ struct PreviewAndAccountTests {
         #expect(flat.lookAhead?.initialMargin == 0 && flat.lookAhead?.maintenanceMargin == 0)
         #expect(flat.postExpiration == nil)
         #expect(flat.buyingPower == KDMath.r2(4 * flat.availableFunds))
+    }
+
+    @Test("A49: margin, buying power and day trades of the second account are its own")
+    func figuresOfTheSecondAccount() async throws {
+        let broker = SimulatedBroker(clock: TestClock(now: TestClock.canonicalNow), heldQuantities: ["AAPL": 10.0371])
+        try await broker.connect()
+        await broker.setHoldPrices(true)
+        let paper = await broker.accountFigures()
+        #expect(await broker.positions().first { $0.contract.symbol == "AAPL" }?.quantity == 10.0371)
+
+        let live = CanonicalMarket.liveAccountId
+        try await broker.showAccount(live)
+        let begin = await broker.accountFigures()
+        #expect(begin == CanonicalMarket.liveAccountFigures)
+        #expect(await broker.positions().first { $0.contract.symbol == "AAPL" }?.quantity == 60)
+        let nvda = try #require(CanonicalMarket.contract(for: "NVDA"))
+        let bought = try await outcome(BrokerOrderRequest(accountId: live, contract: nvda, side: .buy, orderType: "MKT", quantity: 10), in: broker)
+        #expect(bought.said > 0 && abs(bought.margin - bought.said) < 5)
+        _ = try await outcome(BrokerOrderRequest(accountId: live, contract: nvda, side: .sell, orderType: "MKT", quantity: 10), in: broker)
+        for position in await broker.positions() {
+            _ = try await outcome(BrokerOrderRequest(
+                accountId: live, contract: position.contract, side: .sell, orderType: "MKT", quantity: position.quantity.wholeShares
+            ), in: broker)
+        }
+        let flat = await broker.accountFigures()
+        #expect(flat.initialMargin == 0 && flat.maintenanceMargin == 0)
+        #expect(flat.buyingPower == KDMath.r2(4 * flat.availableFunds))
+        #expect(flat.dayTradesRemaining == begin.dayTradesRemaining - 1)
+
+        // Nothing of it reaches the first account.
+        try await broker.showAccount(CanonicalMarket.accountId)
+        let back = await broker.accountFigures()
+        #expect(back.initialMargin == paper.initialMargin && back.buyingPower == paper.buyingPower)
+        #expect(back.dayTradesRemaining == paper.dayTradesRemaining)
     }
 
     @Test("N91: the figures are as of the last regular update, or of the last fill")

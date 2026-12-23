@@ -11,7 +11,7 @@ import KeelCore
 public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulationControl {
     // MARK: - Canonical Constants of the Other Market
 
-    public static let accountId = "DU7744110"
+    public static let accountId = AccountNumber(written: "DU7744110")
     public static let referenceTradeDate = TradeDate(year: 2027, month: 5, day: 18)
     public static let referenceNow: Date = referenceTradeDate.easternDate(hour: 10, minute: 40, second: 0)
 
@@ -355,7 +355,7 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
     /// The account has these positions from now on.
     public func setPositions(_ positions: [Position]) {
         givenPositions = positions
-        eventHub.publish(.positionsUpdated(positions))
+        eventHub.publish(.positionsUpdated(accountId: Self.accountId, positions: positions))
     }
 
     /// The account has these figures from now on.
@@ -492,23 +492,35 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         Self.buildGatewayInfo(isReadOnly: isReadOnlyFlag, budget: currentBudget())
     }
 
-    public func accountFigures() async -> AccountFigures {
-        givenAccount ?? Self.buildAccountFigures(step: tickStep)
+    public func accounts() async -> [BrokerAccount] {
+        let gateway = await gatewayInfo()
+        return [BrokerAccount(number: Self.accountId, host: gateway.host, port: gateway.port)]
     }
 
-    public func positions() async -> [Position] {
-        givenPositions ?? Self.buildPositions(step: tickStep, seedsBySymbol: seedsBySymbol)
+    public func showAccount(_ number: AccountNumber) async throws {
+        guard number == Self.accountId else { throw BrokerError.accountNotReachable(number) }
     }
 
-    public func openOrders() async -> [Order] {
-        Self.buildOpenOrders(seedsBySymbol: seedsBySymbol)
+    public func signInToOtherAccount() async {}
+
+    public func accountFigures(of account: AccountNumber) async -> AccountFigures? {
+        account != Self.accountId ? nil : givenAccount ?? Self.buildAccountFigures(step: tickStep)
     }
 
-    public func completedOrders() async -> [CompletedOrder] {
+    public func positions(of account: AccountNumber) async -> [Position] {
+        account != Self.accountId ? [] : givenPositions ?? Self.buildPositions(step: tickStep, seedsBySymbol: seedsBySymbol)
+    }
+
+    public func openOrders(of account: AccountNumber) async -> [Order] {
+        account != Self.accountId ? [] : Self.buildOpenOrders(seedsBySymbol: seedsBySymbol)
+    }
+
+    public func completedOrders(of account: AccountNumber) async -> [CompletedOrder] {
         []
     }
 
-    public func executions() async -> [OrderExecution] {
+    public func executions(of account: AccountNumber) async -> [OrderExecution] {
+        guard account == Self.accountId else { return [] }
         let zzta = Self.contract(for: "ZZTA")
         guard let exec = try? OrderExecution(
             execId: "EX-OTH-7001",
@@ -1189,18 +1201,18 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         return order
     }
 
-    public func modifyOrder(id: String, patch: BrokerOrderPatch) async throws -> Order {
+    public func modifyOrder(id: String, patch: BrokerOrderPatch, in account: AccountNumber) async throws -> Order {
         _ = patch
         throw BrokerError.orderNotFound(id: id)
     }
 
-    public func cancelOrder(id: String) async throws {
+    public func cancelOrder(id: String, in account: AccountNumber) async throws {
         guard isConnectedFlag, isConnectionUpFlag else { throw BrokerError.notConnected }
         if isReadOnlyFlag { throw BrokerError.readOnlyAPI() }
-        eventHub.publish(.orderCancelled(orderId: id, reason: "Cancelled by Trader", timestamp: clock.now))
+        eventHub.publish(.orderCancelled(accountId: Self.accountId, orderId: id, reason: "Cancelled by Trader", timestamp: clock.now))
     }
 
-    public func cancelAllOrders() async throws {
+    public func cancelAllOrders(in account: AccountNumber) async throws {
         guard isConnectedFlag, isConnectionUpFlag else { throw BrokerError.notConnected }
         if isReadOnlyFlag { throw BrokerError.readOnlyAPI() }
     }
@@ -1264,7 +1276,7 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
                 )
             )
         }
-        eventHub.publish(.positionsUpdated(Self.buildPositions(step: tickStep, seedsBySymbol: seedsBySymbol)))
+        eventHub.publish(.positionsUpdated(accountId: Self.accountId, positions: Self.buildPositions(step: tickStep, seedsBySymbol: seedsBySymbol)))
         eventHub.publish(.accountUpdated(Self.buildAccountFigures(step: tickStep)))
     }
 
@@ -1314,7 +1326,7 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         isConnectionUpFlag = true
         isReadOnlyFlag = false
         eventHub.publish(.connectionChanged(currentConnectionState()))
-        eventHub.publish(.positionsUpdated(Self.buildPositions(step: 0, seedsBySymbol: seedsBySymbol)))
+        eventHub.publish(.positionsUpdated(accountId: Self.accountId, positions: Self.buildPositions(step: 0, seedsBySymbol: seedsBySymbol)))
         eventHub.publish(.accountUpdated(Self.buildAccountFigures(step: 0)))
     }
 

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import KeelDomain
+import KeelTestSupport
 
 /// An alert sounds when its sentence says, and only then (`PLAN.md` A37). The names carry the findings of `CODE-1.md`.
 @Suite("KeelDomain A37 — An Alert Sounds When Its Sentence Says, and Only Then")

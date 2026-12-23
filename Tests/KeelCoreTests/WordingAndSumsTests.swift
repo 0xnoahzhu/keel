@@ -5,6 +5,7 @@ import Testing
 @testable import KeelStorage
 @testable import KeelSimulate
 @testable import KeelCore
+import KeelTestSupport
 
 /// A32: the words of an order, and numbers that agree with each other.
 @Suite("KeelCore A32: sentences, steps and sums")

@@ -4,6 +4,7 @@ import Testing
 @testable import KeelStorage
 @testable import KeelSimulate
 @testable import KeelCore
+import KeelTestSupport
 
 @Suite("KeelCore T16 — Watchlist, Trade Chart, Trade Detail, and Multi-Chart Grid View Models")
 struct TradeAndChartsViewModelTests {

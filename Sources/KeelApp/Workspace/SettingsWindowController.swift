@@ -68,8 +68,7 @@ public final class SettingsWindowController: NSWindowController {
             let notificationPermission: NotificationPermissionState
             let isReadOnlyAPI: Bool
             let lastDisconnectedAt: Date?
-            let accountId: String?
-            let accountMode: String?
+            let account: AccountNumber?
         }
         var lastStoreKey: SettingsStoreKey?
         observerToken = store.addObserver(isVisible: { [weak store] in
@@ -90,8 +89,7 @@ public final class SettingsWindowController: NSWindowController {
                 notificationPermission: s.notificationPermissionState,
                 isReadOnlyAPI: s.isReadOnlyAPI,
                 lastDisconnectedAt: s.lastDisconnectedAt,
-                accountId: s.liveAccount?.accountId,
-                accountMode: s.liveAccount?.mode.rawValue
+                account: s.shownAccount
             )
             guard key != lastStoreKey else { return }
             lastStoreKey = key

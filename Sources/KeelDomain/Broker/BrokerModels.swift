@@ -38,6 +38,10 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
     case closeRefused(code: Int?, reason: String, cancelled: [Order])
     /// The account is not kept in US dollars: every figure of it would be shown in the wrong money.
     case accountNotInDollars(currency: String)
+    /// The order or the change is of an account that is not the connected one any more. Nothing was sent (`A49`).
+    case anotherAccount(AccountNumber)
+    /// No IB Gateway that Keel can reach is signed in to this account.
+    case accountNotReachable(AccountNumber)
 
     public static let defaultNotConnectedMessage =
         "Not connected to IB Gateway. Orders cannot be sent until the connection is back."
@@ -99,6 +103,10 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
             return "Rejected by IBKR: \(reason). Cancelled before that: order \(ids)."
         case .accountNotInDollars(let currency):
             return "This account is kept in \(currency). Keel works with accounts in US dollars only."
+        case .anotherAccount(let account):
+            return "Not sent: this is for \(account.mode.rawValue) \(account.masked), and another account is connected."
+        case .accountNotReachable(let account):
+            return "No IB Gateway is signed in to \(account.mode.rawValue) \(account.masked)."
         }
     }
 }
@@ -183,7 +191,7 @@ public struct BrokerOutageRecoverySummary: Sendable, Hashable, Codable {
 /// High-level broker session state (`PLAN.md` §1.2).
 public enum BrokerConnectionState: Sendable, Hashable, Codable {
     case connected(
-        accountId: String,
+        accountId: AccountNumber,
         mode: AccountMode,
         serverVersion: Int,
         readOnly: Bool,
@@ -209,7 +217,7 @@ public enum BrokerConnectionState: Sendable, Hashable, Codable {
         return false
     }
 
-    public var accountId: String? {
+    public var accountId: AccountNumber? {
         if case .connected(let accountId, _, _, _, _) = self {
             return accountId
         }
@@ -373,8 +381,9 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
     public let host: String
     public let port: Int
     public let clientId: Int
-    public let accountId: String
-    public let accountMode: AccountMode
+    /// The account that is shown; `nil` before IB Gateway has named one.
+    public let accountId: AccountNumber?
+    public let accountMode: AccountMode?
     public let serverVersion: Int
     public let gatewayVersionLabel: String
     public let isReadOnlyAPI: Bool
@@ -395,7 +404,7 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
         host: String = "127.0.0.1",
         port: Int = 4_002,
         clientId: Int = 0,
-        accountId: String = AccountFigures.defaultMockAccountId,
+        accountId: AccountNumber?,
         accountMode: AccountMode? = nil,
         serverVersion: Int = Self.defaultMockServerVersion,
         gatewayVersionLabel: String = Self.defaultGatewayVersionLabel,
@@ -417,7 +426,7 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
         self.port = port
         self.clientId = clientId
         self.accountId = accountId
-        self.accountMode = AccountMode.inferred(fromAccountId: accountId)
+        self.accountMode = accountId?.mode
         self.serverVersion = serverVersion
         self.gatewayVersionLabel = gatewayVersionLabel
         self.isReadOnlyAPI = isReadOnlyAPI
@@ -463,7 +472,7 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
             host: try container.decode(String.self, forKey: .host),
             port: try container.decode(Int.self, forKey: .port),
             clientId: try container.decode(Int.self, forKey: .clientId),
-            accountId: try container.decode(String.self, forKey: .accountId),
+            accountId: try container.decodeIfPresent(AccountNumber.self, forKey: .accountId),
             accountMode: try container.decodeIfPresent(AccountMode.self, forKey: .accountMode),
             serverVersion: try container.decode(Int.self, forKey: .serverVersion),
             gatewayVersionLabel: try container.decode(String.self, forKey: .gatewayVersionLabel),
@@ -1591,7 +1600,7 @@ public struct BrokerBracketAttachment: Sendable, Hashable, Codable {
 
 /// Complete order preview or placement request supporting all 18 stock/ETF types, 10 option types, `BAG` combos, parent/OCA brackets, and conditions.
 public struct BrokerOrderRequest: Sendable, Hashable, Codable {
-    public let accountId: String
+    public let accountId: AccountNumber
     public let clientId: Int
     public let contract: Contract
     public let comboLegs: [ComboOrderLeg]
@@ -1624,7 +1633,7 @@ public struct BrokerOrderRequest: Sendable, Hashable, Codable {
     public let cancelsWorkingOrderIds: [String]
 
     public init(
-        accountId: String = AccountFigures.defaultMockAccountId,
+        accountId: AccountNumber,
         clientId: Int = 0,
         contract: Contract,
         comboLegs: [ComboOrderLeg] = [],
@@ -1696,7 +1705,7 @@ public struct BrokerOrderRequest: Sendable, Hashable, Codable {
     public init(
         draft: OrderDraft,
         resolvedQuantity: Int? = nil,
-        accountId: String = AccountFigures.defaultMockAccountId,
+        accountId: AccountNumber,
         clientId: Int = 0,
         bracketStopType: String = "STP LMT",
         cancelsWorkingOrderIds: [String] = [],
@@ -1923,14 +1932,14 @@ public enum OptionExerciseAction: String, Sendable, Hashable, Codable, CaseItera
 
 /// Request sent to `KeelBroker.exerciseOption` (`FEATURE-SPEC.md` §6, `IB-INTERFACES.md` §2.6).
 public struct OptionExerciseRequest: Sendable, Hashable, Codable {
-    public let accountId: String
+    public let accountId: AccountNumber
     public let contract: Contract
     public let action: OptionExerciseAction
     public let quantity: Int
     public let overrideAutomaticAction: Bool
 
     public init(
-        accountId: String = AccountFigures.defaultMockAccountId,
+        accountId: AccountNumber,
         contract: Contract,
         action: OptionExerciseAction = .exercise,
         quantity: Int,

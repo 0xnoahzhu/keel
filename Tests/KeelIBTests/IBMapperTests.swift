@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import KeelDomain
 @testable import KeelIB
+import KeelTestSupport
 import KeelWire
 
 /// The translation between Keel's orders and accounts and IB's, without a connection.

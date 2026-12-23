@@ -3,6 +3,7 @@ import Testing
 import KeelDomain
 import KeelIB
 @testable import KeelMock
+import KeelTestSupport
 import KeelWire
 
 /// The whole client against the whole mock gateway: framing, codec, session and the faults of a connection.

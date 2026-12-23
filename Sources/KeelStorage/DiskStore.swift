@@ -466,16 +466,59 @@ public actor DiskStore {
         }
     }
 
-    // MARK: - Alerts & Lock Symbols Persistence (`data/`)
+    // MARK: - Accounts (`config/accounts.json`)
 
-    /// Loads persisted `AlertRule`s from `data/alerts.json`, or `nil` when no alerts file exists yet.
-    public func loadAlerts() throws(StorageError) -> [AlertRule]? {
-        try readKept([AlertRule].self, at: alertsFileURL, defaults: [])
+    /// The accounts Keel has seen connected and where their IB Gateway is, so that one whose Gateway does not answer can be picked too.
+    public func loadAccounts() throws(StorageError) -> [BrokerAccount] {
+        try readKept([BrokerAccount].self, at: accountsFileURL, defaults: []) ?? []
     }
 
-    /// Atomically persists `AlertRule`s to `data/alerts.json`.
-    public func saveAlerts(_ rules: [AlertRule]) throws(StorageError) {
-        try writeJSON(rules, to: alertsFileURL)
+    public func saveAccounts(_ accounts: [BrokerAccount]) throws(StorageError) {
+        try writeJSON(accounts, to: accountsFileURL)
+    }
+
+    private nonisolated var accountsFileURL: URL {
+        configDirectory.appendingPathComponent("accounts.json", isDirectory: false)
+    }
+
+    // MARK: - Alerts & Lock Symbols Persistence (`data/`)
+
+    /// Alerts on a position of before `A49` name no account: they go to the first one that connects.
+    public func claimAlerts(for account: AccountNumber) throws(StorageError) {
+        guard let kept = try readAlertsFile(), kept.contains(where: { $0.rule.belongsToAccount && $0.account == nil }) else { return }
+        let claimed = kept.map { KeptAlert(account: $0.rule.belongsToAccount ? $0.account ?? account : nil, rule: $0.rule) }
+        try writeJSON(AlertsFile(alerts: claimed), to: alertsFileURL)
+    }
+
+    /// The common alerts and those of `account` from `data/alerts.json`, or `nil` when no alerts file exists yet.
+    public func loadAlerts(for account: AccountNumber?) throws(StorageError) -> [AlertRule]? {
+        guard let kept = try readAlertsFile() else { return nil }
+        return kept.filter { !$0.rule.belongsToAccount || (account != nil && $0.account == account) }.map(\.rule)
+    }
+
+    /// Atomically persists the alerts that Keel watches while `account` is on show. Those of other accounts, and those that nobody has
+    /// claimed yet, stay in the file as they are.
+    public func saveAlerts(_ rules: [AlertRule], for account: AccountNumber?) throws(StorageError) {
+        // A file that cannot be read at this moment is an error the person hears of. Reading it as a kept file would leave it alone from
+        // here on, and the alert would seem to be saved.
+        if !isLeftAlone(alertsFileURL) { _ = try readData(at: alertsFileURL) }
+        let others = try (readAlertsFile() ?? []).filter { saved in
+            saved.rule.belongsToAccount && (account == nil || saved.account != account)
+        }
+        let own = rules.compactMap { rule -> KeptAlert? in
+            guard rule.belongsToAccount else { return KeptAlert(account: nil, rule: rule) }
+            return account.map { KeptAlert(account: $0, rule: rule) }
+        }
+        try writeJSON(AlertsFile(alerts: own + others), to: alertsFileURL)
+    }
+
+    private func readAlertsFile() throws(StorageError) -> [KeptAlert]? {
+        if holdsPlainList(at: alertsFileURL) {
+            return try readKept([AlertRule].self, at: alertsFileURL, defaults: [])?.map { KeptAlert(account: nil, rule: $0) }
+        }
+        return try readKept(
+            AlertsFile.self, at: alertsFileURL, defaults: AlertsFile(alerts: []), newestVersion: AlertsFile.version
+        )?.alerts
     }
 
     // MARK: - Contract Cache (`caches/contracts.json`)
@@ -1037,4 +1080,17 @@ public actor DiskStore {
         }
         return decoder
     }
+}
+
+/// `data/alerts.json` since `A49`. Before it was the list of the alerts alone.
+private struct AlertsFile: Sendable, Codable {
+    static let version = 2
+    var schemaVersion = AlertsFile.version
+    var alerts: [KeptAlert]
+}
+
+/// An alert, and the account it belongs to when it is one on a position or on a figure of the account.
+private struct KeptAlert: Sendable, Codable {
+    let account: AccountNumber?
+    let rule: AlertRule
 }

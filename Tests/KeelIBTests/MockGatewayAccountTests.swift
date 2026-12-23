@@ -3,6 +3,7 @@ import Testing
 import KeelDomain
 import KeelIB
 import KeelMock
+import KeelTestSupport
 import KeelWire
 
 /// The account of the paper day and of the recorded night, as the client hears it.

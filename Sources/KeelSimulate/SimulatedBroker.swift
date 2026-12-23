@@ -13,38 +13,17 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     /// Full per-tick catch-up window (`600` ticks = `15` minutes at `1.5 s`, covering 2-minute nightly restarts and 10-minute outages without dropping ticks).
     private static let maxAutomaticCatchUpTicksPerWake = 600
 
-    // MARK: - Internal Session Ledger State
-
-    private struct SessionPositionEntry: Sendable {
-        let id: String
-        let contract: Contract
-        let seedCanonicalDayPnL: Double?
-        let seedCanonicalMark: Double?
-        let seedPreviousClose: Double?
-        let seedInitialRealized: Double?
-        let isCanonicalHeldTSLAPut: Bool
-        var quantity: Decimal
-        var averagePrice: Double
-        var deltaUnitsToday: Int
-        var deltaCostToday: Double
-        var sessionRealizedPnL: Double
-        var wasTouchedThisSession: Bool
-        /// What the account holds back for this position. The margin of the account is the sum over what is held.
-        var margin = SimulatedMargin()
-        /// Something was opened today that no closing has met yet: the next closing makes a day trade.
-        var hasOpenedToday = false
-    }
-
     // MARK: - Configuration & Clock
 
     private let clock: any KeelClock
     private let tickInterval: Duration
     private let tickIntervalSeconds: Double
-    public let host: String
-    public let port: Int
     public let clientId: Int
-    public let accountId: String
-    public let accountMode: AccountMode
+    /// The account on show, the only one whose orders and positions go out.
+    public var accountId: AccountNumber { book.accountId }
+    public var accountMode: AccountMode { book.accountId.mode }
+    public var host: String { book.host }
+    public var port: Int { book.port }
     public let serverVersion: Int
     public let gatewayVersionLabel: String
 
@@ -63,7 +42,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private var isReadOnly: Bool = false
 
     private var orderMishap: OrderMishap?
-    private var lostAnswers: [(id: String, isChange: Bool, hasArrived: Bool)] = []
+    private var lateOrder: CheckedContinuation<Bool, Never>?
+    private var lostAnswers: [(account: AccountNumber, id: String, isChange: Bool, hasArrived: Bool)] = []
     private var outageLostTick: Int?
     private var outageLostAt: Date?
     private var outageRetryAttempts: Int = 0
@@ -84,32 +64,60 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private var contractsWithPrintHistory: Set<String> = []
     private var priceOverrides: [String: Double] = [:]
 
-    private var workingEntries: [SimulatedWorkingOrderEntry] = []
-    private var completedOrderRecords: [CompletedOrder] = []
-    private var sessionExecutionsNewestFirst: [OrderExecution] = []
+    /// The account on show, and the other one of the simulated market.
+    private var book: SimulatedAccountBook
+    private var otherBook: SimulatedAccountBook
+    /// Somebody signed the Gateway in to the other account while the connection was down.
+    private var isOtherAccountNext = false
+    /// The person looks at an account that no Gateway here is signed in to. Nothing is connected then.
+    private var isAwayFromGateway = false
+    private let openingAccountId: AccountNumber
 
-    private var holdingsByKey: [String: SessionPositionEntry] = [:]
-    private var holdingKeyOrder: [String] = []
-    private var sessionCashDelta: Double = 0.0
-    private var sessionRealizedTotal: Double = 0.0
-    private var sessionFillCount: Int = 0
+    private var workingEntries: [SimulatedWorkingOrderEntry] {
+        get { book.workingEntries }
+        set { book.workingEntries = newValue }
+    }
+    private var completedOrderRecords: [CompletedOrder] {
+        get { book.completedOrderRecords }
+        set { book.completedOrderRecords = newValue }
+    }
+    private var sessionExecutionsNewestFirst: [OrderExecution] {
+        get { book.sessionExecutionsNewestFirst }
+        set { book.sessionExecutionsNewestFirst = newValue }
+    }
+    private var holdingsByKey: [String: SessionPositionEntry] {
+        get { book.holdingsByKey }
+        set { book.holdingsByKey = newValue }
+    }
+    private var holdingKeyOrder: [String] {
+        get { book.holdingKeyOrder }
+        set { book.holdingKeyOrder = newValue }
+    }
+    private var sessionCashDelta: Double {
+        get { book.sessionCashDelta }
+        set { book.sessionCashDelta = newValue }
+    }
+    private var sessionRealizedTotal: Double {
+        get { book.sessionRealizedTotal }
+        set { book.sessionRealizedTotal = newValue }
+    }
+    private var sessionFillCount: Int {
+        get { book.sessionFillCount }
+        set { book.sessionFillCount = newValue }
+    }
+    private var sessionDayTradeCount: Int {
+        get { book.sessionDayTradeCount }
+        set { book.sessionDayTradeCount = newValue }
+    }
+    private var accountStanding: (figures: AccountFigures, fillCount: Int)? {
+        get { book.accountStanding }
+        set { book.accountStanding = newValue }
+    }
     /// What a test market holds of a symbol instead of the shares of the canonical day, which has whole shares only.
     private let heldQuantities: [String: Decimal]
-    private var sessionDayTradeCount: Int = 0
-    /// The figures as IB sent them last, and how many fills there had been then.
-    private var accountStanding: (figures: AccountFigures, fillCount: Int)?
     private var nextSequenceNumber: Int = 1
     private var nextIBOrderId: Int = 4_201
     private var delayedNoticeEmittedSymbols: Set<String> = []
-
-    private static func quantity(of seed: CanonicalMarket.RawPositionSeed, in held: [String: Decimal]) -> Decimal {
-        seed.isOption ? Decimal(seed.quantity) : held[seed.symbol] ?? Decimal(seed.quantity)
-    }
-
-    private static func dayPnL(of seed: CanonicalMarket.RawPositionSeed, in held: [String: Decimal]) -> Double {
-        guard !seed.isOption, let quantity = held[seed.symbol] else { return seed.canonicalDayPnL }
-        return KDMath.r2(Double(quantity) * (seed.canonicalMark - seed.previousClose))
-    }
 
     // MARK: - Initialization & Lifecycle
 
@@ -119,14 +127,12 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         host: String = "127.0.0.1",
         port: Int = 4_002,
         clientId: Int = 0,
-        accountId: String = CanonicalMarket.accountId,
-        accountMode: AccountMode? = nil,
+        accountId: AccountNumber = CanonicalMarket.accountId,
         serverVersion: Int = GatewayInfoSnapshot.defaultMockServerVersion,
         gatewayVersionLabel: String? = nil,
         heldQuantities: [String: Decimal] = [:]
     ) {
         self.heldQuantities = heldQuantities
-        _ = accountMode
         let startNow = clock.now
         let startWall = EasternWallTime(date: startNow)
         self.clock = clock
@@ -142,52 +148,21 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let (sec, atto) = tickInterval.components
         let computedSeconds = Double(sec) + Double(atto) * 1e-18
         self.tickIntervalSeconds = computedSeconds > 0 ? computedSeconds : 1.5
-        self.host = host
-        self.port = port
         self.clientId = clientId
-        let resolvedAccountId = (try? AccountMode.validateAccountId(accountId)) ?? CanonicalMarket.accountId
-        let resolvedAccountMode = AccountMode.inferred(fromAccountId: resolvedAccountId)
-        self.accountId = resolvedAccountId
-        self.accountMode = resolvedAccountMode
+        // The market has these two accounts and no others.
+        let isLive = accountId == CanonicalMarket.liveAccountId
+        let resolvedAccountId = isLive ? CanonicalMarket.liveAccountId : CanonicalMarket.accountId
+        let resolvedAccountMode = resolvedAccountId.mode
+        let initialBook = SimulatedAccountBook(of: resolvedAccountId, host: host, port: port, holding: heldQuantities, at: startNow)
+        self.book = initialBook
+        self.openingAccountId = resolvedAccountId
+        self.otherBook = SimulatedAccountBook(
+            of: isLive ? CanonicalMarket.accountId : CanonicalMarket.liveAccountId,
+            host: host, port: port == 4_001 ? 4_002 : 4_001, holding: heldQuantities, at: startNow
+        )
         self.serverVersion = serverVersion
         self.gatewayVersionLabel = gatewayVersionLabel
             ?? (serverVersion >= 228 ? GatewayInfoSnapshot.defaultGatewayVersionLabel : "IB Gateway 10.50")
-
-        // Seed canonical holdings, working orders, and today's completed orders.
-        var initialHoldings: [String: SessionPositionEntry] = [:]
-        var initialOrder: [String] = []
-        for seed in CanonicalMarket.rawPositions {
-            let posContract: Contract? = seed.isOption
-                ? CanonicalMarket.heldTSLAPutContract
-                : CanonicalMarket.contract(for: seed.symbol)
-            guard let posContract else { continue }
-            let key = SimulatedSubscriptionTracker.subscriptionKey(for: posContract)
-            initialHoldings[key] = SessionPositionEntry(
-                id: seed.id,
-                contract: posContract,
-                seedCanonicalDayPnL: Self.dayPnL(of: seed, in: heldQuantities),
-                seedCanonicalMark: seed.canonicalMark,
-                seedPreviousClose: seed.previousClose,
-                seedInitialRealized: seed.id == "AAPL" ? 412.60 : nil,
-                isCanonicalHeldTSLAPut: seed.isOption,
-                quantity: Self.quantity(of: seed, in: heldQuantities),
-                averagePrice: seed.averagePrice,
-                deltaUnitsToday: 0,
-                deltaCostToday: 0.0,
-                sessionRealizedPnL: 0.0,
-                wasTouchedThisSession: false
-            )
-            initialOrder.append(key)
-        }
-        Self.bookSeedMargins(in: &initialHoldings, order: initialOrder)
-        self.holdingsByKey = initialHoldings
-        self.holdingKeyOrder = initialOrder
-        let initialWorking = CanonicalMarket.openOrders.map { ord in
-            SimulatedWorkingOrderEntry(order: ord, placedTick: -1, placedAt: startNow)
-        }
-        self.workingEntries = initialWorking
-        let initialCompleted = CanonicalMarket.completedOrdersToday
-        self.completedOrderRecords = initialCompleted
 
         let resolvedGatewayLabel = gatewayVersionLabel
             ?? (serverVersion >= 228 ? GatewayInfoSnapshot.defaultGatewayVersionLabel : "IB Gateway 10.50")
@@ -225,8 +200,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             budget: initialSubscriptions.budget(asOf: initialNow)
         )
         let seedPositions = Self.buildPositionsStatic(
-            holdingKeyOrder: initialOrder,
-            holdingsByKey: initialHoldings,
+            holdingKeyOrder: initialBook.holdingKeyOrder,
+            holdingsByKey: initialBook.holdingsByKey,
             accountId: resolvedAccountId,
             atTick: 0,
             clientOverrides: [:],
@@ -237,8 +212,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             accountMode: resolvedAccountMode,
             atTick: 0,
             positions: seedPositions,
-            holdingKeyOrder: initialOrder,
-            holdingsByKey: initialHoldings,
+            holdingKeyOrder: initialBook.holdingKeyOrder,
+            holdingsByKey: initialBook.holdingsByKey,
             clientOverrides: [:],
             timestamp: initialNow,
             asOf: Self.accountUpdateTime(at: initialNow),
@@ -254,8 +229,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 gatewayInfo: initialGateway,
                 account: seedAccount,
                 positions: seedPositions,
-                openOrders: initialWorking.map(\.order).filter { $0.status.isWorking },
-                completedOrders: initialCompleted
+                openOrders: initialBook.workingEntries.map(\.order).filter { $0.status.isWorking },
+                completedOrders: initialBook.completedOrderRecords
             )
         )
     }
@@ -337,6 +312,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
         isExplicitlyDisconnected = false
         isConnectionUp = true
+        takeSignedInAccount()
         outageLostTick = nil
         outageLostAt = nil
         outageRetryAttempts = 0
@@ -351,8 +327,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             .connectionChanged(conn),
             .gatewayInfoUpdated(gw),
             .accountUpdated(acct),
-            .positionsUpdated(pos),
-            .ordersSnapshot(open: currentOpenOrdersList(), completed: completedOrderRecords)
+            .positionsUpdated(accountId: accountId, positions: pos),
+            .ordersSnapshot(accountId: accountId, open: currentOpenOrdersList(), completed: completedOrderRecords)
         ] + currentStreamEvents(atTick: effectiveQuoteTick, at: currentSimulationTimestamp(forTick: currentTick)))
     }
 
@@ -383,35 +359,97 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
     // MARK: - KeelBroker: Account, Positions, Orders, and Executions
 
-    public func accountFigures() async -> AccountFigures {
+    public func accounts() async -> [BrokerAccount] {
+        [book, otherBook].map { BrokerAccount(number: $0.accountId, host: $0.host, port: $0.port) }.sorted { $0.number < $1.number }
+    }
+
+    public func showAccount(_ number: AccountNumber) async throws {
         catchUpAutomaticClockIfDue()
+        isOtherAccountNext = false
+        if number == otherBook.accountId {
+            swap(&book, &otherBook)
+        } else if number != book.accountId {
+            // Nobody signs in to the account of a statement here.
+            isAwayFromGateway = true
+            await disconnect()
+            throw BrokerError.accountNotReachable(number)
+        }
+        if isAwayFromGateway || isExplicitlyDisconnected {
+            try await connect()
+        } else {
+            publishAccountOnShow()
+        }
+    }
+
+    public func signInToOtherAccount() async {
+        catchUpAutomaticClockIfDue()
+        guard isConnectionUp, !isExplicitlyDisconnected else {
+            isOtherAccountNext.toggle()
+            return
+        }
+        swap(&book, &otherBook)
+        publishAccountOnShow()
+    }
+
+    /// The connection stands at the account that somebody signed the Gateway in to meanwhile.
+    private func takeSignedInAccount() {
+        isAwayFromGateway = false
+        guard isOtherAccountNext else { return }
+        isOtherAccountNext = false
+        swap(&book, &otherBook)
+    }
+
+    /// The state of the connection first: it says whose the rest is. While the connection is down there is no rest.
+    private func publishAccountOnShow() {
+        var events: [BrokerEvent] = [.connectionChanged(buildConnectionState()), .gatewayInfoUpdated(buildGatewayInfoSnapshot())]
+        if isConnectionUp, !isExplicitlyDisconnected {
+            let positions = buildPositions(atTick: effectiveQuoteTick)
+            events += [
+                .accountUpdated(buildAccountFigures(atTick: effectiveQuoteTick, positions: positions)),
+                .positionsUpdated(accountId: accountId, positions: positions),
+                .ordersSnapshot(accountId: accountId, open: currentOpenOrdersList(), completed: completedOrderRecords)
+            ]
+        }
+        eventHub.publish(events)
+    }
+
+    /// Only the account on show has anything to say.
+    private func isOnShow(_ account: AccountNumber) -> Bool { account == accountId && !isAwayFromGateway }
+
+    public func accountFigures(of account: AccountNumber) async -> AccountFigures? {
+        catchUpAutomaticClockIfDue()
+        guard isOnShow(account) else { return nil }
         let tick = effectiveQuoteTick
         let pos = buildPositions(atTick: tick)
         return buildAccountFigures(atTick: tick, positions: pos)
     }
 
-    public func positions() async -> [Position] {
+    public func positions(of account: AccountNumber) async -> [Position] {
         catchUpAutomaticClockIfDue()
+        guard isOnShow(account) else { return [] }
         return buildPositions(atTick: effectiveQuoteTick)
     }
 
-    public func openOrders() async -> [Order] {
+    public func openOrders(of account: AccountNumber) async -> [Order] {
         catchUpAutomaticClockIfDue()
+        guard isOnShow(account) else { return [] }
         return currentOpenOrdersList()
     }
 
-    public func completedOrders() async -> [CompletedOrder] {
+    public func completedOrders(of account: AccountNumber) async -> [CompletedOrder] {
         catchUpAutomaticClockIfDue()
+        guard isOnShow(account) else { return [] }
         let today = EasternWallTime(date: currentSimulationTimestamp(forTick: currentTick)).calendarDate
         return completedOrderRecords.filter { order in
             order.completedAt.map { EasternWallTime(date: $0).calendarDate == today } ?? true
         }
     }
 
-    public func executions() async -> [OrderExecution] {
+    public func executions(of account: AccountNumber) async -> [OrderExecution] {
         catchUpAutomaticClockIfDue()
+        guard isOnShow(account) else { return [] }
         let today = EasternWallTime(date: currentSimulationTimestamp(forTick: currentTick)).calendarDate
-        return (sessionExecutionsNewestFirst + CanonicalMarket.executions)
+        return (sessionExecutionsNewestFirst + book.openingExecutions)
             .filter { EasternWallTime(date: $0.timestamp).calendarDate == today }
     }
 
@@ -859,6 +897,16 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         case refused(code: Int, reason: String)
         /// The connection breaks before the answer comes.
         case answerLost(arrives: Bool)
+        /// The answer to an order comes with `answerLateOrder()`, or never, when the connection breaks before.
+        case late
+    }
+
+    public func answerLateOrder() { endWait(isAnswered: true) }
+
+    private func endWait(isAnswered: Bool) {
+        let waiting = lateOrder
+        lateOrder = nil
+        waiting?.resume(returning: isAnswered)
     }
 
     /// Says something to the app that the simulation would not say by itself: a late refusal, the commission of a fill.
@@ -881,10 +929,18 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         case .answerLost(let arrives):
             let id = arrives ? try place(request).id : allocateRecordId(prefix: "k")
             throw await loseAnswer(id, isChange: false, arrives: arrives)
+        case .late:
+            let (account, id) = (accountId, allocateRecordId(prefix: "k"))
+            guard await withCheckedContinuation({ lateOrder = $0 }) else {
+                lostAnswers.append((account, id, false, false))
+                throw BrokerError.answerUnknown(id: id, isChange: false)
+            }
+            return try place(request)
         }
     }
 
-    public func modifyOrder(id: String, patch: BrokerOrderPatch) async throws -> Order {
+    public func modifyOrder(id: String, patch: BrokerOrderPatch, in account: AccountNumber) async throws -> Order {
+        try requireTradingAllowed(in: account)
         guard let mishap = orderMishap else { return try change(id: id, patch: patch) }
         orderMishap = nil
         switch mishap {
@@ -893,23 +949,26 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         case .answerLost(let arrives):
             if arrives { _ = try change(id: id, patch: patch) }
             throw await loseAnswer(id, isChange: true, arrives: arrives)
+        case .late:
+            return try change(id: id, patch: patch)
         }
     }
 
     private func loseAnswer(_ id: String, isChange: Bool, arrives: Bool) async -> BrokerError {
-        lostAnswers.append((id, isChange, arrives))
+        lostAnswers.append((accountId, id, isChange, arrives))
         await setConnectionUp(false)
         return .answerUnknown(id: id, isChange: isChange)
     }
 
     /// The lists of the new connection tell what became of every order whose answer was lost.
     private func resolveLostAnswers() {
-        let answers = lostAnswers
-        lostAnswers = []
+        // Those of the other account come when it is on show again.
+        let answers = lostAnswers.filter { $0.account == accountId }
+        lostAnswers.removeAll { $0.account == accountId }
         eventHub.publish(answers.map { lost in
             let order = (currentOpenOrdersList() + completedOrderRecords.map(\.order)).first { $0.id == lost.id }
             return .sentOrderResolved(
-                orderId: lost.id, isChange: lost.isChange, hasArrived: lost.hasArrived, order: lost.hasArrived || lost.isChange ? order : nil
+                accountId: accountId, orderId: lost.id, isChange: lost.isChange, hasArrived: lost.hasArrived, order: lost.hasArrived || lost.isChange ? order : nil
             )
         })
     }
@@ -1164,7 +1223,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             }
         }
 
-        eventsToEmit.append(.ordersSnapshot(open: currentOpenOrdersList(), completed: completedOrderRecords))
+        eventsToEmit.append(.ordersSnapshot(accountId: accountId, open: currentOpenOrdersList(), completed: completedOrderRecords))
         eventHub.publish(eventsToEmit)
         return placedOrder
     }
@@ -1194,7 +1253,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             completedOrderRecords.insert(CompletedOrder(order: cancelled, completedAt: now, outcome: .cancelled, statusText: words), at: 0)
             events += [
                 .orderUpdated(SimulatedOrderMatcher.copyOrder(order, status: .pendingCancel)), .orderUpdated(cancelled),
-                .orderCancelled(orderId: order.id, reason: words, timestamp: now)
+                .orderCancelled(accountId: accountId, orderId: order.id, reason: words, timestamp: now)
             ]
         }
         return events
@@ -1202,7 +1261,6 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
     private func change(id: String, patch: BrokerOrderPatch) throws -> Order {
         catchUpAutomaticClockIfDue()
-        try requireTradingAllowed()
 
         guard let idx = findWorkingEntryIndex(matchingId: id) else {
             throw BrokerError.orderNotFound(id: id)
@@ -1642,14 +1700,14 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             }
         }
 
-        eventsToEmit.append(.ordersSnapshot(open: currentOpenOrdersList(), completed: completedOrderRecords))
+        eventsToEmit.append(.ordersSnapshot(accountId: accountId, open: currentOpenOrdersList(), completed: completedOrderRecords))
         eventHub.publish(eventsToEmit)
         return modified
     }
 
-    public func cancelOrder(id: String) async throws {
+    public func cancelOrder(id: String, in account: AccountNumber) async throws {
         catchUpAutomaticClockIfDue()
-        try requireTradingAllowed()
+        try requireTradingAllowed(in: account)
 
         guard let idx = findWorkingEntryIndex(matchingId: id) else {
             throw BrokerError.orderNotFound(id: id)
@@ -1679,13 +1737,13 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
         eventHub.publish([
             .orderUpdated(pending),
-            .ordersSnapshot(open: currentOpenOrdersList(), completed: completedOrderRecords)
+            .ordersSnapshot(accountId: accountId, open: currentOpenOrdersList(), completed: completedOrderRecords)
         ])
     }
 
-    public func cancelAllOrders() async throws {
+    public func cancelAllOrders(in account: AccountNumber) async throws {
         catchUpAutomaticClockIfDue()
-        try requireTradingAllowed()
+        try requireTradingAllowed(in: account)
 
         var eventsToEmit: [BrokerEvent] = []
         for idx in workingEntries.indices {
@@ -1702,14 +1760,14 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         }
 
         if !eventsToEmit.isEmpty {
-            eventsToEmit.append(.ordersSnapshot(open: currentOpenOrdersList(), completed: completedOrderRecords))
+            eventsToEmit.append(.ordersSnapshot(accountId: accountId, open: currentOpenOrdersList(), completed: completedOrderRecords))
             eventHub.publish(eventsToEmit)
         }
     }
 
     public func exerciseOption(_ request: OptionExerciseRequest) async throws {
         catchUpAutomaticClockIfDue()
-        try requireTradingAllowed()
+        try requireTradingAllowed(in: request.accountId)
 
         guard request.contract.kind == .option, let opt = request.contract.option else {
             throw BrokerError.exerciseNotAllowed(reason: "Only an option contract can be exercised.")
@@ -1784,10 +1842,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let acct = buildAccountFigures(atTick: effectiveQuoteTick, positions: pos)
         let actionWord = (request.action == .lapse) ? "Do-not-exercise (lapse)" : "Exercise"
         eventHub.publish([
-            .positionsUpdated(pos),
+            .positionsUpdated(accountId: accountId, positions: pos),
             .accountUpdated(acct),
             .accountPnLUpdated(
-                LiveAccountPnLUpdate(
+                accountId: accountId,
+                pnl: LiveAccountPnLUpdate(
                     dayPnL: acct.dayPnL,
                     unrealizedPnL: acct.unrealizedPnL,
                     realizedPnL: acct.realizedPnL
@@ -1825,6 +1884,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 resolveLostAnswers()
             } else {
                 isConnectionUp = true
+                takeSignedInAccount()
                 let conn = buildConnectionState()
                 let gw = buildGatewayInfoSnapshot()
                 eventHub.publish(
@@ -1834,6 +1894,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             }
         } else {
             guard isConnectionUp else { return }
+            endWait(isAnswered: false)
             let lostAt = currentSimulationTimestamp(forTick: currentTick)
             isConnectionUp = false
             isExplicitlyDisconnected = false
@@ -1922,47 +1983,15 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         priceOverrides.removeAll()
         delayedNoticeEmittedSymbols.removeAll()
 
-        sessionExecutionsNewestFirst.removeAll()
-        sessionCashDelta = 0.0
-        sessionRealizedTotal = 0.0
-        sessionFillCount = 0
-        sessionDayTradeCount = 0
-        accountStanding = nil
+        // The invented day begins in its first account.
+        let hosts = [book, otherBook].map { ($0.accountId, $0.host, $0.port) }
+        let books = hosts.map { SimulatedAccountBook(of: $0.0, host: $0.1, port: $0.2, holding: heldQuantities, at: resetNow) }
+        let first = books[0].accountId == openingAccountId ? 0 : 1
+        (book, otherBook) = (books[first], books[1 - first])
+        (isOtherAccountNext, isAwayFromGateway) = (false, false)
+        lostAnswers = []
         nextSequenceNumber = 1
         nextIBOrderId = 4_201
-
-        var resetHoldings: [String: SessionPositionEntry] = [:]
-        var resetOrder: [String] = []
-        for seed in CanonicalMarket.rawPositions {
-            let posContract: Contract? = seed.isOption
-                ? CanonicalMarket.heldTSLAPutContract
-                : CanonicalMarket.contract(for: seed.symbol)
-            guard let posContract else { continue }
-            let key = SimulatedSubscriptionTracker.subscriptionKey(for: posContract)
-            resetHoldings[key] = SessionPositionEntry(
-                id: seed.id,
-                contract: posContract,
-                seedCanonicalDayPnL: Self.dayPnL(of: seed, in: heldQuantities),
-                seedCanonicalMark: seed.canonicalMark,
-                seedPreviousClose: seed.previousClose,
-                seedInitialRealized: seed.id == "AAPL" ? 412.60 : nil,
-                isCanonicalHeldTSLAPut: seed.isOption,
-                quantity: Self.quantity(of: seed, in: heldQuantities),
-                averagePrice: seed.averagePrice,
-                deltaUnitsToday: 0,
-                deltaCostToday: 0.0,
-                sessionRealizedPnL: 0.0,
-                wasTouchedThisSession: false
-            )
-            resetOrder.append(key)
-        }
-        Self.bookSeedMargins(in: &resetHoldings, order: resetOrder)
-        holdingsByKey = resetHoldings
-        holdingKeyOrder = resetOrder
-        workingEntries = CanonicalMarket.openOrders.map { ord in
-            SimulatedWorkingOrderEntry(order: ord, placedTick: -1, placedAt: resetNow)
-        }
-        completedOrderRecords = CanonicalMarket.completedOrdersToday
 
         if wasTickerRunning {
             startTickerLoopIfNeeded()
@@ -1976,8 +2005,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             .connectionChanged(conn),
             .gatewayInfoUpdated(gw),
             .accountUpdated(acct),
-            .positionsUpdated(pos),
-            .ordersSnapshot(open: currentOpenOrdersList(), completed: completedOrderRecords)
+            .positionsUpdated(accountId: accountId, positions: pos),
+            .ordersSnapshot(accountId: accountId, open: currentOpenOrdersList(), completed: completedOrderRecords)
         ])
     }
 
@@ -2175,7 +2204,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             if orderOutcome.fillsCount > 0 {
                 let pos = buildPositions(atTick: currentTick)
                 let acct = buildAccountFigures(atTick: currentTick, positions: pos)
-                tickEvents.append(.positionsUpdated(pos))
+                tickEvents.append(.positionsUpdated(accountId: accountId, positions: pos))
                 tickEvents.append(.accountUpdated(acct))
                 let currentOpen = currentOpenOrdersList()
                 let currentCompleted = completedOrderRecords
@@ -2203,11 +2232,12 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let pos = buildPositions(atTick: currentTick)
         let lastSentAt = accountStanding?.figures.asOfTimestamp
         let acct = buildAccountFigures(atTick: currentTick, positions: pos)
-        if orderOutcome.fillsCount > 0 { tickEvents.append(.positionsUpdated(pos)) }
+        if orderOutcome.fillsCount > 0 { tickEvents.append(.positionsUpdated(accountId: accountId, positions: pos)) }
         if orderOutcome.fillsCount > 0 || acct.asOfTimestamp != lastSentAt { tickEvents.append(.accountUpdated(acct)) }
         tickEvents.append(
             .accountPnLUpdated(
-                LiveAccountPnLUpdate(
+                accountId: accountId,
+                pnl: LiveAccountPnLUpdate(
                     dayPnL: acct.dayPnL,
                     unrealizedPnL: acct.unrealizedPnL,
                     realizedPnL: acct.realizedPnL
@@ -2217,6 +2247,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         for p in pos {
             tickEvents.append(
                 .positionPnLUpdated(
+                    accountId: accountId,
                     positionId: p.id,
                     marketPrice: p.marketPrice,
                     dayPnL: p.dayPnL,
@@ -2288,6 +2319,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let backfilledBars = downSeconds > 0 ? Int(ceil(Double(downSeconds) / 60.0)) : 0
 
         isConnectionUp = true
+        takeSignedInAccount()
         outageLostTick = nil
         outageLostAt = nil
         outageRetryAttempts = 0
@@ -2318,15 +2350,16 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         recoveryEvents.append(.accountUpdated(acct))
         recoveryEvents.append(
             .accountPnLUpdated(
-                LiveAccountPnLUpdate(
+                accountId: accountId,
+                pnl: LiveAccountPnLUpdate(
                     dayPnL: acct.dayPnL,
                     unrealizedPnL: acct.unrealizedPnL,
                     realizedPnL: acct.realizedPnL
                 )
             )
         )
-        recoveryEvents.append(.positionsUpdated(pos))
-        recoveryEvents.append(.ordersSnapshot(open: currentOpenOrdersList(), completed: completedOrderRecords))
+        recoveryEvents.append(.positionsUpdated(accountId: accountId, positions: pos))
+        recoveryEvents.append(.ordersSnapshot(accountId: accountId, open: currentOpenOrdersList(), completed: completedOrderRecords))
 
         recoveryEvents.append(contentsOf: currentStreamEvents(atTick: currentTick, at: restoredAt))
 
@@ -2509,6 +2542,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         for rejection in outcome.rejections {
             emitted.append(
                 .orderRejected(
+                    accountId: accountId,
                     orderId: rejection.order.id,
                     code: rejection.code,
                     reason: rejection.reason
@@ -2521,6 +2555,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             let fullReason = cancelWordsByOrderId[cancelledOrder.id] ?? cancellation.reason
             emitted.append(
                 .orderCancelled(
+                    accountId: accountId,
                     orderId: cancelledOrder.id,
                     reason: fullReason,
                     timestamp: timestamp
@@ -2529,7 +2564,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         }
 
         if !outcome.updatedOrders.isEmpty {
-            emitted.append(.ordersSnapshot(open: currentOpenOrdersList(), completed: completedOrderRecords))
+            emitted.append(.ordersSnapshot(accountId: accountId, open: currentOpenOrdersList(), completed: completedOrderRecords))
         }
 
         return (outcome.totalOrderFillEvents, emitted)
@@ -2561,30 +2596,6 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             contract: contract, side: .buy, heldQuantity: 0, orderQuantity: 1, price: price * Double(Decimal(abs(signedQuantity)) - closed)
         )
         return SimulatedMargin(opening: opened) - releasedMargin(of: entry, closing: closed)
-    }
-
-    /// The margin of the account at the start, divided among what it began the day with: `CanonicalMarket` says what the
-    /// options need that expire next, and the shares carry the rest by their value and the rate of their kind.
-    private static func bookSeedMargins(in holdings: inout [String: SessionPositionEntry], order: [String]) {
-        let account = CanonicalMarket.accountFigures()
-        let ratio = account.maintenanceMargin / account.initialMargin
-        let forShares = account.postExpiration?.margin ?? account.initialMargin
-        let weights = order.map { key in
-            guard let entry = holdings[key] else { return 0.0 }
-            let value = Double(abs(entry.quantity)) * Double(entry.contract.multiplier) * (entry.seedCanonicalMark ?? entry.averagePrice)
-            return entry.contract.kind == .option ? value : TicketCalculator.stockInitialMarginChange(
-                contract: entry.contract, side: .buy, heldQuantity: 0, orderQuantity: 1, price: value
-            )
-        }
-        for isOption in [true, false] {
-            let group = zip(order, weights).filter { (holdings[$0.0]?.contract.kind == .option) == isOption }
-            let sum = group.reduce(0) { $0 + $1.1 }
-            guard sum > 0 else { continue }
-            for (key, weight) in group {
-                let initial = (isOption ? account.initialMargin - forShares : forShares) * weight / sum
-                holdings[key]?.margin = SimulatedMargin(initial: initial, maintenance: initial * ratio)
-            }
-        }
     }
 
     private func optionOrderCost(of slices: [SimulatedFillSlice], order: Order?, atTick tick: Int, now: Date) -> OptionOrderCost {
@@ -2943,7 +2954,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private static func buildPositionsStatic(
         holdingKeyOrder: [String],
         holdingsByKey: [String: SessionPositionEntry],
-        accountId: String,
+        accountId: AccountNumber,
         atTick tick: Int,
         clientOverrides: [String: Double],
         timestamp: Date
@@ -3000,7 +3011,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     }
 
     private static func buildAccountFiguresStatic(
-        accountId: String,
+        accountId: AccountNumber,
         accountMode: AccountMode,
         atTick tick: Int,
         positions: [Position],
@@ -3014,7 +3025,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         sessionRealizedTotal: Double,
         sessionDayTradeCount: Int
     ) -> AccountFigures {
-        let base = CanonicalMarket.accountFigures(tick: tick)
+        let base = SimulatedAccountBook.openingFigures(of: accountId, tick: tick)
 
         // Include open positions plus closed (`quantity == 0`) session/seed entries so closing a winning or losing position never erases its today P&L (`core.js` line 712).
         let openDaySum = positions.reduce(0.0) { $0 + ($1.dayPnL ?? 0.0) }
@@ -3907,9 +3918,12 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         }
     }
 
-    private func requireTradingAllowed() throws(BrokerError) {
+    private func requireTradingAllowed(in account: AccountNumber) throws(BrokerError) {
         guard isConnectionUp && !isExplicitlyDisconnected else {
             throw .notConnected
+        }
+        guard account == accountId else {
+            throw .anotherAccount(account)
         }
         guard !isReadOnly else {
             throw .readOnlyAPI()
@@ -3917,7 +3931,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     }
 
     private func validateTradingGatesAndRequest(_ request: BrokerOrderRequest) throws(BrokerError) {
-        try requireTradingAllowed()
+        try requireTradingAllowed(in: request.accountId)
 
         guard request.contract.isTradable else {
             throw .scopeViolation(.indexNotTradable(symbol: request.contract.symbol))
@@ -4426,7 +4440,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             host: host,
             port: port,
             clientId: clientId,
-            accountId: accountId,
+            accountId: isAwayFromGateway ? nil : accountId,
             accountMode: accountMode,
             serverVersion: serverVersion,
             gatewayVersionLabel: gatewayVersionLabel,

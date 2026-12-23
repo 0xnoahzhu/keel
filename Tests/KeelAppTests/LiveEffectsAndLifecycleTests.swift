@@ -7,6 +7,7 @@ import Testing
 @testable import KeelCore
 @testable import KeelUI
 @testable import KeelApp
+import KeelTestSupport
 
 @Suite("KeelApp A16 — Real Effects Decisions, Sample-Day Clock, Persistent vs Sample Folder, and Graceful Quit")
 @MainActor
@@ -543,7 +544,7 @@ struct LiveEffectsAndLifecycleTests {
 
         // Settings, lists, layouts, alerts, and lock screen symbols ALL stayed intact.
         #expect(store2.settings.theme == .light)
-        #expect(store2.settings.defaultRiskPerTradeUSD == 750)
+        #expect(store2.settings.riskPerTrade(in: .sample) == 750)
         #expect(store2.settings.marketStripSymbols == ["NDX", "RUT", "SPX", "VIX"])
 
         #expect(store2.watchlists.contains { $0.name == "Momentum" && $0.symbols == ["AMD", "AVGO"] })

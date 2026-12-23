@@ -4,6 +4,7 @@ import Synchronization
 import Testing
 @testable import KeelCore
 @testable import KeelDomain
+import KeelSimulate
 @testable import KeelStorage
 
 private typealias Row = StatementWriter.Row
@@ -179,10 +180,13 @@ struct TradeHistoryTests {
             let own = TradeHistoryStore(diskStore: store.diskStore, clock: store.clock)
             let accounts1 = try await own.accounts()
             #expect(accounts1.isEmpty)
+            // A statement of another account leaves the invented trades of this one where they are.
             #expect(await history.importStatement(Self.statement(Self.someTrades, account: "U0000001")))
-            #expect(!history.content.isSample && history.content.trades.count == 6 && history.content.account == "U0000001")
+            #expect(history.content.isSample && history.content.trades.count == 92 && history.content.account == "DU0000000")
+            #expect(await history.importStatement(Self.statement(Self.someTrades)))
+            #expect(!history.content.isSample && history.content.trades.count == 6 && history.content.account == "DU0000000")
             let accounts2 = try await own.accounts()
-            #expect(accounts2 == ["U0000001"])
+            #expect(Set(accounts2) == ["U0000001", "DU0000000"])
             // The last statement goes: the list is empty, and the invented trades do not come back.
             await history.remove(try #require(history.content.statements.first))
             let model = history.viewModel(localizer: store.localizer)
@@ -219,7 +223,7 @@ struct TradeHistoryTests {
         }
     }
 
-    @Test("A statement of another account is filed there; the line names it, masked, and the list shows it in the simulated market")
+    @Test("A statement of another account is filed there; the line names it, masked, and its button goes to its History")
     func anotherAccount() async throws {
         try await Self.withStore { store in
             let history = store.tradeHistory
@@ -227,9 +231,18 @@ struct TradeHistoryTests {
             await history.importStatement(Self.statement(Array(Self.someTrades.prefix(2)), account: "U0001234"))
             let note = try #require(history.noteViewModel(localizer: store.localizer)?.text)
             #expect(note.contains("LIVE U\u{2022}\u{2022}\u{2022}1234") && !note.contains("U0001234"))
-            #expect(history.content.account == "U0001234" && history.content.trades.count == 2)
+            #expect(history.content.account == "DU0000000" && history.content.trades.count == 6, "The list stays where it is.")
+            let other = try #require(history.noteViewModel(localizer: store.localizer)?.account)
+            // The first import of another account made it one that can be picked.
+            #expect(other == "U0001234" && store.accountChoices.map(\.number) == ["DU0000000", other, CanonicalMarket.liveAccountId])
+            store.chooseAccount(other, forHistory: true)
+            await store.answerConfirmationAlert(buttonIndex: 1)
+            await store.settleAccount()
+            #expect(store.shownAccount == other && store.portfolioState.activeTab == .history)
+            #expect(history.content.account == other && history.content.trades.count == 2 && history.note == nil)
+            #expect(store.livePositions.isEmpty && store.liveAccount == nil)
         }
-        // With the account of a real connection its own trades stay on show.
+        // A broker with another account: the same.
         let clock = TestClock(now: OtherMarketBroker.referenceNow)
         try await Self.withStore(broker: OtherMarketBroker(clock: clock), clock: clock) { store in
             let history = store.tradeHistory

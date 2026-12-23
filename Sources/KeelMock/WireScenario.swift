@@ -268,6 +268,8 @@ public struct WireScenario: Sendable {
     public var moment: Date
     public var calendar: WireCalendar
     public var accountId = "DU0000000"
+    /// Further accounts of the same sign-in, with their cash and nothing else in them.
+    public var cashAccounts: [(number: String, cash: Double)] = []
     public var clientId = 0
     public var nextOrderId = 5_000
     public var instruments: [Int: WireInstrument] = [:]

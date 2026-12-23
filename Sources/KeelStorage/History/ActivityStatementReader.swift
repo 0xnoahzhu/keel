@@ -282,12 +282,12 @@ private struct Reading {
         )
     }
 
-    private func accounts() throws(ActivityStatementError) -> [String] {
-        var found: [String] = []
+    private func accounts() throws(ActivityStatementError) -> [AccountNumber] {
+        var found: [AccountNumber] = []
         func add(_ text: String) {
             // Behind the number a name of the person's own can stand in brackets.
             for part in text.prefix(while: { $0 != "(" }).split(whereSeparator: { $0 == "," || $0 == ";" || $0.isWhitespace }) {
-                guard part.contains(where: \.isNumber), let account = try? AccountMode.validateAccountId(String(part)),
+                guard part.contains(where: \.isNumber), let account = try? AccountNumber(String(part)),
                       !found.contains(account) else { continue }
                 found.append(account)
             }
@@ -300,7 +300,7 @@ private struct Reading {
 
     // MARK: - Trades
 
-    private func trades(of account: String) throws(ActivityStatementError)
+    private func trades(of account: AccountNumber) throws(ActivityStatementError)
         -> (trades: [RecordedTrade], cancelled: [RecordedTrade], leftOut: [LeftOutLine]) {
         // The finest detail that is needed, for each kind: a statement can hold the orders of one and only the fills of another.
         var ranks: [Category: Int] = [:]
@@ -382,7 +382,7 @@ private struct Reading {
         }
     }
 
-    private func trade(_ fields: [String], _ places: TradeColumns.Values, category: Category, account: String) -> RecordedTrade? {
+    private func trade(_ fields: [String], _ places: TradeColumns.Values, category: Category, account: AccountNumber) -> RecordedTrade? {
         guard let wall = StatementValues.wallTime(fields[places.time]),
               let quantity = StatementValues.number(fields[places.quantity]), quantity != 0,
               let price = StatementValues.number(fields[places.price]), price >= 0,

@@ -119,7 +119,7 @@ struct FilesOfEarlierVersionsTests {
         }
         let (store, _) = try await KeelStore.makeInMemoryTestStore(rootDirectory: root)
         try await store.start()
-        #expect(store.settings.defaultRiskPerTradeUSD == 500 && store.settings.marketStripSymbols == ["SPX", "NDX", "RUT", "VIX"])
+        #expect(store.settings.riskPerTrade(in: .sample) == 500 && store.settings.marketStripSymbols == ["SPX", "NDX", "RUT", "VIX"])
         #expect(store.watchlistUIState.sidebarWidth == 263)
         #expect(store.watchlists.map(\.id).contains("l1") && store.watchlists.count == 8)
         #expect(try await store.lockSymbolList.load().userSymbols.map(\.symbol) == ["AMD", "SPY"])

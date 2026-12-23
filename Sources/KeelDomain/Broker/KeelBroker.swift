@@ -11,12 +11,20 @@ public protocol KeelBroker: Sendable {
 
     func connectionState() async -> BrokerConnectionState
     func gatewayInfo() async -> GatewayInfoSnapshot
-    func accountFigures() async -> AccountFigures
-    func positions() async -> [Position]
-    func openOrders() async -> [Order]
-    func completedOrders() async -> [CompletedOrder]
+
+    // What belongs to an account is asked for with its number. Of an account that is not the shown one there is nothing here.
+    /// The accounts whose Gateway is known: one row for each in the popover at the title.
+    func accounts() async -> [BrokerAccount]
+    /// Goes to another account: a Gateway of several accounts turns to it, otherwise the one it is signed in at is asked. When that does
+    /// not answer, the connection is `disconnected` and the account is not known beyond its number.
+    func showAccount(_ number: AccountNumber) async throws
+    /// `nil` until IB has sent them.
+    func accountFigures(of account: AccountNumber) async -> AccountFigures?
+    func positions(of account: AccountNumber) async -> [Position]
+    func openOrders(of account: AccountNumber) async -> [Order]
+    func completedOrders(of account: AccountNumber) async -> [CompletedOrder]
     /// The fills since midnight in New York. IB Gateway keeps no earlier ones.
-    func executions() async -> [OrderExecution]
+    func executions(of account: AccountNumber) async -> [OrderExecution]
     func quoteAtFill(contract: Contract, at: Date) async -> BidAskSnapshot?
 
     /// Quotes, books and tapes count their readers: every call to subscribe is one more until it is unsubscribed. They stay subscribed over
@@ -82,11 +90,12 @@ public protocol KeelBroker: Sendable {
     func searchSymbols(query: String) async throws -> [SymbolSearchMatch]
     func contractMetadata(for contract: Contract) async throws -> ContractMetadata
 
+    // An order names its account itself. A broker refuses one for an account that it does not show (`BrokerError.anotherAccount`).
     func previewOrder(_ request: BrokerOrderRequest) async throws -> OrderWhatIfPreview
     func placeOrder(_ request: BrokerOrderRequest) async throws -> Order
-    func modifyOrder(id: String, patch: BrokerOrderPatch) async throws -> Order
-    func cancelOrder(id: String) async throws
-    func cancelAllOrders() async throws
+    func modifyOrder(id: String, patch: BrokerOrderPatch, in account: AccountNumber) async throws -> Order
+    func cancelOrder(id: String, in account: AccountNumber) async throws
+    func cancelAllOrders(in account: AccountNumber) async throws
     func exerciseOption(_ request: OptionExerciseRequest) async throws
 }
 
@@ -176,6 +185,8 @@ public protocol BrokerSimulationControl: Sendable {
     func setConnectionUp(_ up: Bool) async
     func setReadOnly(_ readOnly: Bool) async
     func resetToCanonicalMoment() async
+    /// Somebody signs the IB Gateway in to its other account. While the connection is down it is found when it comes back.
+    func signInToOtherAccount() async
 }
 
 extension BrokerSimulationControl {

@@ -4181,7 +4181,7 @@ extension KeelStore {
             orderType: orderType,
             sizeMode: .shares,
             quantity: max(1, quantity),
-            riskDollars: settings.defaultRiskPerTradeUSD,
+            riskDollars: settings.riskPerTrade(in: shownAccount),
             limitPrice: orderType == "LMT" ? defaultPx : nil,
             stopPrice: orderType == "STP" ? defaultPx : nil,
             tif: settings.defaultTimeInForce,

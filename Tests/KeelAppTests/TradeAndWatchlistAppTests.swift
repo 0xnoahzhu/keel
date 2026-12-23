@@ -7,6 +7,7 @@ import Testing
 @testable import KeelCore
 @testable import KeelUI
 @testable import KeelApp
+import KeelTestSupport
 
 @Suite("KeelApp A03 — Watchlist Pane, Manage Lists, Popovers, and Core Graphics Interactive Chart")
 @MainActor
@@ -94,6 +95,9 @@ struct TradeAndWatchlistAppTests {
 
         let winCtrl = MainWindowController(store: store, createLiveWindow: false)
         _ = await store.dispatchCommand(.trade)
+        await winCtrl.tradePageViewController.refreshAsyncState()
+        // The page has asked for its bars; they come when the broker answers.
+        await store.market.settled()
         await winCtrl.tradePageViewController.refreshAsyncState()
         winCtrl.syncFromStore()
         winCtrl.workspaceRootView.frame = CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize)

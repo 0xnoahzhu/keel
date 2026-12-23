@@ -4,6 +4,7 @@ import Testing
 @testable import KeelStorage
 @testable import KeelSimulate
 @testable import KeelCore
+import KeelTestSupport
 
 /// A21: the note about an order that was sent says what became of it, and one figure has one source in the review.
 @Suite("KeelCore A21 — the note of a sent order, the source of the margin")

@@ -105,7 +105,7 @@ struct OrdersStayTrueTests {
             #expect(session.review.preview.refusalText == "IBKR refused the change: Margin exceeded. The order stays as it was.")
             #expect(store.liveOpenOrders.first { $0.id == order.id }?.auxPrice == order.auxPrice)
 
-            await broker.say([.orderChangeRefused(orderId: order.id, code: 201, reason: "Margin exceeded")])
+            await broker.say([.orderChangeRefused(accountId: .sample, orderId: order.id, code: 201, reason: "Margin exceeded")])
             await store.flushBrokerEvents()
             let note = try #require(store.notificationEntries.first?.item)
             #expect(note.kind == .order && note.title.hasSuffix("NVDA not changed"))
@@ -131,7 +131,7 @@ struct OrdersStayTrueTests {
             let words: String
             if isLate {
                 let id = try #require(store.trading.sentOrderId)
-                await broker.say([.orderRejected(orderId: id, code: 201, reason: "Margin exceeded")])
+                await broker.say([.orderRejected(accountId: .sample, orderId: id, code: 201, reason: "Margin exceeded")])
                 await store.flushBrokerEvents()
                 words = try #require(store.notificationEntries.first { $0.item.kind == .reject }?.item.body)
             } else {

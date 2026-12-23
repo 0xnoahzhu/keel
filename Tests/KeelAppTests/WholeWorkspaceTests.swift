@@ -347,7 +347,7 @@ struct WholeWorkspaceTests {
 
     /// The account of the sample, its days, and what NVDA and the account stood at.
     private static let sampleFigures = expression(of: [
-        CanonicalMarket.accountId, "Dec 3", "Dec 4", "December 4", "Dec 11", "Dec 18", "248,840", "184.30"
+        CanonicalMarket.accountId.text, CanonicalMarket.accountId.masked, "Dec 3", "Dec 4", "December 4", "Dec 11", "Dec 18", "248,840", "184.30"
     ])
 
     /// The same, and the symbols and names of the sample.

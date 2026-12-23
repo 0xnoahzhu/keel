@@ -13,21 +13,21 @@ public enum StatementProblem: Error, Sendable, Hashable {
 
 /// The line above the list, until the next change or until it is closed.
 public enum TradeHistoryNote: Sendable, Hashable {
-    /// `other`: the trades went to another account than the one on show. `shows`: the list has changed to this account.
-    case imported(StatementImportSummary, count: Int, other: String?, shows: String?)
+    /// `other`: the trades went to another account than the one on show.
+    case imported(StatementImportSummary, count: Int, other: AccountNumber?)
     case removed(period: ClosedRange<TradeDate>, undo: Int)
     /// The database did not take a change.
     case failed
 }
 
-/// The trades out of imported statements, as the tab History shows them (`PLAN.md` A42): always those of one account.
+/// The trades out of imported statements, as the tab History shows them (`PLAN.md` A42): always those of the account on show (A49).
 ///
-/// A simulated broker brings invented trades along. They are shown until the person imports a statement, and lie in a file of
-/// their own, so that the person's database never holds them.
+/// A simulated broker brings invented trades along. They are shown until the person imports a statement of the same account, and lie
+/// in a file of their own, so that the person's database never holds them.
 @MainActor
 public final class TradeHistory {
     public struct Content: Sendable {
-        public internal(set) var account: String?
+        public internal(set) var account: AccountNumber?
         public internal(set) var isSample = false
         /// Newest first.
         public internal(set) var trades: [RecordedTrade] = []
@@ -40,6 +40,8 @@ public final class TradeHistory {
     }
 
     public private(set) var content = Content()
+    /// The accounts whose statements the person has imported.
+    public private(set) var accounts: [AccountNumber] = []
     /// Changes with the content.
     public private(set) var revision = 0
     public private(set) var note: TradeHistoryNote?
@@ -56,9 +58,9 @@ public final class TradeHistory {
     private let database: TradeHistoryStore
     private let sampleDatabase: TradeHistoryStore?
     private let sample: (any BrokerSampleHistory)?
-    private var isSampleFilled = false
-    /// The person has imported in this run: without any statement left, the list stays empty.
-    private var hasImported = false
+    private var sampleFilling: Task<Void, any Error>?
+    /// The person has imported into these in this run: without any statement left, the list stays empty.
+    private var importedInto: Set<AccountNumber> = []
     private var loadNumber = 0
     private var shownWalk: (key: HistoryViewModelKey, rows: [WorkspaceSelection], tiles: [KeelStore.GalleryTileWalkEntry])?
     private var shownModel: (key: HistoryViewModelKey, model: HistoryViewModel)?
@@ -74,39 +76,43 @@ public final class TradeHistory {
         self.store = store
     }
 
-    /// The connection has named another account than the one whose trades are shown.
-    var isOfAnotherAccount: Bool {
-        guard sample == nil, let account = store?.liveAccount?.accountId else { return false }
-        return content.account != account
-    }
-
     // MARK: - The Trades
+
+    /// The trades of the former account go at once. An import that is being read goes on: its file names its own account.
+    func leaveAccount() {
+        loadNumber += 1
+        content = Content()
+        (note, problem, query) = (nil, nil, "")
+        revision += 1
+    }
 
     /// Reads the shown account again.
     func load() async {
         loadNumber += 1
         let number = loadNumber
-        let next = await read()
+        let (next, accounts) = await read()
         guard number == loadNumber else { return }
         content = next
+        if let accounts { self.accounts = accounts }
         revision += 1
         store?.historyChanged()
     }
 
-    private func read() async -> Content {
+    private func read() async -> (Content, accounts: [AccountNumber]?) {
         var next = Content()
+        var accounts: [AccountNumber]?
         do {
             let own = try await database.accounts()
-            let source: TradeHistoryStore
-            if let sampleDatabase, own.isEmpty, !hasImported {
+            accounts = own
+            // Before the first connection there is no account: then the last imported one.
+            next.account = store?.shownAccount ?? own.first
+            var source = database
+            if let sampleDatabase, let account = next.account, !own.contains(account), !importedInto.contains(account) {
                 try await fillSample(sampleDatabase)
-                next.isSample = true
-                next.account = try await sampleDatabase.accounts().first
-                source = sampleDatabase
-            } else {
-                // The account that is connected. One that only plays a market has no trades at IBKR: then the last imported one.
-                next.account = sample == nil ? store?.liveAccount?.accountId ?? own.first : own.first
-                source = database
+                if try await sampleDatabase.accounts().contains(account) {
+                    next.isSample = true
+                    source = sampleDatabase
+                }
             }
             if let account = next.account {
                 next.trades = try await source.trades(account: account)
@@ -122,18 +128,27 @@ public final class TradeHistory {
             next.placeById[trade.id] = place
         }
         await store?.tellAboutKeptFiles(also: database.takeKeptFileNotices())
-        return next
+        return (next, accounts)
     }
 
+    /// Once in a run. Whoever asks while it is being filled waits for the same.
     private func fillSample(_ target: TradeHistoryStore) async throws {
-        guard !isSampleFilled, let sample else { return }
-        for account in try await target.accounts() { try await target.removeEverything(account: account) }
-        for statement in await sample.sampleStatements() {
-            _ = try await target.importStatement(ActivityStatement(
-                account: statement.account, period: statement.period, generatedAt: statement.generatedAt, trades: statement.trades
-            ))
+        guard let sample else { return }
+        let filling = sampleFilling ?? Task {
+            for account in try await target.accounts() { try await target.removeEverything(account: account) }
+            for statement in await sample.sampleStatements() {
+                _ = try await target.importStatement(ActivityStatement(
+                    account: statement.account, period: statement.period, generatedAt: statement.generatedAt, trades: statement.trades
+                ))
+            }
         }
-        isSampleFilled = true
+        sampleFilling = filling
+        do {
+            try await filling.value
+        } catch {
+            sampleFilling = nil
+            throw error
+        }
     }
 
     /// Before Reset Keel deletes the file, and after it.
@@ -141,8 +156,9 @@ public final class TradeHistory {
         await database.close()
         await sampleDatabase?.close()
         loadNumber += 1
-        isSampleFilled = false
-        hasImported = false
+        sampleFilling = nil
+        importedInto = []
+        accounts = []
         content = Content()
         (note, problem, query) = (nil, nil, "")
         revision += 1
@@ -260,7 +276,6 @@ public final class TradeHistory {
         isReading = true
         problem = nil
         store.historyChanged()
-        let before = content.account
         let outcome = await Self.keep(read, in: database, of: store.diskStore)
         isReading = false
         switch outcome {
@@ -269,15 +284,13 @@ public final class TradeHistory {
             store.historyChanged()
             return false
         case .success(let (statement, summary)):
-            hasImported = true
+            importedInto.insert(statement.account)
             query = ""
             await load()
-            let isShown = content.account == statement.account
             note = .imported(
                 summary,
                 count: statement.trades.count,
-                other: isShown ? nil : statement.account,
-                shows: isShown && before != statement.account && before != nil ? statement.account : nil
+                other: content.account == statement.account ? nil : statement.account
             )
             store.historyChanged()
             return true

@@ -398,10 +398,8 @@ public struct HistoryWords: Sendable {
     }
 
     /// `"LIVE U•••7306"`: an account is never written out.
-    static func masked(_ account: String) -> String {
-        let letters = account.prefix { $0.isLetter }.uppercased()
-        let digits = account.drop { $0.isLetter }
-        return "\(letters.hasPrefix("D") ? "PAPER" : "LIVE") \(letters)\u{2022}\u{2022}\u{2022}\(digits.count > 4 ? String(digits.suffix(4)) : "")"
+    static func masked(_ account: AccountNumber) -> String {
+        "\(account.mode == .paper ? "PAPER" : "LIVE") \(account.masked)"
     }
 }
 
@@ -412,6 +410,8 @@ public struct HistoryNoteViewModel: Sendable, Hashable {
     public let isProblem: Bool
     /// The entry that `Undo` takes back.
     public let undo: Int?
+    /// The trades are in this account: a button goes there.
+    public var account: AccountNumber?
 }
 
 public struct ImportStatementViewModel: Sendable, Hashable {
@@ -429,7 +429,7 @@ extension TradeHistory {
         case .failed: return HistoryNoteViewModel(text: localizer.string("history.failed"), isProblem: true, undo: nil)
         case .removed(let period, let undo):
             return HistoryNoteViewModel(text: localizer.format("history.removed", words.period(period)), isProblem: false, undo: undo)
-        case .imported(let summary, let count, let other, let shows):
+        case .imported(let summary, let count, let other):
             var sentences: [String] = []
             func number(_ value: Int, _ one: String, _ many: String) -> String {
                 value == 1 ? localizer.string(one) : localizer.format(many, KeelFormat.integer(value))
@@ -463,9 +463,8 @@ extension TradeHistory {
                     ["n": KeelFormat.integer(summary.leftOut.count), "why": named]
                 ))
             }
-            if let shows { sentences.append(localizer.format("history.note.shows", HistoryWords.masked(shows))) }
             return HistoryNoteViewModel(
-                text: sentences.joined(separator: localizer.language == .english ? " " : ""), isProblem: false, undo: nil
+                text: sentences.joined(separator: localizer.language == .english ? " " : ""), isProblem: false, undo: nil, account: other
             )
         }
     }

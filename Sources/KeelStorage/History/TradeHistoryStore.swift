@@ -25,7 +25,7 @@ public struct StatementImportSummary: Sendable, Hashable {
 /// A statement in the list of the imported ones.
 public struct ImportedStatement: Sendable, Hashable, Identifiable {
     public let id: Int
-    public let account: String
+    public let account: AccountNumber
     public let period: ClosedRange<TradeDate>
     public let generatedAt: Date?
     public let importedAt: Date
@@ -37,7 +37,7 @@ public struct ImportedStatement: Sendable, Hashable, Identifiable {
 public struct RemovedStatement: Sendable, Hashable {
     fileprivate let statements: [ActivityStatement]
     fileprivate let importedAt: [Date]
-    public let account: String
+    public let account: AccountNumber
 }
 
 /// The trades out of imported statements, in `data/history.sqlite` (`docs/dev/STATEMENT-CSV.md`, "The same trade twice").
@@ -72,7 +72,7 @@ public actor TradeHistoryStore {
     /// Takes a statement out, with the older ones whose place it took. Trades that another statement has too stay.
     /// `nil` when this account has no such statement.
     @discardableResult
-    public func removeStatement(id: Int, account: String) throws -> RemovedStatement? {
+    public func removeStatement(id: Int, account: AccountNumber) throws -> RemovedStatement? {
         try database.use { connection in
             try connection.transaction { () -> RemovedStatement? in
                 let rows = try connection.rows(
@@ -82,7 +82,7 @@ public actor TradeHistoryStore {
                         UNION SELECT statement.id FROM statement JOIN own ON statement.covered_by = own.id)
                     SELECT id, first_day, last_day, generated, imported FROM statement WHERE id IN (SELECT id FROM own) ORDER BY id
                     """,
-                    [DatabaseValue(id), DatabaseValue(account)],
+                    [DatabaseValue(id), DatabaseValue(account.text)],
                     read: StatementRow.init
                 )
                 guard !rows.isEmpty else { return nil }
@@ -119,9 +119,9 @@ public actor TradeHistoryStore {
         }
     }
 
-    public func removeEverything(account: String) throws {
+    public func removeEverything(account: AccountNumber) throws {
         try database.use { connection in
-            _ = try connection.transaction { try connection.run("DELETE FROM statement WHERE account = ?", [DatabaseValue(account)]) }
+            _ = try connection.transaction { try connection.run("DELETE FROM statement WHERE account = ?", [DatabaseValue(account.text)]) }
         }
     }
 
@@ -133,23 +133,23 @@ public actor TradeHistoryStore {
     // MARK: - Questions
 
     /// The accounts that have statements, the one of the last import first.
-    public func accounts() throws -> [String] {
+    public func accounts() throws -> [AccountNumber] {
         try database.use { connection in
-            try connection.rows("SELECT account FROM statement GROUP BY account ORDER BY max(imported) DESC, max(id) DESC", []) { $0.text(0) }
+            try connection.rows("SELECT account FROM statement GROUP BY account ORDER BY max(imported) DESC, max(id) DESC", []) { try AccountNumber($0.text(0)) }
         }
     }
 
     /// Newest first.
-    public func trades(account: String) throws -> [RecordedTrade] {
+    public func trades(account: AccountNumber) throws -> [RecordedTrade] {
         try database.use { connection in
             try connection.rows(
-                "SELECT \(Line.columns) FROM line WHERE account = ? AND number IS NOT NULL \(Self.newestFirst)", [DatabaseValue(account)]
+                "SELECT \(Line.columns) FROM line WHERE account = ? AND number IS NOT NULL \(Self.newestFirst)", [DatabaseValue(account.text)]
             ) { try Line($0, account: account).trade }
         }
     }
 
     /// The trades in one share and in the options on it, newest first, also those under an older or a newer name of it.
-    public func trades(account: String, symbol: String) throws -> [RecordedTrade] {
+    public func trades(account: AccountNumber, symbol: String) throws -> [RecordedTrade] {
         let trimmed = symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let name = Line.nameSearch((try? Contract.normalizeUSSymbol(trimmed)) ?? trimmed)
         guard !trimmed.isEmpty else { return [] }
@@ -159,13 +159,13 @@ public actor TradeHistoryStore {
                 SELECT \(Line.columns) FROM line WHERE account = ?1 AND number IS NOT NULL AND (instr(names, ?2) > 0
                     OR conid IN (SELECT conid FROM line WHERE account = ?1 AND instr(names, ?2) > 0)) \(Self.newestFirst)
                 """,
-                [DatabaseValue(account), .text(name)]
+                [DatabaseValue(account.text), .text(name)]
             ) { try Line($0, account: account).trade }
         }
     }
 
     /// The latest period first. One that a later statement covers is not in the list.
-    public func statements(account: String) throws -> [ImportedStatement] {
+    public func statements(account: AccountNumber) throws -> [ImportedStatement] {
         try database.use { connection in
             try connection.rows(
                 """
@@ -173,7 +173,7 @@ public actor TradeHistoryStore {
                     AND line.number IS NOT NULL AND line.trade_date BETWEEN statement.first_day AND statement.last_day)
                 FROM statement WHERE account = ? AND covered_by IS NULL ORDER BY last_day DESC, first_day DESC, id DESC
                 """,
-                [DatabaseValue(account)]
+                [DatabaseValue(account.text)]
             ) { row in
                 let statement = try StatementRow(row)
                 return ImportedStatement(
@@ -185,7 +185,7 @@ public actor TradeHistoryStore {
     }
     /// The days with trading between the first statement and yesterday in New York that no statement covers, earliest first.
     /// Days without trading neither make a gap nor divide one.
-    public func missingDays(account: String) throws -> [ClosedRange<TradeDate>] {
+    public func missingDays(account: AccountNumber) throws -> [ClosedRange<TradeDate>] {
         let statements = try statements(account: account)
         let covered = statements.compactMap { statement -> ClosedRange<TradeDate>? in
             // The trade date that was running when the statement was made is not complete in it.
@@ -313,7 +313,7 @@ private struct Line {
     let number: Int?
     let trade: RecordedTrade
 
-    init(_ row: DatabaseRow, account: String) throws(DatabaseError) {
+    init(_ row: DatabaseRow, account: AccountNumber) throws(DatabaseError) {
         id = row.integer(0)
         statement = row.integer(1)
         isCancelled = row.integer(2) != 0
@@ -351,7 +351,7 @@ private struct Line {
                 quantity, price, amount, commission, profit, codes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             [
-                DatabaseValue(statement), DatabaseValue(trade.account), .integer(cancels ? 1 : 0), DatabaseValue(trade.time),
+                DatabaseValue(statement), DatabaseValue(trade.account.text), .integer(cancels ? 1 : 0), DatabaseValue(trade.time),
                 DatabaseValue(trade.tradeDate), DatabaseValue(trade.contract.symbol),
                 .text("|" + trade.contract.names.joined(separator: "|") + "|"), DatabaseValue(trade.contract.conId),
                 option.map { DatabaseValue($0.expiry) } ?? .null, DatabaseValue(option?.strike), DatabaseValue(option?.right.rawValue),
@@ -375,7 +375,7 @@ private struct Kind: Hashable {
 
 private extension TradeHistoryStore {
     func insert(_ statement: ActivityStatement, importedAt: Date, _ connection: SQLiteConnection) throws -> StatementImportSummary {
-        let account = DatabaseValue(statement.account)
+        let account = DatabaseValue(statement.account.text)
         let period = [DatabaseValue(statement.period.lowerBound), DatabaseValue(statement.period.upperBound)]
         let generated = statement.generatedAt.map { DatabaseValue($0) } ?? .null
 
@@ -433,10 +433,10 @@ private extension TradeHistoryStore {
         return Self.summary(of: statement, before: before, after: after)
     }
 
-    func shown(_ account: String, _ range: ClosedRange<Date>, _ connection: SQLiteConnection) throws -> [RecordedTrade] {
+    func shown(_ account: AccountNumber, _ range: ClosedRange<Date>, _ connection: SQLiteConnection) throws -> [RecordedTrade] {
         try connection.rows(
             "SELECT \(Line.columns) FROM line WHERE account = ? AND time BETWEEN ? AND ? AND number IS NOT NULL",
-            [DatabaseValue(account), DatabaseValue(range.lowerBound), DatabaseValue(range.upperBound)]
+            [DatabaseValue(account.text), DatabaseValue(range.lowerBound), DatabaseValue(range.upperBound)]
         ) { try Line($0, account: account).trade }
     }
 
@@ -464,19 +464,19 @@ private extension TradeHistoryStore {
     /// Of trades that are alike there are as many as the statement with the most of them has, and as many are cancelled as the
     /// one with the most lines `Ca` says. The later statement gives the money and the codes. Nothing is missing because one
     /// statement lacks it.
-    func settle(_ account: String, _ range: ClosedRange<Date>, _ connection: SQLiteConnection) throws {
+    func settle(_ account: AccountNumber, _ range: ClosedRange<Date>, _ connection: SQLiteConnection) throws {
         struct Statement {
             var trades: [Line] = []
             var cancelled: [Line] = []
         }
-        let facts = try connection.rows("SELECT id, ifnull(generated, 0), covered_by FROM statement WHERE account = ?", [DatabaseValue(account)]) {
+        let facts = try connection.rows("SELECT id, ifnull(generated, 0), covered_by FROM statement WHERE account = ?", [DatabaseValue(account.text)]) {
             (id: $0.integer(0), generated: $0.integer(1), coveredBy: $0.integerOrNil(2))
         }
         let generated = Dictionary(uniqueKeysWithValues: facts.map { ($0.id, $0.generated) })
         let coveredBy = Dictionary(uniqueKeysWithValues: facts.map { ($0.id, $0.coveredBy) })
         let lines = try connection.rows(
             "SELECT \(Line.columns) FROM line WHERE account = ? AND time BETWEEN ? AND ? ORDER BY id",
-            [DatabaseValue(account), DatabaseValue(range.lowerBound), DatabaseValue(range.upperBound)]
+            [DatabaseValue(account.text), DatabaseValue(range.lowerBound), DatabaseValue(range.upperBound)]
         ) { try Line($0, account: account) }
 
         for alike in Dictionary(grouping: lines, by: { Kind($0.trade) }).values.flatMap(Self.byContract) {

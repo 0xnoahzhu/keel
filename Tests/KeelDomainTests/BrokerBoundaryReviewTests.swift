@@ -2,6 +2,7 @@ import Foundation
 import Synchronization
 import Testing
 @testable import KeelDomain
+import KeelTestSupport
 
 /// The findings of the reviews of `T13` and `T21` that concern `KeelDomain` (`docs/dev/reviews/`), one test per fault.
 @Suite("KeelDomain T24 — Order Requests, Contract Identity, Event Folding, Historical Hours, and Raw Values")
@@ -444,8 +445,8 @@ struct BrokerBoundaryReviewTests {
         }
         var snapshot = BrokerStateSnapshot(openOrders: working, completedOrders: [])
         let cancelledAt = TestClock.canonicalNow
-        snapshot.apply(.orderCancelled(orderId: "o1", reason: "Cancelled by Trader", timestamp: cancelledAt))
-        snapshot.apply(.orderRejected(orderId: "o2", code: 201, reason: "Margin exceeded"))
+        snapshot.apply(.orderCancelled(accountId: .sample, orderId: "o1", reason: "Cancelled by Trader", timestamp: cancelledAt))
+        snapshot.apply(.orderRejected(accountId: .sample, orderId: "o2", code: 201, reason: "Margin exceeded"))
         #expect(snapshot.openOrders?.map(\.id) == ["o3"])
 
         let cancelled = try #require(snapshot.completedOrders?.first { $0.id == "o1" })
@@ -465,13 +466,13 @@ struct BrokerBoundaryReviewTests {
         // The simulated broker sends the finished order and then the cancellation: still one entry.
         let finished = try Order(id: "o3", orderId: 103, contract: nvda, side: .buy, orderType: "LMT", totalQuantity: 10, limitPrice: 180.0, status: .cancelled)
         snapshot.apply(.orderUpdated(finished))
-        snapshot.apply(.orderCancelled(orderId: "o3", reason: "Cancelled by Trader", timestamp: cancelledAt))
+        snapshot.apply(.orderCancelled(accountId: .sample, orderId: "o3", reason: "Cancelled by Trader", timestamp: cancelledAt))
         #expect(snapshot.openOrders?.isEmpty == true)
         #expect(snapshot.completedOrders?.map(\.id).sorted() == ["o1", "o2", "o3"])
         #expect(snapshot.completedOrders?.first { $0.id == "o3" }?.completedAt == cancelledAt)
 
         // An order nobody has heard of invents nothing.
-        snapshot.apply(.orderCancelled(orderId: "o9", reason: "Cancelled by Trader", timestamp: cancelledAt))
+        snapshot.apply(.orderCancelled(accountId: .sample, orderId: "o9", reason: "Cancelled by Trader", timestamp: cancelledAt))
         #expect(snapshot.completedOrders?.count == 3)
     }
 

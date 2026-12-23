@@ -4,6 +4,7 @@ import Testing
 @testable import KeelCore
 @testable import KeelDomain
 @testable import KeelStorage
+import KeelTestSupport
 @testable import KeelUI
 
 /// Alerts, the bell, Notifications and Settings, used the way a person uses them.

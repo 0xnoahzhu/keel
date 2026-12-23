@@ -138,15 +138,20 @@ public struct StoredNotificationEntry: Sendable, Hashable, Codable, Identifiable
     public let item: NotificationItem
     public let isHandled: Bool
     public let originallyNeededAction: Bool
+    /// Whom it belongs to; `nil` in files of before `A49` for what belongs to an account whose number nobody wrote down
+    /// (`NotificationStore.claim`).
+    public let owner: DataOwner?
 
     public init(
         item: NotificationItem,
+        owner: DataOwner?,
         isHandled: Bool = false,
         originallyNeededAction: Bool? = nil
     ) {
         let baseNeedsAction = originallyNeededAction ?? (item.needsAction || isHandled)
         let activeNeedsAction = baseNeedsAction && !isHandled
         self.originallyNeededAction = baseNeedsAction
+        self.owner = owner
         self.isHandled = isHandled
         self.item = NotificationItem(
             id: item.id,
@@ -172,11 +177,33 @@ public struct StoredNotificationEntry: Sendable, Hashable, Codable, Identifiable
         let decodedItem = try container.decode(NotificationItem.self, forKey: .item)
         let decodedHandled = try container.decodeIfPresent(Bool.self, forKey: .isHandled) ?? false
         let decodedOrig = try container.decodeIfPresent(Bool.self, forKey: .originallyNeededAction)
+        let decodedOwner = try container.decodeIfPresent(String.self, forKey: .owner)
         self.init(
             item: decodedItem,
+            owner: decodedOwner == Self.everyone ? .everyone
+                : try decodedOwner.map { .account(try AccountNumber($0)) } ?? Self.ownerWithoutNumber(of: decodedItem.kind),
             isHandled: decodedHandled,
             originallyNeededAction: decodedOrig
         )
+    }
+
+    private static let everyone = "everyone"
+
+    private enum CodingKeys: String, CodingKey {
+        case item, isHandled, originallyNeededAction, owner
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(item, forKey: .item)
+        try container.encode(isHandled, forKey: .isHandled)
+        try container.encode(originallyNeededAction, forKey: .originallyNeededAction)
+        try container.encodeIfPresent(owner.map { $0.account?.text ?? Self.everyone }, forKey: .owner)
+    }
+
+    /// What is known of the owner when nothing says it: notices about orders are of some account, the others of nobody.
+    static func ownerWithoutNumber(of kind: NotificationKind) -> DataOwner? {
+        kind.belongsToAccount ? nil : .everyone
     }
 
     public var id: String { item.id }
@@ -185,6 +212,7 @@ public struct StoredNotificationEntry: Sendable, Hashable, Codable, Identifiable
     public func redactedForLockedScreen() -> StoredNotificationEntry {
         StoredNotificationEntry(
             item: item.redactedForLockedScreen(),
+            owner: owner,
             isHandled: isHandled,
             originallyNeededAction: originallyNeededAction
         )
@@ -192,7 +220,8 @@ public struct StoredNotificationEntry: Sendable, Hashable, Codable, Identifiable
 }
 
 private struct NotificationPersistenceEnvelope: Sendable, Codable {
-    var schemaVersion: Int = 1
+    /// 2: every entry says whom it belongs to (`A49`). An older Keel would show two accounts beside each other.
+    var schemaVersion: Int = 2
     var retentionDays: Int
     var entries: [StoredNotificationEntry]
 }
@@ -200,6 +229,8 @@ private struct NotificationPersistenceEnvelope: Sendable, Codable {
 /// Local 90-day notification store persisted in `data/notifications.json` (`FEATURE-SPEC.md` §1, §7, `LOCK-SPEC.md` §5).
 ///
 /// - Retains notifications for up to `retentionDays` (default `90` days) relative to the supplied `KeelClock`/reference `Date`.
+/// - All accounts are in one file, and every entry says whom it belongs to. Whoever reads names the account on show and gets its entries
+///   and the common ones; whoever writes names the owner (`PLAN.md` `A49`).
 /// - Pruning or deleting notifications never removes fills or cancelled orders from `Portfolio`.
 public actor NotificationStore {
     public static let defaultRetentionDays: Int = 90
@@ -221,13 +252,43 @@ public actor NotificationStore {
         self.retentionDays = max(1, retentionDays)
     }
 
+    /// Whether `entry` stands in the lists while `shown` is the account on show.
+    private static func isVisible(_ entry: StoredNotificationEntry, in shown: AccountNumber?) -> Bool {
+        entry.owner?.isVisible(in: shown) ?? false
+    }
+
+    private func index(of id: String, in shown: AccountNumber?) -> Int? {
+        entries.firstIndex { $0.id == id && Self.isVisible($0, in: shown) }
+    }
+
+    /// Notices of before `A49` name no account: they go to the first one that connects.
+    public func claim(for account: AccountNumber) async throws(StorageError) {
+        try await ensureLoaded(asOf: nil)
+        guard entries.contains(where: { $0.owner == nil }) else { return }
+        entries = entries.map { entry in
+            guard entry.owner == nil else { return entry }
+            return StoredNotificationEntry(
+                item: entry.item, owner: .account(account), isHandled: entry.isHandled,
+                originallyNeededAction: entry.originallyNeededAction
+            )
+        }
+        try await persist()
+    }
+
     /// Loads `data/notifications.json` (accepting either the structured envelope or a plain `[NotificationItem]` array) and prunes items older than `retentionDays` relative to `now`.
     @discardableResult
-    public func load(asOf now: Date? = nil) async throws(StorageError) -> [StoredNotificationEntry] {
+    public func load(for shown: AccountNumber?, asOf now: Date? = nil) async throws(StorageError) -> [StoredNotificationEntry] {
+        try await loadFile(asOf: now)
+        return entries.filter { Self.isVisible($0, in: shown) }
+    }
+
+    private func loadFile(asOf now: Date?) async throws(StorageError) {
         let url = diskStore.notificationsFileURL
         if await diskStore.holdsPlainList(at: url) {
             let legacyItems = try await diskStore.readKept([NotificationItem].self, at: url, defaults: []) ?? []
-            entries = Self.sortedDescending(legacyItems.map { StoredNotificationEntry(item: $0) })
+            entries = Self.sortedDescending(legacyItems.map {
+                StoredNotificationEntry(item: $0, owner: StoredNotificationEntry.ownerWithoutNumber(of: $0.kind))
+            })
         } else {
             let none = NotificationPersistenceEnvelope(retentionDays: retentionDays, entries: [])
             let envelope = try await diskStore.readKept(
@@ -240,7 +301,6 @@ public actor NotificationStore {
         if let now {
             _ = try await pruneExpired(asOf: now)
         }
-        return entries
     }
 
     /// Updates the retention window (in days) and prunes expired items relative to `now`.
@@ -277,15 +337,17 @@ public actor NotificationStore {
     @discardableResult
     public func append(
         _ item: NotificationItem,
+        of owner: DataOwner,
         isHandled: Bool = false,
         asOf now: Date? = nil
     ) async throws(StorageError) -> StoredNotificationEntry {
         try await ensureLoaded(asOf: nil)
         let referenceDate = now ?? item.timestamp
         let cutoff = referenceDate.addingTimeInterval(-Double(retentionDays) * Self.secondsPerDay)
-        entries.removeAll { $0.id == item.id || $0.item.timestamp < cutoff }
+        // Order numbers of two accounts may be the same.
+        entries.removeAll { ($0.id == item.id && $0.owner == owner) || $0.item.timestamp < cutoff }
 
-        let entry = StoredNotificationEntry(item: item, isHandled: isHandled)
+        let entry = StoredNotificationEntry(item: item, owner: owner, isHandled: isHandled)
         if entry.item.timestamp >= cutoff {
             entries.append(entry)
             entries = Self.sortedDescending(entries)
@@ -294,41 +356,44 @@ public actor NotificationStore {
         return entry
     }
 
-    /// Inserts a batch of notifications, deduplicating by `id`, sorting newest-first, and pruning against `now` when provided.
+    /// Inserts a batch of notifications, those about orders for `account`, deduplicating by `id`, sorting newest-first, and pruning against `now` when provided.
     public func appendAll(
         _ items: [NotificationItem],
+        for account: AccountNumber,
         asOf now: Date? = nil
     ) async throws(StorageError) {
         try await ensureLoaded(asOf: nil)
         let cutoff = now.map { $0.addingTimeInterval(-Double(retentionDays) * Self.secondsPerDay) }
-        var byId = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
         for item in items {
             if let cutoff, item.timestamp < cutoff { continue }
-            byId[item.id] = StoredNotificationEntry(item: item)
+            let owner = StoredNotificationEntry.ownerWithoutNumber(of: item.kind) ?? .account(account)
+            entries.removeAll { $0.id == item.id && $0.owner == owner }
+            entries.append(StoredNotificationEntry(item: item, owner: owner))
         }
-        if let cutoff {
-            byId = byId.filter { $0.value.item.timestamp >= cutoff }
-        }
-        entries = Self.sortedDescending(Array(byId.values))
+        if let cutoff { entries.removeAll { $0.item.timestamp < cutoff } }
+        entries = Self.sortedDescending(entries)
         try await persist()
     }
 
-    /// Returns all retained notification entries newest-first, applying locked-screen redaction when `isLocked == true` (`LOCK-SPEC.md` §1, `ANSWERS.md` Q2).
-    public func allEntries(isLocked: Bool = false) async throws(StorageError) -> [StoredNotificationEntry] {
+    /// Returns the retained entries of `shown` and the common ones newest-first, applying locked-screen redaction when `isLocked == true` (`LOCK-SPEC.md` §1, `ANSWERS.md` Q2).
+    public func allEntries(
+        for shown: AccountNumber?, isLocked: Bool = false
+    ) async throws(StorageError) -> [StoredNotificationEntry] {
         try await ensureLoaded(asOf: nil)
-        return isLocked ? entries.map { $0.redactedForLockedScreen() } : entries
+        let visible = entries.filter { Self.isVisible($0, in: shown) }
+        return isLocked ? visible.map { $0.redactedForLockedScreen() } : visible
     }
 
     /// Convenience accessor returning `[NotificationItem]` newest-first (redacted when `isLocked == true`).
-    public func allItems(isLocked: Bool = false) async throws(StorageError) -> [NotificationItem] {
-        try await allEntries(isLocked: isLocked).map(\.item)
+    public func allItems(for shown: AccountNumber?, isLocked: Bool = false) async throws(StorageError) -> [NotificationItem] {
+        try await allEntries(for: shown, isLocked: isLocked).map(\.item)
     }
 
     /// Marks one notification as read or unread (`U` key / context menu).
     @discardableResult
-    public func markRead(id: String, isRead: Bool = true) async throws(StorageError) -> Bool {
+    public func markRead(id: String, in shown: AccountNumber?, isRead: Bool = true) async throws(StorageError) -> Bool {
         try await ensureLoaded(asOf: nil)
-        guard let index = entries.firstIndex(where: { $0.id == id }) else {
+        guard let index = index(of: id, in: shown) else {
             return false
         }
         let current = entries[index]
@@ -343,10 +408,10 @@ public actor NotificationStore {
 
     /// Marks every retained notification as read (`Mark All Read`).
     @discardableResult
-    public func markAllRead() async throws(StorageError) -> Int {
+    public func markAllRead(in shown: AccountNumber?) async throws(StorageError) -> Int {
         try await ensureLoaded(asOf: nil)
         var changedCount = 0
-        for index in entries.indices where entries[index].item.isUnread {
+        for index in entries.indices where entries[index].item.isUnread && Self.isVisible(entries[index], in: shown) {
             entries[index] = Self.replacingUnread(false, on: entries[index])
             changedCount += 1
         }
@@ -358,9 +423,9 @@ public actor NotificationStore {
 
     /// Marks a `Needs Action` notification as handled (`"I’ve Handled It"`, moving it out of `Needs Action` and marking it read) or unhandled, with Undo (`core.js` `handled`).
     @discardableResult
-    public func setHandled(id: String, isHandled: Bool = true) async throws(StorageError) -> StoredNotificationEntry? {
+    public func setHandled(id: String, in shown: AccountNumber?, isHandled: Bool = true) async throws(StorageError) -> StoredNotificationEntry? {
         try await ensureLoaded(asOf: nil)
-        guard let index = entries.firstIndex(where: { $0.id == id }) else {
+        guard let index = index(of: id, in: shown) else {
             return nil
         }
         let previous = entries[index]
@@ -389,6 +454,7 @@ public actor NotificationStore {
         )
         let updated = StoredNotificationEntry(
             item: updatedItem,
+            owner: previous.owner,
             isHandled: isHandled,
             originallyNeededAction: previous.originallyNeededAction
         )
@@ -411,9 +477,9 @@ public actor NotificationStore {
 
     /// Dismisses/deletes a notification with Undo (`Delete` / `✕` button), leaving fills and orders as they are (`FEATURE-SPEC.md` §7, `core.js` `dismissNotif`).
     @discardableResult
-    public func dismiss(id: String) async throws(StorageError) -> StoredNotificationEntry? {
+    public func dismiss(id: String, in shown: AccountNumber?) async throws(StorageError) -> StoredNotificationEntry? {
         try await ensureLoaded(asOf: nil)
-        guard let index = entries.firstIndex(where: { $0.id == id }) else {
+        guard let index = index(of: id, in: shown) else {
             return nil
         }
         let removed = entries.remove(at: index)
@@ -427,7 +493,7 @@ public actor NotificationStore {
                 try await self?.applyRestoreDismissedDirect(removed)
             },
             redo: { [weak self] in
-                try await self?.applyRemoveDirect(id: id)
+                try await self?.applyRemoveDirect(removed)
             }
         )
         return removed
@@ -436,8 +502,10 @@ public actor NotificationStore {
     // MARK: - Views, Grouping & Badge Summary
 
     /// Computes toolbar Bell badge counts and red urgency (`isDisconnected` or unread `Needs Action` item, `notifications.js` `bellVals`).
-    public func badgeSummary(isConnectionUp: Bool = true) async throws(StorageError) -> NotificationBadgeSummary {
-        try await ensureLoaded(asOf: nil)
+    public func badgeSummary(
+        for shown: AccountNumber?, isConnectionUp: Bool = true
+    ) async throws(StorageError) -> NotificationBadgeSummary {
+        let entries = try await allEntries(for: shown)
         let unreadCount = entries.filter { $0.item.isUnread }.count
         let needsActionCount = entries.filter(\.activeNeedsAction).count
         let hasUrgentItem = entries.contains { $0.activeNeedsAction && $0.item.isUnread }
@@ -450,22 +518,24 @@ public actor NotificationStore {
 
     /// Filters and groups notifications into `Today / Yesterday / This Week / Earlier` for the Bell popover.
     public func popoverGroups(
+        for shown: AccountNumber?,
         filter: NotificationPopoverFilter = .all,
         relativeTo now: Date,
         isLocked: Bool = false
     ) async throws(StorageError) -> [NotificationDayGroup] {
-        let source = try await allEntries(isLocked: isLocked)
+        let source = try await allEntries(for: shown, isLocked: isLocked)
         let filtered = source.filter { filter.matches($0.item) }
         return Self.groupByDayBucket(filtered, relativeTo: now)
     }
 
     /// Filters and groups notifications into `Today / Yesterday / This Week / Earlier` for the `⇧⌘N` reading page (`Needs Action` by default).
     public func pageGroups(
+        for shown: AccountNumber?,
         category: NotificationPageCategory = .needsAction,
         relativeTo now: Date,
         isLocked: Bool = false
     ) async throws(StorageError) -> [NotificationDayGroup] {
-        let source = try await allEntries(isLocked: isLocked)
+        let source = try await allEntries(for: shown, isLocked: isLocked)
         let filtered = source.filter { category.matches($0) }
         return Self.groupByDayBucket(filtered, relativeTo: now)
     }
@@ -474,7 +544,7 @@ public actor NotificationStore {
 
     private func ensureLoaded(asOf now: Date?) async throws(StorageError) {
         guard !hasLoadedFromDisk else { return }
-        _ = try await load(asOf: now)
+        try await loadFile(asOf: now)
     }
 
     private func persist() async throws(StorageError) {
@@ -487,22 +557,22 @@ public actor NotificationStore {
 
     private func applyReplaceEntryDirect(_ replacement: StoredNotificationEntry) async throws(StorageError) {
         try await ensureLoaded(asOf: nil)
-        guard let index = entries.firstIndex(where: { $0.id == replacement.id }) else { return }
+        guard let index = entries.firstIndex(where: { $0.id == replacement.id && $0.owner == replacement.owner }) else { return }
         entries[index] = replacement
         try await persist()
     }
 
     private func applyRestoreDismissedDirect(_ entry: StoredNotificationEntry) async throws(StorageError) {
         try await ensureLoaded(asOf: nil)
-        guard !entries.contains(where: { $0.id == entry.id }) else { return }
+        guard !entries.contains(where: { $0.id == entry.id && $0.owner == entry.owner }) else { return }
         entries.append(entry)
         entries = Self.sortedDescending(entries)
         try await persist()
     }
 
-    private func applyRemoveDirect(id: String) async throws(StorageError) {
+    private func applyRemoveDirect(_ entry: StoredNotificationEntry) async throws(StorageError) {
         try await ensureLoaded(asOf: nil)
-        entries.removeAll { $0.id == id }
+        entries.removeAll { $0.id == entry.id && $0.owner == entry.owner }
         try await persist()
     }
 
@@ -525,6 +595,7 @@ public actor NotificationStore {
                 alertedLevel: entry.item.alertedLevel,
                 order: entry.item.order
             ),
+            owner: entry.owner,
             isHandled: entry.isHandled,
             originallyNeededAction: entry.originallyNeededAction
         )

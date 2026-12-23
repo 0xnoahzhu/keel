@@ -5,6 +5,7 @@ import Testing
 @testable import KeelStorage
 @testable import KeelSimulate
 @testable import KeelCore
+import KeelTestSupport
 
 @Suite("KeelCore T15 — 7-Language Bundle.module Localization, RTL, PhraseBook, and AccessibilityLabels")
 struct LocalizationTests {

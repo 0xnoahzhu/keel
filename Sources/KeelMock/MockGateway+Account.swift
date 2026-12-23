@@ -136,7 +136,34 @@ extension MockGateway {
         ]
     }
 
-    func followAccount(_ isOn: Bool, on id: Int) {
+    /// The figures of an account with cash and nothing else.
+    private func cashRows(_ cash: Double) -> [(tag: String, value: String)] {
+        let full: Set = [
+            "NetLiquidation", "EquityWithLoanValue", "TotalCashValue", "SettledCash", "AvailableFunds", "ExcessLiquidity", "LookAheadAvailableFunds",
+            "LookAheadExcessLiquidity"
+        ]
+        return figures.money.keys.sorted().map { tag in
+            (tag, WireNumber.money(full.contains(tag) ? cash : tag == "BuyingPower" ? cash * 4 : 0))
+        }
+    }
+
+    /// One account at a time is followed: whoever asks for another one hears no more of this.
+    private func sendCashAccount(_ number: String, _ cash: Double, to id: Int) {
+        sessions[id]?.followsAccount = false
+        func row(_ key: String, _ value: String, _ currency: String) {
+            send(WireMessage("AccountValue", ["key": key, "value": value, "currency": currency, "accountName": number]), to: id)
+        }
+        row("AccountCode", number, "")
+        for tag in market.account.plain.keys.sorted() { row(tag, market.account.plain[tag] ?? "", "") }
+        for (tag, value) in cashRows(cash) { row(tag, value, market.account.currency) }
+        send(WireMessage("AccountUpdateTime", ["timeStamp": WireTime.text(clock.now, "HH:mm", "US/Eastern")]), to: id)
+        send(WireMessage("AccountDataEnd", ["accountName": number]), to: id)
+    }
+
+    func followAccount(_ isOn: Bool, _ number: String, on id: Int) {
+        if isOn, let account = market.cashAccounts.first(where: { $0.number == number }) {
+            return sendCashAccount(number, account.cash, to: id)
+        }
         guard isOn else {
             sessions[id]?.followsAccount = false
             refuse(id, -1, 2100, "API client has been unsubscribed from account data.")
@@ -175,6 +202,14 @@ extension MockGateway {
                 row(tag, WireNumber.money(amount), market.account.currency)
             } else if let text = market.account.plain[tag] {
                 row(tag, text, "")
+            }
+        }
+        // The group "All" is every account of the sign-in.
+        for account in market.cashAccounts {
+            for (tag, value) in cashRows(account.cash) where tags.contains(tag) && !market.account.missingInSummary.contains(tag) {
+                send(WireMessage("AccountSummary", [
+                    "reqId": reqId, "account": account.number, "tag": tag, "value": value, "currency": market.account.currency
+                ]), to: id)
             }
         }
         send(WireMessage("AccountSummaryEnd", ["reqId": reqId]), to: id)

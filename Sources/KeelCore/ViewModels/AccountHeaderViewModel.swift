@@ -360,9 +360,11 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
     public let whatIf: WhatIfStressViewModel
 
     /// Stands in for the account until IB has sent it; `build(hasArrived: false)` shows a dash for every figure.
+    /// They are nobody's: the number is an invented one, and no figure of them is ever shown or sent.
     static let figuresBeforeArrival: AccountFigures = {
         do {
             return try AccountFigures(
+                accountId: AccountNumber(written: "DU0000000"),
                 netLiquidation: 0, dayPnL: 0, unrealizedPnL: 0, realizedPnL: 0, excessLiquidity: 0, buyingPower: 0,
                 initialMargin: 0, maintenanceMargin: 0, cash: 0, stockMarketValue: 0, optionMarketValue: 0,
                 equityWithLoan: 0, availableFunds: 0, leverage: 0, dayTradesRemaining: 0

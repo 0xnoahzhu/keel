@@ -26,6 +26,9 @@ public enum CommandId: String, Sendable, Hashable, Codable, CaseIterable {
     // Keel
     case about
     case settings
+    /// The submenu with one line for each account, and its lines (A49).
+    case account
+    case chooseAccount
     case lock
     case hide
     case hideOthers
@@ -116,6 +119,7 @@ public enum CommandId: String, Sendable, Hashable, Codable, CaseIterable {
     case hold
     case tick
     case reset
+    case gatewayAccount
 
     /// True for the commands that AppKit carries out itself (`Hide`, `Quit`, `Close Window`, `Full Screen`, `Minimize`, `Zoom` …): their
     /// menu items have AppKit's own selectors and no target, so macOS validates them and takes their keys (`GLASS-KIT.md` §6 `sys`).
@@ -336,6 +340,8 @@ public struct MenuCommandItem: Sendable, Hashable, Codable, Identifiable {
     public let isDestructive: Bool
     public let disabledReason: String?
     public let submenu: [MenuEntry]?
+    /// Whose line it is in the submenu Account.
+    public let account: AccountNumber?
 
     public init(
         id: CommandId,
@@ -346,7 +352,8 @@ public struct MenuCommandItem: Sendable, Hashable, Codable, Identifiable {
         isSystemCommand: Bool? = nil,
         isDestructive: Bool = false,
         disabledReason: String? = nil,
-        submenu: [MenuEntry]? = nil
+        submenu: [MenuEntry]? = nil,
+        account: AccountNumber? = nil
     ) {
         self.id = id
         self.title = title
@@ -357,6 +364,7 @@ public struct MenuCommandItem: Sendable, Hashable, Codable, Identifiable {
         self.isDestructive = isDestructive
         self.disabledReason = disabledReason
         self.submenu = submenu
+        self.account = account
     }
 
     public var isActionableForShortcut: Bool {
@@ -459,6 +467,8 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
     public var canCopySelection: Bool
     /// Whether the broker plays a market of its own: only then is there a menu Simulate.
     public var hasSimulation: Bool
+    /// The accounts of the submenu Keel › Account.
+    public var accounts: [AccountChoice]
 
     public init(
         page: WorkspacePageId = .portfolio,
@@ -504,7 +514,8 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
         isLocked: Bool = false,
         tradeGate: TradeActionGate = .allowed,
         canCopySelection: Bool = true,
-        hasSimulation: Bool = false
+        hasSimulation: Bool = false,
+        accounts: [AccountChoice] = []
     ) {
         self.page = page
         self.tradeSymbol = tradeSymbol
@@ -550,6 +561,7 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
         self.tradeGate = tradeGate
         self.canCopySelection = canCopySelection
         self.hasSimulation = hasSimulation
+        self.accounts = accounts
     }
 }
 
@@ -674,7 +686,7 @@ public enum CommandRouter: Sendable {
         func applyGuards(_ item: MenuCommandItem) -> MenuCommandItem {
             var enabled = item.isEnabled
             var reason = item.disabledReason
-            let belongsToOrderForm = state.isOrderFormOpen && [.buy, .sell, .inspector].contains(item.id)
+            let belongsToOrderForm = state.isOrderFormOpen && [.buy, .sell, .inspector, .account, .chooseAccount].contains(item.id)
             if state.isModalSheetOrAlertOpen && !item.id.isAllowedDuringModalSheetOrAlert && !belongsToOrderForm {
                 enabled = false
             }
@@ -709,7 +721,8 @@ public enum CommandRouter: Sendable {
                 isEnabled: enabled,
                 isSystemCommand: item.isSystemCommand,
                 isDestructive: item.isDestructive,
-                disabledReason: reason
+                disabledReason: reason,
+                account: item.account
             )
         }
 
@@ -750,6 +763,13 @@ public enum CommandRouter: Sendable {
             ] + (state.hasSimulation ? [MenuSection(id: .simulate, title: L.string("menu.simulate"), isEnabled: false, entries: [])] : [])
         }
 
+        let accountEntries: [MenuEntry] = state.accounts.isEmpty ? [] : [.item(MenuCommandItem(
+            id: .account,
+            title: L.string("menu.item.account"),
+            submenu: state.accounts.map { choice in
+                .item(MenuCommandItem(id: .chooseAccount, title: choice.menuTitle, isChecked: choice.isShown, account: choice.number))
+            }
+        ))]
         let keelSection = MenuSection(
             id: .keel,
             title: L.string("menu.keel"),
@@ -760,7 +780,8 @@ public enum CommandRouter: Sendable {
                     id: .settings,
                     title: L.string("menu.item.settings"),
                     shortcut: KeyShortcut(key: .comma, modifiers: [.command])
-                )),
+                ))
+            ] + accountEntries + [
                 .separator,
                 .item(MenuCommandItem(
                     id: .lock,
@@ -1212,6 +1233,10 @@ public enum CommandRouter: Sendable {
                     id: .connection,
                     title: L.string(state.isConnected ? "menu.item.loseConnection" : "menu.item.restoreConnection"),
                     shortcut: KeyShortcut(key: .letter("D"), modifiers: [.shift, .command])
+                )),
+                .item(MenuCommandItem(
+                    id: .gatewayAccount,
+                    title: L.string("menu.item.simulateGateway")
                 )),
                 .item(MenuCommandItem(
                     id: .viewOnly,

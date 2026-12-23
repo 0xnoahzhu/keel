@@ -170,7 +170,7 @@ struct AlertWholeDayTests {
         )))
         await broker.setPositions([try held(market), try heldOption(market)])
         await broker.emit(.accountUpdated(try account(market)))
-        await broker.emit(.accountPnLUpdated(LiveAccountPnLUpdate(dayPnL: market.accountDayPnL)))
+        await broker.emit(.accountPnLUpdated(accountId: OtherMarketBroker.accountId, pnl: LiveAccountPnLUpdate(dayPnL: market.accountDayPnL)))
     }
 
     // MARK: - Bars
@@ -225,19 +225,19 @@ struct AlertWholeDayTests {
         let disk = try DiskStore(rootDirectory: root)
         let broker = OtherMarketBroker(clock: clock, mode: .silent)
         var market = Market()
-        try await disk.saveAlerts(try rules(held: try held(market), option: try heldOption(market)))
+        try await disk.saveAlerts(try rules(held: try held(market), option: try heldOption(market)), for: OtherMarketBroker.accountId)
         let history = Self.fiveMinuteBars(before: begin)
         await broker.setBars(history, for: "ZZTA", interval: .minute5)
         await broker.setBars(Self.dailyBars, for: "ZZTA", interval: .day1)
         await broker.setBars([], for: "ZZTA", interval: .minute1)
         await broker.setPositions([try held(market), try heldOption(market)])
         await broker.setAccount(try account(market))
-        let store = try KeelStore(broker: broker, clock: clock, diskStore: disk, effects: .silent(), accountId: OtherMarketBroker.accountId)
+        let store = try KeelStore(broker: broker, clock: clock, diskStore: disk, effects: .silent())
         try await store.start()
         let view = NotificationsViewModel(store: store)
         view.start()
         func settle() async { for _ in 0..<12 { await store.flushBrokerEvents() } }
-        await broker.emit(.ordersSnapshot(open: [try Order(
+        await broker.emit(.ordersSnapshot(accountId: OtherMarketBroker.accountId, open: [try Order(
             id: "stop", orderId: 7, permId: 7, clientId: 7, accountId: OtherMarketBroker.accountId, contract: Self.stock, side: .sell,
             orderType: "STP", totalQuantity: 100, auxPrice: 98, tif: .gtc, status: .submitted
         )], completed: []))
@@ -349,9 +349,10 @@ struct AlertWholeDayTests {
         }
         // The fall to 99.00 during the outage is in one entry, without a sound.
         let missed = store.notificationEntries.filter { $0.item.id.hasPrefix("missed-") }
-        #expect(missed.count == 1)
-        #expect(missed.first?.item.body.hasPrefix("While the connection was down") == true)
-        #expect(missed.first?.item.body.contains("99.50") == true)
+        // What it meant for the position is of the account, and stands in an entry of its own.
+        #expect(missed.count == 2 && missed.allSatisfy { $0.item.body.hasPrefix("While the connection was down") })
+        #expect(missed.first { $0.owner == .everyone }?.item.body.contains("99.50") == true)
+        #expect(missed.first { $0.owner == .account(OtherMarketBroker.accountId) }?.item.body.contains("99.50") == false)
         #expect(store.alertEngineState.rules.filter { !$0.isEnabled }.isEmpty)
         view.stop()
         await store.shutdown()

@@ -1,0 +1,395 @@
+import Foundation
+import KeelTestSupport
+import Testing
+@testable import KeelCore
+@testable import KeelDomain
+@testable import KeelSimulate
+@testable import KeelStorage
+
+/// One account at a time: what goes when it changes, what comes back, and what comes too late (`PLAN.md` A49).
+@Suite("KeelCore A49: another account")
+@MainActor
+struct AccountChangeTests {
+    typealias Fixture = TradingStoreFixture
+
+    private static let paper = CanonicalMarket.accountId
+    private static let live = CanonicalMarket.liveAccountId
+    private static let nvda = try! Contract.stock("NVDA")
+
+    private func broker(_ store: KeelStore) throws -> SimulatedBroker { try #require(store.broker as? SimulatedBroker) }
+
+    /// Whose everything is that the store shows.
+    private func owners(_ store: KeelStore) -> Set<AccountNumber> {
+        var found = Set(store.livePositions.map(\.accountId))
+        found.formUnion(store.liveOpenOrders.map(\.accountId))
+        found.formUnion(store.liveCompletedOrders.map(\.order.accountId))
+        found.formUnion(store.liveExecutions.map(\.accountId))
+        found.formUnion(store.notificationEntries.compactMap { $0.owner?.account })
+        found.formUnion([store.liveAccount?.accountId, store.gatewayInfo?.accountId, store.shownAccount].compactMap(\.self))
+        found.formUnion([store.tradeHistory.content.account].compactMap(\.self))
+        return found
+    }
+
+    private func addAlert(_ store: KeelStore, on subject: AlertSubject, above value: Double) async throws -> String {
+        try await store.saveAlert(
+            subject: subject, condition: AlertCondition(kind: .risesAbove, parameters: [.value: .number(value)]),
+            repeatRule: .everyTime, hours: .preMarketToAfterHours, note: "", context: AlertSubjectContext(subject: subject)
+        ).id
+    }
+
+    private func positionAlert(_ store: KeelStore) async throws -> String {
+        let held = try #require(store.livePositions.first { $0.contract.symbol == "NVDA" && $0.contract.kind == .stock })
+        let subject = AlertSubject.stockPosition(held)
+        return try await store.saveAlert(
+            subject: subject, condition: AlertCondition(kind: .positionPnLAbove, parameters: [.value: .number(90_000)]),
+            repeatRule: .everyTime, hours: .preMarketToAfterHours, note: "", context: AlertSubjectContext(subject: subject)
+        ).id
+    }
+
+    // MARK: - Everything goes, everything comes back
+
+    @Test("Positions, orders, fills, notices, alerts of the account and all that was open go with it; what belongs to the market stays; back it is all there")
+    func thereAndBack() async throws {
+        try await Fixture.run { store, _ in
+            #expect(store.shownAccount == Self.paper && owners(store) == [Self.paper])
+            let ofPosition = try await positionAlert(store)
+            let ofSymbol = try await addAlert(store, on: .symbol(Self.nvda), above: 900)
+            let before = (
+                store.livePositions.map(\.id), store.liveOpenOrders.map(\.id), store.liveCompletedOrders.map(\.id),
+                store.liveExecutions.map(\.id), store.notificationEntries.map(\.id), store.alertEngineState.rules.map(\.id), store.tradeHistory.content.trades.count
+            )
+            #expect(before.0.count > 3 && !before.1.isEmpty && !before.2.isEmpty && !before.3.isEmpty && before.6 == 92)
+            #expect(before.4.count > store.notificationEntries.count { $0.owner == .everyone })
+            let watchlists = store.watchlists
+
+            store.setSelection(.position(id: before.0[0]))
+            store.openPeek()
+            store.setT16WhatIfOpenFlag(true)
+            #expect(store.isWhatIfOpen)
+            #expect(store.openOrderTicket(symbol: "NVDA", side: .buy))
+            var ticket = try #require(store.orderTicket())
+            ticket.type("170", in: .limitPrice)
+            #expect(ticket.commit(.limitPrice) == true)
+            #expect(store.openReview(of: ticket))
+
+            await store.changeAccount(to: Self.live)
+            await store.flushBrokerEvents()
+            #expect(store.shownAccount == Self.live && store.connectionState.accountId == Self.live)
+            #expect(owners(store) == [Self.live])
+            #expect(store.livePositions.map(\.contract.symbol).sorted() == ["AAPL", "MSFT", "QQQ"])
+            #expect(store.liveOpenOrders.isEmpty && store.liveCompletedOrders.isEmpty && store.liveExecutions.isEmpty)
+            #expect(store.tradeHistory.content.trades.isEmpty)
+            #expect(store.notificationEntries.allSatisfy { $0.owner == .everyone })
+            #expect(store.notificationBadge.needsActionCount == 0)
+            #expect(store.selection == nil && !store.overlays.isPeekOpen && store.overlays.sheet == nil && !store.isWhatIfOpen)
+            #expect(store.openedReview() == nil && store.activeOrderDraft == nil && store.parkedOrderDraftsByKey.isEmpty)
+            #expect(store.undoSnapshot.undoEntries.isEmpty && store.undoSnapshot.notesByArea.isEmpty)
+            let rules = store.alertEngineState.rules
+            #expect(!rules.contains { $0.id == ofPosition } && rules.contains { $0.id == ofSymbol })
+            #expect(store.watchlists == watchlists)
+            #expect(store.toolbarStatus.account == Self.live && store.accountDesk.note == nil, "After the person's choice no line says so.")
+
+            await store.changeAccount(to: Self.paper)
+            await store.flushBrokerEvents()
+            #expect(owners(store) == [Self.paper])
+            #expect(store.livePositions.map(\.id) == before.0 && store.liveOpenOrders.map(\.id) == before.1)
+            #expect(store.liveCompletedOrders.map(\.id) == before.2 && store.liveExecutions.map(\.id) == before.3)
+            #expect(store.notificationEntries.map(\.id) == before.4 && store.alertEngineState.rules.map(\.id) == before.5)
+            #expect(store.tradeHistory.content.trades.count == before.6)
+            #expect(store.selection == nil && store.activeOrderDraft == nil, "What was open is not opened again.")
+        }
+    }
+
+    @Test("The alert on a symbol sounds in the other account too, the one on a position does not, and its notice belongs to nobody")
+    func alertsInTheOtherAccount() async throws {
+        try await Fixture.run { store, _ in
+            _ = try await positionAlert(store)
+            let price = try #require(store.liveQuotesByContractId[Self.nvda.id]?.last)
+            let ofSymbol = try await addAlert(store, on: .symbol(Self.nvda), above: price + 5)
+            await store.changeAccount(to: Self.live)
+            await store.flushBrokerEvents()
+            let known = Set(store.notificationEntries.map(\.id))
+            let former = try #require(store.liveQuotesByContractId[Self.nvda.id])
+            let quote = Quote(symbol: "NVDA", last: price + 10, bid: price + 9.9, ask: price + 10.1, previousClose: former.previousClose)
+            try await broker(store).say([.quoteUpdated(contractId: Self.nvda.id, quote: quote)])
+            await store.flushBrokerEvents()
+            let new = store.notificationEntries.filter { !known.contains($0.id) }
+            #expect(!new.isEmpty && new.allSatisfy { $0.item.kind == .priceAlert && $0.owner == .everyone }, "\(new.map(\.item.title))")
+            #expect(store.alertEngineState.rules.first { $0.id == ofSymbol }?.lastSound != nil)
+            await store.changeAccount(to: Self.paper)
+            #expect(store.notificationEntries.contains { $0.id == new.first?.id })
+        }
+    }
+
+    // MARK: - Too late
+
+    @Test("Messages about the account of before change nothing, of whatever kind they are")
+    func lateMessages() async throws {
+        try await Fixture.run { store, clock in
+            let order = try #require(store.liveOpenOrders.first), fill = try #require(store.liveExecutions.first)
+            let position = try #require(store.livePositions.first), figures = try #require(store.liveAccount)
+            let completed = store.liveCompletedOrders
+            await store.changeAccount(to: Self.live)
+            await store.flushBrokerEvents()
+            let before = (store.livePositions, store.liveAccount, store.notificationEntries.map(\.id))
+            let late: [BrokerEvent] = [
+                .accountUpdated(figures),
+                .accountPnLUpdated(accountId: Self.paper, pnl: LiveAccountPnLUpdate(dayPnL: 1, unrealizedPnL: 2)),
+                .positionsUpdated(accountId: Self.paper, positions: [position]),
+                .positionPnLUpdated(accountId: Self.paper, positionId: position.id, marketPrice: 1, dayPnL: 2, unrealizedPnL: 3, realizedPnL: 4),
+                .orderUpdated(order),
+                .ordersSnapshot(accountId: Self.paper, open: [order], completed: completed),
+                .orderRejected(accountId: Self.paper, orderId: order.id, code: 201, reason: "Late"),
+                .orderChangeRefused(accountId: Self.paper, orderId: order.id, code: 201, reason: "Late"),
+                .sentOrderResolved(accountId: Self.paper, orderId: order.id, isChange: false, hasArrived: false, order: nil),
+                .executionRecorded(fill), .executionUpdated(fill),
+                .orderCancelled(accountId: Self.paper, orderId: order.id, reason: "Late", timestamp: clock.now)
+            ]
+            for event in late {
+                #expect(event.accountId == Self.paper)
+                try await broker(store).say([event])
+                await store.flushBrokerEvents()
+                #expect(store.livePositions == before.0 && store.liveAccount?.accountId == before.1?.accountId, "\(event)")
+                #expect(store.liveAccount?.netLiquidation == before.1?.netLiquidation, "\(event)")
+                #expect(store.liveOpenOrders.isEmpty && store.liveCompletedOrders.isEmpty && store.liveExecutions.isEmpty, "\(event)")
+                #expect(store.notificationEntries.map(\.id) == before.2, "\(event)")
+                #expect(store.connectionState.accountId == Self.live && store.shownAccount == Self.live)
+            }
+        }
+    }
+
+    @Test("A message that says the old account is connected, come too late, does not take Keel back there")
+    func lateConnectionMessage() async throws {
+        try await Fixture.run { store, _ in
+            let old = store.connectionState
+            await store.changeAccount(to: Self.live)
+            await store.flushBrokerEvents()
+            try await broker(store).say([.connectionChanged(old)])
+            await store.flushBrokerEvents()
+            await store.settleAccount()
+            #expect(store.shownAccount == Self.live && store.connectionState.accountId == Self.live)
+            #expect(owners(store) == [Self.live])
+        }
+    }
+
+    // MARK: - Picking
+
+    @Test("Two quick picks: the last one counts, and nothing is left of the one between")
+    func twoQuickPicks() async throws {
+        try await Fixture.run { store, _ in
+            // Begins at once, so that the second one comes while the first is under way.
+            let first = Task.immediate { await store.changeAccount(to: Self.live) }
+            await store.changeAccount(to: Self.paper)
+            await first.value
+            await store.settleAccount()
+            await store.flushBrokerEvents()
+            #expect(store.shownAccount == Self.paper && owners(store) == [Self.paper])
+            #expect(!store.livePositions.isEmpty && !store.accountDesk.isChanging && store.accountDesk.picked == nil)
+        }
+    }
+
+    @Test("Keel asks before LIVE, and before it closes an order; to PAPER without an order it goes at once")
+    func asking() async throws {
+        try await Fixture.run { store, _ in
+            store.chooseAccount(Self.live)
+            let question = try #require(store.overlays.confirmationAlert)
+            #expect(question.kind == .changeAccount(Self.live) && question.title == "Switch to the Live Account?")
+            #expect(question.buttons.map(\.title) == ["Cancel", "Switch to LIVE"] && !question.message.contains("not sent"))
+            await store.answerConfirmationAlert(buttonIndex: 0)
+            await store.settleAccount()
+            #expect(store.shownAccount == Self.paper && store.overlays.confirmationAlert == nil)
+            store.chooseAccount(Self.live)
+            await store.answerConfirmationAlert(buttonIndex: 1)
+            await Fixture.settle { store.shownAccount == Self.live }
+            await store.settleAccount()
+            #expect(store.shownAccount == Self.live)
+
+            #expect(store.openOrderTicket(symbol: "AAPL", side: .buy))
+            store.chooseAccount(Self.paper)
+            #expect(store.overlays.confirmationAlert?.kind == .changeAccount(Self.paper) && store.shownAccount == Self.live)
+            await store.answerConfirmationAlert(buttonIndex: 1)
+            await Fixture.settle { store.shownAccount == Self.paper }
+            #expect(store.activeOrderDraft == nil && store.parkedOrderDraftsByKey.isEmpty)
+
+            await store.changeAccount(to: Self.live)
+            store.chooseAccount(Self.paper)
+            #expect(store.overlays.confirmationAlert == nil)
+            await Fixture.settle { store.shownAccount == Self.paper }
+            #expect(store.shownAccount == Self.paper)
+        }
+    }
+
+    @Test("The account of a statement can be picked: its History is there, the rest says that it is not connected, and nothing is sent")
+    func accountOfAStatement() async throws {
+        try await Fixture.run { store, _ in
+            let imported: AccountNumber = "U0000042"
+            let file = StatementWriter(
+                account: imported.text, rows: [.init(symbol: "NVDA", time: "2026-07-07, 13:38:05", quantity: "10", price: "180")]
+            )
+            #expect(await store.tradeHistory.importStatement(file.data))
+            #expect(store.accountChoices.first { $0.number == imported }?.placeText == "Imported statements only")
+            await store.changeAccount(to: imported)
+            #expect(store.shownAccount == imported && store.accountDesk.unreachable == imported)
+            #expect(store.tradeHistory.content.trades.count == 1 && owners(store) == [imported])
+            #expect(!store.connectionState.isConnected && store.livePositions.isEmpty && store.liveAccount == nil)
+            #expect(store.connectionBanner != nil)
+            await #expect(throws: (any Error).self) {
+                _ = try await store.placeOrder(BrokerOrderRequest(
+                    accountId: imported, contract: Self.nvda, side: .buy, orderType: "MKT", quantity: 1
+                ))
+            }
+            await store.changeAccount(to: Self.paper)
+            await store.flushBrokerEvents()
+            #expect(store.connectionState.isConnected && owners(store) == [Self.paper] && !store.livePositions.isEmpty)
+            #expect(store.connectionBanner == nil)
+        }
+    }
+
+    // MARK: - The Gateway is signed in to another one
+
+    @Test("IB Gateway is signed in to the other account: Keel follows, one line says so, and that an order was closed", arguments: [false, true])
+    func gatewayChanged(_ hasOrder: Bool) async throws {
+        try await Fixture.run { store, _ in
+            if hasOrder {
+                #expect(store.openOrderTicket(symbol: "NVDA", side: .buy))
+                await store.closeOrderWindow()
+                #expect(store.openOrderTicket(symbol: "NVDA", side: .buy))
+            }
+            if hasOrder {
+                await store.signSimulatedGatewayInToOtherAccount()
+            } else {
+                #expect(await store.dispatchCommand(.gatewayAccount))
+            }
+            await store.flushBrokerEvents()
+            await store.settleAccount()
+            #expect(store.shownAccount == Self.live && owners(store) == [Self.live])
+            #expect(store.accountDesk.note == AccountChangeNote(account: Self.live, closedOrder: hasOrder))
+            #expect(store.activeOrderDraft == nil && store.overlays.confirmationAlert == nil)
+            guard case .accountChanged(let title, let body, _)? = store.connectionBanner else { Issue.record("No line"); return }
+            #expect(title.contains("LIVE U\u{2022}\u{2022}\u{2022}7306") && body.contains("is closed, not sent") == hasOrder, "\(title) \(body)")
+            store.dismissConnectionBanner()
+            #expect(store.connectionBanner == nil)
+        }
+    }
+
+    @Test("It happens while the connection is down, behind the lock and in a replay: when it is back, the other account is there and live")
+    func gatewayChangedMeanwhile() async throws {
+        try await Fixture.run { store, _ in
+            #expect(store.enterReplay(dayOffset: 0, relativeMinuteET: nil))
+            await store.setSimulatedConnection(up: false)
+            await store.dispatchCommand(.gatewayAccount)
+            await store.flushBrokerEvents()
+            #expect(store.shownAccount == Self.paper && !store.livePositions.isEmpty, "Nothing has changed yet.")
+            #expect(await store.lockWorkspace())
+            await store.setSimulatedConnection(up: true)
+            await store.flushBrokerEvents()
+            await store.settleAccount()
+            #expect(store.isLocked && store.shownAccount == Self.live && owners(store) == [Self.live])
+            #expect(!store.replayEngine.isReplaying)
+        }
+    }
+
+    @Test("What macOS still shows of the orders of an account goes with it, a price alert stays, and the badge counts for the next one")
+    func noticesOfMacOS() async throws {
+        let clock = TestClock()
+        let broker = SimulatedBroker(clock: clock)
+        let notifier = SilentUserNotifier()
+        let (store, folder) = try await KeelStore.makeInMemoryTestStore(clock: clock, broker: broker, effects: .silent(notifier: notifier))
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await store.start()
+        let apple = try Contract.stock("AAPL")
+        _ = try await addAlert(store, on: .symbol(apple), above: 250)
+        store.isAppInForeground = false
+        // The working order to sell AAPL at 238 fills, and the alert sounds.
+        await broker.setPriceOverride(252.40, for: apple)
+        await store.stepSimulatedTick()
+        await store.flushBrokerEvents()
+        for _ in 0..<50 { await Task.yield() }
+        let shown = notifier.activeDeliveredById.values.map(\.title)
+        #expect(shown.count == 2, "\(shown)")
+        await store.changeAccount(to: Self.live)
+        for _ in 0..<50 { await Task.yield() }
+        let left = notifier.activeDeliveredById.values.map(\.title)
+        #expect(left.count == 1 && left[0].contains("250"), "\(left)")
+        #expect(notifier.currentBadgeCount == store.notificationBadge.unreadCount)
+    }
+
+    // MARK: - Orders on their way
+
+    @Test("While an order waits for its answer the change waits: the answer is told in its own account first")
+    func waitsForTheAnswer() async throws {
+        try await Fixture.run { store, _ in
+            let orders = store.liveOpenOrders.count
+            try await broker(store).meetNextOrder(with: .late)
+            let request = BrokerOrderRequest(
+                accountId: Self.paper, contract: Self.nvda, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 100
+            )
+            let sending = Task { try await store.placeOrder(request) }
+            await Fixture.settle { store.accountDesk.ordersOnTheirWay == 1 }
+            let change = Task { await store.changeAccount(to: Self.live) }
+            for _ in 0..<500 { await Task.yield() }
+            #expect(store.shownAccount == Self.paper && store.liveOpenOrders.count == orders)
+            // `late` is reached before the answer is asked for.
+            for _ in 0..<500 where !sending.isCancelled && store.accountDesk.ordersOnTheirWay == 1 {
+                try await broker(store).answerLateOrder()
+                await Task.yield()
+            }
+            #expect(try await sending.value.accountId == Self.paper)
+            await change.value
+            await store.flushBrokerEvents()
+            #expect(store.shownAccount == Self.live && store.liveOpenOrders.isEmpty)
+            await store.changeAccount(to: Self.paper)
+            #expect(store.liveOpenOrders.count == orders + 1)
+        }
+    }
+
+    @Test("The connection breaks before the answer: the change goes on, and a notice in the account of the order says that nobody knows")
+    func answerNeverCame() async throws {
+        try await Fixture.run { store, clock in
+            #expect(store.openOrderTicket(symbol: "NVDA", side: .buy))
+            var ticket = try #require(store.orderTicket())
+            ticket.type("170", in: .limitPrice)
+            #expect(ticket.commit(.limitPrice) == true && store.openReview(of: ticket))
+            let session = try #require(store.openedReview())
+            await Fixture.arm(session, clock)
+            try await broker(store).meetNextOrder(with: .answerLost(arrives: true))
+            await store.confirmReview()
+            await store.flushBrokerEvents()
+            #expect(!store.trading.unanswered.isEmpty)
+            await store.changeAccount(to: Self.live)
+            await store.flushBrokerEvents()
+            #expect(store.shownAccount == Self.live && store.trading.unanswered.isEmpty && owners(store) == [Self.live])
+            await store.changeAccount(to: Self.paper)
+            await store.setSimulatedConnection(up: true)
+            await store.flushBrokerEvents()
+            let notice = try #require(store.notificationEntries.first { $0.item.order?.news == .answerLost })
+            #expect(notice.owner == .account(Self.paper) && notice.item.needsAction && notice.item.symbol == "NVDA")
+            #expect(store.liveOpenOrders.contains { $0.limitPrice == 170 && $0.contract.symbol == "NVDA" })
+        }
+    }
+
+    @Test("An order, a change, a cancel and Close All of the account of before are not sent, and the sentence says why")
+    func sendingAfterTheChange() async throws {
+        try await Fixture.run { store, _ in
+            let order = try #require(store.liveOpenOrders.first)
+            let request = BrokerOrderRequest(
+                accountId: Self.paper, contract: Self.nvda, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 100
+            )
+            await store.changeAccount(to: Self.live)
+            let refusal = BrokerError.anotherAccount(Self.paper)
+            await #expect(throws: refusal) { _ = try await store.placeOrder(request) }
+            await #expect(throws: refusal) { _ = try await store.previewOrder(request) }
+            await #expect(throws: refusal) { _ = try await store.modifyOrder(id: order.id, patch: BrokerOrderPatch(limitPrice: 1), in: Self.paper) }
+            await #expect(throws: refusal) { try await store.cancelOrder(id: order.id, in: Self.paper) }
+            await #expect(throws: refusal) { try await store.cancelAllOrders(in: Self.paper) }
+            for language in SupportedLanguage.allCases {
+                let text = OrderReviewViewModel.message(
+                    for: refusal, phrases: TradingPhrases(localizer: Localizer(language: language), now: store.clock.now)
+                )
+                #expect(text.contains(Self.paper.masked) && !text.contains(Self.paper.text), "\(text)")
+            }
+            await store.changeAccount(to: Self.paper)
+            #expect(store.liveOpenOrders.contains(order))
+        }
+    }
+}

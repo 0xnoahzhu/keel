@@ -370,7 +370,7 @@ public enum AccountProjection: Sendable {
 
     /// Builds a normalized `AccountFigures` snapshot (plus `isAccountReady`) from raw IB `AccountSummary` and `AccountValue` rows, handling `$LEDGER-` prefixes, `BASE` vs `USD` totals, `-S` segment keys, `Leverage-S`, and `Cushion` scaling (`IB-INTERFACES.md` §2.6, §3, §4.5).
     public static func normalizeIBAccountTags(
-        accountId: String = AccountFigures.defaultMockAccountId,
+        accountId: AccountNumber,
         mode: AccountMode? = nil,
         tags: [RawIBAccountTagValue],
         livePnL: LiveAccountPnLUpdate? = nil,

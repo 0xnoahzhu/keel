@@ -1041,7 +1041,7 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
     /// Converts this draft into an immutable domain `Order` record ready for review, what-if preview, or wire serialization.
     public func toOrder(
         orderId: Int = 1,
-        accountId: String = AccountFigures.defaultMockAccountId,
+        accountId: AccountNumber,
         resolvedUnits: Int? = nil,
         quote: Quote? = nil,
         rule: PriceIncrementRule? = nil,

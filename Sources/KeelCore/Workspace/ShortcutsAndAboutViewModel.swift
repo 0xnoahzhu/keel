@@ -110,8 +110,7 @@ public final class AboutViewModel {
 
     /// `DU0000000 · PAPER`, or `nil` before the first connection.
     public var accountText: String? {
-        guard let accountId = store.liveAccount?.accountId ?? store.gatewayInfo?.accountId else { return nil }
-        let mode = store.liveAccount?.mode ?? AccountMode.inferred(fromAccountId: accountId)
-        return "\(accountId) \u{00B7} \(store.phraseBook.accountModeLabel(mode))"
+        guard let account = store.shownAccount else { return nil }
+        return "\(account.text) \u{00B7} \(store.phraseBook.accountModeLabel(account.mode))"
     }
 }

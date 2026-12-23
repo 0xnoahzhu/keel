@@ -4,6 +4,7 @@ import KeelStorage
 import Testing
 @testable import KeelApp
 @testable import KeelCore
+import KeelTestSupport
 @testable import KeelUI
 
 /// What is typed, undone, clicked or chosen reaches the thing in front and nothing else. The numbers are findings of

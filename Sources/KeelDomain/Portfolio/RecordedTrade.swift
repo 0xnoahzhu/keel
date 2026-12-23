@@ -67,7 +67,7 @@ public struct RecordedTrade: Sendable, Hashable, Codable, Identifiable {
 
     /// The same trade has the same one in every statement.
     public struct ID: Sendable, Hashable, Codable {
-        public let account: String
+        public let account: AccountNumber
         public let symbol: String
         public let option: RecordedContract.Option?
         public let time: Date
@@ -76,7 +76,7 @@ public struct RecordedTrade: Sendable, Hashable, Codable, Identifiable {
         public let number: Int
     }
 
-    public let account: String
+    public let account: AccountNumber
     public let contract: RecordedContract
     /// To the second.
     public let time: Date
@@ -97,7 +97,7 @@ public struct RecordedTrade: Sendable, Hashable, Codable, Identifiable {
     public let number: Int
 
     public init(
-        account: String,
+        account: AccountNumber,
         contract: RecordedContract,
         time: Date,
         tradeDate: TradeDate,

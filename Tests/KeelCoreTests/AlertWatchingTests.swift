@@ -61,13 +61,13 @@ struct AlertWatchingTests {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("keel-a37-\(UUID().uuidString)", isDirectory: true)
         let disk = try DiskStore(rootDirectory: root)
         if let settings { try await disk.writeJSON(settings, to: disk.settingsFileURL) }
-        try await disk.saveAlerts(rules)
+        try await disk.saveAlerts(rules, for: OtherMarketBroker.accountId)
         let broker = OtherMarketBroker(clock: clock, mode: .silent)
         await broker.setBars(bars, for: "ZZTA", interval: .minute1)
         await broker.setBars(daily, for: "ZZTA", interval: .day1)
         if let positions { await broker.setPositions(positions) }
         func makeStore() throws -> KeelStore {
-            try KeelStore(broker: broker, clock: clock, diskStore: disk, effects: .silent(), accountId: OtherMarketBroker.accountId)
+            try KeelStore(broker: broker, clock: clock, diskStore: disk, effects: .silent())
         }
         if closed != nil {
             let before = try makeStore()

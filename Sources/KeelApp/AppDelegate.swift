@@ -100,15 +100,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             let market = chooseMarket()
             let isolateSampleDay = isolateSampleDayOverride ?? (!isHeadless && market.simulationControl != nil)
-            // The account is known once the broker is connected; the record of fills belongs to it.
-            try await market.broker.connect()
             let builtStore = try KeelStore(
                 broker: market.broker,
                 simulationControl: market.simulationControl,
                 clock: market.clock,
                 diskStore: disk,
                 effects: effects,
-                accountId: await market.broker.gatewayInfo().accountId,
                 firstStart: market.firstStart,
                 useIsolatedSampleDayFolder: isolateSampleDay,
                 refreshInterval: .milliseconds(200)

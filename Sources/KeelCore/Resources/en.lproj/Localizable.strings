@@ -3845,7 +3845,6 @@
 "history.note.newOtherOne" = "1 new trade is in the History of that account.";
 "history.note.newOther" = "%@ new trades are in the History of that account.";
 "history.note.ofAccount" = "This statement is of %@.";
-"history.note.shows" = "History now shows %@.";
 "history.note.noTrades" = "The statement has no trades.";
 "history.note.nothingNewOne" = "Nothing new. The trade was already here.";
 "history.note.nothingNew" = "Nothing new. All %@ trades were already here.";
@@ -3938,3 +3937,31 @@
 "ticket.title.sellType" = "Sell %@";
 "news.noneForIndex" = "IBKR has no headlines for an index.";
 "alertwin.notSaved" = "The alert could not be saved. Check the free space on this Mac and try again.";
+
+/* A49: each account has its own data. */
+"account.title" = "Account";
+"account.foot" = "Positions, orders, trade history and order notices belong to one account. Charts, lists and price alerts are shared.";
+"account.place.thisMac" = "IB Gateway on this Mac, port %@";
+"account.place.other" = "IB Gateway on %@, port %@";
+"account.place.statement" = "Imported statements only";
+"account.button.help" = "Show another account";
+"account.button.label" = "Account: %@";
+"account.row.shown" = "%@, shown";
+"account.ask.live.title" = "Switch to the Live Account?";
+"account.ask.live.text" = "Orders you confirm there are real and use real money.";
+"account.ask.paper.title" = "Switch to the Paper Account?";
+"account.ask.paper.text" = "Orders you confirm there are for practice.";
+"account.ask.order" = "The order you are writing is closed, not sent.";
+"account.ask.go" = "Switch to %@";
+"account.ask.cancel" = "Cancel";
+"account.changed.title" = "IB Gateway is signed in to %@ now.";
+"account.changed.text" = "Keel shows this account.";
+"account.changed.order" = "The order you were writing is closed, not sent.";
+"account.unreachable.title" = "No IB Gateway answers for %@.";
+"account.unreachable.text" = "Its trade history and notices are here. Everything else needs the connection.";
+"review.anotherAccount" = "Nothing was sent. This order was written for %@, and Keel shows another account now.";
+"review.fact.accountChanged" = "Keel went to another account before IBKR answered. Look in Orders whether it is there before you send it again.";
+"notifications.fact.answerLost" = "No answer about an order";
+"history.note.goThere" = "Show That Account";
+"menu.item.account" = "Account";
+"menu.item.simulateGateway" = "IB Gateway Signs In to the Other Account";

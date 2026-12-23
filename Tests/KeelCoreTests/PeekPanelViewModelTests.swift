@@ -4,6 +4,7 @@ import Testing
 @testable import KeelStorage
 @testable import KeelSimulate
 @testable import KeelCore
+import KeelTestSupport
 
 @Suite("KeelCore T17 — Space Quick Look (Peek) View Models for All 11 Kinds, Geometry, Walk, and Replay Moment Card")
 struct PeekPanelViewModelTests {

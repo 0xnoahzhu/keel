@@ -229,7 +229,7 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
     public let clientId: Int
     public let parentId: Int?
     public let parentPermId: Int?
-    public let accountId: String
+    public let accountId: AccountNumber
     public let contract: Contract
     public let comboLegs: [ComboOrderLeg]
     public let side: OrderSide
@@ -285,7 +285,7 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
         clientId: Int = 0,
         parentId: Int? = nil,
         parentPermId: Int? = nil,
-        accountId: String = AccountFigures.defaultMockAccountId,
+        accountId: AccountNumber,
         contract: Contract,
         comboLegs: [ComboOrderLeg] = [],
         side: OrderSide,
@@ -333,7 +333,6 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
         whyHeld: String? = nil,
         rejectReason: String? = nil
     ) throws(DomainScopeError) {
-        let validatedAccountId = try AccountMode.validateAccountId(accountId)
         guard contract.isTradable else {
             throw .indexNotTradable(symbol: contract.symbol)
         }
@@ -388,7 +387,7 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
         self.clientId = clientId
         self.parentId = (parentId == 0) ? nil : parentId
         self.parentPermId = (parentPermId == 0) ? nil : parentPermId
-        self.accountId = validatedAccountId
+        self.accountId = accountId
         self.contract = contract
         self.comboLegs = comboLegs
         self.side = side
@@ -446,7 +445,7 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
             clientId: try container.decode(Int.self, forKey: .clientId),
             parentId: try container.decodeIfPresent(Int.self, forKey: .parentId),
             parentPermId: try container.decodeIfPresent(Int.self, forKey: .parentPermId),
-            accountId: try container.decode(String.self, forKey: .accountId),
+            accountId: try container.decode(AccountNumber.self, forKey: .accountId),
             contract: try container.decode(Contract.self, forKey: .contract),
             comboLegs: try container.decodeIfPresent([ComboOrderLeg].self, forKey: .comboLegs) ?? [],
             side: try container.decode(OrderSide.self, forKey: .side),
@@ -1324,7 +1323,7 @@ public struct OrderExecution: Sendable, Hashable, Codable, Identifiable {
     public let execId: String
     public let orderId: Int
     public let clientId: Int
-    public let accountId: String
+    public let accountId: AccountNumber
     public let contract: Contract
     public let side: OrderSide
     public let quantity: Decimal
@@ -1343,7 +1342,7 @@ public struct OrderExecution: Sendable, Hashable, Codable, Identifiable {
         execId: String,
         orderId: Int,
         clientId: Int = 0,
-        accountId: String = AccountFigures.defaultMockAccountId,
+        accountId: AccountNumber,
         contract: Contract,
         side: OrderSide,
         quantity: Decimal,
@@ -1357,7 +1356,6 @@ public struct OrderExecution: Sendable, Hashable, Codable, Identifiable {
         isLiquidation: Bool = false,
         pendingPriceRevision: Bool = false
     ) throws(DomainScopeError) {
-        let validatedAccountId = try AccountMode.validateAccountId(accountId)
         guard contract.isTradable else {
             throw .indexNotTradable(symbol: contract.symbol)
         }
@@ -1371,7 +1369,7 @@ public struct OrderExecution: Sendable, Hashable, Codable, Identifiable {
         self.execId = execId
         self.orderId = orderId
         self.clientId = clientId
-        self.accountId = validatedAccountId
+        self.accountId = accountId
         self.contract = contract
         self.side = side
         self.quantity = quantity
@@ -1410,7 +1408,7 @@ public struct OrderExecution: Sendable, Hashable, Codable, Identifiable {
             execId: try container.decode(String.self, forKey: .execId),
             orderId: try container.decode(Int.self, forKey: .orderId),
             clientId: try container.decodeIfPresent(Int.self, forKey: .clientId) ?? 0,
-            accountId: try container.decode(String.self, forKey: .accountId),
+            accountId: try container.decode(AccountNumber.self, forKey: .accountId),
             contract: try container.decode(Contract.self, forKey: .contract),
             side: try container.decode(OrderSide.self, forKey: .side),
             quantity: try container.decode(Decimal.self, forKey: .quantity),

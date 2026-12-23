@@ -54,7 +54,8 @@ struct IBOrderRegistry {
         case finished(CompletedOrder)
     }
 
-    let accountId: String
+    /// `nil` before the Gateway has named an account.
+    let accountId: AccountNumber?
     private(set) var entries: [String: Entry] = [:]
     private var arrival: [String] = []
     private var idByPermId: [Int64: String] = [:]
@@ -65,7 +66,12 @@ struct IBOrderRegistry {
         let orderId: Int32
     }
 
-    init(accountId: String) { self.accountId = accountId }
+    init(accountId: AccountNumber?) { self.accountId = accountId }
+
+    /// A Gateway of several accounts lists the orders of all of them. Only those of this account come in here.
+    private func isOfThisAccount(_ order: IBWireOrder) -> Bool {
+        IBContractMapper.text(order.account).map { $0 == accountId?.text } ?? true
+    }
 
     // MARK: - Reading
 
@@ -187,7 +193,7 @@ struct IBOrderRegistry {
 
     mutating func apply(_ event: IBOpenOrderEvent, ownClientId: Int32, at now: Date, book: IBContractBook) -> Change {
         // The answer to a preview looks like an order. It is none.
-        guard event.order.whatIf != true else { return .none }
+        guard event.order.whatIf != true, isOfThisAccount(event.order) else { return .none }
         let clientId = event.order.clientId ?? ownClientId
         let permId = event.order.permId.flatMap { $0 != 0 ? $0 : nil }
         let known = find(permId: permId, clientId: clientId, orderId: event.orderId)
@@ -235,7 +241,7 @@ struct IBOrderRegistry {
     /// A finished order. It may lack its size, its client and its order id; what Keel knew of it before fills the gaps.
     mutating func apply(_ event: IBCompletedOrderEvent, at now: Date, book: IBContractBook) -> Change {
         let permId = event.order.permId.flatMap { $0 != 0 ? $0 : nil }
-        guard let permId else { return .none }
+        guard let permId, isOfThisAccount(event.order) else { return .none }
         let known = find(permId: permId, clientId: event.order.clientId, orderId: event.order.orderId)
         var entry = known ?? Entry(id: "perm-\(permId)", contract: event.contract, wire: event.order, status: .cancelled)
         let size = entry.wire.totalQuantity
@@ -330,7 +336,8 @@ struct IBOrderRegistry {
     }
 
     private func mapped(_ entry: Entry, book: IBContractBook) throws -> Order {
-        try IBOrderMapper.order(
+        guard let accountId else { throw BrokerError.notConnected }
+        return try IBOrderMapper.order(
             from: entry.wire, contract: entry.contract,
             context: IBOrderMapper.Context(
                 id: entry.id, accountId: accountId, orderId: entry.orderId, clientId: entry.clientId, status: entry.status,

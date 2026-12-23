@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import KeelDomain
 @testable import KeelStorage
+import KeelTestSupport
 
 @Suite("KeelStorage A36 — reading what is left of a damaged file")
 struct DamagedFileTests {

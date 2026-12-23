@@ -339,7 +339,7 @@ struct T26BrokerAndSampleParityTests {
         let statements = await SimulatedBroker(clock: TestClock()).sampleStatements()
         let statement = try #require(statements.first)
         #expect(statements.count == 1 && statement.trades.count == 92)
-        #expect(statement.account.hasPrefix("DU"))
+        #expect(statement.account == CanonicalMarket.accountId)
         #expect(statement.period.upperBound == TradeDate(year: 2026, month: 11, day: 30))
         #expect(statement.trades.allSatisfy { statement.period.contains($0.tradeDate) })
         // Each of them can be replayed: the simulated market has prices for its symbol on its day.

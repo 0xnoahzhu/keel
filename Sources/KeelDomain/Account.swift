@@ -84,10 +84,7 @@ public struct PostExpirationOutlook: Sendable, Hashable, Codable {
 
 /// Complete USD account snapshot combining IB's 3-minute account values (`asOf`) with live P&L figures.
 public struct AccountFigures: Sendable, Hashable, Codable {
-    /// Standard placeholder mock/paper account identifier (`RULES.md` Rule 11).
-    public static let defaultMockAccountId = "DU0000000"
-
-    public let accountId: String
+    public let accountId: AccountNumber
     public let mode: AccountMode
     public let currency: String
     public let netLiquidation: Double
@@ -117,7 +114,7 @@ public struct AccountFigures: Sendable, Hashable, Codable {
     public let postExpiration: PostExpirationOutlook?
 
     public init(
-        accountId: String = AccountFigures.defaultMockAccountId,
+        accountId: AccountNumber,
         mode: AccountMode? = nil,
         currency: String = "USD",
         netLiquidation: Double,
@@ -146,7 +143,6 @@ public struct AccountFigures: Sendable, Hashable, Codable {
         lookAhead: MarginLookAhead? = nil,
         postExpiration: PostExpirationOutlook? = nil
     ) throws(DomainScopeError) {
-        let validatedAccountId = try AccountMode.validateAccountId(accountId)
         let normalizedCurrency = currency.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard normalizedCurrency == "USD" else {
             throw .unsupportedCurrency(normalizedCurrency.isEmpty ? currency : normalizedCurrency)
@@ -162,8 +158,8 @@ public struct AccountFigures: Sendable, Hashable, Codable {
         guard coreFigures.allSatisfy({ $0.isFinite && abs($0) < Double.greatestFiniteMagnitude / 2 }) else {
             throw .invalidPrice("Account monetary figures must be finite.")
         }
-        self.accountId = validatedAccountId
-        self.mode = AccountMode.inferred(fromAccountId: validatedAccountId)
+        self.accountId = accountId
+        self.mode = accountId.mode
         self.currency = "USD"
         self.netLiquidation = netLiquidation
         self.dayPnL = dayPnL
@@ -211,7 +207,7 @@ public struct AccountFigures: Sendable, Hashable, Codable {
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
-            accountId: try container.decode(String.self, forKey: .accountId),
+            accountId: try container.decode(AccountNumber.self, forKey: .accountId),
             mode: try container.decodeIfPresent(AccountMode.self, forKey: .mode),
             currency: try container.decode(String.self, forKey: .currency),
             netLiquidation: try container.decode(Double.self, forKey: .netLiquidation),
@@ -264,14 +260,14 @@ public struct AccountFigures: Sendable, Hashable, Codable {
 
     /// Redacted representation of `accountId` safe for diagnostic logs.
     public var redactedAccountId: String {
-        AccountMode.redactAccountId(accountId)
+        AccountMode.redactAccountId(accountId.text)
     }
 }
 
 /// Held US stock, ETF, or listed option position enforcing whole-unit non-zero quantities and rejecting indices.
 public struct Position: Sendable, Hashable, Codable, Identifiable {
     public let id: String
-    public let accountId: String
+    public let accountId: AccountNumber
     public let contract: Contract
     /// Signed shares, parts of one included, or option contracts (`> 0` long, `< 0` short).
     public let quantity: Decimal
@@ -287,7 +283,7 @@ public struct Position: Sendable, Hashable, Codable, Identifiable {
 
     public init(
         id: String? = nil,
-        accountId: String = AccountFigures.defaultMockAccountId,
+        accountId: AccountNumber,
         contract: Contract,
         quantity: Decimal,
         averagePrice: Double,
@@ -298,7 +294,6 @@ public struct Position: Sendable, Hashable, Codable, Identifiable {
         realizedPnL: Double? = nil,
         greeks: OptionGreeks? = nil
     ) throws(DomainScopeError) {
-        let validatedAccountId = try AccountMode.validateAccountId(accountId)
         guard contract.canHoldPosition else {
             throw .indexNotTradable(symbol: contract.symbol)
         }
@@ -309,7 +304,7 @@ public struct Position: Sendable, Hashable, Codable, Identifiable {
             throw .invalidPrice("Position averagePrice must be finite and non-negative (got \(averagePrice)).")
         }
         self.id = id ?? contract.id
-        self.accountId = validatedAccountId
+        self.accountId = accountId
         self.contract = contract
         self.quantity = quantity
         self.averagePrice = averagePrice
@@ -335,7 +330,7 @@ public struct Position: Sendable, Hashable, Codable, Identifiable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
             id: try container.decode(String.self, forKey: .id),
-            accountId: try container.decode(String.self, forKey: .accountId),
+            accountId: try container.decode(AccountNumber.self, forKey: .accountId),
             contract: try container.decode(Contract.self, forKey: .contract),
             quantity: try container.decode(Decimal.self, forKey: .quantity),
             averagePrice: try container.decode(Double.self, forKey: .averagePrice),
@@ -351,7 +346,7 @@ public struct Position: Sendable, Hashable, Codable, Identifiable {
     /// Constructs a `Position` from IB's `reqPositions` wire message, where option `avgCost` includes the contract multiplier (`100`).
     public static func fromIBPosition(
         id: String? = nil,
-        accountId: String,
+        accountId: AccountNumber,
         contract: Contract,
         quantity: Decimal,
         ibAverageCost: Double,

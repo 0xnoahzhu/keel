@@ -494,7 +494,7 @@ public actor MockGateway {
             return
         }
         sessions[id]?.clientId = clientId
-        let accounts = WireMessage("ManagedAccounts", ["accountsList": market.accountId])
+        let accounts = WireMessage("ManagedAccounts", ["accountsList": accountsList])
         let order = WireMessage("NextValidId", ["orderId": nextOrderId(for: clientId)])
         switch welcome {
         case .mute, .silent:
@@ -610,6 +610,16 @@ public actor MockGateway {
         book.restart()
         awayUntil = clock.now.addingTimeInterval(timing.restart)
     }
+
+    /// Somebody signs in to another account in the Gateway: every connection ends, and the next one finds that account.
+    public func signIn(to scenario: WireScenario) {
+        for id in sessions.keys.sorted() { close(id) }
+        market = scenario
+        book = WireOrderBookEngine(scenario)
+    }
+
+    /// The numbers as `managedAccounts` gives them.
+    var accountsList: String { ([market.accountId] + market.cashAccounts.map(\.number)).joined(separator: ",") }
 
     /// The user changed the port in the Gateway: 1300, then every connection closes. `port` is only text in the message.
     public func changePort(to port: Int) {

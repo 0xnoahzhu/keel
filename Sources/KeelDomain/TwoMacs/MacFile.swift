@@ -36,7 +36,7 @@ public struct RecordedStatement: PersonThing {
 
     var isWhole: Bool {
         firstDay <= lastDay && (try? AccountMode.validateAccountId(account)) == account
-            && (trades + cancelled).allSatisfy { $0.account == account }
+            && (trades + cancelled).allSatisfy { $0.account.text == account }
     }
 }
 

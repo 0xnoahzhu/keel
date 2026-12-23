@@ -2237,19 +2237,19 @@ extension KeelStore {
             return await executeNotificationPrimaryAction(notificationId: notificationId)
 
         case .toggleNotificationRead(let notificationId, let markAsRead):
-            _ = try? await notificationStore.markRead(id: notificationId, isRead: markAsRead)
+            _ = try? await notificationStore.markRead(id: notificationId, in: shownAccount, isRead: markAsRead)
             await refreshT17NotificationsAndUndo()
             return true
 
         case .markNotificationHandled(let notificationId):
-            _ = try? await notificationStore.setHandled(id: notificationId, isHandled: true)
+            _ = try? await notificationStore.setHandled(id: notificationId, in: shownAccount, isHandled: true)
             await refreshT17NotificationsAndUndo()
             return true
 
         case .deleteNotification(let notificationId):
             setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
             peekState.floatingOrigin = nil
-            _ = try? await notificationStore.dismiss(id: notificationId)
+            _ = try? await notificationStore.dismiss(id: notificationId, in: shownAccount)
             await refreshT17NotificationsAndUndo()
             return true
 
@@ -2818,7 +2818,7 @@ extension KeelStore {
             orderType: upperType,
             sizeMode: .shares,
             quantity: max(1, quantity),
-            riskDollars: settings.defaultRiskPerTradeUSD,
+            riskDollars: settings.riskPerTrade(in: shownAccount),
             limitPrice: resolvedLimit,
             stopPrice: resolvedStop,
             tif: tif,
@@ -2845,7 +2845,7 @@ extension KeelStore {
            n.destination != NotificationDestination.orders.rawValue,
            let sym = n.symbol,
            let parsed = RejectedStop(notificationTitle: n.title) {
-            _ = try? await notificationStore.markRead(id: n.id, isRead: true)
+            _ = try? await notificationStore.markRead(id: n.id, in: shownAccount, isRead: true)
             await refreshT17NotificationsAndUndo()
             return openCustomPeekOrderDraft(
                 contract: market.knownContract(sym),
@@ -2863,7 +2863,7 @@ extension KeelStore {
             return false
         }
 
-        _ = try? await notificationStore.markRead(id: n.id, isRead: true)
+        _ = try? await notificationStore.markRead(id: n.id, in: shownAccount, isRead: true)
         await refreshT17NotificationsAndUndo()
 
         switch n.destination {

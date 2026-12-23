@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import KeelDomain
+import KeelTestSupport
 
 /// A32: prices on the contract's steps, what covers a sold call, and the time an option has left.
 @Suite("KeelDomain A32: steps and sums")

@@ -34,8 +34,7 @@ struct OtherMarketChartsAndReplayTests {
             broker: broker,
             clock: clock,
             diskStore: disk,
-            effects: .silent(),
-            accountId: OtherMarketBroker.accountId
+            effects: .silent()
         )
         _ = try await store.lockManager.setInitialPIN("123456", lockImmediately: false)
         try await store.start()
@@ -313,7 +312,7 @@ struct OtherMarketChartsAndReplayTests {
             let store = market.store
             let friday = TradeDate(year: 2027, month: 5, day: 14)
             #expect(await store.tradeHistory.importStatement(StatementWriter(
-                account: OtherMarketBroker.accountId, period: "May 1, 2027 - May 17, 2027", generated: "2027-05-18, 06:00:00 EDT",
+                account: OtherMarketBroker.accountId.text, period: "May 1, 2027 - May 17, 2027", generated: "2027-05-18, 06:00:00 EDT",
                 rows: [
                     .init(symbol: "ZZTA", time: "2027-05-14, 11:00:00", quantity: "200", price: "7.05"),
                     .init(symbol: "ZZTA", time: "2027-05-14, 14:00:00", quantity: "-100", price: "7.10", profit: "4", code: "C"),

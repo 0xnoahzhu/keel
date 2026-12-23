@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import KeelDomain
+import KeelTestSupport
 
 @Suite("KeelDomain A36 — the trade date of a fill comes from its time")
 struct FillsOfTheDayTests {

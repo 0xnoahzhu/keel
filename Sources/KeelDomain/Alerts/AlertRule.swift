@@ -549,6 +549,12 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
 
     // MARK: - Queries
 
+    /// An alert on a position or on a figure of the account belongs to the account it was made in and is watched while that is shown.
+    /// All others are about a symbol and are watched in every account (`FEATURE-SPEC.md` 9.8).
+    public var belongsToAccount: Bool {
+        subject.position != nil || subject.category == .account
+    }
+
     /// Sounds recorded on `tradeDate`.
     public func sounds(on tradeDate: TradeDate) -> [AlertSoundRecord] {
         sounds.filter { $0.tradeDate == tradeDate }

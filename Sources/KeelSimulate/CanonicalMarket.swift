@@ -127,7 +127,7 @@ public enum CanonicalMarket: Sendable {
     // MARK: - Canonical Time & Account Constants
 
     public static let version: String = "1.1"
-    public static let accountId: String = AccountFigures.defaultMockAccountId // "DU0000000"
+    public static let accountId = AccountNumber(written: "DU0000000")
     public static let accountMode: AccountMode = .paper
     public static let canonicalTradeDate: TradeDate = .canonicalMockToday // Fri, Dec 4 2026
     public static let canonicalDayOffset: Int = 0
@@ -1544,7 +1544,7 @@ public enum CanonicalMarket: Sendable {
                     fact("Order", "Sell 50 AAPL \u{00B7} Stop 220.00 \u{00B7} GTC"),
                     fact("Last price then", "218.40"),
                     fact("IBKR said", "Error 201 \u{00B7} the stop price is above the last price"),
-                    fact("Account", "\(accountId) \u{00B7} Paper")
+                    fact("Account", "\(accountId.text) \u{00B7} Paper")
                 ],
                 needsAction: true,
                 isUnread: true,

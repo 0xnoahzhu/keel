@@ -342,7 +342,7 @@ struct SettingsAndLockViewModelTests {
                 return isValid
             }
             #expect(await enter(.riskPerTrade, "1,250.50"))
-            #expect(store.settings.defaultRiskPerTradeUSD == 1_250.5)
+            #expect(store.settings.riskPerTrade(in: .sample) == 1_250.5)
             #expect(model.fieldState(.riskPerTrade).text == "1,250.50")
             #expect(model.note?.text == "Risk per trade (USD): 1,250.50.")
             for wrong in ["", "0", "-5", "abc", "5 USD"] {
@@ -350,7 +350,7 @@ struct SettingsAndLockViewModelTests {
                 #expect(model.fieldState(.riskPerTrade).text == "1,250.50")
             }
             await model.undoNote()
-            #expect(store.settings.defaultRiskPerTradeUSD == 500)
+            #expect(store.settings.riskPerTrade(in: .sample) == 500)
 
             #expect(await enter(.stopDistance, "1.50"))
             #expect(await !enter(.stopDistance, "2R"), "a stop has no stop to be measured by")
@@ -897,9 +897,12 @@ struct SettingsAndLockViewModelTests {
             #expect(!store.isLocked)
             #expect(store.lockState?.hasPIN == false)
             #expect(store.settings.textSize == KeelSettings().textSize)
+            #expect(store.watchlists.count == kept.2)
+            // The notices about the orders of the account come back with the account.
+            #expect(store.notificationEntries.allSatisfy { $0.owner == .everyone })
+            await store.reconnectNow()
             #expect(store.alertEngineState.rules.map(\.id) == kept.0)
             #expect(store.notificationEntries.count == kept.1)
-            #expect(store.watchlists.count == kept.2)
         }
     }
 

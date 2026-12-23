@@ -22,7 +22,7 @@ public struct IBAccountAggregator: Sendable {
     public private(set) var foreignCurrency: String?
     public private(set) var livePnL = LiveAccountPnLUpdate()
     public private(set) var updatedAt: Date?
-    public let accountId: String
+    public let accountId: AccountNumber
 
     /// The tags Keel asks the account summary for.
     public static let summaryTags = [
@@ -32,15 +32,15 @@ public struct IBAccountAggregator: Sendable {
         "LookAheadExcessLiquidity", "HighestSeverity", "DayTradesRemaining", "Leverage", "$LEDGER"
     ].joined(separator: ",")
 
-    public init(accountId: String) { self.accountId = accountId }
+    public init(accountId: AccountNumber) { self.accountId = accountId }
 
     public mutating func apply(_ value: IBAccountValueEvent, at now: Date) {
-        guard value.accountName.isEmpty || value.accountName == accountId else { return }
+        guard value.accountName.isEmpty || value.accountName == accountId.text else { return }
         store(key: value.key, value: value.value, currency: value.currency, at: now)
     }
 
     public mutating func apply(_ row: IBAccountSummaryEvent, at now: Date) {
-        guard row.account.isEmpty || row.account == accountId else { return }
+        guard row.account.isEmpty || row.account == accountId.text else { return }
         store(key: row.tag, value: row.value, currency: row.currency, at: now)
     }
 
@@ -113,13 +113,14 @@ struct IBPositionBook {
         var unrealizedPnL: Double?
     }
 
-    let accountId: String
+    /// `nil` before the Gateway has named an account. No position belongs to anybody then.
+    let accountId: AccountNumber?
     private(set) var rows: [Int: Row] = [:]
     private var order: [Int] = []
     /// The positions named since the list was asked for. `nil` when it is complete.
     private var listed: Set<Int>? = []
 
-    init(accountId: String) { self.accountId = accountId }
+    init(accountId: AccountNumber?) { self.accountId = accountId }
 
     /// The positions are asked for anew: the answer replaces what is here.
     mutating func beginList() { listed = [] }
@@ -141,13 +142,13 @@ struct IBPositionBook {
     var openConIds: [Int] { order.filter { rows[$0].map { $0.size != 0 } ?? false } }
 
     mutating func apply(_ event: IBPositionEvent) {
-        guard event.account.isEmpty || event.account == accountId else { return }
+        guard event.account.isEmpty || event.account == accountId?.text else { return }
         store(event.contract, size: event.position ?? 0) { $0.averageCost = event.avgCost }
     }
 
     /// The account's own list carries the price a position is valued at.
     mutating func apply(_ event: IBPortfolioValueEvent) {
-        guard event.accountName.isEmpty || event.accountName == accountId, let conId = event.contract.conId.map(Int.init),
+        guard event.accountName.isEmpty || event.accountName == accountId?.text, let conId = event.contract.conId.map(Int.init),
               rows[conId] != nil else { return }
         rows[conId]?.marketPrice = event.marketPrice > 0 ? event.marketPrice : nil
         if let open = event.unrealizedPNL { rows[conId]?.unrealizedPnL = open }
@@ -182,7 +183,8 @@ struct IBPositionBook {
     }
 
     func positions(book: IBContractBook, realized: (Contract) -> Double?, greeks: (Contract) -> OptionGreeks?) -> [Position] {
-        openConIds.compactMap { conId in
+        guard let accountId else { return [] }
+        return openConIds.compactMap { conId in
             guard let row = rows[conId], let contract = try? book.resolve(row.contract), contract.canHoldPosition,
                   let size = IBOrderMapper.quantity(row.size), size != 0 else { return nil }
             return try? Position(

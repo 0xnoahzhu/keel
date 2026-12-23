@@ -357,7 +357,7 @@ public final class KeelBannerView: NSView, KeelThemeable {
             secondaryButton = set
             setAccessibilityLabel("\(title) \(body)")
 
-        case .restored(_, _, let title, let body, let dismissTitle):
+        case .restored(_, _, let title, let body, let dismissTitle), .accountChanged(let title, let body, let dismissTitle):
             let dis = KeelButton(
                 title: dismissTitle,
                 role: .standard,
@@ -409,6 +409,8 @@ public final class KeelBannerView: NSView, KeelThemeable {
         let isWarn: Bool
         let symbol: String
         let lineText: String
+        /// Drawn in bold before the line.
+        var lead = ""
         switch state {
         case .lost(_, _, let title, let body, let attemptSub, _, _):
             isWarn = true
@@ -418,6 +420,11 @@ public final class KeelBannerView: NSView, KeelThemeable {
             isWarn = false
             symbol = "info.circle"
             lineText = "\(title) \(body)"
+        case .accountChanged(let title, let body, _):
+            isWarn = false
+            symbol = "checkmark"
+            lead = title
+            lineText = body
         case .viewOnly(let title, let body, _):
             isWarn = false
             symbol = "lock.shield"
@@ -439,7 +446,16 @@ public final class KeelBannerView: NSView, KeelThemeable {
         KeelDrawing.drawSymbol(named: symbol, in: CGRect(x: 12, y: rect.midY - 7, width: 14, height: 14), pointSize: 13, color: iconFg)
 
         let rightLimit = (primaryButton?.frame.minX ?? (rect.width - 12)) - 10
-        let textRect = CGRect(x: 32, y: 0, width: max(0, rightLimit - 32), height: rect.height)
+        var textX: CGFloat = 32
+        if !lead.isEmpty {
+            let font = KeelTypography.font(.callout, emphasized: true)
+            let width = min(KeelTypography.measureSingleLine(lead, font: font).width, max(0, rightLimit - textX))
+            KeelTypography.drawSingleLine(
+                lead, in: CGRect(x: textX, y: 0, width: width, height: rect.height), font: font, color: theme.text, alignment: .left
+            )
+            textX += width + 5
+        }
+        let textRect = CGRect(x: textX, y: 0, width: max(0, rightLimit - textX), height: rect.height)
         KeelTypography.drawSingleLine(
             lineText,
             in: textRect,

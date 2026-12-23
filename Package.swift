@@ -120,7 +120,7 @@ let package = Package(
         ),
         .testTarget(
             name: "KeelSimulateTests",
-            dependencies: ["KeelDomain", "KeelSimulate"],
+            dependencies: ["KeelDomain", "KeelSimulate", "KeelTestSupport"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]
@@ -178,7 +178,7 @@ let package = Package(
         ),
         .testTarget(
             name: "KeelIBTests",
-            dependencies: ["KeelDomain", "KeelStorage", "KeelCore", "KeelWire", "KeelIB", "KeelMock", "KeelSimulate"],
+            dependencies: ["KeelDomain", "KeelStorage", "KeelCore", "KeelWire", "KeelIB", "KeelMock", "KeelSimulate", "KeelTestSupport"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

@@ -319,6 +319,12 @@ public final class SettingsViewModel {
     /// The bytes of the kept candles, and when they were counted.
     private var candleSize: Int?
     private var candleSizeAsked: Date?
+    /// The account the risk per trade is being typed for. After a change of the account the text is of nobody (`A49`).
+    private var riskDraftAccount: AccountNumber?
+
+    private func draft(_ field: SettingsField) -> String? {
+        field == .riskPerTrade && riskDraftAccount != store.shownAccount ? nil : drafts[field]
+    }
     private let stripSearch = DelayedSearch()
     /// The typed strip symbol that IB was asked about last.
     private var searchedStripSymbol: String?
@@ -705,7 +711,7 @@ public final class SettingsViewModel {
     private func storedText(_ field: SettingsField) -> String {
         switch field {
         case .riskPerTrade:
-            let amount = settings.defaultRiskPerTradeUSD
+            let amount = settings.riskPerTrade(in: store.shownAccount)
             return KeelFormat.decimal(amount, decimals: amount.rounded() == amount ? 0 : 2)
         case .stopDistance: return KeelSettings.distanceLabel(settings.defaultBracketStopDistance)
         case .targetDistance: return KeelSettings.distanceLabel(settings.defaultBracketTargetDistance)
@@ -713,7 +719,7 @@ public final class SettingsViewModel {
     }
 
     public func fieldState(_ field: SettingsField) -> SettingsFieldState {
-        guard let draft = drafts[field] else {
+        guard let draft = draft(field) else {
             return SettingsFieldState(field: field, text: storedText(field), isValid: true)
         }
         return SettingsFieldState(field: field, text: draft, isValid: change(for: field, text: draft) != nil)
@@ -746,12 +752,15 @@ public final class SettingsViewModel {
 
     public func typeField(_ field: SettingsField, _ text: String) {
         drafts[field] = text
+        if field == .riskPerTrade { riskDraftAccount = store.shownAccount }
         onChange?()
     }
 
     /// Return in the field, or leaving it: writes a readable value, and puts the old one back otherwise.
     public func commitField(_ field: SettingsField) async {
-        guard let draft = drafts.removeValue(forKey: field) else { return }
+        let typed = draft(field)
+        drafts[field] = nil
+        guard let draft = typed else { return }
         if let change = change(for: field, text: draft) {
             try? await store.changeSetting(change)
         }
@@ -931,15 +940,13 @@ public final class SettingsViewModel {
     private var connectionSections: [SettingsSection] {
         let info = store.gatewayInfo
         let isConnected = store.connectionState.isConnected
-        let accountId = info?.accountId ?? store.connectionState.accountId ?? store.liveAccount?.accountId ?? ""
-        let mode = info?.accountMode ?? store.liveAccount?.mode
         let isReadOnly = store.isReadOnlyAPI
         var gateway = [
             row("gateway.host", .info(info?.host ?? settings.gatewayHost)),
             row("gateway.port", .info(String(info?.port ?? settings.gatewayPort))),
             row("gateway.client", .info(String(info?.clientId ?? settings.gatewayClientId)), help: text("gateway.client.help")),
             row("gateway.account", .info(
-                [accountId, mode.map(store.phraseBook.accountModeLabel) ?? ""].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+                store.shownAccount.map { "\($0.text) \u{00B7} \(store.phraseBook.accountModeLabel($0.mode))" } ?? ""
             ))
         ]
         if let info {

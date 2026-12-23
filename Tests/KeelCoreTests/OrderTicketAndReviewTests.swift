@@ -5,6 +5,7 @@ import Testing
 @testable import KeelStorage
 @testable import KeelSimulate
 @testable import KeelCore
+import KeelTestSupport
 
 // MARK: - Fixture
 
@@ -52,7 +53,7 @@ enum TradingFixture {
     static func account(
         netLiquidation: Double = 250_000,
         buyingPower: Double = 400_000,
-        id: String = "DU0000000",
+        id: AccountNumber = "DU0000000",
         mode: AccountMode? = nil
     ) throws -> AccountFigures {
         try AccountFigures(

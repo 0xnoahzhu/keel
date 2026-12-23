@@ -3,7 +3,7 @@ import KeelDomain
 
 /// What an activity statement of IBKR says about trades (`docs/dev/STATEMENT-CSV.md`). The name of the person is not in it.
 public struct ActivityStatement: Sendable, Hashable {
-    public let account: String
+    public let account: AccountNumber
     public let period: ClosedRange<TradeDate>
     /// When IBKR made it. A later one knows better.
     public let generatedAt: Date?
@@ -14,7 +14,7 @@ public struct ActivityStatement: Sendable, Hashable {
     public let leftOut: [LeftOutLine]
 
     public init(
-        account: String,
+        account: AccountNumber,
         period: ClosedRange<TradeDate>,
         generatedAt: Date?,
         trades: [RecordedTrade],
@@ -60,5 +60,5 @@ public enum ActivityStatementError: Error, Sendable, Hashable {
     case unknownTable(name: String)
     case otherBaseCurrency(String)
     /// As far as the file says their numbers.
-    case severalAccounts([String])
+    case severalAccounts([AccountNumber])
 }

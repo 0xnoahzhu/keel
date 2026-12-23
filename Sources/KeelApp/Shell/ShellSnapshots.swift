@@ -1,4 +1,5 @@
 import KeelCore
+import KeelSimulate
 
 /// `A01` app-shell, chrome, offline-banner, and menu snapshot cases (`PLAN.md` A01, `reference/ui-shots/README.md`).
 public enum ShellSnapshots {
@@ -54,6 +55,36 @@ public enum ShellSnapshots {
         },
         SnapshotCase(name: "menu-window") { ctx in
             ctx.store.setOpenMenu(.window)
+        },
+        // A49: the accounts.
+        SnapshotCase(name: "account-popover") { ctx in
+            ctx.store.togglePopover(KeelStore.accountPopoverId)
+        },
+        SnapshotCase(name: "account-ask-live") { ctx in
+            _ = await ctx.store.dispatchCommand(.trade)
+            ctx.store.chooseAccount(CanonicalMarket.liveAccountId)
+        },
+        SnapshotCase(name: "account-live") { ctx in
+            await ctx.store.changeAccount(to: CanonicalMarket.liveAccountId)
+        },
+        SnapshotCase(name: "account-live-history") { ctx in
+            await ctx.store.changeAccount(to: CanonicalMarket.liveAccountId)
+            ctx.store.selectPortfolioTab(.history)
+        },
+        SnapshotCase(name: "account-gateway-changed") { ctx in
+            await ctx.settle()
+            await ctx.store.signSimulatedGatewayInToOtherAccount()
+            await ctx.settle()
+        },
+        SnapshotCase(name: "menu-keel-account") { ctx in
+            ctx.store.setOpenMenu(.keel)
+            ctx.windowController.syncFromStore()
+            guard let menu = ctx.windowController.openMenuOverlayView,
+                  let row = menu.rows.firstIndex(where: { row in
+                      if case .item(let item) = row { return item.submenuRows != nil }
+                      return false
+                  }) else { return }
+            menu.openSubmenu(atRow: row, focusFirstItem: true)
         }
     ]
 }

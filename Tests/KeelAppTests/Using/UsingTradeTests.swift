@@ -5,6 +5,7 @@ import Testing
 @testable import KeelDomain
 @testable import KeelSimulate
 @testable import KeelStorage
+import KeelTestSupport
 @testable import KeelUI
 
 /// The Trade page: chart, options, exercising. T1 to T4 are findings of `docs/dev/reviews/WALK-1.md`; whoever repairs one takes its

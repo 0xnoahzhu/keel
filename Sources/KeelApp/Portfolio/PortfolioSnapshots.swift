@@ -213,6 +213,7 @@ public enum PortfolioSnapshots {
         )
         _ = try await ctx.store.placeOrder(
             BrokerOrderRequest(
+                accountId: CanonicalMarket.accountId,
                 contract: nvdaPut,
                 side: .buy,
                 orderType: "MKT",

@@ -4,6 +4,7 @@ import Testing
 @testable import KeelStorage
 @testable import KeelSimulate
 @testable import KeelCore
+import KeelTestSupport
 
 /// What the tests of the alert window, the notifications, the settings, and the lock screen share.
 enum WorkspaceTestSupport {

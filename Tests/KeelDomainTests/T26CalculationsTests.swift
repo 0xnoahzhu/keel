@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import KeelDomain
+import KeelTestSupport
 
 // MARK: - Minimal KeelBroker Stub Verifying Default Protocol Extensions (`PLAN.md` T26)
 
@@ -15,7 +16,9 @@ private actor DefaultExtensionProbeBroker: KeelBroker {
     }
     func connectionState() async -> BrokerConnectionState { .disconnected }
     func gatewayInfo() async -> GatewayInfoSnapshot { GatewayInfoSnapshot() }
-    func accountFigures() async -> AccountFigures {
+    func accounts() async -> [BrokerAccount] { [BrokerAccount(number: "DU7000000", host: "127.0.0.1", port: 4_002)] }
+    func showAccount(_ number: AccountNumber) async throws {}
+    func accountFigures(of account: AccountNumber) async -> AccountFigures? {
         try! AccountFigures(
             accountId: "DU7000000",
             netLiquidation: 50_000,
@@ -35,10 +38,10 @@ private actor DefaultExtensionProbeBroker: KeelBroker {
             dayTradesRemaining: 3
         )
     }
-    func positions() async -> [Position] { [] }
-    func openOrders() async -> [Order] { [] }
-    func completedOrders() async -> [CompletedOrder] { [] }
-    func executions() async -> [OrderExecution] { [] }
+    func positions(of account: AccountNumber) async -> [Position] { [] }
+    func openOrders(of account: AccountNumber) async -> [Order] { [] }
+    func completedOrders(of account: AccountNumber) async -> [CompletedOrder] { [] }
+    func executions(of account: AccountNumber) async -> [OrderExecution] { [] }
     func quoteAtFill(contract: Contract, at: Date) async -> BidAskSnapshot? { nil }
 
     func subscribeQuotes(_ contracts: [Contract]) async {
@@ -81,11 +84,11 @@ private actor DefaultExtensionProbeBroker: KeelBroker {
     func placeOrder(_ request: BrokerOrderRequest) async throws -> Order {
         throw BrokerError.notConnected
     }
-    func modifyOrder(id: String, patch: BrokerOrderPatch) async throws -> Order {
+    func modifyOrder(id: String, patch: BrokerOrderPatch, in account: AccountNumber) async throws -> Order {
         throw BrokerError.notConnected
     }
-    func cancelOrder(id: String) async throws {}
-    func cancelAllOrders() async throws {}
+    func cancelOrder(id: String, in account: AccountNumber) async throws {}
+    func cancelAllOrders(in account: AccountNumber) async throws {}
     func exerciseOption(_ request: OptionExerciseRequest) async throws {}
 }
 
@@ -557,7 +560,7 @@ struct T26CalculationsTests {
 
     private func fill(
         _ id: String, _ contract: Contract, _ side: OrderSide, _ quantity: Int, at price: Double,
-        hour: Int, commission: Double, realized: Double? = nil, account: String = "DU7000000"
+        hour: Int, commission: Double, realized: Double? = nil, account: AccountNumber = "DU7000000"
     ) throws -> OrderExecution {
         try OrderExecution(
             id: id, execId: id, orderId: 1, accountId: account, contract: contract, side: side, quantity: Decimal(quantity),
@@ -566,7 +569,7 @@ struct T26CalculationsTests {
         )
     }
 
-    private func held(_ contract: Contract, _ quantity: Int, average: Double, mark: Double, account: String = "DU7000000") throws -> Position {
+    private func held(_ contract: Contract, _ quantity: Int, average: Double, mark: Double, account: AccountNumber = "DU7000000") throws -> Position {
         try Position(
             id: contract.symbol, accountId: account, contract: contract, quantity: Decimal(quantity), averagePrice: average,
             marketPrice: mark, previousClose: mark, dayPnL: 0, unrealizedPnL: 0

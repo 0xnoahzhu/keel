@@ -160,6 +160,8 @@ public enum ConfirmationAlertKind: Sendable, Hashable, Codable {
     case cancelAllOrders
     case tradeGateDenied
     case informational
+    /// Before Keel goes to another account.
+    case changeAccount(AccountNumber)
 }
 
 /// Modal confirmation alert (`Cancel Order`, `Cancel All`, or trade-gate refusal; `GLASS-KIT.md` R5).
@@ -290,8 +292,8 @@ public struct WorkspaceOverlayState: Sendable, Hashable, Codable {
 /// and **no** Settings gear button.
 public struct ToolbarStatusSnapshot: Sendable, Hashable, Codable {
     public let pageTitle: String
-    public let accountId: String
-    public let accountMode: AccountMode
+    /// `nil` before the first connection.
+    public let account: AccountNumber?
     public let accountModeBadgeText: String
     public let sessionStatusText: String
     public let replayStatusText: String?
@@ -489,7 +491,7 @@ public final class KeelStore {
         var wasVisible: Bool
     }
 
-    private let firstStart: FirstStartContent
+    let firstStart: FirstStartContent
     /// What `MarketNeedPlan` could not ask a quote for yet, because IB has not named the contract.
     internal var symbolsWithoutContract: Set<String> = []
     /// What the list on screen shows without scrolling (`setListRowsInSight`).
@@ -525,6 +527,15 @@ public final class KeelStore {
     private var cachedMarketStripEntry: (version: UInt64, now: Date, isReplaying: Bool, moment: ReplayMoment, vm: MarketStripViewModel)?
     private var cachedToolbarStatusEntry: (version: UInt64, now: Date, isReplaying: Bool, moment: ReplayMoment, status: ToolbarStatusSnapshot)?
 
+    // MARK: - The Account on Show (`KeelStore+Account.swift`)
+
+    /// The account whose data stand in Keel: the one IB Gateway named, or the person picked. `nil` until the first connection.
+    public private(set) var shownAccount: AccountNumber?
+    /// What the store knows of the others, and a change on its way.
+    public internal(set) var accountDesk = AccountDesk()
+    /// Counts the messages about the shown account, so that a reading that one of them overtook is done again.
+    private var accountMessageCount: UInt64 = 0
+
     // MARK: - Initialization & Test Factory
 
     public init(
@@ -540,7 +551,6 @@ public final class KeelStore {
         undoStack: UndoStack = UndoStack(),
         effects: SystemEffects = .silent(),
         replayEngine: ReplayEngine? = nil,
-        accountId: String,
         firstStart: FirstStartContent = .empty,
         useIsolatedSampleDayFolder: Bool = false,
         refreshInterval: Duration = .zero
@@ -634,25 +644,13 @@ public final class KeelStore {
         watchlistArrangement = WatchlistArrangement(wlSnapshot)
 
         // A disk that takes nothing does not keep Keel from starting: what is not saved still counts while Keel runs.
-        _ = try await notificationStore.load()
+        _ = try await notificationStore.load(for: nil)
         _ = try? await notificationStore.setRetentionDays(loadedSettings.notificationRetentionDays, asOf: clock.now)
-        let existingNotifs = try await notificationStore.allEntries(isLocked: false)
-        if existingNotifs.isEmpty, !firstStart.notifications.isEmpty {
-            _ = try? await notificationStore.appendAll(firstStart.notifications, asOf: clock.now)
-        }
-
-        let persistedAlerts = try await diskStore.loadAlerts()
-        let initialRules: [AlertRule]
-        if let persistedAlerts {
-            initialRules = persistedAlerts
-        } else if !firstStart.alerts.isEmpty {
-            initialRules = firstStart.alerts
-            try? await diskStore.saveAlerts(initialRules)
-        } else {
-            initialRules = []
-        }
+        // What belongs to the account that Keel showed last is there before the connection stands; whose the rest is, IB Gateway says.
+        accountDesk = AccountDesk(seen: await seenAccounts())
+        shownAccount = accountDesk.seen.first?.number
         alertEngineState = AlertEngineState(
-            rules: initialRules,
+            rules: try await keptAlerts(of: shownAccount),
             configuration: loadedSettings.alertConfiguration
         )
 
@@ -676,20 +674,7 @@ public final class KeelStore {
         if let gw = gatewayInfo {
             dataBudget = gw.budget
         }
-        liveAccount = await broker.accountFigures()
-        livePositions = await broker.positions()
-        for pos in livePositions {
-            registerContract(pos.contract)
-        }
-        liveOpenOrders = await broker.openOrders()
-        for ord in liveOpenOrders {
-            registerContract(ord.contract)
-        }
-        liveCompletedOrders = await broker.completedOrders()
-        for comp in liveCompletedOrders {
-            registerContract(comp.order.contract)
-        }
-        liveExecutions = await broker.executions()
+        try await beginWithConnectedAccount()
         beginNewDayAtMidnight()
         liveBulletins = await broker.bulletins()
         _ = try? await lockSymbolList.setGatewayConnected(connectionState.isConnected)
@@ -701,8 +686,6 @@ public final class KeelStore {
             self.liveHeadlines += found.filter { !known.contains($0.id) }
             self.recordCollectedNumberChange()
         }
-        if tradeHistory.isOfAnotherAccount { market.track { [weak self] in await self?.tradeHistory.load() } }
-
         await resumeAlertWatch()
         isStarted = true
         isAwaitingConnectionAfterReset = false
@@ -752,7 +735,7 @@ public final class KeelStore {
             facts: copies.map { NotificationFact(label: "Kept as", value: $0) },
             isUnread: true
         )
-        _ = try? await notificationStore.append(item, asOf: clock.now)
+        _ = try? await notificationStore.append(item, of: .everyone, asOf: clock.now)
     }
 
     /// Cleanly cancels background event & replay tasks and disconnects the broker so zero tasks outlive tests.
@@ -796,6 +779,8 @@ public final class KeelStore {
         connectionState = .disconnected
         lastDisconnectedAt = clock.now
         isAwaitingConnectionAfterReset = true
+        accountDesk = AccountDesk()
+        shownAccount = nil
         activeOutageNotificationId = nil
         lastOutageRecovery = nil
         gatewayInfo = nil
@@ -1022,7 +1007,8 @@ public final class KeelStore {
             replayDayOffset: m.calendarDayOffset,
             replayDayLabel: dayLabel,
             replayCalendarMinuteET: m.calendarMinuteET,
-            isConnected: connectionState.isConnected,
+            // While Keel goes to another account nothing can be sent in either.
+            isConnected: connectionState.isConnected && connectionState.accountId == shownAccount,
             isReadOnly: isReadOnlyAPI,
             targetAssetKind: assetKind,
             targetSymbol: rawSymbol
@@ -1035,7 +1021,7 @@ public final class KeelStore {
 
     /// Persistent connection banner (`nil` when connected & writable with no unacknowledged outage recovery).
     public var connectionBanner: ConnectionBannerState? {
-        phraseBook.connectionBanner(
+        accountBanner ?? phraseBook.connectionBanner(
             connectionState: connectionState,
             lastRecovery: lastOutageRecovery,
             fallbackLostTime: lastDisconnectedAt ?? clock.now,
@@ -1137,8 +1123,6 @@ public final class KeelStore {
             return cached.status
         }
         viewModelBuildCount &+= 1
-        let acctId = liveAccount?.accountId ?? gatewayInfo?.accountId ?? "\u{2014}"
-        let acctMode = liveAccount?.mode ?? gatewayInfo?.accountMode ?? AccountMode.inferred(fromAccountId: acctId)
         let refDate = m.isLive ? now : m.timestamp
         let sessionText = phraseBook.toolbarSessionStatus(schedule: .usEquities, at: refDate)
         let replayText: String?
@@ -1156,10 +1140,9 @@ public final class KeelStore {
         }
         let built = ToolbarStatusSnapshot(
             pageTitle: phraseBook.pageTitle(navigation.page),
-            accountId: acctId,
-            accountMode: acctMode,
+            account: shownAccount,
             // Without an account there is nothing to call live or paper.
-            accountModeBadgeText: liveAccount == nil && gatewayInfo == nil ? "" : phraseBook.accountModeLabel(acctMode),
+            accountModeBadgeText: shownAccount.map { phraseBook.accountModeLabel($0.mode) } ?? "",
             sessionStatusText: sessionText,
             replayStatusText: replayText,
             subtitleText: sub,
@@ -1257,7 +1240,8 @@ public final class KeelStore {
             isLocked: isLocked,
             tradeGate: currentTradeGate(forSymbol: sym),
             canCopySelection: !modalBusy && copyableSelectionText() != nil,
-            hasSimulation: simulationControl != nil
+            hasSimulation: simulationControl != nil,
+            accounts: isAwaitingConnectionAfterReset ? [] : accountChoices
         )
     }
 
@@ -1303,6 +1287,9 @@ public final class KeelStore {
             openAuxiliaryWindow("settings.about")
         case .settings:
             openSettings(pane: .general)
+        case .account, .chooseAccount:
+            // A line of the submenu goes to `chooseAccount(_:)` with its number.
+            return false
         case .lock:
             return await lockWorkspace()
 
@@ -1462,6 +1449,8 @@ public final class KeelStore {
             await stepSimulatedTick()
         case .reset:
             await resetSimulationToCanonicalMoment()
+        case .gatewayAccount:
+            await signSimulatedGatewayInToOtherAccount()
 
         // AppKit's own commands, the text commands (the field that is edited has them), a submenu, and what has no design.
         case .hide, .hideOthers, .showAll, .quit, .closeWindow, .fullScreen, .minimize, .zoom,
@@ -1968,6 +1957,7 @@ public final class KeelStore {
     }
 
     public func dismissConnectionBanner() {
+        accountDesk.note = nil
         lastOutageRecovery = nil
         bumpVersion()
     }
@@ -2328,7 +2318,7 @@ public final class KeelStore {
         }
         if isCancelAlertResting {
             Task { @MainActor [weak self] in
-                _ = try? await self?.cancelOrder(id: id)
+                _ = try? await self?.cancelOrder(id: id, in: order.accountId)
             }
             return true
         }
@@ -2370,6 +2360,7 @@ public final class KeelStore {
         if pressed.role == .cancel {
             watchlistUIState.pendingDeleteListId = nil
             chartsGridState.pendingDeleteSetId = nil
+            accountDesk.goesToHistory = false
             bumpVersion()
             return
         }
@@ -2389,9 +2380,11 @@ public final class KeelStore {
                 suppressCancelOrderAlertToday = true
                 trading.cancelAlertRestsOn = currentTradeDate
             }
-            _ = try? await cancelOrder(id: orderId)
+            if let shownAccount { _ = try? await cancelOrder(id: orderId, in: shownAccount) }
         case .cancelAllOrders:
-            _ = try? await cancelAllOrders()
+            if let shownAccount { _ = try? await cancelAllOrders(in: shownAccount) }
+        case .changeAccount(let number):
+            await changeAccount(to: number)
         case .tradeGateDenied, .informational:
             break
         }
@@ -2404,6 +2397,7 @@ public final class KeelStore {
         guard gate.isAllowed else {
             throw KeelStoreOrderGateError.blocked(gate)
         }
+        guard request.accountId == shownAccount else { throw BrokerError.anotherAccount(request.accountId) }
         return try await broker.previewOrder(request)
     }
 
@@ -2414,41 +2408,41 @@ public final class KeelStore {
             throw KeelStoreOrderGateError.blocked(gate)
         }
         registerContract(request.contract)
-        let placed = try await broker.placeOrder(request)
-        upsertOpenOrder(placed)
+        let placed = try await sending(in: request.accountId) { try await broker.placeOrder(request) }
+        if placed.accountId == shownAccount { upsertOpenOrder(placed) }
         bumpVersion()
         return placed
     }
 
     /// Modifies a working order through `KeelBroker`, enforcing the active `TradeActionGate`.
-    public func modifyOrder(id: String, patch: BrokerOrderPatch) async throws -> Order {
+    public func modifyOrder(id: String, patch: BrokerOrderPatch, in account: AccountNumber) async throws -> Order {
         let gate = tradeGate
         guard gate.isAllowed else {
             throw KeelStoreOrderGateError.blocked(gate)
         }
-        let modified = try await broker.modifyOrder(id: id, patch: patch)
-        upsertOpenOrder(modified)
+        let modified = try await sending(in: account) { try await broker.modifyOrder(id: id, patch: patch, in: account) }
+        if modified.accountId == shownAccount { upsertOpenOrder(modified) }
         bumpVersion()
         return modified
     }
 
     /// Cancels a single working order through `KeelBroker`, enforcing the active `TradeActionGate`.
-    public func cancelOrder(id: String) async throws {
+    public func cancelOrder(id: String, in account: AccountNumber) async throws {
         let gate = tradeGate
         guard gate.isAllowed else {
             throw KeelStoreOrderGateError.blocked(gate)
         }
-        try await broker.cancelOrder(id: id)
+        try await sending(in: account) { try await broker.cancelOrder(id: id, in: account) }
         bumpVersion()
     }
 
     /// Cancels all working orders through `KeelBroker`, enforcing the active `TradeActionGate`.
-    public func cancelAllOrders() async throws {
+    public func cancelAllOrders(in account: AccountNumber) async throws {
         let gate = tradeGate
         guard gate.isAllowed else {
             throw KeelStoreOrderGateError.blocked(gate)
         }
-        try await broker.cancelAllOrders()
+        try await sending(in: account) { try await broker.cancelAllOrders(in: account) }
         bumpVersion()
     }
 
@@ -2458,7 +2452,7 @@ public final class KeelStore {
         guard gate.isAllowed else {
             throw KeelStoreOrderGateError.blocked(gate)
         }
-        try await broker.exerciseOption(request)
+        try await sending(in: request.accountId) { try await broker.exerciseOption(request) }
         bumpVersion()
     }
 
@@ -2538,6 +2532,7 @@ public final class KeelStore {
     // MARK: - Alert Rules & Live Evaluation (`AlertEvaluator` keeps running during Day Replay)
 
     public func addOrReplaceAlertRule(_ rule: AlertRule) async throws(StorageError) {
+        let account = shownAccount
         if let contract = rule.subject.contract {
             registerContract(contract)
             await askForQuote(of: contract, inAlert: true)
@@ -2545,6 +2540,8 @@ public final class KeelStore {
             registerContract(contract)
             await askForQuote(of: contract, inAlert: true)
         }
+        // An alert on a position of an account that Keel has left meanwhile.
+        if rule.belongsToAccount, account != shownAccount { return }
 
         let snapshot = makeCurrentAlertMarketSnapshot()
         let replaced = alertEngineState.rules.first { $0.id == rule.id }
@@ -2572,7 +2569,7 @@ public final class KeelStore {
     /// new one and nothing is on that would be gone after quitting.
     private func writeAlerts(orBringBack old: AlertRule?, id: String, at index: Int? = nil) async throws(StorageError) {
         do {
-            try await diskStore.saveAlerts(alertEngineState.rules)
+            try await saveAlertRules()
         } catch {
             let place = alertEngineState.rules.firstIndex { $0.id == id }
             if let place { alertEngineState.rules.remove(at: place) }
@@ -2693,29 +2690,216 @@ public final class KeelStore {
         bumpVersion()
     }
 
+    /// Somebody signs IB Gateway in to its other account.
+    public func signSimulatedGatewayInToOtherAccount() async {
+        await simulationControl?.signInToOtherAccount()
+        await flushBrokerEvents()
+    }
+
     // MARK: - Internal Broker Event Stream Processing
+
+    // MARK: - Another Account (`PLAN.md` A49; the order of the steps is in `KeelStore+Account.swift`)
+
+    /// THE PLACE that says what goes with the account: everything of the shown one leaves the store in this one step, and `next` is on
+    /// show, with nothing but its own stored alerts. What belongs to the market or to the person is not mentioned here and stays.
+    func leaveAccount(for next: AccountNumber, with alerts: [AlertRule]) {
+        // The replay is one of the account's day.
+        replayPlaybackTask?.cancel()
+        replayPlaybackTask = nil
+        _ = replayEngine.pause()
+        _ = replayEngine.returnToLive()
+
+        // Told by IB Gateway.
+        liveAccount = nil
+        liveAccountPnL = nil
+        livePositions = []
+        liveOpenOrders = []
+        liveCompletedOrders = []
+        liveExecutions = []
+        gatewayInfo = nil
+        lastOutageRecovery = nil
+
+        // Chosen or opened by the person. Settings, Keyboard Shortcuts, About and the chart windows stay.
+        selection = nil
+        departedSelection = nil
+        followedSelection = nil
+        multiSelectedPositionIds = []
+        contextMenuHandler = nil
+        heldConfirmationAlertWhileLocked = nil
+        overlays = WorkspaceOverlayState(auxiliaryWindow: overlays.auxiliaryWindow)
+        isWhatIfOpen = false
+        accountState = AccountWorkspaceState()
+        portfolioState = PortfolioWorkspaceState(
+            columnLayout: portfolioState.columnLayout, sort: portfolioState.sort, usesSentenceSubrows: portfolioState.usesSentenceSubrows
+        )
+        tradeChartState.hover = nil
+        tradeChartState.tagDrag = nil
+        peekState.leaveAccount()
+
+        // Orders that were not sent, the open review, and the notes about sent ones.
+        activeOrderDraft = nil
+        isActiveOrderDraftTouched = false
+        parkedOrderDraftsByKey = [:]
+        isOrderReviewOpen = false
+        suppressCancelOrderAlertToday = false
+        trading.leaveAccount()
+
+        // Alerts: those on a symbol go on, those of the account make room for those of the next one.
+        let common = alertEngineState.rules.filter { !$0.belongsToAccount }
+        let commonById = Dictionary(common.map { ($0.id, $0) }) { first, _ in first }
+        let own = alerts.filter(\.belongsToAccount)
+        let returning = AlertEngineState(rules: own).forgettingSides().rules
+        let ownById = Dictionary(returning.map { ($0.id, $0) }) { first, _ in first }
+        let inFileOrder = alerts.compactMap { commonById[$0.id] ?? ownById[$0.id] }
+        let listed = Set(inFileOrder.map(\.id))
+        alertEngineState.rules = inFileOrder + common.filter { !listed.contains($0.id) }
+        alertWatch.leaveAccount()
+
+        // The bell and its page. What macOS still shows of the account goes too.
+        let gone = notificationEntries.filter { $0.owner?.isVisible(in: next) != true }
+        notificationEntries.removeAll { $0.owner?.isVisible(in: next) != true }
+        let unread = notificationEntries.filter(\.item.isUnread)
+        notificationBadge = NotificationBadgeSummary(
+            unreadCount: unread.count,
+            needsActionCount: notificationEntries.filter(\.item.needsAction).count,
+            isUrgent: unread.contains(where: \.item.needsAction)
+        )
+        if !gone.isEmpty {
+            takeBackNotifications(ids: gone.map(\.id).flatMap(SystemNotificationIds.deliveredIdentifiers(forInAppId:)))
+        }
+        undoSnapshot = UndoSnapshot(undoEntries: [], redoEntries: [], notesByArea: [:])
+
+        cachedPositionRowsEntry = nil
+        cachedPeekPanelEntry = nil
+        cachedMarketStripEntry = nil
+        cachedToolbarStatusEntry = nil
+
+        shownAccount = next
+        tradeHistory.leaveAccount()
+        bumpVersion()
+    }
+
+    /// The account that connected first in this run: nothing of another one has been on show.
+    func beginAccount(_ first: AccountNumber, with alerts: [AlertRule]) {
+        if shownAccount != first { tradeHistory.leaveAccount() }
+        shownAccount = first
+        alertEngineState.rules = alerts
+    }
+
+    /// Reads what IB Gateway has of the shown account. A message that comes meanwhile is newer than the answers: then once more.
+    func readAccount() async {
+        guard let account = shownAccount else { return }
+        let state = await broker.connectionState()
+        let info = await broker.gatewayInfo()
+        guard account == shownAccount else { return }
+        connectionState = state
+        guard state.accountId == account else {
+            alertWatch.leaveAccount()
+            lastDisconnectedAt = clock.now
+            return
+        }
+        gatewayInfo = info
+        dataBudget = info.budget
+        for _ in 0..<8 {
+            let messages = accountMessageCount
+            let figures = await broker.accountFigures(of: account)
+            let positions = await broker.positions(of: account)
+            let open = await broker.openOrders(of: account)
+            let completed = await broker.completedOrders(of: account)
+            let executions = await broker.executions(of: account)
+            guard account == shownAccount else { return }
+            guard messages == accountMessageCount else { continue }
+            liveAccount = figures
+            livePositions = positions
+            liveOpenOrders = open
+            liveCompletedOrders = completed
+            liveExecutions = executions
+            break
+        }
+        for contract in livePositions.map(\.contract) + liveOpenOrders.map(\.contract) + liveCompletedOrders.map(\.order.contract) {
+            registerContract(contract)
+        }
+        alertWatch.hasLiveAccount = liveAccount != nil
+        positionsCame()
+    }
+
+    /// `false` when Keel has gone to another account meanwhile.
+    private func readOrders(of account: AccountNumber) async -> Bool {
+        let completed = await broker.completedOrders(of: account)
+        let open = await broker.openOrders(of: account)
+        guard account == shownAccount else { return false }
+        liveCompletedOrders = completed
+        liveOpenOrders = open
+        return true
+    }
+
+    /// What the broker is told in an account, and nowhere else. A person's change of the account waits for the answer.
+    private func sending<Answer: Sendable>(
+        in account: AccountNumber, _ message: () async throws -> Answer
+    ) async throws -> Answer {
+        guard account == shownAccount else { throw BrokerError.anotherAccount(account) }
+        accountDesk.ordersOnTheirWay += 1
+        defer {
+            accountDesk.ordersOnTheirWay -= 1
+            if accountDesk.ordersOnTheirWay == 0 { ordersAreAnswered() }
+        }
+        return try await message()
+    }
+
+    func openAccountAlert(_ alert: ConfirmationAlertOverlay) {
+        overlays.openMenuId = nil
+        overlays.contextMenu = nil
+        overlays.popover = nil
+        overlays.tooltip = nil
+        overlays.confirmationAlert = alert
+        bumpVersion()
+    }
+
+    /// What belongs to an account is written with the number of the account.
+    func saveAlertRules() async throws(StorageError) {
+        try await diskStore.saveAlerts(alertEngineState.rules, for: shownAccount)
+    }
+
+    func adoptSettings(_ loaded: KeelSettings) {
+        settings = loaded
+    }
+
 
     /// The day in New York has changed (`beginNewDayAtMidnight`).
     func readTodaysLists() async {
         let day = newYorkDay
         liveExecutions.removeAll { EasternWallTime(date: $0.timestamp).calendarDate < day }
         bumpVersion()
+        guard let account = shownAccount else { return }
         // A fill can arrive while the broker answers.
-        let executions = await broker.executions()
+        let executions = await broker.executions(of: account)
+        let completed = await broker.completedOrders(of: account)
+        guard account == shownAccount else { return }
         let known = Set(executions.map(\.fillId))
         liveExecutions = (liveExecutions.filter { !known.contains($0.fillId) } + executions).sorted { $0.timestamp > $1.timestamp }
-        liveCompletedOrders = await broker.completedOrders()
+        liveCompletedOrders = completed
         settlePreviewSelection()
         bumpVersion()
     }
 
     private func processBrokerEvent(_ event: BrokerEvent) async {
         replayEngine.updateLiveClock(date: clock.now)
+        if let owner = event.accountId {
+            // A late answer of an account that is not on show any more, or not yet: its lists are read when it is.
+            guard owner == shownAccount else { return }
+            accountMessageCount &+= 1
+        }
         forwardT27BrokerEvent(event)
 
         switch event {
         case .connectionChanged(let newState):
             let wasConnected = connectionState.isConnected
+            if let named = newState.accountId, named != shownAccount {
+                await settleAccount()
+                // A message of before the change: the next one says how it is.
+                guard named == shownAccount else { return }
+            }
+            if !newState.isConnected { ordersAreAnswered() }
             connectionState = newState
             _ = try? await lockSymbolList.setGatewayConnected(newState.isConnected)
             if wasConnected && !newState.isConnected {
@@ -2748,7 +2932,7 @@ public final class KeelStore {
                     body: "Back since \(restoredTime).",
                     isUnread: true
                 )
-                _ = try? await notificationStore.append(updatedItem, asOf: clock.now)
+                _ = try? await notificationStore.append(updatedItem, of: .everyone, asOf: clock.now)
                 activeOutageNotificationId = nil
             }
             await refreshNotificationsAndUndoState()
@@ -2764,11 +2948,12 @@ public final class KeelStore {
                 isUnread: false
             )
             if settings.channels(for: .systemNotice).inKeel {
-                _ = try? await notificationStore.append(notice, asOf: clock.now)
+                _ = try? await notificationStore.append(notice, of: .everyone, asOf: clock.now)
                 await refreshNotificationsAndUndoState()
             }
 
         case .gatewayInfoUpdated(let info):
+            if let named = info.accountId, named != shownAccount { return }
             let previous = gatewayInfo
             gatewayInfo = info
             dataBudget = info.budget
@@ -2779,7 +2964,6 @@ public final class KeelStore {
                     port: info.port,
                     clientId: info.clientId,
                     accountId: info.accountId,
-                    accountMode: info.accountMode,
                     serverVersion: info.serverVersion,
                     gatewayVersionLabel: info.gatewayVersionLabel,
                     isReadOnlyAPI: info.isReadOnlyAPI,
@@ -2813,7 +2997,7 @@ public final class KeelStore {
                 return
             }
 
-        case .accountPnLUpdated(let pnl):
+        case .accountPnLUpdated(_, let pnl):
             liveAccountPnL = pnl
             alertWatch.hasLiveDayPnL = pnl.dayPnL != nil
             let sounded = await runLiveAlertEvaluation(onlyAccount: true)
@@ -2822,7 +3006,7 @@ public final class KeelStore {
                 return
             }
 
-        case .positionsUpdated(let positions):
+        case .positionsUpdated(_, let positions):
             livePositions = positions
             positionsCame()
             for pos in positions {
@@ -2835,7 +3019,7 @@ public final class KeelStore {
                 return
             }
 
-        case .positionPnLUpdated(let positionId, let marketPrice, let dayPnL, let unrealizedPnL, let realizedPnL):
+        case .positionPnLUpdated(_, let positionId, let marketPrice, let dayPnL, let unrealizedPnL, let realizedPnL):
             var targetSymbol: String?
             if let idx = livePositions.firstIndex(where: { $0.id == positionId }) {
                 let old = livePositions[idx]
@@ -2867,18 +3051,17 @@ public final class KeelStore {
             upsertOpenOrder(order)
             await followSentOrder(update: order)
 
-        case .ordersSnapshot(let open, let completed):
+        case .ordersSnapshot(_, let open, let completed):
             for ord in open { registerContract(ord.contract) }
             for comp in completed { registerContract(comp.order.contract) }
             liveOpenOrders = open
             liveCompletedOrders = completed
             await followSentOrder()
 
-        case .orderRejected(let orderId, _, let reason):
+        case .orderRejected(let account, let orderId, _, let reason):
             await followSentOrder(rejection: (orderId, reason))
             // Like a cancelled order it stands in a row of its own from now on (N41).
-            liveCompletedOrders = await broker.completedOrders()
-            liveOpenOrders = await broker.openOrders()
+            guard await readOrders(of: account) else { return }
             let rejected = liveOpenOrders.first(where: { $0.id == orderId })
                 ?? liveCompletedOrders.first(where: { $0.order.id == orderId })?.order
             let matchedSym = rejected?.contract.symbol
@@ -2896,6 +3079,7 @@ public final class KeelStore {
             await deliverCategoryNotification(
                 preferenceKind: .reject,
                 soundCue: .reject,
+                owner: .account(account),
                 item: NotificationItem(
                     id: nextGeneratedNotificationId(prefix: "rej"),
                     timestamp: clock.now,
@@ -2923,6 +3107,7 @@ public final class KeelStore {
             await deliverCategoryNotification(
                 preferenceKind: .fill,
                 soundCue: .fill,
+                owner: .account(execution.accountId),
                 item: NotificationItem(
                     id: "fill-\(execution.execId)",
                     timestamp: execution.timestamp,
@@ -2946,15 +3131,14 @@ public final class KeelStore {
                 liveExecutions.insert(execution, at: 0)
             }
 
-        case .orderChangeRefused(let orderId, _, let reason):
+        case .orderChangeRefused(_, let orderId, _, let reason):
             await notifyChangeRefused(orderId: orderId, reason: reason)
 
-        case .sentOrderResolved(let orderId, let isChange, let hasArrived, let order):
+        case .sentOrderResolved(_, let orderId, let isChange, let hasArrived, let order):
             await resolveUnansweredOrder(id: orderId, isChange: isChange, hasArrived: hasArrived, order: order)
 
-        case .orderCancelled(let orderId, _, _):
-            liveCompletedOrders = await broker.completedOrders()
-            liveOpenOrders = await broker.openOrders()
+        case .orderCancelled(let account, let orderId, _, _):
+            guard await readOrders(of: account) else { return }
             await followSentOrder()
             await notifyEndOfOrder(id: orderId)
 
@@ -3053,6 +3237,7 @@ public final class KeelStore {
                 await deliverCategoryNotification(
                     preferenceKind: .systemNotice,
                     soundCue: .systemNotice,
+                    owner: .everyone,
                     item: NotificationItem(
                         id: "bul-\(bulletin.id)",
                         timestamp: bulletin.timestamp,
@@ -3241,9 +3426,10 @@ public final class KeelStore {
         )
         evaluatedAlertRuleCount &+= stepResult.evaluatedRuleCount
         let previousRules = alertEngineState.rules
+        let account = shownAccount
         alertEngineState = stepResult.state
         if stepResult.state.rules != previousRules {
-            try? await diskStore.saveAlerts(stepResult.state.rules)
+            try? await saveAlertRules()
         }
 
         guard !stepResult.deliveries.isEmpty else { return false }
@@ -3251,7 +3437,9 @@ public final class KeelStore {
 
         for delivery in stepResult.deliveries {
             if channels.inKeel {
-                _ = try? await notificationStore.append(delivery.inAppNotification, asOf: clock.now)
+                _ = try? await notificationStore.append(
+                    delivery.inAppNotification, of: owner(of: delivery, among: stepResult.state.rules, in: account), asOf: clock.now
+                )
             }
             if delivery.shouldPlaySound && channels.sound {
                 effectsDesk.play(.priceAlert)
@@ -3294,6 +3482,7 @@ public final class KeelStore {
         await deliverCategoryNotification(
             preferenceKind: .connection,
             soundCue: .connectionLost,
+            owner: .everyone,
             item: item
         )
     }
@@ -3301,12 +3490,15 @@ public final class KeelStore {
     func deliverCategoryNotification(
         preferenceKind: NotificationPreferenceKind,
         soundCue: KeelSoundCue,
+        owner: DataOwner,
         item: NotificationItem
     ) async {
         let channels = settings.channels(for: preferenceKind)
         if channels.inKeel {
-            _ = try? await notificationStore.append(item, asOf: clock.now)
+            _ = try? await notificationStore.append(item, of: owner, asOf: clock.now)
         }
+        // Of another account only its own list tells, for the time when it is on show again.
+        guard owner.isVisible(in: shownAccount) else { return }
         if channels.sound {
             effectsDesk.play(soundCue)
         }
@@ -3393,8 +3585,10 @@ public final class KeelStore {
     }
 
     internal func refreshNotificationsAndUndoState() async {
-        let entries = try? await notificationStore.allEntries(isLocked: isLocked)
-        let badge = try? await notificationStore.badgeSummary(isConnectionUp: connectionState.isConnected)
+        let account = shownAccount
+        let entries = try? await notificationStore.allEntries(for: account, isLocked: isLocked)
+        let badge = try? await notificationStore.badgeSummary(for: account, isConnectionUp: connectionState.isConnected)
+        guard account == shownAccount else { return }
         if let entries { notificationEntries = entries }
         if let badge {
             notificationBadge = badge
@@ -3730,7 +3924,7 @@ public final class KeelStore {
 
     internal func removeT16AlertRule(id: String) async {
         alertEngineState.rules.removeAll(where: { $0.id == id })
-        try? await diskStore.saveAlerts(alertEngineState.rules)
+        try? await saveAlertRules()
         bumpVersion()
     }
 
@@ -4099,7 +4293,7 @@ public final class KeelStore {
     // MARK: Notifications with Undo
 
     public func setNotificationRead(id: String, _ isRead: Bool) async {
-        _ = try? await notificationStore.markRead(id: id, isRead: isRead)
+        _ = try? await notificationStore.markRead(id: id, in: shownAccount, isRead: isRead)
         if isRead {
             takeBackNotifications(ids: SystemNotificationIds.deliveredIdentifiers(forInAppId: id))
         }
@@ -4109,7 +4303,7 @@ public final class KeelStore {
 
     public func markAllNotificationsRead() async {
         let unreadIds = notificationEntries.filter { $0.item.isUnread }.map(\.id)
-        _ = try? await notificationStore.markAllRead()
+        _ = try? await notificationStore.markAllRead(in: shownAccount)
         if !unreadIds.isEmpty {
             var deliveredIds = unreadIds.flatMap(SystemNotificationIds.deliveredIdentifiers(forInAppId:))
             deliveredIds.append("alert-coalesced-burst")
@@ -4121,7 +4315,7 @@ public final class KeelStore {
 
     /// Takes a notification off `Needs Action`, or puts it back.
     public func setNotificationHandled(id: String, _ isHandled: Bool) async {
-        _ = try? await notificationStore.setHandled(id: id, isHandled: isHandled)
+        _ = try? await notificationStore.setHandled(id: id, in: shownAccount, isHandled: isHandled)
         if isHandled {
             takeBackNotifications(ids: SystemNotificationIds.deliveredIdentifiers(forInAppId: id))
         }
@@ -4131,7 +4325,7 @@ public final class KeelStore {
 
     /// Deletes the entry only: the fill, the order, or the alert it tells of is not touched.
     public func deleteNotification(id: String) async {
-        _ = try? await notificationStore.dismiss(id: id)
+        _ = try? await notificationStore.dismiss(id: id, in: shownAccount)
         takeBackNotifications(ids: SystemNotificationIds.deliveredIdentifiers(forInAppId: id))
         await refreshNotificationsAndUndoState()
         bumpVersion()
@@ -4185,6 +4379,9 @@ public final class KeelStore {
         guard !connectionState.isConnected else { return }
         if isAwaitingConnectionAfterReset {
             await connectAfterReset()
+        } else if let account = accountDesk.unreachable {
+            // The Gateway of the account on show, not any that answers.
+            await changeAccount(to: account)
         } else if simulationControl != nil {
             await setSimulatedConnection(up: true)
         } else {
@@ -4208,7 +4405,9 @@ public final class KeelStore {
         case .showMiniChart(let value): updated = try await settingsStore.setShowMarketStripMiniChart(value)
         case .tradingHours(let value): updated = try await settingsStore.setDefaultTradingHours(value)
         case .quantityMode(let value): updated = try await settingsStore.setDefaultQuantityMode(value)
-        case .riskPerTrade(let value): updated = try await settingsStore.setDefaultRiskPerTradeUSD(value)
+        case .riskPerTrade(let value):
+            guard let shownAccount else { return }
+            updated = try await settingsStore.setRiskPerTrade(value, in: shownAccount)
         case .timeInForce(let value): updated = try await settingsStore.setDefaultTimeInForce(value)
         case .orderWording(let value): updated = try await settingsStore.setOrderWording(value)
         case .attachBracket(let value): updated = try await settingsStore.setAttachBracketByDefault(value)

@@ -3,6 +3,7 @@ import Testing
 import KeelDomain
 import KeelIB
 @testable import KeelMock
+import KeelTestSupport
 import KeelWire
 
 /// Previews, orders, fills and what a restart leaves of them, each through the client's real codec.

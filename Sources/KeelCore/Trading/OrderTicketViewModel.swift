@@ -97,7 +97,7 @@ public struct OrderTicketViewModel: Sendable, Hashable {
             rule: environment.priceIncrementRule,
             defaultHours: settings.defaultTradingHours,
             defaultTif: settings.defaultTimeInForce,
-            defaultRiskDollars: settings.defaultRiskPerTradeUSD
+            defaultRiskDollars: settings.riskPerTrade(in: environment.account.accountId)
         )
         guard !environment.isOption else { return draft }
         draft.sizeMode = settings.defaultQuantityMode

@@ -30,7 +30,7 @@ struct PeekOtherMarketTests {
         // The record of fills belongs to one account: that market's.
         let store = try KeelStore(
             broker: broker, clock: clock, diskStore: disk, effects: .silent(),
-            accountId: OtherMarketBroker.accountId, firstStart: .empty, refreshInterval: .zero
+            firstStart: .empty, refreshInterval: .zero
         )
         try await store.start()
         store.openPeek()

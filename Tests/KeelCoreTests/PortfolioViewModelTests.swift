@@ -4,6 +4,7 @@ import Testing
 @testable import KeelStorage
 @testable import KeelSimulate
 @testable import KeelCore
+import KeelTestSupport
 
 @Suite("KeelCore T16 — Account Header, Margin Outlook, What-If Stress, and Portfolio 4-Tab View Models")
 struct PortfolioViewModelTests {

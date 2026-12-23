@@ -385,7 +385,10 @@ public struct KeelSettings: Sendable, Hashable, Codable {
     // Pane 2: Trading
     public var defaultTradingHours: TradingHoursChoice
     public var defaultQuantityMode: OrderSizeMode
-    public var defaultRiskPerTradeUSD: Double
+    /// What the person risks on one trade, in US dollars, for each account (`FEATURE-SPEC.md` 9.8). Read it with `riskPerTrade(in:)`.
+    public var riskPerTradeByAccount: [AccountNumber: Double]
+    /// The one amount of before `A49`: it goes to the first account that connects.
+    public var defaultRiskPerTradeUSD: Double?
     public var defaultTimeInForce: TimeInForce
     public var orderWording: OrderWordingChoice
     public var attachBracketByDefault: Bool
@@ -436,7 +439,8 @@ public struct KeelSettings: Sendable, Hashable, Codable {
         marketStripSymbols: [String] = KeelSettings.defaultMarketStripSymbols,
         defaultTradingHours: TradingHoursChoice = .regular,
         defaultQuantityMode: OrderSizeMode = .shares,
-        defaultRiskPerTradeUSD: Double = 500.0,
+        riskPerTradeByAccount: [AccountNumber: Double] = [:],
+        defaultRiskPerTradeUSD: Double? = nil,
         defaultTimeInForce: TimeInForce = .day,
         orderWording: OrderWordingChoice = .long,
         attachBracketByDefault: Bool = false,
@@ -481,9 +485,8 @@ public struct KeelSettings: Sendable, Hashable, Codable {
             ? defaultTradingHours
             : .regular
         self.defaultQuantityMode = defaultQuantityMode
-        self.defaultRiskPerTradeUSD = (defaultRiskPerTradeUSD.isFinite && defaultRiskPerTradeUSD > 0)
-            ? defaultRiskPerTradeUSD
-            : 500.0
+        self.riskPerTradeByAccount = riskPerTradeByAccount.filter { $0.value.isFinite && $0.value > 0 }
+        self.defaultRiskPerTradeUSD = defaultRiskPerTradeUSD.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         self.defaultTimeInForce = (defaultTimeInForce == .gtc) ? .gtc : .day
         self.orderWording = orderWording
         self.attachBracketByDefault = attachBracketByDefault
@@ -541,7 +544,8 @@ public struct KeelSettings: Sendable, Hashable, Codable {
             marketStripSymbols: try container.decodeIfPresent([String].self, forKey: .marketStripSymbols) ?? Self.defaultMarketStripSymbols,
             defaultTradingHours: try container.decodeIfPresent(TradingHoursChoice.self, forKey: .defaultTradingHours) ?? .regular,
             defaultQuantityMode: try container.decodeIfPresent(OrderSizeMode.self, forKey: .defaultQuantityMode) ?? .shares,
-            defaultRiskPerTradeUSD: try container.decodeIfPresent(Double.self, forKey: .defaultRiskPerTradeUSD) ?? 500.0,
+            riskPerTradeByAccount: try container.decodeIfPresent([AccountNumber: Double].self, forKey: .riskPerTradeByAccount) ?? [:],
+            defaultRiskPerTradeUSD: try container.decodeIfPresent(Double.self, forKey: .defaultRiskPerTradeUSD),
             defaultTimeInForce: try container.decodeIfPresent(TimeInForce.self, forKey: .defaultTimeInForce) ?? .day,
             orderWording: try container.decodeIfPresent(OrderWordingChoice.self, forKey: .orderWording) ?? .long,
             attachBracketByDefault: try container.decodeIfPresent(Bool.self, forKey: .attachBracketByDefault) ?? false,
@@ -592,6 +596,11 @@ public struct KeelSettings: Sendable, Hashable, Codable {
         case .trade: return .trade
         case .lastPage: return lastVisitedPage
         }
+    }
+
+    /// 500 until the person changes it in that account.
+    public func riskPerTrade(in account: AccountNumber?) -> Double {
+        account.flatMap { riskPerTradeByAccount[$0] } ?? defaultRiskPerTradeUSD ?? 500
     }
 
     public func channels(for kind: NotificationPreferenceKind) -> NotificationChannelFlags {
@@ -869,15 +878,27 @@ public actor SettingsStore {
     }
 
     @discardableResult
-    public func setDefaultRiskPerTradeUSD(_ amount: Double) async throws(StorageError) -> KeelSettings {
+    public func setRiskPerTrade(_ amount: Double, in account: AccountNumber) async throws(StorageError) -> KeelSettings {
         guard amount.isFinite, amount > 0 else {
             throw .validationFailed("Risk per trade (USD) must be greater than zero.")
         }
+        try await claimRiskPerTrade(for: account)
+        var amounts = try await current().riskPerTradeByAccount
+        amounts[account] = amount
         return try await mutateField(
-            keyPath: \.defaultRiskPerTradeUSD,
-            newValue: amount,
+            keyPath: \.riskPerTradeByAccount,
+            newValue: amounts,
             noteText: "Risk per trade (USD): \(KeelFormat.decimal(amount, decimals: 2))."
         )
+    }
+
+    /// The amount of before `A49` had no number: it goes to the first account that connects.
+    public func claimRiskPerTrade(for account: AccountNumber) async throws(StorageError) {
+        try await ensureLoaded()
+        guard let amount = settings.defaultRiskPerTradeUSD else { return }
+        if settings.riskPerTradeByAccount[account] == nil { settings.riskPerTradeByAccount[account] = amount }
+        settings.defaultRiskPerTradeUSD = nil
+        try await persist()
     }
 
     @discardableResult

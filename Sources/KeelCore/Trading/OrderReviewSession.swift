@@ -128,8 +128,8 @@ public final class OrderReviewSession {
         finish(.cancelled)
     }
 
-    /// Cancels in-flight preview and arming tasks unconditionally when `KeelStore` shuts down.
-    func abortForShutdown() {
+    /// Keel ends, or goes to another account: nothing is shown and counted any more. An order that is on its way stays on its way.
+    func abandon() {
         stopTasks()
         onChange = nil
     }

@@ -1,5 +1,6 @@
 import AppKit
 import KeelCore
+import KeelDomain
 
 // MARK: - Native NSMenu Builder (`MenuSection`, `MenuEntry`, `ContextMenuItemSpec`)
 
@@ -80,6 +81,7 @@ public enum KeelMenuBuilder {
     public static func buildMainMenu(
         sections: [MenuSection],
         undoTarget: AnyObject? = nil,
+        onAccount: (@MainActor (AccountNumber) -> Void)? = nil,
         onCommand: @escaping @MainActor (CommandId) -> Void
     ) -> NSMenu {
         let mainMenu = NSMenu()
@@ -93,6 +95,7 @@ public enum KeelMenuBuilder {
                 includeShortcuts: true,
                 isInMenuBar: true,
                 undoTarget: undoTarget,
+                onAccount: onAccount,
                 onCommand: onCommand
             )
             mainMenu.addItem(topItem)
@@ -108,6 +111,7 @@ public enum KeelMenuBuilder {
         includeShortcuts: Bool = true,
         isInMenuBar: Bool = false,
         undoTarget: AnyObject? = nil,
+        onAccount: (@MainActor (AccountNumber) -> Void)? = nil,
         onCommand: @escaping @MainActor (CommandId) -> Void
     ) -> NSMenu {
         let menu = NSMenu(title: title)
@@ -140,6 +144,7 @@ public enum KeelMenuBuilder {
                         includeShortcuts: includeShortcuts,
                         isInMenuBar: isInMenuBar,
                         undoTarget: undoTarget,
+                        onAccount: onAccount,
                         onCommand: onCommand
                     )
                     menu.addItem(item)
@@ -154,7 +159,7 @@ public enum KeelMenuBuilder {
                         item.representedObject = MenuActionTrampoline.CommandPayload(
                             commandId: cmd.id,
                             isEnabled: cmd.isEnabled,
-                            handler: onCommand
+                            handler: cmd.account.map { number in { @MainActor _ in onAccount?(number) } } ?? onCommand
                         )
                     }
                     // macOS 27 hides menu item icons (`LIQUID-GLASS-RULES.md` §8); AppKit gives items with its own selectors one
@@ -350,15 +355,20 @@ public final class KeelMenuView: NSView, KeelThemeable {
         includeShortcuts: Bool = true,
         highlightedRowIndex: Int? = nil,
         theme: KeelTheme = .default,
+        onSelectAccount: ((AccountNumber) -> Void)? = nil,
         onSelectCommand: ((CommandId) -> Void)? = nil
     ) {
         let mapped = Self.mapMenuEntries(entries, includeShortcuts: includeShortcuts)
         self.init(rows: mapped, highlightedRowIndex: highlightedRowIndex, theme: theme) { rawId in
             if let cmdId = CommandId(rawValue: rawId) {
                 onSelectCommand?(cmdId)
+            } else if rawId.hasPrefix(Self.accountPrefix), let number = try? AccountNumber(String(rawId.dropFirst(Self.accountPrefix.count))) {
+                onSelectAccount?(number)
             }
         }
     }
+
+    private static let accountPrefix = "account:"
 
     private static func mapMenuEntries(_ entries: [MenuEntry], includeShortcuts: Bool) -> [Row] {
         entries.map { entry in
@@ -370,7 +380,7 @@ public final class KeelMenuView: NSView, KeelThemeable {
             case .item(let cmd):
                 let childRows = cmd.submenu.map { mapMenuEntries($0, includeShortcuts: includeShortcuts) }
                 return .item(Item(
-                    id: cmd.id.rawValue,
+                    id: cmd.account.map { accountPrefix + $0.text } ?? cmd.id.rawValue,
                     title: cmd.title,
                     shortcutText: includeShortcuts ? cmd.shortcut?.displayString : nil,
                     isChecked: cmd.isChecked,

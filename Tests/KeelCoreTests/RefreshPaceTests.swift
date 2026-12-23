@@ -4,6 +4,7 @@ import Testing
 @testable import KeelStorage
 @testable import KeelSimulate
 @testable import KeelCore
+import KeelTestSupport
 
 /// A15: numbers are collected, everything else is told at once, and what cannot be seen is left alone.
 @Suite("KeelCore A15 — The Pace of the Store, Its Observers, Alerts Between Two Refreshes, One Number per Position")
@@ -144,9 +145,9 @@ struct RefreshPaceTests {
                 greeks: OptionGreeks(impliedVolatility: 0.5, delta: -0.4, gamma: 0.01, theta: -0.1, vega: 0.2, optionPrice: 9, underlyingPrice: 350)
             ),
             .accountUpdated(account),
-            .accountPnLUpdated(LiveAccountPnLUpdate(dayPnL: 1, unrealizedPnL: 2, realizedPnL: 3)),
-            .positionsUpdated(f.store.livePositions),
-            .positionPnLUpdated(positionId: position.id, marketPrice: 200, dayPnL: 5, unrealizedPnL: 6, realizedPnL: 0),
+            .accountPnLUpdated(accountId: .sample, pnl: LiveAccountPnLUpdate(dayPnL: 1, unrealizedPnL: 2, realizedPnL: 3)),
+            .positionsUpdated(accountId: .sample, positions: f.store.livePositions),
+            .positionPnLUpdated(accountId: .sample, positionId: position.id, marketPrice: 200, dayPnL: 5, unrealizedPnL: 6, realizedPnL: 0),
             .dataBudgetUpdated(budget)
         ])
         #expect(witness.calls == 0)

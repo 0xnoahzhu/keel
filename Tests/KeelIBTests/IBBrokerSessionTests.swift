@@ -3,6 +3,7 @@ import Testing
 import KeelDomain
 import KeelIB
 @testable import KeelMock
+import KeelTestSupport
 import KeelWire
 
 /// The connection and the account of `IBBroker`: figures, outages, the nightly restart.
@@ -13,7 +14,7 @@ struct IBBrokerSessionTests {
     @Test("The figures of the account, from three sources: values by the segment and currency, the summary, the running profit")
     func figures() async throws {
         let rig = try await BrokerRig.connected()
-        try await rig.until("the profit is there") { await rig.broker.accountFigures().dayPnL != 0 }
+        try await rig.until("the profit is there") { await (rig.broker.accountFigures(of: .sample)?.dayPnL ?? 0) != 0 }
         let figures = await rig.broker.accountFigures()
         #expect(figures.netLiquidation == 248_840.30 && figures.excessLiquidity == 122_059.00 && figures.buyingPower == 382_250)
         #expect(figures.initialMargin == 153_278 && figures.maintenanceMargin == 126_782 && figures.cash == -237_295.70, "\(figures.cash)")
@@ -39,7 +40,7 @@ struct IBBrokerSessionTests {
         let start = await rig.log.count
         await rig.gateway.trade("AAPL", price: 224.50)
         let update: (Double?, Double?) = try await rig.log.first(from: start) {
-            if case .positionPnLUpdated(let id, let price, _, let open, _) = $0, id == Self.apple.id, price == 224.50 { (price, open) } else { nil }
+            if case .positionPnLUpdated(_, let id, let price, _, let open, _) = $0, id == Self.apple.id, price == 224.50 { (price, open) } else { nil }
         }
         #expect(abs((update.1 ?? 0) - 3_000) < 0.5, "300 shares, ten dollars above the cost.")
         await rig.end()
@@ -190,7 +191,7 @@ struct IBBrokerSessionTests {
         await rig.gateway.failConnections(with: .connectionRefused("gateway.test"))
         await #expect(throws: BrokerError.self) { try await rig.broker.connect() }
         #expect(await rig.broker.connectionState() == .disconnected)
-        #expect(await rig.broker.accountFigures().netLiquidation == 0)
+        #expect(await rig.broker.accountFigures(of: .sample) == nil)
         await rig.gateway.failConnections(with: nil)
         try await rig.broker.connect()
         #expect(await rig.broker.positions().count == 8)

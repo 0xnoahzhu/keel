@@ -43,10 +43,10 @@ public enum IBOrderMapper {
     }
 
     /// The order itself. `now` fills in the date of a time of day.
-    public static func wireOrder(for request: BrokerOrderRequest, account: String, now: Date) throws -> IBWireOrder {
+    public static func wireOrder(for request: BrokerOrderRequest, account: AccountNumber, now: Date) throws -> IBWireOrder {
         let type = OrderMenuEntryId.canonicalAPIOrderType(request.orderType)
         var order = IBWireOrder(action: request.side.rawValue, totalQuantity: Decimal(request.quantity), orderType: type)
-        order.account = account
+        order.account = account.text
         order.transmit = true
         order.orderRef = request.orderRef
 
@@ -120,13 +120,13 @@ public enum IBOrderMapper {
 
     /// The stop and the target that wait at IB until the entry fills, in this order. They keep the hours of the entry; when one
     /// fills in part, the other shrinks with it (OCA type 3).
-    public static func wireChildren(of request: BrokerOrderRequest, account: String, parentId: Int32) -> [IBWireOrder] {
+    public static func wireChildren(of request: BrokerOrderRequest, account: AccountNumber, parentId: Int32) -> [IBWireOrder] {
         guard request.comboLegs.isEmpty, let bracket = request.bracket else { return [] }
         func child(_ type: String) -> IBWireOrder {
             var order = IBWireOrder(
                 action: request.side.opposite.rawValue, totalQuantity: Decimal(request.quantity), orderType: type
             )
-            order.account = account
+            order.account = account.text
             order.parentId = parentId
             order.tif = bracket.tif.rawValue
             order.ocaType = 3
@@ -198,7 +198,7 @@ public enum IBOrderMapper {
     struct Context {
         var id: String
         /// The account when the order does not name one.
-        var accountId: String
+        var accountId: AccountNumber
         var orderId: Int32?
         var clientId: Int32?
         var status: IBOrderStatus
@@ -233,7 +233,7 @@ public enum IBOrderMapper {
             clientId: Int(context.clientId ?? wire.clientId ?? 0),
             parentId: wire.parentId.map(Int.init),
             parentPermId: wire.parentPermId.map(Int.init),
-            accountId: IBContractMapper.text(wire.account) ?? context.accountId,
+            accountId: try IBContractMapper.text(wire.account).map { try AccountNumber($0) } ?? context.accountId,
             contract: contract,
             comboLegs: legs(of: wireContract, side: side, book: book),
             side: side,

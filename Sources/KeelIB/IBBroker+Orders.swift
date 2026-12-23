@@ -6,12 +6,22 @@ import KeelWire
 extension IBBroker {
     // MARK: - Reading
 
-    public func openOrders() async -> [Order] { registry.open }
+    public func openOrders(of number: AccountNumber) async -> [Order] { number == account?.accountId ? registry.open : [] }
 
-    public func completedOrders() async -> [CompletedOrder] { registry.finished }
+    public func completedOrders(of number: AccountNumber) async -> [CompletedOrder] {
+        number == account?.accountId ? registry.finished : []
+    }
 
-    public func executions() async -> [OrderExecution] {
+    /// The lists of orders as the app is told them. Nothing before the account is known.
+    var orderLists: [BrokerEvent] {
+        account.map { [.ordersSnapshot(accountId: $0.accountId, open: registry.open, completed: registry.finished)] } ?? []
+    }
+
+    public func executions(of number: AccountNumber) async -> [OrderExecution] {
+        guard number == account?.accountId else { return [] }
         if connection.isConnected, !hasReadFills { await readFills() }
+        // Another account may be on show by now.
+        guard number == account?.accountId else { return [] }
         let today = EasternWallTime(date: clock.now).calendarDate
         return fillOrder.compactMap { fills[$0]?.execution }
             .filter { EasternWallTime(date: $0.timestamp).calendarDate == today }
@@ -65,7 +75,7 @@ extension IBBroker {
     func fillCame(_ event: IBExecutionDetailsEvent) {
         let wire = event.execution
         // IB reports the fill of a combination once as a whole and once for every leg: the legs are the fills.
-        guard event.contract.secType.uppercased() != "BAG", wire.acctNumber == account?.accountId,
+        guard event.contract.secType.uppercased() != "BAG", let accountId = account?.accountId, wire.acctNumber == accountId.text,
               let contract = try? book.resolve(event.contract), let moment = IBTimeText.moment(wire.time),
               let quantity = IBOrderMapper.quantity(wire.shares) else { return }
         registry.learn(permId: wire.permId, clientId: wire.clientId, orderId: wire.orderId)
@@ -75,7 +85,7 @@ extension IBBroker {
         let schedule = contract.sessionSchedule()
         let isSame = old?.correction == correction
         guard let execution = try? OrderExecution(
-            execId: wire.execId, orderId: Int(wire.orderId), clientId: Int(wire.clientId), accountId: wire.acctNumber, contract: contract,
+            execId: wire.execId, orderId: Int(wire.orderId), clientId: Int(wire.clientId), accountId: accountId, contract: contract,
             side: wire.side.uppercased().hasPrefix("B") ? .buy : .sell, quantity: quantity, price: wire.price, venue: wire.exchange,
             timestamp: moment, session: schedule.session(at: moment).rawValue,
             tradeDayOffset: schedule.tradeDate(at: moment).calendarDays(from: schedule.tradeDate(at: clock.now)),
@@ -203,17 +213,20 @@ extension IBBroker {
         }
         guard !news.isEmpty else { return }
         var events: [BrokerEvent] = news.map { .orderUpdated($0.order) }
-        events.append(.ordersSnapshot(open: registry.open, completed: registry.finished))
+        events += orderLists
         for finished in news {
             registry.markEndPublished(finished.id)
             switch finished.outcome {
             case .filled: break
             case .cancelled, .expired:
                 events.append(.orderCancelled(
-                    orderId: finished.id, reason: finished.statusText, timestamp: finished.completedAt ?? clock.now
+                    accountId: finished.order.accountId, orderId: finished.id, reason: finished.statusText, timestamp: finished.completedAt ?? clock.now
                 ))
             case .rejected:
-                events.append(.orderRejected(orderId: finished.id, code: nil, reason: finished.order.rejectReason ?? finished.statusText))
+                events.append(.orderRejected(
+                    accountId: finished.order.accountId, orderId: finished.id, code: nil,
+                    reason: finished.order.rejectReason ?? finished.statusText
+                ))
             }
         }
         hub.publish(events)
@@ -330,19 +343,18 @@ extension IBBroker {
         let answers = Array(lostAnswers.prefix(count))
         lostAnswers.removeFirst(count)
         for lost in answers {
-            guard let id = lost.ids.first, let entry = registry[id] else { continue }
+            guard let id = lost.ids.first, let entry = registry[id], let accountId = account?.accountId else { continue }
             if let change = lost.change {
                 registry.forgetChange(id)
                 hub.publish(.sentOrderResolved(
-                    orderId: id, isChange: true, hasArrived: !IBOrderMapper.isUnchanged(entry.wire, by: change), order: entry.order
+                    accountId: accountId, orderId: id, isChange: true, hasArrived: !IBOrderMapper.isUnchanged(entry.wire, by: change), order: entry.order
                 ))
                 continue
             }
             let order = entry.isKnownToIB ? entry.order : registry.namelessTwin(of: entry, since: lost.sentAt)
             for id in lost.ids where registry[id]?.isKnownToIB == false { registry.forget(id) }
-            hub.publish([
-                .ordersSnapshot(open: registry.open, completed: registry.finished),
-                .sentOrderResolved(orderId: id, isChange: false, hasArrived: order != nil, order: order)
+            hub.publish(orderLists + [
+                .sentOrderResolved(accountId: accountId, orderId: id, isChange: false, hasArrived: order != nil, order: order)
             ])
         }
         publishEnds()
@@ -399,7 +411,9 @@ extension IBBroker {
             if entry.change != nil {
                 // The change is refused, although IB had shown it already. The order works on as it was.
                 registry.forgetChange(entry.id)
-                hub.publish(.orderChangeRefused(orderId: entry.id, code: error.code, reason: reason))
+                if let accountId = account?.accountId {
+                    hub.publish(.orderChangeRefused(accountId: accountId, orderId: entry.id, code: error.code, reason: reason))
+                }
                 later(.openOrders)
             } else if entry.wasChanged || error.category == .orderModifyRejected {
                 // About the order or about a change of it: only the lists tell.
@@ -437,9 +451,8 @@ extension IBBroker {
     private func endRejected(_ id: String, code: Int?, reason: String) {
         guard case .finished(let finished) = registry.reject(id, reason: reason, at: clock.now, book: book) else { return }
         registry.markEndPublished(id)
-        hub.publish([
-            .orderUpdated(finished.order), .ordersSnapshot(open: registry.open, completed: registry.finished),
-            .orderRejected(orderId: id, code: code, reason: reason)
+        hub.publish([.orderUpdated(finished.order)] + orderLists + [
+            .orderRejected(accountId: finished.order.accountId, orderId: id, code: code, reason: reason)
         ])
     }
 
@@ -455,8 +468,10 @@ extension IBBroker {
 
     // MARK: - Placing, previewing, changing and cancelling
 
-    private func requireTrading() throws {
+    /// An order goes out for the account it was made for, or not at all.
+    private func requireTrading(in number: AccountNumber) throws {
         try requireConnected()
+        guard number == account?.accountId else { throw BrokerError.anotherAccount(number) }
         guard !isReadOnly else { throw BrokerError.readOnlyAPI() }
     }
 
@@ -505,7 +520,7 @@ extension IBBroker {
             ))
         }
         return BrokerOrderRequest(
-            accountId: account?.accountId ?? request.accountId, clientId: session.map { Int($0.clientId) } ?? request.clientId,
+            accountId: request.accountId, clientId: session.map { Int($0.clientId) } ?? request.clientId,
             contract: try await resolved(request.contract), comboLegs: legs, nonGuaranteedCombo: request.nonGuaranteedCombo,
             side: request.side, orderType: type, quantity: request.quantity, limitPrice: request.limitPrice, auxPrice: request.auxPrice,
             trailingPercent: request.trailingPercent, trailStopPrice: request.trailStopPrice, limitPriceOffset: request.limitPriceOffset,
@@ -521,8 +536,9 @@ extension IBBroker {
     /// Asks IB what an order would do to the margin, without placing it. A combination that IB does not preview is refused with `360`:
     /// the review then shows Keel's own estimate and says so. The Early sessions together with the day are refused with `10378`.
     public func previewOrder(_ request: BrokerOrderRequest) async throws -> OrderWhatIfPreview {
-        try requireTrading()
+        try requireTrading(in: request.accountId)
         let request = try await prepared(request)
+        try requireTrading(in: request.accountId)
         do {
             let result = try await client.previewOrder(
                 contract: try IBOrderMapper.wireContract(for: request),
@@ -557,8 +573,9 @@ extension IBBroker {
 
     /// Sends an order, with its stop and target when it has them, and returns it as IB took it.
     public func placeOrder(_ request: BrokerOrderRequest) async throws -> Order {
-        try requireTrading()
+        try requireTrading(in: request.accountId)
         let request = try await prepared(request)
+        try requireTrading(in: request.accountId)
         guard let clientId = session?.clientId else { throw BrokerError.notConnected }
         do {
             var contract = try IBOrderMapper.wireContract(for: request)
@@ -576,6 +593,8 @@ extension IBBroker {
             if contract.conId == nil, contract.comboLegs.isEmpty { contract.conId = book.conId(of: request.contract).map(Int32.init) }
 
             let cancelled = try await cancelSuperseded(request.cancelsWorkingOrderIds)
+            // The account may have changed while IB answered.
+            guard account?.accountId == request.accountId else { throw BrokerError.anotherAccount(request.accountId) }
             // The registry knows them before the first byte leaves, so no answer can come too early.
             _ = try registry.register(orderId: ids[0], clientId: clientId, contract: contract, wire: parent, book: book)
             for (place, child) in children.enumerated() {
@@ -615,7 +634,7 @@ extension IBBroker {
             }
             let placed = ids.compactMap { registry["order-\($0)"]?.order }
             hub.publish(placed.filter { $0.status.isWorking }.map { .orderUpdated($0) }
-                + [.ordersSnapshot(open: registry.open, completed: registry.finished)])
+                + orderLists)
             guard let order = placed.first else { throw BrokerError.orderNotFound(id: "order-\(ids[0])") }
             return order
         } catch {
@@ -658,7 +677,7 @@ extension IBBroker {
         guard registry[id]?.finished == nil else { return }
         cancelRefusals[id] = nil
         await reach(.cancellation(id), within: configuration.cancelAnswerSeconds) {
-            do { try await self.cancelOrder(id: id) } catch { await self.cancellationFailed(id, error) }
+            do { try await self.cancelOwnOrder(id) } catch { await self.cancellationFailed(id, error) }
         }
     }
 
@@ -671,7 +690,6 @@ extension IBBroker {
 
     /// One of Keel's own working orders, by its name.
     private func ownWorkingOrder(_ id: String) throws -> (entry: IBOrderRegistry.Entry, order: Order, orderId: Int32) {
-        try requireTrading()
         guard let clientId = session?.clientId, let entry = registry.entry(named: id, clientId: clientId), entry.finished == nil,
               entry.status.isWorking, let order = entry.order else { throw BrokerError.orderNotFound(id: id) }
         guard entry.clientId == clientId, let orderId = entry.orderId, orderId != 0 else {
@@ -680,7 +698,8 @@ extension IBBroker {
         return (entry, order, orderId)
     }
 
-    public func modifyOrder(id: String, patch: BrokerOrderPatch) async throws -> Order {
+    public func modifyOrder(id: String, patch: BrokerOrderPatch, in number: AccountNumber) async throws -> Order {
+        try requireTrading(in: number)
         let (entry, order, orderId) = try ownWorkingOrder(id)
         guard order.status != .pendingCancel else {
             throw BrokerError.orderNotModifiable(id: order.id, reason: "Cancel requested. May still fill until IBKR confirms.")
@@ -726,7 +745,12 @@ extension IBBroker {
         return updated
     }
 
-    public func cancelOrder(id: String) async throws {
+    public func cancelOrder(id: String, in number: AccountNumber) async throws {
+        try requireTrading(in: number)
+        try await cancelOwnOrder(id)
+    }
+
+    private func cancelOwnOrder(_ id: String) async throws {
         let (entry, order, orderId) = try ownWorkingOrder(id)
         guard !OrderWaitingReason.hasChildHold(order.whyHeld) else {
             throw BrokerError.orderNotModifiable(id: order.id, reason: Self.heldReason)
@@ -740,9 +764,18 @@ extension IBBroker {
         if registry[entry.id]?.finished == nil { publish(registry.markCancelRequested(entry.id, book: book)) }
     }
 
-    /// Cancels every order of the account, those of other programs included: IB has one request for that.
-    public func cancelAllOrders() async throws {
-        try requireTrading()
+    /// Cancels every order of the account, those of other programs included: IB has one request for that. It takes the orders of all
+    /// accounts of the sign-in, so with several of them Keel cancels its own orders of this one, one by one.
+    public func cancelAllOrders(in number: AccountNumber) async throws {
+        try requireTrading(in: number)
+        guard session?.managedAccounts.count ?? 1 < 2 else {
+            for order in registry.open where registry[order.id]?.clientId == session?.clientId
+                && !OrderWaitingReason.hasChildHold(order.whyHeld) {
+                try requireTrading(in: number)
+                try await cancelOwnOrder(order.id)
+            }
+            return
+        }
         do {
             try await client.send(.reqGlobalCancel(IBGlobalCancelRequest()))
         } catch {
@@ -754,7 +787,7 @@ extension IBBroker {
     }
 
     public func exerciseOption(_ request: OptionExerciseRequest) async throws {
-        try requireTrading()
+        try requireTrading(in: request.accountId)
         guard request.contract.kind == .option else {
             throw BrokerError.exerciseNotAllowed(reason: "Only an option contract can be exercised.")
         }
@@ -778,7 +811,7 @@ extension IBBroker {
             let orderId = try await client.allocateOrderId()
             let wire = IBExerciseOptionsRequest(
                 orderId: orderId, contract: IBContractMapper.wire(held.contract), exerciseAction: Int32(request.action.ibActionCode),
-                exerciseQuantity: Int32(clamping: request.quantity), account: held.accountId, override: request.overrideAutomaticAction
+                exerciseQuantity: Int32(clamping: request.quantity), account: held.accountId.text, override: request.overrideAutomaticAction
             )
             exercises.insert(orderId)
             defer { exercises.remove(orderId) }

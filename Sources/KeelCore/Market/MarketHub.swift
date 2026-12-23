@@ -309,7 +309,7 @@ public final class MarketHub {
                 return
             }
 
-        case .positionsUpdated(let positions):
+        case .positionsUpdated(_, let positions):
             for pos in positions {
                 symbolDirectory.registerContract(pos.contract, asOf: now)
             }
@@ -317,7 +317,7 @@ public final class MarketHub {
         case .orderUpdated(let order):
             symbolDirectory.registerContract(order.contract, asOf: now)
 
-        case .ordersSnapshot(let open, let completed):
+        case .ordersSnapshot(_, let open, let completed):
             for ord in open {
                 symbolDirectory.registerContract(ord.contract, asOf: now)
             }

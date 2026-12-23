@@ -7,6 +7,7 @@ import Testing
 @testable import KeelCore
 @testable import KeelUI
 @testable import KeelApp
+import KeelTestSupport
 
 @Suite("KeelApp A07 — Option Chain, Multi-Leg Strategy Builder, Payoff Canvas, and Exercise Flow")
 @MainActor

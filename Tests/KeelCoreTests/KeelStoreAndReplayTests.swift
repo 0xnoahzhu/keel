@@ -4,6 +4,7 @@ import Testing
 @testable import KeelStorage
 @testable import KeelSimulate
 @testable import KeelCore
+import KeelTestSupport
 
 @Suite("KeelCore T15 — KeelStore, Portfolio Default Launch, CommandRouter, Escape Stack, Market Strip, Replay, and Silent Effects")
 struct KeelStoreAndReplayTests {
@@ -46,8 +47,8 @@ struct KeelStoreAndReplayTests {
 
         let toolbar = store.toolbarStatus
         #expect(toolbar.pageTitle == "Portfolio")
-        #expect(toolbar.accountId == "DU0000000")
-        #expect(toolbar.accountMode == .paper)
+        #expect(toolbar.account == "DU0000000")
+        #expect(toolbar.account?.mode == .paper)
         #expect(toolbar.accountModeBadgeText == "PAPER")
         #expect(toolbar.sessionStatusText == "Regular hours, closes 4:00 PM ET")
         #expect(toolbar.showBackToTodayButton == false)
@@ -91,8 +92,11 @@ struct KeelStoreAndReplayTests {
 
         // Every CommandId in menus is unique, and every shortcut in menus is unique and round-trips through CommandRouter.match.
         let flat = CommandRouter.flatCommands(in: menus)
-        let ids = flat.map(\.item.id)
+        let ids = flat.map(\.item.id).filter { $0 != .chooseAccount }
         #expect(Set(ids).count == ids.count)
+        // The submenu Account has one line for each account.
+        let accounts = flat.compactMap(\.item.account)
+        #expect(accounts == [CanonicalMarket.accountId, CanonicalMarket.liveAccountId])
 
         var seenShortcuts = Set<KeyShortcut>()
         for (_, item) in flat {

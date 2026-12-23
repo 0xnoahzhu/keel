@@ -235,6 +235,7 @@ public struct TradingPhrases: Sendable, Hashable {
             let order = t(draft.side == .buy ? "ticket.short.buy" : "ticket.short.sell", count, name, words)
             return localizer.slotted("notifications.text.rejectedFor", ["sym": order])
         case .notArrived: return t("notifications.fact.orderNotArrived")
+        case .answerLost: return t("notifications.fact.answerLost")
         case .placed: key = "placed"
         case .changed: key = "changed"
         case .cancelled: key = "cancelled"

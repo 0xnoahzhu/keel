@@ -10,6 +10,8 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
     public var gatewayInfo: GatewayInfoSnapshot?
     public var account: AccountFigures?
     public var positions: [Position]?
+    /// The account that `positions` and the orders belong to.
+    public var accountId: AccountNumber? { connection.accountId ?? account?.accountId ?? gatewayInfo?.accountId }
     public var openOrders: [Order]?
     public var completedOrders: [CompletedOrder]?
 
@@ -38,12 +40,14 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
         if let account {
             out.append(.accountUpdated(account))
         }
+        guard let accountId else { return out }
         if let positions {
-            out.append(.positionsUpdated(positions))
+            out.append(.positionsUpdated(accountId: accountId, positions: positions))
         }
         if openOrders != nil || completedOrders != nil {
             out.append(
                 .ordersSnapshot(
+                    accountId: accountId,
                     open: openOrders ?? [],
                     completed: completedOrders ?? []
                 )
@@ -52,13 +56,23 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
         return out
     }
 
+    /// Another account is named: nothing of the one before stays.
+    private mutating func forgetAccount(unlessIt next: AccountNumber?) {
+        guard let next, next != accountId else { return }
+        (account, positions, openOrders, completedOrders) = (nil, nil, nil, nil)
+    }
+
     /// Folds an outgoing `BrokerEvent` into this cached snapshot so late subscribers observe the newest state.
     public mutating func apply(_ event: BrokerEvent) {
+        // Late words about an account that is not shown any more change nothing.
+        if let owner = event.accountId, let accountId, owner != accountId { return }
         switch event {
         case .connectionChanged(let nextConnection):
+            forgetAccount(unlessIt: nextConnection.accountId)
             connection = nextConnection
 
         case .gatewayInfoUpdated(let nextGateway):
+            forgetAccount(unlessIt: nextGateway.accountId)
             gatewayInfo = nextGateway
 
         case .dataBudgetUpdated(let nextBudget):
@@ -88,7 +102,7 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
         case .accountUpdated(let nextAccount):
             account = nextAccount
 
-        case .accountPnLUpdated(let livePnL):
+        case .accountPnLUpdated(_, let livePnL):
             if let currentAccount = account {
                 account = AccountProjection.mergingLivePnL(
                     snapshot: currentAccount,
@@ -96,10 +110,10 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
                 )
             }
 
-        case .positionsUpdated(let nextPositions):
+        case .positionsUpdated(_, let nextPositions):
             positions = nextPositions
 
-        case .positionPnLUpdated(let positionId, let marketPrice, let dayPnL, let unrealizedPnL, let realizedPnL):
+        case .positionPnLUpdated(_, let positionId, let marketPrice, let dayPnL, let unrealizedPnL, let realizedPnL):
             if var list = positions,
                let idx = list.firstIndex(where: { $0.id == positionId }) {
                 let existing = list[idx]
@@ -121,7 +135,7 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
                 }
             }
 
-        case .ordersSnapshot(let open, let completed):
+        case .ordersSnapshot(_, let open, let completed):
             openOrders = open
             completedOrders = completed
 
@@ -166,10 +180,10 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
             openOrders = open
             completedOrders = completed
 
-        case .orderCancelled(let orderId, let reason, let timestamp):
+        case .orderCancelled(_, let orderId, let reason, let timestamp):
             finishOrder(id: orderId, as: .cancelled, words: reason, at: timestamp)
 
-        case .orderRejected(let orderId, _, let reason):
+        case .orderRejected(_, let orderId, _, let reason):
             finishOrder(id: orderId, as: .inactive, outcome: .rejected, words: reason, at: nil)
 
         case .executionRecorded(let execution):

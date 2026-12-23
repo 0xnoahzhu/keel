@@ -209,7 +209,7 @@ struct ResetKeelTests {
         let page = await store.portfolioViewModel()
         #expect(page.positionsTab.rows.isEmpty)
         #expect(store.shownFillGroups.isEmpty)
-        #expect(store.toolbarStatus.accountId != "DU0000000")
+        #expect(store.toolbarStatus.account != "DU0000000")
     }
 
     @Test("After RESET the broker is disconnected and nothing of the account is left before the lock screen goes; connecting begins the day again")

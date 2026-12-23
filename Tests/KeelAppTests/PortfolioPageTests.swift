@@ -7,6 +7,7 @@ import Testing
 @testable import KeelCore
 @testable import KeelUI
 @testable import KeelApp
+import KeelTestSupport
 
 @Suite("KeelApp A02 — Portfolio Page: Account Figures, Margin Outlook, What-If, Tables, Gallery, Popovers, and Cancel Safety")
 @MainActor

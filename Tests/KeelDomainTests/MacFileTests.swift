@@ -5,6 +5,7 @@ import Testing
 @Suite("KeelDomain A56 — the file for another Mac")
 struct MacFileTests {
     private let account = "DU0000000"
+    private let owner = AccountNumber(written: "DU0000000")
 
     private func full() throws -> TestMac {
         var mac = TestMac(0xAB)
@@ -28,7 +29,7 @@ struct MacFileTests {
         let option = RecordedContract(symbol: "NVDA", conId: 77, option: .init(expiry: TradeDate(year: 2026, month: 12, day: 18), strike: Decimal(string: "182.5") ?? 0, right: .put))
         let all = (0..<trades).map { number in
             RecordedTrade(
-                account: account, contract: number.isMultiple(of: 2) ? RecordedContract(symbol: "TSM", names: ["TSM", "OLD"]) : option,
+                account: owner, contract: number.isMultiple(of: 2) ? RecordedContract(symbol: "TSM", names: ["TSM", "OLD"]) : option,
                 time: first.easternDate(hour: 10, minute: number % 60), tradeDate: first, signedQuantity: Decimal(string: "-0.0371") ?? 0,
                 price: Decimal(string: "12345678901.123456789") ?? 0, amount: Decimal(string: "0.1") ?? 0,
                 commission: Decimal(string: "-1.0000001") ?? 0, realizedProfit: number == 0 ? nil : Decimal(string: "3.30"), codes: ["C", "Ep"]
@@ -98,7 +99,7 @@ struct MacFileTests {
     @Test("An alert on a position goes along without the position, and is watched again when the position is known")
     func positionAlert() throws {
         let contract = try Contract.stock("NVDA", conId: 1)
-        let position = try Position(accountId: account, contract: contract, quantity: 98_765, averagePrice: 171.77, unrealizedPnL: 54_321)
+        let position = try Position(accountId: owner, contract: contract, quantity: 98_765, averagePrice: 171.77, unrealizedPnL: 54_321)
         let sound = AlertSoundRecord(timestamp: TestMac.start, tradeDate: TradeDate(year: 2026, month: 6, day: 1), minuteOfDayET: 600, value: 1, formattedValue: "SOUNDED")
         let rule = try AlertRule(
             id: "p", subject: .stockPosition(position), condition: AlertCondition(kind: .positionPnLAbove, parameters: [.value: .number(500)]),
@@ -112,7 +113,7 @@ struct MacFileTests {
         let alert = try #require(try mac.file().state.data.alert("p"))
         #expect(alert.account == account && alert.needsPosition)
         #expect(try alert.rule(now: mac.now) == nil)
-        #expect(try alert.rule(position: Position(accountId: account, contract: .stock("AMD"), quantity: 1, averagePrice: 1), now: mac.now) == nil)
+        #expect(try alert.rule(position: Position(accountId: owner, contract: .stock("AMD"), quantity: 1, averagePrice: 1), now: mac.now) == nil)
         let made = try #require(try alert.rule(position: position, now: mac.now))
         #expect(made.subject == rule.subject && made.condition == rule.condition && made.note == rule.note && made.id == "p")
         #expect(made.createdAt == mac.now && !made.watch.knowsSide && made.sounds.isEmpty && made.seenHeadlineIds.isEmpty)

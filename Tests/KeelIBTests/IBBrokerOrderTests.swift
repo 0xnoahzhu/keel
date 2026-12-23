@@ -3,6 +3,7 @@ import Testing
 import KeelDomain
 import KeelIB
 @testable import KeelMock
+import KeelTestSupport
 import KeelWire
 
 /// Orders of `IBBroker` over the wire: what leaves, what comes back, and what the app is told.
@@ -127,7 +128,7 @@ struct IBBrokerOrderTests {
         let start = await rig.log.count
         await rig.gateway.fill(orderId: order.orderId, price: 5.20, venue: "CBOE")
         let positions: [Position] = try await rig.log.first(from: start) {
-            guard case .positionsUpdated(let all) = $0 else { return nil }
+            guard case .positionsUpdated(_, let all) = $0 else { return nil }
             let legs = all.filter { $0.contract.kind == .option && $0.contract.symbol == "AAPL" }
             return legs.count == 2 ? legs.sorted { ($0.contract.option?.strike ?? 0) < ($1.contract.option?.strike ?? 0) } : nil
         }
@@ -197,7 +198,7 @@ struct IBBrokerOrderTests {
         let start = await rig.log.count
         await rig.gateway.expire(permId: Int64(try #require(order.permId)))
         let reason: String = try await rig.log.first(from: start) {
-            if case .orderCancelled(order.id, let reason, _) = $0 { reason } else { nil }
+            if case .orderCancelled(_, order.id, let reason, _) = $0 { reason } else { nil }
         }
         #expect(reason == "Expired at the end of the day (DAY order)")
         let ended = try #require(await rig.broker.completedOrders().first { $0.id == order.id })
@@ -238,7 +239,7 @@ struct IBBrokerOrderTests {
         try await rig.broker.cancelAllOrders()
         try await rig.until("none is left") { await rig.broker.openOrders().isEmpty }
         func cancelled() async -> [String] {
-            await rig.log.since(start).compactMap { if case .orderCancelled(let id, _, _) = $0 { id } else { nil } }
+            await rig.log.since(start).compactMap { if case .orderCancelled(_, let id, _, _) = $0 { id } else { nil } }
         }
         try await rig.until("all are told") { await Set(cancelled()).count == 5 }
         let polls = await rig.gateway.requests(named: "AllOpenOrdersRequest").count

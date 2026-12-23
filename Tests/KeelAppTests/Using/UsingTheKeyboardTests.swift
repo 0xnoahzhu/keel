@@ -2,6 +2,7 @@ import AppKit
 import Testing
 @testable import KeelApp
 @testable import KeelCore
+import KeelTestSupport
 @testable import KeelUI
 
 /// Whatever opens can be typed into at once, and when it closes the person goes on where they were. Everything that opens belongs in the

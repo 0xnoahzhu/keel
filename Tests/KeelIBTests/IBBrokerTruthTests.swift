@@ -3,6 +3,7 @@ import Testing
 import KeelDomain
 import KeelIB
 @testable import KeelMock
+import KeelTestSupport
 import KeelWire
 
 /// What the app is told stays true when IB refuses, the connection breaks, or an answer comes late or never.
@@ -59,7 +60,7 @@ struct IBBrokerTruthTests {
         let start = await rig.log.count
         await rig.gateway.notify(201, Self.refusal, id: order.orderId)
         let told: (String, String) = try await rig.log.first(from: start) {
-            if case .orderChangeRefused(let id, _, let reason) = $0 { (id, reason) } else { nil }
+            if case .orderChangeRefused(_, let id, _, let reason) = $0 { (id, reason) } else { nil }
         }
         #expect(told == (order.id, "Margin exceeded"))
         #expect(await !rig.log.since(start).contains(where: Self.isRejection))
@@ -78,7 +79,7 @@ struct IBBrokerTruthTests {
         try await rig.until("the list brings it back") { await rig.broker.openOrders().contains { $0.id == order.id } }
         let later = await rig.log.count
         await rig.gateway.cancelFromOutside(permId: Int64(try #require(order.permId)))
-        _ = try await rig.log.first(from: later) { if case .orderCancelled(order.id, _, _) = $0 { true } else { nil } }
+        _ = try await rig.log.first(from: later) { if case .orderCancelled(_, order.id, _, _) = $0 { true } else { nil } }
         await rig.end()
     }
 
@@ -105,7 +106,7 @@ struct IBBrokerTruthTests {
         let error = await #expect(throws: BrokerError.self) { _ = try await rig.broker.placeOrder(Self.limit()) }
         guard case .answerUnknown(let id, false)? = error else { Issue.record("\(String(describing: error))"); return }
         let fate: (Bool, Order?) = try await rig.log.first(from: start) {
-            if case .sentOrderResolved(id, false, let hasArrived, let order) = $0 { (hasArrived, order) } else { nil }
+            if case .sentOrderResolved(_, id, false, let hasArrived, let order) = $0 { (hasArrived, order) } else { nil }
         }
         #expect(fate.0 == arrives && fate.1?.limitPrice == (arrives ? 200 : nil))
         #expect(await rig.broker.openOrders().contains { $0.id == id } == arrives)
@@ -124,7 +125,7 @@ struct IBBrokerTruthTests {
         }
         #expect(error == .answerUnknown(id: order.id, isChange: true))
         let fate: (Bool, Order?) = try await rig.log.first(from: start) {
-            if case .sentOrderResolved(order.id, true, let hasArrived, let order) = $0 { (hasArrived, order) } else { nil }
+            if case .sentOrderResolved(_, order.id, true, let hasArrived, let order) = $0 { (hasArrived, order) } else { nil }
         }
         #expect(!fate.0 && fate.1?.limitPrice == 200, "It works as before.")
         await rig.broker.disconnect()
@@ -344,7 +345,7 @@ struct IBBrokerTruthTests {
         if way != 1 { _ = try await rig.log.first(from: start) { if case .outageRecovered = $0 { true } else { nil } } }
         try await rig.until("it is gone") { await rig.broker.positions().count == 7 }
         let told: [Position] = try await rig.log.first(from: start) {
-            if case .positionsUpdated(let all) = $0, all.count == 7 { all } else { nil }
+            if case .positionsUpdated(_, let all) = $0, all.count == 7 { all } else { nil }
         }
         #expect(!told.contains { $0.contract.symbol == "AAPL" })
         await rig.end()
@@ -377,7 +378,7 @@ struct IBBrokerTruthTests {
         let error = await #expect(throws: BrokerError.self) { try await rig.broker.connect() }
         #expect(error?.description.contains("HKD") == true)
         #expect(await !rig.broker.connectionState().isConnected)
-        #expect(await rig.broker.accountFigures().netLiquidation == 0)
+        #expect(await rig.broker.accountFigures(of: .sample) == nil)
         #expect(await !rig.log.since(0).contains { if case .accountUpdated = $0 { true } else { false } })
         await rig.end()
     }

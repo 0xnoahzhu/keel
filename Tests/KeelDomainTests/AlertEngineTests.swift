@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import KeelDomain
+import KeelTestSupport
 
 @Suite("KeelDomain T06 — Alert Engine, 33-Kind Catalog, Humane Repeat Rules, and 5-Day Preview Backtester")
 struct AlertEngineTests {

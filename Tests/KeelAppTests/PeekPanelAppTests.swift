@@ -7,6 +7,7 @@ import Testing
 @testable import KeelCore
 @testable import KeelUI
 @testable import KeelApp
+import KeelTestSupport
 
 @Suite("KeelApp A05 — Space Quick Look (Peek) Preview Panel Across All 11 Kinds")
 @MainActor

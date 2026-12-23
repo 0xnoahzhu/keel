@@ -10,7 +10,7 @@ struct TradeHistoryStoreTests {
 
     /// December 23, 2026, 12:00 in New York.
     private let clock = TestClock(now: TradeDate(year: 2026, month: 12, day: 23).easternDate(hour: 12, minute: 0))
-    private let account = "DU0000000"
+    private let account: AccountNumber = "DU0000000"
 
     private func withStore(_ body: (TradeHistoryStore, DiskStore) async throws -> Void) async throws {
         let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a41-history")

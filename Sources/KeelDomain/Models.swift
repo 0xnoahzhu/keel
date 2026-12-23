@@ -195,6 +195,14 @@ public enum NotificationKind: String, Sendable, Hashable, Codable, CaseIterable 
         case .system: return "Keel"
         }
     }
+
+    /// Notices about orders belong to the account of the order; those about prices, the connection and Keel stand in every account.
+    public var belongsToAccount: Bool {
+        switch self {
+        case .fill, .order, .reject, .optionRisk: true
+        case .priceAlert, .connection, .system: false
+        }
+    }
 }
 
 /// Key-value detail row inside a notification's reading view.
@@ -223,7 +231,7 @@ public struct AlertedLevel: Sendable, Hashable, Codable {
 /// The order that a notification tells of, with all that its title and its text are written from.
 public struct OrderNotice: Sendable, Hashable, Codable {
     public enum News: String, Sendable, Hashable, Codable {
-        case placed, changed, cancelled, expired, changeRefused, rejected, notArrived
+        case placed, changed, cancelled, expired, changeRefused, rejected, notArrived, answerLost
     }
 
     public let news: News
@@ -340,6 +348,15 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
             alertedLevel: try container.decodeIfPresent(AlertedLevel.self, forKey: .alertedLevel),
             // The words of the notification are worth more than the order behind them.
             order: try? container.decodeIfPresent(OrderNotice.self, forKey: .order)
+        )
+    }
+
+    /// The same entry under another id.
+    public func named(_ newId: String) -> NotificationItem {
+        NotificationItem(
+            id: newId, timestamp: timestamp, kind: kind, symbol: symbol, title: title, body: body, lead: lead, actionGuidance: actionGuidance,
+            destination: destination, actionLabel: actionLabel, facts: facts, needsAction: needsAction, isUnread: isUnread,
+            alertedLevel: alertedLevel, order: order
         )
     }
 

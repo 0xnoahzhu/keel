@@ -40,6 +40,8 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
     var onQuery: ((String) -> Void)?
     var onCloseNote: (() -> Void)?
     var onUndoNote: ((Int) -> Void)?
+    /// The button of a note about trades of another account.
+    var onShowAccount: ((AccountNumber) -> Void)?
     var onDrop: ((URL) -> Void)?
     /// A trade of the list or of a tile, with its point in this view.
     var onMenu: ((RecordedTrade.ID, CGPoint) -> Void)?
@@ -220,6 +222,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
                 KeelNoteBarModel(
                     text: note.text, tone: note.isProblem ? .error : .neutral, leadingSymbolName: note.isProblem ? nil : "checkmark",
                     undoTitle: note.undo == nil ? nil : localizer.string("phrase.undo"),
+                    actionTitle: note.account == nil ? nil : localizer.string("history.note.goThere"),
                     dismissAccessibilityLabel: localizer.string("history.note.hide"), showsDismissButton: true
                 )
             }
@@ -235,6 +238,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
             let bar = KeelNoteBarView(
                 model: model, theme: theme,
                 onUndo: { [weak self] in self?.note?.undo.map { self?.onUndoNote?($0) } },
+                onAction: { [weak self] in self?.note?.account.map { self?.onShowAccount?($0) } },
                 onDismiss: { [weak self] in self?.onCloseNote?() }
             )
             addSubview(bar)

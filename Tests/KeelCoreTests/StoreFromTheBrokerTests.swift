@@ -46,7 +46,7 @@ struct StoreFromTheBrokerTests {
         if let settings { try await disk.writeJSON(settings, to: disk.settingsFileURL) }
         let store = try KeelStore(
             broker: broker, clock: clock, diskStore: disk, effects: .silent(),
-            accountId: OtherMarketBroker.accountId, firstStart: firstStart
+            firstStart: firstStart
         )
         try await store.start()
         if settles { await store.market.settled() }
@@ -308,7 +308,7 @@ struct StoreFromTheBrokerTests {
         let f = try await makeFixture()
         let page = await f.store.portfolioViewModel()
         #expect(page.accountHeader.tiles.first?.formattedValue == "184,501.00")
-        #expect(f.store.toolbarStatus.accountId == OtherMarketBroker.accountId)
+        #expect(f.store.toolbarStatus.account == OtherMarketBroker.accountId)
         #expect(page.accountHeader.marginOutlook.upcomingDayTrades.map(\.dayLabel) == ["Wed", "Thu", "Fri", "Mon"])
         #expect(page.accountHeader.marginOutlook.postExpirationTitle == "After expiration")
         let rows = f.store.currentPortfolioPositionRows()
@@ -351,14 +351,13 @@ struct StoreFromTheBrokerTests {
         let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a18-early")
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try KeelStore(
-            broker: OtherMarketBroker(clock: clock), clock: clock, diskStore: DiskStore(rootDirectory: root), effects: .silent(),
-            accountId: OtherMarketBroker.accountId
+            broker: OtherMarketBroker(clock: clock), clock: clock, diskStore: DiskStore(rootDirectory: root), effects: .silent()
         )
         let header = store.accountHeaderViewModel()
         #expect(header.tiles.allSatisfy { $0.formattedValue == "\u{2014}" && $0.subtitle == nil })
         #expect(header.detailFigures.allSatisfy { $0.formattedValue == "\u{2014}" })
         #expect(header.freshnessStamp == "Waiting for the account from IB")
-        #expect(store.toolbarStatus.accountId == "\u{2014}")
+        #expect(store.toolbarStatus.account == nil)
     }
 
     // MARK: - Alerts

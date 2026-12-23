@@ -509,8 +509,14 @@ public struct OrderReviewViewModel: Sendable, Hashable {
             return sentences(
                 [localizer.format("review.rejected", withoutStop(reason)), cancelledBefore(cancelled, phrases: phrases)], localizer
             )
+        case .anotherAccount(let number): return localizer.format("review.anotherAccount", accountName(number, localizer))
+        case .accountNotReachable(let number): return localizer.format("account.unreachable.title", accountName(number, localizer))
         default: return phrases.text(error.description)
         }
+    }
+
+    private static func accountName(_ number: AccountNumber, _ localizer: Localizer) -> String {
+        "\(PhraseBook(localizer: localizer).accountModeLabel(number.mode)) \(number.masked)"
     }
 
     private static func sentences(_ all: [String], _ localizer: Localizer) -> String {
@@ -785,7 +791,9 @@ extension OrderReviewViewModel {
 
 extension OrderReviewViewModel {
     public var title: String { t("review.title.\(kind.rawValue)") }
-    public var accountText: String { t("ticket.account", environment.account.accountId) }
+    public var accountText: String { t("ticket.account", environment.account.accountId.text) }
+    /// The account the review was opened in: its orders go there or nowhere.
+    var accountNumber: AccountNumber { environment.account.accountId }
     public var isLive: Bool { environment.account.mode == .live }
     public var modeTag: String { t(isLive ? "toolbar.live" : "toolbar.paper") }
 

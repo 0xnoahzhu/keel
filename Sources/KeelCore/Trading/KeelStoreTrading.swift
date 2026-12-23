@@ -440,7 +440,7 @@ extension KeelStore {
             side: isLong ? .sell : .buy,
             orderType: "STP",
             quantity: abs(position.quantity.wholeShares),
-            riskDollars: settings.defaultRiskPerTradeUSD,
+            riskDollars: settings.riskPerTrade(in: shownAccount),
             stopPrice: last.map {
                 OrderPriceGrid.snap($0 * (isLong ? 0.97 : 1.03), contract: position.contract, rule: environment.priceIncrementRule)
             },
@@ -518,6 +518,8 @@ extension KeelStore {
     @discardableResult
     private func start(_ review: OrderReviewViewModel) -> OrderReviewSession {
         endReview()
+        // The review sends in the account it was opened in, or not at all.
+        let account = review.accountNumber
         let session = OrderReviewSession(review: review, clock: clock, actions: OrderReviewSession.Actions(
             preview: { [weak self] request in
                 guard let self else { throw CancellationError() }
@@ -530,19 +532,27 @@ extension KeelStore {
                     case .place(let request):
                         let replaced = self.liveOpenOrders.filter { request.cancelsWorkingOrderIds.contains($0.id) }
                         let order = try await self.placeOrder(request)
-                        self.trading.sentOrderId = order.id
-                        if !replaced.isEmpty { self.trading.replacedOrders[order.id] = replaced }
+                        if account == self.shownAccount {
+                            self.trading.sentOrderId = order.id
+                            if !replaced.isEmpty { self.trading.replacedOrders[order.id] = replaced }
+                        }
                         await self.notify(.placed, order)
                     case .modify(let id, let patch):
-                        let order = try await self.modifyOrder(id: id, patch: patch)
-                        self.trading.sentOrderId = order.id
-                        self.dropPendingOrderModification(orderId: id)
+                        let order = try await self.modifyOrder(id: id, patch: patch, in: account)
+                        if account == self.shownAccount {
+                            self.trading.sentOrderId = order.id
+                            self.dropPendingOrderModification(orderId: id)
+                        }
                         await self.notify(.changed, order)
                     case .exercise(let request):
-                        self.trading.sentOrderId = nil
+                        if account == self.shownAccount { self.trading.sentOrderId = nil }
                         try await self.exerciseOption(request)
                     }
                 } catch BrokerError.answerUnknown(let id, let isChange) {
+                    guard account == self.shownAccount else {
+                        await self.tellOfLostAnswer(review.reviewedDraft, in: account)
+                        throw BrokerError.answerUnknown(id: id, isChange: isChange)
+                    }
                     let draft = review.kind == .place ? self.trading.review?.review.ticket?.draft ?? review.ticket?.draft : nil
                     self.trading.unanswered[id] = UnansweredOrder(draft: draft, sentence: review.sentence, order: review.reviewedDraft)
                     // The sheet was left meanwhile: its draft is kept back here, not offered.
@@ -602,7 +612,7 @@ extension KeelStore {
         let session = trading.review
         trading.review = nil
         trading.reviewSheet = nil
-        session?.abortForShutdown()
+        session?.abandon()
     }
 
     /// Trades in other hours, after IBKR refused the chosen ones (10378). The draft of the window follows.
@@ -641,6 +651,8 @@ extension KeelStore {
     public func confirmReview() async {
         guard let session = trading.review, let sheet = trading.reviewSheet else { return }
         await session.confirm()
+        // Its notes and its draft went with the account.
+        guard session.review.accountNumber == shownAccount else { return }
         let isCurrent = trading.review === session
         if case .sent(let text)? = session.outcome {
             let isOnScreen = isCurrent && isReviewOnScreen
@@ -727,17 +739,20 @@ extension KeelStore {
             id: id,
             destination: hasEnded ? "none" : "orders",
             facts: Self.orderIdFacts(order),
-            isUnread: isUnread
+            isUnread: isUnread,
+            in: order.accountId
         )
     }
 
     private func notify(
-        _ notice: OrderNotice, id: String? = nil, destination: String = "none", facts: [NotificationFact] = [], isUnread: Bool
+        _ notice: OrderNotice, id: String? = nil, destination: String = "none", facts: [NotificationFact] = [], isUnread: Bool,
+        in account: AccountNumber
     ) async {
         let phrases = TradingPhrases(localizer: .english, now: clock.now)
         await deliverCategoryNotification(
             preferenceKind: .order,
             soundCue: .order,
+            owner: .account(account),
             item: NotificationItem(
                 id: id ?? nextGeneratedNotificationId(prefix: "ord"),
                 timestamp: clock.now,
@@ -767,8 +782,8 @@ extension KeelStore {
         let english = Localizer.english
         if isChange, let order {
             await notify(.changeRefused, order, tellsOrder: false, detail: english.string("review.fact.changeNotArrived"), isUnread: true)
-        } else if let order = lost?.order {
-            await notify(OrderNotice(.notArrived, order, detail: english.string("review.fact.orderNotArrived")), isUnread: true)
+        } else if let order = lost?.order, let account = shownAccount {
+            await notify(OrderNotice(.notArrived, order, detail: english.string("review.fact.orderNotArrived")), isUnread: true, in: account)
         }
     }
 

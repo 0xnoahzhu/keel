@@ -2,6 +2,7 @@ import Foundation
 import Synchronization
 import Testing
 @testable import KeelDomain
+import KeelTestSupport
 
 @Suite("KeelDomain T01 — Domain Models, Scope, Formatting, and Clock")
 struct DomainModelTests {
@@ -900,12 +901,12 @@ struct DomainModelTests {
         // 2. Paper vs. live is inferred strictly from the account number (paper numbers start with `D`), never from the port:
         for paperId in ["D0000000", "DU0000000", "DF0000000", "DI0000000", "d0000000"] {
             #expect(AccountMode.inferred(fromAccountId: paperId) == .paper)
-            let snap = GatewayInfoSnapshot(port: 14_001, accountId: paperId, accountMode: .live)
+            let snap = GatewayInfoSnapshot(port: 14_001, accountId: try AccountNumber(paperId), accountMode: .live)
             #expect(snap.accountMode == .paper)
         }
         for liveId in ["U0000000", "F0000000", "I0000000"] {
             #expect(AccountMode.inferred(fromAccountId: liveId) == .live)
-            let snap = GatewayInfoSnapshot(port: 14_002, accountId: liveId, accountMode: .paper)
+            let snap = GatewayInfoSnapshot(port: 14_002, accountId: try AccountNumber(liveId), accountMode: .paper)
             #expect(snap.accountMode == .live)
         }
     }

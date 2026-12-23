@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import KeelCore
+import KeelDomain
 import KeelUI
 
 /// `Keel › About Keel` auxiliary window (`320 × 300`;
@@ -47,14 +48,14 @@ public final class AboutWindowController: NSWindowController {
         self.embeddedCardView = card
         super.init(window: nil)
 
-        var lastAboutKey: (String?, String?, SupportedLanguage)?
+        var lastAboutKey: (AccountNumber?, SupportedLanguage)?
         observerToken = store.addObserver(isVisible: { [weak store] in
             guard let store else { return false }
             return !store.isLocked && store.auxiliaryWindow("settings.about") != nil
         }, restsWithMainWindow: false) { [weak self] in
             guard let self else { return }
-            let key = (self.store.liveAccount?.accountId, self.store.liveAccount?.mode.rawValue, self.store.localizer.language)
-            if let prev = lastAboutKey, prev.0 == key.0, prev.1 == key.1, prev.2 == key.2 {
+            let key = (self.store.shownAccount, self.store.localizer.language)
+            if let prev = lastAboutKey, prev.0 == key.0, prev.1 == key.1 {
                 return
             }
             lastAboutKey = key

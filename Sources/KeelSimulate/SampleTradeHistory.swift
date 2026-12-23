@@ -11,7 +11,7 @@ public enum SampleTradeHistory {
     /// The statement from April 1 through `day`, made early on the next morning.
     public static func statement(through day: TradeDate) -> SampleStatement {
         SampleStatement(
-            account: AccountFigures.defaultMockAccountId,
+            account: CanonicalMarket.accountId,
             period: firstDay...max(firstDay, day),
             generatedAt: day.addingCalendarDays(1).easternDate(minuteOfDay: 7 * 60),
             trades: trades.filter { $0.tradeDate <= day }
@@ -30,7 +30,7 @@ public enum SampleTradeHistory {
         let contract = contract(parts[7])
         let profit = parts[5] == "-" ? nil : Decimal(string: parts[5]), end = parts[6] == "-" ? [] : [parts[6]]
         return RecordedTrade(
-            account: AccountFigures.defaultMockAccountId,
+            account: CanonicalMarket.accountId,
             contract: contract,
             time: time,
             tradeDate: SessionSchedule.usEquities.tradeDate(at: time),

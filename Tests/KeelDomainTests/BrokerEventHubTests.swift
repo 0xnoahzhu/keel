@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import KeelDomain
+import KeelTestSupport
 
 @Suite("KeelDomain T21 — BrokerEventHub, Initial State Replay, Slow-Reader Coalescing, and Raw Values")
 struct BrokerEventHubTests {
@@ -92,8 +93,8 @@ struct BrokerEventHubTests {
             .connectionChanged(conn),
             .gatewayInfoUpdated(gw),
             .accountUpdated(initialAccount),
-            .positionsUpdated([initialPos]),
-            .ordersSnapshot(open: [workingOrder], completed: [])
+            .positionsUpdated(accountId: .sample, positions: [initialPos]),
+            .ordersSnapshot(accountId: .sample, open: [workingOrder], completed: [])
         ])
 
         // Fold incremental P&L, budget, and order fill updates into the hub before the late caller arrives.
@@ -114,8 +115,8 @@ struct BrokerEventHubTests {
         )
         hub.publish([
             .dataBudgetUpdated(updatedBudget),
-            .accountPnLUpdated(LiveAccountPnLUpdate(dayPnL: 6_120.20, unrealizedPnL: 27_554.20)),
-            .positionPnLUpdated(positionId: "NVDA", marketPrice: 185.15, dayPnL: 3_775.00, unrealizedPnL: 5_370.00, realizedPnL: nil),
+            .accountPnLUpdated(accountId: .sample, pnl: LiveAccountPnLUpdate(dayPnL: 6_120.20, unrealizedPnL: 27_554.20)),
+            .positionPnLUpdated(accountId: .sample, positionId: "NVDA", marketPrice: 185.15, dayPnL: 3_775.00, unrealizedPnL: 5_370.00, realizedPnL: nil),
             .orderUpdated(filledOrder)
         ])
 
@@ -149,7 +150,7 @@ struct BrokerEventHubTests {
             Issue.record("Expected .accountUpdated at index 2.")
         }
 
-        if case .positionsUpdated(let replayedPos) = received[3] {
+        if case .positionsUpdated(_, let replayedPos) = received[3] {
             #expect(replayedPos.count == 1)
             #expect(replayedPos[0].marketPrice == 185.15)
             #expect(replayedPos[0].dayPnL == 3_775.00)
@@ -157,7 +158,7 @@ struct BrokerEventHubTests {
             Issue.record("Expected .positionsUpdated at index 3.")
         }
 
-        if case .ordersSnapshot(let open, let completed) = received[4] {
+        if case .ordersSnapshot(_, let open, let completed) = received[4] {
             #expect(open.isEmpty)
             #expect(completed.map(\.id) == ["o1"])
         } else {

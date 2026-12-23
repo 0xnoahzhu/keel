@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import KeelDomain
 @testable import KeelStorage
+import KeelTestSupport
 
 @Suite("KeelStorage T07 — Watchlists, Settings, Ledgers, Statement Import, and Undo Storage")
 struct StorageAndUndoTests {
@@ -531,7 +532,7 @@ struct StorageAndUndoTests {
             note: "Breakout level",
             createdAt: refNow
         )
-        try await diskStore.saveAlerts([alertRule])
+        try await diskStore.saveAlerts([alertRule], for: .sample)
 
         // Fills that an earlier version of Keel kept. Nothing reads them, and nothing deletes them (`docs/DECISIONS.md`, 2026-12-22).
         let oldFills = diskStore.ledgerRootDirectory.appendingPathComponent("DU0000000/fills.jsonl")
@@ -600,7 +601,7 @@ struct StorageAndUndoTests {
         // Every `data/` store survived `Reset Keel` unscathed!
         #expect(try await WatchlistStore(diskStore: diskStore).load().lists.contains { $0.name == "Semiconductor Focus" })
         #expect(try await NotificationStore(diskStore: diskStore).load().map(\.id) == ["n-keep"])
-        #expect(try await diskStore.loadAlerts()?.map(\.id) == ["al-1"])
+        #expect(try await diskStore.loadAlerts(for: .sample)?.map(\.id) == ["al-1"])
         #expect(try Data(contentsOf: oldFills) == Data("{}\n".utf8))
         #expect(try await diskStore.heldOptionBars(contract: tslaPut, interval: .minute5)?.bars.count == 2)
     }
@@ -737,6 +738,9 @@ struct StorageAndUndoTests {
         try await diskStore.writeJSON([plainItem], to: diskStore.notificationsFileURL)
 
         let notifStore1 = NotificationStore(diskStore: diskStore)
+        // The array names no account: a notice of an order goes to the first account that connects.
+        #expect(try await notifStore1.load(asOf: refNow).isEmpty)
+        try await notifStore1.claim(for: .sample)
         let loadedLegacy = try await notifStore1.load(asOf: refNow)
         #expect(loadedLegacy.map(\.id) == ["legacy-1"])
 

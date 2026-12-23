@@ -54,6 +54,7 @@ final class HistoryPart {
         view.onImport = { [weak self] in self?.openImport() }
         view.onQuery = { [store] in store.tradeHistory.setQuery($0) }
         view.onCloseNote = { [store] in store.tradeHistory.closeNote() }
+        view.onShowAccount = { [store] in store.chooseAccount($0, forHistory: true) }
         view.onUndoNote = { [store] entry in Task { @MainActor in _ = await store.performUndo(entryId: entry) } }
         view.onDrop = { [weak self] in self?.importDropped($0) }
         view.onHover = { [weak self] in self?.lookAt(hovered: $0) }

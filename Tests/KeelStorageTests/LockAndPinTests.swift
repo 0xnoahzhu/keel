@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import KeelDomain
 @testable import KeelStorage
+import KeelTestSupport
 
 @Suite("KeelStorage T08 — Lock State, PIN Security, Lockout, Reset Keel, and Lock Symbol List")
 struct LockAndPinTests {
@@ -574,7 +575,7 @@ struct LockAndPinTests {
             note: "",
             createdAt: clock.now
         )
-        try await diskStore.saveAlerts([sampleAlert])
+        try await diskStore.saveAlerts([sampleAlert], for: .sample)
 
         // Populate `caches/` and `logs/`.
         try await diskStore.cacheContract(nvdaStock, timeZoneId: "US/Eastern", at: clock.now)
@@ -642,7 +643,7 @@ struct LockAndPinTests {
         // Preserved `data/` files (`watchlists.json`, `alerts.json`, `notifications.json`, `lock-symbols.json`) remain intact!
         let survivingWatchlists = try await WatchlistStore(diskStore: diskStore).load()
         #expect(survivingWatchlists.lists.contains { $0.id == customList.id && $0.symbols == ["NVDA", "TSM"] })
-        #expect(try await diskStore.loadAlerts()?.map(\.id) == ["a-reset-survive"])
+        #expect(try await diskStore.loadAlerts(for: .sample)?.map(\.id) == ["a-reset-survive"])
         #expect(try await NotificationStore(diskStore: diskStore).load().map(\.id) == ["n-reset-survive"])
         let survivingLockSymbols = try await LockSymbolList(diskStore: diskStore).load()
         #expect(survivingLockSymbols.userSymbols.map(\.symbol) == ["AMD", "SPY", "BRK B"])

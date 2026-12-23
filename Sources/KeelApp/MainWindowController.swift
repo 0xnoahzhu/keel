@@ -37,6 +37,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     public let orderWindowSheetController: OrderWindowSheetController
     public let commandPalettePopover: CommandPalettePopover
     public let alertWindowSheetController: AlertWindowSheetController
+    private(set) var accountPopover: AccountPopover?
     public let bellPopoverController: BellPopoverController
     /// A08: what the alert window, the bell's popover and the Notifications page share.
     public let alertsCoordinator: AlertsCoordinator
@@ -551,6 +552,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         }
         commandPalettePopover.isHidden = (pop?.id != "palette")
         bellPopoverController.view.isHidden = (pop?.id != "notifications.bell")
+        syncAccountPopover(isVisible: pop?.id == KeelStore.accountPopoverId)
         let isA03Popover = (
             pop?.id == WatchlistPickerPopoverViewModel.popoverId
                 || pop?.id == WatchlistAddResultsPopoverViewModel.popoverId
@@ -609,6 +611,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     static let popoversOfTheShell: Set<String> = [
         "palette",
         "notifications.bell",
+        KeelStore.accountPopoverId,
         WatchlistPickerPopoverViewModel.popoverId,
         WatchlistAddResultsPopoverViewModel.popoverId
     ]
@@ -774,8 +777,24 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     /// Popovers whose size depends on what they list, and the floating preview panel: they are placed again although the chrome of the window is the same.
     private var hasOverlayThatFollowsItsContent: Bool {
         watchlistPickerPopoverView != nil || addSymbolPopoverView != nil || chartIntervalPopoverView != nil
-            || !commandPalettePopover.isHidden || !bellPopoverController.view.isHidden
+            || !commandPalettePopover.isHidden || !bellPopoverController.view.isHidden || accountPopover != nil
             || (store.overlays.isPeekOpen && store.overlays.isPeekFloating)
+    }
+
+    private func syncAccountPopover(isVisible: Bool) {
+        guard isVisible else {
+            accountPopover?.removeFromSuperview()
+            accountPopover = nil
+            return
+        }
+        if let accountPopover {
+            accountPopover.theme = theme
+            accountPopover.reload()
+        } else {
+            let popover = AccountPopover(store: store, theme: theme)
+            rootView.addSubview(popover, positioned: .above, relativeTo: bellPopoverController.view)
+            accountPopover = popover
+        }
     }
 
     private func syncManageListsSheetOverlay(isVisible: Bool) {
@@ -996,6 +1015,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                 entries: section.entries,
                 includeShortcuts: true,
                 theme: activeTheme,
+                onSelectAccount: { [weak self] number in self?.store.chooseAccount(number) },
                 onSelectCommand: { [weak self] cmdId in
                     guard let self else { return }
                     self.store.keyAnswers.answer {
@@ -1163,6 +1183,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             } ?? toolbarController.bellButtonAnchor(in: rootView)
             bellPopoverController.place(at: anchor, within: bounds)
         }
+
+        accountPopover?.place(at: toolbarController.accountButtonAnchor(in: rootView), within: bounds)
 
         if let pickerPop = watchlistPickerPopoverView {
             let activeListPane = store.isSidebarVisible

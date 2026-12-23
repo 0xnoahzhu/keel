@@ -204,9 +204,19 @@ extension KeelStore {
     private func tellMissedAlerts(
         in gap: AlertWatching.Gap, until end: Date, bars: [String: [Bar]], previousCloses: [String: [TradeDate: Double]]
     ) async {
+        // What an alert on a position missed belongs to its account, the rest to nobody: two entries, when both have something.
+        await tellMissedAlerts(ofAccount: nil, in: gap, until: end, bars: bars, previousCloses: previousCloses)
+        guard let account = shownAccount, !Task.isCancelled else { return }
+        await tellMissedAlerts(ofAccount: account, in: gap, until: end, bars: bars, previousCloses: previousCloses)
+    }
+
+    private func tellMissedAlerts(
+        ofAccount account: AccountNumber?, in gap: AlertWatching.Gap, until end: Date, bars: [String: [Bar]],
+        previousCloses: [String: [TradeDate: Double]]
+    ) async {
         let rules = alertEngineState.rules.filter { rule in
             // What has sounded since is not missed.
-            rule.isEnabled && !(rule.lastSound.map { $0.timestamp >= end } ?? false)
+            rule.belongsToAccount == (account != nil) && rule.isEnabled && !(rule.lastSound.map { $0.timestamp >= end } ?? false)
         }
         let positions = Dictionary(livePositions.map { ($0.id, $0) }) { first, _ in first }
         let result = gap.isOutage
@@ -218,13 +228,13 @@ extension KeelStore {
                 rules: rules, closedAt: gap.start, openedAt: end, oneMinuteBarsBySymbol: bars,
                 previousCloseBySymbolAndTradeDate: previousCloses, positionsById: positions
             )
-        guard let entry = result.silentSummaryNotification else { return }
+        guard let entry = result.silentSummaryNotification.map({ account == nil ? $0 : $0.named("\($0.id)-account") }) else { return }
         if !gap.isOutage {
             changeAlertEngine { $0 = $0.notingMissed(in: result) }
-            try? await diskStore.saveAlerts(alertEngineState.rules)
+            try? await saveAlertRules()
         }
         if settings.channels(for: .priceAlert).inKeel {
-            _ = try? await notificationStore.append(entry, asOf: clock.now)
+            _ = try? await notificationStore.append(entry, of: account.map(DataOwner.account) ?? .everyone, asOf: clock.now)
         }
         await refreshNotificationsAndUndoState()
         tradingDidChange()
@@ -306,7 +316,7 @@ extension KeelStore {
             }
             engine = engine.takingSide(id: edited.id, snapshot: snapshot)
         }
-        try await diskStore.saveAlerts(alertEngineState.rules)
+        try await saveAlertRules()
         tradingDidChange()
     }
 

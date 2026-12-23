@@ -4,6 +4,7 @@ import KeelDomain
 import KeelIB
 import KeelMock
 import KeelSimulate
+import KeelTestSupport
 import KeelWire
 
 /// What every `KeelBroker` promises the app, asked of both: the simulated one the interface is built on, and `IBBroker` over the wire.
@@ -69,7 +70,7 @@ struct IBBrokerConformanceTests {
         let broker = bench.broker
         let state = await broker.connectionState()
         let accountId = try #require(state.accountId)
-        #expect(state.isConnected && !state.isReadOnly && state.mode == .paper && accountId.hasPrefix("D"))
+        #expect(state.isConnected && !state.isReadOnly && state.mode == .paper && accountId.mode == .paper)
         let info = await broker.gatewayInfo()
         #expect(info.accountId == accountId && info.serverVersion == state.serverVersion && info.serverVersion >= 228)
 
@@ -111,7 +112,7 @@ struct IBBrokerConformanceTests {
             try await broker.cancelOrder(id: placed.id)
             await bench.trade("AAPL", 232)
         } until: {
-            if case .orderCancelled(let id, _, _) = $0 { id } else { nil }
+            if case .orderCancelled(_, let id, _, _) = $0 { id } else { nil }
         }
         #expect(cancelled == placed.id)
         #expect(await !broker.openOrders().contains { $0.id == placed.id })
@@ -132,7 +133,7 @@ struct IBBrokerConformanceTests {
         #expect(fill.orderId == order.orderId && fill.quantity == 7 && fill.side == .buy && fill.contract.symbol == "NVDA")
         #expect((fill.commission ?? 0) > 0)
         let held: Decimal = try await bench.log.first(from: start) {
-            guard case .positionsUpdated(let positions) = $0 else { return nil }
+            guard case .positionsUpdated(_, let positions) = $0 else { return nil }
             let size = positions.first { $0.contract.symbol == "NVDA" }?.quantity
             return size == before + 7 ? size : nil
         }
@@ -264,10 +265,10 @@ struct IBBrokerConformanceTests {
             switch event {
             case .connectionChanged(let state): isConnected = state.isConnected
             case .accountUpdated: hasAccount = true
-            case .positionsUpdated(let all): positions = all.count
+            case .positionsUpdated(_, let all): positions = all.count
             default: break
             }
-            guard case .ordersSnapshot(let open, _) = event else { continue }
+            guard case .ordersSnapshot(_, let open, _) = event else { continue }
             #expect(Set(open.map(\.id)) == Set(orders.map(\.id)))
             break
         }

@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import KeelDomain
 @testable import KeelSimulate
+import KeelTestSupport
 
 // MARK: - Minimal Actor Stub Proving `KeelBroker` + `BrokerSimulationControl` Concurrency Boundary
 
@@ -44,23 +45,25 @@ private actor StubBrokerActor: KeelBroker, BrokerSimulationControl {
         GatewayInfoSnapshot(isReadOnlyAPI: simState.isReadOnly)
     }
 
-    func accountFigures() async -> AccountFigures {
+    func accounts() async -> [BrokerAccount] { [BrokerAccount(number: CanonicalMarket.accountId, host: "127.0.0.1", port: 4_002)] }
+    func showAccount(_ number: AccountNumber) async throws {}
+    func accountFigures(of account: AccountNumber) async -> AccountFigures? {
         CanonicalMarket.accountFigures(tick: simState.holdPrices ? 0 : simState.tick)
     }
 
-    func positions() async -> [Position] {
+    func positions(of account: AccountNumber) async -> [Position] {
         CanonicalMarket.positions(tick: simState.holdPrices ? 0 : simState.tick)
     }
 
-    func openOrders() async -> [Order] {
+    func openOrders(of account: AccountNumber) async -> [Order] {
         CanonicalMarket.openOrders
     }
 
-    func completedOrders() async -> [CompletedOrder] {
+    func completedOrders(of account: AccountNumber) async -> [CompletedOrder] {
         CanonicalMarket.completedOrdersToday
     }
 
-    func executions() async -> [OrderExecution] {
+    func executions(of account: AccountNumber) async -> [OrderExecution] {
         CanonicalMarket.executions
     }
 
@@ -191,16 +194,16 @@ private actor StubBrokerActor: KeelBroker, BrokerSimulationControl {
         )
     }
 
-    func modifyOrder(id: String, patch: BrokerOrderPatch) async throws -> Order {
+    func modifyOrder(id: String, patch: BrokerOrderPatch, in account: AccountNumber) async throws -> Order {
         throw BrokerError.orderNotFound(id: id)
     }
 
-    func cancelOrder(id: String) async throws {
+    func cancelOrder(id: String, in account: AccountNumber) async throws {
         guard simState.isConnectionUp else { throw BrokerError.notConnected }
         guard !simState.isReadOnly else { throw BrokerError.readOnlyAPI() }
     }
 
-    func cancelAllOrders() async throws {
+    func cancelAllOrders(in account: AccountNumber) async throws {
         guard simState.isConnectionUp else { throw BrokerError.notConnected }
         guard !simState.isReadOnly else { throw BrokerError.readOnlyAPI() }
     }
@@ -246,6 +249,8 @@ private actor StubBrokerActor: KeelBroker, BrokerSimulationControl {
             isReadOnly: readOnly
         )
     }
+
+    func signInToOtherAccount() async {}
 
     func resetToCanonicalMoment() async {
         simState = BrokerSimulationState()
