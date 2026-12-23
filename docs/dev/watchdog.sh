@@ -60,7 +60,9 @@ while kill -0 "$RUN" 2>/dev/null; do
       swift-test|swift-build) kind=tool ;;
       swiftpm-testing-helper|xctest) kind=test ;;
       *) [[ $cmd == .build/* || $cmd == ./.build/* ]] && kind=program
-         for d in "${FOLDERS[@]}"; do [[ $cmd == $d/.build/* ]] && { kind=program; f=$d }; done ;;
+         for d in "${FOLDERS[@]}"; do   # the copies of the hidden hand run from the inner disk (docs/dev/hand/prepare.sh)
+           h=$(readlink "$d/.build/hand/run" 2>/dev/null); [[ $cmd == $d/.build/* || ( -n $h && $cmd == *$h/* ) ]] && { kind=program; f=$d }
+         done ;;
     esac
     [[ -n $kind ]] || continue
     [[ -n $f ]] || f=$(folder_of $pid) || continue
@@ -73,7 +75,7 @@ while kill -0 "$RUN" 2>/dev/null; do
       say "ended a stuck test in ${f:t} (no progress for $idle seconds; the stack is in .build/stuck-test.txt)"
     elif [[ $kind == tool && $ppid == 1 ]] && (( idle >= ORPHAN )); then
       end_process $pid; say "ended a left-over ${${cmd%% *}:t} in ${f:t}"
-    elif [[ $kind == program ]] && (( now - first[$pid] >= ${${${(M)cmd:#*/.build/hand/*}:+$HAND}:-$LONGEST} )); then
+    elif [[ $kind == program ]] && (( now - first[$pid] >= ${${${(M)cmd:#*/(.build/hand|keel-hand-*)/*}:+$HAND}:-$LONGEST} )); then
       end_process $pid; say "ended ${${cmd%% *}:t} in ${f:t}: it ran for $(( now - first[$pid] )) seconds"
     fi
   done
