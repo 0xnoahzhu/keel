@@ -133,6 +133,7 @@ public final class KeelReorderController {
     ) {
         stopNeighborAnimation()
         activeDragState = nil
+        KeelPointer.cancelDrag = { [weak self] in self?.cancelActiveDrag() ?? false }
 
         guard itemFrames.count >= 2,
               itemFrames.indices.contains(sourceIndex),
@@ -269,6 +270,7 @@ public final class KeelReorderController {
     /// Ends the current pointer press/drag, committing a single move if `targetIndex != sourceIndex`.
     @discardableResult
     public func endPress(at point: CGPoint? = nil, scrollOffset: CGFloat = 0) -> KeelReorderEndOutcome {
+        KeelPointer.cancelDrag = nil
         if let point, session != nil {
             updateDrag(currentPoint: point, scrollOffset: scrollOffset)
         }

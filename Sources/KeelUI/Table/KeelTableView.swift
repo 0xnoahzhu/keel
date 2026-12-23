@@ -638,7 +638,7 @@ private final class TableHeaderSurfaceView: NSView {
     private var trackingAreaRef: NSTrackingArea?
 
     override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
+    override var acceptsFirstResponder: Bool { !isBeingClicked }
 
     override func accessibilityRole() -> NSAccessibility.Role? {
         .group

@@ -16,10 +16,8 @@ struct UsingChartsTests {
             try await user.click(.row("AAPL", in: PortfolioTableView.self))
             await user.press("s")
             #expect(await user.waits { user.draft != nil })
-            withKnownIssue("C1", isIntermittent: true) {
-                #expect(user.sees("Sell AAPL"))
-                #expect(user.draft?.contract.symbol == "AAPL")
-            }
+            #expect(user.sees("Sell AAPL"))
+            #expect(user.draft?.contract.symbol == "AAPL")
         }
     }
 
@@ -50,9 +48,7 @@ struct UsingChartsTests {
         try await AppUser.opensKeel { user in
             try await user.click(.row("AAPL", in: PortfolioTableView.self))
             await user.press(.down, .shift)
-            withKnownIssue("C3", isIntermittent: true) {
-                #expect(user.selectedRows() == [1, 2])
-            }
+            #expect(user.selectedRows() == [1, 2])
         }
     }
 
@@ -63,9 +59,7 @@ struct UsingChartsTests {
             try await user.click(.row("AAPL", in: PortfolioTableView.self))
             let start = try #require(user.selectedRows().first)
             await user.press(.down)
-            withKnownIssue("C3", isIntermittent: true) {
-                #expect(user.selectedRows() == [start + 1])
-            }
+            #expect(user.selectedRows() == [start + 1])
         }
     }
 
@@ -79,10 +73,68 @@ struct UsingChartsTests {
             #expect(await user.nowSees(.kind(KeelConfirmationAlertView.self)))
             let before = user.symbolsOfList
             await user.press(key)
-            withKnownIssue("C4", isIntermittent: true) {
-                #expect(user.symbolsOfList == before)
-                #expect(user.store.navigation.page == .charts)
+            #expect(user.symbolsOfList == before)
+            #expect(user.store.navigation.page == .charts)
+        }
+    }
+
+    @Test("C5: Return in the preview opens the page and closes the preview")
+    func returnClosesPreview() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click(.row("AAPL", in: PortfolioTableView.self))
+            await user.press(.space)
+            #expect(user.store.overlays.isPeekOpen)
+            await user.press(.return)
+            #expect(!user.store.overlays.isPeekOpen)
+            #expect(user.store.navigation.page == .trade)
+            #expect(user.store.navigation.activeSymbol == "AAPL")
+        }
+    }
+
+    @Test("C6: on Charts the preview goes with the tile that the arrow key chooses")
+    func previewFollowsTiles() async throws {
+        try await AppUser.opensKeel { user in
+            await user.press("3", .command)
+            try await user.click(.kind(ChartTileView.self, number: 2))
+            await user.press(.space)
+            await user.press(.down)
+            let tiles = await user.store.chartsGridViewModel().tiles
+            let chosen = try #require(tiles.firstIndex { $0.isSelected })
+            #expect(chosen == 4)
+            #expect(user.store.selection == .symbol(tiles[chosen].symbol))
+        }
+    }
+
+    @Test("C6: on Trade the preview goes one symbol down the list, and the page keeps its own")
+    func previewFollowsList() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            let list = user.symbolsOfList
+            try await user.click(.row(list[1], in: ListPaneView.self))
+            await user.press(.space)
+            let shown = user.store.navigation.activeSymbol
+            await user.press(.down)
+            #expect(user.store.selection == .symbol(list[2]))
+            await user.press(.down)
+            #expect(user.store.selection == .symbol(list[3]))
+            #expect(user.store.navigation.activeSymbol == shown)
+        }
+    }
+
+    @Test("C12: on Orders the arrow keys go through the rows as they are drawn, also with the preview open")
+    func ordersInDrawnOrder() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click("Orders 4")
+            try await user.click(.row("NVDA", in: PortfolioTableView.self).part(0.1, 0.5))
+            await user.press(.space)
+            var rows = user.selectedRows()
+            for _ in 0..<12 {
+                await user.press(.down)
+                guard let row = user.selectedRows().first, row != rows.last else { break }
+                rows.append(row)
             }
+            // Row 4 is the caption of what was done today; it cannot be chosen.
+            #expect(rows == [0, 1, 2, 3, 5, 6, 7, 8, 9])
         }
     }
 

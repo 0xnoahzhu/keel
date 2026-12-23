@@ -139,7 +139,7 @@ public final class ChartsPageViewController: NSViewController {
     // MARK: - Actions
 
     private func perform(_ action: @escaping @MainActor (KeelStore) async -> Void) {
-        Task { @MainActor [store] in await action(store) }
+        store.keyAnswers.answer { [store] in await action(store) }
     }
 
     private func wireTools() {
@@ -194,6 +194,7 @@ public final class ChartsPageViewController: NSViewController {
         gridView.onStepInterval = { [weak self] tile in _ = self?.store.stepChartsTileInterval(symbol: tile.symbol) }
         gridView.onHoverBar = { [weak self] tile, bar in self?.pointerIsOn(bar, of: tile) }
         gridView.onRest = { [weak self] index in self?.store.hoverChartsLensTile(at: index) }
+        gridView.isPreviewOpen = { [weak self] in self?.store.overlays.isPeekOpen ?? false }
         gridView.onWalk = { [weak self] direction in self?.perform { _ = await $0.walkChartsGrid(direction: direction) } }
         gridView.onEmptyAction = { [weak self] in self?.toggleAddPopover() }
     }

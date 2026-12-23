@@ -434,6 +434,8 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
     public var keepOnTop: Bool
     public var hasAuxiliaryWindowOpen: Bool
     public var isModalSheetOrAlertOpen: Bool
+    /// The order window shows a new order: Buy and Sell choose its side, Hide Inspector puts it away.
+    public var isOrderFormOpen: Bool
     public var theme: AppearanceThemeChoice
     public var isResolvedLightAppearance: Bool
     public var glassLevel: LiquidGlassLevel
@@ -478,6 +480,7 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
         keepOnTop: Bool = false,
         hasAuxiliaryWindowOpen: Bool = false,
         isModalSheetOrAlertOpen: Bool = false,
+        isOrderFormOpen: Bool = false,
         theme: AppearanceThemeChoice = .auto,
         isResolvedLightAppearance: Bool = false,
         glassLevel: LiquidGlassLevel = .default,
@@ -520,6 +523,7 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
         self.keepOnTop = keepOnTop
         self.hasAuxiliaryWindowOpen = hasAuxiliaryWindowOpen
         self.isModalSheetOrAlertOpen = isModalSheetOrAlertOpen
+        self.isOrderFormOpen = isOrderFormOpen
         self.theme = theme
         self.isResolvedLightAppearance = isResolvedLightAppearance
         self.glassLevel = glassLevel
@@ -658,7 +662,8 @@ public enum CommandRouter: Sendable {
         func applyGuards(_ item: MenuCommandItem) -> MenuCommandItem {
             var enabled = item.isEnabled
             var reason = item.disabledReason
-            if state.isModalSheetOrAlertOpen && !item.id.isAllowedDuringModalSheetOrAlert {
+            let belongsToOrderForm = state.isOrderFormOpen && [.buy, .sell, .inspector].contains(item.id)
+            if state.isModalSheetOrAlertOpen && !item.id.isAllowedDuringModalSheetOrAlert && !belongsToOrderForm {
                 enabled = false
             }
             if !state.tradeGate.isAllowed && item.id.isOrderGatedCommand {

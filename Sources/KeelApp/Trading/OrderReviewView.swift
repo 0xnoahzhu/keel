@@ -1044,7 +1044,7 @@ private final class ReviewWarningCardView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
-    override var acceptsFirstResponder: Bool { row.mustTick }
+    override var acceptsFirstResponder: Bool { row.mustTick && !isBeingClicked }
 
     func measuredHeight(forWidth width: CGFloat) -> CGFloat {
         let textW = max(60, width - 20 - 24)

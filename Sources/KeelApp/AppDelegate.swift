@@ -110,6 +110,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
             // The windows open and close after the menu bar has heard of a change.
             menuCtrl.otherWindows = { [weak winCtrl] in winCtrl?.otherOpenWindows ?? [] }
+            winCtrl.menuBar = { [weak menuCtrl] in menuCtrl?.mainMenu }
             winCtrl.onWindowsChanged = { [weak menuCtrl] in menuCtrl?.rebuildMainMenu() }
 
             self.store = builtStore

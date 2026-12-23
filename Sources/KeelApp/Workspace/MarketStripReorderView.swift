@@ -420,12 +420,7 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable {
             return
         }
         if let keyInput = MainWindowController.convertKeyEvent(event, in: window) {
-            Task { @MainActor in
-                let outcome = await self.handleChipKey(keyInput)
-                if outcome == .ignored {
-                    // Unhandled keys bubble normally
-                }
-            }
+            answer(event, in: viewModel.store.keyAnswers) { await self.handleChipKey(keyInput) != .ignored }
             return
         }
         super.keyDown(with: event)

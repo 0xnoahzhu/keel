@@ -84,6 +84,8 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     public var onRightClick: ((ChartContextPriceEvent) -> Void)?
     public var onOptionClick: ((ChartContextPriceEvent) -> Void)?
     public var onToolUpdate: ((ChartToolUpdateEvent?) -> Void)?
+    /// Esc leaves the tool, and what it has drawn goes with it.
+    public var onLeaveTool: (() -> Void)?
     public var onViewportChange: ((ChartViewportEvent) -> Void)?
     public var onEmptyStateAction: (() -> Void)?
 
@@ -437,9 +439,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
 
     override public func keyDown(with event: NSEvent) {
         // KeyCode 53 = Escape
-        if event.keyCode == 53 {
-            if simulateEscape() { return }
-        }
+        if event.keyCode == 53, leaveWithEscape() { return }
         let mid = CGPoint(x: bounds.midX, y: bounds.midY)
         switch event.charactersIgnoringModifiers {
         case "+", "=":
@@ -452,7 +452,19 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     }
 
     override public func cancelOperation(_ sender: Any?) {
+        _ = leaveWithEscape()
+    }
+
+    /// Esc drops a dragged line, leaves the tool or frees the pinned bar. The crosshair under the pointer alone does not use
+    /// the key: what lies over the chart closes then.
+    public func leaveWithEscape() -> Bool {
+        let model = ensureLayoutAndPlan().effectiveModel
+        let hasTool = model.activeTool != nil || model.toolOverlay != nil || interaction.liveToolOverlay != nil
+        let hasPin = model.pinnedBar != nil || interaction.livePinnedBarIndex != nil
+        guard hasTool || hasPin || interaction.isDragging else { return false }
         _ = simulateEscape()
+        if hasTool { onLeaveTool?() }
+        return true
     }
 
     // MARK: - Core Graphics Drawing (`draw(_:)`)

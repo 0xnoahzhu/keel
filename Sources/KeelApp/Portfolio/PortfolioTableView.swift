@@ -97,6 +97,12 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     public var onSelectWorkspaceItem: ((_ selection: WorkspaceSelection, _ modifiers: NSEvent.ModifierFlags) -> Void)?
     public var onOpenSymbolOnTrade: ((_ symbol: String, _ openOptionChain: Bool) -> Void)?
     public var onQuickLookRequested: (() -> Void)?
+    /// An arrow key has gone to this row.
+    var onWalkToWorkspaceItem: ((WorkspaceSelection) -> Void)?
+    /// Shift with an arrow key takes one position more into the selection, or one less.
+    var onStepMultiSelection: ((_ direction: Int) -> Bool)?
+    /// While the preview is open, Return belongs to it.
+    var isPreviewOpen: (() -> Bool)?
 
     // Position & Order Row Actions
     public var onPositionRowAction: ((_ positionId: String, _ actionKind: PositionActionKind) -> Void)?
@@ -520,10 +526,10 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             }
         }
 
-        positionsScrollView.isHidden = (tab != .positions)
-        ordersScrollView.isHidden = (tab != .orders)
-        filledScrollView.isHidden = (tab != .filled)
-        cancelledScrollView.isHidden = (tab != .cancelled)
+        positionsScrollView.hide(tab != .positions)
+        ordersScrollView.hide(tab != .orders)
+        filledScrollView.hide(tab != .filled)
+        cancelledScrollView.hide(tab != .cancelled)
         stickyFooterView.isHidden = (tab != .positions)
         statementSettingsButton.isHidden = !(tab == .filled && vm.filledTab.showsStatementSetupHint)
 
@@ -802,7 +808,11 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         isSyncingTableSelection = true
         defer { isSyncingTableSelection = false }
         tv.reloadData()
-        let selected = tv.selectedRowIndicesInViewModel()
+        var selected = tv.selectedRowIndicesInViewModel()
+        tv.keyboardRow = selected.first
+        if portfolioViewModel.activeTab == .positions {
+            selected.formUnion(IndexSet(portfolioViewModel.positionsTab.rows.indices.filter { portfolioViewModel.positionsTab.rows[$0].isMultiSelected }))
+        }
         if selected.isEmpty {
             if !tv.selectedRowIndexes.isEmpty {
                 tv.deselectAll(nil)
@@ -1235,7 +1245,7 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
     private var activeDrag: DragKind = .none
     private var trackingAreaRef: NSTrackingArea?
 
-    override var acceptsFirstResponder: Bool { true }
+    override var acceptsFirstResponder: Bool { !isBeingClicked }
 
     private var currentTracks: [PortfolioTableView.ResolvedTrack] {
         guard let owner else { return [] }
@@ -1305,6 +1315,7 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
     override func mouseDown(with event: NSEvent) {
         guard let owner, owner.portfolioViewModel.activeTab == .positions else { return }
         let pt = convert(event.locationInWindow, from: nil)
+        KeelPointer.cancelDrag = { [weak self] in self?.cancelDrag() ?? false }
 
         if let grip = gripTrack(at: pt), let col = grip.columnId {
             if event.clickCount == 2 {
@@ -1357,6 +1368,7 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        KeelPointer.cancelDrag = nil
         guard let owner else { return }
         let finished = activeDrag
         activeDrag = .none
@@ -1401,22 +1413,21 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
         owner.onPresentContextMenu?(items, ptInOwner)
     }
 
-    override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53, let owner {
-            let cancelled = activeDrag
-            activeDrag = .none
-            owner.activeHeaderDragPointerX = nil
-            switch cancelled {
-            case .columnResize:
-                owner.onEndColumnResize?(true)
-                return
-            case .columnMove:
-                owner.onEndColumnDrag?(true)
-                return
-            case .none:
-                break
-            }
+    /// Esc while a column head is dragged.
+    private func cancelDrag() -> Bool {
+        let cancelled = activeDrag
+        activeDrag = .none
+        owner?.activeHeaderDragPointerX = nil
+        switch cancelled {
+        case .columnResize: owner?.onEndColumnResize?(true)
+        case .columnMove: owner?.onEndColumnDrag?(true)
+        case .none: return false
         }
+        return true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53, cancelDrag() { return }
         super.keyDown(with: event)
     }
 
@@ -1596,10 +1607,100 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
     public let tabKind: PortfolioTabId
     weak var owner: PortfolioTableView?
     private var trackingAreaRef: NSTrackingArea?
+    /// The row that the arrow keys go on from: one of the selected rows, where Shift has taken several.
+    fileprivate var keyboardRow: Int?
 
     public init(tabKind: PortfolioTabId) {
         self.tabKind = tabKind
         super.init(frame: .zero)
+        // `B`, `S` and `A` are commands; they never look for a row.
+        allowsTypeSelect = false
+    }
+
+    /// Return never opens a cell as text: figures are changed with a double-click.
+    public func tableView(_ tableView: NSTableView, shouldEdit tableColumn: NSTableColumn?, row: Int) -> Bool { false }
+
+    // MARK: Keys
+
+    override public func keyDown(with event: NSEvent) {
+        let isPlain = event.modifierFlags.isDisjoint(with: [.command, .control, .option])
+        let isShift = event.modifierFlags.contains(.shift)
+        switch event.keyCode {
+        case 126 where isPlain, 125 where isPlain:
+            walk(by: event.keyCode == 126 ? -1 : 1, isShift: isShift)
+        case 36 where isPlain && !isShift && owner?.isPreviewOpen?() != true, 76 where isPlain && owner?.isPreviewOpen?() != true:
+            guard owner?.portfolioViewModel.activeTab == tabKind, open(row: keyboardRow ?? selectedRow) else {
+                nextResponder?.keyDown(with: event)
+                return
+            }
+        case 115, 116, 119, 121: // Home, Page Up, End, Page Down scroll
+            super.keyDown(with: event)
+        default:
+            nextResponder?.keyDown(with: event)
+        }
+    }
+
+    /// To the next row that can be chosen, in the order in which the rows are drawn.
+    private func walk(by step: Int, isShift: Bool) {
+        guard let owner else { return }
+        let extends = isShift && tabKind == .positions
+        if extends, owner.onStepMultiSelection?(step) != true { return }
+        let current = keyboardRow ?? selectedRow
+        var next = current >= 0 ? current + step : (step > 0 ? 0 : numberOfRows - 1)
+        while next >= 0, next < numberOfRows {
+            if let selection = workspaceSelection(forRow: next) {
+                var isPosition = false
+                if case .position = selection { isPosition = true }
+                if !extends || isPosition {
+                    // Chosen here at once, so that the next press goes on from this row.
+                    owner.isSyncingTableSelection = true
+                    selectRowIndexes(IndexSet(integer: next), byExtendingSelection: extends)
+                    keyboardRow = next
+                    owner.isSyncingTableSelection = false
+                    scrollRowToVisible(next)
+                    if !extends { owner.onWalkToWorkspaceItem?(selection) }
+                    return
+                }
+            }
+            next += step
+        }
+    }
+
+    /// Return does what a double-click on the row does.
+    private func open(row: Int) -> Bool {
+        guard let owner else { return false }
+        switch tabKind {
+        case .positions:
+            let rows = owner.portfolioViewModel.positionsTab.rows
+            guard rows.indices.contains(row) else { return false }
+            guard rows[row].kind != .position, let orderId = rows[row].orderId else {
+                owner.onOpenSymbolOnTrade?(rows[row].underlyingSymbol, false)
+                return true
+            }
+            guard let modify = genericRowActionRects(actions: rows[row].hoverActions, in: rect(ofRow: row))
+                .first(where: { $0.1.id.hasPrefix("pf-wm-") }), modify.1.isEnabled else { return false }
+            owner.onOpenModifyOrderPopover?(orderId, owner.convert(modify.0, from: self))
+        case .orders:
+            guard owner.ordersFlatEntries.indices.contains(row) else { return false }
+            switch owner.ordersFlatEntries[row] {
+            case .working(let order):
+                guard order.actions.first?.isEnabled == true else { return false }
+                let (modify, _, _) = workingOrderActionRects(in: rect(ofRow: row), actions: order.actions)
+                owner.onOpenModifyOrderPopover?(order.orderId, owner.convert(modify, from: self))
+            case .done(let done):
+                owner.onOpenSymbolOnTrade?(done.underlyingSymbol, false)
+            case .doneCaption, .emptyWorking:
+                return false
+            }
+        case .filled:
+            guard owner.filledFlatEntries.indices.contains(row), case .fill(let fill) = owner.filledFlatEntries[row] else { return false }
+            owner.onOpenSymbolOnTrade?(fill.underlyingSymbol, false)
+        case .cancelled:
+            let rows = owner.portfolioViewModel.cancelledTab.rows
+            guard rows.indices.contains(row) else { return false }
+            owner.onOpenSymbolOnTrade?(rows[row].underlyingSymbol, false)
+        }
+        return true
     }
 
     @available(*, unavailable)
@@ -1707,6 +1808,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
 
     public func tableViewSelectionDidChange(_ notification: Notification) {
         guard let owner, !owner.isSyncingTableSelection else { return }
+        keyboardRow = nil
         let rIdx = selectedRow
         guard rIdx >= 0, let selection = workspaceSelection(forRow: rIdx) else { return }
         owner.onSelectWorkspaceItem?(selection, [])

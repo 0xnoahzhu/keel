@@ -177,6 +177,9 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    /// An index that is shown in the open preview: Left and Right walk the strip then.
+    override public var acceptsFirstResponder: Bool { store.overlays.isPeekOpen }
+
     override public func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
         guard let hit = cellRects.first(where: { $0.rect.contains(pt) }) else {

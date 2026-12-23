@@ -366,13 +366,14 @@ final class NewsArticleTextView: KeelFlippedView, KeelThemeable {
     }
 }
 
-/// Escape is answered by the store, which closes one layer at a time (`KeelStore.handleEscape`); the text only keeps quiet.
+/// The text can be read and marked: it uses the keys that move in it, and passes on every other one.
 private final class ArticleBodyTextView: NSTextView {
     override func cancelOperation(_ sender: Any?) {}
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode != 53 {
-            super.keyDown(with: event)
+        switch event.keyCode {
+        case 115, 116, 119, 121, 123, 124, 125, 126: super.keyDown(with: event)
+        default: nextResponder?.keyDown(with: event)
         }
     }
 }

@@ -257,7 +257,7 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
     private func wireCallbacks() {
         popoverView.onCancel = { [weak self] in
             guard let self else { return }
-            Task { @MainActor in
+            self.store.keyAnswers.answer {
                 _ = await self.store.handleEscape()
             }
         }
@@ -280,7 +280,7 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
         }
         bodyView.onSubmitHighlighted = { [weak self] in
             guard let self else { return }
-            Task { @MainActor in
+            self.store.keyAnswers.answer {
                 _ = await self.triggerHighlightedRow()
             }
         }
@@ -332,7 +332,7 @@ private final class PaletteInputTextField: NSTextField {
     var onEscapeKey: (() -> Void)?
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.keyCode == 53 {
+        if event.keyCode == 53, currentEditor() != nil {
             onEscapeKey?()
             return true
         }

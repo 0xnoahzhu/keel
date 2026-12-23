@@ -269,6 +269,63 @@ struct UsingTheWindowTests {
             #expect(table.hoveredRowKey == "positions:2")
         }
     }
+
+    @Test("S19: with the order window open, B and S choose the side and Option-Command-I puts it away")
+    func keysOfOpenOrderWindow() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click(.row("NVDA", in: PortfolioTableView.self))
+            await user.press("b")
+            #expect(user.draft?.side == .buy)
+            await user.press("s")
+            #expect(user.draft?.side == .sell)
+            #expect(user.sees("Sell NVDA"))
+            await user.press("b")
+            #expect(user.draft?.side == .buy)
+            await user.press("i", [.command, .option])
+            #expect(await user.nowMisses("Buy NVDA"))
+            #expect(user.draft == nil)
+        }
+    }
+
+    @Test("S20: a click on a button of the toolbar leaves the keyboard where it was")
+    func buttonLeavesKeyboard() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click(.row("AAPL", in: PortfolioTableView.self))
+            let owner = user.keyboardOwner
+            #expect(owner.isIn(PortfolioTableView.self))
+            try await user.click("Show or hide the sidebar")
+            #expect(!user.store.settings.showSidebar)
+            #expect(user.keyboardOwner == owner)
+            await user.press(.space)
+            #expect(user.store.overlays.isPeekOpen)
+            #expect(!user.store.settings.showSidebar)
+        }
+    }
+
+    @Test("S20: Tab still reaches the buttons, and Space presses the one with the keyboard")
+    func tabReachesButton() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click(.row("AAPL", in: PortfolioTableView.self))
+            user.window.recalculateKeyViewLoop()  // AppKit does it when a window first comes on the screen
+            for _ in 0..<60 where user.keyboardOwner.name != "Show or hide the sidebar" { await user.press(.tab) }
+            #expect(user.keyboardOwner.name == "Show or hide the sidebar")
+            let wasShown = user.store.settings.showSidebar
+            await user.press(.space)
+            #expect(user.store.settings.showSidebar != wasShown)
+            #expect(!user.store.overlays.isPeekOpen)
+        }
+    }
+
+    @Test("S21: after a click on the gallery half of the switch the arrow keys walk the tiles")
+    func switchLeavesArrows() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            try await user.click("Show as a gallery of tiles")
+            await user.press(.right)
+            #expect(user.store.navigation.tradeDisplayMode == .gallery)
+            #expect(user.store.selection == .symbol("AAPL"))
+        }
+    }
 }
 
 extension AppUser {

@@ -371,7 +371,7 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
              #selector(NSResponder.moveUpAndModifySelection(_:)), #selector(NSResponder.moveDownAndModifySelection(_:)),
              #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.cancelOperation(_:)):
             // Up, Down, Return and Escape are the window's: `AlertWindowSheetController.handleKey` has them.
-            break
+            passKeyOn()
         default:
             return false
         }

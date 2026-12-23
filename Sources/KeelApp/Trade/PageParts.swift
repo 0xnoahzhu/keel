@@ -117,7 +117,7 @@ final class PageLinkView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
-    override var acceptsFirstResponder: Bool { true }
+    override var acceptsFirstResponder: Bool { !isBeingClicked }
     override var canBecomeKeyView: Bool { true }
 
     override var intrinsicContentSize: NSSize {
@@ -156,7 +156,7 @@ final class PageLinkView: KeelFlippedView, KeelThemeable {
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 36 {
+        if [49, 36, 76].contains(event.keyCode) {
             trigger()
         } else {
             super.keyDown(with: event)

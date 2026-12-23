@@ -82,16 +82,6 @@ final class PageMenuOverlayView: KeelFlippedView, KeelThemeable {
     /// A click outside. In the main window Escape is answered by the store, which closes one layer at a time.
     var onDismiss: (() -> Void)?
 
-    /// True in a window of its own, where no store answers Escape.
-    var closesOnEscape = false {
-        didSet {
-            let dismiss: () -> Void = { [weak self] in
-                if self?.closesOnEscape == true { self?.onDismiss?() }
-            }
-            menuView.onDismiss = dismiss
-        }
-    }
-
     private weak var responderBeforeMenu: NSResponder?
 
     init(theme: KeelTheme = .default) {
@@ -99,7 +89,11 @@ final class PageMenuOverlayView: KeelFlippedView, KeelThemeable {
         self.menuView = KeelMenuView(rows: [], theme: theme)
         super.init(frame: .zero)
         addSubview(menuView)
+        menuView.onDismiss = { [weak self] in self?.onDismiss?() }
     }
+
+    /// The menu keeps its keys also when the keyboard is somewhere else.
+    override func keyDown(with event: NSEvent) { menuView.keyboardView.keyDown(with: event) }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {

@@ -143,4 +143,77 @@ struct UsingTradeTests {
             #expect(await user.waits { user.store.alertEngineState.rules.count == alerts - 1 })
         }
     }
+
+    @Test("T10: Return confirms the review of a combo, and not in its first moment")
+    func returnConfirmsCombo() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            try await user.click("Options")
+            try await user.click(.at(1273, 158))  // Iron Condor
+            try await user.click(.named("Review…", in: StrategyBuilderView.self))
+            #expect(await user.nowSees(.kind(OrderReviewView.self)))
+            // On a busy Mac the first moment may have passed before the user can press.
+            if user.isReviewYoung {
+                await user.press(.return)
+                #expect(user.sees(.kind(OrderReviewView.self)))
+            }
+            #expect(await user.waits { !user.isReviewYoung })
+            await user.press(.return)
+            #expect(await user.nowMisses(.kind(OrderReviewView.self)))
+            #expect(!user.store.isOrderReviewOpen)
+        }
+    }
+
+    @Test("T11: one press of an arrow key is one tile")
+    func arrowInTradeGallery() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            try await user.click("Show as a gallery of tiles")
+            let list = user.symbolsOfList
+            try await user.click(.at(393, 192))  // the first tile
+            #expect(user.store.selection == .symbol(list[0]))
+            for symbol in list.dropFirst().prefix(3) {
+                await user.press(.right)
+                #expect(user.store.selection == .symbol(symbol))
+            }
+        }
+    }
+
+    @Test("T12: after a day of the calendar the arrow keys move the playhead, and Option-Left goes back one trading day")
+    func arrowsAfterCalendar() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            try await user.click(.view(user.controller.tradePageViewController.replayTimelineBarView.dateButton))
+            #expect(await user.nowSees(.kind(ReplayCalendarPopover.self)))
+            try await user.click(.at(336, 202))  // the month before
+            try await user.click(.at(674, 441))  // a day of it
+            #expect(await user.nowMisses(.kind(ReplayCalendarPopover.self)))
+            let start = user.store.replayEngine.moment
+            #expect(start.tradeDayOffset < 0)
+            await user.press(.left)
+            #expect(user.store.replayEngine.moment.relativeMinuteET == start.relativeMinuteET - 5)
+            await user.press(.left, .option)
+            #expect("\(start.tradeDate) \(user.store.replayEngine.moment.tradeDate)" == "2026-11-27 2026-11-25")  // over Thanksgiving
+        }
+    }
+
+    @Test("T14: Esc leaves the tool of the chart in one press")
+    func escapeLeavesTool() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            try await user.click("Measure")
+            try await user.click(.row("Ruler"))
+            #expect(user.store.tradeChartState.instance().activeTool != nil)
+            await user.press(.escape)
+            #expect(user.store.tradeChartState.instance().activeTool == nil)
+
+            // Also with the keyboard on the chart.
+            try await user.click("Measure")
+            try await user.click(.row("Ruler"))
+            try await user.click(.view(user.controller.tradePageViewController.chartCanvasView))
+            #expect(user.store.tradeChartState.instance().activeTool != nil)
+            await user.press(.escape)
+            #expect(user.store.tradeChartState.instance().activeTool == nil)
+        }
+    }
 }

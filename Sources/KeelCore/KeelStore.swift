@@ -336,6 +336,8 @@ public final class KeelStore {
     public let lockManager: LockManager
     public let lockSymbolList: LockSymbolList
     public let undoStack: UndoStack
+    /// Whatever answers a key in the background goes through here, so that quick presses act in their order.
+    public let keyAnswers = KeyAnswers()
     public let effects: SystemEffects
     /// Starts sounds and notifications without waiting for them (A27).
     private let effectsDesk: SystemEffectsDesk
@@ -384,7 +386,8 @@ public final class KeelStore {
     public private(set) var showBorders: Bool = false
     public private(set) var reduceMotion: Bool = false
     public private(set) var isWindowInactive: Bool = false
-    public private(set) var isInspectorVisible: Bool = false
+    /// The order window is the inspector now (owner, 2026-12-21).
+    public var isInspectorVisible: Bool { activeOrderDraft != nil }
     public private(set) var isToolbarVisible: Bool = true
     public private(set) var isFullScreen: Bool = false
     // A21: windows of their own beside the main window. The one in front is `overlays.auxiliaryWindow`.
@@ -1030,6 +1033,21 @@ public final class KeelStore {
 
     // MARK: - Menus, Shortcuts, & Escape Routing (`CommandRouter`)
 
+    /// A new order is being written: no review, no question and no change of a working order.
+    private var isOrderFormOpen: Bool {
+        overlays.sheet?.id == Self.orderWindowSheetId && overlays.confirmationAlert == nil && !isOrderReviewOpen
+            && orderInChange == nil && activeOrderDraft != nil
+    }
+
+    /// `B` and `S`: the side of the order that is being written, or a new order.
+    private func openOrChangeTicket(to side: OrderSide) -> Bool {
+        guard isOrderFormOpen else { return openOrderTicket(symbol: effectiveTradeSymbol, side: side) }
+        guard var ticket = orderTicket() else { return false }
+        ticket.chooseSide(side)
+        updateOrderDraft(ticket.draft)
+        return true
+    }
+
     public func commandMenuState() -> CommandMenuState {
         let sym = effectiveTradeSymbol
         let isTradable = !sym.isEmpty && knownContract(forSymbol: sym)?.kind != .index
@@ -1063,6 +1081,7 @@ public final class KeelStore {
             keepOnTop: chartsGridState.poppedOutWindows.first { $0.setId == frontPopOutSetId }?.keepOnTop ?? false,
             hasAuxiliaryWindowOpen: overlays.auxiliaryWindow != nil,
             isModalSheetOrAlertOpen: modalBusy,
+            isOrderFormOpen: isOrderFormOpen,
             theme: settings.theme,
             isResolvedLightAppearance: isResolvedLightAppearance,
             glassLevel: glassLevel,
@@ -1180,7 +1199,6 @@ public final class KeelStore {
             } else {
                 _ = openOrderTicket(symbol: effectiveTradeSymbol, side: .buy)
             }
-            isInspectorVisible = (activeOrderDraft != nil)
         case .strip:
             try? await setShowMarketStrip(!settings.showMarketStrip)
         case .themeAuto:
@@ -1210,9 +1228,9 @@ public final class KeelStore {
 
         // Trade
         case .buy:
-            return openOrderTicket(symbol: effectiveTradeSymbol, side: .buy)
+            return openOrChangeTicket(to: .buy)
         case .sell:
-            return openOrderTicket(symbol: effectiveTradeSymbol, side: .sell)
+            return openOrChangeTicket(to: .sell)
         case .stopTarget:
             return await openProtectiveStopTicket()
         case .closePos:
@@ -1353,6 +1371,11 @@ public final class KeelStore {
             return .handledByLock(.swallowed)
         }
 
+        // `B`, `S` and `A` are keys of the page; under an open popover it hears nothing.
+        if overlays.popover != nil, case .character = event.key, event.modifiers.isDisjoint(with: [.command, .control, .option]) {
+            return .ignored
+        }
+
         // 5. Menu shortcuts (`KG.match`), yielding native edit shortcuts (`⌘Z`, `⌘C`, `⌘V`, `⌘X`, `⌘A`) to focused text inputs (`chrome.js` line 77).
         if let matchedId = CommandRouter.match(event, in: currentMenus) {
             if event.isEditingText && matchedId.yieldsToFocusedTextInput {
@@ -1378,7 +1401,11 @@ public final class KeelStore {
         }
 
         // 8. Timeline keyboard controls when focused (`Space` plays/pauses, `←/→` step 5m, `⇧←/⇧→` step 60m; `timeline.js` line 169).
-        if event.isTimelineFocused && !event.isEditingText {
+        // While a day is replayed on the chart, arrows that nothing else has used move the playhead too.
+        let isArrowOfReplay = replayEngine.isReplaying && navigation.page == .trade && navigation.tradeSubView == .chart
+            && navigation.tradeDisplayMode == .list && overlays.popover == nil && overlays.sheet == nil
+            && (event.key == .arrowLeft || event.key == .arrowRight)
+        if (event.isTimelineFocused || isArrowOfReplay) && !event.isEditingText {
             if event.key == .space && event.modifiers.isEmpty {
                 toggleReplayPlayback()
                 return .handledByTimeline
@@ -1459,7 +1486,10 @@ public final class KeelStore {
         case .blurredTextField:
             overlays.isTextInputFocused = false
         case .clearedTransientTool:
-            overlays.activeTransientToolId = nil
+            // The chart of Trade forgets its tool, its drag or its pinned candle, and with it the mark.
+            if overlays.activeTransientToolId != "trade.chart" || !handleTradeChartEscape() {
+                overlays.activeTransientToolId = nil
+            }
         case .stoppedReplayPlayback:
             pauseReplayPlayback()
         case .closedPeekMoreMenu:

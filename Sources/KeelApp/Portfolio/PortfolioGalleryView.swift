@@ -48,6 +48,8 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable {
     public var onActivateTile: ((PortfolioGalleryTileViewModel) -> Void)?
     public var onSelectFillLine: ((String) -> Void)?
     public var onQuickLookRequested: (() -> Void)?
+    /// While the preview is open, Return belongs to it.
+    var isPreviewOpen: (() -> Bool)?
     public var onTileContextMenu: ((_ tile: PortfolioGalleryTileViewModel, _ pointInGallery: CGPoint) -> Void)?
     public var onWalkDirection: ((_ direction: GridNavigationDirection, _ columnsCount: Int) -> Void)?
 
@@ -248,7 +250,7 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable {
             onWalkDirection?(.up, cols)
         case 125: // Down
             onWalkDirection?(.down, cols)
-        case 36, 76: // Return
+        case 36 where isPreviewOpen?() != true, 76 where isPreviewOpen?() != true: // Return
             if let sel = portfolioViewModel.gallery.tiles.first(where: \.isSelected) {
                 onActivateTile?(sel)
             }
@@ -407,6 +409,7 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
     }
 
     override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(enclosingScrollView?.superview)
         let pt = convert(event.locationInWindow, from: nil)
         if let fillHit = fillLineHitRects.first(where: { $0.rect.contains(pt) }) {
             onSelectFillLine?(fillHit.fillId)

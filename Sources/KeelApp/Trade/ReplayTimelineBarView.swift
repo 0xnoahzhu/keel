@@ -143,7 +143,12 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         }
         trackView.onEventMenu = { [weak self] pin, point in self?.openEventMenu(for: pin, at: point) }
 
-        calendarPopover.onPickDay = { [weak self] offset in self?.enterDay(offset) }
+        calendarPopover.onPickDay = { [weak self] offset in
+            guard let self else { return }
+            self.enterDay(offset)
+            // The arrow keys go on in the day that was chosen.
+            self.trackView.window?.makeFirstResponder(self.trackView)
+        }
         calendarPopover.onStepMonth = { [weak self] delta in
             guard let self else { return }
             self.store.replayEngine.stepCalendarMonth(delta)
@@ -710,14 +715,6 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
     func drag(to point: CGPoint) {
         guard isDraggingPlayhead else { return }
         onMoveToMinute?(minute(at: point))
-    }
-
-    /// The window sends Space and the arrow keys to the store, which plays or moves the playhead; nothing is left to do here.
-    override public func keyDown(with event: NSEvent) {
-        switch event.keyCode {
-        case 49, 123, 124: break
-        default: super.keyDown(with: event)
-        }
     }
 
     override public func accessibilityPerformIncrement() -> Bool {

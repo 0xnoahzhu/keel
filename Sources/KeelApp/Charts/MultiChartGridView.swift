@@ -238,6 +238,9 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable {
         window?.makeFirstResponder(self)
     }
 
+    /// While the preview is open, Return belongs to it.
+    var isPreviewOpen: (() -> Bool)?
+
     override public func keyDown(with event: NSEvent) {
         let isMirrored = theme.layoutDirection == .rightToLeft
         let selected = tileViews.first { $0.content.tile.isSelected }?.content.tile
@@ -246,7 +249,7 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable {
         case 124: onWalk?(isMirrored ? .left : .right)
         case 126: onWalk?(.up)
         case 125: onWalk?(.down)
-        case 36, 76:
+        case 36 where isPreviewOpen?() != true, 76 where isPreviewOpen?() != true:
             if let selected { onOpen?(selected) }
         case 51:
             if let selected, selected.canRemoveFromSet { onRemove?(selected) }

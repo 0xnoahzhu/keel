@@ -119,7 +119,6 @@ public final class ChartPopoutContentView: KeelFlippedView, KeelThemeable {
         titleLabel.color = theme.text
         for sub in [titleLabel, keepOnTopButton, backButton, gridView] as [NSView] { addSubview(sub) }
         applyTexts()
-        menuOverlay.closesOnEscape = true
         menuOverlay.onDismiss = { [weak self] in self?.menuOverlay.hide() }
         menuOverlay.onSelect = { [weak self] id in
             guard let self, let tile = self.menuTile else { return }

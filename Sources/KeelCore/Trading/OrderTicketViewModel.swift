@@ -770,10 +770,10 @@ public struct OrderTicketViewModel: Sendable, Hashable {
             guard let field = focusedField else { return .ignored }
             step(field, direction: event.key == .arrowUp ? 1 : -1, isLarge: event.modifiers.contains(.shift))
             return .handled
-        case .letter("B") where !event.isEditingText:
+        case .character(let key) where !event.isEditingText && key.uppercased() == "B":
             chooseSide(.buy)
             return .handled
-        case .letter("S") where !event.isEditingText:
+        case .character(let key) where !event.isEditingText && key.uppercased() == "S":
             chooseSide(.sell)
             return .handled
         default:

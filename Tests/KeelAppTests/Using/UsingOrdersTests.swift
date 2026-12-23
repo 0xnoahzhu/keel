@@ -323,9 +323,83 @@ struct UsingOrdersTests {
             #expect(!mac.hasEnded, "the app waited for macOS")
         }
     }
+
+    /// The window for a new order of NVDA with the menu of the order types open.
+    private func opensTypeMenu(_ user: AppUser) async throws {
+        try await user.click(.row("NVDA", in: PortfolioTableView.self))
+        await user.press("b")
+        #expect(await user.nowSees("Buy NVDA"))
+        try await user.click(.named("Order type", in: OrderFormView.self))
+        #expect(await user.nowSees(.kind(OrderTypeMenuView.self)))
+    }
+
+    @Test("O5: Return confirms the review once it can be confirmed")
+    func returnConfirmsReview() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click(.row("NVDA", in: PortfolioTableView.self))
+            await user.press("b")
+            let before = user.store.effectiveOpenOrders.count + user.store.effectiveCompletedOrders.count
+            try await user.click(.at(1168, 762))  // Review…
+            #expect(await user.nowSees(.kind(OrderReviewView.self)))
+            // On a busy Mac the first moment may have passed before the user can press.
+            if user.isReviewYoung {
+                await user.press(.return)
+                #expect(user.sees(.kind(OrderReviewView.self)))
+            }
+            #expect(await user.waits { !user.isReviewYoung })
+            await user.press(.return)
+            #expect(await user.nowMisses(.kind(OrderReviewView.self)))
+            await user.waits(.seconds(1))
+            #expect(user.store.effectiveOpenOrders.count + user.store.effectiveCompletedOrders.count == before + 1)
+        }
+    }
+
+    @Test("O8: Esc closes the menu of the order types and not the order window")
+    func escapeClosesOnlyMenu() async throws {
+        try await AppUser.opensKeel { user in
+            try await opensTypeMenu(user)
+            await user.press(.escape)
+            #expect(await user.nowMisses(.kind(OrderTypeMenuView.self)))
+            #expect(user.sees("Buy NVDA"))
+            #expect(user.draft != nil)
+            await user.press(.escape)
+            #expect(await user.nowMisses(.kind(OrderFormView.self)))
+        }
+    }
+
+    @Test("O17: a name with a space can be typed in the menu of the order types")
+    func typesNameWithSpace() async throws {
+        try await AppUser.opensKeel { user in
+            try await opensTypeMenu(user)
+            await user.type("stop l")
+            #expect(user.sees(.kind(OrderTypeMenuView.self)))
+            await user.press(.return)
+            #expect(user.draft?.menuEntryId == .stopLimit)
+        }
+    }
+
+    @Test("O18: after a choice the pop-up button of the order type has the keyboard")
+    func popUpKeepsKeyboard() async throws {
+        try await AppUser.opensKeel { user in
+            try await opensTypeMenu(user)
+            await user.press(.down)
+            await user.press(.return)
+            #expect(await user.nowMisses(.kind(OrderTypeMenuView.self)))
+            #expect(user.draft?.menuEntryId == .market)
+            #expect(user.keyboardOwner.isIn(OrderFormView.self))
+            await user.press(.return)
+            #expect(await user.nowSees(.kind(OrderTypeMenuView.self)))
+            #expect(!user.sees(.kind(OrderReviewView.self)))
+        }
+    }
 }
 
 extension AppUser {
+    /// The open review does not take a confirmation yet.
+    var isReviewYoung: Bool {
+        (store.openedReview()?.review.arming.elapsedSeconds ?? 0) < ReviewArmingState.requiredArmingDelaySeconds
+    }
+
     fileprivate func hasLookedAtMetaAndSelectsNvidia() async throws {
         try await chooses("View", "Trade")
         try await click(.row("META", in: ListPaneView.self))

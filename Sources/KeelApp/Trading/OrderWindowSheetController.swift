@@ -43,6 +43,7 @@ public final class OrderWindowSheetController: NSViewController {
 
     private let overlayRootView: OrderWindowRootOverlayView
     private var activeTicket: OrderTicketViewModel?
+    private var isShownAsReview = false
     private weak var observedReviewSession: OrderReviewSession?
     private var storeObserverToken: UUID?
 
@@ -131,7 +132,10 @@ public final class OrderWindowSheetController: NSViewController {
     public func closeOrderTypeMenu() {
         guard isTypeMenuOpen else { return }
         isTypeMenuOpen = false
+        let hadKeyboard = (overlayRootView.window?.firstResponder as? NSView)?.isDescendant(of: typeMenuView) == true
         typeMenuView.isHidden = true
+        // Chosen or left: the arrows and letters go on in the pop-up button.
+        if hadKeyboard, !formView.focusOrderType() { overlayRootView.window?.makeFirstResponder(overlayRootView) }
     }
 
     /// Opens the `OrderConditionsPopover` on the current ticket.
@@ -197,6 +201,9 @@ public final class OrderWindowSheetController: NSViewController {
                 return true
             case .arrowUp:
                 typeMenuView.moveHighlight(delta: -1)
+                return true
+            case .space where typeMenuView.isTypingName(at: ProcessInfo.processInfo.systemUptime):
+                _ = typeMenuView.handleTypeSelect(characters: " ", at: ProcessInfo.processInfo.systemUptime)
                 return true
             case .return, .space:
                 if let entry = typeMenuView.highlightedEntry, entry.isEnabled {
@@ -266,6 +273,7 @@ public final class OrderWindowSheetController: NSViewController {
         )
         guard isVisible else {
             activeTicket = nil
+            isShownAsReview = false
             closeOrderTypeMenu()
             isGoodTillDatePopoverOpen = false
             conditionsPopover.isHidden = true
@@ -318,7 +326,13 @@ public final class OrderWindowSheetController: NSViewController {
                 store: store,
                 localizer: localizer
             )
+            if !isShownAsReview {
+                // The form is gone, and the button that opened the review with it: Return and Esc belong to the review now.
+                isShownAsReview = true
+                overlayRootView.window?.makeFirstResponder(overlayRootView)
+            }
         } else if let ticket = activeTicket {
+            isShownAsReview = false
             leftColumnView.configure(
                 store: store,
                 contract: ticket.draft.contract,
@@ -693,9 +707,7 @@ public final class OrderWindowSheetController: NSViewController {
                   let keyInput = MainWindowController.convertKeyEvent(event, in: self.view.window) else {
                 return false
             }
-            Task { @MainActor in
-                _ = await self.handleOrderWindowKey(keyInput)
-            }
+            self.overlayRootView.answer(event, in: self.store.keyAnswers) { await self.handleOrderWindowKey(keyInput) }
             return true
         }
     }

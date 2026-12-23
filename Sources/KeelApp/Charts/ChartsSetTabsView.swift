@@ -7,7 +7,7 @@ import KeelUI
 ///
 /// `KeelTabBar` has no field for a new name, no mark for a set in its own window and no pull-down at its end.
 @MainActor
-final class ChartsSetTabsView: KeelFlippedView, KeelThemeable {
+final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, OptionArrowUser {
     static let height: CGFloat = 28
 
     private static let font = KeelTypography.systemFont(ofSize: 13, weight: .medium)
@@ -188,7 +188,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable {
 
     // MARK: - Pointer
 
-    override var acceptsFirstResponder: Bool { true }
+    override var acceptsFirstResponder: Bool { !isBeingClicked }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -454,7 +454,7 @@ final class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
-    override var acceptsFirstResponder: Bool { isEnabled }
+    override var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
     override var canBecomeKeyView: Bool { isEnabled }
 
     /// Only `+ 4/16`, for a narrow window; the help tag and VoiceOver keep the words.
@@ -512,7 +512,7 @@ final class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 36 {
+        if [49, 36, 76].contains(event.keyCode) {
             trigger()
         } else {
             super.keyDown(with: event)

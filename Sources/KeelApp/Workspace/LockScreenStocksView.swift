@@ -308,12 +308,7 @@ public final class LockStocksListBoxView: KeelFlippedView, KeelThemeable {
     override public func keyDown(with event: NSEvent) {
         onUserActivity?()
         if let keyInput = MainWindowController.convertKeyEvent(event, in: window) {
-            Task { @MainActor in
-                let handled = await self.viewModel.handleListKey(keyInput)
-                if !handled {
-                    // Unhandled keys bubble up
-                }
-            }
+            answer(event, in: viewModel.store.keyAnswers) { await self.viewModel.handleListKey(keyInput) }
             return
         }
         super.keyDown(with: event)

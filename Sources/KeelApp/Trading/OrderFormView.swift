@@ -244,6 +244,12 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         return btn.convert(btn.bounds, to: targetView)
     }
 
+    /// Gives the keyboard to the pop-up button of the order type; false when it cannot be changed.
+    func focusOrderType() -> Bool {
+        guard let button = activeOrderTypeButton, button.acceptsFirstResponder else { return false }
+        return button.window?.makeFirstResponder(button) ?? false
+    }
+
     /// Returns the `Condition Edit…` button's frame in `targetView` coordinates for anchoring `OrderConditionsPopover`.
     public func conditionEditAnchor(in targetView: NSView) -> CGRect {
         guard let btn = activeConditionEditButton else {
@@ -1703,7 +1709,7 @@ private final class OrderTypePopUpTriggerView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
-    override var acceptsFirstResponder: Bool { isEnabled }
+    override var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -1747,7 +1753,7 @@ private final class OrderTypePopUpTriggerView: KeelFlippedView, KeelThemeable {
             onStepType?(-1)
         default:
             if let chars = event.charactersIgnoringModifiers,
-               !chars.isEmpty,
+               chars.first?.isLetter == true || chars.first?.isNumber == true,
                event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
                 onTypeSelect?(chars, event.timestamp)
                 return

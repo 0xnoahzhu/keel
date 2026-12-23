@@ -156,4 +156,44 @@ struct UsingAlertsTests {
             #expect(!mac.hasEnded, "the app waited for macOS")
         }
     }
+
+    @Test("A8: the menu of a pop-up button in Settings has the keys until it closes")
+    func menuInSettings() async throws {
+        try await AppUser.opensKeel { user in
+            await user.press(",", .command)
+            await user.turns(to: try #require(await user.opensWindow("settings")))
+            let style = user.store.settings.candleStyle
+            func opensMenu() async throws {
+                try await user.click("Candles")
+                #expect(await user.nowSees(.kind(KeelMenuView.self)))
+            }
+            try await opensMenu()
+            await user.press(.down)
+            #expect(user.store.settings.candleStyle == style)
+            await user.press(.escape)
+            #expect(await user.nowMisses(.kind(KeelMenuView.self)))
+            #expect(user.store.auxiliaryWindow("settings") != nil)
+            #expect(user.store.settings.candleStyle == style)
+
+            try await opensMenu()
+            await user.press(.down)
+            await user.press(.return)
+            #expect(await user.nowMisses(.kind(KeelMenuView.self)))
+            #expect(await user.waits { user.store.settings.candleStyle != style })
+        }
+    }
+
+    @Test("A11: Esc closes the sheet for the PIN and leaves Settings open")
+    func escapeInPinSheet() async throws {
+        try await AppUser.opensKeel { user in
+            await user.press(",", .command)
+            await user.turns(to: try #require(await user.opensWindow("settings")))
+            try await user.click(.at(70, 163))  // Privacy and Security
+            try await user.click("Change PIN…")
+            #expect(await user.nowSees(.kind(ChangePinSheet.self)))
+            await user.press(.escape)
+            #expect(await user.nowMisses(.kind(ChangePinSheet.self)))
+            #expect(user.store.auxiliaryWindow("settings") != nil)
+        }
+    }
 }

@@ -58,10 +58,52 @@ struct UsingPortfolioTests {
             try await user.click(.row("NVDA", in: PortfolioTableView.self))
             #expect(user.selectedRows() == [0])
             await user.press(.down)
-            withKnownIssue("P4", isIntermittent: true) {
-                #expect(user.selectedRows() == [1])
-                #expect(user.store.selection == .position(id: "AAPL"))
-            }
+            #expect(user.selectedRows() == [1])
+            #expect(user.store.selection == .position(id: "AAPL"))
+        }
+    }
+
+    @Test("P5: Return on a position opens its symbol and never a text field in the table")
+    func returnOpensPosition() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click(.row("NVDA", in: PortfolioTableView.self))
+            await user.press(.down)
+            await user.press(.return)
+            #expect(user.store.navigation.page == .trade)
+            #expect(user.store.navigation.activeSymbol == "AAPL")
+            #expect(!user.sees(.kind(NSText.self, in: PortfolioTableView.self)))
+            #expect(user.keyboardOwner.responder === user.window)
+        }
+    }
+
+    @Test("P13: one press of an arrow key is one tile")
+    func arrowInGallery() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click("Show as a gallery of tiles")
+            try await user.click(.row("AAPL", in: PortfolioGalleryView.self))
+            await user.press(.right)
+            #expect(user.store.selection == .position(id: "MSFT"))
+            await user.press(.left)
+            #expect(user.store.selection == .position(id: "AAPL"))
+        }
+    }
+
+    @Test("P17: the question about cancelling an order keeps Return from the table, and Esc keeps the order")
+    func questionKeepsReturn() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click("Orders 4")
+            let row = Spot.row("AMD", in: PortfolioTableView.self)
+            try await user.click(row.part(0.945, 0.5))
+            #expect(await user.nowSees(.kind(KeelConfirmationAlertView.self)))
+            await user.press(.return)
+            #expect(user.sees(.kind(KeelConfirmationAlertView.self)))
+            // A cell that was opened as text has lost the keyboard to the window by now.
+            #expect(user.keyboardOwner.responder !== user.window)
+            #expect(user.store.navigation.page == .portfolio)
+            #expect(!user.sees(.kind(ModifyOrderPopover.self)))
+            await user.press(.escape)
+            #expect(await user.nowMisses(.kind(KeelConfirmationAlertView.self)))
+            #expect(user.sees(row))
         }
     }
 

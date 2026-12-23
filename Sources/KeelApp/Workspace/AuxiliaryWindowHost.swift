@@ -15,6 +15,7 @@ final class AuxiliaryWindow: NSWindow {
     var onUserActivity: (() -> Void)?
     /// Closes what lies open inside the window; false when nothing did, and then the window itself closes.
     var closeInnermost: (() -> Bool)?
+    var answers: KeyAnswers?
 
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
@@ -23,8 +24,22 @@ final class AuxiliaryWindow: NSWindow {
         default:
             break
         }
-        super.sendEvent(event)
+        switch event.type {
+        case .keyDown:
+            // In the order in which they were pressed (`KeyAnswers`), like the keys of the main window.
+            if let answers {
+                answers.press { [weak self] in self?.deliver(event) }
+            } else {
+                deliver(event)
+            }
+        case .leftMouseDown:
+            KeelPointer.deliverClick(event, in: self) { deliver(event) }
+        default:
+            deliver(event)
+        }
     }
+
+    private func deliver(_ event: NSEvent) { super.sendEvent(event) }
 
     override func performClose(_ sender: Any?) {
         if closeInnermost?() == true { return }
@@ -138,6 +153,7 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
         window.setContentSize(size)
         window.delegate = self
         window.closeInnermost = content.closeInnermost
+        window.answers = store.keyAnswers
         window.onUserActivity = content.onUserActivity
         if let main = mainWindow?.frame {
             window.setFrameOrigin(CGPoint(x: (main.midX - size.width / 2).rounded(), y: (main.midY - size.height / 2).rounded()))

@@ -478,7 +478,7 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
         if event.modifierFlags.contains(.command),
            event.charactersIgnoringModifiers?.lowercased() == "z" {
             let isRedo = event.modifierFlags.contains(.shift)
-            Task { @MainActor [weak self] in
+            store.keyAnswers.answer { [weak self] in
                 guard let self else { return }
                 if isRedo {
                     _ = await self.store.performRedo()
@@ -506,9 +506,7 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
         if event.modifierFlags.contains(.option) && (event.keyCode == 126 || event.keyCode == 125) {
             let key: ShortcutKey = event.keyCode == 126 ? .arrowUp : .arrowDown
             let input = KeyInputEvent(key: key, modifiers: [.option], isEditingText: false)
-            Task { @MainActor in
-                _ = await store.handleWatchlistKeyEvent(input)
-            }
+            store.keyAnswers.answer { [store] in _ = await store.handleWatchlistKeyEvent(input) }
             return
         }
         if event.keyCode == 36 || event.keyCode == 76 {

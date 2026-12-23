@@ -128,10 +128,8 @@ final class NotificationsPageView: AlertsSurfaceView {
         setAccessibilityRole(.group)
     }
 
+    /// What no control used climbs to the window; `AlertsCoordinator.handleKey` hears it there.
     override var acceptsFirstResponder: Bool { true }
-
-    /// `AlertsCoordinator.handleKey` hears every key first; what arrives here is done with.
-    override func keyDown(with event: NSEvent) {}
 
     override func mouseDown(with event: NSEvent) { reclaimKeys() }
 

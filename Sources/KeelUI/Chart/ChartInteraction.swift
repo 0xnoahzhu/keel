@@ -141,6 +141,7 @@ internal final class ChartInteractionController {
     private(set) var liveVisibleRange: ClosedRange<Int>?
 
     private var activeDrag: ActiveDrag?
+    var isDragging: Bool { activeDrag != nil }
 
     /// The part of the chart the user went to by scrolling or zooming stays while bars join it on either side.
     var keepsUserViewport = false

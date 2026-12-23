@@ -1769,6 +1769,13 @@ extension KeelStore {
         return true
     }
 
+    /// An arrow key has gone to a row of the Portfolio tables: the preview follows, and several chosen positions are one again.
+    public func walkPortfolioList(to selection: WorkspaceSelection) {
+        if !multiSelectedPositionIds.isEmpty { setT17MultiSelectedPositionIds([]) }
+        peekState.previewedOptionContract = nil
+        setSelection(selection)
+    }
+
     /// `⇧↑` / `⇧↓` extends or shrinks the contiguous `Positions` multi-selection by one row (`Q-Peek.src.html` `PK.multiStep`).
     @discardableResult
     public func stepMultiSelectedPositions(direction: Int) -> Bool {
@@ -2615,14 +2622,15 @@ extension KeelStore {
                     SessionSchedule.usEquities.tradeDate(at: $0.timestamp) == currentReferenceTradeDate()
                         && (filterSym == nil || $0.contract.symbol == filterSym)
                 }
-                .map { WorkspaceSelection.fill(id: $0.id) }
+                .map { (at: $0.timestamp, item: WorkspaceSelection.fill(id: $0.id)) }
             let doneCancelled = effectiveCompletedOrders
                 .filter {
                     ($0.outcome == .cancelled || $0.outcome == .expired)
                         && (filterSym == nil || $0.order.contract.symbol == filterSym)
                 }
-                .map { WorkspaceSelection.cancelledOrder(id: $0.id) }
-            return working + doneFills + doneCancelled
+                .map { (at: $0.completedAt ?? clock.now, item: WorkspaceSelection.cancelledOrder(id: $0.id)) }
+            // As the table draws them: what was done today, the latest first.
+            return working + (doneFills + doneCancelled).sorted { $0.at > $1.at }.map(\.item)
         case .filled:
             let currentTD = currentReferenceTradeDate()
             let maxDaysBack: Int = {

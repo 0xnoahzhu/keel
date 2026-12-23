@@ -23,6 +23,10 @@ public final class SettingsWindowController: NSWindowController {
     public let embeddedCardView: NSView
     var card: any AuxiliaryCard { cardView }
 
+    /// Closes the menu of a pop-up button; true when one was open.
+    @discardableResult
+    func dismissPopUpMenu() -> Bool { cardView.dismissPopUpMenu() }
+
     public var theme: KeelTheme {
         didSet {
             var activeWindowTheme = theme
@@ -186,6 +190,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
 
     private var popUpMenuHost: PopoverCatcherView?
     private var popUpMenuOverlay: KeelMenuView?
+    private weak var responderBeforePopUpMenu: NSResponder?
 
     private var sectionFramesById: [String: CGRect] = [:]
     private var sectionViews: [String: NSView] = [:]
@@ -575,12 +580,21 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         addSubview(host)
         popUpMenuHost = host
         popUpMenuOverlay = menu
+        menu.onDismiss = { [weak self] in self?.dismissPopUpMenu() }
+        responderBeforePopUpMenu = window?.firstResponder
+        window?.makeFirstResponder(menu)
     }
 
-    private func dismissPopUpMenu() {
-        popUpMenuHost?.removeFromSuperview()
-        popUpMenuHost = nil
+    /// The menu of a pop-up button closes; true when one was open.
+    @discardableResult
+    func dismissPopUpMenu() -> Bool {
+        guard let popUpMenuHost else { return false }
+        popUpMenuHost.removeFromSuperview()
+        self.popUpMenuHost = nil
         popUpMenuOverlay = nil
+        window?.makeFirstResponder(responderBeforePopUpMenu)
+        responderBeforePopUpMenu = nil
+        return true
     }
 
     private func promptStatementImportIfInteractive() {
@@ -657,14 +671,12 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
 
     override func keyDown(with event: NSEvent) {
         onUserActivity?()
-        if popUpMenuHost != nil, event.keyCode == 53 {
-            dismissPopUpMenu()
+        if let popUpMenuOverlay {
+            popUpMenuOverlay.keyDown(with: event)
             return
         }
         if viewModel.lockStocks.isSearchOpen, let keyInput = MainWindowController.convertKeyEvent(event, in: window) {
-            Task { @MainActor in
-                _ = await self.viewModel.lockStocks.handleSearchKey(keyInput)
-            }
+            answer(event, in: viewModel.store.keyAnswers) { await self.viewModel.lockStocks.handleSearchKey(keyInput) }
             return
         }
         if let keyInput = MainWindowController.convertKeyEvent(event, in: window),

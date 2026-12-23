@@ -157,14 +157,27 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
         reloadFromViewModel()
     }
 
+    /// Every press of a key while Keel is locked, one after the other. Touch ID waits for a finger, and a PIN can be typed
+    /// meanwhile: it does not hold up the presses that follow.
+    func takeKey(_ event: KeyInputEvent) {
+        if isPressOfTouchID(event) {
+            Task { @MainActor in await handleKeyInput(event) }
+        } else {
+            store.keyAnswers.answer { await self.handleKeyInput(event) }
+        }
+    }
+
+    private func isPressOfTouchID(_ event: KeyInputEvent) -> Bool {
+        (event.key == .return || event.key == .space)
+            && viewModel.isFocused(.touchID)
+            && viewModel.resetForm == nil
+            && event.modifiers.isDisjoint(with: [.command, .control, .option])
+    }
+
     /// Forwards a `KeyInputEvent` through `LockScreenViewModel` / `KeelStore` and returns the dispatch outcome.
     @discardableResult
     public func handleKeyInput(_ event: KeyInputEvent) async -> KeyDispatchOutcome {
-        let presses = (event.key == .return || event.key == .space)
-        if presses,
-           viewModel.isFocused(.touchID),
-           viewModel.resetForm == nil,
-           event.modifiers.isDisjoint(with: [.command, .control, .option]) {
+        if isPressOfTouchID(event) {
             await viewModel.unlockWithTouchID()
             reloadFromViewModel()
             return .handledByLock(store.isLocked ? .swallowed : .unlocked)
@@ -348,9 +361,7 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
 
     override public func keyDown(with event: NSEvent) {
         guard let keyInput = MainWindowController.convertKeyEvent(event, in: window) else { return }
-        Task { @MainActor in
-            await self.handleKeyInput(keyInput)
-        }
+        takeKey(keyInput)
     }
 
     // MARK: - Drawing

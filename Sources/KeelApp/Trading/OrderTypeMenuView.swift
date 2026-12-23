@@ -261,6 +261,16 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
         return nil
     }
 
+    /// Whether a space goes on with the name that is being typed, as in "stop limit", instead of choosing the highlighted type.
+    func isTypingName(at timestamp: TimeInterval) -> Bool {
+        guard !typeSelectBuffer.isEmpty, timestamp - lastTypeSelectTimestamp <= 1.0 else { return false }
+        let next = typeSelectBuffer + " "
+        return rows.contains { row in
+            guard case .entry(let entry) = row, entry.isEnabled else { return false }
+            return entry.title.lowercased().hasPrefix(next) || entry.id.entry.label.lowercased().hasPrefix(next)
+        }
+    }
+
     /// Clicks/activates an entry by `OrderMenuEntryId` (selecting it if enabled, or surfacing its refusal reason if dimmed).
     @discardableResult
     public func activateEntry(_ id: OrderMenuEntryId) -> Bool {
@@ -429,6 +439,9 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
             return true
         case 126: // Up arrow
             moveHighlight(delta: -1)
+            return true
+        case 49 where isTypingName(at: timestamp): // the space in "Stop Limit"
+            _ = handleTypeSelect(characters: " ", at: timestamp)
             return true
         case 36, 76, 49: // Return, Enter, or Space
             if let entry = highlightedEntry, entry.isEnabled {

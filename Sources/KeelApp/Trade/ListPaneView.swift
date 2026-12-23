@@ -1361,16 +1361,20 @@ public final class ListPaneView: NSView, KeelThemeable {
     }
 
     override public func keyDown(with event: NSEvent) {
-        if let keyInput = MainWindowController.convertKeyEvent(event, in: window) {
-            Task { @MainActor in
-                let handled = await store.handleWatchlistKeyEvent(keyInput)
-                if handled {
-                    await refreshAsyncState()
-                }
-            }
+        // Return opens what the panel shows and closes the panel; that is the panel's to do (`PANEL.md` R4).
+        guard let keyInput = MainWindowController.convertKeyEvent(event, in: window),
+              !(keyInput.key == .return && store.overlays.isPeekOpen) else {
+            super.keyDown(with: event)
             return
         }
-        super.keyDown(with: event)
+        answer(event, in: store.keyAnswers) { [weak self] in
+            guard let self, await self.store.handleWatchlistKeyEvent(keyInput) else { return false }
+            await self.refreshAsyncState()
+            if let row = self.rowsView.rows.firstIndex(where: \.isSelected) {
+                self.rowsView.scrollToVisible(CGRect(x: 0, y: CGFloat(row) * 28, width: 1, height: 28))
+            }
+            return true
+        }
     }
 
     override public func draw(_ dirtyRect: NSRect) {
@@ -1566,7 +1570,7 @@ private final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemea
         fatalError("Programmatic AppKit only")
     }
 
-    override var acceptsFirstResponder: Bool { true }
+    override var acceptsFirstResponder: Bool { !isBeingClicked }
 
     private var leftGripRect: CGRect {
         CGRect(x: 0, y: 1, width: 7, height: max(0, bounds.height - 2))
@@ -1675,7 +1679,7 @@ private final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemea
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 49 || event.keyCode == 36 {
+        if event.keyCode == 49 || event.keyCode == 36 || event.keyCode == 76 {
             onSortClicked?(model.id)
             return
         }

@@ -674,6 +674,10 @@ public final class KeelMenuView: NSView, KeelThemeable {
             child.keyDown(with: event)
             return
         }
+        if event.keyCode == 49, isTypingName(at: event.timestamp) {
+            selectByTyping(event)
+            return
+        }
         switch event.keyCode {
         case 53: // Escape
             if openSubmenuView != nil {
@@ -697,7 +701,7 @@ public final class KeelMenuView: NSView, KeelThemeable {
         case 126: // Up
             if openSubmenuView != nil { closeSubmenu() }
             moveHighlight(delta: -1)
-        case 36, 49: // Return or Space
+        case 36, 76, 49: // Return, Enter or Space
             if let idx = highlightedRowIndex,
                rows.indices.contains(idx),
                case .item(let item) = rows[idx],
@@ -709,25 +713,36 @@ public final class KeelMenuView: NSView, KeelThemeable {
                 }
             }
         default:
-            if let chars = event.charactersIgnoringModifiers,
-               !chars.isEmpty,
-               event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
-                if event.timestamp - lastTypeSelectTimestamp > 1.0 {
-                    typeSelectBuffer = ""
-                }
-                lastTypeSelectTimestamp = event.timestamp
-                typeSelectBuffer += chars.lowercased()
-                if let hit = rows.firstIndex(where: {
-                    if case .item(let it) = $0 {
-                        return it.isEnabled && it.title.lowercased().hasPrefix(typeSelectBuffer)
-                    }
-                    return false
-                }) {
-                    highlightedRowIndex = hit
-                }
-                return
+            // An open menu keeps every key: what lies behind it hears nothing.
+            selectByTyping(event)
+        }
+    }
+
+    private func selectByTyping(_ event: NSEvent) {
+        guard let chars = event.charactersIgnoringModifiers,
+              !chars.isEmpty,
+              event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return }
+        if event.timestamp - lastTypeSelectTimestamp > 1.0 {
+            typeSelectBuffer = ""
+        }
+        lastTypeSelectTimestamp = event.timestamp
+        typeSelectBuffer += chars.lowercased()
+        if let hit = rows.firstIndex(where: {
+            if case .item(let it) = $0 {
+                return it.isEnabled && it.title.lowercased().hasPrefix(typeSelectBuffer)
             }
-            super.keyDown(with: event)
+            return false
+        }) {
+            highlightedRowIndex = hit
+        }
+    }
+
+    /// Whether a space goes on with the name that is being typed instead of choosing the highlighted entry.
+    private func isTypingName(at timestamp: TimeInterval) -> Bool {
+        guard !typeSelectBuffer.isEmpty, timestamp - lastTypeSelectTimestamp <= 1.0 else { return false }
+        return rows.contains { row in
+            guard case .item(let item) = row, item.isEnabled else { return false }
+            return item.title.lowercased().hasPrefix(typeSelectBuffer + " ")
         }
     }
 

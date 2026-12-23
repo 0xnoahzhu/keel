@@ -61,6 +61,7 @@ public final class TradeGalleryView: KeelFlippedView, KeelThemeable {
         tilesView.onSelect = { [weak self] tile in self?.select(tile) }
         tilesView.onOpen = { [weak self] tile in self?.open(tile) }
         tilesView.onMenu = { [weak self] tile, rect in self?.openTileMenu(of: tile, at: rect) }
+        tilesView.isPreviewOpen = { [weak self] in self?.store.overlays.isPeekOpen ?? false }
         tilesView.onWalk = { [weak self] direction in self?.walk(direction) }
         tileMenu.onDismiss = { [weak self] in self?.store.closePopover() }
         tileMenu.onSelect = { [weak self] id in self?.runMenuItem(id) }
@@ -138,14 +139,14 @@ public final class TradeGalleryView: KeelFlippedView, KeelThemeable {
 
     private func open(_ tile: TradeGalleryTileViewModel) {
         select(tile)
-        Task { @MainActor [weak self] in
+        store.keyAnswers.answer { [weak self] in
             _ = await self?.store.activateSelectedTradeGalleryTile()
         }
     }
 
     private func walk(_ direction: GridNavigationDirection) {
         let columns = columnsCount
-        Task { @MainActor [weak self] in
+        store.keyAnswers.answer { [weak self] in
             guard let self, await self.store.walkTradeGallery(direction: direction, columnsCount: columns) else { return }
             self.tilesView.scrollToSelection()
         }
@@ -370,6 +371,9 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
         onMenu?(hit, CGRect(x: point.x, y: point.y, width: 1, height: 1))
     }
 
+    /// While the preview is open, Return belongs to it.
+    var isPreviewOpen: (() -> Bool)?
+
     override func keyDown(with event: NSEvent) {
         let isMirrored = theme.layoutDirection == .rightToLeft
         switch event.keyCode {
@@ -377,7 +381,7 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
         case 124: onWalk?(isMirrored ? .left : .right)
         case 126: onWalk?(.up)
         case 125: onWalk?(.down)
-        case 36, 76:
+        case 36 where isPreviewOpen?() != true, 76 where isPreviewOpen?() != true:
             if let selected = tiles.first(where: \.model.isSelected) {
                 onOpen?(selected.model)
             }

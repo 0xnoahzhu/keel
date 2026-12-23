@@ -109,7 +109,7 @@ public final class KeelButton: NSView, KeelThemeable {
     }
 
     override public var isFlipped: Bool { true }
-    override public var acceptsFirstResponder: Bool { isEnabled }
+    override public var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
 
     private var resolvedAccessibilityLabel: String {
         if let accessibilityTitle, !accessibilityTitle.isEmpty {
@@ -194,7 +194,7 @@ public final class KeelButton: NSView, KeelThemeable {
             super.keyDown(with: event)
             return
         }
-        if event.charactersIgnoringModifiers == " " || event.keyCode == 36 {
+        if [49, 36, 76].contains(event.keyCode), !isHiddenOrHasHiddenAncestor {
             onAction?()
         } else {
             super.keyDown(with: event)
@@ -407,7 +407,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
     }
 
     override public var isFlipped: Bool { true }
-    override public var acceptsFirstResponder: Bool { isEnabled }
+    override public var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
 
     override public var intrinsicContentSize: NSSize {
         let d = max(KeelMetrics.minClickableSize, sizeStyle.dimension)
@@ -423,6 +423,14 @@ public final class KeelIconButton: NSView, KeelThemeable {
 
     override public func accessibilityPerformPress() -> Bool {
         trigger()
+    }
+
+    override public func keyDown(with event: NSEvent) {
+        guard isEnabled, [49, 36, 76].contains(event.keyCode), !isHiddenOrHasHiddenAncestor else {
+            super.keyDown(with: event)
+            return
+        }
+        onAction?()
     }
 
     override public func updateTrackingAreas() {

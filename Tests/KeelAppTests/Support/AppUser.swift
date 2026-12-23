@@ -115,6 +115,7 @@ final class AppUser: ShortInReports {
         try await store.start()
         menuController = MenuController(store: store)
         controller = MainWindowController(store: store, createLiveWindow: true)
+        controller.menuBar = { [menuController] in menuController.mainMenu }
         window = try #require(controller.window)
         // The same on every Mac, whatever its owner has chosen in System Settings.
         store.setDisplayOptions(reduceTransparency: false, increaseContrast: false, showBorders: false, reduceMotion: true)
@@ -507,6 +508,23 @@ final class AppUser: ShortInReports {
     func press(_ key: Key, _ modifiers: NSEvent.ModifierFlags = []) async {
         await strike(key, modifiers)
         if marketMoves { await marketMovesOnce() }
+    }
+
+    /// Presses keys faster than the app can answer them: it has no turn in between.
+    func pressQuickly(_ keys: [(Key, NSEvent.ModifierFlags)]) async {
+        let downs = keys.map { keyEvent(.keyDown, $0.0, $0.1.union($0.0.ownModifiers)) }
+        await withCheckedContinuation { continuation in
+            EventDelivery.onRunLoop { [window, menuController] in
+                for down in downs {
+                    let isCommand = !down.modifierFlags.isDisjoint(with: [.command, .control])
+                    let isTaken = isCommand
+                        && (window.performKeyEquivalent(with: down) || menuController.mainMenu.performKeyEquivalent(with: down))
+                    if !isTaken { window.sendEvent(down) }
+                }
+                continuation.resume()
+            }
+        }
+        await settle()
     }
 
     /// Types a text, key by key. A quote arrives after the first letter and after the last one.

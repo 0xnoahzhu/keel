@@ -150,15 +150,15 @@ public final class TradePageViewController: NSViewController {
         let showInPageList = isChartList && !store.settings.showSidebar
         let showDetails = isChartList && store.settings.showTradeDetails
 
-        optionChainViewController.view.isHidden = !isOptions
-        galleryView.isHidden = !isGallery
-        listPaneView.isHidden = !showInPageList
-        quoteHeaderView.isHidden = !isChartList
-        chartToolbarView.isHidden = !isChartList
-        chartReadoutView.isHidden = !isChartList
-        chartCanvasView.isHidden = !isChartList
-        replayTimelineBarView.isHidden = !isChartList
-        detailViewController.view.isHidden = !showDetails
+        optionChainViewController.view.hide(!isOptions)
+        galleryView.hide(!isGallery)
+        listPaneView.hide(!showInPageList)
+        quoteHeaderView.hide(!isChartList)
+        chartToolbarView.hide(!isChartList)
+        chartReadoutView.hide(!isChartList)
+        chartCanvasView.hide(!isChartList)
+        replayTimelineBarView.hide(!isChartList)
+        detailViewController.view.hide(!showDetails)
         quoteHeaderView.isDockedPeekOpen = store.overlays.isPeekOpen && !store.overlays.isPeekFloating
 
         if !isChartList {
@@ -332,6 +332,8 @@ public final class TradePageViewController: NSViewController {
             }
         }
 
+        chartCanvasView.onLeaveTool = { [weak self] in _ = self?.store.handleTradeChartEscape() }
+
         chartCanvasView.onToolUpdate = { [weak self] toolEvent in
             guard let self else { return }
             guard let toolEvent else {
@@ -458,7 +460,7 @@ public final class TradePageViewController: NSViewController {
 
     private func handleChartKeyEvent(_ event: NSEvent) -> Bool {
         if event.keyCode == 53 {
-            if chartCanvasView.simulateEscape() {
+            if chartCanvasView.leaveWithEscape() {
                 return true
             }
             if store.handleTradeChartEscape() {
@@ -476,6 +478,8 @@ public final class TradePageViewController: NSViewController {
                 store.zoomTradeChart(by: -1)
                 return true
             }
+            // On the timeline the arrows move the playhead, also while the pointer rests on the chart.
+            guard !MainWindowController.isReplayTimelineFocused(in: view.window) else { return false }
             if event.keyCode == 123 {
                 return store.stepTradeChartHoverBar(direction: -1, in: lastProjectedBox)
             }

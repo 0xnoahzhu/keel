@@ -160,8 +160,8 @@ public final class PortfolioPageViewController: NSViewController {
             whatIfStressView.viewModel = nextVM.accountHeader.whatIf
         }
 
-        tableView.isHidden = (nextVM.displayMode == .gallery)
-        galleryView.isHidden = (nextVM.displayMode != .gallery)
+        tableView.hide(nextVM.displayMode == .gallery)
+        galleryView.hide(nextVM.displayMode != .gallery)
         if nextVM.displayMode == .gallery {
             galleryView.localizer = loc
             galleryView.portfolioViewModel = nextVM
@@ -410,7 +410,7 @@ public final class PortfolioPageViewController: NSViewController {
         }
         tableView.onOpenSymbolOnTrade = { [weak self] sym, openChain in
             guard let self else { return }
-            Task { @MainActor in
+            self.store.keyAnswers.answer {
                 await self.store.selectSymbol(
                     sym,
                     page: .trade,
@@ -418,6 +418,10 @@ public final class PortfolioPageViewController: NSViewController {
                 )
             }
         }
+        tableView.onWalkToWorkspaceItem = { [weak self] selection in self?.store.walkPortfolioList(to: selection) }
+        tableView.onStepMultiSelection = { [weak self] step in self?.store.stepMultiSelectedPositions(direction: step) ?? false }
+        tableView.isPreviewOpen = { [weak self] in self?.store.overlays.isPeekOpen ?? false }
+        galleryView.isPreviewOpen = { [weak self] in self?.store.overlays.isPeekOpen ?? false }
         tableView.onQuickLookRequested = { [weak self] in
             self?.store.toggleQuickLook()
         }
@@ -622,7 +626,7 @@ public final class PortfolioPageViewController: NSViewController {
         galleryView.onActivateTile = { [weak self] tile in
             guard let self, !tile.underlyingSymbol.isEmpty else { return }
             let sym = tile.underlyingSymbol
-            Task { @MainActor in
+            self.store.keyAnswers.answer {
                 await self.store.selectSymbol(sym, page: .trade)
             }
         }
@@ -639,7 +643,7 @@ public final class PortfolioPageViewController: NSViewController {
         }
         galleryView.onWalkDirection = { [weak self] dir, cols in
             guard let self else { return }
-            Task { @MainActor in
+            self.store.keyAnswers.answer {
                 _ = await self.store.walkPortfolioGallery(direction: dir, columnsCount: cols)
             }
         }

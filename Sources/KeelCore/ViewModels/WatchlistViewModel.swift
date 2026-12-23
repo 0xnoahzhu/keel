@@ -1362,7 +1362,12 @@ extension KeelStore {
                 let delta = (event.key == .arrowDown) ? 1 : -1
                 nextIdx = min(max(0, curIdx + delta), rows.count - 1)
             }
-            await selectSymbol(rows[nextIdx].symbol)
+            if overlays.isPeekOpen {
+                // The preview walks the list; the page behind it keeps its symbol (`PANEL.md` R4).
+                previewWatchlistSymbolInPeek(rows[nextIdx].symbol)
+            } else {
+                await selectSymbol(rows[nextIdx].symbol)
+            }
             return true
         }
 

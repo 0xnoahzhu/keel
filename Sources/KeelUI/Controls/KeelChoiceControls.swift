@@ -120,7 +120,7 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
     }
 
     override public var isFlipped: Bool { true }
-    override public var acceptsFirstResponder: Bool { isEnabled }
+    override public var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
 
     private var resolvedHeight: CGFloat {
         visualStyle == .toolbarGlass ? KeelMetrics.toolbarGroupHeight : controlSize.height
@@ -441,7 +441,7 @@ public final class KeelTabBar: NSView, KeelThemeable {
     }
 
     override public var isFlipped: Bool { true }
-    override public var acceptsFirstResponder: Bool { true }
+    override public var acceptsFirstResponder: Bool { !isBeingClicked }
 
     private var barHeight: CGFloat {
         style == .toolbarGlass ? KeelMetrics.toolbarGroupHeight : 28
@@ -759,7 +759,7 @@ public final class KeelPopUpButton: NSView, KeelThemeable {
     }
 
     override public var isFlipped: Bool { true }
-    override public var acceptsFirstResponder: Bool { isEnabled }
+    override public var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
 
     public var selectedOption: KeelMenuChoiceOption? {
         options.first(where: { $0.id == selectedId }) ?? options.first
@@ -851,7 +851,7 @@ public final class KeelPopUpButton: NSView, KeelThemeable {
             return
         }
         switch event.keyCode {
-        case 49, 36: // Space or Return
+        case 49, 36, 76: // Space or Return
             if let onOpenCustomMenu {
                 onOpenCustomMenu(bounds)
             } else {
@@ -1028,7 +1028,7 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
     }
 
     override public var isFlipped: Bool { true }
-    override public var acceptsFirstResponder: Bool { isEnabled }
+    override public var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
 
     private var titleFont: NSFont {
         switch style {
@@ -1078,7 +1078,7 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
             super.keyDown(with: event)
             return
         }
-        if event.keyCode == 49 || event.keyCode == 36 || event.keyCode == 125 {
+        if event.keyCode == 49 || event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 125 {
             onPress?(bounds)
         } else {
             super.keyDown(with: event)
@@ -1189,7 +1189,7 @@ public final class KeelSwitch: NSView, KeelThemeable {
     }
 
     override public var isFlipped: Bool { true }
-    override public var acceptsFirstResponder: Bool { isEnabled }
+    override public var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
 
     override public var intrinsicContentSize: NSSize {
         let base = KeelMetrics.switchSize
@@ -1348,7 +1348,7 @@ public final class KeelCheckbox: NSView, KeelThemeable {
     }
 
     override public var isFlipped: Bool { true }
-    override public var acceptsFirstResponder: Bool { isEnabled }
+    override public var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
 
     override public var intrinsicContentSize: NSSize {
         let box = KeelMetrics.checkboxSize

@@ -8,7 +8,7 @@ final class EmbeddedTextInputField: NSTextField {
     var onArrowVertical: ((Int, NSEvent.ModifierFlags) -> Bool)?
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.keyCode == 53 {
+        if event.keyCode == 53, currentEditor() != nil {
             onEscapeKey?()
             return true
         }
@@ -228,20 +228,29 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable {
     }
 
     public func controlTextDidEndEditing(_ obj: Notification) {
-        onCommit?(inputField.stringValue)
+        if !isBeingCancelled { onCommit?(inputField.stringValue) }
         needsDisplay = true
     }
 
+    /// Esc ends the editing too, and must not commit what it throws away.
+    private var isBeingCancelled = false
+
     public func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
-            onCancel?()
+            // A field that has no use for Esc or Return leaves them to the popover or sheet around it.
+            guard let onCancel else { return false }
+            isBeingCancelled = true
+            onCancel()
+            isBeingCancelled = false
             return true
         }
         if commandSelector == #selector(NSResponder.insertNewline(_:)) {
             if let onReturn {
                 onReturn()
+            } else if let onCommit {
+                onCommit(inputField.stringValue)
             } else {
-                onCommit?(inputField.stringValue)
+                window?.tryToPerform(commandSelector, with: nil)
             }
             return true
         }
@@ -570,7 +579,8 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable {
         }
         if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
             syncFieldFromValue()
-            onCancel?()
+            guard let onCancel else { return false }
+            onCancel()
             return true
         }
         return false
@@ -820,6 +830,7 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable {
             return true
         }
         if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+            guard onCancel != nil || !inputField.stringValue.isEmpty else { return false }
             clearOrCancel()
             return true
         }

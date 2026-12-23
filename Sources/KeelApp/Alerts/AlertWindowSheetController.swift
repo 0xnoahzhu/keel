@@ -350,10 +350,8 @@ final class AlertWindowBodyView: AlertsSurfaceView {
         setAccessibilityRole(.group)
     }
 
+    /// What no control used climbs to the window; `AlertWindowSheetController.handleKey` hears it there.
     override var acceptsFirstResponder: Bool { true }
-
-    /// `AlertWindowSheetController.handleKey` hears every key first; what arrives here is done with.
-    override func keyDown(with event: NSEvent) {}
 
     /// A click beside the controls takes the keyboard out of a field.
     override func mouseDown(with event: NSEvent) { reclaimKeys() }

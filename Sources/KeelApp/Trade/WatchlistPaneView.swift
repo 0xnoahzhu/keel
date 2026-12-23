@@ -384,16 +384,11 @@ public final class WatchlistPickerPopover: KeelFlippedView, KeelThemeable {
     }
 
     override public func keyDown(with event: NSEvent) {
-        if let keyInput = MainWindowController.convertKeyEvent(event, in: window) {
-            Task { @MainActor in
-                let handled = await store.handleWatchlistKeyEvent(keyInput)
-                if !handled && keyInput.key == .escape {
-                    _ = await store.handleEscape()
-                }
-            }
+        guard let keyInput = MainWindowController.convertKeyEvent(event, in: window) else {
+            super.keyDown(with: event)
             return
         }
-        super.keyDown(with: event)
+        answer(event, in: store.keyAnswers) { [store] in await store.handleWatchlistKeyEvent(keyInput) }
     }
 }
 

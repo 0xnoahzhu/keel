@@ -67,6 +67,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     private(set) var auxiliaryWindows: AuxiliaryWindowHost?
     /// Called when a window beside the main one opened, closed or got another name.
     var onWindowsChanged: (@MainActor () -> Void)?
+    /// The menu bar of the app: a shortcut that had to wait for an earlier key goes on to it.
+    var menuBar: (@MainActor () -> NSMenu?)?
     private var lastOtherWindowTitles: [String] = []
     private var windowObservers: [any NSObjectProtocol] = []
     private var lastPage: WorkspacePageId?
@@ -169,15 +171,9 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             keyWin.onUserActivity = { [weak self] in
                 self?.noteWorkspaceUserActivity()
             }
-            keyWin.onRouteKeyEvent = { [weak self] event in
-                guard let self else { return false }
-                // A08: a key of an open menu stops there.
-                guard !self.alertsCoordinator.menus.hasKey(event), !self.openMenuHasKey(event) else { return false }
-                Task { @MainActor in
-                    _ = await self.handleAppKitKeyEvent(event)
-                }
-                return false
-            }
+            let router = KeyRouter(store: store, window: keyWin)
+            router.owner = self
+            keyWin.router = router
         }
 
         settingsWindowController.onUserActivity = { [weak self] in self?.noteWorkspaceUserActivity() }
@@ -311,7 +307,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             }
         }
 
-        let editingText = (window?.firstResponder is NSTextView)
+        let editingText = (window?.firstResponder as? NSTextView)?.isEditable == true
         return KeyInputEvent(
             key: shortcutKey,
             modifiers: mods,
@@ -328,12 +324,13 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             self?.noteWorkspaceUserActivity()
         }
         rootView.onKeyDown = { [weak self] event in
-            guard let self else { return }
-            // A08: the live window has already sent this key to `handleAppKitKeyEvent`; once more would act on it twice.
-            guard !(self.window is KeyRoutingWindow) else { return }
+            guard let self else { return false }
+            // In the opened app the press climbs on to the window, which asks `KeyRouter` what to do with it.
+            guard !(self.window is KeyRoutingWindow) else { return false }
             Task { @MainActor in
                 _ = await self.handleAppKitKeyEvent(event)
             }
+            return true
         }
         rootView.onLayout = { [weak self] in
             self?.layoutWorkspace()
@@ -429,14 +426,14 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 
         // Page visibility
         let activePage = store.navigation.page
-        portfolioPageViewController.view.isHidden = (activePage != .portfolio)
-        tradePageViewController.view.isHidden = (activePage != .trade)
-        chartsPageViewController.view.isHidden = (activePage != .charts)
-        notificationsPageViewController.view.isHidden = (activePage != .notifications)
+        portfolioPageViewController.view.hide(activePage != .portfolio)
+        tradePageViewController.view.hide(activePage != .trade)
+        chartsPageViewController.view.hide(activePage != .charts)
+        notificationsPageViewController.view.hide(activePage != .notifications)
 
         // Sidebar, Toolbar, & Peek visibility
         let sideVisible = store.settings.showSidebar
-        sidebarViewController.view.isHidden = !sideVisible
+        sidebarViewController.view.hide(!sideVisible)
         sidebarResizeHandleView.isHidden = !sideVisible
         toolbarController.toolbarView.isHidden = !store.isToolbarVisible
         sidebarViewController.topClearanceHeight = store.isToolbarVisible ? KeelMetrics.toolbarHeight : 12
@@ -572,7 +569,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                 id: "settings",
                 card: settingsWindowController.card,
                 title: { phrases().string("window.settings") },
-                closeInnermost: {
+                closeInnermost: { [settingsWindowController] in
+                    if settingsWindowController.dismissPopUpMenu() { return true }
                     if settings.pinForm != nil {
                         settings.cancelPINChange()
                         return true
@@ -581,7 +579,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                     settings.lockStocks.closeSearch()
                     return true
                 },
-                onClosed: {
+                onClosed: { [settingsWindowController] in
+                    settingsWindowController.dismissPopUpMenu()
                     settings.lockStocks.closeSearch()
                     settings.cancelPINChange()
                 },
@@ -642,7 +641,11 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         }
         if overlays.tooltip != nil { store.presentTooltip(nil) }
         // Esc knows what lies in front, and what closing it means.
-        Task { @MainActor in _ = await self.handleKeyInput(KeyInputEvent(key: .escape)) }
+        if let router = (window as? KeyRoutingWindow)?.router {
+            router.pressEscape()
+        } else {
+            store.keyAnswers.answer { _ = await self.handleKeyInput(KeyInputEvent(key: .escape)) }
+        }
         return true
     }
 
@@ -784,7 +787,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                 onSelectButton: { [weak self] buttonId, _ in
                     guard let self else { return }
                     if let idx = self.store.overlays.confirmationAlert?.buttons.firstIndex(where: { $0.id == buttonId }) {
-                        Task { @MainActor in
+                        self.store.keyAnswers.answer {
                             await self.store.answerConfirmationAlert(buttonIndex: idx)
                             await self.sidebarViewController.listPaneView.refreshAsyncState()
                             await self.tradePageViewController.listPaneView.refreshAsyncState()
@@ -795,13 +798,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             rootView.addSubview(alertView, positioned: .below, relativeTo: lockScreenCoverView)
             confirmationAlertView = alertView
         }
-    }
-
-    /// An open menu has the keyboard: its keys do not act on what is behind it as well.
-    private func openMenuHasKey(_ event: NSEvent) -> Bool {
-        guard let menu = openMenuOverlayView, window?.firstResponder === menu.keyboardView,
-              !alertsCoordinator.menus.isOpen else { return false }
-        return event.modifierFlags.isDisjoint(with: [.command, .control])
     }
 
     /// A menu that opens takes the keyboard, and gives it back when it closes.
@@ -877,7 +873,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                 theme: activeTheme,
                 onSelectCommand: { [weak self] cmdId in
                     guard let self else { return }
-                    Task { @MainActor in
+                    self.store.keyAnswers.answer {
                         _ = await self.store.dispatchCommand(cmdId)
                     }
                 }
@@ -1203,42 +1199,49 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     }
 }
 
-// MARK: - Internal Supporting Views
+// MARK: - Keys (A25)
 
-@MainActor
-private final class KeyRoutingWindow: NSWindow {
-    var onUserActivity: (() -> Void)?
-    var onRouteKeyEvent: ((NSEvent) -> Bool)?
-    /// Closes what lies open over the page; false when nothing does, and then the window itself closes.
-    var closeInnermost: (() -> Bool)?
+extension MainWindowController: KeyRouterOwner {
+    var openMenuForKeys: KeelMenuView? { openMenuOverlayView?.keyboardView }
 
-    override func performClose(_ sender: Any?) {
-        if closeInnermost?() == true { return }
-        super.performClose(sender)
-    }
+    var questionForKeys: KeelConfirmationAlertView? { confirmationAlertView }
 
-    /// Every key went to `onRouteKeyEvent` already. NSWindow would look for it in the menu bar once more, and a key without
-    /// Command, such as `A`, would act twice.
-    override func keyDown(with event: NSEvent) {
-        guard event.modifierFlags.isDisjoint(with: [.command, .control]), event.keyCode != 48 else {
-            super.keyDown(with: event)
-            return
+    /// Everything that opens over the page is a view of the root above the workspace; the last one lies on top.
+    var topSurfaceForKeys: NSView? {
+        guard let page = rootView.subviews.firstIndex(of: unlockedWorkspaceLayer) else { return nil }
+        return rootView.subviews[(page + 1)...].last { view in
+            !view.isHidden && view !== lockScreenCoverView && view !== confirmationAlertView && view !== openMenuOverlayView
+                && !(view is KeelTooltipView)
         }
     }
 
-    override func sendEvent(_ event: NSEvent) {
-        switch event.type {
-        case .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
-            onUserActivity?()
-        default:
-            break
+    var pageViewForKeys: NSView? {
+        let navigation = store.navigation
+        switch navigation.page {
+        case .portfolio:
+            return navigation.portfolioDisplayMode == .gallery
+                ? portfolioPageViewController.galleryView
+                : portfolioPageViewController.tableView.activeNSTableView
+        case .trade:
+            guard navigation.tradeSubView == .chart else { return nil }
+            if navigation.tradeDisplayMode == .gallery { return tradePageViewController.galleryView.tilesView }
+            guard store.overlays.isPeekOpen else { return nil }
+            return store.settings.showSidebar ? sidebarViewController.listPaneView : tradePageViewController.listPaneView
+        case .charts:
+            return chartsPageViewController.gridView
+        case .notifications:
+            return nil
         }
-        if event.type == .keyDown, let onRouteKeyEvent, onRouteKeyEvent(event) {
-            return
-        }
-        super.sendEvent(event)
     }
+
+    var menuBarForKeys: NSMenu? { menuBar?() ?? NSApp.mainMenu }
+
+    func answerLockKey(_ key: KeyInputEvent) { lockScreenCoverView.takeKey(key) }
+
+    func answerPageKey(_ key: KeyInputEvent) async { _ = await handleKeyInput(key) }
 }
+
+// MARK: - Internal Supporting Views
 
 @MainActor
 private final class WorkspaceRootContainerView: KeelFlippedView, KeelThemeable, KeelPointerCovering {
@@ -1250,7 +1253,7 @@ private final class WorkspaceRootContainerView: KeelFlippedView, KeelThemeable, 
     }
 
     var onLayout: (() -> Void)?
-    var onKeyDown: ((NSEvent) -> Void)?
+    var onKeyDown: ((NSEvent) -> Bool)?
     var onUserActivity: (() -> Void)?
 
     let pointerCover = KeelPointerCover()
@@ -1323,7 +1326,7 @@ private final class WorkspaceRootContainerView: KeelFlippedView, KeelThemeable, 
     }
 
     override func keyDown(with event: NSEvent) {
-        onKeyDown?(event)
+        if onKeyDown?(event) != true { super.keyDown(with: event) }
     }
 
     override func draw(_ dirtyRect: NSRect) {

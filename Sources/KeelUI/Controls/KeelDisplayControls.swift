@@ -77,7 +77,7 @@ public final class KeelChip: NSView, KeelThemeable {
     }
 
     override public var isFlipped: Bool { true }
-    override public var acceptsFirstResponder: Bool { isEnabled }
+    override public var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
 
     override public var intrinsicContentSize: NSSize {
         let font = KeelTypography.systemFont(ofSize: 12, weight: .medium)
@@ -159,7 +159,7 @@ public final class KeelChip: NSView, KeelThemeable {
         }
         if (event.keyCode == 51 || event.keyCode == 117), showsRemoveButton {
             onRemove?()
-        } else if event.keyCode == 49 || event.keyCode == 36 {
+        } else if event.keyCode == 49 || event.keyCode == 36 || event.keyCode == 76 {
             onSelect?()
         } else {
             super.keyDown(with: event)

@@ -164,7 +164,7 @@ public final class MenuController {
         lastWindowTitles = windowTitles
         let built = KeelMenuBuilder.buildMainMenu(sections: sections, undoTarget: undoTarget) { [weak self] commandId in
             guard let self else { return }
-            Task { @MainActor in
+            self.store.keyAnswers.answer {
                 _ = await self.store.dispatchCommand(commandId)
             }
         }
