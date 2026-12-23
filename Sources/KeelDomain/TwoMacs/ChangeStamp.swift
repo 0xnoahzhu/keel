@@ -146,7 +146,8 @@ public struct StampedTable<Thing: PersonThing>: Sendable, Hashable {
         for thing in things { entries[thing.key] = Stamped(thing) }
     }
 
-    init(entries: [String: Stamped<Thing?>]) {
+    /// Things and marks of deletions whose stamps are kept somewhere else.
+    public init(entries: [String: Stamped<Thing?>]) {
         self.entries = entries
     }
 

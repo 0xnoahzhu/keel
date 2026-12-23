@@ -338,7 +338,7 @@ public actor LockSymbolList {
 
     private let diskStore: DiskStore
     private let undoStack: UndoStack?
-    private let defaultUserSymbols: [LockSymbolEntry]
+    public nonisolated let defaultUserSymbols: [LockSymbolEntry]
 
     private var userSymbols: [LockSymbolEntry]
     private var activeSymbol: String
@@ -696,6 +696,19 @@ public actor LockSymbolList {
             userSymbols: userSymbols
         )
         try await diskStore.writeJSON(envelope, to: diskStore.lockSymbolsFileURL)
+        await diskStore.note(.lockStocks, PersonData(lockStocks: envelope.userSymbols.map(\.lockStock)))
+    }
+
+    /// Takes over what another Mac or an undo brings (`PLAN.md` `A50`), and gives back what stands in the file then.
+    public func take(_ stocks: [LockStock]) async throws(StorageError) -> PersonData {
+        try await ensureLoaded()
+        userSymbols = Self.sanitizeUserEntries(stocks.compactMap { try? LockSymbolEntry($0) })
+        let known = Self.builtInSymbolSet.union(userSymbols.map(\.symbol))
+        if !known.contains(activeSymbol) { activeSymbol = Self.fallbackSymbol }
+        if let selectedSettingsSymbol, !userSymbols.contains(where: { $0.symbol == selectedSettingsSymbol }) { self.selectedSettingsSymbol = nil }
+        let taken = PersonData(lockStocks: userSymbols.map(\.lockStock))
+        try await persist()
+        return taken
     }
 
     private func makeSnapshot() -> LockSymbolListSnapshot {
@@ -773,11 +786,12 @@ public actor LockSymbolList {
         try await persist()
     }
 
+    /// More than `maxUserSymbols` can come from joining two Macs: all of them stay, only none can be added until there are fewer. One
+    /// that was cut off here would count as deleted, on the other Mac too.
     private static func sanitizeUserEntries(_ rawEntries: [LockSymbolEntry]) -> [LockSymbolEntry] {
         var seen = builtInSymbolSet
         var output: [LockSymbolEntry] = []
         for candidate in rawEntries {
-            guard output.count < maxUserSymbols else { break }
             guard candidate.kind == .stock || candidate.kind == .etf else { continue }
             guard seen.insert(candidate.symbol).inserted else { continue }
             if let clean = try? LockSymbolEntry(

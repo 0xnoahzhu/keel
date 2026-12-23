@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The kinds of things in the file.
@@ -8,7 +9,7 @@ public enum PersonKind: String, Sendable, Hashable, CaseIterable {
 /// An imported activity statement with its lines, as the store of the trade history keeps it. The file only carries it: which
 /// of the lines are the trades, and which stand in two statements, that store works out.
 public struct RecordedStatement: PersonThing {
-    public let account: String
+    public let account: AccountNumber
     public let firstDay: TradeDate
     public let lastDay: TradeDate
     /// When IBKR made it, to the second.
@@ -18,7 +19,7 @@ public struct RecordedStatement: PersonThing {
     public let cancelled: [RecordedTrade]
 
     public init(
-        account: String, period: ClosedRange<TradeDate>, generatedAt: Date?, trades: [RecordedTrade], cancelled: [RecordedTrade] = []
+        account: AccountNumber, period: ClosedRange<TradeDate>, generatedAt: Date?, trades: [RecordedTrade], cancelled: [RecordedTrade] = []
     ) {
         self.account = account
         firstDay = period.lowerBound
@@ -31,12 +32,11 @@ public struct RecordedStatement: PersonThing {
     /// The same statement has the same one on every Mac.
     public var key: String {
         let made = generatedAt.map { String(Int64($0.timeIntervalSince1970)) } ?? "-"
-        return "\(account)|\(firstDay.yyyymmdd)|\(lastDay.yyyymmdd)|\(made)"
+        return "\(account.text)|\(firstDay.yyyymmdd)|\(lastDay.yyyymmdd)|\(made)"
     }
 
     var isWhole: Bool {
-        firstDay <= lastDay && (try? AccountMode.validateAccountId(account)) == account
-            && (trades + cancelled).allSatisfy { $0.account.text == account }
+        firstDay <= lastDay && (trades + cancelled).allSatisfy { $0.account == account }
     }
 }
 
@@ -49,7 +49,7 @@ private func wholeSeconds(_ date: Date) -> Date {
 public enum MacFileError: Error, Sendable, Hashable {
     /// No file of Keel.
     case notKeel
-    /// One of Keel, but cut off or broken.
+    /// One of Keel, but cut off, broken, or not as Keel wrote it (its check sum is another one).
     case damaged
     /// Written by a later Keel in a form that this one does not know.
     case newerForm(Int)
@@ -93,11 +93,38 @@ public struct MacFile: Sendable, Hashable {
         // In this order the mark stands at the very beginning, where a file that was cut off still has it.
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .secondsSince1970
-        return try encoder.encode(Document(self))
+        return Self.sealed(try encoder.encode(Document(self)))
+    }
+
+    // MARK: - The check sum
+
+    /// Sixty-four zeros stand in its place while it is counted. In the order of the keys it comes right behind the mark.
+    private static let emptyCheck = String(repeating: "0", count: 64)
+    private static let checkField = Data("\"check\":\"".utf8)
+
+    /// Where the digits of the check sum stand.
+    private static func placeOfCheck(in document: Data) -> Range<Data.Index>? {
+        guard let field = document.prefix(200).range(of: checkField),
+              let end = document.index(field.upperBound, offsetBy: 64, limitedBy: document.endIndex) else { return nil }
+        return field.upperBound..<end
+    }
+
+    /// The document with the check sum of what it says, so that a single changed digit is noticed although the rest is still JSON.
+    static func sealed(_ document: Data) -> Data {
+        guard let place = placeOfCheck(in: document) else { return document }
+        var result = document
+        result.replaceSubrange(place, with: Data(emptyCheck.utf8))
+        let sum = SHA256.hash(data: result).map { byte in
+            let digits = String(byte, radix: 16)
+            return digits.count == 1 ? "0" + digits : digits
+        }.joined()
+        result.replaceSubrange(place, with: Data(sum.utf8))
+        return result
     }
 
     private struct Document: Encodable {
         let app = MacFile.mark
+        let check = MacFile.emptyCheck
         let form = MacFile.form
         let keel: String
         let mac: Mac
@@ -130,6 +157,7 @@ public struct MacFile: Sendable, Hashable {
         guard cover.app == mark else { throw .notKeel }
         guard let form = cover.form, form > 0 else { throw .damaged }
         guard form <= Self.form else { throw .newerForm(form) }
+        guard placeOfCheck(in: data) != nil, sealed(data) == data else { throw .damaged }
         guard let content = try? decoder.decode(Content.self, from: data) else { throw .damaged }
         return content.file
     }

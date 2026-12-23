@@ -353,7 +353,7 @@ public struct AlertCrossingMark: Sendable, Hashable, Codable {
 public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
     public static let maxNoteLength = 80
 
-    public let id: String
+    public private(set) var id: String
     public let subject: AlertSubject
     public let condition: AlertCondition
     public let summaryText: String
@@ -819,6 +819,13 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
     }
 
     // MARK: - Internal Copy Helper
+
+    /// The same alert under another id (`PLAN.md` `A50`: ids are random, so that two Macs never give one to two alerts).
+    public func withId(_ id: String) -> AlertRule {
+        var copy = self
+        copy.id = id
+        return copy
+    }
 
     internal func copying(
         condition: AlertCondition? = nil,

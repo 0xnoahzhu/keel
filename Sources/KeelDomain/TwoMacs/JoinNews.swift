@@ -44,13 +44,13 @@ extension JoinChange where Thing == PersonList {
 
 /// The trades that a file brings to one account. The store of the trade history counts them.
 public struct TradeNews: Sendable, Hashable {
-    public let account: String
+    public let account: AccountNumber
     public let new: Int
     public let alreadyThere: Int
     public let changed: Int
     public let takenOut: Int
 
-    public init(account: String, new: Int, alreadyThere: Int = 0, changed: Int = 0, takenOut: Int = 0) {
+    public init(account: AccountNumber, new: Int, alreadyThere: Int = 0, changed: Int = 0, takenOut: Int = 0) {
         self.account = account
         self.new = new
         self.alreadyThere = alreadyThere
@@ -104,7 +104,7 @@ public struct JoinNews: Sendable, Hashable {
         let changed = PersonSetting.allCases.filter { before.settings[$0] != after.settings[$0] }
         settings = changed.filter { !$0.isLayout }
         layouts = changed.filter(\.isLayout)
-        riskPerTrade = changes(from: before.riskPerTrade, to: after.riskPerTrade, key: \.account, isSame: ==)
+        riskPerTrade = changes(from: before.riskPerTrade, to: after.riskPerTrade, key: \.key, isSame: ==)
         self.trades = trades
         staying = Self.staying(other, own, joined)
     }

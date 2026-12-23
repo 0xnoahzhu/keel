@@ -55,7 +55,7 @@ public final class TradeHistory {
     var readFile: @Sendable (URL) -> Data? = { try? Data(contentsOf: $0) }
 
     private weak var store: KeelStore?
-    private let database: TradeHistoryStore
+    let database: TradeHistoryStore
     private let sampleDatabase: TradeHistoryStore?
     private let sample: (any BrokerSampleHistory)?
     private var sampleFilling: Task<Void, any Error>?
@@ -123,6 +123,7 @@ public final class TradeHistory {
             next = Content()
             next.isUnreadable = true
         }
+        if accounts != nil, let keys = try? await database.recordedStatementKeys() { await store?.diskStore.noteStatements(keys) }
         for (place, trade) in next.trades.enumerated() {
             next.placesByTradeDate[trade.tradeDate, default: []].append(place)
             next.placeById[trade.id] = place
@@ -323,6 +324,8 @@ public final class TradeHistory {
             note = .failed
             return await load()
         }
+        let isOwn = !content.isSample, keys = removed.keys
+        if isOwn { await store.diskStore.noteRemovedStatements(keys) }
         let entry = await store.undoStack.record(
             label: "Remove Statement",
             undo: { [weak self] in
@@ -333,6 +336,7 @@ public final class TradeHistory {
                 let again = try await source.statements(account: statement.account)
                     .first { $0.period == statement.period && $0.generatedAt == statement.generatedAt }
                 if let again { try await source.removeStatement(id: again.id, account: again.account) }
+                if isOwn { await self?.store?.diskStore.noteRemovedStatements(keys) }
                 await self?.reloadAfterUndo()
             }
         )

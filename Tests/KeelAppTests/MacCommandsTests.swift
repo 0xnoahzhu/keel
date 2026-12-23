@@ -105,11 +105,11 @@ struct MacCommandsTests {
         await f.close()
     }
 
-    @Test("Export and Customize Toolbar are dimmed, and Copy is until a row is selected")
+    @Test("Customize Toolbar is dimmed, and Copy is until a row is selected; Export and Import for another Mac are not (A50)")
     func dimmedItems() async throws {
         let f = try await Fixture()
         func isEnabled(_ id: CommandId) -> Bool? { CommandRouter.find(id, in: f.store.menus())?.isEnabled }
-        #expect(isEnabled(.export) == false)
+        #expect(isEnabled(.export) == true && isEnabled(.importFromMac) == true)
         #expect(isEnabled(.customize) == false)
 
         f.store.setSelection(nil)
@@ -284,7 +284,7 @@ struct MacCommandsTests {
             for match in text.matches(of: /openAuxiliaryWindow\("([^"]+)"/) { windows.insert(String(match.1)) }
         }
         #expect(popovers.subtracting(["popover"]) == Set(Self.openings.map(\.id)))
-        #expect(sheets == ["orderWindow", "review", "alertwin", "watchlist.lists", "history.import"])
+        #expect(sheets == ["orderWindow", "review", "alertwin", "watchlist.lists", "history.import", "mac.export", "mac.import"])
         #expect(windows == ["settings", "settings.shortcuts", "settings.about"])
     }
 

@@ -121,7 +121,9 @@ struct FilesOfEarlierVersionsTests {
         try await store.start()
         #expect(store.settings.riskPerTrade(in: .sample) == 500 && store.settings.marketStripSymbols == ["SPX", "NDX", "RUT", "VIX"])
         #expect(store.watchlistUIState.sidebarWidth == 263)
-        #expect(store.watchlists.map(\.id).contains("l1") && store.watchlists.count == 8)
+        // `A50`: another Mac gives `l1` to a list of its own, so this one has a random id now.
+        let scanner = try #require(store.watchlists.first { $0.name == "Hot by volume" })
+        #expect(scanner.id != "l1" && scanner.id.hasPrefix("l-") && store.watchlists.count == 8)
         #expect(try await store.lockSymbolList.load().userSymbols.map(\.symbol) == ["AMD", "SPY"])
         #expect(store.alertEngineState.rules.map(\.id).sorted() == ["a1", "a2"])
         #expect(store.notificationEntries.contains { $0.id == "n2" } && store.notificationEntries.contains { $0.id == "n5" })

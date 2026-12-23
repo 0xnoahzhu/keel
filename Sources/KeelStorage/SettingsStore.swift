@@ -1125,12 +1125,22 @@ public actor SettingsStore {
         hasLoadedFromDisk = true
     }
 
+    /// Takes over what another Mac or an undo brings (`PLAN.md` `A50`), and gives back what stands in the file then.
+    public func take(_ values: [PersonSetting: SettingValue], risks: [RiskPerTrade]) async throws(StorageError) -> PersonData {
+        try await ensureLoaded()
+        settings.take(values, risks: risks)
+        let taken = settings.personData
+        try await persist()
+        return taken
+    }
+
     /// What changes while the disk is busy is written too: the last word is never an older one.
     private func persist() async throws(StorageError) {
         var written: KeelSettings
         repeat {
             written = settings
             try await diskStore.writeJSON(written, to: diskStore.settingsFileURL)
+            await diskStore.note(.settings, written.personData)
         } while written != settings
     }
 

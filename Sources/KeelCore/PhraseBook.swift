@@ -55,13 +55,15 @@ public enum ConnectionBannerState: Sendable, Hashable, Codable {
     )
     /// IB Gateway is signed in to another account, and Keel has gone there with it (A49).
     case accountChanged(title: String, body: String, dismissButtonTitle: String)
+    /// What an export or an import for another Mac did (A50). `undoButtonTitle` is there as long as Undo means the import.
+    case anotherMac(title: String, body: String, isProblem: Bool, undoButtonTitle: String?, dismissButtonTitle: String)
 
     public var title: String {
         switch self {
         case .lost(_, _, let title, _, _, _, _),
              .restored(_, _, let title, _, _),
              .viewOnly(let title, _, _),
-             .accountChanged(let title, _, _):
+             .accountChanged(let title, _, _), .anotherMac(let title, _, _, _, _):
             return title
         }
     }
@@ -71,7 +73,7 @@ public enum ConnectionBannerState: Sendable, Hashable, Codable {
         case .lost(_, _, _, let body, _, _, _),
              .restored(_, _, _, let body, _),
              .viewOnly(_, let body, _),
-             .accountChanged(_, let body, _):
+             .accountChanged(_, let body, _), .anotherMac(_, let body, _, _, _):
             return body
         }
     }

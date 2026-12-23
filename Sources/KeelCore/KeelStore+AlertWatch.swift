@@ -284,6 +284,7 @@ extension KeelStore {
     func positionsCame() {
         alertWatch.hasLivePositions = connectionState.isConnected
         alertWatch.positionsSeen.formUnion(livePositions.map(\.id))
+        anotherMac.positionsCame()
     }
 
     /// The positions of alerts that the account had and no longer has. One that was never seen is not taken for closed: a Gateway

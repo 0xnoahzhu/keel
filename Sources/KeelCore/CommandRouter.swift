@@ -42,6 +42,7 @@ public enum CommandId: String, Sendable, Hashable, Codable, CaseIterable {
     case manageLists
     case popOut
     case export
+    case importFromMac
     case closeWindow = "close"
 
     // Edit
@@ -830,12 +831,13 @@ public enum CommandRouter: Sendable {
                     title: L.string("menu.item.addSymbol"),
                     shortcut: KeyShortcut(key: .letter("A"))
                 )),
+                .separator,
                 .item(MenuCommandItem(id: .newList, title: L.string("menu.item.newList"))),
                 .item(MenuCommandItem(id: .manageLists, title: L.string("menu.item.manageLists"))),
                 .separator,
                 .item(MenuCommandItem(id: .popOut, title: L.string("menu.item.popOut"))),
-                // No design exists for this one and for Customize Toolbar (decided on 2026-12-20): both stay dimmed.
-                .item(MenuCommandItem(id: .export, title: L.string("menu.item.export"), isEnabled: false)),
+                .item(MenuCommandItem(id: .export, title: L.string("menu.item.exportForMac"))),
+                .item(MenuCommandItem(id: .importFromMac, title: L.string("menu.item.importFromMac"))),
                 .separator,
                 .item(MenuCommandItem(
                     id: .closeWindow,

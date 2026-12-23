@@ -374,7 +374,7 @@ struct UsingTheWindowTests {
             let owner = user.keyboardOwner
             #expect(owner.isIn(PortfolioTableView.self))
             try await user.click("Show or hide the sidebar")
-            #expect(!user.store.settings.showSidebar)
+            #expect(await user.waits { !user.store.settings.showSidebar })
             #expect(user.keyboardOwner == owner)
             await user.press(.space)
             #expect(user.store.overlays.isPeekOpen)

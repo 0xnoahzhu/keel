@@ -6,6 +6,23 @@
     <string>en</string>
     <key>CFBundleDisplayName</key>
     <string>Keel</string>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeIconFile</key>
+            <string>AppIcon</string>
+            <key>CFBundleTypeName</key>
+            <string>Keel File</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>app.nevorix.keel.file</string>
+            </array>
+        </dict>
+    </array>
     <key>CFBundleExecutable</key>
     <string>KeelApp</string>
     <key>CFBundleIconFile</key>
@@ -80,5 +97,25 @@
     <false/>
     <key>NSSupportsSuddenTermination</key>
     <false/>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+            </array>
+            <key>UTTypeDescription</key>
+            <string>Keel File</string>
+            <key>UTTypeIdentifier</key>
+            <string>app.nevorix.keel.file</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>keel</string>
+                </array>
+            </dict>
+        </dict>
+    </array>
 </dict>
 </plist>

@@ -805,7 +805,7 @@ public actor WatchlistStore {
     private let diskStore: DiskStore
     private let undoStack: UndoStack?
     /// The lists shown while nothing has been saved yet.
-    private let firstLists: [WatchlistSet]
+    public nonisolated let firstLists: [WatchlistSet]
     private var state: WatchlistWorkspaceSnapshot
     private var hasLoadedFromDisk: Bool = false
 
@@ -891,11 +891,8 @@ public actor WatchlistStore {
             }
         }
 
-        var seq = state.nextListSequence
-        while state.lists.contains(where: { $0.id == "l\(seq)" }) {
-            seq += 1
-        }
-        let listId = "l\(seq)"
+        // Random, so that two Macs never give one id to two lists (`PLAN.md` `A50`).
+        let listId = Self.randomListId()
         let created = WatchlistSet(
             id: listId,
             name: uniqueName,
@@ -908,7 +905,6 @@ public actor WatchlistStore {
         let previousSelectedId = state.selectedListId
         state.lists.append(created)
         state.selectedListId = created.id
-        state.nextListSequence = seq + 1
         try await persist()
 
         await undoStack?.record(
@@ -1580,13 +1576,49 @@ public actor WatchlistStore {
 
     // MARK: - Internal Direct Undo/Redo Applicators
 
+    private static func randomListId() -> String { "l-" + UUID().uuidString.lowercased() }
+
+    /// The lists of before `A50` are called `l1`, `l2` on every Mac. Gives them random ids, and says which list has which.
+    public func giveListsRandomIds() async throws(StorageError) -> [String: String] {
+        try await ensureLoaded()
+        let numbered = state.lists.map(\.id).filter { $0.first == "l" && $0.count > 1 && $0.dropFirst().allSatisfy(\.isNumber) }
+        guard !numbered.isEmpty else { return [:] }
+        let ids = Dictionary(uniqueKeysWithValues: numbered.map { ($0, Self.randomListId()) })
+        func renamed(_ id: String) -> String { ids[id] ?? id }
+        state = WatchlistWorkspaceSnapshot(
+            schemaVersion: state.schemaVersion,
+            lists: state.lists.map { list in
+                WatchlistSet(
+                    id: renamed(list.id), name: list.name, symbols: list.symbols, isAutomatic: list.isAutomatic, isHidden: list.isHidden,
+                    scannerCode: list.scannerCode, customSymbolOrder: list.customSymbolOrder
+                )
+            },
+            selectedListId: renamed(state.selectedListId),
+            sortByListId: Dictionary(uniqueKeysWithValues: state.sortByListId.map { (renamed($0.key), $0.value) }),
+            columnLayout: state.columnLayout, nextListSequence: state.nextListSequence
+        )
+        try await persist()
+        return ids
+    }
+
+    /// Takes over what another Mac or an undo brings, and gives back what stands in the file then.
+    public func take(_ lists: [PersonList], _ values: [PersonSetting: SettingValue]) async throws(StorageError) -> PersonData {
+        try await ensureLoaded()
+        state = state.taking(lists, values)
+        let taken = state.personData
+        try await persist()
+        return taken
+    }
+
     private func ensureLoaded() async throws(StorageError) {
         guard !hasLoadedFromDisk else { return }
         _ = try await load()
     }
 
     private func persist() async throws(StorageError) {
-        try await diskStore.writeJSON(state, to: diskStore.watchlistsFileURL)
+        let written = state
+        try await diskStore.writeJSON(written, to: diskStore.watchlistsFileURL)
+        await diskStore.note(.lists, written.personData)
     }
 
     private func applyUndoRemoveCreatedList(id: String, restoreSelectedId: String?) async throws(StorageError) {

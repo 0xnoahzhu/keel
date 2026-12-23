@@ -91,6 +91,7 @@ public enum SnapshotHarness {
             + OptionsSnapshots.cases
             + AlertsSnapshots.cases
             + WorkspaceSnapshots.cases
+            + AnotherMacSnapshots.cases
             + SupportSnapshots.cases
     }
 

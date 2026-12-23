@@ -42,6 +42,8 @@ public struct PersonState: Sendable, Hashable {
         )
     }
 
+    public var alertsOnPositions: [PersonAlert] { alerts.entries.values.compactMap(\.value).filter(\.needsPosition).sorted { $0.id < $1.id } }
+
     // MARK: - A change
 
     /// The state after the person has changed something here: `data` is everything as it is now.
@@ -78,6 +80,21 @@ public struct PersonState: Sendable, Hashable {
         return next
     }
 
+    /// As `changed(to:)` for what differs between `old` and `new`: what the stores of this Mac held before a change, and after it. What
+    /// they could not take, as an alert on a position that is not here, or a choice of a later Keel, stays as it is.
+    public func changed(from old: PersonData, to new: PersonData, at now: Date, on mac: MacNumber) -> PersonState {
+        guard old != new else { return self }
+        return changed(to: data.changed(as: old, new), at: now, on: mac)
+    }
+
+    /// After Reset Keel: its settings are those of the first start, which nobody has chosen, and lose against those of another Mac.
+    public func withUntouchedSettings(_ first: [PersonSetting: SettingValue]) -> PersonState {
+        var result = self
+        result.settings = first.filter { $0.accepts($1) }.mapValues { Stamped($0) }
+        result.riskPerTrade = StampedTable()
+        return result
+    }
+
     // MARK: - Joining
 
     public func joined(with other: PersonState) -> PersonState {
@@ -110,7 +127,7 @@ extension ChangeStamp {
 }
 
 extension RiskPerTrade {
-    var isWhole: Bool { amount.isFinite && amount > 0 && (try? AccountMode.validateAccountId(account)) == account }
+    var isWhole: Bool { amount.isFinite && amount > 0 }
 }
 
 extension [String] {

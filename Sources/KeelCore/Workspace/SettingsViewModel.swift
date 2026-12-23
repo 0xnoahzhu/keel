@@ -72,6 +72,8 @@ public enum SettingsCommand: String, Sendable, Hashable {
     case changePIN
     case reconnect
     case clearCandles
+    case exportForMac
+    case importFromMac
 }
 
 public struct SettingsButton: Sendable, Hashable {
@@ -485,7 +487,13 @@ public final class SettingsViewModel {
                 title: text("strip.symbols"),
                 content: .marketStrip(marketStrip),
                 isHighlighted: isStripFocused
-            )
+            ),
+            section("anotherMac", [
+                row("mac.export", .button(SettingsButton(text: "", title: text("mac.export.button"), command: .exportForMac, offReason: nil)),
+                    help: text("mac.export.detail")),
+                row("mac.import", .button(SettingsButton(text: "", title: text("mac.import.button"), command: .importFromMac, offReason: nil)),
+                    help: text("mac.import.detail"))
+            ])
         ]
     }
 
@@ -1068,6 +1076,8 @@ public final class SettingsViewModel {
             try? await store.market.candles?.clear()
             candleSizeAsked = nil
             await countCandles()
+        case .exportForMac: store.anotherMac.openExport()
+        case .importFromMac: store.anotherMac.chooseFile()
         }
     }
 

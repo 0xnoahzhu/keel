@@ -340,6 +340,8 @@ public final class KeelStore {
     public let notificationStore: NotificationStore
     /// The trades of imported statements.
     public let tradeHistory: TradeHistory
+    /// The file for another Mac (`PLAN.md` A50).
+    public let anotherMac = AnotherMac()
     public let lockManager: LockManager
     public let lockSymbolList: LockSymbolList
     public let undoStack: UndoStack
@@ -606,6 +608,7 @@ public final class KeelStore {
         self.configureT27MarketHubCallbacks()
         self.connectReplaySource()
         tradeHistory.connect(to: self)
+        anotherMac.connect(to: self)
     }
 
     deinit {
@@ -640,6 +643,7 @@ public final class KeelStore {
         let loadedSettings = try await settingsStore.load()
         applyLoadedSettings(loadedSettings)
         await loadPersistedWorkspaceLayout()
+        await giveRandomIds()
         navigation.page = loadedSettings.resolvedLaunchPage
 
         let wlSnapshot = try await watchlistStore.load()
@@ -659,6 +663,7 @@ public final class KeelStore {
         )
 
         _ = try await lockSymbolList.load()
+        await beginChangeBook()
         await tellAboutKeptFiles()
     }
 
@@ -1039,7 +1044,7 @@ public final class KeelStore {
 
     /// Persistent connection banner (`nil` when connected & writable with no unacknowledged outage recovery).
     public var connectionBanner: ConnectionBannerState? {
-        accountBanner ?? phraseBook.connectionBanner(
+        anotherMac.banner ?? accountBanner ?? phraseBook.connectionBanner(
             connectionState: connectionState,
             lastRecovery: lastOutageRecovery,
             fallbackLostTime: lastDisconnectedAt ?? clock.now,
@@ -1474,8 +1479,13 @@ public final class KeelStore {
 
         // AppKit's own commands, the text commands (the field that is edited has them), a submenu, and what has no design.
         case .hide, .hideOthers, .showAll, .quit, .closeWindow, .fullScreen, .minimize, .zoom,
-             .cut, .paste, .selectAll, .appearance, .export, .customize, .onTop:
+             .cut, .paste, .selectAll, .appearance, .customize, .onTop:
             return false
+
+        case .export:
+            anotherMac.openExport()
+        case .importFromMac:
+            anotherMac.chooseFile()
         }
 
         bumpVersion()
@@ -1977,6 +1987,7 @@ public final class KeelStore {
     }
 
     public func dismissConnectionBanner() {
+        guard anotherMac.banner == nil else { return anotherMac.dismissDone() }
         accountDesk.note = nil
         lastOutageRecovery = nil
         bumpVersion()
@@ -3603,7 +3614,7 @@ public final class KeelStore {
         portfolioState.columnLayout = newSettings.portfolioColumnLayout
     }
 
-    private func reloadStoresAfterUndoRedo() async {
+    func reloadStoresAfterUndoRedo() async {
         if let updatedSettings = try? await settingsStore.current() {
             applyLoadedSettings(updatedSettings)
         }
@@ -3845,7 +3856,6 @@ public final class KeelStore {
     public var tradeChartState: TradeChartWorkspaceState = TradeChartWorkspaceState()
     public var tradeDetailState: TradeDetailWorkspaceState = TradeDetailWorkspaceState()
     public var chartsGridState: ChartsGridWorkspaceState = ChartsGridWorkspaceState()
-    private var nextT16AlertSequence: Int = 1
 
     internal var currentSimulationTick: Int {
         simulationTickCount
@@ -3953,14 +3963,8 @@ public final class KeelStore {
         bumpVersion()
     }
 
-    internal func makeNextT16AlertId() -> String {
-        var candidate: String
-        repeat {
-            candidate = "t16-al-\(nextT16AlertSequence)"
-            nextT16AlertSequence += 1
-        } while alertEngineState.rules.contains(where: { $0.id == candidate })
-        return candidate
-    }
+    /// Random, so that two Macs never give one id to two alerts (`PLAN.md` A50).
+    internal func makeNextT16AlertId() -> String { UUID().uuidString }
 
     internal func removeT16AlertRule(id: String) async {
         alertEngineState.rules.removeAll(where: { $0.id == id })
@@ -4687,6 +4691,75 @@ public final class KeelStore {
         var mainWindowFrame: OverlayAnchorRect?
         // A28
         var isQuickLookHintClosed: Bool?
+
+        /// What of it goes along to another Mac (A50): not the places of windows, nor which set is on show.
+        var personSettings: [PersonSetting: SettingValue] {
+            [
+                .sidebarWidth: .number(Double(sidebarWidth)), .portfolioView: .text(portfolioDisplayMode.rawValue),
+                .tradeView: .text(tradeDisplayMode.rawValue), .pinnedIntervals: .texts(pinnedIntervals),
+                .showsExtendedHours: .flag(showExtendedHours), .movingAverages: .numbers(enabledMovingAverages.map(Double.init)),
+                .showsVolume: .flag(showVolume), .chartMode: .text(chartMode.rawValue), .chartsInterval: .text(chartsToolbarInterval.rawValue),
+                .chartsSyncIntervals: .flag(chartsIsIntervalSynced), .chartsSyncCrosshair: .flag(chartsIsCrosshairSynced),
+                .chartsArrangement: .text(chartsArrangeMode.rawValue),
+                .chartsIntervalBySymbol: .table((chartsIntervalsBySymbol ?? [:]).mapValues { .text($0.rawValue) }),
+                .quickLookHintClosed: .flag(isQuickLookHintClosed ?? false)
+            ]
+        }
+
+        mutating func take(_ values: [PersonSetting: SettingValue]) {
+            func flag(_ setting: PersonSetting, _ path: WritableKeyPath<Self, Bool>) {
+                if case .flag(let flag)? = values[setting] { self[keyPath: path] = flag }
+            }
+            func choice<Choice: RawRepresentable<String>>(_ setting: PersonSetting, _ path: WritableKeyPath<Self, Choice>) {
+                if case .text(let name)? = values[setting], let choice = Choice(rawValue: name) { self[keyPath: path] = choice }
+            }
+            if let width = values[.sidebarWidth]?.wholeNumber { sidebarWidth = WatchlistColumnLayout.clampSidebarWidth(width) }
+            choice(.portfolioView, \.portfolioDisplayMode)
+            choice(.tradeView, \.tradeDisplayMode)
+            if let intervals = values[.pinnedIntervals]?.texts, !intervals.isEmpty { pinnedIntervals = intervals }
+            flag(.showsExtendedHours, \.showExtendedHours)
+            if case .list(let averages)? = values[.movingAverages] {
+                enabledMovingAverages = averages.compactMap(\.wholeNumber).filter { (1...1_000).contains($0) }
+            }
+            flag(.showsVolume, \.showVolume)
+            choice(.chartMode, \.chartMode)
+            choice(.chartsInterval, \.chartsToolbarInterval)
+            flag(.chartsSyncIntervals, \.chartsIsIntervalSynced)
+            flag(.chartsSyncCrosshair, \.chartsIsCrosshairSynced)
+            choice(.chartsArrangement, \.chartsArrangeMode)
+            if case .table(let table)? = values[.chartsIntervalBySymbol] {
+                chartsIntervalsBySymbol = table.compactMapValues { value in
+                    if case .text(let name) = value { ChartsGridInterval(rawValue: name) } else { nil }
+                }
+            }
+            if case .flag(let isClosed)? = values[.quickLookHintClosed] { isQuickLookHintClosed = isClosed ? true : nil }
+        }
+    }
+
+    /// The layout as it is now, for the file of another Mac.
+    var layoutSettings: [PersonSetting: SettingValue] { currentWorkspaceLayoutRecord().personSettings }
+
+    static var firstLayoutSettings: [PersonSetting: SettingValue] { defaultWorkspaceLayoutRecord.personSettings }
+
+    /// Takes over the layout of another Mac, or the one before an import, and writes it. Unlike a layout that changes while Keel is
+    /// used, one that cannot be written is an error that the person hears of.
+    func takeLayout(_ values: [PersonSetting: SettingValue]) async throws(StorageError) -> [PersonSetting: SettingValue] {
+        await layoutWrite?.value
+        var record = currentWorkspaceLayoutRecord()
+        record.take(values)
+        applyWorkspaceLayout(record)
+        let taken = currentWorkspaceLayoutRecord()
+        savedLayoutRecord = taken
+        try await diskStore.writeJSON(taken, to: diskStore.layoutFileURL)
+        await diskStore.noteLayout(taken.personSettings)
+        return taken.personSettings
+    }
+
+    /// Reads the layout from its file again, which an undo has put back.
+    func readLayoutAgain() async {
+        await layoutWrite?.value
+        applyWorkspaceLayout(Self.defaultWorkspaceLayoutRecord)
+        await loadPersistedWorkspaceLayout()
     }
 
     private var savedLayoutRecord: WorkspaceLayoutRecord?
@@ -4800,6 +4873,7 @@ public final class KeelStore {
         let layoutExists = FileManager.default.fileExists(atPath: diskStore.layoutFileURL.path(percentEncoded: false))
         guard layoutExists || record != Self.defaultWorkspaceLayoutRecord else { return }
         try? await diskStore.writeJSON(record, to: diskStore.layoutFileURL)
+        await diskStore.noteLayout(record.personSettings)
     }
 
     /// Persists the current UI layout record (`config/layout.json`) inside a tracked write scope so graceful quit finishes it.
@@ -4808,6 +4882,7 @@ public final class KeelStore {
         let record = currentWorkspaceLayoutRecord()
         savedLayoutRecord = record
         try? await diskStore.writeJSON(record, to: diskStore.layoutFileURL)
+        await diskStore.noteLayout(record.personSettings)
     }
 
     /// Writes the layout when it is not the one on the disk, so that nothing is lost when Keel is ended without being asked.
@@ -4821,6 +4896,7 @@ public final class KeelStore {
             while let record = self?.currentWorkspaceLayoutRecord(), record != self?.savedLayoutRecord {
                 self?.savedLayoutRecord = record
                 try? await disk.writeJSON(record, to: disk.layoutFileURL)
+                await disk.noteLayout(record.personSettings)
             }
             self?.layoutWrite = nil
         }

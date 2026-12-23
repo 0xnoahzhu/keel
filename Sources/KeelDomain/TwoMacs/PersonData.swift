@@ -95,15 +95,15 @@ public struct LockStock: PersonThing {
 
 /// The risk per trade that the person has set for an account, in dollars.
 public struct RiskPerTrade: PersonThing {
-    public let account: String
+    public let account: AccountNumber
     public let amount: Double
 
-    public init(account: String, amount: Double) {
+    public init(account: AccountNumber, amount: Double) {
         self.account = account
         self.amount = amount
     }
 
-    public var key: String { account }
+    public var key: String { account.text }
 }
 
 /// The value of a setting. A choice is its name in the settings of Keel, as a text.
@@ -175,7 +175,7 @@ public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
     // Alerts
     case alertRepeat, alertHours, alertQuietMinutes, alertsHideTextWhileLocked, alertsHideBalances, alertsOnIndexes
     case alertsPassFocus, alertsFindMissed, alertsPerMinute
-    case hidesBalancesWhileSharing
+    case hidesBalancesInNotifications
     // Layouts
     case showsSidebar, sidebarWidth, listColumns, listColumnWidths
     case portfolioView, portfolioColumns, portfolioColumnWidths
@@ -187,7 +187,7 @@ public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
     var form: SettingValue.Form {
         switch self {
         case .showsMarketStrip, .showsMarketStripCharts, .attachesBracket, .notifiesInMacOS, .alertsHideTextWhileLocked,
-             .alertsHideBalances, .alertsOnIndexes, .alertsPassFocus, .alertsFindMissed, .hidesBalancesWhileSharing, .showsSidebar,
+             .alertsHideBalances, .alertsOnIndexes, .alertsPassFocus, .alertsFindMissed, .hidesBalancesInNotifications, .showsSidebar,
              .showsReplayBar, .showsTradeDetails, .showsExtendedHours, .showsVolume, .showsVolumeProfile, .showsMovingAverages,
              .chartsSyncIntervals, .chartsSyncCrosshair, .quickLookHintClosed:
             .flag

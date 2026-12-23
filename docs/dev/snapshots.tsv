@@ -228,3 +228,10 @@ G05	portfolio-not-connected
 G03	bell-popover-option-risk
 G03	trade-replay
 A54	-
+A50	mac-export
+A50	mac-export-done
+A50	mac-import
+A50	mac-import-done
+A50	mac-import-nothing-new
+A50	settings-another-mac
+A50	menu-file

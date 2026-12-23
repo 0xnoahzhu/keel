@@ -4,7 +4,7 @@ import Testing
 
 @Suite("KeelDomain A56 — the file for another Mac")
 struct MacFileTests {
-    private let account = "DU0000000"
+    private let account = AccountNumber(written: "DU0000000")
     private let owner = AccountNumber(written: "DU0000000")
 
     private func full() throws -> TestMac {
@@ -47,7 +47,8 @@ struct MacFileTests {
     }
 
     private func read(_ object: [String: Any]) throws -> MacFile {
-        try MacFile.read(JSONSerialization.data(withJSONObject: object))
+        // As a Keel that knows these things would have written it, with the check sum of all of it.
+        try MacFile.read(MacFile.sealed(JSONSerialization.data(withJSONObject: object, options: .sortedKeys)))
     }
 
     @Test("What is written is read again, exactly, and the same state gives the same bytes")
@@ -83,7 +84,7 @@ struct MacFileTests {
         var history = StampedTable<RecordedStatement>()
         history.put(try statement(), at: mac.now, on: mac.number)
         let object = try object(mac, history: history)
-        #expect(Set(object.keys) == ["app", "form", "keel", "mac", "savedAt", "content", "history"])
+        #expect(Set(object.keys) == ["app", "check", "form", "keel", "mac", "savedAt", "content", "history"])
         let content = try #require(object["content"] as? [String: Any])
         #expect(Set(content.keys) == ["lists", "listOrder", "alerts", "lockStocks", "lockOrder", "settings", "riskPerTrade"])
         // No name of a setting speaks of the PIN, the lock, the Gateway or a place of a window.
@@ -139,7 +140,7 @@ struct MacFileTests {
             try AlertRule(id: "c", subject: .account, condition: AlertCondition(kind: .risesAbove), isEnabled: false)
         ]
         var mac = TestMac(1)
-        mac.change { $0.alerts = rules.map { PersonAlert($0, account: $0.subject == .account ? "DU0000000" : nil) } }
+        mac.change { $0.alerts = rules.map { PersonAlert($0, account: $0.subject == .account ? account : nil) } }
         let file = try mac.file()
         #expect(file.leftOut.isEmpty && file.state == mac.state)
         for rule in rules {
@@ -182,6 +183,17 @@ struct MacFileTests {
             #expect(refusal(Data(text.utf8)) == .notKeel, "\(text)")
         }
         #expect(refusal(Data([0x89, 0x50, 0x4E, 0x47, 0, 0xFF, 0xFE])) == .notKeel)
+    }
+
+    @Test("One changed digit in a file that is still JSON: damaged")
+    func changedDigit() throws {
+        let data = try MacFile(keelVersion: "1", macName: "M", mac: MacNumber(1), savedAt: TestMac.start, state: try full().state).encoded()
+        let text = String(decoding: data, as: UTF8.self)
+        #expect(refusal(data) == nil)
+        for (old, new) in [("\"amount\":250", "\"amount\":950"), ("\"check\":\"", "\"check\":\"0"), ("\"keel\":\"1\"", "\"keel\":\"2\"")] {
+            try #require(text.contains(old))
+            #expect(refusal(Data(text.replacingOccurrences(of: old, with: new).utf8)) == .damaged, "\(old)")
+        }
     }
 
     @Test("A newer form, whatever else is in it")

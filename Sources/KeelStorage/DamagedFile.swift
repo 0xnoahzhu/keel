@@ -118,6 +118,7 @@ extension DiskStore {
     /// Puts the file aside and writes what could be read of it. When either fails, the file stays, and is not written again.
     private func replaceDamaged(_ url: URL, by write: () throws(StorageError) -> Void) throws(StorageError) {
         guard !isLeftAlone(url) else { return }
+        filesReadInPart.insert(url.standardizedFileURL.path(percentEncoded: false))
         guard let copy = setAside(url) else {
             leaveAlone(url, because: .unreadable)
             return

@@ -23,6 +23,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var sleepNotificationToken: (any NSObjectProtocol)?
     private var wakeNotificationToken: (any NSObjectProtocol)?
     private var isTerminating = false
+    /// Opened in the Finder before Keel was ready.
+    private var fileToOpen: URL?
     private var hasCompletedTermination = false
 
     public init(
@@ -135,6 +137,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             winCtrl.menuBar = { [weak menuCtrl] in menuCtrl?.mainMenu }
             winCtrl.onWindowsChanged = { [weak menuCtrl] in menuCtrl?.rebuildMainMenu() }
 
+            builtStore.anotherMac.keelVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+            if !isHeadless {
+                let name = Host.current().localizedName ?? "Mac"
+                builtStore.anotherMac.macName = { name }
+            }
+            builtStore.anotherMac.askForFile = { [weak winCtrl] in await AnotherMacSheet.askForFile(over: winCtrl?.window) }
+
             self.store = builtStore
             self.menuController = menuCtrl
             self.mainWindowController = winCtrl
@@ -144,8 +153,20 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 winCtrl.showWindow(nil)
                 builtStore.isAppInForeground = true
             }
+            if let fileToOpen { builtStore.anotherMac.open(fileToOpen) }
+            fileToOpen = nil
         } catch {
             FileHandle.standardError.write(Data("KeelApp bootstrap failed: \(error)\n".utf8))
+        }
+    }
+
+    /// A double click on a file of Keel, or one that was dropped on the icon.
+    public func application(_ application: NSApplication, open urls: [URL]) {
+        guard let file = urls.last(where: \.isFileURL) else { return }
+        if let store {
+            store.anotherMac.open(file)
+        } else {
+            fileToOpen = file
         }
     }
 

@@ -120,6 +120,10 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
                         self?.store.dismissConnectionBanner()
                     }
                 )
+                bv.onUndo = { [weak self] in
+                    guard let entry = self?.store.anotherMac.done?.undoEntry else { return }
+                    Task { @MainActor in _ = await self?.store.performUndo(entryId: entry) }
+                }
                 addSubview(bv)
                 bannerView = bv
             }

@@ -38,6 +38,8 @@ public struct RemovedStatement: Sendable, Hashable {
     fileprivate let statements: [ActivityStatement]
     fileprivate let importedAt: [Date]
     public let account: AccountNumber
+
+    public var keys: [String] { statements.map { RecordedStatement(account: account, period: $0.period, generatedAt: $0.generatedAt, trades: []).key } }
 }
 
 /// The trades out of imported statements, in `data/history.sqlite` (`docs/dev/STATEMENT-CSV.md`, "The same trade twice").
@@ -525,5 +527,153 @@ private extension TradeHistoryStore {
             groups[first].append(line)
         }
         return groups.count == 1 ? [lines] : groups.map { $0.sorted { $0.id < $1.id } }
+    }
+}
+
+// MARK: - Statements of another Mac (`PLAN.md` `A50`)
+
+/// The statements of the accounts that an import has touched, as they were before it.
+public struct StatementsBefore: Sendable {
+    fileprivate let before: [(statement: RecordedStatement, importedAt: Date)]
+    fileprivate let after: Set<String>
+    public let accounts: Set<AccountNumber>
+}
+
+extension TradeHistoryStore {
+    /// Every statement of every account with its lines, also those that a later one covers.
+    public func recordedStatements() throws -> [RecordedStatement] {
+        try database.use { try recorded($0).map(\.statement) }
+    }
+
+    /// Which statements are here (`RecordedStatement.key`), of every account.
+    public func recordedStatementKeys() throws -> [String] {
+        try database.use { connection in
+            let owners = Dictionary(uniqueKeysWithValues: try connection.rows("SELECT id, account FROM statement", []) { ($0.integer(0), try AccountNumber($0.text(1))) })
+            return try connection.rows("SELECT id, first_day, last_day, generated, imported FROM statement ORDER BY id", [], read: StatementRow.init).compactMap { row in
+                owners[row.id].map { RecordedStatement(account: $0, period: row.period, generatedAt: row.generatedAt, trades: []).key }
+            }
+        }
+    }
+
+    /// Puts in the statements that are not here, takes out those of `removed`, and says for each account what that brings.
+    /// With `isTrial` everything stays as it was.
+    public func takeIn(
+        _ incoming: [RecordedStatement], removing removed: Set<String>, isTrial: Bool = false
+    ) throws -> (news: [TradeNews], before: StatementsBefore) {
+        struct Trial: Error { let result: ([TradeNews], StatementsBefore) }
+        do {
+            return try database.use { connection in
+                try connection.transaction {
+                    let all = try recorded(connection)
+                    let known = Dictionary(all.map { ($0.statement.key, $0.statement) }) { first, _ in first }
+                    // Of one that both have, the lines can be fewer where a later statement covers it: the fuller one stays.
+                    let new = incoming.filter { statement in
+                        guard !removed.contains(statement.key) else { return false }
+                        return known[statement.key].map { $0.trades.count + $0.cancelled.count < statement.trades.count + statement.cancelled.count } ?? true
+                    }
+                    let accounts = Set(incoming.map(\.account)).union(removed.compactMap { known[$0]?.account })
+                    let before = try accounts.reduce(into: [:]) { $0[$1] = try trades($1, connection) }
+                    try remove(removed, connection)
+                    for statement in new { _ = try insert(ActivityStatement(statement), importedAt: clock.now, connection) }
+
+                    let told = try accounts.sorted().map { account in
+                        news(for: account, from: incoming, before: before[account] ?? [], after: try trades(account, connection))
+                    }
+                    let result = (told, StatementsBefore(
+                        before: all.filter { accounts.contains($0.statement.account) },
+                        after: Set(try recorded(connection).map(\.statement.key)), accounts: accounts
+                    ))
+                    if isTrial { throw Trial(result: result) }
+                    return result
+                }
+            }
+        } catch let trial as Trial {
+            return trial.result
+        }
+    }
+
+    /// Undoes `takeIn`. A statement that was imported or removed since then stays so.
+    public func putBack(_ old: StatementsBefore) throws {
+        try database.use { connection in
+            try connection.transaction {
+                let now = try recorded(connection)
+                let keys = Set(now.map(\.statement.key)), former = Set(old.before.map(\.statement.key))
+                let since = now.filter { old.accounts.contains($0.statement.account) && !old.after.contains($0.statement.key) && !former.contains($0.statement.key) }
+                let removedSince = former.filter { old.after.contains($0) && !keys.contains($0) }
+                for account in old.accounts { try connection.run("DELETE FROM statement WHERE account = ?", [DatabaseValue(account.text)]) }
+                for (statement, date) in old.before.filter({ !removedSince.contains($0.statement.key) }) + since {
+                    _ = try insert(ActivityStatement(statement), importedAt: date, connection)
+                }
+            }
+        }
+    }
+
+    private func recorded(_ connection: SQLiteConnection) throws -> [(statement: RecordedStatement, importedAt: Date)] {
+        let accounts = try connection.rows("SELECT id, account FROM statement", []) { (id: $0.integer(0), account: try AccountNumber($0.text(1))) }
+        let owner = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.account) })
+        let rows = try connection.rows("SELECT id, first_day, last_day, generated, imported FROM statement ORDER BY id", [], read: StatementRow.init)
+        return try rows.compactMap { row in
+            guard let account = owner[row.id] else { return nil }
+            let lines = try connection.rows("SELECT \(Line.columns) FROM line WHERE statement = ? ORDER BY id", [DatabaseValue(row.id)]) {
+                try Line($0, account: account)
+            }
+            return (
+                RecordedStatement(
+                    account: account, period: row.period, generatedAt: row.generatedAt,
+                    trades: lines.filter { !$0.isCancelled }.map(\.trade), cancelled: lines.filter(\.isCancelled).map(\.trade)
+                ),
+                row.importedAt
+            )
+        }
+    }
+
+    private func trades(_ account: AccountNumber, _ connection: SQLiteConnection) throws -> [RecordedTrade] {
+        try connection.rows("SELECT \(Line.columns) FROM line WHERE account = ? AND number IS NOT NULL", [DatabaseValue(account.text)]) {
+            try Line($0, account: account).trade
+        }
+    }
+
+    /// Only these. One that had its place taken by them has it again.
+    private func remove(_ keys: Set<String>, _ connection: SQLiteConnection) throws {
+        guard !keys.isEmpty else { return }
+        let rows = try connection.rows("SELECT id, first_day, last_day, generated, imported FROM statement", [], read: StatementRow.init)
+        let owner = Dictionary(uniqueKeysWithValues: try connection.rows("SELECT id, account FROM statement", []) { ($0.integer(0), try AccountNumber($0.text(1))) })
+        for row in rows {
+            guard let account = owner[row.id],
+                  keys.contains(RecordedStatement(account: account, period: row.period, generatedAt: row.generatedAt, trades: []).key) else { continue }
+            let id = DatabaseValue(row.id)
+            let times = try connection.rows("SELECT time FROM line WHERE statement = ?", [id]) { $0.date(0) }
+            try connection.run("UPDATE statement SET covered_by = NULL WHERE covered_by = ?", [id])
+            try connection.run("DELETE FROM statement WHERE id = ?", [id])
+            if let first = times.min(), let last = times.max() { try settle(account, first...last, connection) }
+        }
+    }
+
+    private func news(for account: AccountNumber, from incoming: [RecordedStatement], before: [RecordedTrade], after: [RecordedTrade]) -> TradeNews {
+        let (old, now) = (Dictionary(grouping: before, by: Kind.init), Dictionary(grouping: after, by: Kind.init))
+        func same(as trade: RecordedTrade, in trades: [Kind: [RecordedTrade]]) -> RecordedTrade? {
+            trades[Kind(trade)]?.first { $0.number == trade.number && $0.isSame(as: trade) }
+        }
+        var new = 0, changed = 0, there = 0
+        let given = Dictionary(grouping: incoming.filter { $0.account == account }.flatMap(\.trades), by: Kind.init)
+        for trade in after {
+            guard let former = same(as: trade, in: old) else {
+                new += 1
+                continue
+            }
+            if former.commission != trade.commission || former.realizedProfit != trade.realizedProfit || former.amount != trade.amount
+                || former.codes != trade.codes { changed += 1 }
+            if given[Kind(trade)]?.contains(where: { $0.isSame(as: trade) }) == true { there += 1 }
+        }
+        return TradeNews(account: account, new: new, alreadyThere: there, changed: changed, takenOut: before.count { same(as: $0, in: now) == nil })
+    }
+}
+
+private extension ActivityStatement {
+    init(_ statement: RecordedStatement) {
+        self.init(
+            account: statement.account, period: statement.firstDay...statement.lastDay, generatedAt: statement.generatedAt,
+            trades: statement.trades, cancelled: statement.cancelled
+        )
     }
 }

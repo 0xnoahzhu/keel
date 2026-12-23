@@ -227,6 +227,7 @@ extension KeelStore {
         await leave(for: named)
         accountDesk.unreachable = nil
         accountDesk.note = isFirst ? nil : AccountChangeNote(account: named, closedOrder: closedOrder)
+        if accountDesk.note != nil { anotherMac.dismissDone() }
         await arrive()
     }
 

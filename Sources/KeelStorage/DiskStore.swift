@@ -199,6 +199,15 @@ public actor DiskStore {
     /// Files that Keel reads and does not write (`DamagedFile.swift`).
     var filesLeftAlone: Set<String> = []
     var keptFileNotices: [KeptFileNotice] = []
+    // A50 (`TwoMacs/ChangeBook.swift`): when the person changed what. Without a book nothing is stamped.
+    var changeBook: ChangeBook?
+    var bookClock: (any KeelClock)?
+    var firstPersonSettings: [PersonSetting: SettingValue] = [:]
+    var isChangeBookUnsaved = false
+    var heldBook: ChangeBook?
+    var notedMeanwhile: [PersonPart: PersonData] = [:]
+    /// Files that were damaged when they were read in this run: what is missing in them was not deleted by the person.
+    var filesReadInPart: Set<String> = []
     private nonisolated let writeTracker = Mutex(WriteTrackerState())
 
     /// Creates a `DiskStore` rooted strictly inside `rootDirectory`.
@@ -352,6 +361,7 @@ public actor DiskStore {
         } catch {
             failure = .ioFailure(path: historyDatabaseURL.path(percentEncoded: false), detail: error.localizedDescription)
         }
+        beginSettingsAgainInChangeBook()
         if let failure { throw failure }
     }
 
@@ -487,7 +497,7 @@ public actor DiskStore {
     public func claimAlerts(for account: AccountNumber) throws(StorageError) {
         guard let kept = try readAlertsFile(), kept.contains(where: { $0.rule.belongsToAccount && $0.account == nil }) else { return }
         let claimed = kept.map { KeptAlert(account: $0.rule.belongsToAccount ? $0.account ?? account : nil, rule: $0.rule) }
-        try writeJSON(AlertsFile(alerts: claimed), to: alertsFileURL)
+        try writeAlerts(claimed)
     }
 
     /// The common alerts and those of `account` from `data/alerts.json`, or `nil` when no alerts file exists yet.
@@ -509,10 +519,15 @@ public actor DiskStore {
             guard rule.belongsToAccount else { return KeptAlert(account: nil, rule: rule) }
             return account.map { KeptAlert(account: $0, rule: rule) }
         }
-        try writeJSON(AlertsFile(alerts: own + others), to: alertsFileURL)
+        try writeAlerts(own + others)
     }
 
-    private func readAlertsFile() throws(StorageError) -> [KeptAlert]? {
+    func writeAlerts(_ kept: [KeptAlert]) throws(StorageError) {
+        try writeJSON(AlertsFile(alerts: kept), to: alertsFileURL)
+        note(.alerts, PersonData(alerts: kept.compactMap(\.personAlert)))
+    }
+
+    func readAlertsFile() throws(StorageError) -> [KeptAlert]? {
         if holdsPlainList(at: alertsFileURL) {
             return try readKept([AlertRule].self, at: alertsFileURL, defaults: [])?.map { KeptAlert(account: nil, rule: $0) }
         }
@@ -844,7 +859,7 @@ public actor DiskStore {
         return resolved.standardizedFileURL.path(percentEncoded: false)
     }
 
-    private func writeDataAtomically(_ data: Data, to destinationURL: URL) throws(StorageError) {
+    func writeDataAtomically(_ data: Data, to destinationURL: URL) throws(StorageError) {
         let writeToken = beginWriteScope()
         defer { endWriteScope(writeToken) }
 
@@ -1090,7 +1105,12 @@ private struct AlertsFile: Sendable, Codable {
 }
 
 /// An alert, and the account it belongs to when it is one on a position or on a figure of the account.
-private struct KeptAlert: Sendable, Codable {
+struct KeptAlert: Sendable, Codable {
     let account: AccountNumber?
     let rule: AlertRule
+
+    /// `nil` for one of before `A49` whose account nobody knows yet.
+    var personAlert: PersonAlert? {
+        rule.belongsToAccount && account == nil ? nil : PersonAlert(rule, account: rule.belongsToAccount ? account : nil)
+    }
 }

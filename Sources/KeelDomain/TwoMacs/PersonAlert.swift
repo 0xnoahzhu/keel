@@ -38,7 +38,7 @@ public struct PersonAlert: PersonThing, Identifiable {
             )
         }
 
-        func isSame(as other: Instrument) -> Bool {
+        public func isSame(as other: Instrument) -> Bool {
             symbol == other.symbol && kind == other.kind && option?.expiry == other.option?.expiry
                 && option?.strike == other.option?.strike && option?.right == other.option?.right
                 && option?.multiplier == other.option?.multiplier && option?.tradingClass == other.option?.tradingClass
@@ -50,7 +50,7 @@ public struct PersonAlert: PersonThing, Identifiable {
     /// `nil` for an alert on the account.
     public let instrument: Instrument?
     /// The account of an alert on a position, an order or a figure of the account. `nil`: it is watched in every account.
-    public let account: String?
+    public let account: AccountNumber?
     public let kind: AlertKindId
     /// The values of the condition by the names of their fields.
     public let numbers: [String: Double]
@@ -67,7 +67,7 @@ public struct PersonAlert: PersonThing, Identifiable {
     public let isFromChart: Bool
 
     /// `account`: the one the alert belongs to, `nil` when it belongs to none.
-    public init(_ rule: AlertRule, account: String?) {
+    public init(_ rule: AlertRule, account: AccountNumber?) {
         id = rule.id
         watched = switch rule.subject {
         case .symbol: .symbol
@@ -165,6 +165,17 @@ public struct PersonAlert: PersonThing, Identifiable {
             id: id, subject: subject, condition: condition, repeatRule: repeatRule, hours: hours, note: note, isEnabled: isOn,
             offReason: offReason, createdAt: now, createdViaGesture: isFromChart,
             chartLevelPrice: level, allowIndexAlerts: true, watch: AlertWatchState(knowsSide: false)
+        )
+    }
+
+    /// How the alert reads in a sentence, for the window that says what a file brings. Nobody watches it, so no position is needed.
+    public func ruleToRead(now: Date) -> AlertRule? {
+        if let rule = try? rule(now: now) { return rule }
+        guard let contract = try? instrument?.contract() else { return nil }
+        let subject: AlertSubject = contract.kind == .option ? .option(contract: contract, position: nil) : .symbol(contract)
+        return try? AlertRule(
+            id: id, subject: subject, condition: condition, repeatRule: repeatRule, hours: hours, note: note, isEnabled: isOn,
+            offReason: offReason, createdAt: now, createdViaGesture: isFromChart, chartLevelPrice: level, allowIndexAlerts: true
         )
     }
 

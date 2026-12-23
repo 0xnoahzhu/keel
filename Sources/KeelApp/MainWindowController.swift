@@ -52,6 +52,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     // A03 Watchlist & Chart Overlays
     public private(set) var manageListsSheetView: ManageListsSheet?
     private(set) var importStatementSheet: ImportStatementSheet?
+    private(set) var anotherMacSheet: AnotherMacSheet?
     public private(set) var watchlistPickerPopoverView: WatchlistPickerPopover?
     public private(set) var addSymbolPopoverView: AddSymbolPopover?
     public private(set) var chartIntervalPopoverView: ChartIntervalPopover?
@@ -519,6 +520,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         alertWindowSheetController.view.isHidden = !showAlertWindow
         syncManageListsSheetOverlay(isVisible: showManageLists)
         syncImportStatementSheet(isVisible: !locked && !showOrderWindow && effectiveSheetId == ImportStatementSheet.sheetId)
+        syncAnotherMacSheet(id: !locked && !showOrderWindow ? effectiveSheetId : nil)
 
         // Auxiliary windows (`Settings`, `Keyboard Shortcuts`, `About Keel`): real ones, or cards in pictures and tests
         auxiliaryWindows?.sync(appearance: window?.appearance)
@@ -757,7 +759,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         if let confirmationAlertView {
             modal = confirmationAlertView
         } else {
-            modal = [importStatementSheet, manageListsSheetView, alertWindowSheetController.view, orderWindowSheetController.view]
+            modal = [importStatementSheet, anotherMacSheet, manageListsSheetView, alertWindowSheetController.view, orderWindowSheetController.view]
                 .compactMap(\.self).last { !$0.isHidden }
         }
         guard let modal, let index = rootView.subviews.firstIndex(of: modal) else { return nil }
@@ -811,6 +813,21 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             rootView.addSubview(sheet, positioned: .below, relativeTo: auxiliaryScrimView)
             manageListsSheetView = sheet
         }
+    }
+
+    private func syncAnotherMacSheet(id: String?) {
+        let isExport = id == AnotherMac.exportSheetId
+        if let existing = anotherMacSheet, isExport || id == AnotherMac.importSheetId, existing.isExport == isExport {
+            existing.theme = theme
+            existing.reload()
+            return
+        }
+        anotherMacSheet?.removeFromSuperview()
+        anotherMacSheet = nil
+        guard isExport || id == AnotherMac.importSheetId else { return }
+        let sheet = AnotherMacSheet(store: store, isExport: isExport, theme: theme)
+        rootView.addSubview(sheet, positioned: .below, relativeTo: auxiliaryScrimView)
+        anotherMacSheet = sheet
     }
 
     private func syncImportStatementSheet(isVisible: Bool) {
@@ -1157,6 +1174,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         alertWindowSheetController.view.frame = bounds
         manageListsSheetView?.frame = bounds
         importStatementSheet?.frame = bounds
+        anotherMacSheet?.frame = bounds
         confirmationAlertView?.frame = bounds
 
         // Auxiliary Window Cards (`Settings`, `Shortcuts`, `About`)

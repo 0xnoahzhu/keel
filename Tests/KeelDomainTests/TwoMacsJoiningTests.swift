@@ -213,12 +213,13 @@ struct TwoMacsJoiningTests {
 
     @Test("Settings, layouts and the risk of each account: the newer one of each")
     func settings() throws {
-        var (one, two) = try two { $0.riskPerTrade = [RiskPerTrade(account: "DU0000000", amount: 200)] }
+        let paper = AccountNumber("DU0000000"), live = AccountNumber("U0000000")
+        var (one, two) = try two { $0.riskPerTrade = [RiskPerTrade(account: paper, amount: 200)] }
         one.change {
             $0.settings[.theme] = .text("dark")
             $0.settings[.showsMarketStrip] = .flag(false)
             $0.settings[.sidebarWidth] = .number(300)
-            $0.riskPerTrade = [RiskPerTrade(account: "DU0000000", amount: 500), RiskPerTrade(account: "U0000000", amount: 50)]
+            $0.riskPerTrade = [RiskPerTrade(account: paper, amount: 500), RiskPerTrade(account: live, amount: 50)]
         }
         two.change(after: 60) { $0.settings[.showsMarketStrip] = .flag(true) }
         #expect(two.state.settings[.showsMarketStrip]?.stamp == nil)
@@ -226,8 +227,8 @@ struct TwoMacsJoiningTests {
         let news = JoinNews(from: try one.file().state, to: two.state)
         #expect(news.settings == [.showsMarketStrip] && news.layouts == [.sidebarWidth])
         #expect(news.riskPerTrade == [
-            .changed(from: RiskPerTrade(account: "DU0000000", amount: 200), to: RiskPerTrade(account: "DU0000000", amount: 500)),
-            .new(RiskPerTrade(account: "U0000000", amount: 50))
+            .changed(from: RiskPerTrade(account: paper, amount: 200), to: RiskPerTrade(account: paper, amount: 500)),
+            .new(RiskPerTrade(account: live, amount: 50))
         ])
         #expect(news.staying == [.setting(.theme)])
         try exchange(&one, &two)
@@ -237,7 +238,7 @@ struct TwoMacsJoiningTests {
         one.change {
             $0.settings[.theme] = .flag(true)
             $0.settings[.sidebarWidth] = .number(.infinity)
-            $0.riskPerTrade = [RiskPerTrade(account: "DU0000000", amount: .nan), RiskPerTrade(account: "no account", amount: 5)]
+            $0.riskPerTrade = [RiskPerTrade(account: paper, amount: .nan), RiskPerTrade(account: live, amount: -5)]
         }
         #expect(one.state == before)
     }
@@ -316,7 +317,7 @@ struct TwoMacsJoiningTests {
         default:
             data.settings[.sidebarWidth] = .number(Double(Int.random(in: 212...340, using: &numbers)))
             data.settings[.theme] = .text(["auto", "light", "dark"].randomElement(using: &numbers) ?? "auto")
-            let account = "DU000000\(Int.random(in: 0..<3, using: &numbers))"
+            let account = try AccountNumber("DU000000\(Int.random(in: 0..<3, using: &numbers))")
             data.riskPerTrade.removeAll { $0.account == account }
             data.riskPerTrade.append(RiskPerTrade(account: account, amount: Double(Int.random(in: 1..<9, using: &numbers))))
             data.riskPerTrade.sort { $0.account < $1.account }

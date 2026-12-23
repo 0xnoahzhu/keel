@@ -295,6 +295,8 @@ public final class KeelBannerView: NSView, KeelThemeable {
     public var onReconnect: (() -> Void)?
     public var onOpenConnectionSettings: (() -> Void)?
     public var onDismiss: (() -> Void)?
+    /// Takes the import back that the line tells of.
+    public var onUndo: (() -> Void)?
 
     private var primaryButton: KeelButton?
     private var secondaryButton: KeelButton?
@@ -369,6 +371,22 @@ public final class KeelBannerView: NSView, KeelThemeable {
             primaryButton = dis
             setAccessibilityLabel("\(title) \(body)")
 
+        case .anotherMac(let title, let body, _, let undoTitle, let dismissTitle):
+            let dismiss = KeelButton(
+                title: dismissTitle, role: .standard, size: .small, theme: theme, onAction: { [weak self] in self?.onDismiss?() }
+            )
+            addSubview(dismiss)
+            if let undoTitle {
+                let undo = KeelButton(
+                    title: undoTitle, role: .standard, size: .small, theme: theme, onAction: { [weak self] in self?.onUndo?() }
+                )
+                addSubview(undo)
+                (primaryButton, secondaryButton) = (undo, dismiss)
+            } else {
+                primaryButton = dismiss
+            }
+            setAccessibilityLabel("\(title) \(body)")
+
         case .viewOnly(let title, let body, let settingsTitle):
             let set = KeelButton(
                 title: settingsTitle,
@@ -423,6 +441,11 @@ public final class KeelBannerView: NSView, KeelThemeable {
         case .accountChanged(let title, let body, _):
             isWarn = false
             symbol = "checkmark"
+            lead = title
+            lineText = body
+        case .anotherMac(let title, let body, let isProblem, _, _):
+            isWarn = isProblem
+            symbol = isProblem ? "exclamationmark.triangle" : "checkmark"
             lead = title
             lineText = body
         case .viewOnly(let title, let body, _):
