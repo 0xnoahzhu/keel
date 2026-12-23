@@ -74,6 +74,14 @@ A56	feat(domain): join the data of two Macs by rules that come to the same on bo
 A50	feat(app): take Keel to another Mac in one file	ui
 A57	feat(app): know the weekend as a session and send orders for 24/7	ui
 A51	feat(app): trade day and night and at weekends in three choices of hours	ui
+G01	fix(app): tell what IBKR says about an order, and know whose order it is	ui
+G02	fix(app): give the option chain every strike of its expiry and its volume	ui
+G03	feat(app): tell the risks of options and let a notice of macOS be answered	ui
+G04	fix(app): open the window first and keep an order that got no answer	ui
+G05	fix(app): show prices, conditions and empty pages of Portfolio as they are	ui
+G06	fix(app): let the order window and its review say the whole order	ui
+G07	fix(app): keep drawings at their candles and explain the tags of the chart	ui
+G08	fix(app): rank symbols by name, refresh scanner lists and repair small things	ui
 A22	refactor(core): shut the boundary between the interface and the simulated market	ui
 A23	refactor(app): take out the mirrored layout of the languages that are gone	ui
 A10	feat(app): complete both languages, accessibility, and the consistency pass	ui

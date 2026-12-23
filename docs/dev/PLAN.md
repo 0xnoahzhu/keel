@@ -955,6 +955,122 @@ The owner, 2026-12-23: "Is there a log too? That makes it easier to analyse prob
 - **Tests:** in each of the five fields, with the keys struck in one go: a symbol that begins another one Keel knows; one that Keel does not know; an answer that comes late, never, refused, and after the text has changed; an arrow key and then Return; Esc while Keel waits. One test with a broker that takes a second for each search, as the Gateway does.
 - **Not yours:** the ranking and the look of the results; `design/`.
 
+### What the Early Comparison Showed
+`docs/dev/reports/AUDIT-0.md`, 2026-12-23: the app beside its specification, by reading only. Each step below repeats its findings first, because a step that came in later may have repaired one; repairs the class of the fault, not the one place; and is tried with the hidden hand at the end (rule 19). The design does not change. New sentences come in both languages. What is not told to the person gets its line in the log as soon as `A52` is in (rule 20). The numbers of lines are those of `3c73813`.
+
+### G01 — What IBKR Says about an Order Reaches the Person (`ui`)
+- **Goal:** nobody believes that an order is cancelled while it works on, and Keel offers for an order only what it can do.
+- **Read:** `design/docs/IB-INTERFACES.md` 2.2 and 2.7, "Real orders" in `docs/dev/GATEWAY-FACTS.md`, `design/r13/PANEL.md` (working order), the reports of `A33`, `A35` and `A44`.
+- **Repair:**
+  1. *A cancel that fails.* `KeelStore` drops the error of `cancelOrder` and `cancelAllOrders` at three places (`try?`), and a refusal that comes later (161, 10147, 10148) ends in `.brokerNotice`, which nobody reads. Refused at once: a note where the orders stand, with the order, the reason in IBKR's words and "It is still working."; for Cancel All one note that names how many are left. Refused later: a notification of the kind Orders, whatever page is open. An order that filled or ended meanwhile is said to have done so, not to be still working. A lost connection says that nobody knows yet, and the lists of the next connection settle it.
+  2. *Whose order it is.* Orders of TWS and IBKR Mobile can come with client number 0 and order number 0, and 0 is Keel's own client number too. `OrderReviewViewModel.isOfKeel` has the rule (the own client number and an order number that is not 0). It moves to `Order` in `KeelDomain`, and every place asks it: Portfolio (rows, menu, Modify, Cancel), the preview with its sentence "Placed in another app…" (it compares with a fixed 0 today), the question before a cancel, `KeelStore`. The chart is `G07`'s. Finished orders keep their rule (`permId`): after a restart they have neither number.
+  3. *Notices about an accepted order* (399, 404, 2109, 2161 and every other one that is no failure): the event carries the order it is about. The order keeps the latest one while it works, and the preview shows it under State as `IBKR: <message as sent>`; once per order and message it is a notification of the kind Orders. A notice that repeats what the waiting reason says already is not told twice.
+  4. *Margin warnings:* message 2148 becomes a notification of the kind "IB margin warnings" with IBKR's text as it came, its three switches and its sound. The simulated market can send one for a test.
+  5. *The advice under a rejection:* "Reduce the size or free up margin…" only when the reason speaks of margin, equity or buying power; otherwise "Change the order and send it again."
+- **Tests:** over the simulated broker through the real window, and over the mock gateway for the messages: a cancel that is refused at once, after a second, after a fill, and with a lost connection; Cancel All with one order that stays; an order with client 0 and order number 0, and Keel connected as client 7, in the list, the menu, the preview and the question; 399 on an accepted order; 2148 with each switch off; a rejection for margin and one for a wrong stop. In Chinese no sentence of Keel's own is English.
+- **Pictures:** `orders-cancel-refused`; `peek-working-order` changes only when the order has a notice.
+- **Not yours:** `TradeChartViewModel`, `Sources/KeelUI/Chart/` (`A43`, `G07`); the order window.
+
+### G02 — The Option Chain Has Every Strike (`ui`)
+- **Goal:** the chain of a real expiry reaches as far as IBKR lists it, and its head says what the prototype's says.
+- **Read:** `design/docs/FEATURE-SPEC.md` 6, `design/mockup-src/app/parts/options.js` (lines 115 to 124), `design/docs/IB-CAPABILITIES.md` (lines, option chain), the reports of `T20`, `A19` and `A29`.
+- **Repair:**
+  1. `IBBroker.optionChain` cuts the expiry to 15 strikes on each side (`strikesEachSide`). The chain gets a row for every strike of the expiry from the contract details. One-time quotes are asked for the nearest ones as today, and for held and working contracts wherever they lie; the others are empty (`—`) until they are in sight, when `syncOptionChainNeeds` gives them a line, as it does already. Scrolling quickly over a hundred strikes must not ask for a hundred lines: a row gets one when the scrolling rests, and the budget of `MarketDataBudget` holds.
+  2. The marks of the expected move, of held and of working contracts stand on their strikes however far out; Open Chain on such a contract scrolls to it. The chain opens at the price as today.
+  3. The templates of the strategy builder take their strikes from the whole expiry; a leg without a quote says so until it has one, and a strategy is not sent with a leg that has no price.
+  4. The simulated market and the mock gateway get one expiry with at least 120 strikes in a test market; the canonical day keeps its chains.
+  5. *Option volume:* the line of the underlying asks for the generic ticks 100 and 105 as well (answers 29, 30 and 87); today's volume is calls and puts together. Both numbers go through `Quote` to `OptionChainEnvironment.optionVolumeToday` and `optionVolumeAverage`; the simulated broker gives them too. When one is missing, the line is shortened or left out, as the view model does already.
+  6. *Tool tips in the head* for IV, IV rank, expected move, option volume and Greeks, in the words of the prototype without its names of messages and tick numbers, and as help for VoiceOver.
+- **Tests:** an expiry with 1-dollar strikes through the mock gateway: number of rows, number of requests, lines given back after scrolling; a held and a working contract 40 strikes away, opened from Portfolio; an iron condor on it; the volume with both numbers, one, none; an index.
+- **Pictures:** `options-chain` changes (the volume in the head); `options-chain-far-strike` is new.
+- **Not yours:** which columns are saved (`G07`).
+
+### G03 — A Risk of an Option Is Told, and a Notice Can Be Answered (`ui`)
+- **Goal:** what the bell, its red badge and the switches in Settings promise happens.
+- **Read:** `design/docs/FEATURE-SPEC.md` 1, 6 and 7, `design/r13/ALERTS.md` 3.6 and line 194, `design/mockup-src/app/parts/notifications.js`, `Sources/KeelDomain/Portfolio/OptionRiskEvaluator.swift`, the reports of `A37` and `A46`, the plan of `A49`.
+- **Build:**
+  1. *Option risk.* `positionRisks()` only fills rows of the bell's Alerts tab; `RiskAlert.toNotificationItem` has no caller. In a file of its own beside `KeelStore`: the risks are looked at again when a position or a price that counts for one changes, at most once a second. A new one (assignment, expiry, pin) is delivered through `deliverCategoryNotification` as Option Risk, with its sound, under Needs Action when it is urgent, and its button opens the option chain. The concentration of a stock stays a row of the Alerts tab.
+  2. *Once means once:* for each account, contract, kind and trade date, and once more when it becomes urgent; also after a restart (the notifications that are kept tell). A price that swings around the strike does not repeat it. A frozen or missing price starts nothing. When the position is closed or the risk is over, the notice no longer needs action, but stays readable. The sample day already has one such notice: it is not doubled.
+  3. *Text* in both languages through `EngineText`; on the lock screen and in locked notices no symbol, as with alerts.
+  4. *Buttons in the notices of macOS:* one `UNNotificationCategory` for each repeat rule with the two buttons of 3.6, in the language that is chosen now, registered at the start and when the language changes. A press does what the same button in the bell does. While Keel is locked a notice is neutral and has no buttons, and a button of an earlier notice changes nothing and leads to the lock screen (`design/docs/LOCK-SPEC.md`, 6). An alert that is gone does nothing.
+  5. *In a replay* the badges of the bell and of the sidebar and what VoiceOver says count what had arrived by the moment shown (`effectiveNotificationEntries`); the badge in the Dock stays that of now.
+  6. *An alert on an option* names its contract in the chosen language in the sentence of New Alert, in the list, in the bell and in the notice (`contract.displayLabel` in `AlertKindCatalog` is English); what is stored stays as it is.
+- **Tests:** a short call whose price moves into the money: bell, badge, Needs Action, sound and notice, each switch off in turn; the swing, the restart, the closed position, the frozen price; each button of each rule with a stand-in for the notification center, locked and unlocked; a replay of the morning; an option alert in Chinese.
+- **Pictures:** `bell-popover-option-risk`; `trade-replay` changes (the badges).
+- **Not yours:** the switches of macOS notices in Settings (`A47`); no test and no run posts a real notice (rule 15).
+
+### G04 — The Window Comes First, and an Open Question Is Kept (`ui`, after `A49`)
+- **Goal:** Keel always opens and says what is wrong; an order whose answer is missing is not forgotten; an account number is never written out.
+- **Read:** `docs/dev/reviews/CODE-1.md` (keeping-3), the reports of `A22`, `A33`, `A36` and `A49`, `Sources/KeelApp/AppDelegate.swift`.
+- **Repair:**
+  1. *The start.* `AppDelegate` connects before it builds the store, and `KeelStore.start()` connects before there is a window; when the broker does not answer, or refuses the account because it is not kept in dollars, nothing opens. The store and the window are built first, the connection comes afterwards; until then the window says "Not connected" with Connect, as after a reset, and no page shows a number that nobody sent. A refusal stands there with its reason. The first connection that stands names the account, as `A49` has it.
+  2. *A file that cannot be loaded* (settings, lists, notifications, alerts, lock stocks): it is put aside as a damaged one is today, Keel starts with what the rest says, and a line names what is missing. When the folder itself cannot be used, a question says so with the reason of macOS and Quit. The lock is never open because its file could not be read.
+  3. *An order without an answer.* `trading.unanswered` and `IBBroker.lostAnswers` are in memory only. When an answer is lost, the draft, the time, the number and whether it is a change go to the disk, with the account, before anything else happens. After the next start and the first lists they are resolved as they are without a restart: arrived, or never arrived and the draft is offered again. What was resolved is deleted; what the lists of a later New York day can no longer tell is said to be unknown, not lost. Nothing is ever sent by itself.
+  4. *The account number* in the masked form of History (`HistoryWords.masked`) wherever it is shown or read aloud: title bar, order window, review, About, Settings › Connection, the popover of accounts, notices. One function, moved to a common place; `accountId` itself stays what the broker and the files use. The width of the title follows the shorter text.
+- **Tests:** a broker that never answers, one that answers after ten seconds, one that refuses; each file damaged and unreadable, the folder without permission; quit between the loss of the connection and the next one, with an order that arrived and one that did not, a changed order, another account; a search for the whole number through every text of the window and of VoiceOver.
+- **Pictures:** `start-not-connected`; every picture with the title changes a little (the number).
+- **Not yours:** a real transport and the address of a Gateway (the hookup step).
+
+### G05 — Portfolio Shows Prices as They Are (`ui`, after `A48`)
+- **Goal:** the same price reads the same in the list, the order window, the chart, the preview and the notices.
+- **Read:** `design/mockup-src/app/parts/portfolio.js`, `Sources/KeelCore/Trading/TradingPhrases.swift` (`price`), `Sources/KeelCore/Peek/PeekStageBuilder.swift` (`priceDecimals`), the reports of `A44` and `A48`.
+- **Repair:**
+  1. *One format for prices,* in `KeelDomain` beside `KeelFormat`: two decimals; four when the price is below a dollar or has more than cents. An average cost of a dollar and more keeps two, because it nearly always has a remainder. `TradingPhrases.price` and `PeekStageBuilder.priceDecimals` use it. Portfolio formats prices with a fixed 2 in the cells of positions, the titles and prices of orders, trail and offset, fills and the gallery; so do `OrderSentences` (titles and rows of the review), `TradingPhrases.distance`, `SentOrderNote`, the Activity tab and the title of a fill's notification. Money (values, P&L, commissions) keeps two decimals. The columns stay aligned at the point and wide enough.
+  2. *Cancel if:* the note of a waiting order says "Held at IB until …" for a condition that cancels it (`OrderSentences`, `stateNote`). It says what holds the order, or nothing, and the sentence keeps "cancel if".
+  3. *IV* in Positions is multiplied by 100 always; the guess "below 2 is a fraction" goes.
+  4. *Gallery:* the percent beside the unrealized profit when the tile stands for one stock position alone, as in the prototype.
+  5. *"Rel ≤"* comes from the language file, as Mid does.
+  6. *Not connected* (after a reset, or before the first connection): instead of "No positions yet…" the page says that Keel is not connected and does not know the positions, with Connect; sums and counts are `—`. The other tabs likewise.
+- **Tests:** a stock at 0.4567 and a fill at 184.355 through position, order, review, fill, gallery, preview, Activity, notice and VoiceOver; a trail of 0.0050; an average cost of 176.2033; a stop with Cancel if; IV of 45% and 250%; a reset, then each tab; the canonical day unchanged except the gallery.
+- **Pictures:** `portfolio-gallery` changes; `portfolio-not-connected` is new.
+- **Not yours:** `OrderTicketViewModel`, `OrderReviewViewModel` (`G06`); in `KeelStore` only the title of a fill.
+
+### G06 — The Order Window Says the Whole Order (`ui`, after `A57`)
+- **Goal:** what the window and the review say is what IBKR gets.
+- **Read:** `design/r13/ORDER-WINDOW-TYPES.md` (F7, F8, sections 4 and 12), `design/mockup-src/app/parts/ticket.js` (line 199), the reports of `A35`, `A45` and `A57`.
+- **Repair:**
+  1. *Taking away a price cap.* `OrderTicketViewModel.patch` cannot say that a field was emptied, so an emptied cap of a working MidPrice or Relative order is not sent, while the review shows the order without one. `BrokerOrderPatch` gets a value of its own for "no cap"; the row of changes reads `Price cap: 185.00 → None`; `IBOrderMapper.applying` sends the order without `lmtPrice`; the simulated broker and the mock do it too. That IBKR takes it is not known: when it refuses, the order keeps its cap and the refusal is shown. List it as untested in the report.
+  2. *Attached stop:* when it is a stop limit, the review and the strip under the form name both prices ("Sell stop 180.67, then limit 180.67"), and "Loss at the stop" says that the order may stay unfilled below its limit. The default and the prices stay: they are a question to the owner (`AUDIT-0.md`).
+  3. *Relative, $ to %:* at least 0.01%, and back to dollars on the price step of the contract, at least one step.
+  4. *Closing while another program sells:* the open review compares the working orders of the contract at each update. A new one that can fill beside it is named, with the box to tick, and Confirm waits for it; one that goes away takes its line along.
+  5. *The small chart* shows as many of the last candles as fit at the width that Trade gives a candle (4.2 points), instead of a whole trade date pressed together; the lines of the draft and its scale follow. `A51` draws its bands on it.
+- **Tests:** emptying the cap alone and together with a quantity, at the simulated broker, at the mock, and refused; both kinds of attached stop in the review, in both languages; the units to and fro at 0.01 on prices of 5, 221.26 and 900; an order that appears and one that goes during a review; the number of candles at both sizes of the window.
+- **Pictures:** `ticket-review-armed`, `ticket-stock`, `ticket-option` and `ticket-stock-limit-bracket` change; `ticket-modify-cap-removed` is new.
+- **Not yours:** `OrderSentences`, `TradingPhrases` (`G05`), except new sentences.
+
+### G07 — The Chart Keeps Its Drawings and Explains Its Tags (`ui`, after `A43`, `G01`)
+- **Goal:** what somebody drew on the chart stays where it was drawn, and what stands on the chart can be asked.
+- **Read:** `design/docs/FEATURE-SPEC.md` 3 and 5, `design/mockup-src/app/parts/chart.js` (`tip`), `chart.html` (`data-tip`), the reports of `A39` and `A43`.
+- **Repair:**
+  1. *Measure and Patterns* keep only the numbers of their candles (`ChartToolAnchor.barIndex`). Both ends are kept by time and price, like the pinned candle, and found again in the candles shown: after older ones were loaded, after a new one, with other hours, in another interval (the candle that contains the moment). When a moment is not among the candles, the drawing is not shown and comes back with them. It belongs to its symbol: another symbol does not show it, a replay to a moment before its end neither. The numbers are those of the candles it stands on now.
+  2. *Swiping:* `ChartInteraction.handleScroll` rounds each single event to whole candles and forgets the rest. The rest is added up, forgotten when the gesture ends or turns round, and the end of the swipe (momentum) counts too. A wheel with steps moves at least one candle a step. The same on the tiles of Charts and in the chart windows.
+  3. *Tool tips:* the canvas shows `tooltip` of the line or tag under the pointer after the usual wait of macOS, on Trade, on tiles and in chart windows, not while something is dragged; the head of Trade shows those that the view model has for the last price, the session and Frozen.
+  4. *An index:* the sentence in the head comes from `phraseBook.indexNotTradable`.
+  5. *Zoom In and Zoom Out* on 1M, 3M, YTD, 1Y, 5Y and Max begin from the range that is shown, as pinching does; at the limit they are dimmed.
+  6. *Whose order it is:* the lines on the chart ask the rule of `G01`; one of another program cannot be dragged, and its tool tip says why.
+  7. *After a restart* the Trade chart has its interval and the option chain its columns: two fields more in the record of the layout; a file without them loads.
+  8. *Charts:* choosing another set gives back the mark of a pinned lens (`updateChartsTransientMarker`), so that the next Esc does something.
+- **Tests:** through the real window: a ruler, then 15m, 1D and back, another symbol and back, older candles, Extended Hours off, a new candle, a replay; a slow swipe of 40 events of 1 point against one of 40 points, and one to and fro; the tool tip of each kind of tag; an index in Chinese; zoom on 1Y; a restart; the lens and Esc.
+- **Pictures:** none new; `trade-chart-measure-pattern`, `trade-chart-ruler-overlay` and `trade-chart-pattern-overlay` stay as they are.
+- **Not yours:** the bands of the sessions (`A51`).
+
+### G08 — Lists That Stay True, and Small Things (`ui`, after `A47`, `A54`)
+- **Goal:** a list shows the right symbol first, today's ranking and all of its marks; then what fits nowhere else.
+- **Read:** `docs/dev/ANSWERS.md` (the lists in the sidebar), `design/mockup-src/kit/keel-data.js` (`search`), `design/docs/IB-CAPABILITIES.md` (Scanners, Tick-by-tick), the reports of `A18`, `A34` and `A54`.
+- **Repair:**
+  1. *One ranking for every symbol field* (search panel, add field of a list, Charts, lock stocks, market strip): the exact symbol, the beginning of a symbol, the beginning of the name, the beginning of a word of the name, then from three letters on anywhere in the name; within one rank the present order. What IBKR adds is ranked with the rest, without moving a row that was highlighted by hand. The rule of Return is `A54`'s and stays.
+  2. *Scanner lists* are asked again every 60 seconds while they are in sight (sidebar, Charts), one request at a time, never while Keel is locked, hidden or not connected, within the ten scanners of the budget. While the pointer is over the list its order is held, as in a sorted one. An empty or refused answer keeps the last ranking.
+  3. *In a list that scrolls* the symbol column keeps room for a symbol of five letters and for a bell beside one of four, at the default width: the gaps and then the figure columns give way, and Chg as in a narrow sidebar. No symbol of up to five letters is cut.
+  4. *Trades:* the tape of a stock that was left is kept for 15 seconds as long as there is a free place; when it must go earlier, the next question for the same stock waits until 15 seconds have passed since the last one, and the panel says that it is waiting.
+- **Small things:**
+  5. Clicks, keys and scrolling in the floating preview count as activity for the automatic lock (`PeekFloatingPanel.onUserActivity`).
+  6. Keyboard Shortcuts gets the rows it lacks beside the prototype's picture (double click, right click, drag, Space in a replay, Option-Up and Option-Down in lists), each only if the app does it.
+  7. Hide Toolbar and Show Toolbar have Option-Command-T.
+  8. "Let alerts through Focus" is dimmed as long as the app is not signed with the permission of macOS for it, and says so; the stored value stays. Look up the rule in the headers of the SDK and write in the report what you found.
+- **Tests:** "mic", "app", "mu", "tai" in each of the five fields, with an answer of the broker that comes later; a scan whose ranking changes, under the pointer and without it; the budget with two windows; GOOGL and a bell in a list of fifty at 264 points, with and without a visible scroll bar; leaving a stock and coming back after 5 and after 20 seconds, with one stream and with five; the lock after its time while only the floating preview is used.
+- **Pictures:** `sidebar-add-symbol`, `sidebar-list-scanner`, `shortcuts-sheet`, `menu-view` and `settings-notifications` change.
+- **Not yours:** `design/`.
+
 ### A22 — The Boundary Is Shut (`ui`, after `A17` to `A21`)
 - **Goal:** The compiler and the tests keep the invented market below the broker.
 - **Points:**
