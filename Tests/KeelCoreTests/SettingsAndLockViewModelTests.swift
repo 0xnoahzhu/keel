@@ -727,6 +727,34 @@ struct SettingsAndLockViewModelTests {
         }
     }
 
+    @Test("A63: a switch turned on plays its own sound once; turned off, pressed again or taken back with Undo it plays none")
+    func switchedOnSounds() async throws {
+        let sounds = SilentSoundOutput()
+        try await Support.withStore(effects: .silent(sound: sounds)) { store in
+            let cues: [NotificationPreferenceKind: KeelSoundCue] = [
+                .fill: .fill, .order: .order, .reject: .reject, .priceAlert: .priceAlert, .optionRisk: .optionRisk,
+                .connection: .connectionLost, .systemNotice: .systemNotice, .marginWarning: .marginWarning,
+            ]
+            let before = sounds.playedCues.count
+            var expected: [KeelSoundCue] = []
+            for kind in NotificationPreferenceKind.allCases {
+                for isOn in [false, true, true] {
+                    try await store.changeSetting(.channels(kind, NotificationChannelFlags(inKeel: true, macOS: isOn, sound: isOn)))
+                }
+                expected.append(try #require(cues[kind]))
+                #expect(Array(sounds.playedCues.dropFirst(before)) == expected, "\(kind)")
+            }
+            for isOn in [false, true, true] { try await store.changeSetting(.lockSound(isOn)) }
+            expected.append(.lock)
+            #expect(Array(sounds.playedCues.dropFirst(before)) == expected)
+
+            try await store.changeSetting(.lockSound(false))
+            #expect(await store.performUndo())
+            #expect(store.settings.lockSoundEnabled)
+            #expect(Array(sounds.playedCues.dropFirst(before)) == expected)
+        }
+    }
+
     @Test("Keel locks itself after the idle time of Settings; a key press starts the time again")
     func idleLock() async throws {
         let clock = TestClock()

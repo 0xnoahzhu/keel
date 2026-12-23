@@ -15,7 +15,7 @@ final class SystemEffectsDesk {
         self.effects = effects
     }
 
-    /// Every sound begins at once. Whether it may lie over one that still plays is decided where it is played (`SoundPlaybackGate`).
+    /// Every sound begins at once. Whether it may lie over one that still plays is decided where it is played (`SoundTurns`).
     func play(_ cue: KeelSoundCue) {
         Task.immediate { [effects] in await effects.sound.play(cue) }
     }

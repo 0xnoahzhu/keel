@@ -1,6 +1,7 @@
 import AppKit
 import ObjectiveC
 import Testing
+@testable import KeelApp
 
 /// What stands between the app and the Mac while an `AppUser` works with it: nothing is shown, nothing is heard, and the
 /// clipboard and the pointer of the person at this Mac are left alone.
@@ -26,6 +27,9 @@ enum AppUserStage {
 
         let silence: @convention(block) (NSSound) -> Bool = { _ in true }
         replace(NSSound.self, #selector(NSSound.play), with: silence)
+        // The speaker of Keel's own sounds: no test makes one, and if one did, nothing would be heard (A63).
+        let noSpeaker: @convention(block) (NSObject, NSString) -> OSStatus = { _, _ in noErr }
+        replace(OutputUnitSpeaker.self, #selector(OutputUnitSpeaker.begin(_:)), with: noSpeaker)
 
         // A menu of AppKit would open on the screen and wait there. The user sees its items and chooses one.
         let popUp: @convention(block) @MainActor (NSMenu, NSMenuItem?, NSPoint, NSView?) -> Bool = { menu, _, _, _ in

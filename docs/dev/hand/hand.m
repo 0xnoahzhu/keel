@@ -2,6 +2,7 @@
 // is there). README.md beside this file is the guide. Nothing of it reaches the owner's Mac: windows are transparent and never become
 // active; the clipboard, sounds, notifications and Touch ID are stand-ins. It is no part of the app that people get.
 #import <AppKit/AppKit.h>
+#import <AudioToolbox/AudioToolbox.h>
 #import <LocalAuthentication/LocalAuthentication.h>
 #import <Security/Security.h>
 #import <UserNotifications/UserNotifications.h>
@@ -145,6 +146,19 @@ static BOOL n_play(NSSound *s, SEL c) {
     });
     return YES;
 }
+// The sounds of Keel (A63): its speaker says which one would begin, and no output unit of this process ever starts.
+static OSStatus n_beginSound(id s, SEL c, NSString *cue) {
+    say(@"SOUND %@", cue);
+    return noErr;
+}
+static OSStatus n_endSound(id s, SEL c) { return noErr; }
+static OSStatus n_startUnit(AudioUnit unit) {
+    say(@"SOUND past the stand-in: a fault of the hand");
+    return noErr;
+}
+__attribute__((used, section("__DATA,__interpose"))) static struct {
+    const void *stand_in, *original;
+} noUnitStarts = {(const void *)n_startUnit, (const void *)AudioOutputUnitStart};
 static void n_auth(id s, SEL c, NSUInteger o, void (^done)(BOOL, NSError *)) {
     say(@"asked for permission to notify: granted by the stand-in");
     done(YES, nil);
@@ -1001,6 +1015,8 @@ __attribute__((constructor)) static void start(void) {
         put(NSMenu.class, @selector(popUpMenuPositioningItem:atLocation:inView:), (IMP)n_menu, &o_menu);
         put(object_getClass(NSMenu.class), @selector(popUpContextMenu:withEvent:forView:), (IMP)n_context, &x);
         put(NSSound.class, @selector(play), (IMP)n_play, &o_play);
+        put(NSClassFromString(@"KeelSpeaker"), @selector(begin:), (IMP)n_beginSound, &x);
+        put(NSClassFromString(@"KeelSpeaker"), @selector(end), (IMP)n_endSound, &x);
         put(object_getClass(NSPasteboard.class), @selector(generalPasteboard), (IMP)n_general, &o_general);
         put(NSSavePanel.class, @selector(runModal), (IMP)n_modal, &o_modal);
         put(NSSavePanel.class, @selector(URL), (IMP)n_url, &o_url);

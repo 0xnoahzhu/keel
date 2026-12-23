@@ -72,7 +72,8 @@ let package = Package(
             name: "KeelCore",
             dependencies: ["KeelDomain", "KeelStorage"],
             resources: [
-                .process("Resources")
+                .process("Resources"),
+                .copy("Sounds")
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v6)

@@ -301,6 +301,39 @@ struct UsingAlertsTests {
         }
     }
 
+    @Test("A63: whoever switches a sound on hears it once, there and then; switching off and the other columns are silent")
+    func switchedOnSoundsAreHeard() async throws {
+        let mac = SlowMac()
+        try await AppUser.opensKeel(mac: mac) { user in
+            try await opensSettings(.notifications, user)
+            let before = mac.playCount
+            var expected: [KeelSoundCue] = []
+            for (kind, cue) in [("Orders placed or changed", KeelSoundCue.order), ("Fills", .fill), ("Rejected orders", .reject)] {
+                let preference = NotificationPreferenceKind(rawValue: cue.rawValue)!
+                for _ in 0 ..< 2 {
+                    let wasOn = user.store.settings.channels(for: preference).sound
+                    try await user.click(.named("\(kind) sound"))
+                    #expect(await user.waits { user.store.settings.channels(for: preference).sound != wasOn })
+                    if !wasOn { expected.append(cue) }
+                    #expect(await user.waits { mac.playedCues.dropFirst(before).elementsEqual(expected) }, "\(kind): \(mac.playedCues)")
+                }
+                try await user.click(.named("\(kind) in Keel"))
+                try await user.click(.named("\(kind) in Keel"))
+            }
+            #expect(mac.playedCues.dropFirst(before).elementsEqual(expected))
+            #expect(expected.count == 3)
+
+            user.store.openSettings(pane: .privacyAndSecurity)
+            await user.settle()
+            let row = user.store.settings.lockSoundEnabled
+            try await user.click("Lock sound")
+            #expect(await user.waits { user.store.settings.lockSoundEnabled != row })
+            try await user.click("Lock sound")
+            #expect(await user.waits { user.store.settings.lockSoundEnabled == row })
+            #expect(await user.waits { mac.playedCues.dropFirst(before).elementsEqual(expected + [.lock]) }, "\(mac.playedCues)")
+        }
+    }
+
     @Test("N96: the strip says why a typed symbol cannot be added, and adds a known one whose Return came before the answer")
     func stripSaysWhy() async throws {
         try await AppUser.opensKeel { user in

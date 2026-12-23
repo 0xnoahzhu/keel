@@ -19,5 +19,5 @@ P=$D/Keel.app/Contents/Info.plist
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier app.nevorix.keel.probe" $P
 codesign --force --deep --sign - $D/Keel.app 2>/dev/null
 [[ $D/hand.dylib -nt ${0:A:h}/hand.m ]] || xcrun clang -fobjc-arc -Wno-deprecated-declarations -dynamiclib -o $D/hand.dylib ${0:A:h}/hand.m \
-  -framework AppKit -framework LocalAuthentication -framework Security -framework UserNotifications
+  -framework AppKit -framework AudioToolbox -framework LocalAuthentication -framework Security -framework UserNotifications
 codesign --verify --deep $D/Keel.app && print "ready: $D/Keel.app"

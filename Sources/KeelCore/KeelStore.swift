@@ -4853,6 +4853,7 @@ public final class KeelStore {
     /// Writes one setting at once. `SettingsStore` leaves the note with Undo.
     public func changeSetting(_ change: SettingChange) async throws(StorageError) {
         let act = LoggedAct(log, "change-setting", ["change": String(describing: change)], canThrow: true); defer { act.end() }
+        let soundSwitchedOn = change.soundSwitchedOn(from: settings)
         let updated: KeelSettings
         switch change {
         // H02: these stand in a file of their own and leave no note with Undo.
@@ -4892,6 +4893,7 @@ public final class KeelStore {
         case .hideBalances(let value): updated = try await settingsStore.setHideBalancesInNotifications(value)
         }
         applyLoadedSettings(updated)
+        if let soundSwitchedOn { effectsDesk.play(soundSwitchedOn) }
         await updateLock { try await $0.state() }
         await refreshUndoSnapshot()
         bumpVersion()

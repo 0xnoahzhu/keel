@@ -5,104 +5,6 @@ import KeelDomain
 import KeelStorage
 @preconcurrency import UserNotifications
 
-// MARK: - Sound Cue Mapping & Anti-Overlap Playback Gate (`PLAN.md` A16 §1, `LOCK-SPEC.md` §7)
-
-/// Declarative macOS system sound plan for each `KeelSoundCue`.
-///
-/// Pure value type so unit tests verify every cue's sound selection, distinctness, and two-click lock/unlock
-/// cadence without playing audio on the host Mac (`RULES.md` Rule 15).
-public struct SoundCueSpec: Sendable, Hashable {
-    public let cue: KeelSoundCue
-    public let soundNames: [String]
-    public let interClickDelay: Duration
-
-    public init(cue: KeelSoundCue, soundNames: [String], interClickDelay: Duration = .zero) {
-        self.cue = cue
-        self.soundNames = soundNames
-        self.interClickDelay = interClickDelay
-    }
-
-    public var isTwoSoftClicks: Bool {
-        soundNames.count == 2 && interClickDelay > .zero
-    }
-
-    /// Maps every `KeelSoundCue` to short built-in macOS `NSSound(named:)` cues that are easy to tell apart:
-    /// fills, alerts, and rejections never sound alike, and locking/unlocking are two mirrored soft clicks (`LOCK-SPEC.md` §7).
-    public static func spec(for cue: KeelSoundCue) -> SoundCueSpec {
-        switch cue {
-        case .fill:
-            return SoundCueSpec(cue: .fill, soundNames: ["Glass"])
-        case .order:
-            return SoundCueSpec(cue: .order, soundNames: ["Morse"])
-        case .reject:
-            return SoundCueSpec(cue: .reject, soundNames: ["Basso"])
-        case .priceAlert:
-            return SoundCueSpec(cue: .priceAlert, soundNames: ["Ping"])
-        case .optionRisk:
-            return SoundCueSpec(cue: .optionRisk, soundNames: ["Sosumi"])
-        case .connectionLost:
-            return SoundCueSpec(cue: .connectionLost, soundNames: ["Funk"])
-        case .marginWarning:
-            return SoundCueSpec(cue: .marginWarning, soundNames: ["Submarine"])
-        case .systemNotice:
-            return SoundCueSpec(cue: .systemNotice, soundNames: ["Bottle"])
-        case .lock:
-            return SoundCueSpec(cue: .lock, soundNames: ["Pop", "Tink"], interClickDelay: .milliseconds(110))
-        case .unlock:
-            return SoundCueSpec(cue: .unlock, soundNames: ["Tink", "Pop"], interClickDelay: .milliseconds(110))
-        }
-    }
-}
-
-/// Pure playback concurrency gate guaranteeing a sound that is currently playing is never started again on top of itself (`PLAN.md` A16 §1).
-public struct SoundPlaybackGate: Sendable, Hashable {
-    public private(set) var activeCues: Set<KeelSoundCue> = []
-    public private(set) var activeSoundNames: Set<String> = []
-
-    public init() {}
-
-    public func canStart(
-        _ cue: KeelSoundCue,
-        spec: SoundCueSpec? = nil,
-        currentlyPlayingSystemSounds: Set<String> = []
-    ) -> Bool {
-        let resolved = spec ?? SoundCueSpec.spec(for: cue)
-        guard !resolved.soundNames.isEmpty else { return false }
-        if activeCues.contains(cue) {
-            return false
-        }
-        if !activeSoundNames.isDisjoint(with: resolved.soundNames) {
-            return false
-        }
-        if !currentlyPlayingSystemSounds.isDisjoint(with: resolved.soundNames) {
-            return false
-        }
-        return true
-    }
-
-    @discardableResult
-    public mutating func tryBegin(
-        _ cue: KeelSoundCue,
-        spec: SoundCueSpec? = nil,
-        currentlyPlayingSystemSounds: Set<String> = []
-    ) -> Bool {
-        let resolved = spec ?? SoundCueSpec.spec(for: cue)
-        guard canStart(cue, spec: resolved, currentlyPlayingSystemSounds: currentlyPlayingSystemSounds) else {
-            return false
-        }
-        activeCues.insert(cue)
-        for name in resolved.soundNames {
-            activeSoundNames.insert(name)
-        }
-        return true
-    }
-
-    public mutating func finish(_ cue: KeelSoundCue) {
-        activeCues.remove(cue)
-        activeSoundNames = Set(activeCues.flatMap { SoundCueSpec.spec(for: $0).soundNames })
-    }
-}
-
 // MARK: - macOS Notification Payload & Permission Policy (`PLAN.md` A16 §2)
 
 /// Pure representation of an outbound `UNNotificationRequest` built from `SystemNotificationRequest` so tests verify
@@ -234,66 +136,6 @@ public enum WorkspaceTerminationCoordinator {
 }
 
 // MARK: - Live Production `SystemEffects` Implementations (Interactive App Only; Never Used in Tests per Rule 15)
-
-/// Live macOS `NSSound(named:)` output honoring `SoundCueSpec` and `SoundPlaybackGate`.
-@MainActor
-public final class LiveSoundOutput: NSObject, SoundOutput, NSSoundDelegate {
-    private var gate = SoundPlaybackGate()
-    private var activeContinuations: [ObjectIdentifier: CheckedContinuation<Void, Never>] = [:]
-    private var retainedSounds: [ObjectIdentifier: NSSound] = [:]
-
-    override public init() {
-        super.init()
-    }
-
-    @MainActor public func play(_ cue: KeelSoundCue) async {
-        let spec = SoundCueSpec.spec(for: cue)
-        let sysPlaying = Set(
-            spec.soundNames.filter { NSSound(named: NSSound.Name($0))?.isPlaying == true }
-        )
-        guard gate.tryBegin(cue, spec: spec, currentlyPlayingSystemSounds: sysPlaying) else {
-            return
-        }
-        defer {
-            gate.finish(cue)
-        }
-
-        for (index, name) in spec.soundNames.enumerated() {
-            if index > 0, spec.interClickDelay > .zero {
-                try? await ContinuousClock().sleep(for: spec.interClickDelay)
-            }
-            await playSingleSystemSound(named: name)
-        }
-    }
-
-    private func playSingleSystemSound(named name: String) async {
-        guard let template = NSSound(named: NSSound.Name(name)), !template.isPlaying else {
-            return
-        }
-        let soundInstance = (template.copy() as? NSSound) ?? template
-        let key = ObjectIdentifier(soundInstance)
-        soundInstance.delegate = self
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            retainedSounds[key] = soundInstance
-            activeContinuations[key] = continuation
-            if !soundInstance.play() {
-                retainedSounds.removeValue(forKey: key)
-                if let cont = activeContinuations.removeValue(forKey: key) {
-                    cont.resume()
-                }
-            }
-        }
-    }
-
-    public func sound(_ sound: NSSound, didFinishPlaying flag: Bool) {
-        _ = flag
-        let key = ObjectIdentifier(sound)
-        retainedSounds.removeValue(forKey: key)
-        if let cont = activeContinuations.removeValue(forKey: key) {
-            cont.resume()
-        }
-    }
-}
 
 /// Live macOS `UNUserNotificationCenter` & Dock badge adapter (`PLAN.md` A16 §2).
 ///
@@ -503,7 +345,7 @@ public struct LivePasteboardOutput: PasteboardOutput, Sendable {
 }
 
 extension SystemEffects {
-    /// Real macOS side effects (`NSSound`, `UNUserNotificationCenter`, `NSPasteboard.general` and `LocalAuthenticationBiometricAuth`) for
+    /// Real macOS side effects (`LiveSoundOutput`, `UNUserNotificationCenter`, `NSPasteboard.general` and `LocalAuthenticationBiometricAuth`) for
     /// the opened interactive app (`PLAN.md` A16). What the lock keeps goes into files in `lockFolder`, never into the Keychain (Rule 21).
     ///
     /// Never used in unit tests, `isHeadless`, or `--snapshot` runs (`RULES.md` Rule 15).
@@ -514,7 +356,7 @@ extension SystemEffects {
         onAnswer: (@MainActor @Sendable (NoticeAnswer) -> Void)? = nil
     ) -> SystemEffects {
         SystemEffects(
-            sound: LiveSoundOutput(),
+            sound: LiveSoundOutput(log: log),
             notifier: LiveUserNotifier(log: log, onAnswer: onAnswer),
             pasteboard: LivePasteboardOutput(),
             secretStore: FileSecretStore(folder: lockFolder),

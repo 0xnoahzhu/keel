@@ -65,7 +65,7 @@ For the coordinator alone and for the trial of `docs/dev/HOOKUP.md`; the session
 - Something that does not react may be the tool's fault. Before you call it a fault of the app, read the code that should react and say which line is the cause.
 - Prices move by themselves. The time of the simulated day runs on from 1:52 PM ET, Friday, December 4, 2026.
 - Between press and release of a click 0.09 s pass, as in life: what the app rebuilds in that time loses the click.
-- A sound counts as ended after 1.2 s. A PIN stands in the data folder of the copy and outlives it; `open.sh NAME new` begins without one. Use 135790 as the test PIN. A line `KEYCHAIN` in an answer is a fault: Keel does not use it.
+- `SOUND fill` in an answer: this sound of Keel would begin now. What gives way to a more serious one, or is one with the last, has no line here but one in the log (`do` `sound`). A PIN stands in the data folder of the copy and outlives it; `open.sh NAME new` begins without one. Use 135790 as the test PIN. A line `KEYCHAIN` in an answer is a fault: Keel does not use it.
 - After `click` on something that opens, give `wait 0.5` before the picture.
 - The tool tells the app which of its windows is in front, as macOS would (A30): what belongs to the front window, such as `Keep on Top`, follows it.
 - VoiceOver itself is not running: `ax` and `find` read the same tree that it reads.

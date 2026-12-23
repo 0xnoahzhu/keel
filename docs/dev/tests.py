@@ -17,6 +17,7 @@ and names it as "unsteady": somebody has to look at it. More than three failed t
 try."""
 import argparse
 import collections
+import fcntl
 import json
 import math
 import os
@@ -345,6 +346,40 @@ def everything(folder, packaging, workers):
     return 0 if good else 1
 
 
+def a_place(copies=2):
+    """Copies that stand beside each other share one computer: at most two of them run a longer list of single tests at the same time, the others wait in the order they came."""
+    beside = os.path.dirname(ROOT)
+    if not os.path.exists(os.path.join(beside, 'build.sh')):
+        return None
+    queue = os.path.join(beside, 'tests.queue')
+    os.makedirs(queue, exist_ok=True)
+    ticket = '%d-%d' % (time.time(), os.getpid())
+    with open(os.path.join(queue, ticket), 'w') as f:
+        f.write(os.path.basename(ROOT))
+    told = False
+    try:
+        while True:
+            for first in sorted(os.listdir(queue)):
+                try:
+                    os.kill(int(first.split('-')[1]), 0)
+                    break
+                except ProcessLookupError:
+                    os.remove(os.path.join(queue, first))
+            for n in range(copies) if first == ticket else ():
+                lock = open(os.path.join(beside, 'tests-%d.lock' % (n + 1)), 'a')
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return lock
+                except OSError:
+                    lock.close()
+            if not told:
+                print('other copies are running their tests: waiting for a place', flush=True)
+                told = True
+            time.sleep(2)
+    finally:
+        os.remove(os.path.join(queue, ticket))
+
+
 def some(pattern, workers):
     begin, wanted = time.monotonic(), re.compile(pattern)
     suites = collections.OrderedDict()
@@ -358,6 +393,7 @@ def some(pattern, workers):
     folder = f'{ROOT}/.build/tests-{os.getpid()}'
     os.makedirs(folder, exist_ok=True)
     parts = parts_of(suites, Costs(), 12)
+    place = a_place() if len(parts) > 3 else None  # held until this process ends
     run(parts, folder, workers)
     bad = [p for p in parts if p.code != 0 or p.failed or p.crashed]
     for part in bad:

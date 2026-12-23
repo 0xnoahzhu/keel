@@ -87,6 +87,19 @@ cp -R "$BIN_DIR/Keel_KeelApp.bundle" "$RES_DIR/Keel_KeelApp.bundle"
 # An older build folder can still hold languages that are gone: only the two are shipped.
 find "$RES_DIR/Keel_KeelCore.bundle" -type d -name '*.lproj' ! -iname 'en.lproj' ! -iname 'zh-Hans.lproj' -prune -exec rm -rf {} +
 
+# The ten sounds of Keel (A63), as they stand in the sources, also when the given build is older than they are.
+SOUNDS_DIR="$(find "$RES_DIR/Keel_KeelCore.bundle" -type d -name Sounds)"
+if [ ! -d "$SOUNDS_DIR" ]; then
+  echo "The build has no folder of sounds: build again" >&2
+  exit 1
+fi
+find "$SOUNDS_DIR" -type f -delete
+cp "$REPO_ROOT"/Sources/KeelCore/Sounds/*.caf "$SOUNDS_DIR/"
+if [ "$(find "$SOUNDS_DIR" -name '*.caf' -size +1k | wc -l | tr -d ' ')" != "10" ]; then
+  echo "The app does not have its ten sounds: $SOUNDS_DIR" >&2
+  exit 1
+fi
+
 # Bundle the .lproj folders of both languages (Rule 16)
 for lang in en zh-Hans; do
   mkdir -p "$RES_DIR/$lang.lproj"

@@ -421,6 +421,15 @@ struct BundlePackagingCheckTests {
 
         #expect(fm.fileExists(atPath: resourcesURL.appendingPathComponent("Keel_KeelCore.bundle").path))
 
+        // A63: the ten sounds, as they stand in the sources, and no other file.
+        let bundle = try #require(Bundle(url: resourcesURL.appendingPathComponent("Keel_KeelCore.bundle")))
+        let sounds = try #require(bundle.url(forResource: "Sounds", withExtension: nil))
+        #expect(try Set(fm.contentsOfDirectory(atPath: sounds.path)) == Set(KeelSoundCue.allCases.map { "\($0.rawValue).caf" }))
+        for cue in KeelSoundCue.allCases {
+            let source = Self.repoRootURL.appendingPathComponent("Sources/KeelCore/Sounds/\(cue.rawValue).caf")
+            #expect(try Data(contentsOf: sounds.appendingPathComponent("\(cue.rawValue).caf")) == Data(contentsOf: source), "\(cue)")
+        }
+
         let languageFolders = try fm.subpathsOfDirectory(atPath: resourcesURL.path).filter { $0.hasSuffix(".lproj") }
         #expect(Set(languageFolders.map { ($0 as NSString).lastPathComponent.lowercased() }) == ["en.lproj", "zh-hans.lproj"])
 

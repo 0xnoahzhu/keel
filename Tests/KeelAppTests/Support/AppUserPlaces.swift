@@ -97,11 +97,12 @@ extension AppUser {
 /// A Mac on which nobody answers the question for permission, and on which a sound does not end.
 final class SlowMac: SoundOutput, UserNotifier {
     private let asked = Mutex(0)
-    private let played = Mutex(0)
+    private let played = Mutex<[KeelSoundCue]>([])
     private let posted = Mutex(0)
 
     var askCount: Int { asked.withLock { $0 } }
-    var playCount: Int { played.withLock { $0 } }
+    var playedCues: [KeelSoundCue] { played.withLock { $0 } }
+    var playCount: Int { playedCues.count }
     var postCount: Int { posted.withLock { $0 } }
 
     private let ended = Mutex(0)
@@ -116,7 +117,7 @@ final class SlowMac: SoundOutput, UserNotifier {
     }
 
     nonisolated(nonsending) func play(_ cue: KeelSoundCue) async {
-        played.withLock { $0 += 1 }
+        played.withLock { $0.append(cue) }
         await lastsLong()
     }
 
