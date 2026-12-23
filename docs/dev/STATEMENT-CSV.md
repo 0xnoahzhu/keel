@@ -15,6 +15,7 @@ What Keel reads for the tab History (`docs/DECISIONS.md`, 2026-12-22, evening). 
 - `Account Information`: `Name`, `Account`, `Account Type`, `Customer Type`, `Account Capabilities`, `Base Currency`. The name is never read, stored or shown.
 - `Trades` for stocks and options: `DataDiscriminator`, `Asset Category`, `Currency`, `Symbol`, `Date/Time`, `Quantity`, `T. Price`, `C. Price`, `Proceeds`, `Comm/Fee`, `Basis`, `Realized P/L`, `MTM P/L`, `Code`. A second `Header` with the same columns stands before the options. The table for currencies has other columns (`Comm in USD`, `MTM in USD`, some names empty).
 - `Financial Instrument Information`: two tables. Stocks: `Asset Category`, `Symbol`, `Description`, `Conid`, `Security ID`, `Underlying`, `Listing Exch`, `Multiplier`, `Type`, `Code`. Options: `Asset Category`, `Symbol`, `Description`, `Conid`, `Underlying`, `Listing Exch`, `Multiplier`, `Expiry`, `Delivery Month`, `Type` (`C` or `P`), `Strike`, `Code`. One `Symbol` field can hold several names of one stock, with commas between them (`OLD, NEW`).
+- `Open Positions` has a `DataDiscriminator` as well (`Summary`, with more detail also `Lot`). Its lines are no trades: a table whose name Keel does not know counts as trades only by lines that say `Order`, `Trade`, `Execution` or `ClosedLot`.
 - Many other sections (net asset value, dividends, fees, lending, …) are passed over.
 
 ## The lines of the trades

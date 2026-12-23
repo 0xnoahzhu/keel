@@ -244,6 +244,18 @@ struct ActivityStatementReaderTests {
         #expect(statement.leftOut == [LeftOutLine(line: writer.lineNumber(of: line), reason: .unreadable)])
     }
 
+    @Test("The open positions are no trades that could not be read", arguments: [StatementWriter.Language.english, .chinese])
+    func openPositions(language: StatementWriter.Language) throws {
+        let row = Row(symbol: "NVDA", time: "2026-07-07, 13:38:05", quantity: "10", price: "10")
+        for rows in [[row], []] {
+            let writer = StatementWriter(language: language, rows: rows)
+            #expect(writer.openPositions.contains { $0.contains(",Data,Summary,") } && writer.text.contains("ZZHELD"))
+            let statement = try ActivityStatementReader.read(writer.data)
+            #expect(statement.trades.map(\.contract.symbol) == rows.map(\.symbol))
+            #expect(statement.leftOut.isEmpty)
+        }
+    }
+
     @Test("Bytes that are no text cost their own line only")
     func badBytes() throws {
         let writer = StatementWriter(rows: [

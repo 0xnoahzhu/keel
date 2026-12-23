@@ -75,6 +75,7 @@ private enum Detail: String, CaseIterable {
     case execution = "Execution"
 
     static let closedLot = "ClosedLot"
+    static func isTrade(_ word: String) -> Bool { word == closedLot || Self(rawValue: word) != nil }
     var rank: Int { Self.allCases.firstIndex(of: self) ?? 0 }
 }
 
@@ -165,7 +166,7 @@ private struct Reading {
 
     mutating func take(_ line: StatementLines.Line) {
         guard let section = line.fields.first, line.fields.count > 1 else {
-            if let only = line.fields.first, Words.trades.contains(only) || tradeColumns[only] != nil { lostLines.append(line.number) }
+            if let only = line.fields.first, Words.trades.contains(only) || tradeLines.contains(where: { $0.table == only }) { lostLines.append(line.number) }
             return
         }
         let kind = line.fields[1]
@@ -187,7 +188,7 @@ private struct Reading {
                 if values.count > 1 { about.append((values[0], values[1])) }
             } else if Words.accountInformation.contains(section) {
                 if values.count > 1 { accountInformation.append((values[0], values[1])) }
-            } else if Words.trades.contains(section) || tradeColumns[section] != nil {
+            } else if Words.trades.contains(section) || isTrade(values, in: section) {
                 tradeLines.append(TradeLine(
                     number: line.number, fields: values, isWhole: line.isWhole, columns: tradeColumns[section], table: section
                 ))
@@ -200,6 +201,13 @@ private struct Reading {
             // Sums and notes are passed over. A trade whose kind of line was damaged is none of them.
             if let first = values.first, Detail(rawValue: first) != nil { lostLines.append(line.number) }
         }
+    }
+
+    /// Under a name that Keel does not know, the lines say whether a table holds trades. The open positions have a `DataDiscriminator`
+    /// as well (`Summary`, `Lot`), and they are none.
+    private func isTrade(_ values: [String], in section: String) -> Bool {
+        guard let place = tradeColumns[section]?.discriminator, place < values.count else { return false }
+        return Detail.isTrade(values[place])
     }
 
     private mutating func takeInstrument(_ columns: [String], _ values: [String]) {

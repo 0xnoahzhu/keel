@@ -69,6 +69,7 @@ public struct StatementWriter {
     private static let chinese = [
         "Account Information": "\u{8d26}\u{6237}\u{4fe1}\u{606f}",
         "Trades": "\u{4ea4}\u{6613}",
+        "Open Positions": "\u{672a}\u{5e73}\u{4ed3}\u{5934}\u{5bf8}",
         "Financial Instrument Information": "\u{91d1}\u{878d}\u{4ea7}\u{54c1}\u{4fe1}\u{606f}",
         "Period": "\u{671f}\u{95f4}",
         "Account": "\u{8d26}\u{6237}",
@@ -119,6 +120,20 @@ public struct StatementWriter {
         ])
     }
 
+    /// Every real statement has this table. Like the trades it has a `DataDiscriminator`, and its lines are no trades.
+    public var openPositions: [String] {
+        let table = word("Open Positions"), stocks = word("Stocks")
+        return [
+            Self.line(
+                [table, "Header", "DataDiscriminator"] + ["Asset Category", "Currency", "Symbol", "Quantity"].map(word)
+                    + ["Mult", "Cost Price", "Cost Basis", "Close Price", "Value", "Unrealized P/L", word("Code")]
+            ),
+            Self.line([table, "Data", "Summary", stocks, "USD", "ZZHELD", "10", "1", "100", "1,000", "110", "1,100", "100", ""]),
+            Self.line([table, "Data", "Lot", stocks, "USD", "ZZHELD", "10", "1", "100", "1,000", "110", "1,100", "100", "LT"]),
+            Self.line([table, "Total", "", stocks, "USD", "", "", "", "", "1,000", "", "1,100", "100", ""])
+        ]
+    }
+
     public var text: String {
         func about(_ name: String, _ value: String) -> String { Self.line([word("Statement"), "Data", word(name), value]) }
         func account(_ name: String, _ value: String) -> String {
@@ -135,7 +150,7 @@ public struct StatementWriter {
             account("Base Currency", baseCurrency),
             "Net Asset Value,Header,Asset Class,Prior Total,Current Long,Current Short,Current Total,Change",
             "Net Asset Value,Data,Cash,\"10,000\",\"9,000\",0,\"9,000\",\"-1,000\""
-        ]
+        ] + openPositions
         for category in ["Stocks", "Equity and Index Options"] {
             let own = rows.filter { ($0.category == "Equity and Index Options") == (category == "Equity and Index Options") }
             guard !own.isEmpty else { continue }
