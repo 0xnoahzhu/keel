@@ -1,6 +1,7 @@
 #!/bin/zsh
 # The complete check of this folder: the build without warnings, every test in parts at the same time, the pictures, accept.sh.
 # usage: zsh docs/dev/check.sh [step] [packaging]    prints one line for each part and what failed; the logs are in .build/check
+# The last line also goes to .build/check/result.txt. When commands have a time limit: start it in the background and wait for that file.
 # "packaging" also builds and signs the finished app (three minutes; the driver does it for every step). Exit 0 = everything passed.
 # The last part of a group takes what the others leave out, so a new suite is never forgotten.
 zmodload zsh/system
@@ -9,10 +10,15 @@ STEP="${1:-A01}"; O="$PWD/.build/check"; mkdir -p "$O/pictures"; rm -f "$O"/*(.N
 plain() { sed 's/\x1b\[[0-9;]*m//g' "$1" }
 B=(nice -n 5 swift build --disable-sandbox --jobs ${KEEL_JOBS:-4} -Xswiftc -warnings-as-errors)
 "${B[@]}" > "$O/build.log" 2>&1 && "${B[@]}" --build-tests >> "$O/build.log" 2>&1 ||
-  { print "build: FAILED"; plain "$O/build.log" | grep -E '(error|warning): ' | sort -u | head -20 | cut -c1-260; exit 1 }
+  { print "build: FAILED"; plain "$O/build.log" | grep -E '(error|warning): ' | sort -u | head -20 | cut -c1-260; print "FAILED: build" > "$O/result.txt"; exit 1 }
 print "build: ok, $(( $(date +%s) - begin )) s"
-# Copies of the repository that lie beside each other check one after the other, but nobody waits longer than three minutes.
-: >> "${PWD:h}/check.lock" 2>/dev/null && zsystem flock -t 180 "${PWD:h}/check.lock" 2>/dev/null
+# Copies of the repository that lie beside each other check one after the other: four at once took four times as long, filled the
+# memory, and tests that wait for the clock failed. The lock ends with this process, so nobody waits for a check that has died.
+LOCK="${PWD:h}/check.lock"
+if : >> "$LOCK" 2>/dev/null && ! zsystem flock -t 2 "$LOCK" 2>/dev/null; then
+  print "another copy is being checked: waiting for my turn"; zsystem flock -t ${KEEL_CHECK_WAIT:-2400} "$LOCK" 2>/dev/null
+  print "my turn after $(( $(date +%s) - begin )) s"
+fi
 part() {
   local n=$1 s=$(date +%s) r; shift
   nice -n 5 swift test --skip-build --ignore-lock --disable-sandbox "$@" > "$O/$n.log" 2>&1; r=$?; print $r > "$O/$n.rc"
@@ -44,5 +50,6 @@ print "pictures: exit $(<"$O/pictures.rc"), $(tail -1 "$O/pictures.log" | cut -c
 zsh docs/dev/accept.sh > "$O/accept.log" 2>&1; print $? > "$O/accept.rc"
 print "accept: exit $(<"$O/accept.rc")"; [[ $(<"$O/accept.rc") == 0 ]] || grep -v '^ok' "$O/accept.log" | head -20 | cut -c1-240
 bad=0; for f in "$O"/*.rc; do [[ $(<"$f") == 0 ]] || bad=1; done
-print "$( (( bad )) && print FAILED || print 'ALL GOOD' ): $(cat "$O"/*.log | sed 's/\x1b\[[0-9;]*m//g' | grep -oE 'Test run with [0-9]+' | awk '{s+=$4} END {print s+0}') tests, $(( $(date +%s) - begin )) s, $(date '+%H:%M:%S')"
+last="$( (( bad )) && print FAILED || print 'ALL GOOD' ): $(cat "$O"/*.log | sed 's/\x1b\[[0-9;]*m//g' | grep -oE 'Test run with [0-9]+' | awk '{s+=$4} END {print s+0}') tests, $(( $(date +%s) - begin )) s, $(date '+%H:%M:%S')"
+print -r -- "$last" | tee "$O/result.txt"
 exit $bad

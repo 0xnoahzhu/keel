@@ -28,6 +28,7 @@ main() {
   TSV="$REPO/docs/dev/milestones.tsv"
   NEEDS="$REPO/docs/dev/needs.tsv"
   [[ $K == /* && ${K:t} == keel-copies ]] || { print "KEEL_WORK_DIR must be an absolute path that ends in keel-copies"; return 2 }
+  mkdir -p "$L" "$K" && : >> "$L/heavy.lock" && ln -sfn "$L/heavy.lock" "$K/check.lock"  # the checks of the sessions (docs/dev/check.sh) and those of this run take turns
   mkdir -p "$L/snap" "$L/relay" "$K" || return 2
   cd "$REPO" || return 2
   for k in done failed claims; do touch "$L/$k.txt"; done
