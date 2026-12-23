@@ -215,7 +215,7 @@ struct AnotherMacTests {
             _ = try await two.store.watchlistStore.renameList(id: two.mine, to: "Travel")
             let window = try await two.takeIn(try await one.export())
             #expect(!window.canImport && window.remark == "What this file has is here already, or newer here.")
-            #expect(try row("lists", window).text == "Travel: the one here is newer and stays.")
+            #expect(try row("lists", window).text == "Travel was changed on both Macs: the one here is newer and stays.")
 
             try await one.takeIn(try await two.export())
             one.clock.setWallClock(to: one.clock.now.addingTimeInterval(-86_400))
@@ -446,7 +446,7 @@ struct AnotherMacTests {
                 _ = try await mac.store.settingsStore.setTextSize(mac === one ? .small : .large)
                 two.clock.advance(by: .seconds(600))
             }
-            #expect(try row("settings", try await two.takeIn(try await one.export())).text == "Appearance: the one here is newer and stays.")
+            #expect(try row("settings", try await two.takeIn(try await one.export())).text == "Appearance was changed on both Macs: the one here is newer and stays.")
 
             for symbol in ["AVGO", "ORCL", "CRM"] { _ = try await one.store.watchlistStore.addSymbol(symbol, toListId: one.mine) }
             let file = try await one.export()

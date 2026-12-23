@@ -125,6 +125,12 @@ public final class SettingsWindowController: NSWindowController {
         cardView.changePinSheet
     }
 
+    /// The popover of the plus button, while it stands in a window of its own.
+    var searchPopoverWindow: SettingsPopoverWindow? { cardView.searchPopoverWindow }
+
+    /// A test says yes here, where no window comes on the screen.
+    func opensPopoversInWindows(_ isSo: Bool) { cardView.opensPopoversInWindows = isSo }
+
     public func reloadFromViewModel() {
         store.viewModelBuildCount &+= 1
         cardView.reloadFromViewModel()
@@ -186,6 +192,9 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
     private(set) var lockScreenStocksView: LockScreenStocksView?
     private(set) var changePinSheet: ChangePinSheet?
 
+    /// In the opened app Settings is a window on the screen; pictures and most tests keep everything inside the card.
+    var opensPopoversInWindows: Bool?
+    private(set) var searchPopoverWindow: SettingsPopoverWindow?
     private var searchPopoverHost: PopoverCatcherView?
     private var searchPopoverView: KeelPopoverView?
     private var searchPopoverContent: LockStocksSearchPopoverContentView?
@@ -225,6 +234,8 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
+        // Over the page: a bar that takes room of its own would make every group narrower.
+        scrollView.scrollerStyle = .overlay
         scrollView.borderType = .noBorder
         scrollView.documentView = formDocumentView
         addSubview(scrollView)
@@ -338,7 +349,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         let mainW = max(320, scrollView.frame.width > 0 ? scrollView.contentSize.width : bounds.width - sidebarW)
         let cardW = mainW - 40
         let cardX: CGFloat = 20
-        var y: CGFloat = 4
+        var y: CGFloat = 0
         var shown: [NSView] = []
 
         for section in viewModel.sections {
@@ -351,15 +362,15 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
             }
 
             if showsGroupHeader {
-                y += (sectionStartY <= 6) ? 2 : 10
+                y += 10
                 let headerKey = "title:\(section.id)"
                 let headerLabel = (formerViews[headerKey] as? SectionTitleView) ?? SectionTitleView(title: section.title, theme: theme)
                 headerLabel.title = section.title
-                headerLabel.frame = CGRect(x: cardX + 10, y: y, width: cardW - 20, height: 15)
+                headerLabel.frame = CGRect(x: cardX, y: y, width: cardW, height: 14)
                 sectionViews[headerKey] = headerLabel
                 shown.append(headerLabel)
-                y += 19
-            } else if sectionStartY > 6 {
+                y += 20
+            } else if sectionStartY > 0 {
                 y += 10
             }
 
@@ -376,7 +387,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         if !formDocumentView.subviews.elementsEqual(shown, by: ===) {
             formDocumentView.subviews = shown
         }
-        y += 28
+        y += 18
         formDocumentView.frame = CGRect(x: 0, y: 0, width: mainW, height: max(y, scrollView.bounds.height))
         // The scroll bar may have come or gone.
         scrollView.tile()
@@ -473,6 +484,8 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         guard viewModel.pane == .privacyAndSecurity,
               viewModel.lockStocks.isSearchOpen,
               let stocksView = lockScreenStocksView else {
+            searchPopoverWindow?.dismiss()
+            searchPopoverWindow = nil
             searchPopoverHost?.removeFromSuperview()
             searchPopoverHost = nil
             searchPopoverView = nil
@@ -480,17 +493,9 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
             return
         }
 
-        if let content = searchPopoverContent, let pop = searchPopoverView, let host = searchPopoverHost {
+        if let content = searchPopoverContent {
             content.reloadFromViewModel()
-            host.frame = bounds
-            let anchor = stocksView.plusButtonAnchor(in: self)
-            _ = pop.place(
-                at: anchor,
-                bodySize: content.preferredBodySize,
-                preferredSide: .bottom,
-                alignment: .start,
-                bounds: bounds.insetBy(dx: 8, dy: 8)
-            )
+            placeSearchPopover(at: stocksView)
             return
         }
 
@@ -506,22 +511,33 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
                 self?.viewModel.lockStocks.closeSearch()
             }
         )
-        let host = PopoverCatcherView(overlayView: pop) { [weak self] in
+        // In a window of its own the popover has the whole screen; the card below it still hears the click that closes it.
+        let window = opensPopoversInWindows ?? (isInOwnWindow && AuxiliaryWindowHost.canPresentWindows()) ? window : nil
+        let host = PopoverCatcherView(overlayView: window == nil ? pop : NSView()) { [weak self] in
             self?.viewModel.lockStocks.closeSearch()
         }
-        host.frame = bounds
         addSubview(host)
-        let anchor = stocksView.plusButtonAnchor(in: self)
-        _ = pop.place(
-            at: anchor,
-            bodySize: content.preferredBodySize,
-            preferredSide: .bottom,
-            alignment: .start,
-            bounds: bounds.insetBy(dx: 8, dy: 8)
-        )
         searchPopoverHost = host
         searchPopoverView = pop
         searchPopoverContent = content
+        searchPopoverWindow = window.map { window in
+            SettingsPopoverWindow(popover: pop, of: window) { [weak self] in self?.viewModel.lockStocks.closeSearch() }
+        }
+        placeSearchPopover(at: stocksView)
+    }
+
+    private func placeSearchPopover(at stocksView: LockScreenStocksView) {
+        guard let content = searchPopoverContent, let pop = searchPopoverView else { return }
+        searchPopoverHost?.frame = bounds
+        // Six points below the button.
+        let anchor = stocksView.plusButtonAnchor(in: self).insetBy(dx: 0, dy: 5)
+        if let searchPopoverWindow {
+            searchPopoverWindow.place(at: anchor, bodySize: content.preferredBodySize, in: self)
+        } else {
+            _ = pop.place(
+                at: anchor, bodySize: content.preferredBodySize, preferredSide: .bottom, alignment: .start, bounds: bounds.insetBy(dx: 8, dy: 8)
+            )
+        }
     }
 
     private func syncChangePinSheet() {
@@ -610,16 +626,16 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
 
         let sidebarW: CGFloat = 200
         let isRTL = (theme.layoutDirection == .rightToLeft)
-        let mainX: CGFloat = isRTL ? 1 : sidebarW
-        let mainW = max(0, rect.width - sidebarW - 1)
+        let mainX: CGFloat = isRTL ? 0 : sidebarW
+        let mainW = max(0, rect.width - sidebarW)
 
         sidebarView.frame = isRTL
             ? CGRect(x: rect.width - sidebarW, y: 1, width: sidebarW - 1, height: rect.height - 2)
             : CGRect(x: 1, y: 1, width: sidebarW - 1, height: rect.height - 2)
 
-        var contentY: CGFloat = 44
+        var contentY: CGFloat = 42
         if let noteBarView {
-            noteBarView.frame = CGRect(x: mainX + 20, y: contentY, width: max(0, mainW - 40), height: 28)
+            noteBarView.frame = CGRect(x: mainX + 20, y: contentY + 2, width: max(0, mainW - 40), height: 28)
             contentY += 34
         }
 
@@ -627,24 +643,16 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
             x: mainX,
             y: contentY,
             width: mainW,
-            height: max(0, rect.height - contentY - 2)
+            height: max(0, rect.height - contentY)
         )
 
         for _ in 0..<2 where abs(formDocumentView.bounds.width - max(320, scrollView.contentSize.width)) > 0.5 {
             rebuildFormSections()
         }
 
-        if let host = searchPopoverHost, let pop = searchPopoverView, let content = searchPopoverContent, let stocks = lockScreenStocksView {
+        if searchPopoverContent != nil, let stocks = lockScreenStocksView {
             stocks.layoutSubtreeIfNeeded()
-            host.frame = rect
-            let anchor = stocks.plusButtonAnchor(in: self)
-            _ = pop.place(
-                at: anchor,
-                bodySize: content.preferredBodySize,
-                preferredSide: .bottom,
-                alignment: .start,
-                bounds: rect.insetBy(dx: 8, dy: 8)
-            )
+            placeSearchPopover(at: stocks)
         }
         popUpMenuHost?.frame = rect
         changePinSheet?.frame = rect
@@ -706,7 +714,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
 
         let mainX: CGFloat = isRTL ? 0 : sidebarW
         let mainW = max(0, rect.width - sidebarW)
-        let titleRect = CGRect(x: mainX + 20, y: 16, width: max(0, mainW - 40), height: 22)
+        let titleRect = CGRect(x: mainX + 20, y: 16, width: max(0, mainW - 40), height: 20)
         KeelTypography.drawSingleLine(
             viewModel.title,
             in: titleRect,
@@ -738,9 +746,6 @@ private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
     var onClose: (() -> Void)?
     var onSelectPane: ((SettingsPane) -> Void)?
 
-    private var hoveredPane: SettingsPane?
-    private var trackingAreaRef: NSTrackingArea?
-
     init(theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
@@ -769,33 +774,6 @@ private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
     private func rowRect(at index: Int) -> CGRect {
         let y: CGFloat = 51 + CGFloat(index) * 32
         return CGRect(x: 9, y: y, width: max(0, bounds.width - 18), height: 30)
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = KeelTrackingArea(
-            rect: bounds,
-            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingAreaRef = area
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        let pt = convert(event.locationInWindow, from: nil)
-        let hit = panes.indices.first(where: { rowRect(at: $0).contains(pt) }).map { panes[$0].id }
-        if hit != hoveredPane {
-            hoveredPane = hit
-            needsDisplay = true
-        }
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        hoveredPane = nil
-        needsDisplay = true
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -840,24 +818,22 @@ private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
             let rRect = rowRect(at: idx)
             if pane.isSelected {
                 KeelDrawing.fillRoundedRect(rRect, radius: 7.5, color: theme.selectedRowOverlay)
-            } else if hoveredPane == pane.id {
-                KeelDrawing.fillRoundedRect(rRect, radius: 7.5, color: theme.hoverOverlay)
             }
 
             let iconBox = isRTL
-                ? CGRect(x: rRect.maxX - 25, y: rRect.midY - 7.5, width: 15, height: 15)
-                : CGRect(x: rRect.minX + 9, y: rRect.midY - 7.5, width: 15, height: 15)
+                ? CGRect(x: rRect.maxX - 29, y: rRect.midY - 10, width: 20, height: 20)
+                : CGRect(x: rRect.minX + 9, y: rRect.midY - 10, width: 20, height: 20)
             KeelDrawing.drawSymbol(
                 named: Self.symbolName(for: pane.id),
                 in: iconBox,
-                pointSize: 13,
-                weight: .medium,
+                pointSize: 15,
+                weight: .regular,
                 color: theme.accent
             )
 
             let textRect = isRTL
-                ? CGRect(x: rRect.minX + 8, y: rRect.minY, width: max(0, iconBox.minX - 8 - (rRect.minX + 8)), height: rRect.height)
-                : CGRect(x: iconBox.maxX + 9, y: rRect.minY, width: max(0, rRect.maxX - 8 - (iconBox.maxX + 9)), height: rRect.height)
+                ? CGRect(x: rRect.minX + 8, y: rRect.minY, width: max(0, iconBox.minX - 7.5 - (rRect.minX + 8)), height: rRect.height)
+                : CGRect(x: iconBox.maxX + 7.5, y: rRect.minY, width: max(0, rRect.maxX - 8 - (iconBox.maxX + 7.5)), height: rRect.height)
             KeelTypography.drawSingleLine(
                 pane.title,
                 in: textRect,
@@ -962,7 +938,7 @@ private final class AppearancePreviewSectionView: KeelFlippedView, KeelThemeable
 
     func preferredHeight(forWidth width: CGFloat) -> CGFloat {
         _ = width
-        return 114
+        return 116
     }
 
     private func cardSlotRect(at index: Int) -> CGRect {
@@ -984,9 +960,7 @@ private final class AppearancePreviewSectionView: KeelFlippedView, KeelThemeable
 
     override func draw(_ dirtyRect: NSRect) {
         let rect = bounds
-        let r = KeelMetrics.cardCornerRadius
-        KeelDrawing.fillRoundedRect(rect, radius: r, color: theme.panel)
-        KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 0.75, color: theme.line)
+        PanelLook.drawBox(rect, theme: theme)
 
         for (idx, opt) in options.enumerated() {
             let slot = cardSlotRect(at: idx)
@@ -1007,22 +981,31 @@ private final class AppearancePreviewSectionView: KeelFlippedView, KeelThemeable
                 drawPreviewChrome(in: thumb, blockColor: KeelTheme.srgb(0x3A, 0x3A, 0x3F))
             default:
                 KeelTheme.srgb(0xF5, 0xF5, 0xF7).setFill()
-                CGRect(x: thumb.minX, y: thumb.minY, width: thumb.width * 0.5, height: thumb.height).fill()
+                thumb.fill()
+                // The edge between light and dark leans, 20 degrees from upright.
+                let lean = thumb.height * 0.5 * tan(20 * .pi / 180)
+                let dark = NSBezierPath()
+                dark.move(to: CGPoint(x: thumb.midX + lean, y: thumb.minY))
+                dark.line(to: CGPoint(x: thumb.maxX, y: thumb.minY))
+                dark.line(to: CGPoint(x: thumb.maxX, y: thumb.maxY))
+                dark.line(to: CGPoint(x: thumb.midX - lean, y: thumb.maxY))
+                dark.close()
                 KeelTheme.srgb(0x1E, 0x1E, 0x20).setFill()
-                CGRect(x: thumb.midX, y: thumb.minY, width: thumb.width * 0.5, height: thumb.height).fill()
+                dark.fill()
                 drawPreviewChrome(in: thumb, blockColor: KeelTheme.srgb(0x80, 0x80, 0x88, alpha: 0.55))
             }
             NSGraphicsContext.restoreGraphicsState()
 
             if opt.isSelected {
-                KeelDrawing.strokeRoundedRect(thumb.insetBy(dx: -2, dy: -2), radius: 9, lineWidth: 2.0, color: theme.tint)
+                KeelDrawing.strokeRoundedRect(thumb.insetBy(dx: -2, dy: -2), radius: 9, lineWidth: 2.0, color: theme.panel)
+                KeelDrawing.strokeRoundedRect(thumb.insetBy(dx: -4, dy: -4), radius: 11, lineWidth: 2.0, color: theme.tint)
             } else {
-                KeelDrawing.strokeRoundedRect(thumb, radius: 7, lineWidth: 1.0, color: theme.line)
+                KeelDrawing.strokeRoundedRect(thumb.insetBy(dx: -1, dy: -1), radius: 8, lineWidth: 1.0, color: theme.line)
             }
 
             KeelTypography.drawSingleLine(
                 opt.title,
-                in: CGRect(x: slot.minX - 6, y: thumb.maxY + 4, width: slot.width + 12, height: 15),
+                in: CGRect(x: slot.minX - 6, y: thumb.maxY + 5, width: slot.width + 12, height: 15),
                 font: KeelTypography.font(.callout, tabularDigits: false),
                 color: theme.text,
                 alignment: .center
@@ -1357,7 +1340,11 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
         guard let v = entry.primaryView else { return 0 }
         switch entry.row.control {
         case .field(let state):
-            return state.field == .gatewayHost ? 200 : 96
+            switch state.field {
+            case .gatewayHost: return 200
+            case .riskPerTrade: return 100
+            default: return 90
+            }
         case .meter:
             return 120
         case .toggle:
@@ -1367,22 +1354,33 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
         }
     }
 
+    private func controlHeight(for entry: RowLayoutEntry) -> CGFloat {
+        guard let view = entry.primaryView else { return 0 }
+        switch entry.row.control {
+        case .meter: return 8
+        case .toggle: return 20
+        case .field: return KeelControlSize.small.height
+        case .popUp: return 21
+        default: return view.intrinsicContentSize.height
+        }
+    }
+
     private func computeRowRects(forWidth totalW: CGFloat) -> [CGRect] {
         var y: CGFloat = 0
         var rects: [CGRect] = []
 
         for entry in rowControls {
             let ctlW = controlWidth(for: entry)
-            var trailReserve = ctlW > 0 ? (ctlW + 16) : 0
+            var trailReserve = ctlW > 0 ? (ctlW + 10) : 0
             if let sec = entry.secondaryInfoText, !sec.isEmpty {
                 let secW = KeelTypography.measureSingleLine(sec, font: KeelTypography.font(.body)).width
-                trailReserve += secW + (ctlW > 0 ? 10 : 16)
+                trailReserve += ceil(secW) + 2 + (ctlW > 0 ? 8 : 10)
             }
             if case .statement = entry.row.control {
                 trailReserve = 0
             }
 
-            let textAvailW = max(120, totalW - 24 - trailReserve)
+            let textAvailW = max(120, totalW - 20 - trailReserve)
             let labelAttrs = KeelTypography.attributes(
                 style: .body,
                 color: theme.text,
@@ -1401,19 +1399,21 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                 let helpAttrs = KeelTypography.attributes(
                     style: .subheadline,
                     color: theme.muted,
+                    emphasized: entry.row.control == .statement,
                     tabularDigits: true,
                     lineBreakMode: .byWordWrapping
                 )
-                helpH = 3 + ceil((help as NSString).boundingRect(
+                helpH = 2 + ceil((help as NSString).boundingRect(
                     with: CGSize(width: textAvailW, height: 120),
                     options: [.usesLineFragmentOrigin, .usesFontLeading],
                     attributes: helpAttrs
                 ).height)
             }
 
-            let rowH = max(38, 10 + labelH + helpH + 10)
+            // Eight points above and below what is taller, the texts or the control, and a line between two rows.
+            let rowH = max(36, 16 + labelH + helpH, 16 + controlHeight(for: entry))
             rects.append(CGRect(x: 0, y: y, width: totalW, height: rowH))
-            y += rowH
+            y += rowH + 1
         }
         return rects
     }
@@ -1433,14 +1433,8 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
             rowControls[idx].rowFrame = rects[idx]
             if let ctl = rowControls[idx].primaryView {
                 let cw = controlWidth(for: rowControls[idx])
-                let ch: CGFloat
-                switch rowControls[idx].row.control {
-                case .meter: ch = 8
-                case .toggle: ch = 20
-                case .field: ch = KeelControlSize.small.height
-                default: ch = ctl.intrinsicContentSize.height
-                }
-                let cx = isRTL ? 12 : (w - 12 - cw)
+                let ch = controlHeight(for: rowControls[idx])
+                let cx = isRTL ? 10 : (w - 10 - cw)
                 let cy = rects[idx].midY - ch * 0.5
                 ctl.frame = CGRect(x: cx, y: cy, width: cw, height: ch)
             }
@@ -1451,13 +1445,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
 
-        let r = KeelMetrics.cardCornerRadius
-        KeelDrawing.fillRoundedRect(rect, radius: r, color: theme.panel)
-        if isHighlighted {
-            KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 2.0, color: theme.tint)
-        } else {
-            KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 0.75, color: theme.line)
-        }
+        PanelLook.drawBox(rect, isHighlighted: isHighlighted, theme: theme)
 
         let isRTL = (theme.layoutDirection == .rightToLeft)
         let align: NSTextAlignment = isRTL ? .right : .left
@@ -1465,16 +1453,11 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
         for (idx, entry) in rowControls.enumerated() {
             let rRect = entry.rowFrame
             if idx > 0 {
-                let sep = NSBezierPath()
-                sep.lineWidth = 1.0
-                sep.move(to: CGPoint(x: 10, y: rRect.minY + 0.5))
-                sep.line(to: CGPoint(x: rect.width - 10, y: rRect.minY + 0.5))
-                theme.separator.setStroke()
-                sep.stroke()
+                PanelLook.drawSeparator(atY: rRect.minY - 1, width: rect.width, theme: theme)
             }
 
             let ctlW = controlWidth(for: entry)
-            var trailingLimitX: CGFloat = isRTL ? (12 + (ctlW > 0 ? ctlW + 8 : 0)) : (rect.width - 12 - (ctlW > 0 ? ctlW + 8 : 0))
+            var trailingLimitX: CGFloat = isRTL ? (10 + (ctlW > 0 ? ctlW + 8 : 0)) : (rect.width - 10 - (ctlW > 0 ? ctlW + 8 : 0))
 
             if let secText = entry.secondaryInfoText, !secText.isEmpty {
                 let secFont = KeelTypography.font(.body)
@@ -1490,14 +1473,16 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                 KeelTypography.drawSingleLine(secText, in: secRect, font: secFont, color: theme.muted, alignment: isRTL ? .left : .right)
             }
 
-            let textX: CGFloat = isRTL ? trailingLimitX : 12
-            let textW: CGFloat = isRTL ? max(0, rect.width - 12 - trailingLimitX) : max(0, trailingLimitX - 12)
+            let textX: CGFloat = isRTL ? trailingLimitX : 10
+            let textW: CGFloat = isRTL ? max(0, rect.width - 10 - trailingLimitX) : max(0, trailingLimitX - 10)
             let isStatement = (entry.row.control == .statement)
 
             if let help = entry.row.help, !help.isEmpty {
+                // Between the lines above and below, also when the control beside it is the taller of the two.
+                let texts = CGRect(x: textX, y: rRect.minY + 8, width: textW, height: rRect.height - 16)
                 let usedLabelH = KeelTypography.drawWrapped(
                     entry.row.label,
-                    in: CGRect(x: textX, y: rRect.minY + 9, width: textW, height: rRect.height - 16),
+                    in: texts,
                     style: .body,
                     color: theme.text,
                     emphasized: isStatement,
@@ -1505,9 +1490,10 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                 )
                 KeelTypography.drawWrapped(
                     help,
-                    in: CGRect(x: textX, y: rRect.minY + 9 + usedLabelH + 2, width: textW, height: max(14, rRect.height - usedLabelH - 14)),
+                    in: CGRect(x: textX, y: texts.minY + usedLabelH + 1, width: textW, height: max(14, rRect.height - usedLabelH - 10)),
                     style: .subheadline,
                     color: theme.muted,
+                    emphasized: isStatement,
                     alignment: align
                 )
             } else {
@@ -1549,8 +1535,9 @@ private final class NotificationMatrixCardView: KeelFlippedView, KeelThemeable, 
 
     private var switchMatrix: [[KeelSwitch]] = []
     private var rowFrames: [CGRect] = []
-    private let headerHeight: CGFloat = 28
+    private let headerHeight: CGFloat = 26
     private let colWidth: CGFloat = 64
+    private let colGap: CGFloat = 10
 
     init(
         columns: [String],
@@ -1613,11 +1600,13 @@ private final class NotificationMatrixCardView: KeelFlippedView, KeelThemeable, 
         return true
     }
 
+    /// The columns with the space before each of them.
+    private var columnsWidth: CGFloat { (colWidth + colGap) * CGFloat(max(1, columns.count)) }
+
     private func computeRowFrames(forWidth width: CGFloat) -> [CGRect] {
-        let colsTotalW = colWidth * CGFloat(max(1, columns.count)) + 16
-        let labelW = max(120, width - colsTotalW - 16)
+        let labelW = max(120, width - 20 - columnsWidth)
         let attrs = KeelTypography.attributes(style: .body, color: theme.text, tabularDigits: false, lineBreakMode: .byWordWrapping)
-        var y = headerHeight
+        var y = headerHeight + 1
         var frames: [CGRect] = []
         for row in rows {
             let h = ceil((row.title as NSString).boundingRect(
@@ -1625,9 +1614,9 @@ private final class NotificationMatrixCardView: KeelFlippedView, KeelThemeable, 
                 options: [.usesLineFragmentOrigin, .usesFontLeading],
                 attributes: attrs
             ).height)
-            let rowH = max(36, h + 18)
+            let rowH = max(36, h + 16)
             frames.append(CGRect(x: 0, y: y, width: width, height: rowH))
-            y += rowH
+            y += rowH + 1
         }
         return frames
     }
@@ -1640,9 +1629,9 @@ private final class NotificationMatrixCardView: KeelFlippedView, KeelThemeable, 
         let isRTL = (theme.layoutDirection == .rightToLeft)
         let count = CGFloat(columns.count)
         if isRTL {
-            return 8 + (CGFloat(colIndex) + 0.5) * colWidth
+            return 10 + CGFloat(colIndex) * (colWidth + colGap) + colWidth * 0.5
         } else {
-            return totalWidth - 8 - (count - CGFloat(colIndex) - 0.5) * colWidth
+            return totalWidth - 10 - (count - CGFloat(colIndex) - 1) * (colWidth + colGap) - colWidth * 0.5
         }
     }
 
@@ -1665,37 +1654,29 @@ private final class NotificationMatrixCardView: KeelFlippedView, KeelThemeable, 
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
 
-        let r = KeelMetrics.cardCornerRadius
-        KeelDrawing.fillRoundedRect(rect, radius: r, color: theme.panel)
-        KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 0.75, color: theme.line)
+        PanelLook.drawBox(rect, theme: theme)
 
         let colFont = KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false)
         for (cIdx, colTitle) in columns.enumerated() {
             let cx = columnCenterX(colIndex: cIdx, totalWidth: rect.width)
             KeelTypography.drawSingleLine(
                 colTitle,
-                in: CGRect(x: cx - colWidth * 0.5, y: 6, width: colWidth, height: 18),
+                in: CGRect(x: cx - colWidth * 0.5, y: 7, width: colWidth, height: 16),
                 font: colFont,
-                color: theme.glassSecondaryInk,
+                color: theme.muted,
                 alignment: .center
             )
         }
 
         let isRTL = (theme.layoutDirection == .rightToLeft)
-        let colsTotalW = colWidth * CGFloat(columns.count) + 12
         for (rIdx, row) in rows.enumerated() where rIdx < rowFrames.count {
             let rRect = rowFrames[rIdx]
-            let sep = NSBezierPath()
-            sep.lineWidth = 1.0
-            sep.move(to: CGPoint(x: 10, y: rRect.minY + 0.5))
-            sep.line(to: CGPoint(x: rect.width - 10, y: rRect.minY + 0.5))
-            theme.separator.setStroke()
-            sep.stroke()
+            PanelLook.drawSeparator(atY: rRect.minY - 1, width: rect.width, theme: theme)
 
             let labelRect: CGRect = isRTL
-                ? CGRect(x: colsTotalW, y: rRect.minY + 9, width: max(0, rect.width - 12 - colsTotalW), height: rRect.height - 16)
-                : CGRect(x: 12, y: rRect.minY + 9, width: max(0, rect.width - 16 - colsTotalW), height: rRect.height - 16)
-            if rRect.height <= 38 {
+                ? CGRect(x: 10 + columnsWidth, y: rRect.minY + 8, width: max(0, rect.width - 20 - columnsWidth), height: rRect.height - 16)
+                : CGRect(x: 10, y: rRect.minY + 8, width: max(0, rect.width - 20 - columnsWidth), height: rRect.height - 16)
+            if rRect.height <= 36 {
                 KeelTypography.drawSingleLine(
                     row.title,
                     in: CGRect(x: labelRect.minX, y: rRect.minY, width: labelRect.width, height: rRect.height),

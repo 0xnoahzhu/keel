@@ -832,6 +832,8 @@ public enum CommandRouter: Sendable {
             ])
         )
 
+        // What belongs to a chart is dimmed on the pages without one.
+        let showsChart = state.page == .trade || state.page == .charts
         let fileSection = MenuSection(
             id: .file,
             title: L.string("menu.file"),
@@ -1027,6 +1029,7 @@ public enum CommandRouter: Sendable {
                     id: .strip,
                     title: L.string(state.isMarketStripVisible ? "menu.item.hideMarketStrip" : "menu.item.showMarketStrip")
                 )),
+                .separator,
                 .item(MenuCommandItem(
                     id: .appearance,
                     title: L.string("menu.item.appearance"),
@@ -1036,17 +1039,20 @@ public enum CommandRouter: Sendable {
                 .item(MenuCommandItem(
                     id: .vap,
                     title: L.string("menu.item.volumeAtPrice"),
-                    isChecked: state.showVolumeProfile
+                    isChecked: state.showVolumeProfile,
+                    isEnabled: showsChart
                 )),
                 .item(MenuCommandItem(
                     id: .ma,
                     title: L.string("menu.item.movingAverages"),
-                    isChecked: state.showMovingAverages
+                    isChecked: state.showMovingAverages,
+                    isEnabled: showsChart
                 )),
                 .item(MenuCommandItem(
                     id: .hollow,
                     title: L.string("menu.item.hollowRisingCandles"),
-                    isChecked: state.hollowRisingCandles
+                    isChecked: state.hollowRisingCandles,
+                    isEnabled: showsChart
                 )),
                 .item(MenuCommandItem(
                     id: .details,
@@ -1066,6 +1072,7 @@ public enum CommandRouter: Sendable {
                     shortcut: KeyShortcut(key: .letter("T"), modifiers: [.option, .command])
                 )),
                 .item(MenuCommandItem(id: .customize, title: L.string("menu.item.customizeToolbar"), isEnabled: false)),
+                .separator,
                 .item(MenuCommandItem(
                     id: .fullScreen,
                     title: L.string(state.isFullScreen ? "menu.item.exitFullScreen" : "menu.item.enterFullScreen"),
@@ -1098,6 +1105,7 @@ public enum CommandRouter: Sendable {
                     isEnabled: state.isTradeSymbolTradable,
                     disabledReason: indexWhy
                 )),
+                .separator,
                 .item(MenuCommandItem(
                     id: .stopTarget,
                     title: L.string("menu.item.attachStopAndTarget"),
@@ -1111,7 +1119,8 @@ public enum CommandRouter: Sendable {
                 .item(MenuCommandItem(
                     id: .cancelAll,
                     title: L.string("menu.item.cancelAllOrders"),
-                    isEnabled: state.hasWorkingOrders
+                    isEnabled: state.hasWorkingOrders,
+                    isDestructive: true
                 )),
                 .separator,
                 .item(MenuCommandItem(
@@ -1140,7 +1149,8 @@ public enum CommandRouter: Sendable {
                 .item(MenuCommandItem(
                     id: .prevDay,
                     title: L.string("menu.item.previousTradingDay"),
-                    shortcut: KeyShortcut(key: .arrowLeft, modifiers: [.option])
+                    shortcut: KeyShortcut(key: .arrowLeft, modifiers: [.option]),
+                    isEnabled: showsChart
                 )),
                 .item(MenuCommandItem(
                     id: .nextDay,
@@ -1402,6 +1412,9 @@ public enum CommandRouter: Sendable {
         from menus: [MenuSection],
         localizer: Localizer = .english
     ) -> [ShortcutCheatSheetGroup] {
+        func row(_ keys: String, _ text: String) -> ShortcutCheatSheetRow {
+            ShortcutCheatSheetRow(keys: keys, actionDescription: localizer.string(text))
+        }
         var groups: [ShortcutCheatSheetGroup] = []
         for section in menus where section.id != .simulate {
             var rows: [ShortcutCheatSheetRow] = []
@@ -1430,19 +1443,6 @@ public enum CommandRouter: Sendable {
 
         groups.append(
             ShortcutCheatSheetGroup(
-                title: localizer.string("shortcuts.group.preview"),
-                rows: [
-                    ShortcutCheatSheetRow(keys: "Space", actionDescription: localizer.string("shortcuts.preview.quickLook")),
-                    ShortcutCheatSheetRow(keys: "\u{2191} / \u{2193}", actionDescription: localizer.string("shortcuts.preview.walkRows")),
-                    ShortcutCheatSheetRow(keys: "\u{2190} / \u{2192}", actionDescription: localizer.string("shortcuts.preview.stepReplay")),
-                    ShortcutCheatSheetRow(keys: "\u{21E7}\u{2190} / \u{21E7}\u{2192}", actionDescription: localizer.string("shortcuts.preview.stepReplayHour")),
-                    ShortcutCheatSheetRow(keys: "\u{21A9}", actionDescription: localizer.string("shortcuts.preview.open")),
-                    ShortcutCheatSheetRow(keys: "Esc", actionDescription: localizer.string("shortcuts.preview.close"))
-                ]
-            )
-        )
-        groups.append(
-            ShortcutCheatSheetGroup(
                 title: localizer.string("shortcuts.group.pointer"),
                 rows: [
                     ShortcutCheatSheetRow(
@@ -1453,12 +1453,32 @@ public enum CommandRouter: Sendable {
                     ),
                     ShortcutCheatSheetRow(keys: localizer.string("shortcuts.key.drag"), actionDescription: localizer.string("shortcuts.pointer.drag")),
                     ShortcutCheatSheetRow(keys: "Space", actionDescription: localizer.string("shortcuts.pointer.space")),
-                    ShortcutCheatSheetRow(
-                        keys: "\u{2325}\u{2191} / \u{2325}\u{2193}", actionDescription: localizer.string("shortcuts.pointer.reorder")
-                    )
+                    row("\u{2190} \u{2192}", "shortcuts.pointer.stepReplay"),
+                    row("\u{21E7}\u{2190} \u{21E7}\u{2192}", "shortcuts.pointer.stepReplayHour"),
+                    row("Esc", "shortcuts.pointer.escape")
                 ]
             )
         )
+        groups.append(ShortcutCheatSheetGroup(title: localizer.string("shortcuts.group.lists"), rows: [
+            row("\u{2191} \u{2193}", "shortcuts.lists.move"),
+            row("Space", "shortcuts.lists.quickLook"),
+            row("\u{2325}\u{2191} \u{2325}\u{2193}", "shortcuts.pointer.reorder")
+        ]))
+        groups.append(ShortcutCheatSheetGroup(title: localizer.string("shortcuts.group.orderTicket"), rows: [
+            row("\u{23CE}", "shortcuts.ticket.review")
+        ]))
+        groups.append(ShortcutCheatSheetGroup(title: localizer.string("shortcuts.group.chain"), rows: [
+            row("\u{2190} \u{2192}", "shortcuts.chain.expiration")
+        ]))
+        groups.append(ShortcutCheatSheetGroup(title: localizer.string("page.charts"), rows: [
+            row("\u{2190} \u{2192} \u{2191} \u{2193}", "shortcuts.charts.lens")
+        ]))
+        groups.append(ShortcutCheatSheetGroup(title: localizer.string("shortcuts.group.notifications"), rows: [
+            row("\u{2191} \u{2193}", "shortcuts.notifications.move"),
+            row("\u{23CE}", "shortcuts.notifications.main"),
+            row("U", "shortcuts.notifications.read"),
+            row("\u{232B}", "shortcuts.notifications.delete")
+        ]))
         return groups
     }
 }

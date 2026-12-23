@@ -326,6 +326,7 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
     override init(theme: KeelTheme) {
         titleLabel = AlertsTextView(size: 17, lineHeight: 22, weight: .bold, theme: theme)
         subjectButton = KeelPullDownButton(title: "", theme: theme)
+        subjectButton.titleWeight = .semibold
         nameLabel = AlertsTextView(size: 13, lineHeight: 16, ink: .muted, theme: theme)
         lastLabel = AlertsTextView(size: 15, lineHeight: 20, weight: .semibold, theme: theme)
         changeLabel = AlertsTextView(size: 13, lineHeight: 16, theme: theme)

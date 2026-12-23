@@ -158,11 +158,12 @@ final class ImportStatementView: KeelFlippedView {
     private func text(ofStep step: Int) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byWordWrapping
+        (style.minimumLineHeight, style.maximumLineHeight) = (KeelTypography.lineHeight(18), KeelTypography.lineHeight(18))
         let whole = NSMutableAttributedString()
         for (place, part) in localizer.string("import.step\(step)").components(separatedBy: "**").enumerated() {
             whole.append(NSAttributedString(string: part, attributes: [
-                .font: place.isMultiple(of: 2) ? stepFont : KeelTypography.font(.body, emphasized: true, tabularDigits: false),
-                .foregroundColor: theme.text, .paragraphStyle: style
+                .font: place.isMultiple(of: 2) ? stepFont : KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: false),
+                .foregroundColor: theme.text, .paragraphStyle: style, .baselineOffset: 1
             ]))
         }
         return whole
@@ -177,31 +178,34 @@ final class ImportStatementView: KeelFlippedView {
     }
 
     private func problemText(_ text: String) -> NSAttributedString {
-        NSAttributedString(string: text, attributes: KeelTypography.attributes(
-            style: .callout, color: theme.danger, tabularDigits: false, lineBreakMode: .byWordWrapping
-        ))
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byWordWrapping
+        (style.minimumLineHeight, style.maximumLineHeight) = (KeelTypography.lineHeight(17), KeelTypography.lineHeight(17))
+        return NSAttributedString(string: text, attributes: [
+            .font: KeelTypography.font(.callout, tabularDigits: false), .foregroundColor: theme.danger, .paragraphStyle: style, .baselineOffset: 1
+        ])
     }
 
     private func places(forWidth width: CGFloat) -> Places {
-        var places = Places(), y: CGFloat = 50
+        var places = Places(), y: CGFloat = 48
         for step in 1...3 {
             let height = max(30, height(of: text(ofStep: step), width: textWidth(ofStep: step, in: width)) + 10)
             places.steps.append(CGRect(x: Self.edge - 8, y: y, width: width - (Self.edge - 8) * 2, height: height))
             y += height
         }
-        y += 14
+        y += 12
         places.drop = CGRect(x: Self.edge, y: y, width: width - Self.edge * 2, height: Self.dropHeight)
-        y += Self.dropHeight + 10
+        y += Self.dropHeight
         if let problem = model.problem {
             let height = height(of: problemText(problem), width: width - Self.edge * 2 - 20)
-            places.problem = CGRect(x: Self.edge, y: y, width: width - Self.edge * 2, height: height)
-            y += height + 4
+            places.problem = CGRect(x: Self.edge, y: y + 10, width: width - Self.edge * 2, height: height)
+            y += 10 + height
         }
-        places.foot = CGRect(x: Self.edge, y: y + 8, width: width - Self.edge * 2, height: 28)
+        places.foot = CGRect(x: Self.edge, y: y + 20, width: width - Self.edge * 2, height: 24)
         return places
     }
 
-    func height(forWidth width: CGFloat) -> CGFloat { places(forWidth: width).foot.maxY + 18 }
+    func height(forWidth width: CGFloat) -> CGFloat { places(forWidth: width).foot.maxY + 20 }
 
     private var dropTextWidth: CGFloat {
         ceil(KeelTypography.measureSingleLine(localizer.string("import.drop"), font: stepFont).width)
@@ -226,16 +230,16 @@ final class ImportStatementView: KeelFlippedView {
     override func draw(_ dirtyRect: NSRect) {
         let places = places(forWidth: bounds.width)
         KeelTypography.drawSingleLine(
-            localizer.string("import.title"), in: CGRect(x: Self.edge, y: 18, width: bounds.width - Self.edge * 2, height: 20),
+            localizer.string("import.title"), in: CGRect(x: Self.edge, y: 20, width: bounds.width - Self.edge * 2, height: 16),
             font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false), color: theme.text, alignment: .left
         )
         for (place, rect) in places.steps.enumerated() {
             let step = place + 1
-            if model.markedStep == step { KeelDrawing.fillRoundedRect(rect, radius: 7, color: theme.controlFill) }
+            if model.markedStep == step { KeelDrawing.fillRoundedRect(rect, radius: 8, color: theme.sunk) }
             let number = CGRect(x: Self.edge, y: rect.midY - 10, width: 20, height: 20)
-            KeelDrawing.fillRoundedRect(number, radius: 10, color: theme.controlSubtleFill)
+            KeelDrawing.fillRoundedRect(number, radius: 10, color: theme.sunk)
             KeelTypography.drawSingleLine(
-                "\(step)", in: number, font: KeelTypography.font(.callout, emphasized: true), color: theme.text, alignment: .center
+                "\(step)", in: number, font: KeelTypography.font(.subheadline, emphasized: true), color: theme.text, alignment: .center
             )
             let text = text(ofStep: step), width = textWidth(ofStep: step, in: bounds.width), height = height(of: text, width: width)
             text.draw(
@@ -247,7 +251,7 @@ final class ImportStatementView: KeelFlippedView {
         if isFileOver { KeelDrawing.fillRoundedRect(places.drop, radius: 10, color: theme.hoverOverlay) }
         let frame = NSBezierPath(roundedRect: places.drop.insetBy(dx: 0.75, dy: 0.75), xRadius: 10, yRadius: 10)
         frame.lineWidth = 1.5
-        frame.setLineDash([4, 3], count: 2, phase: 0)
+        frame.setLineDash([3, 3], count: 2, phase: 0)
         (isFileOver ? theme.tint : theme.line).setStroke()
         frame.stroke()
         if model.isReading {
@@ -281,7 +285,7 @@ final class ImportStatementView: KeelFlippedView {
 
     override func accessibilityChildren() -> [Any]? {
         let places = places(forWidth: bounds.width)
-        var texts: [(String, CGRect)] = [(localizer.string("import.title"), CGRect(x: Self.edge, y: 18, width: bounds.width - Self.edge * 2, height: 20))]
+        var texts: [(String, CGRect)] = [(localizer.string("import.title"), CGRect(x: Self.edge, y: 20, width: bounds.width - Self.edge * 2, height: 16))]
         texts += places.steps.enumerated().map { ("\(localizer.format("import.step.label", $0 + 1)). \(text(ofStep: $0 + 1).string)", $1) }
         texts.append((localizer.string(model.isReading ? "import.reading" : "import.drop"), places.drop))
         if let problem = model.problem { texts.append((problem, places.problem)) }

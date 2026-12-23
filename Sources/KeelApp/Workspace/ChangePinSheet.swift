@@ -140,7 +140,8 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
         let cardW: CGFloat = min(380, max(280, bounds.width - 40))
         let rowsCount = form.asksCurrentPIN ? 3 : 2
         let msgH: CGFloat = (form.message?.isEmpty == false) ? 22 : 0
-        let cardH: CGFloat = 112 + CGFloat(rowsCount) * 38 + msgH + 54
+        // The title and the explanation, the rows, the message, the foot.
+        let cardH: CGFloat = 100 + CGFloat(rowsCount) * 36 - 12 + msgH + 20 + KeelControlSize.largeCapsule.height + 20
         return CGRect(
             x: ((bounds.width - cardW) * 0.5).rounded(),
             y: ((bounds.height - cardH) * 0.5).rounded(),
@@ -150,10 +151,10 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
     }
 
     private func fieldBoxRect(rowIndex: Int, in card: CGRect) -> CGRect {
-        let y = card.minY + 104 + CGFloat(rowIndex) * 38
+        let y = card.minY + 100 + CGFloat(rowIndex) * 36
         let isRTL = (theme.layoutDirection == .rightToLeft)
-        let x = isRTL ? (card.minX + 18) : (card.maxX - 18 - 140)
-        return CGRect(x: x, y: y, width: 140, height: 26)
+        let x = isRTL ? (card.minX + 20) : (card.maxX - 20 - 140)
+        return CGRect(x: x, y: y, width: 140, height: 24)
     }
 
     override public func layout() {
@@ -162,24 +163,24 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
         var rowIdx = 0
         if form.asksCurrentPIN {
             let box = fieldBoxRect(rowIndex: rowIdx, in: card)
-            currentPinField.frame = box.insetBy(dx: 7, dy: 4)
+            currentPinField.frame = box.insetBy(dx: 7, dy: 3)
             rowIdx += 1
         }
         let newBox = fieldBoxRect(rowIndex: rowIdx, in: card)
-        newPinField.frame = newBox.insetBy(dx: 7, dy: 4)
+        newPinField.frame = newBox.insetBy(dx: 7, dy: 3)
         rowIdx += 1
 
         let repBox = fieldBoxRect(rowIndex: rowIdx, in: card)
-        repeatPinField.frame = repBox.insetBy(dx: 7, dy: 4)
+        repeatPinField.frame = repBox.insetBy(dx: 7, dy: 3)
 
-        let footY = card.maxY - 14 - KeelControlSize.largeCapsule.height
+        let footY = card.maxY - 20 - KeelControlSize.largeCapsule.height
         let subSize = submitButton.intrinsicContentSize
         let canSize = cancelButton.intrinsicContentSize
         if theme.layoutDirection == .rightToLeft {
-            submitButton.frame = CGRect(x: card.minX + 18, y: footY, width: subSize.width, height: subSize.height)
+            submitButton.frame = CGRect(x: card.minX + 20, y: footY, width: subSize.width, height: subSize.height)
             cancelButton.frame = CGRect(x: submitButton.frame.maxX + 8, y: footY, width: canSize.width, height: canSize.height)
         } else {
-            submitButton.frame = CGRect(x: card.maxX - 18 - subSize.width, y: footY, width: subSize.width, height: subSize.height)
+            submitButton.frame = CGRect(x: card.maxX - 20 - subSize.width, y: footY, width: subSize.width, height: subSize.height)
             cancelButton.frame = CGRect(x: submitButton.frame.minX - 8 - canSize.width, y: footY, width: canSize.width, height: canSize.height)
         }
     }
@@ -187,7 +188,7 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
     /// The explanation and the reason why a PIN was refused are drawn; VoiceOver reads them here.
     override public func accessibilityChildren() -> [Any]? {
         let card = cardFrame
-        let explanation = CGRect(x: card.minX + 18, y: card.minY + 42, width: card.width - 36, height: 52)
+        let explanation = CGRect(x: card.minX + 20, y: card.minY + 44, width: card.width - 40, height: 52)
         let texts = [KeelChoiceElement.text(form.explanation, rect: explanation, in: self)]
             + (form.message.map { [KeelChoiceElement.text($0, rect: messageRect(in: card), in: self)] } ?? [])
         return texts + (super.accessibilityChildren() ?? [])
@@ -204,7 +205,7 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
     }
 
     private func messageRect(in card: CGRect) -> CGRect {
-        CGRect(x: card.minX + 18, y: card.minY + 104 + CGFloat(form.asksCurrentPIN ? 3 : 2) * 38, width: card.width - 36, height: 18)
+        CGRect(x: card.minX + 20, y: card.minY + 100 + CGFloat(form.asksCurrentPIN ? 3 : 2) * 36 - 6, width: card.width - 40, height: 18)
     }
 
     /// The whole box of a field takes the click, not only the line of text in it.
@@ -212,7 +213,7 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
         guard let hit = super.hitTest(point), hit === self else { return super.hitTest(point) }
         let own = convert(point, from: superview)
         return [currentPinField, newPinField, repeatPinField].first {
-            !$0.isHidden && $0.frame.insetBy(dx: -7, dy: -4).contains(own)
+            !$0.isHidden && $0.frame.insetBy(dx: -8, dy: -4).contains(own)
         } ?? hit
     }
 
@@ -255,15 +256,15 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
 
         KeelTypography.drawSingleLine(
             form.title,
-            in: CGRect(x: card.minX + 18, y: card.minY + 16, width: card.width - 36, height: 22),
-            font: KeelTypography.font(.title3, emphasized: true, tabularDigits: false),
+            in: CGRect(x: card.minX + 20, y: card.minY + 20, width: card.width - 40, height: 16),
+            font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false),
             color: theme.text,
             alignment: align
         )
 
         KeelTypography.drawWrapped(
             form.explanation,
-            in: CGRect(x: card.minX + 18, y: card.minY + 42, width: card.width - 36, height: 52),
+            in: CGRect(x: card.minX + 20, y: card.minY + 44, width: card.width - 40, height: 52),
             style: .callout,
             color: theme.muted,
             alignment: align
@@ -276,8 +277,8 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
         for (idx, pair) in labels.enumerated() {
             let box = fieldBoxRect(rowIndex: idx, in: card)
             let labelRect: CGRect = isRTL
-                ? CGRect(x: box.maxX + 10, y: box.minY, width: max(0, card.maxX - 18 - (box.maxX + 10)), height: box.height)
-                : CGRect(x: card.minX + 18, y: box.minY, width: max(0, box.minX - 10 - (card.minX + 18)), height: box.height)
+                ? CGRect(x: box.maxX + 10, y: box.minY, width: max(0, card.maxX - 20 - (box.maxX + 10)), height: box.height)
+                : CGRect(x: card.minX + 20, y: box.minY, width: max(0, box.minX - 10 - (card.minX + 20)), height: box.height)
             KeelTypography.drawSingleLine(
                 pair.0,
                 in: labelRect,

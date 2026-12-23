@@ -997,7 +997,7 @@ struct SettingsAndLockViewModelTests {
 
     // MARK: - Keyboard Shortcuts and About
 
-    @Test("The shortcuts are those of the menus, in four columns in reading order, and the search keeps whole groups")
+    @Test("The shortcuts are those of the menus, in three columns in reading order, and the search keeps whole groups")
     func shortcuts() async throws {
         try await Support.withStore { store in
             let model = ShortcutsViewModel(store: store)
@@ -1008,11 +1008,11 @@ struct SettingsAndLockViewModelTests {
             #expect(all.flatMap(\.rows).count > 40)
 
             let columns = model.columns()
-            #expect(columns.count == 4)
+            #expect(columns.count == 3)
             #expect(columns.flatMap { $0 } == all, "the order runs down the columns, and no group is broken")
             let heights = columns.map { $0.map { $0.rows.count + 2 }.reduce(0, +) }
             let tallestGroup = all.map { $0.rows.count + 2 }.max() ?? 0
-            #expect((heights.max() ?? 0) <= max(tallestGroup, heights.reduce(0, +) / 4 + tallestGroup))
+            #expect((heights.max() ?? 0) <= max(tallestGroup, heights.reduce(0, +) / 3 + tallestGroup))
             #expect(model.columns(1).count == 1)
 
             model.type("  alert ")
@@ -1052,7 +1052,7 @@ struct SettingsAndLockViewModelTests {
             #expect(model.name == "Keel")
             #expect(model.versionText == "Version 1.0")
             #expect(model.text == "A trading client for Interactive Brokers: US stocks, ETFs and their options, through IB Gateway 10.53 on this Mac.")
-            #expect(model.accountText == "DU\u{2022}\u{2022}\u{2022}0000 \u{00B7} PAPER")
+            #expect(model.accountText == "DU\u{2022}\u{2022}\u{2022}0000 PAPER")
             let english = (text: model.text, icon: model.iconLabel)
             for language in Support.translations {
                 try await store.changeSetting(.language(language))

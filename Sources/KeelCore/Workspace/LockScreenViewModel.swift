@@ -305,6 +305,8 @@ public final class LockScreenViewModel {
 
     public var showsTouchID: Bool { state?.showTouchIDButton ?? false }
     public var isTouchIDEnabled: Bool { !isAskingTouchID && state?.isTouchIDEnabled ?? false }
+    /// macOS waits for the finger.
+    public var isAskingForFinger: Bool { isAskingTouchID }
     /// While the file of the PIN cannot be read, the same button reads it again.
     public var readsPINAgain: Bool { state?.isPINUnreadable ?? false }
     public var touchIDTitle: String {

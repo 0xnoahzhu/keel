@@ -109,6 +109,7 @@ public final class OptionColumnChooserPopover: KeelFlippedView, KeelThemeable {
             bodySize: measuredBodySize,
             preferredSide: .bottom,
             alignment: .end,
+            gap: 6,
             bounds: bounds.insetBy(dx: 8, dy: 8)
         )
         popoverView.layoutSubtreeIfNeeded()

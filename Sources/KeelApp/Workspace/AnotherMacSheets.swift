@@ -261,7 +261,10 @@ final class AnotherMacSheetView: KeelFlippedView {
     }
 
     private func block(_ text: String, _ style: KeelTextStyle, _ color: NSColor, x: CGFloat, y: CGFloat, width: CGFloat) -> Block {
-        let text = attributed(text, style, color)
+        block(attributed(text, style, color), x: x, y: y, width: width)
+    }
+
+    private func block(_ text: NSAttributedString, x: CGFloat, y: CGFloat, width: CGFloat) -> Block {
         let size = text.boundingRect(with: CGSize(width: width, height: 2_000), options: [.usesLineFragmentOrigin, .usesFontLeading])
         return Block(text: text, rect: CGRect(x: x, y: y, width: width, height: ceil(size.height)))
     }
@@ -275,7 +278,7 @@ final class AnotherMacSheetView: KeelFlippedView {
         var places = Places(), y: CGFloat = 40
         let inner = width - Self.edge * 2
         if !content.subtitle.isEmpty {
-            let line = block(content.subtitle, .callout, theme.muted, x: Self.edge, y: 42, width: inner)
+            let line = block(content.subtitle, .callout, theme.muted, x: Self.edge, y: 44, width: inner)
             places.blocks.append(line)
             y = line.rect.maxY
         }
@@ -299,27 +302,28 @@ final class AnotherMacSheetView: KeelFlippedView {
             places.box = CGRect(x: Self.edge, y: start, width: inner, height: y - start)
         }
         for paragraph in content.paragraphs {
-            let text = block(paragraph, .callout, theme.muted, x: Self.edge, y: y + 11, width: inner)
+            // In the import it is the answer itself, in the export an explanation.
+            let text = block(PanelLook.sentence(paragraph, color: content.file == nil ? theme.text : theme.muted), x: Self.edge, y: y + 10, width: inner)
             places.blocks.append(text)
             y = text.rect.maxY
         }
         if let problem = content.problem {
-            let text = block(problem, .callout, theme.danger, x: Self.edge + 20, y: y + 11, width: inner - 20)
+            let text = block(problem, .callout, theme.danger, x: Self.edge + 20, y: y + 10, width: inner - 20)
             places.blocks.append(text)
             places.problem = text.rect
             y = text.rect.maxY
         }
-        places.buttons = CGRect(x: Self.edge, y: y + 18, width: inner, height: 28)
+        places.buttons = CGRect(x: Self.edge, y: y + 20, width: inner, height: 24)
         if let foot = content.foot {
             var text = block(foot, .callout, theme.muted, x: Self.edge, y: 0, width: inner - footWidth - 8)
-            places.buttons.size.height = max(28, text.rect.height)
+            places.buttons.size.height = max(24, text.rect.height)
             text = Block(text: text.text, rect: text.rect.offsetBy(dx: 0, dy: places.buttons.midY - text.rect.height / 2))
             places.blocks.append(text)
         }
         return places
     }
 
-    func height(forWidth width: CGFloat) -> CGFloat { places(forWidth: width).buttons.maxY + 18 }
+    func height(forWidth width: CGFloat) -> CGFloat { places(forWidth: width).buttons.maxY + 20 }
 
     override func layout() {
         super.layout()
@@ -335,24 +339,28 @@ final class AnotherMacSheetView: KeelFlippedView {
 
     // MARK: Drawing
 
-    private var titleRect: CGRect { CGRect(x: Self.edge, y: 18, width: bounds.width - Self.edge * 2, height: 20) }
+    private var titleRect: CGRect { CGRect(x: Self.edge, y: 20, width: bounds.width - Self.edge * 2, height: 16) }
 
     override func draw(_ dirtyRect: NSRect) {
         let places = places(forWidth: bounds.width)
         KeelTypography.drawSingleLine(
             content.title, in: titleRect, font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false), color: theme.text, alignment: .left
         )
-        if !places.box.isEmpty { KeelDrawing.fillRoundedRect(places.box, radius: 10, color: theme.controlSubtleFill) }
+        if content.file != nil {
+            KeelDrawing.fillRoundedRect(places.box, radius: 10, color: theme.sunk)
+        } else if !places.box.isEmpty {
+            PanelLook.drawBox(places.box, theme: theme)
+        }
         for y in places.lines {
             theme.line.setFill()
             CGRect(x: places.box.minX, y: y, width: places.box.width, height: 1).fill()
         }
         if let file = content.file { draw(file, in: places.box) }
         for (row, rect) in zip(content.rows, places.rows) {
-            let line = CGRect(x: rect.minX + Self.inset, y: rect.minY + 8, width: rect.width - Self.inset * 2, height: 18)
+            let line = CGRect(x: rect.minX + Self.inset, y: rect.minY + 9, width: rect.width - Self.inset * 2, height: 16)
             let color = row.isSame ? theme.muted : theme.text
             KeelTypography.drawSingleLine(
-                row.title, in: line, font: KeelTypography.font(.body, emphasized: !row.isSame, tabularDigits: false), color: color, alignment: .left
+                row.title, in: line, font: KeelTypography.systemFont(ofSize: 13, weight: row.isSame ? .medium : .bold, tabularDigits: false), color: color, alignment: .left
             )
             KeelTypography.drawSingleLine(row.status, in: line, font: KeelTypography.font(.body), color: color, alignment: .right)
         }
@@ -365,18 +373,19 @@ final class AnotherMacSheetView: KeelFlippedView {
     }
 
     private func draw(_ file: AnotherMacSheetContent.File, in box: CGRect) {
-        let icon = CGRect(x: box.minX + 11, y: box.midY - 20, width: 32, height: 40)
-        KeelDrawing.fillRoundedRect(icon, radius: 5, color: theme.controlFill)
+        let icon = CGRect(x: box.minX + Self.inset, y: box.midY - 19, width: 30, height: 38)
+        KeelDrawing.fillRoundedRect(icon.insetBy(dx: -1, dy: -1), radius: 5, color: theme.line)
+        KeelDrawing.fillRoundedRect(icon, radius: 4, color: theme.panel)
         for bar in 0..<3 {
-            KeelDrawing.fillRoundedRect(CGRect(x: icon.midX - 8 + CGFloat(bar) * 6, y: icon.midY - 7, width: 4, height: 14), radius: 1, color: theme.tint)
+            KeelDrawing.fillRoundedRect(CGRect(x: icon.minX + 7 + CGFloat(bar) * 6, y: icon.minY + 12, width: 4, height: 14), radius: 1, color: theme.accent)
         }
-        let x = icon.maxX + 11, width = box.maxX - Self.inset - icon.maxX - 11
+        let x = icon.maxX + 12, width = box.maxX - Self.inset - icon.maxX - 12
         KeelTypography.drawSingleLine(
-            file.name, in: CGRect(x: x, y: box.minY + 13, width: width, height: 17),
+            file.name, in: CGRect(x: x, y: box.minY + 13, width: width, height: 16),
             font: KeelTypography.font(.body, emphasized: true, tabularDigits: false), color: theme.text, alignment: .left
         )
         KeelTypography.drawSingleLine(
-            file.contents, in: CGRect(x: x, y: box.minY + 30, width: width, height: 16),
+            file.contents, in: CGRect(x: x, y: box.minY + 29.5, width: width, height: 15),
             font: KeelTypography.font(.callout, tabularDigits: false), color: theme.muted, alignment: .left
         )
     }

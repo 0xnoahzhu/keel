@@ -38,7 +38,7 @@ public final class ResetKeelDialog: KeelFlippedView, KeelThemeable {
             placeholder: form.fieldLabel,
             accessibilityLabel: form.fieldLabel,
             size: .medium,
-            alignment: .center,
+            alignment: .left,
             theme: theme
         )
         self.cancelButton = KeelButton(
@@ -120,15 +120,15 @@ public final class ResetKeelDialog: KeelFlippedView, KeelThemeable {
     }
 
     public var cardFrame: CGRect {
-        let cardW: CGFloat = min(328, max(260, bounds.width - 36))
+        let cardW: CGFloat = min(300, max(260, bounds.width - 36))
         let innerW = cardW - 36
         let bodyH = measureAttributed(
-            NSAttributedString(string: form.text, attributes: paragraphAttributes(color: theme.glassSecondaryInk, bold: false)),
+            NSAttributedString(string: form.text, attributes: paragraphAttributes(color: theme.glassInk, bold: false)),
             width: innerW
         )
         let clearsKeeps = buildClearsAndKeepsAttributedString()
         let detailsH = measureAttributed(clearsKeeps, width: innerW)
-        let cardH = 20 + 18 + 8 + bodyH + 10 + detailsH + 12 + 26 + 14 + KeelControlSize.largeCapsule.height + 16
+        let cardH = 20 + 16 + 8 + bodyH + 8 + detailsH + 8 + 4 + 24 + 12 + KeelControlSize.largeCapsule.height + 16
         return CGRect(
             x: ((bounds.width - cardW) * 0.5).rounded(),
             y: ((bounds.height - cardH) * 0.5).rounded(),
@@ -142,9 +142,9 @@ public final class ResetKeelDialog: KeelFlippedView, KeelThemeable {
         let card = cardFrame
         let btnH = KeelControlSize.largeCapsule.height
         let btnY = card.maxY - 16 - btnH
-        let fieldY = btnY - 14 - 26
+        let fieldY = btnY - 12 - 24
 
-        confirmationField.frame = CGRect(x: card.minX + 18, y: fieldY, width: card.width - 36, height: 26)
+        confirmationField.frame = CGRect(x: card.minX + 18, y: fieldY, width: card.width - 36, height: 24)
 
         let gap: CGFloat = 8
         let btnW = floor((card.width - 36 - gap) * 0.5)
@@ -188,24 +188,24 @@ public final class ResetKeelDialog: KeelFlippedView, KeelThemeable {
 
         let innerX = card.minX + 18
         let innerW = max(0, card.width - 36)
-        var y = card.minY + 18
+        var y = card.minY + 20
 
         KeelTypography.drawSingleLine(
             form.title,
-            in: CGRect(x: innerX, y: y, width: innerW, height: 18),
-            font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false),
+            in: CGRect(x: innerX, y: y, width: innerW, height: 16),
+            font: KeelTypography.font(.headline, tabularDigits: false),
             color: theme.glassInk,
             alignment: .center
         )
-        y += 26
+        y += 24
 
         let bodyAttr = NSAttributedString(
             string: form.text,
-            attributes: paragraphAttributes(color: theme.glassSecondaryInk, bold: false)
+            attributes: paragraphAttributes(color: theme.glassInk, bold: false)
         )
         let bodyH = measureAttributed(bodyAttr, width: innerW)
         bodyAttr.draw(with: CGRect(x: innerX, y: y, width: innerW, height: bodyH + 4), options: [.usesLineFragmentOrigin, .usesFontLeading])
-        y += bodyH + 10
+        y += bodyH + 8
 
         let detailsAttr = buildClearsAndKeepsAttributedString()
         let detailsH = measureAttributed(detailsAttr, width: innerW)
@@ -219,7 +219,7 @@ public final class ResetKeelDialog: KeelFlippedView, KeelThemeable {
         p.minimumLineHeight = 16
         p.maximumLineHeight = 16
         return [
-            .font: KeelTypography.systemFont(ofSize: 12, weight: bold ? .semibold : .regular, tabularDigits: false),
+            .font: KeelTypography.systemFont(ofSize: 12, weight: bold ? .bold : .regular, tabularDigits: false),
             .foregroundColor: color,
             .paragraphStyle: p
         ]
@@ -229,7 +229,7 @@ public final class ResetKeelDialog: KeelFlippedView, KeelThemeable {
     private func buildClearsAndKeepsAttributedString() -> NSAttributedString {
         let combined = "\(form.clears)\n\(form.keeps)"
         let result = NSMutableAttributedString()
-        let normalAttrs = paragraphAttributes(color: theme.glassSecondaryInk, bold: false)
+        let normalAttrs = paragraphAttributes(color: theme.glassInk, bold: false)
         let boldAttrs = paragraphAttributes(color: theme.glassInk, bold: true)
 
         let parts = combined.components(separatedBy: "**")

@@ -128,11 +128,11 @@ struct UsingOrdersTests {
         }
     }
 
-    @Test("O4: Attach Stop and Target… is for the selected position, not the last symbol of Trade")
+    @Test("O4: Add Stop and Target… is for the selected position, not the last symbol of Trade")
     func attachesToSelectedPosition() async throws {
         try await AppUser.opensKeel { user in
             try await user.hasLookedAtMetaAndSelectsNvidia()
-            try await user.chooses("Trade", "Attach Stop and Target…")
+            try await user.chooses("Trade", "Add Stop and Target…")
             #expect(await user.waits { user.draft != nil })
             #expect(user.draft?.contract.symbol == "NVDA")
         }
@@ -177,12 +177,12 @@ struct UsingOrdersTests {
         }
     }
 
-    @Test("S15, O12: Attach Stop and Target… proposes a stop 3 % away, good till cancelled, for the whole position")
+    @Test("S15, O12: Add Stop and Target… proposes a stop 3 % away, good till cancelled, for the whole position")
     func protectiveStop() async throws {
         try await AppUser.opensKeel { user in
             try await user.click(.row("NVDA", in: PortfolioTableView.self))
             let last = try #require(user.last("NVDA"))
-            try await user.chooses("Trade", "Attach Stop and Target…")
+            try await user.chooses("Trade", "Add Stop and Target…")
             #expect(await user.nowSees("Sell NVDA"))
             let draft = try #require(user.draft)
             let stop = try #require(draft.stopPrice)

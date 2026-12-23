@@ -1207,7 +1207,7 @@ public final class SettingsViewModel {
             title: text("candles.clear"),
             command: .clearCandles,
             offReason: bytes > 0 ? nil : text("candles.none")
-        )), help: text("candles.help"))
+        )))
     }
 
     private func countLog() async {
@@ -1255,11 +1255,11 @@ public final class SettingsViewModel {
                 meter("scanners", used: budget.scannersUsed, limit: budget.scannersLimit),
                 meter("history", used: budget.historyRequestsLast10Min, limit: budget.historyRequestsPer10MinLimit)
             ]),
-            section("onThisMac", [candlesRow, logRow]),
             section("subscriptions", [
                 row("budget.books", .info(held.isEmpty ? text("budget.books.none") : held.joined(separator: ", "))),
                 row("budget.delayed", .info(store.phraseBook.delayed15To20Min))
-            ])
+            ]),
+            section("onThisMac", [candlesRow, logRow])
         ]
     }
 }

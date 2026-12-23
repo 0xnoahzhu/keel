@@ -340,7 +340,7 @@ extension UsingTheKeyboardTests.Opening {
         },
         .init(name: "Add field of a list, key A", surface: EmbeddedTextInputField.self, container: ListPaneView.self, owner: positions) { await $0.press("a") },
         .init(name: "Add field of a list, click", surface: EmbeddedTextInputField.self, container: ListPaneView.self, owner: positions) {
-            try await $0.click("Add Symbol to List…")
+            try await $0.click("Add Symbol…")
         },
         .init(name: "Manage Lists", surface: ManageListsSheet.self, hasField: false, owner: positions) {
             try await $0.chooses("File", "Manage Lists…")

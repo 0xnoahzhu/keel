@@ -126,6 +126,19 @@ public final class MenuController {
         }
     }
 
+    /// What cannot be taken back is written in red (Cancel All Orders). Every entry is one item, in the same order.
+    static func markDestructive(_ entries: [MenuEntry], in menu: NSMenu) {
+        for (entry, item) in zip(entries, menu.items) {
+            guard case .item(let command) = entry else { continue }
+            if command.isDestructive, command.isEnabled {
+                item.attributedTitle = NSAttributedString(string: command.title, attributes: [
+                    .foregroundColor: KeelTheme.default.danger, .font: NSFont.menuFont(ofSize: 0)
+                ])
+            }
+            if let more = command.submenu, let submenu = item.submenu { markDestructive(more, in: submenu) }
+        }
+    }
+
     public func rebuildMainMenu() {
         syncMainMenuIfNeeded(force: false)
     }
@@ -179,6 +192,9 @@ public final class MenuController {
                 item.target = window
                 menu.addItem(item)
             }
+        }
+        for (item, section) in zip(built.items, sections) {
+            if let menu = item.submenu { Self.markDestructive(section.entries, in: menu) }
         }
         openTracker.attachRecursively(to: built)
         mainMenu = built

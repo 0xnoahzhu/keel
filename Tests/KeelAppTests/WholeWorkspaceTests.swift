@@ -397,7 +397,7 @@ struct WholeWorkspaceTests {
         let texts = try workspace.texts()
         let lines = after.quotes.count + after.bars.count
         #expect(texts.contains("Market data lines: \(lines) of 100 (shared with TWS)"))
-        #expect(texts.contains { $0.hasPrefix("Depth lines: 0 of 3") })
+        #expect(texts.contains { $0.hasPrefix("Depth lines 0 of 3") })
         await workspace.close()
     }
 

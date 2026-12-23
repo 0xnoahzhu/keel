@@ -40,6 +40,8 @@
 /* Menu Items — File */
 "menu.item.search" = "Search…";
 "menu.item.addSymbol" = "Add Symbol to List…";
+"menu.item.search" = "Search or Type an Order…";
+"menu.item.addSymbol" = "Add Symbol…";
 "menu.item.newList" = "New List…";
 "menu.item.manageLists" = "Manage Lists…";
 "menu.item.popOut" = "Open Chart in New Window";
@@ -90,7 +92,7 @@
 /* Menu Items — Trade */
 "menu.item.buySymbol" = "Buy %@…";
 "menu.item.sellSymbol" = "Sell %@…";
-"menu.item.attachStopAndTarget" = "Attach Stop and Target…";
+"menu.item.attachStopAndTarget" = "Add Stop and Target…";
 "menu.item.closePosition" = "Close Position…";
 "menu.item.cancelAllOrders" = "Cancel All Orders…";
 "menu.item.optionChain" = "Option Chain";
@@ -98,8 +100,8 @@
 "menu.item.whatIf" = "What-If…";
 "menu.item.addAlert" = "Add Alert…";
 "menu.item.replayDay" = "Replay Day…";
-"menu.item.previousTradingDay" = "Previous Trading Day";
-"menu.item.nextTradingDay" = "Next Trading Day";
+"menu.item.previousTradingDay" = "Previous Day";
+"menu.item.nextTradingDay" = "Next Day";
 "menu.item.backToToday" = "Back to Today";
 "menu.item.reconnect" = "Reconnect to IB Gateway";
 
@@ -1091,7 +1093,7 @@
 "settings.gateway.client.help" = "Keel sees the orders of other programs, but changes and cancels only those placed under its own number.";
 "settings.gateway.account" = "Account";
 "settings.gateway.version" = "Server version";
-"settings.gateway.version.help" = "Unlocks previews for combinations. 24/7 orders need 228 or later.";
+"settings.gateway.version.help" = "24/7 orders need 228 or later.";
 "settings.gateway.readOnly" = "Read-Only API";
 "settings.gateway.readOnly.on" = "On";
 "settings.gateway.readOnly.off" = "Off";
@@ -1116,11 +1118,11 @@
 "settings.connection.up.reason" = "Keel is connected.";
 "settings.budget.lines" = "Market data lines: {n} of {max} (shared with TWS)";
 "settings.budget.lines.help" = "When they run out, Keel stops streaming what you cannot see. Chain rows stream only while visible.";
-"settings.budget.depth" = "Depth lines: {n} of {max}";
+"settings.budget.depth" = "Depth lines {n} of {max}";
 "settings.budget.depth.help" = "Opening one more book closes the one you looked at least recently.";
-"settings.budget.ticks" = "Time & sales: {n} of {max} streams (shared with TWS)";
+"settings.budget.ticks" = "Time & sales · {n} of {max} streams max (shared with TWS)";
 "settings.budget.ticks.help" = "A new stream replaces the oldest one you are not looking at.";
-"settings.budget.scanners" = "Scanners: {n} of {max}";
+"settings.budget.scanners" = "Scanners {n} of {max}";
 "settings.budget.scanners.help" = "Keel pauses the scanners that are not on screen.";
 "settings.budget.history" = "History requests in the last 10 minutes: {n} of {max}";
 "settings.budget.history.help" = "Past the limit IB answers slowly: Keel queues chart loads and says so on the chart.";
@@ -1158,13 +1160,6 @@
 /* Keyboard Shortcuts and About Keel */
 "shortcuts.search" = "Search";
 "shortcuts.none" = "No shortcut matches. Try another word.";
-"shortcuts.group.preview" = "Navigation & Preview";
-"shortcuts.preview.quickLook" = "Quick Look selected row or tile";
-"shortcuts.preview.walkRows" = "Walk rows in list or Quick Look";
-"shortcuts.preview.stepReplay" = "Step replay 5 min or walk gallery tiles";
-"shortcuts.preview.stepReplayHour" = "Step replay 1 hour";
-"shortcuts.preview.open" = "Open selected item or confirm armed review";
-"shortcuts.preview.close" = "Close innermost menu, popover, sheet, or clear selection";
 "about.icon" = "Keel app icon";
 "about.version" = "Version {v}";
 "about.text" = "A trading client for Interactive Brokers: US stocks, ETFs and their options, through {gateway} on this Mac.";
@@ -3776,11 +3771,10 @@
 /* A43 */
 "chart.note.historySilent" = "IBKR’s history is not answering. Candles until %@.";
 "settings.group.candles" = "Candles";
-"settings.candles.size" = "Finished candles on this Mac";
-"settings.candles.used" = "{n} of {max} MB";
+"settings.candles.size" = "Finished candles";
+"settings.candles.used" = "{n} MB of {max} MB";
 "settings.candles.clear" = "Clear";
 "settings.candles.none" = "No candles are kept yet.";
-"settings.candles.help" = "A chart seen before opens at once, and IBKR is asked only for what is missing.";
 /* A48: parts of a share */
 "review.fact.sharesStay" = "%@ shares stay. IBKR sells them only in its own apps.";
 "review.fact.lessThanOneShare" = "You hold %@ %@. IBKR sells less than one share only in its own apps.";
@@ -3897,7 +3891,6 @@
 "problem.export" = "Save and Export…";
 "problem.cancel" = "Cancel";
 "problem.save" = "Save";
-"problem.ok" = "OK";
 "problem.noted" = "Noted.";
 "problem.noted.text" = "It is in the log, with the last minutes before it.";
 "problem.exported" = "Noted and exported.";
@@ -3981,7 +3974,7 @@
 "mac.alert.waits" = "%@: Keel watches it as soon as the position is here.";
 "mac.alert.unknown" = "An alert on %@";
 "mac.alert.account" = "An alert on the account";
-"mac.stays" = "%@: the one here is newer and stays.";
+"mac.stays" = "%@ was changed on both Macs: the one here is newer and stays.";
 "mac.stays.deleted" = "%@: deleted here later, and stays deleted.";
 "mac.stays.many" = "%@ are newer here and stay as they are.";
 "mac.stays.deleted.many" = "%@ were deleted here later and stay deleted.";
@@ -4553,3 +4546,20 @@
 "options.leg.sharesHeld" = "shares (held)";
 /* A68: Charts, notifications and alerts like the prototype */
 "chartsPage.removeFromSet" = "Remove from Set";
+/* A69 */
+"shortcuts.pointer.stepReplay" = "Step the replay 5 minutes";
+"shortcuts.pointer.stepReplayHour" = "Step the replay 1 hour";
+"shortcuts.pointer.escape" = "Cancel, close or unpin";
+"shortcuts.group.lists" = "Lists";
+"shortcuts.lists.move" = "Move the selection";
+"shortcuts.lists.quickLook" = "Open or close Quick Look";
+"shortcuts.group.orderTicket" = "Order Ticket";
+"shortcuts.ticket.review" = "Review; Confirm once armed";
+"shortcuts.group.chain" = "Option Chain";
+"shortcuts.chain.expiration" = "Previous or next expiration";
+"shortcuts.charts.lens" = "Move the pinned Lens";
+"shortcuts.group.notifications" = "Notifications Page";
+"shortcuts.notifications.move" = "Move";
+"shortcuts.notifications.main" = "Main action";
+"shortcuts.notifications.read" = "Read or unread";
+"shortcuts.notifications.delete" = "Delete";

@@ -223,6 +223,7 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
         touchIDButton.isHidden = !viewModel.showsTouchID
         touchIDButton.title = viewModel.touchIDTitle
         touchIDButton.isEnabled = viewModel.isTouchIDEnabled
+        touchIDButton.isAsking = viewModel.isAskingForFinger
         touchIDButton.showsFocusRing = viewModel.isFocused(.touchID)
 
         forgotPinButton.title = viewModel.forgotTitle
@@ -342,7 +343,7 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
             x: 14,
             y: chartTop,
             width: max(120, rect.width - 28),
-            height: max(120, stripTop - chartTop - 10)
+            height: max(120, stripTop - chartTop - 12)
         )
 
         let cellsY = stripTop + 44
@@ -359,7 +360,7 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
         let fSize = forgotPinButton.intrinsicContentSize
         forgotPinButton.frame = CGRect(
             x: ((rect.width - fSize.width) * 0.5).rounded(),
-            y: nextControlY,
+            y: nextControlY + 8,
             width: fSize.width,
             height: fSize.height
         )
@@ -526,11 +527,11 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
     /// Draws the 4-candlestick Keel mark (`lock.html` `.lk-mk` on `26 × 26` grid).
     private func drawKeelCandlestickMark(in box: CGRect) {
         KeelDrawing.fillRoundedRect(box, radius: 6, color: resolvedTheme.sunk)
-        KeelDrawing.strokeRoundedRect(box, radius: 6, lineWidth: 0.75, color: resolvedTheme.line)
+        KeelDrawing.strokeRoundedRect(box.insetBy(dx: 0.25, dy: 0.25), radius: 5.75, lineWidth: 0.5, color: resolvedTheme.line)
 
         let ox = box.minX
         let oy = box.minY
-        let neutralColor = resolvedTheme.glassSecondaryInk
+        let neutralColor = resolvedTheme.muted
         let accentColor = resolvedTheme.accent
 
         let neutralRects: [CGRect] = [
@@ -613,10 +614,19 @@ final class LockPinCellsView: KeelFlippedView {
     private var isInert = true
     private var showsCursor = false
     private var theme = KeelTheme.default
+    private(set) var dots: [LockPinDotView] = []
 
     init() {
         super.init(frame: .zero)
         wantsLayer = true
+        for index in 0..<Self.count {
+            let dot = LockPinDotView()
+            let cell = Self.cellRect(index)
+            dot.frame = CGRect(x: cell.midX - 4, y: cell.midY - 4, width: 8, height: 8)
+            dot.isHidden = true
+            addSubview(dot)
+            dots.append(dot)
+        }
         setAccessibilityElement(true)
         setAccessibilityRole(.textField)
         setAccessibilitySubrole(.secureTextField)
@@ -639,7 +649,18 @@ final class LockPinCellsView: KeelFlippedView {
             setAccessibilityValue(value)
             if window != nil { NSAccessibility.post(element: self, notification: .valueChanged) }
         }
+        for (index, dot) in dots.enumerated() {
+            let isFilled = index < cells.count && cells[index].isFilled && !(cells[index].hasCursor && showsCursor)
+            dot.color = theme.text
+            dot.alphaValue = isInert ? 0.45 : 1
+            if isFilled, dot.isHidden, window != nil, !theme.reduceMotion { dot.grow() }
+            dot.isHidden = !isFilled
+        }
         needsDisplay = true
+    }
+
+    private static func cellRect(_ index: Int) -> CGRect {
+        CGRect(x: inset + CGFloat(index) * (cellSize.width + gap), y: inset, width: cellSize.width, height: cellSize.height)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -650,8 +671,9 @@ final class LockPinCellsView: KeelFlippedView {
     func shake(completion: @escaping @MainActor () -> Void) {
         guard let layer else { return completion() }
         let animation = CAKeyframeAnimation(keyPath: "transform.translation.x")
-        animation.values = [0, -8, 7, -5, 3, 0]
-        animation.duration = 0.36
+        animation.values = [0, -2, 4, -7, 7, -7, 7, -7, 4, -2, 0]
+        animation.duration = 0.38
+        animation.timingFunctions = Array(repeating: CAMediaTimingFunction(controlPoints: 0.36, 0.07, 0.19, 0.97), count: 10)
         animation.isAdditive = true
         CATransaction.begin()
         CATransaction.setCompletionBlock { MainActor.assumeIsolated(completion) }
@@ -662,30 +684,66 @@ final class LockPinCellsView: KeelFlippedView {
     static let shakeKey = "shake"
 
     override func draw(_ dirtyRect: NSRect) {
-        let alpha: CGFloat = isInert ? 0.45 : 1.0
+        // The whole place is paler, whatever its colours are made of.
+        NSGraphicsContext.current?.cgContext.setAlpha(isInert ? 0.45 : 1)
         for idx in 0..<Self.count {
             let cellState = idx < cells.count ? cells[idx] : LockPinCellState(index: idx, isFilled: false, hasCursor: false)
-            let cellRect = CGRect(
-                x: Self.inset + CGFloat(idx) * (Self.cellSize.width + Self.gap),
-                y: Self.inset,
-                width: Self.cellSize.width,
-                height: Self.cellSize.height
-            )
-            KeelDrawing.fillRoundedRect(cellRect, radius: 6, color: theme.controlSubtleFill.faded(by: alpha))
-            KeelDrawing.strokeRoundedRect(cellRect, radius: 6, lineWidth: 1.0, color: theme.line.withAlphaComponent(alpha))
+            let cellRect = Self.cellRect(idx)
+            KeelDrawing.fillRoundedRect(cellRect, radius: 6, color: theme.controlSubtleFill)
+            if let edge = theme.controlEdge {
+                KeelDrawing.strokeRoundedRect(cellRect, radius: 6, lineWidth: 1.0, color: edge)
+            }
 
             if cellState.hasCursor && showsCursor {
                 KeelDrawing.strokeRoundedRect(
-                    cellRect.insetBy(dx: -1.5, dy: -1.5),
-                    radius: 7.5,
-                    lineWidth: 2.5,
+                    cellRect.insetBy(dx: -2.5, dy: -2.5),
+                    radius: 8.5,
+                    lineWidth: 3,
                     color: theme.focusRing
                 )
-            } else if cellState.isFilled {
-                let dotRect = CGRect(x: cellRect.midX - 4, y: cellRect.midY - 4, width: 8, height: 8)
-                KeelDrawing.fillRoundedRect(dotRect, radius: 4, color: theme.text.withAlphaComponent(alpha))
             }
         }
+    }
+}
+
+/// The dot of a typed character. It grows out of its middle, a little past its size and back.
+@MainActor
+final class LockPinDotView: KeelFlippedView {
+    static let growKey = "grow"
+
+    var color = NSColor.clear {
+        didSet { needsDisplay = true }
+    }
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        KeelDrawing.fillRoundedRect(bounds, radius: bounds.height / 2, color: color)
+    }
+
+    func grow() {
+        guard let layer else { return }
+        let anchor = CGPoint(x: bounds.width * (0.5 - layer.anchorPoint.x), y: bounds.height * (0.5 - layer.anchorPoint.y))
+        let small = CATransform3DTranslate(
+            CATransform3DScale(CATransform3DMakeTranslation(anchor.x, anchor.y, 0), 0.4, 0.4, 1), -anchor.x, -anchor.y, 0
+        )
+        let growing = CABasicAnimation(keyPath: "transform")
+        growing.fromValue = NSValue(caTransform3D: small)
+        growing.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        growing.duration = 0.16
+        growing.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 1.5, 0.5, 1)
+        layer.add(growing, forKey: Self.growKey)
     }
 }
 
@@ -822,8 +880,15 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
     /// The ground shows the ring and the state of the button.
     var onLookChanged: (() -> Void)?
 
+    /// macOS waits for the finger: the padlock breathes meanwhile.
+    var isAsking = false {
+        didSet { if isAsking != oldValue { padlock.breathe(isAsking && !theme.reduceMotion) } }
+    }
+
+    let padlock = LockPadlockView()
+
     public var isEnabled: Bool = true {
-        didSet { needsDisplay = true; onLookChanged?() }
+        didSet { needsLayout = true; needsDisplay = true; onLookChanged?() }
     }
 
     public var showsFocusRing: Bool = false {
@@ -831,7 +896,7 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
     }
 
     public var theme: KeelTheme {
-        didSet { needsDisplay = true; onLookChanged?() }
+        didSet { needsLayout = true; needsDisplay = true; onLookChanged?() }
     }
 
     public var onPress: (() -> Void)?
@@ -842,6 +907,7 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
     public init(theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
+        addSubview(padlock)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
     }
@@ -889,10 +955,12 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
         if hasOwnGround { drawGround(rect, isHovered: isHovered) }
-        KeelDrawing.drawSymbol(
-            named: "lock", in: rect.insetBy(dx: 7, dy: 7), pointSize: 14.5,
-            color: isEnabled ? theme.glassInk : theme.muted.withAlphaComponent(0.45)
-        )
+    }
+
+    override public func layout() {
+        super.layout()
+        padlock.frame = bounds.insetBy(dx: 7, dy: 7)
+        padlock.color = isEnabled ? theme.glassInk : theme.muted.withAlphaComponent(0.45)
     }
 
     func drawGround(_ rect: CGRect, isHovered: Bool) {
@@ -900,6 +968,48 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
         if showsFocusRing && isEnabled {
             KeelDrawing.drawFocusRing(rect, radius: rect.height * 0.5, color: theme.focusRing)
         }
+    }
+}
+
+/// The padlock in its button. It breathes while macOS waits for the finger (`.lk-unl.busy .lk-pad`).
+@MainActor
+final class LockPadlockView: KeelFlippedView {
+    static let breathKey = "breath"
+
+    var color = NSColor.clear {
+        didSet { needsDisplay = true }
+    }
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func breathe(_ isBreathing: Bool) {
+        guard isBreathing else {
+            layer?.removeAnimation(forKey: Self.breathKey)
+            return
+        }
+        let breath = CABasicAnimation(keyPath: "opacity")
+        breath.fromValue = 0.35
+        breath.toValue = 1
+        breath.duration = 0.7
+        breath.autoreverses = true
+        breath.repeatCount = .infinity
+        breath.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer?.add(breath, forKey: Self.breathKey)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        KeelDrawing.drawSymbol(named: "lock", in: bounds, pointSize: 14.5, color: color)
     }
 }
 
@@ -982,7 +1092,7 @@ public final class LockForgotPinButton: KeelFlippedView, KeelThemeable {
     override public var intrinsicContentSize: NSSize {
         let font = KeelTypography.font(.callout, tabularDigits: false)
         let w = KeelTypography.measureSingleLine(title, font: font).width
-        return NSSize(width: ceil(w + 16), height: 22)
+        return NSSize(width: ceil(w + 16), height: 24)
     }
 
     override public func mouseDown(with event: NSEvent) {
@@ -1169,7 +1279,7 @@ private final class LockPickerMenuRowsView: KeelFlippedView, KeelThemeable {
             let sepY = CGFloat(firstUser) * KeelMetrics.menuItemHeight + floor(KeelMetrics.menuSeparatorHeight * 0.5) + 0.5
             let sep = NSBezierPath()
             sep.lineWidth = 1.0
-            sep.move(to: CGPoint(x: 28, y: sepY))
+            sep.move(to: CGPoint(x: 16, y: sepY))
             sep.line(to: CGPoint(x: w - 16, y: sepY))
             theme.separator.setStroke()
             sep.stroke()
@@ -1190,13 +1300,13 @@ private final class LockPickerMenuRowsView: KeelFlippedView, KeelThemeable {
                 nameColor = theme.onTint
                 checkColor = theme.onTint
             } else {
-                symColor = theme.glassInk
+                symColor = theme.text.withAlphaComponent(0.92)
                 nameColor = theme.glassSecondaryInk
                 checkColor = theme.glassInk
             }
 
             if item.isChecked {
-                let checkRect = CGRect(x: rRect.minX + 8, y: rRect.midY - 5, width: 10, height: 10)
+                let checkRect = CGRect(x: rRect.minX + 6, y: rRect.midY - 7, width: 14, height: 14)
                 KeelDrawing.drawCheckmark(in: checkRect, lineWidth: 1.6, color: checkColor)
             }
 

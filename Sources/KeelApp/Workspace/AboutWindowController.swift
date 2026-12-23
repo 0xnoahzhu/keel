@@ -120,7 +120,7 @@ private final class AboutWindowCardView: KeelFlippedView, KeelThemeable, Auxilia
     /// The name and the version are the name of the card; the rest is drawn, and read here.
     override func accessibilityChildren() -> [Any]? {
         let text = [viewModel.text, viewModel.accountText ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
-        return [KeelChoiceElement.text(text, rect: CGRect(x: 24, y: 175, width: max(0, bounds.width - 48), height: 88), in: self)]
+        return [KeelChoiceElement.text(text, rect: CGRect(x: 24, y: 177, width: max(0, bounds.width - 48), height: 86), in: self)]
     }
 
     private var closeControlsRect: CGRect {
@@ -145,22 +145,22 @@ private final class AboutWindowCardView: KeelFlippedView, KeelThemeable, Auxilia
             KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 1.0, color: theme.line)
         }
 
-        // 1. Active traffic lights (`18, 18`)
+        // 1. Active traffic lights (`19, 19`)
         let trafficColors = isInOwnWindow ? [] : [
             KeelTheme.srgb(0xF2, 0x5C, 0x54),
             KeelTheme.srgb(0xFC, 0xBE, 0x1D),
             KeelTheme.srgb(0x28, 0xC1, 0x3C)
         ]
-        for (idx, dx) in ([18, 41, 64] as [CGFloat]).enumerated() where idx < trafficColors.count {
+        for (idx, dx) in ([19, 42, 65] as [CGFloat]).enumerated() where idx < trafficColors.count {
             KeelDrawing.fillRoundedRect(
-                CGRect(x: dx, y: 18, width: 14, height: 14),
+                CGRect(x: dx, y: 19, width: 14, height: 14),
                 radius: 7,
                 color: trafficColors[idx]
             )
         }
 
         // 2. Centered `64 × 64` Keel app icon (`settings.css` `.sg-icon`)
-        let iconRect = CGRect(x: (rect.width - 64) * 0.5, y: 54, width: 64, height: 64)
+        let iconRect = CGRect(x: (rect.width - 64) * 0.5, y: 53, width: 64, height: 64)
         drawAppIcon(in: iconRect)
 
         // 3. `Keel` title, version, description, and account badge (`DU0000000 · PAPER`)
@@ -169,7 +169,7 @@ private final class AboutWindowCardView: KeelFlippedView, KeelThemeable, Auxilia
 
         KeelTypography.drawSingleLine(
             viewModel.name,
-            in: CGRect(x: innerX, y: 126, width: innerW, height: 22),
+            in: CGRect(x: innerX, y: 127, width: innerW, height: 22),
             font: KeelTypography.font(.title2, emphasized: true, tabularDigits: false),
             color: theme.text,
             alignment: .center
@@ -177,24 +177,27 @@ private final class AboutWindowCardView: KeelFlippedView, KeelThemeable, Auxilia
 
         KeelTypography.drawSingleLine(
             viewModel.versionText,
-            in: CGRect(x: innerX, y: 152, width: innerW, height: 16),
-            font: KeelTypography.font(.callout, tabularDigits: true),
+            in: CGRect(x: innerX, y: 155, width: innerW, height: 16),
+            font: KeelTypography.font(.body, tabularDigits: true),
             color: theme.muted,
             alignment: .center
         )
 
-        let descH = KeelTypography.drawWrapped(
-            viewModel.text,
-            in: CGRect(x: innerX, y: 175, width: innerW, height: 64),
-            style: .callout,
-            color: theme.text,
-            alignment: .center
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        (style.minimumLineHeight, style.maximumLineHeight) = (KeelTypography.lineHeight(16), KeelTypography.lineHeight(16))
+        let words: [NSAttributedString.Key: Any] = [
+            .font: KeelTypography.font(.callout, tabularDigits: false), .foregroundColor: theme.text, .paragraphStyle: style, .baselineOffset: 1
+        ]
+        let descH = PanelLook.height(of: viewModel.text, attributes: words, width: innerW)
+        (viewModel.text as NSString).draw(
+            with: CGRect(x: innerX, y: 177, width: innerW, height: descH), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: words
         )
 
         if let accountText = viewModel.accountText, !accountText.isEmpty {
             KeelTypography.drawSingleLine(
                 accountText,
-                in: CGRect(x: innerX, y: 175 + descH + 8, width: innerW, height: 16),
+                in: CGRect(x: innerX, y: 177 + descH + 6, width: innerW, height: 16),
                 font: KeelTypography.font(.callout, tabularDigits: true),
                 color: theme.muted,
                 alignment: .center

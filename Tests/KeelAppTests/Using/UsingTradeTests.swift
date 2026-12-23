@@ -758,7 +758,7 @@ struct UsingTradeTests {
     func replayBadge(width: Double) async throws {
         try await AppUser.opensKeel(width: width) { user in
             try await user.chooses("View", "Trade")
-            try await user.chooses("Trade", "Previous Trading Day")
+            try await user.chooses("Trade", "Previous Day")
             #expect(await user.waits { user.store.replayEngine.isReplaying })
             await user.settle()
             let toolbar = try await user.finds(.kind(ChartToolbarView.self)).view

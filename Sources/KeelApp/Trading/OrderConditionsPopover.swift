@@ -93,6 +93,7 @@ public final class OrderConditionsPopover: KeelFlippedView, KeelThemeable {
             bodySize: preferredBodySize,
             preferredSide: .left,
             alignment: .start,
+            gap: 8,
             bounds: windowBounds.insetBy(dx: 8, dy: 8)
         )
     }
@@ -419,6 +420,7 @@ public final class OrderGoodTillDatePopover: KeelFlippedView, KeelThemeable {
             bodySize: bodySize,
             preferredSide: .left,
             alignment: .start,
+            gap: 8,
             bounds: windowBounds.insetBy(dx: 8, dy: 8)
         )
     }

@@ -457,6 +457,8 @@ public final class KeelStore {
     var firstConnectionDesk = FirstConnectionDesk()
     public private(set) var activeOutageNotificationId: String?
     public private(set) var lastOutageRecovery: BrokerOutageRecoverySummary?
+    /// What the line above the pages says after a problem was noted (`KeelStore+Problem.swift`).
+    var problemNote: ProblemNote? { didSet { if problemNote != oldValue { bumpVersion() } } }
     public private(set) var gatewayInfo: GatewayInfoSnapshot?
     public private(set) var dataBudget: BrokerDataBudget = BrokerDataBudget()
 
@@ -1175,7 +1177,7 @@ public final class KeelStore {
 
     /// Persistent connection banner (`nil` when connected & writable with no unacknowledged outage recovery).
     public var connectionBanner: ConnectionBannerState? {
-        anotherMac.banner ?? accountBanner ?? firstConnectionBanner ?? endedConnectionBanner ?? phraseBook.connectionBanner(
+        problemBanner ?? anotherMac.banner ?? accountBanner ?? firstConnectionBanner ?? endedConnectionBanner ?? phraseBook.connectionBanner(
             connectionState: connectionState,
             lastRecovery: lastOutageRecovery,
             fallbackLostTime: lastDisconnectedAt ?? clock.now,
@@ -2152,6 +2154,7 @@ public final class KeelStore {
 
     public func dismissConnectionBanner() {
         let act = LoggedAct(log, "dismiss-connection-banner"); defer { act.end() }
+        guard problemBanner == nil else { return problemNote = nil }
         guard anotherMac.banner == nil else { return anotherMac.dismissDone() }
         accountDesk.note = nil
         accountDesk.tellsOfSimulatedAlerts = false

@@ -107,9 +107,13 @@ enum OptionsLook {
         case .note: KeelTypography.drawWrapped(text, in: rect, style: .callout, color: color)
         case .value: KeelTypography.drawWrapped(text, in: rect, style: .body, color: color, emphasized: true)
         case .name, .sentence:
-            (text as NSString).draw(
-                with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes(kind, color: color)
-            )
+            let attributes = attributes(kind, color: color)
+            (text as NSString).draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes)
+            DrawnTextRecorder.note(DrawnText(
+                text: text, availableSize: rect.size,
+                neededSize: CGSize(width: rect.width, height: PanelLook.height(of: text, attributes: attributes, width: rect.width)),
+                isWrapped: true
+            ))
         }
     }
 }

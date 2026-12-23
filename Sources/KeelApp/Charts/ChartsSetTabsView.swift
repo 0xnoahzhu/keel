@@ -174,9 +174,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
         field.onLeave = { [weak self] _ in self?.onCommitRename?() }
         field.takesKeyboardInPlace()
         // `drawTab` draws the capsule around it.
-        field.wantsLayer = true
-        field.layer?.cornerRadius = Self.renameSize.height * 0.5
-        field.layer?.masksToBounds = true
+        field.isBare = true
         renameField = field
         addSubview(field)
     }
@@ -330,7 +328,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
 
         if let overflowLabel, let overflowFrame {
             if hoveredId == "" {
-                KeelDrawing.fillRoundedRect(overflowFrame, radius: overflowFrame.height * 0.5, color: theme.hoverOverlay)
+                KeelDrawing.fillRoundedRect(overflowFrame, radius: overflowFrame.height * 0.5, color: theme.glassHover)
             }
             let isMirrored = theme.layoutDirection == .rightToLeft
             let textWidth = Self.textWidth(overflowLabel)
@@ -373,7 +371,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
         } else if tab.isSelected {
             KeelDrawing.fillRoundedRect(box, radius: box.height * 0.5, color: theme.glassSelectedPill)
         } else if hoveredId == tab.id {
-            KeelDrawing.fillRoundedRect(box, radius: box.height * 0.5, color: theme.hoverOverlay)
+            KeelDrawing.fillRoundedRect(box, radius: box.height * 0.5, color: theme.glassHover)
         }
         if tab.isRenaming {
             let field = renameFrame(ofTab: index).insetBy(dx: -2, dy: -2)

@@ -211,7 +211,7 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
         totalHeight: CGFloat
     ) {
         let padX: CGFloat = 10
-        let topY: CGFloat = 46
+        let topY: CGFloat = 50
         let lineH: CGFloat = 24
         let availW = max(120, totalWidth - padX * 2)
 
@@ -287,7 +287,7 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
 
     // MARK: - The Line Below the Title
 
-    private var hintRect: CGRect { CGRect(x: 12, y: 26, width: max(0, bounds.width - 24), height: 14) }
+    private var hintRect: CGRect { CGRect(x: 10, y: 26, width: max(0, bounds.width - 20), height: 14) }
 
     /// How the symbols are moved, or why the typed one cannot be added.
     private var hintLine: String {
@@ -299,7 +299,7 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
     }
 
     override public func accessibilityChildren() -> [Any]? {
-        let count = CGRect(x: 12, y: 9, width: max(0, bounds.width - 24), height: 16)
+        let count = CGRect(x: 10, y: 8, width: max(0, bounds.width - 20), height: 16)
         return [
             KeelChoiceElement.text(sectionTitle, value: currentEditor.countText, rect: count, in: self),
             KeelChoiceElement.text(hintLine, rect: hintRect, in: self)
@@ -456,13 +456,7 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
 
-        let r = KeelMetrics.cardCornerRadius
-        KeelDrawing.fillRoundedRect(rect, radius: r, color: theme.panel)
-        if isHighlightedSection {
-            KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 2.0, color: theme.tint)
-        } else {
-            KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 0.75, color: theme.line)
-        }
+        PanelLook.drawBox(rect, isHighlighted: isHighlightedSection, theme: theme)
 
         let isRTL = (theme.layoutDirection == .rightToLeft)
         let titleFont = KeelTypography.font(.body)
@@ -471,14 +465,14 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
         let countW = KeelTypography.measureSingleLine(currentEditor.countText, font: countFont).width
 
         if isRTL {
-            let titleRect = CGRect(x: rect.maxX - 12 - titleW, y: 9, width: titleW, height: 16)
+            let titleRect = CGRect(x: rect.maxX - 10 - titleW, y: 8, width: titleW, height: 16)
             KeelTypography.drawSingleLine(sectionTitle, in: titleRect, font: titleFont, color: theme.text, alignment: .right)
-            let countRect = CGRect(x: titleRect.minX - 6 - countW, y: 9, width: countW, height: 16)
+            let countRect = CGRect(x: titleRect.minX - 6 - countW, y: 8, width: countW, height: 16)
             KeelTypography.drawSingleLine(currentEditor.countText, in: countRect, font: countFont, color: theme.muted, alignment: .right)
         } else {
-            let titleRect = CGRect(x: 12, y: 9, width: titleW, height: 16)
+            let titleRect = CGRect(x: 10, y: 8, width: titleW, height: 16)
             KeelTypography.drawSingleLine(sectionTitle, in: titleRect, font: titleFont, color: theme.text, alignment: .left)
-            let countRect = CGRect(x: titleRect.maxX + 6, y: 9, width: countW, height: 16)
+            let countRect = CGRect(x: titleRect.maxX + 4, y: 8, width: countW, height: 16)
             KeelTypography.drawSingleLine(currentEditor.countText, in: countRect, font: countFont, color: theme.muted, alignment: .left)
         }
 

@@ -265,7 +265,7 @@ struct ListsStayTrueTests {
     func shortcuts() async throws {
         try await Support.withStore { store in
             let rows = CommandRouter.shortcutCheatSheet(from: store.menus()).flatMap(\.rows)
-            for keys in ["Double-click", "Right-click", "Drag", "\u{2325}\u{2191} / \u{2325}\u{2193}"] {
+            for keys in ["Double-click", "Right-click", "Drag", "\u{2325}\u{2191} \u{2325}\u{2193}"] {
                 #expect(rows.contains { $0.keys == keys }, "\(keys)")
             }
             #expect(rows.contains { $0.keys == "Space" && $0.actionDescription == "Play or pause the replay" })

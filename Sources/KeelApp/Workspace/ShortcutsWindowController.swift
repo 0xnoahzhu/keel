@@ -2,7 +2,7 @@ import AppKit
 import KeelCore
 import KeelUI
 
-/// `Help › Keyboard Shortcuts` (`?`) searchable 4-column auxiliary window (`800 × 600`;
+/// `Help › Keyboard Shortcuts` (`?`) searchable 3-column auxiliary window (`800 × 600`;
 /// `PLAN.md` A09, `GLASS-KIT.md` §6, `settings.html` / `settings.css` `.sg-keys`, `ShortcutsViewModel`).
 @MainActor
 public final class ShortcutsWindowController: NSWindowController {
@@ -143,12 +143,14 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable, Aux
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .overlay
         scrollView.borderType = .noBorder
         scrollView.documentView = columnsDocumentView
 
         addSubview(searchField)
         addSubview(scrollView)
-        takesKeyboard()
+        // Typing searches at once.
+        takesKeyboard(first: { [weak self] in self?.searchField })
     }
 
     @available(*, unavailable)
@@ -184,8 +186,7 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable, Aux
             : CGRect(x: max(220, rect.width - 14 - searchW), y: 12, width: searchW, height: 28)
 
         let bodyY: CGFloat = 52
-        let bodyH = max(0, rect.height - bodyY - 2)
-        scrollView.frame = CGRect(x: 1, y: bodyY, width: max(0, rect.width - 2), height: bodyH)
+        scrollView.frame = CGRect(x: 0, y: bodyY, width: rect.width, height: max(0, rect.height - bodyY))
 
         scrollView.fitDocument { columnsDocumentView.preferredHeight(forWidth: $0) }
     }
@@ -238,8 +239,8 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable, Aux
 
         let isRTL = (theme.layoutDirection == .rightToLeft)
         let titleRect = isRTL
-            ? CGRect(x: searchField.frame.maxX + 14, y: 15, width: max(0, rect.width - 96 - (searchField.frame.maxX + 14)), height: 22)
-            : CGRect(x: 92, y: 15, width: max(0, searchField.frame.minX - 14 - 92), height: 22)
+            ? CGRect(x: searchField.frame.maxX + 14, y: 16, width: max(0, rect.width - 92 - (searchField.frame.maxX + 14)), height: 20)
+            : CGRect(x: 92, y: 16, width: max(0, searchField.frame.minX - 14 - 92), height: 20)
         KeelTypography.drawSingleLine(
             viewModel.title,
             in: titleRect,
@@ -274,19 +275,20 @@ private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable
         fatalError("Programmatic AppKit only")
     }
 
-    private let horizontalPadding: CGFloat = 19
-    private let columnGap: CGFloat = 18
+    private let horizontalPadding: CGFloat = 20
+    private let columnGap: CGFloat = 24
+    private let groupTitleHeight: CGFloat = 24
 
     private func columnWidth(forTotalWidth totalWidth: CGFloat, colCount: Int) -> CGFloat {
         let count = max(1, colCount)
         let usable = max(120, totalWidth - horizontalPadding * 2 - columnGap * CGFloat(count - 1))
-        return floor(usable / CGFloat(count))
+        return usable / CGFloat(count)
     }
 
     private func keycapWidth(for keys: String) -> CGFloat {
-        let font = KeelTypography.systemFont(ofSize: 11, weight: .medium, tabularDigits: true)
+        let font = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
         let w = KeelTypography.measureSingleLine(keys, font: font).width
-        return max(22, ceil(w + 10))
+        return max(18, ceil(w + 8))
     }
 
     private func rowHeight(row: ShortcutCheatSheetRow, colWidth: CGFloat) -> CGFloat {
@@ -298,7 +300,7 @@ private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: attrs
         ).height)
-        return max(22, textH + 6)
+        return max(22, textH)
     }
 
     func preferredHeight(forWidth totalWidth: CGFloat) -> CGFloat {
@@ -310,7 +312,7 @@ private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable
         for col in nonEmptyCols {
             var y: CGFloat = 4
             for group in col {
-                y += 24
+                y += groupTitleHeight
                 for row in group.rows {
                     y += rowHeight(row: row, colWidth: colW)
                 }
@@ -332,8 +334,8 @@ private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable
             let x = horizontalPadding + CGFloat(index) * (colW + columnGap)
             var y: CGFloat = 4
             for group in groups {
-                spoken.append(.text(group.title, rect: CGRect(x: x, y: y + 4, width: colW, height: 15), in: self))
-                y += 23
+                spoken.append(.text(group.title, rect: CGRect(x: x, y: y + 6, width: colW, height: 14), in: self))
+                y += groupTitleHeight
                 for row in group.rows {
                     let height = rowHeight(row: row, colWidth: colW)
                     spoken.append(.text(row.actionDescription, value: row.keys, rect: CGRect(x: x, y: y, width: colW, height: height), in: self))
@@ -365,7 +367,7 @@ private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable
         let colW = columnWidth(forTotalWidth: rect.width, colCount: colCount)
         let isRTL = (theme.layoutDirection == .rightToLeft)
         let headerFont = KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false)
-        let capFont = KeelTypography.systemFont(ofSize: 11, weight: .medium, tabularDigits: true)
+        let capFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
 
         for (colIdx, groups) in columns.enumerated() where colIdx < colCount {
             let colX: CGFloat = isRTL
@@ -376,12 +378,12 @@ private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable
             for group in groups {
                 KeelTypography.drawSingleLine(
                     group.title,
-                    in: CGRect(x: colX, y: y + 4, width: colW, height: 15),
+                    in: CGRect(x: colX, y: y + 6, width: colW, height: 14),
                     font: headerFont,
-                    color: theme.glassSecondaryInk,
+                    color: theme.muted,
                     alignment: isRTL ? .right : .left
                 )
-                y += 23
+                y += groupTitleHeight
 
                 for row in group.rows {
                     let rH = rowHeight(row: row, colWidth: colW)
@@ -392,15 +394,17 @@ private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable
 
                     if isRTL {
                         capRect = CGRect(x: colX, y: y + (rH - capH) * 0.5, width: capW, height: capH)
-                        descRect = CGRect(x: capRect.maxX + 8, y: y + 3, width: max(0, colW - capW - 8), height: rH - 4)
+                        descRect = CGRect(x: capRect.maxX + 8, y: y, width: max(0, colW - capW - 8), height: rH)
                     } else {
                         capRect = CGRect(x: colX + colW - capW, y: y + (rH - capH) * 0.5, width: capW, height: capH)
-                        descRect = CGRect(x: colX, y: y + 3, width: max(0, colW - capW - 8), height: rH - 4)
+                        descRect = CGRect(x: colX, y: y, width: max(0, colW - capW - 8), height: rH)
                     }
 
-                    KeelDrawing.fillRoundedRect(capRect, radius: 4, color: theme.sunk)
-                    KeelDrawing.strokeRoundedRect(capRect, radius: 4, lineWidth: 0.75, color: theme.line)
-                    KeelTypography.drawSingleLine(row.keys, in: capRect, font: capFont, color: theme.muted, alignment: .center)
+                    KeelDrawing.fillRoundedRect(capRect, radius: 5, color: theme.controlSubtleFill)
+                    KeelDrawing.strokeRoundedRect(
+                        capRect.insetBy(dx: -0.25, dy: -0.25), radius: 5.25, lineWidth: 0.5, color: theme.text.withAlphaComponent(0.24)
+                    )
+                    KeelTypography.drawSingleLine(row.keys, in: capRect, font: capFont, color: theme.glassSecondaryInk, alignment: .center)
 
                     if rH <= 24 {
                         KeelTypography.drawSingleLine(

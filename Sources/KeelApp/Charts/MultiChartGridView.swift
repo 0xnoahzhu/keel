@@ -417,6 +417,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             symbolName: "xmark",
             accessibilityTitle: content.tile.removeTooltip,
             sizeStyle: .compact20,
+            isQuiet: true,
             theme: theme
         )
         self.intervalButton = KeelButton(title: content.tile.interval.localizedLabel(using: localizer), size: .mini, theme: theme)

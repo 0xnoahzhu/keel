@@ -11,7 +11,7 @@ protocol AuxiliaryCard: NSView {
 
 /// A real window around one of the three cards.
 @MainActor
-final class AuxiliaryWindow: KeelWindow {
+class AuxiliaryWindow: KeelWindow {
     var onUserActivity: (() -> Void)?
     /// Closes what lies open inside the window; false when nothing did, and then the window itself closes.
     var closeInnermost: (() -> Bool)?

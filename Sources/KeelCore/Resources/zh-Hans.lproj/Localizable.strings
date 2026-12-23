@@ -40,6 +40,8 @@
 /* Menu Items — File */
 "menu.item.search" = "搜索…";
 "menu.item.addSymbol" = "添加代码到列表…";
+"menu.item.search" = "搜索或输入订单…";
+"menu.item.addSymbol" = "添加代码…";
 "menu.item.newList" = "新建列表…";
 "menu.item.manageLists" = "管理列表…";
 "menu.item.popOut" = "在新窗口中打开图表";
@@ -90,7 +92,7 @@
 /* Menu Items — Trade */
 "menu.item.buySymbol" = "买入 %@…";
 "menu.item.sellSymbol" = "卖出 %@…";
-"menu.item.attachStopAndTarget" = "附加止损与止盈…";
+"menu.item.attachStopAndTarget" = "添加止损与止盈…";
 "menu.item.closePosition" = "平仓…";
 "menu.item.cancelAllOrders" = "全部撤单…";
 "menu.item.optionChain" = "期权链";
@@ -98,8 +100,8 @@
 "menu.item.whatIf" = "压力测试…";
 "menu.item.addAlert" = "添加提醒…";
 "menu.item.replayDay" = "回放交易日…";
-"menu.item.previousTradingDay" = "上一交易日";
-"menu.item.nextTradingDay" = "下一交易日";
+"menu.item.previousTradingDay" = "前一天";
+"menu.item.nextTradingDay" = "后一天";
 "menu.item.backToToday" = "回到今天";
 "menu.item.reconnect" = "重新连接 IB Gateway";
 
@@ -1091,7 +1093,7 @@
 "settings.gateway.client.help" = "Keel 能看到其他程序的订单，但只会修改和撤销以自己编号提交的订单。";
 "settings.gateway.account" = "账户";
 "settings.gateway.version" = "服务器版本";
-"settings.gateway.version.help" = "支持组合单的预览。24/7 订单需要 228 或更高版本。";
+"settings.gateway.version.help" = "24/7 订单需要 228 或更高版本。";
 "settings.gateway.readOnly" = "只读 API";
 "settings.gateway.readOnly.on" = "开";
 "settings.gateway.readOnly.off" = "关";
@@ -1116,11 +1118,11 @@
 "settings.connection.up.reason" = "Keel 已连接。";
 "settings.budget.lines" = "行情线路：{n} / {max}（与 TWS 共用）";
 "settings.budget.lines.help" = "用尽时，Keel 停止推送你看不到的内容。期权链各行仅在可见时推送。";
-"settings.budget.depth" = "深度订阅：{n} / {max}";
+"settings.budget.depth" = "深度订阅 {n} / {max}";
 "settings.budget.depth.help" = "再打开一个盘口会关闭最久未查看的那个。";
-"settings.budget.ticks" = "逐笔成交：{n} / {max} 路（与 TWS 共用）";
+"settings.budget.ticks" = "逐笔成交 · 最多 {max} 路，已用 {n} 路（与 TWS 共用）";
 "settings.budget.ticks.help" = "新的一路会替换你未在查看的最旧一路。";
-"settings.budget.scanners" = "扫描器：{n} / {max}";
+"settings.budget.scanners" = "扫描器 {n} / {max}";
 "settings.budget.scanners.help" = "Keel 会暂停不在屏幕上的扫描器。";
 "settings.budget.history" = "最近 10 分钟的历史请求：{n} / {max}";
 "settings.budget.history.help" = "超过上限后 IB 响应变慢：Keel 会让图表排队加载，并在图上说明。";
@@ -1158,13 +1160,6 @@
 /* Keyboard Shortcuts and About Keel */
 "shortcuts.search" = "搜索";
 "shortcuts.none" = "没有匹配的快捷键。请换个词。";
-"shortcuts.group.preview" = "浏览与预览";
-"shortcuts.preview.quickLook" = "快速预览所选行或图块";
-"shortcuts.preview.walkRows" = "在列表或快速预览中逐行移动";
-"shortcuts.preview.stepReplay" = "回放步进 5 分钟或逐个图块移动";
-"shortcuts.preview.stepReplayHour" = "回放步进 1 小时";
-"shortcuts.preview.open" = "打开所选项目或确认已就绪的复核";
-"shortcuts.preview.close" = "关闭最内层的菜单、浮窗或面板，或清除选择";
 "about.icon" = "Keel 应用图标";
 "about.version" = "版本 {v}";
 "about.text" = "Interactive Brokers 的交易客户端：美国股票、ETF 及其期权，通过这台 Mac 上的 {gateway}。";
@@ -3776,11 +3771,10 @@
 /* A43 */
 "chart.note.historySilent" = "IBKR 的历史数据暂无应答，K 线到%@为止。";
 "settings.group.candles" = "K 线";
-"settings.candles.size" = "本机保存的已完成 K 线";
-"settings.candles.used" = "{n} / {max} MB";
+"settings.candles.size" = "已完成的 K 线";
+"settings.candles.used" = "{n} MB / {max} MB";
 "settings.candles.clear" = "清除";
 "settings.candles.none" = "还没有保存 K 线。";
-"settings.candles.help" = "看过的图表会立即显示，只向 IBKR 补取缺少的部分。";
 /* A48: parts of a share */
 "review.fact.sharesStay" = "%@ 股会留在账户里，IBKR 只在自己的应用里卖出不足一股的部分。";
 "review.fact.lessThanOneShare" = "你持有 %@ 股 %@。不足一股的部分，IBKR 只在自己的应用里卖出。";
@@ -3897,7 +3891,6 @@
 "problem.export" = "保存并导出…";
 "problem.cancel" = "取消";
 "problem.save" = "保存";
-"problem.ok" = "好";
 "problem.noted" = "已记录。";
 "problem.noted.text" = "问题和之前几分钟的记录都已写入日志。";
 "problem.exported" = "已记录并导出。";
@@ -3981,7 +3974,7 @@
 "mac.alert.waits" = "%@：有了这笔持仓后，Keel 才开始监视。";
 "mac.alert.unknown" = "%@ 的一个提醒";
 "mac.alert.account" = "账户的一个提醒";
-"mac.stays" = "%@：这里的版本较新，保持不变。";
+"mac.stays" = "%@在两台 Mac 上都改过：这里的版本较新，保持不变。";
 "mac.stays.deleted" = "%@：后来在这里删除了，不会恢复。";
 "mac.stays.many" = "%@在这里的版本较新，保持不变。";
 "mac.stays.deleted.many" = "%@后来在这里删除了，不会恢复。";
@@ -4553,3 +4546,20 @@
 "options.leg.sharesHeld" = "股票（已持有）";
 /* A68: Charts, notifications and alerts like the prototype */
 "chartsPage.removeFromSet" = "从分组中移除";
+/* A69 */
+"shortcuts.pointer.stepReplay" = "回放步进 5 分钟";
+"shortcuts.pointer.stepReplayHour" = "回放步进 1 小时";
+"shortcuts.pointer.escape" = "取消、关闭或取消固定";
+"shortcuts.group.lists" = "列表";
+"shortcuts.lists.move" = "移动所选项";
+"shortcuts.lists.quickLook" = "打开或关闭快速预览";
+"shortcuts.group.orderTicket" = "下单";
+"shortcuts.ticket.review" = "复核；就绪后确认";
+"shortcuts.group.chain" = "期权链";
+"shortcuts.chain.expiration" = "上一个或下一个到期日";
+"shortcuts.charts.lens" = "移动固定的放大镜";
+"shortcuts.group.notifications" = "通知页面";
+"shortcuts.notifications.move" = "移动";
+"shortcuts.notifications.main" = "主要操作";
+"shortcuts.notifications.read" = "标为已读或未读";
+"shortcuts.notifications.delete" = "删除";

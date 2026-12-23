@@ -103,7 +103,7 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
             nowLine.setLineDash(dash, count: dash.count, phase: 0)
             nowLine.move(to: CGPoint(x: nowX, y: 0))
             nowLine.line(to: CGPoint(x: nowX, y: plot.maxY + 3))
-            theme.muted.withAlphaComponent(0.60).setStroke()
+            theme.muted.setStroke()
             nowLine.stroke()
         }
 
@@ -113,11 +113,11 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
             if lastY >= 0, lastY <= plot.maxY {
                 let priceLine = NSBezierPath()
                 priceLine.lineWidth = 1.0
-                let dots: [CGFloat] = [1.5, 2.5]
+                let dots: [CGFloat] = [1, 3]
                 priceLine.setLineDash(dots, count: dots.count, phase: 0)
                 priceLine.move(to: CGPoint(x: 0, y: lastY))
                 priceLine.line(to: CGPoint(x: plot.maxX, y: lastY))
-                theme.muted.withAlphaComponent(0.62).setStroke()
+                theme.muted.setStroke()
                 priceLine.stroke()
             }
         }
@@ -130,7 +130,8 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
             let cx = floor(CGFloat(candle.x)) + 0.5
             let wickTop = CGFloat(candle.wickTop)
             let bodyTop = CGFloat(candle.bodyTop)
-            let bodyBottom = max(bodyTop + 1.0, CGFloat(candle.bodyBottom))
+            // A bar that closed where it opened still shows a body.
+            let bodyBottom = max(bodyTop + 3, CGFloat(candle.bodyBottom))
             let wickBottom = CGFloat(candle.wickBottom)
             let color = candle.isRising ? theme.riseFill : theme.fallFill
 
@@ -187,11 +188,11 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
         if let lastMark = chart.lastPrice, !lastMark.text.isEmpty {
             let tagFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: true)
             let textW = KeelTypography.measureSingleLine(lastMark.text, font: tagFont).width
-            let tagW = max(48, ceil(textW + 12))
+            let tagW = ceil(textW + 12)
             let tagRect = CGRect(
-                x: plot.maxX + 2,
+                x: plot.maxX + 1,
                 y: (CGFloat(lastMark.position) - 10).rounded(),
-                width: min(Self.priceGutterWidth - 2, tagW),
+                width: min(Self.priceGutterWidth - 1, tagW),
                 height: 20
             )
             KeelDrawing.fillRoundedRect(tagRect, radius: 5, color: theme.text)
@@ -208,7 +209,7 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
         for mark in chart.hours where !mark.text.isEmpty {
             let labelRect = CGRect(
                 x: CGFloat(mark.position) - 32,
-                y: plot.maxY + 9,
+                y: plot.maxY + 11,
                 width: 64,
                 height: 14
             )
@@ -221,7 +222,7 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
     private func drawNowClockPill(atX centerX: CGFloat, topY: CGFloat, date: Date, plotMaxX: CGFloat) {
         let clock = LockClockDisplay.format(date: date)
         let mainTime = "\(clock.twoDigitHour):\(clock.twoDigitMinute)"
-        let mainFont = KeelTypography.systemFont(ofSize: 16.5, weight: .semibold, tabularDigits: true)
+        let mainFont = KeelTypography.systemFont(ofSize: 17, weight: .semibold, tabularDigits: true)
         let periodFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
 
         let mainSize = KeelTypography.measureSingleLine(mainTime, font: mainFont)
@@ -250,7 +251,7 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
                 periodText,
                 in: periodRect,
                 font: periodFont,
-                color: theme.background.withAlphaComponent(0.68),
+                color: theme.background.withAlphaComponent(0.66),
                 alignment: .left
             )
         }

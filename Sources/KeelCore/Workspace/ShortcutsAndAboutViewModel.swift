@@ -9,7 +9,7 @@ import KeelStorage
 public final class ShortcutsViewModel {
     public static let width: Double = 800
     public static let height: Double = 600
-    public static let columnCount = 4
+    public static let columnCount = 3
 
     public let store: KeelStore
     public var onChange: (@MainActor () -> Void)?
@@ -107,9 +107,9 @@ public final class AboutViewModel {
         return localizer.slotted("about.text", ["gateway": gateway])
     }
 
-    /// `DU•••0000 · PAPER`, or `nil` before the first connection.
+    /// `DU•••0000 PAPER`, or `nil` before the first connection.
     public var accountText: String? {
         guard let account = store.shownAccount else { return nil }
-        return "\(account.masked) \u{00B7} \(store.phraseBook.accountModeLabel(account.mode))"
+        return "\(account.masked) \(store.phraseBook.accountModeLabel(account.mode))"
     }
 }

@@ -91,11 +91,12 @@ struct UsingNoteAProblemTests {
             await user.press(.tab)
             #expect(user.keyboardOwner.responder is KeelSwitch)
             try await user.click(.named(text.string("problem.save"), in: ProblemSheet.self))
-            #expect(await user.waits { user.store.overlays.confirmationAlert != nil })
-            #expect(user.store.overlays.confirmationAlert?.title == text.string("problem.noted"))
+            // A line above the page says it, as after an export for another Mac: nothing has to be answered.
+            #expect(await user.waits { user.store.connectionBanner?.title == text.string("problem.noted") })
+            #expect(user.store.connectionBanner?.body == text.string("problem.noted.text") && user.store.overlays.confirmationAlert == nil)
             #expect(await user.nowMisses(.kind(ProblemSheet.self)))
-            await user.press(.return)
-            #expect(await user.waits { user.store.overlays.confirmationAlert == nil })
+            try await user.click(.named(text.string("phrase.dismiss"), in: KeelBannerView.self))
+            #expect(await user.waits { user.store.connectionBanner == nil })
 
             let lines = room.lines
             let mark = try #require(lines.first { $0.kind == .mark })
@@ -175,9 +176,8 @@ struct UsingNoteAProblemTests {
             #expect(await user.nowSees(.kind(ProblemSheet.self)))
             await user.type("It hung")
             try await user.click(.named("Save and Export…", in: ProblemSheet.self))
-            #expect(await user.waits { user.store.overlays.confirmationAlert != nil })
-            #expect(user.store.overlays.confirmationAlert?.title == "Noted and exported.")
-            #expect(user.store.overlays.confirmationAlert?.message.hasPrefix("Keel Log Dec 4.zip is in Downloads.") == true)
+            #expect(await user.waits { user.store.connectionBanner?.title == "Noted and exported." })
+            #expect(user.store.connectionBanner?.body.hasPrefix("Keel Log Dec 4.zip is in Downloads.") == true)
             _ = try await room.everything(and: room.downloads.appending(path: "Keel Log Dec 4.zip"))
             let page = try String(contentsOf: room.writer.folder.appending(path: "open/Keel Log Dec 4/About.txt"), encoding: .utf8)
             #expect(page.contains("Settings\n") && page.contains("macOS: ") && page.contains("theme: "))
@@ -207,7 +207,7 @@ struct UsingNoteAProblemTests {
             await user.settle()
             #expect(user.controller.problemSheet?.body.exportButton.isEnabled == true)
             try await user.click(export)
-            #expect(await user.waits { user.store.overlays.confirmationAlert?.title == text.string("problem.exported") })
+            #expect(await user.waits { user.store.connectionBanner?.title == text.string("problem.exported") })
             #expect(room.lines.count { $0.kind == .mark } == 1)
             #expect(room.aside.count { $0.lastPathComponent.contains("-noted") } == 1)
         }

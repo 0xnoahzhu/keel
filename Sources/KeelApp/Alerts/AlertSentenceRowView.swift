@@ -130,6 +130,7 @@ final class AlertSentenceRowView: AlertsSurfaceView {
     private func pickerView(for key: AlertFieldKey) -> KeelPullDownButton {
         if let known = pickers[key] { return known }
         let picker = KeelPullDownButton(title: "", theme: theme)
+        (picker.titleSize, picker.titleWeight) = (14, .semibold)
         pickers[key] = picker
         addSubview(picker)
         return picker

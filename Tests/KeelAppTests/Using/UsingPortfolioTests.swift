@@ -627,7 +627,7 @@ struct UsingPortfolioTests {
     func whatIfInAReplay() async throws {
         try await AppUser.opensKeel { user in
             await user.press("2", .command)
-            try await user.chooses("Trade", "Previous Trading Day")
+            try await user.chooses("Trade", "Previous Day")
             let item = try #require(CommandRouter.find(.whatIf, in: user.store.menus()))
             #expect(!item.isEnabled)
             #expect(item.disabledReason == "What If works on today’s positions: go back to today first.")

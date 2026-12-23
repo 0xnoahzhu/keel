@@ -117,7 +117,7 @@ final class ProblemSheetView: KeelFlippedView {
     private var localizer: Localizer
 
     private static let edge: CGFloat = 20
-    private static let textTop: CGFloat = 50
+    private static let textTop: CGFloat = 48
     private static let textHeight: CGFloat = 74
 
     init(localizer: Localizer, theme: KeelTheme) {
@@ -182,18 +182,18 @@ final class ProblemSheetView: KeelFlippedView {
         }
         var places = Places()
         places.text = CGRect(x: Self.edge, y: Self.textTop, width: inner, height: Self.textHeight)
-        places.row = CGRect(x: Self.edge, y: places.text.maxY + 12, width: inner, height: 22)
+        places.row = CGRect(x: Self.edge, y: places.text.maxY + 12, width: inner, height: 16)
         places.note = CGRect(x: Self.edge, y: places.row.maxY + 10, width: inner, height: height(wrapped("problem.note", theme.muted)))
         var end = places.note.maxY
         if let problem {
             places.problem = CGRect(x: Self.edge, y: end + 8, width: inner, height: height(wrapped(problem, theme.danger)))
             end = places.problem.maxY
         }
-        places.foot = CGRect(x: Self.edge, y: end + 16, width: inner, height: 28)
+        places.foot = CGRect(x: Self.edge, y: end + 20, width: inner, height: 24)
         return places
     }
 
-    func height(forWidth width: CGFloat) -> CGFloat { places(forWidth: width).foot.maxY + 18 }
+    func height(forWidth width: CGFloat) -> CGFloat { places(forWidth: width).foot.maxY + 20 }
 
     override func layout() {
         super.layout()
@@ -217,15 +217,10 @@ final class ProblemSheetView: KeelFlippedView {
     override func draw(_ dirtyRect: NSRect) {
         let places = places(forWidth: bounds.width)
         KeelTypography.drawSingleLine(
-            localizer.string("problem.title"), in: CGRect(x: Self.edge, y: 18, width: bounds.width - Self.edge * 2, height: 20),
+            localizer.string("problem.title"), in: CGRect(x: Self.edge, y: 20, width: bounds.width - Self.edge * 2, height: 16),
             font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false), color: theme.text, alignment: .left
         )
-        KeelDrawing.fillRoundedRect(places.text, radius: 7, color: theme.controlFill)
-        let isFocused = textView.window != nil && textView.window?.firstResponder === textView
-        let frame = NSBezierPath(roundedRect: places.text.insetBy(dx: 0.5, dy: 0.5), xRadius: 7, yRadius: 7)
-        frame.lineWidth = isFocused ? 2 : 1
-        (isFocused ? theme.tint : theme.line).setStroke()
-        frame.stroke()
+        PanelLook.drawField(places.text, isFocused: textView.window != nil && textView.window?.firstResponder === textView, theme: theme)
         KeelTypography.drawSingleLine(
             localizer.string("problem.pictures"),
             in: CGRect(x: places.row.minX, y: places.row.minY, width: pictureSwitch.frame.minX - 10 - places.row.minX, height: places.row.height),
@@ -239,7 +234,7 @@ final class ProblemSheetView: KeelFlippedView {
     override func accessibilityChildren() -> [Any]? {
         let places = places(forWidth: bounds.width)
         var texts = [
-            (localizer.string("problem.title"), CGRect(x: Self.edge, y: 18, width: bounds.width - Self.edge * 2, height: 20)),
+            (localizer.string("problem.title"), CGRect(x: Self.edge, y: 20, width: bounds.width - Self.edge * 2, height: 16)),
             (localizer.string("problem.note"), places.note)
         ]
         if let problem { texts.append((localizer.string(problem), places.problem)) }
@@ -263,7 +258,7 @@ final class ProblemTextView: NSTextView, NSTextViewDelegate {
             let style = NSMutableParagraphStyle()
             (style.minimumLineHeight, style.maximumLineHeight) = (KeelTypography.lineHeight(18), KeelTypography.lineHeight(18))
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: KeelTypography.font(.body, tabularDigits: false), .foregroundColor: theme.text, .paragraphStyle: style
+                .font: KeelTypography.font(.body, tabularDigits: false), .foregroundColor: theme.text, .paragraphStyle: style, .baselineOffset: 1
             ]
             typingAttributes = attributes
             textStorage?.setAttributes(attributes, range: NSRange(location: 0, length: textStorage?.length ?? 0))
@@ -281,7 +276,7 @@ final class ProblemTextView: NSTextView, NSTextViewDelegate {
         isHorizontallyResizable = false
         autoresizingMask = [.width]
         maxSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        textContainerInset = CGSize(width: 5, height: 8)
+        textContainerInset = CGSize(width: 4, height: 7)
         textContainer?.widthTracksTextView = true
     }
 
@@ -326,8 +321,8 @@ final class ProblemTextView: NSTextView, NSTextViewDelegate {
         super.draw(dirtyRect)
         guard string.isEmpty else { return }
         KeelTypography.drawSingleLine(
-            placeholder, in: CGRect(x: 10, y: 8, width: bounds.width - 20, height: KeelTypography.lineHeight(18)),
-            font: KeelTypography.font(.body, tabularDigits: false), color: theme.muted, alignment: .left
+            placeholder, in: CGRect(x: 9, y: 7, width: bounds.width - 18, height: KeelTypography.lineHeight(18)),
+            font: KeelTypography.font(.body, tabularDigits: false), color: theme.faint, alignment: .left
         )
     }
 }

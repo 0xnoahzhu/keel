@@ -438,6 +438,21 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 
     // MARK: - Store Synchronization & Layout
 
+    static let lockFadeKey = "lock-fade"
+
+    /// The lock screen fades over the window and away again. Only the picture of the window fades: the cover itself stands or is
+    /// gone at once, so nothing below it can be reached meanwhile.
+    private func fadeLockScreen(isComing: Bool) {
+        guard let window, window.isVisible, !theme.reduceMotion, let layer = rootView.layer else { return }
+        let fade = CATransition()
+        fade.type = .fade
+        fade.duration = isComing ? 0.22 : 0.16
+        fade.timingFunction = isComing
+            ? CAMediaTimingFunction(controlPoints: 0.4, 0, 0.2, 1)
+            : CAMediaTimingFunction(controlPoints: 0.4, 0, 1, 1)
+        layer.add(fade, forKey: Self.lockFadeKey)
+    }
+
     public func syncFromStore() {
         let nextTheme = AppearanceAndAccessibilityApplier.resolveTheme(from: store)
         theme = nextTheme
@@ -482,6 +497,14 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             aboutWindowController.theme = nextTheme
             offscreenWindowControlsView.theme = nextTheme
             rootView.applyKeelTheme(nextTheme)
+            // The card of a window that stands in front keeps the colours of the front one. In the opened app it is not in this tree.
+            if nextTheme.isWindowInactive, auxiliaryWindows == nil {
+                var front = nextTheme
+                front.isWindowInactive = false
+                for card in [settingsWindowController.embeddedCardView, shortcutsWindowController.embeddedCardView, aboutWindowController.embeddedCardView] {
+                    card.applyKeelTheme(front)
+                }
+            }
             if hasNewTextSize {
                 rootView.measureTextsAgain()
                 auxiliaryWindows?.cards.forEach { $0.measureTextsAgain() }
@@ -514,6 +537,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             let from = ProcessInfo.processInfo.systemUptime + Self.secondsUntilSameSpotTakesClicks
             lockScreenCoverView.refusesUnlockClicksBefore = from
             toolbarController.toolbarView.refusesLockClicksBefore = from
+            fadeLockScreen(isComing: locked)
         }
         lockScreenCoverView.isHidden = !locked
         unlockedWorkspaceLayer.setAccessibilityHidden(locked)
