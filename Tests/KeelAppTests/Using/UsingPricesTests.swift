@@ -120,7 +120,7 @@ struct UsingPricesTests {
         return DrawnTextRecorder.stop()
     }
 
-    @Test("After a reset each tab says that Keel is not connected, and Reconnect Now in the line above the pages brings the account back")
+    @Test("After a reset each tab says that Keel is not connected, and Connect in the line above the pages brings the account back")
     func notConnected() async throws {
         try await AppUser.opensKeel { user in
             #expect(await user.store.lockWorkspace())
@@ -135,7 +135,7 @@ struct UsingPricesTests {
                 #expect(await user.nowSees("Not connected"), "\(tab)")
                 #expect(!user.drawnTexts().contains { $0.text.hasPrefix("No positions yet") || $0.text.hasPrefix("No working orders") })
             }
-            try await user.click("Reconnect Now")
+            try await user.click("Connect")
             #expect(await user.waits { user.store.connectionState.isConnected })
             #expect(await user.nowSees(.row("NVDA", in: PortfolioTableView.self)))
             #expect(await user.nowMisses("Not connected"))

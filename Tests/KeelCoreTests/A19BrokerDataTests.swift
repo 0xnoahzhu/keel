@@ -61,6 +61,12 @@ struct A19BrokerDataTests {
             await store.market.settled()
         }
 
+        /// The trades stay longer than the rest: IBKR takes the question for them once in 15 seconds (G08).
+        func passGraceOfTrades() async {
+            clock.advance(by: .seconds(store.market.configuration.tradesGraceSeconds))
+            await store.market.settled()
+        }
+
         func openChain(_ symbol: String) async throws -> OptionChainViewModel {
             let contract = contract(symbol)
             store.syncOptionChainNeeds(symbol: symbol)
@@ -110,6 +116,7 @@ struct A19BrokerDataTests {
             f.store.syncTradeDetailNeeds(isVisible: false)
             await f.passGrace()
             #expect(await f.broker.activeDepthContractIds().isEmpty)
+            await f.passGraceOfTrades()
             #expect(await f.broker.activeTimeAndSalesContractIds().isEmpty)
         }
     }
@@ -326,8 +333,9 @@ struct A19BrokerDataTests {
             f.store.syncOrderWindowNeeds()
             await f.passGrace()
             #expect(await f.broker.activeDepthContractIds().isEmpty)
-            #expect(await f.broker.activeTimeAndSalesContractIds().isEmpty)
             #expect(await f.broker.activeLiveBarSeriesKeys().isEmpty)
+            await f.passGraceOfTrades()
+            #expect(await f.broker.activeTimeAndSalesContractIds().isEmpty)
         }
     }
 

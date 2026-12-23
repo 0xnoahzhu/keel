@@ -94,10 +94,11 @@ final class WholeWorkspace {
         )
     }
 
-    /// Waits until the hub has given back what was held for a moment after its surface had closed.
+    /// Waits until the hub has given back what was held for a moment after its surface had closed; the trades of a contract
+    /// are held longest, 15 seconds.
     func letGo() async {
-        for _ in 0..<8 {
-            clock.advance(by: .seconds(1))
+        for _ in 0..<9 {
+            clock.advance(by: .seconds(2))
             await settle()
         }
     }
