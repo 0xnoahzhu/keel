@@ -244,3 +244,7 @@ A52	-
 H01	-
 H03	history-other-account
 H03	import-alerts-simulated
+H02	settings-connection
+H02	settings-connection-gateway
+H02	start-not-paper
+H02	start-number-taken

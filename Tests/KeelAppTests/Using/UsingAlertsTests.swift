@@ -231,8 +231,8 @@ struct UsingAlertsTests {
     func settingsSpeak() async throws {
         try await AppUser.opensKeel { user in
             try await opensSettings(.connection, user)
-            let host = user.store.settings.gatewayHost
-            #expect(await user.waits { spokenTexts(user).contains { $0.contains(host) } }, "\(spokenTexts(user))")
+            let version = try #require(user.store.gatewayInfo?.gatewayVersionLabel)
+            #expect(await user.waits { spokenTexts(user).contains { $0.contains(version) } }, "\(spokenTexts(user))")
             #expect(spokenTexts(user).contains { $0.contains("DU\u{2022}\u{2022}\u{2022}0000") } && !spokenTexts(user).contains { $0.contains("DU0000000") })
 
             try await opensSettings(.privacyAndSecurity, user)

@@ -713,6 +713,7 @@ public struct PortfolioFilledDaySectionViewModel: Sendable, Hashable, Codable, I
 public struct PortfolioFilledTabViewModel: Sendable, Hashable, Codable {
     public let daySections: [PortfolioFilledDaySectionViewModel]
     public let isEmpty: Bool
+    public let emptyText: String
 }
 
 /// Single cancelled/expired order row on the `Cancelled` tab (`ANSWERS.md` & `T23`: today-only from IBKR, no day groups, no day filter).
@@ -739,6 +740,7 @@ public struct PortfolioCancelledTabViewModel: Sendable, Hashable, Codable {
     public var hasDayFilter: Bool { false }
     /// Verbatim sentence required by `ANSWERS.md` & `T23`: `"Cancelled orders come from IBKR and cover today only."`.
     public let provenanceSentence: String
+    public let emptyText: String
 }
 
 /// Sub-line inside a 4-tab `Portfolio` Gallery tile (`Q-Peek.src.html` `PK.tile`).
@@ -1978,13 +1980,15 @@ extension KeelStore {
 
     private static let emptyFilledTab = PortfolioFilledTabViewModel(
         daySections: [],
-        isEmpty: true
+        isEmpty: true,
+        emptyText: ""
     )
 
     private static let emptyCancelledTab = PortfolioCancelledTabViewModel(
         rows: [],
         isEmpty: true,
-        provenanceSentence: ""
+        provenanceSentence: "",
+        emptyText: ""
     )
 
     private static let closedColumnChooser = PortfolioColumnChooserViewModel(
@@ -3465,7 +3469,9 @@ extension KeelStore {
             : localizer.format("portfolio.cancelAllArmMany", allWorkingCount)
 
         let emptyOrdersText: String
-        if let filterSym {
+        if let ordersHiddenText {
+            emptyOrdersText = ordersHiddenText
+        } else if let filterSym {
             emptyOrdersText = localizer.format("portfolio.emptyOrdersSymbol", filterSym)
         } else {
             emptyOrdersText = localizer.string("portfolio.emptyOrdersAll")
@@ -3651,7 +3657,8 @@ extension KeelStore {
 
         return PortfolioFilledTabViewModel(
             daySections: sections,
-            isEmpty: sections.isEmpty
+            isEmpty: sections.isEmpty,
+            emptyText: ordersHiddenText ?? localizer.string("portfolio.noFillsToday")
         )
     }
 
@@ -3685,7 +3692,8 @@ extension KeelStore {
         return PortfolioCancelledTabViewModel(
             rows: rows,
             isEmpty: rows.isEmpty,
-            provenanceSentence: phraseBook.cancelledTodayOnly
+            provenanceSentence: phraseBook.cancelledTodayOnly,
+            emptyText: ordersHiddenText ?? localizer.string("portfolio.noCancelledToday")
         )
     }
 
@@ -4179,13 +4187,13 @@ extension KeelStore {
                 emptyText = localizer.string("portfolio.emptyPositionsStocks")
             }
         case .orders:
-            emptyText = localizer.string("portfolio.emptyOrdersShort")
+            emptyText = ordersHiddenText ?? localizer.string("portfolio.emptyOrdersShort")
         case .filled:
-            emptyText = localizer.string("portfolio.noFillsToday")
+            emptyText = ordersHiddenText ?? localizer.string("portfolio.noFillsToday")
         case .history:
             emptyText = ""
         case .cancelled:
-            emptyText = localizer.string("portfolio.emptyCancelled")
+            emptyText = ordersHiddenText ?? localizer.string("portfolio.emptyCancelled")
         }
 
         return PortfolioGalleryViewModel(

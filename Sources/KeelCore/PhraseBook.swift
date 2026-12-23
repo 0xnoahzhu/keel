@@ -9,6 +9,8 @@ public enum TradeGateBlockReason: Sendable, Hashable, Codable {
     case replayingToday(minuteET: Int)
     case disconnected
     case readOnlyAPI
+    /// Keel's own switch, or a copy that was opened for reading only (`H02`).
+    case viewOnlyInKeel(isForced: Bool)
     case indexNotTradable(symbol: String)
 }
 
@@ -185,7 +187,8 @@ public struct PhraseBook: Sendable, Hashable {
         connectionState: BrokerConnectionState,
         lastRecovery: BrokerOutageRecoverySummary?,
         fallbackLostTime: Date? = nil,
-        isAfterReset: Bool = false
+        isAfterReset: Bool = false,
+        readOnlyReasons: Set<ReadOnlyReason> = [.gateway]
     ) -> ConnectionBannerState? {
         switch connectionState {
         case .reconnecting(let lostAt, let attempt):
@@ -200,15 +203,15 @@ public struct PhraseBook: Sendable, Hashable {
                 settingsButtonTitle: connectionSettings
             )
         case .disconnected:
-            let timeText = fallbackLostTime.map(Self.easternClockLabel(for:))
-                ?? KeelFormat.timeOfDay(minute: 832)
+            // Without a time none is said; after Reset Keel nothing was lost.
+            let timeText = (isAfterReset ? nil : fallbackLostTime).map(Self.easternClockLabel(for:))
             return .lost(
-                sinceTimeText: timeText,
+                sinceTimeText: timeText ?? "",
                 attempt: 1,
-                title: lostConnection(since: timeText),
+                title: timeText.map(lostConnection(since:)) ?? localizer.string("start.notConnected"),
                 body: isAfterReset ? localizer.string("phrase.afterReset") : ordersStayLive,
                 attemptSubtitle: isAfterReset ? "" : tryingToReconnect(attempt: 1),
-                reconnectButtonTitle: reconnectNow,
+                reconnectButtonTitle: isAfterReset ? localizer.string("start.connect") : reconnectNow,
                 settingsButtonTitle: connectionSettings
             )
         case .connected(_, _, _, let readOnly, _):
@@ -229,12 +232,21 @@ public struct PhraseBook: Sendable, Hashable {
             if readOnly {
                 return .viewOnly(
                     title: viewOnlyTitle,
-                    body: viewOnlyBody,
+                    body: viewOnlyBody(readOnlyReasons),
                     settingsButtonTitle: connectionSettings
                 )
             }
             return nil
         }
+    }
+
+    /// The cause that the person meets first: what nothing undoes, then Keel's own switch, then the one of IB Gateway.
+    private static func viewOnlyKey(_ key: String, _ reasons: Set<ReadOnlyReason>) -> String {
+        reasons.contains(.forced) ? "\(key).forced" : reasons.contains(.keel) ? "\(key).keel" : key
+    }
+
+    func viewOnlyBody(_ reasons: Set<ReadOnlyReason>) -> String {
+        localizer.string(Self.viewOnlyKey("phrase.viewOnlyBody", reasons))
     }
 
     /// Evaluates the order-submission gate across lock, replay, disconnection, Read-Only API, and index scope (`core.js` `gate`).
@@ -246,6 +258,7 @@ public struct PhraseBook: Sendable, Hashable {
         replayCalendarMinuteET: Int,
         isConnected: Bool,
         isReadOnly: Bool,
+        readOnlyReasons: Set<ReadOnlyReason> = [.gateway],
         targetAssetKind: AssetKind? = nil,
         targetSymbol: String? = nil
     ) -> TradeActionGate {
@@ -291,8 +304,9 @@ public struct PhraseBook: Sendable, Hashable {
         if isReadOnly {
             return TradeActionGate(
                 isAllowed: false,
-                blockReason: .readOnlyAPI,
-                reason: localizer.string("phrase.gateViewOnly")
+                blockReason: readOnlyReasons.contains(.forced) ? .viewOnlyInKeel(isForced: true)
+                    : readOnlyReasons.contains(.keel) ? .viewOnlyInKeel(isForced: false) : .readOnlyAPI,
+                reason: localizer.string(Self.viewOnlyKey("phrase.gateViewOnly", readOnlyReasons))
             )
         }
         return .allowed

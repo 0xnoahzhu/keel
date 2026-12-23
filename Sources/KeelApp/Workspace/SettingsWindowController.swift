@@ -70,6 +70,11 @@ public final class SettingsWindowController: NSWindowController {
             let isReadOnlyAPI: Bool
             let lastDisconnectedAt: Date?
             let account: AccountNumber?
+            // H02
+            let choice: GatewayChoice
+            let isChoiceUnsaved: Bool
+            let choiceWaits: Bool
+            let firstConnection: FirstConnection?
         }
         var lastStoreKey: SettingsStoreKey?
         observerToken = store.addObserver(isVisible: { [weak store] in
@@ -90,7 +95,11 @@ public final class SettingsWindowController: NSWindowController {
                 notificationPermission: s.notificationPermissionState,
                 isReadOnlyAPI: s.isReadOnlyAPI,
                 lastDisconnectedAt: s.lastDisconnectedAt,
-                account: s.shownAccount
+                account: s.shownAccount,
+                choice: s.gatewayChoice,
+                isChoiceUnsaved: s.isGatewayChoiceUnsaved,
+                choiceWaits: s.gatewayWaitsForNextStart,
+                firstConnection: s.firstConnection
             )
             guard key != lastStoreKey else { return }
             lastStoreKey = key
@@ -1124,8 +1133,13 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
         }
     }
 
+    /// A button says its own title: the line it stands in is its help, when that has none.
+    private static func spokenHelp(_ row: SettingsRow) -> String? {
+        if case .button = row.control { row.help ?? row.label } else { row.help }
+    }
+
     private func update(_ entry: inout RowLayoutEntry) {
-        entry.primaryView?.setAccessibilityHelp(entry.row.help)
+        entry.primaryView?.setAccessibilityHelp(Self.spokenHelp(entry.row))
         switch entry.row.control {
         case .segments(let options):
             let control = entry.primaryView as? KeelSegmentedControl
@@ -1274,6 +1288,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                 tf.onLeave = { [weak self] _ in
                     Task { @MainActor in await self?.viewModel.commitField(fieldState.field) }
                 }
+                tf.isPrivate = fieldState.field.isPrivate
                 addSubview(tf)
                 controlView = tf
 
@@ -1315,7 +1330,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                 break
             }
 
-            controlView?.setAccessibilityHelp(row.help)
+            controlView?.setAccessibilityHelp(Self.spokenHelp(row))
             rowControls.append(RowLayoutEntry(row: row, primaryView: controlView, secondaryInfoText: trailingText))
         }
     }
@@ -1341,8 +1356,8 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
     private func controlWidth(for entry: RowLayoutEntry) -> CGFloat {
         guard let v = entry.primaryView else { return 0 }
         switch entry.row.control {
-        case .field:
-            return 96
+        case .field(let state):
+            return state.field == .gatewayHost ? 200 : 96
         case .meter:
             return 120
         case .toggle:

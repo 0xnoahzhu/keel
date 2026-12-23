@@ -54,6 +54,11 @@ public enum WorkspaceSnapshots {
         SnapshotCase(name: "settings-connection") { ctx in
             ctx.store.openSettings(pane: .connection)
         },
+        // H02: an IB Gateway is chosen, and counts when Keel opens again.
+        SnapshotCase(name: "settings-connection-gateway") { ctx in
+            ctx.store.openSettings(pane: .connection)
+            for change in [GatewayChange.market(.gateway), .host("gateway.example"), .port(4321)] { await ctx.store.changeGateway(change) }
+        },
         SnapshotCase(name: "settings-connection-budget") { ctx in
             if let nvda = ctx.store.equityOrIndexContract(forSymbol: "NVDA") {
                 await ctx.store.broker.subscribeDepth(nvda, rows: 10)

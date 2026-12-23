@@ -555,6 +555,11 @@ public final class KeelStore {
 
     // MARK: - The Account on Show (`KeelStore+Account.swift`)
 
+    /// The market the person chose, and Keel's own switch to view only (`KeelStore+Gateway.swift`).
+    var gatewayDesk: GatewayDesk
+    /// Quits the app the ordinary way; the app sets it.
+    public var quitKeel: (() -> Void)?
+
     /// The account whose data stand in Keel: the one IB Gateway named, or the person picked. `nil` until the first connection.
     public private(set) var shownAccount: AccountNumber?
     /// What the store knows of the others, and a change on its way.
@@ -579,9 +584,11 @@ public final class KeelStore {
         replayEngine: ReplayEngine? = nil,
         firstStart: FirstStartContent = .empty,
         useIsolatedSampleDayFolder: Bool = false,
-        refreshInterval: Duration = .zero
+        refreshInterval: Duration = .zero,
+        gateway: GatewayRun = GatewayRun()
     ) throws(StorageError) {
         self.broker = broker
+        gatewayDesk = GatewayDesk(gateway)
         self.simulationControl = simulationControl
         self.clock = clock
         self.diskStore = diskStore
@@ -1138,22 +1145,23 @@ public final class KeelStore {
             // While Keel goes to another account nothing can be sent in either.
             isConnected: connectionState.isConnected && connectionState.accountId == shownAccount,
             isReadOnly: isReadOnlyAPI,
+            readOnlyReasons: readOnlyReasons,
             targetAssetKind: assetKind,
             targetSymbol: rawSymbol
         )
     }
 
-    public var isReadOnlyAPI: Bool {
-        connectionState.isReadOnly || (gatewayInfo?.isReadOnlyAPI == true)
-    }
+    /// Whatever the cause (`readOnlyReasons`): Keel sends no orders.
+    public var isReadOnlyAPI: Bool { !readOnlyReasons.isEmpty }
 
     /// Persistent connection banner (`nil` when connected & writable with no unacknowledged outage recovery).
     public var connectionBanner: ConnectionBannerState? {
-        anotherMac.banner ?? accountBanner ?? firstConnectionBanner ?? phraseBook.connectionBanner(
+        anotherMac.banner ?? accountBanner ?? firstConnectionBanner ?? endedConnectionBanner ?? phraseBook.connectionBanner(
             connectionState: connectionState,
             lastRecovery: lastOutageRecovery,
             fallbackLostTime: lastDisconnectedAt ?? clock.now,
-            isAfterReset: isAwaitingConnectionAfterReset
+            isAfterReset: isAwaitingConnectionAfterReset,
+            readOnlyReasons: readOnlyReasons
         )
     }
 
@@ -4810,6 +4818,9 @@ public final class KeelStore {
         let act = LoggedAct(log, "change-setting", ["change": String(describing: change)], canThrow: true); defer { act.end() }
         let updated: KeelSettings
         switch change {
+        // H02: these stand in a file of their own and leave no note with Undo.
+        case .market(let value): return act.said(await changeGateway(.market(value))) ? act.done() : ()
+        case .viewOnly(let value): return act.said(await changeGateway(.viewOnly(value))) ? act.done() : ()
         case .theme(let value): updated = try await settingsStore.setTheme(value)
         case .launchPage(let value): updated = try await settingsStore.setLaunchPage(value)
         case .language(let value): updated = try await settingsStore.setLanguage(value)
@@ -4969,7 +4980,10 @@ public final class KeelStore {
         guard !isResettingKeel else { return act.no("!isResettingKeel") }
         isResettingKeel = true
         let didReset = (await act.attempt("confirm reset keel") { try await lockManager.confirmResetKeel() }) == true
-        if didReset { await beginAgainAfterReset() }
+        if didReset {
+            await forgetGatewayChoice()
+            await beginAgainAfterReset()
+        }
         isResettingKeel = false
         await adoptLockState(await readLockState())
         return didReset

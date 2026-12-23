@@ -86,6 +86,7 @@ final class AppUser: ShortInReports {
         held: [String: Decimal] = [:],
         longExpiry: LongExpiry? = nil,
         gateway: SimulatedBroker.GatewayMishap? = nil,
+        run: GatewayRun = GatewayRun(),
         log: LogWriter? = nil,
         _ work: @MainActor (AppUser) async throws -> Void
     ) async throws {
@@ -98,7 +99,7 @@ final class AppUser: ShortInReports {
         try await KeelTypography.$textSizeScope.withValue(KeelTextSizeScope()) {
             try await worksInKeel(
                 width: width, height: height, settings: settings, mac: mac, folder: folder, secrets: secrets, held: held,
-                longExpiry: longExpiry, gateway: gateway, log: log, ofProcess, work
+                longExpiry: longExpiry, gateway: gateway, run: run, log: log, ofProcess, work
             )
         }
     }
@@ -113,13 +114,14 @@ final class AppUser: ShortInReports {
         held: [String: Decimal],
         longExpiry: LongExpiry?,
         gateway: SimulatedBroker.GatewayMishap?,
+        run: GatewayRun,
         log: LogWriter?,
         _ sizeOfTexts: KeelTextSizeScope,
         _ work: @MainActor (AppUser) async throws -> Void
     ) async throws {
         let user = try await AppUser(
             size: CGSize(width: width, height: height), settings: settings, mac: mac, folder: folder, secrets: secrets, held: held,
-            longExpiry: longExpiry, gateway: gateway, log: log, sizeOfTexts
+            longExpiry: longExpiry, gateway: gateway, run: run, log: log, sizeOfTexts
         )
         do {
             try await work(user)
@@ -132,7 +134,7 @@ final class AppUser: ShortInReports {
 
     private init(
         size: CGSize, settings: KeelSettings?, mac: SlowMac?, folder shared: URL?, secrets: (any SecretStore)?,
-        held: [String: Decimal], longExpiry: LongExpiry?, gateway: SimulatedBroker.GatewayMishap?, log: LogWriter?,
+        held: [String: Decimal], longExpiry: LongExpiry?, gateway: SimulatedBroker.GatewayMishap?, run: GatewayRun, log: LogWriter?,
         _ sizeOfTexts: KeelTextSizeScope
     ) async throws {
         OffscreenRenderer.prepareHeadlessApplication()
@@ -160,7 +162,8 @@ final class AppUser: ShortInReports {
                 secretStore: secrets ?? silent.secretStore,
                 biometricAuth: silent.biometricAuth
             ),
-            refreshInterval: .milliseconds(200)
+            refreshInterval: .milliseconds(200),
+            gatewayRun: run
         )
         if let gateway {
             // As the app starts: the window first, the connection afterwards.

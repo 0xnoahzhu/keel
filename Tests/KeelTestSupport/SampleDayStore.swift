@@ -17,7 +17,8 @@ extension KeelStore {
         lockOnLaunch: Bool = false,
         effects: SystemEffects = .silent(),
         seedCanonicalData: Bool = true,
-        refreshInterval: Duration = .zero
+        refreshInterval: Duration = .zero,
+        gatewayRun: GatewayRun = GatewayRun()
     ) async throws -> (store: KeelStore, rootDirectory: URL) {
         let resolvedBroker = broker ?? SimulatedBroker(clock: clock, log: logWriter?.log ?? .silent)
         return try await makeIsolated(
@@ -32,7 +33,8 @@ extension KeelStore {
             effects: effects,
             firstStart: seedCanonicalData ? DemoContent.sampleDay : .empty,
             refreshInterval: refreshInterval,
-            waitsForFirstAnswers: broker == nil
+            waitsForFirstAnswers: broker == nil,
+            gateway: gatewayRun
         )
     }
 }

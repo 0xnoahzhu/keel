@@ -17,7 +17,7 @@ struct UsingTheLockTests {
         try user.takesPicture(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
     }
 
-    @Test("Reset Keel: the account is gone when the lock screen goes, and Reconnect Now brings it back")
+    @Test("Reset Keel: the account is gone when the lock screen goes, and Connect brings it back")
     func resetKeel() async throws {
         try await AppUser.opensKeel { user in
             #expect(await user.nowSees(.row("NVDA", in: PortfolioTableView.self)))
@@ -47,11 +47,11 @@ struct UsingTheLockTests {
                 try picture("after-reset-\(page)", of: user)
             }
 
-            try await user.click("Reconnect Now")
+            try await user.click("Connect")
             #expect(await user.waits { user.store.connectionState.isConnected })
             #expect(await user.nowSees(.row("NVDA", in: PortfolioTableView.self)))
             try picture("reconnected", of: user)
-            #expect(await user.nowMisses("Reconnect Now"))
+            #expect(await user.nowMisses("Connect"))
             #expect(user.sees("PAPER"))
         }
     }

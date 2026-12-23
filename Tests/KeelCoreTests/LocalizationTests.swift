@@ -115,6 +115,14 @@ struct LocalizationTests {
             readOnly: false,
             farms: []
         )
+        // H02: a connection that is gone at an unknown time names none.
+        let lostBanner = enPhrases.connectionBanner(connectionState: .disconnected, lastRecovery: nil)
+        if case .lost(let since, _, let title, _, _, _, _)? = lostBanner {
+            #expect(since.isEmpty && title == "Not connected.")
+        } else {
+            Issue.record("no banner without a connection")
+        }
+
         let restoredBanner = enPhrases.connectionBanner(
             connectionState: connectedState,
             lastRecovery: summary

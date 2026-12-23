@@ -148,6 +148,38 @@ struct StartWithoutConnectionTests {
         }
     }
 
+    @Test("H02: tried again after 1, 2, 4, 8 and 15 seconds, then every 30")
+    func pauses() async throws {
+        try await run(.refuses(.gatewayProblem(.refused))) { store, _, clock in
+            await store.connect()
+            #expect(store.firstConnectionDesk.refusals == 1)
+            for (count, pause) in [1.0, 2, 4, 8, 15, 30, 30, 30].enumerated() {
+                for _ in 0..<200 { await Task.yield() }
+                clock.advance(seconds: pause - 0.1)
+                for _ in 0..<200 { await Task.yield() }
+                #expect(store.firstConnectionDesk.refusals == count + 1, "not yet, \(pause)")
+                clock.advance(seconds: 0.2)
+                await Fixture.settle { store.firstConnectionDesk.refusals == count + 2 }
+                #expect(store.firstConnectionDesk.refusals == count + 2, "after \(pause)")
+            }
+        }
+    }
+
+    @Test("H02: a reason that no attempt changes is said without a promise, and Connect tries at once", arguments: GatewayProblem.allCases.filter(\.isFinal))
+    func finalProblems(_ problem: GatewayProblem) async throws {
+        try await run(.refuses(.gatewayProblem(problem))) { store, broker, clock in
+            await store.connect()
+            #expect(banner(store)?.body == store.sentence(for: problem) && banner(store)?.more == "")
+            for _ in 0..<200 { await Task.yield() }
+            clock.advance(seconds: 600)
+            for _ in 0..<200 { await Task.yield() }
+            #expect(store.firstConnectionDesk.refusals == 0 && store.firstConnection == .refused(.gatewayProblem(problem)))
+            await broker.meetConnections(with: nil)
+            await store.reconnectNow()
+            #expect(store.connectionState.isConnected && store.livePositions.count == 8)
+        }
+    }
+
     @Test("IB Gateway is open and has no connection to IBKR: no empty account is shown as one, and Keel fills when it has")
     func withoutServers() async throws {
         try await run(.withoutServers) { store, broker, clock in

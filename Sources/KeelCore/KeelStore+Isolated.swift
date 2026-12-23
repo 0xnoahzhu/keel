@@ -20,7 +20,8 @@ extension KeelStore {
         firstStart: FirstStartContent = .empty,
         refreshInterval: Duration = .zero,
         waitsForFirstAnswers: Bool = false,
-        keepsMarketsApart: Bool = false
+        keepsMarketsApart: Bool = false,
+        gateway: GatewayRun = GatewayRun()
     ) async throws -> (store: KeelStore, rootDirectory: URL) {
         let rootURL = try rootDirectory ?? DiskStore.makeTemporaryRootDirectory(prefix: "keel-core-store")
         let disk = try DiskStore(rootDirectory: rootURL, clock: clock, logWriter: logWriter)
@@ -58,7 +59,8 @@ extension KeelStore {
             effects: effects,
             firstStart: firstStart,
             useIsolatedSampleDayFolder: keepsMarketsApart && simulationControl != nil,
-            refreshInterval: refreshInterval
+            refreshInterval: refreshInterval,
+            gateway: gateway
         )
         store.waitsForFirstAnswers = waitsForFirstAnswers
         return (store, rootURL)

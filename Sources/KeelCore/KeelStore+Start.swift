@@ -45,7 +45,7 @@ struct FirstConnectionDesk {
 
 extension KeelStore {
     /// Seconds before the next attempt by itself; the last one repeats.
-    static let connectionPauses = [5.0, 10, 20, 30]
+    static let connectionPauses = [1.0, 2, 4, 8, 15, 30]
 
     /// `nil` as soon as a connection has stood in this run, or since the last reset.
     public var firstConnection: FirstConnection? { firstConnectionDesk.state }
@@ -119,7 +119,7 @@ extension KeelStore {
     func connectionWasRefused(_ error: BrokerError, after took: Duration) {
         firstConnectionDesk.state = .refused(error)
         log.write(.app, "not-started", ["part": "broker", "took": took, "error": LogFields(error: error)])
-        if Self.isWorthAnotherAttempt(error) {
+        if triesAgain(after: error) {
             let pause = Self.connectionPauses[min(firstConnectionDesk.refusals, Self.connectionPauses.count - 1)]
             firstConnectionDesk.refusals += 1
             let number = firstConnectionDesk.number
@@ -145,6 +145,8 @@ extension KeelStore {
         }
     }
 
+    private func triesAgain(after error: BrokerError) -> Bool { settings.autoReconnect && Self.isWorthAnotherAttempt(error) }
+
     // MARK: - What Is Said
 
     /// One line above the pages until the first connection stands.
@@ -152,7 +154,7 @@ extension KeelStore {
         guard let state = firstConnectionDesk.state else { return nil }
         if state == .afterReset { return nil }
         if let banner = marketsBanner { return banner }
-        let isTryingOn = if case .refused(let error) = state { Self.isWorthAnotherAttempt(error) } else { false }
+        let isTryingOn = if case .refused(let error) = state { triesAgain(after: error) } else { false }
         return .lost(
             sinceTimeText: "",
             attempt: 1,
@@ -172,6 +174,7 @@ extension KeelStore {
         case .connecting: localizer.string("start.connecting")
         case .refused(.notConnected): localizer.string("start.noAnswer")
         case .refused(Self.serversAway): localizer.string("start.serversAway")
+        case .refused(.gatewayProblem(let problem)): sentence(for: problem)
         case .refused(let error): explained(error.description)
         }
     }

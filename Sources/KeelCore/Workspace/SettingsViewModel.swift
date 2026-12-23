@@ -30,6 +30,9 @@ public enum SettingChange: Sendable, Hashable {
     case autoLock(AutoLockTimeoutChoice)
     case lockSound(Bool)
     case hideBalances(Bool)
+    // H02: which market, and Keel's own switch; both stand in `config/gateway.json`.
+    case market(GatewayChoice.Market)
+    case viewOnly(Bool)
 }
 
 // MARK: - Presentation Values
@@ -54,6 +57,13 @@ public enum SettingsField: String, Sendable, Hashable, CaseIterable {
     case riskPerTrade
     case stopDistance
     case targetDistance
+    // H02
+    case gatewayHost
+    case gatewayPort
+    case gatewayClientId
+
+    /// The address of the Gateway: nobody else sees it, in a picture either.
+    public var isPrivate: Bool { self == .gatewayHost || self == .gatewayPort }
 }
 
 public struct SettingsFieldState: Sendable, Hashable {
@@ -75,6 +85,7 @@ public enum SettingsCommand: String, Sendable, Hashable {
     case exportForMac
     case importFromMac
     case showLog
+    case quit
 }
 
 public struct SettingsButton: Sendable, Hashable {
@@ -761,6 +772,9 @@ public final class SettingsViewModel {
             return KeelFormat.decimal(amount, decimals: amount.rounded() == amount ? 0 : 2)
         case .stopDistance: return KeelSettings.distanceLabel(settings.defaultBracketStopDistance)
         case .targetDistance: return KeelSettings.distanceLabel(settings.defaultBracketTargetDistance)
+        case .gatewayHost: return store.gatewayChoice.host
+        case .gatewayPort: return store.gatewayChoice.port.map(String.init) ?? ""
+        case .gatewayClientId: return String(store.gatewayChoice.clientId)
         }
     }
 
@@ -768,7 +782,17 @@ public final class SettingsViewModel {
         guard let draft = draft(field) else {
             return SettingsFieldState(field: field, text: storedText(field), isValid: true)
         }
-        return SettingsFieldState(field: field, text: draft, isValid: change(for: field, text: draft) != nil)
+        let isValid = change(for: field, text: draft) != nil || Self.gatewayChange(for: field, text: draft) != nil
+        return SettingsFieldState(field: field, text: draft, isValid: isValid)
+    }
+
+    private static func gatewayChange(for field: SettingsField, text: String) -> GatewayChange? {
+        switch field {
+        case .gatewayHost: GatewayChoice.host(typed: text).map { .host($0) }
+        case .gatewayPort: GatewayChoice.port(typed: text).map { .port($0) }
+        case .gatewayClientId: GatewayChoice.clientId(typed: text).map { .clientId($0) }
+        case .riskPerTrade, .stopDistance, .targetDistance: nil
+        }
     }
 
     /// The change that a typed text makes, or `nil` when it cannot be read.
@@ -785,6 +809,8 @@ public final class SettingsViewModel {
             return Self.distance(typed, allowsMultiple: false).map { .stopDistance($0) }
         case .targetDistance:
             return Self.distance(typed, allowsMultiple: true).map { .targetDistance($0) }
+        case .gatewayHost, .gatewayPort, .gatewayClientId:
+            return nil
         }
     }
 
@@ -810,6 +836,8 @@ public final class SettingsViewModel {
         guard let draft = typed else { act.no("nothing was typed"); return }
         if let change = change(for: field, text: draft) {
             await act.attempt("change setting") { try await store.changeSetting(change) }
+        } else if let change = Self.gatewayChange(for: field, text: draft) {
+            _ = act.said(await store.changeGateway(change))
         } else {
             act.no("the value cannot be read")
         }
@@ -996,11 +1024,9 @@ public final class SettingsViewModel {
     private var connectionSections: [SettingsSection] {
         let info = store.gatewayInfo
         let isConnected = store.connectionState.isConnected
-        let isReadOnly = store.isReadOnlyAPI
+        // The one of IB Gateway; Keel's own switch stands above, under Market.
+        let isReadOnly = store.readOnlyReasons.contains(.gateway)
         var gateway = [
-            row("gateway.host", .info(info?.host ?? settings.gatewayHost)),
-            row("gateway.port", .info(String(info?.port ?? settings.gatewayPort))),
-            row("gateway.client", .info(String(info?.clientId ?? settings.gatewayClientId)), help: text("gateway.client.help")),
             row("gateway.account", .info(
                 store.shownAccount.map { "\($0.masked) \u{00B7} \(store.phraseBook.accountModeLabel($0.mode))" } ?? "\u{2014}"
             ))
@@ -1017,7 +1043,8 @@ public final class SettingsViewModel {
             gateway.append(row(
                 "gateway.readOnly",
                 .info(text(isReadOnly ? "gateway.readOnly.on" : "gateway.readOnly.off")),
-                help: text(isReadOnly ? "gateway.readOnly.on.help" : "gateway.readOnly.off.help")
+                help: isReadOnly ? text("gateway.readOnly.on.help")
+                    : store.isReadOnlyAPI ? nil : text("gateway.readOnly.off.help")
             ))
         }
         if let count = info?.unreadMessages, count > 0 {
@@ -1039,6 +1066,7 @@ public final class SettingsViewModel {
 
         let lostAt = EasternWallTime(date: store.lastDisconnectedAt ?? store.clock.now).timeLabel
         return [
+            section("market", marketRows),
             section("gateway", gateway),
             section("data", dataRows(info, isConnected: isConnected)),
             section("connection", [
@@ -1056,6 +1084,47 @@ public final class SettingsViewModel {
                 )
             ])
         ]
+    }
+
+    /// What the person chooses (`H02`); the group below is what the connection of this run says.
+    private var marketRows: [SettingsRow] {
+        let choice = store.gatewayChoice
+        let isGateway = choice.market == .gateway
+        var rows = [row("market", .segments(options(
+            GatewayChoice.Market.allCases, selected: choice.market, title: { text("market.\($0.rawValue)") }
+        ) { .market($0) }), help: isGateway && choice.place == nil ? text("market.noAddress") : nil)]
+        if isGateway {
+            rows += [
+                gatewayField("gateway.host", .gatewayHost),
+                gatewayField("gateway.port", .gatewayPort),
+                gatewayField("gateway.client", .gatewayClientId, help: text("gateway.client.help"))
+            ]
+        }
+        // Also when the next start is in the simulated market: until then the switch holds for this run.
+        if isGateway || store.isOnGateway {
+            rows += [
+                row("market.viewOnly", .toggle(SettingsToggle(
+                    isOn: choice.isReadOnly || store.isForcedToRead,
+                    change: store.isForcedToRead ? nil : .viewOnly(!choice.isReadOnly),
+                    offReason: store.isForcedToRead ? text("market.viewOnly.forced") : nil
+                )), help: text(store.isForcedToRead ? "market.viewOnly.forced" : "market.viewOnly.help"))
+            ]
+        }
+        if store.isGatewayChoiceUnsaved {
+            rows.append(row("market.unsaved", .statement, help: text("market.unsaved.help")))
+        }
+        if store.gatewayWaitsForNextStart {
+            rows.append(row("market.waits", .button(SettingsButton(
+                text: "", title: localizer.string("menu.item.quit"), command: .quit, offReason: nil
+            ))))
+        }
+        return rows
+    }
+
+    /// While what is typed cannot be taken, the line below says what can.
+    private func gatewayField(_ id: String, _ field: SettingsField, help: String? = nil) -> SettingsRow {
+        let state = fieldState(field)
+        return row(id, .field(state), help: state.isValid ? help : text("\(id).wrong"))
     }
 
     /// Below this server version IB gives no preview for a combination.
@@ -1100,6 +1169,9 @@ public final class SettingsViewModel {
             await store.log.attempt("clear the candles") { try await store.market.candles?.clear() }
             candleSizeAsked = nil
             await countCandles()
+        case .quit:
+            store.log.write(.do, "quit-for-the-market", ["result": store.quitKeel == nil ? "refused" : "done"])
+            store.quitKeel?()
         case .exportForMac: store.anotherMac.openExport()
         case .importFromMac: store.anotherMac.chooseFile()
         case .showLog:

@@ -69,6 +69,13 @@ struct SettingsAndLockViewModelTests {
                 model.choosePane(pane)
                 #expect(model.title == model.panes.first { $0.isSelected }?.title)
                 for (place, change) in offeredChanges(of: model) {
+                    if case .market(let market) = change {
+                        // H02: it has a file of its own and counts at the next start; the line below it says so, not a note with Undo.
+                        await model.perform(change)
+                        #expect(store.gatewayChoice.market == market && model.note == nil)
+                        await store.changeGateway(.market(.simulated))
+                        continue
+                    }
                     let before = written(store)
                     await model.perform(change)
                     #expect(written(store) != before, "\(place)")
@@ -86,7 +93,7 @@ struct SettingsAndLockViewModelTests {
             // Eight kinds in three channels without the fixed one, the alert defaults, and the two switches of macOS.
             #expect(tried[.notifications] == 23 + 12 + 2)
             #expect(tried[.privacyAndSecurity] == 5)
-            #expect(tried[.connection] == nil && tried[.dataBudget] == nil, "these two only show what IB says")
+            #expect(tried[.connection] == nil && tried[.dataBudget] == nil, "these two show what IB says")
         }
     }
 
@@ -158,6 +165,7 @@ struct SettingsAndLockViewModelTests {
         try await Support.withStore { store in
             let model = SettingsViewModel(store: store)
             if !isConnected { await store.setSimulatedConnection(up: false) }
+            for change in [GatewayChange.market(.gateway), .host("192.0.2.10"), .port(4321)] { await store.changeGateway(change) }
             @MainActor func readPanes() -> [SettingsPane: [String: String]] {
                 var panes: [SettingsPane: [String: String]] = [:]
                 for pane in SettingsPane.allCases {
@@ -187,6 +195,7 @@ struct SettingsAndLockViewModelTests {
                     model.choosePane(pane)
                     for (_, change) in offeredChanges(of: model) {
                         if case .language = change { continue }
+                        if pane == .connection { continue }
                         await model.perform(change)
                         let note = try #require(store.undoSnapshot.note(for: .settings))
                         Support.expectTranslated(model.note?.text ?? "", from: note.text, language)
@@ -200,7 +209,7 @@ struct SettingsAndLockViewModelTests {
     /// Numbers, addresses, names, and the names of the languages in themselves.
     private static func isTheSameEverywhere(_ text: String) -> Bool {
         text.replacing(/AM|PM|ET/, with: "").filter(\.isLetter).isEmpty
-            || ["DU\u{2022}\u{2022}\u{2022}0000 \u{00B7} PAPER", "IB Gateway 10.53", "macOS", "F, PFE", "PIN", "0.6 s"].contains(text)
+            || ["DU\u{2022}\u{2022}\u{2022}0000 \u{00B7} PAPER", "IB Gateway 10.53", "IB Gateway", "macOS", "F, PFE", "PIN", "0.6 s"].contains(text)
             || AppLanguageChoice.allCases.contains { $0 != .system && $0.nativeDisplayName == text }
     }
 

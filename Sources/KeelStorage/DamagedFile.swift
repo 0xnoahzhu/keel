@@ -24,12 +24,14 @@ public struct KeptFileNotice: Sendable, Hashable {
 
 extension DiskStore {
     /// Reads a file that only Keel has. A damaged one is put aside, and what can be read of it is kept: `defaults` stands in
-    /// for the rest. A file of a newer version, or one that the disk does not give, is left as it is, and not written again.
+    /// for the rest, and for everything when `takesParts` is off. A file of a newer version, or one that the disk does not give, is left as
+    /// it is, and not written again.
     public func readKept<T: Codable & Sendable>(
         _ type: T.Type,
         at url: URL,
         defaults: T,
-        newestVersion: Int? = nil
+        newestVersion: Int? = nil,
+        takesParts: Bool = true
     ) throws(StorageError) -> T? {
         let data: Data
         do {
@@ -45,10 +47,10 @@ extension DiskStore {
            let version = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["schemaVersion"] as? Int,
            version > newestVersion {
             leaveAlone(url, because: .newerVersion)
-            return (try? decoder.decode(T.self, from: data)) ?? DamagedJSON.readable(T.self, in: data, defaults: defaults)
+            return (try? decoder.decode(T.self, from: data)) ?? (takesParts ? DamagedJSON.readable(T.self, in: data, defaults: defaults) : defaults)
         }
         if let whole = try? decoder.decode(T.self, from: data) { return whole }
-        let readable = DamagedJSON.readable(T.self, in: data, defaults: defaults)
+        let readable = takesParts ? DamagedJSON.readable(T.self, in: data, defaults: defaults) : defaults
         try replaceDamaged(url) { () throws(StorageError) in try writeJSON(readable, to: url) }
         return readable
     }

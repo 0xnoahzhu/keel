@@ -51,9 +51,12 @@ final class ProblemDesk {
         // The number of the account is in the head of the window, and those of the others in the list below it; a picture that is handed
         // on must not have them, and not their last four digits either.
         let numbers = (store?.accountChoices ?? []).map(\.number)
-        KeelTypography.hiddenTexts = (numbers.map(\.text) + numbers.map(\.masked)).sorted { ($0.count, $0) > ($1.count, $1) }
+        // The address of the Gateway is nobody else's business either.
+        let host = [store?.gatewayChoice.host ?? ""].filter { !$0.isEmpty }
+        KeelTypography.hiddenTexts = (numbers.map(\.text) + numbers.map(\.masked) + host).sorted { ($0.count, $0) > ($1.count, $1) }
         defer { KeelTypography.hiddenTexts = [] }
         view.cacheDisplay(in: view.bounds, to: bitmap)
+        KeelTextField.coverPrivate(in: view, on: bitmap)
         return bitmap.cgImage
     }
 

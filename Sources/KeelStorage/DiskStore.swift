@@ -409,7 +409,8 @@ public actor DiskStore {
     }
 
     /// Atomically encodes and writes `value` as pretty-printed, key-sorted JSON to `url` inside `rootDirectory`.
-    public func writeJSON<T: Encodable>(_ value: T, to url: URL) throws(StorageError) {
+    /// `onlyForOwner`: nobody else on this Mac may read the file.
+    public func writeJSON<T: Encodable>(_ value: T, to url: URL, onlyForOwner: Bool = false) throws(StorageError) {
         try assertInsideRoot(url)
         let path = url.path(percentEncoded: false)
         let encoder = Self.makeJSONEncoder(prettyPrinted: true)
@@ -421,7 +422,7 @@ public actor DiskStore {
         } catch {
             throw .corruptedData(path: path, detail: error.localizedDescription)
         }
-        try writeDataAtomically(encoded, to: url)
+        try writeDataAtomically(encoded, to: url, onlyForOwner: onlyForOwner)
     }
 
     /// Reads a newline-delimited JSON Lines (`.jsonl`) file inside `rootDirectory`, returning `[]` if absent.
@@ -923,7 +924,7 @@ public actor DiskStore {
         return resolved.standardizedFileURL.path(percentEncoded: false)
     }
 
-    func writeDataAtomically(_ data: Data, to destinationURL: URL) throws(StorageError) {
+    func writeDataAtomically(_ data: Data, to destinationURL: URL, onlyForOwner: Bool = false) throws(StorageError) {
         let writeToken = beginWriteScope()
         defer { endWriteScope(writeToken) }
 
@@ -957,8 +958,16 @@ public actor DiskStore {
         }
 
         do {
-            try data.write(to: tempURL, options: [])
             let tempPath = tempURL.path(percentEncoded: false)
+            if onlyForOwner {
+                // Closed to others before a byte is in it.
+                guard fm.createFile(atPath: tempPath, contents: nil, attributes: [.posixPermissions: 0o600]) else { throw CocoaError(.fileWriteUnknown) }
+                let handle = try FileHandle(forWritingTo: tempURL)
+                defer { try? handle.close() }
+                try handle.write(contentsOf: data)
+            } else {
+                try data.write(to: tempURL, options: [])
+            }
             let fd = Darwin.open(tempPath, O_RDONLY)
             if fd >= 0 {
                 _ = Darwin.fsync(fd)

@@ -104,7 +104,7 @@ struct UsingAStartWithoutConnectionTests {
             user.store.openSettings(pane: .connection)
             await user.turns(to: try #require(await user.opensWindow("settings")))
             await user.settle()
-            #expect(texts(user).contains { $0.contains(user.store.settings.gatewayHost) })
+            #expect(texts(user).contains { $0.contains("Simulated Market") })
             #expect(!texts(user).contains { $0.contains("Read-Only API") || $0.contains("Broken") }, "Nobody has said anything about them.")
             await user.broker.meetConnections(with: nil)
             await user.store.reconnectNow()

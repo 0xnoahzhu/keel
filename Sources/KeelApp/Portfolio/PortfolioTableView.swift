@@ -225,6 +225,8 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
 
     fileprivate var ordersFlatEntries: [OrdersFlatEntry] = []
     fileprivate var filledFlatEntries: [FilledFlatEntry] = []
+    fileprivate var emptyFilledText = ""
+    fileprivate var emptyCancelledText = ""
     fileprivate(set) var hoveredRowKey: String?
     fileprivate var cancelledProvenanceFrame: CGRect = .zero
     /// What the controls leave free of each row of the bar.
@@ -505,6 +507,8 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             }
         }
 
+        emptyFilledText = vm.filledTab.emptyText
+        emptyCancelledText = vm.cancelledTab.emptyText
         filledFlatEntries.removeAll()
         for sec in vm.filledTab.daySections {
             filledFlatEntries.append(.dayHeader(sec))
@@ -2915,7 +2919,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         if owner.filledFlatEntries.isEmpty {
             if index == 0 {
                 KeelTypography.drawSingleLine(
-                    owner.localizer.string("portfolio.noFillsToday"),
+                    owner.emptyFilledText,
                     in: CGRect(x: 16, y: rowRect.minY + 3, width: max(120, bounds.width - 32), height: 22),
                     font: KeelTypography.font(.body, tabularDigits: false),
                     color: theme.muted,
@@ -3055,7 +3059,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         if canTab.rows.isEmpty {
             if index == 0 {
                 KeelTypography.drawSingleLine(
-                    owner.localizer.string("portfolio.noCancelledToday"),
+                    owner.emptyCancelledText,
                     in: CGRect(x: 16, y: rowRect.minY + 3, width: max(120, bounds.width - 32), height: 22),
                     font: KeelTypography.font(.callout, tabularDigits: false),
                     color: theme.muted,

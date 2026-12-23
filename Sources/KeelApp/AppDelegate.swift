@@ -2,11 +2,12 @@ import AppKit
 import Foundation
 import KeelCore
 import KeelDomain
+import KeelGateway
 import KeelSimulate
 import KeelStorage
 import KeelUI
 
-/// Programmatic AppKit application delegate wiring `SimulatedBroker`, `KeelStore`, `MenuController`, and `MainWindowController`
+/// Programmatic AppKit application delegate wiring the broker of the chosen market, `KeelStore`, `MenuController`, and `MainWindowController`
 /// (`PLAN.md` A01 & A16, `RULES.md` Rules 12, 14, 15).
 @MainActor
 public final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -26,6 +27,19 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     /// How the simulated IB Gateway takes the connection of this start: tests and the hidden hand.
     private let customGateway: SimulatedBroker.GatewayMishap?
     private var gatewayMishap: SimulatedBroker.GatewayMishap?
+    /// Makes the broker of a real IB Gateway, connecting nothing. Tests hand in one over the mock gateway.
+    public typealias MakeGatewayBroker = @MainActor (
+        _ place: GatewayPlace, _ isReadOnly: Bool, _ isForced: Bool, _ autoReconnect: Bool, _ clock: any KeelClock, _ log: KeelLog
+    ) -> any KeelBroker & BrokerGatewayControl
+    private let customGatewayBroker: MakeGatewayBroker?
+    /// This run may only read, whatever stands in the files and whatever is pressed (`PLAN.md` H02). Asked once, and a constant from then on.
+    private let isForcedToRead: Bool
+
+    /// `KEEL_READ_ONLY=1`, and every copy that the hidden hand has opened, also when the word was forgotten.
+    static func isForcedToRead(by environment: [String: String]) -> Bool {
+        environment["KEEL_READ_ONLY"] == "1" || environment["KEEL_HAND"] != nil
+    }
+
     /// Says that the folder of Keel cannot be used, and why. Keel ends when it returns.
     private let tellOfFolder: (@MainActor (NSAlert) -> Void)?
 
@@ -52,6 +66,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         log: AppLog? = nil,
         logWriter: LogWriter? = nil,
         gateway: SimulatedBroker.GatewayMishap? = nil,
+        gatewayBroker: MakeGatewayBroker? = nil,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
         tellOfFolder: (@MainActor (NSAlert) -> Void)? = nil
     ) {
         self.appLog = log
@@ -62,6 +78,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         self.customEffects = customEffects
         self.isolateSampleDayOverride = isolateSampleDay
         customGateway = gateway
+        customGatewayBroker = gatewayBroker
+        isForcedToRead = Self.isForcedToRead(by: environment)
         self.tellOfFolder = tellOfFolder
         super.init()
     }
@@ -83,20 +101,49 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let simulationControl: (any BrokerSimulationControl)?
         let clock: any KeelClock
         let firstStart: FirstStartContent
+        let gateway: GatewayRun
     }
 
-    /// The one place that chooses the broker: today the simulated one on its sample day (Friday, Dec 4, 2026, from 1:52 PM ET).
-    private func chooseMarket() -> Market {
+    /// The one place that chooses the broker: that of the IB Gateway which the person chose, or the simulated one on its sample day
+    /// (Friday, Dec 4, 2026, from 1:52 PM ET). Never both in one run. Snapshots and runs without a window do not read the choice.
+    private func chooseMarket(_ disk: DiskStore, minutes: LastMinutes?) async -> Market {
+        let readsChoice = !isHeadless || customGatewayBroker != nil
+        let choice = readsChoice ? await disk.loadGatewayChoice() : GatewayChoice()
+        guard let place = choice.gatewayAtStart else { return simulatedMarket(choice) }
+        let clock = customClock ?? SystemClock()
+        let log = logWriter?.log ?? .silent
+        log.learn(.gateway(place.host))
+        log.setBroker(.paper)
+        log.setKeelClock(clock)
+        log.write(.gateway, "market", ["market": "gateway", "viewOnly": choice.isReadOnly, "forced": isForcedToRead])
+        // The file of the settings is read by the store; of it, only this has to be known now.
+        let autoReconnect = (try? await disk.readJSON(KeelSettings.self, at: disk.settingsFileURL))??.autoReconnect ?? true
+        let make = customGatewayBroker ?? { place, isReadOnly, isForced, autoReconnect, clock, log in
+            GatewayMarket.broker(
+                place: place, isReadOnly: isReadOnly, isForced: isForced, autoReconnect: autoReconnect, clock: clock, log: log, lastMinutes: minutes
+            )
+        }
+        let broker = make(place, choice.isReadOnly, isForcedToRead, autoReconnect, clock, log)
+        return Market(
+            broker: broker.logged(by: log, clock: clock), simulationControl: nil, clock: clock, firstStart: .empty,
+            gateway: GatewayRun(choice: choice, control: broker, isForced: isForcedToRead)
+        )
+    }
+
+    private func simulatedMarket(_ choice: GatewayChoice) -> Market {
         let clock = customClock ?? (isHeadless ? TestClock() : SampleDayClock(startDate: TestClock.canonicalNow))
         let log = logWriter?.log ?? .silent
         log.setBroker(.simulated)
         log.setKeelClock(clock)
+        if !choice.host.isEmpty { log.learn(.gateway(choice.host)) }
+        log.write(.gateway, "market", ["market": "simulated"])
         // The hidden hand may ask for a test market; without its word it is the sample day.
         let testMarket = LongExpiry.named(ProcessInfo.processInfo.environment["KEEL_TEST_MARKET"])
         let broker = SimulatedBroker(clock: clock, longExpiry: testMarket, log: log)
         gatewayMishap = customGateway ?? .named(ProcessInfo.processInfo.environment["KEEL_TEST_GATEWAY"])
         return Market(
-            broker: broker.logged(by: log, clock: clock), simulationControl: broker, clock: clock, firstStart: DemoContent.sampleDay
+            broker: broker.logged(by: log, clock: clock), simulationControl: broker, clock: clock, firstStart: DemoContent.sampleDay,
+            gateway: GatewayRun(choice: choice, isForced: isForcedToRead)
         )
     }
 
@@ -145,6 +192,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         if !isHeadless {
             let name = Host.current().localizedName ?? "Mac"
             builtStore.anotherMac.macName = { name }
+            builtStore.quitKeel = { Self.outsideOfTasks { NSApplication.shared.terminate(nil) } }
         }
         builtStore.anotherMac.askForFile = { [weak winCtrl] in await AnotherMacSheet.askForFile(over: winCtrl?.window) }
 
@@ -191,11 +239,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.handle(answer)
             }
         }
-        let market = chooseMarket()
+        let minutes = logWriter.map { LastMinutes(writer: $0) }
+        let market = await chooseMarket(disk, minutes: minutes)
         let isolateSampleDay = isolateSampleDayOverride ?? (!isHeadless && market.simulationControl != nil)
         // Before the store connects, so that nothing of the first moments is missing.
         if let logWriter {
-            let records = ProblemRecords(writer: logWriter)
+            let records = ProblemRecords(writer: logWriter, minutes: minutes)
             records.follow(market.broker)
             problemRecords = records
         }
@@ -207,7 +256,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             effects: effects,
             firstStart: market.firstStart,
             useIsolatedSampleDayFolder: isolateSampleDay,
-            refreshInterval: .milliseconds(200)
+            refreshInterval: .milliseconds(200),
+            gateway: market.gateway
         ), market)
     }
 
@@ -266,6 +316,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Waits up to 2 seconds for any in-flight `DiskStore` writes to finish and disconnects `broker` before quitting (`PLAN.md` A16 Quit).
+    /// Runs `work` as macOS runs the click on a menu. `terminate` waits in a loop of its own until the last writes are done; called inside a
+    /// task of the main actor it would wait for tasks that cannot begin before it returns, and Keel would hang.
+    static func outsideOfTasks(_ work: @escaping @MainActor @Sendable () -> Void) {
+        RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated(work) }
+        CFRunLoopWakeUp(CFRunLoopGetMain())
+    }
+
     public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if hasCompletedTermination || store == nil {
             return .terminateNow

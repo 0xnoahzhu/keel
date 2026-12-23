@@ -379,19 +379,19 @@ struct WorkspaceAndLockTests {
         await store.shutdown()
     }
 
-    @Test("All 14 A09 snapshots render valid 2880×1800 Light and Dark PNGs with zero live windows")
+    @Test("All 15 A09 snapshots render valid 2880×1800 Light and Dark PNGs with zero live windows")
     func allA09SnapshotsRenderValidLightAndDarkPNGs() async throws {
         let outDir = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a09-snap-test")
         defer { try? FileManager.default.removeItem(at: outDir) }
 
         let a09Names = Set(WorkspaceSnapshots.cases.map(\.name))
-        #expect(a09Names.count == 14)
+        #expect(a09Names.count == 15)
 
         let records = try await SnapshotHarness.runAll(
             outputDirectory: outDir,
             filterNames: a09Names
         )
-        #expect(records.count == 14)
+        #expect(records.count == 15)
         #expect(NSApplication.shared.activationPolicy() == .prohibited)
 
         for record in records {

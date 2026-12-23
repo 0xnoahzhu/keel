@@ -103,6 +103,27 @@ final class EmbeddedTextInputField: NSTextField {
     }
 }
 
+extension KeelTextField {
+    /// Paints over what stands in the private fields of `view`, on a picture that was just taken of it. macOS draws the text of a field, and
+    /// the text that is being typed, by itself: there it cannot be left out.
+    @MainActor
+    public static func coverPrivate(in view: NSView, on picture: NSBitmapImageRep) {
+        guard let context = NSGraphicsContext(bitmapImageRep: picture)?.cgContext, view.bounds.width > 0, view.bounds.height > 0 else { return }
+        // The context counts in the points of the picture, from the bottom.
+        var waiting = [view]
+        while let next = waiting.popLast() {
+            waiting += next.subviews
+            guard let field = next as? KeelTextField, field.isPrivate, !field.isHiddenOrHasHiddenAncestor else { continue }
+            var place = field.convert(field.bounds, to: view)
+            if view.isFlipped { place.origin.y = view.bounds.height - place.maxY }
+            place = place.insetBy(dx: 2, dy: 2)
+            context.setFillColor(field.theme.muted.cgColor)
+            context.fill(place)
+        }
+        context.flush()
+    }
+}
+
 // MARK: - Text Field With Error State (`field`, `field.err`, `field-err`)
 
 /// Bordered Graphite text input supporting an optional visible label and inline validation error message (`GLASS-KIT.md` §4.4, `A13` item 2).
@@ -171,6 +192,9 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
         }
     }
 
+    /// A picture that somebody else may see does not show what is typed here (`KeelTextField.cover`).
+    public var isPrivate = false
+
     public var onTextChanged: ((String) -> Void)?
     /// Return, and nothing else.
     public var onCommit: ((String) -> Void)?
@@ -231,6 +255,12 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
     override public func setAccessibilityLabel(_ accessibilityLabel: String?) {
         hasOwnAccessibilityLabel = accessibilityLabel?.isEmpty == false
         inputField.setSpokenName(accessibilityLabel)
+    }
+
+    /// The field inside is what VoiceOver stands on.
+    override public func setAccessibilityHelp(_ accessibilityHelp: String?) {
+        inputField.setAccessibilityHelp(accessibilityHelp)
+        inputField.cell?.setAccessibilityHelp(accessibilityHelp)
     }
 
     private func configureInputField(initialText: String, accessibilityLabel: String?) {

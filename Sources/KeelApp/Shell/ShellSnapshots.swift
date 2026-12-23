@@ -21,6 +21,9 @@ public enum ShellSnapshots {
         SnapshotCase(name: "start-not-connected-trade", gateway: .refuses(.notConnected)) { ctx in
             _ = await ctx.store.dispatchCommand(.trade)
         },
+        // H02: two reasons that no further attempt changes.
+        SnapshotCase(name: "start-not-paper", gateway: .refuses(.gatewayProblem(.notPaper))) { _ in },
+        SnapshotCase(name: "start-number-taken", gateway: .refuses(.gatewayProblem(.clientNumberInUse))) { _ in },
         SnapshotCase(name: "shell-offline-banner") { ctx in
             await ctx.settle()
             await ctx.store.setSimulatedConnection(up: false)
