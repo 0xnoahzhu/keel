@@ -1122,6 +1122,30 @@ struct ChartCanvasTests {
         #expect(countDifferingPixels(gone, without) == 0)
     }
 
+    @Test("A64: the pointer's price stands at the pointer and hides the word behind it; its time has the weekday; the last price stands on its line")
+    func labelsOfTheAxes() async throws {
+        let data = try await loadCanonicalNVDA()
+        let (model, size) = buildStyleConfiguration(style: .full, data: data)
+        let canvas = ChartCanvasView(frame: CGRect(origin: .zero, size: size), model: model, style: .full)
+        let frame = canvas.currentLayout.frame
+        let last = try #require(canvas.placedTags.first { $0.id == "axis-last-price" })
+        #expect(abs(last.frame.minY - (CGFloat(frame.y(forPrice: try #require(model.lastPrice))) - 9)) <= 1)
+
+        let tick = try #require(frame.yTicks.first { $0.y > Double(last.frame.maxY) + 40 })
+        let place = CGPoint(x: frame.x(forBarAt: frame.toIndex - 40), y: tick.y + 6)
+        canvas.simulateHover(at: place)
+        let price = try #require(canvas.placedTags.first { $0.id == "axis-crosshair-price" })
+        #expect(abs(price.frame.midY - place.y) <= 0.5)
+        #expect(!canvas.placedTags.contains { $0.category == .priceAxisTick && $0.text == tick.label })
+        let time = try #require(canvas.placedTags.first { $0.id == "time-crosshair-pill" })
+        #expect(time.frame.width == 120 && time.text.hasPrefix("Fri, Dec 4 \u{00B7} ") && !time.text.hasSuffix("ET"), "\(time.text)")
+
+        canvas.model = model.withDates(inLocale: "zh-Hans")
+        canvas.simulateHover(at: place)
+        let chinese = try #require(canvas.placedTags.first { $0.id == "time-crosshair-pill" })
+        #expect(chinese.text.contains("12") && !chinese.text.contains("Dec") && !chinese.text.contains("Fri"), "\(chinese.text)")
+    }
+
     @Test("A43: the same chart again draws nothing")
     func sameModelDrawsNothing() async throws {
         let data = try await loadCanonicalNVDA()

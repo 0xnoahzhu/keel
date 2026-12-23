@@ -442,6 +442,9 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         optionsButton.title = loc.string("trade.options")
         alertButton.title = loc.string("trade.alertButton")
 
+        optionsButton.customToolTip = loc.string("trade.tip.options")
+        showProxyButton.customToolTip = loc.string("trade.tip.proxy")
+
         guard let vm = displayModel else {
             buyButton.isHidden = true
             sellButton.isHidden = true
@@ -482,6 +485,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         alertButton.isHidden = false
         alertButton.isEnabled = vm.isAlertEnabled
         alertButton.disabledReason = vm.alertDisabledReason
+        alertButton.customToolTip = loc.format("trade.tip.newAlert", vm.symbol)
 
         if let badge = vm.activeAlertBadgeText, vm.activeAlertCount > 0 {
             alertCountButton.countText = badge
@@ -595,29 +599,37 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         let h = bounds.height
         let maxContentX = max(120, trailingControlsStartX - 12)
 
-        var x: CGFloat = 12
-
-        // 1. Symbol + Company Name (`max-width: 220 pt`)
-        let symFont = KeelTypography.systemFont(ofSize: 16, weight: .bold, tabularDigits: false)
-        let nameFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
-        let symW = ceil(KeelTypography.measureSingleLine(vm.symbol, font: symFont).width) + 2
-        KeelTypography.drawSingleLine(vm.symbol, in: CGRect(x: x, y: 0, width: symW, height: h), font: symFont, color: theme.text, alignment: .left)
-        x += symW + 6
-
-        let maxNameW = max(0, min(220 - symW - 6, maxContentX - x - 140))
-        if maxNameW >= 32, !vm.name.isEmpty {
-            let measuredNameW = min(maxNameW, ceil(KeelTypography.measureSingleLine(vm.name, font: nameFont).width) + 2)
-            KeelTypography.drawSingleLine(vm.name, in: CGRect(x: x, y: 1, width: measuredNameW, height: h - 1), font: nameFont, color: theme.muted, alignment: .left)
-            x += measuredNameW + 12
-        } else {
-            x += 6
+        // The price stands in the middle with its change on its base line; name and figures have the middle of their own type.
+        let lastFont = KeelTypography.systemFont(ofSize: 20, weight: .semibold, tabularDigits: true)
+        let baseline = ((h + lastFont.ascender + lastFont.descender) * 0.5).rounded()
+        func width(_ text: String, _ font: NSFont) -> CGFloat { KeelTypography.measureSingleLine(text, font: font).width }
+        func put(_ text: String, at left: CGFloat, width: CGFloat, font: NSFont, color: NSColor, raisedBy raise: CGFloat = 0) {
+            let rect = CGRect(x: left, y: baseline - raise - font.ascender, width: width, height: font.ascender - font.descender)
+            KeelTypography.drawSingleLine(text, in: rect, font: font, color: color)
         }
 
+        var x: CGFloat = 12
+        let textFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
+        let numberFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+
+        // 1. Symbol + Company Name (`max-width: 220 pt`)
+        let idStart = x
+        let symFont = KeelTypography.font(.title3, emphasized: true, tabularDigits: false)
+        let symW = width(vm.symbol, symFont)
+        put(vm.symbol, at: x, width: symW, font: symFont, color: theme.text, raisedBy: 1)
+        x += symW
+        let maxNameW = max(0, min(220 - symW - 6, maxContentX - x - 146))
+        if maxNameW >= 32, !vm.name.isEmpty {
+            let nameW = min(maxNameW, width(vm.name, textFont))
+            put(vm.name, at: x + 6, width: nameW, font: textFont, color: theme.muted, raisedBy: 1)
+            x += 6 + nameW
+        }
+        addTip(vm.name, from: idStart, to: x)
+        x += 12
+
         // 2. Live Price (`20 pt` semibold tabular) + Arrow & Signed Change
-        let lastFont = KeelTypography.systemFont(ofSize: 20, weight: .semibold, tabularDigits: true)
-        let lastW = ceil(KeelTypography.measureSingleLine(vm.lastText, font: lastFont).width) + 2
-        let lastColor = vm.isFrozen ? theme.muted : theme.text
-        KeelTypography.drawSingleLine(vm.lastText, in: CGRect(x: x, y: 0, width: lastW, height: h), font: lastFont, color: lastColor, alignment: .left)
+        let lastW = width(vm.lastText, lastFont)
+        put(vm.lastText, at: x, width: lastW, font: lastFont, color: vm.isFrozen ? theme.muted : theme.text)
         addTip(vm.lastTradeTooltip, from: x, to: x + lastW)
         x += lastW + 8
 
@@ -625,17 +637,17 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         switch vm.tone {
         case .positive: chgColor = theme.rise
         case .negative: chgColor = theme.fall
-        case .neutral, .warning, .critical: chgColor = theme.muted
+        case .neutral, .warning, .critical: chgColor = theme.text
         }
-        let arrFont = KeelTypography.systemFont(ofSize: 9.5, weight: .bold, tabularDigits: false)
-        let chgFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
-        let arrW = ceil(KeelTypography.measureSingleLine(vm.directionArrow, font: arrFont).width) + 2
-        KeelTypography.drawSingleLine(vm.directionArrow, in: CGRect(x: x, y: 2, width: arrW, height: h - 2), font: arrFont, color: chgColor, alignment: .left)
-        x += arrW + 3
-
+        let arrFont = KeelTypography.systemFont(ofSize: 9, weight: .regular, tabularDigits: false)
+        if !vm.directionArrow.isEmpty {
+            let arrW = width(vm.directionArrow, arrFont)
+            put(vm.directionArrow, at: x, width: arrW, font: arrFont, color: chgColor)
+            x += arrW + 4
+        }
         let deltaStr = "\(vm.changeText) \(vm.changePercentText)"
-        let deltaW = ceil(KeelTypography.measureSingleLine(deltaStr, font: chgFont).width) + 2
-        KeelTypography.drawSingleLine(deltaStr, in: CGRect(x: x, y: 1, width: deltaW, height: h - 1), font: chgFont, color: chgColor, alignment: .left)
+        let deltaW = width(deltaStr, numberFont)
+        put(deltaStr, at: x, width: deltaW, font: numberFont, color: chgColor)
         x += deltaW + 12
 
         // 3. Status badges (`Session`, `Delayed 15–20 min`, `Frozen`)
@@ -649,16 +661,17 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
             x += size.width + 6
         }
 
+        let badgesStart = x
         if let ses = vm.sessionTag, !ses.isEmpty {
             drawBadge(ses, tone: .info, tip: vm.sessionTooltip)
         }
         if vm.isDelayed {
-            drawBadge(loc.string("trade.delayedBadge"), tone: .warning)
+            drawBadge(loc.string("trade.delayedBadge"), tone: .warning, tip: loc.string("tradeDetail.tip.delayed"))
         }
         if vm.isFrozen, let frozenText = vm.frozenText, !frozenText.isEmpty {
             drawBadge(frozenText, tone: .warning, tip: vm.frozenTooltip)
         }
-        x += 6
+        x += x > badgesStart ? 6 : 12
 
         // 4. Read-only index explanation or quote figures (`Bid × Ask`, `Range`, `Vol`)
         if vm.isReadOnlyIndex, let idxText = vm.readOnlyIndexExplanation, !idxText.isEmpty {
@@ -683,250 +696,39 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
 
         guard !isDockedPeekOpen else { return }
 
-        let statLabelFont = KeelTypography.systemFont(ofSize: 12.5, weight: .regular, tabularDigits: false)
-        let statNumFont = KeelTypography.systemFont(ofSize: 12.5, weight: .regular, tabularDigits: true)
+        /// One figure, `label value`, and what belongs to the value; left out where it does not fit as a whole.
+        func putFigure(label: String? = nil, value: String, valueColor: NSColor, more: String? = nil, tip: String? = nil) {
+            let space: CGFloat = 4
+            let labelW = label.map { width($0, textFont) + space } ?? 0
+            let valueW = width(value, numberFont)
+            let more = more.flatMap { $0.isEmpty ? nil : $0 }
+            let whole = labelW + valueW + (more.map { width($0, numberFont) + space } ?? 0)
+            guard x + whole <= maxContentX else { return }
+            if let label { put(label, at: x, width: labelW, font: textFont, color: theme.muted, raisedBy: 2) }
+            put(value, at: x + labelW, width: valueW, font: numberFont, color: valueColor, raisedBy: 2)
+            if let more {
+                put(more, at: x + labelW + valueW + space, width: width(more, numberFont), font: numberFont, color: theme.muted, raisedBy: 2)
+            }
+            addTip(tip, from: x, to: x + whole)
+            x += whole + 12
+        }
 
         if let extLine = vm.extendedCloseComparisonLine, !extLine.isEmpty {
-            let ew = ceil(KeelTypography.measureSingleLine(extLine, font: statNumFont).width) + 2
-            if x + ew <= maxContentX {
-                KeelTypography.drawSingleLine(extLine, in: CGRect(x: x, y: 1, width: ew, height: h - 1), font: statNumFont, color: theme.text, alignment: .left)
-                addTip(vm.sessionTooltip, from: x, to: x + ew)
-                x += ew + 12
-            }
+            putFigure(value: extLine, valueColor: theme.text, tip: loc.string("trade.tip.extendedLine"))
         }
-
         if vm.hasOrderBookQuote, let bidAsk = vm.bidAskText {
-            let lbl = loc.string("trade.bidAskLabel")
-            let lw = ceil(KeelTypography.measureSingleLine(lbl, font: statLabelFont).width)
-            let bw = ceil(KeelTypography.measureSingleLine(bidAsk, font: statNumFont).width)
-            let szStr = vm.bidAskSizesText ?? ""
-            let sw = szStr.isEmpty ? 0 : (ceil(KeelTypography.measureSingleLine(szStr, font: statNumFont).width) + 4)
-            if x + lw + 4 + bw + sw <= maxContentX {
-                KeelTypography.drawSingleLine(lbl, in: CGRect(x: x, y: 1, width: lw + 2, height: h - 1), font: statLabelFont, color: theme.muted, alignment: .left)
-                x += lw + 4
-                KeelTypography.drawSingleLine(bidAsk, in: CGRect(x: x, y: 1, width: bw + 2, height: h - 1), font: statNumFont, color: theme.text, alignment: .left)
-                x += bw
-                if !szStr.isEmpty {
-                    x += 4
-                    KeelTypography.drawSingleLine(szStr, in: CGRect(x: x, y: 1, width: sw, height: h - 1), font: statNumFont, color: theme.muted, alignment: .left)
-                    x += sw - 4
-                }
-                x += 12
-            }
+            putFigure(
+                label: loc.string("trade.bidAskLabel"), value: bidAsk, valueColor: theme.text, more: vm.bidAskSizesText,
+                tip: loc.string("trade.tip.bidAsk")
+            )
         }
-
-        let rangeLbl = loc.string("trade.rangeLabel")
-        let rlw = ceil(KeelTypography.measureSingleLine(rangeLbl, font: statLabelFont).width)
-        let rvw = ceil(KeelTypography.measureSingleLine(vm.dayRangeText, font: statNumFont).width)
-        if x + rlw + 4 + rvw <= maxContentX {
-            KeelTypography.drawSingleLine(rangeLbl, in: CGRect(x: x, y: 1, width: rlw + 2, height: h - 1), font: statLabelFont, color: theme.muted, alignment: .left)
-            x += rlw + 4
-            KeelTypography.drawSingleLine(vm.dayRangeText, in: CGRect(x: x, y: 1, width: rvw + 2, height: h - 1), font: statNumFont, color: theme.text, alignment: .left)
-            x += rvw + 12
-        }
-
+        putFigure(label: loc.string("trade.rangeLabel"), value: vm.dayRangeText, valueColor: theme.text)
         if let volText = vm.volumeText, !volText.isEmpty {
-            let volLbl = loc.string("trade.volLabel")
-            let vlw = ceil(KeelTypography.measureSingleLine(volLbl, font: statLabelFont).width)
-            let vvw = ceil(KeelTypography.measureSingleLine(volText, font: statNumFont).width)
-            if x + vlw + 4 + vvw <= maxContentX {
-                KeelTypography.drawSingleLine(volLbl, in: CGRect(x: x, y: 1, width: vlw + 2, height: h - 1), font: statLabelFont, color: theme.muted, alignment: .left)
-                x += vlw + 4
-                KeelTypography.drawSingleLine(volText, in: CGRect(x: x, y: 1, width: vvw + 2, height: h - 1), font: statNumFont, color: theme.text, alignment: .left)
-                x += vvw + 12
-            }
+            putFigure(label: loc.string("trade.volLabel"), value: volText, valueColor: theme.text)
         }
-
         if !vm.lastTradeTimestampText.isEmpty {
-            let tw = ceil(KeelTypography.measureSingleLine(vm.lastTradeTimestampText, font: statNumFont).width)
-            if x + tw <= maxContentX {
-                KeelTypography.drawSingleLine(vm.lastTradeTimestampText, in: CGRect(x: x, y: 1, width: tw + 2, height: h - 1), font: statNumFont, color: theme.muted, alignment: .left)
-            }
+            putFigure(value: vm.lastTradeTimestampText, valueColor: theme.muted, tip: vm.lastTradeTooltip)
         }
-    }
-}
-
-/// Bordered small `Alert…` button carrying an amber bell icon (`chart.css` `.ch-alert .ic { color: var(--warn) }`).
-@MainActor
-public final class TradeAlertHeaderButton: KeelFlippedView, KeelThemeable {
-    public var title: String {
-        didSet {
-            setAccessibilityLabel(title)
-            invalidateIntrinsicContentSize()
-            needsDisplay = true
-        }
-    }
-
-    public var isEnabled: Bool = true {
-        didSet { needsDisplay = true }
-    }
-
-    public var disabledReason: String? {
-        didSet { toolTip = !isEnabled ? disabledReason : nil }
-    }
-
-    public var theme: KeelTheme {
-        didSet { needsDisplay = true }
-    }
-
-    public var onAction: (() -> Void)?
-
-    private var isHovered = false
-    private var trackingAreaRef: NSTrackingArea?
-
-    public init(title: String, theme: KeelTheme = .default) {
-        self.title = title
-        self.theme = theme
-        super.init(frame: .zero)
-        setAccessibilityElement(true)
-        setAccessibilityRole(.button)
-        setAccessibilityLabel(title)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("Programmatic AppKit only")
-    }
-
-    override public var intrinsicContentSize: NSSize {
-        let font = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: false)
-        let tw = KeelTypography.measureSingleLine(title, font: font).width
-        return NSSize(width: ceil(tw + 32), height: 24)
-    }
-
-    override public func accessibilityPerformPress() -> Bool {
-        guard isEnabled else { return false }
-        onAction?()
-        return true
-    }
-
-    override public func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = KeelTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingAreaRef = area
-    }
-
-    override public func mouseEntered(with event: NSEvent) {
-        isHovered = true
-        needsDisplay = true
-    }
-
-    override public func mouseExited(with event: NSEvent) {
-        isHovered = false
-        needsDisplay = true
-    }
-
-    override public func mouseDown(with event: NSEvent) {
-        guard isEnabled else { return }
-        onAction?()
-    }
-
-    override public func draw(_ dirtyRect: NSRect) {
-        let rect = bounds
-        let alpha: CGFloat = isEnabled ? 1.0 : 0.45
-        KeelDrawing.fillRoundedRect(rect, radius: 6, color: theme.controlFill.faded(by: alpha))
-        if isHovered && isEnabled {
-            KeelDrawing.fillRoundedRect(rect, radius: 6, color: theme.hoverOverlay)
-        }
-        KeelDrawing.strokeRoundedRect(rect, radius: 6, lineWidth: 1.0, color: theme.line.withAlphaComponent(alpha))
-
-        let iconBox = CGRect(x: 7, y: rect.midY - 6, width: 12, height: 12)
-        KeelDrawing.drawSymbol(named: "bell", in: iconBox, pointSize: 11, weight: .medium, color: theme.warning.withAlphaComponent(alpha))
-
-        let font = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: false)
-        let textRect = CGRect(x: 22, y: 0, width: max(0, rect.width - 28), height: rect.height)
-        KeelTypography.drawSingleLine(title, in: textRect, font: font, color: theme.text.withAlphaComponent(alpha), alignment: .center)
-    }
-}
-
-/// Compact amber-numeral alert count button right next to `Alert…` (`chart.css` `.ch-aln`).
-@MainActor
-public final class TradeAlertCountHeaderButton: KeelFlippedView, KeelThemeable {
-    public var countText: String {
-        didSet {
-            setAccessibilityLabel(countText)
-            invalidateIntrinsicContentSize()
-            needsDisplay = true
-        }
-    }
-
-    public var theme: KeelTheme {
-        didSet { needsDisplay = true }
-    }
-
-    public var onAction: (() -> Void)?
-
-    private var isHovered = false
-    private var trackingAreaRef: NSTrackingArea?
-
-    public init(countText: String, theme: KeelTheme = .default) {
-        self.countText = countText
-        self.theme = theme
-        super.init(frame: .zero)
-        setAccessibilityElement(true)
-        setAccessibilityRole(.button)
-        setAccessibilityLabel(countText)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("Programmatic AppKit only")
-    }
-
-    override public var intrinsicContentSize: NSSize {
-        let font = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: true)
-        let tw = KeelTypography.measureSingleLine(countText, font: font).width
-        return NSSize(width: max(22, ceil(tw + 12)), height: 24)
-    }
-
-    override public func accessibilityPerformPress() -> Bool {
-        onAction?()
-        return true
-    }
-
-    override public func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = KeelTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingAreaRef = area
-    }
-
-    override public func mouseEntered(with event: NSEvent) {
-        isHovered = true
-        needsDisplay = true
-    }
-
-    override public func mouseExited(with event: NSEvent) {
-        isHovered = false
-        needsDisplay = true
-    }
-
-    override public func mouseDown(with event: NSEvent) {
-        onAction?()
-    }
-
-    override public func draw(_ dirtyRect: NSRect) {
-        let rect = bounds
-        KeelDrawing.fillRoundedRect(rect, radius: 6, color: theme.controlFill)
-        if isHovered {
-            KeelDrawing.fillRoundedRect(rect, radius: 6, color: theme.hoverOverlay)
-        }
-        KeelDrawing.strokeRoundedRect(rect, radius: 6, lineWidth: 1.0, color: theme.line)
-        let font = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: true)
-        KeelTypography.drawSingleLine(countText, in: rect, font: font, color: theme.warning, alignment: .center)
     }
 }
 
@@ -992,7 +794,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         self.clearToolButton = KeelButton(
             title: loc.string("trade.clear"),
             role: .standard,
-            size: .mini,
+            size: .small,
             theme: theme
         )
         super.init(frame: .zero)
@@ -1141,6 +943,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         pinnedStripView.chips = vm.pinnedChips
         moreButton.title = vm.moreButtonLabel
         moreButton.isTintedActive = vm.isMoreIntervalActive
+        moreButton.isShowingOpen = store.overlays.popover?.id == TradeChartToolbarViewModel.intervalPopoverId
         measureButton.isTintedActive = (vm.activeTool?.isMeasure == true)
         patternsButton.isTintedActive = (vm.activeTool?.isPattern == true)
         extendedHoursButton.isOn = vm.isExtendedHoursEnabled
@@ -1170,10 +973,10 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
 
         let moreSize = moreButton.intrinsicContentSize
         moreButton.frame = CGRect(x: x, y: cy - moreSize.height * 0.5, width: moreSize.width, height: moreSize.height)
-        x += moreSize.width + 7
+        x += moreSize.width + 8
 
         separatorX = x
-        x += 8
+        x += 9
 
         for btn in [indicatorsButton, measureButton, patternsButton] {
             let s = btn.intrinsicContentSize
@@ -1235,317 +1038,6 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
     }
 }
 
-// MARK: - Compact Pinned Intervals Strip & Pull-Down Controls (`chart.css` `.ch-bar`)
-
-@MainActor
-public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
-    public var chips: [ChartPinnedChipDisplayItem] = [] {
-        didSet {
-            invalidateIntrinsicContentSize()
-            needsDisplay = true
-        }
-    }
-
-    public var theme: KeelTheme {
-        didSet { needsDisplay = true }
-    }
-
-    public var onSelectInterval: ((String) -> Void)?
-
-    private var hoveredIndex: Int?
-    private var trackingAreaRef: NSTrackingArea?
-
-    public init(theme: KeelTheme = .default) {
-        self.theme = theme
-        super.init(frame: .zero)
-        setAccessibilityElement(true)
-        setAccessibilityRole(.radioGroup)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("Programmatic AppKit only")
-    }
-
-    private func chipWidths() -> [CGFloat] {
-        let font = KeelTypography.systemFont(ofSize: 11.5, weight: .semibold, tabularDigits: true)
-        return chips.map { chip in
-            max(28, ceil(KeelTypography.measureSingleLine(chip.shortLabel, font: font).width) + 14)
-        }
-    }
-
-    private func chipRects() -> [CGRect] {
-        let widths = chipWidths()
-        var x: CGFloat = 2
-        var out: [CGRect] = []
-        for w in widths {
-            out.append(CGRect(x: x, y: 2, width: w, height: 18))
-            x += w
-        }
-        return out
-    }
-
-    override public func accessibilityChildren() -> [Any]? {
-        zip(chips, chipRects()).map { chip, rect in
-            KeelChoiceElement.make(label: chip.tooltip, rect: rect, in: self, isSelected: chip.isSelected) { [weak self] in
-                guard chip.isAvailable else { return }
-                self?.onSelectInterval?(chip.id)
-            }
-        }
-    }
-
-    override public var intrinsicContentSize: NSSize {
-        let total = chipWidths().reduce(4, +)
-        return NSSize(width: max(32, total), height: 22)
-    }
-
-    override public func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = KeelTrackingArea(
-            rect: bounds,
-            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingAreaRef = area
-    }
-
-    override public func mouseMoved(with event: NSEvent) {
-        let pt = convert(event.locationInWindow, from: nil)
-        let rects = chipRects()
-        let hit = rects.firstIndex(where: { $0.contains(pt) })
-        if hit != hoveredIndex {
-            hoveredIndex = hit
-            toolTip = hit.map { chips[$0].tooltip }
-            needsDisplay = true
-        }
-    }
-
-    override public func mouseExited(with event: NSEvent) {
-        hoveredIndex = nil
-        toolTip = nil
-        needsDisplay = true
-    }
-
-    override public func mouseDown(with event: NSEvent) {
-        let pt = convert(event.locationInWindow, from: nil)
-        if let idx = chipRects().firstIndex(where: { $0.contains(pt) }), chips.indices.contains(idx), chips[idx].isAvailable {
-            onSelectInterval?(chips[idx].id)
-        }
-    }
-
-    override public func draw(_ dirtyRect: NSRect) {
-        let rect = bounds
-        KeelDrawing.fillRoundedRect(rect, radius: 6, color: theme.sunk)
-        KeelDrawing.strokeRoundedRect(rect, radius: 6, lineWidth: 1.0, color: theme.line)
-
-        let rects = chipRects()
-        let font = KeelTypography.systemFont(ofSize: 11.5, weight: .semibold, tabularDigits: true)
-        for (idx, chip) in chips.enumerated() where idx < rects.count {
-            let r = rects[idx]
-            if chip.isSelected {
-                KeelDrawing.fillRoundedRect(r, radius: 4.5, color: theme.tint)
-            } else if hoveredIndex == idx, chip.isAvailable {
-                KeelDrawing.fillRoundedRect(r, radius: 4.5, color: theme.hoverOverlay)
-            }
-            let fg = chip.isSelected ? theme.onTint : (chip.isAvailable ? theme.text : theme.faint)
-            KeelTypography.drawSingleLine(chip.shortLabel, in: r, font: font, color: fg, alignment: .center)
-        }
-    }
-}
-
-@MainActor
-public final class CompactToolbarPullDownButton: KeelFlippedView, KeelThemeable {
-    public var title: String {
-        didSet {
-            setAccessibilityLabel(title)
-            invalidateIntrinsicContentSize()
-            needsDisplay = true
-        }
-    }
-
-    public var isTintedActive: Bool = false {
-        didSet { needsDisplay = true }
-    }
-
-    public var theme: KeelTheme {
-        didSet { needsDisplay = true }
-    }
-
-    public var onPress: (() -> Void)?
-
-    private var isHovered = false
-    private var trackingAreaRef: NSTrackingArea?
-
-    public init(title: String, theme: KeelTheme = .default) {
-        self.title = title
-        self.theme = theme
-        super.init(frame: .zero)
-        setAccessibilityElement(true)
-        setAccessibilityRole(.popUpButton)
-        setAccessibilityLabel(title)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("Programmatic AppKit only")
-    }
-
-    override public var intrinsicContentSize: NSSize {
-        let font = KeelTypography.systemFont(ofSize: 11.5, weight: .medium, tabularDigits: false)
-        let tw = KeelTypography.measureSingleLine(title, font: font).width
-        return NSSize(width: ceil(tw + 26), height: 22)
-    }
-
-    override public func accessibilityPerformPress() -> Bool {
-        onPress?()
-        return true
-    }
-
-    override public func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = KeelTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingAreaRef = area
-    }
-
-    override public func mouseEntered(with event: NSEvent) {
-        isHovered = true
-        needsDisplay = true
-    }
-
-    override public func mouseExited(with event: NSEvent) {
-        isHovered = false
-        needsDisplay = true
-    }
-
-    override public func mouseDown(with event: NSEvent) {
-        onPress?()
-    }
-
-    override public func draw(_ dirtyRect: NSRect) {
-        let rect = bounds
-        let fill = isTintedActive ? theme.tint : theme.controlFill
-        KeelDrawing.fillRoundedRect(rect, radius: 5.5, color: fill)
-        if isHovered {
-            KeelDrawing.fillRoundedRect(rect, radius: 5.5, color: theme.hoverOverlay)
-        }
-        if !isTintedActive {
-            KeelDrawing.strokeRoundedRect(rect, radius: 5.5, lineWidth: 1.0, color: theme.line)
-        }
-        let fg = isTintedActive ? theme.onTint : theme.text
-        let chevColor = isTintedActive ? theme.onTint : theme.muted
-        let font = KeelTypography.systemFont(ofSize: 11.5, weight: isTintedActive ? .semibold : .medium, tabularDigits: false)
-        let textRect = CGRect(x: 8, y: 0, width: max(0, rect.width - 22), height: rect.height)
-        KeelTypography.drawSingleLine(title, in: textRect, font: font, color: fg, alignment: .left)
-
-        let chevRect = CGRect(x: rect.maxX - 14, y: rect.midY - 4, width: 8, height: 8)
-        KeelDrawing.drawChevron(direction: .down, in: chevRect, lineWidth: 1.3, color: chevColor)
-    }
-}
-
-@MainActor
-public final class CompactToolbarToggleButton: KeelFlippedView, KeelThemeable {
-    public var title: String {
-        didSet {
-            setAccessibilityLabel(title)
-            invalidateIntrinsicContentSize()
-            needsDisplay = true
-        }
-    }
-
-    public var isOn: Bool = true {
-        didSet {
-            setAccessibilityValue(isOn ? 1 : 0)
-            needsDisplay = true
-        }
-    }
-
-    public var theme: KeelTheme {
-        didSet { needsDisplay = true }
-    }
-
-    public var onToggle: (() -> Void)?
-
-    private var isHovered = false
-    private var trackingAreaRef: NSTrackingArea?
-
-    public init(title: String, theme: KeelTheme = .default) {
-        self.title = title
-        self.theme = theme
-        super.init(frame: .zero)
-        setAccessibilityElement(true)
-        setAccessibilityRole(.button)
-        setAccessibilityLabel(title)
-        setAccessibilityValue(1)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("Programmatic AppKit only")
-    }
-
-    override public var intrinsicContentSize: NSSize {
-        let font = KeelTypography.systemFont(ofSize: 11.5, weight: .medium, tabularDigits: false)
-        let tw = KeelTypography.measureSingleLine(title, font: font).width
-        return NSSize(width: ceil(tw + 16), height: 22)
-    }
-
-    override public func accessibilityPerformPress() -> Bool {
-        onToggle?()
-        return true
-    }
-
-    override public func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = KeelTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingAreaRef = area
-    }
-
-    override public func mouseEntered(with event: NSEvent) {
-        isHovered = true
-        needsDisplay = true
-    }
-
-    override public func mouseExited(with event: NSEvent) {
-        isHovered = false
-        needsDisplay = true
-    }
-
-    override public func mouseDown(with event: NSEvent) {
-        onToggle?()
-    }
-
-    override public func draw(_ dirtyRect: NSRect) {
-        let rect = bounds
-        let fill = isOn ? theme.controlFill : theme.controlSubtleFill
-        let border = isOn ? theme.text.withAlphaComponent(0.24) : theme.line
-        KeelDrawing.fillRoundedRect(rect, radius: 5.5, color: fill)
-        if isHovered {
-            KeelDrawing.fillRoundedRect(rect, radius: 5.5, color: theme.hoverOverlay)
-        }
-        KeelDrawing.strokeRoundedRect(rect, radius: 5.5, lineWidth: 1.0, color: border)
-        let fg = isOn ? theme.text : theme.muted
-        let font = KeelTypography.systemFont(ofSize: 11.5, weight: isOn ? .semibold : .medium, tabularDigits: false)
-        KeelTypography.drawSingleLine(title, in: rect.insetBy(dx: 6, dy: 0), font: font, color: fg, alignment: .center)
-    }
-}
-
 // MARK: - 28-Interval `More` Popover With `★` Favorites (`chart.html` `.ch-ivpop`, `300 pt` Wide)
 
 /// `300 pt` Liquid Glass interval chooser popover (`popover id: "chart.iv"`, `chart.html` `.ch-ivpop`, `chart.css`).
@@ -1580,6 +1072,7 @@ public final class ChartIntervalPopover: KeelFlippedView, KeelThemeable {
     private let surface = KeelLayerSurfaceView(kind: .popover, theme: .default)
     private let cardView: ChartIntervalPopoverCardView
     private var anchorInWindow: CGRect = .zero
+    private var hasOpened = false
 
     public init(
         store: KeelStore,
@@ -1634,6 +1127,10 @@ public final class ChartIntervalPopover: KeelFlippedView, KeelThemeable {
         )
         cardView.frame = placed.frame
         surface.place(in: bounds, card: placed.frame, radius: KeelMetrics.popoverCornerRadius, theme: theme)
+        if !hasOpened, window != nil {
+            hasOpened = true
+            KeelLayerMotion.opens(self, from: CGPoint(x: placed.frame.minX + 24, y: placed.frame.minY), theme: theme)
+        }
     }
 
     override public func mouseDown(with event: NSEvent) {
@@ -1663,8 +1160,14 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
     var onSelectInterval: ((String) -> Void)?
     var onToggleStar: ((String) -> Void)?
 
+    private struct Target: Equatable {
+        let id: String
+        let isStar: Bool
+    }
+
     private var hoveredPillId: String?
     private var hoveredStarId: String?
+    private var pressed: Target?
     private var trackingAreaRef: NSTrackingArea?
 
     init(groups: [ChartIntervalGroupDisplayModel], theme: KeelTheme) {
@@ -1689,7 +1192,7 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
     ) {
         let innerLeft: CGFloat = 10
         let innerRight = max(innerLeft + 80, width - 10)
-        let labelFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: true)
+        let labelFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
 
         var y: CGFloat = 8
         var headers: [(String, String?, CGRect)] = []
@@ -1699,12 +1202,12 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
             y += 4
             let hRect = CGRect(x: innerLeft, y: y, width: innerRight - innerLeft, height: 18)
             headers.append((group.title, group.footnote, hRect))
-            y += 20
+            y += 18
 
             var x = innerLeft
             for item in group.items {
                 let textW = ceil(KeelTypography.measureSingleLine(item.shortLabel, font: labelFont).width)
-                let pillW = textW + 7 + 4 + 20 + 2
+                let pillW = textW + 7 + 2 + 20 + 2
                 if x > innerLeft && x + pillW > innerRight {
                     x = innerLeft
                     y += 28
@@ -1716,7 +1219,7 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
             }
             y += 28
         }
-        return (headers, pills, y + 6)
+        return (headers, pills, y + 8)
     }
 
     override func updateTrackingAreas() {
@@ -1780,17 +1283,24 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
         needsDisplay = true
     }
 
+    private func target(at event: NSEvent) -> Target? {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let pill = computeLayout(forWidth: bounds.width).pills.first(where: { $0.pillRect.contains(point) }) else { return nil }
+        let isStar = pill.starRect.contains(point)
+        return isStar || pill.item.unavailableReason == nil ? Target(id: pill.item.id, isStar: isStar) : nil
+    }
+
     override func mouseDown(with event: NSEvent) {
-        let pt = convert(event.locationInWindow, from: nil)
-        let layout = computeLayout(forWidth: bounds.width)
-        for p in layout.pills where p.pillRect.contains(pt) {
-            if p.starRect.contains(pt) {
-                onToggleStar?(p.item.id)
-            } else if p.item.unavailableReason == nil {
-                onSelectInterval?(p.item.id)
-            }
-            return
-        }
+        pressed = target(at: event)
+        needsDisplay = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let pressed else { return }
+        self.pressed = nil
+        needsDisplay = true
+        guard target(at: event) == pressed else { return }
+        if pressed.isStar { onToggleStar?(pressed.id) } else { onSelectInterval?(pressed.id) }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -1799,7 +1309,7 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
         let layout = computeLayout(forWidth: rect.width)
         let headFont = KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false)
         let noteFont = KeelTypography.font(.subheadline, emphasized: false, tabularDigits: false)
-        let pillFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: true)
+        let pillFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
 
         for hdr in layout.headers {
             KeelTypography.drawSingleLine(hdr.title, in: hdr.rect, font: headFont, color: theme.glassSecondaryInk, alignment: .left)
@@ -1812,11 +1322,13 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
             let isSelected = p.item.isSelected
             let pillFill = isSelected ? theme.tint : theme.controlFill
             KeelDrawing.fillRoundedRect(p.pillRect, radius: 6, color: pillFill)
-            if hoveredPillId == p.item.id && !isSelected {
+            if pressed == Target(id: p.item.id, isStar: false) {
+                KeelDrawing.fillRoundedRect(p.pillRect, radius: 6, color: theme.pressOverlay)
+            } else if hoveredPillId == p.item.id && !isSelected {
                 KeelDrawing.fillRoundedRect(p.pillRect, radius: 6, color: theme.hoverOverlay)
             }
-            if !isSelected {
-                KeelDrawing.strokeRoundedRect(p.pillRect, radius: 6, lineWidth: 0.75, color: theme.line)
+            if !isSelected, let border = theme.controlEdge {
+                KeelDrawing.strokeRoundedRect(p.pillRect, radius: 6, color: border)
             }
 
             let fg = isSelected ? theme.onTint : (p.item.unavailableReason == nil ? theme.glassInk : theme.faint)
@@ -1831,13 +1343,13 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
             if p.item.isPinned {
                 starColor = isSelected ? theme.onTint : theme.warning
             } else {
-                starColor = (isSelected ? theme.onTint : theme.glassSecondaryInk).withAlphaComponent(hoveredStarId == p.item.id ? 0.95 : 0.55)
+                starColor = (isSelected ? theme.onTint : theme.glassInk).withAlphaComponent(hoveredStarId == p.item.id ? 1 : 0.55)
             }
             KeelDrawing.drawSymbol(
                 named: starSymbol,
                 in: p.starRect.insetBy(dx: 3.5, dy: 3.5),
-                pointSize: 11,
-                weight: .medium,
+                pointSize: 9.5,
+                weight: .regular,
                 color: starColor
             )
         }

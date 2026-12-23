@@ -265,6 +265,11 @@ public enum KeelLayerMotion {
         return !justLeft.contains(ObjectIdentifier(type(of: view)))
     }
 
+    /// For a layer of the app that lies on a surface of its own: call it once, when it opens.
+    public static func opens(_ view: NSView, from point: CGPoint, theme: KeelTheme) {
+        if opensNow(view, theme: theme) { grow(view, from: point, theme: theme) }
+    }
+
     /// `point` in the bounds of the view stays where it is while the view grows to its size.
     static func grow(_ view: NSView, from point: CGPoint, theme: KeelTheme) {
         move(view, around: point, scale: 0.94, by: 0, duration: theme.popoverAnimationDuration)

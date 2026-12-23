@@ -305,13 +305,15 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         for line in (ticketChart?.lines ?? []) {
             let tone: ChartLineTone
             switch line.id {
-            case .bracketStop, .trailing:
+            case .bracketStop:
                 tone = .draftStop
+            case .trailing, .trigger:
+                tone = .draftTrigger
             case .bracketTarget:
                 tone = .draftTarget
             case .marker:
                 tone = .draftPegged
-            case .entry, .trigger, .limit, .priceCap:
+            case .entry, .limit, .priceCap:
                 tone = .draftEntry
             }
             taggedLines.append(

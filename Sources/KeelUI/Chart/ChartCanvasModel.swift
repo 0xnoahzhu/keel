@@ -176,7 +176,10 @@ public enum ChartLineTone: String, Sendable, Hashable, Codable, CaseIterable {
     case sellOrder
     case alert
     case draftEntry
+    /// The protective stop of a bracket.
     case draftStop
+    /// A trigger, a stop price or a trail: what starts the order.
+    case draftTrigger
     case draftTarget
     case draftPegged
     case lastPrice
@@ -561,6 +564,9 @@ public struct ChartCanvasModel: Sendable, Hashable, Codable {
     public var accessibilitySummary: String?
     /// What the label of the last price says when it is asked.
     public var lastPriceTooltip: String?
+    /// What the two small buttons drawn on the chart say: Clear in the card of a drawing, the cross beside a changed order.
+    public var clearToolTooltip: String?
+    public var dropChangeTooltip: String?
     /// The language of the dates on the time axis and beside the crosshair; `nil` is English.
     public var dateLocaleIdentifier: String?
 

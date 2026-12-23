@@ -20,11 +20,27 @@ public struct ChartDateWords: Sendable, Hashable {
         let key = "\(localeIdentifier)|\(label)"
         if let known = Self.cache.withLock({ $0[key] }) { return known }
         let text = written(label, locale: Locale(identifier: localeIdentifier))
+        keep(text, for: key)
+        return text
+    }
+
+    /// A day with its weekday, `Fri, Dec 4`, as the values line above the chart writes it.
+    public func withWeekday(_ day: TradeDate) -> String {
+        guard let localeIdentifier else { return day.label }
+        let key = "\(localeIdentifier)|\(day.label)"
+        if let known = Self.cache.withLock({ $0[key] }) { return known }
+        var style = Date.FormatStyle(locale: Locale(identifier: localeIdentifier))
+        style.timeZone = TradeDate.easternTimeZone
+        let text = day.easternDate(hour: 12, minute: 0).formatted(style.month(.abbreviated).day().weekday(.abbreviated))
+        keep(text, for: key)
+        return text
+    }
+
+    private func keep(_ text: String, for key: String) {
         Self.cache.withLock { cache in
             if cache.count > 2_000 { cache.removeAll(keepingCapacity: true) }
             cache[key] = text
         }
-        return text
     }
 
     private func written(_ label: String, locale: Locale) -> String {

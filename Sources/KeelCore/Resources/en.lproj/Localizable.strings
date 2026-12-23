@@ -2601,7 +2601,7 @@
 "trade.buyTip" = "Buy %@: opens the ticket, nothing is sent";
 "trade.sellTip" = "Sell %@: opens the ticket, nothing is sent";
 "trade.avgCostTip" = "Your average cost";
-"trade.extSuffix" = " · Ext";
+"trade.extSuffix" = " · EXT";
 "trade.tag.reviewTip" = "Click to review the change; drag to adjust it. Nothing is sent before Confirm.";
 "trade.tag.dragTip" = "Drag to change the price; nothing is sent until you review it";
 "trade.tag.fixedTip" = "This order cannot be changed";
@@ -4429,3 +4429,11 @@
 "history.sorted.up" = "ascending";
 "history.sorted.down" = "descending";
 "history.noGallery" = "History has no gallery.";
+/* A64: the chart and its bar */
+"chart.tip.clearDrawing" = "Clear this drawing";
+"chart.tip.dropChange" = "Drop the change; the order stays as it is";
+"trade.tip.options" = "Show the option chain";
+"trade.tip.proxy" = "Open the ETF that tracks this index";
+"trade.tip.newAlert" = "New Alert for %@: a price, a move, volume, an indicator or an event (⌥⌘A)";
+"trade.tip.extendedLine" = "Regular close and the latest trade outside regular hours";
+"trade.tip.bidAsk" = "Bid × ask, sizes in hundreds of shares";

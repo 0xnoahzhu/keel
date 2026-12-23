@@ -216,7 +216,9 @@ struct UsingDrawingsOnTheChartTests {
             let place = spot(CGPoint(x: canvas.bounds.width * 0.3, y: y), in: canvas)
             try await user.hover(over: place)
             #expect(canvas.toolTip == own.tooltip)
-            try await user.holdMouse(on: place)
+            // Only the label moves it, and it says nothing while it is held.
+            let label = try #require(canvas.placedTags.first { $0.lineId == own.id })
+            try await user.holdMouse(on: spot(CGPoint(x: label.frame.midX, y: label.frame.midY), in: canvas))
             await user.dragPointer(by: CGVector(dx: 0, dy: 12))
             #expect(canvas.toolTip == nil)
             await user.press(.escape)

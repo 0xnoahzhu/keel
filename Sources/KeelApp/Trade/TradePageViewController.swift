@@ -337,6 +337,19 @@ public final class TradePageViewController: NSViewController {
 
         chartCanvasView.onLeaveTool = { [weak self] in _ = self?.store.handleTradeChartEscape() }
 
+        // The card has its title and its words while the drawing is still being made.
+        chartCanvasView.wordsOfTool = { [weak self] event in
+            var overlay = event.overlay
+            guard let self else { return overlay }
+            switch overlay.tool {
+            case .measure(let kind): overlay.titleOverride = kind.localizedTitle(using: self.store.localizer)
+            case .pattern(let kind): overlay.titleOverride = kind.localizedTitle(using: self.store.localizer)
+            }
+            self.putWordsOnTool(&overlay)
+            overlay.ruleTexts = (event.measurement?.summaryLines ?? event.pattern?.displayRules ?? []).map { self.store.explained($0) }
+            return overlay
+        }
+
         chartCanvasView.onToolUpdate = { [weak self] toolEvent in
             guard let self else { return }
             guard let toolEvent else {
@@ -638,7 +651,8 @@ public final class TradePageViewController: NSViewController {
 
         let crosshair: ChartCrosshairState?
         if let ch = vm.crosshair {
-            crosshair = .pointer(x: ch.x, y: ch.y, timeText: ch.timeLabel)
+            // The label at the time axis leaves "ET" out; the values line above the chart says it.
+            crosshair = .pointer(x: ch.x, y: ch.y)
         } else {
             crosshair = nil
         }
@@ -650,7 +664,7 @@ public final class TradePageViewController: NSViewController {
             }
         }
 
-        let toolOverlay: ChartToolOverlay?
+        var toolOverlay: ChartToolOverlay?
         if let drawn = vm.toolOverlay {
             let sel: ChartToolSelection
             switch drawn.tool {
@@ -662,13 +676,12 @@ public final class TradePageViewController: NSViewController {
                 start: KeelUI.ChartToolAnchor(barIndex: drawn.place.startBar, price: drawn.place.startPrice),
                 end: KeelUI.ChartToolAnchor(barIndex: drawn.place.endBar, price: drawn.place.endPrice),
                 titleOverride: drawn.title,
-                clearActionTitle: loc.string("trade.clear"),
-                necklinePrefix: loc.string("trade.necklinePrefix"),
-                targetPrefix: loc.string("trade.targetPrefix"),
                 ruleTexts: drawn.ruleLines.map(\.text)
             )
-        } else {
-            toolOverlay = nil
+            if var worded = toolOverlay {
+                putWordsOnTool(&worded)
+                toolOverlay = worded
+            }
         }
 
         let visibleRange: ClosedRange<Int>? = !vm.bars.isEmpty
@@ -714,7 +727,15 @@ public final class TradePageViewController: NSViewController {
             accessibilitySummary: "\(vm.symbol) \(vm.toolbar.activeIntervalShortLabel)"
         )
         model.lastPriceTooltip = vm.lastPriceTag?.tooltip
+        model.clearToolTooltip = loc.string("chart.tip.clearDrawing")
+        model.dropChangeTooltip = loc.string("chart.tip.dropChange")
         return model.withDates(inLocale: loc.language.localeIdentifier)
+    }
+
+    private func putWordsOnTool(_ overlay: inout ChartToolOverlay) {
+        overlay.clearActionTitle = store.localizer.string("trade.clear")
+        overlay.necklinePrefix = store.localizer.string("trade.necklinePrefix")
+        overlay.targetPrefix = store.localizer.string("trade.targetPrefix")
     }
 
     private static func mapLineTone(level: TradeChartHorizontalLineViewModel) -> ChartLineTone {
@@ -728,9 +749,8 @@ public final class TradePageViewController: NSViewController {
         case .draft:
             if level.isFixedQuoteMark { return .draftPegged }
             if level.id == "d:target" { return .draftTarget }
-            if level.id == "d:stop" || level.id == "d:stopPrice" || level.id == "d:trigger" || level.id == "d:trail" {
-                return .draftStop
-            }
+            if level.id == "d:stop" { return .draftStop }
+            if ["d:stopPrice", "d:trigger", "d:trail"].contains(level.id) { return .draftTrigger }
             return .draftEntry
         case .mark, .last:
             return .neutral

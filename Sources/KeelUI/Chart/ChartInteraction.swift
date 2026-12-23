@@ -132,11 +132,21 @@ internal final class ChartInteractionController {
         case line(id: String, originalPrice: Double, startPoint: CGPoint, didMove: Bool)
         case tool(selection: ChartToolSelection, startAnchor: ChartToolAnchor, startPoint: CGPoint, didMove: Bool)
         case panOrClick(startPoint: CGPoint, initialRange: ClosedRange<Int>, stepWidth: Double, didPan: Bool)
+        case button(ChartHotSpot)
     }
 
     private(set) var activeDragPrices: [String: Double] = [:]
     private(set) var liveHoverPoint: CGPoint?
     private(set) var liveToolOverlay: ChartToolOverlay?
+    /// Gives a drawing the words of its card in the user's language, from the first move on.
+    var wordsOfTool: ((ChartToolUpdateEvent) -> ChartToolOverlay)?
+    /// The label that can be dragged or the button under the pointer.
+    private(set) var hotSpot: ChartHotSpot?
+    /// The button drawn on the chart that is being pressed. It acts when it is let go, as every button does.
+    var pressedButton: ChartHotSpot? {
+        if case .button(let spot) = activeDrag { return spot }
+        return nil
+    }
     private(set) var livePinnedBarIndex: Int?
     private(set) var liveVisibleRange: ClosedRange<Int>?
 
@@ -216,7 +226,10 @@ internal final class ChartInteractionController {
             return
         }
         activeDrag = .tool(selection: selection, startAnchor: next, startPoint: startPoint, didMove: didMove)
-        liveToolOverlay = liveToolOverlay.flatMap { moved($0.end) }.map { ChartToolOverlay(tool: selection, start: next, end: $0) }
+        guard var overlay = liveToolOverlay else { return }
+        guard let end = moved(overlay.end) else { return liveToolOverlay = nil }
+        (overlay.start, overlay.end) = (next, end)
+        liveToolOverlay = overlay
     }
 
     var isDraggingLine: Bool {
@@ -281,36 +294,21 @@ internal final class ChartInteractionController {
         plan: ChartOverlayPlan,
         onOptionClick: ((ChartContextPriceEvent) -> Void)?,
         onLineSelected: ((String) -> Void)?,
-        onLinePendingDrop: ((String) -> Void)?,
-        onToolUpdate: ((ChartToolUpdateEvent?) -> Void)?,
-        onEmptyStateAction: (() -> Void)?,
         requestRedraw: () -> Void
     ) {
         guard layout.style != .lock else { return }
 
-        // 1. Empty-state button
-        if let emptyRect = plan.emptyStateActionRect, emptyRect.contains(point) {
-            onEmptyStateAction?()
-            return
-        }
-
-        // 2. Measure/Pattern result card Clear button
-        if let clearRect = plan.toolClearButtonRect, clearRect.contains(point) {
-            liveToolOverlay = nil
+        // 1. The buttons drawn on the chart
+        if let button = button(at: point, plan: plan) {
+            activeDrag = .button(button)
             requestRedraw()
-            onToolUpdate?(nil)
             return
         }
 
-        // 3. Pending order modification `×` drop button
-        for tag in plan.placedTags {
-            if let dropRect = tag.dropButtonFrame, dropRect.contains(point), let lineId = tag.lineId {
-                onLinePendingDrop?(lineId)
-                return
-            }
-        }
+        // 2. The card with the result lies over the chart: a click on it does nothing to what is below
+        if plan.toolResultCardRect?.contains(point) == true { return }
 
-        // 4. `⌥`-click with price (`ALERTS2.md` quick alert / option-click price handler)
+        // 3. `⌥`-click with price (`ALERTS2.md` quick alert / option-click price handler)
         if modifiers.contains(.option) {
             if let ev = makeContextPriceEvent(at: point, model: model, layout: layout) {
                 onOptionClick?(ev)
@@ -318,7 +316,7 @@ internal final class ChartInteractionController {
             return
         }
 
-        // 5. Line tag pill or draggable horizontal price line hit
+        // 4. The label of a line; the line itself lets a tool and a click on the bar through
         if let hitLine = line(at: point, model: model, plan: plan) {
             if hitLine.isDraggable {
                 activeDrag = .line(
@@ -333,7 +331,7 @@ internal final class ChartInteractionController {
             return
         }
 
-        // 6. Active Measure or Pattern drawing tool
+        // 5. Active Measure or Pattern drawing tool
         if let toolSelection = model.activeTool, layout.frame.visibleCount > 0 {
             let cross = ChartGeometry.crosshair(in: layout.frame, px: Double(point.x), py: Double(point.y))
             guard cross.isInsidePlot, cross.barIndex >= 0 else { return }
@@ -342,7 +340,7 @@ internal final class ChartInteractionController {
             return
         }
 
-        // 7. Click-to-pin or drag-to-pan inside plot / volume strip
+        // 6. Click-to-pin or drag-to-pan inside plot / volume strip
         guard layout.frame.visibleCount > 0, !model.bars.isEmpty else { return }
         let cross = ChartGeometry.crosshair(in: layout.frame, px: Double(point.x), py: Double(point.y))
         guard cross.isInsidePlot || cross.isInsideVolume else { return }
@@ -367,6 +365,9 @@ internal final class ChartInteractionController {
         guard let currentDrag = activeDrag else { return }
 
         switch currentDrag {
+        case .button:
+            return
+
         case .line(let id, let originalPrice, let startPoint, var didMove):
             let dy = Double(point.y - startPoint.y)
             if !didMove && abs(dy) < 2.0 { return }
@@ -398,10 +399,12 @@ internal final class ChartInteractionController {
             let cross = ChartGeometry.crosshair(in: layout.frame, px: Double(point.x), py: Double(point.y))
             guard cross.barIndex >= 0 else { return }
             let endAnchor = ChartToolAnchor(barIndex: cross.barIndex, price: cross.price)
-            let overlay = ChartToolOverlay(tool: selection, start: startAnchor, end: endAnchor)
-            liveToolOverlay = overlay
+            let event = evaluateToolEvent(
+                overlay: ChartToolOverlay(tool: selection, start: startAnchor, end: endAnchor), model: model, isCompleted: false
+            )
+            liveToolOverlay = wordsOfTool?(event) ?? event.overlay
             requestRedraw()
-            onToolUpdate?(evaluateToolEvent(overlay: overlay, model: model, isCompleted: false))
+            onToolUpdate?(event)
 
         case .panOrClick(let startPoint, let initialRange, let stepWidth, var didPan):
             let dx = Double(point.x - startPoint.x)
@@ -428,16 +431,34 @@ internal final class ChartInteractionController {
         at point: CGPoint,
         model: ChartCanvasModel,
         layout: ChartResolvedLayout,
+        plan: ChartOverlayPlan,
         onPinBar: ((ChartPinEvent?) -> Void)?,
         onLineDragEnded: ((ChartLineDragEvent) -> Void)?,
         onLineSelected: ((String) -> Void)?,
+        onLinePendingDrop: ((String) -> Void)?,
         onToolUpdate: ((ChartToolUpdateEvent?) -> Void)?,
+        onEmptyStateAction: (() -> Void)?,
         requestRedraw: () -> Void
     ) {
         guard let finishedDrag = activeDrag else { return }
         activeDrag = nil
 
         switch finishedDrag {
+        case .button(let pressed):
+            requestRedraw()
+            guard button(at: point, plan: plan) == pressed else { return }
+            switch pressed {
+            case .emptyAction:
+                onEmptyStateAction?()
+            case .clearTool:
+                liveToolOverlay = nil
+                onToolUpdate?(nil)
+            case .drop(let lineId):
+                onLinePendingDrop?(lineId)
+            case .label:
+                break
+            }
+
         case .line(let id, let originalPrice, _, let didMove):
             let finalPrice = activeDragPrices.removeValue(forKey: id) ?? originalPrice
             requestRedraw()
@@ -628,7 +649,27 @@ internal final class ChartInteractionController {
 
     // MARK: - Private Helpers
 
-    /// The line whose label or stroke is at `point`; the label drawn last lies on top.
+    /// What is under the pointer; true when that is something else than before.
+    func updateHotSpot(at point: CGPoint?, model: ChartCanvasModel, plan: ChartOverlayPlan) -> Bool {
+        // What is being dragged stays under the pointer.
+        if isDragging, point != nil { return false }
+        let next: ChartHotSpot? = point.flatMap { point in
+            if let button = button(at: point, plan: plan) { return button }
+            if plan.toolResultCardRect?.contains(point) == true { return nil }
+            return line(at: point, model: model, plan: plan).flatMap { $0.isDraggable ? .label($0.id) : nil }
+        }
+        guard next != hotSpot else { return false }
+        hotSpot = next
+        return true
+    }
+
+    private func button(at point: CGPoint, plan: ChartOverlayPlan) -> ChartHotSpot? {
+        if plan.emptyStateActionRect?.contains(point) == true { return .emptyAction }
+        if plan.toolClearButtonRect?.contains(point) == true { return .clearTool }
+        return plan.placedTags.first { $0.dropButtonFrame?.contains(point) == true }?.lineId.map(ChartHotSpot.drop)
+    }
+
+    /// The line whose label is at `point`; the label drawn last lies on top.
     func line(
         at point: CGPoint,
         model: ChartCanvasModel,
@@ -638,26 +679,13 @@ internal final class ChartInteractionController {
 
         // First check explicit tag pill bounds (in reverse draw order so topmost tag wins)
         for tag in plan.placedTags.reversed() where tag.category == .plotLineTag || tag.category == .priceAxisTag {
-            if tag.frame.insetBy(dx: -2, dy: -2).contains(point),
+            if tag.frame.insetBy(dx: -1, dy: 0).contains(point),
                let lineId = tag.lineId,
                let line = linesById[lineId] {
                 return line
             }
         }
 
-        // Next check +/- 5 pt tolerance along draggable horizontal price lines inside the plot
-        var bestId: String?
-        var bestDistance: CGFloat = 5.5
-        for (lineId, lineY) in plan.draggableLineHitYById {
-            let dist = abs(point.y - lineY)
-            if dist < bestDistance {
-                bestDistance = dist
-                bestId = lineId
-            }
-        }
-        if let bestId, let line = linesById[bestId] {
-            return line
-        }
         return nil
     }
 

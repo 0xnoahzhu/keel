@@ -137,7 +137,7 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
     private func maLabelColor(for period: Int) -> NSColor {
         switch period {
         case 5: return theme.muted
-        case 10: return theme.accent
+        case 10: return theme.accentInk
         case 20: return theme.accent
         case 50: return theme.warning
         case 200: return theme.muted
@@ -154,7 +154,7 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
     ) -> (time: Bool, volume: Bool) {
         let labelFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
         let numFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
-        let maFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: false)
+        let maFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
         func measure(_ text: String, _ font: NSFont) -> CGFloat {
             ceil(KeelTypography.measureSingleLine(text, font: font).width)
         }
@@ -182,7 +182,7 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
 
         let labelFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
         let numFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
-        let maFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: false)
+        let maFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
 
         var x: CGFloat = 10
         let h = bounds.height
@@ -216,7 +216,7 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
         }
 
         if x + 36 < bounds.width - 10 {
-            let chgColor: NSColor = vm.tone == .positive ? theme.rise : (vm.tone == .negative ? theme.fall : theme.muted)
+            let chgColor: NSColor = vm.tone == .positive ? theme.rise : (vm.tone == .negative ? theme.fall : theme.text)
             let cw = ceil(KeelTypography.measureSingleLine(vm.changeSummaryText, font: numFont).width)
             KeelTypography.drawSingleLine(
                 vm.changeSummaryText,

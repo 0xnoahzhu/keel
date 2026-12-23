@@ -4429,3 +4429,11 @@
 "history.sorted.up" = "升序";
 "history.sorted.down" = "降序";
 "history.noGallery" = "历史没有画廊视图。";
+/* A64: the chart and its bar */
+"chart.tip.clearDrawing" = "清除这个画线";
+"chart.tip.dropChange" = "放弃改动，订单保持原样";
+"trade.tip.options" = "显示期权链";
+"trade.tip.proxy" = "打开跟踪这个指数的 ETF";
+"trade.tip.newAlert" = "为 %@ 新建提醒：价格、涨跌、成交量、指标或事件（⌥⌘A）";
+"trade.tip.extendedLine" = "常规时段收盘价，以及盘外最近一笔成交";
+"trade.tip.bidAsk" = "买价 × 卖价，数量以百股为单位";

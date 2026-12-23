@@ -117,6 +117,11 @@ public struct ChartResolvedLayout: Sendable, Hashable {
     internal let bollinger: ComputedBollingerCurves?
     internal let projectedLockTicks: [TimeTick]
 
+    /// The colour of the surface that the chart lies on: the page, or the sheet or tile around it.
+    func ground(_ theme: KeelTheme) -> NSColor {
+        isCompactSparkTile || [.alert, .order].contains(style) ? theme.panel : theme.background
+    }
+
     /// Builds the complete geometric layout for `model` in `size` under `style`.
     public static func build(
         model: ChartCanvasModel,
@@ -140,10 +145,10 @@ public struct ChartResolvedLayout: Sendable, Hashable {
             axisW = 58.0
             timeAxisH = 18.0
         case .tile:
-            axisW = compactTile ? 0.0 : 54.0
+            axisW = compactTile ? 0.0 : 46.0
             timeAxisH = compactTile ? 0.0 : 18.0
         case .order:
-            axisW = 54.0
+            axisW = 46.0
             timeAxisH = 18.0
         case .alert:
             axisW = 60.0
@@ -491,8 +496,7 @@ public struct ChartResolvedLayout: Sendable, Hashable {
             case .stage, .alert:
                 out.append(line.price)
             case .full, .tile, .order:
-                let isDraft = (line.tone == .draftEntry || line.tone == .draftStop || line.tone == .draftTarget || line.tone == .draftPegged)
-                if isDraft {
+                if [.draftEntry, .draftStop, .draftTrigger, .draftTarget, .draftPegged].contains(line.tone) {
                     out.append(line.price)
                 } else if let refPrice, refPrice > 0, abs(line.price - refPrice) / refPrice < 0.035 {
                     out.append(line.price)
@@ -529,7 +533,7 @@ public struct ChartResolvedLayout: Sendable, Hashable {
     ) -> ChartSubPaneLayout {
         let titleH = 16.0
         let containerRect = ChartMath.safeRect(x: 0.0, y: topY, width: width, height: height)
-        let titleRect = ChartMath.safeRect(x: 6.0, y: topY + 2.0, width: max(0.0, width - 12.0), height: 14.0)
+        let titleRect = ChartMath.safeRect(x: 0.0, y: topY + 2.0, width: max(0.0, width - 6.0), height: 14.0)
         let plotRect = ChartMath.safeRect(x: 0.0, y: topY + titleH, width: width, height: max(12.0, height - titleH))
 
         var lines: [ChartSubPaneLayout.LinePath] = []
@@ -730,6 +734,7 @@ internal struct ChartStaticLayerContent: Hashable {
     private let payoff: PayoffChartGeometry?
     private let payoffSpec: ChartCustomPayoffSpec?
     private let subPane: SubPane?
+    private let pinnedColumn: CGRect?
 
     private struct SubPane: Hashable {
         let title: String
@@ -770,6 +775,7 @@ internal struct ChartStaticLayerContent: Hashable {
         volumeProfileCaption = model.volumeProfile?.caption
         payoff = layout.customPayoff
         payoffSpec = model.customPayoff
+        pinnedColumn = ChartOverlays.pinnedColumn(model: model, layout: layout)
         subPane = layout.subPane.map { pane in
             SubPane(
                 title: pane.title,
@@ -803,11 +809,8 @@ internal enum ChartDrawing {
             ctx.fill(fullRect)
             KeelDrawing.fillRoundedRect(wellRect, radius: 12.0, color: theme.background)
             KeelDrawing.strokeRoundedRect(wellRect, radius: 12.0, lineWidth: 1.0, color: theme.separator)
-        } else if layout.isCompactSparkTile || layout.style == .alert {
-            theme.panel.setFill()
-            ctx.fill(fullRect)
         } else {
-            theme.background.setFill()
+            layout.ground(theme).setFill()
             ctx.fill(fullRect)
         }
 
@@ -831,7 +834,7 @@ internal enum ChartDrawing {
             if layout.style == .stage {
                 bandColor = theme.text.withAlphaComponent(0.045)
             } else {
-                bandColor = theme.sunk.withAlphaComponent(0.55)
+                bandColor = theme.sunk
             }
             bandColor.setFill()
             for band in frame.bands {
@@ -875,9 +878,10 @@ internal enum ChartDrawing {
             drawShadedZones(in: ctx, zones: model.shadedZones, frame: frame, theme: theme)
         }
 
-        // 6. Right-edge Volume Profile (`VAP`)
-        if let profile = layout.volumeProfile, !profile.rows.isEmpty {
-            drawVolumeProfile(in: ctx, profile: profile, caption: model.volumeProfile?.caption, layout: layout, theme: theme)
+        // 6. The column of the pinned bar, under the volume bars
+        if let column = ChartOverlays.pinnedColumn(model: model, layout: layout) {
+            theme.accent.withAlphaComponent(0.30).setFill()
+            ctx.fill(column)
         }
 
         // 7. Custom Payoff stage mode (`PANEL.md` QK7)
@@ -898,7 +902,12 @@ internal enum ChartDrawing {
                 indexFilter: { $0 < historicalEndExclusive },
                 theme: theme
             )
-
+        }
+        // The volume at each price lies over the volume bars and under the candles.
+        if let profile = layout.volumeProfile, !profile.rows.isEmpty {
+            drawVolumeProfile(in: ctx, profile: profile, caption: model.volumeProfile?.caption, layout: layout, theme: theme)
+        }
+        if frame.visibleCount > 1 {
             switch model.seriesMode {
             case .candles:
                 drawCandles(
@@ -906,7 +915,7 @@ internal enum ChartDrawing {
                     frame: frame,
                     fillStyle: model.candleFillStyle,
                     isFrozen: model.isFrozen,
-                    groundColor: layout.isCompactSparkTile || layout.style == .alert ? theme.panel : theme.background,
+                    groundColor: layout.ground(theme),
                     indexFilter: { $0 < historicalEndExclusive },
                     theme: theme
                 )
@@ -957,7 +966,6 @@ internal enum ChartDrawing {
             drawSubPaneStatic(
                 in: ctx,
                 subPane: sub,
-                frame: frame,
                 priceAxisRect: layout.priceAxisRect,
                 theme: theme
             )
@@ -1003,7 +1011,7 @@ internal enum ChartDrawing {
                 frame: frame,
                 fillStyle: model.candleFillStyle,
                 isFrozen: model.isFrozen,
-                groundColor: layout.isCompactSparkTile || layout.style == .alert ? theme.panel : theme.background,
+                groundColor: layout.ground(theme),
                 indexFilter: { $0 == lastIdx },
                 theme: theme
             )
@@ -1180,13 +1188,9 @@ internal enum ChartDrawing {
         layout: ChartResolvedLayout,
         theme: KeelTheme
     ) {
-        let regularFill = theme.accent.withAlphaComponent(0.18)
-        let pocFill = theme.accent.withAlphaComponent(0.32)
-
+        theme.accent.withAlphaComponent(0.18).setFill()
         for row in profile.rows where row.width > 0 && row.height > 0 {
-            let r = ChartMath.safeRect(x: row.x, y: row.y, width: row.width, height: row.height)
-            (row.isPointOfControl ? pocFill : regularFill).setFill()
-            ctx.fill(r)
+            ctx.fill(ChartMath.safeRect(x: row.x, y: row.y, width: row.width, height: row.height))
         }
 
         if let caption, !caption.isEmpty {
@@ -1265,28 +1269,18 @@ internal enum ChartDrawing {
         }
         ctx.strokePath()
 
-        // Rising bodies: hollow (ground fill + rise stroke) or filled (rise fill + stroke)
-        for body in frame.paths.upBodies where indexFilter(body.index) {
-            let rect = ChartMath.safeRect(x: body.x, y: body.y, width: body.width, height: body.height)
-            guard rect.width > 0, rect.height > 0 else { continue }
-            if fillStyle == .hollow && rect.width >= 2.2 && rect.height >= 2.0 {
-                groundColor.setFill()
+        // Bodies: filled, then a line of one point on the edge, so that neighbours nearly touch and a quiet bar is still seen.
+        // Rising ones are filled with the ground when they are hollow.
+        for (bodies, color, fill) in [
+            (frame.paths.upBodies, upColor, fillStyle == .hollow ? groundColor : upColor), (frame.paths.downBodies, downColor, downColor)
+        ] {
+            ctx.setStrokeColor(color.cgColor)
+            fill.setFill()
+            for body in bodies where indexFilter(body.index) {
+                let rect = ChartMath.safeRect(x: body.x, y: body.y, width: body.width, height: body.height)
+                guard rect.width > 0, rect.height > 0 else { continue }
                 ctx.fill(rect)
-                let strokeRect = rect.insetBy(dx: 0.5, dy: 0.5)
-                ctx.setStrokeColor(upColor.cgColor)
-                ctx.stroke(strokeRect)
-            } else {
-                upColor.setFill()
-                ctx.fill(rect)
-            }
-        }
-
-        // Falling bodies: always solid-filled (`fall`)
-        downColor.setFill()
-        for body in frame.paths.downBodies where indexFilter(body.index) {
-            let rect = ChartMath.safeRect(x: body.x, y: body.y, width: body.width, height: body.height)
-            if rect.width > 0, rect.height > 0 {
-                ctx.fill(rect)
+                ctx.stroke(rect)
             }
         }
 
@@ -1689,7 +1683,6 @@ internal enum ChartDrawing {
     private static func drawSubPaneStatic(
         in ctx: CGContext,
         subPane: ChartSubPaneLayout,
-        frame: ChartFrame,
         priceAxisRect: CGRect,
         theme: KeelTheme
     ) {
@@ -1733,21 +1726,6 @@ internal enum ChartDrawing {
                 )
                 KeelTypography.drawSingleLine(ref.label, in: labelRect, font: refFont, color: theme.muted)
             }
-        }
-
-        // Also extend 8:00 PM separators faintly through the sub-pane so multi-day alignment reads effortlessly
-        if !frame.separators.isEmpty {
-            ctx.saveGState()
-            ctx.setStrokeColor(theme.faint.withAlphaComponent(0.6).cgColor)
-            ctx.setLineWidth(1.0)
-            ctx.setLineDash(phase: 0, lengths: [3, 3])
-            for sep in frame.separators where sep.x.isFinite {
-                let sx = ChartMath.pixelAligned(sep.x)
-                ctx.move(to: CGPoint(x: sx, y: subPane.plotRect.minY))
-                ctx.addLine(to: CGPoint(x: sx, y: subPane.plotRect.maxY))
-            }
-            ctx.strokePath()
-            ctx.restoreGState()
         }
     }
 

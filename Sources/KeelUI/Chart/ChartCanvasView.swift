@@ -189,9 +189,18 @@ public final class ChartCanvasView: NSView, KeelThemeable {
 
     // MARK: - Programmatic Interaction Entry Points (Headless Testing & Accessibility)
 
+    /// Puts the words of the user's language on a drawing while it is being drawn.
+    public var wordsOfTool: ((ChartToolUpdateEvent) -> ChartToolOverlay)? {
+        get { interaction.wordsOfTool }
+        set { interaction.wordsOfTool = newValue }
+    }
+
     public func simulateHover(at point: CGPoint) {
         pointerPlace = point
-        defer { showToolTip() }
+        defer {
+            showHotSpot()
+            showToolTip()
+        }
         let current = ensureLayoutAndPlan()
         interaction.handleHover(
             at: point,
@@ -204,7 +213,10 @@ public final class ChartCanvasView: NSView, KeelThemeable {
 
     public func simulateHoverExit() {
         pointerPlace = nil
-        defer { showToolTip() }
+        defer {
+            showHotSpot()
+            showToolTip()
+        }
         interaction.handleHoverExit(
             onHover: onHover,
             requestRedraw: { [weak self] in self?.pointerMoved() }
@@ -221,9 +233,6 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             plan: current.plan,
             onOptionClick: onOptionClick,
             onLineSelected: onLineSelected,
-            onLinePendingDrop: onLinePendingDrop,
-            onToolUpdate: onToolUpdate,
-            onEmptyStateAction: onEmptyStateAction,
             requestRedraw: { [weak self] in self?.invalidateOverlaysOnly() }
         )
         let afterDown = ensureLayoutAndPlan()
@@ -231,10 +240,13 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             at: point,
             model: afterDown.effectiveModel,
             layout: afterDown.layout,
+            plan: afterDown.plan,
             onPinBar: onPinBar,
             onLineDragEnded: onLineDragEnded,
             onLineSelected: onLineSelected,
+            onLinePendingDrop: onLinePendingDrop,
             onToolUpdate: onToolUpdate,
+            onEmptyStateAction: onEmptyStateAction,
             requestRedraw: { [weak self] in self?.invalidateOverlaysOnly() }
         )
     }
@@ -255,9 +267,6 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             plan: initial.plan,
             onOptionClick: onOptionClick,
             onLineSelected: onLineSelected,
-            onLinePendingDrop: onLinePendingDrop,
-            onToolUpdate: onToolUpdate,
-            onEmptyStateAction: onEmptyStateAction,
             requestRedraw: { [weak self] in self?.invalidateOverlaysOnly() }
         )
 
@@ -286,10 +295,13 @@ public final class ChartCanvasView: NSView, KeelThemeable {
                 at: endPoint,
                 model: finalState.effectiveModel,
                 layout: finalState.layout,
+                plan: finalState.plan,
                 onPinBar: onPinBar,
                 onLineDragEnded: onLineDragEnded,
                 onLineSelected: onLineSelected,
+                onLinePendingDrop: onLinePendingDrop,
                 onToolUpdate: onToolUpdate,
+                onEmptyStateAction: onEmptyStateAction,
                 requestRedraw: { [weak self] in self?.invalidateOverlaysOnly() }
             )
         }
@@ -388,9 +400,6 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             plan: current.plan,
             onOptionClick: onOptionClick,
             onLineSelected: onLineSelected,
-            onLinePendingDrop: onLinePendingDrop,
-            onToolUpdate: onToolUpdate,
-            onEmptyStateAction: onEmptyStateAction,
             requestRedraw: { [weak self] in self?.invalidateOverlaysOnly() }
         )
     }
@@ -418,12 +427,16 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             at: pt,
             model: current.effectiveModel,
             layout: current.layout,
+            plan: current.plan,
             onPinBar: onPinBar,
             onLineDragEnded: onLineDragEnded,
             onLineSelected: onLineSelected,
+            onLinePendingDrop: onLinePendingDrop,
             onToolUpdate: onToolUpdate,
+            onEmptyStateAction: onEmptyStateAction,
             requestRedraw: { [weak self] in self?.invalidateOverlaysOnly() }
         )
+        showHotSpot()
     }
 
     override public func rightMouseDown(with event: NSEvent) {
@@ -503,7 +516,9 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             model: state.effectiveModel,
             layout: state.layout,
             plan: state.plan,
-            theme: theme
+            theme: theme,
+            hotSpot: interaction.hotSpot,
+            pressed: interaction.pressedButton
         )
 
         cgCtx.restoreGState()
@@ -566,16 +581,31 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         }
     }
 
+    /// A label that can be dragged shows its grip and the cursor for it; a button drawn on the chart lights up.
+    private func showHotSpot() {
+        let before = interaction.hotSpot
+        let isChanged = interaction.updateHotSpot(at: pointerPlace, model: model, plan: cachedOverlayPlan ?? ensureLayoutAndPlan().plan)
+        // The cursor is put back only where this chart has changed it.
+        switch (interaction.hotSpot, before) {
+        case (.label, _): NSCursor.resizeUpDown.set()
+        case (_, .label): NSCursor.arrow.set()
+        default: break
+        }
+        if isChanged { invalidateOverlaysOnly() }
+    }
+
     /// The text of the line or label under the pointer goes to macOS, which shows it after its usual wait; none while something is dragged.
     private func showToolTip() {
         let text = pointerPlace.flatMap { interaction.isDragging ? nil : toolTipText(at: $0) }
         if toolTip != text { toolTip = text }
     }
 
-    /// What stands at `point` says about itself: a label, or the line itself where no label is.
+    /// What stands at `point` says about itself: a label, a small button, or the line itself where no label is.
     public func toolTipText(at point: CGPoint) -> String? {
-        guard model.lastPriceTooltip != nil || model.lines.contains(where: { $0.tooltip != nil }) else { return nil }
         let plan = cachedOverlayPlan ?? ensureLayoutAndPlan().plan
+        if plan.toolClearButtonRect?.contains(point) == true { return model.clearToolTooltip }
+        if plan.placedTags.contains(where: { $0.dropButtonFrame?.contains(point) == true }) { return model.dropChangeTooltip }
+        guard model.lastPriceTooltip != nil || model.lines.contains(where: { $0.tooltip != nil }) else { return nil }
         if let line = interaction.line(at: point, model: model, plan: plan) { return line.tooltip }
         if plan.lastPriceTagRect?.contains(point) == true { return model.lastPriceTooltip }
         let frame = currentLayout.frame
@@ -601,7 +631,10 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         defer {
             if isPointerApart { showPointer(isChartNew: true) }
             // A line can move away under a pointer that rests.
-            if pointerPlace != nil { showToolTip() }
+            if pointerPlace != nil {
+                showHotSpot()
+                showToolTip()
+            }
         }
         if !interaction.isDraggingLine {
             interaction.syncWithModel(newModel, from: oldModel)
@@ -624,7 +657,8 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             model: nextEffective,
             layout: nextLayout,
             activeDragPriceByLineId: interaction.activeDragPrices,
-            hoverCrosshairOverride: isPointerApart ? nil : liveHoverCrosshairState()
+            hoverCrosshairOverride: isPointerApart ? nil : liveHoverCrosshairState(),
+            hotSpot: interaction.hotSpot
         )
 
         if let dirtyRects = computeIncrementalTickDirtyRects(
@@ -850,7 +884,8 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             model: effective,
             layout: resolvedLayout,
             activeDragPriceByLineId: interaction.activeDragPrices,
-            hoverCrosshairOverride: withPointer ? liveHoverCrosshairState() : nil
+            hoverCrosshairOverride: withPointer ? liveHoverCrosshairState() : nil,
+            hotSpot: interaction.hotSpot
         )
         if !withPointer || interaction.liveHoverPoint == nil || !isPointerApart { cachedOverlayPlan = plan }
         return (effective, resolvedLayout, plan)
