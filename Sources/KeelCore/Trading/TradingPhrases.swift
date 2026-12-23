@@ -64,6 +64,8 @@ public struct TradingPhrases: Sendable, Hashable {
 
     /// A day the domain wrote in English, in the user's words.
     public func dayText(_ label: String) -> String {
+        // The day of an order, `20261204`.
+        if let date = TradeDate(yyyymmdd: label) { return day(date) }
         guard !isEnglish, let date = parsedDay(label) else { return label }
         let hasWeekday = label.contains(",")
         // The English label left the year out because it is clear; so does the translation.
@@ -274,6 +276,34 @@ public struct TradingPhrases: Sendable, Hashable {
         return parts.joined(separator: localizer.language == .simplifiedChinese ? "" : " ")
     }
 
+    /// A working order on the line of a chart: `"Buy stop limit, limit 221.00 \u{00D7} 100"` (`ORDER-WINDOW-TYPES.md` §5), with the words
+    /// the Trade chart has. `price` is where the line stands.
+    public func chartLabel(of order: Order, price: String, quantity: Int) -> String {
+        let type = order.orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let size = KeelFormat.integer(quantity)
+        let isBuying = order.side == .buy
+        if !isEnglish {
+            switch type {
+            case "STP": return t(isBuying ? "trade.chartBuyStopQty" : "trade.chartSellStopQty", price, size)
+            case "LMT" where order.tif != .opg: return t(isBuying ? "trade.chartBuyLimitQty" : "trade.chartSellLimitQty", price, size)
+            default: return "\(title(of: OrderTicketViewModel.draft(for: order))) \u{00D7} \(size)"
+            }
+        }
+        let words: String
+        switch type {
+        case "TRAIL", "TRAIL LIMIT": words = "trailing stop"
+        case "TRAIL MIT": words = "trailing trigger"
+        case "MIT": words = "if touched"
+        case "LIT": words = "limit if touched, limit"
+        case "STP LMT": words = "stop limit, limit"
+        case "LOC": words = "limit on close"
+        case "STP": words = "stop"
+        case "LMT": words = order.tif == .opg ? "limit on open" : "limit"
+        default: words = type.lowercased()
+        }
+        return "\(isBuying ? "Buy" : "Sell") \(words) \(price) \u{00D7} \(size)"
+    }
+
     /// The whole order as one sentence: what is bought or sold, at which price, for how long, in which hours, and on
     /// which conditions (`ORDER-WINDOW-TYPES.md` §4.1).
     public func sentence(
@@ -322,6 +352,9 @@ public struct TradingPhrases: Sendable, Hashable {
         var parts: [String] = []
         if let time = draft.goodAfterTime, !time.isEmpty { parts.append(t("ticket.sentence.goodAfter", time)) }
         if let shown = draft.displaySize, shown > 0 { parts.append(t("ticket.sentence.showsOnly", KeelFormat.integer(shown))) }
+        if let move = draft.adjustableStop?.complete {
+            parts.append(t("ticket.sentence.stopMoves", price(move.stop), price(move.trigger)))
+        }
         if let algorithm = draft.algoStrategy, !algorithm.isEmpty {
             parts.append(algorithm == "Adaptive"
                 ? t("ticket.sentence.adaptive", t("ticket.priority.\((draft.adaptivePriority ?? .normal).rawValue)"))
@@ -414,6 +447,7 @@ public struct TradingPhrases: Sendable, Hashable {
         }
         if let time = draft.goodAfterTime, !time.isEmpty { codes += ["GAT", time] }
         if let shown = draft.displaySize, shown > 0 { codes += ["DISPLAY", KeelFormat.integer(shown)] }
+        if let move = draft.adjustableStop?.complete { codes += ["ADJ STP", number(move.stop), "AT", number(move.trigger)] }
         if let algorithm = draft.algoStrategy, !algorithm.isEmpty {
             codes.append(algorithm == "Adaptive" ? "ADAPTIVE \((draft.adaptivePriority ?? .normal).rawValue.uppercased())" : algorithm)
         }
@@ -651,6 +685,10 @@ public struct TradingPhrases: Sendable, Hashable {
             return "\(shortWeekdayName(String(match.1)))\(match.2 ?? "")"
         }
         if let clock = clock(english) { return clock }
+        // The state of an auction order names its day in brackets: "(Monday 9:30 AM ET)".
+        if localizer.language == .simplifiedChinese, let match = english.wholeMatch(of: #/\((.+)\)/#), let clock = clock(String(match.1)) {
+            return "\u{FF08}\(clock)\u{FF09}"
+        }
         if let match = english.wholeMatch(of: #/(\d{1,2}:\d{2} [AP]M) to (\d{1,2}:\d{2} [AP]M)/#) {
             return t("peek.time.span", String(match.1), String(match.2))
         }

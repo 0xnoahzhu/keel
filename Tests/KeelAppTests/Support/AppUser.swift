@@ -247,8 +247,9 @@ final class AppUser: ShortInReports {
         try? await Task.sleep(for: pause)
     }
 
-    /// Asks again and again until the answer is yes. Gives up when the app has had many turns and time has passed (four
-    /// seconds on the clock of the app, a fraction of one in life). A busy Mac makes the turns longer, not fewer.
+    /// Asks again and again until the answer is yes. First the app has many turns, in which four seconds pass on its clock and a
+    /// fraction of one in life. What is still missing then waits for the disk or for a free processor, which a busy Mac may
+    /// give late: from there on the clock of the app goes as fast as the one on the wall, for twenty seconds at most.
     func waits(until isSo: () -> Bool) async -> Bool {
         if isSo() { return true }
         await settle()
@@ -258,7 +259,16 @@ final class AppUser: ShortInReports {
             await pass(pause: .milliseconds(4))
         }
         await settle()
-        return isSo()
+        let begin = ContinuousClock.now
+        var last = begin
+        while !isSo() {
+            let now = ContinuousClock.now
+            guard now - begin < .seconds(20) else { return false }
+            clock.advance(by: now - last)
+            last = now
+            await pass(pause: .milliseconds(20))
+        }
+        return true
     }
 
     private func appsTurn() async {
@@ -552,6 +562,14 @@ final class AppUser: ShortInReports {
         if marketMoves { await marketMovesOnce() }
     }
 
+    /// Leaves the finger on a key: macOS sends it again and again, marked as a repetition.
+    func holds(_ key: Key, repetitions: Int = 6) async {
+        for _ in 0..<repetitions {
+            await EventDelivery().deliver(keyEvent(.keyDown, key, key.ownModifiers, isRepetition: true), to: window)
+            await settle()
+        }
+    }
+
     /// Presses keys faster than the app can answer them: it has no turn in between.
     func pressQuickly(_ keys: [(Key, NSEvent.ModifierFlags)]) async {
         let downs = keys.map { keyEvent(.keyDown, $0.0, $0.1.union($0.0.ownModifiers)) }
@@ -570,17 +588,19 @@ final class AppUser: ShortInReports {
     }
 
     /// Types a text, key by key. A quote arrives after the first letter and after the last one.
+    /// The keys carry the times at which a person strikes them, however long the app takes for each: a busy computer types no slower.
     func type(_ text: String) async {
+        let begin = ProcessInfo.processInfo.systemUptime
         for (index, character) in text.enumerated() {
-            await strike(Key(character))
+            await strike(Key(character), at: begin + Double(index) * 0.1)
             if marketMoves, index == 0 || index == text.count - 1 { await marketMovesOnce() }
         }
     }
 
-    private func strike(_ key: Key, _ modifiers: NSEvent.ModifierFlags = []) async {
+    private func strike(_ key: Key, _ modifiers: NSEvent.ModifierFlags = [], at time: TimeInterval? = nil) async {
         let flags = modifiers.union(key.ownModifiers)
         let isCommand = !flags.isDisjoint(with: [.command, .control])
-        let down = keyEvent(.keyDown, key, flags)
+        let down = keyEvent(.keyDown, key, flags, at: time)
         await withCheckedContinuation { continuation in
             EventDelivery.onRunLoop { [window, menuController] in
                 let isTaken = isCommand
@@ -600,13 +620,15 @@ final class AppUser: ShortInReports {
         await settle()
     }
 
-    private func keyEvent(_ type: NSEvent.EventType, _ key: Key, _ flags: NSEvent.ModifierFlags) -> NSEvent {
+    private func keyEvent(
+        _ type: NSEvent.EventType, _ key: Key, _ flags: NSEvent.ModifierFlags, isRepetition: Bool = false, at time: TimeInterval? = nil
+    ) -> NSEvent {
         let isShifted = flags.contains(.shift)
         let characters = key.characters(isShifted: isShifted)
         guard let event = NSEvent.keyEvent(
-            with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+            with: type, location: .zero, modifierFlags: flags, timestamp: time ?? ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
-            isARepeat: false, keyCode: key.code
+            isARepeat: isRepetition, keyCode: key.code
         ) else { fatalError("AppKit makes no event for this key") }
         return event
     }

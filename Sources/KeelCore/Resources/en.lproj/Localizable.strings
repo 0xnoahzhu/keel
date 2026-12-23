@@ -3905,3 +3905,19 @@
 "peek.fact.s.rejectedOrderLower" = "rejected order";
 "peek.fact.s.rejectedOrder" = "Rejected order";
 "peek.fact.o.priceAtRejection" = "Price when rejected";
+/* A45: The Order Window Says What It Sends */
+"ticket.sentence.stopMoves" = "the stop moves to %@ once the price reaches %@";
+"ticket.fact.adjustTriggerMissing" = "Enter the price that moves the stop.";
+"ticket.fact.adjustStopMissing" = "Enter the new stop price.";
+"ticket.fact.adjustTriggerAbove" = "The price that moves the stop must sit above the market (%@).";
+"ticket.fact.adjustTriggerBelow" = "The price that moves the stop must sit below the market (%@).";
+"ticket.fact.adjustStopBelow" = "The new stop must sit below the price that moves it (%@).";
+"ticket.fact.adjustStopAbove" = "The new stop must sit above the price that moves it (%@).";
+"ticket.fact.waitsUntil" = "Waits until %@ ET.";
+"ticket.fact.waitsUntilEveryDay" = "Waits until %@ ET, then every trading day %@.";
+"ticket.condition.enterPrice" = "Enter a price.";
+"ticket.condition.badPrice" = "Type the price as a number, for example 612.40.";
+"review.exercise.buyLoss" = "%@ is at %@: exercising pays %@ more than buying the shares in the market.";
+"review.exercise.sellLoss" = "%@ is at %@: exercising brings %@ less than selling the shares in the market.";
+"review.exercise.lapseLoss" = "%@ is at %@: letting the option lapse gives away %@.";
+"review.impact.noFigure" = "IBKR sent none";

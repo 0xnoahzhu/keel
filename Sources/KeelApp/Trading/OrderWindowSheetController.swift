@@ -473,22 +473,17 @@ public final class OrderWindowSheetController: NSViewController {
             }
         }
         formView.onTypeSelectOrderType = { [weak self] chars, ts in
-            guard let self else { return }
-            if let matched = self.typeMenuView.handleTypeSelect(characters: chars, at: ts) {
-                self.mutateTicket { $0.chooseType(matched) }
-            } else if let direct = self.activeTicket?.typeSelect(prefix: chars) {
-                self.mutateTicket { $0.chooseType(direct) }
-            }
-        }
-        formView.onStepOrderType = { [weak self] delta in
             guard let self, let ticket = self.activeTicket else { return }
-            let enabled = ticket.type.groups.flatMap(\.entries).filter(\.isEnabled)
-            guard !enabled.isEmpty else { return }
-            let curIdx = enabled.firstIndex(where: \.isSelected) ?? 0
-            let nextIdx = (curIdx + (delta > 0 ? 1 : -1) + enabled.count) % enabled.count
-            let nextId = enabled[nextIdx].id
-            self.mutateTicket { $0.chooseType(nextId) }
+            // The closed menu knows the types that can be chosen now, and what was typed a moment ago.
+            self.typeMenuView.configure(
+                groups: ticket.type.groups,
+                highlightedType: ticket.draft.menuEntryId,
+                accessibilityTitle: self.store.localizer.string("ticket.ui.orderType")
+            )
+            guard let matched = self.typeMenuView.handleTypeSelect(characters: chars, at: ts) else { return }
+            self.mutateTicket { $0.chooseType(matched) }
         }
+        formView.isTypingOrderType = { [weak self] ts in self?.typeMenuView.isTypingName(at: ts) ?? false }
         formView.onFocusField = { [weak self] field in
             guard let self, var vm = self.activeTicket else { return }
             let before = vm
@@ -505,6 +500,15 @@ public final class OrderWindowSheetController: NSViewController {
         formView.onCommitField = { [weak self] field in
             self?.mutateTicket { vm in
                 _ = vm.commit(field)
+            }
+        }
+        formView.onReturnInField = { [weak self] field in
+            guard let self, var ticket = self.activeTicket else { return }
+            // Return takes what was typed; the next one asks for the review. A key that is held down does the first only.
+            if ticket.hasUnreadText(in: field) {
+                self.mutateTicket { _ = $0.commit(field) }
+            } else if NSApp.currentEvent?.isRepeatedKey != true, ticket.commitAll(), ticket.reviewDisabledReason == nil {
+                self.overlayRootView.onOpenReview?()
             }
         }
         formView.onStepField = { [weak self] field, dir, isLarge in
@@ -691,6 +695,8 @@ public final class OrderWindowSheetController: NSViewController {
                   let keyInput = MainWindowController.convertKeyEvent(event, in: self.view.window) else {
                 return false
             }
+            // A held Return opens the review and stays there: only a new press can confirm.
+            if event.isRepeatedKey, [36, 49, 76].contains(event.keyCode) { return true }
             self.overlayRootView.answer(event, in: self.store.keyAnswers) { await self.handleOrderWindowKey(keyInput) }
             return true
         }
@@ -1539,4 +1545,8 @@ struct ImpactLayout {
         // Everything fits: what is left goes to all of them.
         return result.map { floor($0 + rest / CGFloat(result.count)) }
     }
+}
+
+private extension NSEvent {
+    var isRepeatedKey: Bool { type == .keyDown && isARepeat }
 }

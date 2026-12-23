@@ -1760,6 +1760,21 @@ struct OrderReviewTests {
         #expect(lapse.exerciseRows.first?.label == "Do not exercise (lapse)")
     }
 
+    @Test("N63: exercising against the market and letting money lapse are warned of with the loss in dollars", arguments: [
+        (170.0, OptionRight.put, OptionExerciseAction.exercise, "brings $1,412.00 less"),
+        (185.0, .call, .exercise, "pays $88.00 more"), (170.0, .call, .lapse, "gives away $1,412.00"),
+        (170.0, .call, .exercise, nil), (185.0, .call, .lapse, nil)
+    ] as [(Double, OptionRight, OptionExerciseAction, String?)])
+    func exerciseWarnings(strike: Double, right: OptionRight, action: OptionExerciseAction, loss: String?) throws {
+        let option = try Contract.option(underlying: "NVDA", expiry: "20261211", strike: strike, right: right)
+        var environment = try Fixture.environment(option, quote: Fixture.optionQuote(), held: 1)
+        environment.conditionQuotes[try Fixture.nvda().id] = Fixture.quote()
+        let review = try OrderReviewViewModel.exercise(action, quantity: 1, environment: environment).get()
+        let warning = review.warnings.first { $0.id == "exerciseLoss" }
+        #expect((warning != nil) == (loss != nil))
+        if let loss { #expect(warning?.text.contains(loss) == true && warning?.mustTick == true, "\(warning?.text ?? "none")") }
+    }
+
     @Test("Only a held long option can be exercised")
     func exerciseRefusals() throws {
         func reason(_ contract: Contract, held: Int) throws -> String? {
@@ -1964,6 +1979,34 @@ struct OrderStoreTests {
             #expect(store.overlays.sheet == nil)
             #expect(note(store, KeelStore.draftNotes)?.text == "Draft kept. Resume it from the Draft row.")
         }
+    }
+
+    @Test("A45: the state of an auction order has no English day in Chinese")
+    func auctionStateInChinese() {
+        let phrases = TradingPhrases(localizer: Localizer(language: .simplifiedChinese), now: TradingFixture.now)
+        let state = phrases.text("Waits for the opening auction (Monday 9:30 AM ET).")
+        #expect(!state.contains("Monday") && state.contains("9:30 AM"), "\(state)")
+    }
+
+    @Test("N57: an order good till a date works until the end of that day")
+    func goodTillDateEnds() async throws {
+        let clock = TestClock()
+        let broker = SimulatedBroker(clock: clock)
+        try await broker.connect()
+        var ticket = try TradingFixture.ticket()
+        ticket.type("120", in: .limitPrice)
+        _ = ticket.commit(.limitPrice)
+        ticket.chooseTimeInForce(.gtd)
+        ticket.chooseGoodTillDate(TradeDate(year: 2026, month: 12, day: 7))
+        let order = try await broker.placeOrder(BrokerOrderRequest(draft: ticket.draft))
+        #expect(order.goodTillDate == "20261207")
+        for (day, hour, works) in [(4, 16, true), (7, 15, true), (7, 16, false)] {
+            clock.setNow(TradeDate(year: 2026, month: 12, day: day).easternDate(hour: hour, minute: 5))
+            await broker.stepTick()
+            #expect(await broker.openOrders().contains { $0.id == order.id } == works, "Dec \(day), \(hour):05")
+        }
+        #expect(await broker.completedOrders().contains { $0.id == order.id && $0.outcome == .expired })
+        await broker.disconnect()
     }
 
     @Test("Discard and Clear can be undone")

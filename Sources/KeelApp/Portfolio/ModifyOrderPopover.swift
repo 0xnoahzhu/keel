@@ -213,6 +213,10 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
                 self?.onReview?()
             }
         }
+        priceField.onStep = { [weak self] direction, isLarge in
+            self?.showsInitialPriceHighlight = false
+            self?.onNudgePrice?(direction, isLarge)
+        }
         priceField.onCancel = { [weak self] in self?.onCancel?() }
 
         quantityField.onTextChanged = { [weak self] text in
@@ -223,6 +227,10 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
             if self?.viewModel.canReviewChange == true {
                 self?.onReview?()
             }
+        }
+        quantityField.onStep = { [weak self] direction, isLarge in
+            self?.showsInitialPriceHighlight = false
+            self?.onNudgeQuantity?(direction, isLarge)
         }
         quantityField.onCancel = { [weak self] in self?.onCancel?() }
 

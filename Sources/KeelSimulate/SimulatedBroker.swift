@@ -1575,9 +1575,15 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             marginRejectReason = nil
         }
 
-        let nextStatus: IBOrderStatus = (marginRejectReason != nil)
-            ? .preSubmitted
-            : (SimulatedOrderMatcher.isTriggerHeldOrderType(type) && !workingEntries[idx].isStopTriggered ? .preSubmitted : .submitted)
+        // What the order waits for (its auction, its time, its condition, its trigger, its hours) does not change with its figures.
+        let nextStatus: IBOrderStatus
+        if marginRejectReason != nil {
+            nextStatus = .preSubmitted
+        } else if workingEntries[idx].pendingMarginRejectReason == nil, [.preSubmitted, .submitted].contains(existing.status) {
+            nextStatus = existing.status
+        } else {
+            nextStatus = SimulatedOrderMatcher.isTriggerHeldOrderType(type) && !workingEntries[idx].isStopTriggered ? .preSubmitted : .submitted
+        }
 
         let modified = SimulatedOrderMatcher.copyOrder(
             existing,
@@ -4186,8 +4192,13 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     throw .invalidOrderRequest(TicketCalculator.stopWrongSideMessage)
                 }
                 let snappedStop = SimulatedOrderMatcher.snapPrice(for: request.contract, rawPrice: rawStop)
-                if refPx > 0 && (buy ? snappedStop >= refPx : snappedStop <= refPx) {
-                    throw .invalidOrderRequest(TicketCalculator.stopWrongSideMessage)
+                let levels = OrderLevels(
+                    menuEntryId: OrderMenuEntryId.derive(orderType: request.orderType, tif: request.tif), referencePrice: refPx,
+                    limit: request.limitPrice, stop: request.auxPrice, trigger: request.auxPrice
+                )
+                let quote = Self.resolveQuoteStatic(for: request.contract, atTick: quoteTick, overrides: overridesSnapshot, timestamp: now)
+                if let problem = TicketCalculator.attachedStopProblem(snappedStop, side: request.side, levels: levels, quote: quote) {
+                    throw .invalidOrderRequest(problem)
                 }
             }
             if let rawTarget = bracket.targetPrice {

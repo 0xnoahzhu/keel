@@ -3905,3 +3905,19 @@
 "peek.fact.s.rejectedOrderLower" = "被拒订单";
 "peek.fact.s.rejectedOrder" = "被拒订单";
 "peek.fact.o.priceAtRejection" = "被拒时价格";
+/* A45: The Order Window Says What It Sends */
+"ticket.sentence.stopMoves" = "价格到达 %2$@ 时止损移到 %1$@（仅一次）";
+"ticket.fact.adjustTriggerMissing" = "请输入触发移动止损的价格。";
+"ticket.fact.adjustStopMissing" = "请输入新的止损价。";
+"ticket.fact.adjustTriggerAbove" = "触发移动止损的价格必须高于市价（%@）。";
+"ticket.fact.adjustTriggerBelow" = "触发移动止损的价格必须低于市价（%@）。";
+"ticket.fact.adjustStopBelow" = "新的止损价必须低于触发移动的价格（%@）。";
+"ticket.fact.adjustStopAbove" = "新的止损价必须高于触发移动的价格（%@）。";
+"ticket.fact.waitsUntil" = "等到美东 %@。";
+"ticket.fact.waitsUntilEveryDay" = "等到美东 %@，之后每个交易日%@有效。";
+"ticket.condition.enterPrice" = "请输入价格。";
+"ticket.condition.badPrice" = "请输入数字价格，例如 612.40。";
+"review.exercise.buyLoss" = "%@ 现价 %@：行权比在市场上买入股票多付 %@。";
+"review.exercise.sellLoss" = "%@ 现价 %@：行权比在市场上卖出股票少收 %@。";
+"review.exercise.lapseLoss" = "%@ 现价 %@：放弃行权会白白失去 %@。";
+"review.impact.noFigure" = "IBKR 未提供";

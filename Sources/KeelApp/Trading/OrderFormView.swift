@@ -176,10 +176,12 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
     public var onAddStop: (() -> Void)?
     public var onOpenTypeMenu: ((_ anchorInForm: CGRect) -> Void)?
     public var onTypeSelectOrderType: ((_ characters: String, _ timestamp: TimeInterval) -> Void)?
-    public var onStepOrderType: ((_ delta: Int) -> Void)?
+    /// Whether a space goes on with the name that is being typed on the closed pop-up button.
+    var isTypingOrderType: ((_ timestamp: TimeInterval) -> Bool)?
     public var onFocusField: ((OrderTicketField?) -> Void)?
     public var onTypeField: ((String, OrderTicketField) -> Void)?
     public var onCommitField: ((OrderTicketField) -> Void)?
+    public var onReturnInField: ((OrderTicketField) -> Void)?
     public var onStepField: ((OrderTicketField, Int, Bool) -> Void)?
     public var onPickQuickOption: ((String, OrderTicketField) -> Void)?
     public var onChooseTrailingUnit: ((OrderOffsetMode) -> Void)?
@@ -213,6 +215,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
     private var activeGtdButton: KeelPopUpButton?
     private var activeConditionEditButton: KeelButton?
     private var fieldInputById: [OrderTicketField: OrderStepperFieldControl] = [:]
+    /// The field that was typed in or stepped last.
+    private var fieldInUse: OrderTicketField?
 
     public init(theme: KeelTheme = .default) {
         self.theme = theme
@@ -288,9 +292,17 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
     }
 
     /// The rows stay as long as the ticket has them. A quote or a click changes their texts, states and places only.
+    ///
+    /// The field in use stays where it is on the screen when a text comes or goes above it: the next click meets it again.
     private func refill() {
+        let field = fieldInUse.flatMap { fieldInputById[$0] }.flatMap { $0.visibleRect.isEmpty ? nil : $0 }
+        let place = field?.frame.minY
         filledWidths = freeWidths
         fill?(self)
+        guard let field, let place, let scroll = field.enclosingScrollView, field.frame.minY != place else { return }
+        let clip = scroll.contentView
+        clip.scroll(to: clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: field.frame.minY - place)).origin)
+        scroll.reflectScrolledClipView(clip)
     }
 
     private func fillColumns(
@@ -491,7 +503,11 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
 
         // 3. Order type
         let typeSec = ticket.type
-        let popW: CGFloat = min(192, max(156, width - 82))
+        let labelW = KeelTypography.measureSingleLine(localizer.string("ticket.ui.orderType"), font: KeelTypography.font(.body)).width.rounded(.up)
+        // Neither the label nor the name of the type is cut. In the narrowest column the longest names stand under the label.
+        let room = width - labelW - 6
+        let isStacked = OrderTypePopUpTriggerView.width(for: typeSec.title, ofSize: OrderTypePopUpTriggerView.smallestSize) > room
+        let popW = isStacked ? min(192, width) : max(min(192, room), min(OrderTypePopUpTriggerView.width(for: typeSec.title), room))
         let popX = isRTL ? padX : (padX + width - popW)
         let popBtn = rows.view("type") { OrderTypePopUpTriggerView(theme: theme) }
         popBtn.show(
@@ -500,6 +516,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             isEnabled: !ticket.isModifying,
             disabledReason: ticket.isModifying ? localizer.string("ticket.fact.workingKeepsType") : nil
         )
+        let labelY = y
+        if isStacked { y += 24 }
         popBtn.frame = CGRect(x: popX, y: y, width: popW, height: 24)
         popBtn.onOpenMenu = { [weak self, weak popBtn] in
             guard let self, let popBtn else { return }
@@ -509,9 +527,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         popBtn.onTypeSelect = { [weak self] chars, ts in
             self?.onTypeSelectOrderType?(chars, ts)
         }
-        popBtn.onStepType = { [weak self] delta in
-            self?.onStepOrderType?(delta)
-        }
+        popBtn.isTypingName = { [weak self] ts in self?.isTypingOrderType?(ts) ?? false }
         activeOrderTypeButton = popBtn
 
         let typeLabel = rows.staticText(
@@ -520,8 +536,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             color: theme.text,
             theme: theme
         )
-        let typeLblX = isRTL ? (popBtn.frame.maxX + 6) : padX
-        typeLabel.frame = CGRect(x: typeLblX, y: y, width: max(0, width - popW - 6), height: 24)
+        let typeLblW = isStacked ? width : max(0, width - popW - 6)
+        typeLabel.frame = CGRect(x: isRTL ? padX + width - typeLblW : padX, y: labelY, width: typeLblW, height: 24)
         y += 28
 
         for note in typeSec.notes where !note.isEmpty {
@@ -1214,6 +1230,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                     y = addFieldRow(
                         adjField,
                         labelOverride: nil,
+                        sharingWidthWith: moreSec.adjustment.map(\.label),
                         in: rows,
                         x: padX,
                         y: y,
@@ -1293,6 +1310,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
     private func addFieldRow(
         _ field: TicketFieldState,
         labelOverride: String?,
+        sharingWidthWith: [String] = [],
         suppressHelpLine: Bool = false,
         in rows: KeptViews,
         x: CGFloat,
@@ -1303,7 +1321,11 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
     ) -> CGFloat {
         let displayLabel = labelOverride ?? field.label
         let isEnabled = (field.lockedReason == nil)
-        let ctlW: CGFloat = 140
+        // The name of a field is never cut: a long one takes its room from the box.
+        let labelW = ([displayLabel] + sharingWidthWith).map {
+            KeelTypography.measureSingleLine($0, font: KeelTypography.font(.body)).width.rounded(.up)
+        }.max() ?? 0
+        let ctlW = min(140, max(112, width - labelW - 6))
         let ctlX = isRTL ? x : (x + width - ctlW)
 
         let fieldCtl = rows.view("field.\(field.id.rawValue)") { OrderStepperFieldControl(fieldId: field.id, theme: theme) }
@@ -1317,6 +1339,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         )
         fieldCtl.frame = CGRect(x: ctlX, y: y, width: ctlW, height: 24)
         fieldCtl.onFocus = { [weak self] fid in
+            if let fid { self?.fieldInUse = fid }
             self?.onFocusField?(fid)
         }
         fieldCtl.onTextChanged = { [weak self] text, fid in
@@ -1325,7 +1348,11 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         fieldCtl.onCommit = { [weak self] fid in
             self?.onCommitField?(fid)
         }
+        fieldCtl.onReturn = { [weak self] fid in
+            self?.onReturnInField?(fid)
+        }
         fieldCtl.onStep = { [weak self] fid, dir, isLarge in
+            self?.fieldInUse = fid
             self?.onStepField?(fid, dir, isLarge)
         }
         fieldInputById[field.id] = fieldCtl
@@ -1529,6 +1556,7 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
     var onFocus: ((OrderTicketField?) -> Void)?
     var onTextChanged: ((String, OrderTicketField) -> Void)?
     var onCommit: ((OrderTicketField) -> Void)?
+    var onReturn: ((OrderTicketField) -> Void)?
     var onStep: ((OrderTicketField, Int, Bool) -> Void)?
 
     private let input = OrderFieldEmbeddedInput()
@@ -1547,6 +1575,8 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
         input.drawsBackground = false
         input.focusRingType = .none
         input.usesSingleLineMode = true
+        input.cell?.isScrollable = true
+        input.lineBreakMode = .byTruncatingTail
         input.alignment = .right
         input.delegate = self
         input.onFocusIn = { [weak self] in
@@ -1639,7 +1669,7 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         switch commandSelector {
-        case #selector(NSResponder.insertNewline(_:)): onCommit?(fieldId)
+        case #selector(NSResponder.insertNewline(_:)): onReturn?(fieldId)
         case #selector(NSResponder.moveUp(_:)): onStep?(fieldId, 1, false)
         case #selector(NSResponder.moveDown(_:)): onStep?(fieldId, -1, false)
         case #selector(NSResponder.moveUpAndModifySelection(_:)): onStep?(fieldId, 1, true)
@@ -1680,10 +1710,29 @@ private final class OrderTypePopUpTriggerView: KeelFlippedView, KeelThemeable {
 
     var onOpenMenu: (() -> Void)?
     var onTypeSelect: ((String, TimeInterval) -> Void)?
-    var onStepType: ((Int) -> Void)?
+    var isTypingName: ((TimeInterval) -> Bool)?
 
     private var isHovered = false
     private var trackingAreaRef: NSTrackingArea?
+    private static let insets: CGFloat = 33
+    static let smallestSize: CGFloat = 11
+
+    /// The width at which the name of a type stands in its full size.
+    static func width(for title: String, ofSize size: CGFloat = 13) -> CGFloat {
+        KeelTypography.measureSingleLine(title, font: font(ofSize: size)).width.rounded(.up) + insets
+    }
+
+    /// The name of a type is never cut (`ORDER-WINDOW-TYPES.md` 1.1): beside a scroll bar the longest one is a little smaller.
+    private static func font(for title: String, width: CGFloat) -> NSFont {
+        let sizes: [CGFloat] = [13, 12.5, 12, 11.5]
+        return sizes.lazy.map(font(ofSize:)).first {
+            KeelTypography.measureSingleLine(title, font: $0).width <= width - insets
+        } ?? font(ofSize: smallestSize)
+    }
+
+    private static func font(ofSize size: CGFloat) -> NSFont {
+        KeelTypography.systemFont(ofSize: size, weight: .medium, tabularDigits: false)
+    }
 
     init(theme: KeelTheme) {
         self.theme = theme
@@ -1740,12 +1789,10 @@ private final class OrderTypePopUpTriggerView: KeelFlippedView, KeelThemeable {
             return
         }
         switch event.keyCode {
-        case 49, 36, 76: // Space or Return
+        case 49 where isTypingName?(event.timestamp) == true: // the space in "Stop Limit"
+            onTypeSelect?(" ", event.timestamp)
+        case 49, 36, 76, 125, 126: // Space, Return and the arrows
             onOpenMenu?()
-        case 125: // Down arrow
-            onStepType?(1)
-        case 126: // Up arrow
-            onStepType?(-1)
         case 48: // Tab is no letter of a type: it goes to the next control.
             super.keyDown(with: event)
         default:
@@ -1781,8 +1828,8 @@ private final class OrderTypePopUpTriggerView: KeelFlippedView, KeelThemeable {
         let textX: CGFloat = isRTL ? 24 : 9
         KeelTypography.drawSingleLine(
             title,
-            in: CGRect(x: textX, y: 0, width: max(0, rect.width - 33), height: rect.height),
-            font: KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false),
+            in: CGRect(x: textX, y: 0, width: max(0, rect.width - Self.insets), height: rect.height),
+            font: Self.font(for: title, width: rect.width),
             color: fg,
             alignment: isRTL ? .right : .left
         )

@@ -2258,6 +2258,8 @@ public final class KeelStore {
         if let draft = activeOrderDraft, isActiveOrderDraftTouched, !isUnanswered(draft) {
             parkedOrderDraftsByKey[draft.contract.id] = draft
         }
+        // What the window said about its draft goes with it.
+        trading.draftNoteOwner = nil
         activeOrderDraft = nil
         isActiveOrderDraftTouched = false
         isOrderReviewOpen = false

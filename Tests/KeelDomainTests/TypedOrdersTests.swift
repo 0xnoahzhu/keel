@@ -364,7 +364,7 @@ struct TypedOrdersTests {
             let command = try parse(line, held: ["NVDA": 5_000], quotes: isQuoted ? Self.quotes : [:])
             guard command.isOrderCommand, let draft = command.draft else { continue }
             let messages = command.diagnostics.map(\.text).joined(separator: "\n")
-            let kept = Self.numbers(of: draft, day: draft.goodTillDate)
+            let kept = Self.numbers(of: draft, day: command.goodTillDate)
             let told = Self.numbers(in: messages)
             for number in Self.numbers(in: line) {
                 #expect(kept.contains(number) || (!command.isValid && told.contains(number)), "\(line): \(number) is lost: \(command.summary) \(messages)")

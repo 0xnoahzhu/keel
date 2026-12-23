@@ -430,8 +430,9 @@ private final class CommandPaletteContentBodyView: KeelFlippedView, NSTextFieldD
             var y: CGFloat = 4
             if let emptyText = viewModel.emptyText, !emptyText.isEmpty {
                 let emptyView = resultRows.view("empty \(emptyText)") { PaletteEmptyResultView(text: emptyText, theme: theme) }
-                emptyView.frame = CGRect(x: rowX, y: y, width: rowW, height: 48)
-                y += 52
+                let emptyH = emptyView.measuredHeight(forWidth: rowW)
+                emptyView.frame = CGRect(x: rowX, y: y, width: rowW, height: emptyH)
+                y += emptyH + 4
             } else {
                 for group in viewModel.groups {
                     let capView = resultRows.view("caption \(group.title)") { PaletteGroupCaptionView(title: group.title, theme: theme) }
@@ -671,6 +672,13 @@ private final class PaletteEmptyResultView: KeelFlippedView, KeelThemeable {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("Programmatic AppKit only")
+    }
+
+    func measuredHeight(forWidth width: CGFloat) -> CGFloat {
+        let attributes = KeelTypography.attributes(style: .body, color: theme.glassSecondaryInk, lineBreakMode: .byWordWrapping)
+        let room = CGSize(width: width - 20, height: .greatestFiniteMagnitude)
+        let options: NSString.DrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
+        return ceil((text as NSString).boundingRect(with: room, options: options, attributes: attributes).height) + 24
     }
 
     override func draw(_ dirtyRect: NSRect) {

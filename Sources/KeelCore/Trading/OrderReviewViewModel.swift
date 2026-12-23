@@ -659,9 +659,26 @@ extension OrderReviewViewModel {
         case .combo:
             return comboWarnings
         case .exercise:
-            guard environment.account.mode == .live else { return [] }
-            return [ReviewWarning(id: "live", text: phrases.text(OrderDescriber.liveAccountWarning), mustTick: true)]
+            guard environment.account.mode == .live else { return exerciseWarnings }
+            return exerciseWarnings + [ReviewWarning(id: "live", text: phrases.text(OrderDescriber.liveAccountWarning), mustTick: true)]
         }
+    }
+
+    /// Exercising out of the money pays more than the market asks, or sells for less than it bids; letting an option in the money
+    /// lapse gives its value away.
+    private var exerciseWarnings: [ReviewWarning] {
+        guard let exercise, let option = exercise.contract.option else { return [] }
+        let symbol = exercise.contract.symbol
+        let stock = environment.conditionContracts.first { $0.symbol == symbol && $0.kind != .option }
+        guard let last = stock.flatMap({ environment.conditionQuotes[$0.id]?.last }) ?? quoteAtReview?.greeks?.underlyingPrice,
+              last > 0 else { return [] }
+        let inTheMoney = option.right == .call ? last - option.strike : option.strike - last
+        let isLapse = exercise.action == .lapse
+        let loss = (isLapse ? inTheMoney : -inTheMoney) * Double(exercise.quantity * option.multiplier)
+        guard loss >= 0.005 else { return [] }
+        let key = isLapse ? "review.exercise.lapseLoss"
+            : option.right == .call ? "review.exercise.buyLoss" : "review.exercise.sellLoss"
+        return [ReviewWarning(id: "exerciseLoss", text: t(key, symbol, phrases.price(last), KeelFormat.usd(loss)), mustTick: true)]
     }
 
     /// What makes a closing order more than one: it is not sent.
@@ -938,10 +955,11 @@ extension OrderReviewViewModel {
         let isOpen = coverage.nowPosition.map { position in
             coverage.segments.contains { $0.isCovered && $0.from <= position && position < $0.to }
         } ?? false
+        let timing = OrderDescriber.timing(of: draft, schedule: schedule, now: environment.now)
         return OrderReviewHoursSection(
             bar: draft.isOption ? nil : phrases.coverageBar(coverage),
-            status: phrases.text(schedule.statusSentence(choice: draft.tradingHours, tif: draft.tif, now: environment.now)),
-            isWaiting: !isOpen || draft.tif == .opg
+            status: phrases.text(timing.sentence),
+            isWaiting: !isOpen || timing.waitsForTime || draft.tif == .opg
         )
     }
 
@@ -1024,16 +1042,39 @@ extension OrderReviewViewModel {
     }
 
     /// `If it fills` below the review. Once IB has answered, its figure stands in both places under its name; until then the
-    /// figure is Keel's and says so.
+    /// figure is Keel's and says so. What the form left to the preview is filled in with the answer, or said to be missing.
     public var impactCells: [TicketImpactCell] {
         let cells = ticket?.footer.cells ?? []
-        guard case .ready(let preview) = answer,
-              let change = preview.initMarginChange ?? zipDifference(preview.initMarginBefore, preview.initMarginAfter) else { return cells }
-        return cells.map { cell in
-            guard cell.id == "margin" else { return cell }
-            return TicketImpactCell(
-                id: cell.id, title: cell.title, value: KeelFormat.signed(change), detail: t("phrase.ibPreview"), tone: cell.tone
+        let preview: OrderWhatIfPreview?
+        switch answer {
+        case .ready(let ready): preview = ready
+        case .refused: preview = nil
+        case .asking, .notNeeded, .estimated: return cells
+        }
+        func filled(_ cell: TicketImpactCell, _ value: String?) -> TicketImpactCell {
+            TicketImpactCell(
+                id: cell.id,
+                title: cell.title,
+                value: value ?? KeelFormat.emDash,
+                detail: value != nil ? t("phrase.ibPreview") : preview == nil ? "" : t("review.impact.noFigure"),
+                tone: cell.tone
             )
+        }
+        let change = preview.flatMap { $0.initMarginChange ?? zipDifference($0.initMarginBefore, $0.initMarginAfter) }
+        return cells.map { cell in
+            switch cell.id {
+            case "margin":
+                guard change != nil || cell.value == t("ticket.impact.inReview") else { return cell }
+                return filled(cell, change.map { KeelFormat.signed($0) })
+            case "outsideMargin":
+                return filled(cell, preview?.initMarginAfterOutsideRth.map { KeelFormat.usd($0) })
+            case "buyingPower":
+                // The margin that buying back a short option sets free: only IBKR knows how much was held for it.
+                guard let change, change < 0, let draft = reviewedDraft, draft.isOption, draft.side == .buy, heldAtReview < 0 else { return cell }
+                return filled(cell, KeelFormat.usd(environment.account.buyingPower - 4 * change))
+            default:
+                return cell
+            }
         }
     }
 

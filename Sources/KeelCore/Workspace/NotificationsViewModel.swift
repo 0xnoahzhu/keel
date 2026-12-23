@@ -1449,6 +1449,7 @@ extension OrderDraft {
             cancelCondition: order.conditionsCancelOrder ? order.conditions.first : nil,
             goodAfterTime: order.goodAfterTime,
             displaySize: order.displaySize,
+            adjustableStop: OneTimeStopAdjustment(of: order),
             note: order.orderRef,
             isTouched: true
         )

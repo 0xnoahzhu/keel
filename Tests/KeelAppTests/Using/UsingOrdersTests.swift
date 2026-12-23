@@ -777,6 +777,341 @@ struct UsingOrdersTests {
             #expect(user.store.liveOpenOrders.filter(\.status.isWorking).count == 4)
         }
     }
+
+    // MARK: - A45: the window sends what it shows, and shows what it sends
+
+    @Test("N57, N59: an order good till a date passes its review, works, and can be changed; the first Return reads, the second reviews")
+    func goodTillDate() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click(.row("NVDA", in: PortfolioTableView.self))
+            await user.press("b")
+            try await user.click(.named("GTD", in: OrderFormView.self))
+            try await user.click(.named("Limit price", in: OrderFormView.self))
+            await user.press("a", .command)
+            await user.type("180")
+            await user.press(.return)
+            #expect(user.draft?.limitPrice == 180)
+            #expect(!user.sees(.kind(OrderReviewView.self)))
+            await user.holds(.return)
+            #expect(!user.sees(.kind(OrderReviewView.self)))
+            await user.press(.return)
+            #expect(await user.nowSees(.kind(OrderReviewView.self)))
+            #expect(user.store.openedReview()?.review.sentence.contains("good till Fri, Dec 11") == true)
+            #expect(await user.waits { !user.isReviewYoung && user.button("Confirm").isEnabled })
+            // A finger still on the key never sends an order.
+            await user.holds(.return)
+            #expect(user.sees(.kind(OrderReviewView.self)))
+            await user.press(.return)
+            #expect(await user.waits { user.workingOrder("NVDA", .gtd) != nil })
+            #expect(user.workingOrder("NVDA", .gtd)?.goodTillDate == "20261211")
+
+            try await user.changes("Buy limit 180.00", to: "181")
+            #expect(await user.waits { user.workingOrder("NVDA", .gtd)?.limitPrice == 181 })
+            #expect(user.workingOrder("NVDA", .gtd)?.goodTillDate == "20261211")
+        }
+    }
+
+    @Test("N57: a typed order good till a date passes its review")
+    func typedGoodTillDate() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.typesOrder("buy 13 amzn @ 215 gtd dec 18")
+            #expect(await user.nowSees("Buy AMZN"))
+            try await user.click(user.button("Review…"))
+            #expect(await user.waits { user.store.openedReview()?.review.preview.marginRows.isEmpty == false })
+            #expect(await user.waits { !user.isReviewYoung && user.button("Confirm").isEnabled })
+        }
+    }
+
+    @Test("N58: the one-time move of a stop stands in the sentence, and prices that cannot be are refused at their field")
+    func oneTimeStopMove() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.typesOrder("sell 100 qqq stop 520")
+            #expect(await user.nowSees("Sell QQQ"))
+            try await user.click("More from IB")
+            try await user.scroll(over: .named("Good after", in: OrderFormView.self), down: 400)
+            try await user.fills("When price reaches", "500")
+            #expect(user.seesText("When price reaches: The price that moves the stop must sit above the market"))
+            #expect(!user.button("Review…").isEnabled)
+            try await user.fills("When price reaches", "545")
+            #expect(user.seesText("Enter the new stop price."))
+            try await user.fills("Move the stop to", "550")
+            #expect(user.seesText("The new stop must sit below the price that moves it (545.00)."))
+            try await user.fills("Move the stop to", "530")
+            #expect(await user.waits { user.button("Review…").isEnabled })
+            try await user.click(user.button("Review…"))
+            #expect(await user.nowSees(.kind(OrderReviewView.self)))
+            let sentence = user.store.openedReview()?.review.sentence ?? ""
+            #expect(sentence.hasSuffix("the stop moves to 530.00 once the price reaches 545.00"), "\(sentence)")
+        }
+    }
+
+    @Test("N60: an attached stop on the wrong side of the market is refused at its field, whatever the limit is")
+    func attachedStopAgainstMarket() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.typesOrder("buy 250 nvda @ 190.01")
+            #expect(await user.nowSees("Buy NVDA"))
+            try await user.click(.named("Stop and target", in: OrderFormView.self))
+            #expect(await user.waits { user.seesText("Stop: A sell stop must sit below the market (") })
+            #expect(!user.button("Review…").isEnabled)
+            try await user.fills("Stop", "180")
+            #expect(await user.waits { user.button("Review…").isEnabled })
+        }
+    }
+
+    @Test("N61: a changed trailing order announces the stop that it then has")
+    func changedTrailingStop() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.typesOrder("sell 4 aapl trail 2%")
+            #expect(await user.nowSees("Sell AAPL"))
+            try await user.reviewsAndConfirms()
+            #expect(await user.waits { user.workingOrder("AAPL", .day) != nil })
+            user.marketMoves = false
+            try await user.opensModify("Sell TRAIL")
+            await user.press("a", .command)
+            await user.type("3")
+            await user.press(.return)
+            #expect(await user.nowSees(.kind(OrderReviewView.self)))
+            let sentence = user.store.openedReview()?.review.sentence ?? ""
+            let last = try #require(user.last("AAPL"))
+            let announced = try #require(sentence.firstMatch(of: /now ([0-9.]+)/).flatMap { Double($0.1) })
+            #expect(abs(announced - last * 0.97) < 0.3, "\(sentence)")
+            try await user.confirms()
+            #expect(await user.waits { user.workingOrder("AAPL", .day)?.trailingPercent == 3 })
+            let stop = try #require(user.workingOrder("AAPL", .day)?.trailStopPrice)
+            #expect(abs(stop - announced) < 0.3)
+        }
+    }
+
+    @Test("N62: a changed Limit on Open order goes on waiting for the opening auction")
+    func changedAuctionOrder() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.typesOrder("buy 8 amzn loo 215")
+            #expect(await user.nowSees("Buy AMZN"))
+            try await user.reviewsAndConfirms()
+            #expect(await user.waits { user.workingOrder("AMZN", .opg) != nil })
+            let before = try #require(user.workingOrder("AMZN", .opg)?.status)
+            try await user.changes("AMZN", to: "214")
+            #expect(await user.waits { user.workingOrder("AMZN", .opg)?.limitPrice == 214 })
+            #expect(user.workingOrder("AMZN", .opg)?.status == before && before == .preSubmitted)
+            #expect(user.seesText("Waits for the opening auction"))
+        }
+    }
+
+    @Test("N63: exercising out of the money is warned of with the loss in dollars, and the warning has to be ticked")
+    func exerciseOutOfTheMoney() async throws {
+        try await AppUser.opensKeel { user in
+            let nvda = try #require(user.store.equityOrIndexContract(forSymbol: "NVDA"))
+            let call = try Contract.option(underlying: "NVDA", expiry: "20261211", strike: 200, right: .call, conId: nil)
+            _ = try await user.broker.placeOrder(BrokerOrderRequest(contract: call, side: .buy, orderType: "MKT", quantity: 1))
+            #expect(await user.waits { user.store.effectivePositions.contains { $0.contract.option?.strike == 200 } })
+            let held = try #require(user.store.effectivePositions.first { $0.contract.option?.strike == 200 })
+            #expect(await user.store.openExerciseReview(held.contract) == nil)
+            #expect(await user.nowSees("Exercise Option"))
+            #expect(user.store.quote(for: nvda) != nil)
+            #expect(await user.waits { user.seesText("more than buying the shares in the market.") })
+            #expect(!user.button("Confirm").isEnabled)
+            try await user.ticksAllWarnings()
+        }
+    }
+
+    @Test("N64: the review of closing a short option says that buying power rises by the margin that IBKR frees")
+    func closingShortOptionFreesMargin() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click(.row("TSLA Dec 18 340 Put", in: PortfolioTableView.self))
+            try await user.chooses("Trade", "Close Position…")
+            #expect(await user.nowSees("Close Position"))
+            #expect(await user.waits { user.store.openedReview()?.review.preview.marginRows.isEmpty == false })
+            let review = try #require(user.store.openedReview()?.review)
+            let after = try #require(review.impactCells.first { $0.id == "buyingPower" }?.value)
+            let before = await user.broker.accountFigures().buyingPower
+            let figure = try #require(Double(after.replacingOccurrences(of: "[$,]", with: "", options: .regularExpression)))
+            #expect(figure > before + 10_000, "\(after) \(before)")
+        }
+    }
+
+    @Test("N65: with a start time the window and the review say until when the order waits")
+    func waitsForItsTime() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.typesOrder("buy 100 amd @ 140")
+            #expect(await user.nowSees("Buy AMD"))
+            try await user.click("More from IB")
+            try await user.fills("Good after", "2:30 PM")
+            #expect(user.seesText("Waits until 2:30 PM ET. Ends at 4:00 PM ET."))
+            try await user.click(user.button("Review…"))
+            #expect(await user.nowSees(.kind(OrderReviewView.self)))
+            #expect(user.seesText("Waits until 2:30 PM ET. Ends at 4:00 PM ET."))
+            #expect(!user.seesText("Working now"))
+        }
+    }
+
+    @Test("N66: on the closed button of the order type Down opens the menu, and a name with a space is typed to its end")
+    func orderTypeButtonTakesKeys() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click(.row("NVDA", in: PortfolioTableView.self))
+            await user.press("b")
+            #expect(await user.nowSees("Buy NVDA"))
+            await user.press(.tab)
+            #expect(try await user.text(of: .named("Order type", in: OrderFormView.self)).contains("Limit"))
+            await user.press(.down)
+            #expect(user.draft?.menuEntryId == .limit)
+            #expect(await user.nowSees(.kind(OrderTypeMenuView.self)))
+            await user.press(.escape)
+            #expect(await user.nowMisses(.kind(OrderTypeMenuView.self)))
+            await user.type("stop l")
+            await user.press(.return)
+            #expect(await user.waits { user.draft?.menuEntryId == .stopLimit })
+        }
+    }
+
+    @Test("N67: the chart of the window names working orders in words")
+    func chartNamesOrdersInWords() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.typesOrder("buy 8 amzn loo 215")
+            #expect(await user.nowSees("Buy AMZN"))
+            try await user.reviewsAndConfirms()
+            #expect(await user.waits { user.workingOrder("AMZN", .opg) != nil })
+            try await user.typesOrder("buy 5 amzn stp 225 @ 226")
+            #expect(await user.nowSees("Buy AMZN"))
+            try await user.reviewsAndConfirms()
+            #expect(await user.waits { user.workingOrder("AMZN", .day) != nil })
+            try await user.typesOrder("buy 1 amzn @ 212")
+            #expect(await user.nowSees("Buy AMZN"))
+            #expect(await user.waits { user.seesText("Buy limit on open 215.00 \u{00D7} 8") })
+            #expect(user.seesText("Buy stop limit"))
+            #expect(!user.seesText("stp lmt") && !user.seesText("Buy loo"))
+        }
+    }
+
+    @Test("N68: the margins of a very large order stand in full, also in the smallest window", arguments: [1440.0, 960.0])
+    func marginsOfALargeOrder(width: Double) async throws {
+        try await AppUser.opensKeel(width: width, height: width == 960 ? 600 : 900) { user in
+            try await user.typesOrder("buy 900000 tsla @ 340")
+            #expect(await user.nowSees("Buy TSLA"))
+            try await user.click(user.button("Review…"))
+            #expect(await user.waits { user.store.openedReview()?.review.preview.marginRows.isEmpty == false })
+            let rows = try #require(user.store.openedReview()?.review.preview.marginRows)
+            await user.settle()
+            let drawn = user.drawnTexts()
+            for figure in rows.flatMap({ [$0.before, $0.change, $0.after] }) {
+                let text = try #require(drawn.first { $0.text == figure }, "\(figure)")
+                #expect(!text.isCutOff, "\(figure)")
+            }
+        }
+    }
+
+    @Test("N69: after IBKR has answered the footer of the review says no longer that a figure is in the review")
+    func outsideMarginInFooter() async throws {
+        try await AppUser.opensKeel { user in
+            for (line, figure) in [("buy 5 qqq @ 530 early", false), ("buy 5 qqq @ 530 ext", true)] {
+                try await user.typesOrder(line)
+                #expect(await user.nowSees("Buy QQQ"))
+                try await user.click(user.button("Review…"))
+                #expect(await user.waits { user.store.openedReview()?.review.preview.marginRows.isEmpty == false })
+                let cell = try #require(user.store.openedReview()?.review.impactCells.first { $0.id == "outsideMargin" }, "\(line)")
+                #expect(cell.value.contains { $0.isNumber } == figure, "\(line): \(cell.value)")
+                #expect(!cell.value.contains("In the review"))
+                await user.press(.escape)
+                await user.press(.escape)
+                #expect(await user.nowMisses(.kind(OrderFormView.self)))
+            }
+        }
+    }
+
+    @Test("N70: the note about a replaced draft goes with its window")
+    func noteGoesWithItsWindow() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.typesOrder("sell 5 msft @ 470")
+            #expect(await user.nowSees("Sell MSFT"))
+            await user.press(.escape)
+            try await user.typesOrder("buy 10 msft @ 440")
+            #expect(await user.nowSees("Discarded the MSFT draft."))
+            try await user.reviewsAndConfirms()
+            #expect(await user.nowMisses(.kind(OrderReviewView.self)))
+            try await user.typesOrder("sell 5 msft @ 470")
+            #expect(await user.nowSees("Sell MSFT"))
+            #expect(!user.sees("Discarded the MSFT draft."))
+        }
+    }
+
+    @Test("N71: an empty price is asked for by its name, and letters are named as no price")
+    func emptyAndWrongPrices() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.typesOrder("buy 100 nvda @ 184")
+            #expect(await user.nowSees("Buy NVDA"))
+            try await user.fills("Limit price", "")
+            #expect(user.seesText("Enter a limit price."))
+            #expect(!user.button("Review…").isEnabled)
+            try await user.click("More from IB")
+            try await user.click(user.button("Edit…"))
+            let price = Spot.named("Price", in: OrderConditionsPopover.self)
+            try await user.click(price)
+            await user.press("a", .command)
+            await user.type("abc")
+            #expect(await user.waits { user.seesText("Type the price as a number") })
+            await user.press("a", .command)
+            await user.press(.delete)
+            #expect(await user.waits { user.seesText("Enter a price.") })
+        }
+    }
+
+    @Test("N72: the palette shows its answer to an unknown line to the end", arguments: [1440.0, 960.0])
+    func answerToUnknownLine(width: Double) async throws {
+        try await AppUser.opensKeel(width: width, height: width == 960 ? 600 : 900) { user in
+            try await user.typesInPalette("buy 100 nvda, limit 184")
+            let answer = try #require(user.drawnTexts().first { $0.text.contains("Nothing matches") })
+            #expect(!answer.isCutOff, "\(answer)")
+        }
+    }
+
+    @Test("N73: a second click at the same place meets the + of Good after again, and the time lies ahead")
+    func goodAfterStaysUnderPointer() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.typesOrder("buy 100 msft @ 440")
+            #expect(await user.nowSees("Buy MSFT"))
+            try await user.click("More from IB")
+            let field = try await user.frame(of: .named("Good after", in: OrderFormView.self))
+            let plus = Spot.at(field.maxX + 42, field.midY)
+            try await user.click(plus)
+            let first = try #require(user.draft?.goodAfterTime)
+            #expect(try await user.frame(of: .named("Good after", in: OrderFormView.self)).midY == field.midY)
+            try await user.click(plus)
+            let second = try #require(user.draft?.goodAfterTime)
+            #expect(second > first, "\(first) \(second)")
+            #expect(!user.seesText("is over today"))
+        }
+    }
+
+    @Test("N74: neither the label nor the name of the longest order type is cut, also beside a scroll bar", arguments: [1440.0, 960.0])
+    func longestOrderTypeName(width: Double) async throws {
+        try await AppUser.opensKeel(width: width, height: width == 960 ? 600 : 900) { user in
+            await user.showsScrollBarsAlways()
+            try await user.click(.row("NVDA", in: PortfolioTableView.self))
+            await user.press("b")
+            try await user.click(.named("Order type", in: OrderFormView.self))
+            await user.type("trailing m")
+            await user.press(.return)
+            #expect(await user.waits { user.draft?.orderType == "TRAIL MIT" })
+            await user.showsScrollBarsAlways()
+            for name in ["Trailing Market if Touched", "Order type"] {
+                let text = try #require(user.drawnTexts().first { $0.text == name }, "\(name)")
+                #expect(!text.isCutOff, "\(name): \(text)")
+            }
+        }
+    }
+
+    @Test("A45: the arrow keys step the fields of the Modify popover, with Shift in large steps")
+    func arrowsStepModifyFields() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.opensModify("AMD")
+            await user.press(.up)
+            #expect(user.keyboardOwner.text == "134.01")
+            await user.press(.down, .shift)
+            #expect(user.keyboardOwner.text == "133.91")
+            await user.press(.tab)
+            await user.press(.up)
+            #expect(user.keyboardOwner.text == "201")
+        }
+    }
 }
 
 /// The English words in a text that should be Chinese: neither symbols and names nor what every language writes so.
@@ -811,6 +1146,54 @@ extension AppUser {
         let title = store.localizer.string("portfolio.tab.\(name)") + " "
         let tab = try #require(sight.things().first { $0.name.hasPrefix(title) && $0.role == "RadioButton" }, "no tab \(name)")
         try await click(.named(tab.name))
+    }
+}
+
+extension AppUser {
+    /// The working order of a symbol with this time in force that is not of the sample.
+    fileprivate func workingOrder(_ symbol: String, _ tif: TimeInForce) -> Order? {
+        store.liveOpenOrders.last { $0.contract.symbol == symbol && $0.tif == tif }
+    }
+
+    /// Writes `text` in place of what stands in a field of the order window, and leaves the field.
+    fileprivate func fills(_ field: String, _ text: String) async throws {
+        try await click(.named(field, in: OrderFormView.self))
+        await press("a", .command)
+        if text.isEmpty { await press(.delete) } else { await type(text) }
+        await press(.tab)
+    }
+
+    fileprivate func confirms() async throws {
+        #expect(await waits { !self.isReviewYoung && self.button("Confirm").isEnabled })
+        try await click(button("Confirm"))
+        #expect(await nowMisses(.kind(OrderReviewView.self)))
+    }
+
+    fileprivate func reviewsAndConfirms() async throws {
+        try await click(button("Review…"))
+        #expect(await nowSees(.kind(OrderReviewView.self)))
+        try await confirms()
+    }
+
+    /// Opens the Modify popover of the order whose row in the table of orders begins like this.
+    fileprivate func opensModify(_ title: String) async throws {
+        try await chooses("View", "Portfolio")
+        try await click(.named("Orders \(store.effectiveOpenOrders.count)"))
+        // Only drawn: on a selected row Modify… stands near the right end.
+        let row = Spot.row(title, in: PortfolioTableView.self)
+        try await click(row)
+        try await click(row.part(0.871, 0.5))
+        #expect(await nowSees(.kind(ModifyOrderPopover.self)))
+        try await click(.kind(NSTextField.self, in: ModifyOrderPopover.self))
+    }
+
+    fileprivate func changes(_ title: String, to price: String) async throws {
+        try await opensModify(title)
+        await press("a", .command)
+        await type(price)
+        await press(.return)
+        #expect(await nowSees(.kind(OrderReviewView.self)))
+        try await confirms()
     }
 }
 

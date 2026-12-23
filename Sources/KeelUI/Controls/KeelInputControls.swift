@@ -178,6 +178,8 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
     public var onLeave: ((String) -> Void)?
     /// Up (-1) or Down (1), for a list of results below the field; false leaves the key to the field.
     public var onMoveInResults: ((Int) -> Bool)?
+    /// Up is 1 and Down is -1; with Shift the step is large.
+    public var onStep: ((_ direction: Int, _ isLarge: Bool) -> Void)?
     public var onCancel: (() -> Void)?
 
     private var isLeavingWindow = false
@@ -341,6 +343,10 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
         }
         if let onMoveInResults, let step = EmbeddedTextInputField.verticalStep(of: commandSelector) {
             return onMoveInResults(-step.direction)
+        }
+        if let onStep, let step = EmbeddedTextInputField.verticalStep(of: commandSelector) {
+            onStep(step.direction, step.isLarge)
+            return true
         }
         return false
     }

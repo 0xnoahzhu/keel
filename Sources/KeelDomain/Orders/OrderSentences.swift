@@ -490,6 +490,7 @@ public enum OrderDescriber: Sendable {
         let conditionsCancelOrder: Bool
         let goodAfterTime: String?
         let displaySize: Int?
+        let adjustment: OneTimeStopAdjustment?
         let status: IBOrderStatus
         let whyHeld: String?
         let rejectReason: String?
@@ -539,6 +540,7 @@ public enum OrderDescriber: Sendable {
             conditionsCancelOrder: cancelFlag,
             goodAfterTime: draft.goodAfterTime,
             displaySize: draft.displaySize,
+            adjustment: draft.adjustableStop,
             status: !activeConds.isEmpty ? .preSubmitted : .submitted,
             whyHeld: nil,
             rejectReason: nil,
@@ -646,6 +648,7 @@ public enum OrderDescriber: Sendable {
             conditionsCancelOrder: order.conditionsCancelOrder,
             goodAfterTime: order.goodAfterTime,
             displaySize: order.displaySize,
+            adjustment: OneTimeStopAdjustment(of: order),
             status: order.status,
             whyHeld: order.whyHeld,
             rejectReason: order.rejectReason,
@@ -667,6 +670,7 @@ public enum OrderDescriber: Sendable {
     ) -> OrderDescription {
         let schedule = context.schedule ?? SessionSchedule.schedule(for: input.contract)
         let tradeDate = schedule.tradeDate(at: context.now)
+        let goodTillDay = input.goodTillDate.map { TradeDate.words(for: $0, relativeToYear: tradeDate.year) }
         let buy = input.side == .buy
         let sideWord = input.side.label
 
@@ -689,7 +693,7 @@ public enum OrderDescriber: Sendable {
             let title = title(of: input)
             let detail = "\(legWords) \u{00B7} \(priceWords)"
             // Only a day order ends where the hours end; every other time in force is named.
-            let lifetime = input.tif == .day ? "" : "\(tifWords(for: input.tif, until: input.goodTillDate)), "
+            let lifetime = input.tif == .day ? "" : "\(tifWords(for: input.tif, until: goodTillDay)), "
             let sentence = "\(title), \(legWords), \(priceWords), \(lifetime)\(hoursClause)"
             return OrderDescription(
                 title: title,
@@ -729,7 +733,7 @@ public enum OrderDescriber: Sendable {
             tifAndHoursClause = auction.clauseWords
         } else {
             let tifWords: String
-            if input.tif == .gtd, let gtd = input.goodTillDate, !gtd.isEmpty {
+            if input.tif == .gtd, let gtd = goodTillDay, !gtd.isEmpty {
                 tifWords = "good till \(gtd)"
             } else {
                 tifWords = Self.tifWords(for: input.tif)
@@ -772,7 +776,10 @@ public enum OrderDescriber: Sendable {
         ]
         let onlyParts = [
             input.goodAfterTime.flatMap { $0.isEmpty ? nil : "not before \($0) ET" },
-            input.displaySize.flatMap { $0 > 0 ? "showing only \(KeelFormat.integer($0))" : nil }
+            input.displaySize.flatMap { $0 > 0 ? "showing only \(KeelFormat.integer($0))" : nil },
+            input.adjustment?.complete.map {
+                "the stop moves to \(KeelFormat.decimal($0.stop)) once the price reaches \(KeelFormat.decimal($0.trigger))"
+            }
         ].compactMap(\.self)
         sentenceParts += onlyParts
         if let algoClause { sentenceParts.append(algoClause) }
@@ -780,7 +787,7 @@ public enum OrderDescriber: Sendable {
         let fullSentence = sentenceParts.joined(separator: ", ")
 
         let gtdSuffix: String
-        if input.tif == .gtd, let gtd = input.goodTillDate, !gtd.isEmpty {
+        if input.tif == .gtd, let gtd = goodTillDay, !gtd.isEmpty {
             gtdSuffix = " \(gtd)"
         } else {
             gtdSuffix = ""
@@ -1276,6 +1283,11 @@ public enum OrderDescriber: Sendable {
             out.append(ReviewWarning(id: "W11", text: "\(time) ET is over today: IBKR works this order at once.", mustTick: false))
         }
 
+        if input.comboLegs.isEmpty, input.menuEntryId == .limit, let limit = input.limitPrice,
+           let text = TicketCalculator.throughTheMarketText(side: input.side, limit: limit, quote: quoteAtReview) {
+            out.append(ReviewWarning(id: "through", text: text, mustTick: false))
+        }
+
         // Large order (> 25% of net liquidation).
         if let netLiq = context.accountNetLiquidation, netLiq > 0 {
             let notional = Double(input.quantity) * Double(input.contract.multiplier) * abs(input.levels.referencePrice)
@@ -1428,15 +1440,33 @@ public enum OrderDescriber: Sendable {
         return "\(contract.symbol) \(option.shortExpiryLabel) \(option.strikeLabel) \(option.right.label)"
     }
 
-    /// Whether a time of day (`"3:45 PM"`) lies behind `now` in the trade date that runs. The evening belongs to the day after it.
+    /// Whether a time of day (`"3:45 PM"`) lies behind `now` in the trade date that runs.
     static func isOver(goodAfterTime raw: String, at now: Date) -> Bool {
+        start(ofGoodAfterTime: raw, at: now).map { $0 <= now } ?? false
+    }
+
+    /// The moment of a time of day in the trade date that runs. The evening belongs to the day after it.
+    private static func start(ofGoodAfterTime raw: String, at now: Date) -> Date? {
         guard let match = raw.uppercased().trimmingCharacters(in: .whitespaces).wholeMatch(of: #/(\d{1,2}):(\d{2})\s?(AM|PM)?/#),
-              var hour = Int(match.1), let minute = Int(match.2) else { return false }
+              var hour = Int(match.1), let minute = Int(match.2) else { return nil }
         if let half = match.3 { hour = hour % 12 + (half == "PM" ? 12 : 0) }
         let day = SessionSchedule.usEquities.tradeDate(at: now)
         let clock = hour * 60 + minute
         let evening = SessionSchedule.usEquities.tradeDate(at: day.easternDate(minuteOfDay: 1_200)) > day ? 1_200 : 1_440
-        return (clock >= evening ? day.addingCalendarDays(-1) : day).easternDate(minuteOfDay: clock) <= now
+        return (clock >= evening ? day.addingCalendarDays(-1) : day).easternDate(minuteOfDay: clock)
+    }
+
+    /// When an order works: what the schedule says about its hours, and before that the time it is not to work before.
+    public static func timing(of draft: OrderDraft, schedule: SessionSchedule, now: Date) -> (sentence: String, waitsForTime: Bool) {
+        func status(at moment: Date) -> String { schedule.statusSentence(choice: draft.tradingHours, tif: draft.tif, now: moment) }
+        guard let time = draft.goodAfterTime, let start = start(ofGoodAfterTime: time, at: now), start > now else {
+            return (status(at: now), false)
+        }
+        let atStart = status(at: start)
+        if let end = atStart.dropping(prefix: "Working now. ") { return ("Waits until \(time) ET. \(end)", true) }
+        if let daily = atStart.dropping(prefix: "Working now, and ") { return ("Waits until \(time) ET, then \(daily)", true) }
+        // Its hours are closed at that time as well: it starts with them.
+        return (atStart.hasPrefix("Work") ? "Waits until \(time) ET." : atStart, true)
     }
 
     private static func primaryTriggerOrLimitLevel(_ input: DescriptorInput) -> Double? {
@@ -1514,5 +1544,11 @@ public enum OrderDescriber: Sendable {
         }
         let opWord = (condition.operator == .above) ? "above" : "below"
         return "\(sym) is \(opWord) \(px)"
+    }
+}
+
+private extension String {
+    func dropping(prefix: String) -> String? {
+        hasPrefix(prefix) ? String(dropFirst(prefix.count)) : nil
     }
 }

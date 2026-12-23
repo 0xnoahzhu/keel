@@ -767,9 +767,17 @@ private final class ReviewMarginTableView: KeelFlippedView, KeelThemeable {
 
     override func draw(_ dirtyRect: NSRect) {
         let w = bounds.width
-        let colBefore: CGFloat = 92
-        let colChange: CGFloat = 86
-        let colAfter: CGFloat = 92
+        // As wide as the figures need: those of a large order have nine digits.
+        func column(_ least: CGFloat, _ index: Int, _ font: NSFont, _ value: (OrderReviewMarginRow) -> String) -> CGFloat {
+            let title = headers.indices.contains(index)
+                ? KeelTypography.measureSingleLine(headers[index], font: KeelTypography.font(.subheadline)).width : 0
+            return max(least, title, rows.map { KeelTypography.measureSingleLine(value($0), font: font).width }.max() ?? 0).rounded(.up) + 1
+        }
+        let regFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        let boldFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
+        let colBefore = column(92, 0, regFont, \.before)
+        let colChange = column(86, 1, regFont, \.change)
+        let colAfter = column(92, 2, boldFont, \.after)
         let gap: CGFloat = 8
         let afterX = w - colAfter
         let changeX = afterX - gap - colChange
@@ -786,8 +794,6 @@ private final class ReviewMarginTableView: KeelFlippedView, KeelThemeable {
         }
 
         let lblFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
-        let regFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
-        let boldFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
 
         for row in rows {
             KeelTypography.drawSingleLine(row.label, in: CGRect(x: 0, y: y, width: labelW, height: 22), font: lblFont, color: theme.text, alignment: .left)

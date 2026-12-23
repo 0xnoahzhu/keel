@@ -221,6 +221,11 @@ public struct TradeDate: Sendable, Hashable, Comparable, Codable, CustomStringCo
         year == referenceYear ? label : fullLabel
     }
 
+    /// A day as an order carries it (`"20261211"`) in the words of `label(relativeToYear:)`; any other text stays as it is.
+    public static func words(for orderDay: String, relativeToYear referenceYear: Int) -> String {
+        TradeDate(yyyymmdd: orderDay)?.label(relativeToYear: referenceYear) ?? orderDay
+    }
+
     public var description: String {
         isoDateString
     }

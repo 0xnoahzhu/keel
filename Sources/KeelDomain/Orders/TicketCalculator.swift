@@ -423,7 +423,9 @@ public enum TicketCalculator: Sendable {
             buyingPowerAfter = account.buyingPower
             estCommission = 0.0
         } else if isOption || isCombo {
-            buyingPowerAfter = round2(account.buyingPower - (buy ? notional : 0.0))
+            // Buying back what is short takes no buying power: its margin comes free, how much of it IBKR says in its preview.
+            let bought = buy && isOption ? max(0, units - max(0, -held)) : (buy ? units : 0)
+            buyingPowerAfter = round2(account.buyingPower - Double(bought) * Double(multiplier) * abs(refPrice))
             let optionContracts: Double
             let stockShares: Int
             if isCombo {
@@ -468,15 +470,22 @@ public enum TicketCalculator: Sendable {
             appendProblem(vp.text)
         }
 
-        if let stop = protectiveStop {
-            if buy ? (stop >= refPrice) : (stop <= refPrice) {
-                appendProblem(stopWrongSideMessage)
+        func appendProblem(_ text: String, in field: String) {
+            if !fieldProblems.contains(where: { $0.field == field }) {
+                fieldProblems.append(OrderFieldProblem(field: field, text: text))
             }
+            appendProblem(text)
         }
-        if let target = bracketTarget {
-            if buy ? (target <= refPrice) : (target >= refPrice) {
-                appendProblem(targetWrongSideMessage)
-            }
+        if let stop = protectiveStop, let text = attachedStopProblem(stop, side: draft.side, levels: levels, quote: quote) {
+            appendProblem(text, in: "bracketStop")
+        }
+        if let target = bracketTarget, buy ? (target <= refPrice) : (target >= refPrice) {
+            appendProblem(targetWrongSideMessage, in: "bracketTarget")
+        }
+        if !context.isWorkingOrder, levels.menuEntryId?.entry.allowsAdjustableStop == true,
+           let adjustment = draft.adjustableStop, adjustment.isConfigured,
+           let problem = adjustmentProblem(adjustment, side: draft.side, last: quote?.last) {
+            appendProblem(problem.text, in: problem.field)
         }
         if !isIndex && buyingPowerAfter < 0 {
             appendProblem(insufficientBuyingPowerMessage)
@@ -520,30 +529,9 @@ public enum TicketCalculator: Sendable {
                 }
             }
 
-            if levels.menuEntryId == .limit,
-               let lim = levels.limit,
-               let quote {
-                if buy, let ask = quote.ask, ask > 0 {
-                    let thru = (lim / ask) - 1.0
-                    if thru > 0.03 {
-                        diagnostics.append(
-                            TicketDiagnostic(
-                                level: .warning,
-                                text: "Limit is \(KeelFormat.decimal(thru * 100.0, decimals: 1))% through the market: it would fill at once near \(KeelFormat.decimal(ask))."
-                            )
-                        )
-                    }
-                } else if !buy, let bid = quote.bid, bid > 0 {
-                    let thru = 1.0 - (lim / bid)
-                    if thru > 0.03 {
-                        diagnostics.append(
-                            TicketDiagnostic(
-                                level: .warning,
-                                text: "Limit is \(KeelFormat.decimal(thru * 100.0, decimals: 1))% through the market: it would fill at once near \(KeelFormat.decimal(bid))."
-                            )
-                        )
-                    }
-                }
+            if levels.menuEntryId == .limit, let limit = levels.limit,
+               let text = throughTheMarketText(side: draft.side, limit: limit, quote: quote) {
+                diagnostics.append(TicketDiagnostic(level: .warning, text: text))
             }
 
             let rawPct = account.netLiquidation > 0 ? ((unitMultiplier * abs(refPrice)) / account.netLiquidation) * 100.0 : 0.0
@@ -1028,6 +1016,67 @@ public enum TicketCalculator: Sendable {
             refusal: refusal,
             isKeelEstimate: true
         )
+    }
+
+    // MARK: - Prices Against the Market
+
+    /// The words for a limit that lies more than 3 % through the market; nil for every other limit.
+    static func throughTheMarketText(side: OrderSide, limit: Double, quote: Quote?) -> String? {
+        guard let near = side == .buy ? quote?.ask : quote?.bid, near > 0 else { return nil }
+        let through = side == .buy ? limit / near - 1.0 : 1.0 - limit / near
+        guard through > 0.03 else { return nil }
+        let share = KeelFormat.decimal(through * 100.0, decimals: 1)
+        return "Limit is \(share)% through the market: it would fill at once near \(KeelFormat.decimal(near))."
+    }
+
+    /// What is wrong with a stop attached to an entry. It has to wait on its side of the price at which the entry fills: of the
+    /// market for an entry that fills at once, however far through the market its limit lies, and of the trigger for one that waits.
+    public static func attachedStopProblem(_ stop: Double, side: OrderSide, levels: OrderLevels, quote: Quote?) -> String? {
+        let buy = side == .buy
+        func isWrong(against price: Double) -> Bool { buy ? stop >= price : stop <= price }
+        guard levels.referencePrice > 0 else { return nil }
+        if isWrong(against: levels.referencePrice) { return stopWrongSideMessage }
+        switch levels.menuEntryId {
+        case .stopLimit:
+            return levels.stop.map(isWrong) == true ? stopWrongSideMessage : nil
+        case .limitIfTouched:
+            return levels.trigger.map(isWrong) == true ? stopWrongSideMessage : nil
+        case .market, .marketToLimit, .limit, .limitOnClose:
+            let sides = [buy ? quote?.ask : quote?.bid, quote?.last].compactMap(\.self).filter { $0 > 0 }
+            guard let near = sides.first, let market = buy ? sides.min() : sides.max() else { return nil }
+            if let limit = levels.limit, buy ? limit < near : limit > near { return nil }
+            guard isWrong(against: market) else { return nil }
+            return buy
+                ? "A sell stop must sit below the market (\(KeelFormat.decimal(market))), or IBKR rejects it."
+                : "A buy stop must sit above the market (\(KeelFormat.decimal(market))), or IBKR rejects it."
+        default:
+            return nil
+        }
+    }
+
+    /// What is wrong with a one-time stop adjustment: a price that is missing, one that the market has passed already, or a new
+    /// stop that would trigger the moment it is set.
+    private static func adjustmentProblem(_ adjustment: OneTimeStopAdjustment, side: OrderSide, last: Double?) -> OrderFieldProblem? {
+        let buy = side == .buy
+        guard let trigger = adjustment.triggerPrice, trigger > 0 else {
+            return OrderFieldProblem(field: "adjustTrigger", text: "Enter the price that moves the stop.")
+        }
+        if let last, last > 0, buy ? trigger >= last : trigger <= last {
+            return OrderFieldProblem(
+                field: "adjustTrigger",
+                text: "The price that moves the stop must sit \(buy ? "below" : "above") the market (\(KeelFormat.decimal(last)))."
+            )
+        }
+        guard let stop = adjustment.adjustedStopPrice, stop > 0 else {
+            return OrderFieldProblem(field: "adjustStop", text: "Enter the new stop price.")
+        }
+        if buy ? stop <= trigger : stop >= trigger {
+            return OrderFieldProblem(
+                field: "adjustStop",
+                text: "The new stop must sit \(buy ? "above" : "below") the price that moves it (\(KeelFormat.decimal(trigger)))."
+            )
+        }
+        return nil
     }
 
     // MARK: - Internal Math Helpers

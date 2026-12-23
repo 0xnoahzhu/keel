@@ -67,6 +67,18 @@ public struct OneTimeStopAdjustment: Sendable, Hashable, Codable {
     public var isConfigured: Bool {
         (triggerPrice ?? 0) > 0 || (adjustedStopPrice ?? 0) > 0
     }
+
+    /// Both prices; nil while one of them is missing.
+    public var complete: (trigger: Double, stop: Double)? {
+        guard let triggerPrice, let adjustedStopPrice, triggerPrice > 0, adjustedStopPrice > 0 else { return nil }
+        return (triggerPrice, adjustedStopPrice)
+    }
+
+    /// The adjustment that a working order still waits for.
+    public init?(of order: Order) {
+        self.init(triggerPrice: order.adjustedTriggerPrice, adjustedStopPrice: order.adjustedStopPrice)
+        if complete == nil { return nil }
+    }
 }
 
 /// Outcome of switching `OrderDraft` to another `OrderMenuEntryId`, carrying the updated draft and any one-time UI notice (`S2`, `OPG` TIF memory).

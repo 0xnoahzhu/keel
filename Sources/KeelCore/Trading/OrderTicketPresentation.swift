@@ -460,7 +460,7 @@ extension OrderTicketViewModel {
             tradeDateText: t("ticket.hours.tradeDate", phrases.day(schedule.tradeDate(at: now))),
             rows: isOption && !schedule.hasExtendedSessions ? [] : rows,
             bar: isOption ? nil : phrases.coverageBar(schedule.coverage(for: draft.tradingHours, now: now)),
-            status: phrases.text(schedule.statusSentence(choice: draft.tradingHours, tif: draft.tif, now: now)),
+            status: phrases.text(OrderDescriber.timing(of: draft, schedule: schedule, now: now).sentence),
             notices: notices.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
         )
     }

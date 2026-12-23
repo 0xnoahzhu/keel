@@ -898,24 +898,9 @@ public enum OrderCommandParser: Sendable {
             }
         }
 
-        if resolvedOrderType == "LMT", let lim = resolvedLimitPrice, let quote {
-            if buy, let ask = quote.ask, ask > 0 {
-                let thru = (lim / ask) - 1.0
-                if thru > 0.03 {
-                    addDiagnostic(
-                        .warning,
-                        "Limit is \(KeelFormat.decimal(thru * 100.0, decimals: 1))% through the market: it would fill at once near \(KeelFormat.decimal(ask))."
-                    )
-                }
-            } else if !buy, let bid = quote.bid, bid > 0 {
-                let thru = 1.0 - (lim / bid)
-                if thru > 0.03 {
-                    addDiagnostic(
-                        .warning,
-                        "Limit is \(KeelFormat.decimal(thru * 100.0, decimals: 1))% through the market: it would fill at once near \(KeelFormat.decimal(bid))."
-                    )
-                }
-            }
+        if resolvedOrderType == "LMT", let lim = resolvedLimitPrice,
+           let text = TicketCalculator.throughTheMarketText(side: resolvedSide, limit: lim, quote: quote) {
+            addDiagnostic(.warning, text)
         }
 
         let rawPctNetLiq = account.netLiquidation > 0
@@ -949,7 +934,7 @@ public enum OrderCommandParser: Sendable {
             bracketStopPrice: hasAttachedBracket ? resolvedBracketStop : nil,
             tif: resolvedTif,
             tifBeforeOpeningAuction: resolvedTif == .opg ? .day : nil,
-            goodTillDate: gtdLabel,
+            goodTillDate: gtdDate?.yyyymmdd,
             tradingHours: resolvedHours,
             algoStrategy: algo,
             adaptivePriority: resolvedPriority,

@@ -198,7 +198,8 @@ public final class KeelButton: NSView, KeelThemeable {
             return
         }
         if [49, 36, 76].contains(event.keyCode), !isHiddenOrHasHiddenAncestor {
-            onAction?()
+            // A key that is held down presses once: what opened a review must not go on to confirm it.
+            if !event.isARepeat { onAction?() }
         } else {
             super.keyDown(with: event)
         }

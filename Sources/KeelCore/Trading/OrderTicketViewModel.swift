@@ -45,10 +45,11 @@ public struct OrderTicketViewModel: Sendable, Hashable {
         var environment = environment
         environment.contract = draft.contract
         self.environment = environment
+        var draft = draft
+        self.goodTillDate = Self.orderDay(in: &draft, phrases: environment.phrases)
         self.draft = draft
         self.modifiedOrder = order
         self.originalDraft = order == nil ? nil : draft
-        self.goodTillDate = draft.goodTillDate.flatMap { environment.phrases.parsedDay($0) }
         self.metrics = Self.evaluate(draft, environment: environment, isWorkingOrder: order != nil)
         self.isMoreFromIBOpen = metrics.validation.moreFromIBSetCount > 0 && order == nil
     }
@@ -183,7 +184,7 @@ public struct OrderTicketViewModel: Sendable, Hashable {
         guard newDraft != draft, newDraft.contract.id == draft.contract.id else { return }
         let before = OrderTicketField.allCases.map(storedText)
         draft = newDraft
-        goodTillDate = newDraft.goodTillDate.flatMap { environment.phrases.parsedDay($0) }
+        goodTillDate = Self.orderDay(in: &draft, phrases: environment.phrases)
         let after = OrderTicketField.allCases.map(storedText)
         forgetTypedText(zip(OrderTicketField.allCases, zip(before, after)).filter { $1.0 != $1.1 }.map(\.0))
         message = nil
@@ -193,7 +194,16 @@ public struct OrderTicketViewModel: Sendable, Hashable {
     // MARK: - Editing Helpers
 
     private mutating func edit(_ change: (inout OrderDraft) -> Void) {
+        let before = draft
         draft = draft.editing(change)
+        if let originalDraft, draft.trailing != before.trailing, draft.initialStop == before.initialStop {
+            // The stop of a working order that trails belongs to its distance: a new distance sets it anew from the last price.
+            if draft.trailing == originalDraft.trailing {
+                draft.initialStop = originalDraft.initialStop
+            } else if draft.initialStop == originalDraft.initialStop {
+                draft.initialStop = nil
+            }
+        }
         if !isModifying { draft = Self.following(draft, in: environment) }
         message = nil
         refresh()
@@ -370,6 +380,9 @@ public struct OrderTicketViewModel: Sendable, Hashable {
         }
     }
 
+    /// Whether `field` holds typed text that was not taken yet by Return or by leaving the field.
+    public func hasUnreadText(in field: OrderTicketField) -> Bool { typedText[field] != nil }
+
     /// Reads every field that still holds typed text. False when one of them cannot be read.
     @discardableResult
     public mutating func commitAll() -> Bool {
@@ -399,7 +412,7 @@ public struct OrderTicketViewModel: Sendable, Hashable {
             next = max(0, Self.rounded((draft.offsetValue ?? 0) + sign * unit * (isLarge ? 10 : 1)))
         case .goodAfterTime:
             let start = draft.goodAfterTime.flatMap(Self.minute(ofClockText:))
-            next = start.map { Double(min(1_425, max(0, $0 + direction.signum() * 15))) } ?? 600
+            next = Double(start.map { min(1_425, max(0, $0 + direction.signum() * 15)) } ?? firstGoodAfterMinute)
         case .displaySize:
             next = max(1, Double(draft.displaySize ?? 0) + sign * (isLarge ? 100 : 10))
         default:
@@ -413,6 +426,14 @@ public struct OrderTicketViewModel: Sendable, Hashable {
         }
         write(next, to: field)
         fieldNotes[field] = nil
+    }
+
+    /// Where an empty `Good after` starts: 10:00 AM while that is ahead, then the next quarter of an hour. A time that is over holds
+    /// nothing back.
+    private var firstGoodAfterMinute: Int {
+        let now = EasternWallTime(date: environment.now)
+        guard environment.schedule.tradeDate(at: environment.now) == now.calendarDate, now.minuteOfDay >= 600 else { return 600 }
+        return min(1_425, (now.minuteOfDay / 15 + 1) * 15)
     }
 
     private func steppedSize(sign: Double, isLarge: Bool) -> Double {
@@ -553,8 +574,14 @@ public struct OrderTicketViewModel: Sendable, Hashable {
 
     public mutating func chooseGoodTillDate(_ date: TradeDate) {
         goodTillDate = date
-        let year = EasternWallTime(date: environment.now).calendarDate.year
-        edit { $0.goodTillDate = date.label(relativeToYear: year) }
+        edit { $0.goodTillDate = date.yyyymmdd }
+    }
+
+    /// The day a draft ends on. The draft carries it as the broker takes it, `20261211`; what a person reads is made from it.
+    private static func orderDay(in draft: inout OrderDraft, phrases: TradingPhrases) -> TradeDate? {
+        guard let day = draft.goodTillDate.flatMap(phrases.parsedDay) else { return nil }
+        draft.goodTillDate = day.yyyymmdd
+        return day
     }
 
     public mutating func chooseHours(_ hours: TradingHoursChoice) {
@@ -669,10 +696,12 @@ public struct OrderTicketViewModel: Sendable, Hashable {
         if conditionContract(editor.symbolText) == nil {
             return environment.localizer.string("ticket.condition.unknownSymbol")
         }
-        if (Self.number(editor.priceText) ?? 0) <= 0 {
-            return environment.phrases.text("A price has to be above zero.")
+        guard let price = Self.number(editor.priceText) else {
+            return environment.localizer.string(
+                editor.priceText.allSatisfy(\.isWhitespace) ? "ticket.condition.enterPrice" : "ticket.condition.badPrice"
+            )
         }
-        return nil
+        return price > 0 ? nil : environment.phrases.text("A price has to be above zero.")
     }
 
     // MARK: - Chart Lines
@@ -736,7 +765,7 @@ public struct OrderTicketViewModel: Sendable, Hashable {
         } else {
             draft = Self.freshDraft(id: draft.id, side: draft.side, environment: environment)
         }
-        goodTillDate = draft.goodTillDate.flatMap { environment.phrases.parsedDay($0) }
+        goodTillDate = Self.orderDay(in: &draft, phrases: environment.phrases)
         conditionEditor = nil
         message = nil
         forgetTypedText()
@@ -882,7 +911,13 @@ extension OrderTicketViewModel {
             return .success(FieldInput(value: value, note: ""))
         default:
             let isOptional = field != .limitPrice && field != .stopPrice && field != .triggerPrice
-            if trimmed.isEmpty, isOptional { return .success(FieldInput(value: nil, note: "")) }
+            if trimmed.isEmpty {
+                guard !isOptional else { return .success(FieldInput(value: nil, note: "")) }
+                return .failure(TicketInputProblem(text: phrases.text(
+                    field == .limitPrice ? "Enter a limit price."
+                        : field == .stopPrice ? "Enter a stop price." : "Enter a trigger price."
+                )))
+            }
             let isExit = field == .bracketStop || field == .bracketTarget
             switch OrderPriceGrid.parsePriceInput(
                 trimmed,
@@ -1079,6 +1114,7 @@ extension OrderTicketViewModel {
             cancelCondition: order.conditionsCancelOrder ? order.conditions.first : nil,
             goodAfterTime: order.goodAfterTime,
             displaySize: order.displaySize,
+            adjustableStop: OneTimeStopAdjustment(of: order),
             isTouched: true
         )
     }
@@ -1100,7 +1136,7 @@ extension OrderTicketViewModel {
             draft.tif = patch.tif ?? draft.tif
             draft.goodTillDate = patch.goodTillDate ?? draft.goodTillDate
         }
-        goodTillDate = draft.goodTillDate.flatMap { environment.phrases.parsedDay($0) }
+        goodTillDate = Self.orderDay(in: &draft, phrases: environment.phrases)
     }
 
     /// The fields that differ from the working order. Empty when nothing was changed.

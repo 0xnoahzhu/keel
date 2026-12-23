@@ -251,14 +251,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             }
             guard let orderPrice = px, orderPrice.isFinite, orderPrice > 0 else { continue }
             let rem = max(0, order.totalQuantity - order.filledQuantity)
-            let sideWord = localizer.string(order.side == .buy ? "ticket.side.buy" : "ticket.side.sell")
-            let typeWord: String
-            switch upper {
-            case "STP": typeWord = localizer.string("ticket.type.stop").lowercased()
-            case "LMT": typeWord = localizer.string("ticket.type.limit").lowercased()
-            default: typeWord = upper.lowercased()
-            }
-            let label = "\(sideWord) \(typeWord) \(KeelFormat.decimal(orderPrice, decimals: dp)) \u{00D7} \(KeelFormat.integer(rem))"
+            let label = TradingPhrases(localizer: localizer, now: store.clock.now).chartLabel(of: order, price: KeelFormat.decimal(orderPrice, decimals: dp), quantity: rem)
             taggedLines.append(
                 ChartTaggedLine(
                     id: "order.\(order.id)",

@@ -1827,7 +1827,7 @@ public struct BrokerOrderRequest: Sendable, Hashable, Codable {
             conditions: allConditions,
             conditionsCancelOrder: cancelFlag,
             conditionsIgnoreRth: draft.tradingHours != .regular,
-            adjustableStop: draft.adjustableStop?.isConfigured == true ? draft.adjustableStop : nil,
+            adjustableStop: draft.adjustableStop?.complete == nil ? nil : draft.adjustableStop,
             bracket: bracketAttachment,
             orderRef: draft.note,
             closesPosition: draft.isClosingPosition,
