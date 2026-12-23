@@ -40,7 +40,9 @@ public enum KeelTextStyle: String, Sendable, Hashable, Codable, CaseIterable {
         }
     }
 
-    public var lineHeight: CGFloat {
+    public var lineHeight: CGFloat { KeelTypography.lineHeight(defaultLineHeight) }
+
+    private var defaultLineHeight: CGFloat {
         switch self {
         case .largeTitle: return 32
         case .title1: return 26
@@ -67,8 +69,38 @@ public enum KeelTextStyle: String, Sendable, Hashable, Codable, CaseIterable {
     }
 }
 
+/// Where the size of the texts is kept. The app has one; a test that changes the size works with one of its own.
+public final class KeelTextSizeScope: Sendable {
+    private let step: Mutex<CGFloat>
+
+    public init(step: CGFloat = 0) {
+        self.step = Mutex(step)
+    }
+
+    public var textStep: CGFloat {
+        get { step.withLock { $0 } }
+        set { step.withLock { $0 = newValue } }
+    }
+}
+
 /// Tabular-figure system font and text attribution utilities (`LIQUID-GLASS-RULES.md` §7, `FORMAT.md`).
 public enum KeelTypography {
+    @TaskLocal public static var textSizeScope = KeelTextSizeScope()
+
+    /// Points that Settings > General > Text size adds to every text: -1, 0 or 1. The sizes that views ask for are those
+    /// of the design; the step is added here, so no view can forget it. `KeelTheme.textStep` tells the views to measure again.
+    public static var textStep: CGFloat {
+        get { textSizeScope.textStep }
+        set { textSizeScope.textStep = newValue }
+    }
+
+    /// The height of a line that the design gives as `height`, with the user's text size.
+    public static func lineHeight(_ height: CGFloat) -> CGFloat { height + textStep }
+
+    /// The width of a table column that has `width` at the usual text size. A smaller text keeps the place it has.
+    public static func columnWidth(_ width: CGFloat) -> CGFloat { width * columnScale }
+    public static var columnScale: CGFloat { textStep > 0 ? 1 + textStep / 12 : 1 }
+
     /// Returns the macOS system font with fixed-width tabular digits (`monospacedDigitSystemFont`) and natural system tracking.
     public static func font(
         _ style: KeelTextStyle,
@@ -120,6 +152,7 @@ public enum KeelTypography {
     /// it ends the program. On macOS 27.3 this happened in about one of ten runs that drew the examples of the command
     /// palette. A font that is kept cannot go away, and drawing no longer makes a new one for every word.
     private static func keptFont(_ kind: FontKind, size: CGFloat, weight: NSFont.Weight) -> NSFont {
+        let size = size + textStep
         let key = FontKey(kind: kind, size: size, weight: weight.rawValue)
         return keptFonts.withLock { fonts in
             if let font = fonts[key] { return font }
@@ -153,6 +186,14 @@ public enum KeelTypography {
         mutable.alignment = alignment
         mutable.lineBreakMode = lineBreakMode
         return mutable
+    }
+
+    /// For a placeholder in a field: without it AppKit cuts a long one off in the middle of a letter instead of with an ellipsis.
+    static func placeholderParagraph(_ alignment: NSTextAlignment) -> NSParagraphStyle {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = alignment
+        paragraph.lineBreakMode = .byTruncatingTail
+        return paragraph
     }
 
     /// Builds attributes dictionary for drawing or assigning `NSAttributedString`s with no custom letter-spacing.
@@ -194,7 +235,17 @@ public enum KeelTypography {
         return [whole.substring(to: first), whole.substring(from: first)].map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
-    /// Draws `text` vertically centered inside `rect` with horizontal `alignment` and tail truncation.
+    /// Whether `drawSingleLine` shows all of `text` in a place of this width.
+    public static func fits(_ text: String, font: NSFont, width: CGFloat) -> Bool {
+        let step = max(0, textStep)
+        return measureSingleLine(text, font: font).width <= width
+            || step > 0 && measureSingleLine(text, font: font.withSize(font.pointSize - step)).width <= width
+    }
+
+    private static let tightest: CGFloat = 0.45
+
+    /// Draws `text` vertically centered inside `rect` with horizontal `alignment` and tail truncation. A place has a fixed width:
+    /// a large text that does not fit is drawn at the usual size, so what is whole there is never cut off at the large one.
     public static func drawSingleLine(
         _ text: String,
         in rect: CGRect,
@@ -207,12 +258,23 @@ public enum KeelTypography {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = alignment
         paragraph.lineBreakMode = lineBreakMode
-        let attrs: [NSAttributedString.Key: Any] = [
+        var attrs: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: color,
             .paragraphStyle: paragraph
         ]
-        let measured = (text as NSString).size(withAttributes: attrs)
+        var measured = (text as NSString).size(withAttributes: attrs)
+        let step = textStep
+        if step > 0, measured.width > rect.width {
+            attrs[.font] = font.withSize(font.pointSize - step)
+            measured = (text as NSString).size(withAttributes: attrs)
+        }
+        let excess = measured.width - rect.width
+        if excess > 0, excess < CGFloat(text.count) * tightest {
+            // A few points too long: the letters move together by a fraction of a point, as in the controls of macOS.
+            attrs[.kern] = -(excess + 0.5) / CGFloat(text.count)
+            measured = (text as NSString).size(withAttributes: attrs)
+        }
         DrawnTextRecorder.note(
             DrawnText(text: text, availableSize: rect.size, neededSize: measured, isWrapped: false)
         )

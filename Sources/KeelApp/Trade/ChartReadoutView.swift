@@ -26,7 +26,7 @@ public struct ChartReadoutDisplayModel: Sendable, Hashable {
     public let closeText: String
     public let changeSummaryText: String
     public let volumeText: String
-    public let direction: Int
+    public let tone: SemanticValueTone
     public let movingAverages: [MovingAverageItem]
 
     public init(
@@ -40,6 +40,7 @@ public struct ChartReadoutDisplayModel: Sendable, Hashable {
         changeSummaryText: String,
         volumeText: String,
         direction: Int,
+        tone: SemanticValueTone? = nil,
         movingAverages: [MovingAverageItem]
     ) {
         self.isPinned = isPinned
@@ -51,7 +52,7 @@ public struct ChartReadoutDisplayModel: Sendable, Hashable {
         self.closeText = closeText
         self.changeSummaryText = changeSummaryText
         self.volumeText = volumeText
-        self.direction = direction
+        self.tone = tone ?? (direction > 0 ? .positive : direction < 0 ? .negative : .neutral)
         self.movingAverages = movingAverages
     }
 
@@ -67,6 +68,7 @@ public struct ChartReadoutDisplayModel: Sendable, Hashable {
             changeSummaryText: vm.changeSummaryText,
             volumeText: vm.volumeText,
             direction: vm.direction,
+            tone: vm.tone,
             movingAverages: vm.movingAverages.map {
                 MovingAverageItem(period: $0.period, label: $0.label, formattedValue: $0.formattedValue)
             }
@@ -214,7 +216,7 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
         }
 
         if x + 36 < bounds.width - 10 {
-            let chgColor: NSColor = vm.direction > 0 ? theme.rise : (vm.direction < 0 ? theme.fall : theme.muted)
+            let chgColor: NSColor = vm.tone == .positive ? theme.rise : (vm.tone == .negative ? theme.fall : theme.muted)
             let cw = ceil(KeelTypography.measureSingleLine(vm.changeSummaryText, font: numFont).width)
             KeelTypography.drawSingleLine(
                 vm.changeSummaryText,

@@ -105,9 +105,9 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
     private func syncFromForm() {
         setAccessibilityLabel(form.title)
         currentPinField.isHidden = !form.asksCurrentPIN
-        currentPinField.setAccessibilityLabel(form.currentTitle)
-        newPinField.setAccessibilityLabel(form.newTitle)
-        repeatPinField.setAccessibilityLabel(form.repeatTitle)
+        currentPinField.setSpokenName(form.currentTitle)
+        newPinField.setSpokenName(form.newTitle)
+        repeatPinField.setSpokenName(form.repeatTitle)
         cancelButton.title = form.cancelTitle
         submitButton.title = form.submitTitle
         updateFieldAppearance()

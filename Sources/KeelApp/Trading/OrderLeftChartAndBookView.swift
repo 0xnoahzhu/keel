@@ -371,7 +371,8 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             shadedZones: shadedZones,
             pinnedBar: pinnedBarIndex.map { ChartPinnedBar(barIndex: $0) },
             includePrices: includePrices,
-            cornerNote: seriesNote ?? ticketChart?.cornerNote ?? fallbackCornerNote
+            cornerNote: seriesNote ?? ticketChart?.cornerNote ?? fallbackCornerNote,
+            accessibilitySummary: ([underlyingSymbol] + taggedLines.map(\.label)).filter { !$0.isEmpty }.joined(separator: ", ")
         ).withDates(inLocale: localizer.language.localeIdentifier)
 
         // 3. Configure chart header & OHLC readout

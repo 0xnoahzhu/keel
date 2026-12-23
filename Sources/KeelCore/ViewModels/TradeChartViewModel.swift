@@ -2009,9 +2009,9 @@ extension KeelStore {
         let readoutTime = computed.bars.indices.contains(readoutIndex)
             ? formatChartBarTimestamp(computed.bars[readoutIndex], interval: computed.spec.barInterval)
             : ""
-        let readoutTone: SemanticValueTone = barReadout.direction > 0
-            ? .positive
-            : (barReadout.direction < 0 ? .negative : .neutral)
+        let readoutTone: SemanticValueTone = barReadout.direction == 0
+            ? .neutral
+            : .forChange(Double(barReadout.direction), ofSymbol: symbol)
         let maReadouts: [ChartReadoutMovingAverageViewModel] = computed.enabledMAs.map { period in
             let series = Indicators.ma(computed.bars, period: period)
             let val = series.indices.contains(readoutIndex) ? series[readoutIndex] : nil
@@ -2087,7 +2087,7 @@ extension KeelStore {
                     countdownText = cd.isEmpty ? nil : cd
                 }
                 let changeVal = quote?.change ?? 0.0
-                let lTone: SemanticValueTone = isFrozen ? .neutral : (changeVal >= 0.0 ? .positive : .negative)
+                let lTone: SemanticValueTone = isFrozen ? .neutral : .forChange(changeVal, ofSymbol: symbol)
                 let tip: String
                 if isFrozen {
                     let lost = currentLostConnectionClockLabel() ?? "now"
@@ -2295,7 +2295,7 @@ extension KeelStore {
         let lastVal = quote?.last
         let chgVal = quote?.change
         let chgPctVal = quote?.changePercent
-        let tone: SemanticValueTone = chgVal.map { $0 >= 0.0 ? .positive : .negative } ?? .neutral
+        let tone = SemanticValueTone.forChange(chgVal, ofSymbol: symbol)
         let colorRole = tone.colorRole(riseAndFall: settings.riseAndFall)
 
         let refMoment = replayEngine.moment
@@ -3314,7 +3314,7 @@ extension KeelStore {
             let dp = chartPriceDecimals(forSymbol: sym)
             let q = chartQuote(forSymbol: sym)
             let chgPct = q?.changePercent
-            let tone: SemanticValueTone = chgPct.map { $0 >= 0.0 ? .positive : .negative } ?? .neutral
+            let tone = SemanticValueTone.forChange(chgPct, ofSymbol: sym)
             let sparkSeries = BarStatistics.sparkline(
                 bars: galleryBars(symbol: sym, quote: q),
                 schedule: chartSchedule(forSymbol: sym)

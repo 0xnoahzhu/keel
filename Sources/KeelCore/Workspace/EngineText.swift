@@ -251,7 +251,7 @@ public struct EngineText: Sendable, Hashable {
 
     /// The sentence of an alert that may be deleted already.
     public func alertSentence(_ text: String, kinds: [AlertKindId]? = nil) -> String {
-        translated(text, from: (kinds ?? Self.kindsMostSpecificFirst).map { "alerts.text.\($0.rawValue)" }) ?? text
+        translated(text, from: (kinds ?? Self.kindsMostSpecificFirst).map { "alerts.text.\($0.rawValue)" } + ["alerts.text.expiryOne"]) ?? text
     }
 
     /// What an alert measured when it sounded. Most are numbers; a halt and the days before an expiry are words.
@@ -537,7 +537,7 @@ public struct EngineText: Sendable, Hashable {
         "resumes", "halts", "headline", "never"
     ].map { "alerts.rearm.\($0)" }
 
-    static let valueKeys: [String] = ["halted", "resumed", "days"].map { "alerts.value.\($0)" }
+    static let valueKeys: [String] = ["halted", "resumed", "days", "oneDay"].map { "alerts.value.\($0)" }
 
     static let momentKeys: [String] = ["gapDelayed", "gap", "delayed", "plain"].map { "notifications.moment.\($0)" }
 

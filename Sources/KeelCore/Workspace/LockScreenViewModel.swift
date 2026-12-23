@@ -259,6 +259,10 @@ public final class LockScreenViewModel {
     /// True after a wrong PIN until `endShake()` or the next character.
     public var isShaking: Bool { state?.isShaking ?? false }
     public var cellsLabel: String { text("message.prompt") }
+    /// `2 of 6 entered`: how many characters are there, never which.
+    public var cellsValue: String {
+        text("cells.value", ["n": String(cells.count(where: \.isFilled)), "total": String(max(cells.count, 6))])
+    }
 
     public func endShake() async {
         await change { try await $0.clearShakeAnimation() }

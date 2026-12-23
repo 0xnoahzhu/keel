@@ -54,15 +54,20 @@ final class AlertPreviewChartView: NSView, KeelThemeable, NSViewToolTipOwner {
     /// The language of the dates below the chart.
     var dateLocaleIdentifier = "en"
 
-    func show(_ next: AlertPreviewSeries, isRising: Bool, summary: String, levelTooltip: String, lastPriceTooltip: String) {
+    func show(_ next: AlertPreviewSeries, isRising: Bool, isHollowRising: Bool, summary: String, levelTooltip: String, lastPriceTooltip: String) {
         self.levelTooltip = levelTooltip
         self.lastPriceTooltip = lastPriceTooltip
         series = next
-        canvas.model = Self.model(for: next, isRising: isRising, summary: summary).withDates(inLocale: dateLocaleIdentifier)
+        canvas.model = Self.model(for: next, isRising: isRising, isHollowRising: isHollowRising, summary: summary).withDates(inLocale: dateLocaleIdentifier)
         needsLayout = true
     }
 
-    private static func model(for series: AlertPreviewSeries, isRising: Bool, summary: String) -> ChartCanvasModel {
+    private static func model(
+        for series: AlertPreviewSeries,
+        isRising: Bool,
+        isHollowRising: Bool,
+        summary: String
+    ) -> ChartCanvasModel {
         var lines: [ChartTaggedLine] = []
         if let level = series.level {
             lines.append(ChartTaggedLine(
@@ -84,6 +89,7 @@ final class AlertPreviewChartView: NSView, KeelThemeable, NSViewToolTipOwner {
             bars: series.bars,
             interval: .hour1,
             decimals: series.decimals,
+            candleFillStyle: isHollowRising ? .hollow : .filled,
             schedule: series.schedule,
             customDayLabels: series.dayLabels,
             lastPrice: series.lastPrice,
@@ -187,7 +193,7 @@ final class AlertPreviewLegendView: AlertsSurfaceView {
     }
 
     private static let rowHeight: CGFloat = 14
-    private static let font = KeelTypography.systemFont(ofSize: 11)
+    private static var font: NSFont { KeelTypography.systemFont(ofSize: 11) }
 
     private func width(of text: String) -> CGFloat {
         KeelTypography.measureSingleLine(text, font: Self.font).width + 1

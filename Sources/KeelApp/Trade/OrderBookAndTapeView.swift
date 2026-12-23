@@ -82,9 +82,9 @@ private enum BookTabParts {
     static let noteHeight: CGFloat = 18
     static let columnHeadHeight: CGFloat = 22
     static let rowHeight: CGFloat = 22
-    static let columnHeadFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
-    static let noteFont = KeelTypography.font(.callout)
-    static let valueFont = KeelTypography.font(.body)
+    static var columnHeadFont: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .semibold) }
+    static var noteFont: NSFont { KeelTypography.font(.callout) }
+    static var valueFont: NSFont { KeelTypography.font(.body) }
 
     /// The title of a pane with its tags; returns where the next element may start.
     static func drawHead(title: String, tags: [KeelTagModel], place: PageLeadingLayout, theme: KeelTheme) {

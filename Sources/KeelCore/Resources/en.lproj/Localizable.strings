@@ -730,7 +730,6 @@
 "notifications.step.linkLost" = "IBKR link lost (1100): orders held until IB Gateway reconnects";
 "notifications.step.waiting" = "Still waiting for IB Gateway";
 "notifications.step.nothingMissed" = "Nothing was missed";
-"notifications.step.caughtUp" = "Caught up {bars} bars · {fills} fills arrived meanwhile";
 "notifications.step.restoredKept" = "Connection restored (1102); data kept";
 "notifications.step.restoredAsked" = "Connection restored (1101); Keel asked for its data again";
 "notifications.step.restored" = "Connection restored";
@@ -3650,3 +3649,15 @@
 "peek.fact.t.changeAlertOn" = "Change the alert on %@";
 "peek.fact.f.lessCommission" = "%@ less commission %@";
 "peek.fact.f.plusCommission" = "%@ plus commission %@";
+
+// A31
+"notifications.step.caughtUp.barsOne" = "Caught up {n} bar";
+"notifications.step.caughtUp.bars" = "Caught up {n} bars";
+"notifications.step.caughtUp.fillsOne" = "{n} fill arrived meanwhile";
+"notifications.step.caughtUp.fills" = "{n} fills arrived meanwhile";
+"lock.cells.value" = "{n} of {total} entered";
+"alerts.text.expiryOne" = "{opt}: {v} day before it expires";
+"alertwin.now.expiresOne" = "expires {day}, in {n} day";
+"alertwin.now.inOneDay" = "in {n} day";
+"alertwin.suffix.day" = " day";
+"alerts.value.oneDay" = "{n} day";

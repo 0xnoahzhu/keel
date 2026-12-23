@@ -658,7 +658,7 @@ private final class NetLimitFieldView: KeelFlippedView, NSTextFieldDelegate {
     }
 
     var accessibilityTitle: String = "" {
-        didSet { textField.setAccessibilityLabel(accessibilityTitle) }
+        didSet { textField.setSpokenName(accessibilityTitle) }
     }
 
     var stringValue: String {

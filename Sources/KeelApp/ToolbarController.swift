@@ -488,7 +488,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
     /// The line after the account, whole where it fits. In a narrow window the shorter half stays: the day of a replay, or
     /// when the session ends without its name (`closes 4:00 PM ET`), because a time that is cut off says nothing.
     static func subtitle(of status: ToolbarStatusSnapshot, font: NSFont, width: CGFloat) -> String {
-        func fits(_ text: String) -> Bool { KeelTypography.measureSingleLine(text, font: font).width <= width }
+        func fits(_ text: String) -> Bool { KeelTypography.fits(text, font: font, width: width) }
         guard !fits(status.subtitleText) else { return status.subtitleText }
         let session = status.sessionStatusText
         let shorter = status.replayStatusText

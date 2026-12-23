@@ -208,4 +208,134 @@ struct UsingAlertsTests {
             #expect(await user.nowSees(.named("Buy one TSLA Dec 18 340 Put")))
         }
     }
+
+    @Test("A28: a kind button says the same number as the sentence, and a fall of 100 % is not taken")
+    func buttonSaysNumber() async throws {
+        try await AppUser.opensKeel { user in
+            let model = try await user.opensAlertWindow()
+            #expect(model.chooseKind(.upMoreThanPct))
+            model.typeText("5.5", in: .value)
+            await user.settle()
+            #expect(user.sees(.named("Up More Than 5.5%", in: AlertFormView.self)))
+            model.typeText("3", in: .value)
+            await user.settle()
+            #expect(user.sees(.named("Up More Than 3%", in: AlertFormView.self)))
+            for kind in [AlertKindId.downMoreThanPct, .pullbackFromHigh] {
+                #expect(model.chooseKind(kind))
+                model.typeText("150", in: .value)
+                await user.settle()
+                let field = try #require(user.sight.views(of: AlertNumberTokenView.self).first as? AlertNumberTokenView)
+                #expect(field.input.toolTip?.contains("99.9") == true, "A29: \(kind)")
+                let alerts = user.store.alertEngineState.rules.count
+                #expect(await model.save() == false)
+                #expect(user.store.alertEngineState.rules.count == alerts)
+            }
+        }
+    }
+
+    @Test("A22: the chart of a new alert draws candles the way Settings says", arguments: CandleStyleChoice.allCases)
+    func previewCandles(style: CandleStyleChoice) async throws {
+        var settings = KeelSettings()
+        settings.candleStyle = style
+        try await AppUser.opensKeel(settings: settings) { user in
+            let model = try await user.opensAlertWindow()
+            #expect(await user.waits { model.previewSeries != nil })
+            await user.settle()
+            let chart = try #require(user.sight.views(of: AlertPreviewChartView.self).first as? AlertPreviewChartView)
+            #expect(chart.canvas.model.candleFillStyle == (style == .hollowRising ? .hollow : .filled))
+        }
+    }
+
+    @Test("A21: a moment that would have sounded is drawn over one that stays quiet")
+    func soundingMarksOnTop() async throws {
+        try await AppUser.opensKeel { user in
+            let model = try await user.opensAlertWindow()
+            #expect(await user.waits { model.previewSeries != nil })
+            #expect(model.chooseKind(.fallsBelow))
+            for rule in [AlertRepeatRule.onlyOnce, .onceADay] {
+                model.chooseRepeat(rule)
+                let sounds = try #require(model.previewSeries).marks.map(\.isFilled)
+                #expect(sounds.contains(true) && sounds.contains(false))
+                #expect(sounds == sounds.filter { !$0 } + sounds.filter { $0 })
+            }
+        }
+    }
+
+    @Test("A26: another pane of Settings begins at its top")
+    func paneBeginsAtTop() async throws {
+        try await AppUser.opensKeel { user in
+            user.store.openSettings(pane: .privacyAndSecurity)
+            await user.turns(to: try #require(await user.opensWindow("settings")))
+            let pane = try #require(user.sight.views(of: NSScrollView.self).compactMap { $0 as? NSScrollView }.first)
+            // The wheel moves a scroll view of AppKit only with a window on the screen.
+            pane.contentView.scroll(to: CGPoint(x: 0, y: 100))
+            #expect(pane.contentView.bounds.minY > 0, "\(pane.documentView?.frame.height ?? 0) in \(pane.frame)")
+            try await user.click(.named("Notifications", in: nil))
+            #expect(await user.waits { pane.contentView.bounds.minY <= 0 })
+        }
+    }
+
+    @Test("A16, A25: the lock screen tells VoiceOver what it asks for, how much is typed and that the PIN was wrong")
+    func lockScreenSpeaks() async throws {
+        try await AppUser.opensKeel { user in
+            await user.press("l", .command)
+            #expect(await user.nowSees("Enter 6-character PIN"))
+            let cover = user.controller.lockScreenCoverView
+            @MainActor func value() -> String? { cover.pinCellsView.accessibilityValue() as? String }
+            #expect(user.sight.things().contains { $0.name == "Keel" || $0.value == "Keel" })
+            #expect(value() == "0 of 6 entered")
+            await user.press("9")
+            #expect(await user.waits { value() == "1 of 6 entered" })
+            for _ in 0..<5 { await user.press("9") }
+            #expect(await user.waits { cover.messageView.text == "Incorrect PIN" })
+            #expect(await user.waits { value() == "0 of 6 entered" })
+            #expect(cover.messageView.accessibilityValue() as? String == "Incorrect PIN")
+        }
+    }
+
+    @Test("A25: a wrong PIN shakes its places, which come to rest where they were, and stays still with Reduce Motion", arguments: [false, true])
+    func wrongPinShakes(reduceMotion: Bool) async throws {
+        try await AppUser.opensKeel { user in
+            user.store.setDisplayOptions(reduceTransparency: false, increaseContrast: false, showBorders: false, reduceMotion: reduceMotion)
+            await user.press("l", .command)
+            #expect(await user.nowSees("Enter 6-character PIN"))
+            let cells = user.controller.lockScreenCoverView.pinCellsView
+            let place = cells.frame
+            for _ in 0..<6 { await user.press("9") }
+            var hasShaken = false
+            #expect(await user.waits {
+                hasShaken = hasShaken || cells.layer?.animation(forKey: LockPinCellsView.shakeKey) != nil
+                return user.controller.lockScreenCoverView.messageView.text == "Incorrect PIN" && (hasShaken || reduceMotion)
+            })
+            #expect(hasShaken == !reduceMotion)
+            #expect(cells.frame == place)
+        }
+    }
+
+    @Test("A25: only Return in the field and the button reset Keel")
+    func leavingFieldResetsNothing() async throws {
+        try await AppUser.opensKeel { user in
+            await user.press("l", .command)
+            #expect(await user.nowSees("Enter 6-character PIN"))
+            try await user.click("Forgot PIN?")
+            let dialog = try #require(try await user.finds(.kind(ResetKeelDialog.self)).view as? ResetKeelDialog)
+            try await user.click(.kind(NSTextField.self, in: ResetKeelDialog.self))
+            await user.type("RESET")
+            #expect(await user.waits { user.sees(.named("Cancel", in: ResetKeelDialog.self)) })
+            try await user.click(.named("Cancel", in: ResetKeelDialog.self))
+            #expect(await user.waits { dialog.window == nil })
+            await user.settle()
+            #expect(user.store.isLocked)
+            #expect(!user.store.watchlists.isEmpty)
+        }
+    }
+}
+
+extension AppUser {
+    fileprivate func opensAlertWindow() async throws -> AlertWindowViewModel {
+        try await chooses("View", "Trade")
+        try await chooses("Trade", "Add Alert…")
+        #expect(await nowSees(.kind(AlertFormView.self)))
+        return try #require(controller.alertWindowSheetController.viewModel)
+    }
 }

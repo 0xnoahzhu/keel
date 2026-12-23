@@ -81,7 +81,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
 
-        dateLabel.font = KeelTypography.systemFont(ofSize: 12, weight: .semibold)
+        dateLabel.fontSource = { KeelTypography.systemFont(ofSize: 12, weight: .semibold) }
         dateLabel.setAccessibilityElement(false)
         // On top of its button, whose hover and press colors would cover it otherwise.
         dateLabel.letsClicksThrough = true
@@ -917,7 +917,7 @@ final class ReplayLiveTagView: KeelFlippedView, KeelThemeable {
         didSet { needsDisplay = true }
     }
 
-    private static let font = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
+    private static var font: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false) }
 
     init(theme: KeelTheme) {
         self.theme = theme

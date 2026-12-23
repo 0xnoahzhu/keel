@@ -76,7 +76,7 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
     public var isOption: Bool { contract.kind == .option }
 
     /// Words for this moment, in the user's language.
-    public var phrases: TradingPhrases { TradingPhrases(localizer: localizer, now: now) }
+    public var phrases: TradingPhrases { TradingPhrases(localizer: localizer, now: now, wording: settings.orderWording) }
 
     /// Units held in this contract; negative when short.
     public var heldQuantity: Int { position?.quantity ?? 0 }

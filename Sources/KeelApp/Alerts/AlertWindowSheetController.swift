@@ -525,6 +525,7 @@ final class AlertPreviewColumnView: AlertsSurfaceView {
             chart.show(
                 series,
                 isRising: model.isRising,
+                isHollowRising: model.store.settings.candleStyle == .hollowRising,
                 summary: "\(preview.countText). \(preview.soundedText)",
                 levelTooltip: model.store.localizer.string("alertwin.level"),
                 lastPriceTooltip: model.store.localizer.string("alertwin.last")

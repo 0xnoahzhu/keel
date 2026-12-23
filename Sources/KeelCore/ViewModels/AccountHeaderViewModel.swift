@@ -25,6 +25,11 @@ public enum SemanticValueTone: String, Sendable, Hashable, Codable, CaseIterable
         return value >= 0.0 ? .positive : .negative
     }
 
+    /// The color of what a symbol has moved: good news or bad news. The arrow and the sign tell the direction.
+    public static func forChange(_ change: Double?, ofSymbol symbol: String) -> SemanticValueTone {
+        forSignedNumber(Contract.risesWithFear(symbol) ? change.map { $0 >= 0 ? -1 : 1 } : change)
+    }
+
     public static func forCushionBand(_ band: MarginCushionBand) -> SemanticValueTone {
         switch band {
         case .comfortable: return .positive

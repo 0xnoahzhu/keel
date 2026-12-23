@@ -142,6 +142,9 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             case .low: cushionMeterView.tone = .critical
             }
             cushionMeterView.captionText = excessTile.cushionBandWord
+            cushionMeterView.setAccessibilityLabel(
+                [excessTile.caption, excessTile.cushionBandWord].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
+            )
         } else {
             cushionMeterView.isHidden = true
         }
@@ -155,6 +158,29 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
     }
 
     /// Computes exact height needed for `width` (`76 pt` tiles in single row, or wrapped 3-up beside Docked Peek, + detail lines + optional hint bar).
+    private static func figureFont(isHero: Bool) -> NSFont {
+        isHero
+            ? KeelTypography.systemFont(ofSize: 22, weight: .semibold, tabularDigits: true)
+            : KeelTypography.systemFont(ofSize: 17, weight: .medium, tabularDigits: true)
+    }
+
+    private static var subtitleFont: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true) }
+
+    private static func neededWidth(of tile: AccountHeroTileViewModel, isLeading: Bool) -> CGFloat {
+        let figure = KeelTypography.measureSingleLine(tile.formattedValue, font: figureFont(isHero: tile.isHero)).width
+        let side = tile.subtitle.map { $0.isEmpty ? 0 : 7 + KeelTypography.measureSingleLine($0, font: subtitleFont).width } ?? 0
+        return ceil((isLeading ? 4 : 12) + figure + side + 8)
+    }
+
+    /// The tiles share the row by their weight. One whose figure would not fit gets what the others have to spare.
+    private static func widths(_ shares: [CGFloat], needed: [CGFloat]) -> [CGFloat] {
+        let missing = zip(shares, needed).reduce(0) { $0 + max(0, $1.1 - $1.0) }
+        let spare = zip(shares, needed).reduce(0) { $0 + max(0, $1.0 - $1.1) }
+        guard missing > 0, spare > 0 else { return shares }
+        let part = min(1, missing / spare)
+        return zip(shares, needed).map { $0 < $1 ? $0 + ($1 - $0) * min(1, spare / missing) : $0 - ($0 - $1) * part }
+    }
+
     public func preferredHeight(forWidth width: CGFloat) -> CGFloat {
         let innerW = max(240, width - 28)
         let isCompactWrap = innerW < 760
@@ -237,11 +263,14 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             let tilesAvailW = max(180, innerW - stampW)
             let weights: [CGFloat] = tiles.enumerated().map { idx, _ in idx == 0 ? 1.25 : 1.0 }
             let weightSum = max(1.0, weights.reduce(0, +))
+            let widths = Self.widths(weights.map { tilesAvailW * $0 / weightSum }, needed: tiles.enumerated().map { idx, tile in
+                Self.neededWidth(of: tile, isLeading: idx == 0)
+            })
             var x = padX
             for (idx, tile) in tiles.enumerated() {
                 let w = (idx == tiles.count - 1)
                     ? max(40, padX + tilesAvailW - x)
-                    : floor(tilesAvailW * (weights[idx] / weightSum))
+                    : floor(widths[idx])
                 let rect = CGRect(x: x, y: 0, width: w, height: 76)
                 computedTileRects[tile.id] = rect
                 x += w
@@ -361,7 +390,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
         let isCompactWrap = (bounds.width - 28) < 760
         let capFont = KeelTypography.font(.subheadline, tabularDigits: false)
         let scenFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: true)
-        let subFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        let subFont = Self.subtitleFont
 
         for (idx, tile) in viewModel.tiles.enumerated() {
             guard let rect = computedTileRects[tile.id] else { continue }
@@ -392,9 +421,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
 
             let hasMeter = (tile.id == .excessLiquidity && !cushionMeterView.isHidden)
             let hasScen = (tile.scenarioProjectionText != nil)
-            let figFont = tile.isHero
-                ? KeelTypography.systemFont(ofSize: 22, weight: .semibold, tabularDigits: true)
-                : KeelTypography.systemFont(ofSize: 17, weight: .medium, tabularDigits: true)
+            let figFont = Self.figureFont(isHero: tile.isHero)
             let figLineH: CGFloat = tile.isHero ? 26 : 22
 
             var blockH: CGFloat = 14 + 2 + figLineH
@@ -424,7 +451,8 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             if let sub = tile.subtitle, !sub.isEmpty {
                 let subColor = resolvedValueColor(for: tile.subtitleTone, isDimmed: tile.isDimmedWhenFrozen)
                 let subX = innerX + figW + 6
-                if subX < innerX + innerW - 16 {
+                // A part of a percentage is a wrong percentage: it is shown whole or not at all.
+                if KeelTypography.fits(sub, font: subFont, width: innerX + innerW - subX) {
                     KeelTypography.drawSingleLine(
                         sub,
                         in: CGRect(x: subX, y: y + (tile.isHero ? 5 : 3), width: max(0, innerX + innerW - subX), height: 16),

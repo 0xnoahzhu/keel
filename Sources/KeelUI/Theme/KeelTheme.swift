@@ -46,6 +46,8 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     public var reduceMotion: Bool
     public var isWindowInactive: Bool
     public var layoutDirection: LayoutDirection
+    /// Points added to every text (`KeelTypography.textStep`). Part of the theme so that a change measures and draws everything again.
+    public var textStep: CGFloat = 0
 
     public init(
         riseAndFallSwapped: Bool = false,
@@ -652,6 +654,17 @@ extension NSView {
         needsDisplay = true
         for child in subviews {
             child.applyKeelTheme(theme)
+        }
+    }
+
+    /// Lets every view of the subtree measure its texts, lay out and draw again, after the size of all texts has changed.
+    @MainActor
+    public func measureTextsAgain() {
+        invalidateIntrinsicContentSize()
+        needsLayout = true
+        needsDisplay = true
+        for child in subviews {
+            child.measureTextsAgain()
         }
     }
 }

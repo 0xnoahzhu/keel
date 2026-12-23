@@ -86,6 +86,20 @@ final class AppUser: ShortInReports {
     ) async throws {
         await AppUserTurn.take()
         defer { AppUserTurn.give() }
+        // The size of the texts belongs to the whole process: each user has one of its own.
+        try await KeelTypography.$textSizeScope.withValue(KeelTextSizeScope()) {
+            try await worksInKeel(width: width, height: height, settings: settings, mac: mac, folder: folder, work)
+        }
+    }
+
+    private static func worksInKeel(
+        width: CGFloat,
+        height: CGFloat,
+        settings: KeelSettings?,
+        mac: SlowMac?,
+        folder: URL?,
+        _ work: @MainActor (AppUser) async throws -> Void
+    ) async throws {
         let user = try await AppUser(size: CGSize(width: width, height: height), settings: settings, mac: mac, folder: folder)
         do {
             try await work(user)

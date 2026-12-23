@@ -2359,7 +2359,7 @@ extension KeelStore {
         // Grouped Position Rows & Subtotals
         let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
         let tickNow = flashClock
-        let phrases = TradingPhrases(localizer: localizer, now: nowRef)
+        let phrases = TradingPhrases(localizer: localizer, now: nowRef, wording: settings.orderWording)
 
         for group in projection.groups {
             let isMultiGroup = group.rows.count > 1
@@ -2484,7 +2484,7 @@ extension KeelStore {
                                 draftKey: nil,
                                 underlyingSymbol: row.underlyingSymbol,
                                 symbolTitle: formatShortOrderSentence(ord, description: desc),
-                                subtitleName: desc.sentence,
+                                subtitleName: writtenSentence(of: ord, english: desc.sentence, phrases: phrases, quote: q, now: nowRef),
                                 isChildOfMultiRowGroup: true,
                                 isSelected: selection == .order(id: ord.id),
                                 isMultiSelected: false,
@@ -2596,7 +2596,7 @@ extension KeelStore {
                             draftKey: nil,
                             underlyingSymbol: ord.contract.symbol,
                             symbolTitle: ord.contract.symbol,
-                            subtitleName: desc.sentence,
+                            subtitleName: writtenSentence(of: ord, english: desc.sentence, phrases: phrases, quote: q, now: nowRef),
                             isChildOfMultiRowGroup: false,
                             isSelected: selection == .order(id: ord.id),
                             isMultiSelected: false,
@@ -3053,6 +3053,13 @@ extension KeelStore {
         ]
     }
 
+    /// The order as a sentence, in the user's language and as long as `Order wording` says.
+    private func writtenSentence(of order: Order, english: String, phrases: TradingPhrases, quote: Quote?, now: Date) -> String {
+        localizer.language == .english && settings.orderWording == .long
+            ? english
+            : phrases.sentence(for: order, quote: quote, schedule: .usEquities, now: now)
+    }
+
     private func formatShortOrderSentence(_ order: Order, description: OrderDescription) -> String {
         let upper = order.orderType.uppercased()
         let word: String
@@ -3082,7 +3089,7 @@ extension KeelStore {
     ) -> PortfolioOrdersTabViewModel {
         let filterSym = portfolioState.orderSymbolFilter
         let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
-        let phrases = TradingPhrases(localizer: localizer, now: nowRef)
+        let phrases = TradingPhrases(localizer: localizer, now: nowRef, wording: settings.orderWording)
         let sentenceMode = portfolioState.usesSentenceSubrows
         let ownClientId = gatewayInfo?.clientId ?? 0
 
@@ -3131,7 +3138,9 @@ extension KeelStore {
             let statusDetail = localizer.language == .english ? rawStatusDetail : phrases.text(rawStatusDetail)
             let detailLine: String
             if localizer.language == .english {
-                detailLine = sentenceMode ? desc.sentence : desc.detail
+                detailLine = sentenceMode
+                    ? writtenSentence(of: ord, english: desc.sentence, phrases: phrases, quote: q, now: nowRef)
+                    : desc.detail
             } else {
                 detailLine = sentenceMode
                     ? phrases.sentence(for: ord, quote: q, schedule: .usEquities, now: nowRef)
@@ -3479,7 +3488,7 @@ extension KeelStore {
         }
 
         let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
-        let phrases = TradingPhrases(localizer: localizer, now: nowRef)
+        let phrases = TradingPhrases(localizer: localizer, now: nowRef, wording: settings.orderWording)
         let sections: [PortfolioFilledDaySectionViewModel] = fillGroups.map { group in
             let rows: [PortfolioFilledRowViewModel] = group.rows.map { row in
                 let ex = row.execution
@@ -3577,7 +3586,7 @@ extension KeelStore {
 
     private func buildCancelledTab(cancelledCompleted: [CompletedOrder]) -> PortfolioCancelledTabViewModel {
         let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
-        let phrases = TradingPhrases(localizer: localizer, now: nowRef)
+        let phrases = TradingPhrases(localizer: localizer, now: nowRef, wording: settings.orderWording)
         let rows: [PortfolioCancelledRowViewModel] = cancelledCompleted.map { comp in
             let ord = comp.order
             let q = equityOrIndexQuote(forSymbol: ord.contract.symbol)
@@ -3667,7 +3676,7 @@ extension KeelStore {
 
         let q = equityOrIndexQuote(forSymbol: order.contract.symbol)
         let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
-        let phrases = TradingPhrases(localizer: localizer, now: nowRef)
+        let phrases = TradingPhrases(localizer: localizer, now: nowRef, wording: settings.orderWording)
         let desc = OrderDescriber.describe(order, context: OrderDescriptionContext(quote: q, now: nowRef))
         let spec = PortfolioModifyFieldSpec.spec(for: order, localizer: localizer)
         let typed = readModifyPopover(for: order)
@@ -3772,7 +3781,7 @@ extension KeelStore {
         let isGallery = (navigation.portfolioDisplayMode == .gallery)
         let tab = portfolioState.activeTab
         let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
-        let phrases = TradingPhrases(localizer: localizer, now: nowRef)
+        let phrases = TradingPhrases(localizer: localizer, now: nowRef, wording: settings.orderWording)
         var tiles: [PortfolioGalleryTileViewModel] = []
 
         switch tab {
@@ -3819,9 +3828,7 @@ extension KeelStore {
                     let ordTitle = localizer.language == .english
                         ? desc.title
                         : phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: q)
-                    let ordSent = localizer.language == .english
-                        ? desc.sentence
-                        : phrases.sentence(for: ord, quote: q, schedule: .usEquities, now: nowRef)
+                    let ordSent = writtenSentence(of: ord, english: desc.sentence, phrases: phrases, quote: q, now: nowRef)
                     lines.append(
                         PortfolioGalleryTileLineViewModel(
                             id: "pk-to-\(ord.id)",
@@ -3905,9 +3912,7 @@ extension KeelStore {
                 let sideBadge = localizer.string(ord.side == .buy ? "trade.buy" : "trade.sell")
                 let subDetail = localizer.language == .english ? desc.detail : phrases.contractName(ord.contract)
                 let stateTxt = phrases.text(desc.state)
-                let sentTip = localizer.language == .english
-                    ? desc.sentence
-                    : phrases.sentence(for: ord, quote: q, schedule: .usEquities, now: nowRef)
+                let sentTip = writtenSentence(of: ord, english: desc.sentence, phrases: phrases, quote: q, now: nowRef)
                 let levelWord = (localizer.language == .english && !desc.tileFootLabel.isEmpty)
                     ? desc.tileFootLabel
                     : formatOrderPriceCell(ord, quote: q)
@@ -4050,9 +4055,7 @@ extension KeelStore {
                 let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: comp.completedAt ?? nowRef))
                 let wall = comp.completedAt.map(EasternWallTime.init(date:))
                 let whenText = wall.map { localizer.format("portfolio.dayAndTimeET", "\(phrases.shortDay($0.calendarDate))", "\($0.timeLabel)") } ?? ""
-                let sent = localizer.language == .english
-                    ? desc.sentence
-                    : phrases.sentence(for: ord, quote: q, schedule: .usEquities, now: comp.completedAt ?? nowRef)
+                let sent = writtenSentence(of: ord, english: desc.sentence, phrases: phrases, quote: q, now: comp.completedAt ?? nowRef)
                 tiles.append(
                     PortfolioGalleryTileViewModel(
                         id: "pk-t-\(ord.id)",

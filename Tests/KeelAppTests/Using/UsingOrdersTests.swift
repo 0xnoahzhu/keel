@@ -3,6 +3,7 @@ import Testing
 @testable import KeelApp
 @testable import KeelCore
 @testable import KeelDomain
+@testable import KeelStorage
 @testable import KeelUI
 
 /// The order window: typing, the keyboard, changing an order. O1 to O4 are findings of `docs/dev/reviews/WALK-1.md`; whoever repairs
@@ -390,6 +391,44 @@ struct UsingOrdersTests {
             #expect(!user.sees(.kind(OrderReviewView.self)))
         }
     }
+
+    @Test("A6: with short order wording the order window, the review and the question of Cancel use IB's words")
+    func shortWording() async throws {
+        var settings = KeelSettings()
+        settings.orderWording = .short
+        try await AppUser.opensKeel(settings: settings) { user in
+            try await user.typesInPalette("buy 100 nvda @ 170")
+            await user.press(.return)
+            #expect(await user.nowSees("Buy NVDA"))
+            #expect(user.seesText("Buy 100 NVDA LMT 170.00 DAY"))
+            try await user.click(user.button("Review…"))
+            #expect(await user.nowSees("Review Order"))
+            #expect(user.seesText("Buy 100 NVDA LMT 170.00 DAY"))
+            await user.press(.escape)
+            await user.press(.escape)
+            // The same setting, changed while Keel is open.
+            try await user.store.changeSetting(.orderWording(.long))
+            try await user.typesInPalette("buy 100 nvda @ 170")
+            await user.press(.return)
+            #expect(await user.nowSees("Buy NVDA"))
+            #expect(!user.seesText("LMT 170.00 DAY"))
+        }
+    }
+
+    @Test("A6: an order that a type, one price and a time in force do not say completely keeps its sentence")
+    func shortWordingSaysAll() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.typesInPalette("buy 100 nvda @ 170")
+            await user.press(.return)
+            #expect(await user.nowSees("Buy NVDA"))
+            var draft = try #require(user.draft)
+            let short = TradingPhrases(now: user.clock.now, wording: .short)
+            #expect(short.shortTerms(draft) == "LMT 170.00 DAY")
+            #expect(TradingPhrases(now: user.clock.now).shortTerms(draft) == nil)
+            draft.tif = .gtd
+            #expect(short.shortTerms(draft) == nil)
+        }
+    }
 }
 
 extension AppUser {
@@ -446,4 +485,11 @@ extension AppUser {
     }
 
     func click(_ button: KeelButton) async throws { try await click(.view(button)) }
+}
+
+extension AppUser {
+    /// Whether a text on show contains `part`, drawn or read by VoiceOver.
+    fileprivate func seesText(_ part: String) -> Bool {
+        sight.things().contains { $0.name.contains(part) || $0.value.contains(part) } || drawnTexts().contains { $0.text.contains(part) }
+    }
 }

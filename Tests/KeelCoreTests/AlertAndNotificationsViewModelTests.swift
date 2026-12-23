@@ -1442,4 +1442,31 @@ struct AlertAndNotificationsViewModelTests {
     private static func numbers(in text: String) -> [String] {
         text.matches(of: /[0-9][0-9,.]*[0-9]|[0-9]/).map { String($0.output) }.filter { $0 != "1" }.sorted()
     }
+
+    @Test("A30: one bar, one fill and one day are not told in the plural")
+    func oneIsSingular() async throws {
+        let clock = TestClock()
+        try await Support.withStore(clock: clock, broker: SimulatedBroker(clock: clock)) { store in
+            let known = Set(store.notificationEntries.map(\.id))
+            await store.setSimulatedConnection(up: false)
+            clock.advance(by: .seconds(42))
+            await store.setSimulatedConnection(up: true)
+            let recovery = try #require(store.lastOutageRecovery)
+            let model = NotificationsViewModel(store: store)
+            model.chooseCategory(.all)
+            let entry = try #require(store.notificationEntries.first { !known.contains($0.id) && $0.item.timestamp == recovery.restoredAt })
+            await model.select(entry.id)
+            let bars = recovery.backfilledBarsCount
+            let fills = recovery.missedFillsCount
+            let told = try #require(model.reader(width: 1_000)?.timeline.last?.text)
+            #expect(bars == 1 && fills == 0)
+            #expect(told == "Caught up 1 bar \u{00B7} 0 fills arrived meanwhile")
+        }
+        for language in [Localizer.english] + Support.translations.map({ Localizer(choice: $0) }) {
+            let engine = EngineText(localizer: language, now: clock.now)
+            #expect(engine.value("1 day") == (language.language == .english ? "1 day" : "1 \u{5929}"))
+            let sentence = engine.alertSentence("TSLA 11 DEC 26 400 P: 1 day before it expires", kinds: [.daysBeforeExpiry])
+            #expect(language.language == .english || !sentence.contains("before"))
+        }
+    }
 }

@@ -35,6 +35,7 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
             forgotPinButton.theme = theme
             pickerDropdownView?.theme = theme
             resetDialog?.theme = theme
+            syncLabels()
             needsLayout = true
             needsDisplay = true
         }
@@ -51,6 +52,13 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
     public let pickerButton: LockStockPickerButton
     public let touchIDButton: LockTouchIDButton
     public let forgotPinButton: LockForgotPinButton
+
+    private let titleView = LockLabelView()
+    private let dateView = LockLabelView()
+    let messageView = LockLabelView()
+    let pinCellsView = LockPinCellsView()
+    private var announcedMessage = ""
+    private var wasShaking = false
 
     private var pickerDismissBackdrop: PickerDismissBackdropView?
     private var pickerDropdownView: LockPickerDropdownView?
@@ -101,8 +109,12 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
             }
         }
 
+        addSubview(titleView)
+        addSubview(dateView)
         addSubview(chartView)
         addSubview(pickerButton)
+        addSubview(pinCellsView)
+        addSubview(messageView)
         addSubview(touchIDButton)
         addSubview(forgotPinButton)
 
@@ -210,6 +222,9 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
         forgotPinButton.title = viewModel.forgotTitle
         forgotPinButton.showsFocusRing = viewModel.isFocused(.forgotPIN)
 
+        syncLabels()
+        announceMessage()
+        shakeAfterWrongPin()
         syncPickerDropdown()
         syncResetDialog()
 
@@ -303,6 +318,13 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
             ? CGRect(x: 14, y: 12, width: pickerW, height: pickerH)
             : CGRect(x: max(180, rect.width - 14 - pickerW), y: 12, width: pickerW, height: pickerH)
 
+        let titleX: CGFloat = isRTL ? max(260, pickerButton.frame.maxX + 16) : (markBox.maxX + 10)
+        let titleW: CGFloat = isRTL
+            ? max(0, markBox.minX - 10 - titleX)
+            : max(0, pickerButton.frame.minX - 16 - titleX)
+        titleView.frame = CGRect(x: titleX, y: 11, width: titleW, height: 16)
+        dateView.frame = CGRect(x: titleX, y: 27, width: titleW, height: 14)
+
         let chartTop: CGFloat = 68
         let stripTop = max(chartTop + 180, rect.height - bottomStripHeight)
         chartView.frame = CGRect(
@@ -314,6 +336,13 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
 
         let cellsY = stripTop + 26
         let msgY = cellsY + 36 + 8
+        pinCellsView.frame = CGRect(
+            x: (rect.midX - LockPinCellsView.size.width * 0.5).rounded(),
+            y: cellsY - LockPinCellsView.inset,
+            width: LockPinCellsView.size.width,
+            height: LockPinCellsView.size.height
+        )
+        messageView.frame = CGRect(x: 24, y: msgY, width: max(0, rect.width - 48), height: 16)
         var nextControlY = msgY + 16 + 12
 
         if !touchIDButton.isHidden {
@@ -391,35 +420,10 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
             }
         }
 
-        // 3. Top header Keel candlestick mark (`26 × 26`) + `Keel` title & weekday date
-        let isRTL = (resolvedTheme.layoutDirection == .rightToLeft)
-        let markBox = isRTL
-            ? CGRect(x: rect.width - 96 - 26, y: 13, width: 26, height: 26)
-            : CGRect(x: 96, y: 13, width: 26, height: 26)
+        // 3. Top header Keel candlestick mark (`26 × 26`) beside the title and the date
         drawKeelCandlestickMark(in: markBox)
 
-        let titleX: CGFloat = isRTL ? max(260, pickerButton.frame.maxX + 16) : (markBox.maxX + 10)
-        let titleW: CGFloat = isRTL
-            ? max(0, markBox.minX - 10 - titleX)
-            : max(0, pickerButton.frame.minX - 16 - titleX)
-        let titleAlign: NSTextAlignment = isRTL ? .right : .left
-
-        KeelTypography.drawSingleLine(
-            viewModel.title,
-            in: CGRect(x: titleX, y: 11, width: titleW, height: 16),
-            font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false),
-            color: resolvedTheme.text,
-            alignment: titleAlign
-        )
-        KeelTypography.drawSingleLine(
-            viewModel.dateText,
-            in: CGRect(x: titleX, y: 27, width: titleW, height: 14),
-            font: KeelTypography.font(.subheadline, tabularDigits: false),
-            color: resolvedTheme.muted,
-            alignment: titleAlign
-        )
-
-        // 4. Bottom unlock strip separator, 6 PIN cells, and priority message line
+        // 4. Bottom unlock strip separator above the PIN cells and the message line
         let chartTop: CGFloat = 68
         let stripTop = max(chartTop + 180, rect.height - bottomStripHeight)
         let sep = NSBezierPath()
@@ -428,9 +432,73 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
         sep.line(to: CGPoint(x: rect.width - 14, y: stripTop + 0.5))
         resolvedTheme.line.setStroke()
         sep.stroke()
+    }
 
-        drawPinCells(topY: stripTop + 26, centerX: rect.midX)
-        drawMessageLine(topY: stripTop + 26 + 36 + 8, width: rect.width)
+    private var markBox: CGRect {
+        CGRect(x: resolvedTheme.layoutDirection == .rightToLeft ? bounds.width - 96 - 26 : 96, y: 13, width: 26, height: 26)
+    }
+
+    /// The texts and the PIN cells, in the theme and the text size of now.
+    private func syncLabels() {
+        let alignment: NSTextAlignment = resolvedTheme.layoutDirection == .rightToLeft ? .right : .left
+        titleView.show(
+            viewModel.title,
+            font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false),
+            color: resolvedTheme.text,
+            alignment: alignment
+        )
+        dateView.show(
+            viewModel.dateText,
+            font: KeelTypography.font(.subheadline, tabularDigits: false),
+            color: resolvedTheme.muted,
+            alignment: alignment
+        )
+        pinCellsView.show(
+            viewModel.cells,
+            isInert: viewModel.areCellsInert,
+            showsCursor: !viewModel.areCellsInert && !viewModel.isPickerOpen,
+            label: viewModel.cellsLabel,
+            value: viewModel.cellsValue,
+            theme: resolvedTheme
+        )
+        let message = viewModel.message
+        let color: NSColor
+        switch message.tone {
+        case .error: color = resolvedTheme.danger
+        case .warning: color = resolvedTheme.warning
+        case .note: color = resolvedTheme.text
+        case .neutral: color = resolvedTheme.muted
+        }
+        messageView.show(
+            message.text,
+            font: KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true),
+            color: color,
+            alignment: .center
+        )
+    }
+
+    /// Says a new message aloud; a wait that counts down is said once, not every second.
+    private func announceMessage() {
+        let message = viewModel.message
+        let said = message.text.filter { !$0.isNumber }
+        guard said != announcedMessage else { return }
+        announcedMessage = said
+        guard let window, store.isLocked, message.tone != .neutral else { return }
+        NSAccessibility.post(
+            element: window,
+            notification: .announcementRequested,
+            userInfo: [.announcement: message.text, .priority: NSAccessibilityPriorityLevel.high.rawValue]
+        )
+    }
+
+    private func shakeAfterWrongPin() {
+        let isShaking = viewModel.isShaking
+        defer { wasShaking = isShaking }
+        guard isShaking, !wasShaking, window != nil, !resolvedTheme.reduceMotion else { return }
+        pinCellsView.shake { [weak self] in
+            guard let self, self.viewModel.isShaking else { return }
+            Task { @MainActor in await self.viewModel.endShake() }
+        }
     }
 
     /// Draws the 4-candlestick Keel mark (`lock.html` `.lk-mk` on `26 × 26` grid).
@@ -465,70 +533,137 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
         accentColor.setFill()
         for r in accentRects { r.fill() }
     }
+}
 
-    private func drawPinCells(topY: CGFloat, centerX: CGFloat) {
-        let cellW: CGFloat = 32
-        let cellH: CGFloat = 36
-        let gap: CGFloat = 8
-        let count = 6
-        let totalW = CGFloat(count) * cellW + CGFloat(count - 1) * gap
-        let shakeOffset: CGFloat = (viewModel.isShaking && !resolvedTheme.reduceMotion) ? -6 : 0
-        let startX = (centerX - totalW * 0.5 + shakeOffset).rounded()
-        let cells = viewModel.cells
-        let alpha: CGFloat = viewModel.areCellsInert ? 0.45 : 1.0
+// MARK: - What Is Only Shown (Title, Date, PIN Cells, Message)
 
-        for idx in 0..<count {
-            let cellState: LockPinCellState = idx < cells.count
-                ? cells[idx]
-                : LockPinCellState(index: idx, isFilled: false, hasCursor: false)
+/// One line of text on the lock screen, also for VoiceOver.
+@MainActor
+final class LockLabelView: KeelFlippedView {
+    private(set) var text = ""
+    private var font = KeelTypography.font(.body)
+    private var color = NSColor.clear
+    private var alignment = NSTextAlignment.left
+
+    init() {
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    func show(_ text: String, font: NSFont, color: NSColor, alignment: NSTextAlignment) {
+        self.text = text
+        self.font = font
+        self.color = color
+        self.alignment = alignment
+        setAccessibilityElement(!text.isEmpty)
+        setAccessibilityValue(text)
+        needsDisplay = true
+    }
+
+    /// A click means the lock screen itself.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        KeelTypography.drawSingleLine(text, in: bounds, font: font, color: color, alignment: alignment)
+    }
+}
+
+/// The six places of the PIN. VoiceOver hears how many are filled, never what is in them.
+@MainActor
+final class LockPinCellsView: KeelFlippedView {
+    static let cellSize = CGSize(width: 32, height: 36)
+    static let gap: CGFloat = 8
+    static let count = 6
+    /// Room for the ring around the first and the last place.
+    static let inset: CGFloat = 4
+    static let size = CGSize(
+        width: CGFloat(count) * cellSize.width + CGFloat(count - 1) * gap + 2 * inset,
+        height: cellSize.height + 2 * inset
+    )
+
+    private var cells: [LockPinCellState] = []
+    private var isInert = true
+    private var showsCursor = false
+    private var theme = KeelTheme.default
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(.textField)
+        setAccessibilitySubrole(.secureTextField)
+        setAccessibilityIdentifier("lock.pin")
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    func show(_ cells: [LockPinCellState], isInert: Bool, showsCursor: Bool, label: String, value: String, theme: KeelTheme) {
+        self.cells = cells
+        self.isInert = isInert
+        self.showsCursor = showsCursor
+        self.theme = theme
+        setAccessibilityLabel(label)
+        setAccessibilityEnabled(!isInert)
+        if accessibilityValue() as? String != value {
+            setAccessibilityValue(value)
+            if window != nil { NSAccessibility.post(element: self, notification: .valueChanged) }
+        }
+        needsDisplay = true
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func isAccessibilityFocused() -> Bool { showsCursor }
+
+    /// Wrong PIN: the places go from side to side and come to rest where they were.
+    func shake(completion: @escaping @MainActor () -> Void) {
+        guard let layer else { return completion() }
+        let animation = CAKeyframeAnimation(keyPath: "transform.translation.x")
+        animation.values = [0, -8, 7, -5, 3, 0]
+        animation.duration = 0.36
+        animation.isAdditive = true
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { MainActor.assumeIsolated(completion) }
+        layer.add(animation, forKey: Self.shakeKey)
+        CATransaction.commit()
+    }
+
+    static let shakeKey = "shake"
+
+    override func draw(_ dirtyRect: NSRect) {
+        let alpha: CGFloat = isInert ? 0.45 : 1.0
+        for idx in 0..<Self.count {
+            let cellState = idx < cells.count ? cells[idx] : LockPinCellState(index: idx, isFilled: false, hasCursor: false)
             let cellRect = CGRect(
-                x: startX + CGFloat(idx) * (cellW + gap),
-                y: topY,
-                width: cellW,
-                height: cellH
+                x: Self.inset + CGFloat(idx) * (Self.cellSize.width + Self.gap),
+                y: Self.inset,
+                width: Self.cellSize.width,
+                height: Self.cellSize.height
             )
-            KeelDrawing.fillRoundedRect(
-                cellRect,
-                radius: 6,
-                color: resolvedTheme.controlSubtleFill.withAlphaComponent(alpha)
-            )
-            KeelDrawing.strokeRoundedRect(
-                cellRect,
-                radius: 6,
-                lineWidth: 1.0,
-                color: resolvedTheme.line.withAlphaComponent(alpha)
-            )
+            KeelDrawing.fillRoundedRect(cellRect, radius: 6, color: theme.controlSubtleFill.withAlphaComponent(alpha))
+            KeelDrawing.strokeRoundedRect(cellRect, radius: 6, lineWidth: 1.0, color: theme.line.withAlphaComponent(alpha))
 
-            if cellState.hasCursor && !viewModel.areCellsInert && !viewModel.isPickerOpen {
+            if cellState.hasCursor && showsCursor {
                 KeelDrawing.strokeRoundedRect(
                     cellRect.insetBy(dx: -1.5, dy: -1.5),
                     radius: 7.5,
                     lineWidth: 2.5,
-                    color: resolvedTheme.focusRing
+                    color: theme.focusRing
                 )
             } else if cellState.isFilled {
                 let dotRect = CGRect(x: cellRect.midX - 4, y: cellRect.midY - 4, width: 8, height: 8)
-                KeelDrawing.fillRoundedRect(dotRect, radius: 4, color: resolvedTheme.text.withAlphaComponent(alpha))
+                KeelDrawing.fillRoundedRect(dotRect, radius: 4, color: theme.text.withAlphaComponent(alpha))
             }
         }
-    }
-
-    private func drawMessageLine(topY: CGFloat, width: CGFloat) {
-        let msg = viewModel.message
-        let color: NSColor
-        switch msg.tone {
-        case .error: color = resolvedTheme.danger
-        case .warning: color = resolvedTheme.warning
-        case .note: color = resolvedTheme.text
-        case .neutral: color = resolvedTheme.muted
-        }
-        KeelTypography.drawSingleLine(
-            msg.text,
-            in: CGRect(x: 24, y: topY, width: max(0, width - 48), height: 16),
-            font: KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true),
-            color: color,
-            alignment: .center
-        )
     }
 }
 

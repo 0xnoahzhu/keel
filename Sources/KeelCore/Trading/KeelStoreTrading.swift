@@ -716,7 +716,8 @@ extension KeelStore {
             menus: menus(),
             gate: tradeGate,
             now: clock.now,
-            localizer: localizer
+            localizer: localizer,
+            orderWording: settings.orderWording
         )
     }
 

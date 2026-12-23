@@ -1,6 +1,7 @@
 import Foundation
 import Synchronization
 import KeelDomain
+import KeelStorage
 
 /// Writes orders, hours and option contracts in the user's language (`RULES.md` rule 16, `ANSWERS.md`).
 ///
@@ -13,14 +14,17 @@ public struct TradingPhrases: Sendable, Hashable {
     public let localizer: Localizer
     /// The calendar day the user reads this on: dates of another year show their year.
     public let today: TradeDate
+    /// What the user chose under `Order wording` in Settings.
+    public let wording: OrderWordingChoice
 
-    public init(localizer: Localizer = .english, today: TradeDate) {
+    public init(localizer: Localizer = .english, today: TradeDate, wording: OrderWordingChoice = .long) {
         self.localizer = localizer
         self.today = today
+        self.wording = wording
     }
 
-    public init(localizer: Localizer = .english, now: Date) {
-        self.init(localizer: localizer, today: EasternWallTime(date: now).calendarDate)
+    public init(localizer: Localizer = .english, now: Date, wording: OrderWordingChoice = .long) {
+        self.init(localizer: localizer, today: EasternWallTime(date: now).calendarDate, wording: wording)
     }
 
     private var isEnglish: Bool { localizer.language == .english }
@@ -245,13 +249,20 @@ public struct TradingPhrases: Sendable, Hashable {
                 draft.contract.symbol
             )
         }
+        let short = shortTerms(draft)
         var parts = [head, what(draft, quote: quote, rule: rule)]
+        if let short {
+            let name = draft.isOption ? contractName(draft.contract, isPlural: quantity != 1) : draft.contract.symbol
+            parts = [shortHead(draft.side, quantity: quantity, name: name, terms: short)]
+        }
         if let auction = draft.menuEntryId.flatMap({ OrderDescriber.auctionTiming(for: $0, now: now, schedule: schedule) }) {
             switch (auction.kind, auction.isToday) {
             case (.opening, _): parts.append(t("ticket.sentence.openingAuction", auction.timeLabel, day(auction.tradeDate)))
             case (.closing, true): parts.append(t("ticket.sentence.closingAuctionToday", auction.timeLabel))
             case (.closing, false): parts.append(t("ticket.sentence.closingAuction", auction.timeLabel, day(auction.tradeDate)))
             }
+        } else if short != nil {
+            if draft.tradingHours != .regular { parts.append(hours) }
         } else {
             if draft.tif == .gtd, let date = draft.goodTillDate, !date.isEmpty {
                 parts.append(t("ticket.tif.words.untilDate", dayText(date)))
@@ -274,6 +285,34 @@ public struct TradingPhrases: Sendable, Hashable {
             parts.append(t("ticket.sentence.onlyIf", words))
         }
         return joined(parts)
+    }
+
+    /// `"Buy 100 NVDA LMT 184.30 DAY"`.
+    func shortHead(_ side: OrderSide, quantity: Int, name: String, terms: String) -> String {
+        t(side == .buy ? "ticket.title.buy" : "ticket.title.sell", "\(KeelFormat.integer(quantity)) \(name) \(terms)")
+    }
+
+    /// `"LMT 184.30 DAY"` when the user wants short orders. Nil for an order that IB's words for its type, one price and the
+    /// time in force would not say completely: it keeps the long sentence.
+    func shortTerms(_ draft: OrderDraft) -> String? {
+        guard wording == .short, !draft.isCombo, let type = draft.menuEntryId else { return nil }
+        let value: Double?
+        switch type {
+        case .limit, .limitOnOpen, .limitOnClose: value = draft.limitPrice
+        case .stop: value = draft.stopPrice
+        case .marketIfTouched: value = draft.triggerPrice
+        case .market, .marketToLimit, .marketOnOpen, .marketOnClose: return finished(type.entry.chip, draft)
+        default: return nil
+        }
+        return value.flatMap { finished("\(type.entry.chip) \(price($0))", draft) }
+    }
+
+    private func finished(_ terms: String, _ draft: OrderDraft) -> String? {
+        switch draft.tif {
+        case .gtd: return nil
+        case .opg: return terms
+        default: return "\(terms) \(draft.tif.rawValue)"
+        }
     }
 
     /// A working order as one sentence.

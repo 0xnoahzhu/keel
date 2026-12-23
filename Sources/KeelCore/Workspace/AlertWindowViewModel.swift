@@ -279,7 +279,7 @@ public struct AlertTexts: Sendable, Hashable {
 
     static let nowKeys: [String] = [
         "away", "inside", "usual", "atPrice", "belowHigh", "aboveLow", "now", "bid", "ask",
-        "todayAtPrice", "sameMinutes", "average", "ema", "rsi", "band", "expires", "inDays", "mid",
+        "todayAtPrice", "sameMinutes", "average", "ema", "rsi", "band", "expires", "inDays", "expiresOne", "inOneDay", "mid",
         "halted", "trading", "noProviders", "providers", "close"
     ].map { "alertwin.now.\($0)" }
 
@@ -845,7 +845,7 @@ public final class AlertWindowViewModel {
         return AlertNumberToken(
             id: key,
             text: typed ?? (hasNumber ? formatted : ""),
-            suffix: suffix == " days" ? localizer.string("alertwin.suffix.days") : suffix,
+            suffix: suffix == " days" ? localizer.string(value == 1 ? "alertwin.suffix.day" : "alertwin.suffix.days") : suffix,
             isValid: isValid,
             tooltip: isValid ? localizer.string("alertwin.step.tip") : invalidTip(spec)
         )
@@ -1378,7 +1378,8 @@ extension AlertWindowViewModel {
             pricesInView: Self.pricesWorthShowing([level, range?.low, range?.high], bars: bars),
             lastPrice: makeContext().quote?.last,
             overlay: result.overlayLine,
-            marks: result.events.map { event in
+            // Several events can share a bar: one that sounds is drawn last, so that no quiet one hides it.
+            marks: (result.events.filter { !$0.soundsUnderSelectedRule } + result.events.filter(\.soundsUnderSelectedRule)).map { event in
                 AlertPreviewSeries.Mark(
                     barIndex: event.displayedOneHourBarIndex,
                     price: event.price,

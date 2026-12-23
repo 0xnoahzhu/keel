@@ -18,11 +18,12 @@ final class AlertsLinkView: AlertsSurfaceView {
     }
 
     var onPress: (() -> Void)?
-    private let font: NSFont
+    private let size: CGFloat
+    private var font: NSFont { KeelTypography.systemFont(ofSize: size, weight: .regular, tabularDigits: true) }
     private var isHovered = false { didSet { needsDisplay = true } }
 
     init(size: CGFloat, theme: KeelTheme) {
-        font = KeelTypography.systemFont(ofSize: size, weight: .regular, tabularDigits: true)
+        self.size = size
         super.init(theme: theme)
         setAccessibilityElement(true)
         setAccessibilityRole(.link)

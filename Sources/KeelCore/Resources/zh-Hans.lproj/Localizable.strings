@@ -730,7 +730,6 @@
 "notifications.step.linkLost" = "与 IBKR 的连接中断（1100）：订单暂存，直到 IB Gateway 重新连接";
 "notifications.step.waiting" = "仍在等待 IB Gateway";
 "notifications.step.nothingMissed" = "没有遗漏";
-"notifications.step.caughtUp" = "已补回 {bars} 根 K 线 · 期间有 {fills} 笔成交";
 "notifications.step.restoredKept" = "连接已恢复（1102），数据保留";
 "notifications.step.restoredAsked" = "连接已恢复（1101），Keel 重新请求了数据";
 "notifications.step.restored" = "连接已恢复";
@@ -3650,3 +3649,15 @@
 "peek.fact.t.changeAlertOn" = "修改 %@ 的提醒";
 "peek.fact.f.lessCommission" = "%@ 减去佣金 %@";
 "peek.fact.f.plusCommission" = "%@ 加上佣金 %@";
+
+// A31
+"notifications.step.caughtUp.barsOne" = "已补回 {n} 根 K 线";
+"notifications.step.caughtUp.bars" = "已补回 {n} 根 K 线";
+"notifications.step.caughtUp.fillsOne" = "期间有 {n} 笔成交";
+"notifications.step.caughtUp.fills" = "期间有 {n} 笔成交";
+"lock.cells.value" = "已输入 {n} / {total} 位";
+"alerts.text.expiryOne" = "{opt}：到期前 {v} 天";
+"alertwin.now.expiresOne" = "{day} 到期，还有 {n} 天";
+"alertwin.now.inOneDay" = "还有 {n} 天";
+"alertwin.suffix.day" = " 天";
+"alerts.value.oneDay" = "{n} 天";

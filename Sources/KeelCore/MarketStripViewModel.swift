@@ -174,7 +174,7 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
             let last = quote?.last
             let chgPct = quote?.changePercent
             let isDelayed = !isReplaying && quote?.feedKind.isDelayed == true
-            let isInverse = (code == "VIX")
+            let isInverse = Contract.risesWithFear(code)
             let isRising = (chgPct ?? 0) >= 0
             let tone: MarketStripSemanticTone = chgPct == nil ? .neutral : (isInverse ? !isRising : isRising) ? .favorable : .adverse
 

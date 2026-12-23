@@ -450,9 +450,11 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
         let inner = box.insetBy(dx: 12, dy: 0)
         let alpha: CGFloat = model.isFrozen ? 0.55 : 1
         let top = TileRow(box: CGRect(x: inner.minX, y: box.minY + 9, width: inner.width, height: 18), theme: theme)
-        let isRising = model.tone != .negative
+        let isGoodNews = model.tone != .negative
+        // A rising VIX is red: the color tells what it means, the arrow where it goes.
+        let isRising = isGoodNews != Contract.risesWithFear(model.symbol)
         let isKnown = model.tone != .neutral
-        let changeColor = (isKnown ? (isRising ? theme.rise : theme.fall) : theme.muted).withAlphaComponent(alpha)
+        let changeColor = (isKnown ? (isGoodNews ? theme.rise : theme.fall) : theme.muted).withAlphaComponent(alpha)
 
         var row = top
         row.trailing(
@@ -486,7 +488,7 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
         }
         sub.leading(model.name, font: subFont, color: theme.muted)
 
-        MiniLineDrawing(frame: tile.frame, isRising: isRising, alpha: alpha).draw(
+        MiniLineDrawing(frame: tile.frame, isRising: isGoodNews, alpha: alpha).draw(
             in: CGRect(x: inner.minX, y: box.minY + 48, width: inner.width, height: TradeGalleryView.chartSize.height),
             theme: theme
         )

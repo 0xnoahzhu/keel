@@ -704,7 +704,7 @@ public final class TradePageViewController: NSViewController {
             dayLabelStyle: .shortDate,
             previousClose: quote?.previousClose,
             lastPrice: lastPx,
-            lastPriceIsUp: (quote?.change ?? 0) >= 0,
+            lastPriceIsUp: SemanticValueTone.forChange(quote?.change ?? 0, ofSymbol: vm.symbol) == .positive,
             countdownText: vm.lastPriceTag?.countdownOrStatusText,
             isFrozen: vm.quoteHeader.isFrozen,
             averages: mas,

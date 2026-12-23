@@ -100,7 +100,7 @@ final class PageLinkView: KeelFlippedView, KeelThemeable {
 
     var onAction: (() -> Void)?
 
-    private let font = KeelTypography.font(.callout)
+    private var font: NSFont { KeelTypography.font(.callout) }
     private var isHovered = false
     private var trackingAreaRef: NSTrackingArea?
 
@@ -198,9 +198,12 @@ final class PageLabelView: KeelFlippedView {
         }
     }
 
-    var font: NSFont {
+    /// Asked for at every drawing, because the user can change the size of all texts.
+    var fontSource: () -> NSFont {
         didSet { needsDisplay = true }
     }
+
+    var font: NSFont { fontSource() }
 
     var color: NSColor {
         didSet { needsDisplay = true }
@@ -215,12 +218,12 @@ final class PageLabelView: KeelFlippedView {
 
     init(
         text: String = "",
-        font: NSFont = KeelTypography.font(.body),
+        font: @autoclosure @escaping () -> NSFont = KeelTypography.font(.body),
         color: NSColor = .labelColor,
         alignment: NSTextAlignment = .left
     ) {
         self.text = text
-        self.font = font
+        self.fontSource = font
         self.color = color
         self.alignment = alignment
         super.init(frame: .zero)

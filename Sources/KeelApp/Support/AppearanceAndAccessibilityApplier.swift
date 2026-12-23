@@ -116,7 +116,7 @@ public enum AppearanceAndAccessibilityApplier {
         systemPreferences: SystemAccessibilityPreferences = .none
     ) -> KeelTheme {
         let auxOpen = (store.overlays.auxiliaryWindow != nil && store.overlays.auxiliaryWindow?.id != "grid.popout")
-        return KeelTheme(
+        var theme = KeelTheme(
             riseAndFallSwapped: store.settings.riseAndFall.isSwapped,
             glassLevel: store.glassLevel,
             reduceTransparency: store.reduceTransparency || systemPreferences.reduceTransparency,
@@ -125,6 +125,17 @@ public enum AppearanceAndAccessibilityApplier {
             reduceMotion: store.reduceMotion || systemPreferences.reduceMotion,
             isWindowInactive: store.isWindowInactive || auxOpen
         )
+        theme.textStep = textStep(for: store.settings.textSize)
+        return theme
+    }
+
+    /// Settings > General > Text size: one point smaller or larger in every text (A31).
+    static func textStep(for choice: TextSizeChoice) -> CGFloat {
+        switch choice {
+        case .small: -1
+        case .default: 0
+        case .large: 1
+        }
     }
 
     /// Maps `AppearanceThemeChoice` and `increaseContrast` to the matching AppKit `NSAppearance` (`nil` for `.auto`).

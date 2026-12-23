@@ -1581,7 +1581,7 @@ extension KeelStore {
             syncedCrosshair = nil
         }
 
-        let tone: SemanticValueTone = (quote?.change).map { $0 >= 0.0 ? .positive : .negative } ?? .neutral
+        let tone = SemanticValueTone.forChange(quote?.change, ofSymbol: symbol)
         let isTileSelected = (chartsGridState.selectedTileSymbol == symbol)
             || (selection == .symbol(symbol))
             || (selection == .index(symbol))

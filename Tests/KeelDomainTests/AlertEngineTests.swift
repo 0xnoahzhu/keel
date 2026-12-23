@@ -1875,4 +1875,24 @@ struct AlertEngineTests {
         #expect(aaplPreviewData.displayedOneHourBars.count == 3)
         #expect(!aaplPreviewData.displayedOneHourBars.contains { $0.session == SessionKind.overnight.rawValue })
     }
+
+    @Test("A28, A29, A30: buttons and sentences say the same number, a fall ends below 100 %, and one day is a day")
+    func percentsAndDays() throws {
+        let catalog = AlertKindCatalog.shared
+        let context = AlertSubjectContext(subject: .account)
+        for (kind, start) in [(AlertKindId.upMoreThanPct, "Up More Than "), (.downMoreThanPct, "Down More Than ")] {
+            #expect(catalog.buttonTitle(for: kind, parameters: [.value: .number(5)], context: context) == start + "5%")
+            #expect(catalog.buttonTitle(for: kind, parameters: [.value: .number(5.5)], context: context) == start + "5.5%")
+        }
+        #expect(catalog.buttonTitle(for: .pullbackFromHigh, parameters: [.value: .number(2.5)], context: context) == "Pulls Back 2.5% From Its High")
+        for kind in [AlertKindId.downMoreThanPct, .fastFall, .pullbackFromHigh] {
+            let field = try #require(catalog.spec(for: kind).fields[.value])
+            #expect(field.parseNumber("99.9") == 99.9)
+            #expect(field.parseNumber("100") == nil)
+        }
+        #expect(catalog.spec(for: .marginCushionBelow).fields[.value]?.parseNumber("100") == nil)
+        #expect(catalog.spec(for: .upMoreThanPct).fields[.value]?.parseNumber("150") == 150)
+        #expect(catalog.summaryText(for: .daysBeforeExpiry, parameters: [.value: .number(1)], context: context).hasSuffix(": 1 day before it expires"))
+        #expect(catalog.summaryText(for: .daysBeforeExpiry, parameters: [.value: .number(2)], context: context).hasSuffix(": 2 days before it expires"))
+    }
 }

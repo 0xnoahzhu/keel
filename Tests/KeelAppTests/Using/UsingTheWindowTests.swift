@@ -2,6 +2,8 @@ import AppKit
 import Testing
 @testable import KeelApp
 @testable import KeelCore
+@testable import KeelDomain
+@testable import KeelStorage
 @testable import KeelUI
 
 /// The window itself: questions, the search panel, the list in the sidebar. S1 to S5 are findings of `docs/dev/reviews/WALK-1.md`;
@@ -371,6 +373,160 @@ struct UsingTheWindowTests {
             #expect(user.controller.chartsPageViewController.popOutWindows.isEmpty)
         }
     }
+
+    @Test("A5: a text size that is chosen while Keel is open gives the window that opens with this size", arguments: [TextSizeChoice.large, .small])
+    func textSizeAtOnce(size: TextSizeChoice) async throws {
+        var changed: [String: CGSize] = [:]
+        var before: [String: CGSize] = [:]
+        try await AppUser.opensKeel { user in
+            before = user.drawnSizes()
+            try await user.store.changeSetting(.textSize(size))
+            await user.settle()
+            changed = user.drawnSizes()
+        }
+        var settings = KeelSettings()
+        settings.textSize = size
+        try await AppUser.opensKeel(settings: settings) { user in
+            let opened = user.drawnSizes()
+            let both = Set(opened.keys).intersection(changed.keys)
+            #expect(both.count > 60)
+            #expect(both.filter { opened[$0] != changed[$0] }.isEmpty)
+            let resized = both.filter { before[$0] != nil && before[$0] != changed[$0] }
+            #expect(resized.count > both.count / 2, "only \(resized.count) of \(both.count) texts have another size")
+        }
+    }
+
+    @Test("A5: with large texts no figure of the account and no row of the positions is cut off", arguments: [1440.0, 1280.0])
+    func largeTextIsWhole(width: Double) async throws {
+        var settings = KeelSettings()
+        settings.textSize = .large
+        try await AppUser.opensKeel(width: width, settings: settings) { user in
+            let cut = user.drawnTexts().filter(\.isCutOff).map(\.text)
+            #expect(cut.isEmpty)
+        }
+    }
+
+    @Test("S11: nothing lies under the buttons that close and zoom the window, with and without toolbar and sidebar", arguments: [true, false])
+    func windowButtonsAreFree(hasSidebar: Bool) async throws {
+        try await AppUser.opensKeel { user in
+            if !hasSidebar { try await user.chooses("View", "Hide Sidebar") }
+            try await user.chooses("View", "Hide Toolbar")
+            await user.settle()
+            let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+                .compactMap { user.window.standardWindowButton($0) }
+                .map { user.sight.toWindow($0.convert($0.bounds, to: nil)) }
+            #expect(buttons.count == 3)
+            let under = user.sight.things().filter { thing in
+                !thing.name.isEmpty && ["Button", "Row", "StaticText"].contains(thing.role)
+                    && buttons.contains { $0.insetBy(dx: -2, dy: -2).intersects(thing.frame) }
+            }
+            #expect(under.isEmpty)
+            let strip = try await user.frame(of: .kind(MarketStripView.self))
+            #expect(!buttons.contains { $0.intersects(strip) })
+        }
+    }
+
+    @Test("S26: after Esc in the order window the menu offers to show it again")
+    func menuNamesInspector() async throws {
+        try await AppUser.opensKeel { user in
+            @MainActor func title() -> String? {
+                user.store.menus().flatMap(\.entries).lazy.compactMap { if case .item(let item) = $0 { item.title } else { nil } }
+                    .first { ["Show Inspector", "Hide Inspector"].contains($0) }
+            }
+            #expect(title() == "Show Inspector")
+            try await user.click(.row("NVDA", in: PortfolioTableView.self))
+            await user.press("b")
+            #expect(await user.nowSees("Buy NVDA"))
+            #expect(title() == "Hide Inspector")
+            await user.press(.escape)
+            #expect(await user.nowMisses("Buy NVDA"))
+            #expect(title() == "Show Inspector")
+        }
+    }
+
+    @Test("S28: the grey text and the typed text of the search field end before the key that opens it", arguments: [1440.0, 960.0])
+    func searchTextEndsBeforeKey(width: Double) async throws {
+        try await AppUser.opensKeel(width: width, height: 600) { user in
+            let field = try #require(user.sight.views(of: KeelSearchField.self).first as? KeelSearchField)
+            let text = try #require(user.sight.views(of: NSTextField.self, in: field).first)
+            #expect(text.frame.maxX <= field.bounds.maxX - KeelTypography.measureSingleLine("\u{2318}K", font: KeelTypography.font(.subheadline)).width)
+        }
+    }
+
+    @Test("A17: while Keel is locked VoiceOver finds the lock screen and nothing behind it")
+    func lockedTreeIsLockScreen() async throws {
+        try await AppUser.opensKeel { user in
+            #expect(user.sight.things().contains { $0.name.contains("NVDA") })
+            await user.press("l", .command)
+            #expect(await user.waits { user.store.isLocked })
+            await user.settle()
+            let cover = user.controller.lockScreenCoverView
+            let behind = user.sight.things().filter { !$0.isOnlyDrawn && !$0.view.isDescendant(of: cover) && !$0.name.isEmpty && $0.role != "Window" }
+            #expect(behind.isEmpty)
+        }
+    }
+
+    @Test("A18, O26: every control says what it does", arguments: ["Portfolio", "Trade", "Charts", "Notifications", "order window", "palette", "alert window", "settings"])
+    func controlsHaveNames(place: String) async throws {
+        try await AppUser.opensKeel { user in
+            switch place {
+            case "order window":
+                try await user.click(.row("NVDA", in: PortfolioTableView.self))
+                await user.press("b")
+                #expect(await user.nowSees("Buy NVDA"))
+            case "palette":
+                await user.press("k", .command)
+                #expect(await user.nowSees(.kind(CommandPalettePopover.self)))
+                #expect(user.sight.things().contains { !$0.isOnlyDrawn && $0.view.isDescendant(of: user.palette) && $0.role == "Button" })
+            case "alert window":
+                try await user.chooses("View", "Trade")
+                try await user.chooses("Trade", "Add Alert…")
+                #expect(await user.nowSees(.kind(AlertFormView.self)))
+            case "settings":
+                for pane in [SettingsPane.trading, .notifications, .privacyAndSecurity, .connection, .dataBudget] {
+                    user.store.openSettings(pane: pane)
+                    await user.turns(to: try #require(await user.opensWindow("settings")))
+                    #expect(user.namelessControls.isEmpty, "\(pane)")
+                }
+                user.store.openSettings(pane: .general)
+                await user.turns(to: try #require(await user.opensWindow("settings")))
+                let choices = user.sight.things().filter { $0.role == "RadioButton" && !$0.isOnlyDrawn }.map(\.name)
+                #expect(choices.contains("Data Budget") && choices.contains("Auto") && choices.contains("Dark"))
+            default:
+                try await user.chooses("View", place)
+            }
+            #expect(user.namelessControls.isEmpty)
+        }
+    }
+
+    @Test("C21: a rising VIX is red in the market strip and a falling one green, as in the preview")
+    func vixIsBadNews() async throws {
+        #expect(SemanticValueTone.forChange(0.4, ofSymbol: "VIX") == .negative)
+        #expect(SemanticValueTone.forChange(-0.4, ofSymbol: "VIX") == .positive)
+        #expect(SemanticValueTone.forChange(0.4, ofSymbol: "SPX") == .positive)
+        #expect(SemanticValueTone.forChange(nil, ofSymbol: "VIX") == .neutral)
+        try await AppUser.opensKeel { user in
+            let vix = try #require(user.store.equityOrIndexContract(forSymbol: "VIX"))
+            let change = try #require(user.store.quote(for: vix)?.change)
+            let expected: SemanticValueTone = change >= 0 ? .negative : .positive
+            await user.store.activateMarketStripCell(baseSymbol: "VIX")
+            #expect(await user.waits { user.store.navigation.activeSymbol == "VIX" })
+            #expect(await user.store.tradeChartViewModel().quoteHeader.tone == expected)
+            #expect(user.store.marketStrip.items.first { $0.baseSymbol == "VIX" }?.tone == (change >= 0 ? .adverse : .favorable))
+        }
+    }
+
+    @Test("C22: a price of five figures stands whole in the list, also in the smallest window", arguments: [1440.0, 960.0])
+    func indexPriceIsWhole(width: Double) async throws {
+        try await AppUser.opensKeel(width: width, height: 600) { user in
+            #expect(await user.store.openWatchlistAddSymbolField())
+            #expect(await user.store.commitWatchlistAddSymbol("NDX"))
+            #expect(await user.waits { user.symbolsOfList.contains("NDX") })
+            await user.settle()
+            let cut = user.drawnTexts(in: user.controller.sidebarViewController.listPaneView).filter(\.isCutOff).map(\.text)
+            #expect(!cut.contains { $0.contains(where: \.isNumber) }, "\(cut)")
+        }
+    }
 }
 
 extension AppUser {
@@ -397,5 +553,38 @@ extension AppUser {
                 let figure = row.value.split(separator: " ")[column]
                 return Double(figure.replacing("\u{2212}", with: "-").replacing("+", with: "").replacing("%", with: ""))
             }
+    }
+}
+
+extension AppUser {
+    /// The texts that a view, or the whole window, draws when it is drawn once more.
+    func drawnTexts(in view: NSView? = nil) -> Set<DrawnText> {
+        guard let view = view ?? sight.root, let picture = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return [] }
+        DrawnTextRecorder.start()
+        view.cacheDisplay(in: view.bounds, to: picture)
+        return DrawnTextRecorder.stop()
+    }
+
+    /// By text: the room it takes.
+    fileprivate func drawnSizes() -> [String: CGSize] {
+        Dictionary(drawnTexts().map { ($0.text, $0.neededSize) }, uniquingKeysWith: { $0.width > $1.width ? $0 : $1 })
+    }
+
+    fileprivate var palette: NSView { sight.views(of: CommandPalettePopover.self).first ?? NSView() }
+
+    /// VoiceOver asks the cell of a field, not the field.
+    private func hasName(_ thing: SeenThing) -> Bool {
+        guard let field = thing.view as? NSTextField else { return !thing.name.isEmpty }
+        return field.cell?.accessibilityLabel()?.isEmpty == false
+    }
+
+    /// What can be pressed or typed into and has no name for VoiceOver.
+    fileprivate var namelessControls: [SeenThing] {
+        let own = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }
+        return sight.things().filter { thing in
+            ["Button", "RadioButton", "CheckBox", "PopUpButton", "MenuButton", "TextField", "Slider"].contains(thing.role)
+                && !hasName(thing) && !own.contains { $0 === thing.view }
+                && sequence(first: thing.view, next: \.superview).allSatisfy { !($0 is NSScroller) }
+        }
     }
 }

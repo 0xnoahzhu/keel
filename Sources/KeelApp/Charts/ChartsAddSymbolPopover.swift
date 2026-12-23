@@ -149,7 +149,7 @@ final class ChartsSymbolResultsView: KeelFlippedView, KeelThemeable {
     var onAdd: ((String) -> Void)?
     var onHighlight: ((Int) -> Void)?
     private var trackingAreaRef: NSTrackingArea?
-    private static let messageFont = KeelTypography.systemFont(ofSize: 12)
+    private static var messageFont: NSFont { KeelTypography.systemFont(ofSize: 12) }
 
     init(theme: KeelTheme) {
         self.theme = theme

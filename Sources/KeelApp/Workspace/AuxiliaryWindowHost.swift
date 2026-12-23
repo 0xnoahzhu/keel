@@ -110,6 +110,9 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
         shownIds.removeAll()
     }
 
+    /// The cards, also those that are closed at the moment.
+    var cards: [NSView] { contents.map { $0.card as NSView } }
+
     /// The open windows in a steady order, for the Window menu.
     var openWindows: [NSWindow] {
         contents.compactMap { store.auxiliaryWindow($0.id) == nil ? nil : windows[$0.id] }

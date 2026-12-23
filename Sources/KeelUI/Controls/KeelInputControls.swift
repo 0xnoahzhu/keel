@@ -12,9 +12,19 @@ extension NSTextField {
         if self.alignment != alignment { self.alignment = alignment }
         let hint = placeholder.isEmpty ? nil : NSAttributedString(
             string: placeholder,
-            attributes: [.font: font, .foregroundColor: placeholderColor]
+            attributes: [
+                .font: font,
+                .foregroundColor: placeholderColor,
+                .paragraphStyle: KeelTypography.placeholderParagraph(alignment)
+            ]
         )
         if placeholderAttributedString != hint { placeholderAttributedString = hint }
+    }
+
+    /// VoiceOver asks the cell of a field, and the cell does not know what the field is called.
+    public func setSpokenName(_ name: String?) {
+        setAccessibilityLabel(name)
+        cell?.setAccessibilityLabel(name)
     }
 }
 
@@ -87,7 +97,7 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
     public var placeholder: String {
         didSet {
             updateFieldStyling()
-            if !hasOwnAccessibilityLabel { inputField.setAccessibilityLabel(placeholder) }
+            if !hasOwnAccessibilityLabel { inputField.setSpokenName(placeholder) }
         }
     }
 
@@ -193,7 +203,7 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
     /// VoiceOver lands in the editable field inside, so the name belongs there.
     override public func setAccessibilityLabel(_ accessibilityLabel: String?) {
         hasOwnAccessibilityLabel = accessibilityLabel?.isEmpty == false
-        inputField.setAccessibilityLabel(accessibilityLabel)
+        inputField.setSpokenName(accessibilityLabel)
     }
 
     private func configureInputField(initialText: String, accessibilityLabel: String?) {
@@ -206,8 +216,8 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
         inputField.stringValue = initialText
         inputField.isEnabled = isEnabled
         inputField.isEditable = isEnabled
-        hasOwnAccessibilityLabel = accessibilityLabel != nil || labelText != nil
-        inputField.setAccessibilityLabel(accessibilityLabel ?? labelText ?? placeholder)
+        hasOwnAccessibilityLabel = accessibilityLabel?.isEmpty == false || labelText?.isEmpty == false
+        inputField.setSpokenName(accessibilityLabel ?? labelText ?? placeholder)
         inputField.onEscapeKey = { [weak self] in
             Task { @MainActor in self?.onCancel?() }
         }
@@ -381,7 +391,7 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
     public var placeholder: String {
         didSet {
             updateStyling()
-            if !hasOwnAccessibilityLabel { inputField.setAccessibilityLabel(placeholder) }
+            if !hasOwnAccessibilityLabel { inputField.setSpokenName(placeholder) }
         }
     }
 
@@ -471,7 +481,7 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
     /// VoiceOver lands in the editable field inside, so the name belongs there.
     override public func setAccessibilityLabel(_ accessibilityLabel: String?) {
         hasOwnAccessibilityLabel = accessibilityLabel?.isEmpty == false
-        inputField.setAccessibilityLabel(accessibilityLabel)
+        inputField.setSpokenName(accessibilityLabel)
     }
 
     private func setupField(accessibilityLabel: String?) {
@@ -483,8 +493,8 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
         inputField.delegate = self
         inputField.isEnabled = isEnabled
         inputField.isEditable = isEnabled
-        hasOwnAccessibilityLabel = accessibilityLabel != nil
-        inputField.setAccessibilityLabel(accessibilityLabel ?? placeholder)
+        hasOwnAccessibilityLabel = accessibilityLabel?.isEmpty == false
+        inputField.setSpokenName(accessibilityLabel ?? placeholder)
         inputField.onEscapeKey = { [weak self] in
             self?.syncFieldFromValue()
             Task { @MainActor in self?.onCancel?() }
@@ -704,7 +714,7 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     public var placeholder: String {
         didSet {
             updateStyling()
-            if !hasOwnAccessibilityLabel { inputField.setAccessibilityLabel(placeholder) }
+            if !hasOwnAccessibilityLabel { inputField.setSpokenName(placeholder) }
         }
     }
 
@@ -807,7 +817,7 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     /// VoiceOver lands in the editable field inside, so the name belongs there.
     override public func setAccessibilityLabel(_ accessibilityLabel: String?) {
         hasOwnAccessibilityLabel = accessibilityLabel?.isEmpty == false
-        inputField.setAccessibilityLabel(accessibilityLabel)
+        inputField.setSpokenName(accessibilityLabel)
         if onOpenPanel != nil { super.setAccessibilityLabel(accessibilityLabel) }
     }
 
@@ -823,8 +833,8 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         inputField.isEditable = isEnabled
         inputField.setAccessibilityRole(.textField)
         inputField.setAccessibilitySubrole(.searchField)
-        hasOwnAccessibilityLabel = accessibilityLabel != nil
-        inputField.setAccessibilityLabel(accessibilityLabel ?? placeholder)
+        hasOwnAccessibilityLabel = accessibilityLabel?.isEmpty == false
+        inputField.setSpokenName(accessibilityLabel ?? placeholder)
         inputField.onEscapeKey = { [weak self] in
             self?.clearOrCancel()
         }
@@ -864,10 +874,18 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         return CGRect(x: x, y: bounds.midY - size * 0.5, width: size, height: size)
     }
 
+    /// The mark of the key at the end of an empty field; the placeholder ends before it.
+    private var shortcutHintWidth: CGFloat? {
+        guard let shortcutHint, !shortcutHint.isEmpty else { return nil }
+        return KeelTypography.measureSingleLine(shortcutHint, font: Self.hintFont).width + 8
+    }
+
+    private static var hintFont: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .medium) }
+
     override public func layout() {
         super.layout()
         let leadPad: CGFloat = 30
-        let trailPad: CGFloat = (!inputField.stringValue.isEmpty || shortcutHint != nil) ? 34 : 12
+        let trailPad: CGFloat = !inputField.stringValue.isEmpty ? 34 : shortcutHintWidth.map { $0 + 14 } ?? 12
         let textH: CGFloat = 18
         let x = theme.layoutDirection == .rightToLeft ? trailPad : leadPad
         inputField.frame = CGRect(
@@ -976,9 +994,8 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
             let clr = clearButtonRect
             KeelDrawing.fillRoundedRect(clr.insetBy(dx: 2, dy: 2), radius: 7, color: theme.controlSubtleFill)
             KeelDrawing.drawCross(in: clr, radius: 2.8, lineWidth: 1.3, color: theme.muted)
-        } else if let shortcutHint, !shortcutHint.isEmpty {
-            let font = KeelTypography.systemFont(ofSize: 11, weight: .medium)
-            let w = KeelTypography.measureSingleLine(shortcutHint, font: font).width + 8
+        } else if let shortcutHint, let w = shortcutHintWidth {
+            let font = Self.hintFont
             let x = theme.layoutDirection == .rightToLeft ? 8 : (rect.maxX - w - 8)
             let hintRect = CGRect(x: x, y: rect.midY - 8, width: w, height: 16)
             KeelTypography.drawSingleLine(shortcutHint, in: hintRect, font: font, color: iconColor, alignment: .center)

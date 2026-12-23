@@ -2137,7 +2137,7 @@ public enum AlertEvaluator: Sendable {
                 wasPreviouslyMet: rule.lastEvaluatedValue.map { Int($0) <= targetDays } ?? false,
                 isClearlyBack: dte > targetDays,
                 currentValue: cur,
-                formattedValue: "\(dte) days",
+                formattedValue: dte == 1 ? "1 day" : "\(dte) days",
                 rearmMissingReason: "Silent: expiry countdown only decreases",
                 dipPhrase: "never",
                 barTimestamp: nil,

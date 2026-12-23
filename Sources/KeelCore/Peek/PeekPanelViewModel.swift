@@ -433,7 +433,7 @@ internal struct PeekBuildContext: Sendable {
             let q = quote(forSymbol: norm)
             let dp = PeekStageBuilder.priceDecimals(forPrice: q.last)
             let chg = q.change ?? .nan
-            let chgTone = PeekSemanticTone.directional(chg, inverse: norm == "VIX")
+            let chgTone = PeekSemanticTone.directional(chg, inverse: Contract.risesWithFear(norm))
 
             if resolvedMode == .quote {
                 let baText = clock.isLive

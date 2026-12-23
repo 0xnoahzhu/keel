@@ -563,7 +563,10 @@ struct MockGatewaySessionTests {
                 reqId: 9, lockAndExit: IBLockAndExitConfig(autoLogoffTime: "10:30")
             )))
         }
-        guard case .updateConfigResponse(let answer)? = heard.first else {
+        // On a busy Mac the orders that the Gateway sends after the connection come in between.
+        let answers = heard.filter { if case .updateConfigResponse = $0 { true } else { false } }
+        #expect(answers.count == 1)
+        guard case .updateConfigResponse(let answer)? = answers.first else {
             Issue.record("No answer to the change")
             return
         }

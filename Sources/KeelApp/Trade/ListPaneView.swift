@@ -360,9 +360,14 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     public var resolvedColumnLayout: WatchlistResolvedColumnLayout {
         if let resize = store.watchlistUIState.columnResize {
             let temp = resize.previousLayout.settingWidth(resize.currentWidth, for: resize.column)
-            return temp.resolved(forContainerWidth: containerWidthInt, activeSortField: activeWatchlistSortField)
+            return fitted(temp)
         }
-        return columnLayout.resolved(forContainerWidth: containerWidthInt, activeSortField: activeWatchlistSortField)
+        return fitted(columnLayout)
+    }
+
+    private func fitted(_ layout: WatchlistColumnLayout) -> WatchlistResolvedColumnLayout {
+        layout.resolved(forContainerWidth: containerWidthInt, activeSortField: activeWatchlistSortField)
+            .fitting(rowsView.neededColumnWidths, fixed: Set(layout.customWidths.keys))
     }
 
     /// Visible columns for the current pane width (`ANSWERS.md`).
@@ -534,11 +539,11 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         syncTitleFields(list: list, listDisplayName: listDisplayName, isRenaming: isRenaming, isAdding: isAdding)
         syncInlineNote(for: list)
 
-        let headers = buildEffectiveHeaderModels(for: list)
-        syncHeaderButtons(with: headers)
-
+        // The rows first: the heads are as wide as what stands below them.
         let rows = buildDisplayRows(for: list)
         rowsView.rows = rows
+        let headers = buildEffectiveHeaderModels(for: list)
+        syncHeaderButtons(with: headers)
         rowsView.columnFramesProvider = { [weak self] width in
             self?.columnFrames(in: max(0, width - 12)) ?? []
         }
@@ -857,8 +862,9 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         button.onResizeStart = { [weak self] colId, xInSelf in
             guard let self else { return }
             self.store.setWatchlistSidebarWidth(self.containerWidthInt)
+            let shown = self.resolvedColumnLayout.widthsByColumn[colId]
             self.gestures.add {
-                await self.store.beginWatchlistColumnResize(column: colId, startX: Double(xInSelf))
+                await self.store.beginWatchlistColumnResize(column: colId, startX: Double(xInSelf), shownWidth: shown)
                 self.applySyncedState()
             }
         }
@@ -1082,7 +1088,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
                 formattedThird: changeColText,
                 formattedChangePercent: KeelFormat.percent(chgPct, decimals: 2),
                 isScannerFigureColumn: isCustomScannerFigure(scannerCode: list.scannerCode),
-                isRising: chgPct.map { $0 >= 0 },
+                changeTone: .forChange(chgPct, ofSymbol: sym),
                 isHeld: heldSet.contains(sym),
                 hasActiveAlert: alertSymbols.contains(sym),
                 hasParkedDraft: hasParked,
@@ -1257,7 +1263,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         for colId in resolved.visibleColumns where colId != .symbol {
             fixedSum += CGFloat(resolved.widthsByColumn[colId] ?? colId.defaultWidth)
         }
-        let symW = max(72, usable - fixedSum)
+        let symW = max(CGFloat(min(72, resolved.symbolWidth)), usable - fixedSum)
         var x = innerPad
         var out: [(SortColumn, CGRect)] = []
         for colId in resolved.visibleColumns {
@@ -1783,7 +1789,7 @@ struct ListRowDisplayItem: Sendable, Hashable {
     let formattedChangePercent: String
     let isScannerFigureColumn: Bool
     /// `nil` while no change is known.
-    let isRising: Bool?
+    let changeTone: SemanticValueTone
     let isHeld: Bool
     let hasActiveAlert: Bool
     let hasParkedDraft: Bool
@@ -1809,6 +1815,39 @@ private final class ListRowsContentView: NSView, KeelThemeable {
 
     var isEmbeddedInSidebar: Bool = true {
         didSet { needsDisplay = true }
+    }
+
+    private static var symbolFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false) }
+    private static var lastFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true) }
+    private static var changeFont: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true) }
+
+    private struct ColumnTexts: Equatable {
+        let texts: [[String]]
+        let textStep: CGFloat
+    }
+
+    private var measuredTexts: ColumnTexts?
+    private var measuredWidths: [WatchlistColumnId: Int] = [:]
+
+    /// What the texts of the rows need, with 4 points of air. Measured again only when a text or the size of the texts changed.
+    var neededColumnWidths: [WatchlistColumnId: Int] {
+        let texts = ColumnTexts(
+            texts: [
+                rows.map(\.symbol), rows.map(\.formattedLast), rows.map(\.formattedThird), rows.map(\.formattedChangePercent)
+            ],
+            textStep: KeelTypography.textStep
+        )
+        if texts != measuredTexts {
+            measuredTexts = texts
+            let columns: [(WatchlistColumnId, NSFont, CGFloat)] = [
+                (.symbol, Self.symbolFont, 16), (.last, Self.lastFont, 4), (.change, Self.changeFont, 4), (.changePercent, Self.changeFont, 4)
+            ]
+            measuredWidths = [:]
+            for ((column, font, air), texts) in zip(columns, texts.texts) {
+                measuredWidths[column] = texts.map { Int(KeelTypography.measureSingleLine($0, font: font).width + air) }.max()
+            }
+        }
+        return measuredWidths
     }
 
     /// The preview panel shows the selected symbol: its row is marked although the list has no keyboard.
@@ -1913,7 +1952,11 @@ private final class ListRowsContentView: NSView, KeelThemeable {
     }
 
     private func changeInk(_ row: ListRowDisplayItem, none: NSColor) -> NSColor {
-        row.isRising.map { $0 ? theme.rise : theme.fall } ?? none
+        switch row.changeTone {
+        case .positive: theme.rise
+        case .negative: theme.fall
+        default: none
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -1933,9 +1976,9 @@ private final class ListRowsContentView: NSView, KeelThemeable {
         }
 
         let colFrames = columnFramesProvider?(bounds.width) ?? []
-        let symFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false)
-        let lastFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
-        let chgFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        let symFont = Self.symbolFont
+        let lastFont = Self.lastFont
+        let chgFont = Self.changeFont
         let numAlpha: CGFloat = isFrozen ? 0.55 : 1.0
 
         // Pass 0 draws stationary/shifted rows; Pass 1 draws any lifted dragged row on top with card elevation.

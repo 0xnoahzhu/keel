@@ -1,6 +1,7 @@
 import AppKit
 import KeelCore
 import KeelDomain
+import KeelStorage
 import KeelUI
 
 /// `Cancel Order` & `Cancel All` modal confirmation alert (`PLAN.md` A02, `portfolio-cancel-order-dark.png`,
@@ -90,11 +91,12 @@ public final class CancelOrderAlert: KeelFlippedView, KeelThemeable {
         for order: Order,
         quote: Quote?,
         now: Date,
-        localizer: Localizer = .english
+        localizer: Localizer = .english,
+        wording: OrderWordingChoice = .long
     ) -> ConfirmationAlertOverlay {
-        let sentence = localizer.language == .english
+        let sentence = localizer.language == .english && wording == .long
             ? OrderDescriber.describe(order, context: OrderDescriptionContext(quote: quote, now: now)).sentence
-            : TradingPhrases(localizer: localizer, now: now).sentence(for: order, quote: quote, schedule: .usEquities, now: now)
+            : TradingPhrases(localizer: localizer, now: now, wording: wording).sentence(for: order, quote: quote, schedule: .usEquities, now: now)
         return ConfirmationAlertOverlay(
             kind: .cancelSingleOrder(orderId: order.id),
             title: localizer.string("portfolio.alert.cancelOrderTitle"),
@@ -164,7 +166,8 @@ public final class CancelOrderAlert: KeelFlippedView, KeelThemeable {
             for: order,
             quote: q,
             now: nowRef,
-            localizer: store.localizer
+            localizer: store.localizer,
+            wording: store.settings.orderWording
         )
         store.presentPortfolioConfirmationAlert(overlay)
         return true

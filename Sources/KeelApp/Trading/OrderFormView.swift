@@ -1577,7 +1577,7 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
         set(\.isEnabled, isEnabled)
         set(\.toolTip, disabledTooltip)
         input.set(\.placeholderString, placeholder)
-        input.setAccessibilityLabel(accessibilityLabel)
+        input.setSpokenName(accessibilityLabel)
         input.cell?.setAccessibilityLabel(accessibilityLabel)
         guard text != self.text else { return }
         if let editor = input.currentEditor() {

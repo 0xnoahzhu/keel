@@ -705,6 +705,15 @@ public final class NotificationsViewModel {
         )
     }
 
+    /// `Caught up 1 bar · 2 fills arrived meanwhile`.
+    private func caughtUpStep(bars: Int, fills: Int) -> NotificationTimelineStep {
+        let parts = [
+            localizer.counted(bars, one: "notifications.step.caughtUp.barsOne", many: "notifications.step.caughtUp.bars"),
+            localizer.counted(fills, one: "notifications.step.caughtUp.fillsOne", many: "notifications.step.caughtUp.fills")
+        ]
+        return NotificationTimelineStep(timeText: "", text: parts.joined(separator: " \u{00B7} "))
+    }
+
     private func connectionTimeline(of item: NotificationItem, time: String) -> [NotificationTimelineStep] {
         // The outage that is still going on.
         if item.id == store.activeOutageNotificationId, !store.connectionState.isConnected {
@@ -718,10 +727,7 @@ public final class NotificationsViewModel {
         if let recovery = store.lastOutageRecovery, recovery.restoredAt == item.timestamp {
             let caughtUp = recovery.backfilledBarsCount == 0 && recovery.missedFillsCount == 0
                 ? step("", "nothingMissed")
-                : step("", "caughtUp", [
-                    "bars": KeelFormat.integer(recovery.backfilledBarsCount),
-                    "fills": KeelFormat.integer(recovery.missedFillsCount)
-                ])
+                : caughtUpStep(bars: recovery.backfilledBarsCount, fills: recovery.missedFillsCount)
             return [
                 step(EasternWallTime(date: recovery.lostAt).timeLabel, "linkLost"),
                 triedStep(recovery.retryAttempts),
@@ -740,9 +746,9 @@ public final class NotificationsViewModel {
             }
             steps.append(step(restored, "restoredKept"))
             let counts = (facts["Backfilled"] ?? "").components(separatedBy: " \u{00B7} ")
-                .compactMap { $0.split(separator: " ").first.map(String.init) }
+                .compactMap { $0.split(separator: " ").first.flatMap { Int($0.replacing(",", with: "")) } }
             if counts.count == 2 {
-                steps.append(step("", "caughtUp", ["bars": counts[0], "fills": counts[1]]))
+                steps.append(caughtUpStep(bars: counts[0], fills: counts[1]))
             }
             return steps
         }

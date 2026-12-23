@@ -967,8 +967,17 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
         case prominentHeader
     }
 
+    /// True once the button was given a spoken name of its own; without one its title is the name.
+    private var hasOwnAccessibilityLabel = false
+
+    override public func setAccessibilityLabel(_ accessibilityLabel: String?) {
+        hasOwnAccessibilityLabel = accessibilityLabel?.isEmpty == false
+        super.setAccessibilityLabel(accessibilityLabel)
+    }
+
     public var title: String {
         didSet {
+            if !hasOwnAccessibilityLabel { super.setAccessibilityLabel(title) }
             invalidateIntrinsicContentSize()
             needsDisplay = true
         }
@@ -1019,7 +1028,7 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.popUpButton)
-        setAccessibilityLabel(accessibilityLabel ?? title)
+        if let accessibilityLabel { setAccessibilityLabel(accessibilityLabel) } else { super.setAccessibilityLabel(title) }
     }
 
     @available(*, unavailable)

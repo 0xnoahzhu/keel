@@ -112,6 +112,7 @@ public struct PaletteEnvironment: Sendable {
     public var schedule: SessionSchedule
     public var now: Date
     public var localizer: Localizer
+    public var orderWording: OrderWordingChoice
 
     public init(
         contracts: [Contract],
@@ -124,7 +125,8 @@ public struct PaletteEnvironment: Sendable {
         gate: TradeActionGate = .allowed,
         schedule: SessionSchedule = .usEquities,
         now: Date,
-        localizer: Localizer = .english
+        localizer: Localizer = .english,
+        orderWording: OrderWordingChoice = .long
     ) {
         self.contracts = contracts
         self.quotes = quotes
@@ -137,6 +139,7 @@ public struct PaletteEnvironment: Sendable {
         self.schedule = schedule
         self.now = now
         self.localizer = localizer
+        self.orderWording = orderWording
     }
 }
 
@@ -273,7 +276,9 @@ public struct CommandPaletteViewModel: Sendable {
     // MARK: Helpers
 
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var phrases: TradingPhrases { TradingPhrases(localizer: environment.localizer, now: environment.now) }
+    private var phrases: TradingPhrases {
+        TradingPhrases(localizer: environment.localizer, now: environment.now, wording: environment.orderWording)
+    }
 
     private func t(_ key: String, _ arguments: String...) -> String {
         environment.localizer.format(key, arguments: arguments)
@@ -426,8 +431,12 @@ extension CommandPaletteViewModel {
             t(key, KeelFormat.integer(command.quantity), command.symbol),
             phrases.what(draft, quote: quote)
         ])]
+        let short = command.isClosingPosition ? nil : phrases.shortTerms(draft)
+        if let short {
+            parts = [phrases.shortHead(draft.side, quantity: command.quantity, name: command.symbol, terms: short)]
+        }
         if draft.hasBracket, let stop = draft.bracketStopPrice { parts.append(t("ticket.what.stop", phrases.price(stop))) }
-        if draft.tif != .day, draft.tif != .opg { parts.append(timeInForce(draft)) }
+        if short == nil, draft.tif != .day, draft.tif != .opg { parts.append(timeInForce(draft)) }
         if draft.tradingHours != .regular { parts.append(t("ticket.sentence.hours.\(draft.tradingHours.rawValue)")) }
         if draft.algoStrategy != nil {
             parts.append(t("ticket.sentence.adaptive", t("ticket.priority.\((draft.adaptivePriority ?? .normal).rawValue)")))

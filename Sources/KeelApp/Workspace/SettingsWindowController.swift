@@ -259,6 +259,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
     func reloadFromViewModel() {
         setAccessibilityLabel(viewModel.title)
         sidebarView.panes = viewModel.panes
+        sidebarView.setAccessibilityLabel(viewModel.store.localizer.string("window.settings"))
 
         // 1. Sync inline Undo note bar
         if let note = viewModel.note {
@@ -306,7 +307,8 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
 
         needsLayout = true
         layoutSubtreeIfNeeded()
-        if !paneChanged && savedScrollY > 0 {
+        // Another pane begins at its beginning, however far the last one was scrolled.
+        if paneChanged || savedScrollY > 0 {
             let maxScroll = max(0, formDocumentView.bounds.height - scrollView.contentView.bounds.height)
             scrollView.contentView.scroll(to: CGPoint(x: 0, y: min(savedScrollY, maxScroll)))
             scrollView.reflectScrolledClipView(scrollView.contentView)
@@ -382,14 +384,17 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
             if let card = former as? AppearancePreviewSectionView {
                 card.options = options
                 card.helpText = help
+                card.setAccessibilityLabel(section.title)
                 return card
             }
-            return AppearancePreviewSectionView(
+            let card = AppearancePreviewSectionView(
                 options: options,
                 helpText: help,
                 theme: theme,
                 onSelect: { [weak self] change in self?.perform(change) }
             )
+            card.setAccessibilityLabel(section.title)
+            return card
 
         case .rows(let rows):
             if let card = former as? SettingsRowsGroupCardView, card.take(rows: rows, isHighlighted: section.isHighlighted) {
@@ -754,7 +759,16 @@ private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
         self.theme = theme
         super.init(frame: .zero)
         setAccessibilityElement(true)
-        setAccessibilityRole(.list)
+        setAccessibilityRole(.radioGroup)
+    }
+
+    /// The panes are drawn; VoiceOver gets one element for each.
+    override func accessibilityChildren() -> [Any]? {
+        panes.enumerated().map { index, pane in
+            KeelChoiceElement.make(label: pane.title, rect: rowRect(at: index), in: self, isSelected: pane.isSelected) { [weak self] in
+                self?.onSelectPane?(pane.id)
+            }
+        }
     }
 
     @available(*, unavailable)
@@ -937,11 +951,21 @@ private final class AppearancePreviewSectionView: KeelFlippedView, KeelThemeable
         self.theme = theme
         self.onSelect = onSelect
         super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.radioGroup)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("Programmatic AppKit only")
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        options.enumerated().map { index, option in
+            KeelChoiceElement.make(label: option.title, rect: cardSlotRect(at: index), in: self, isSelected: option.isSelected) { [weak self] in
+                self?.onSelect(option.change)
+            }
+        }
     }
 
     func preferredHeight(forWidth width: CGFloat) -> CGFloat {

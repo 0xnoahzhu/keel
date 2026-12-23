@@ -12,7 +12,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
 
     static let height: CGFloat = 28
 
-    private static let font = KeelTypography.systemFont(ofSize: 13, weight: .medium)
+    private static var font: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .medium) }
     private static let inset: CGFloat = 3
     private static let gap: CGFloat = 2
     private static let padding: CGFloat = 11
@@ -429,8 +429,8 @@ final class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
 
     var onAction: (() -> Void)?
 
-    private static let titleFont = KeelTypography.systemFont(ofSize: 12, weight: .medium)
-    private static let countFont = KeelTypography.systemFont(ofSize: 11, tabularDigits: true)
+    private static var titleFont: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .medium) }
+    private static var countFont: NSFont { KeelTypography.systemFont(ofSize: 11, tabularDigits: true) }
     private var isHovered = false
     private var isPressed = false
     private var trackingAreaRef: NSTrackingArea?

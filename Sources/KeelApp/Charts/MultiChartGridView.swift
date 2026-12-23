@@ -560,11 +560,11 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         placed(x: tileRect.width - 6 - 46, y: 32, width: 46, height: 24)
     }
 
-    private static let symbolFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold)
-    private static let candleSymbolFont = KeelTypography.systemFont(ofSize: 13, weight: .bold)
-    private static let priceFont = KeelTypography.systemFont(ofSize: 13, tabularDigits: true)
-    private static let candlePriceFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
-    private static let changeFont = KeelTypography.systemFont(ofSize: 12, tabularDigits: true)
+    private static var symbolFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .semibold) }
+    private static var candleSymbolFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .bold) }
+    private static var priceFont: NSFont { KeelTypography.systemFont(ofSize: 13, tabularDigits: true) }
+    private static var candlePriceFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true) }
+    private static var changeFont: NSFont { KeelTypography.systemFont(ofSize: 12, tabularDigits: true) }
 
     /// Width of the symbol, the price and the change before the interval in the head of a tile with candles.
     private var candleHeadTextWidth: CGFloat {
@@ -799,8 +799,8 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         let font = KeelTypography.systemFont(ofSize: 11, tabularDigits: true)
         let box = CGRect(x: readoutRect.minX + 10, y: readoutRect.minY, width: readoutRect.width - 12, height: readoutRect.height)
         var row = TileRow(box: box, theme: theme)
-        let isUp = readout.direction > 0
-        let toneColor = readout.direction == 0 ? theme.muted : (isUp ? theme.rise : theme.fall)
+        let isGoodNews = SemanticValueTone.forChange(Double(readout.direction), ofSymbol: tile.symbol) == .positive
+        let toneColor = readout.direction == 0 ? theme.muted : (isGoodNews ? theme.rise : theme.fall)
         let parts: [[(String, NSColor)]] = [
             [(shownTime(readout), theme.muted)],
             [(localizer.string("chart.letter.open"), theme.muted), (readout.open, theme.text)],

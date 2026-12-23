@@ -387,7 +387,7 @@ public final class KeelStore {
     public private(set) var showBorders: Bool = false
     public private(set) var reduceMotion: Bool = false
     public private(set) var isWindowInactive: Bool = false
-    /// The order window is the inspector now (owner, 2026-12-21).
+    /// The inspector is the order window: the menu names what it would do now, however the window was closed.
     public var isInspectorVisible: Bool { activeOrderDraft != nil }
     public private(set) var isToolbarVisible: Bool = true
     public private(set) var isFullScreen: Bool = false
@@ -2175,7 +2175,8 @@ public final class KeelStore {
             quote: quote(for: order.contract),
             schedule: order.contract.sessionSchedule(),
             now: clock.now,
-            localizer: localizer
+            localizer: localizer,
+            wording: settings.orderWording
         )
         bumpVersion()
         return true

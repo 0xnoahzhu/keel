@@ -804,9 +804,9 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
         case .fallsBelow:
             return "Falls Below \(KeelFormat.decimal(v.number(for: .value), decimals: dp))"
         case .upMoreThanPct:
-            return "Up More Than \(KeelFormat.decimal(v.number(for: .value), decimals: 0))%"
+            return "Up More Than \(Self.shortPercent(v.number(for: .value)))"
         case .downMoreThanPct:
-            return "Down More Than \(KeelFormat.decimal(v.number(for: .value), decimals: 0))%"
+            return "Down More Than \(Self.shortPercent(v.number(for: .value)))"
         case .breaksTodayHigh:
             return "Breaks Today High \(KeelFormat.decimal(context.quote?.high, decimals: dp))"
         case .breaksTodayLow:
@@ -820,9 +820,9 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             let w = v.int(for: .windowMinutes, default: 5) ?? 5
             return "Falls \(KeelFormat.decimal(v.number(for: .value), decimals: 1))% in \(w) min"
         case .pullbackFromHigh:
-            return "Pulls Back \(KeelFormat.decimal(v.number(for: .value), decimals: 0))% From Its High"
+            return "Pulls Back \(Self.shortPercent(v.number(for: .value))) From Its High"
         case .bounceFromLow:
-            return "Bounces \(KeelFormat.decimal(v.number(for: .value), decimals: 0))% From Its Low"
+            return "Bounces \(Self.shortPercent(v.number(for: .value))) From Its Low"
         case .backToMyCost:
             return "Back to My Cost \(KeelFormat.decimal(context.position?.averagePrice, decimals: dp))"
         case .nearMyStop:
@@ -1073,7 +1073,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             return "\(optLabel) IV below \(KeelFormat.decimal(v.number(for: .value), decimals: 0))%"
         case .daysBeforeExpiry:
             let days = v.int(for: .value, default: 7) ?? 7
-            return "\(optLabel): \(days) days before it expires"
+            return "\(optLabel): \(days) \(days == 1 ? "day" : "days") before it expires"
         case .optionPriceAbove:
             return "\(optLabel) mid above \(KeelFormat.decimal(v.number(for: .value), decimals: 2))"
         case .optionPriceBelow:
@@ -1240,7 +1240,8 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
         case .daysBeforeExpiry:
             let dte = context.resolvedDaysToExpiry
             let exp = context.optionExpiryLabel ?? ""
-            return exp.isEmpty ? "in \(dte) days" : "expires \(exp), in \(dte) days"
+            let inDays = dte == 1 ? "in 1 day" : "in \(dte) days"
+            return exp.isEmpty ? inDays : "expires \(exp), \(inDays)"
         case .optionPriceAbove, .optionPriceBelow:
             guard let mid = context.optionQuote?.midpoint ?? context.optionQuote?.markPrice else { return "" }
             return "mid now \(KeelFormat.decimal(mid, decimals: 2))"
@@ -1380,6 +1381,12 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             return KeelFormat.decimal(mag / 1e6, decimals: 0) + "M"
         }
         return KeelFormat.decimal(mag, decimals: 0)
+    }
+
+    /// `5%` for a whole number and `5.5%` otherwise: a button never says another number than the sentence.
+    static func shortPercent(_ value: Double?) -> String {
+        let tenths = value.map { ($0 * 10).rounded() }
+        return KeelFormat.decimal(value, decimals: tenths.map { $0.truncatingRemainder(dividingBy: 10) == 0 } ?? true ? 0 : 1) + "%"
     }
 
     /// Formats whole-dollar USD with `U+2212` minus before `$` (`"−$2,500"`, `"+$8,000"`, `"$3,000"`) matching `alertwin.js` `usd`.
@@ -1564,9 +1571,13 @@ extension AlertKindCatalog {
         .number(step: 0.05, decimals: 2, minimum: 0.01)
     }
 
-    private static func percentField(step: Double = 0.5, decimals: Int = 1, min: Double = 0.1) -> AlertFieldSpec {
-        .number(step: step, decimals: decimals, minimum: min, suffix: "%")
+    private static func percentField(step: Double = 0.5, decimals: Int = 1, min: Double = 0.1, max: Double? = nil) -> AlertFieldSpec {
+        .number(step: step, decimals: decimals, minimum: min, maximum: max, suffix: "%")
     }
+
+    /// How far a price falls, or a share of what there is: nothing loses 100 % or more and goes on, so such an alert could
+    /// never sound.
+    private static var fallField: AlertFieldSpec { percentField(max: 99.9) }
 
     private static func usdField(step: Double = 500) -> AlertFieldSpec {
         .number(step: step, decimals: 0, isUSD: true)
@@ -1668,7 +1679,7 @@ extension AlertKindCatalog {
             group: .today,
             family: .dayMove,
             baseTitle: "Down More Than",
-            fields: [.value: percentField(step: 0.5, decimals: 1)],
+            fields: [.value: fallField],
             supportsHistoricalPreview: true,
             ibStatus: .seen,
             requiresLiveData: false
@@ -1723,7 +1734,7 @@ extension AlertKindCatalog {
             family: .fastMove,
             baseTitle: "Fast Fall",
             fields: [
-                .value: percentField(step: 0.5, decimals: 1),
+                .value: fallField,
                 .windowMinutes: windowField
             ],
             supportsHistoricalPreview: true,
@@ -1736,7 +1747,7 @@ extension AlertKindCatalog {
             family: .pullback,
             baseTitle: "Pulls Back From High",
             twinId: .bounceFromLow,
-            fields: [.value: percentField(step: 0.5, decimals: 1)],
+            fields: [.value: fallField],
             supportsHistoricalPreview: true,
             ibStatus: .computedByKeel,
             requiresLiveData: true
@@ -2066,7 +2077,7 @@ extension AlertKindCatalog {
             group: .account,
             family: .cushion,
             baseTitle: "Margin Cushion Below",
-            fields: [.value: percentField(step: 5, decimals: 0, min: 1)],
+            fields: [.value: percentField(step: 5, decimals: 0, min: 1, max: 99)],
             supportsHistoricalPreview: false,
             noPreviewReason: "No count: the account has no intraday history.",
             allowedOnAccountSubject: true,

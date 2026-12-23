@@ -401,7 +401,8 @@ private final class CommandPaletteContentBodyView: KeelFlippedView, NSTextFieldD
     func configure(viewModel: CommandPaletteViewModel, localizer: Localizer) {
         self.localizer = localizer
         self.placeholderText = viewModel.placeholder
-        inputField.setAccessibilityLabel(viewModel.placeholder)
+        inputField.setSpokenName(viewModel.placeholder)
+        setAccessibilityLabel(viewModel.placeholder)
         if inputField.stringValue != viewModel.query {
             inputField.stringValue = viewModel.query
         }
@@ -716,6 +717,17 @@ private final class PaletteOrderCardRowView: KeelFlippedView, KeelThemeable {
             addSubview(btn)
             actionButtons.append(btn)
         }
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel(
+            ([card.summary] + card.facts.map { "\($0.label) \($0.value)" } + card.lines.map(\.text) + [card.note])
+                .filter { !$0.isEmpty }.joined(separator: ", ")
+        )
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onSelectCard(row)
+        return true
     }
 
     @available(*, unavailable)
@@ -939,6 +951,20 @@ private final class PaletteStandardRowView: KeelFlippedView, KeelThemeable {
                 miniButtons.append(btn)
             }
         }
+        setAccessibilityElement(true)
+        setAccessibilityRole(row.action == nil ? .staticText : .button)
+        setAccessibilityEnabled(row.isEnabled)
+        setAccessibilityLabel(
+            [row.symbol, row.title, row.subtitle, row.kindText, row.heldText, row.shortcut]
+                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+        )
+        setAccessibilityHelp(row.disabledReason)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard row.isEnabled else { return false }
+        onSelectRow(row)
+        return true
     }
 
     @available(*, unavailable)

@@ -263,14 +263,17 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
     }
 
     override var theme: KeelTheme {
-        didSet { input.textColor = theme.text }
+        didSet {
+            input.textColor = theme.text
+            input.font = Self.font
+        }
     }
 
     func show(_ next: AlertNumberToken) {
         token = next
         input.textColor = theme.text
         input.toolTip = next.tooltip
-        input.setAccessibilityLabel(next.text + next.suffix)
+        input.setSpokenName(next.text + next.suffix)
         input.setAccessibilityHelp(next.tooltip)
         // What is being typed is already in the field; only a stepped or rewritten number goes in.
         if let editor = input.currentEditor() {

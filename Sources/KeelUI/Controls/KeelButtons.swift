@@ -41,7 +41,10 @@ public final class KeelButton: NSView, KeelThemeable {
     }
 
     public var isEnabled: Bool {
-        didSet { needsDisplay = true }
+        didSet {
+            updateToolTip()
+            needsDisplay = true
+        }
     }
 
     public var isToggled: Bool {

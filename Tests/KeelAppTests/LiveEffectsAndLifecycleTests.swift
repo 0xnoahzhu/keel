@@ -348,6 +348,7 @@ struct LiveEffectsAndLifecycleTests {
     func sampleDayClockStartsAtCanonicalMomentAdvancesAndViewsUseStoreClock() async throws {
         OffscreenRenderer.prepareHeadlessApplication()
 
+        let began = Date()
         let sampleClock = SampleDayClock(startDate: TestClock.canonicalNow)
         #expect(sampleClock.startDate == TestClock.canonicalNow)
 
@@ -394,7 +395,9 @@ struct LiveEffectsAndLifecycleTests {
         let chart = winCtrl.lockScreenCoverView.viewModel.chart(width: 736, height: 364)
         let storeWall = EasternWallTime(date: store.clock.now)
         #expect(storeWall.calendarDate == TradeDate(year: 2026, month: 12, day: 4))
-        #expect(storeWall.hour == 13 && storeWall.minute >= 52)
+        // As many minutes after 1:52 PM as have really passed: on a busy Mac the test arrives here much later than it began.
+        let sampleTime = store.clock.now.timeIntervalSince(TestClock.canonicalNow)
+        #expect(sampleTime > 0 && sampleTime <= Date().timeIntervalSince(began) + 1)
         #expect(chart.now.text == LockClockDisplay.format(date: store.clock.now).accessibilityLabel)
 
         _ = await delegate.performGracefulQuit()

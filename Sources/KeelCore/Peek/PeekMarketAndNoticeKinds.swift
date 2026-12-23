@@ -1636,7 +1636,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         let openPx = q.open ?? .nan
         let indexName = inst?.name ?? sym
         let proxySymbol = inst?.proxyETFSymbol
-        let isInverse = (sym == "VIX")
+        let isInverse = Contract.risesWithFear(sym)
 
         // Stage levels: `Last` and `"Prev. close"` (shortened to fit 22-char rail line-1 budget with 4-digit index prices, `PANEL.md` §3.2 row 10)
         let levels: [PeekStageLevelSpec] = [
@@ -1735,7 +1735,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             id: "f-companion",
             label: companionSymbol,
             value: PeekStageBuilder.priceAndChange(cq, decimals: cDp),
-            tone: PeekSemanticTone.directional(cChg, inverse: companionSymbol == "VIX"),
+            tone: PeekSemanticTone.directional(cChg, inverse: Contract.risesWithFear(companionSymbol)),
             riseAndFall: context.riseAndFall,
             tooltip: "\(companionName) \u{00B7} previous close \(KeelFormat.decimal(cq.previousClose, decimals: cDp))"
         )

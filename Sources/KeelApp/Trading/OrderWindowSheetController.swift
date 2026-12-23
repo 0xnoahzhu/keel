@@ -1523,8 +1523,8 @@ struct ImpactLayout {
     }
 
     static let lineHeight: CGFloat = 13
-    static let smallFont = KeelTypography.font(.subheadline, emphasized: false, tabularDigits: true)
-    static let valueFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+    static var smallFont: NSFont { KeelTypography.font(.subheadline, emphasized: false, tabularDigits: true) }
+    static var valueFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true) }
     private static let padding: CGFloat = 16
 
     private(set) var columns: [Column] = []

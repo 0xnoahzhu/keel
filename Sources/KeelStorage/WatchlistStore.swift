@@ -349,6 +349,37 @@ public struct WatchlistResolvedColumnLayout: Sendable, Hashable, Codable {
         self.widthsByColumn = widthsByColumn
         self.availableResizeRoom = availableResizeRoom
     }
+
+    /// The same columns, wide enough for what they hold at the moment: a price can always be read whole (A31).
+    ///
+    /// The room comes from `Symbol` down to its smallest width, then from columns with more than they need, then from what
+    /// `Symbol` itself has left. A width that the user has set (`fixed`) stays.
+    public func fitting(_ needed: [WatchlistColumnId: Int], fixed: Set<WatchlistColumnId>) -> WatchlistResolvedColumnLayout {
+        let free = visibleColumns.filter { $0 != .symbol && !fixed.contains($0) }
+        var widths = widthsByColumn
+        for column in free {
+            widths[column] = min(column.maxWidth, max(widths[column] ?? column.defaultWidth, needed[column] ?? 0))
+        }
+        guard widths != widthsByColumn else { return self }
+        let room = containerWidth - WatchlistColumnLayout.horizontalPadding
+        func others() -> Int { visibleColumns.reduce(0) { $1 == .symbol ? $0 : $0 + (widths[$1] ?? 0) } }
+        for column in free.reversed() {
+            let missing = WatchlistColumnId.symbol.minWidth + others() - room
+            guard missing > 0, let width = widths[column], let need = needed[column], need < width else { continue }
+            widths[column] = max(need, width - missing)
+        }
+        let smallestSymbol = min(WatchlistColumnId.symbol.minWidth, needed[.symbol] ?? .max)
+        let symbol = max(smallestSymbol, room - others())
+        widths[.symbol] = symbol
+        return WatchlistResolvedColumnLayout(
+            containerWidth: containerWidth,
+            visibleColumns: visibleColumns,
+            omittedColumn: omittedColumn,
+            symbolWidth: symbol,
+            widthsByColumn: widths,
+            availableResizeRoom: max(0, symbol - WatchlistColumnId.symbol.minWidth)
+        )
+    }
 }
 
 /// Persisted Watchlist table column order and custom widths (`Symbol` pinned first).

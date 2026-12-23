@@ -45,4 +45,20 @@ struct WatchlistFirstStartTests {
         let next = WatchlistStore(diskStore: try DiskStore(rootDirectory: root), firstLists: WatchlistSet.sevenTestLists)
         #expect(try await next.load().lists.first { $0.id == "mine" }?.symbols == ["ZZTA"])
     }
+
+    @Test("C22: a column grows for a long price; Symbol gives the room, and a width that the user has set stays")
+    func columnsFitPrices() {
+        let usual = WatchlistColumnLayout().resolved(forContainerWidth: 310)
+        #expect(usual.fitting([.last: 40], fixed: []) == usual)
+        let needed = usual.widthsByColumn[.last, default: 0] + 18
+        let wide = usual.fitting([.last: needed], fixed: [])
+        #expect(wide.widthsByColumn[.last, default: 0] == needed)
+        #expect(wide.symbolWidth == usual.symbolWidth - 18)
+        #expect(usual.fitting([.last: needed], fixed: [.last]) == usual)
+        // In the narrowest list Symbol stops at its smallest width, or at what it needs.
+        let narrow = WatchlistColumnLayout().resolved(forContainerWidth: WatchlistColumnLayout.minSidebarWidth)
+        let full = narrow.fitting([.last: narrow.widthsByColumn[.last, default: 0] + 30, .changePercent: 30, .symbol: 40], fixed: [])
+        #expect(full.widthsByColumn[.last, default: 0] == narrow.widthsByColumn[.last, default: 0] + 30)
+        #expect(full.symbolWidth >= 40)
+    }
 }
