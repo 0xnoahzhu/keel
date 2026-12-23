@@ -127,6 +127,8 @@ public struct AlertMarketSnapshot: Sendable, Hashable {
     public let quotesBySymbol: [String: Quote]
     public let quotesByContractId: [String: Quote]
     public let positionsById: [String: Position]
+    /// `true` once IB has sent the positions on the line that is open now: only then one that is missing is closed.
+    public let arePositionsKnown: Bool
     public let workingOrders: [Order]
     public let account: AccountFigures?
     /// `false` until IB has sent the day's profit and loss: before that `AccountFigures` carries a zero.
@@ -158,7 +160,8 @@ public struct AlertMarketSnapshot: Sendable, Hashable {
         expiredContractLabelsById: [String: String] = [:],
         closedPositionIds: Set<String> = [],
         schedule: SessionSchedule = .usEquities,
-        isDayPnLKnown: Bool = true
+        isDayPnLKnown: Bool = true,
+        arePositionsKnown: Bool = false
     ) {
         self.timestamp = timestamp
         self.isConnected = isConnected
@@ -178,6 +181,7 @@ public struct AlertMarketSnapshot: Sendable, Hashable {
         self.closedPositionIds = closedPositionIds
         self.schedule = schedule
         self.isDayPnLKnown = isDayPnLKnown
+        self.arePositionsKnown = arePositionsKnown
     }
 }
 
@@ -906,6 +910,7 @@ public enum AlertEvaluator: Sendable {
                         dipPhrase: probe.dipPhrase,
                         headlineCount: probe.matchedHeadlineCount,
                         isDelayed: probe.isDelayedFeed,
+                        level: soundedLevel(of: rule, value: probe.currentValue, snapshot: snapshot),
                         existingNotifications: &nextState.notifications
                     )
 
@@ -1191,6 +1196,9 @@ public enum AlertEvaluator: Sendable {
 
     // MARK: - Human-Readable Row Status Sentence (ALERTS.md §6.2 & qa-model.js)
 
+    /// The state of an alert for whose quote IB has no market data line left.
+    public static let noLineStatus = "Not watched: no market data line"
+
     /// Exact one-line alert status sentence for the Bell `Alerts` tab and alert card (`ALERTS.md` §6.2, `qa-model.js` `stateLine`).
     public static func statusLine(
         for rule: AlertRule,
@@ -1228,11 +1236,17 @@ public enum AlertEvaluator: Sendable {
         }
 
         if snapshot.unwatchedAlertIdsNoLine.contains(rule.id) {
-            return "Not watched: no market data line"
+            return noLineStatus
         }
 
         if rule.condition.kind == .newHeadline && !snapshot.hasNewsProviders {
             return "Not watching: no news providers on this login"
+        }
+
+        // The position may have been closed while Keel was not running: the alert stays, and says why it is silent.
+        if rule.condition.kind.needsPosition, snapshot.arePositionsKnown,
+           let position = rule.subject.position, snapshot.positionsById[position.id] == nil {
+            return "Not watching: the \(position.contract.symbol) position is closed"
         }
 
         let ruleSchedule = scheduleForRule(rule, fallback: snapshot.schedule)
@@ -1574,7 +1588,7 @@ public enum AlertEvaluator: Sendable {
         let isDelayed = quote?.feedKind.isDelayed == true
         let livePosition = resolvePosition(for: rule, snapshot: snapshot)
         switch kind {
-        case .backToMyCost, .positionPnLAbove, .positionPnLBelow, .nearMyStop, .losesMoreThanToday:
+        case _ where kind.needsPosition:
             if rule.subject.position != nil, livePosition == nil { return notReady }
         case .breaksTodayHigh, .breaksTodayLow, .pullbackFromHigh, .bounceFromLow:
             if rule.watch.awaitsDayBars { return notReady }
@@ -2612,6 +2626,27 @@ public enum AlertEvaluator: Sendable {
 
     // MARK: - Coalesced In-App & Redacted System Notifications (ALERTS.md §3.6, §3.7, §5 & LOCK-SPEC.md)
 
+    /// The price the alert stood at when it sounded, on the chart it belongs to. `nil` for what no price stands for, such as RSI.
+    private static func soundedLevel(of rule: AlertRule, value: Double?, snapshot: AlertMarketSnapshot) -> AlertedLevel? {
+        let parameters = rule.condition.parameters
+        switch rule.condition.kind {
+        case .optionPriceAbove, .optionPriceBelow:
+            guard let contract = rule.subject.contract, let price = parameters.number(for: .value) else { return nil }
+            return AlertedLevel(price: price, optionContract: contract)
+        case .bidRisesAbove, .askFallsBelow:
+            return parameters.number(for: .value).map { AlertedLevel(price: $0) }
+        case .entersRange:
+            // The end it came in by.
+            let ends = [parameters.number(for: .low), parameters.number(for: .high)].compactMap(\.self)
+            let price = value.flatMap { value in ends.min { abs($0 - value) < abs($1 - value) } } ?? ends.first
+            return price.map { AlertedLevel(price: $0) }
+        case let kind where kind.watchesOptionContract:
+            return nil
+        default:
+            return effectiveChartLevelPrice(for: rule, snapshot: snapshot).map { AlertedLevel(price: $0) }
+        }
+    }
+
     private static func upsertInAppNotification(
         for rule: AlertRule,
         soundRecord: AlertSoundRecord,
@@ -2620,6 +2655,7 @@ public enum AlertEvaluator: Sendable {
         dipPhrase: String,
         headlineCount: Int,
         isDelayed: Bool,
+        level: AlertedLevel?,
         existingNotifications: inout [NotificationItem]
     ) -> NotificationItem {
         let entryId = "alert-\(rule.id)-\(currentTD.yyyymmdd)"
@@ -2697,7 +2733,8 @@ public enum AlertEvaluator: Sendable {
             actionLabel: sym.map { "Show \($0) Chart" } ?? "",
             facts: facts,
             needsAction: false,
-            isUnread: true
+            isUnread: true,
+            alertedLevel: level
         )
 
         // Replace existing entry for the same alert & trade date and move to top (ALERTS.md §3.7).

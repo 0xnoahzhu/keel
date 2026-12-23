@@ -365,7 +365,7 @@ final class AlertListRowView: AlertsTabRowView {
     let editButton: KeelIconButton
     let onSwitch: KeelSwitch
     let deleteButton: KeelIconButton
-    /// `Not Again Today` and `Move Level…`, once it has sounded today.
+    /// `Free a Line…` when it has none; `Not Again Today` and `Move Level…`, once it has sounded today.
     private(set) var afterSoundButtons: [KeelButton] = []
     let levelField: KeelTextField
     let saveLevelButton: KeelButton
@@ -420,15 +420,16 @@ final class AlertListRowView: AlertsTabRowView {
         setAccessibilityLabel([next.sentence, next.note, next.stateText].filter { !$0.isEmpty }.joined(separator: ", "))
         setAccessibilitySelected(next.isSelected)
 
-        while afterSoundButtons.count > next.afterSound.count {
+        let offers = [next.freeLine].compactMap(\.self) + next.afterSound
+        while afterSoundButtons.count > offers.count {
             afterSoundButtons.removeLast().removeFromSuperview()
         }
-        while afterSoundButtons.count < next.afterSound.count {
+        while afterSoundButtons.count < offers.count {
             let button = KeelButton(title: "", size: .mini, theme: theme)
             addSubview(button)
             afterSoundButtons.append(button)
         }
-        for (button, item) in zip(afterSoundButtons, next.afterSound) {
+        for (button, item) in zip(afterSoundButtons, offers) {
             button.title = item.title
             button.onAction = { [weak self] in self?.onCommand?(item.command) }
         }
@@ -522,8 +523,11 @@ final class AlertListRowView: AlertsTabRowView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         let circle = leading(CGRect(x: 8, y: bellMiddle - Self.bellSize * 0.5, width: Self.bellSize, height: Self.bellSize))
-        KeelDrawing.fillRoundedRect(circle, radius: Self.bellSize * 0.5, color: theme.warningSoft)
-        KeelDrawing.drawSymbol(named: "bell", in: circle.insetBy(dx: 5, dy: 5), pointSize: 11, weight: .medium, color: theme.warning)
+        let isRed = row?.freeLine != nil
+        KeelDrawing.fillRoundedRect(circle, radius: Self.bellSize * 0.5, color: isRed ? theme.dangerSoft : theme.warningSoft)
+        KeelDrawing.drawSymbol(
+            named: "bell", in: circle.insetBy(dx: 5, dy: 5), pointSize: 11, weight: .medium, color: isRed ? theme.danger : theme.warning
+        )
     }
 }
 

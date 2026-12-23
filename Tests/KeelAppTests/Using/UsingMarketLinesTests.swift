@@ -46,6 +46,19 @@ struct UsingMarketLinesTests {
         }
     }
 
+    @Test("A46: an alert without a line has a red bell and a button that leads to the lines")
+    func freesALine() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            await user.broker.subscribeQuotes(Self.crowd)
+            #expect(await user.waits { user.store.alertEngineState.notifications.contains { $0.title == "Alerts not watched: no market data line" } })
+            try await user.click(.named("1", in: TradeQuoteHeaderView.self))
+            try await user.click(.named("Free a Line\u{2026}", in: BellPopoverBodyView.self))
+            await user.turns(to: try #require(await user.opensWindow("settings")))
+            #expect(await user.waits { !user.describesWindow("Market data lines").isEmpty })
+        }
+    }
+
     @Test("A34: the symbol of the open order window keeps its line")
     func orderKeepsItsLine() async throws {
         try await AppUser.opensKeel { user in

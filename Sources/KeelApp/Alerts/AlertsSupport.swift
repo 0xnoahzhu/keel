@@ -341,8 +341,9 @@ public final class AlertsMenuPresenter {
     }
 
     private var lines: [AlertsMenuLine] = []
-    /// Gets the keyboard back once the menu is closed.
+    /// Gets the keyboard back once the menu is closed: who had it before, else the surface around the button.
     private weak var keySurface: NSView?
+    private weak var ownerBefore: NSView?
     private weak var shownMenu: KeelMenuView?
 
     init(store: KeelStore) {
@@ -387,6 +388,9 @@ public final class AlertsMenuPresenter {
         guard !lines.isEmpty else { return }
         self.lines = lines
         keySurface = AlertsSurfaceView.keySurface(around: view)
+        ownerBefore = keyboard.owner.flatMap { owner in
+            keySurface.map(owner.isDescendant(of:)) == true && owner.window != nil ? owner : nil
+        }
         let origin = rootView.map { view.convert(point, to: $0) } ?? view.convert(point, to: nil)
         store.presentContextMenu(ContextMenuOverlay(x: Double(origin.x), y: Double(origin.y), items: specs))
     }
@@ -404,7 +408,7 @@ public final class AlertsMenuPresenter {
     }
 
     /// An open menu has the keyboard. The window asks before it passes a key on: Return has closed the menu by then and must not
-    /// act once more on what is behind it. Escape and the shortcuts stay the store's.
+    /// act once more on what is behind it. Escape closes the menu, and the shortcuts stay the store's.
     func hasKey(_ event: NSEvent) -> Bool {
         isOpen && event.keyCode != 53 && event.modifierFlags.isDisjoint(with: [.command, .control])
     }
@@ -416,8 +420,10 @@ public final class AlertsMenuPresenter {
             shownMenu = nil
             if !isOpen, !lines.isEmpty {
                 lines = []
-                keySurface.map { _ = keyboard.give(to: $0) }
-                keySurface = nil
+                if ownerBefore.map(keyboard.give(to:)) != true {
+                    keySurface.map { _ = keyboard.give(to: $0) }
+                }
+                (keySurface, ownerBefore) = (nil, nil)
             }
             return
         }
@@ -425,8 +431,6 @@ public final class AlertsMenuPresenter {
         menuView.onSelectItem = { [weak self] id in
             _ = self?.choose(id: id)
         }
-        // The store closes the menu on Escape. Closing it here as well would leave the same key for the window behind.
-        menuView.onDismiss = nil
         shownMenu = menuView
         keyboard.give(to: menuView)
     }

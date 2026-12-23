@@ -3816,3 +3816,6 @@
 "notifications.term.changed" = "已改单";
 "notifications.term.expired" = "已过期";
 "notifications.term.changeRefused" = "未改单";
+/* A46: An Alert Is Written without a Trap */
+"alerts.status.noPosition" = "未监控：{sym} 已平仓";
+"tradeDetail.refused.offline" = "未连接 IB Gateway。恢复连接后会在这里显示。";

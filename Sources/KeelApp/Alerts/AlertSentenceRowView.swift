@@ -24,6 +24,8 @@ final class AlertSentenceRowView: AlertsSurfaceView {
     var onLeave: ((_ isForward: Bool) -> Void)?
 
     private(set) var parts: [AlertSentencePart] = []
+    /// The sentence that is shown: another one gets fields of its own.
+    private var sentenceId: [String] = []
     private var fields: [AlertFieldKey: AlertNumberTokenView] = [:]
     private var pickers: [AlertFieldKey: KeelPullDownButton] = [:]
     let nowLabel: AlertsTextView
@@ -39,22 +41,30 @@ final class AlertSentenceRowView: AlertsSurfaceView {
         setAccessibilityRole(.group)
     }
 
-    func show(_ next: [AlertSentencePart], nowText: String, spokenText: String) {
+    /// - Parameter invalidText: what a wrong number has to be; it stands in the place of the line about the market.
+    func show(_ next: [AlertSentencePart], id: [String], nowText: String, invalidText: String?, spokenText: String) {
         setAccessibilityLabel(spokenText)
+        if id != sentenceId {
+            forgetFields()
+            sentenceId = id
+        }
+        nowLabel.ink = invalidText == nil ? .muted : .danger
+        let nowText = invalidText ?? nowText
         guard next != parts || nowText != nowLabel.text else { return }
         parts = next
         nowLabel.text = nowText
 
-        var shownKeys: Set<AlertFieldKey> = []
+        var shownFields: Set<AlertFieldKey> = []
+        var shownPickers: Set<AlertFieldKey> = []
         for part in next {
             switch part {
             case .text:
                 continue
             case .number(let token):
-                shownKeys.insert(token.id)
+                shownFields.insert(token.id)
                 fieldView(for: token.id).show(token)
             case .picker(let token):
-                shownKeys.insert(token.id)
+                shownPickers.insert(token.id)
                 let picker = pickerView(for: token.id)
                 picker.title = token.selectedTitle
                 picker.setAccessibilityLabel(token.selectedTitle)
@@ -64,12 +74,12 @@ final class AlertSentenceRowView: AlertsSurfaceView {
                 }
             }
         }
-        for (key, field) in fields where !shownKeys.contains(key) {
+        for (key, field) in fields where !shownFields.contains(key) {
             field.disconnect()
             field.removeFromSuperview()
             fields[key] = nil
         }
-        for (key, picker) in pickers where !shownKeys.contains(key) {
+        for (key, picker) in pickers where !shownPickers.contains(key) {
             picker.removeFromSuperview()
             pickers[key] = nil
         }
@@ -77,7 +87,7 @@ final class AlertSentenceRowView: AlertsSurfaceView {
         needsDisplay = true
     }
 
-    /// Starts anew for another subject or another window: a field being edited belongs to the one before.
+    /// Starts anew for another sentence or another window: a field being edited belongs to the one before.
     func forgetFields() {
         for field in fields.values {
             field.disconnect()
@@ -102,7 +112,11 @@ final class AlertSentenceRowView: AlertsSurfaceView {
         let field = AlertNumberTokenView(theme: theme)
         field.onType = { [weak self] in self?.onType?($0, key) }
         field.onStep = { [weak self] direction, tenSteps in self?.onStep?(key, direction, tenSteps) }
-        field.onFocus = { [weak self] in self?.onFocusChanged?(key) }
+        field.onFocus = { [weak self] in
+            self?.onFocusChanged?(key)
+            // The line under the sentence says what is wrong with the value: in a small window it comes into view with the field.
+            self.map { _ = $0.scrollToVisible($0.bounds) }
+        }
         field.onEndEditing = { [weak self] in
             self?.onEndEditing?(key)
             self?.onFocusChanged?(nil)
@@ -122,17 +136,37 @@ final class AlertSentenceRowView: AlertsSurfaceView {
     }
 
     private func moveFocus(from key: AlertFieldKey, isForward: Bool) {
-        let keys = parts.compactMap { part -> AlertFieldKey? in
-            if case .number(let token) = part { return token.id }
-            return nil
-        }
-        guard let index = keys.firstIndex(of: key) else { return }
+        let stops = stops
+        guard let index = stops.firstIndex(where: { $0 === fields[key] }) else { return }
         let next = index + (isForward ? 1 : -1)
-        if keys.indices.contains(next) {
-            focus(keys[next])
+        if stops.indices.contains(next) {
+            focus(stops[next])
         } else {
             onLeave?(isForward)
         }
+    }
+
+    /// The numbers and the choices of the sentence in the order in which they are read.
+    private var stops: [NSView] {
+        parts.compactMap { part in
+            switch part {
+            case .text: return nil
+            case .number(let token): return fields[token.id]
+            case .picker(let token): return pickers[token.id]
+            }
+        }
+    }
+
+    @discardableResult
+    private func focus(_ stop: NSView) -> Bool {
+        (stop as? AlertNumberTokenView)?.focus() ?? giveKeys(to: stop)
+    }
+
+    /// Tab from the window itself goes to the first number, or to the first choice of a sentence without numbers.
+    @discardableResult
+    func focusFirst() -> Bool {
+        let stops = stops
+        return (stops.first { $0 is AlertNumberTokenView } ?? stops.first).map(focus) ?? false
     }
 
     // MARK: Layout

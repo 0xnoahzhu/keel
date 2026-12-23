@@ -522,7 +522,7 @@ public struct EngineText: Sendable, Hashable {
 
     static let statusKeys: [String] = [
         "endedExpired", "endedClosed", "soundedAtOff", "soundedOff", "off",
-        "noConnectionSince", "noConnection", "noLine", "noNews", "notToday",
+        "noConnectionSince", "noConnection", "noLine", "noNews", "noPosition", "notToday",
         "optionsRegularOnly", "outsideHours", "waitingForLive", "startsIn",
         "timesAgainAfter", "timesQuietUntil", "timesWatching",
         "soundedAgainFrom", "soundedAgainAfter", "soundedQuietUntil", "soundedWatching",

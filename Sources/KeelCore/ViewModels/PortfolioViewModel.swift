@@ -4212,12 +4212,10 @@ extension KeelStore {
         await selectSymbol(symbol, page: .trade, tradeSubView: .chart)
     }
 
-    /// `Add Alert…` of an order: about the position in its stock when there is one, else about the stock.
+    /// `Add Alert…` of an order: about its stock or its option, also when the stock is held; the window offers the position beside it.
     public func openAlertWindow(forOrder id: String) {
         guard let order = effectiveOpenOrders.first(where: { $0.id == id }) else { return }
-        let symbol = order.contract.symbol
-        let held = effectivePositions.first { $0.contract.kind != .option && $0.contract.symbol == symbol }
-        openAlertWindow(held.map { .position(id: $0.id) } ?? .symbol(symbol))
+        openAlertWindow(order.contract.kind == .option ? .option(contractId: order.contract.id) : .symbol(order.contract.symbol))
     }
 
     /// Opens the Order Window (`OrderDraft` sheet, never 1-click transmitting) pre-filled for any stock, ETF, or listed option `Contract` (`PLAN.md` A02).

@@ -1668,7 +1668,7 @@ extension KeelStore {
         switch answer {
         case .ready: statusText = nil
         case .waiting: statusText = localizer.string("charts.searching")
-        case .refused(let error): statusText = explained(error.description)
+        case .refused(let error): statusText = refusalText(for: error)
         }
 
         let hi = min(chartsGridState.addHighlightedIndex, max(0, matches.count - 1))

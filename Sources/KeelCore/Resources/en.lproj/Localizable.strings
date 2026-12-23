@@ -3816,3 +3816,6 @@
 "notifications.term.changed" = "changed";
 "notifications.term.expired" = "expired";
 "notifications.term.changeRefused" = "not changed";
+/* A46: An Alert Is Written without a Trap */
+"alerts.status.noPosition" = "Not watching: the {sym} position is closed";
+"tradeDetail.refused.offline" = "Not connected to IB Gateway. This comes when the connection is back.";

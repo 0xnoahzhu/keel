@@ -162,6 +162,8 @@ public struct AlertListRow: Sendable, Hashable, Identifiable {
     public let switchTooltip: String
     /// `Not Again Today` and `Move Level…` once it has sounded today. The switch turns it off and on.
     public let afterSound: [AlertRowButton]
+    /// `Free a Line…` while IB has no market data line left for the alert; its bell is red then.
+    public let freeLine: AlertRowButton?
 }
 
 public enum AlertRowCommand: Sendable, Hashable {
@@ -170,6 +172,7 @@ public enum AlertRowCommand: Sendable, Hashable {
     case setOn(Bool)
     case delete
     case afterSound(AlertPostFireAction)
+    case freeLine
 }
 
 public struct AlertRowButton: Sendable, Hashable {
@@ -824,7 +827,7 @@ public final class NotificationsViewModel {
 
     private func sparklineKey(of item: NotificationItem) -> MarketBarSeriesKey? {
         guard item.kind == .priceAlert, let symbol = item.symbol, alertLevel(of: item) != nil,
-              let contract = store.equityOrIndexContract(forSymbol: symbol) else { return nil }
+              let contract = item.alertedLevel?.optionContract ?? store.equityOrIndexContract(forSymbol: symbol) else { return nil }
         return MarketBarSeriesKey(
             contract: contract,
             interval: .minute5,
@@ -851,18 +854,21 @@ public final class NotificationsViewModel {
             levelY: frame.y(forPrice: level),
             caption: localizer.slotted(
                 "notifications.sparkline",
-                ["sym": key.contract.symbol, "v": KeelFormat.decimal(level, decimals: 2)]
+                ["sym": engine.contractLabel(key.contract), "v": KeelFormat.decimal(level, decimals: 2)]
             )
         )
     }
 
-    /// The price an alert was set at: its first price with cents in the title.
+    /// The price the alert stood at when it sounded. An entry of an earlier version does not carry it: there the title has it, and the
+    /// alert itself only while it still says the same. The numbers about an option contract are none of the stock's prices.
     private func alertLevel(of item: NotificationItem) -> Double? {
-        if let rule = alertRule(of: item), let level = rule.chartLevelPrice { return level }
+        if let level = item.alertedLevel { return level.price }
         let sentence = item.title.components(separatedBy: " \u{00B7} ").first ?? item.title
-        return sentence.split(separator: " ")
+        guard sentence.firstMatch(of: /[0-9] [CP]\b/) == nil else { return nil }
+        let price = sentence.split(separator: " ")
             .first { $0.wholeMatch(of: /[0-9][0-9,]*\.[0-9]{2,4}/) != nil }
             .flatMap { Double($0.replacingOccurrences(of: ",", with: "")) }
+        return price ?? alertRule(of: item).flatMap { $0.summaryText == sentence ? $0.chartLevelPrice : nil }
     }
 
     /// The alert behind `alert-<id>-<yyyymmdd>`, when it still exists.
@@ -1124,6 +1130,7 @@ public final class NotificationsViewModel {
         let today = SessionSchedule.usEquities.tradeDate(at: store.clock.now)
         return shownRules.map { rule in
             let state = engine.alertStatus(states[rule.id] ?? "")
+            let isWithoutLine = states[rule.id] == AlertEvaluator.noLineStatus
             let symbol = rule.subject.underlyingSymbol
             let quote = symbol.flatMap { store.equityOrIndexContract(forSymbol: $0) }.flatMap(store.liveQuote)
             let offers = rule.sounds(on: today).isEmpty ? [] : rule.postFireActions(on: today)
@@ -1139,7 +1146,10 @@ public final class NotificationsViewModel {
                 switchTooltip: localizer.string(rule.isEnabled ? "notifications.alerts.pause.tip" : "notifications.alerts.resume.tip"),
                 afterSound: offers
                     .filter { $0 == .notAgainToday || ($0 == .moveLevel && rule.chartLevelPrice != nil) }
-                    .map { AlertRowButton(command: .afterSound($0), title: title(of: $0)) }
+                    .map { AlertRowButton(command: .afterSound($0), title: title(of: $0)) },
+                freeLine: isWithoutLine
+                    ? AlertRowButton(command: .freeLine, title: localizer.string("notifications.go.budget"))
+                    : nil
             )
         }
     }
@@ -1221,6 +1231,8 @@ public final class NotificationsViewModel {
             try? await store.deleteAlert(id: id)
         case .afterSound(let action):
             await perform(action, onAlert: id)
+        case .freeLine:
+            store.openSettings(pane: .dataBudget)
         }
     }
 

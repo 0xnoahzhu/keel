@@ -389,6 +389,242 @@ struct UsingAlertsTests {
             #expect(rule.isEnabled)
         }
     }
+
+    @Test("N75: a sentence with choices is written anew when its kind changes: nothing of the kind before stays under it")
+    func sentenceOfAnotherKind() async throws {
+        try await AppUser.opensKeel { user in
+            let model = try await user.opensAlertWindow()
+            for kind in [AlertKindId.reminderAtTime, .rsi, .macd, .reminderAtTime, .movingAverage, .risesAbove, .bollinger, .kdj] {
+                #expect(model.chooseKind(kind))
+                await user.settle()
+                let row = try #require(user.sight.views(of: AlertSentenceRowView.self).first as? AlertSentenceRowView)
+                let written = model.sentence.compactMap { part -> String? in
+                    switch part {
+                    case .text: return nil
+                    case .number(let token): return "number \(token.id.rawValue)"
+                    case .picker(let token): return "choice \(token.id.rawValue)"
+                    }
+                }
+                #expect(user.sight.views(of: AlertNumberTokenView.self).count + user.sight.views(of: KeelPullDownButton.self, in: row).count
+                    == written.count, "\(kind): \(written)")
+            }
+        }
+    }
+
+    @Test("N76: Esc closes the menu of the symbol and nothing else, the next Esc closes the window")
+    func escapeInTheMenuOfTheSymbol() async throws {
+        try await AppUser.opensKeel { user in
+            _ = try await user.opensAlertWindow()
+            try await user.click(.named("NVDA", in: AlertWindowBodyView.self))
+            #expect(await user.nowSees(.kind(KeelMenuView.self)))
+            await user.press(.escape)
+            #expect(await user.nowMisses(.kind(KeelMenuView.self)))
+            #expect(user.sees("New Alert"))
+            await user.press(.escape)
+            #expect(await user.nowMisses("New Alert"))
+        }
+    }
+
+    @Test("N76: Esc closes the menu of a notification and of an alert")
+    func escapeInMenusOfNotifications() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Notifications")
+            try await user.rightClick(.kind(NotificationRowView.self))
+            #expect(await user.nowSees(.kind(KeelMenuView.self)))
+            await user.press(.escape)
+            #expect(await user.nowMisses(.kind(KeelMenuView.self)))
+        }
+    }
+
+    @Test("N77: the first Tab of New Alert goes to the value, or to the first choice of a sentence without one")
+    func firstTab() async throws {
+        try await AppUser.opensKeel { user in
+            let model = try await user.opensAlertWindow()
+            await user.press(.tab)
+            await user.type("191.5")
+            #expect(await user.waits { model.sentenceText == "NVDA rises above 191.5" }, "\(model.sentenceText)")
+            await user.press(.escape)
+            #expect(await user.nowMisses("New Alert"))
+
+            let time = try await user.opensAlertWindow()
+            #expect(time.chooseKind(.reminderAtTime))
+            await user.settle()
+            await user.press(.tab)
+            let row = try #require(user.sight.views(of: AlertSentenceRowView.self).first)
+            #expect(user.window.firstResponder.flatMap { $0 as? NSView }?.isDescendant(of: row) == true, "\(String(describing: user.window.firstResponder))")
+        }
+    }
+
+    @Test("N78: a wrong value says why beside the field, and Add Alert is dimmed until it is right", arguments: ["0", "abc", "99999", ""])
+    func wrongValue(typed: String) async throws {
+        try await AppUser.opensKeel { user in
+            let model = try await user.opensAlertWindow()
+            #expect(model.chooseKind(.downMoreThanPct))
+            await user.settle()
+            try await user.click(.kind(NSTextField.self, in: AlertNumberTokenView.self))
+            await user.press("a", .command)
+            await user.press(.delete)
+            await user.type(typed)
+            let reason = try #require(model.invalidText)
+            #expect(await user.nowSees(.named(reason, in: AlertSentenceRowView.self)))
+            let button = try #require(user.sight.views(of: KeelButton.self).compactMap { $0 as? KeelButton }.first { $0.title == "Add Alert" })
+            #expect(!button.isEnabled)
+            #expect(button.customToolTip == reason)
+            #expect(user.sees(.named("Down More Than \u{2014}", in: AlertFormView.self)), "\(user.describesWindow("Down More"))")
+            let alerts = user.store.alertEngineState.rules.count
+            await user.press(.return)
+            await user.settle()
+            #expect(user.sees("New Alert"))
+            #expect(user.store.alertEngineState.rules.count == alerts)
+
+            await user.press("a", .command)
+            await user.type("4")
+            #expect(await user.waits { button.isEnabled })
+            #expect(!user.sees(.named(reason, in: AlertSentenceRowView.self)))
+            #expect(user.sees(.named("Down More Than 4%", in: AlertFormView.self)))
+        }
+    }
+
+    @Test("N81: the notification of an alert keeps the level at which it sounded, also when the alert has moved since")
+    func levelOfThatMoment() async throws {
+        try await AppUser.opensKeel { user in
+            let model = try await user.opensAlertWindow()
+            model.typeText("186", in: .value)
+            #expect(await model.save())
+            let id = try #require(user.store.alertEngineState.rules.last?.id)
+            await user.broker.setPriceOverride(186.4, for: try #require(user.store.equityOrIndexContract(forSymbol: "NVDA")))
+            await user.marketMovesOnce()
+            try await user.chooses("View", "Notifications")
+            try await user.click(.named("Alerts, ", in: NotificationCategoriesView.self))
+            try await user.click(.named("NVDA rises above 186.00", in: NotificationListView.self))
+            #expect(await user.nowSees("NVDA that day \u{00B7} alert at 186.00"))
+            try await user.store.moveAlertLevel(id: id, to: 195)
+            await user.settle()
+            #expect(user.sees("NVDA that day \u{00B7} alert at 186.00"))
+        }
+    }
+
+    @Test("N78: in the smallest window the reason of a wrong value is in view while it is typed")
+    func reasonInASmallWindow() async throws {
+        try await AppUser.opensKeel(width: 960, height: 600) { user in
+            let option = try #require(user.store.livePositions.first { $0.contract.kind == .option }).contract
+            user.store.openAlertWindow(.option(contractId: option.id))
+            #expect(await user.nowSees(.kind(AlertFormView.self)))
+            let model = try #require(user.controller.alertWindowSheetController.viewModel)
+            #expect(model.chooseKind(.optionPriceAbove))
+            await user.settle()
+            await user.press(.tab)
+            await user.type("0")
+            let reason = try #require(model.invalidText)
+            #expect(await user.nowSees(.named(reason, in: AlertSentenceRowView.self)))
+            let row = try #require(user.sight.views(of: AlertSentenceRowView.self).first)
+            #expect(row.visibleRect.contains(row.bounds), "\(row.visibleRect) of \(row.bounds)")
+        }
+    }
+
+    @Test("N79: the notification of an option's price draws the option and its price, not the stock at the option's price")
+    func chartOfAnOptionAlert() async throws {
+        try await AppUser.opensKeel { user in
+            let option = try #require(user.store.livePositions.first { $0.contract.kind == .option }).contract
+            let last = try #require(await user.waitsForPrice(of: option))
+            user.store.openAlertWindow(.option(contractId: option.id))
+            #expect(await user.nowSees(.kind(AlertFormView.self)))
+            let model = try #require(user.controller.alertWindowSheetController.viewModel)
+            #expect(model.chooseKind(.optionPriceAbove))
+            let level = (last * 1.2 * 20).rounded() / 20
+            model.typeText(KeelFormat.decimal(level, decimals: 2), in: .value)
+            #expect(await model.save())
+            await user.broker.setPriceOverride(last * 1.4, for: option)
+            await user.marketMovesOnce()
+            let item = try #require(user.store.alertEngineState.notifications.first { $0.alertedLevel?.optionContract != nil })
+            #expect(item.alertedLevel?.price == level)
+            try await user.chooses("View", "Notifications")
+            try await user.click(.named("Alerts, ", in: NotificationCategoriesView.self))
+            try await user.click(.kind(NotificationRowView.self, in: NotificationListView.self))
+            #expect(await user.nowSees(.named("\(option.displayLabel) that day \u{00B7} alert at \(KeelFormat.decimal(level, decimals: 2))")),
+                "\(user.describesWindow("that day"))")
+        }
+    }
+
+    @Test("N80: an index offers no condition on a bid, a volume or a halt")
+    func kindsOfAnIndex() async throws {
+        var settings = KeelSettings()
+        settings.alertConfiguration.allowIndexAlerts = true
+        try await AppUser.opensKeel(settings: settings) { user in
+            user.store.openAlertWindow(.symbol("SPX"))
+            #expect(await user.nowSees(.kind(AlertFormView.self)))
+            for name in ["Enters a Range", "MACD", "RSI", "At a Time"] {
+                #expect(await user.nowSees(.named(name, in: AlertFormView.self)), "\(name)")
+            }
+            for name in ["Bid Rises Above", "Ask Falls Below", "Volume Above", "Turnover Above", "Bid Size Above", "Halted or Resumed"] {
+                #expect(!user.sees(.named(name, in: AlertFormView.self)), "\(name)")
+            }
+        }
+    }
+
+    @Test("N82: a range typed the wrong way round is kept in its order")
+    func rangeInItsOrder() async throws {
+        try await AppUser.opensKeel { user in
+            let model = try await user.opensAlertWindow()
+            #expect(model.chooseKind(.entersRange))
+            model.typeText("190", in: .low)
+            model.typeText("186", in: .high)
+            await user.settle()
+            try await user.click(user.button("Add Alert"))
+            #expect(await user.nowMisses("New Alert"))
+            let rule = try #require(user.store.alertEngineState.rules.last)
+            #expect(rule.condition.parameters.number(for: .low) == 186)
+            #expect(rule.condition.parameters.number(for: .high) == 190)
+            #expect(rule.summaryText == "NVDA enters 186.00 to 190.00", "\(rule.summaryText)")
+        }
+    }
+
+    @Test("N83: choosing the symbol that is chosen already leaves the sentence as it is")
+    func sameSymbolAgain() async throws {
+        try await AppUser.opensKeel { user in
+            let model = try await user.opensAlertWindow()
+            model.typeText("191", in: .value)
+            await user.settle()
+            let field = try #require(user.sight.views(of: AlertNumberTokenView.self).first)
+            try await user.click(.named("NVDA", in: AlertWindowBodyView.self))
+            try await user.click(.row("NVDA", in: KeelMenuView.self))
+            #expect(await user.nowMisses(.kind(KeelMenuView.self)))
+            #expect(user.sight.views(of: AlertNumberTokenView.self).first === field)
+            #expect(model.sentenceText == "NVDA rises above 191")
+        }
+    }
+
+    @Test("N84: without a connection the preview speaks of its own bars and not of orders, and they come with the connection")
+    func previewWithoutConnection() async throws {
+        try await AppUser.opensKeel { user in
+            await user.broker.setConnectionUp(false)
+            #expect(await user.waits { !user.store.connectionState.isConnected })
+            user.store.openAlertWindow(.symbol("AMZN"))
+            #expect(await user.nowSees(.kind(AlertFormView.self)))
+            let model = try #require(user.controller.alertWindowSheetController.viewModel)
+            #expect(await user.nowSees("Not connected to IB Gateway. This comes when the connection is back."),
+                "\(user.describesWindow("onnect"))")
+            #expect(model.previewSeries == nil)
+            await user.broker.setConnectionUp(true)
+            #expect(await user.waits { model.previewSeries != nil })
+        }
+    }
+
+    @Test("A46: an alert on a position that is closed by now says so, and stays")
+    func alertOnAClosedPosition() async throws {
+        try await AppUser.opensKeel { user in
+            let gone = try Position(contract: .stock("GOOG"), quantity: 100, averagePrice: 170, marketPrice: 175)
+            try await user.store.addOrReplaceAlertRule(AlertRule(
+                id: "gone", subject: .stockPosition(gone), condition: AlertCondition(kind: .positionPnLAbove, parameters: [.value: .number(1_000)]),
+                repeatRule: .onceADay, createdAt: user.store.clock.now
+            ))
+            try await user.click("Notifications, 3 unread, needs attention")
+            #expect(await user.nowSees(.kind(BellPopoverBodyView.self)))
+            user.controller.alertsCoordinator.notifications.chooseTab(.alerts)
+            #expect(await user.nowSees(.named("Not watching: the GOOG position is closed", in: BellPopoverBodyView.self)), "\(user.describesWindow("GOOG"))")
+            #expect(user.store.alertEngineState.rules.first { $0.id == "gone" }?.isEnabled == true)
+        }
+    }
 }
 
 extension AppUser {
@@ -397,5 +633,9 @@ extension AppUser {
         try await chooses("Trade", "Add Alert…")
         #expect(await nowSees(.kind(AlertFormView.self)))
         return try #require(controller.alertWindowSheetController.viewModel)
+    }
+    fileprivate func waitsForPrice(of contract: Contract) async -> Double? {
+        _ = await waits { self.store.liveQuote(for: contract)?.last != nil }
+        return store.liveQuote(for: contract)?.last
     }
 }

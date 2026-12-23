@@ -3078,7 +3078,8 @@ public final class KeelStore {
             expiredContractLabelsById: onlyAccount ? [:] : expiredAlertContractLabels,
             closedPositionIds: onlyAccount ? [] : closedAlertPositionIds,
             // Until IB has sent it the account carries a zero.
-            isDayPnLKnown: alertWatch.hasLiveDayPnL || (liveAccount?.dayPnL ?? 0) != 0
+            isDayPnLKnown: alertWatch.hasLiveDayPnL || (liveAccount?.dayPnL ?? 0) != 0,
+            arePositionsKnown: !onlyAccount && alertWatch.hasLivePositions
         )
     }
 

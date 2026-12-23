@@ -254,7 +254,7 @@ extension KeelStore {
         switch series.status {
         case .ready: return nil
         case .waiting: return phraseBook.waitingHistory
-        case .refused(let error): return explained(error.description)
+        case .refused(let error): return refusalText(for: error)
         case .unavailable(let reason): return reason
         }
     }

@@ -507,7 +507,7 @@ struct AlertAndNotificationsViewModelTests {
             let snapshots = [
                 snapshot(of: store), snapshot(of: store, at: saturday), snapshot(of: store, at: evening),
                 snapshot(of: store, isConnected: false), snapshot(of: store, hasNews: false),
-                snapshot(of: store, unwatched: Set(rules.map(\.id))),
+                snapshot(of: store, unwatched: Set(rules.map(\.id))), snapshot(of: store, hasPositions: false),
                 snapshot(of: store) { Self.quote($0, feed: .delayed) },
                 snapshot(of: store) { Self.quote($0, times: 1.2) }, snapshot(of: store) { Self.quote($0, times: 0.8) }
             ]
@@ -1381,6 +1381,7 @@ struct AlertAndNotificationsViewModelTests {
         hasNews: Bool = true,
         headlines: [AlertHeadlineEvent] = [],
         unwatched: Set<String> = [],
+        hasPositions: Bool = true,
         _ change: (Quote) -> Quote = { $0 }
     ) -> AlertMarketSnapshot {
         var stocks: [String: Quote] = [:]
@@ -1394,14 +1395,15 @@ struct AlertAndNotificationsViewModelTests {
             isAppInForeground: isAppInForeground,
             quotesBySymbol: stocks,
             quotesByContractId: store.liveQuotesByContractId.mapValues(change),
-            positionsById: Dictionary(uniqueKeysWithValues: store.livePositions.map { ($0.id, $0) }),
+            positionsById: hasPositions ? Dictionary(uniqueKeysWithValues: store.livePositions.map { ($0.id, $0) }) : [:],
             workingOrders: store.liveOpenOrders,
             account: store.liveAccount,
             barsBySeries: store.liveBarsBySeries.merging(Self.fiveMinuteBars(at: store.clock.now)) { live, _ in live },
             usualSlotVolumeBySymbolAndMinute: ["NVDA": Dictionary(uniqueKeysWithValues: (0..<1_440).map { ($0, 1_000) })],
             headlines: headlines,
             unwatchedAlertIdsNoLine: unwatched,
-            hasNewsProviders: hasNews
+            hasNewsProviders: hasNews,
+            arePositionsKnown: true
         )
     }
 

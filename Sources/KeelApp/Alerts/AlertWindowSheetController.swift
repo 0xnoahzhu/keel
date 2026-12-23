@@ -164,6 +164,10 @@ public final class AlertWindowSheetController: NSViewController {
     private func connectBody() {
         bodyView.onOpenSubjectMenu = { [weak self] in self?.openSubjectMenu(under: $0) }
         bodyView.onCancel = { [weak self] in self?.cancel() }
+        bodyView.onTab = { [weak self] in
+            guard let form = self?.bodyView.form else { return false }
+            return form.sentence.focusFirst() || form.focusNote()
+        }
         bodyView.onSave = { [weak self] in
             Task { @MainActor in
                 await self?.save()
@@ -216,7 +220,6 @@ public final class AlertWindowSheetController: NSViewController {
 
     private func chooseSubject(_ request: AlertWindowRequest) {
         guard let viewModel else { return }
-        bodyView.forgetFields()
         historyTask = Task { await viewModel.chooseSubject(request) }
     }
 
@@ -303,6 +306,8 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
     var onOpenSubjectMenu: ((NSView) -> Void)?
     var onCancel: (() -> Void)?
     var onSave: (() -> Void)?
+    /// Tab while the window itself has the keyboard; `false` when nothing in it takes it.
+    var onTab: (() -> Bool)?
 
     let titleLabel: AlertsTextView
     let subjectButton: KeelPullDownButton
@@ -355,6 +360,13 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
     /// What no control used climbs to the window; `AlertWindowSheetController.handleKey` hears it there.
     override var acceptsFirstResponder: Bool { true }
 
+    /// The window has the keyboard when it opens, and says "Tab to edit": the first Tab goes to the value, not to the first control.
+    override func keyDown(with event: NSEvent) {
+        let isTab = event.keyCode == 48 && event.modifierFlags.isDisjoint(with: [.shift, .command, .control, .option])
+        if isTab, !isRefusal, window?.firstResponder === self, onTab?() == true { return }
+        super.keyDown(with: event)
+    }
+
     /// A click beside the controls takes the keyboard out of a field.
     override func mouseDown(with event: NSEvent) { reclaimKeys() }
 
@@ -379,6 +391,7 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         cancelButton.customToolTip = model.cancelTooltip
         saveButton.title = model.saveTitle
         saveButton.customToolTip = model.saveTooltip
+        saveButton.isEnabled = model.canSave
         setAccessibilityLabel(model.title)
         let hasNewPreview = previewColumn.show(model)
         let hasNewForm = form.show(model)
@@ -640,11 +653,14 @@ final class AlertFormView: AlertsSurfaceView {
     func show(_ model: AlertWindowViewModel) -> Bool {
         // An indicator is computed from its bars for these words: once is enough.
         let nowText = model.nowText
+        let invalidText = model.invalidText
         questionLabel.text = model.questionTitle
         keyHintLabel.text = model.keyHint
         grid.setAccessibilityLabel(model.questionTitle)
         grid.show(model.kindRows)
-        sentence.show(model.sentence, nowText: nowText, spokenText: model.sentenceText)
+        sentence.show(
+            model.sentence, id: model.sentenceId, nowText: nowText, invalidText: invalidText, spokenText: model.sentenceText
+        )
         repeatCaption.text = model.repeatCaption
         repeatRules.show(model.repeatButtons, caption: model.repeatCaption)
         repeatHintLabel.text = model.repeatHint
@@ -660,7 +676,7 @@ final class AlertFormView: AlertsSurfaceView {
         noteField.setAccessibilityLabel(model.noteCaption)
         noteField.text = model.note
         return layoutIfChanged([
-            model.kindRows, model.sentence, nowText, model.questionTitle, model.keyHint, model.repeatHint,
+            model.kindRows, model.sentence, nowText, invalidText, model.questionTitle, model.keyHint, model.repeatHint,
             model.hoursTitle, model.hoursDetail, model.canChooseHours
         ])
     }

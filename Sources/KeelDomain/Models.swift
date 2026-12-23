@@ -237,8 +237,22 @@ public struct NotificationFact: Sendable, Hashable, Codable {
     }
 }
 
+/// The price at which an alert sounded, and the chart it belongs to.
+public struct AlertedLevel: Sendable, Hashable, Codable {
+    public let price: Double
+    /// The option whose own price the alert watched; `nil` for a price of the stock.
+    public let optionContract: Contract?
+
+    public init(price: Double, optionContract: Contract? = nil) {
+        self.price = price
+        self.optionContract = optionContract
+    }
+}
+
 /// A persisted notification entry retained for up to 90 days.
 public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
+    /// Where an alert stood when it sounded. What becomes of the alert later does not change it.
+    public let alertedLevel: AlertedLevel?
     public let id: String
     public let timestamp: Date
     public let kind: NotificationKind
@@ -266,8 +280,10 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
         actionLabel: String = "",
         facts: [NotificationFact] = [],
         needsAction: Bool = false,
-        isUnread: Bool = true
+        isUnread: Bool = true,
+        alertedLevel: AlertedLevel? = nil
     ) {
+        self.alertedLevel = alertedLevel
         self.id = id
         self.timestamp = timestamp
         self.kind = kind
@@ -302,7 +318,8 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
             actionLabel: try container.decodeIfPresent(String.self, forKey: .actionLabel) ?? "",
             facts: try container.decodeIfPresent([NotificationFact].self, forKey: .facts) ?? [],
             needsAction: try container.decodeIfPresent(Bool.self, forKey: .needsAction) ?? false,
-            isUnread: try container.decodeIfPresent(Bool.self, forKey: .isUnread) ?? true
+            isUnread: try container.decodeIfPresent(Bool.self, forKey: .isUnread) ?? true,
+            alertedLevel: try container.decodeIfPresent(AlertedLevel.self, forKey: .alertedLevel)
         )
     }
 

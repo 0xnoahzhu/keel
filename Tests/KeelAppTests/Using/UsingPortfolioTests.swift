@@ -348,7 +348,7 @@ struct UsingPortfolioTests {
             try await user.click("Show as a gallery of tiles")
             try await user.rightClick(tile)
             try await user.click(.row("Add Alert…"))
-            #expect(await user.waits { user.alertWindow == .position(id: "NVDA") })
+            #expect(await user.waits { user.alertWindow == .symbol("NVDA") }, "A46: the order is about the stock")
             await user.press(.escape)
             #expect(await user.waits { user.store.overlays.sheet == nil })
 
@@ -416,7 +416,7 @@ struct UsingPortfolioTests {
             try await user.click("Orders 4")
             try await user.rightClick(.row("AMD", in: PortfolioTableView.self))
             try await user.click(.row("Add Alert…", in: KeelMenuView.self))
-            #expect(await user.waits { user.alertWindow == .position(id: "AMD") })
+            #expect(await user.waits { user.alertWindow == .symbol("AMD") }, "A46: the order is about the stock, not about the position")
             #expect(await user.nowSees(.kind(AlertWindowBodyView.self)))
         }
     }

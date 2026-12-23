@@ -370,6 +370,8 @@ public final class AlertWindowViewModel {
     private var openingContext: AlertSubjectContext
     private var history = AlertHistory()
     private var historyRefusal: BrokerError?
+    /// The connection was down when the bars were asked for: they come once it is back.
+    private var isHistoryOffline = false
     private var historyWaiters: [CheckedContinuation<Void, Never>] = []
     private var observerId: UUID?
     private var isClosed = false
@@ -499,6 +501,7 @@ public final class AlertWindowViewModel {
         store.market.setNeeds(keys.needs, for: .alertWindow)
         if history.symbol != subject.underlyingSymbol {
             isLoadingHistory = true
+            isHistoryOffline = false
             historyRefusal = nil
             onChange?()
             adoptHistory()
@@ -532,13 +535,21 @@ public final class AlertWindowViewModel {
             newsProviderNames = names
             if !isLoadingHistory { resetOpeningPrices() }
         }
-        guard isLoadingHistory, let keys = historyKeys, let symbol = subject.underlyingSymbol else { return }
+        guard isLoadingHistory || isHistoryOffline, let keys = historyKeys, let symbol = subject.underlyingSymbol else { return }
         let answers = keys.all.map { store.market.bars($0) }
+        let isOffline = answers.contains { $0.error == .notConnected }
+        if isHistoryOffline {
+            guard !isOffline else { return }
+            isHistoryOffline = false
+            isLoadingHistory = true
+            onChange?()
+        }
         // A chart may have left a few bars of the same series: they do not count as the answer.
         guard answers.allSatisfy({ $0.value != nil || $0.error != nil }), !keys.all.contains(where: store.market.isFetchingBars) else {
             return
         }
         historyRefusal = answers[1].error
+        isHistoryOffline = isOffline
         let schedule = SessionSchedule.usEquities
         let fiveMinute = answers[1].value ?? []
         var dates: [TradeDate] = []
@@ -618,7 +629,8 @@ public final class AlertWindowViewModel {
 
     public var title: String { localizer.string(editedRuleId == nil ? "alertwin.title.new" : "alertwin.title.edit") }
     public var saveTitle: String { localizer.string(editedRuleId == nil ? "alertwin.add" : "alertwin.save") }
-    public var saveTooltip: String { localizer.slotted("alertwin.add.tip", ["alert": sentenceText]) }
+    /// What Return does, or why the button is dimmed.
+    public var saveTooltip: String { invalidText ?? localizer.slotted("alertwin.add.tip", ["alert": sentenceText]) }
     public var cancelTitle: String { localizer.string("alertwin.cancel") }
     public var cancelTooltip: String { localizer.string("alertwin.cancel.tip") }
     public var questionTitle: String { localizer.string("alertwin.question") }
@@ -736,7 +748,7 @@ public final class AlertWindowViewModel {
         let reason = texts.offReason(id, context: live, catalog: catalog)
         return AlertKindButton(
             id: id,
-            title: texts.kindTitle(id, parameters: parameters(for: id), context: openingContext, catalog: catalog),
+            title: texts.kindTitle(id, parameters: readableParameters(for: id), context: openingContext, catalog: catalog),
             isSelected: id == kind,
             offReason: reason,
             tooltip: reason ?? texts.kindTooltip(id)
@@ -798,6 +810,17 @@ public final class AlertWindowViewModel {
             suggestions[id] = suggested
         }
         return suggested.merging(values[id] ?? [:])
+    }
+
+    /// Without the numbers whose fields hold something else by now: a button does not go on saying the last good one.
+    private func readableParameters(for id: AlertKindId) -> AlertParameterValues {
+        var readable = parameters(for: id)
+        guard id == kind else { return readable }
+        let fields = catalog.spec(for: id).fields
+        for (key, text) in typedText where fields[key]?.parseNumber(text) == nil {
+            readable[key] = nil
+        }
+        return readable
     }
 
     private var tokens: [AlertSentenceToken] {
@@ -872,6 +895,19 @@ public final class AlertWindowViewModel {
             case .picker(let field): return field.selectedTitle
             }
         }.joined()
+    }
+
+    /// Why the alert cannot be added: what the first field that cannot be read takes. `nil` while every field is good.
+    public var invalidText: String? {
+        sentence.lazy.compactMap { part in
+            if case .number(let field) = part, !field.isValid { return field.tooltip }
+            return nil
+        }.first
+    }
+
+    /// Names the sentence: another kind or another subject has other fields, also where they are called the same.
+    public var sentenceId: [String] {
+        [kind.rawValue, subject.category.rawValue, subject.contract?.id ?? ""]
     }
 
     /// The muted line under the sentence: where the market stands now.
@@ -1020,12 +1056,7 @@ public final class AlertWindowViewModel {
     // MARK: Saving
 
     /// False while a field holds something that is not a number within its limits.
-    public var canSave: Bool {
-        sentence.allSatisfy { part in
-            if case .number(let field) = part { return field.isValid }
-            return true
-        }
-    }
+    public var canSave: Bool { invalidText == nil }
 
     /// Adds or saves the alert and closes the window. Returns `false` and leaves the window open when a field cannot be read.
     public func save() async -> Bool {
@@ -1127,7 +1158,7 @@ public final class AlertWindowViewModel {
         } else if data == nil {
             placeholder = isLoadingHistory
                 ? localizer.string("phrase.waitingHistory")
-                : historyRefusal.map { store.explained($0.description) } ?? localizer.string("alertwin.nocount.noBars")
+                : historyRefusal.map { store.refusalText(for: $0) } ?? localizer.string("alertwin.nocount.noBars")
         } else {
             placeholder = nil
         }

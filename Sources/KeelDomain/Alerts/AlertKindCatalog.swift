@@ -109,6 +109,30 @@ public enum AlertKindId: String, Sendable, Hashable, Codable, CaseIterable {
     }
 }
 
+extension AlertKindId {
+    /// Conditions on what only a stock or an ETF has: a bid and an ask, shares that change hands, and halts. An index is a number that
+    /// IB calculates, and none of them can ever come true on it.
+    var needsTrading: Bool {
+        switch self {
+        case .bidRisesAbove, .askFallsBelow, .volumeAbove, .usualFiveMinVolume, .turnoverAbove, .bidSizeAbove, .askSizeAbove,
+             .haltedOrResumed:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Conditions on the numbers of a position: without the position there is nothing to measure.
+    var needsPosition: Bool {
+        switch self {
+        case .backToMyCost, .positionPnLAbove, .positionPnLBelow, .nearMyStop, .losesMoreThanToday:
+            return true
+        default:
+            return false
+        }
+    }
+}
+
 /// Evaluation family governing re-arm bands, quiet windows, and repeat restrictions (`ALERTS.md` §3.3, `ALERT-CONDITIONS.md`).
 public enum AlertConditionFamily: String, Sendable, Hashable, Codable, CaseIterable {
     case priceLevel
@@ -456,13 +480,14 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
     /// Visible `AlertKindSpec`s in display order for `subject` (`alertwin.js` `kindsFor`).
     public func specs(for subject: AlertSubject) -> [AlertKindSpec] {
         let allowedGroups = groups(for: subject)
+        let isIndex = subject.contract?.kind == .index
         return allowedGroups.flatMap { grp in
             specs.filter { spec in
                 guard spec.group == grp else { return false }
                 if subject.category == .account && grp == .events {
                     return spec.allowedOnAccountSubject
                 }
-                return true
+                return !isIndex || !spec.id.needsTrading
             }
         }
     }
@@ -739,13 +764,19 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
         defaultParameters(for: kind, context: context).merging(overrides)
     }
 
+    /// The two ends of a range, the lower one first, also when they were typed the other way round.
+    private static func inOrder(_ parameters: AlertParameterValues) -> AlertParameterValues {
+        guard let low = parameters.number(for: .low), let high = parameters.number(for: .high), low > high else { return parameters }
+        return parameters.merging([.low: .number(high), .high: .number(low)])
+    }
+
     /// Builds a complete default `AlertCondition` for `kind` in `context`, capturing relevant reference levels.
     public func makeDefaultCondition(
         for kind: AlertKindId,
         overrides: AlertParameterValues = [:],
         context: AlertSubjectContext
     ) -> AlertCondition {
-        let params = resolvedParameters(for: kind, overrides: overrides, context: context)
+        let params = Self.inOrder(resolvedParameters(for: kind, overrides: overrides, context: context))
         let basis: AlertPriceBasis?
         switch kind {
         case .risesAbove, .fallsBelow:
@@ -980,7 +1011,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
         parameters: AlertParameterValues,
         context: AlertSubjectContext
     ) -> String {
-        let v = resolvedParameters(for: kind, overrides: parameters, context: context)
+        let v = Self.inOrder(resolvedParameters(for: kind, overrides: parameters, context: context))
         let sym = context.subject.underlyingSymbol ?? ""
         let dp = context.subject.priceDecimals
         let optLabel = context.subject.contract?.displayLabel ?? sym
