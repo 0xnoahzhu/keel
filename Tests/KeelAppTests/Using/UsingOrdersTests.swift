@@ -606,6 +606,212 @@ struct UsingOrdersTests {
             try await user.ticksAllWarnings()
         }
     }
+
+    // MARK: - A44: the lists of Portfolio say everything they know
+
+    @Test("N41, N42: an order that IBKR rejects stands under Orders with its reason, and its notification names it and leads to it", arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    func rejectedOrderIsListed(language: AppLanguageChoice) async throws {
+        try await AppUser.opensKeel(settings: KeelSettings(language: language)) { user in
+            let isEnglish = language == .english, words = user.store.localizer
+            try await user.sends("buy 1000000 aapl @ 221")
+            #expect(await user.waits { user.store.liveCompletedOrders.contains { $0.outcome == .rejected } })
+            try await user.clicksTab("orders")
+            let row = Spot.row("1,000,000", in: PortfolioTableView.self)
+            let text = try await user.text(of: row)
+            for part in [isEnglish ? "Buy limit 221.00" : "\u{4E70}\u{5165} \u{9650}\u{4EF7} 221.00", "AAPL", "IBKR", "55,403,278.00"] {
+                #expect(text.contains(part), "\(part) in \(text)")
+            }
+
+            // The notification names the order, and its button leads to the row.
+            let item = try #require(user.store.notificationEntries.map(\.item).first { $0.kind == .reject && $0.title.contains("1,000,000") })
+            #expect(item.title == "Order rejected \u{00B7} Buy 1,000,000 AAPL limit 221.00")
+            let title = user.store.engineText.title(of: item)
+            #expect(isEnglish ? title == item.title : foreignWords(in: title).isEmpty, "\(title)")
+            await user.press("n", [.command, .shift])
+            #expect(await user.waits { user.seesText(title) })
+            try await user.click(user.button(words.string("notifications.go.orders")))
+            #expect(await user.waits { user.store.navigation.page == .portfolio })
+            #expect(await user.nowSees(row))
+            let order = try #require(user.store.liveCompletedOrders.first { $0.outcome == .rejected }?.order)
+            #expect(await user.waits { user.store.selection == .cancelledOrder(id: order.id) }, "the row of the order is not selected")
+
+            // The menu of the row takes it off the list.
+            try await user.rightClick(row)
+            try await user.click(.row(words.string("portfolio.menu.clearRejectedOrder"), in: KeelMenuView.self))
+            #expect(await user.nowMisses(row))
+        }
+    }
+
+    @Test("N42: Show in Orders in the preview of a rejection leads to the rejected order, also when it was a stop", arguments: [
+        "buy 1000000 aapl @ 221", "buy 1000000 aapl stp 230"
+    ])
+    func previewLeadsToRejectedOrder(line: String) async throws {
+        try await AppUser.opensKeel { user in
+            try await user.sends(line)
+            #expect(await user.waits { user.store.liveCompletedOrders.contains { $0.outcome == .rejected } })
+            let order = try #require(user.store.liveCompletedOrders.first { $0.outcome == .rejected }?.order)
+            let item = try #require(user.store.notificationEntries.map(\.item).first { $0.kind == .reject && $0.title.contains("1,000,000") })
+            await user.press("n", [.command, .shift])
+            #expect(await user.waits { user.seesText(item.title) })
+            try await user.click(.named(item.title, in: NotificationListView.self))
+            await user.press(.space)
+            try await user.click(.named(user.store.localizer.string("notifications.go.orders"), in: PeekCommandBarView.self))
+            #expect(await user.waits { user.store.selection == .cancelledOrder(id: order.id) })
+            #expect(user.store.navigation.page == .portfolio && user.draft == nil)
+            #expect(await user.nowSees(.row("1,000,000", in: PortfolioTableView.self)))
+        }
+    }
+
+    @Test("N43: the x of a parked change drops it, and its words open the review", arguments: [1440.0, 960])
+    func parkedChangeCanBeDropped(width: Double) async throws {
+        try await AppUser.opensKeel(width: width) { user in
+            try await user.clicksTab("orders")
+            let row = Spot.row("NVDA", in: PortfolioTableView.self)
+            try await user.click(row)
+            try await user.click(row.part(width > 1_000 ? 0.886 : 0.81, 0.5))
+            #expect(await user.nowSees(.kind(ModifyOrderPopover.self)))
+            await user.press(.tab)
+            await user.press("a", .command)
+            await user.type("700")
+            await user.press(.return)
+            #expect(await user.nowSees(.kind(OrderReviewView.self)))
+            await user.press(.escape)
+            #expect(await user.nowMisses(.kind(OrderReviewView.self)))
+
+            let table = user.controller.portfolioPageViewController.tableView.ordersTableView
+            @MainActor func parked() -> String? {
+                user.controller.portfolioPageViewController.viewModel.ordersTab.workingRows
+                    .first { $0.underlyingSymbol == "NVDA" }?.pendingModification?.summaryChipText
+            }
+            let words = try #require(parked())
+            #expect(user.drawnTexts().contains { $0.text == words && !$0.isCutOff }, "\(words)")
+            let column = try #require(table.tableColumns.firstIndex { $0.title == "State" })
+            let start = table.rect(ofColumn: column).minX + 5
+            let end = start + KeelTypography.measureSingleLine(words, font: KeelTypography.systemFont(ofSize: 13, weight: .semibold)).width
+            let middle = table.rect(ofRow: 0).midY
+            @MainActor func place(_ x: CGFloat) -> Spot {
+                let point = table.convert(CGPoint(x: x, y: middle), to: user.window.contentView)
+                return .at(point.x, point.y)
+            }
+            try await user.click(place((start + end) / 2))
+            #expect(await user.nowSees(.kind(OrderReviewView.self)))
+            await user.press(.escape)
+            #expect(await user.nowMisses(.kind(OrderReviewView.self)))
+            #expect(parked() == words)
+            // The x stands right behind the words.
+            try await user.click(place(end + 11))
+            #expect(await user.waits { parked() == nil })
+            #expect(!user.sees(.kind(OrderReviewView.self)))
+        }
+    }
+
+    @Test("N46, N47, N52: contract, type, prices and state of every order can be read in full", arguments: [AppLanguageChoice.english, .simplifiedChinese], [1440.0, 960])
+    func ordersCanBeRead(language: AppLanguageChoice, width: Double) async throws {
+        try await AppUser.opensKeel(width: width, height: 900, settings: KeelSettings(language: language)) { user in
+            let store = user.store
+            let put = try #require(store.effectivePositions.first { $0.contract.symbol == "TSLA" }?.contract)
+            func places(_ request: BrokerOrderRequest) async throws { _ = try await store.placeOrder(request) }
+            try await places(BrokerOrderRequest(contract: put, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 5))
+            for line in ["buy 2 amzn midprice 210", "sell 50 aapl trail 2%", "sell 100 nvda stp 170 @ 168.50", "buy 10 msft mit 440"] {
+                try await user.sends(line)
+            }
+            #expect(await user.waits { store.liveOpenOrders.filter(\.status.isWorking).count >= 8 })
+            try await user.clicksTab("orders")
+            let table = user.controller.portfolioPageViewController.tableView.ordersTableView
+            #expect(await user.waits { table.numberOfRows > 8 })
+            // The row that says the most, with its buttons beside it.
+            for symbol in ["NVDA", "AAPL"] {
+                try await user.hover(over: .row(symbol, in: PortfolioTableView.self))
+                let drawn = user.drawnTexts(in: table)
+                #expect(drawn.contains { $0.text.contains("TSLA") && $0.text.contains("340") })
+                #expect(drawn.contains { $0.text.contains("210.00") })
+                #expect(drawn.contains { $0.text.contains("168.50") }, "\(drawn.map(\.text))")
+                #expect(drawn.filter(\.isCutOff).map(\.text).isEmpty)
+            }
+        }
+    }
+
+    @Test("N49, N50: notifications of orders are written in one language", arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    func orderNotificationsHaveOneLanguage(language: AppLanguageChoice) async throws {
+        try await AppUser.opensKeel(settings: KeelSettings(language: language)) { user in
+            for line in ["sell 50 aapl trail 2%", "buy 10 msft mit 440", "buy 100 nvda stp 188 @ 188.50", "buy 2 amzn midprice 210"] { try await user.sends(line) }
+            // One of them is changed too.
+            try await user.clicksTab("orders")
+            let row = Spot.row("AMD", in: PortfolioTableView.self)
+            try await user.rightClick(row)
+            try await user.click(.row(user.store.localizer.string("portfolio.action.modify"), in: KeelMenuView.self))
+            await user.press("a", .command)
+            await user.type("135")
+            await user.press(.return)
+            try await user.confirmsReview()
+
+            await user.press("n", [.command, .shift])
+            let engine = user.store.engineText
+            let items = user.store.notificationEntries.map(\.item).filter { $0.kind == .order }
+            // Four were placed and one was changed; one was there before.
+            #expect(items.count >= 6, "\(items.map(\.title))")
+            for item in items {
+                let title = engine.title(of: item), body = engine.body(of: item)
+                if language == .english {
+                    #expect(title == item.title && body == item.body)
+                } else {
+                    #expect(foreignWords(in: title + " " + body).isEmpty, "\(title) | \(body)")
+                }
+            }
+            try await user.click(.named(user.store.localizer.string("notifications.category.order"), in: NotificationCategoriesView.self))
+            let titles = Set(items.map(engine.title(of:)))
+            #expect(await user.waits { titles.allSatisfy { user.seesText($0) } })
+        }
+    }
+
+    @Test("N51: Esc takes back the question of Cancel All, and nothing else")
+    func escapeKeepsOrders() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.clicksTab("orders")
+            try await user.click(.row("AMD", in: PortfolioTableView.self))
+            try await user.click("Cancel All…")
+            #expect(await user.waits { user.button("Cancel 4 Orders?").window != nil })
+            await user.press(.escape)
+            #expect(await user.waits { user.button("Cancel 4 Orders?").window == nil && user.button("Cancel All…").window != nil })
+            #expect(user.store.selection != nil)
+            #expect(user.store.liveOpenOrders.filter(\.status.isWorking).count == 4)
+        }
+    }
+}
+
+/// The English words in a text that should be Chinese: neither symbols and names nor what every language writes so.
+private func foreignWords(in text: String) -> [String] {
+    let known: Set<String> = ["AAPL", "NVDA", "MSFT", "AMZN", "TSLA", "META", "AMD", "SPY", "IBKR", "IB", "ET", "AM", "PM", "GTC", "Keel", "USD"]
+    return text.split { !($0.isASCII && $0.isLetter) }.map(String.init).filter { !known.contains($0) }
+}
+
+extension AppUser {
+    /// Types an order in the palette, reviews it and confirms.
+    fileprivate func sends(_ line: String) async throws {
+        try await typesOrder(line)
+        #expect(await waits { self.draft != nil }, "\(line)")
+        try await click(button(store.localizer.string("ticket.action.review")))
+        try await confirmsReview()
+    }
+
+    fileprivate func confirmsReview() async throws {
+        #expect(await nowSees(.kind(OrderReviewView.self)))
+        await waits(.seconds(2))
+        for box in sight.things().filter({ $0.role == "CheckBox" }) { try await click(.named(box.name, in: OrderReviewView.self)) }
+        let confirm = store.localizer.string("review.action.confirm")
+        #expect(await waits { self.button(confirm).isEnabled })
+        try await click(button(confirm))
+        #expect(await nowMisses(.kind(OrderReviewView.self)))
+        await waits(.seconds(1))
+    }
+
+    /// The tab of Portfolio, whatever number it has.
+    fileprivate func clicksTab(_ name: String) async throws {
+        await press("1", .command)
+        let title = store.localizer.string("portfolio.tab.\(name)") + " "
+        let tab = try #require(sight.things().first { $0.name.hasPrefix(title) && $0.role == "RadioButton" }, "no tab \(name)")
+        try await click(.named(tab.name))
+    }
 }
 
 extension AppUser {

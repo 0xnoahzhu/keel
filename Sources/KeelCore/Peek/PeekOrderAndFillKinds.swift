@@ -961,6 +961,8 @@ public enum PeekOrderAndFillKinds: Sendable {
         let endWall = EasternWallTime(date: endTimestamp)
         let cancelMinute = endWall.minuteOfDay
         let cancelMoment = PeekStageMoment(timestamp: endTimestamp)
+        // A rejected order never worked: it has a moment and no time before or after it.
+        let isRejected = completed.outcome == .rejected
         let isCancelToday = endWall.calendarDate == context.clock.calendarDate
         let cancelTD = context.clock.schedule.tradeDate(at: endTimestamp)
         let isPast = (cancelTD != context.clock.tradeDate)
@@ -1041,10 +1043,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                     tone: isSell ? .down : .up,
                     label: "\(sideWord) \(typeWord) \u{00D7} \(KeelFormat.integer(ord.totalQuantity))",
                     line2: "\(PeekStageBuilder.awayText(price: px, from: lastPx)) \u{00B7} \(completed.outcome.label.lowercased())",
-                    span: PeekLevelTimeSpan(
-                        from: spanFrom,
-                        to: cancelMoment
-                    )
+                    span: isRejected ? nil : PeekLevelTimeSpan(from: spanFrom, to: cancelMoment)
                 )
             )
         }
@@ -1072,7 +1071,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             levels: levels,
             markers: markers,
             isPastTradeDate: (range == .oneDay && isPast),
-            cancelledStartNoteTime: orderPx != nil ? tdStartTimeText : nil,
+            cancelledStartNoteTime: orderPx != nil && !isRejected ? tdStartTimeText : nil,
             statusText: rawSeries.statusText,
             currentTradeDate: context.clock.tradeDate,
             decimals: dp
@@ -1090,7 +1089,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                 id: "f-after",
                 label: "\(extremeWord) since \(whenText)",
                 value: KeelFormat.decimal(afterVal, decimals: dp),
-                tooltip: "\(extremeSuperlative) after the cancel, at \(KeelFormat.timeOfDay(minute: afterMin))"
+                tooltip: isRejected ? "" : "\(extremeSuperlative) after the cancel, at \(KeelFormat.timeOfDay(minute: afterMin))"
             )
             afterDetailFact = PeekStageBuilder.textFact(
                 id: "dh-after",
@@ -1119,7 +1118,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         let overviewFacts = PeekStageBuilder.placeFactTooltips([
             PeekStageBuilder.textFact(
                 id: "f-pxcancel",
-                label: "Price at the cancel",
+                label: isRejected ? "Price when rejected" : "Price at the cancel",
                 value: KeelFormat.decimal(pxAtCancel, decimals: dp),
                 tooltip: "At \(whenText): \(gapPhrase(pxAtCancel))"
             ),
@@ -1128,7 +1127,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                 id: "f-before",
                 label: "\(extremeWord) to \(whenText)",
                 value: KeelFormat.decimal(beforeVal, decimals: dp),
-                tooltip: "\(extremeSuperlative) price on this trade date, from \(tdStartTimeText) the evening before to the cancel, at \(KeelFormat.timeOfDay(minute: beforeMin)): \(gapPhrase(beforeVal))"
+                tooltip: isRejected ? "" : "\(extremeSuperlative) price on this trade date, from \(tdStartTimeText) the evening before to the cancel, at \(KeelFormat.timeOfDay(minute: beforeMin)): \(gapPhrase(beforeVal))"
             ),
             afterFact,
             PeekStageBuilder.textFact(
@@ -1175,9 +1174,10 @@ public enum PeekOrderAndFillKinds: Sendable {
                 title: "How it ended",
                 trailingNote: "at \(context.clock.formattedTime)",
                 rows: [
-                    PeekStageBuilder.textFact(id: "dh-when", label: "Cancelled", value: "\(endWall.calendarDate.label), \(whenText) ET", isWide: true),
+                    PeekStageBuilder.textFact(id: "dh-when", label: isRejected ? "Rejected" : "Cancelled", value: "\(endWall.calendarDate.label), \(whenText) ET", isWide: true),
                     PeekStageBuilder.textFact(id: "dh-reason", label: "Reason", value: reasonWords, isWide: true),
-                    PeekStageBuilder.textFact(id: "dh-px", label: "Price at the cancel", value: KeelFormat.decimal(pxAtCancel, decimals: dp), note: gapPhrase(pxAtCancel), isWide: true),
+                    PeekStageBuilder.textFact(id: "dh-px", label: isRejected ? "Price when rejected" : "Price at the cancel", value: KeelFormat.decimal(pxAtCancel, decimals: dp), note: gapPhrase(pxAtCancel), isWide: true)
+                ] + (isRejected ? [] : [
                     PeekStageBuilder.textFact(
                         id: "dh-before",
                         label: "\(extremeWord) this trade date to \(whenText)",
@@ -1187,7 +1187,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                         isWide: true
                     ),
                     afterDetailFact
-                ]
+                ])
             ),
             PeekDetailGroupViewModel(
                 id: "g-record",
@@ -1247,14 +1247,14 @@ public enum PeekOrderAndFillKinds: Sendable {
 
         return PeekKindPayload(
             kind: .cancelledOrder,
-            accessibilityLabel: "Preview: \(sym), cancelled order",
+            accessibilityLabel: "Preview: \(sym), \(isRejected ? "rejected" : "cancelled") order",
             bodyHeight: PeekPanelMetrics.bodyHeight,
             usesScrollShadowOnActiveTab: tabRow.activeTab == .details,
             titleBar: context.makeTitleBar(
                 glyphName: "xmark",
                 title: sym,
-                kindLabel: "Cancelled order",
-                openTooltip: "Show this order on Cancelled"
+                kindLabel: isRejected ? "Rejected order" : "Cancelled order",
+                openTooltip: isRejected ? "Show this order on Orders" : "Show this order on Cancelled"
             ),
             head: head,
             tabRow: tabRow,

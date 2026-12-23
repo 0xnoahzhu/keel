@@ -252,7 +252,7 @@ struct IBOrderRegistry {
         entry.isKnownToIB = true
         if let reason = event.orderState.rejectReason, !reason.isEmpty { entry.rejectReason = reason }
         guard let order = try? mapped(entry, book: book) else { return .none }
-        let words = IBContractMapper.text(event.orderState.completedStatus)
+        let words = IBContractMapper.text(event.orderState.completedStatus).map { Self.plainWords($0, of: order) }
         let ended = event.orderState.completedTime.flatMap(IBTimeText.moment) ?? entry.finished?.completedAt
         entry.order = order
         if let old = entry.finished, old.order == order, old.completedAt == ended, entry.brokerWords == words {
@@ -264,6 +264,16 @@ struct IBOrderRegistry {
         entry.finished = finished
         keep(entry)
         return .finished(finished)
+    }
+
+    /// IB ends an order whose time is over with the words "Expired (5)" (`GATEWAY-FACTS.md`): Keel says which time that was.
+    private static func plainWords(_ words: String, of order: Order) -> String {
+        guard CompletedOrderOutcome.infer(status: .cancelled, statusText: words) == .expired else { return words }
+        switch order.tif {
+        case .day: return CompletedOrder.expiredWithItsDay
+        case .gtd: return CompletedOrder.expiredOnItsDate
+        default: return "Expired"
+        }
     }
 
     /// Puts words to the orders IB cancelled because the other side of their bracket was filled: IB calls that "Cancelled by Trader"

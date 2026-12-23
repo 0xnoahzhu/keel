@@ -3885,3 +3885,23 @@
 "history.problem.unknownTable" = "Keel 不认识这份报表里的用词。请把报表语言设为英语，重新下载 CSV，见第 3 步。";
 "history.problem.currency" = "这份报表的基础货币是 %@。Keel 只支持美元账户。";
 "history.problem.severalAccounts" = "这份报表包含多个账户。请在客户端里选择一个账户，重新运行活动报表，见第 2 步。";
+
+/* How an order ended, in the words of the broker. */
+"orders.fact.ended.expired" = "已到期失效";
+"orders.fact.ended.day" = "当日结束，订单已失效（当日有效）";
+"orders.fact.ended.date" = "已到设定的日期，订单已失效";
+"orders.fact.ended.sibling" = "IBKR 已撤单：止损与止盈中的另一个已成交";
+"orders.fact.ended.condition" = "IBKR 已撤单：已满足撤单条件";
+"orders.fact.ended.early" = "IBKR 已撤单：早夜盘已于美东 9:00 PM 结束";
+"orders.fact.ended.fok" = "IBKR 已撤单：无法立即全部成交（FOK）";
+"orders.fact.ended.ioc" = "IBKR 已撤单：无法立即成交（IOC）";
+"orders.fact.ended.iocRest" = "IBKR 已撤单：未能立即成交的部分（IOC）";
+"orders.fact.ended.auction" = "IBKR 已撤单：开盘集合竞价结束时未成交";
+
+/* A44: the lists of Portfolio say everything they know. */
+"notifications.order.sentence" = "%@。";
+"portfolio.fact.note.parkedAdd" = "在该行点“加仓”即可打开；尚未发送任何内容。";
+"portfolio.fact.note.parkedReduce" = "在该行点“减仓”即可打开；尚未发送任何内容。";
+"peek.fact.s.rejectedOrderLower" = "被拒订单";
+"peek.fact.s.rejectedOrder" = "被拒订单";
+"peek.fact.o.priceAtRejection" = "被拒时价格";

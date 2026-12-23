@@ -190,6 +190,21 @@ struct IBBrokerOrderTests {
         await rig.end()
     }
 
+    @Test("An order whose time is over is expired, not cancelled, and Keel says which time that was")
+    func expired() async throws {
+        let rig = try await BrokerRig.connected()
+        let order = try await rig.broker.placeOrder(Self.limit(.buy, 10, 180))
+        let start = await rig.log.count
+        await rig.gateway.expire(permId: Int64(try #require(order.permId)))
+        let reason: String = try await rig.log.first(from: start) {
+            if case .orderCancelled(order.id, let reason, _) = $0 { reason } else { nil }
+        }
+        #expect(reason == "Expired at the end of the day (DAY order)")
+        let ended = try #require(await rig.broker.completedOrders().first { $0.id == order.id })
+        #expect(ended.outcome == .expired && ended.statusText == reason, "IB writes: Expired (5)")
+        await rig.end()
+    }
+
     // MARK: - Orders of other programs
 
     @Test("An order of another program is found by asking; Keel cannot change it alone; its fill is told")

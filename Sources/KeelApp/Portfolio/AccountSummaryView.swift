@@ -65,7 +65,6 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
     private var computedTileRects: [AccountFigureId: CGRect] = [:]
     private var computedStampRect: CGRect = .zero
     private var computedDetailItemsLayout: [(item: AccountDetailFigureViewModel, rect: CGRect)] = []
-    private var detailDisclosureRect: CGRect = .zero
     private var hoveredTileId: AccountFigureId?
     private var trackingAreaRef: NSTrackingArea?
 
@@ -288,7 +287,6 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
 
         // Detail figures row(s)
         let detailStartY = yCursor + 4
-        detailDisclosureRect = CGRect(x: bounds.width - padX - 18, y: detailStartY, width: 18, height: 18)
         if viewModel.isDetailsExpanded {
             let measured = measureDetailRows(availableWidth: isCompactWrap ? innerW : innerW - 22)
             computedDetailItemsLayout = measured.placements.map { entry in
@@ -358,10 +356,6 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
 
     override public func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        if detailDisclosureRect.insetBy(dx: -4, dy: -4).contains(pt) {
-            onToggleDetailsExpanded?(!viewModel.isDetailsExpanded)
-            return
-        }
         for tile in viewModel.tiles where tile.opensMarginOutlookPopover {
             if let rect = computedTileRects[tile.id], rect.contains(pt) {
                 onToggleMarginOutlook?(tile.id, rect)

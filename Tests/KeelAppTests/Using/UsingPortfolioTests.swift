@@ -646,6 +646,109 @@ struct UsingPortfolioTests {
             }
         }
     }
+
+    // MARK: - A44: the lists of Portfolio say everything they know
+
+    @Test("N44: a double click on the quantity of a position opens a field, and Return parks what is typed as a draft", arguments: [1440.0, 960])
+    func quantityCanBeTyped(width: Double) async throws {
+        try await AppUser.opensKeel(width: width) { user in
+            let page = user.portfolio, table = page.tableView.positionsTableView
+            let row = try #require(page.viewModel.positionsTab.rows.firstIndex { $0.underlyingSymbol == "MSFT" })
+            let column = try #require(table.tableColumns.firstIndex { $0.title == "Qty" })
+            let cell = table.rect(ofColumn: column).intersection(table.rect(ofRow: row))
+            let point = table.convert(CGPoint(x: cell.midX, y: cell.midY), to: user.window.contentView)
+            try await user.doubleClick(.at(point.x, point.y))
+            #expect(user.keyboardOwner.text == "120")
+            #expect(user.sees(.kind(NSTextField.self, in: PortfolioTableView.self)))
+            await user.press("a", .command)
+            await user.type("150")
+            #expect(user.keyboardOwner.text == "150")
+            await user.press(.return)
+            #expect(user.store.navigation.page == .portfolio)
+            #expect(!user.sees(.kind(NSTextField.self, in: PortfolioTableView.self)))
+            #expect(user.drawnTexts().contains { $0.text.contains("Buy 30 MSFT") })
+            #expect(!user.drawnTexts().contains { $0.text.contains("Type the quantity") })
+
+            // Add on the row opens the draft, as the note says. Nothing was sent.
+            #expect(user.store.liveOpenOrders.filter(\.status.isWorking).count == 4)
+            try await user.rightClick(.row("MSFT", in: PortfolioTableView.self))
+            try await user.click(.row("Add to Position…"))
+            #expect(await user.waits { user.draft != nil })
+            #expect(user.draft?.quantity == 30 && user.draft?.side == .buy)
+        }
+    }
+
+    @Test("N45: a click beside the figures of the account leaves all of them where they are")
+    func accountFiguresStay() async throws {
+        try await AppUser.opensKeel { user in
+            #expect(user.drawnTexts().contains { $0.text == "Accrued dividends" })
+            for x in stride(from: 1_340.0, through: 1_430, by: 10) {
+                try await user.click(.at(x, 170))
+                #expect(user.drawnTexts().contains { $0.text == "Accrued dividends" }, "\(x)")
+            }
+        }
+    }
+
+    @Test("N48: the row of an option with a working order names the contract and the order in full", arguments: [1440.0, 960], [AppLanguageChoice.english, .simplifiedChinese])
+    func optionRowNamesOrder(width: Double, language: AppLanguageChoice) async throws {
+        try await AppUser.opensKeel(width: width, settings: KeelSettings(language: language)) { user in
+            let contract = try #require(user.store.effectivePositions.first { $0.contract.symbol == "TSLA" }?.contract)
+            _ = try await user.store.placeOrder(BrokerOrderRequest(contract: contract, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 5))
+            let table = user.portfolio.tableView.positionsTableView
+            #expect(await user.waits { user.drawnTexts(in: table).contains { $0.text.contains(" 5.00") } })
+            try await user.scroll(over: .row("NVDA", in: PortfolioTableView.self), down: 400)
+            let drawn = user.drawnTexts(in: table)
+            #expect(drawn.contains { $0.text.contains("TSLA") && $0.text.contains("340") && !$0.isCutOff })
+            #expect(drawn.filter(\.isCutOff).map(\.text).isEmpty)
+        }
+    }
+
+    @Test("N53: Add and Reduce have the same words on a stock and on an option")
+    func sameWordsOnEveryRow() async throws {
+        try await AppUser.opensKeel { user in
+            let table = user.portfolio.tableView.positionsTableView
+            for name in ["NVDA", "TSLA Dec 18 340 Put"] {
+                try await user.hover(over: .row(name, in: PortfolioTableView.self))
+                let drawn = Set(user.drawnTexts(in: table).map(\.text))
+                #expect(drawn.isSuperset(of: ["Add", "Reduce", "Close…", "Options"]), "\(name)")
+                #expect(!drawn.contains("Add…") && !drawn.contains("Reduce…"), "\(name)")
+            }
+        }
+    }
+
+    @Test("N54, N56: the Modify popover names quantity and time in force in both languages, and VoiceOver its price field", arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    func modifyPopoverNamesAll(language: AppLanguageChoice) async throws {
+        try await AppUser.opensKeel(settings: KeelSettings(language: language)) { user in
+            let words = user.store.localizer
+            try await user.click(.named(words.string("portfolio.tab.orders") + " 4"))
+            for (symbol, quantity, price) in [("AMD", "200", "portfolio.modifyField.limitPrice"), ("NVDA", "600", "portfolio.modifyField.stopPrice")] {
+                try await user.rightClick(.row(symbol, in: PortfolioTableView.self))
+                try await user.click(.row(words.string("portfolio.action.modify"), in: KeelMenuView.self))
+                #expect(await user.nowSees(.kind(ModifyOrderPopover.self)))
+                let popover = try await user.finds(.kind(ModifyOrderPopover.self)).view
+                let drawn = user.drawnTexts(in: popover).map(\.text) + user.sight.things().map(\.name)
+                #expect(drawn.contains { $0.contains(quantity) && $0.contains(symbol) && $0.contains("GTC") }, "\(symbol)")
+                #expect(user.sees(.named(words.string(price), in: ModifyOrderPopover.self)))
+                let field = try await user.finds(.kind(NSTextField.self, in: ModifyOrderPopover.self))
+                #expect(field.view.accessibilityLabel() == words.string(price))
+                await user.press(.escape)
+                #expect(await user.nowMisses(.kind(ModifyOrderPopover.self)))
+            }
+        }
+    }
+
+    @Test("N55: a tile of the gallery says what is held in the order of the words of its language", arguments: [
+        (AppLanguageChoice.english, "600 shares"), (.simplifiedChinese, "\u{6301}\u{6709} 600")
+    ])
+    func tileSaysWhatIsHeld(language: AppLanguageChoice, held: String) async throws {
+        try await AppUser.opensKeel(settings: KeelSettings(language: language)) { user in
+            try await user.click(.named(user.store.localizer.string("a11y.viewModeGallery")))
+            #expect(await user.nowSees(.kind(PortfolioGalleryView.self)))
+            let gallery = try await user.finds(.kind(PortfolioGalleryView.self)).view
+            let drawn = user.drawnTexts(in: gallery).map(\.text)
+            #expect(drawn.contains { $0.contains(held) }, "\(drawn.filter { $0.contains("600") })")
+        }
+    }
 }
 
 extension AppUser {

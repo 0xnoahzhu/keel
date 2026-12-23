@@ -877,6 +877,46 @@ struct OrderTicketTests {
         #expect(count > 500)
     }
 
+    @Test("How an order ended is said in the language of the app", arguments: [
+        "Cancelled by Trader", CompletedOrder.expiredWithItsDay, CompletedOrder.expiredOnItsDate, "Expired",
+        "Cancelled by IBKR: the other side of the bracket filled", "Cancelled by IBKR: order condition met",
+        "Cancelled by IBKR: Early session ended at 9:00 PM ET", "Cancelled by IBKR: opening auction ended without a fill",
+        "Cancelled by IBKR: Fill or Kill could not fill in full at once", "Cancelled by IBKR: Immediate or Cancel could not fill at once",
+        "Cancelled by IBKR: Immediate or Cancel remainder"
+    ])
+    func endsAreTranslated(words: String) {
+        let shown = TradingPhrases(localizer: Localizer(language: .simplifiedChinese), now: Fixture.now).line(words)
+        #expect(shown != words && !shown.contains("Cancelled") && !shown.contains("Expired"), "\(shown)")
+    }
+
+    @Test("N49, N50: every notification of every kind of order is written in one language", arguments: OrderMenuEntryId.allCases)
+    func noticesOfOrders(type: OrderMenuEntryId) throws {
+        for isOption in [false, true] {
+            let contract = try isOption ? Fixture.call() : Fixture.nvda(), quote = isOption ? Fixture.optionQuote() : Fixture.quote()
+            for side in [OrderSide.buy, .sell] {
+                let draft = OrderDraft.fresh(contract: contract, side: side, menuType: type, quote: quote)
+                for news in [OrderNotice.News.placed, .changed, .cancelled, .expired, .changeRefused, .rejected, .notArrived] {
+                    let notice = OrderNotice(news, draft, quote: quote, detail: "Expired at the end of the day (DAY order).", cancelledBefore: [draft])
+                    let english = TradingPhrases(localizer: .english, now: Fixture.now)
+                    let title = english.title(of: notice), body = english.body(of: notice, at: Fixture.now)
+                    let isNamed = news != .notArrived
+                    #expect(!isNamed || title.contains("NVDA"), "\(title)")
+                    let item = NotificationItem(
+                        id: "n", timestamp: Fixture.now, kind: news == .rejected ? .reject : .order, title: title, body: body, order: notice
+                    )
+                    let reader = EngineText(localizer: Localizer(language: .simplifiedChinese), now: Fixture.now)
+                    let shown = [reader.title(of: item), reader.body(of: item)]
+                    #expect(shown.allSatisfy { !$0.isEmpty && EnglishLeftovers.words(in: $0).isEmpty }, "\(shown)")
+                    #expect(!isNamed || shown[0].contains("NVDA") && shown[0].contains(KeelFormat.integer(draft.quantity)), "\(shown[0])")
+                    let kept = try JSONDecoder().decode(NotificationItem.self, from: JSONEncoder().encode(item))
+                    #expect(kept.order == notice)
+                    let same = EngineText(localizer: .english, now: Fixture.now)
+                    #expect(same.title(of: item) == title && same.body(of: item) == body)
+                }
+            }
+        }
+    }
+
     @Test("No explanation of the rules is left in English in the other languages")
     func explanationsAreTranslated() throws {
         let phrases = TradingPhrases(now: Fixture.now)

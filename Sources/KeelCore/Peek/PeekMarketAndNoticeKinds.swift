@@ -922,8 +922,12 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             ? context.openOrders.filter { $0.contract.symbol == chartSym && $0.status.isWorking }
             : []
 
-        let headParts = n.title.components(separatedBy: " \u{00B7} ")
-        let headFirst = headParts.first ?? n.title
+        // What tells of an order is written from the order itself, in the user's language.
+        let engine = EngineText(localizer: context.localizer, now: n.timestamp)
+        let shownTitle = n.order == nil ? n.title : engine.title(of: n)
+        let shownBody = n.order == nil ? n.body : engine.body(of: n)
+        let headParts = shownTitle.components(separatedBy: " \u{00B7} ")
+        let headFirst = headParts.first ?? shownTitle
         let needsActionNow = n.needsAction && !entry.isHandled
         let goButtonTitle = notificationPrimaryButtonTitle(for: n)
         let glyph = notificationGlyph(n.kind)
@@ -971,7 +975,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             let said = factValue("IBKR said")
             let saidParts = said.components(separatedBy: " \u{00B7} ")
             let errorCode = saidParts.first ?? "Error 201"
-            let rawWhy = saidParts.count > 1 ? saidParts.dropFirst().joined(separator: " \u{00B7} ") : n.body
+            let rawWhy = saidParts.count > 1 ? saidParts.dropFirst().joined(separator: " \u{00B7} ") : shownBody
             let capitalizedWhy = rawWhy.prefix(1).uppercased() + rawWhy.dropFirst()
             let gapAmt = abs(rj.stopPrice - thenPx)
             let gapDirection = rj.stopPrice >= thenPx ? "above" : "below"
@@ -1100,7 +1104,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                     id: "g-what",
                     title: "What happened",
                     trailingNote: "\(dayWord), \(whenText) ET",
-                    rows: [PeekStageBuilder.sentenceFact(id: "dw-lead", text: n.lead.isEmpty ? n.body : n.lead)]
+                    rows: [PeekStageBuilder.sentenceFact(id: "dw-lead", text: n.lead.isEmpty ? shownBody : n.lead)]
                 ),
                 PeekDetailGroupViewModel(
                     id: "g-todo",
@@ -1151,7 +1155,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                         id: "cmd-primary",
                         title: primaryLabel,
                         keyCap: nil,
-                        tooltip: "Open the order window with this stop, to change it and send it again",
+                        tooltip: n.destination == "orders" ? "Show it in Portfolio \u{203A} Orders" : "Open the order window with this stop, to change it and send it again",
                         tooltipAlignment: .leading,
                         action: .notificationPrimary(notificationId: n.id)
                     ),
@@ -1204,7 +1208,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
 
             return PeekKindPayload(
                 kind: .notification,
-                accessibilityLabel: "Preview: notification, \(n.title)",
+                accessibilityLabel: "Preview: notification, \(shownTitle)",
                 bodyHeight: PeekPanelMetrics.bodyHeight,
                 usesScrollShadowOnActiveTab: tabRow.activeTab == .details,
                 titleBar: context.makeTitleBar(
@@ -1417,7 +1421,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 id: "g-what",
                 title: "What happened",
                 trailingNote: "\(dayWord), \(whenText) ET",
-                rows: [PeekStageBuilder.sentenceFact(id: "dw-lead", text: !n.lead.isEmpty ? n.lead : (!n.body.isEmpty ? n.body : n.title))]
+                rows: [PeekStageBuilder.sentenceFact(id: "dw-lead", text: !n.lead.isEmpty ? n.lead : (!shownBody.isEmpty ? shownBody : shownTitle))]
             )
         ]
         if !n.actionGuidance.isEmpty {
@@ -1589,7 +1593,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
 
         return PeekKindPayload(
             kind: .notification,
-            accessibilityLabel: "Preview: notification, \(n.title)",
+            accessibilityLabel: "Preview: notification, \(shownTitle)",
             bodyHeight: PeekPanelMetrics.bodyHeight,
             usesScrollShadowOnActiveTab: tabRow.activeTab == .details,
             titleBar: context.makeTitleBar(

@@ -45,6 +45,8 @@ struct UnansweredOrder: Sendable {
     /// `nil` for a change, a closing and a combination: they are made anew from the order, the position or the chain.
     let draft: OrderDraft?
     let sentence: String
+    /// The order itself, for the notification.
+    let order: OrderDraft?
 }
 
 // MARK: - Order Window
@@ -542,7 +544,7 @@ extension KeelStore {
                     }
                 } catch BrokerError.answerUnknown(let id, let isChange) {
                     let draft = review.kind == .place ? self.trading.review?.review.ticket?.draft ?? review.ticket?.draft : nil
-                    self.trading.unanswered[id] = UnansweredOrder(draft: draft, sentence: review.sentence)
+                    self.trading.unanswered[id] = UnansweredOrder(draft: draft, sentence: review.sentence, order: review.reviewedDraft)
                     // The sheet was left meanwhile: its draft is kept back here, not offered.
                     if !self.isReviewOnScreen, let draft { self.forgetSentDraft(draft) }
                     throw BrokerError.answerUnknown(id: id, isChange: isChange)
@@ -706,20 +708,32 @@ extension KeelStore {
 // MARK: - Notifications About Orders
 
 extension KeelStore {
-    /// What Settings calls `Orders placed or changed`. The words are the key of the notification's title.
-    enum OrderNews: String {
-        case placed, changed, cancelled, expired
-        case changeRefused = "not changed"
+    /// Tells of an order that Keel sent or changed, or that ended without a fill (what Settings calls `Orders placed or changed`).
+    /// The text is stored in English beside the order itself, from which another language is written.
+    func notify(
+        _ news: OrderNotice.News,
+        _ order: Order,
+        id: String? = nil,
+        tellsOrder: Bool = true,
+        detail: String = "",
+        isUnread: Bool = false
+    ) async {
+        let hasEnded = news == .cancelled || news == .expired
+        await notify(
+            OrderNotice(
+                news, OrderTicketViewModel.draft(for: order), quote: quote(for: order.contract), tellsOrder: tellsOrder, detail: detail
+            ),
+            id: id,
+            destination: hasEnded ? "none" : "orders",
+            facts: Self.orderIdFacts(order),
+            isUnread: isUnread
+        )
     }
 
-    /// Tells of an order that Keel sent or changed, or that ended without a fill. The text is stored in English and is shown in
-    /// the user's language, like every notification.
-    func notify(_ news: OrderNews, _ order: Order, id: String? = nil, body: String? = nil, isUnread: Bool = false) async {
+    private func notify(
+        _ notice: OrderNotice, id: String? = nil, destination: String = "none", facts: [NotificationFact] = [], isUnread: Bool
+    ) async {
         let phrases = TradingPhrases(localizer: .english, now: clock.now)
-        let quote = quote(for: order.contract)
-        let title = phrases.title(of: OrderTicketViewModel.draft(for: order), quote: quote)
-        // The title of a combination names the underlying already.
-        let label = order.isCombo ? "" : " \(order.contract.displayLabel)"
         await deliverCategoryNotification(
             preferenceKind: .order,
             soundCue: .order,
@@ -727,15 +741,14 @@ extension KeelStore {
                 id: id ?? nextGeneratedNotificationId(prefix: "ord"),
                 timestamp: clock.now,
                 kind: .order,
-                symbol: order.contract.symbol,
-                title: "\(title) \u{00D7} \(KeelFormat.integer(order.totalQuantity))\(label) \(news.rawValue)",
-                body: body ?? phrases.sentence(
-                    for: order, quote: quote, schedule: order.contract.sessionSchedule(), now: clock.now
-                ) + ".",
-                destination: news == .cancelled || news == .expired ? "none" : "orders",
-                actionLabel: news == .cancelled || news == .expired ? "" : "Show in Orders",
-                facts: Self.orderIdFacts(order),
-                isUnread: isUnread
+                symbol: notice.draft.contract.symbol,
+                title: phrases.title(of: notice),
+                body: phrases.body(of: notice, at: clock.now),
+                destination: destination,
+                actionLabel: destination == "none" ? "" : "Show in Orders",
+                facts: facts,
+                isUnread: isUnread,
+                order: notice
             )
         )
     }
@@ -744,25 +757,18 @@ extension KeelStore {
     func notifyChangeRefused(orderId: String, reason: String) async {
         guard let order = liveOpenOrders.first(where: { $0.id == orderId }) ?? liveCompletedOrders.first(where: { $0.order.id == orderId })?.order
         else { return }
-        await notify(.changeRefused, order, body: Localizer.english.format("review.fact.changeRefused", reason), isUnread: true)
+        let detail = Localizer.english.format("review.fact.changeRefused", reason)
+        await notify(.changeRefused, order, tellsOrder: false, detail: detail, isUnread: true)
     }
 
     /// An order or a change that never reached IBKR, told when its review is closed.
     private func notifyLost(_ lost: UnansweredOrder?, order: Order?, isChange: Bool) async {
         let english = Localizer.english
         if isChange, let order {
-            await notify(.changeRefused, order, body: english.string("review.fact.changeNotArrived"), isUnread: true)
-            return
+            await notify(.changeRefused, order, tellsOrder: false, detail: english.string("review.fact.changeNotArrived"), isUnread: true)
+        } else if let order = lost?.order {
+            await notify(OrderNotice(.notArrived, order, detail: english.string("review.fact.orderNotArrived")), isUnread: true)
         }
-        guard let lost else { return }
-        await deliverCategoryNotification(
-            preferenceKind: .order, soundCue: .order,
-            item: NotificationItem(
-                id: nextGeneratedNotificationId(prefix: "ord"), timestamp: clock.now, kind: .order, symbol: lost.draft?.contract.symbol,
-                title: english.string("notifications.fact.orderNotArrived"), body: "\(lost.sentence). " + english.string("review.fact.orderNotArrived"),
-                isUnread: true
-            )
-        )
     }
 
     static let orderIdFact = "IB order id"
@@ -770,6 +776,14 @@ extension KeelStore {
     static func orderIdFacts(_ order: Order?) -> [NotificationFact] {
         guard let order, order.orderId != 0 else { return [] }
         return [NotificationFact(label: orderIdFact, value: String(order.orderId))]
+    }
+
+    /// The row of the order that a notification names, as long as Orders has one.
+    func rowOfOrder(named item: NotificationItem) -> WorkspaceSelection? {
+        guard let id = item.facts.first(where: { $0.label == Self.orderIdFact })?.value else { return nil }
+        if let open = effectiveOpenOrders.first(where: { String($0.orderId) == id && $0.status.isWorking }) { return .order(id: open.id) }
+        let done = effectiveCompletedOrders.filter { $0.outcome == .cancelled || $0.outcome == .expired } + rejectedOrdersToday
+        return done.first { String($0.order.orderId) == id }.map { .cancelledOrder(id: $0.order.id) }
     }
 
     /// An order that IBKR took off the list without a fill. IBKR may say it more than once; the entry has the order's own id.
@@ -780,7 +794,10 @@ extension KeelStore {
         let day = Int((ended.completedAt ?? clock.now).timeIntervalSince1970 / 86_400)
         let entryId = "ord-end-\(id)-\(day)"
         guard !notificationEntries.contains(where: { $0.id == entryId }) else { return }
-        await notify(ended.outcome == .expired ? .expired : .cancelled, ended.order, id: entryId)
+        // "Cancelled by Trader" is what the title says already.
+        let why = ended.statusText == "Cancelled by Trader" || ended.statusText == "Expired" ? "" : ended.statusText
+        let detail = why.isEmpty || why.hasSuffix(".") ? why : why + "."
+        await notify(ended.outcome == .expired ? .expired : .cancelled, ended.order, id: entryId, detail: detail)
     }
 }
 

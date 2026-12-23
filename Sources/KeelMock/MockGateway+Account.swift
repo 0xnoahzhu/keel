@@ -495,6 +495,13 @@ extension MockGateway {
         flush()
     }
 
+    /// The time of an order is over: a day order ended at 4:30 PM and one for extended hours at 8:30 PM (`GATEWAY-FACTS.md`).
+    public func expire(permId: Int64) {
+        performDue()
+        carryOut(book.expire(permId: permId, at: clock.now))
+        flush()
+    }
+
     /// The next order or preview is refused with this answer. An order comes back `Inactive` first, as after a real 201.
     public func refuseNextOrder(code: Int, text: String) {
         book.nextRefusal = (code, text)

@@ -69,9 +69,8 @@ extension KeelStore {
     private func whatBecame(of departed: DepartedSelection) -> (selection: WorkspaceSelection, isSettled: Bool)? {
         switch departed.thing {
         case .order(let id, let orderId, let clientId):
-            // `Done Today` names a rejected order as it was named before.
             let done = liveCompletedOrders.first { $0.order.id == id }
-            if let done, done.outcome == .cancelled || done.outcome == .expired { return (.cancelledOrder(id: id), true) }
+            if let done, done.outcome != .filled { return (.cancelledOrder(id: id), true) }
             let last = newestFill { $0.orderId == orderId && $0.clientId == clientId }
             return last.map { (.fill(id: $0.id), false) }
         case .position(let closing):

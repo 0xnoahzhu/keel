@@ -569,6 +569,8 @@ public struct EscapeStackSnapshot: Sendable, Hashable, Codable {
     public var isPeekMoreMenuOpen: Bool
     public var isPeekOpen: Bool
     public var hasSelection: Bool
+    /// `Cancel All\u{2026}` stands there as a question.
+    public var asksToCancelAll: Bool
 
     public init(
         hasTooltip: Bool = false,
@@ -584,7 +586,8 @@ public struct EscapeStackSnapshot: Sendable, Hashable, Codable {
         isReplayPlaying: Bool = false,
         isPeekMoreMenuOpen: Bool = false,
         isPeekOpen: Bool = false,
-        hasSelection: Bool = false
+        hasSelection: Bool = false,
+        asksToCancelAll: Bool = false
     ) {
         self.hasTooltip = hasTooltip
         self.hasOpenMenuOrContextMenu = hasOpenMenuOrContextMenu
@@ -600,6 +603,7 @@ public struct EscapeStackSnapshot: Sendable, Hashable, Codable {
         self.isPeekMoreMenuOpen = isPeekMoreMenuOpen
         self.isPeekOpen = isPeekOpen
         self.hasSelection = hasSelection
+        self.asksToCancelAll = asksToCancelAll
     }
 }
 
@@ -615,6 +619,7 @@ public enum EscapeOutcome: Sendable, Hashable, Codable {
     case closedAuxiliaryWindow(id: String)
     case blurredTextField
     case clearedTransientTool(id: String)
+    case keptOrders
     case stoppedReplayPlayback
     case closedPeekMoreMenu
     case closedPeekPanel
@@ -1314,6 +1319,9 @@ public enum CommandRouter: Sendable {
         }
         if let toolId = stack.activeTransientToolId {
             return .clearedTransientTool(id: toolId)
+        }
+        if stack.asksToCancelAll {
+            return .keptOrders
         }
         if stack.isReplayPlaying {
             return .stoppedReplayPlayback

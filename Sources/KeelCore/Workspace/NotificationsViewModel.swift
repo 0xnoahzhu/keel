@@ -680,7 +680,7 @@ public final class NotificationsViewModel {
         case .system:
             return systemTimeline(of: item, time: time, title: title)
         case .reject:
-            var steps = [step(time, "sent"), NotificationTimelineStep(timeText: time, text: item.body)]
+            var steps = [step(time, "sent"), NotificationTimelineStep(timeText: time, text: engine.body(of: item))]
             if entry.activeNeedsAction {
                 steps.append(step(localizer.string("notifications.step.now"), "notSent"))
             } else if entry.isHandled {
@@ -1025,8 +1025,15 @@ public final class NotificationsViewModel {
             if destination == .stopTicket {
                 store.openReplacementStopTicket(symbol: symbol, rejected: RejectedStop(notificationTitle: item.title))
             }
-        case .filled, .orders:
+        case .filled:
             await store.navigate(to: .portfolio)
+        case .orders:
+            await store.navigate(to: .portfolio)
+            store.setPortfolioOrderSymbolFilter(nil)
+            if let row = store.rowOfOrder(named: item) {
+                store.setSelection(row)
+                return destination
+            }
         case .notificationsPage:
             category = .kind(item.kind)
             await store.navigate(to: .notifications)

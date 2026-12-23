@@ -265,6 +265,8 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
 
     private func syncFromViewModel() {
         priceField.isHidden = !viewModel.showsPriceField
+        // The popover is made before it knows its order: only the order says what its price is called.
+        priceField.setAccessibilityLabel(viewModel.priceFieldLabel)
         if priceField.text != viewModel.priceInputText {
             priceField.text = viewModel.priceInputText
         }

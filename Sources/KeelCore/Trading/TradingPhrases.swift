@@ -208,16 +208,70 @@ public struct TradingPhrases: Sendable, Hashable {
         guard !draft.isCombo else {
             return t(draft.side == .buy ? "ticket.title.buy" : "ticket.title.sell", "\(draft.contract.symbol) \(comboName(draft.comboName))")
         }
-        let words: String
+        return t(draft.side == .buy ? "ticket.title.buy" : "ticket.title.sell", shortWhat(draft, quote: quote, rule: rule))
+    }
+
+    private func shortWhat(_ draft: OrderDraft, quote: Quote?, rule: PriceIncrementRule? = nil) -> String {
         switch draft.menuEntryId {
-        case .stopLimit:
-            words = t("ticket.what.stopLimitShort", price(draft.limitPrice ?? 0))
-        case .trailingStop:
-            words = t("ticket.what.trailingStopShort", distance(draft.trailing))
-        default:
-            words = what(draft, quote: quote, rule: rule)
+        case .stopLimit: t("ticket.what.stopLimitShort", price(draft.limitPrice ?? 0))
+        case .trailingStop: t("ticket.what.trailingStopShort", distance(draft.trailing))
+        default: what(draft, quote: quote, rule: rule)
         }
-        return t(draft.side == .buy ? "ticket.title.buy" : "ticket.title.sell", words)
+    }
+
+    // MARK: - Notifications About Orders
+
+    /// `"Buy limit 184.00 \u{00D7} 100 NVDA placed"`, `"Order rejected \u{00B7} Sell 50 AAPL stop 220.00"`.
+    public func title(of notice: OrderNotice) -> String {
+        let draft = notice.draft
+        let count = KeelFormat.integer(draft.quantity)
+        let key: String
+        switch notice.news {
+        case .rejected:
+            let name = draft.isCombo ? "\(draft.contract.symbol) \(comboName(draft.comboName))" : contractLabel(draft.contract)
+            let words = draft.isCombo ? comboPrice(draft) : shortWhat(draft, quote: notice.quote)
+            let order = t(draft.side == .buy ? "ticket.short.buy" : "ticket.short.sell", count, name, words)
+            return localizer.slotted("notifications.text.rejectedFor", ["sym": order])
+        case .notArrived: return t("notifications.fact.orderNotArrived")
+        case .placed: key = "placed"
+        case .changed: key = "changed"
+        case .cancelled: key = "cancelled"
+        case .expired: key = "expired"
+        case .changeRefused: key = "notChanged"
+        }
+        return t("notifications.fact.sample.\(key)", titleWithSize(of: draft, quote: notice.quote))
+    }
+
+    /// `"Buy limit 184.00 \u{00D7} 100 NVDA"`. The title of a combination names the underlying already.
+    private func titleWithSize(of draft: OrderDraft, quote: Quote? = nil) -> String {
+        let label = draft.isCombo ? "" : " \(contractLabel(draft.contract))"
+        return "\(title(of: draft, quote: quote)) \u{00D7} \(KeelFormat.integer(draft.quantity))\(label)"
+    }
+
+    /// The order as a sentence and what followed; what IBKR said stays in IBKR's words.
+    public func body(of notice: OrderNotice, at moment: Date) -> String {
+        let draft = notice.draft
+        var parts: [String] = []
+        if notice.tellsOrder {
+            let whole = sentence(
+                for: draft, quantity: draft.quantity, quote: notice.quote, schedule: draft.contract.sessionSchedule(), now: moment
+            )
+            parts.append(t("notifications.order.sentence", whole))
+        }
+        if !notice.detail.isEmpty {
+            var words = line(notice.detail)
+            if words == notice.detail, words.hasSuffix(".") {
+                // Why an order ended stands without a full stop in its row, and is known that way.
+                let known = line(String(words.dropLast()))
+                if known != String(words.dropLast()) { words = t("notifications.order.sentence", known) }
+            }
+            parts.append(words)
+        }
+        if !notice.cancelledBefore.isEmpty {
+            let names = notice.cancelledBefore.map { titleWithSize(of: $0) }
+            parts.append(t("review.fact.cancelledBefore", names.joined(separator: "; ")))
+        }
+        return parts.joined(separator: localizer.language == .simplifiedChinese ? "" : " ")
     }
 
     /// The whole order as one sentence: what is bought or sold, at which price, for how long, in which hours, and on
@@ -260,6 +314,12 @@ public struct TradingPhrases: Sendable, Hashable {
         } else {
             parts += [timeInForce(draft), hours]
         }
+        return joined(parts + extras(of: draft))
+    }
+
+    /// What was set beside price and time: the start, the shown part, IBKR's algorithm, the conditions.
+    private func extras(of draft: OrderDraft) -> [String] {
+        var parts: [String] = []
         if let time = draft.goodAfterTime, !time.isEmpty { parts.append(t("ticket.sentence.goodAfter", time)) }
         if let shown = draft.displaySize, shown > 0 { parts.append(t("ticket.sentence.showsOnly", KeelFormat.integer(shown))) }
         if let algorithm = draft.algoStrategy, !algorithm.isEmpty {
@@ -275,7 +335,19 @@ public struct TradingPhrases: Sendable, Hashable {
             }
             parts.append(t("ticket.sentence.onlyIf", words))
         }
-        return joined(parts)
+        return parts
+    }
+
+    /// `"100 AAPL \u{00B7} GTC"`: size and time of an order below its title, as `OrderDescription.detail` has it in English.
+    public func detail(of order: Order) -> String {
+        let draft = OrderTicketViewModel.draft(for: order)
+        let separator = " \u{00B7} "
+        guard !draft.isCombo else { return [legCount(draft.comboLegs.count), comboPrice(draft)].joined(separator: separator) }
+        var time = draft.tif.rawValue
+        if draft.tif == .gtd, let date = draft.goodTillDate, !date.isEmpty { time += " \(dayText(date))" }
+        let hours = draft.tradingHours == .regular ? [] : [t("ticket.sentence.hours.\(draft.tradingHours.rawValue)")]
+        return (["\(KeelFormat.integer(order.totalQuantity)) \(contractLabel(draft.contract))", time] + hours + extras(of: draft))
+            .joined(separator: separator)
     }
 
     /// A working order as one sentence.
@@ -379,12 +451,6 @@ public struct TradingPhrases: Sendable, Hashable {
     public func comboPrice(_ draft: OrderDraft) -> String {
         guard draft.orderType != "MKT" else { return t("ticket.what.market") }
         return t(draft.side == .buy ? "ticket.combo.netDebit" : "ticket.combo.netCredit", price(abs(draft.limitPrice ?? 0)))
-    }
-
-    /// The second line of an order in a list: the contract, or the legs and the net price of a combination.
-    public func listDetail(of order: Order) -> String {
-        guard order.isCombo else { return contractName(order.contract) }
-        return "\(legCount(order.comboLegs.count)) \u{00B7} \(comboPrice(OrderTicketViewModel.draft(for: order)))"
     }
 
     /// `"SPY is above 615.00"`, or `"SPY rises above 615.00"` for a cancel condition.

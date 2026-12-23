@@ -1258,8 +1258,9 @@ extension KeelStore {
     public func beginPortfolioCellEdit(positionId: String, column: PortfolioEditableCellColumn) -> Bool {
         let rows = currentPortfolioPositionRows()
         guard let row = rows.first(where: { $0.id == positionId }) else { return false }
-        if row.isOption && column == .quantity {
-            return false
+        if column == .quantity {
+            // Where no order can be written, and while What If shows its own figures, there is nothing to type.
+            guard !row.isOption, !isWhatIfOpen, currentTradeGate(forSymbol: row.underlyingSymbol).isAllowed else { return false }
         }
         setSelection(.position(id: positionId))
         portfolioState.selectedCell = PortfolioSelectedCell(positionId: positionId, column: column)
@@ -1356,7 +1357,12 @@ extension KeelStore {
             parkOrderDraftDirectly(draft)
             await undoStack.postNote(
                 in: .orders,
-                text: "Parked a draft: \(parsed.orderSide.label) \(KeelFormat.integer(parsed.deltaQuantity)) \(row.underlyingSymbol). It shows under Pending; nothing was sent.",
+                text: "Parked a draft: \(parsed.orderSide.label) \(KeelFormat.integer(parsed.deltaQuantity)) \(row.underlyingSymbol). "
+                    + Localizer.english.string(
+                        portfolioState.isInlineEditColumnsVisible
+                            ? "portfolio.fact.note.parkedMore"
+                            : (parsed.orderSide == .buy) == row.isLong ? "portfolio.fact.note.parkedAdd" : "portfolio.fact.note.parkedReduce"
+                    ),
                 kind: .info
             )
             await refreshT16UndoAndWatchlists()
@@ -1604,8 +1610,19 @@ extension KeelStore {
         return askCancelAllOrders()
     }
 
+    /// What IBKR turned down today, without the ones that were cleared. IB calls a rejected order finished; one that stays on the
+    /// open list as inactive is the same to the person.
+    var rejectedOrdersToday: [CompletedOrder] {
+        let finished = effectiveCompletedOrders.filter { $0.outcome == .rejected }
+        let inactive = effectiveOpenOrders
+            .filter { order in order.status == .inactive && !finished.contains { $0.order.id == order.id } }
+            .map { CompletedOrder(order: $0, outcome: .rejected, statusText: $0.rejectReason ?? "") }
+        return (finished + inactive).filter { !portfolioState.clearedRejectedOrderIds.contains($0.order.id) }
+    }
+
     public func clearRejectedOrder(id: String) {
         portfolioState.clearedRejectedOrderIds.insert(id)
+        if selection == .cancelledOrder(id: id) { setSelection(nil) }
         notifyT16StateChanged()
     }
 
@@ -1923,9 +1940,8 @@ extension KeelStore {
         let acctVM = buildAccountHeaderViewModel(layout: .row, precomputedPositionRows: posRows)
         let activeScenario = acctVM.whatIf.isOpen ? acctVM.whatIf.scenario : nil
 
-        let openOrders = effectiveOpenOrders.filter { !portfolioState.clearedRejectedOrderIds.contains($0.id) }
-        let workingOrders = openOrders.filter { $0.status.isWorking }
-        let rejectedOrders = openOrders.filter { $0.status == .inactive }
+        let workingOrders = effectiveOpenOrders.filter { $0.status.isWorking }
+        let rejectedOrders = rejectedOrdersToday
 
         let cancelledCompleted = effectiveCompletedOrders.filter {
             $0.outcome == .cancelled || $0.outcome == .expired
@@ -2780,9 +2796,11 @@ extension KeelStore {
 
             let col = header.columnId ?? .last
             let (text, tone) = formatPositionColumn(row: row, column: col)
-            let isQtyEditable = isEditMode && col == .quantity && !row.isOption
-            let isQtySelected = isQtyEditable && (portfolioState.selectedCell == PortfolioSelectedCell(positionId: row.id, column: .quantity))
-            let isQtyEditing = isQtySelected && (portfolioState.activeCellEdit?.positionId == row.id && portfolioState.activeCellEdit?.column == .quantity)
+            let isQtyEditable = col == .quantity && !row.isOption && !isScenarioMode
+            // Outside the columns for editing a cell is chosen only as long as something is typed into it.
+            let isQtyEditing = isQtyEditable && portfolioState.activeCellEdit?.positionId == row.id && portfolioState.activeCellEdit?.column == .quantity
+            let isQtySelected = isQtyEditable && (isEditMode || isQtyEditing)
+                && portfolioState.selectedCell == PortfolioSelectedCell(positionId: row.id, column: .quantity)
             let flash: Int
             if col == .last, isFlashing(since: portfolioState.flashTickByPositionId[row.id], at: tickNow) {
                 flash = portfolioState.flashDirectionByPositionId[row.id] ?? 0
@@ -3100,7 +3118,7 @@ extension KeelStore {
 
     private func buildOrdersTab(
         workingOrders: [Order],
-        rejectedOrders: [Order],
+        rejectedOrders: [CompletedOrder],
         todayFillGroups: [TradeDayFillGroup],
         cancelledCompleted: [CompletedOrder],
         currentTradeDate: TradeDate
@@ -3160,7 +3178,7 @@ extension KeelStore {
             } else {
                 detailLine = sentenceMode
                     ? orderSentence(ord, quote: q, now: nowRef)
-                    : phrases.listDetail(of: ord)
+                    : phrases.detail(of: ord)
             }
 
             return PortfolioWorkingOrderRowViewModel(
@@ -3297,20 +3315,24 @@ extension KeelStore {
             )
         }
 
-        for rej in rejectedOrders where filterSym == nil || rej.contract.symbol == filterSym {
+        for refused in rejectedOrders where filterSym == nil || refused.order.contract.symbol == filterSym {
+            let rej = refused.order
             let q = equityOrIndexQuote(forSymbol: rej.contract.symbol)
             let desc = OrderDescriber.describe(rej, context: OrderDescriptionContext(quote: q, now: nowRef))
             let px = rej.relevantStopPrice ?? rej.relevantTriggerPrice ?? rej.relevantLimitPrice
             let pxStr = px.map { KeelFormat.decimal($0, decimals: 2) } ?? KeelFormat.emDash
             let qtyStr = KeelFormat.integer(rej.totalQuantity)
-            let reason = rej.rejectReason.map { localizer.format("portfolio.rejectedByIBKRFor", "\($0)") } ?? localizer.string("portfolio.rejectedByIBKR")
+            let words = rej.rejectReason ?? refused.statusText
+            let reason = words.isEmpty || words == "Rejected by IBKR"
+                ? localizer.string("portfolio.rejectedByIBKR")
+                : localizer.format("portfolio.rejectedByIBKRFor", explained(words.hasSuffix(".") ? String(words.dropLast()) : words))
             let rejTitle = localizer.language == .english
                 ? desc.title
                 : phrases.title(of: OrderTicketViewModel.draft(for: rej), quote: q)
             let rejInst = localizer.language == .english ? rej.contract.displayLabel : phrases.contractLabel(rej.contract)
             doneItems.append(
                 SortableDoneItem(
-                    sortKey: Double.greatestFiniteMagnitude / 4.0,
+                    sortKey: (refused.completedAt ?? nowRef).timeIntervalSince1970,
                     vm: PortfolioDoneTodayRowViewModel(
                         id: "pf-d-\(rej.id)",
                         entityId: rej.id,
@@ -3323,10 +3345,10 @@ extension KeelStore {
                         summaryLine: "\(rejTitle) \(qtyStr) \(rejInst)" + (px == nil ? "" : localizer.format("portfolio.atPrice", pxStr)),
                         stateLabel: localizer.string("portfolio.rejectedState"),
                         stateDetail: reason,
-                        timeLabel: nil,
-                        happenedAt: nil,
+                        timeLabel: refused.completedAt.map { EasternWallTime(date: $0).timeLabel },
+                        happenedAt: refused.completedAt,
                         isRejected: true,
-                        isSelected: selection == .order(id: rej.id),
+                        isSelected: selection == .cancelledOrder(id: rej.id),
                         contextMenuItems: buildRejectedOrderContextMenu(rej)
                     )
                 )
@@ -3673,7 +3695,7 @@ extension KeelStore {
             : phrases.title(of: OrderTicketViewModel.draft(for: order), quote: q)
         let modDetail = localizer.language == .english
             ? desc.detail
-            : phrases.listDetail(of: order)
+            : phrases.detail(of: order)
 
         return PortfolioModifyPopoverViewModel(
             isOpen: true,
@@ -3775,7 +3797,7 @@ extension KeelStore {
                     } else {
                         sub = main.quantity < 0
                             ? localizer.format("portfolio.shortQty", KeelFormat.integer(abs(main.quantity)))
-                            : "\(KeelFormat.integer(abs(main.quantity))) \(localizer.string("peek.word.held").lowercased())"
+                            : "\(localizer.string("peek.word.held")) \(KeelFormat.integer(abs(main.quantity)))"
                     }
                 } else {
                     let optPart = localizer.language == .english
@@ -3875,7 +3897,7 @@ extension KeelStore {
                 )
                 let dist = formatOrderDistanceCell(ord, quote: q)
                 let sideBadge = localizer.string(ord.side == .buy ? "trade.buy" : "trade.sell")
-                let subDetail = localizer.language == .english ? desc.detail : phrases.listDetail(of: ord)
+                let subDetail = localizer.language == .english ? desc.detail : phrases.detail(of: ord)
                 let stateTxt = phrases.text(desc.state)
                 let sentTip = orderSentence(ord, quote: q, now: nowRef)
                 let levelWord = (localizer.language == .english && !desc.tileFootLabel.isEmpty)

@@ -1516,6 +1516,18 @@ public enum CanonicalMarket: Sendable {
         func fact(_ label: String, _ value: String) -> NotificationFact {
             NotificationFact(label: label, value: value)
         }
+        func notice(_ news: OrderNotice.News, _ symbol: String, _ side: OrderSide, _ quantity: Int, limit: Double? = nil, stop: Double? = nil) -> OrderNotice? {
+            contract(for: symbol).map { contract in
+                OrderNotice(
+                    news,
+                    OrderDraft(
+                        contract: contract, side: side, orderType: stop == nil ? "LMT" : "STP", quantity: quantity,
+                        limitPrice: limit, stopPrice: stop, tif: .gtc
+                    ),
+                    tellsOrder: false
+                )
+            }
+        }
         return [
             NotificationItem(
                 id: "n1",
@@ -1535,7 +1547,8 @@ public enum CanonicalMarket: Sendable {
                     fact("Account", "\(accountId) \u{00B7} Paper")
                 ],
                 needsAction: true,
-                isUnread: true
+                isUnread: true,
+                order: notice(.rejected, "AAPL", .sell, 50, stop: 220)
             ),
             NotificationItem(
                 id: "n2",
@@ -1628,7 +1641,8 @@ public enum CanonicalMarket: Sendable {
                     fact("IB order id", "4188")
                 ],
                 needsAction: false,
-                isUnread: false
+                isUnread: false,
+                order: notice(.placed, "AMD", .buy, 200, limit: 134)
             ),
             NotificationItem(
                 id: "n6",

@@ -722,7 +722,7 @@ public enum SimulatedOrderMatcher: Sendable {
                 if participatedInOpeningAuction && !matched {
                     cancelEntry(at: i, reason: "Cancelled by IBKR: opening auction ended without a fill")
                 } else if participatedInClosingAuction && !matched {
-                    cancelEntry(at: i, reason: "Expired at the close (DAY order)")
+                    cancelEntry(at: i, reason: CompletedOrder.expiredWithItsDay)
                 } else if let expiryReason = expirationReasonIfEnded(
                     order: entries[i].order,
                     placedAt: entries[i].placedAt,
@@ -1577,7 +1577,7 @@ public enum SimulatedOrderMatcher: Sendable {
 
         if order.tif == .day {
             if let dayEnd = nextDaySessionClose(for: order, hours: hours, after: anchorPlacedAt), nowTs >= dayEnd {
-                return "Expired at the close (DAY order)"
+                return CompletedOrder.expiredWithItsDay
             }
             return nil
         }
@@ -1587,7 +1587,7 @@ public enum SimulatedOrderMatcher: Sendable {
            !gtdRaw.isEmpty,
            let gtdEnd = resolveGoodTillDateDeadline(gtdRaw, for: order, hours: hours, referenceDate: anchorPlacedAt),
            nowTs >= gtdEnd {
-            return "Expired (Good-Till-Date reached)"
+            return CompletedOrder.expiredOnItsDate
         }
 
         return nil

@@ -1686,7 +1686,7 @@ extension KeelStore {
             let ordTitle = localizer.language == .english
                 ? described.title
                 : phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: equityOrIndexQuote(forSymbol: ord.contract.symbol))
-            let ordDetail = localizer.language == .english ? described.detail : phrases.listDetail(of: ord)
+            let ordDetail = localizer.language == .english ? described.detail : phrases.detail(of: ord)
             let ordState = phrases.text(described.state)
             entries.append(
                 RawActivityEntry(
@@ -1731,8 +1731,9 @@ extension KeelStore {
         }
 
         // 3. Today's cancelled/expired orders (`IB Gateway`, today-only per `T23`)
-        for comp in effectiveCompletedOrders where matchesContract(comp.order.contract) {
-            guard comp.outcome == .cancelled || comp.outcome == .expired else { continue }
+        let rejected = rejectedOrdersToday.filter { refused in !effectiveOpenOrders.contains { $0.id == refused.order.id } }
+        let ended = effectiveCompletedOrders.filter { $0.outcome == .cancelled || $0.outcome == .expired } + rejected
+        for comp in ended where matchesContract(comp.order.contract) {
             let wall = comp.completedAt.map { EasternWallTime(date: $0) }
             let ord = comp.order
             let px = ord.relevantStopPrice ?? ord.relevantLimitPrice
@@ -1749,7 +1750,7 @@ extension KeelStore {
                     tradeDate: wall.map { schedule.tradeDate(wallTime: $0) } ?? currentTradeDate,
                     day: wall?.calendarDate ?? currentTradeDate,
                     minuteET: wall?.minuteOfDay,
-                    kindWord: localizer.string("tradeDetail.activity.cancelled"),
+                    kindWord: localizer.string(comp.outcome == .rejected ? "portfolio.rejectedState" : "tradeDetail.activity.cancelled"),
                     summaryText: "\(sideWord) \(KeelFormat.integer(ord.totalQuantity)) \(ord.orderType)\(pxClause) \u{00B7} \(explained(reason))",
                     sourceLabel: phraseBook.ibGateway,
                     tooltip: localizer.string("portfolio.filledTip"),

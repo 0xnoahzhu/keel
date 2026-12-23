@@ -664,6 +664,8 @@ public struct CompletedOrder: Sendable, Hashable, Codable, Identifiable {
     /// Verbatim sentence accompanying the `Cancelled` list (`ANSWERS.md`, `PLAN.md` T23 §1).
     public static let cancelledTodayOnlySentence =
         "Cancelled orders come from IBKR and cover today only."
+    public static let expiredWithItsDay = "Expired at the end of the day (DAY order)"
+    public static let expiredOnItsDate = "Expired (Good-Till-Date reached)"
 
     public let order: Order
     public let completedAt: Date?

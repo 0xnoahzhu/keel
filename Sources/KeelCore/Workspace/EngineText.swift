@@ -268,10 +268,13 @@ public struct EngineText: Sendable, Hashable {
 
     /// The title of a notification that Keel wrote itself. IB's bulletins and their titles stay as they are.
     public func title(of item: NotificationItem) -> String {
+        guard localizer.language != .english else { return item.title }
+        if let order = item.order { return TradingPhrases(localizer: localizer, now: item.timestamp).title(of: order) }
         let known = knownTitle(of: item)
         // The note of an alert is the person's own text and is never rewritten.
         let hasNote = item.kind == .priceAlert && !item.lead.isEmpty && item.title.hasSuffix(item.lead)
-        guard localizer.language != .english, !hasNote else { return known }
+        // An order without its values is one of an earlier version: read back word by word it would be half translated.
+        guard !hasNote, item.kind != .order else { return known }
         let phrases = TradingPhrases(localizer: localizer, now: item.timestamp)
         return known == item.title ? phrases.line(known) : phrases.line(phrases.withDays(ofContractsIn: known))
     }
@@ -294,6 +297,8 @@ public struct EngineText: Sendable, Hashable {
 
     /// The second line of a notification. The reason IB gives for a rejection stays in IB's words.
     public func body(of item: NotificationItem) -> String {
+        guard localizer.language != .english else { return item.body }
+        if let order = item.order, order.hasText { return TradingPhrases(localizer: localizer, now: item.timestamp).body(of: order, at: item.timestamp) }
         let known = knownBody(of: item)
         // An alert starts with the person's own note.
         let hasNote = item.kind == .priceAlert && !item.lead.isEmpty && item.body.hasPrefix(item.lead)

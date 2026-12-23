@@ -770,6 +770,11 @@ public struct WireOrderBookEngine: Sendable {
         return [.status(working[place]), .later(.cancellation, .finishCancellation(permId, reason: "Cancelled by Trader"))]
     }
 
+    /// Ends an order whose time is over: IB calls it cancelled, and only the words of the finished order tell the two apart.
+    public mutating func expire(permId: Int64, at now: Date) -> [Effect] {
+        cancelled(permId, reason: "Expired (5)", at: now)
+    }
+
     /// Ends an order and what hangs behind it.
     private mutating func cancelled(_ permId: Int64, reason: String, at now: Date) -> [Effect] {
         guard let place = working.firstIndex(where: { $0.permId == permId }) else { return [] }

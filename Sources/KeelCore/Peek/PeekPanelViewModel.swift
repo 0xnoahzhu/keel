@@ -2189,7 +2189,9 @@ extension KeelStore {
             peekState.floatingOrigin = nil
             setDisplayMode(.list, for: .portfolio)
             await navigate(to: .portfolio)
-            selectPortfolioTab(.cancelled)
+            // A rejected order stands among what is done today, not among the cancelled ones.
+            selectPortfolioTab(rejectedOrdersToday.contains { $0.order.id == orderId } ? .orders : .cancelled)
+            setPortfolioOrderSymbolFilter(nil)
             setSelection(.cancelledOrder(id: orderId))
             return true
 
@@ -2680,11 +2682,8 @@ extension KeelStore {
                         && (filterSym == nil || $0.contract.symbol == filterSym)
                 }
                 .map { (at: $0.timestamp, item: WorkspaceSelection.fill(id: $0.id)) }
-            let doneCancelled = effectiveCompletedOrders
-                .filter {
-                    ($0.outcome == .cancelled || $0.outcome == .expired)
-                        && (filterSym == nil || $0.order.contract.symbol == filterSym)
-                }
+            let doneCancelled = (effectiveCompletedOrders.filter { $0.outcome == .cancelled || $0.outcome == .expired } + rejectedOrdersToday)
+                .filter { filterSym == nil || $0.order.contract.symbol == filterSym }
                 .map { (at: $0.completedAt ?? clock.now, item: WorkspaceSelection.cancelledOrder(id: $0.id)) }
             // As the table draws them: what was done today, the latest first.
             return working + (doneFills + doneCancelled).sorted { $0.at > $1.at }.map(\.item)
@@ -2840,8 +2839,10 @@ extension KeelStore {
         peekState.floatingOrigin = nil
         setSelection(.notification(id: n.id))
 
-        // 1. Rejected stop notification (`n1`, `Q-Peek.src.html` `PK.ntGo`): opens the Order Window pre-filled with that stop!
+        // 1. A rejected stop of which only the title is left opens the order window with that stop. The order of today's rejection
+        // stands under Orders, and its button leads there.
         if n.kind == .reject,
+           n.destination != NotificationDestination.orders.rawValue,
            let sym = n.symbol,
            let parsed = RejectedStop(notificationTitle: n.title) {
             _ = try? await notificationStore.markRead(id: n.id, isRead: true)
@@ -2867,17 +2868,11 @@ extension KeelStore {
 
         switch n.destination {
         case "orders":
-            let ibOrderIdText = n.facts.first(where: { $0.label == "IB order id" })?.value
-            let matchedOrder = ibOrderIdText.flatMap { idStr in
-                effectiveOpenOrders.first(where: { String($0.orderId) == idStr })
-            }
             setDisplayMode(.list, for: .portfolio)
             await navigate(to: .portfolio)
             selectPortfolioTab(.orders)
             setPortfolioOrderSymbolFilter(nil)
-            if let matchedOrder {
-                setSelection(.order(id: matchedOrder.id))
-            }
+            if let row = rowOfOrder(named: n) { setSelection(row) }
             return true
 
         case "filled":

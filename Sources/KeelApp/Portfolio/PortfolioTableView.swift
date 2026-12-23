@@ -216,6 +216,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     /// Too narrow even for that (`.pk-tight`): the buttons lie over the row while the pointer is on it.
     fileprivate var isDockedTight: Bool { bounds.width - 28 - 8 < 600 }
     fileprivate var positionsDropPercent = false
+    fileprivate private(set) var twoLinePositionRows = IndexSet()
     fileprivate var ordersTracks: [ResolvedTrack] = []
     fileprivate var filledTracks: [ResolvedTrack] = []
     fileprivate var cancelledTracks: [ResolvedTrack] = []
@@ -653,6 +654,17 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             posX += w
         }
         positionsTracks = pTracks
+        let twoLineRows = IndexSet(vm.positionsTab.rows.indices.filter {
+            PortfolioCanvasNSTableView.needsTwoLines(vm.positionsTab.rows[$0], column: pTracks.first?.width ?? 0, owner: self)
+        })
+        if twoLineRows != twoLinePositionRows {
+            let changed = twoLineRows.symmetricDifference(twoLinePositionRows).filteredIndexSet { $0 < positionsTableView.numberOfRows }
+            twoLinePositionRows = twoLineRows
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0
+                positionsTableView.noteHeightOfRows(withIndexesChanged: changed)
+            }
+        }
         let actionTailW: CGFloat = isTight ? 0 : max(isWhatIf ? 24 : 0, positionsActionsWidth)
         positionsContentWidth = max(availW, posX + actionTailW)
         positionsTableView.contentWidth = positionsContentWidth
@@ -681,26 +693,21 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             x += width
         }
 
-        if isDockedCompact {
-            let fixedSum: CGFloat = 126 + 56 + 68 + 64 + 148
-            let stateW = max(110, availW - 16 - KeelTypography.columnWidth(fixedSum))
-            addSimpleTrack(to: &oTracks, x: &ox, id: "ord", title: localizer.string("portfolio.col.order"), width: KeelTypography.columnWidth(126))
-            addSimpleTrack(to: &oTracks, x: &ox, id: "sym", title: localizer.string("portfolio.col.symbol"), width: KeelTypography.columnWidth(56))
-            addSimpleTrack(to: &oTracks, x: &ox, id: "qty", title: localizer.string("portfolio.col.qty"), width: KeelTypography.columnWidth(68), numeric: true)
-            addSimpleTrack(to: &oTracks, x: &ox, id: "px", title: localizer.string("portfolio.col.price"), width: KeelTypography.columnWidth(64), numeric: true)
-            addSimpleTrack(to: &oTracks, x: &ox, id: "state", title: localizer.string("portfolio.col.state"), width: stateW)
-        } else {
-            let tifW: CGFloat = localizer.language == .english ? 44 : 48
-            let fixedSum: CGFloat = 136 + 62 + 74 + 66 + 104 + tifW + 52 + 96 + 156
-            let stateW = max(130, availW - 16 - KeelTypography.columnWidth(fixedSum))
-            addSimpleTrack(to: &oTracks, x: &ox, id: "ord", title: localizer.string("portfolio.col.order"), width: KeelTypography.columnWidth(136))
-            addSimpleTrack(to: &oTracks, x: &ox, id: "sym", title: localizer.string("portfolio.col.symbol"), width: KeelTypography.columnWidth(62))
-            addSimpleTrack(to: &oTracks, x: &ox, id: "qty", title: localizer.string("portfolio.col.qty"), width: KeelTypography.columnWidth(74), numeric: true)
-            addSimpleTrack(to: &oTracks, x: &ox, id: "px", title: localizer.string("portfolio.col.price"), width: KeelTypography.columnWidth(66), numeric: true)
+        let tifW: CGFloat = localizer.language == .english ? 44 : 48
+        let orders = orderColumns(in: availW - 16, tifWidth: KeelTypography.columnWidth(tifW))
+        addSimpleTrack(to: &oTracks, x: &ox, id: "ord", title: localizer.string("portfolio.col.order"), width: orders.order)
+        addSimpleTrack(to: &oTracks, x: &ox, id: "sym", title: localizer.string("portfolio.col.symbol"), width: orders.symbol)
+        addSimpleTrack(to: &oTracks, x: &ox, id: "qty", title: localizer.string("portfolio.col.qty"), width: orders.quantity, numeric: true)
+        addSimpleTrack(to: &oTracks, x: &ox, id: "px", title: localizer.string("portfolio.col.price"), width: orders.price, numeric: true)
+        if orders.showsDistance {
             addSimpleTrack(to: &oTracks, x: &ox, id: "dist", title: localizer.string("portfolio.col.distance"), width: KeelTypography.columnWidth(104))
+        }
+        if orders.showsTimes {
             addSimpleTrack(to: &oTracks, x: &ox, id: "tif", title: localizer.string("portfolio.col.tif"), width: KeelTypography.columnWidth(tifW))
             addSimpleTrack(to: &oTracks, x: &ox, id: "hrs", title: localizer.string("portfolio.col.hours"), width: KeelTypography.columnWidth(52))
-            addSimpleTrack(to: &oTracks, x: &ox, id: "state", title: localizer.string("portfolio.col.state"), width: stateW)
+        }
+        addSimpleTrack(to: &oTracks, x: &ox, id: "state", title: localizer.string("portfolio.col.state"), width: orders.last)
+        if !isDockedCompact {
             // T23: working orders have no placedAt; Done today rows display their finished time here.
             addSimpleTrack(to: &oTracks, x: &ox, id: "time", title: "", width: KeelTypography.columnWidth(96))
         }
@@ -735,24 +742,15 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         // 4. Cancelled column tracks (`Time (ET) | Symbol | Order | Qty | [TIF] | Reason`)
         var cTracks: [ResolvedTrack] = []
         var cx: CGFloat = 8
-        if isDockedCompact {
-            let fixedSum: CGFloat = 76 + 60 + 124 + 48 + 136
-            let reasonW = max(110, availW - 16 - KeelTypography.columnWidth(fixedSum))
-            addSimpleTrack(to: &cTracks, x: &cx, id: "time", title: localizer.string("portfolio.col.timeET"), width: KeelTypography.columnWidth(76))
-            addSimpleTrack(to: &cTracks, x: &cx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: KeelTypography.columnWidth(60))
-            addSimpleTrack(to: &cTracks, x: &cx, id: "ord", title: localizer.string("portfolio.col.order"), width: KeelTypography.columnWidth(124))
-            addSimpleTrack(to: &cTracks, x: &cx, id: "qty", title: localizer.string("portfolio.col.qty"), width: KeelTypography.columnWidth(48), numeric: true)
-            addSimpleTrack(to: &cTracks, x: &cx, id: "reason", title: localizer.string("portfolio.col.reason"), width: reasonW)
-        } else {
-            let fixedSum: CGFloat = 88 + 68 + 154 + 56 + 52 + 148
-            let reasonW = max(160, availW - 16 - KeelTypography.columnWidth(fixedSum))
-            addSimpleTrack(to: &cTracks, x: &cx, id: "time", title: localizer.string("portfolio.col.timeET"), width: KeelTypography.columnWidth(88))
-            addSimpleTrack(to: &cTracks, x: &cx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: KeelTypography.columnWidth(68))
-            addSimpleTrack(to: &cTracks, x: &cx, id: "ord", title: localizer.string("portfolio.col.order"), width: KeelTypography.columnWidth(154))
-            addSimpleTrack(to: &cTracks, x: &cx, id: "qty", title: localizer.string("portfolio.col.qty"), width: KeelTypography.columnWidth(56), numeric: true)
+        let cancelled = cancelledColumns(in: availW - 16)
+        addSimpleTrack(to: &cTracks, x: &cx, id: "time", title: localizer.string("portfolio.col.timeET"), width: KeelTypography.columnWidth(isDockedCompact ? 76 : 88))
+        addSimpleTrack(to: &cTracks, x: &cx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: cancelled.symbol)
+        addSimpleTrack(to: &cTracks, x: &cx, id: "ord", title: localizer.string("portfolio.col.order"), width: cancelled.order)
+        addSimpleTrack(to: &cTracks, x: &cx, id: "qty", title: localizer.string("portfolio.col.qty"), width: cancelled.quantity, numeric: true)
+        if cancelled.showsTimes {
             addSimpleTrack(to: &cTracks, x: &cx, id: "tif", title: localizer.string("portfolio.col.tif"), width: KeelTypography.columnWidth(52))
-            addSimpleTrack(to: &cTracks, x: &cx, id: "reason", title: localizer.string("portfolio.col.reason"), width: reasonW)
         }
+        addSimpleTrack(to: &cTracks, x: &cx, id: "reason", title: localizer.string("portfolio.col.reason"), width: cancelled.last)
         cancelledTracks = cTracks
 
         switch vm.activeTab {
@@ -767,11 +765,129 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    // MARK: What Names an Order
+
+    /// The widths of what names an order, and which other columns there is room for beside them.
+    private struct OrderColumns {
+        var order: CGFloat
+        var symbol: CGFloat
+        var quantity: CGFloat
+        var price: CGFloat = 0
+        var showsDistance = false
+        var showsTimes = false
+        /// State or reason: it takes what is left.
+        var last: CGFloat = 0
+
+        var named: CGFloat { order + symbol + quantity + price }
+    }
+
+    /// Contract, type and price of every order are read whole: their columns are as wide as the widest of them (N46, N47, N52).
+    /// Where that leaves too little, distance goes first, then time in force and hours, as beside the docked panel.
+    private func orderColumns(in width: CGFloat, tifWidth: CGFloat) -> OrderColumns {
+        let bold = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
+        let body = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        func room(_ text: String, _ font: NSFont) -> CGFloat { KeelTypography.measureSingleLine(text, font: font).width + 10 }
+        let tag = KeelTagView.measuredSize(
+            for: KeelTagModel(text: localizer.string("portfolio.outsideKeelTag"), tone: .neutral, isCompact: true)
+        ).width + 6
+        var needed = OrderColumns(order: 0, symbol: 0, quantity: 0)
+        func take(_ title: CGFloat, _ symbol: String, _ quantity: String, _ price: String) {
+            needed.order = max(needed.order, title)
+            needed.symbol = max(needed.symbol, room(symbol, body))
+            needed.quantity = max(needed.quantity, room(quantity, body))
+            needed.price = max(needed.price, room(price, body))
+        }
+        var state: CGFloat = 0
+        for entry in ordersFlatEntries {
+            switch entry {
+            case .working(let row):
+                state = max(state, Self.widthInTwoLines(row.pendingModification?.summaryChipText ?? row.statusDetailText, font: bold.withSize(10.5)))
+                take(room(row.titleText, bold) + (row.isPlacedInAnotherApp ? tag : 0), row.instrumentDisplayLabel, row.quantityText, row.priceCellText)
+            case .done(let row):
+                take(room(row.titleText, bold), row.instrumentLabel, row.quantityText, row.priceText)
+            case .emptyWorking, .doneCaption:
+                break
+            }
+        }
+        let usual = isDockedCompact
+            ? OrderColumns(order: 126, symbol: 56, quantity: 68, price: 64)
+            : OrderColumns(order: 136, symbol: 62, quantity: 74, price: 66)
+        let behind = isDockedCompact ? 0 : KeelTypography.columnWidth(96)
+        let buttons = KeelTypography.columnWidth(isDockedCompact ? 148 : 156)
+        let distance = KeelTypography.columnWidth(104), times = tifWidth + KeelTypography.columnWidth(52)
+        return fitted(
+            needed: needed, usual: usual, in: width,
+            options: isDockedCompact ? [] : [distance, times],
+            behind: behind,
+            buttons: buttons,
+            // The buttons of the row stand in the empty column of the time; the state is read whole beside them.
+            leastLast: max(isDockedCompact ? 110 : 130, state + 12 + buttons - behind)
+        )
+    }
+
+    /// The least width at which `text` stands whole in two lines.
+    private static func widthInTwoLines(_ text: String, font: NSFont) -> CGFloat {
+        let whole = KeelTypography.measureSingleLine(text, font: font).width
+        var width = (whole / 2).rounded(.up)
+        while width < whole {
+            let lines = KeelTypography.inTwoLines(text, font: font, width: width)
+            if lines.count == 2, lines.allSatisfy({ KeelTypography.fits($0, font: font, width: width) }) { return width }
+            width += 4
+        }
+        return whole
+    }
+
+    private func cancelledColumns(in width: CGFloat) -> OrderColumns {
+        let bold = KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: false)
+        let body = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        var needed = OrderColumns(order: 0, symbol: 0, quantity: 0)
+        for row in portfolioViewModel.cancelledTab.rows {
+            needed.order = max(needed.order, KeelTypography.measureSingleLine(row.orderSummaryText, font: body).width + 10)
+            needed.symbol = max(needed.symbol, KeelTypography.measureSingleLine(row.instrumentLabel, font: bold).width + 10)
+            needed.quantity = max(needed.quantity, KeelTypography.measureSingleLine(row.quantityText, font: body).width + 10)
+        }
+        let usual = isDockedCompact ? OrderColumns(order: 124, symbol: 60, quantity: 48) : OrderColumns(order: 154, symbol: 68, quantity: 56)
+        return fitted(
+            needed: needed, usual: usual, in: width,
+            // No distance here: its place is empty, so that the time in force is what goes.
+            options: isDockedCompact ? [] : [0, KeelTypography.columnWidth(52)],
+            behind: KeelTypography.columnWidth(isDockedCompact ? 76 : 88),
+            buttons: KeelTypography.columnWidth(isDockedCompact ? 136 : 148),
+            leastLast: isDockedCompact ? 110 : 160
+        )
+    }
+
+    /// `options` are the widths of the columns that can go, the first one first.
+    private func fitted(
+        needed: OrderColumns, usual: OrderColumns, in width: CGFloat, options: [CGFloat], behind: CGFloat, buttons: CGFloat, leastLast: CGFloat
+    ) -> OrderColumns {
+        func scaled(_ usual: CGFloat, _ needed: CGFloat) -> CGFloat { max(KeelTypography.columnWidth(usual), needed) }
+        var columns = OrderColumns(
+            order: scaled(usual.order, needed.order),
+            symbol: scaled(usual.symbol, needed.symbol),
+            quantity: scaled(usual.quantity, needed.quantity),
+            price: usual.price == 0 ? 0 : scaled(usual.price, needed.price)
+        )
+        let isWider = columns.named > KeelTypography.columnWidth(usual.named)
+        var shown = options
+        func left() -> CGFloat { width - behind - columns.named - shown.reduce(0, +) }
+        // With the usual widths the columns stay as they are, in a narrow window too.
+        while isWider, !shown.isEmpty, left() < leastLast { shown.removeFirst() }
+        if left() < leastLast, isWider {
+            // The words of the order break into two lines before a contract or a price is cut.
+            columns.order = max(KeelTypography.columnWidth(usual.order), columns.order - (leastLast - left()))
+        }
+        columns.showsDistance = options.count == 2 && shown.count == 2
+        columns.showsTimes = options.count == 2 && !shown.isEmpty
+        columns.last = max(leastLast, left() - buttons)
+        return columns
+    }
+
     /// The room behind the columns that the widest set of buttons needs, in the language and the size in use.
     private var positionsActionsWidth: CGFloat {
         var widest: CGFloat = 0, seen: Set<[String]> = []
         for row in portfolioViewModel.positionsTab.rows where !row.hoverActions.isEmpty {
-            guard seen.insert(row.hoverActions.map(\.title) + [String(row.kind == .position && positionsTableView.isOptionRow(row))]).inserted else { continue }
+            guard seen.insert(row.hoverActions.map(\.title) + [String(row.kind == .position)]).inserted else { continue }
             widest = max(widest, positionsTableView.actionsWidth(of: row, in: self))
         }
         return widest == 0 ? 0 : max(Self.dockedActionsWidth, widest + 16)
@@ -848,7 +964,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         }
 
         let track = positionsTracks[edit.trackIdx]
-        let rowY = CGFloat(edit.rowIdx) * KeelMetrics.tableRowHeight + 3
+        let rowY = positionsTableView.rect(ofRow: edit.rowIdx).minY
         let fieldRect = CGRect(x: track.x + 2, y: rowY + 3, width: max(36, track.width - 6), height: 22)
         inlineCellEditorField.frame = fieldRect
         if inlineCellEditorField.stringValue != edit.text {
@@ -976,7 +1092,8 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     }
 
     private func sizeTables() {
-        let posRowsH = max(positionsScrollView.contentSize.height, CGFloat(max(1, portfolioViewModel.positionsTab.rows.count)) * 28 + 10)
+        let posRowsH = max(positionsScrollView.contentSize.height, CGFloat(max(1, portfolioViewModel.positionsTab.rows.count)) * 28
+            + CGFloat(twoLinePositionRows.count) * (PortfolioCanvasNSTableView.twoLineHeight - PortfolioCanvasNSTableView.lineHeight) + 10)
         positionsTableView.frame = CGRect(x: 0, y: 0, width: positionsContentWidth, height: posRowsH)
 
         let ordRowsH = max(ordersScrollView.contentSize.height, CGFloat(max(1, ordersFlatEntries.count)) * 28 + 10)
@@ -1748,8 +1865,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             case .done(let d):
                 switch d.kind {
                 case .fill: return .fill(id: d.entityId)
-                case .cancelled: return .cancelledOrder(id: d.entityId)
-                case .rejected: return .order(id: d.entityId)
+                case .cancelled, .rejected: return .cancelledOrder(id: d.entityId)
                 }
             case .doneCaption, .emptyWorking:
                 return nil
@@ -1806,7 +1922,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 return 36
             }
         }
-        return 28
+        if tabKind == .positions, owner.twoLinePositionRows.contains(row) { return Self.twoLineHeight }
+        return Self.lineHeight
     }
 
     override public func updateTrackingAreas() {
@@ -1919,7 +2036,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         let rows = owner.portfolioViewModel.positionsTab.rows
         guard rows.indices.contains(rowIndex) else { return }
         let r = rows[rowIndex]
-        let rowRect = rect(ofRow: rowIndex)
+        let wholeRow = rect(ofRow: rowIndex)
+        let rowRect = firstLine(of: wholeRow)
 
         switch r.kind {
         case .position:
@@ -1943,7 +2061,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             }
 
             // Working-order chip click (`Sell stop 172.00`) -> switches to `Orders` filtered to that symbol!
-            if let chipRect = positionOrderChipRect(for: r, in: rowRect, owner: owner), chipRect.contains(point) {
+            if let chipRect = positionOrderChipRect(for: r, in: wholeRow, owner: owner), chipRect.contains(point) {
                 owner.onJumpToSymbolOrders?(r.underlyingSymbol, r.primaryWorkingOrderId)
                 return
             }
@@ -1957,7 +2075,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 let cellIdx = origIdx - 1
                 if r.cells.indices.contains(cellIdx), r.cells[cellIdx].hasPendingChange {
                     if let oid = r.primaryWorkingOrderId {
-                        if point.x >= cellRect.maxX - 22 {
+                        if point.x >= cellRect.maxX - Self.dropWidth {
                             owner.onDropPendingOrderModification?(oid)
                         } else {
                             owner.onReviewPendingOrderModification?(oid)
@@ -2042,15 +2160,14 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                     return
                 }
             }
-            if r.pendingModification != nil,
-               let stateTrack = owner.ordersTracks.first(where: { $0.id == "state" }) {
-                let stRect = CGRect(x: stateTrack.x, y: rowRect.minY, width: stateTrack.width, height: rowRect.height)
-                if stRect.contains(point) {
-                    if point.x >= stRect.minX + min(stRect.width - 20, 140) {
-                        owner.onDropPendingOrderModification?(r.orderId)
-                    } else {
-                        owner.onReviewPendingOrderModification?(r.orderId)
-                    }
+            if let pend = r.pendingModification, let track = owner.ordersTracks.first(where: { $0.id == "state" }) {
+                let parts = pendingChangeRects(pend.summaryChipText, in: stateRect(of: r, track: track, in: rowRect, hasButtons: showActs))
+                if parts.drop.contains(point) {
+                    owner.onDropPendingOrderModification?(r.orderId)
+                    return
+                }
+                if parts.words.contains(point) {
+                    owner.onReviewPendingOrderModification?(r.orderId)
                     return
                 }
             }
@@ -2062,7 +2179,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
 
         case .done(let d):
             if let timeTrack = owner.ordersTracks.first(where: { $0.id == "time" }),
-               let moment = d.happenedAt {
+               let moment = d.happenedAt, !d.isRejected {
                 let tRect = CGRect(x: timeTrack.x, y: rowRect.minY, width: timeTrack.width, height: rowRect.height)
                 if tRect.contains(point) {
                     owner.onReplayMoment?(d.underlyingSymbol, moment)
@@ -2085,7 +2202,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                     }
                 }
             }
-            let sel: WorkspaceSelection = (d.kind == .fill) ? .fill(id: d.entityId) : (d.kind == .cancelled ? .cancelledOrder(id: d.entityId) : .order(id: d.entityId))
+            let sel: WorkspaceSelection = d.kind == .fill ? .fill(id: d.entityId) : .cancelledOrder(id: d.entityId)
             owner.onSelectWorkspaceItem?(sel, [])
             if clickCount == 2 {
                 owner.onOpenSymbolOnTrade?(d.underlyingSymbol, false)
@@ -2164,7 +2281,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         }
     }
 
-    private func drawPositionsRow(index: Int, in rowRect: CGRect, owner: PortfolioTableView) {
+    private func drawPositionsRow(index: Int, in wholeRow: CGRect, owner: PortfolioTableView) {
+        let rowRect = firstLine(of: wholeRow)
         let posTab = owner.portfolioViewModel.positionsTab
         let theme = owner.theme
         if posTab.rows.isEmpty {
@@ -2195,7 +2313,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
 
         let isHovered = (owner.hoveredRowKey == "positions:\(index)")
         let isFocusedSel = (r.isSelected || r.isMultiSelected) && !theme.isWindowInactive
-        let pillRect = rowRect.insetBy(dx: 4, dy: 0.5)
+        let pillRect = wholeRow.insetBy(dx: 4, dy: 0.5)
 
         if r.isSelected || r.isMultiSelected {
             let selFill = theme.isWindowInactive ? theme.selectedRowUnfocused : theme.selectedRowFocused
@@ -2243,14 +2361,13 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             }
 
             if cell.hasPendingChange, let from = cell.pendingFromText, let to = cell.pendingToText {
-                let pendText = "\u{270E} \(from) \u{2192} \(to) \u{00D7}"
+                let font = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: true)
+                let color = isFocusedSel ? theme.onTint : theme.accent
+                let parts = cellRect.divided(atDistance: Self.dropWidth, from: .maxXEdge)
                 KeelTypography.drawSingleLine(
-                    pendText,
-                    in: cellRect.insetBy(dx: 4, dy: 0),
-                    font: KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: true),
-                    color: isFocusedSel ? theme.onTint : theme.accent,
-                    alignment: .right
+                    "\u{270E} \(from) \u{2192} \(to)", in: parts.remainder.insetBy(dx: 2, dy: 0), font: font, color: color, alignment: .right
                 )
+                KeelTypography.drawSingleLine("\u{00D7}", in: parts.slice, font: font, color: color, alignment: .center)
                 continue
             }
 
@@ -2293,71 +2410,43 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                     ? (theme.isWindowInactive ? theme.selectedRowUnfocused : theme.selectedRowFocused)
                     : theme.background
                 theme.background.setFill()
-                CGRect(x: sx, y: rowRect.minY, width: symTrack.x + symTrack.width - 4, height: rowRect.height).fill()
+                CGRect(x: sx, y: wholeRow.minY, width: symTrack.x + symTrack.width - 4, height: wholeRow.height).fill()
                 KeelDrawing.fillRoundedRect(
-                    CGRect(x: sx + 4, y: rowRect.minY + 0.5, width: symTrack.width, height: rowRect.height - 1),
+                    CGRect(x: sx + 4, y: wholeRow.minY + 0.5, width: symTrack.width, height: wholeRow.height - 1),
                     radius: 7,
                     color: maskFill
                 )
             }
 
-            let symFont: NSFont
-            let symColor: NSColor
-            if r.kind == .groupSubtotal {
-                symFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
-                symColor = theme.muted
-            } else {
-                let weight: NSFont.Weight = r.isChildOfMultiRowGroup ? .semibold : .bold
-                symFont = KeelTypography.systemFont(ofSize: 13, weight: weight, tabularDigits: false)
-                symColor = isFocusedSel ? theme.onTint : theme.text
-            }
-
-            let measuredSymW = KeelTypography.measureSingleLine(r.symbolTitle, font: symFont).width
-            var cursorX = symX + 5
-            let maxSymX = symX + symTrack.width - 4
-            let availForSym: CGFloat
-            if r.workingOrderChipText != nil {
-                availForSym = min(measuredSymW + 2, max(40, symTrack.width * 0.45))
-            } else {
-                availForSym = max(20, maxSymX - cursorX)
-            }
+            let symFont = Self.nameFont(of: r)
+            let symColor = isFocusedSel ? theme.onTint : (r.kind == .groupSubtotal ? theme.muted : theme.text)
+            let nameX = symX + 5
+            let nameRoom = max(20, symX + symTrack.width - 4 - nameX)
             KeelTypography.drawSingleLine(
                 r.symbolTitle,
-                in: CGRect(x: cursorX, y: rowRect.minY, width: availForSym, height: rowRect.height),
+                in: CGRect(x: nameX, y: rowRect.minY, width: nameRoom, height: rowRect.height),
                 font: symFont,
                 color: symColor,
                 alignment: .left
             )
-            cursorX += min(measuredSymW, availForSym) + 6
-
-            if r.isDelayed && cursorX + 44 <= maxSymX {
-                let dlTag = KeelTagModel(text: owner.localizer.string("phrase.delayed"), tone: .warning, isCompact: true)
-                let ts = KeelTagView.measuredSize(for: dlTag)
-                KeelTagView.draw(
-                    model: dlTag,
-                    in: CGRect(x: cursorX, y: rowRect.midY - ts.height * 0.5, width: ts.width, height: ts.height),
-                    theme: theme,
-                    isOnFocusedSelectedRow: isFocusedSel
-                )
-                cursorX += ts.width + 4
+            if let tag = Self.delayedTag(of: r, owner: owner) {
+                let size = KeelTagView.measuredSize(for: tag)
+                let x = nameX + KeelTypography.measureSingleLine(r.symbolTitle, font: symFont).width + 6
+                if x + size.width <= nameX + nameRoom {
+                    KeelTagView.draw(
+                        model: tag,
+                        in: CGRect(x: x, y: rowRect.midY - size.height * 0.5, width: size.width, height: size.height),
+                        theme: theme,
+                        isOnFocusedSelectedRow: isFocusedSel
+                    )
+                }
             }
-
-            if let chipText = r.workingOrderChipText, cursorX + 36 <= maxSymX {
-                let fullChip = r.workingOrderMoreBadge.map { "\(chipText) \($0)" } ?? chipText
-                let chipTone: KeelTagTone = (r.kind == .draft) ? .info : .orderChip
-                let tagModel = KeelTagModel(text: fullChip, tone: chipTone, isCompact: false)
-                let ts = KeelTagView.measuredSize(for: tagModel)
-                let clampedW = min(ts.width, maxSymX - cursorX)
-                KeelTagView.draw(
-                    model: tagModel,
-                    in: CGRect(x: cursorX, y: rowRect.midY - 10, width: clampedW, height: 20),
-                    theme: theme,
-                    isOnFocusedSelectedRow: isFocusedSel
-                )
+            if let chip = Self.orderChip(of: r), let place = positionOrderChipRect(for: r, in: wholeRow, owner: owner) {
+                KeelTagView.draw(model: chip, in: place, theme: theme, isOnFocusedSelectedRow: isFocusedSel)
             }
         }
 
-        // Trailing Hover / Selected Row Action Buttons (`Add…` / `Reduce…` / `Close…` / `Options`)
+        // Trailing Hover / Selected Row Action Buttons (`Add` / `Reduce` / `Close…` / `Options`)
         let showActions = !r.hoverActions.isEmpty && ((r.isSelected && !owner.isDockedTight) || isHovered)
         if showActions {
             let pairs = (r.kind == .position)
@@ -2378,7 +2467,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             }
             for (btnRect, action) in pairs {
                 drawInlineActionButton(
-                    title: resolvedPositionButtonTitle(for: r, action: action, owner: owner),
+                    title: action.title,
                     in: btnRect,
                     isEnabled: action.isEnabled,
                     isDestructive: action.isDestructive,
@@ -2390,44 +2479,65 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         }
     }
 
-    fileprivate func isOptionRow(_ row: PortfolioPositionsTableRowViewModel) -> Bool {
-        row.contextMenuItems.contains { $0.id.hasPrefix("exercise-") }
+    fileprivate static let lineHeight: CGFloat = 28
+    /// A position whose contract and working order do not fit side by side: the order stands below, whole (N48).
+    fileprivate static let twoLineHeight: CGFloat = 48
+
+    private static func nameFont(of row: PortfolioPositionsTableRowViewModel) -> NSFont {
+        row.kind == .groupSubtotal
+            ? KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
+            : KeelTypography.systemFont(ofSize: 13, weight: row.isChildOfMultiRowGroup ? .semibold : .bold, tabularDigits: false)
     }
 
-    private func resolvedPositionButtonTitle(
-        for row: PortfolioPositionsTableRowViewModel,
-        action: PortfolioActionButtonViewModel,
-        owner: PortfolioTableView
-    ) -> String {
-        // `Q-Peek.src.html` line 1291 (`actSel`): stock/ETF rows show `Add…` and `Reduce…`; option rows show `Add` and `Reduce`.
-        if !isOptionRow(row) && row.kind == .position {
-            if action.id.hasPrefix("pf-add-") {
-                return owner.localizer.string("portfolio.action.addEllipsis")
-            }
-            if action.id.hasPrefix("pf-red-") {
-                return owner.localizer.string("portfolio.action.reduceEllipsis")
-            }
+    private static func orderChip(of row: PortfolioPositionsTableRowViewModel) -> KeelTagModel? {
+        row.workingOrderChipText.map { text in
+            KeelTagModel(
+                text: row.workingOrderMoreBadge.map { "\(text) \($0)" } ?? text,
+                tone: row.kind == .draft ? .info : .orderChip,
+                isCompact: false
+            )
         }
-        return action.title
     }
 
+    private static func delayedTag(of row: PortfolioPositionsTableRowViewModel, owner: PortfolioTableView) -> KeelTagModel? {
+        row.isDelayed ? KeelTagModel(text: owner.localizer.string("phrase.delayed"), tone: .warning, isCompact: true) : nil
+    }
+
+    /// So much narrower a label still shows all of its text.
+    private static let chipGive: CGFloat = 6
+
+    /// Name, mark and order of a row need this much of the Symbol column when they stand side by side.
+    fileprivate static func needsTwoLines(_ row: PortfolioPositionsTableRowViewModel, column: CGFloat, owner: PortfolioTableView) -> Bool {
+        guard let chip = orderChip(of: row) else { return false }
+        var width = 5 + KeelTypography.measureSingleLine(row.symbolTitle, font: nameFont(of: row)).width + 6
+        if let tag = delayedTag(of: row, owner: owner) { width += KeelTagView.measuredSize(for: tag).width + 4 }
+        return width + KeelTagView.measuredSize(for: chip).width - chipGive > column - 4
+    }
+
+    /// The \u{00D7} of a parked change at the end of its cell.
+    private static let dropWidth: CGFloat = 20
+
+    /// The line with the name, the figures and the buttons.
+    private func firstLine(of rowRect: CGRect) -> CGRect {
+        CGRect(x: rowRect.minX, y: rowRect.minY, width: rowRect.width, height: min(rowRect.height, Self.lineHeight))
+    }
+
+    /// Where the label of the working order stands, for drawing it and for clicking it.
     private func positionOrderChipRect(
         for row: PortfolioPositionsTableRowViewModel,
         in rowRect: CGRect,
         owner: PortfolioTableView
     ) -> CGRect? {
-        guard let chipText = row.workingOrderChipText,
-              let symTrack = owner.positionsTracks.first else { return nil }
-        let sx = enclosingScrollView?.contentView.bounds.origin.x ?? 0
-        let symX = symTrack.x + sx
-        let symFont = KeelTypography.systemFont(ofSize: 13, weight: row.isChildOfMultiRowGroup ? .semibold : .bold, tabularDigits: false)
-        let symW = min(KeelTypography.measureSingleLine(row.symbolTitle, font: symFont).width, symTrack.width * 0.45)
-        let chipX = symX + 5 + symW + 6
-        let maxSymX = symX + symTrack.width - 4
-        guard chipX + 32 <= maxSymX else { return nil }
-        let fullChip = row.workingOrderMoreBadge.map { "\(chipText) \($0)" } ?? chipText
-        let ts = KeelTagView.measuredSize(for: KeelTagModel(text: fullChip, tone: .orderChip))
-        return CGRect(x: chipX, y: rowRect.midY - 10, width: min(ts.width, maxSymX - chipX), height: 20)
+        guard let chip = Self.orderChip(of: row), let symTrack = owner.positionsTracks.first else { return nil }
+        let symX = symTrack.x + (enclosingScrollView?.contentView.bounds.origin.x ?? 0)
+        let size = KeelTagView.measuredSize(for: chip)
+        if rowRect.height > Self.lineHeight {
+            return CGRect(x: symX + 5, y: rowRect.minY + Self.lineHeight - 3, width: size.width, height: 20)
+        }
+        var chipX = symX + 5 + KeelTypography.measureSingleLine(row.symbolTitle, font: Self.nameFont(of: row)).width + 6
+        if let tag = Self.delayedTag(of: row, owner: owner) { chipX += KeelTagView.measuredSize(for: tag).width + 4 }
+        let width = min(size.width, max(size.width - Self.chipGive, symX + symTrack.width - 4 - chipX))
+        return CGRect(x: chipX, y: rowRect.midY - 10, width: width, height: 20)
     }
 
     fileprivate func actionsWidth(of row: PortfolioPositionsTableRowViewModel, in owner: PortfolioTableView) -> CGFloat {
@@ -2450,8 +2560,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         var cursorX = visMaxX
         var out: [(CGRect, PortfolioActionButtonViewModel)] = []
         for action in row.hoverActions.reversed() {
-            let label = resolvedPositionButtonTitle(for: row, action: action, owner: owner)
-            let w = ceil(KeelTypography.measureSingleLine(label, font: font).width + (isDocked ? 8 : 12))
+            let w = ceil(KeelTypography.measureSingleLine(action.title, font: font).width + (isDocked ? 8 : 12))
             cursorX -= w
             out.append((CGRect(x: cursorX, y: rowRect.midY - 10.5, width: w, height: 21), action))
             cursorX -= isDocked ? 2 : 3
@@ -2492,6 +2601,37 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         let canRect = CGRect(x: chartRect.minX - 3 - canW, y: rowRect.midY - 10.5, width: canW, height: 21)
         let modRect = CGRect(x: canRect.minX - 3 - modW, y: rowRect.midY - 10.5, width: modW, height: 21)
         return (modRect, canRect, chartRect)
+    }
+
+    /// The words of an order, a state or a reason in one line, or in two small ones before anything is cut.
+    private func drawWhole(_ text: String, in rect: CGRect, font: NSFont, color: NSColor) {
+        let small = font.withSize(min(10.5, font.pointSize))
+        guard !KeelTypography.fits(text, font: font, width: rect.width), rect.height >= 26 else {
+            KeelTypography.drawSingleLine(text, in: rect, font: font, color: color, alignment: .left)
+            return
+        }
+        let lines = KeelTypography.inTwoLines(text, font: small, width: rect.width)
+        let height: CGFloat = 13
+        var y = rect.midY - height * CGFloat(lines.count) * 0.5
+        for line in lines {
+            KeelTypography.drawSingleLine(line, in: CGRect(x: rect.minX, y: y, width: rect.width, height: height), font: small, color: color, alignment: .left)
+            y += height
+        }
+    }
+
+    /// Where the state of a working order stands: nothing is beside it but the buttons of the row under the pointer or selected.
+    private func stateRect(of row: PortfolioWorkingOrderRowViewModel, track: PortfolioTableView.ResolvedTrack, in rowRect: CGRect, hasButtons: Bool) -> CGRect {
+        let end = hasButtons ? workingOrderActionRects(in: rowRect, actions: row.actions).mod.minX - 4 : rowRect.maxX - 8
+        return CGRect(x: track.x + 5, y: rowRect.minY, width: max(24, end - track.x - 5), height: rowRect.height)
+    }
+
+    /// The words of a parked change, which open its review, and the \u{00D7} right behind them, which drops it. The \u{00D7} is always there.
+    private func pendingChangeRects(_ words: String, in rect: CGRect) -> (words: CGRect, drop: CGRect) {
+        let font = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
+        let dropWidth: CGFloat = 20
+        let width = min(KeelTypography.measureSingleLine(words, font: font).width + 2, max(24, rect.width - dropWidth))
+        let drop = CGRect(x: rect.minX + width, y: rect.minY, width: dropWidth, height: rect.height)
+        return (CGRect(x: rect.minX, y: rect.minY, width: width, height: rect.height), drop)
     }
 
     private func drawOrdersRow(index: Int, in rowRect: CGRect, owner: PortfolioTableView) {
@@ -2541,10 +2681,10 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                     let tag = KeelTagModel(text: owner.localizer.string("portfolio.outsideKeelTag"), tone: .neutral, isCompact: true)
                     let ts = KeelTagView.measuredSize(for: tag)
                     let titleW = max(24, cRect.width - ts.width - 6)
-                    KeelTypography.drawSingleLine(r.titleText, in: CGRect(x: cRect.minX, y: cRect.minY, width: titleW, height: cRect.height), font: boldFont, color: fg, alignment: .left)
+                    drawWhole(r.titleText, in: CGRect(x: cRect.minX, y: cRect.minY, width: titleW, height: cRect.height), font: boldFont, color: fg)
                     KeelTagView.draw(model: tag, in: CGRect(x: cRect.maxX - ts.width, y: rowRect.midY - ts.height * 0.5, width: ts.width, height: ts.height), theme: theme, isOnFocusedSelectedRow: isFocusedSel)
                 } else {
-                    KeelTypography.drawSingleLine(r.titleText, in: cRect, font: boldFont, color: fg, alignment: .left)
+                    drawWhole(r.titleText, in: cRect, font: boldFont, color: fg)
                 }
             }
             if let t = tracks["sym"] {
@@ -2580,17 +2720,15 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 )
             }
             if let t = tracks["state"] {
-                // Nothing stands beside the state of a working order but the buttons of the row under the pointer or selected.
-                let stateEnd = r.isSelected || isHovered
-                    ? workingOrderActionRects(in: rowRect, actions: r.actions).mod.minX - 4
-                    : rowRect.maxX - 8
-                let sRect = CGRect(x: t.x + 5, y: rowRect.minY, width: max(t.width - 8, stateEnd - t.x - 5), height: rowRect.height)
+                let sRect = stateRect(of: r, track: t, in: rowRect, hasButtons: r.isSelected || isHovered)
                 if let pend = r.pendingModification {
                     let pendColor = isFocusedSel ? theme.onTint : theme.accent
-                    KeelTypography.drawSingleLine("\(pend.summaryChipText)  \u{00D7}", in: sRect, font: boldFont, color: pendColor, alignment: .left)
+                    let parts = pendingChangeRects(pend.summaryChipText, in: sRect)
+                    drawWhole(pend.summaryChipText, in: parts.words, font: boldFont, color: pendColor)
+                    KeelTypography.drawSingleLine("\u{00D7}", in: parts.drop, font: boldFont, color: pendColor, alignment: .center)
                 } else {
                     let stColor = isFocusedSel ? theme.onTint : (r.isStatusWarning ? theme.warning : theme.text)
-                    KeelTypography.drawSingleLine(r.statusDetailText, in: sRect, font: boldFont, color: stColor, alignment: .left)
+                    drawWhole(r.statusDetailText, in: sRect, font: boldFont, color: stColor)
                 }
             }
 
@@ -2630,7 +2768,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             }
             let fg = isFocusedSel ? theme.onTint : theme.muted
             if let t = tracks["ord"] {
-                KeelTypography.drawSingleLine(d.titleText, in: CGRect(x: t.x + 5, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: boldFont, color: fg, alignment: .left)
+                drawWhole(d.titleText, in: CGRect(x: t.x + 5, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: boldFont, color: fg)
             }
             if let t = tracks["sym"] {
                 KeelTypography.drawSingleLine(d.instrumentLabel, in: CGRect(x: t.x + 5, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: bodyFont, color: fg, alignment: .left)
@@ -2643,10 +2781,14 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             }
             if let t = tracks["state"] {
                 let stColor = isFocusedSel ? theme.onTint : (d.isRejected ? theme.danger : theme.muted)
-                KeelTypography.drawSingleLine(d.stateDetail, in: CGRect(x: t.x + 5, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: bodyFont, color: stColor, alignment: .left)
+                // Up to the time, or to the end of the row where no time stands; the button of the row comes before that.
+                let hasButton = d.isSelected || isHovered
+                let button = hasButton ? rowRect.maxX - (d.isRejected ? 62 : d.happenedAt == nil ? 8 : 146) : rowRect.maxX - 8
+                let end = min(button, tracks["time"]?.x ?? button)
+                drawWhole(d.stateDetail, in: CGRect(x: t.x + 5, y: rowRect.minY, width: max(24, end - t.x - 5), height: rowRect.height), font: bodyFont, color: stColor)
             }
             if let t = tracks["time"], let tm = d.timeLabel {
-                KeelTypography.drawSingleLine(tm, in: CGRect(x: t.x + 5, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: bodyFont, color: isFocusedSel ? theme.onTint : theme.accent, alignment: .left)
+                KeelTypography.drawSingleLine(tm, in: CGRect(x: t.x + 5, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: bodyFont, color: isFocusedSel ? theme.onTint : (d.isRejected ? theme.muted : theme.accent), alignment: .left)
             }
             if d.isSelected || isHovered {
                 if d.isRejected {
@@ -2844,7 +2986,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             KeelTypography.drawSingleLine(r.instrumentLabel, in: CGRect(x: t.x + 5, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: boldFont, color: fg, alignment: .left)
         }
         if let t = tracks["ord"] {
-            KeelTypography.drawSingleLine(r.orderSummaryText, in: CGRect(x: t.x + 5, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: bodyFont, color: fg, alignment: .left)
+            drawWhole(r.orderSummaryText, in: CGRect(x: t.x + 5, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: bodyFont, color: fg)
         }
         if let t = tracks["qty"] {
             KeelTypography.drawSingleLine(r.quantityText, in: CGRect(x: t.x + 4, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: bodyFont, color: fg, alignment: .right)
@@ -2853,12 +2995,12 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             KeelTypography.drawSingleLine(r.tifText, in: CGRect(x: t.x + 5, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: bodyFont, color: fg, alignment: .left)
         }
         if let t = tracks["reason"] {
-            KeelTypography.drawSingleLine(
+            let end = (r.isSelected || isHovered) && r.happenedAt != nil ? rowRect.maxX - 146 : rowRect.maxX - 8
+            drawWhole(
                 r.reasonText,
-                in: CGRect(x: t.x + 5, y: rowRect.minY, width: t.width - 8, height: rowRect.height),
+                in: CGRect(x: t.x + 5, y: rowRect.minY, width: max(24, end - t.x - 5), height: rowRect.height),
                 font: bodyFont,
-                color: isFocusedSel ? theme.onTint.withAlphaComponent(0.88) : theme.muted,
-                alignment: .left
+                color: isFocusedSel ? theme.onTint.withAlphaComponent(0.88) : theme.muted
             )
         }
 

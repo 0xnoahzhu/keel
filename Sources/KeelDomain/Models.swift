@@ -220,6 +220,43 @@ public struct AlertedLevel: Sendable, Hashable, Codable {
     }
 }
 
+/// The order that a notification tells of, with all that its title and its text are written from.
+public struct OrderNotice: Sendable, Hashable, Codable {
+    public enum News: String, Sendable, Hashable, Codable {
+        case placed, changed, cancelled, expired, changeRefused, rejected, notArrived
+    }
+
+    public let news: News
+    public let draft: OrderDraft
+    /// The quote of that moment: where a trailing stop stood and what a pegged order followed.
+    public let quote: Quote?
+    /// Whether the text begins with the whole order as a sentence.
+    public let tellsOrder: Bool
+    /// What follows it, in English: how the order ended, or what IBKR said.
+    public let detail: String
+    /// The protection that a refused closing order had already taken the place of.
+    public let cancelledBefore: [OrderDraft]
+
+    public init(
+        _ news: News,
+        _ draft: OrderDraft,
+        quote: Quote? = nil,
+        tellsOrder: Bool = true,
+        detail: String = "",
+        cancelledBefore: [OrderDraft] = []
+    ) {
+        self.news = news
+        self.draft = draft
+        self.quote = quote
+        self.tellsOrder = tellsOrder
+        self.detail = detail
+        self.cancelledBefore = cancelledBefore
+    }
+
+    /// Whether the text comes from here too, and not the title alone.
+    public var hasText: Bool { tellsOrder || !detail.isEmpty || !cancelledBefore.isEmpty }
+}
+
 /// A persisted notification entry retained for up to 90 days.
 public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
     /// Where an alert stood when it sounded. What becomes of the alert later does not change it.
@@ -237,6 +274,8 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
     public let facts: [NotificationFact]
     public let needsAction: Bool
     public let isUnread: Bool
+    /// The order it tells of. `title` and `body` are its English texts; another language is written from this one.
+    public let order: OrderNotice?
 
     public init(
         id: String,
@@ -252,7 +291,8 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
         facts: [NotificationFact] = [],
         needsAction: Bool = false,
         isUnread: Bool = true,
-        alertedLevel: AlertedLevel? = nil
+        alertedLevel: AlertedLevel? = nil,
+        order: OrderNotice? = nil
     ) {
         self.alertedLevel = alertedLevel
         self.id = id
@@ -272,6 +312,7 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
         self.facts = facts
         self.needsAction = needsAction
         self.isUnread = isUnread
+        self.order = order
     }
 
     public init(from decoder: any Decoder) throws {
@@ -290,7 +331,9 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
             facts: try container.decodeIfPresent([NotificationFact].self, forKey: .facts) ?? [],
             needsAction: try container.decodeIfPresent(Bool.self, forKey: .needsAction) ?? false,
             isUnread: try container.decodeIfPresent(Bool.self, forKey: .isUnread) ?? true,
-            alertedLevel: try container.decodeIfPresent(AlertedLevel.self, forKey: .alertedLevel)
+            alertedLevel: try container.decodeIfPresent(AlertedLevel.self, forKey: .alertedLevel),
+            // The words of the notification are worth more than the order behind them.
+            order: try? container.decodeIfPresent(OrderNotice.self, forKey: .order)
         )
     }
 

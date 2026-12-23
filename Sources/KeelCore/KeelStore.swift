@@ -1598,7 +1598,8 @@ public final class KeelStore {
             isReplayPlaying: replayEngine.isPlaying,
             isPeekMoreMenuOpen: overlays.isPeekMoreMenuOpen,
             isPeekOpen: overlays.isPeekOpen,
-            hasSelection: selection != nil
+            hasSelection: selection != nil,
+            asksToCancelAll: portfolioState.isCancelAllArmed && navigation.page == .portfolio && portfolioState.activeTab == .orders
         )
 
         let outcome = CommandRouter.evaluateEscape(stack)
@@ -1645,6 +1646,8 @@ public final class KeelStore {
             overlays.isPeekMoreMenuOpen = false
         case .closedPeekPanel:
             closeQuickLook()
+        case .keptOrders:
+            disarmPortfolioCancelAll()
         case .clearedSelection:
             selection = nil
             multiSelectedPositionIds.removeAll()
@@ -2830,6 +2833,9 @@ public final class KeelStore {
 
         case .orderRejected(let orderId, _, let reason):
             await followSentOrder(rejection: (orderId, reason))
+            // Like a cancelled order it stands in a row of its own from now on (N41).
+            liveCompletedOrders = await broker.completedOrders()
+            liveOpenOrders = await broker.openOrders()
             let rejected = liveOpenOrders.first(where: { $0.id == orderId })
                 ?? liveCompletedOrders.first(where: { $0.order.id == orderId })?.order
             let matchedSym = rejected?.contract.symbol
@@ -2837,6 +2843,12 @@ public final class KeelStore {
             let replaced = trading.replacedOrders.removeValue(forKey: orderId) ?? []
             let gone = replaced.filter { order in !liveOpenOrders.contains { $0.id == order.id } }
             let phrases = TradingPhrases(localizer: .english, now: clock.now)
+            let notice = rejected.map { order in
+                OrderNotice(
+                    .rejected, OrderTicketViewModel.draft(for: order), quote: quote(for: order.contract), tellsOrder: false,
+                    detail: "IBKR: \(reason).", cancelledBefore: gone.map(OrderTicketViewModel.draft(for:))
+                )
+            }
             await deliverCategoryNotification(
                 preferenceKind: .reject,
                 soundCue: .reject,
@@ -2845,14 +2857,16 @@ public final class KeelStore {
                     timestamp: clock.now,
                     kind: .reject,
                     symbol: matchedSym,
-                    title: "Order rejected" + (matchedSym.map { " \u{00B7} \($0)" } ?? ""),
-                    body: "IBKR: \(reason)." + (gone.isEmpty ? "" : " " + OrderReviewViewModel.cancelledBefore(gone, phrases: phrases)),
+                    title: notice.map { phrases.title(of: $0) } ?? "Order rejected",
+                    body: notice.map { phrases.body(of: $0, at: clock.now) }
+                        ?? "IBKR: \(reason)." + (gone.isEmpty ? "" : " " + OrderReviewViewModel.cancelledBefore(gone, phrases: phrases)),
                     actionGuidance: "Reduce the size or free up margin, then send it again.",
                     destination: "orders",
                     actionLabel: "Show in Orders",
                     facts: Self.orderIdFacts(rejected),
                     needsAction: true,
-                    isUnread: true
+                    isUnread: true,
+                    order: notice
                 )
             )
 

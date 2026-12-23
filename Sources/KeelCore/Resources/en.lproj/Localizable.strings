@@ -3885,3 +3885,23 @@
 "history.problem.unknownTable" = "Keel does not know the words of this statement. Set the language of the statement to English and download the CSV again: see step 3.";
 "history.problem.currency" = "The base currency of this statement is %@. Keel only works with accounts in USD.";
 "history.problem.severalAccounts" = "This statement is of several accounts. Choose one account in Client Portal and run the Activity Statement again: see step 2.";
+
+/* How an order ended, in the words of the broker. */
+"orders.fact.ended.expired" = "Expired";
+"orders.fact.ended.day" = "Expired at the end of the day (DAY order)";
+"orders.fact.ended.date" = "Expired (Good-Till-Date reached)";
+"orders.fact.ended.sibling" = "Cancelled by IBKR: the other side of the bracket filled";
+"orders.fact.ended.condition" = "Cancelled by IBKR: order condition met";
+"orders.fact.ended.early" = "Cancelled by IBKR: Early session ended at 9:00 PM ET";
+"orders.fact.ended.fok" = "Cancelled by IBKR: Fill or Kill could not fill in full at once";
+"orders.fact.ended.ioc" = "Cancelled by IBKR: Immediate or Cancel could not fill at once";
+"orders.fact.ended.iocRest" = "Cancelled by IBKR: Immediate or Cancel remainder";
+"orders.fact.ended.auction" = "Cancelled by IBKR: opening auction ended without a fill";
+
+/* A44: the lists of Portfolio say everything they know. */
+"notifications.order.sentence" = "%@.";
+"portfolio.fact.note.parkedAdd" = "Add on its row opens it; nothing was sent.";
+"portfolio.fact.note.parkedReduce" = "Reduce on its row opens it; nothing was sent.";
+"peek.fact.s.rejectedOrderLower" = "rejected order";
+"peek.fact.s.rejectedOrder" = "Rejected order";
+"peek.fact.o.priceAtRejection" = "Price when rejected";
