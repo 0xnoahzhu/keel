@@ -53,7 +53,7 @@ The starting brief (#1, in English): a SwiftUI app for IB Gateway with the same 
 
 The assistant set these for itself during the work. They are not decisions of the owner, but they hold until the owner says otherwise.
 
-- **Tape is a read-only reference.** Read its files and its git history; never write, install, build or run tests in `~/GitHub/tape`. Its live tests talk to a real Gateway.
+- **Tape is a read-only reference.** Read its files and its git history; never write, install, build or run tests in its folder (`../tape`, beside this repository). Its live tests talk to a real Gateway.
 - **Never place an order, sign in to a brokerage account or connect to a Gateway.** Everything about IB's behaviour comes from documents and from what Tape recorded.
 - **Answer the owner in Chinese**, in plain words. The owner writes in Chinese; four messages are in English: the first brief (#1), "Off by default" (#57), "continue" (#120) and #123, a ready-made prompt of the app that the owner sent after an interruption. Describe the mockup work as what it is (prototype; the mock data, styles and icons the prototypes share) and keep development words such as development, build, test and tested on the device out of reports. The assistant's reading is that a progress report full of such words added to the owner's impression on 2026-12-06 that development had started (rule 1).
 - **Node scripts and a headless browser are allowed; native programs are not.** The mockups are built and checked with node and python scripts and headless Chrome (`CANVAS.md`). Rule 1 forbids compiling or running native programs (Swift, Xcode's tools). That includes the program that took the macOS 27 reference captures on 2026-12-06: it must not be run again.

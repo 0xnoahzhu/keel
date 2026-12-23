@@ -188,7 +188,7 @@ On 2026-12-13 and 2026-12-14 four independent readers, each a separate assistant
 ## What a new session should do first
 
 1. Read this page, then [DECISIONS.md](DECISIONS.md), then `design/r13/PANEL.md`.
-2. Look at what the owner's app Tape did since 2026-12-09: `git -C ~/GitHub/tape log --since=2026-12-09 --date=short --pretty='%ad %h %s'`, and read its `docs/ARCHITECTURE.md` for the areas the task touches. Read only; never write, build or run tests there.
+2. Look at what the owner's app Tape did since 2026-12-09: `git -C ../tape log --since=2026-12-09 --date=short --pretty='%ad %h %s'`, and read its `docs/ARCHITECTURE.md` for the areas the task touches. Read only; never write, build or run tests there.
 3. Find the design working tree and the canvas, and make the session's temporary folder usable again ([CANVAS.md](CANVAS.md), section 2: the link, the staging folder, the preview servers). If the working tree is missing, the built boards can be fetched from the canvas, but the sources and all tools exist only in the working tree.
 4. Fetch the canvas's current runtime and compare its size with the newest local copy before trusting a local check ([CANVAS.md](CANVAS.md), section 3). It changed four times between 2026-12-13 and 12-21.
 5. Do not start a job again before reading what is already in the working tree (`r13/done/` holds the reports of the Peek jobs). Keep jobs small and on Opus (section "Usage").

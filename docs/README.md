@@ -96,7 +96,7 @@ The documents under `design/` were written for people working inside the design 
 - In this repository the same relative path under `design/` holds the file, **if it is a document**: `docs/HOURS-SPEC.md` is `design/docs/HOURS-SPEC.md`.
 - STATUS.md and CANVAS.md use the same convention when they name a file of the working tree: `docs/APP-KIT-SPEC.md` is the working tree's file (copied here as `design/docs/APP-KIT-SPEC.md`), while `wf/seven-review.js`, `kit/app/t_core.js` and `kit/app/parts/` are files of the working tree that are not in this repository.
 - `ib-audit/...` is `design/ib-audit/...`. Its originals are not inside the working tree but next to it, in `keel-work/ib-audit/`; the copy tool rewrote the references.
-- A path marked `T`, or one that begins `src/shared/`, `src/main/` or `src/renderer/`, is a file of the owner's app Tape (`~/GitHub/tape`), not of this repository. `ARCH:n` is line n of Tape's `docs/ARCHITECTURE.md` at commit `89c321d` (SOURCES.md, section 2).
+- A path marked `T`, or one that begins `src/shared/`, `src/main/` or `src/renderer/`, is a file of the owner's app Tape (`../tape`, beside this repository), not of this repository. `ARCH:n` is line n of Tape's `docs/ARCHITECTURE.md` at commit `89c321d` (SOURCES.md, section 2).
 - `journal-extracts/...` is in `keel-work/` on the owner's Mac, not in the repository.
 - Sources, kits, built boards, tools, screenshots and job scripts (`src/`, `kit/*.js`, `kit/*.css`, `kit/keel-icons.html`, `project/*.dc.html`, `tools/`, `shots/`, `wf/`) are not in the repository. CANVAS.md says where they are.
 - `<design working tree>` and `keel-work/...` stand for folders on the owner's Mac outside the repository (CANVAS.md, section 2).
