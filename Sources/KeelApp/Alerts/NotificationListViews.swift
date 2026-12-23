@@ -81,7 +81,7 @@ enum NotificationGlyph {
         switch kind {
         case .fill: return "checkmark"
         case .order: return "list.bullet"
-        case .reject: return "xmark.circle"
+        case .reject: return "xmark.octagon"
         case .priceAlert: return "bell"
         case .optionRisk: return "exclamationmark.triangle"
         case .connection: return "wifi.slash"
@@ -106,9 +106,9 @@ enum NotificationGlyph {
         KeelDrawing.fillRoundedRect(rect, radius: rect.width * 0.5, color: ground)
         KeelDrawing.drawSymbol(
             named: symbolName(kind),
-            in: rect.insetBy(dx: 5, dy: 5),
+            in: rect.insetBy(dx: 5.5, dy: 5.5),
             pointSize: 11,
-            weight: .medium,
+            weight: .regular,
             color: ink(kind, theme: theme)
         )
     }
@@ -145,7 +145,7 @@ final class NotificationRowView: AlertsSurfaceView {
     private var words = Words()
     /// The popover is glass: its ink is another one than the page's.
     let isOnGlass: Bool
-    var isMenuTarget = false { didSet { if isMenuTarget != oldValue { needsDisplay = true } } }
+    var isMenuTarget = false { didSet { if isMenuTarget != oldValue { updateTrailing() } } }
 
     var onPick: (() -> Void)?
     var onOpen: (() -> Void)?
@@ -189,7 +189,8 @@ final class NotificationRowView: AlertsSurfaceView {
 
     /// The dot of an unread row gives way to the button that dismisses it.
     private func updateTrailing() {
-        dismissButton.isHidden = !(isHovered || row.isSelected)
+        // The menu of the row lies over it: the pointer is there, not here.
+        dismissButton.isHidden = !(row.isSelected || (isHovered && !isMenuTarget))
         needsDisplay = true
     }
 
@@ -307,7 +308,7 @@ final class NotificationRowView: AlertsSurfaceView {
             width: min(kindWidth, textRight - x),
             height: 14,
             font: small,
-            color: isOnGlass ? theme.glassSecondaryInk : theme.muted
+            color: theme.muted
         )
         x += kindWidth + 7
         if row.needsAction {

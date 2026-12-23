@@ -251,6 +251,7 @@ final class WholeWorkspace {
             Stop(name: "charts", page: .charts, isPage: true) { _ in },
             popover("grid.sync", .charts), popover("grid.arrange", .charts), popover("grid.add", .charts),
             popover("grid.tile", .charts, argument: "QRNX"),
+            popover("grid.chart", .charts, argument: "QRNX"),
             Stop(name: "grid.set", page: .charts) {
                 $0.store.togglePopover("grid.set", anchor: anchor, argument: $0.store.chartsGridState.activeSetId)
             },

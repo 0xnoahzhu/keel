@@ -4551,3 +4551,5 @@
 "options.net.gtcHelp" = "成交或撤销前一直有效";
 "options.margin.help" = "组合的 IB 预览需要 IB Gateway 10.53。较旧的版本显示 Keel 的估算。";
 "options.leg.sharesHeld" = "股票（已持有）";
+/* A68: Charts, notifications and alerts like the prototype */
+"chartsPage.removeFromSet" = "从分组中移除";

@@ -175,7 +175,7 @@ enum AlertsInk: Sendable {
         case .rise: return theme.rise
         case .fall: return theme.fall
         case .onGlass: return theme.glassInk
-        case .mutedOnGlass: return theme.glassSecondaryInk
+        case .mutedOnGlass: return theme.muted
         }
     }
 }
@@ -211,7 +211,10 @@ final class AlertsTextView: NSView, KeelThemeable {
         didSet { if theme != oldValue { needsDisplay = true } }
     }
 
-    private let size: CGFloat
+    var size: CGFloat {
+        didSet { if size != oldValue { needsDisplay = true } }
+    }
+
     private let weight: NSFont.Weight
     private let nominalLineHeight: CGFloat
     var font: NSFont { KeelTypography.systemFont(ofSize: size, weight: weight) }

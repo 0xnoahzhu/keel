@@ -254,6 +254,7 @@ struct MacCommandsTests {
         }),
         Opening(id: "grid.set", page: .charts, argument: { $0.store.chartsGridState.activeSetId }),
         Opening(id: "grid.tile", page: .charts, argument: { _ in "NVDA" }),
+        Opening(id: "grid.chart", page: .charts, argument: { _ in "NVDA" }),
         Opening(id: "grid.add", page: .charts),
         Opening(id: "account", page: .portfolio),
         Opening(id: "account.margin", page: .portfolio),

@@ -208,7 +208,7 @@ final class AlertKindButtonView: AlertsSurfaceView {
             theme.hoverOverlay.setFill()
             shape.fill()
         }
-        if !item.isSelected || theme.showBorders {
+        if theme.showBorders || theme.increaseContrast {
             theme.line.setStroke()
             Self.shape(bounds.insetBy(dx: 0.5, dy: 0.5), radius: 5.5, squareLeft: joinsLeft, squareRight: joinsRight).stroke()
         }

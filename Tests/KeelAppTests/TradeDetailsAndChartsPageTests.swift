@@ -933,10 +933,12 @@ struct ChartsPageTests {
         page.refresh()
         #expect(pane.gridView.tileViews.count == 4)
         #expect(pane.titleLabel.text.contains("Semis"))
-        #expect(!pane.keepOnTopButton.isToggled)
+        #expect(pane.keepOnTopButton.accessibilityValue() as? Int == 0)
         #expect(pane.keepOnTopButton.trigger())
         page.refresh()
-        #expect(pane.keepOnTopButton.isToggled)
+        // The title says it; the button looks as before.
+        #expect(pane.keepOnTopButton.accessibilityValue() as? Int == 1)
+        #expect(pane.keepOnTopButton.title == "Keep on Top: On")
         #expect(page.store.chartsGridState.poppedOutWindows.first?.keepOnTop == true)
 
         // The main window goes on with another set and another page; the window keeps its own.

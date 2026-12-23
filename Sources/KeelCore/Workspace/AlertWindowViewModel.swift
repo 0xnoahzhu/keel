@@ -98,6 +98,8 @@ public struct AlertRepeatButton: Sendable, Hashable, Identifiable {
     /// `"2 times"`, or `nil` for a kind that cannot be counted.
     public let countText: String?
     public let isSelected: Bool
+    /// What the rule does, in one sentence.
+    public let hint: String
     /// The key that chooses it: `1`, `2` or `3`.
     public let keyDigit: Int
 }
@@ -984,6 +986,7 @@ public final class AlertWindowViewModel {
                 title: texts.repeatTitle(rule),
                 countText: counts.map { localizer.counted($0.count(for: rule), one: "alertwin.count.one", many: "alertwin.count.many") },
                 isSelected: rule == repeatRule,
+                hint: texts.repeatHint(rule, quietMinutes: previewResult.quietMinutes),
                 keyDigit: index + 1
             )
         }

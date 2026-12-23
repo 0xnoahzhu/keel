@@ -146,6 +146,15 @@ public enum ChartsSnapshots {
                 page.gridView.onMenu?(tile.content.tile, tile.frame.insetBy(dx: tile.frame.width * 0.4, dy: tile.frame.height * 0.4))
             }
         },
+        // A68: the menu of the candles, with a bar that a click has pinned.
+        SnapshotCase(name: "charts-chart-menu") { ctx in
+            let page = await openCharts(ctx, setId: "semis")
+            await settle(ctx)
+            guard let tile = page.gridView.tileViews.first else { return }
+            let point = CGPoint(x: tile.bounds.width * 0.4, y: tile.bounds.height * 0.4)
+            tile.pinBar(at: point)
+            tile.onChartMenu?(tile.content.tile, 182, CGRect(origin: point, size: CGSize(width: 1, height: 1)))
+        },
         SnapshotCase(name: "charts-pop-out") { ctx in
             let page = await openCharts(ctx, setId: "semis")
             _ = await ctx.store.popOutChartsSet(id: "semis")

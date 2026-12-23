@@ -244,14 +244,14 @@ final class AlertsTabView: AlertsSurfaceView {
         }
         text(statusLabel, above: 4, below: 2)
 
-        var middle = top + 8 + 9
+        var middle = top + 16
         var x = inOneLine(alertsTitle, x: 16, middle: middle) + 6
         x = inOneLine(alertsBadge, x: x, middle: middle) + 6
         if !symbolChip.isHidden {
             _ = inOneLine(symbolChip, x: x + 6, middle: middle)
         }
         _ = inOneLine(addButton, x: width - 12 - addButton.intrinsicContentSize.width, middle: middle)
-        top += 8 + 18 + 4
+        top += 28
 
         let rowWidth = width - Self.rowMargin * 2
         for row in alertRows {

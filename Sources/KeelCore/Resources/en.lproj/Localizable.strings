@@ -4551,3 +4551,5 @@
 "options.net.gtcHelp" = "Works until filled or cancelled";
 "options.margin.help" = "IB preview for combinations needs IB Gateway 10.53. Older versions show Keel's estimate.";
 "options.leg.sharesHeld" = "shares (held)";
+/* A68: Charts, notifications and alerts like the prototype */
+"chartsPage.removeFromSet" = "Remove from Set";

@@ -47,7 +47,7 @@ final class NotificationReaderView: AlertsSurfaceView {
         kindLabel = AlertsTextView(size: 12, lineHeight: 16, ink: .muted, theme: theme)
         actionTag = KeelTagView(text: "", tone: .danger, theme: theme)
         whenLink = AlertsLinkView(size: 13, theme: theme)
-        titleLabel = AlertsTextView(size: 15, lineHeight: 20, weight: .bold, wraps: true, theme: theme)
+        titleLabel = AlertsTextView(size: 15, lineHeight: 20, weight: .semibold, wraps: true, theme: theme)
         textLabel = AlertsTextView(size: 13, lineHeight: 18, wraps: true, theme: theme)
         quote = NotificationQuoteView(style: .quote, theme: theme)
         guidance = NotificationQuoteView(style: .guidance, theme: theme)

@@ -239,10 +239,8 @@ final class AlertSentenceRowView: AlertsSurfaceView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        KeelDrawing.fillRoundedRect(bounds, radius: 8, color: theme.sunk)
-        if theme.showBorders {
-            KeelDrawing.strokeRoundedRect(bounds, radius: 8, color: theme.line)
-        }
+        KeelDrawing.fillRoundedRect(bounds, radius: 6, color: theme.sunk)
+        KeelDrawing.strokeEdgeIfAsked(bounds, radius: 6, theme: theme)
         for word in words {
             KeelTypography.drawSingleLine(
                 word.text,
@@ -368,13 +366,13 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        KeelDrawing.fillRoundedRect(box, radius: 6, color: theme.controlFill)
+        KeelDrawing.fillRoundedRect(box, radius: 6, color: theme.controlSubtleFill)
         if token?.isValid == false {
             KeelDrawing.strokeRoundedRect(box, radius: 6, lineWidth: 2, color: theme.fall)
         } else if input.currentEditor() != nil {
             KeelDrawing.drawFocusRing(box, radius: 6, color: theme.focusRing)
         } else {
-            KeelDrawing.strokeRoundedRect(box, radius: 6, color: theme.line)
+            KeelDrawing.strokeEdgeIfAsked(box, radius: 6, theme: theme)
         }
         let suffixX = boxWidth + Self.gap + Self.stepperSize.width + Self.gap
         KeelTypography.drawSingleLine(
@@ -488,8 +486,17 @@ final class AlertStepButton: AlertsSurfaceView {
         if isHovered {
             KeelDrawing.fillRoundedRect(bounds, radius: 3, color: theme.hoverOverlay)
         }
-        let arrow = CGRect(x: bounds.midX - 5, y: bounds.midY - 5, width: 10, height: 10)
-        KeelDrawing.drawChevron(direction: isUp ? .up : .down, in: arrow, lineWidth: 1.2, color: isHovered ? theme.text : theme.muted)
+        // Smaller than the arrow of a pull-down button: two of them stand in the height of one line.
+        let tip: CGFloat = isUp ? -1.4 : 1.4
+        let arrow = NSBezierPath()
+        arrow.move(to: CGPoint(x: bounds.midX - 2.6, y: bounds.midY - tip))
+        arrow.line(to: CGPoint(x: bounds.midX, y: bounds.midY + tip))
+        arrow.line(to: CGPoint(x: bounds.midX + 2.6, y: bounds.midY - tip))
+        arrow.lineWidth = 0.9
+        arrow.lineCapStyle = .round
+        arrow.lineJoinStyle = .round
+        (isHovered ? theme.text : theme.muted).setStroke()
+        arrow.stroke()
     }
 }
 
@@ -544,7 +551,8 @@ final class AlertRepeatButtonView: AlertsSurfaceView {
             guard item != oldValue, let item else { return }
             setAccessibilityLabel([item.title, item.countText].compactMap(\.self).joined(separator: ", "))
             setAccessibilityValue(item.isSelected ? 1 : 0)
-            toolTip = "\(item.title) (\(item.keyDigit))"
+            toolTip = "\(item.hint) (\(item.keyDigit))"
+            setAccessibilityHelp(item.hint)
             needsDisplay = true
         }
     }
@@ -584,9 +592,7 @@ final class AlertRepeatButtonView: AlertsSurfaceView {
         if isHovered {
             KeelDrawing.fillRoundedRect(bounds, radius: 8, color: theme.hoverOverlay)
         }
-        if !item.isSelected || theme.showBorders {
-            KeelDrawing.strokeRoundedRect(bounds, radius: 8, color: theme.line)
-        }
+        KeelDrawing.strokeEdgeIfAsked(bounds, radius: 8, theme: theme)
         let ink = item.isSelected ? theme.onTint : theme.text
         let titleHeight: CGFloat = 17
         let countHeight: CGFloat = item.countText == nil ? 0 : 14

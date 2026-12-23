@@ -43,6 +43,10 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeySt
     var onSelect: ((ChartsGridTileViewModel) -> Void)?
     var onOpen: ((ChartsGridTileViewModel) -> Void)?
     var onMenu: ((_ tile: ChartsGridTileViewModel, _ rect: CGRect) -> Void)?
+    /// A right click on the candles of a tile, with the price for an alert there; without it the menu of the tile opens.
+    var onChartMenu: ((_ tile: ChartsGridTileViewModel, _ alertPrice: Double, _ rect: CGRect) -> Void)?
+    /// A bar was pinned or let go.
+    var onPinChange: (() -> Void)?
     var onRemove: ((ChartsGridTileViewModel) -> Void)?
     var onStepInterval: ((ChartsGridTileViewModel) -> Void)?
     /// The bar under the pointer in one tile, nil when the pointer leaves it.
@@ -123,6 +127,16 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeySt
         }
     }
 
+    func tileView(of symbol: String) -> ChartTileView? {
+        tileViews.first { $0.content.tile.symbol == symbol }
+    }
+
+    var hasPinnedBar: Bool { tileViews.contains { $0.pinnedBar != nil } }
+
+    func unpinBars() {
+        tileViews.forEach { $0.unpinBar() }
+    }
+
     func showEmptyState(title: String, message: String?, action: String?) {
         emptyText = message
         emptyView.isHidden = message == nil
@@ -192,6 +206,13 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeySt
             guard let self, let view else { return }
             self.onMenu?(tile, self.convert(rect, from: view))
         }
+        if onChartMenu != nil {
+            view.onChartMenu = { [weak self, weak view] tile, price, rect in
+                guard let self, let view else { return }
+                self.onChartMenu?(tile, price, self.convert(rect, from: view))
+            }
+        }
+        view.onPinChange = { [weak self] in self?.onPinChange?() }
         view.onRemove = { [weak self] tile in self?.onRemove?(tile) }
         view.onStepInterval = { [weak self] tile in self?.onStepInterval?(tile) }
         view.onHoverBar = { [weak self] tile, bar in self?.onHoverBar?(tile, bar) }
@@ -285,7 +306,9 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
     static let outset: CGFloat = 2
     static let lineHeadHeight: CGFloat = 30
     static let candleHeadHeight: CGFloat = 26
-    static let readoutHeight: CGFloat = 22
+    static let readoutHeight: CGFloat = 20
+    private static let candleIntervalHeight: CGFloat = 16
+    private static let lineIntervalHeight: CGFloat = 20
     /// Below this height a tile with candles has no readout row and no words on its lines.
     static let compactHeight: CGFloat = 260
 
@@ -342,12 +365,32 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    /// The moment of the bar that a click has pinned; another click on it, or Escape, lets it go.
+    private var pinnedMoment: Date? {
+        didSet {
+            guard oldValue != pinnedMoment else { return }
+            if canvas != nil { canvas?.model = canvasModel() }
+            needsDisplay = true
+            onPinChange?()
+        }
+    }
+
+    /// The pinned bar among the bars of the interval that is shown.
+    var pinnedBar: Int? {
+        guard showsCandles, let pinnedMoment, let first = tile.bars.first, first.timestamp <= pinnedMoment else { return nil }
+        return tile.bars.lastIndex { $0.timestamp <= pinnedMoment }
+    }
+
+    func unpinBar() { pinnedMoment = nil }
+
     /// Where the tile is going, or stands when it does not move.
     var targetFrame: CGRect = .zero
 
     var onSelect: ((ChartsGridTileViewModel) -> Void)?
     var onOpen: ((ChartsGridTileViewModel) -> Void)?
     var onMenu: ((_ tile: ChartsGridTileViewModel, _ rect: CGRect) -> Void)?
+    var onChartMenu: ((_ tile: ChartsGridTileViewModel, _ alertPrice: Double, _ rect: CGRect) -> Void)?
+    var onPinChange: (() -> Void)?
     var onRemove: ((ChartsGridTileViewModel) -> Void)?
     var onStepInterval: ((ChartsGridTileViewModel) -> Void)?
     var onHoverBar: ((_ tile: ChartsGridTileViewModel, _ bar: Bar?) -> Void)?
@@ -367,6 +410,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             symbolName: "arrow.up.right",
             accessibilityTitle: localizer.string("chartsPage.openOnTradeTip"),
             sizeStyle: .compact20,
+            isBordered: true,
             theme: theme
         )
         self.removeButton = KeelIconButton(
@@ -403,15 +447,19 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
     private var isCompact: Bool { CGFloat(tile.cell.height) < Self.compactHeight }
     var showsReadoutRow: Bool { showsCandles && !isCompact }
 
-    /// What the readout row shows: the bar under the pointer, else the latest one.
+    /// What the readout row shows: the bar under the pointer, else the pinned one, else the latest one.
     var readout: BarReadout? {
-        guard let hoveredBar, tile.bars.indices.contains(hoveredBar) else { return tile.readout }
+        guard let shown = hoveredBar ?? pinnedBar, tile.bars.indices.contains(shown) else { return tile.readout }
         return ChartGeometry.readout(
             bars: tile.bars,
-            at: hoveredBar,
+            at: shown,
             closeBefore: tile.closeBefore,
             decimals: tile.frame.decimals
         )
+    }
+
+    private func readoutOf(_ bar: Int) -> BarReadout? {
+        ChartGeometry.readout(bars: tile.bars, at: bar, closeBefore: tile.closeBefore, decimals: tile.frame.decimals)
     }
 
     private func applyContent() {
@@ -435,6 +483,8 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             canvas = nil
         }
         outlineView.isSelected = tile.isSelected
+        // The two buttons of a small tile lie on the line, the one of a tile with candles in its head.
+        removeButton.isBordered = !showsCandles
         intervalButton.title = tile.interval.localizedLabel(using: localizer)
         intervalButton.customToolTip = tile.intervalTooltip
         removeButton.isEnabled = tile.canRemoveFromSet
@@ -496,6 +546,9 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             averages: content.averages.map(ChartAverageSpec.ma),
             showsVolume: content.showsVolume,
             lines: content.context.lines.map(taggedLine),
+            pinnedBar: pinnedBar.map { bar in
+                ChartPinnedBar(barIndex: bar, volumeBadgeText: readoutOf(bar).map { localizer.format("trade.pinnedVolBadge", $0.volume) })
+            },
             crosshair: hoveredBar == nil ? linkedBar.map { .linkedBar(barIndex: $0) } : nil,
             visibleRange: tile.bars.isEmpty ? nil : range,
             cornerNote: tile.bars.isEmpty ? nil : tile.messageText,
@@ -562,12 +615,14 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         )
     }
 
+    private var intervalWidth: CGFloat { max(28, intervalButton.intrinsicContentSize.width) }
+
     private var actionPlateRect: CGRect {
         placed(x: tileRect.width - 6 - 46, y: 32, width: 46, height: 24)
     }
 
     private static var symbolFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .semibold) }
-    private static var candleSymbolFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .bold) }
+    private static var candleSymbolFont: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .bold) }
     private static var priceFont: NSFont { KeelTypography.systemFont(ofSize: 13, tabularDigits: true) }
     private static var candlePriceFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true) }
     private static var changeFont: NSFont { KeelTypography.systemFont(ofSize: 12, tabularDigits: true) }
@@ -585,7 +640,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         init(tile: ChartsGridTileViewModel, fonts: (symbol: NSFont, price: NSFont, change: NSFont), room: CGFloat) {
             (symbolFont, priceFont, changeFont) = fonts
             for size in [13, 12, 11, 10] as [CGFloat] {
-                symbolFont = symbolFont.withSize(size)
+                symbolFont = symbolFont.withSize(min(size, fonts.symbol.pointSize))
                 priceFont = priceFont.withSize(size)
                 changeFont = changeFont.withSize(min(size, 12))
                 width = Self.width([(tile.symbol, symbolFont), (tile.lastText, priceFont), (tile.changePercentText, changeFont)])
@@ -623,7 +678,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
 
     /// Before the interval; the button that removes the tile stands at the end.
     private var candleHead: HeadTexts {
-        let taken = max(28, intervalButton.intrinsicContentSize.width) + 26 + 14
+        let taken = intervalWidth + 26 + 14
         return HeadTexts(tile: tile, fonts: (Self.candleSymbolFont, Self.candlePriceFont, Self.changeFont), room: tileRect.width - taken)
     }
 
@@ -634,21 +689,21 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         super.layout()
         outlineView.frame = bounds
         canvas?.frame = plotRect
-        let intervalWidth = max(28, intervalButton.intrinsicContentSize.width)
+        let intervalWidth = self.intervalWidth
         if showsCandles {
             intervalButton.frame = placed(
                 x: min(8 + candleHead.width, max(8, tileRect.width - 6 - 26 - intervalWidth)),
-                y: (Self.candleHeadHeight - 18) * 0.5,
+                y: (Self.candleHeadHeight - Self.candleIntervalHeight) * 0.5,
                 width: intervalWidth,
-                height: 18
+                height: Self.candleIntervalHeight
             )
-            removeButton.frame = placed(x: tileRect.width - 6 - 20, y: 3, width: 20, height: 20)
+            removeButton.frame = placed(x: tileRect.width - 6 - 22, y: 3, width: 20, height: 20)
         } else {
             intervalButton.frame = placed(
                 x: tileRect.width - 6 - intervalWidth,
-                y: (Self.lineHeadHeight - 18) * 0.5,
+                y: (Self.lineHeadHeight - Self.lineIntervalHeight) * 0.5,
                 width: intervalWidth,
-                height: 18
+                height: Self.lineIntervalHeight
             )
             openButton.frame = placed(x: tileRect.width - 6 - 44, y: 34, width: 20, height: 20)
             removeButton.frame = placed(x: tileRect.width - 6 - 22, y: 34, width: 20, height: 20)
@@ -694,8 +749,31 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         if event.clickCount == 2 {
             onOpen?(tile)
         } else if event.clickCount == 1 {
+            pinBar(at: convert(event.locationInWindow, from: nil))
             onSelect?(tile)
         }
+    }
+
+    /// A click on the candles pins the bar under the pointer, or lets the pinned one go (`chart.js` `click`).
+    func pinBar(at point: CGPoint) {
+        guard onChartMenu != nil, let canvas, plotRect.contains(point) else { return }
+        canvas.simulateHover(at: canvas.convert(point, from: self))
+        guard let hoveredBar, tile.bars.indices.contains(hoveredBar) else { return }
+        pinnedMoment = pinnedBar == hoveredBar ? nil : tile.bars[hoveredBar].timestamp
+    }
+
+    // MARK: - Zoom
+
+    /// The menu of the candles zooms by the same steps as the chart of the Trade page.
+    func canZoom(isIn: Bool) -> Bool {
+        guard let shown = canvas?.shownBars else { return false }
+        return isIn ? shown.count > 12 : shown.count < tile.bars.count
+    }
+
+    /// The latest bars stay where they are.
+    func zoom(isIn: Bool) {
+        guard let canvas, canZoom(isIn: isIn) else { return }
+        canvas.simulateMagnify(isIn ? 0.5 : -1.0 / 3.0, at: CGPoint(x: canvas.bounds.maxX, y: canvas.bounds.midY))
     }
 
     /// The tile takes the pointer for its canvas, so it hands on what moves the candles.
@@ -711,7 +789,16 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
 
     override func rightMouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        onMenu?(tile, CGRect(x: point.x, y: point.y, width: 1, height: 1))
+        let rect = CGRect(x: point.x, y: point.y, width: 1, height: 1)
+        if let onChartMenu, let canvas, plotRect.contains(point), !tile.bars.isEmpty {
+            var alertPrice = 0.0
+            canvas.onRightClick = { alertPrice = $0.alertSnappedPrice }
+            canvas.rightMouseDown(with: event)
+            canvas.onRightClick = nil
+            onChartMenu(tile, alertPrice, rect)
+        } else {
+            onMenu?(tile, rect)
+        }
     }
 
     override func accessibilityPerformPress() -> Bool {
@@ -746,7 +833,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             texts.append((localizer.string("phrase.frozen"), .warning, tile.frozenTooltip))
         }
         let gap: CGFloat = showsCandles ? 6 : 4
-        var x: CGFloat = showsCandles ? 8 + candleHead.width + max(28, intervalButton.intrinsicContentSize.width) + gap : 8
+        var x: CGFloat = showsCandles ? 8 + candleHead.width + intervalWidth + gap : 8
         return texts.map { text, tone, toolTip in
             let model = KeelTagModel(text: text, tone: tone, isCompact: true)
             let size = KeelTagView.measuredSize(for: model)
@@ -874,8 +961,10 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             }
         }
         if hoveredBar == nil {
-            let latest = KeelTagModel(text: localizer.string("trade.latest"), tone: .neutral, isCompact: true)
-            if row.room >= KeelTagView.measuredSize(for: latest).width { row.tag(latest) }
+            let tag = pinnedBar == nil
+                ? KeelTagModel(text: localizer.string("trade.latest"), tone: .neutral, isCompact: true)
+                : KeelTagModel(text: localizer.string("trade.pinned"), tone: .info, isCompact: true)
+            if row.room >= KeelTagView.measuredSize(for: tag).width { row.tag(tag) }
         }
     }
 }

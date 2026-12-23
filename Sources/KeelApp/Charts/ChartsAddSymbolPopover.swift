@@ -26,7 +26,7 @@ final class ChartsAddSymbolPopover: KeelFlippedView, KeelThemeable {
             popoverView.theme = theme
             searchField.theme = theme
             resultsView.theme = theme
-            footerLabel.color = theme.glassSecondaryInk
+            footerLabel.color = theme.muted
             footerLabel.alignment = theme.layoutDirection == .rightToLeft ? .right : .left
         }
     }
@@ -93,7 +93,7 @@ final class ChartsAddSymbolPopover: KeelFlippedView, KeelThemeable {
             resultsView.message = viewModel.candidates.isEmpty ? localizer.string("chartsPage.searchHint") : nil
         }
         footerLabel.text = viewModel.footerText
-        footerLabel.color = theme.glassSecondaryInk
+        footerLabel.color = theme.muted
         footerLabel.alignment = theme.layoutDirection == .rightToLeft ? .right : .left
         popoverView.setAccessibilityLabel(localizer.string("chartsPage.addSymbol"))
         needsLayout = true
@@ -241,7 +241,7 @@ final class ChartsSymbolResultsView: KeelFlippedView, KeelThemeable {
                 message,
                 in: bounds.insetBy(dx: 7, dy: 6),
                 style: .callout,
-                color: theme.glassSecondaryInk,
+                color: theme.muted,
                 alignment: theme.layoutDirection == .rightToLeft ? .right : .left
             )
             return
@@ -252,20 +252,20 @@ final class ChartsSymbolResultsView: KeelFlippedView, KeelThemeable {
     private func drawRow(_ item: ChartsAddSymbolCandidateViewModel, in box: CGRect) {
         let alpha: CGFloat = item.isAlreadyInSet ? 0.55 : 1
         if item.isHighlighted {
-            KeelDrawing.fillRoundedRect(box, radius: 5, color: theme.tint.withAlphaComponent(alpha))
+            KeelDrawing.fillRoundedRect(box, radius: 7, color: theme.tint.withAlphaComponent(alpha))
         }
         let ink = (item.isHighlighted ? theme.onTint : theme.glassInk).withAlphaComponent(alpha)
-        let quietInk = (item.isHighlighted ? theme.onTint : theme.glassSecondaryInk).withAlphaComponent(alpha)
+        let quietInk = (item.isHighlighted ? theme.onTint : theme.muted).withAlphaComponent(alpha)
         var row = TileRow(box: box.insetBy(dx: 7, dy: 0), theme: theme)
         if item.isAlreadyInSet {
             let mark = CGRect(
-                x: theme.layoutDirection == .rightToLeft ? box.minX + 7 : box.maxX - 7 - 12,
-                y: box.midY - 6,
-                width: 12,
-                height: 12
+                x: theme.layoutDirection == .rightToLeft ? box.minX + 7 : box.maxX - 7 - 13,
+                y: box.midY - 6.5,
+                width: 13,
+                height: 13
             )
-            KeelDrawing.drawSymbol(named: "checkmark", in: mark, pointSize: 10, color: ink)
-            row.skipTrailing(12 + 8)
+            KeelDrawing.drawSymbol(named: "checkmark", in: mark, pointSize: 10.5, color: ink)
+            row.skipTrailing(13 + 8)
         }
         row.trailing(item.kindLabel, font: KeelTypography.systemFont(ofSize: 11), color: quietInk, gap: 8)
         let symbolFont = KeelTypography.systemFont(ofSize: 13, weight: .bold)

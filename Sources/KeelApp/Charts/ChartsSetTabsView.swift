@@ -12,12 +12,13 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
 
     static let height: CGFloat = 28
 
-    private static var font: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .medium) }
+    private static var font: NSFont { KeelTypography.systemFont(ofSize: 13) }
     private static let inset: CGFloat = 3
-    private static let gap: CGFloat = 2
-    private static let padding: CGFloat = 11
-    private static let markSize: CGFloat = 12
-    private static let renameWidth: CGFloat = 96
+    private static let gap: CGFloat = 3
+    private static let padding: CGFloat = 10
+    private static let markSize: CGFloat = 13
+    /// The field for a new name: a capsule that reaches four points into the padding of its tab.
+    private static let renameSize = CGSize(width: 96, height: 20)
     private static let shortestTab: CGFloat = 44
 
     var tabs: [ChartsSetTabViewModel] = [] {
@@ -90,12 +91,12 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
     }
 
     private static func tabWidth(name: String, isPoppedOut: Bool, isRenaming: Bool = false) -> CGFloat {
-        if isRenaming { return renameWidth + 2 * padding - 8 }
+        if isRenaming { return renameSize.width + 2 * padding - 8 }
         return max(28, textWidth(name) + 2 * padding + (isPoppedOut ? 4 + markSize : 0))
     }
 
     private static func overflowWidth(_ label: String) -> CGFloat {
-        7 + textWidth(label) + 4 + markSize + 7
+        padding + textWidth(label) + 4 + markSize + padding
     }
 
     /// Room the capsule needs for these sets.
@@ -172,6 +173,10 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
         )
         field.onLeave = { [weak self] _ in self?.onCommitRename?() }
         field.takesKeyboardInPlace()
+        // `drawTab` draws the capsule around it.
+        field.wantsLayer = true
+        field.layer?.cornerRadius = Self.renameSize.height * 0.5
+        field.layer?.masksToBounds = true
         renameField = field
         addSubview(field)
     }
@@ -179,7 +184,12 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
     override func layout() {
         super.layout()
         guard let renameField, let index = tabs.firstIndex(where: \.isRenaming) else { return }
-        renameField.frame = frame(ofTab: index).insetBy(dx: Self.padding - 4, dy: 0)
+        renameField.frame = renameFrame(ofTab: index)
+    }
+
+    private func renameFrame(ofTab index: Int) -> CGRect {
+        let tab = frame(ofTab: index)
+        return tab.insetBy(dx: Self.padding - 4, dy: (tab.height - Self.renameSize.height) * 0.5)
     }
 
     // MARK: - Pointer
@@ -230,8 +240,9 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
     }
 
     override func rightMouseDown(with event: NSEvent) {
-        if let index = tabIndex(at: convert(event.locationInWindow, from: nil)) {
-            onMenu?(tabs[index].setId, frame(ofTab: index))
+        let point = convert(event.locationInWindow, from: nil)
+        if let index = tabIndex(at: point) {
+            onMenu?(tabs[index].setId, CGRect(x: point.x, y: point.y, width: 1, height: 1))
         }
     }
 
@@ -310,8 +321,8 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
     override func draw(_ dirtyRect: NSRect) {
         guard !tabs.isEmpty else { return }
         let capsule = bounds
-        KeelDrawing.fillRoundedRect(capsule, radius: capsule.height * 0.5, color: theme.sunk)
-        KeelDrawing.strokeRoundedRect(capsule, radius: capsule.height * 0.5, lineWidth: 0.75, color: theme.line)
+        KeelDrawing.fillRoundedRect(capsule, radius: capsule.height * 0.5, color: theme.controlSubtleFill)
+        KeelDrawing.strokeEdgeIfAsked(capsule, radius: capsule.height * 0.5, theme: theme)
 
         let order = tabs.indices.filter { !reorderController.isItemLifted(at: $0) }
             + tabs.indices.filter { reorderController.isItemLifted(at: $0) }
@@ -326,25 +337,25 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
             KeelTypography.drawSingleLine(
                 overflowLabel,
                 in: CGRect(
-                    x: isMirrored ? overflowFrame.maxX - 7 - textWidth : overflowFrame.minX + 7,
+                    x: isMirrored ? overflowFrame.maxX - Self.padding - textWidth : overflowFrame.minX + Self.padding,
                     y: overflowFrame.minY,
                     width: textWidth + 2,
                     height: overflowFrame.height
                 ),
                 font: Self.font,
-                color: theme.text,
+                color: theme.glassInk,
                 alignment: .left
             )
             KeelDrawing.drawSymbol(
                 named: "chevron.down",
                 in: CGRect(
-                    x: isMirrored ? overflowFrame.minX + 7 : overflowFrame.maxX - 7 - Self.markSize,
+                    x: isMirrored ? overflowFrame.minX + Self.padding : overflowFrame.maxX - Self.padding - Self.markSize,
                     y: overflowFrame.midY - Self.markSize * 0.5,
                     width: Self.markSize,
                     height: Self.markSize
                 ),
-                pointSize: 9,
-                color: theme.text
+                pointSize: 10,
+                color: theme.glassInk
             )
         }
         if window?.firstResponder === self {
@@ -354,18 +365,21 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
 
     private func drawTab(_ index: Int) {
         let tab = tabs[index]
-        guard !tab.isRenaming else { return }
         let isMirrored = theme.layoutDirection == .rightToLeft
         let shift = reorderController.translation(forItemAt: index)
         let box = frame(ofTab: index).offsetBy(dx: isMirrored ? -shift : shift, dy: 0)
-        let isLifted = reorderController.isItemLifted(at: index)
-        if isLifted || tab.isSelected {
-            KeelDrawing.fillRoundedRect(box, radius: box.height * 0.5, color: theme.liftedSurface)
+        if reorderController.isItemLifted(at: index) {
+            KeelDrawing.drawLiftedPlate(box, radius: 7, theme: theme)
+        } else if tab.isSelected {
+            KeelDrawing.fillRoundedRect(box, radius: box.height * 0.5, color: theme.glassSelectedPill)
         } else if hoveredId == tab.id {
             KeelDrawing.fillRoundedRect(box, radius: box.height * 0.5, color: theme.hoverOverlay)
         }
-        if isLifted {
-            KeelDrawing.strokeRoundedRect(box, radius: box.height * 0.5, lineWidth: 1, color: theme.accent)
+        if tab.isRenaming {
+            let field = renameFrame(ofTab: index).insetBy(dx: -2, dy: -2)
+            KeelDrawing.fillRoundedRect(field, radius: field.height * 0.5, color: theme.tint)
+            KeelDrawing.fillRoundedRect(field.insetBy(dx: 2, dy: 2), radius: Self.renameSize.height * 0.5, color: theme.panel)
+            return
         }
         let markRoom = tab.isPoppedOut ? Self.markSize + 4 : 0
         let textWidth = min(Self.textWidth(tab.name), box.width - 2 * Self.padding - markRoom)
@@ -379,7 +393,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
                 height: box.height
             ),
             font: Self.font,
-            color: theme.text,
+            color: theme.glassInk,
             alignment: .left
         )
         if tab.isPoppedOut {
@@ -392,8 +406,8 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
                     width: Self.markSize,
                     height: Self.markSize
                 ),
-                pointSize: 10,
-                color: theme.text.withAlphaComponent(0.75)
+                pointSize: 10.5,
+                color: theme.glassInk.withAlphaComponent(0.75)
             )
         }
     }
@@ -429,7 +443,7 @@ final class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
 
     var onAction: (() -> Void)?
 
-    private static var titleFont: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .medium) }
+    private static var titleFont: NSFont { KeelTypography.systemFont(ofSize: 11) }
     private static var countFont: NSFont { KeelTypography.systemFont(ofSize: 11, tabularDigits: true) }
     private var isHovered = false
     private var isPressed = false
@@ -530,7 +544,7 @@ final class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
         if isEnabled, isPressed || isHovered {
             KeelDrawing.fillRoundedRect(bounds, radius: radius, color: isPressed ? theme.pressOverlay : theme.hoverOverlay)
         }
-        KeelDrawing.strokeRoundedRect(bounds, radius: radius, lineWidth: theme.increaseContrast ? 1.25 : 1, color: theme.line)
+        KeelDrawing.strokeEdgeIfAsked(bounds, radius: radius, theme: theme)
         if window?.firstResponder === self {
             KeelDrawing.drawFocusRing(bounds, radius: radius, color: theme.focusRing)
         }
@@ -540,7 +554,8 @@ final class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
         KeelDrawing.drawSymbol(
             named: "plus",
             in: place.rect(x: 9, y: bounds.midY - 6.5, width: 13, height: 13),
-            pointSize: 11,
+            pointSize: 10.5,
+            weight: .regular,
             color: ink
         )
         if !isCompact {
@@ -557,5 +572,31 @@ final class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
             font: Self.countFont,
             color: theme.muted.withAlphaComponent(isEnabled ? 1 : 0.42)
         )
+    }
+}
+
+// MARK: - Edges and Plates
+
+extension KeelDrawing {
+    /// The controls have no edge of their own (`keel-glass.css`): `Show Borders` and `Increase Contrast` of macOS ask for one.
+    @MainActor
+    static func strokeEdgeIfAsked(_ rect: CGRect, radius: CGFloat, theme: KeelTheme) {
+        guard theme.showBorders || theme.increaseContrast else { return }
+        strokeRoundedRect(rect, radius: radius, lineWidth: 1, color: theme.line)
+    }
+
+    /// What the pointer has lifted to put it elsewhere: a plate with a shadow (`cr-lift`).
+    @MainActor
+    static func drawLiftedPlate(_ rect: CGRect, radius: CGFloat, theme: KeelTheme) {
+        let isDark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(isDark ? 0.36 : 0.18)
+        shadow.shadowBlurRadius = 16
+        shadow.shadowOffset = NSSize(width: 0, height: -6)
+        shadow.set()
+        fillRoundedRect(rect, radius: radius, color: theme.liftedSurface)
+        NSGraphicsContext.restoreGraphicsState()
+        strokeRoundedRect(rect, radius: radius, lineWidth: 0.5, color: theme.text.withAlphaComponent(isDark ? 0.18 : 0.12))
     }
 }

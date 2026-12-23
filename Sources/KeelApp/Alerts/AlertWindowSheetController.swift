@@ -628,7 +628,7 @@ final class AlertFormView: AlertsSurfaceView {
         repeatRules = AlertRepeatRulesView(theme: theme)
         repeatHintLabel = AlertsTextView(size: 11, lineHeight: 14, ink: .muted, wraps: true, theme: theme)
         hoursButton = KeelPullDownButton(title: "", theme: theme)
-        hoursLabel = AlertsTextView(size: 11, lineHeight: 14, ink: .muted, theme: theme)
+        hoursLabel = AlertsTextView(size: 11, lineHeight: 16, ink: .muted, theme: theme)
         noteField = KeelTextField(theme: theme)
         repeatCaption = caption()
         hoursCaption = caption()
@@ -669,6 +669,8 @@ final class AlertFormView: AlertsSurfaceView {
         hoursButton.setAccessibilityLabel("\(model.hoursCaption): \(model.hoursTitle)")
         hoursButton.isHidden = !model.canChooseHours
         hoursLabel.text = model.hoursDetail
+        // Without the button beside it the sentence is the setting itself.
+        hoursLabel.size = model.canChooseHours ? 11 : 13
         hoursLabel.toolTip = model.hoursDetail
         noteCaption.text = model.noteCaption
         noteField.placeholder = model.notePlaceholder
@@ -731,7 +733,7 @@ final class AlertFormView: AlertsSurfaceView {
             place(hoursButton, CGRect(x: x, y: top, width: size.width, height: size.height))
             x += size.width + 8
         }
-        place(hoursLabel, CGRect(x: x, y: top + 5, width: max(0, fields.maxX - x), height: 14))
+        place(hoursLabel, CGRect(x: x, y: top + 4, width: max(0, fields.maxX - x), height: 16))
         top += rowHeight + Self.rowGap
 
         caption(noteCaption, height: rowHeight)

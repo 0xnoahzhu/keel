@@ -13,9 +13,12 @@ public final class ChartsPageViewController: NSViewController {
     public static let moreSetsMenuId = "grid.more"
     public static let setMenuId = "grid.set"
     public static let tileMenuId = "grid.tile"
+    /// The menu of the candles of a tile, the same one as on the chart of the Trade page.
+    public static let chartMenuId = "grid.chart"
     /// Marks of this page on the store's Escape ladder.
     static let lensToolId = "charts.lens"
     static let tabDragToolId = "charts.tabDrag"
+    static let pinnedBarToolId = "charts.pinnedBar"
 
     static let toolsHeight: CGFloat = 44
     /// In a page too narrow for all of them only the intervals stay beside the sets, and the other tools stand in a second row.
@@ -73,6 +76,9 @@ public final class ChartsPageViewController: NSViewController {
     private var toolsWidth: CGFloat = 566
     private var builtSize: CGSize = .zero
     private var holdsLensMark = false
+    private var holdsPinnedBarMark = false
+    /// The price under the pointer when the menu of the candles opened.
+    private var chartMenuPrice = 0.0
     private var isSyncing = false
     private var lastAppliedLanguage: SupportedLanguage?
     private var observerToken: UUID?
@@ -131,7 +137,7 @@ public final class ChartsPageViewController: NSViewController {
             if !store.isLocked && (isPageSeen || !store.chartsGridState.poppedOutWindows.isEmpty) {
                 return true
             }
-            return self?.popOutWindows.isEmpty == false || self?.holdsLensMark == true
+            return self?.popOutWindows.isEmpty == false || self?.holdsLensMark == true || self?.holdsPinnedBarMark == true
         }, restsWithMainWindow: false) { [weak self] in self?.syncFromStore() }
         syncFromStore()
     }
@@ -198,6 +204,12 @@ public final class ChartsPageViewController: NSViewController {
             guard let self else { return }
             self.openMenu(Self.tileMenuId, at: rect, of: self.gridView, argument: tile.symbol)
         }
+        gridView.onChartMenu = { [weak self] tile, alertPrice, rect in
+            guard let self else { return }
+            self.chartMenuPrice = alertPrice
+            self.openMenu(Self.chartMenuId, at: rect, of: self.gridView, argument: tile.symbol)
+        }
+        gridView.onPinChange = { [weak self] in self?.markPinnedBar() }
         gridView.onRemove = { [weak self] tile in
             self?.perform { _ = await $0.removeSymbolFromActiveChartsSet(tile.symbol) }
         }
@@ -282,6 +294,9 @@ public final class ChartsPageViewController: NSViewController {
         case Self.tileMenuId:
             guard let tile = viewModel.tiles.first(where: { $0.symbol == popover.argument }) else { return [] }
             return tileMenuRows(of: tile, setName: viewModel.activeSetName)
+        case Self.chartMenuId:
+            guard let tile = viewModel.tiles.first(where: { $0.symbol == popover.argument }) else { return [] }
+            return chartMenuRows(of: tile)
         default:
             return []
         }
@@ -320,7 +335,6 @@ public final class ChartsPageViewController: NSViewController {
         ]
         if tile.hostId == Self.mainHostId, viewModel.isLensEnabled, viewModel.isLensAvailable {
             rows += [
-                .separator,
                 .item(.init(id: "lens", title: loc.string(tile.isLensPinned ? "chartsPage.unpinLens" : "chartsPage.pinLens")))
             ]
         }
@@ -328,12 +342,79 @@ public final class ChartsPageViewController: NSViewController {
             .separator,
             .item(.init(
                 id: "remove",
-                title: loc.format("chartsPage.removeFrom", setName),
+                title: tile.canRemoveFromSet ? loc.format("chartsPage.removeFrom", setName) : loc.string("chartsPage.removeFromSet"),
                 isEnabled: tile.canRemoveFromSet,
                 disabledReason: tile.canRemoveFromSet ? nil : tile.removeTooltip
             ))
         ]
         return rows
+    }
+
+    /// The commands of the candles (`chart.js` `chartMenu`); those of the tile are in the menu of its head.
+    private func chartMenuRows(of tile: ChartsGridTileViewModel) -> [KeelMenuView.Row] {
+        let loc = store.localizer
+        let isIndex = tile.isReadOnlyIndex
+        let gate = store.currentTradeGate(forSymbol: tile.symbol)
+        let canCarryAlert = !isIndex || store.settings.alertConfiguration.allowIndexAlerts
+        let tileView = gridView.tileView(of: tile.symbol)
+        var rows: [KeelMenuView.Row] = []
+        if !isIndex {
+            for (id, title) in [("buy", "trade.buySymbolEllipsis"), ("sell", "trade.sellSymbolEllipsis")] {
+                rows.append(.item(.init(
+                    id: id,
+                    title: loc.format(title, tile.symbol),
+                    isEnabled: gate.isAllowed,
+                    disabledReason: gate.isAllowed ? nil : gate.reason
+                )))
+            }
+            rows.append(.separator)
+        }
+        if canCarryAlert, chartMenuPrice > 0 {
+            let price = KeelFormat.decimal(chartMenuPrice, decimals: tile.frame.decimals)
+            rows.append(.item(.init(id: "alertAt", title: loc.format("trade.alertAtPrice", price))))
+        }
+        rows += [
+            .item(.init(
+                id: "addAlert",
+                title: loc.string("watchlist.addAlertEllipsis"),
+                isEnabled: canCarryAlert,
+                disabledReason: canCarryAlert ? nil : store.phraseBook.indexNoAlerts
+            )),
+            .item(.init(
+                id: "chain",
+                title: loc.string("trade.showOptionChain"),
+                isEnabled: !isIndex,
+                disabledReason: isIndex ? store.phraseBook.indexNotTradable : nil
+            )),
+            .separator,
+            .item(.init(id: "zoomIn", title: loc.string("trade.zoomIn"), isEnabled: tileView?.canZoom(isIn: true) == true)),
+            .item(.init(id: "zoomOut", title: loc.string("trade.zoomOut"), isEnabled: tileView?.canZoom(isIn: false) == true)),
+            .item(.init(
+                id: "extendedHours",
+                title: loc.string("trade.extendedHours"),
+                isChecked: store.tradeChartState.showExtendedHours
+            )),
+            .item(.init(id: "unpinBar", title: loc.string("trade.unpinBar"), isEnabled: tileView?.pinnedBar != nil))
+        ]
+        return rows
+    }
+
+    private func runChartMenuItem(_ id: String, tile: ChartsGridTileViewModel) {
+        let symbol = tile.symbol
+        switch id {
+        case "buy": _ = store.openOrderTicket(symbol: symbol, side: .buy)
+        case "sell": _ = store.openOrderTicket(symbol: symbol, side: .sell)
+        case "alertAt":
+            let price = chartMenuPrice
+            perform { _ = await $0.createInstantPriceAlert(symbol: symbol, atRawPrice: price) }
+        case "addAlert": store.openSheet("alertwin", argument: symbol)
+        case "chain": perform { await $0.selectSymbol(symbol, page: .trade, tradeSubView: .optionChain) }
+        case "zoomIn": gridView.tileView(of: symbol)?.zoom(isIn: true)
+        case "zoomOut": gridView.tileView(of: symbol)?.zoom(isIn: false)
+        case "extendedHours": store.setTradeChartExtendedHours(!store.tradeChartState.showExtendedHours)
+        case "unpinBar": gridView.tileView(of: symbol)?.unpinBar()
+        default: break
+        }
     }
 
     static let mainHostId = "main"
@@ -358,6 +439,8 @@ public final class ChartsPageViewController: NSViewController {
             if let tile = viewModel.tiles.first(where: { $0.symbol == popover.argument }), let setId = viewModel.activeSetId {
                 runTileMenuItem(id, tile: tile, setId: setId)
             }
+        case Self.chartMenuId:
+            if let tile = viewModel.tiles.first(where: { $0.symbol == popover.argument }) { runChartMenuItem(id, tile: tile) }
         default:
             break
         }
@@ -408,6 +491,7 @@ public final class ChartsPageViewController: NSViewController {
         }
         syncPopOuts()
         needVisibleTiles()
+        markPinnedBar()
         surfaceView.needsLayout = true
     }
 
@@ -430,8 +514,25 @@ public final class ChartsPageViewController: NSViewController {
         if setTabs.reorderController.isDragging, mark != Self.tabDragToolId {
             setTabs.reorderController.cancelActiveDrag()
         }
+        if holdsPinnedBarMark {
+            if mark == nil { gridView.unpinBars() }
+            holdsPinnedBarMark = mark == Self.pinnedBarToolId
+        }
         if store.chartsGridState.renamingSetId != nil, !store.overlays.isTextInputFocused {
             store.cancelChartsSetRename()
+        }
+    }
+
+    /// A pinned bar has a mark on the store's Escape ladder, below everything else that is open, and only while this page shows.
+    private func markPinnedBar() {
+        let mark = store.overlays.activeTransientToolId
+        if isOnShow, gridView.hasPinnedBar {
+            guard mark == nil else { return }
+            holdsPinnedBarMark = true
+            store.setActiveTransientTool(Self.pinnedBarToolId)
+        } else if holdsPinnedBarMark {
+            holdsPinnedBarMark = false
+            if mark == Self.pinnedBarToolId { store.setActiveTransientTool(nil) }
         }
     }
 

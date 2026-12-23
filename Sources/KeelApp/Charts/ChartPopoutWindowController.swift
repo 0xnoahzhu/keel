@@ -147,7 +147,7 @@ public final class ChartPopoutContentView: KeelFlippedView, KeelThemeable {
     func show(_ viewModel: ChartsPopOutWindowViewModel, tiles: [ChartTileContent], linkedBar: (ChartsGridTileViewModel, ClosedRange<Int>?) -> Int?) {
         titleLabel.text = viewModel.windowTitle
         keepOnTopButton.title = viewModel.keepOnTopButtonLabel
-        keepOnTopButton.isToggled = viewModel.keepOnTop
+        keepOnTopButton.setAccessibilityValue(viewModel.keepOnTop ? 1 : 0)
         backButton.title = viewModel.backToMainWindowButtonLabel
         keepOnTopButton.setAccessibilityLabel(viewModel.keepOnTopButtonLabel)
         backButton.setAccessibilityLabel(viewModel.backToMainWindowButtonLabel)
@@ -175,8 +175,8 @@ public final class ChartPopoutContentView: KeelFlippedView, KeelThemeable {
         let backWidth = backButton.intrinsicContentSize.width
         let topWidth = keepOnTopButton.intrinsicContentSize.width
         let y = (Self.titleHeight - KeelControlSize.small.height) * 0.5
-        backButton.frame = place.rect(x: bounds.width - 10 - backWidth, y: y, width: backWidth, height: 22)
-        keepOnTopButton.frame = place.rect(x: bounds.width - 18 - backWidth - topWidth, y: y, width: topWidth, height: 22)
+        backButton.frame = place.rect(x: bounds.width - 10 - backWidth, y: y, width: backWidth, height: KeelControlSize.small.height)
+        keepOnTopButton.frame = place.rect(x: bounds.width - 18 - backWidth - topWidth, y: y, width: topWidth, height: KeelControlSize.small.height)
         titleLabel.frame = place.rect(
             x: 80,
             y: 0,
