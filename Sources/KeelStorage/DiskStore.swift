@@ -283,6 +283,12 @@ public actor DiskStore {
         configDirectory.appendingPathComponent("settings.json", isDirectory: false)
     }
 
+    /// What the lock keeps (`config/lock/`): the check value of the PIN and the count of wrong ones. `FileSecretStore` alone reads and
+    /// writes here.
+    public nonisolated var lockDirectory: URL {
+        configDirectory.appendingPathComponent("lock", isDirectory: true)
+    }
+
     /// Persistent UI layout preferences (`config/layout.json`), preserved across restarts and wiped on **Reset Keel** (`PLAN.md` A16).
     public nonisolated var layoutFileURL: URL {
         configDirectory.appendingPathComponent("layout.json", isDirectory: false)

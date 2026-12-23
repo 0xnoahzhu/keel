@@ -32,7 +32,7 @@ In the order of `docs/dev/needs.tsv`; each has its section in `docs/dev/PLAN.md`
 - Every step passes one check on top of all others before it goes in: build without warnings, all tests (1,365 at this point), pictures of every surface, `docs/dev/accept.sh`. The tests of the window click and type like a person (`Tests/KeelAppTests/Using/`).
 - The opened app was used twice from end to end with a hidden copy of the keyboard and the mouse (`docs/dev/hand/`): 164 findings the first time, 99 the second (`docs/dev/reviews/WALK-1.md`, `WALK-2.md`). Of 159 old faults that were tried again, 156 were gone. One review read the lower layers line by line (`CODE-1.md`, 59 findings).
 - The owner's paper Gateway was read by scripts of the assistant (hours, quotes, depth, candles, orders and fills that the owner had placed, previews): `docs/dev/GATEWAY-FACTS.md`.
-- **Not checked:** Keel itself against a real Gateway; real sounds, notifications, Touch ID and Keychain beyond their code; VoiceOver with a person listening; two screens and full screen; the Chinese texts by a native reader; a real weekend of trading; a statement in Chinese.
+- **Not checked:** Keel itself against a real Gateway; real sounds, notifications and Touch ID beyond their code; VoiceOver with a person listening; two screens and full screen; the Chinese texts by a native reader; a real weekend of trading; a statement in Chinese.
 
 ## Going on with the work
 

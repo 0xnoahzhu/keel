@@ -94,7 +94,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             } else if isHeadless {
                 effects = .silent()
             } else {
-                effects = .live { [weak self] notificationId in
+                effects = .live(lockFolder: disk.lockDirectory) { [weak self] notificationId in
                     self?.handleActivatedSystemNotification(id: notificationId)
                 }
             }

@@ -170,7 +170,7 @@ public struct SystemEffects: Sendable {
         sound: SilentSoundOutput = SilentSoundOutput(),
         notifier: SilentUserNotifier = SilentUserNotifier(),
         pasteboard: InMemoryPasteboardOutput = InMemoryPasteboardOutput(),
-        secretStore: InMemorySecretStore = InMemorySecretStore(),
+        secretStore: any SecretStore = InMemorySecretStore(),
         biometricAuth: MockBiometricAuth = MockBiometricAuth()
     ) -> SystemEffects {
         SystemEffects(

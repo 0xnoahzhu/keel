@@ -12,6 +12,7 @@ chk "no Gateway port in tests" '(^|[^0-9])(4001|4002|7496|7497)([^0-9]|$)' Tests
 chk "no real network in tests" 'NWConnection|CFStream|getaddrinfo|URLSession' Tests
 chk "no private strings" '/[U]sers/|@[g]mail|AI[z]a' Sources Tests Package.swift
 chk "no networking code (rule 13)" 'import +Network|NWConnection|URLSession|CFStream|getaddrinfo' Sources
+chk "no Keychain (rule 21)" 'import +([a-z]+ +)?Security|"Security"|SecItem[A-Z]|SecKey[A-Z]|SecKeychain|SecCertificate|SecIdentity|SecPKCS12|kSec[A-Z]|URLCredentialStorage' Sources Tests Package.swift
 chk "no storyboard or xib (rule 14)" '\.(storyboard|xib)"' Package.swift
 chk "system fonts only from KeelTypography (rule 14)" 'NSFont\.([a-zA-Z]*[sS]ystemFont|preferredFont|userFont|userFixedPitchFont)' --exclude=KeelTypography.swift Sources
 n=$(git ls-files -z --cached --others --exclude-standard | python3 -c '

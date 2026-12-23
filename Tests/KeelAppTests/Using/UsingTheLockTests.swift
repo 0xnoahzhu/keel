@@ -56,19 +56,19 @@ struct UsingTheLockTests {
         }
     }
 
-    @Test("A Keychain that does not answer: the reason, no way in with a PIN, and Try Again")
-    func keychainDoesNotAnswer() async throws {
+    @Test("A PIN file that cannot be read: the reason, no way in with a PIN, and Try Again")
+    func unreadablePINFile() async throws {
         let secrets = InMemorySecretStore()
         let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a36-using")
         defer { try? FileManager.default.removeItem(at: root) }
         _ = try await LockManager(
             diskStore: try DiskStore(rootDirectory: root), secretStore: secrets, biometricAuth: MockBiometricAuth()
         ).setInitialPIN("123456")
-        let keychain = RefusingSecretStore(.everything, over: secrets)
-        try await AppUser.opensKeel(secrets: keychain) { user in
+        let files = RefusingSecretStore(.everything, over: secrets)
+        try await AppUser.opensKeel(secrets: files) { user in
             #expect(user.store.isLocked)
-            #expect(await user.nowSees("The Keychain does not answer. Keel stays locked."))
-            try picture("keychain", of: user)
+            #expect(await user.nowSees("Keel cannot read its PIN file. Keel stays locked."))
+            try picture("unreadable", of: user)
             await user.type("123456")
             #expect(user.store.isLocked)
             try await user.click("Try Again")
@@ -78,10 +78,10 @@ struct UsingTheLockTests {
             try await user.click("Forgot PIN?")
             await user.type("RESET")
             try await user.click("Reset Keel")
-            #expect(await user.nowSees("The Keychain does not answer. Nothing was reset."))
+            #expect(await user.nowSees("Keel cannot delete its PIN file. Nothing was reset."))
             #expect(user.store.isLocked && user.store.connectionState.isConnected)
 
-            keychain.refuse([])
+            files.refuse([])
             // By keyboard: the stock, then Try Again.
             await user.press(.tab)
             await user.press(.tab)
@@ -94,7 +94,7 @@ struct UsingTheLockTests {
         }
     }
 
-    @Test("The app opens its window, locked, although the Keychain gives nothing")
+    @Test("The app opens its window, locked, although the PIN file cannot be read")
     func appOpensLocked() async throws {
         OffscreenRenderer.prepareHeadlessApplication()
         let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a36-delegate")
@@ -116,20 +116,20 @@ struct UsingTheLockTests {
         await app.bootstrapWorkspace()
         #expect(app.mainWindowController != nil)
         #expect(app.store?.isLocked == true)
-        #expect(app.store?.lockState?.isKeychainSilent == true)
+        #expect(app.store?.lockState?.isPINUnreadable == true)
         _ = await app.performGracefulQuit()
     }
 
-    @Test("A wrong PIN stays wrong while the Keychain takes nothing")
-    func wrongPINWithoutKeychain() async throws {
-        let keychain = RefusingSecretStore()
+    @Test("A wrong PIN stays wrong while nothing can be written")
+    func wrongPINWithoutWriting() async throws {
+        let files = RefusingSecretStore()
         let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a36-using")
         defer { try? FileManager.default.removeItem(at: root) }
         _ = try await LockManager(
-            diskStore: try DiskStore(rootDirectory: root), secretStore: keychain, biometricAuth: MockBiometricAuth()
+            diskStore: try DiskStore(rootDirectory: root), secretStore: files, biometricAuth: MockBiometricAuth()
         ).setInitialPIN("123456")
-        try await AppUser.opensKeel(secrets: keychain) { user in
-            keychain.refuse([.writing, .removing])
+        try await AppUser.opensKeel(secrets: files) { user in
+            files.refuse([.writing, .removing])
             await user.type("000000")
             await user.settle()
             #expect(user.store.isLocked)

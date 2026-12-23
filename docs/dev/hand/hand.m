@@ -1,12 +1,13 @@
 // The hidden hand: loaded into a test copy of Keel, it does what a file of commands says (click, type, menu, picture, list of what
 // is there). README.md beside this file is the guide. Nothing of it reaches the owner's Mac: windows are transparent and never become
-// active; the clipboard, sounds, notifications, the Keychain and Touch ID are stand-ins. It is no part of the app that people get.
+// active; the clipboard, sounds, notifications and Touch ID are stand-ins. It is no part of the app that people get.
 #import <AppKit/AppKit.h>
 #import <LocalAuthentication/LocalAuthentication.h>
 #import <Security/Security.h>
 #import <UserNotifications/UserNotifications.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
+#import <dlfcn.h>
 
 static NSString *folder;
 static NSMutableString *answer;
@@ -17,7 +18,6 @@ static double resumeAt;
 static BOOL working;
 static int serial = 100;
 static NSMutableSet<NSString *> *before;
-static NSMutableDictionary *keychain;
 static int touchID = 0;
 static NSURL *fileToOpen;
 static NSHashTable *hovered;
@@ -148,50 +148,20 @@ static NSUInteger n_buttons(id s, SEL c) { return buttons; }
 static void n_duration(id s, SEL c, NSTimeInterval d) { ((void (*)(id, SEL, NSTimeInterval))o_duration)(s, c, 0); }
 static NSTimeInterval n_noTime(id s, SEL c) { return 0; }
 
-// ---- the Keychain in memory
-static OSStatus k_add(CFDictionaryRef q, CFTypeRef *r) {
-    NSDictionary *d = (__bridge id)q;
-    NSString *k = [NSString stringWithFormat:@"%@/%@", d[(id)kSecAttrService], d[(id)kSecAttrAccount]];
-    @synchronized(keychain) {
-        if (keychain[k]) return errSecDuplicateItem;
-        keychain[k] = d[(id)kSecValueData] ?: NSData.data;
-    }
-    return errSecSuccess;
+// ---- the Keychain: Keel does not use it (rule 21). Whoever asks gets nothing, and the answer names them.
+static OSStatus rings(const char *what, void *caller) {
+    Dl_info who = {0};
+    dladdr(caller, &who);
+    NSString *image = who.dli_fname ? @(who.dli_fname).lastPathComponent : @"somebody";
+    say(@"KEYCHAIN %s was asked for by %@", what, image);
+    fprintf(stderr, "hand: KEYCHAIN %s was asked for by %s\n", what, image.UTF8String);
+    return errSecNotAvailable;
 }
-static OSStatus k_get(CFDictionaryRef q, CFTypeRef *r) {
-    NSDictionary *d = (__bridge id)q;
-    NSString *k = [NSString stringWithFormat:@"%@/%@", d[(id)kSecAttrService], d[(id)kSecAttrAccount]];
-    NSData *v;
-    @synchronized(keychain) {
-        v = keychain[k];
-    }
-    if (!v) return errSecItemNotFound;
-    if (r) *r = CFBridgingRetain(v);
-    return errSecSuccess;
-}
-static OSStatus k_set(CFDictionaryRef q, CFDictionaryRef n) {
-    NSDictionary *d = (__bridge id)q;
-    NSString *k = [NSString stringWithFormat:@"%@/%@", d[(id)kSecAttrService], d[(id)kSecAttrAccount]];
-    @synchronized(keychain) {
-        if (!keychain[k]) return errSecItemNotFound;
-        keychain[k] = ((__bridge NSDictionary *)n)[(id)kSecValueData];
-    }
-    return errSecSuccess;
-}
-static OSStatus k_del(CFDictionaryRef q) {
-    NSDictionary *d = (__bridge id)q;
-    NSString *service = d[(id)kSecAttrService], *account = d[(id)kSecAttrAccount];
-    BOOL any = NO;
-    @synchronized(keychain) {
-        for (NSString *k in keychain.allKeys)
-            if ([k hasPrefix:[NSString stringWithFormat:@"%@/", service]] &&
-                (!account || [k hasSuffix:[@"/" stringByAppendingString:account]])) {
-                [keychain removeObjectForKey:k];
-                any = YES;
-            }
-    }
-    return any ? errSecSuccess : errSecItemNotFound;
-}
+#define RINGS(what) rings(what, __builtin_return_address(0))
+static OSStatus k_add(CFDictionaryRef q, CFTypeRef *r) { return RINGS("SecItemAdd"); }
+static OSStatus k_get(CFDictionaryRef q, CFTypeRef *r) { return RINGS("SecItemCopyMatching"); }
+static OSStatus k_set(CFDictionaryRef q, CFDictionaryRef n) { return RINGS("SecItemUpdate"); }
+static OSStatus k_del(CFDictionaryRef q) { return RINGS("SecItemDelete"); }
 #define INTERPOSE(n, o)                                                                                                          \
     __attribute__((used)) static struct {                                                                                        \
         const void *a;                                                                                                           \
@@ -827,7 +797,6 @@ __attribute__((constructor)) static void start(void) {
         folder = @(getenv("KEEL_HAND") ?: "/tmp");
         answer = [NSMutableString new];
         todo = [NSMutableArray new];
-        keychain = [NSMutableDictionary new];
         hovered = [NSHashTable hashTableWithOptions:NSHashTableObjectPointerPersonality | NSHashTableStrongMemory];
         put(NSApplication.class, @selector(setActivationPolicy:), (IMP)n_policy, &o_policy);
         IMP x;

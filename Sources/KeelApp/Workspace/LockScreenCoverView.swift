@@ -215,7 +215,7 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
         pickerButton.showsFocusRing = viewModel.isFocused(.stockPicker)
 
         touchIDButton.isHidden = !viewModel.showsTouchID
-        touchIDButton.showsFingerprint = !viewModel.asksKeychainAgain
+        touchIDButton.showsFingerprint = !viewModel.readsPINAgain
         touchIDButton.title = viewModel.touchIDTitle
         touchIDButton.isEnabled = viewModel.isTouchIDEnabled
         touchIDButton.showsFocusRing = viewModel.isFocused(.touchID)

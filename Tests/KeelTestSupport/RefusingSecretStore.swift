@@ -2,7 +2,7 @@ import Foundation
 import KeelStorage
 import Synchronization
 
-/// The stand-in secret store as a Keychain that a person has locked: it gives nothing, or takes nothing, until it is told to.
+/// The stand-in secret store as files that the disk does not give or does not take, until it is told otherwise.
 public final class RefusingSecretStore: SecretStore {
     public struct Refusal: OptionSet, Sendable {
         public let rawValue: Int
@@ -25,7 +25,7 @@ public final class RefusingSecretStore: SecretStore {
 
     private func check(_ action: Refusal) throws(StorageError) {
         guard !refused.withLock({ $0.contains(action) }) else {
-            throw .ioFailure(path: "keychain:test", detail: "OSStatus -25308")
+            throw .ioFailure(path: "lock/test", detail: "Permission denied")
         }
     }
 

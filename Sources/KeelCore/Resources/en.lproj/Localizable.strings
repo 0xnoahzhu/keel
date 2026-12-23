@@ -3636,14 +3636,14 @@
 "common.frozenHelp" = "The price stands still: IB Gateway sends no new one for this symbol at the moment.";
 "tradeDetail.refused.pdf" = "This article is a PDF, which Keel does not show.";
 
-/* A36: files put aside, statements, a Keychain that does not answer */
+/* A36: files put aside, statements, a PIN file that cannot be read */
 "notifications.text.files" = "Keel could not read all of its files";
 "notifications.text.filesDamaged" = "Damaged: {files}. What could be read is in use. The files as they were are kept beside them.";
 "notifications.text.filesNewer" = "From a newer version of Keel: {files}. Keel does not write them, so changes to them last until you quit.";
 "notifications.text.filesUnreadable" = "Not given by the disk: {files}. Keel does not write them, so changes to them last until you quit.";
 "notifications.fact.keptAs" = "Kept as";
-"lock.message.keychain" = "The Keychain does not answer. Keel stays locked.";
-"lock.message.notReset" = "The Keychain does not answer. Nothing was reset.";
+"lock.message.unreadable" = "Keel cannot read its PIN file. Keel stays locked.";
+"lock.message.notReset" = "Keel cannot delete its PIN file. Nothing was reset.";
 "lock.tryAgain" = "Try Again";
 "phrase.afterReset" = "Keel was reset. Reconnect to see your account again.";
 

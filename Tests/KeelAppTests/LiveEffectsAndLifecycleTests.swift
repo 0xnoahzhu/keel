@@ -273,11 +273,6 @@ struct LiveEffectsAndLifecycleTests {
     func noBiometricSensorOrFailedCheckHidesButtonAndNeverUnlocks() async throws {
         OffscreenRenderer.prepareHeadlessApplication()
 
-        // Keychain service name matches the app bundle identifier (`app.nevorix.keel`).
-        #expect(LiveEffectDecisions.resolvedKeychainService(bundleIdentifier: nil) == "app.nevorix.keel")
-        #expect(LiveEffectDecisions.resolvedKeychainService(bundleIdentifier: "  ") == "app.nevorix.keel")
-        #expect(LiveEffectDecisions.resolvedKeychainService(bundleIdentifier: "app.nevorix.keel") == "app.nevorix.keel")
-
         // 1. No Touch ID sensor (`isAvailable: false`): button is not offered even with `touchIDOrPIN`, and unlock never succeeds without PIN.
         let noSensor = MockBiometricAuth(isAvailable: false, defaultResult: .authenticated)
         let clock = TestClock()
@@ -409,14 +404,15 @@ struct LiveEffectsAndLifecycleTests {
         let tempRoot = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a16-two-starts")
         defer { try? FileManager.default.removeItem(at: tempRoot) }
 
-        let sharedSecrets = InMemorySecretStore()
+        // The files that the opened app writes, too.
+        let lockFolder = try DiskStore(rootDirectory: tempRoot).lockDirectory
         let sharedPasteboard = InMemoryPasteboardOutput()
 
         // --- START 1 ---
         let clock1 = TestClock()
         let effects1 = SystemEffects.silent(
             pasteboard: sharedPasteboard,
-            secretStore: sharedSecrets
+            secretStore: FileSecretStore(folder: lockFolder)
         )
         let app1 = AppDelegate(
             isHeadless: true,
@@ -433,7 +429,7 @@ struct LiveEffectsAndLifecycleTests {
         let baselineNotifIds = Set(store1.notificationEntries.map(\.id))
         let baselineCompletedCount = store1.liveCompletedOrders.count
 
-        // 1. Set PIN in shared SecretStore (`654321`).
+        // 1. Set the PIN (`654321`).
         try await store1.changeLockPIN(current: "", new: "654321", confirmation: "654321")
         #expect(store1.lockState?.hasPIN == true)
 
@@ -515,11 +511,11 @@ struct LiveEffectsAndLifecycleTests {
         #expect(fm.fileExists(atPath: orphanConfigTmp.path))
         #expect(fm.fileExists(atPath: orphanDataTmp.path))
 
-        // --- START 2 (same folder & SecretStore) ---
+        // --- START 2 (same folder) ---
         let clock2 = TestClock()
         let effects2 = SystemEffects.silent(
             pasteboard: sharedPasteboard,
-            secretStore: sharedSecrets
+            secretStore: FileSecretStore(folder: lockFolder)
         )
         let app2 = AppDelegate(
             isHeadless: true,
@@ -536,7 +532,7 @@ struct LiveEffectsAndLifecycleTests {
         #expect(!fm.fileExists(atPath: orphanConfigTmp.path))
         #expect(!fm.fileExists(atPath: orphanDataTmp.path))
 
-        // Because a PIN exists in SecretStore, Keel locks on launch and unlocks with `"654321"`.
+        // Because there is a PIN, Keel locks on launch and unlocks with `"654321"`.
         #expect(store2.isLocked)
         _ = await store2.enterLockPINText("654321")
         #expect(!store2.isLocked)

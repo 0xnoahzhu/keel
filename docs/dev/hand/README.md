@@ -2,7 +2,7 @@
 
 A picture shows how a page looks, a test of a view model shows that a value is right. Neither shows that a click arrives, that a field takes what is typed, or that a menu opens where it was asked for: on 2026-12-22 the first walk through the opened app found 164 such faults behind 750 passing tests (`docs/dev/reviews/WALK-1.md`). So every step that changes something a person can click, type or drag tries it with this tool before it is finished.
 
-It opens a copy of the app built in this folder: the real app with its real event loop, on the simulated market. Its windows are transparent, it never becomes active, and the clipboard, the sounds, the notifications, the Keychain, Touch ID and file panels are stand-ins that print what the app asked for. Its data lies in `.build/hand/run/NAME/`. Several copies with different names can run at once. This is the one exception from Rule 15 (nothing shows up on the owner's screen).
+It opens a copy of the app built in this folder: the real app with its real event loop, on the simulated market. Its windows are transparent, it never becomes active, and the clipboard, the sounds, the notifications, Touch ID and file panels are stand-ins that print what the app asked for. Its data lies in `.build/hand/run/NAME/`. Several copies with different names can run at once. This is the one exception from Rule 15 (nothing shows up on the owner's screen).
 
     zsh docs/dev/hand/prepare.sh            after every build you want to try (two seconds; it takes the debug build of this folder)
     zsh docs/dev/hand/open.sh NAME new      opens a hidden copy with an empty data folder (without "new" it keeps the data of its last run)
@@ -39,7 +39,7 @@ Wait about 4 s after opening. At the end quit every copy you opened.
 - Something that does not react may be the tool's fault. Before you call it a fault of the app, read the code that should react and say which line is the cause.
 - Prices move by themselves. The time of the simulated day runs on from 1:52 PM ET, Friday, December 4, 2026.
 - Between press and release of a click 0.09 s pass, as in life: what the app rebuilds in that time loses the click.
-- A sound counts as ended after 1.2 s. The Keychain is empty at every start, so a PIN does not outlive the copy; use 135790 as the test PIN.
+- A sound counts as ended after 1.2 s. A PIN stands in the data folder of the copy and outlives it; `open.sh NAME new` begins without one. Use 135790 as the test PIN. A line `KEYCHAIN` in an answer is a fault: Keel does not use it.
 - After `click` on something that opens, give `wait 0.5` before the picture.
 - The tool tells the app which of its windows is in front, as macOS would (A30): what belongs to the front window, such as `Keep on Top`, follows it.
 - VoiceOver itself is not running: `ax` and `find` read the same tree that it reads.

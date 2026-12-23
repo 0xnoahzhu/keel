@@ -1,18 +1,18 @@
 import CommonCrypto
 import CryptoKit
+import Darwin
 import Foundation
 import LocalAuthentication
 import KeelDomain
-import Security
 import Synchronization
 
-/// Well-known secret storage keys wiped on **Forgot PIN? -> Reset Keel** (`LOCK-SPEC.md` §5, `PLAN.md` §1.5).
+/// What the lock keeps, each in a file of this name; **Forgot PIN? -> Reset Keel** wipes both (`LOCK-SPEC.md` §5, `PLAN.md` §1.5).
 public enum SecretStoreKeys {
-    public static let pinRecord = "keel.lock.pin-record"
-    public static let lockoutRecord = "keel.lock.lockout-state"
+    public static let pinRecord = "pin"
+    public static let lockoutRecord = "wrong-pins"
 }
 
-/// Abstract secret persistence boundary isolating macOS Keychain from deterministic unit tests and headless snapshots (Rule 15).
+/// Where the lock keeps its secrets: in files (`FileSecretStore`), or in memory for tests and snapshots (Rule 15).
 public protocol SecretStore: Sendable {
     func readData(forKey key: String) throws(StorageError) -> Data?
     func writeData(_ data: Data, forKey key: String) throws(StorageError)
@@ -45,7 +45,7 @@ extension SecretStore {
     }
 }
 
-/// Silent in-memory `SecretStore` for unit tests and `--snapshot` mode (Rule 15: zero macOS Keychain prompts or disk side effects).
+/// Silent in-memory `SecretStore` for unit tests and `--snapshot` mode (Rule 15: nothing on the disk).
 public final class InMemorySecretStore: SecretStore, Sendable {
     private let entries: Mutex<[String: Data]>
 
@@ -97,104 +97,82 @@ public final class InMemorySecretStore: SecretStore, Sendable {
     }
 }
 
-/// Production macOS Keychain `SecretStore` scoped to an application service identifier.
-///
-/// Never instantiated or called in unit tests or headless `--snapshot` runs (Rule 15).
-public struct KeychainSecretStore: SecretStore, Sendable {
-    public let service: String
+/// The secrets of the opened app: a small file for each, in a folder that only this user of the Mac may open. What stands there is
+/// the salted check value of the PIN, never the PIN, and the count of wrong ones. Keel does not use the Keychain (Rule 21).
+public struct FileSecretStore: SecretStore {
+    public let folder: URL
 
-    public init(service: String = "app.keel.macos.lock") {
-        let trimmed = service.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.service = trimmed.isEmpty ? "app.keel.macos.lock" : trimmed
+    public init(folder: URL) {
+        self.folder = folder
     }
 
     public func readData(forKey key: String) throws(StorageError) -> Data? {
-        let account = try validateKey(key)
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        if status == errSecItemNotFound {
+        let file = try file(forKey: key)
+        do {
+            return try Data(contentsOf: file)
+        } catch CocoaError.fileReadNoSuchFile {
             return nil
+        } catch {
+            throw .ioFailure(path: file.path(percentEncoded: false), detail: error.localizedDescription)
         }
-        guard status == errSecSuccess else {
-            throw .ioFailure(path: "keychain:\(service)/\(account)", detail: "OSStatus \(status)")
-        }
-        guard let data = item as? Data else {
-            throw .corruptedData(path: "keychain:\(service)/\(account)", detail: "Unexpected Keychain payload type.")
-        }
-        return data
     }
 
+    /// The new file belongs to this user alone from its first moment, and takes the place of the old one in one step.
     public func writeData(_ data: Data, forKey key: String) throws(StorageError) {
-        let account = try validateKey(key)
-        let lookupQuery: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account
-        ]
-        let updateAttributes: [String: Any] = [
-            kSecValueData as String: data
-        ]
-        let updateStatus = SecItemUpdate(lookupQuery as CFDictionary, updateAttributes as CFDictionary)
-        if updateStatus == errSecSuccess {
-            return
+        let path = try file(forKey: key).path(percentEncoded: false)
+        do {
+            let fm = FileManager.default
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path(percentEncoded: false))
+        } catch {
+            throw .ioFailure(path: path, detail: error.localizedDescription)
         }
-        if updateStatus != errSecItemNotFound {
-            throw .ioFailure(path: "keychain:\(service)/\(account)", detail: "OSStatus \(updateStatus)")
-        }
-
-        var addQuery = lookupQuery
-        addQuery[kSecValueData as String] = data
-        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
-        guard addStatus == errSecSuccess else {
-            throw .ioFailure(path: "keychain:\(service)/\(account)", detail: "OSStatus \(addStatus)")
+        // A name that `DiskStore.cleanupInterruptedWrites` knows, should Keel end between the two steps.
+        let fresh = folder.appendingPathComponent(".\(key).json.\(UUID().uuidString).tmp", isDirectory: false).path(percentEncoded: false)
+        let descriptor = Darwin.open(fresh, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw .ioFailure(path: path, detail: Self.reason(errno)) }
+        let written = data.withUnsafeBytes { Darwin.write(descriptor, $0.baseAddress, $0.count) }
+        var problem = written < 0 || Darwin.fsync(descriptor) != 0 ? errno : written < data.count ? ENOSPC : 0
+        Darwin.close(descriptor)
+        if problem == 0, Darwin.rename(fresh, path) != 0 { problem = errno }
+        guard problem == 0 else {
+            Darwin.unlink(fresh)
+            throw .ioFailure(path: path, detail: Self.reason(problem))
         }
     }
 
     public func removeValue(forKey key: String) throws(StorageError) {
-        let account = try validateKey(key)
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account
-        ]
-        let status = SecItemDelete(query as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw .ioFailure(path: "keychain:\(service)/\(account)", detail: "OSStatus \(status)")
-        }
+        try remove(file(forKey: key))
     }
 
+    /// The PIN goes last, and an empty folder that stays does no harm: when this throws, the PIN is still there.
     public func removeAllValues() throws(StorageError) {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service
-        ]
-        // On macOS file-based Keychain, SecItemDelete without looping removes only the first matching entry.
-        for _ in 0..<256 {
-            let status = SecItemDelete(query as CFDictionary)
-            if status == errSecItemNotFound {
-                return
-            }
-            if status != errSecSuccess {
-                throw .ioFailure(path: "keychain:\(service)", detail: "OSStatus \(status)")
-            }
+        let pin = try file(forKey: SecretStoreKeys.pinRecord)
+        let path = folder.path(percentEncoded: false)
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: path)) ?? [] where name != pin.lastPathComponent {
+            try remove(folder.appendingPathComponent(name, isDirectory: false))
+        }
+        try remove(pin)
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private func remove(_ item: URL) throws(StorageError) {
+        do {
+            try FileManager.default.removeItem(at: item)
+        } catch CocoaError.fileNoSuchFile {
+            return
+        } catch {
+            throw .ioFailure(path: item.path(percentEncoded: false), detail: error.localizedDescription)
         }
     }
 
-    private func validateKey(_ raw: String) throws(StorageError) -> String {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            throw .invalidPathComponent("Keychain account key must not be empty.")
-        }
-        return trimmed
+    private func file(forKey key: String) throws(StorageError) -> URL {
+        let isName = key.unicodeScalars.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }
+        guard isName, !key.isEmpty else { throw .invalidPathComponent("\(key) is no name for a secret.") }
+        return folder.appendingPathComponent("\(key).json", isDirectory: false)
     }
+
+    private static func reason(_ code: Int32) -> String { String(cString: strerror(code)) }
 }
 
 /// Validation failure reasons for a 6-character Keel PIN (`LOCK-SPEC.md` §3, §4, `lock.js`).
@@ -225,6 +203,14 @@ public struct SaltedPinRecord: Sendable, Hashable, Codable {
     public let derivedKey: Data
     public let updatedAt: Date
 
+    /// Whether this Keel can check a PIN against it. The record of a later version, or one with numbers that make no sense, cannot be
+    /// used, and Keel stays locked.
+    public var isUsable: Bool {
+        algorithm == Self.algorithmIdentifier
+            && (PBKDF2PinHasher.minimumIterations...PBKDF2PinHasher.maximumIterations).contains(iterations)
+            && !salt.isEmpty && derivedKey.count == PBKDF2PinHasher.derivedKeyByteCount
+    }
+
     public init(
         algorithm: String = SaltedPinRecord.algorithmIdentifier,
         iterations: Int,
@@ -247,6 +233,9 @@ public struct PersistedLockoutRecord: Sendable, Hashable, Codable {
     /// `KeelClock.uptime` when the wait began. A record from before `A36` has none.
     public let startedAtUptime: TimeInterval?
 
+    /// Whether Keel can have written these numbers. A record with others counts as one that cannot be read.
+    public var isUsable: Bool { (0...100_000).contains(failedAttempts) && (startedAtUptime ?? 0) >= 0 }
+
     public init(failedAttempts: Int, lockoutUntil: Date?, startedAtUptime: TimeInterval? = nil) {
         self.startedAtUptime = startedAtUptime
         self.failedAttempts = max(0, failedAttempts)
@@ -257,8 +246,10 @@ public struct PersistedLockoutRecord: Sendable, Hashable, Codable {
 /// Salted PBKDF2-HMAC-SHA256 6-character PIN hasher and constant-time verifier (`LOCK-SPEC.md` §3).
 public struct PBKDF2PinHasher: Sendable, Hashable {
     public static let requiredPinLength = 6
-    public static let defaultIterations = 210_000
+    /// Whoever copies the file can try PINs without the lock: every try takes this many rounds.
+    public static let defaultIterations = 600_000
     public static let minimumIterations = 10_000
+    public static let maximumIterations = 10_000_000
     public static let saltByteCount = 32
     public static let derivedKeyByteCount = 32
 
@@ -348,12 +339,7 @@ public struct PBKDF2PinHasher: Sendable, Hashable {
 
     /// Verifies `candidate` against `record` using PBKDF2-HMAC-SHA256 and constant-time digest comparison.
     public static func verifyPin(_ candidate: String, against record: SaltedPinRecord) -> Bool {
-        guard record.algorithm == SaltedPinRecord.algorithmIdentifier,
-              record.iterations >= minimumIterations,
-              !record.salt.isEmpty,
-              !record.derivedKey.isEmpty else {
-            return false
-        }
+        guard record.isUsable else { return false }
         let normalizedCandidate = candidate.precomposedStringWithCanonicalMapping
         do {
             try validatePin(normalizedCandidate)

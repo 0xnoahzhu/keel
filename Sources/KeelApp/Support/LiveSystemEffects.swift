@@ -187,18 +187,10 @@ public enum NotificationPermissionPolicy {
     }
 }
 
-// MARK: - Keychain Service, Dock Badge, & Graceful Quit Decisions (`PLAN.md` A16 §2, §4, Quit)
+// MARK: - Dock Badge & Graceful Quit Decisions (`PLAN.md` A16 §2, Quit)
 
-/// Pure decision helpers for bundle Keychain service naming and Dock unread badge formatting.
+/// How the Dock badge is written.
 public enum LiveEffectDecisions {
-    public static let fallbackBundleIdentifier = "app.nevorix.keel"
-
-    /// Resolves the Keychain `kSecAttrService` identifier to the bundle's `CFBundleIdentifier` (`app.nevorix.keel`).
-    public static func resolvedKeychainService(bundleIdentifier: String?) -> String {
-        let trimmed = bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? fallbackBundleIdentifier : trimmed
-    }
-
     /// Formats the Dock tile unread badge (`nil` clears the badge when `unreadCount <= 0`; never shows prices or balances).
     public static func dockBadgeLabel(forUnreadCount unreadCount: Int) -> String? {
         unreadCount > 0 ? String(unreadCount) : nil
@@ -473,21 +465,20 @@ public struct LivePasteboardOutput: PasteboardOutput, Sendable {
 }
 
 extension SystemEffects {
-    /// Real macOS side effects (`NSSound`, `UNUserNotificationCenter`, `NSPasteboard.general`, `KeychainSecretStore`
-    /// scoped to the bundle identifier, and `LocalAuthenticationBiometricAuth`) for the opened interactive app (`PLAN.md` A16).
+    /// Real macOS side effects (`NSSound`, `UNUserNotificationCenter`, `NSPasteboard.general` and `LocalAuthenticationBiometricAuth`) for
+    /// the opened interactive app (`PLAN.md` A16). What the lock keeps goes into files in `lockFolder`, never into the Keychain (Rule 21).
     ///
     /// Never used in unit tests, `isHeadless`, or `--snapshot` runs (`RULES.md` Rule 15).
     @MainActor
     public static func live(
-        bundleIdentifier: String? = Bundle.main.bundleIdentifier,
+        lockFolder: URL,
         onActivateNotification: (@MainActor @Sendable (String) -> Void)? = nil
     ) -> SystemEffects {
-        let keychainService = LiveEffectDecisions.resolvedKeychainService(bundleIdentifier: bundleIdentifier)
-        return SystemEffects(
+        SystemEffects(
             sound: LiveSoundOutput(),
             notifier: LiveUserNotifier(onActivateNotification: onActivateNotification),
             pasteboard: LivePasteboardOutput(),
-            secretStore: KeychainSecretStore(service: keychainService),
+            secretStore: FileSecretStore(folder: lockFolder),
             biometricAuth: LocalAuthenticationBiometricAuth()
         )
     }

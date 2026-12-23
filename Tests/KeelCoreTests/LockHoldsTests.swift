@@ -6,7 +6,7 @@ import Testing
 @testable import KeelCore
 import KeelTestSupport
 
-/// The lock when the Keychain or the clock of the Mac does not do its part (`PLAN.md` `A36`).
+/// The lock when the file of the PIN or the clock of the Mac does not do its part (`PLAN.md` `A36`).
 @Suite("KeelCore A36 — the lock holds")
 @MainActor
 struct LockHoldsTests {
@@ -43,18 +43,18 @@ struct LockHoldsTests {
         try await body(lock)
     }
 
-    // MARK: A Keychain that does not answer
+    // MARK: A PIN file that cannot be read or written
 
-    @Test("A Keychain that gives nothing at the start: Keel starts, is locked, says why, and opens after Try Again and the PIN")
-    func keychainGivesNothingAtTheStart() async throws {
+    @Test("A PIN file that cannot be read at the start: Keel starts, is locked, says why, and opens after Try Again and the PIN")
+    func unreadableAtTheStart() async throws {
         let secrets = InMemorySecretStore()
         let clock = TestClock()
         try await withLock(secrets, clock: clock) { _ = try await $0.setInitialPIN("123456") }
-        let keychain = RefusingSecretStore(.reading, over: secrets)
+        let files = RefusingSecretStore(.reading, over: secrets)
         let silent = SystemEffects.silent()
         let effects = SystemEffects(
             sound: silent.sound, notifier: silent.notifier, pasteboard: silent.pasteboard,
-            secretStore: keychain, biometricAuth: MockBiometricAuth()
+            secretStore: files, biometricAuth: MockBiometricAuth()
         )
         let (store, root) = try await KeelStore.makeInMemoryTestStore(clock: clock, initialPIN: nil, effects: effects)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -62,7 +62,7 @@ struct LockHoldsTests {
         #expect(store.isStarted)
         #expect(store.isLocked)
         let model = LockScreenViewModel(store: store)
-        #expect(model.message.text == "The Keychain does not answer. Keel stays locked.")
+        #expect(model.message.text == "Keel cannot read its PIN file. Keel stays locked.")
         #expect(model.message.tone == .error)
         #expect(model.areCellsInert)
         // Neither a PIN nor a finger opens what Keel cannot check.
@@ -73,7 +73,7 @@ struct LockHoldsTests {
         await model.unlockWithTouchID()
         #expect(store.isLocked && model.message.tone == .error)
 
-        keychain.refuse([])
+        files.refuse([])
         await model.unlockWithTouchID()
         #expect(store.isLocked)
         #expect(model.message.text == "Enter 6-character PIN")
@@ -108,8 +108,8 @@ struct LockHoldsTests {
         }
     }
 
-    @Test("A Keychain that takes nothing does not open the lock: a wrong PIN is wrong, the right one opens")
-    func keychainTakesNothing() async throws {
+    @Test("A count that cannot be written does not open the lock: a wrong PIN is wrong, the right one opens")
+    func countCannotBeWritten() async throws {
         try await withStore(refusing: [.writing, .removing]) { store, _ in
             #expect(store.isLocked)
             _ = await store.enterLockPINText("000000")
@@ -256,7 +256,7 @@ struct ResetKeelTests {
         }
     }
 
-    @Test("A Keychain that keeps the PIN stops the reset before anything else is gone")
+    @Test("A PIN file that cannot be deleted stops the reset before anything else is gone")
     func refusedReset() async throws {
         let secrets = RefusingSecretStore()
         try await withLockedStore(secrets: secrets) { store, model in
@@ -269,7 +269,7 @@ struct ResetKeelTests {
             #expect(store.settings.theme == .dark)
             #expect(FileManager.default.fileExists(atPath: store.diskStore.settingsFileURL.path(percentEncoded: false)))
             #expect(model.resetForm == nil)
-            #expect(model.message.text == "The Keychain does not answer. Nothing was reset.")
+            #expect(model.message.text == "Keel cannot delete its PIN file. Nothing was reset.")
             _ = await store.enterLockPINText("123456")
             #expect(!store.isLocked)
         }

@@ -91,7 +91,7 @@ public enum SnapshotHarness {
     }
 
     /// Renders every registered `SnapshotCase` (or those matching `filterNames`) in `.aqua` (`<name>-light.png`)
-    /// and `.darkAqua` (`<name>-dark.png`) at 2x Retina into `outputDirectory` with zero windows, audio, Keychain,
+    /// and `.darkAqua` (`<name>-dark.png`) at 2x Retina into `outputDirectory` with zero windows, audio,
     /// Notification Center, or `~/Library` side effects (`RULES.md` Rule 15).
     @discardableResult
     public static func runAll(
