@@ -77,6 +77,8 @@ enum OrderCoverageBarRenderer {
             let x1 = barRect.minX + CGFloat(seg.to) * barRect.width - (isLast ? 0 : 1.5)
             let segRect = CGRect(x: x0, y: barRect.minY, width: max(1, x1 - x0), height: barRect.height)
 
+            NSGraphicsContext.saveGraphicsState()
+            if seg.kind == .weekend { clipToCut(of: segRect) }
             if seg.kind == .closed {
                 KeelDrawing.fillRoundedRect(segRect, radius: 3, color: theme.text.withAlphaComponent(0.16))
             } else if seg.isCovered {
@@ -90,6 +92,7 @@ enum OrderCoverageBarRenderer {
                     color: theme.text.withAlphaComponent(0.26)
                 )
             }
+            NSGraphicsContext.restoreGraphicsState()
         }
 
         if let now = bar.nowPosition, now.isFinite {
@@ -113,43 +116,62 @@ enum OrderCoverageBarRenderer {
             }
         }
 
-        var visibleTicks: [CoverageTick] = []
-        for (idx, tick) in bar.ticks.enumerated() {
-            let isLast = (idx == bar.ticks.count - 1)
-            if let prev = visibleTicks.last, !isLast, (tick.position - prev.position) < 0.10 {
-                continue
-            }
-            if isLast, let prev = visibleTicks.last, (tick.position - prev.position) < 0.08, visibleTicks.count > 1 {
-                visibleTicks.removeLast()
-            }
-            visibleTicks.append(tick)
-        }
         let tickFont = KeelTypography.systemFont(ofSize: 9.5, weight: .regular, tabularDigits: true)
-        let tickY = barRect.maxY + 3
-
-        for (idx, tick) in visibleTicks.enumerated() {
-            let tx = barRect.minX + CGFloat(tick.position) * barRect.width
-            let tw = KeelTypography.measureSingleLine(tick.label, font: tickFont).width + 4
-            let drawX: CGFloat
-            let align: NSTextAlignment
-            if idx == 0 {
-                drawX = barRect.minX
-                align = .left
-            } else if idx == visibleTicks.count - 1 {
-                drawX = max(barRect.minX, barRect.maxX - tw)
-                align = .right
-            } else {
-                drawX = min(max(barRect.minX, tx - tw * 0.5), max(barRect.minX, barRect.maxX - tw))
-                align = .center
-            }
+        for tick in placedTicks(bar.ticks, over: bar.segments.map(\.kind), width: barRect.width, font: tickFont) {
             KeelTypography.drawSingleLine(
                 tick.label,
-                in: CGRect(x: drawX, y: tickY, width: tw, height: 12),
+                in: CGRect(x: barRect.minX + tick.x, y: barRect.maxY + 3, width: tick.width, height: 12),
                 font: tickFont,
                 color: theme.faint,
-                alignment: align
+                alignment: .center
             )
         }
+    }
+
+    /// The label of a tick where it is drawn, measured from the left end of the bar.
+    struct PlacedTick: Equatable {
+        let label: String
+        let x: CGFloat
+        let width: CGFloat
+    }
+
+    /// The labels that fit under a bar of `width`, from left to right. Of two that would touch one gives way: the two ends of the
+    /// bar stay, then the regular session, then the evening after it.
+    static func placedTicks(_ ticks: [CoverageTick], over sessions: [SessionKind], width: CGFloat, font: NSFont) -> [PlacedTick] {
+        let gap: CGFloat = 4
+        let last = ticks.count - 1
+        func rank(_ index: Int) -> Int {
+            if index == 0 || index == last { return 0 }
+            guard index < sessions.count else { return 3 }
+            if sessions[index] == .regular || sessions[index - 1] == .regular { return 1 }
+            return sessions[index] == .weekend ? 2 : 3
+        }
+        var placed: [PlacedTick] = []
+        for index in ticks.indices.sorted(by: { (rank($0), $0) < (rank($1), $1) }) {
+            let tick = ticks[index]
+            let labelWidth = ceil(KeelTypography.measureSingleLine(tick.label, font: font).width)
+            let end = max(0, width - labelWidth)
+            let x = index == 0 ? 0 : index == last ? end : min(end, max(0, CGFloat(tick.position) * width - labelWidth / 2))
+            if placed.allSatisfy({ x >= $0.x + $0.width + gap || x + labelWidth + gap <= $0.x }) {
+                placed.append(PlacedTick(label: tick.label, x: x, width: labelWidth))
+            }
+        }
+        return placed.sorted { $0.x < $1.x }
+    }
+
+    /// The weekend is 49 hours drawn as seven: two slanted lines through its middle show the cut (`hours.css` `.hr-sg.wk`).
+    static func clipToCut(of rect: CGRect) {
+        let slant = rect.height * 0.4
+        let path = NSBezierPath(rect: rect.insetBy(dx: -1, dy: -1))
+        path.windingRule = .evenOdd
+        for middle in [rect.midX - 2.7, rect.midX + 2.7] {
+            path.move(to: CGPoint(x: middle - 1.1 + slant / 2, y: rect.minY - 1))
+            path.line(to: CGPoint(x: middle + 1.1 + slant / 2, y: rect.minY - 1))
+            path.line(to: CGPoint(x: middle + 1.1 - slant / 2, y: rect.maxY + 1))
+            path.line(to: CGPoint(x: middle - 1.1 - slant / 2, y: rect.maxY + 1))
+            path.close()
+        }
+        path.addClip()
     }
 }
 
@@ -1986,10 +2008,12 @@ private final class FormHoursRadioRowView: FormPressableRowView, KeelThemeable {
     }
 }
 
+/// The large bar of trading hours, of the order window and of its review. Its tooltip names the session under the pointer.
 @MainActor
-private final class FormLargeCoverageBarView: KeelFlippedView, KeelThemeable {
+final class FormLargeCoverageBarView: KeelFlippedView, KeelThemeable {
     var bar: TicketCoverageBar { didSet { needsDisplay = true } }
     var theme: KeelTheme { didSet { needsDisplay = true } }
+    private var pointerArea: NSTrackingArea?
 
     init(bar: TicketCoverageBar, theme: KeelTheme) {
         self.bar = bar
@@ -2004,6 +2028,23 @@ private final class FormLargeCoverageBarView: KeelFlippedView, KeelThemeable {
 
     override func draw(_ dirtyRect: NSRect) {
         OrderCoverageBarRenderer.drawLarge(bar, in: bounds, theme: theme)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let pointerArea { removeTrackingArea(pointerArea) }
+        let area = KeelTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        pointerArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let place = bounds.width > 0 ? Double(convert(event.locationInWindow, from: nil).x / bounds.width) : 0
+        toolTip = bar.segments.last { place >= $0.from }?.help
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        toolTip = nil
     }
 }
 

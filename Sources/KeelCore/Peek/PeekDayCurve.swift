@@ -16,6 +16,16 @@ internal struct PeekDayCurve: Sendable {
     /// Why there is no curve; `nil` when there is one.
     let statusText: String?
 
+    /// Where `moment` stands between the first and the last of the trade date, from 0 to 1. The weekend before a Monday is one short
+    /// block, as in the replay.
+    func fraction(at moment: Date) -> Double {
+        let total = max(1, end.timeIntervalSince(start)), elapsed = min(total, max(0, moment.timeIntervalSince(start)))
+        guard let first = sessions.first, first.session == .weekend else { return elapsed / total }
+        let weekend = max(1, first.end.toDate().timeIntervalSince(start)), drawn = CoverageBar.weekendWidthMinutes * 60
+        let position = elapsed < weekend ? elapsed / weekend * drawn : drawn + elapsed - weekend
+        return position / max(1, drawn + total - weekend)
+    }
+
     /// The curve at `moment`, straight between two points.
     func pnl(at moment: Date) -> Double? {
         guard let first = points.first, let last = points.last else { return nil }

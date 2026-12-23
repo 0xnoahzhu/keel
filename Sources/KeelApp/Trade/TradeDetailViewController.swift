@@ -366,8 +366,9 @@ public final class TradeDetailViewController: NSViewController {
 
     private func asOfText(localizer loc: Localizer) -> String {
         guard store.replayEngine.isReplaying else { return "" }
-        let timeline = store.replayTimelineViewModel(trackWidth: 100, trackHeight: 28)
-        return loc.format("tradeDetail.asOf", timeline.dateLabel, timeline.timeLabelET)
+        // The day of the calendar: an evening and a weekend belong to a later trade date.
+        let moment = store.replayEngine.moment
+        return loc.format("tradeDetail.asOf", WorkspaceDayNames(language: loc.language).translated(moment.calendarDate.label), moment.formattedTimeET)
     }
 
     // MARK: - Layout

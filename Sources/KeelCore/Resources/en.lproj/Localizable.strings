@@ -2709,8 +2709,8 @@
 "portfolio.changePriceOrQuantity" = "Change the %@ or the quantity first.";
 "trade.alertsOnOne" = "%@ alert on %@: show them";
 "trade.alertsOnMany" = "%@ alerts on %@: show them";
-"trade.hideExtendedTip" = "Extended hours: 9:00 PM (prior day) – 8:00 PM ET. Hide the Early, Overnight, Pre-market and After-hours bars";
-"trade.showExtendedTip" = "Extended hours: 9:00 PM (prior day) – 8:00 PM ET. Show the Early, Overnight, Pre-market and After-hours bars";
+"trade.hideExtendedTip" = "Hide the bars outside regular hours: Early, Overnight, Pre-market, After-hours and Weekend";
+"trade.showExtendedTip" = "Show the bars outside regular hours: Early, Overnight, Pre-market, After-hours and Weekend";
 "trade.toolGuide.measure" = "Drag on the chart to measure. Esc leaves the tool.";
 "trade.toolGuide.pattern" = "Drag across the bars of the pattern. Esc leaves the tool.";
 "trade.ivGroup.secondsNote" = "1–30 s bars: last 6 months only";
@@ -4222,3 +4222,6 @@
 "settings.gateway.host.wrong" = "A name or an IP address, without the port.";
 "settings.gateway.port.wrong" = "A number from 1 to 65535.";
 "settings.gateway.client.wrong" = "A number from 1 to 999.";
+
+/* A51: 24/7 and weekends */
+"ticket.hours.segmentLeftOut" = "%@, %@ to %@ ET (not in this choice)";

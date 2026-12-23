@@ -286,7 +286,7 @@ public struct TicketCoverageBar: Sendable, Hashable, Codable {
         public let from: Double
         public let to: Double
         public let isCovered: Bool
-        /// `"Overnight, 8:00 PM to 3:50 AM ET"`.
+        /// `"Overnight, 9:00 PM to 4:00 AM ET"`, with a remark when the choice does not cover the session.
         public let help: String
     }
 

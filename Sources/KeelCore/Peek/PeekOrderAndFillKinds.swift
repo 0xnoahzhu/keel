@@ -357,6 +357,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             ? nil
             : PeekStageBuilder.buildCoverageBar(
                 choice: desc.hoursChoice,
+                tif: order.tif,
                 schedule: orderSchedule,
                 clock: context.clock
             )
@@ -1295,7 +1296,6 @@ public enum PeekOrderAndFillKinds: Sendable {
         let dayLabel = tradeDate.label
         let isRunning = tradeDate == context.clock.tradeDate
         let plot = PeekPanelMetrics.stageGeometry.plot
-        let total = max(1.0, day.end.timeIntervalSince(day.start))
 
         let values = day.points.map(\.dayPnL)
         let lo = min(0.0, values.min() ?? 0.0)
@@ -1303,7 +1303,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         let ySpan = (hi - lo) > 1e-6 ? (hi - lo) : 1.0
 
         func x(at moment: Date) -> Double {
-            plot.minX + min(1.0, max(0.0, moment.timeIntervalSince(day.start) / total)) * plot.width
+            plot.minX + day.fraction(at: moment) * plot.width
         }
         func yForPnL(_ v: Double) -> Double {
             plot.minY + 10.0 + ((hi - v) * (plot.height - 20.0)) / ySpan

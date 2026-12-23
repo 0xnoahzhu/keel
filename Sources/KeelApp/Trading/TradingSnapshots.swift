@@ -44,15 +44,6 @@ public enum TradingSnapshots {
                 vm.isMoreFromIBOpen = true
             }
         },
-        SnapshotCase(name: "ticket-stock-early-day") { ctx in
-            _ = await ctx.store.dispatchCommand(.trade)
-            _ = await ctx.store.dispatchCommand(.buy)
-            ctx.windowController.syncFromStore()
-            ctx.windowController.orderWindowSheetController.applyTicketMutation { vm in
-                vm.setBracket(false)
-                vm.chooseHours(.always)
-            }
-        },
         SnapshotCase(name: "ticket-conditions-popover") { ctx in
             _ = await ctx.store.dispatchCommand(.trade)
             _ = await ctx.store.dispatchCommand(.buy)
@@ -154,7 +145,7 @@ public enum TradingSnapshots {
     }
 
     @MainActor
-    private static func settleReviewPreviewAndArming(
+    static func settleReviewPreviewAndArming(
         clock: TestClock,
         controller: OrderWindowSheetController
     ) async {

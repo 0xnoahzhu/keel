@@ -1027,12 +1027,13 @@ public enum PeekStageBuilder: Sendable {
 
     public static func buildCoverageBar(
         choice: TradingHoursChoice,
+        tif: TimeInForce = .day,
         schedule: SessionSchedule = .usEquities,
         clock: PeekClockSnapshot,
         widthPoints: Double = PeekPanelMetrics.contentWidth
     ) -> PeekCoverageBarViewModel {
         let tradeDate = clock.tradeDate
-        let domainCov = schedule.coverage(for: choice, tradeDate: tradeDate, now: clock.timestamp)
+        let domainCov = schedule.coverage(for: choice, tif: tif, tradeDate: tradeDate, now: clock.timestamp)
         let W = max(100.0, widthPoints)
 
         struct KeptTick {

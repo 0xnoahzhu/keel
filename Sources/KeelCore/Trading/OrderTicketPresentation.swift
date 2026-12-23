@@ -453,12 +453,14 @@ extension OrderTicketViewModel {
         if isModifying {
             notices.append(TicketNotice(phrases.text(HoursSentences.workingOrderKeepsHours)))
         }
+        // A stock that is not traded 24/7 has its reason as the problem; the status does not say it a second time.
+        let status = phrases.text(OrderDescriber.timing(of: draft, schedule: schedule, now: now).sentence)
         return TicketHoursSection(
             title: t("ticket.hours.title"),
             tradeDateText: t("ticket.hours.tradeDate", phrases.day(schedule.tradeDate(at: now))),
             rows: isOption && !schedule.hasExtendedSessions ? [] : rows,
             bar: isOption ? nil : phrases.coverageBar(schedule.coverage(for: draft.tradingHours, tif: draft.tif, now: now)),
-            status: phrases.text(OrderDescriber.timing(of: draft, schedule: schedule, now: now).sentence),
+            status: notices.contains { $0.text == status } ? "" : status,
             notices: notices.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
         )
     }

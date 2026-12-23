@@ -1900,7 +1900,7 @@ extension KeelStore {
         var needs: Set<MarketNeed> = [.facts(symbol), .quote(contract)]
         if contract.kind != .index { needs.insert(.pastSessions(contract)) }
         if settings.showVolumeProfile { needs.insert(chartVolumeByPriceNeed(for: contract)) }
-        if chartSchedule(for: contract).session(at: clock.now) == .after, contract.kind != .index {
+        if contract.kind != .index, chartNeedsRegularClose(chartSchedule(for: contract), at: clock.now) {
             needs.insert(.bars(regularCloseKey(contract), count: 1))
         }
         for (instanceId, box) in tradeChartState.visibleBoxesByInstanceId {
@@ -1937,6 +1937,14 @@ extension KeelStore {
         older.olderCount = instance.olderBarCount
         loadOlderBars(for: older)
         notifyT16StateChanged()
+    }
+
+    /// After hours, and until midnight of the trade date that begins in the evening or with a weekend, the close of a quote is
+    /// still that of the day before: the last regular close comes from the bars.
+    private func chartNeedsRegularClose(_ schedule: SessionSchedule, at moment: Date) -> Bool {
+        let session = schedule.session(at: moment)
+        return session == .after
+            || (session != .regular && EasternWallTime(date: moment).calendarDate != schedule.tradeDate(at: moment))
     }
 
     /// The regular bars of today, the last of which has the day's close.
@@ -2385,14 +2393,13 @@ extension KeelStore {
 
         var extendedCloseLine: String?
         if activeSession != .regular && !isIndex, let lastPx = lastVal, lastPx > 0.0 {
-            let closePx = activeSession == .after
-                ? contract.flatMap { regularClose(of: $0, on: schedule.tradeDate(at: refTimestamp)) }
-                : quote?.previousClose
+            // Before the open it is the close of the trading day before; a half day closes at its own time.
+            let shownDay = schedule.tradeDate(at: refTimestamp)
+            let closeDay = activeSession == .after ? shownDay : schedule.previousTradingDay(before: shownDay)
+            let isFromBars = activeSession == .after || (refMoment.isLive && chartNeedsRegularClose(schedule, at: refTimestamp))
+            let closePx = isFromBars ? contract.flatMap { regularClose(of: $0, on: closeDay) } : quote?.previousClose
             if let closePx, closePx > 0.0 {
                 let extPct = ((lastPx - closePx) / closePx) * 100.0
-                // Before the open it is the close of the trading day before; a half day closes at its own time.
-                let shownDay = schedule.tradeDate(at: refTimestamp)
-                let closeDay = activeSession == .after ? shownDay : schedule.previousTradingDay(before: shownDay)
                 let closeMinute = schedule.regularCloseMinute(on: closeDay) ?? schedule.defaultRegularCloseMinute
                 let closeTime = KeelFormat.timeOfDay(minute: closeMinute)
                 extendedCloseLine = localizer.format("trade.extendedCloseLine", explained(closeTime), KeelFormat.price(closePx), phraseBook.sessionName(activeSession), KeelFormat.price(lastPx), KeelFormat.percent(extPct, decimals: 2, signed: true))

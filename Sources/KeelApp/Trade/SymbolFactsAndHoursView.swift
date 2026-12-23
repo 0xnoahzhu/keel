@@ -183,7 +183,8 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
         let spoken = bar.segments.filter { $0.kind != .closed }
             .map { "\(names.sessionName($0.kind)) \(names.sessionEdge($0.startLabel)) – \(names.sessionEdge($0.endLabel))" }
             .joined(separator: ", ")
-        return PageRowList.Item(id: Self.hoursBarId, height: 50, label: "\(explained(bar.label)): \(spoken)") { row in
+        let ticks = TradingPhrases(localizer: localizer, today: bar.tradeDate).coverageBar(bar).ticks
+        return PageRowList.Item(id: Self.hoursBarId, height: 50, toolTip: spoken, label: "\(explained(bar.label)): \(spoken)") { row in
             let theme = row.theme
             let area = row.box(x: 10, y: 20, width: row.frame.width - 20, height: 10)
             for segment in bar.segments {
@@ -194,6 +195,9 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
                     width: max(1, area.width * CGFloat(segment.widthFraction) - (isLast ? 0 : 1)),
                     height: area.height
                 ))
+                NSGraphicsContext.saveGraphicsState()
+                defer { NSGraphicsContext.restoreGraphicsState() }
+                if segment.kind == .weekend { OrderCoverageBarRenderer.clipToCut(of: box) }
                 if segment.kind == .closed {
                     Self.hatch(box, color: theme.text.withAlphaComponent(0.2))
                 } else if segment.isCovered {
@@ -204,14 +208,9 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
                 }
             }
             let tickFont = KeelTypography.systemFont(ofSize: 9.5)
-            var lastTickEnd = -CGFloat.greatestFiniteMagnitude
-            for tick in bar.ticks {
-                let width = ceil(KeelTypography.measureSingleLine(tick.label, font: tickFont).width) + 1
-                let middle = area.minX + area.width * CGFloat(tick.position)
-                let x = min(area.maxX - width, max(area.minX, middle - width * 0.5))
-                guard x >= lastTickEnd + 4 else { continue }
-                lastTickEnd = x + width
-                row.place.draw(tick.label, in: CGRect(x: x, y: area.maxY + 3, width: width, height: 12), font: tickFont, color: theme.faint)
+            for tick in OrderCoverageBarRenderer.placedTicks(ticks, over: bar.segments.map(\.kind), width: area.width, font: tickFont) {
+                let box = CGRect(x: area.minX + tick.x, y: area.maxY + 3, width: tick.width + 1, height: 12)
+                row.place.draw(tick.label, in: box, font: tickFont, color: theme.faint)
             }
             if let now = bar.nowPosition {
                 let x = area.minX + area.width * CGFloat(now)

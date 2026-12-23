@@ -54,7 +54,7 @@ public enum ReplaySpeed: Int, Sendable, Hashable, Codable, CaseIterable {
 
 /// Resolved time coordinate on the 24-hour trade-date replay axis (`HOURS-SPEC.md` §1 & §3, `timeline.js` `axisOf`, `core.js` `cal`).
 ///
-/// Negative `relativeMinuteET` values (`-240..<0` for 8:00 PM–midnight, or `-360..<0` on Mondays from Sunday 6:00 PM)
+/// Negative `relativeMinuteET` values (`-240..<0` for 8:00 PM–midnight, from `-3_120` on for a Monday that begins on Friday at 8:00 PM)
 /// map to `calendarDayOffset = tradeDayOffset - 1` and `calendarMinuteET = relativeMinuteET + 1440`.
 public struct ReplayMoment: Sendable, Hashable, Codable {
     public let tradeDayOffset: Int
@@ -106,7 +106,8 @@ public struct ReplaySessionBand: Sendable, Hashable, Codable, Identifiable {
     public var id: String { session.rawValue }
 }
 
-/// Linear coordinate axis for one trade date (`timeline.js` `axisOf`, `xOf`, `mOf`).
+/// Coordinate axis for one trade date (`timeline.js` `axisOf`, `xOf`, `mOf`): minutes are equally wide, but the weekend before a Monday
+/// is one short block, as wide as seven hours (`HOURS-SPEC.md` §3).
 public struct ReplayAxis: Sendable, Hashable, Codable {
     public static let defaultEndMinuteET = 1_200 // 8:00 PM ET
 
@@ -114,9 +115,12 @@ public struct ReplayAxis: Sendable, Hashable, Codable {
     public let startMinute: Int
     public let endMinute: Int
     public let closedFromMinute: Int?
+    /// Where the weekend at the beginning of the axis ends; `nil` for a day without one.
+    public let weekendEndMinute: Int?
 
     public init(dayInfo: TradeDayInfo) {
         self.dayInfo = dayInfo
+        self.weekendEndMinute = dayInfo.sessions.first.flatMap { $0.session == .weekend ? $0.endRelativeMinuteET : nil }
         self.endMinute = Self.defaultEndMinuteET
         if let first = dayInfo.sessions.first, let last = dayInfo.sessions.last {
             let endRel = last.endRelativeMinuteET
@@ -136,16 +140,44 @@ public struct ReplayAxis: Sendable, Hashable, Codable {
         min(endMinute, max(startMinute, minute))
     }
 
+    /// Minutes of width that a weekend takes, however long it lasts.
+    private static let weekendWidth = CoverageBar.weekendWidthMinutes
+
+    /// The length of the axis, the weekend counted as wide as it is drawn.
+    private var drawnSpan: Double {
+        guard let weekendEndMinute else { return Double(spanMinutes) }
+        return Self.weekendWidth + Double(max(1, endMinute - weekendEndMinute))
+    }
+
     public func xPosition(forRelativeMinute minute: Int, trackWidth: Double) -> Double {
         let clampedW = max(0.0, trackWidth)
-        let ratio = Double(clamp(minute) - startMinute) / Double(spanMinutes)
+        let ratio = drawnMinutes(until: Double(clamp(minute))) / drawnSpan
         return (ratio * clampedW * 10.0).rounded() / 10.0
+    }
+
+    private func drawnMinutes(until minute: Double) -> Double {
+        guard let weekendEndMinute else { return minute - Double(startMinute) }
+        let (start, end) = (Double(startMinute), Double(weekendEndMinute))
+        return minute < end ? (minute - start) / (end - start) * Self.weekendWidth : Self.weekendWidth + minute - end
+    }
+
+    /// A weekend has two days and more, so a time in it needs its day.
+    func isInWeekend(_ minute: Int) -> Bool { weekendEndMinute.map { minute < $0 } ?? false }
+
+    /// The minutes at which a curve is drawn: a quarter of an hour apart, in the short block of a weekend as many as in seven hours.
+    func sampleMinutes(until end: Int) -> [Int] {
+        guard let weekendEndMinute else { return Array(stride(from: startMinute, through: max(startMinute, end), by: 15)) }
+        let step = max(15, Int(Double(15 * (weekendEndMinute - startMinute)) / Self.weekendWidth))
+        return Array(stride(from: startMinute, to: min(weekendEndMinute, max(startMinute + 1, end + 1)), by: step))
+            + Array(stride(from: weekendEndMinute, through: end, by: 15))
     }
 
     public func relativeMinute(atX x: Double, trackWidth: Double) -> Int {
         let safeW = max(1.0, trackWidth)
-        let clampedX = min(safeW, max(0.0, x))
-        let raw = Double(startMinute) + (clampedX / safeW) * Double(spanMinutes)
+        let drawn = min(safeW, max(0.0, x)) / safeW * drawnSpan
+        guard let weekendEndMinute else { return clamp(Int((Double(startMinute) + drawn).rounded())) }
+        let (start, end) = (Double(startMinute), Double(weekendEndMinute))
+        let raw = drawn < Self.weekendWidth ? start + drawn / Self.weekendWidth * (end - start) : end + drawn - Self.weekendWidth
         return clamp(Int(raw.rounded()))
     }
 }
@@ -341,7 +373,8 @@ public final class ReplayEngine {
         let wall = EasternWallTime(date: date)
         let tradeDate = SessionSchedule.usEquities.tradeDate(at: date)
         let relMinute = wall.calendarDate.calendarDays(from: tradeDate) * 1_440 + wall.minuteOfDay
-        let clampedLive = min(ReplayAxis.defaultEndMinuteET, max(-360, relMinute))
+        // A trade date begins on the evening before, that of a Monday with the weekend on Friday evening.
+        let clampedLive = min(ReplayAxis.defaultEndMinuteET, relMinute)
         liveNowRelativeMinuteET = clampedLive
         liveTradeDate = tradeDate
         if !state.isReplaying {
@@ -443,7 +476,7 @@ public final class ReplayEngine {
         return startPlaying()
     }
 
-    /// Starts replay playback from the current playhead (or from the start of today's trade date `-240` / `-360` when currently Live, matching `timeline.js` line 40).
+    /// Starts replay playback from the current playhead (or from the start of today's trade date when currently Live, matching `timeline.js` line 40).
     @discardableResult
     public func startPlaying() -> Bool {
         if state.isPlaying { return false }
@@ -603,7 +636,7 @@ public final class ReplayEngine {
         }
 
         let curveUntil = isToday ? liveNowRelativeMinuteET : (axis.closedFromMinute ?? axis.endMinute)
-        let sampleMinutes = Array(stride(from: axis.startMinute, through: max(axis.startMinute, curveUntil), by: 15))
+        let sampleMinutes = axis.sampleMinutes(until: curveUntil)
         let curve = source?.replayDayPnLCurve(on: day, minutes: sampleMinutes) ?? []
         let rawSamples: [(min: Int, pnl: Double)] = zip(sampleMinutes, curve).compactMap { minute, pnl in
             pnl.map { (min: minute, pnl: $0) }
@@ -663,7 +696,7 @@ public final class ReplayEngine {
             isPositiveDayPnL: (knownDayPnL ?? 0) >= 0,
             isDayPnLKnown: knownDayPnL != nil,
             eventsCountText: evText,
-            timeLabelET: m.formattedTimeET,
+            timeLabelET: axis.isInWeekend(m.relativeMinuteET) ? "\(dayNames.weekday(m.calendarDate)) \(m.formattedTimeET)" : m.formattedTimeET,
             isPlaying: state.isPlaying,
             speed: state.speed,
             isCollapsed: state.isCollapsed,

@@ -187,7 +187,8 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
         if let hours = review.hours {
             if let bar = hours.bar {
                 y += 2
-                let barView = rows.view("hours \(bar)") { ReviewCoverageBarView(bar: bar, theme: theme) }
+                let barView = rows.view { FormLargeCoverageBarView(bar: bar, theme: theme) }
+                barView.set(\.bar, bar)
                 barView.frame = CGRect(x: padX, y: y, width: contentW, height: OrderCoverageBarRenderer.largeBarTotalHeight)
                 y += OrderCoverageBarRenderer.largeBarTotalHeight + 5
             }
@@ -395,27 +396,6 @@ private final class ReviewWrappedTextView: KeelFlippedView, KeelThemeable {
             emphasized: emphasized,
             alignment: align
         )
-    }
-}
-
-@MainActor
-private final class ReviewCoverageBarView: KeelFlippedView, KeelThemeable {
-    let bar: TicketCoverageBar
-    var theme: KeelTheme { didSet { needsDisplay = true } }
-
-    init(bar: TicketCoverageBar, theme: KeelTheme) {
-        self.bar = bar
-        self.theme = theme
-        super.init(frame: .zero)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("Programmatic AppKit only")
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        OrderCoverageBarRenderer.drawLarge(bar, in: bounds, theme: theme)
     }
 }
 

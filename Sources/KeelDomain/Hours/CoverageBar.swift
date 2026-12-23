@@ -104,7 +104,7 @@ public struct CoverageTick: Sendable, Hashable, Codable {
 /// Proportional visual model of one trade date's sessions (`8:00 PM` to `8:00 PM` ET, of a Monday from Friday `8:00 PM` ET on) for a `TradingHoursChoice`.
 public struct CoverageBar: Sendable, Hashable, Codable {
     /// A weekend of 48 to 50 hours is drawn as wide as seven (`HOURS-SPEC.md` §2).
-    static let weekendWidthMinutes = 420.0
+    public static let weekendWidthMinutes = 420.0
 
     public let choice: TradingHoursChoice
     public let tradeDate: TradeDate

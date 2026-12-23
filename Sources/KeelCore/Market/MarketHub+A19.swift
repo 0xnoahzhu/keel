@@ -90,13 +90,13 @@ extension KeelStore {
         return enterReplay(on: wall.calendarDate, minuteET: wall.minuteOfDay)
     }
 
-    /// Replays a minute of a calendar day; an evening belongs to the next trade date and stands before its midnight.
+    /// Replays a minute of a calendar day; an evening or a weekend belongs to the next trade date and stands before its midnight.
     @discardableResult
     func enterReplay(on day: TradeDate, minuteET: Int) -> Bool {
         let owning = SessionSchedule.usEquities.tradeDate(wallTime: EasternWallTime(calendarDate: day, minuteOfDay: minuteET))
         return enterReplay(
             dayOffset: replayDayIndex(of: owning),
-            relativeMinuteET: day < owning ? minuteET - 1_440 : minuteET
+            relativeMinuteET: day.calendarDays(from: owning) * 1_440 + minuteET
         )
     }
 

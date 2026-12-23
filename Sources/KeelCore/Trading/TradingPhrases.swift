@@ -194,7 +194,7 @@ public struct TradingPhrases: Sendable, Hashable {
                     from: segment.from,
                     to: segment.to,
                     isCovered: segment.isCovered,
-                    help: t("ticket.hours.segment", names.sessionName(segment.kind), names.sessionEdge(segment.startLabel), names.sessionEdge(segment.endLabel))
+                    help: t(segment.isCovered || segment.kind == .closed ? "ticket.hours.segment" : "ticket.hours.segmentLeftOut", names.sessionName(segment.kind), names.sessionEdge(segment.startLabel), names.sessionEdge(segment.endLabel))
                 )
             },
             ticks: bar.ticks.map { $0.naming { shortWeekdayName($0.shortName) } },

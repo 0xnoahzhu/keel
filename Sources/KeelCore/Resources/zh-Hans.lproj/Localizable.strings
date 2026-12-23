@@ -2709,8 +2709,8 @@
 "portfolio.changePriceOrQuantity" = "请先修改%@或数量。";
 "trade.alertsOnOne" = "%2$@ 有 %1$@ 个提醒：点击查看";
 "trade.alertsOnMany" = "%2$@ 有 %1$@ 个提醒：点击查看";
-"trade.hideExtendedTip" = "盘前盘后：美东前一日 9:00 PM 至 8:00 PM。隐藏早夜盘、夜盘、盘前和盘后 K 线";
-"trade.showExtendedTip" = "盘前盘后：美东前一日 9:00 PM 至 8:00 PM。显示早夜盘、夜盘、盘前和盘后 K 线";
+"trade.hideExtendedTip" = "隐藏常规交易时段以外的 K 线：早夜盘、夜盘、盘前、盘后和周末盘";
+"trade.showExtendedTip" = "显示常规交易时段以外的 K 线：早夜盘、夜盘、盘前、盘后和周末盘";
 "trade.toolGuide.measure" = "在图表上拖动进行测量，按 Esc 退出工具。";
 "trade.toolGuide.pattern" = "拖动框选形态所在的 K 线，按 Esc 退出工具。";
 "trade.ivGroup.secondsNote" = "1–30 秒线：仅最近 6 个月";
@@ -3225,7 +3225,7 @@
 "peek.fact.o.ifFills" = "若成交";
 "peek.fact.o.gtc" = "撤销前有效";
 "peek.fact.o.day" = "当日有效";
-"peek.fact.o.extended" = "盘前盘后";
+"peek.fact.o.extended" = "延长时段";
 "peek.fact.o.regularHours" = "常规时段";
 "peek.fact.o.afterCancel" = "撤单后，在 IBKR 确认前仍可能成交。";
 "peek.fact.o.waitsTrigger" = "待触发（%@）。";
@@ -4222,3 +4222,6 @@
 "settings.gateway.host.wrong" = "请输入主机名或 IP 地址，不含端口。";
 "settings.gateway.port.wrong" = "请输入 1 到 65535 之间的数字。";
 "settings.gateway.client.wrong" = "请输入 1 到 999 之间的数字。";
+
+/* A51: 24/7 and weekends */
+"ticket.hours.segmentLeftOut" = "%@，美东 %@ 至 %@（不在所选时段内）";

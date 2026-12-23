@@ -2247,7 +2247,8 @@ public enum ChartGeometry: Sendable {
                     label = dayText(for: tradeDayOf(i))
                 } else if everySeconds > 0 {
                     if hasPrev {
-                        if slot(wallTime(i)) != slot(wallTime(i - 1)) {
+                        // At a weekend a trade date has more than one day: the same hour of another day is another tick.
+                        if slot(wallTime(i)) != slot(wallTime(i - 1)) || wallTime(i).calendarDate != wallTime(i - 1).calendarDate {
                             label = clockTick(wallTime(i))
                         }
                     } else if slot(wallTime(i)) == secondOfDay(wallTime(i)) {

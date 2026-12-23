@@ -1028,6 +1028,9 @@ private final class PeekDetailsDocumentView: KeelFlippedView, KeelThemeable {
             let sx = rect.minX + rect.width * CGFloat(seg.leftPercent / 100.0)
             let sw = max(2.0, rect.width * CGFloat(seg.widthPercent / 100.0) - 1.0)
             let segRect = CGRect(x: sx, y: barTop, width: sw, height: barH)
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            if seg.session == .weekend { OrderCoverageBarRenderer.clipToCut(of: segRect) }
             if seg.isCovered {
                 KeelDrawing.fillRoundedRect(segRect, radius: 3.0, color: theme.accent)
             } else {

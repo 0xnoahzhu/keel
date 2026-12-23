@@ -152,13 +152,15 @@ public final class ReplayHistorySource: ReplayDataSource {
     public var replaySchedule: SessionSchedule {
         guard let store, let reference = scheduleContract, reference.kind != .index else { return .usEquities }
         let answered = store.market.pastSessions(reference)
+        let weekends = store.marketSchedule.weekendTrading
         var hasher = Hasher()
         hasher.combine(reference.id)
+        hasher.combine(weekends)
         hasher.combine(answered.asOf)
         let stamp = hasher.finalize()
         if let schedules, schedules.stamp == stamp { return schedules.schedule }
         // The account's day is the stock market's; the contract only tells its past sessions.
-        let schedule = SessionSchedule.usEquities.applyingPastSessions(answered.value)
+        let schedule = SessionSchedule.usEquities.applying(weekendTrading: weekends).applyingPastSessions(answered.value)
         schedules = (stamp, schedule)
         return schedule
     }
@@ -465,7 +467,10 @@ extension KeelStore {
     /// What a mark of the timeline says, in the user's language. A headline stays as it was published.
     public func replayMarkText(_ pin: ReplayTimelineEventPin) -> (time: String, text: String) {
         let event = pin.event
-        let clockText = "\(KeelFormat.timeOfDay(minute: event.minuteET)) ET"
+        // At a weekend the time needs its day.
+        let isAtWeekend = marketSchedule.session(at: event.timestamp) == .weekend
+        let day = isAtWeekend ? WorkspaceDayNames(language: localizer.language).weekday(EasternWallTime(date: event.timestamp).calendarDate) + " " : ""
+        let clockText = "\(day)\(KeelFormat.timeOfDay(minute: event.minuteET)) ET"
         guard localizer.language != .english else { return (clockText, event.text) }
         let phrases = TradingPhrases(localizer: localizer, now: event.timestamp)
         let text: String
