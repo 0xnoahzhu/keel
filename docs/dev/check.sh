@@ -23,20 +23,24 @@ fi
 print "build: ok, $(( $(date +%s) - begin )) s"
 
 # Copies of the repository that lie beside each other check one after the other: four at once took four times as long, filled the
-# memory, and tests that wait for the clock failed. The lock ends with this process, so nobody waits for a check that has died.
-# A finished step that is on its way into main (KEEL_CHECK_FIRST) goes before the others: everybody behind it waits for it.
-LOCK="${PWD:h}/check.lock"; FIRST="${PWD:h}/check.first"
-if : >> "$LOCK" 2>/dev/null; then
-  waited=$(date +%s)
-  if [[ -n $KEEL_CHECK_FIRST ]]; then print $$ > "$FIRST"
-  else
-    while p=$(cat "$FIRST" 2>/dev/null); [[ -n $p ]] && kill -0 $p 2>/dev/null; do sleep 2; done
-  fi
-  if ! zsystem flock -t 2 "$LOCK" 2>/dev/null; then
-    print "another copy is being checked: waiting for my turn"; zsystem flock -t ${KEEL_CHECK_WAIT:-2400} "$LOCK" 2>/dev/null
-  fi
-  [[ -n $KEEL_CHECK_FIRST ]] && rm -f "$FIRST"
-  (( $(date +%s) - waited > 5 )) && print "my turn after $(( $(date +%s) - waited )) s"
+# memory, and tests that wait for the clock failed. They queue with tickets: who waits longest goes next, and a finished step on its
+# way into main (KEEL_CHECK_FIRST) goes before the others, because everybody behind it waits for it. The lock ends with this process,
+# and tickets of processes that have died are thrown away, so nobody waits for a check that no longer runs.
+LOCK="${PWD:h}/check.lock"; QUEUE="${PWD:h}/check.queue"
+if : >> "$LOCK" 2>/dev/null && mkdir -p "$QUEUE" 2>/dev/null; then
+  since=$(date +%s); told=0
+  ticket="$QUEUE/$(( ${#KEEL_CHECK_FIRST} ? 0 : 1 ))-$since-$$"; : > "$ticket"
+  while (( $(date +%s) - since < ${KEEL_CHECK_WAIT:-7200} )); do
+    for next in "$QUEUE"/*(N); do
+      [[ "$(ps -o command= -p "${next##*-}" 2>/dev/null)" == *check.sh* ]] && break
+      rm -f "$next"
+    done
+    [[ $next == "$ticket" ]] && zsystem flock -t 0 "$LOCK" 2>/dev/null && break
+    (( told )) || { print "another copy is being checked: waiting for my turn"; told=1 }
+    sleep 1
+  done
+  rm -f "$ticket"
+  (( told )) && print "my turn after $(( $(date +%s) - since )) s"
 fi
 
 python3 "$HERE/tests.py" all "$O" ${${(M)@:#packaging}:+--packaging}; print $? > "$O/tests.rc"
