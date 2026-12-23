@@ -73,6 +73,9 @@ A49	feat(app): keep the data of each account apart	ui
 A56	feat(domain): join the data of two Macs by rules that come to the same on both	logic
 A50	feat(app): take Keel to another Mac in one file	ui
 A57	feat(app): know the weekend as a session and send orders for 24/7	ui
+H01	feat(ib): connect to a paper gateway and let nothing but reading out	logic
+H03	feat(storage): keep the simulated market and the gateway apart on the disk	ui
+H02	feat(app): choose IB Gateway in Settings and say why there is no connection	ui
 A51	feat(app): trade day and night and at weekends in three choices of hours	ui
 G01	fix(app): tell what IBKR says about an order, and know whose order it is	ui
 G02	fix(app): give the option chain every strike of its expiry and its volume	ui

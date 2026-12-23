@@ -22,7 +22,7 @@ In the order of `docs/dev/needs.tsv`; each has its section in `docs/dev/PLAN.md`
 
 ## What waits for the owner
 
-- **The hookup to a real IB Gateway** is left out until the owner says so (2026-12-21). The questions that only a real one can answer are at the end of `docs/dev/GATEWAY-FACTS.md`.
+- **Orders on the paper Gateway:** Keel is connected to it as soon as the steps at work are through (the owner, 2026-12-23), reading first. The orders are placed by the owner. The questions that only a real one can answer are at the end of `docs/dev/GATEWAY-FACTS.md`.
 - **Pushing:** later commits wait for the owner's word. The repository on GitHub is public.
 - Questions about the design that the building sessions decided with care are in the section "Questions" of `docs/dev/reports/*.md`. The important ones are put to the owner when the steps are through.
 
