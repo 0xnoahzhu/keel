@@ -135,6 +135,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
             Task { @MainActor in await self.store.toggleTradeDetails() }
         }
 
+        trackView.markText = { [weak self] pin in self?.store.replayMarkText(pin) ?? ("", pin.tooltip) }
         trackView.onMoveToMinute = { [weak self] minute in self?.moveToMinute(minute) }
         trackView.onSelectEvent = { [weak self] pin in
             guard let self else { return }
@@ -574,6 +575,8 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
         didSet { needsDisplay = true }
     }
 
+    /// What a mark says in the user's language.
+    var markText: (ReplayTimelineEventPin) -> (time: String, text: String) = { ("", $0.tooltip) }
     var onMoveToMinute: ((Int) -> Void)?
     var onSelectEvent: ((ReplayTimelineEventPin) -> Void)?
     var onEventMenu: ((ReplayTimelineEventPin, CGPoint) -> Void)?
@@ -634,6 +637,19 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
         return candidates.min { abs($0.x - point.x) < abs($1.x - point.x) }?.pin
     }
 
+    override public func accessibilityChildren() -> [Any]? {
+        markPositions.map { pin, x in
+            let words = markText(pin)
+            return PageAccessibilityElement.make(
+                label: words.text,
+                value: words.time,
+                rect: CGRect(x: x - 5, y: trackRect.midY - 10, width: 10, height: 20),
+                in: self,
+                isSelected: pin.event.id == selectedEventId
+            ) { [weak self] in self?.onSelectEvent?(pin) }
+        }
+    }
+
     private func minute(at point: CGPoint) -> Int {
         viewModel.axis.relativeMinute(
             atX: Double(min(trackRect.width, max(0, point.x - trackRect.minX))),
@@ -659,7 +675,7 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
     override public func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         let pin = mark(at: point)
-        toolTip = pin?.tooltip ?? bandTooltip(at: point)
+        toolTip = pin.map(markText).map { "\($0.time) \u{00B7} \($0.text)" } ?? bandTooltip(at: point)
         if pin?.event.id != hoveredEventId {
             hoveredEventId = pin?.event.id
             needsDisplay = true

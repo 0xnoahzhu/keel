@@ -241,21 +241,42 @@ public struct Quote: Sendable, Hashable, Codable {
 public enum BarInterval: String, Sendable, Hashable, Codable, CaseIterable {
     case second1 = "1s"
     case second5 = "5s"
+    case second10 = "10s"
     case second15 = "15s"
     case second30 = "30s"
+    case second45 = "45s"
     case minute1 = "1m"
+    case minute2 = "2m"
+    case minute3 = "3m"
     case minute5 = "5m"
+    case minute10 = "10m"
     case minute15 = "15m"
+    case minute20 = "20m"
     case minute30 = "30m"
     case hour1 = "1h"
+    case hour2 = "2h"
+    case hour3 = "3h"
     case hour4 = "4h"
+    case hour8 = "8h"
     case day1 = "1D"
     case week1 = "1W"
     case month1 = "1M"
+    case quarter1 = "1Q"
+    case year1 = "1Y"
+
+    /// IB has no bars of this length: Keel puts `count` bars of the size `part` together (`BarFolding`). No broker is asked for them.
+    public var composition: (part: BarInterval, count: Int)? {
+        switch self {
+        case .second45: return (.second15, 3)
+        case .quarter1: return (.month1, 3)
+        case .year1: return (.month1, 12)
+        default: return nil
+        }
+    }
 
     public var isIntraday: Bool {
         switch self {
-        case .day1, .week1, .month1:
+        case .day1, .week1, .month1, .quarter1, .year1:
             return false
         default:
             return true
@@ -266,15 +287,24 @@ public enum BarInterval: String, Sendable, Hashable, Codable, CaseIterable {
         switch self {
         case .second1: return 1
         case .second5: return 5
+        case .second10: return 10
         case .second15: return 15
         case .second30: return 30
+        case .second45: return 45
         case .minute1: return 60
+        case .minute2: return 120
+        case .minute3: return 180
         case .minute5: return 300
+        case .minute10: return 600
         case .minute15: return 900
+        case .minute20: return 1_200
         case .minute30: return 1_800
         case .hour1: return 3_600
+        case .hour2: return 7_200
+        case .hour3: return 10_800
         case .hour4: return 14_400
-        case .day1, .week1, .month1: return nil
+        case .hour8: return 28_800
+        case .day1, .week1, .month1, .quarter1, .year1: return nil
         }
     }
 }

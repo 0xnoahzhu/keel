@@ -744,6 +744,10 @@ public enum PatternDetector: Sendable {
             return 7 * 86_400
         case .month1:
             return 30 * 86_400
+        case .quarter1:
+            return 91 * 86_400
+        case .year1:
+            return 365 * 86_400
         default:
             return 300
         }

@@ -879,13 +879,12 @@ struct SimulatedBrokerTests {
         #expect(budget.depthLinesUsed == 3)
         #expect(budget.depthSubscribedSymbols == ["AAPL", "MSFT", "AMD"])
 
-        // Time & Sales LRU cap of 3.
-        await broker.subscribeTimeAndSales(nvda)
-        await broker.subscribeTimeAndSales(aapl)
-        await broker.subscribeTimeAndSales(msft)
-        await broker.subscribeTimeAndSales(amd)
+        // Time & Sales LRU cap of 5.
+        for symbol in ["NVDA", "AAPL", "MSFT", "AMD", "TSLA", "QQQ"] {
+            await broker.subscribeTimeAndSales(try #require(CanonicalMarket.contract(for: symbol)))
+        }
         budget = (await broker.gatewayInfo()).budget
-        #expect(budget.tickByTickStreamsUsed == 3)
+        #expect(budget.tickByTickStreamsUsed == 5)
 
         // Scanners + historical data 10-minute rolling window (`bars` = 1, `quoteAtFill` BID_ASK = 2).
         _ = try await broker.runScanner(code: "TOP_PERC_GAIN", limit: 8)

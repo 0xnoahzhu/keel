@@ -167,10 +167,14 @@ final class AppUser: ShortInReports {
     /// Waits until the app has answered: its tasks have run, its views have been laid out, and nothing changes any more.
     func settle() async {
         var quiet = 0
+        // The clock goes on only when the app has worked off what came before. The simulated market moves with the clock: on a
+        // busy Mac the next quotes would otherwise arrive faster than the last ones are read, and the app would never rest.
+        var unchanged = 0
         for _ in 0..<400 {
             let before = (store.stateVersion, refreshCount)
-            if shownVersion != store.stateVersion { clock.advance(by: store.refreshInterval) }
+            if shownVersion != store.stateVersion, unchanged >= 2 { clock.advance(by: store.refreshInterval) }
             await pass(pause: .microseconds(300))
+            unchanged = before.0 == store.stateVersion ? unchanged + 1 : 0
             quiet = before == (store.stateVersion, refreshCount) && shownVersion == store.stateVersion ? quiet + 1 : 0
             if quiet == 3 { return }
         }

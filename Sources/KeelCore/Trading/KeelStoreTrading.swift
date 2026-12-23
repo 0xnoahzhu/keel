@@ -853,6 +853,53 @@ extension KeelStore {
         return true
     }
 
+    // MARK: The Contract the Chain Opens At
+
+    /// Opens the option chain of `symbol`; at `contract` it shows its expiry with the cursor on its row.
+    public func openOptionChain(of symbol: String, at contract: Contract?) async {
+        if let contract, let option = contract.option {
+            let held = effectivePositions.first { $0.contract.id == contract.id }?.quantity ?? 1
+            peekState.focusedChainCursor = PeekOptionChainCursorFocus(
+                underlyingSymbol: contract.symbol,
+                expiryCode: option.expiry,
+                strike: option.strike,
+                right: option.right,
+                focusAskSide: held < 0
+            )
+        }
+        await selectSymbol(symbol, page: .trade, tradeSubView: .optionChain)
+    }
+
+    /// Where the chain of `symbol` was asked to open, once.
+    public func takeRequestedChainCursor(of symbol: String) -> PeekOptionChainCursorFocus? {
+        guard let wanted = peekState.focusedChainCursor, wanted.underlyingSymbol == symbol else { return nil }
+        peekState.focusedChainCursor = nil
+        return wanted
+    }
+
+    /// The held option a notification is about: the one it names, or the only one of its symbol.
+    func optionContract(named item: NotificationItem) -> Contract? {
+        let held = effectivePositions.map(\.contract).filter { $0.kind == .option && $0.symbol == item.symbol }
+        let texts = [item.title] + item.facts.map(\.value)
+        return held.first { contract in texts.contains { $0.contains(contract.displayLabel) } } ?? (held.count == 1 ? held[0] : nil)
+    }
+
+    /// The contract under the cursor of the chain: Quick Look shows it as long as that chain is on the page.
+    public func previewChainContract(_ contract: Contract?) {
+        guard contract?.id != peekState.previewedOptionContract?.id else { return }
+        peekState.isPreviewOfChain = contract != nil
+        if overlays.isPeekOpen {
+            previewOptionContract(contract)
+        } else {
+            peekState.previewedOptionContract = contract
+        }
+    }
+
+    /// The contract the preview panel shows of the chain; the arrow keys in the panel move it.
+    public var previewedChainContract: Contract? {
+        peekState.isPreviewOfChain ? optionPreview : nil
+    }
+
     /// Does what the option chain asks for. A refused exercise comes back with its reason.
     @discardableResult
     public func perform(_ action: OptionChainAction) async -> OrderReviewRefusal? {

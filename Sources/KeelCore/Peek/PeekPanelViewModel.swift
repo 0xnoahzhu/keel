@@ -1081,6 +1081,8 @@ public struct PeekWorkspaceState: Sendable, Hashable, Codable {
     public var contractPictureMode: PeekContractPictureMode
     public var floatingOrigin: PeekPanelPoint?
     public var previewedOptionContract: Contract?
+    /// `previewedOptionContract` is the one under the cursor of the option chain.
+    var isPreviewOfChain = false
     public var focusedChainCursor: PeekOptionChainCursorFocus?
     public var multiSelectionAnchorId: String?
     public var isFirstUseHintDismissed: Bool
@@ -1829,7 +1831,7 @@ extension KeelStore {
         }
 
         // 2. Option Chain contract walk (`↑/↓` walks strikes, `←/→` toggles Call vs Put) when previewing a contract on Option Chain
-        if let contract = peekState.previewedOptionContract,
+        if let contract = optionPreview,
            let opt = contract.option {
             return stepOptionChainContract(contract: contract, option: opt, key: key)
         }
@@ -2225,6 +2227,24 @@ extension KeelStore {
         return combined.sorted { $0.timestamp > $1.timestamp }
     }
 
+    /// Whether the open preview panel does something with a key; the chain below then leaves it alone.
+    public static func isPanelKey(_ event: KeyInputEvent) -> Bool {
+        guard event.modifiers.isEmpty else { return false }
+        switch event.key {
+        case .arrowUp, .arrowDown, .arrowLeft, .arrowRight, .return: return true
+        case .character(let text): return ["b", "s"].contains(text.lowercased())
+        default: return false
+        }
+    }
+
+    /// The single contract to preview. The one of the chain counts only while that chain is on the page.
+    var optionPreview: Contract? {
+        guard let contract = peekState.previewedOptionContract, contract.kind == .option else { return nil }
+        let isChainShown = navigation.page == .trade && navigation.tradeSubView == .optionChain
+            && navigation.activeSymbol == contract.symbol
+        return isChainShown || !peekState.isPreviewOfChain ? contract : nil
+    }
+
     internal func resolvePeekTarget(
         positions: [Position],
         openOrders: [Order],
@@ -2234,7 +2254,7 @@ extension KeelStore {
         let navSym = navigation.activeSymbol
 
         // 1. Explicit single Option Contract preview (`Kind 7`)
-        if let contract = peekState.previewedOptionContract, contract.kind == .option {
+        if let contract = optionPreview {
             return .optionContract(contract)
         }
 
@@ -2845,17 +2865,7 @@ extension KeelStore {
 
         case "chain":
             if let sym = n.symbol {
-                if let optPos = effectivePositions.first(where: { $0.contract.kind == .option && $0.contract.symbol == sym }),
-                   let opt = optPos.contract.option {
-                    peekState.focusedChainCursor = PeekOptionChainCursorFocus(
-                        underlyingSymbol: sym,
-                        expiryCode: opt.expiry,
-                        strike: opt.strike,
-                        right: opt.right,
-                        focusAskSide: optPos.quantity < 0
-                    )
-                }
-                await selectSymbol(sym, page: .trade, tradeSubView: .optionChain)
+                await openOptionChain(of: sym, at: optionContract(named: n))
                 return true
             }
             return false

@@ -72,6 +72,7 @@ final class PageAccessibilityElement: NSAccessibilityElement {
         element.setAccessibilityRole(onPress == nil ? .staticText : .button)
         element.setAccessibilityLabel(label)
         element.setAccessibilitySelected(isSelected)
+        element.setAccessibilityEnabled(true)
         if let value {
             element.setAccessibilityValue(value)
         }

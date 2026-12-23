@@ -51,9 +51,233 @@ struct UsingTradeTests {
             #expect(zoomed < before)
             await user.marketMovesOnce()
             await user.waits(.seconds(1))
-            withKnownIssue("T3", isIntermittent: true) {
-                #expect(chart.currentLayout.frame.visibleCount == zoomed)
+            #expect(chart.currentLayout.frame.visibleCount == zoomed)
+            // Neither a click that pins a bar nor the next price gives the old view back.
+            let from = chart.currentLayout.frame.fromIndex
+            try await user.click(.view(chart).part(0.4, 0.5))
+            await user.marketMovesOnce()
+            #expect(chart.currentLayout.frame.visibleCount == zoomed)
+            #expect(chart.currentLayout.frame.fromIndex == from)
+        }
+    }
+
+    nonisolated static let intervals: [(String, Double)] = [
+        ("10 seconds", 10), ("45 seconds", 45), ("2 minutes", 120), ("3 minutes", 180), ("10 minutes", 600),
+        ("2 hours", 7_200), ("3 hours", 10_800), ("Quarter", 91 * 86_400)
+    ]
+
+    @Test("T6: every interval of More shows its own bars", arguments: intervals)
+    func intervalShowsItsOwnBars(_ name: String, seconds: Double) async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            try await user.click(.named("More", in: ChartToolbarView.self))
+            try await user.click(.named(name, in: ChartIntervalPopover.self))
+            let chart = user.controller.tradePageViewController.chartCanvasView
+            #expect(await user.waits { chart.model.interval.rawValue != "5m" && chart.model.bars.count > 5 })
+            let steps = zip(chart.model.bars, chart.model.bars.dropFirst()).map { $1.timestamp.timeIntervalSince($0.timestamp) }.sorted()
+            let usual = steps[steps.count / 2]
+            #expect(abs(usual - seconds) < seconds * 0.03, "\(name): one bar every \(usual) s")
+        }
+    }
+
+    @Test("T7: in a replay the news, the range of the day and the marks know nothing of later")
+    func replayKnowsNothingOfLater() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            try await user.click(.named("Analyst actions", in: ReplayTrackView.self))
+            #expect(await user.waits { user.store.replayEngine.isReplaying })
+            try await user.click("News")
+            #expect(await user.nowSees(.named("Analyst actions", in: NewsReaderView.self)))
+            #expect(await user.nowMisses(.named("Semiconductors lead", in: NewsReaderView.self)))
+            let past = await user.store.tradeDetailViewModel()
+            let activity = past.activity.dayGroups.flatMap(\.rows)
+            #expect(activity.contains { $0.summaryText.contains("181.20") })
+            #expect(!activity.contains { $0.summaryText.contains("195.00") }, "the order was cancelled at 11:05")
+            #expect(!activity.contains { $0.summaryText.contains("183.00") }, "the alert went off at 11:32")
+        }
+    }
+
+    @Test("T8: in the smallest window a click on Ask adds the leg to a strategy in plain sight")
+    func builderInSmallWindow() async throws {
+        try await AppUser.opensKeel(width: 960, height: 600) { user in
+            try await user.chooses("View", "Trade")
+            try await user.click("Options")
+            #expect(await user.nowSees("Long Call"))
+            try await user.click(.named("Buy one NVDA Dec 11 185 Call"))
+            #expect(await user.nowSees(.named("Buy 1 Dec 11 185 Call")))
+            let builder = try await user.frame(of: .kind(StrategyBuilderView.self))
+            let ask = try await user.frame(of: .named("Buy one NVDA Dec 11 185 Put"))
+            #expect(builder.maxX <= 961)
+            #expect(ask.maxX <= builder.minX + 1)
+        }
+    }
+
+    @Test("C7: Space previews the option under the cursor of the chain; the arrow keys take both along")
+    func spacePreviewsOptionOfChain() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            try await user.click("Options")
+            try await user.click(.named("Buy one NVDA Dec 11 185 Call"))
+            await user.press(.space)
+            #expect(await user.waits { user.store.previewedChainContract?.longDisplayLabel == "NVDA Dec 11 2026 185 Call" && user.store.overlays.isPeekOpen })
+            await user.press(.down)
+            #expect(await user.waits { user.store.previewedChainContract?.option?.strike == 187.5 })
+            #expect(user.optionChain.viewModel.cursor?.strike == 187.5)
+            // A click on another price brings the panel along.
+            try await user.click(.named("Buy one NVDA Dec 11 190 Put"))
+            #expect(await user.waits { user.store.previewedChainContract?.longDisplayLabel == "NVDA Dec 11 2026 190 Put" })
+        }
+    }
+
+    @Test("C7: the arrow to another expiry leaves the keyboard in the chain", arguments: [600.0, 900.0])
+    func chainKeepsKeyboardOverExpiries(height: Double) async throws {
+        try await AppUser.opensKeel(width: height * 1.6, height: height) { user in
+            try await user.chooses("View", "Trade")
+            try await user.click("Options")
+            try await user.click(.named("Buy one NVDA Dec 11 185 Call"))
+            await user.press(.right)
+            #expect(await user.nowSees(.named("Buy one NVDA Dec 18 185 Call")))
+            await user.press(.space)
+            #expect(await user.waits { user.store.previewedChainContract?.longDisplayLabel == "NVDA Dec 18 2026 185 Call" })
+            #expect(user.draft == nil, "Space on a button would open an order for shares")
+        }
+    }
+
+    @Test("T13: the tag of a dragged line shows the price it would get")
+    func draggedTagShowsNewPrice() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            let chart = user.controller.tradePageViewController.chartCanvasView
+            let frame = chart.currentLayout.frame
+            try await user.holdMouse(on: .named("Sell stop 172", in: ChartCanvasView.self))
+            await user.dragPointer(by: CGVector(dx: 0, dy: 20))
+            // The stop is far below the prices of the day: it moves by the pixels of the pointer, and the scale stands still.
+            let price = 172 - 20 * (frame.price(atY: 100) - frame.price(atY: 101))
+            #expect(await user.nowSees(.named("\((price * 100).rounded() / 100)", in: ChartCanvasView.self)))
+            #expect(await user.nowMisses(.named("172.00", in: ChartCanvasView.self)))
+            #expect(chart.currentLayout.frame.minPrice == frame.minPrice)
+            await user.press(.escape)
+            await user.letGo()
+        }
+    }
+
+    @Test("T16: after a half day the chart names its real close")
+    func halfDayNamesItsClose() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            for _ in 0..<5 { try await user.click("Previous trading day") }
+            #expect(await user.waits { user.store.replayEngine.moment.tradeDate == TradeDate(year: 2026, month: 11, day: 27) })
+            let header = user.controller.tradePageViewController.quoteHeaderView
+            #expect(await user.waits { header.displayModel?.extendedCloseComparisonLine?.contains("1:00 PM") == true })
+            #expect(header.displayModel?.extendedCloseComparisonLine?.contains("4:00 PM") == false)
+        }
+    }
+
+    @Test("T19: bars of one second move, and the time axis tells the seconds")
+    func secondBars() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            try await user.click(.named("More", in: ChartToolbarView.self))
+            try await user.click(.named("1 second", in: ChartIntervalPopover.self))
+            let chart = user.controller.tradePageViewController.chartCanvasView
+            #expect(await user.waits { chart.model.interval == .second1 && chart.model.bars.count > 10 })
+            let frame = chart.currentLayout.frame
+            #expect(frame.xTicks.count >= 2)
+            #expect(frame.xTicks.contains { $0.label.split(separator: ":").count == 3 }, "\(frame.xTicks.map(\.label))")
+            let shown = chart.model.bars[frame.fromIndex...frame.toIndex]
+            let high = try #require(shown.map(\.high).max()), low = try #require(shown.map(\.low).min())
+            #expect(high > low)
+            #expect((high - low) / (frame.maxPrice - frame.minPrice) > 0.2, "the candles are a flat line")
+        }
+    }
+
+    @Test("T20: VoiceOver finds the rows, the expiries, the templates and the legs, and presses them")
+    func voiceOverUsesTheChain() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            try await user.click("Options")
+            @MainActor func press(_ name: String) async throws {
+                #expect(await user.nowSees(Spot.named(name)), "\(name)")
+                let isPressed = user.voiceOverPresses(name)
+                #expect(isPressed, "\(name)")
+                await user.settle()
             }
+            try await press("Dec 18")
+            #expect(user.optionChain.viewModel.expiryId == "20261218")
+            #expect(await user.nowSees("Strike 185"))
+            try await press("Sell one NVDA Dec 18 185 Put")
+            #expect(await user.nowSees("Sell 1 Dec 18 185 Put"))
+            try await press("Add one more, Sell 1 Dec 18 185 Put")
+            #expect(await user.nowSees("Sell 2 Dec 18 185 Put"))
+            try await press("Remove this leg, Sell 2 Dec 18 185 Put")
+            try await press("Add a leg that buys 100 NVDA shares")
+            try await press("Straddle")
+            #expect(user.optionChain.viewModel.builder.legs.count >= 2)
+            try await press("Columns")
+            try await press("Gamma")
+            #expect(user.optionChain.viewModel.chosenColumns.contains(.gamma))
+        }
+    }
+
+    @Test("T20: buttons whose title comes later have a name: Back in an article, Back to Today")
+    func namesOfButtons() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            try await user.click("News")
+            try await user.click(.named("Semiconductors lead", in: NewsReaderView.self))
+            #expect(await user.nowSees("Back"))
+            try await user.click("Previous trading day")
+            #expect(await user.nowSees(.named("Back to Today", in: ReplayTimelineBarView.self)))
+            try await user.click("Back to Today")
+            await user.store.selectSymbol("NDX", page: .trade, tradeSubView: .chart)
+            #expect(await user.nowSees("Show QQQ"))
+        }
+    }
+
+    @Test("T21: Left moves the vertical line and the time tag with the values")
+    func arrowMovesLineAndTag() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            let chart = user.controller.tradePageViewController.chartCanvasView
+            try await user.click(.view(chart).part(0.5, 0.4))
+            await user.settle()
+            let before = chart.currentOverlayPlan.timeAxisPills.map(\.primaryText)
+            #expect(!before.isEmpty)
+            await user.press(.left)
+            await user.press(.left)
+            let after = chart.currentOverlayPlan.timeAxisPills.map(\.primaryText)
+            #expect(after != before)
+            #expect(after.count == 1)
+            let clock = try #require(after.first?.components(separatedBy: " ET").first)
+            let readout = try #require(user.controller.tradePageViewController.chartReadoutView.displayModel).timeLabel
+            #expect(readout.contains(clock), "the values are of \(readout), the tag says \(clock)")
+        }
+    }
+
+    @Test("S18: Depth and Time & Sales of the Trade menu opens the Book tab")
+    func depthOpensBook() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            try await user.click("News")
+            #expect(await user.nowMisses("Time & sales"))
+            try await user.chooses("Trade", "Depth and Time & Sales")
+            #expect(await user.nowSees("Time & sales"))
+        }
+    }
+
+    @Test("A15: the page says how many books are open, and none is when the Book tab is not on show")
+    func budgetCountsWhatIsOpen() async throws {
+        try await AppUser.opensKeel { user in
+            /// What the page says about the lines of the depth budget.
+            @MainActor func budgetLine() async -> String {
+                await user.store.tradeDetailViewModel().book.footerLines.first { $0.id == "budget" }?.text ?? ""
+            }
+            try await user.chooses("View", "Trade")
+            #expect(await user.waits { user.store.dataBudget.depthLinesUsed == 1 && user.store.dataBudget.tickByTickStreamsUsed == 1 })
+            #expect(await budgetLine() == "Depth lines 1 of 3 (shared with TWS)")
+            try await user.click("Facts")
+            #expect(await user.waits { user.store.dataBudget.depthLinesUsed == 0 && user.store.dataBudget.tickByTickStreamsUsed == 0 })
+            #expect(await budgetLine() == "Depth lines 0 of 3 (shared with TWS)")
         }
     }
 
@@ -215,5 +439,21 @@ struct UsingTradeTests {
             await user.press(.escape)
             #expect(user.store.tradeChartState.instance().activeTool == nil)
         }
+    }
+}
+
+@MainActor
+private extension AppUser {
+    var optionChain: OptionChainViewController { controller.tradePageViewController.optionChainViewController }
+
+    /// Presses what VoiceOver finds under `name`, without the mouse.
+    func voiceOverPresses(_ name: String) -> Bool {
+        func search(_ element: Any) -> NSAccessibilityProtocol? {
+            guard let element = element as? NSAccessibilityProtocol else { return nil }
+            if (element as? NSView)?.isHiddenOrHasHiddenAncestor == true { return nil }
+            if element.accessibilityRole() == .button, element.isAccessibilityEnabled(), element.accessibilityLabel()?.hasPrefix(name) == true { return element }
+            return (element.accessibilityChildren() ?? []).lazy.compactMap(search).first
+        }
+        return window.contentView.flatMap(search)?.accessibilityPerformPress() ?? false
     }
 }

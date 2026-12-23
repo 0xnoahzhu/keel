@@ -196,4 +196,16 @@ struct UsingAlertsTests {
             #expect(user.store.auxiliaryWindow("settings") != nil)
         }
     }
+
+    @Test("A24: Open the Option Chain of a notification opens it at the expiry and the row of its contract")
+    func notificationOpensItsContract() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Notifications")
+            try await user.click("Open the Option Chain")
+            let chain = user.controller.tradePageViewController.optionChainViewController
+            #expect(await user.waits { chain.viewModel.expiryId == "20261218" })
+            #expect(chain.viewModel.contractUnderCursor?.displayLabel == "TSLA Dec 18 340 P")
+            #expect(await user.nowSees(.named("Buy one TSLA Dec 18 340 Put")))
+        }
+    }
 }

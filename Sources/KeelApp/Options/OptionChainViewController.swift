@@ -16,7 +16,8 @@ import KeelUI
 /// - Right-split `340 pt` `StrategyBuilderView` + `StrategyPayoffCanvasView` handing off combinations to Order Window Combo Review
 @MainActor
 public final class OptionChainViewController: NSViewController {
-    public static let splitWidthThreshold: CGFloat = 980
+    /// Below this the prices of the chain cannot be read any more. The chain gives up its outer columns long before.
+    static let narrowestChainWidth: CGFloat = 260
 
     public let store: KeelStore
 
@@ -50,6 +51,12 @@ public final class OptionChainViewController: NSViewController {
     private var observerToken: UUID?
     private var isSyncingStore = false
     private var activePreviewKey: String?
+    /// The row of the contract the page was opened at still has to be brought into view.
+    private var bringsCursorIntoView = false
+
+    private var laidOutChainWidth: CGFloat = 0
+    /// The contract that the chain and the preview panel both stand on.
+    private var sharedContractId: String?
     private var comboPreviewTask: Task<Void, Never>?
     private var activeContractMenuState: (strike: Double, right: OptionRight, items: [OptionContractMenuItem])?
 
@@ -203,13 +210,60 @@ public final class OptionChainViewController: NSViewController {
         isSyncingStore = true
         defer { isSyncingStore = false }
 
-        let env = Self.makeEnvironment(from: store)
-        viewModel.receive(env)
+        receiveEnvironment()
+        if Self.canBeSeen(in: store), let place = store.takeRequestedChainCursor(of: viewModel.environment.underlying.symbol) {
+            viewModel.open(at: place)
+            viewModel.revealExpiry(width: Double(currentChainColumnWidth))
+            bringsCursorIntoView = true
+            chainTableView.keyboardView.takeKeyboard()
+            viewModel.setFocused(true)
+        }
         syncViews()
 
         syncNeeds()
         if store.isStarted, Self.canBeSeen(in: store) {
             scheduleComboPreviewIfNeeded()
+        }
+    }
+
+    /// AppKit hands the keyboard of a view that goes out of sight to the next control: here Buy Shares, where Space opens an
+    /// order. The window keeps it while a chain loads, and the chain gets it back unless the user has gone elsewhere.
+    private func showChainTable(_ shows: Bool) {
+        let keyboard = view.window.map(KeelKeyboard.of)
+        if shows {
+            chainTableView.isHidden = false
+            keyboard?.offer(to: chainTableView.keyboardView)
+        } else if !chainTableView.isHidden {
+            // Before the rows go: AppKit would give their keyboard to the next control, Buy Shares.
+            if keyboard?.owner === chainTableView.keyboardView { view.takeKeyboard() }
+            chainTableView.isHidden = true
+        }
+    }
+
+    private func receiveEnvironment() {
+        let shownExpiry = viewModel.expiryId
+        viewModel.receive(Self.makeEnvironment(from: store))
+        if viewModel.expiryId != shownExpiry { viewModel.revealExpiry(width: Double(currentChainColumnWidth)) }
+    }
+
+    /// The contract under the cursor is the one Quick Look shows; the arrow keys in the panel move the cursor along.
+    private func shareContractWithPreview() {
+        guard Self.canBeSeen(in: store) else { return }
+        if let shown = store.previewedChainContract, shown.id != sharedContractId, sharedContractId != nil {
+            sharedContractId = shown.id
+            viewModel.moveCursor(to: shown)
+            if let strike = viewModel.cursor?.strike { chainTableView.scrollStrikeIntoView(strike) }
+        } else if let contract = viewModel.contractUnderCursor {
+            sharedContractId = contract.id
+            store.previewChainContract(store.market.knownContract(id: contract.id) ?? contract)
+        }
+    }
+
+    private func scrollChain() {
+        guard let expiryId = viewModel.expiryId else { return }
+        chainTableView.autoScrollToSpotIfNeeded(key: "\(viewModel.environment.underlying.symbol):\(expiryId)")
+        if bringsCursorIntoView, let strike = viewModel.cursor?.strike, chainTableView.centerStrike(strike) {
+            bringsCursorIntoView = false
         }
     }
 
@@ -221,7 +275,7 @@ public final class OptionChainViewController: NSViewController {
             let asked = store.market.needs(for: .optionChain)
             await store.market.settled()
             guard !Task.isCancelled, store.isStarted else { return }
-            viewModel.receive(Self.makeEnvironment(from: store))
+            receiveEnvironment()
             syncViews()
             syncNeeds()
             if store.market.needs(for: .optionChain) == asked { break }
@@ -293,6 +347,8 @@ public final class OptionChainViewController: NSViewController {
 
     @discardableResult
     public func clickOptionCell(strike: Double, right: OptionRight, side: OrderSide) -> Bool {
+        // A leg goes where it can be seen: the docked preview gives the builder its place back.
+        if !isSplitVisible, store.overlays.isPeekOpen, !store.overlays.isPeekFloating { store.closePeek() }
         let ok = viewModel.clickCell(strike: strike, right: right, side: side)
         if ok {
             syncViews()
@@ -533,6 +589,10 @@ public final class OptionChainViewController: NSViewController {
         chainTableView.onFocusChanged = { [weak self] focused in
             guard let self, self.viewModel.isFocused != focused else { return }
             self.viewModel.setFocused(focused)
+            if !focused, !self.store.overlays.isPeekOpen {
+                self.sharedContractId = nil
+                self.store.previewChainContract(nil)
+            }
             self.syncViews()
         }
         chainTableView.onKeyInput = { [weak self] event in
@@ -540,6 +600,8 @@ public final class OptionChainViewController: NSViewController {
             if !self.viewModel.isFocused {
                 self.viewModel.setFocused(true)
             }
+            // The panel walks the chain with these keys, and the cursor goes along: the press climbs on to it.
+            if self.store.previewedChainContract != nil, self.store.overlays.isPeekOpen, KeelStore.isPanelKey(event) { return false }
             let prevExpiry = self.viewModel.expiryId
             let outcome = self.viewModel.handleKey(Self.normalizedChainKeyEvent(event))
             switch outcome {
@@ -688,12 +750,12 @@ public final class OptionChainViewController: NSViewController {
             return false
         }
         let w = surfaceView.bounds.width > 0 ? surfaceView.bounds.width : 1176
-        return w >= Self.splitWidthThreshold
+        return w >= StrategyBuilderView.paneWidth + Self.narrowestChainWidth
     }
 
     private var currentChainColumnWidth: CGFloat {
         let totalW = surfaceView.bounds.width > 0 ? surfaceView.bounds.width : 1176
-        return isSplitVisible ? max(360, totalW - StrategyBuilderView.paneWidth) : max(360, totalW)
+        return isSplitVisible ? totalW - StrategyBuilderView.paneWidth : max(Self.narrowestChainWidth, totalW)
     }
 
     private var showsStripWithoutChain: Bool {
@@ -702,6 +764,7 @@ public final class OptionChainViewController: NSViewController {
     }
 
     private func syncViews() {
+        shareContractWithPreview()
         viewModel.builder.receive(models: store.optionModels(
             for: Self.canBeSeen(in: store) ? viewModel.builder.modelQuestions : [],
             spot: store.liveQuote(for: viewModel.environment.underlying)?.last
@@ -724,9 +787,7 @@ public final class OptionChainViewController: NSViewController {
         case .chain:
             expiryStripView.isHidden = false
             groupBarView.isHidden = false
-            chainTableView.isHidden = false
-            // While the chain of another date loads the page keeps the keyboard for it.
-            if let window = view.window { KeelKeyboard.of(window).offer(to: chainTableView.keyboardView) }
+            showChainTable(true)
             indexEmptyStateView.isHidden = true
             statusMessageView.isHidden = true
 
@@ -750,14 +811,12 @@ public final class OptionChainViewController: NSViewController {
             chainTableView.columnHeads = viewModel.columnHeads(width: chainW)
             chainTableView.rows = viewModel.rows(width: chainW)
 
-            if let expId = viewModel.expiryId {
-                chainTableView.autoScrollToSpotIfNeeded(key: "\(sym):\(expId)")
-            }
+            scrollChain()
 
         case .index(let text, let buttonTitle, let proxySymbol):
             expiryStripView.isHidden = true
             groupBarView.isHidden = true
-            chainTableView.isHidden = true
+            showChainTable(false)
             statusMessageView.isHidden = true
             indexEmptyStateView.isHidden = false
             indexEmptyStateView.title = loc.string("options.ui.noOptionChain")
@@ -775,9 +834,7 @@ public final class OptionChainViewController: NSViewController {
             expiryStripView.isHidden = !showsStripWithoutChain
             if showsStripWithoutChain { expiryStripView.strip = viewModel.expiryStrip(width: chainW) }
             groupBarView.isHidden = true
-            // Before the rows go: AppKit would give their keyboard to the next control, Buy Shares.
-            if let window = view.window, KeelKeyboard.of(window).owner === chainTableView.keyboardView { view.takeKeyboard() }
-            chainTableView.isHidden = true
+            showChainTable(false)
             indexEmptyStateView.isHidden = true
             statusMessageView.isHidden = false
             statusMessageView.text = text
@@ -807,7 +864,13 @@ public final class OptionChainViewController: NSViewController {
         let split = isSplitVisible
         let isRTL = (theme.layoutDirection == .rightToLeft)
         let sideW: CGFloat = split ? StrategyBuilderView.paneWidth : 0
-        let mainW = max(0, bounds.width - sideW)
+        let mainW = currentChainColumnWidth
+        if mainW != laidOutChainWidth {
+            // Fewer expiries fit now: the one on show stays among them.
+            laidOutChainWidth = mainW
+            viewModel.revealExpiry(width: Double(mainW))
+            expiryStripView.strip = viewModel.expiryStrip(width: Double(mainW))
+        }
         let mainX: CGFloat = (split && isRTL) ? sideW : 0
         let sideX: CGFloat = isRTL ? 0 : mainW
 
@@ -833,9 +896,7 @@ public final class OptionChainViewController: NSViewController {
             let tableH = max(0, bounds.height - y)
             chainTableView.frame = CGRect(x: mainX, y: y, width: mainW, height: tableH)
             chainTableView.layoutSubtreeIfNeeded()
-            if let expId = viewModel.expiryId {
-                chainTableView.autoScrollToSpotIfNeeded(key: "\(viewModel.environment.underlying.symbol):\(expId)")
-            }
+            scrollChain()
 
             // Re-sync width-responsive columns and chips if `mainW` changed
             let heads = viewModel.columnHeads(width: Double(mainW))
@@ -1064,22 +1125,40 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
     }
 
     func preferredHeight(forWidth width: CGFloat) -> CGFloat {
-        var h: CGFloat = 7 + 28 + 4
+        var h: CGFloat = 7 + 28 + 4 + buttonLineHeight(forWidth: width)
         if isLiveChain {
-            let metricsItems = buildMetricSegments()
-            let font = KeelTypography.systemFont(ofSize: 12.5, weight: .regular, tabularDigits: true)
-            let greeksW = KeelTypography.measureSingleLine(header.greeksText, font: KeelTypography.font(.subheadline)).width
-            var totalMetricsW: CGFloat = 0
-            for item in metricsItems {
-                totalMetricsW += KeelTypography.measureSingleLine(item.text, font: font).width + (item.rankBarValue != nil ? 62 : 0) + 14
-            }
-            let wraps = (totalMetricsW + greeksW + 24 > max(360, width))
-            h += wraps ? 40 : 22
+            h += 22 + metricLayout(forWidth: width).greeksY
         }
         if bannerNotice != nil {
             h += 26
         }
         return h
+    }
+
+    /// Where the volatility figures stand, from the top of their first line; what does not fit goes to the next line.
+    private func metricLayout(forWidth width: CGFloat) -> (origins: [CGPoint], greeksY: CGFloat) {
+        let font = KeelTypography.systemFont(ofSize: 12.5, weight: .regular, tabularDigits: true)
+        let greeksW = KeelTypography.measureSingleLine(header.greeksText, font: KeelTypography.font(.subheadline)).width
+        var at = CGPoint(x: 12, y: 0)
+        var origins: [CGPoint] = []
+        for segment in buildMetricSegments() {
+            let segmentW = KeelTypography.measureSingleLine(segment.text, font: font).width + (segment.rankBarValue != nil ? 62 : 0)
+            if at.x + segmentW > width - 12, at.x > 12 { at = CGPoint(x: 12, y: at.y + 18) }
+            origins.append(at)
+            at.x += segmentW + 14
+        }
+        return (origins, at.x + greeksW <= width - 12 ? at.y : at.y + 18)
+    }
+
+    /// The buttons get a line of their own when they would cover the price or its change.
+    private func buttonLineHeight(forWidth width: CGFloat) -> CGFloat {
+        guard isTradable else { return 0 }
+        let symbolW = KeelTypography.measureSingleLine(header.symbol, font: KeelTypography.font(.title3, emphasized: true, tabularDigits: false)).width
+        let lastW = KeelTypography.measureSingleLine(header.lastText, font: KeelTypography.systemFont(ofSize: 15, weight: .semibold, tabularDigits: true)).width
+        let buttonsW = buySharesButton.intrinsicContentSize.width + 8 + sellSharesButton.intrinsicContentSize.width
+        let changeFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        let changeW = header.changeText.isEmpty ? 0 : KeelTypography.measureSingleLine(header.changeText, font: changeFont).width + 10
+        return 12 + symbolW + 8 + lastW + 8 + changeW + buttonsW + 12 > width ? 28 : 0
     }
 
     override func layout() {
@@ -1088,7 +1167,7 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
         let isRTL = (theme.layoutDirection == .rightToLeft)
         let buyS = buySharesButton.intrinsicContentSize
         let sellS = sellSharesButton.intrinsicContentSize
-        let y: CGFloat = 7 + (28 - buyS.height) * 0.5
+        let y: CGFloat = 7 + (28 - buyS.height) * 0.5 + buttonLineHeight(forWidth: bounds.width)
 
         if isRTL {
             sellSharesButton.frame = CGRect(x: 12, y: y, width: sellS.width, height: sellS.height)
@@ -1124,6 +1203,12 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
         return list
     }
 
+    override func accessibilityChildren() -> [Any]? {
+        let words = [header.symbol, header.name, header.lastText, header.changeText] + buildMetricSegments().map(\.text)
+        let label = words.filter { !$0.isEmpty }.joined(separator: ", ")
+        return [PageAccessibilityElement.make(label: label, rect: bounds, in: self)] + (super.accessibilityChildren() ?? [])
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
@@ -1132,7 +1217,8 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
         let r1Y: CGFloat = 7
         let r1H: CGFloat = 28
         var cursorX: CGFloat = 12
-        let rightLimit: CGFloat = isTradable ? max(120, buySharesButton.frame.minX - 12) : (rect.width - 12)
+        let buttonLine = buttonLineHeight(forWidth: rect.width)
+        let rightLimit: CGFloat = isTradable && buttonLine == 0 ? max(120, buySharesButton.frame.minX - 12) : (rect.width - 12)
 
         let symFont = KeelTypography.font(.title3, emphasized: true, tabularDigits: false)
         let nameFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
@@ -1152,9 +1238,10 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
 
         let lastW = KeelTypography.measureSingleLine(header.lastText, font: lastFont).width
         let chgW = header.changeText.isEmpty ? 0 : (KeelTypography.measureSingleLine(header.changeText, font: chgFont).width + 8)
-        let maxNameW = max(36, min(220, rightLimit - cursorX - lastW - chgW - 16))
-        let actualNameW = min(maxNameW, KeelTypography.measureSingleLine(header.name, font: nameFont).width)
-        if actualNameW > 20 {
+        let nameW = KeelTypography.measureSingleLine(header.name, font: nameFont).width
+        let nameRoom = rightLimit - cursorX - lastW
+        let actualNameW = min(nameW, max(36, min(220, nameRoom - chgW - 16)))
+        if actualNameW > 20, actualNameW + 8 <= nameRoom - chgW {
             KeelTypography.drawSingleLine(
                 header.name,
                 in: CGRect(x: cursorX, y: r1Y, width: actualNameW, height: r1H),
@@ -1203,27 +1290,20 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
         }
 
         // Row 2 (`.op-h2`): IV, HV, IV rank + 56×6 bar, Expected move, Options volume, Greeks: IB model
-        var nextY: CGFloat = r1Y + r1H + 2
+        var nextY: CGFloat = r1Y + r1H + 2 + buttonLine
         if isLiveChain {
             let metricFont = KeelTypography.systemFont(ofSize: 12.5, weight: .regular, tabularDigits: true)
             let capFont = KeelTypography.font(.subheadline)
             let greeksW = KeelTypography.measureSingleLine(header.greeksText, font: capFont).width
 
-            var mx: CGFloat = 12
-            var my: CGFloat = nextY
             let rowH: CGFloat = 20
             let maxLineX = rect.width - 12
+            let places = metricLayout(forWidth: rect.width)
 
-            for seg in buildMetricSegments() {
+            for (seg, origin) in zip(buildMetricSegments(), places.origins) {
                 let textW = KeelTypography.measureSingleLine(seg.text, font: metricFont).width
-                let barExtra: CGFloat = seg.rankBarValue != nil ? 62 : 0
-                let segW = textW + barExtra
-
-                if mx + segW > maxLineX && mx > 12 {
-                    mx = 12
-                    my += 18
-                }
-
+                let mx = origin.x
+                let my = nextY + origin.y
                 if let rankVal = seg.rankBarValue {
                     drawMetricAttributed(seg.text, at: CGPoint(x: mx, y: my), height: rowH, font: metricFont)
                     let barX = mx + textW + 6
@@ -1238,10 +1318,9 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
                 } else {
                     drawMetricAttributed(seg.text, at: CGPoint(x: mx, y: my), height: rowH, font: metricFont)
                 }
-                mx += segW + 14
             }
 
-            let greeksY = (mx + greeksW <= maxLineX) ? my : (my + 18)
+            let greeksY = nextY + places.greeksY
             KeelTypography.drawSingleLine(
                 header.greeksText,
                 in: CGRect(x: max(12, maxLineX - greeksW - 2), y: greeksY, width: greeksW + 2, height: rowH),
@@ -1357,6 +1436,10 @@ private final class OptionGroupBarView: KeelFlippedView, KeelThemeable {
         columnsButton.customToolTip = columnsHelp
         needsLayout = true
         needsDisplay = true
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        [PageAccessibilityElement.make(label: expiryLine, rect: bounds, in: self)] + (super.accessibilityChildren() ?? [])
     }
 
     func columnsButtonAnchorRect(in targetView: NSView) -> CGRect {

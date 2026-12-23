@@ -1149,7 +1149,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         items.append(
             PortfolioMenuActionItem(
                 spec: ContextMenuItemSpec(id: "chain-\(pid)", title: localizer.format("portfolio.menu.openSymbolOptionChain", sym)),
-                handler: { [weak self] in self?.onOpenSymbolOnTrade?(sym, true) }
+                handler: { [weak self] in self?.onPositionRowAction?(pid, .options) }
             )
         )
         items.append(

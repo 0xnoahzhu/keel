@@ -2738,8 +2738,8 @@
 "trade.empty.showExtended" = "Show Extended Hours";
 "trade.empty.noBars" = "No %@ bars for %@ here.";
 "trade.empty.showDaily" = "Show Daily Bars";
-"trade.extendedCloseLine" = "Close 4:00 PM %@ · %@ %@ %@";
-"trade.marketClosedLine" = "Market closed · last quote from 4:00 PM";
+"trade.extendedCloseLine" = "Close %@ %@ · %@ %@ %@";
+"trade.marketClosedLine" = "Market closed · last quote from %@";
 "trade.lastTradeReplayedTip" = "Last trade as replayed: %@, %@ ET";
 "trade.lastTradeTip" = "Last trade at %@ ET";
 "trade.frozenTip" = "Prices stopped when the connection to IB Gateway was lost";

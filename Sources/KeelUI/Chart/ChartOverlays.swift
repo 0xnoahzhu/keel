@@ -2433,10 +2433,10 @@ internal enum ChartOverlays {
         let wall = EasternWallTime(date: bar.timestamp)
         let day = ChartDateWords(localeIdentifier: model.dateLocaleIdentifier).shown(wall.calendarDate.shortLabel)
         switch model.interval {
-        case .day1, .week1, .month1:
+        case .day1, .week1, .month1, .quarter1, .year1:
             return day
         default:
-            return "\(day) \u{00B7} \(wall.timeLabel)"
+            return "\(day) \u{00B7} \(ChartGeometry.clockLabel(wall, interval: model.interval))"
         }
     }
 

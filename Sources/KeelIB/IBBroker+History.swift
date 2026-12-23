@@ -77,9 +77,10 @@ extension IBBroker {
     private func openLiveBars(
         _ contract: Contract, known: Contract, interval: BarInterval, extendedHours: Bool, plan: HistoryPlan, schedule: SessionSchedule
     ) async throws -> [Bar] {
+        guard let size = Self.barSize(interval) else { throw BrokerError.noBars(of: interval) }
         let key = IBLiveBarStreamKey(
             target: IBSubscriptionTarget(wireContract: IBContractMapper.wire(known), contractId: known.id),
-            barSizeSetting: Self.barSize(interval), duration: plan.duration, useRTH: !extendedHours, whatToShow: "TRADES"
+            barSizeSetting: size, duration: plan.duration, useRTH: !extendedHours, whatToShow: "TRADES"
         )
         barLines[key] = BarLine(contract: contract, interval: interval, extendedHours: extendedHours, schedule: schedule)
         let client = self.client
@@ -176,8 +177,9 @@ extension IBBroker {
     private func history(
         _ wire: IBWireContract, interval: BarInterval, plan: HistoryPlan, extendedHours: Bool, schedule: SessionSchedule
     ) async throws -> [Bar] {
+        guard let size = Self.barSize(interval) else { throw BrokerError.noBars(of: interval) }
         let raw = try await rawBars(
-            wire, end: plan.end, duration: plan.duration, size: Self.barSize(interval), show: "TRADES", useRTH: !extendedHours
+            wire, end: plan.end, duration: plan.duration, size: size, show: "TRADES", useRTH: !extendedHours
         )
         let now = clock.now
         return raw.compactMap { Self.bar($0, interval: interval, schedule: schedule, now: now) }
@@ -231,21 +233,31 @@ extension IBBroker {
         )
     }
 
-    static func barSize(_ interval: BarInterval) -> String {
+    /// The size in IB's words; `nil` for a length that IB does not have.
+    static func barSize(_ interval: BarInterval) -> String? {
         switch interval {
         case .second1: "1 secs"
         case .second5: "5 secs"
+        case .second10: "10 secs"
         case .second15: "15 secs"
         case .second30: "30 secs"
         case .minute1: "1 min"
+        case .minute2: "2 mins"
+        case .minute3: "3 mins"
         case .minute5: "5 mins"
+        case .minute10: "10 mins"
         case .minute15: "15 mins"
+        case .minute20: "20 mins"
         case .minute30: "30 mins"
         case .hour1: "1 hour"
+        case .hour2: "2 hours"
+        case .hour3: "3 hours"
         case .hour4: "4 hours"
+        case .hour8: "8 hours"
         case .day1: "1 day"
         case .week1: "1 week"
         case .month1: "1 month"
+        case .second45, .quarter1, .year1: nil
         }
     }
 
@@ -285,6 +297,7 @@ extension IBBroker {
         switch interval {
         case .second1: plan.duration = "2000 S"
         case .second5: plan.duration = "10000 S"
+        case .second10: plan.duration = "14400 S"
         case .second15, .second30: plan.duration = "28800 S"
         default: break
         }

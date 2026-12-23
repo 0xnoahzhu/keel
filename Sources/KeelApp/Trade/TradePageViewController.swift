@@ -57,7 +57,6 @@ public final class TradePageViewController: NSViewController {
     private var lastProjectedWidth: CGFloat = -1
     private var lastProjectedHeight: CGFloat = -1
     private var pendingInteractionTask: Task<Void, Never>?
-    private var viewportOccasion: ViewportOccasion?
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
@@ -256,7 +255,6 @@ public final class TradePageViewController: NSViewController {
     // MARK: - ChartCanvasView Closure Wiring
 
     private func wireChartCanvasClosures() {
-        chartCanvasView.keepsUserViewport = true
         chartCanvasView.onHover = { [weak self] hoverEvent in
             guard let self, !self.isUpdatingFromCanvasHover else { return }
             self.isUpdatingFromCanvasHover = true
@@ -269,12 +267,17 @@ public final class TradePageViewController: NSViewController {
                 )
             } else {
                 self.store.clearTradeChartHover()
+                self.chartCanvasView.model.crosshair = nil
             }
         }
 
         chartCanvasView.onPinBar = { [weak self] pinEvent in
             guard let self else { return }
             if let ev = pinEvent {
+                // The chart stays where it is, also when the pinned bar leaves on the left one day.
+                if let range = self.chartCanvasView.model.visibleRange {
+                    self.store.viewTradeChart(range, of: self.chartCanvasView.model.bars, in: self.lastProjectedBox)
+                }
                 var inst = self.store.tradeChartState.instance()
                 inst.pinnedBar = PinnedBarAnchor(bar: ev.bar)
                 self.store.tradeChartState.instancesById[ChartInstanceState.mainInstanceId] = inst
@@ -286,23 +289,19 @@ public final class TradePageViewController: NSViewController {
         }
 
         chartCanvasView.onViewportChange = { [weak self] viewport in
-            guard let self, viewport.visibleRange.lowerBound == 0 else { return }
-            self.store.showOlderTradeChartBars(in: self.lastProjectedBox)
+            guard let self else { return }
+            self.store.viewTradeChart(viewport.visibleRange, of: self.chartCanvasView.model.bars, in: self.lastProjectedBox)
+        }
+
+        chartCanvasView.onLineDragChanged = { [weak self] dragEvent in
+            guard let self, let target = self.dragTargetsByLineId[dragEvent.lineId] else { return }
+            self.store.moveTradeChartTag(target, from: dragEvent.originalPrice, to: dragEvent.price)
         }
 
         chartCanvasView.onLineDragEnded = { [weak self] dragEvent in
             guard let self else { return }
-            let moved = !dragEvent.isCancelled && abs(dragEvent.price - dragEvent.originalPrice) >= 1e-6
             guard let target = self.dragTargetsByLineId[dragEvent.lineId] else { return }
-            self.store.tradeChartState.tagDrag = ChartTagDragState(
-                instanceId: ChartInstanceState.mainInstanceId,
-                target: target,
-                initialPrice: dragEvent.originalPrice,
-                startY: 0,
-                currentY: moved ? 12 : 0,
-                currentPrice: dragEvent.price,
-                hasMoved: moved
-            )
+            self.store.moveTradeChartTag(target, from: dragEvent.originalPrice, to: dragEvent.price)
             self.pendingInteractionTask = Task { @MainActor in
                 await self.store.endTradeChartTagDrag(cancelled: dragEvent.isCancelled)
             }
@@ -485,9 +484,11 @@ public final class TradePageViewController: NSViewController {
             // On the timeline the arrows move the playhead, also while the pointer rests on the chart.
             guard !MainWindowController.isReplayTimelineFocused(in: view.window) else { return false }
             if event.keyCode == 123 {
+                chartCanvasView.releaseHover()
                 return store.stepTradeChartHoverBar(direction: -1, in: lastProjectedBox)
             }
             if event.keyCode == 124 {
+                chartCanvasView.releaseHover()
                 return store.stepTradeChartHoverBar(direction: 1, in: lastProjectedBox)
             }
         }
@@ -508,35 +509,8 @@ public final class TradePageViewController: NSViewController {
         applyProjectedViewModel(store.tradeChartViewModelImmediate(box: box))
     }
 
-    /// Another symbol, interval, zoom step or day: the chart shows the newest candles again.
-    private struct ViewportOccasion: Hashable {
-        let symbol: String
-        let intervalId: String
-        let zoomLevel: Int
-        let showsExtendedHours: Bool
-        let replayedDay: TradeDate?
-        let pinnedBar: PinnedBarAnchor?
-    }
-
-    private func resetViewportIfNeeded() {
-        let instance = store.tradeChartState.instance()
-        let occasion = ViewportOccasion(
-            symbol: store.navigation.activeSymbol,
-            intervalId: instance.intervalId,
-            zoomLevel: instance.zoomLevel,
-            showsExtendedHours: store.tradeChartState.showExtendedHours,
-            replayedDay: store.replayEngine.state.tradeDate,
-            pinnedBar: instance.pinnedBar
-        )
-        if occasion != viewportOccasion {
-            viewportOccasion = occasion
-            chartCanvasView.resetViewport()
-        }
-    }
-
     private func applyProjectedViewModel(_ vm: TradeChartViewModel) {
         currentChartViewModel = vm
-        resetViewportIfNeeded()
         quoteHeaderView.displayModel = TradeQuoteHeaderDisplayModel(vm.quoteHeader)
         chartToolbarView.intervalGroupLabel = store.localizer.string("a11y.group.interval")
         chartToolbarView.displayModel = ChartToolbarDisplayModel(vm.toolbar)
@@ -635,6 +609,8 @@ public final class TradePageViewController: NSViewController {
                 isSelected: lvl.isSelectedOrder,
                 showsBellIcon: lvl.hasBellIcon,
                 showsPendingDropButton: lvl.isPendingModification,
+                // `vm.scalePrices` says which lines the scale takes in.
+                includeInAutoScale: false,
                 tooltip: lvl.tooltip
             )
         }
@@ -710,12 +686,6 @@ public final class TradePageViewController: NSViewController {
             : nil
 
         let lastPx = vm.lastPriceTag?.price ?? quote?.last
-        let nearInclude: [Double] = vm.horizontalLevels.compactMap { item in
-            if item.kind == .draft || item.isFixedQuoteMark { return item.price }
-            if item.kind == .order && abs(item.price - item.basePrice) > 1e-6 { return item.price }
-            if let lp = lastPx, lp > 0, abs(item.price - lp) / lp < 0.035 { return item.price }
-            return nil
-        }
 
         let emptySpec = vm.emptyState.map {
             ChartEmptyStateSpec(message: $0.message, actionTitle: $0.actionTitle)
@@ -748,7 +718,7 @@ public final class TradePageViewController: NSViewController {
             toolOverlay: toolOverlay,
             visibleRange: visibleRange,
             gapRightBars: 3.0,
-            includePrices: nearInclude,
+            includePrices: vm.scalePrices,
             cornerNote: cornerNote,
             emptyState: emptySpec,
             accessibilitySummary: "\(vm.symbol) \(vm.toolbar.activeIntervalShortLabel)"

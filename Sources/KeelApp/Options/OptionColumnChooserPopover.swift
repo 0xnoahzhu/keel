@@ -211,6 +211,19 @@ private final class ChooserBodyView: KeelFlippedView, KeelThemeable {
         )
     }
 
+    override func accessibilityChildren() -> [Any]? {
+        choices.enumerated().map { index, choice in
+            let press: @MainActor () -> Void = { [weak self] in self?.onToggleColumn?(choice.id) }
+            return PageAccessibilityElement.make(
+                label: [choice.title, choice.lockedReason ?? ""].filter { !$0.isEmpty }.joined(separator: ", "),
+                rect: rowRect(at: index),
+                in: self,
+                isSelected: choice.isChosen,
+                onPress: choice.lockedReason == nil ? press : nil
+            )
+        }
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingAreaRef {

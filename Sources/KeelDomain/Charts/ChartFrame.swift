@@ -753,9 +753,10 @@ public enum ChartGeometry: Sendable {
     /// Minimum horizontal inset in points between an X-axis label center and plot sides (`CHART-KIT-SPEC.md`).
     public static let minTimeEdgeInset: Double = 20.0
 
-    private static let intradayTickStridesMinutes: [Int] = [
-        1, 2, 5, 10, 15, 30, 60, 120, 240, 360, 720
-    ]
+    private static let intradayTickStridesSeconds: [Int] =
+        [5, 10, 15, 30] + [1, 2, 5, 10, 15, 30, 60, 120, 240, 360, 720].map { $0 * 60 }
+    /// `"1:48:15 PM"` is wider than `"1:48"`.
+    private static let minSecondsTickGap = 84.0
 
     // MARK: - Primary Chart Frame & Mini Frame
 
@@ -892,6 +893,12 @@ public enum ChartGeometry: Sendable {
         )
     }
 
+    /// `"1:48 PM"`, and `"1:48:05 PM"` where bars are shorter than a minute.
+    public static func clockLabel(_ wall: EasternWallTime, interval: BarInterval) -> String {
+        guard let seconds = interval.durationSeconds, seconds < 60 else { return wall.timeLabel }
+        return KeelFormat.timeOfDay(minute: wall.minuteOfDay, second: wall.second)
+    }
+
     /// Formats a single bar's OHLCV and change against the previous bar's close (or `previousClose` on bar `0`) using `U+2212` (`KC.readout`).
     public static func readout(
         bars: [Bar],
@@ -936,11 +943,13 @@ public enum ChartGeometry: Sendable {
         switch bar.interval {
         case .day1, .week1:
             timeString = wall.calendarDate.shortLabel
-        case .month1:
+        case .month1, .quarter1:
             let monthPart = wall.calendarDate.shortLabel.split(separator: " ").first.map(String.init) ?? ""
             timeString = "\(monthPart) \(wall.calendarDate.year)"
+        case .year1:
+            timeString = String(wall.calendarDate.year)
         default:
-            timeString = wall.timeLabel
+            timeString = clockLabel(wall, interval: bar.interval)
         }
 
         return BarReadout(
@@ -1450,15 +1459,16 @@ public enum ChartGeometry: Sendable {
             }
             return nil
 
-        case .month1:
+        case .month1, .quarter1, .year1:
             guard schedule.isTradingDay(targetDate) else { return nil }
-            let targetMonthKey = targetDate.year * 12 + (targetDate.month - 1)
+            let months = interval.composition?.count ?? 1
+            let targetMonthKey = (targetDate.year * 12 + (targetDate.month - 1)) / months
             var lo = 0
             var hi = bars.count - 1
             while lo <= hi {
                 let mid = (lo + hi) / 2
                 let midDate = barTradeDate(bars[mid])
-                let midMonthKey = midDate.year * 12 + (midDate.month - 1)
+                let midMonthKey = (midDate.year * 12 + (midDate.month - 1)) / months
                 if midMonthKey == targetMonthKey {
                     return mid
                 } else if midMonthKey < targetMonthKey {
@@ -2031,15 +2041,11 @@ public enum ChartGeometry: Sendable {
         if !isMini && visibleCount > 0 && plot.width > 0 {
             let resolvedInterval = options.interval ?? bars[fromIndex].interval
             let isIntraday = resolvedInterval.isIntraday
-            let barMinutes: Int
+            let barSeconds: Int
             if isIntraday {
-                if let sec = resolvedInterval.durationSeconds {
-                    barMinutes = max(1, sec / 60)
-                } else {
-                    barMinutes = max(1, inferredIntradaySeconds(bars) / 60)
-                }
+                barSeconds = max(1, resolvedInterval.durationSeconds ?? inferredIntradaySeconds(bars))
             } else {
-                barMinutes = 1_440
+                barSeconds = 86_400
             }
 
             let wallTimes: [EasternWallTime] = (0..<totalBars).map { EasternWallTime(date: bars[$0].timestamp) }
@@ -2074,7 +2080,8 @@ public enum ChartGeometry: Sendable {
 
             func nonIntradayLabel(_ idx: Int) -> String {
                 let d = wallTimes[idx].calendarDate
-                if resolvedInterval == .month1 {
+                if resolvedInterval == .year1 { return String(d.year) }
+                if resolvedInterval == .month1 || resolvedInterval == .quarter1 {
                     let monthStr = d.shortLabel.split(separator: " ").first.map(String.init) ?? ""
                     return "\(monthStr) \(d.year)"
                 }
@@ -2083,7 +2090,8 @@ public enum ChartGeometry: Sendable {
 
             func majorGroup(_ idx: Int) -> String {
                 let d = wallTimes[idx].calendarDate
-                if resolvedInterval == .month1 {
+                if resolvedInterval == .year1 { return "" }
+                if resolvedInterval == .month1 || resolvedInterval == .quarter1 {
                     return String(d.year)
                 }
                 return String(d.month)
@@ -2098,24 +2106,33 @@ public enum ChartGeometry: Sendable {
                 return open
             }
 
-            var everyMinutes = 0
+            var everySeconds = 0
             if isIntraday {
-                for strideCandidate in intradayTickStridesMinutes {
-                    if strideCandidate >= barMinutes
-                        && (Double(strideCandidate) * step) / Double(barMinutes) >= minTimeTickGap {
-                        everyMinutes = strideCandidate
+                for strideCandidate in intradayTickStridesSeconds {
+                    if strideCandidate >= barSeconds
+                        && (Double(strideCandidate) * step) / Double(barSeconds)
+                            >= (strideCandidate < 60 ? minSecondsTickGap : minTimeTickGap) {
+                        everySeconds = strideCandidate
                         break
                     }
                 }
             }
 
-            func slot(forMinute m: Int, on date: TradeDate) -> Int {
-                guard everyMinutes > 0 else { return m }
-                let open = sessionOpen(forMinute: m, on: date)
-                let base = (open % barMinutes != 0) ? open : 0
-                let delta = m - base
-                let bucket = Int(floor(Double(delta) / Double(everyMinutes)))
-                return base + bucket * everyMinutes
+            func secondOfDay(_ wall: EasternWallTime) -> Int { wall.minuteOfDay * 60 + wall.second }
+
+            func slot(_ wall: EasternWallTime) -> Int {
+                let s = secondOfDay(wall)
+                guard everySeconds > 0 else { return s }
+                let open = sessionOpen(forMinute: wall.minuteOfDay, on: wall.calendarDate) * 60
+                let base = (open % barSeconds != 0) ? open : 0
+                let bucket = Int(floor(Double(s - base) / Double(everySeconds)))
+                return base + bucket * everySeconds
+            }
+
+            func clockTick(_ wall: EasternWallTime) -> String {
+                everySeconds < 60
+                    ? KeelFormat.timeOfDay(minute: wall.minuteOfDay, second: wall.second)
+                    : shortClockLabel(minuteOfDay: wall.minuteOfDay)
             }
 
             struct TickCandidate {
@@ -2161,17 +2178,13 @@ public enum ChartGeometry: Sendable {
                     }
                 } else if isTurn {
                     label = dayText(for: tradeDayOf(i))
-                } else if everyMinutes > 0 {
-                    let m = wallTimes[i].minuteOfDay
-                    let calDate = wallTimes[i].calendarDate
+                } else if everySeconds > 0 {
                     if hasPrev {
-                        let prevM = wallTimes[i - 1].minuteOfDay
-                        let prevDate = wallTimes[i - 1].calendarDate
-                        if slot(forMinute: m, on: calDate) != slot(forMinute: prevM, on: prevDate) {
-                            label = shortClockLabel(minuteOfDay: m)
+                        if slot(wallTimes[i]) != slot(wallTimes[i - 1]) {
+                            label = clockTick(wallTimes[i])
                         }
-                    } else if slot(forMinute: m, on: calDate) == m {
-                        label = shortClockLabel(minuteOfDay: m)
+                    } else if slot(wallTimes[i]) == secondOfDay(wallTimes[i]) {
+                        label = clockTick(wallTimes[i])
                     }
                 }
 

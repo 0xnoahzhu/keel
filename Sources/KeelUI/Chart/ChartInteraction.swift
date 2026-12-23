@@ -129,7 +129,7 @@ public struct ChartViewportEvent: Sendable, Hashable {
 @MainActor
 internal final class ChartInteractionController {
     private enum ActiveDrag {
-        case line(id: String, originalPrice: Double, startPoint: CGPoint, startLineY: Double, didMove: Bool)
+        case line(id: String, originalPrice: Double, startPoint: CGPoint, didMove: Bool)
         case tool(selection: ChartToolSelection, startAnchor: ChartToolAnchor, startPoint: CGPoint, didMove: Bool)
         case panOrClick(startPoint: CGPoint, initialRange: ClosedRange<Int>, stepWidth: Double, didPan: Bool)
     }
@@ -168,6 +168,16 @@ internal final class ChartInteractionController {
     func syncWithModel(_ model: ChartCanvasModel, from oldModel: ChartCanvasModel? = nil) {
         if let modelPin = model.pinnedBar {
             livePinnedBarIndex = modelPin.barIndex
+        } else if oldModel?.pinnedBar != nil {
+            livePinnedBarIndex = nil
+        }
+        // Candles that join on the left must not carry a drag along.
+        if case .panOrClick(let start, let initial, let step, let didPan) = activeDrag,
+           let oldFirst = oldModel?.bars.first, let newFirst = model.bars.first, newFirst.timestamp < oldFirst.timestamp,
+           let shift = model.bars.firstIndex(where: { $0.timestamp == oldFirst.timestamp }) {
+            activeDrag = .panOrClick(
+                startPoint: start, initialRange: (initial.lowerBound + shift)...(initial.upperBound + shift), stepWidth: step, didPan: didPan
+            )
         }
         if let oldModel, let kept = movedUserRange(from: oldModel, to: model) {
             liveVisibleRange = kept
@@ -193,6 +203,10 @@ internal final class ChartInteractionController {
     }
 
     // MARK: - Hover
+
+    func releaseHover() {
+        liveHoverPoint = nil
+    }
 
     func handleHover(
         at point: CGPoint,
@@ -285,12 +299,10 @@ internal final class ChartInteractionController {
         // 5. Line tag pill or draggable horizontal price line hit
         if let hitLine = hitTestLine(at: point, model: model, plan: plan) {
             if hitLine.isDraggable {
-                let lineY = layout.frame.y(forPrice: hitLine.price)
                 activeDrag = .line(
                     id: hitLine.id,
                     originalPrice: hitLine.price,
                     startPoint: point,
-                    startLineY: lineY,
                     didMove: false
                 )
             } else {
@@ -333,13 +345,14 @@ internal final class ChartInteractionController {
         guard let currentDrag = activeDrag else { return }
 
         switch currentDrag {
-        case .line(let id, let originalPrice, let startPoint, let startLineY, var didMove):
+        case .line(let id, let originalPrice, let startPoint, var didMove):
             let dy = Double(point.y - startPoint.y)
             if !didMove && abs(dy) < 2.0 { return }
             didMove = true
-            activeDrag = .line(id: id, originalPrice: originalPrice, startPoint: startPoint, startLineY: startLineY, didMove: true)
+            activeDrag = .line(id: id, originalPrice: originalPrice, startPoint: startPoint, didMove: true)
 
-            let rawPrice = layout.frame.price(atY: startLineY + dy)
+            // From where the line stands now: a new price can move the scale during the drag.
+            let rawPrice = layout.frame.price(atY: layout.frame.y(forPrice: originalPrice) + dy)
             let snapped = max(model.priceStep, ChartGeometry.snap(rawPrice, to: model.priceStep))
             if activeDragPrices[id] != snapped {
                 activeDragPrices[id] = snapped
@@ -403,7 +416,7 @@ internal final class ChartInteractionController {
         activeDrag = nil
 
         switch finishedDrag {
-        case .line(let id, let originalPrice, _, _, let didMove):
+        case .line(let id, let originalPrice, _, let didMove):
             let finalPrice = activeDragPrices.removeValue(forKey: id) ?? originalPrice
             requestRedraw()
             if didMove {
@@ -540,7 +553,7 @@ internal final class ChartInteractionController {
         onHover: ((ChartHoverEvent?) -> Void)?,
         requestRedraw: () -> Void
     ) -> Bool {
-        if case .line(let id, let originalPrice, _, _, _) = activeDrag {
+        if case .line(let id, let originalPrice, _, _) = activeDrag {
             activeDrag = nil
             activeDragPrices.removeValue(forKey: id)
             requestRedraw()

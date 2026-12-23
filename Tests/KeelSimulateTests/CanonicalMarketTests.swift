@@ -282,7 +282,7 @@ struct CanonicalMarketTests {
         #expect(gw.delayedSymbols == ["F", "PFE"])
         #expect(gw.budget.marketDataLinesLimit == 100)
         #expect(gw.budget.depthLinesLimit == 3)
-        #expect(gw.budget.tickByTickStreamsLimit == 3)
+        #expect(gw.budget.tickByTickStreamsLimit == 5)
         #expect(gw.budget.scannersLimit == 10)
         #expect(gw.budget.scannerRowsLimit == 50)
         #expect(gw.budget.historyRequestsPer10MinLimit == 60)

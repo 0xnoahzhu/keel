@@ -100,6 +100,13 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         interaction.resetViewport()
     }
 
+    /// The model's crosshair is shown until the pointer moves again (the arrow keys took over).
+    public func releaseHover() {
+        guard interaction.liveHoverPoint != nil else { return }
+        interaction.releaseHover()
+        invalidateOverlaysOnly()
+    }
+
     // MARK: - Inspection & Performance Telemetry
 
     public private(set) var lastUpdateMode: ChartUpdateMode = .full
@@ -401,6 +408,8 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             onViewportChange: onViewportChange,
             requestRedraw: { [weak self] in self?.invalidateViewportOrOverlays() }
         )
+        // The crosshair and its price go along with the pointer.
+        simulateHover(at: pt)
     }
 
     override public func mouseUp(with event: NSEvent) {
@@ -440,7 +449,10 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     override public func keyDown(with event: NSEvent) {
         // KeyCode 53 = Escape
         if event.keyCode == 53, leaveWithEscape() { return }
-        let mid = CGPoint(x: bounds.midX, y: bounds.midY)
+        // About the newest bar while it is in sight, else about the middle.
+        let frame = ensureLayoutAndPlan().layout.frame
+        let seesNewest = frame.visibleCount > 0 && frame.toIndex >= model.bars.count - 1
+        let mid = CGPoint(x: seesNewest ? CGFloat(frame.x(forBarAt: frame.toIndex)) : bounds.midX, y: bounds.midY)
         switch event.charactersIgnoringModifiers {
         case "+", "=":
             simulateMagnify(0.25, at: mid)

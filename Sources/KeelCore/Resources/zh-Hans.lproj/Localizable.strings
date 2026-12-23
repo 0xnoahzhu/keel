@@ -2738,8 +2738,8 @@
 "trade.empty.showExtended" = "显示盘前盘后";
 "trade.empty.noBars" = "此处没有 %2$@ 的 %1$@ K 线。";
 "trade.empty.showDaily" = "显示日线";
-"trade.extendedCloseLine" = "4:00 PM 收盘 %@ · %@ %@ %@";
-"trade.marketClosedLine" = "已休市 · 最后报价为 4:00 PM";
+"trade.extendedCloseLine" = "%@ 收盘 %@ · %@ %@ %@";
+"trade.marketClosedLine" = "已休市 · 最后报价为 %@";
 "trade.lastTradeReplayedTip" = "回放时刻的最近成交：%@ %@ ET";
 "trade.lastTradeTip" = "最近成交时间 %@ ET";
 "trade.frozenTip" = "与 IB Gateway 的连接断开后，价格已停止更新";

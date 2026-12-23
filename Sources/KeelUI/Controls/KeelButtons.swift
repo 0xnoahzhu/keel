@@ -201,6 +201,8 @@ public final class KeelButton: NSView, KeelThemeable {
         }
     }
 
+    override public func isAccessibilityEnabled() -> Bool { isEnabled }
+
     override public func accessibilityPerformPress() -> Bool {
         trigger()
     }
@@ -420,6 +422,8 @@ public final class KeelIconButton: NSView, KeelThemeable {
         onAction?()
         return true
     }
+
+    override public func isAccessibilityEnabled() -> Bool { isEnabled }
 
     override public func accessibilityPerformPress() -> Bool {
         trigger()

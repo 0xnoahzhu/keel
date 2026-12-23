@@ -732,7 +732,7 @@ struct IBClientSessionTests {
             Issue.record("Expected retried reqMktData for AAPL after shedding second alert-only line on error 101")
         }
 
-        // 6. Verify 3 depth lines, 3 tick-by-tick streams, and 10 scanner limits with LRU eviction.
+        // 6. Verify 3 depth lines, 5 tick-by-tick streams, and 10 scanner limits with LRU eviction.
         await sink.clear()
         for idx in 1...4 {
             let depthTarget = IBSubscriptionTarget(
@@ -747,15 +747,16 @@ struct IBClientSessionTests {
         #expect((await client.currentDataBudget()).depthSubscribedSymbols == ["DP2", "DP3", "DP4"])
 
         await sink.clear()
-        for idx in 1...4 {
+        for idx in 1...6 {
             let tapeTarget = IBSubscriptionTarget(
                 wireContract: IBWireContract(conId: Int32(70_000 + idx), symbol: "TP\(idx)"),
                 contractId: "stock:TP\(idx)"
             )
             _ = try await client.subscribeTickByTick(target: tapeTarget)
         }
-        await sink.waitForCount(5)
-        #expect((await client.currentDataBudget()).tickByTickStreamsUsed == 3)
+        // Six streams and the end of the oldest: IB keeps five (5 % of the lines).
+        await sink.waitForCount(7)
+        #expect((await client.currentDataBudget()).tickByTickStreamsUsed == 5)
 
         await sink.clear()
         for idx in 1...11 {

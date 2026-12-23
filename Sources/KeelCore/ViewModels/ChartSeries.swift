@@ -16,6 +16,8 @@ struct ChartSeriesRequest: Sendable, Hashable {
     var isYearToDate = false
     /// More candles than the interval shows of itself, because the user zoomed out.
     var isZoomedOut = false
+    /// The first candle of the part the user went to; it stays on the chart when a new trade date begins.
+    var firstBar: Date?
     /// Candles added on the left by scrolling there.
     var olderCount = 0
     /// Bars before the first candle, for the moving averages.
@@ -38,6 +40,9 @@ struct ChartSeriesRequest: Sendable, Hashable {
         case .day1: fixedCount = spec.isYearToDateRange ? Self.dailyCount : (spec.rangeDailyBarCount ?? Self.dailyCount)
         case .week1: fixedCount = Self.weeklyCount
         case .month1: fixedCount = Self.monthlyCount
+        // The twenty years of the monthly chart.
+        case .quarter1: fixedCount = Self.monthlyCount / 3
+        case .year1: fixedCount = Self.monthlyCount / 12
         default: fixedCount = spec.defaultIntradayBarCount
         }
     }
@@ -57,7 +62,15 @@ struct ChartSeriesRequest: Sendable, Hashable {
         return (seconds + interval.durationSecondsOrMinute - 1) / interval.durationSecondsOrMinute
     }
 
-    /// How many of the newest bars the broker is asked for.
+    /// The size the broker is asked for: the bars themselves, or those they are built from.
+    var askedInterval: BarInterval { interval.composition?.part ?? interval }
+
+    /// Bars of `askedInterval` that `count` candles take; the first candle is seldom whole, so one more.
+    func askedCount(_ count: Int) -> Int {
+        interval.composition.map { (count + 1) * $0.count } ?? count
+    }
+
+    /// How many of the newest candles the chart wants.
     var wantedCount: Int {
         let shown = max(fixedCount ?? 0, fixedCount == nil || isZoomedOut ? visibleCount : 0)
         let base = interval.isIntraday || isZoomedOut ? shown + warmUpCount : shown
@@ -67,7 +80,8 @@ struct ChartSeriesRequest: Sendable, Hashable {
     /// The part of `bars`, oldest first, that belongs on the chart. `tradeDate` names the day of a bar.
     func shownBars(of bars: [Bar], tradeDate: (Bar) -> TradeDate) -> [Bar] {
         guard let last = bars.last else { return [] }
-        let zoomed = isZoomedOut ? visibleCount : 0
+        let viewed = firstBar.map { first in bars.reversed().prefix { $0.timestamp >= first }.count } ?? 0
+        let zoomed = max(isZoomedOut ? visibleCount : 0, viewed)
         if !interval.isIntraday {
             if isYearToDate {
                 let year = tradeDate(last).year
@@ -113,9 +127,9 @@ extension KeelStore {
         let isIntraday = request.interval.isIntraday
         return MarketBarSeriesKey(
             contract: request.contract,
-            interval: request.interval,
+            interval: request.askedInterval,
             extendedHours: isIntraday && request.extendedHours,
-            isLive: replayedChartDate == nil && request.interval.durationSecondsOrMinute >= 5,
+            isLive: replayedChartDate == nil && request.askedInterval.durationSecondsOrMinute >= 5,
             tradeDate: replayedChartDate
         )
     }
@@ -156,7 +170,7 @@ extension KeelStore {
             let days = replayEngine.liveTradeDate.calendarDays(from: replayEngine.moment.tradeDate)
             needs.insert(.bars(replayDailyKey(request.contract), count: days * 5 / 7 + 30))
         }
-        needs.insert(.bars(chartSeriesKey(request), count: count))
+        needs.insert(.bars(chartSeriesKey(request), count: request.askedCount(count)))
         return needs
     }
 
@@ -188,6 +202,7 @@ extension KeelStore {
                 schedule: schedule
             )
         }
+        usable = BarFolding.fold(usable, into: request.interval)
         var shown = request.shownBars(of: usable) { BarStatistics.barTradeDate(of: $0, schedule: schedule) }
         if !replayEngine.isReplaying, let last = quote?.last, last.isFinite, let tail = shown.last, abs(tail.close - last) > 1e-9 {
             shown[shown.count - 1] = tail.following(last)
@@ -199,7 +214,7 @@ extension KeelStore {
     func loadOlderBars(for request: ChartSeriesRequest) {
         let key = chartSeriesKey(request)
         let available = market.bars(key).value?.count ?? 0
-        let missing = request.wantedCount + request.olderCount - available
+        let missing = request.askedCount(request.wantedCount + request.olderCount) - available
         if missing > 0 { market.loadOlder(key, count: missing) }
     }
 

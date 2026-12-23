@@ -893,7 +893,7 @@ extension KeelStore {
                 ? localizer.format("tradeDetail.smartBookFrom", allBookVenues.joined(separator: ", "))
                 : localizer.string("tradeDetail.topOfBookOnly"))
 
-        let usedDepth = max(1, dataBudget.depthLinesUsed)
+        let usedDepth = dataBudget.depthLinesUsed
         let limitDepth = max(1, dataBudget.depthLinesLimit)
         let budgetLine = localizer.format("tradeDetail.depthLinesShared", usedDepth, limitDepth)
 
@@ -1087,6 +1087,7 @@ extension KeelStore {
         for item in market.headlines(baseSymbol).value ?? [] where seen.insert(item.id).inserted {
             combined.append(item)
         }
+        combined.removeAll { !isKnownYet($0.timestamp) }
         combined.sort { $0.timestamp > $1.timestamp }
         return Array(combined.prefix(16))
     }
@@ -1148,7 +1149,7 @@ extension KeelStore {
 
         let readerVM: TradeNewsArticleReaderViewModel?
         if let openId = tradeDetailState.openArticleId,
-           let body = tradeDetailState.loadedArticle, body.id == openId {
+           let body = tradeDetailState.loadedArticle, body.id == openId, isKnownYet(body.timestamp) {
             let cleanHead = TradeDetailViewModel.stripIBHeadlineMetadata(body.headline)
             let wall = EasternWallTime(date: body.timestamp)
             let dayPrefix = wall.calendarDate == today ? "" : "\(dayNames.translated(wall.calendarDate.shortLabel)), "
@@ -1168,7 +1169,7 @@ extension KeelStore {
             readerVM = nil
         }
 
-        let bulletinVMs: [TradeBulletinViewModel] = liveBulletins.map { b in
+        let bulletinVMs: [TradeBulletinViewModel] = liveBulletins.filter { isKnownYet($0.timestamp) }.map { b in
             let wall = EasternWallTime(date: b.timestamp)
             let dayPrefix = wall.calendarDate == today
                 ? localizer.string("portfolio.range.today")
@@ -1715,7 +1716,7 @@ extension KeelStore {
             case .recordedByKeel: srcLbl = phraseBook.recorded
             case .ibStatement: srcLbl = phraseBook.statement
             }
-            for fill in grp.rows where matchesContract(fill.execution.contract) {
+            for fill in grp.rows where matchesContract(fill.execution.contract) && isKnownYet(fill.execution.timestamp) {
                 let exec = fill.execution
                 let wall = EasternWallTime(date: exec.timestamp)
                 let verb = localizer.string((exec.side == .buy) ? "portfolio.bought" : "portfolio.sold")
@@ -1767,7 +1768,7 @@ extension KeelStore {
         }
 
         // 4. Alerts on `symbol` (`Keel`)
-        for rule in alertEngineState.rules where rule.subject.underlyingSymbol == baseSymbol {
+        for rule in alertEngineState.rules where rule.subject.underlyingSymbol == baseSymbol && isKnownYet(rule.createdAt) {
             if isOption, rule.subject.contract?.id != optionId {
                 continue
             }
@@ -1795,7 +1796,7 @@ extension KeelStore {
         // 5. Non-connection notifications on `symbol` (`Keel`)
         for entry in notificationEntries {
             let item = entry.item
-            guard item.symbol == baseSymbol, item.kind != .connection else { continue }
+            guard item.symbol == baseSymbol, item.kind != .connection, isKnownYet(item.timestamp) else { continue }
             let wall = EasternWallTime(date: item.timestamp)
             entries.append(
                 RawActivityEntry(

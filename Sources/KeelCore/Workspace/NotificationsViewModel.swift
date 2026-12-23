@@ -1007,7 +1007,11 @@ public final class NotificationsViewModel {
             break
         case .chart, .optionChain, .stopTicket:
             guard let symbol = item.symbol else { return .none }
-            await store.selectSymbol(symbol, page: .trade, tradeSubView: destination == .optionChain ? .optionChain : .chart)
+            if destination == .optionChain {
+                await store.openOptionChain(of: symbol, at: store.optionContract(named: item))
+            } else {
+                await store.selectSymbol(symbol, page: .trade, tradeSubView: .chart)
+            }
             if destination == .stopTicket {
                 store.openReplacementStopTicket(symbol: symbol, rejected: RejectedStop(notificationTitle: item.title))
             }
@@ -1323,11 +1327,12 @@ public final class NotificationsViewModel {
     public func openRisk(_ id: String) async {
         guard let risk = store.positionRisks().first(where: { $0.id == id }) else { return }
         selectedRiskId = id
-        await store.selectSymbol(
-            risk.underlyingSymbol,
-            page: .trade,
-            tradeSubView: risk.opensOptionChain ? .optionChain : .chart
-        )
+        if risk.opensOptionChain {
+            let contract = store.effectivePositions.first { $0.id == risk.positionId }?.contract
+            await store.openOptionChain(of: risk.underlyingSymbol, at: contract)
+        } else {
+            await store.selectSymbol(risk.underlyingSymbol, page: .trade, tradeSubView: .chart)
+        }
         changed()
     }
 

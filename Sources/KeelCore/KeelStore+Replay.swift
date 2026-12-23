@@ -494,6 +494,10 @@ public final class ReplayHistorySource: ReplayDataSource {
         return sorted
     }
 
+    func fill(_ id: String) -> OrderExecution? {
+        fills.first { $0.id == id }
+    }
+
     private static let orderTypeWords = [
         "LMT": "limit", "MKT": "market", "STP": "stop", "STP LMT": "stop limit", "TRAIL": "trailing stop",
         "MOC": "market on close", "LOC": "limit on close"
@@ -519,6 +523,35 @@ extension KeelStore {
             self?.refreshTradeChartNeeds()
         }
         replayEngine.onLiveTradeDateChange = { [weak source] ended in source?.tradeDateRolled(from: ended) }
+    }
+
+    /// Whether something of `timestamp` had happened at the moment on show: a replay shows nothing that came later.
+    func isKnownYet(_ timestamp: Date) -> Bool {
+        !replayEngine.isReplaying || timestamp <= replayEngine.moment.timestamp
+    }
+
+    /// What a mark of the timeline says, in the user's language. A headline stays as it was published.
+    public func replayMarkText(_ pin: ReplayTimelineEventPin) -> (time: String, text: String) {
+        let event = pin.event
+        let clockText = "\(KeelFormat.timeOfDay(minute: event.minuteET)) ET"
+        guard localizer.language != .english else { return (clockText, event.text) }
+        let phrases = TradingPhrases(localizer: localizer, now: event.timestamp)
+        let text: String
+        if event.kind == .news {
+            text = event.text
+        } else if let entry = notificationEntries.first(where: { $0.item.id == event.referenceId }) {
+            text = engineText.title(of: entry.item)
+        } else if let fill = replayHistorySource?.fill(event.referenceId) {
+            text = localizer.string(fill.side == .buy ? "portfolio.bought" : "portfolio.sold")
+                + " \(fill.quantity) \(phrases.contractLabel(fill.contract)) @ \(KeelFormat.decimal(fill.price, decimals: 2))"
+        } else if let completed = liveCompletedOrders.first(where: { $0.id == event.referenceId }) {
+            let order = completed.order
+            text = "\(phrases.line(completed.statusText)) \u{00B7} "
+                + "\(phrases.title(of: OrderTicketViewModel.draft(for: order))) \u{00D7} \(order.totalQuantity) \(order.contract.symbol)"
+        } else {
+            text = phrases.line(phrases.withDays(ofContractsIn: event.text))
+        }
+        return (phrases.line(clockText), text)
     }
 
     /// Reads the fills of the past days; called once the broker answered.

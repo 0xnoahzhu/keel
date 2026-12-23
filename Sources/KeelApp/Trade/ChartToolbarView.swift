@@ -1684,6 +1684,23 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
         trackingAreaRef = area
     }
 
+    override func accessibilityChildren() -> [Any]? {
+        computeLayout(forWidth: bounds.width).pills.flatMap { pill -> [PageAccessibilityElement] in
+            let item = pill.item
+            let choose: @MainActor () -> Void = { [weak self] in self?.onSelectInterval?(item.id) }
+            let reason = item.unavailableReason.map { ", \($0)" } ?? ""
+            return [
+                PageAccessibilityElement.make(
+                    label: item.longLabel + reason, rect: pill.pillRect, in: self, isSelected: item.isSelected,
+                    onPress: item.unavailableReason == nil ? choose : nil
+                ),
+                PageAccessibilityElement.make(
+                    label: "\(item.pinStarTooltip), \(item.longLabel)", rect: pill.starRect, in: self, isSelected: item.isPinned
+                ) { [weak self] in self?.onToggleStar?(item.id) }
+            ]
+        }
+    }
+
     override func mouseMoved(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
         let layout = computeLayout(forWidth: bounds.width)

@@ -590,6 +590,7 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         keepUpToDate: Bool
     ) async throws -> [Bar] {
         questionCounts.bars += 1
+        guard interval.composition == nil else { throw BrokerError.noBars(of: interval) }
         if keepUpToDate {
             let liveKey = Self.liveBarKey(contract: contract, interval: interval, extendedHours: extendedHours)
             subscribedLiveBarsByKey[liveKey] = (contract, interval, extendedHours)

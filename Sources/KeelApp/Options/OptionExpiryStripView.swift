@@ -257,6 +257,16 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
         trackingAreaRef = area
     }
 
+    override public func accessibilityChildren() -> [Any]? {
+        let chips = chipFrames.map { id, frame, chip in
+            let words = [chip.title, chip.daysText, chip.moveText, chip.kindText, chip.help].filter { !$0.isEmpty }
+            return PageAccessibilityElement.make(
+                label: words.joined(separator: ", "), rect: frame, in: self, isSelected: chip.isSelected
+            ) { [weak self] in self?.onSelectExpiry?(id) }
+        }
+        return (super.accessibilityChildren() ?? []) + chips
+    }
+
     override public func mouseMoved(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
         let hit = chipFrames.first(where: { $0.frame.contains(pt) })

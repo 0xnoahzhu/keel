@@ -432,7 +432,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
                         "\(moment.tradeDate.label), \(KeelFormat.timeOfDay(minute: moment.calendarMinuteET)) ET"
                     )
                     : nil,
-                depthUsed: max(1, store.dataBudget.depthLinesUsed),
+                depthUsed: store.dataBudget.depthLinesUsed,
                 depthMax: store.dataBudget.depthLinesLimit,
                 canClickRows: allowsInteraction && store.currentTradeGate(forSymbol: underlyingSymbol).isAllowed,
                 localizer: localizer

@@ -52,6 +52,23 @@ struct UsingPortfolioTests {
         }
     }
 
+    @Test("C8: Open Option Chain of a held option opens it at the expiry and the row of the contract", arguments: [900.0, 600])
+    func chainOpensAtPosition(height: Double) async throws {
+        try await AppUser.opensKeel(width: height == 600 ? 960 : 1440, height: height) { user in
+            try await user.rightClick(.row("TSLA Dec 18 340 Put", in: PortfolioTableView.self))
+            #expect(await user.nowSees(.row("Open TSLA Option Chain")))
+            await user.press(.up)
+            await user.press(.return)
+            let chain = user.controller.tradePageViewController.optionChainViewController
+            #expect(await user.waits { chain.viewModel.expiryId == "20261218" })
+            #expect(chain.viewModel.contractUnderCursor?.displayLabel == "TSLA Dec 18 340 P")
+            // The row is in view and has the keyboard: Space previews it.
+            #expect(await user.nowSees(.named("Buy one TSLA Dec 18 340 Put")))
+            await user.press(.space)
+            #expect(await user.waits { user.store.previewedChainContract?.displayLabel == "TSLA Dec 18 340 P" })
+        }
+    }
+
     @Test("P4: Down goes to the next position")
     func arrowGoesToNextPosition() async throws {
         try await AppUser.opensKeel { user in

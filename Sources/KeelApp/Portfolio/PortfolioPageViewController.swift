@@ -669,9 +669,8 @@ public final class PortfolioPageViewController: NSViewController {
         case .close:
             _ = store.openClosePositionReview(symbol: pos.contract.symbol)
         case .options:
-            let sym = pos.contract.symbol
             Task { @MainActor [weak self] in
-                await self?.store.selectSymbol(sym, page: .trade, tradeSubView: .optionChain)
+                await self?.store.openOptionChain(of: pos.contract.symbol, at: pos.contract)
             }
         case .exercise:
             guard isOption, pos.quantity > 0 else { return }

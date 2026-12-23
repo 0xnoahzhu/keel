@@ -80,7 +80,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
     public let reviewButton: KeelButton
     public private(set) var noteBarView: KeelNoteBarView?
 
-    private let scrollView = NSScrollView()
+    private let scrollView = OptionsScrollView()
     private let documentView: StrategyDocumentView
     private let netInputField: NetLimitFieldView
 
@@ -925,6 +925,51 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
             return (nil, netL.hoursHelp, nil)
         }
         return (nil, nil, nil)
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        var children = super.accessibilityChildren() ?? []
+        guard let builder, let snap = snapshot else { return children }
+        func element(_ label: String, _ rect: CGRect, value: String? = nil, isSelected: Bool = false) {
+            guard !label.isEmpty else { return }
+            var press: (@MainActor () -> Void)?
+            if let action = hitTestInteractive(CGPoint(x: rect.midX, y: rect.midY)).action { press = { action() } }
+            children.append(PageAccessibilityElement.make(
+                label: label, value: value, rect: rect, in: self, isSelected: isSelected, onPress: press
+            ))
+        }
+        func help(at rect: CGRect) -> String {
+            hitTestInteractive(CGPoint(x: rect.midX, y: rect.midY)).tip ?? ""
+        }
+        element(
+            [localizer.string("options.ui.strategy"), builder.name, builder.countText].filter { !$0.isEmpty }.joined(separator: ", "),
+            snap.headerRect
+        )
+        for item in snap.templateRects {
+            let reason = item.chip.disabledReason.map { ", \($0)" } ?? ""
+            element(item.chip.title + reason, item.rect, isSelected: item.chip.isSelected)
+        }
+        for row in snap.legRowLayouts {
+            let name = "\(row.leg.sideTitle) \(row.leg.quantityText) \(row.leg.nameText)"
+            element("\(name), \(row.leg.priceText)", row.nameRect)
+            for rect in [row.sideButtonRect, row.minusButtonRect, row.plusButtonRect, row.removeButtonRect] {
+                element("\(help(at: rect)), \(name)", rect)
+            }
+        }
+        for tile in snap.figureTiles {
+            element("\(tile.figure.label) \(tile.figure.value)", tile.labelRect.union(tile.valueRect))
+        }
+        for warning in snap.warningBoxes {
+            element(warning.text, warning.boxRect)
+        }
+        if let net = snap.netLayout {
+            element(net.problemText ?? "", net.problemRect ?? .zero)
+            element(net.modelText, net.modelRect)
+            element(net.impliedText ?? "", net.impliedRect ?? .zero)
+            element(net.hoursText, net.hoursRect)
+            element(net.marginText, net.marginRect)
+        }
+        return children
     }
 
     override func mouseMoved(with event: NSEvent) {

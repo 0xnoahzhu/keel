@@ -261,6 +261,8 @@ public struct OptionChainViewModel: Sendable, Hashable {
     public private(set) var cursor: OptionChainCursor?
     public private(set) var isFocused = false
     private var firstVisibleExpiry = 0
+    /// The contract the page was asked to open at, until the expiries have arrived.
+    private var requested: PeekOptionChainCursorFocus?
     /// Every symbol keeps its expiry and its strategy while the page shows another one.
     private var kept: [String: Kept] = [:]
     /// The strategy beside the chain. Its legs are marked in the chain.
@@ -299,6 +301,7 @@ public struct OptionChainViewModel: Sendable, Hashable {
             return
         }
         environment = newEnvironment
+        openRequested()
         if expiry == nil {
             expiryId = (newEnvironment.expirations.first { $0.dte >= 5 } ?? newEnvironment.expirations.first)?.id
         }
@@ -355,6 +358,19 @@ extension OptionChainViewModel {
         let all = environment.expirations
         guard let index = all.firstIndex(where: { $0.id == expiryId }) else { return false }
         return chooseExpiry(all[min(max(index + step, 0), all.count - 1)].id)
+    }
+
+    /// Opens the chain at one contract: its expiry, the cursor on its row.
+    public mutating func open(at place: PeekOptionChainCursorFocus) {
+        requested = place
+        openRequested()
+    }
+
+    private mutating func openRequested() {
+        guard let place = requested, place.underlyingSymbol == environment.underlying.symbol, !environment.expirations.isEmpty else { return }
+        requested = nil
+        guard place.expiryCode == expiryId || chooseExpiry(place.expiryCode) else { return }
+        cursor = OptionChainCursor(strike: place.strike, cell: Self.cell(right: place.right, side: place.focusAskSide ? .buy : .sell))
     }
 
     static let chipWidth = 132.0
@@ -783,6 +799,18 @@ extension OptionChainViewModel {
 
     public mutating func setFocused(_ isFocused: Bool) {
         self.isFocused = isFocused
+    }
+
+    /// The contract the keyboard stands on; Quick Look previews it.
+    public var contractUnderCursor: Contract? {
+        guard isFocused, let cursor = currentCursor else { return nil }
+        return contract(strike: cursor.strike, right: cursor.cell.right)
+    }
+
+    /// Moves the cursor to `contract` of the expiry on show.
+    public mutating func moveCursor(to contract: Contract) {
+        guard let option = contract.option, option.expiry == expiryId else { return }
+        cursor = OptionChainCursor(strike: option.strike, cell: Self.cell(right: option.right, side: currentCursor?.cell.side ?? .buy))
     }
 
     /// The cursor, or the Ask of the call at the money before it was moved.

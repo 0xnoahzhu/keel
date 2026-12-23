@@ -1245,6 +1245,7 @@ public final class KeelStore {
             if !settings.showTradeDetails {
                 await setTradeDetailsVisible(true)
             }
+            selectTradeDetailTab(.book)
         case .whatIf:
             await navigate(to: .portfolio)
             setDisplayMode(.list, for: .portfolio)

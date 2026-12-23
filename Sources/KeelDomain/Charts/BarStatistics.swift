@@ -651,6 +651,10 @@ public enum BarStatistics: Sendable {
             return bar.timestamp.addingTimeInterval(7 * 86_400)
         case .month1:
             return bar.timestamp.addingTimeInterval(31 * 86_400)
+        case .quarter1:
+            return bar.timestamp.addingTimeInterval(92 * 86_400)
+        case .year1:
+            return bar.timestamp.addingTimeInterval(366 * 86_400)
         default:
             let end = bar.timestamp.addingTimeInterval(Double(bar.interval.durationSeconds ?? 0))
             guard let next, next.timestamp > bar.timestamp else { return end }

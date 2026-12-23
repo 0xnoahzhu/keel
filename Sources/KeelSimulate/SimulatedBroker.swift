@@ -517,6 +517,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         guard CanonicalMarket.rawInstrumentSpec(for: contract.symbol) != nil else {
             throw BrokerError.unknownSymbol(contract.symbol)
         }
+        guard interval.composition == nil else { throw BrokerError.noBars(of: interval) }
 
         let now = currentSimulationTimestamp(forTick: currentTick)
         let supportsLiveBars = !(contract.kind == .option && !interval.isIntraday)

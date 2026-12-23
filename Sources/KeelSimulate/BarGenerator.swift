@@ -1793,15 +1793,8 @@ public enum BarGenerator: Sendable {
     // MARK: - Private Intraday, Sub-Minute, and Option Bar Helpers
 
     private static func intradayMinutes(for interval: BarInterval) -> Int? {
-        switch interval {
-        case .minute1: return 1
-        case .minute5: return 5
-        case .minute15: return 15
-        case .minute30: return 30
-        case .hour1: return 60
-        case .hour4: return 240
-        default: return nil
-        }
+        guard let seconds = interval.durationSeconds, seconds >= 60 else { return nil }
+        return seconds / 60
     }
 
     private static func makeTradeDayIntradayBars(

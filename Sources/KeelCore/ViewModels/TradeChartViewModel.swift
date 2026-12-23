@@ -106,29 +106,29 @@ public enum ChartIntervalCatalog: Sendable {
         // Seconds
         ChartIntervalSpec(id: "1s", shortLabel: "1s", longLabel: "1 second", group: .seconds, barInterval: .second1),
         ChartIntervalSpec(id: "5s", shortLabel: "5s", longLabel: "5 seconds", group: .seconds, barInterval: .second5),
-        ChartIntervalSpec(id: "10s", shortLabel: "10s", longLabel: "10 seconds", group: .seconds, barInterval: .minute1),
+        ChartIntervalSpec(id: "10s", shortLabel: "10s", longLabel: "10 seconds", group: .seconds, barInterval: .second10),
         ChartIntervalSpec(id: "15s", shortLabel: "15s", longLabel: "15 seconds", group: .seconds, barInterval: .second15),
         ChartIntervalSpec(id: "30s", shortLabel: "30s", longLabel: "30 seconds", group: .seconds, barInterval: .second30),
-        ChartIntervalSpec(id: "45s", shortLabel: "45s", longLabel: "45 seconds", group: .seconds, barInterval: .minute1),
+        ChartIntervalSpec(id: "45s", shortLabel: "45s", longLabel: "45 seconds", group: .seconds, barInterval: .second45),
         // Minutes
         ChartIntervalSpec(id: "1m", shortLabel: "1m", longLabel: "1 minute", group: .minutes, barInterval: .minute1),
-        ChartIntervalSpec(id: "2m", shortLabel: "2m", longLabel: "2 minutes", group: .minutes, barInterval: .minute1),
-        ChartIntervalSpec(id: "3m", shortLabel: "3m", longLabel: "3 minutes", group: .minutes, barInterval: .minute1),
+        ChartIntervalSpec(id: "2m", shortLabel: "2m", longLabel: "2 minutes", group: .minutes, barInterval: .minute2),
+        ChartIntervalSpec(id: "3m", shortLabel: "3m", longLabel: "3 minutes", group: .minutes, barInterval: .minute3),
         ChartIntervalSpec(id: "5m", shortLabel: "5m", longLabel: "5 minutes", group: .minutes, barInterval: .minute5),
-        ChartIntervalSpec(id: "10m", shortLabel: "10m", longLabel: "10 minutes", group: .minutes, barInterval: .minute5),
+        ChartIntervalSpec(id: "10m", shortLabel: "10m", longLabel: "10 minutes", group: .minutes, barInterval: .minute10),
         ChartIntervalSpec(id: "15m", shortLabel: "15m", longLabel: "15 minutes", group: .minutes, barInterval: .minute15),
         ChartIntervalSpec(id: "30m", shortLabel: "30m", longLabel: "30 minutes", group: .minutes, barInterval: .minute30, defaultIntradayBarCount: 48),
         // Hours
         ChartIntervalSpec(id: "1h", shortLabel: "1h", longLabel: "1 hour", group: .hours, barInterval: .hour1, defaultIntradayBarCount: 60),
-        ChartIntervalSpec(id: "2h", shortLabel: "2h", longLabel: "2 hours", group: .hours, barInterval: .hour1, defaultIntradayBarCount: 60),
-        ChartIntervalSpec(id: "3h", shortLabel: "3h", longLabel: "3 hours", group: .hours, barInterval: .hour4, defaultIntradayBarCount: 40),
+        ChartIntervalSpec(id: "2h", shortLabel: "2h", longLabel: "2 hours", group: .hours, barInterval: .hour2, defaultIntradayBarCount: 60),
+        ChartIntervalSpec(id: "3h", shortLabel: "3h", longLabel: "3 hours", group: .hours, barInterval: .hour3, defaultIntradayBarCount: 40),
         ChartIntervalSpec(id: "4h", shortLabel: "4h", longLabel: "4 hours", group: .hours, barInterval: .hour4, defaultIntradayBarCount: 40),
         // Days and Longer
         ChartIntervalSpec(id: "D", shortLabel: "1D", longLabel: "Day", group: .daysAndLonger, barInterval: .day1),
         ChartIntervalSpec(id: "W", shortLabel: "1W", longLabel: "Week", group: .daysAndLonger, barInterval: .week1),
         ChartIntervalSpec(id: "M", shortLabel: "Mo", longLabel: "Month", group: .daysAndLonger, barInterval: .month1),
-        ChartIntervalSpec(id: "Q", shortLabel: "Qtr", longLabel: "Quarter", group: .daysAndLonger, barInterval: .month1),
-        ChartIntervalSpec(id: "Y", shortLabel: "Yr", longLabel: "Year", group: .daysAndLonger, barInterval: .month1),
+        ChartIntervalSpec(id: "Q", shortLabel: "Qtr", longLabel: "Quarter", group: .daysAndLonger, barInterval: .quarter1),
+        ChartIntervalSpec(id: "Y", shortLabel: "Yr", longLabel: "Year", group: .daysAndLonger, barInterval: .year1),
         // Ranges
         ChartIntervalSpec(id: "r1M", shortLabel: "1M", longLabel: "1 month of daily bars", group: .ranges, barInterval: .day1, rangeDailyBarCount: 21),
         ChartIntervalSpec(id: "r3M", shortLabel: "3M", longLabel: "3 months of daily bars", group: .ranges, barInterval: .day1, rangeDailyBarCount: 63),
@@ -267,6 +267,30 @@ public struct ChartToolDragState: Sendable, Hashable, Codable {
     }
 }
 
+/// The part of a chart the user went to by scrolling, dragging or zooming. It stays while bars join on either side.
+public struct ChartViewedPart: Sendable, Hashable, Codable {
+    /// The chart it belongs to; another symbol, interval, trading hours or replayed day shows the newest candles again.
+    struct Subject: Sendable, Hashable, Codable {
+        let symbol: String
+        let intervalId: String
+        let showsExtendedHours: Bool
+        let replayedDay: TradeDate?
+    }
+
+    let subject: Subject
+    public internal(set) var firstBar: Date
+    public internal(set) var barCount: Int
+    /// The newest bar is in sight, so the chart goes along with it.
+    public internal(set) var followsNewest: Bool
+
+    func range(in bars: [Bar]) -> ClosedRange<Int>? {
+        guard !bars.isEmpty else { return nil }
+        if followsNewest { return max(0, bars.count - barCount)...(bars.count - 1) }
+        guard let lower = bars.firstIndex(where: { $0.timestamp >= firstBar }) else { return nil }
+        return lower...min(bars.count - 1, lower + barCount - 1)
+    }
+}
+
 /// Per-instance chart state (`"main"` on `Trade`, or tile IDs when reused).
 public struct ChartInstanceState: Sendable, Hashable, Codable {
     public static let mainInstanceId = "main"
@@ -278,6 +302,8 @@ public struct ChartInstanceState: Sendable, Hashable, Codable {
     public var toolDrawing: ChartToolDragState?
     /// Candles that joined on the left because the user went there.
     public var olderBarCount: Int = 0
+    /// `nil` as long as the user has not moved the chart.
+    public internal(set) var viewedPart: ChartViewedPart?
     var shownBarCountBeforeOlder: Int = 0
 
     public init(
@@ -767,6 +793,8 @@ public struct TradeChartViewModel: Sendable, Hashable, Codable {
     public let emptyState: TradeChartEmptyStateViewModel?
     public let alertsUndoBanner: InlineNote?
     public let gallery: TradeGalleryViewModel
+    /// The prices of lines and tags that the scale takes in besides the candles.
+    public internal(set) var scalePrices: [Double] = []
 
     /// Computes the Trade chart container height for `viewportHeight`, expanding into the lower half when `Hide Details` (`⇧⌘Y`) is active (`Q-Peek.src.html` line 522).
     public static func recommendedChartHeight(
@@ -833,6 +861,7 @@ extension KeelStore {
         inst.intervalId = spec.id
         inst.zoomLevel = 0
         inst.olderBarCount = 0
+        inst.viewedPart = nil
         tradeChartState.instancesById[instanceId] = inst
         refreshTradeChartNeeds()
         closeT16PopoverIfMatching(TradeChartToolbarViewModel.intervalPopoverId)
@@ -844,6 +873,7 @@ extension KeelStore {
         inst.intervalId = ChartIntervalCatalog.nextTileIntervalId(after: inst.intervalId)
         inst.zoomLevel = 0
         inst.olderBarCount = 0
+        inst.viewedPart = nil
         tradeChartState.instancesById[instanceId] = inst
         refreshTradeChartNeeds()
         notifyT16StateChanged()
@@ -876,7 +906,11 @@ extension KeelStore {
     public func zoomTradeChart(by delta: Int, instanceId: String = ChartInstanceState.mainInstanceId) {
         guard delta != 0 else { return }
         var inst = tradeChartState.instance(for: instanceId)
-        inst.zoomLevel = max(-6, min(8, inst.zoomLevel + delta))
+        if let part = viewedPart(of: inst, symbol: navigation.activeSymbol) {
+            inst.viewedPart = zoomed(part, by: delta, instance: inst)
+        } else {
+            inst.zoomLevel = max(-6, min(8, inst.zoomLevel + delta))
+        }
         tradeChartState.instancesById[instanceId] = inst
         refreshTradeChartNeeds()
         notifyT16StateChanged()
@@ -885,9 +919,58 @@ extension KeelStore {
     public func setTradeChartZoom(_ zoom: Int, instanceId: String = ChartInstanceState.mainInstanceId) {
         var inst = tradeChartState.instance(for: instanceId)
         inst.zoomLevel = max(-6, min(8, zoom))
+        inst.viewedPart = nil
         tradeChartState.instancesById[instanceId] = inst
         refreshTradeChartNeeds()
         notifyT16StateChanged()
+    }
+
+    /// The user scrolled, dragged or zoomed the chart to `range` of `bars`, the candles it shows.
+    public func viewTradeChart(
+        _ range: ClosedRange<Int>,
+        of bars: [Bar],
+        in box: ChartBox = ChartBox(x: 0.0, y: 0.0, width: 860.0, height: 420.0),
+        instanceId: String = ChartInstanceState.mainInstanceId
+    ) {
+        guard bars.indices.contains(range.lowerBound), bars.indices.contains(range.upperBound) else { return }
+        var inst = tradeChartState.instance(for: instanceId)
+        inst.viewedPart = ChartViewedPart(
+            subject: chartSubject(of: inst, symbol: navigation.activeSymbol),
+            firstBar: bars[range.lowerBound].timestamp,
+            barCount: range.count,
+            followsNewest: range.upperBound == bars.count - 1
+        )
+        tradeChartState.instancesById[instanceId] = inst
+        if range.lowerBound == 0 { showOlderTradeChartBars(instanceId: instanceId, in: box) }
+        notifyT16StateChanged()
+    }
+
+    private func chartSubject(of instance: ChartInstanceState, symbol: String) -> ChartViewedPart.Subject {
+        ChartViewedPart.Subject(
+            symbol: symbol,
+            intervalId: instance.intervalId,
+            showsExtendedHours: tradeChartState.showExtendedHours,
+            replayedDay: replayEngine.isReplaying ? replayEngine.moment.tradeDate : nil
+        )
+    }
+
+    private func viewedPart(of instance: ChartInstanceState, symbol: String) -> ChartViewedPart? {
+        guard let part = instance.viewedPart, part.subject == chartSubject(of: instance, symbol: symbol) else { return nil }
+        return part
+    }
+
+    /// `part` a step closer or farther: about its middle, or about the newest bar while that is in sight.
+    private func zoomed(_ part: ChartViewedPart, by delta: Int, instance: ChartInstanceState) -> ChartViewedPart {
+        var next = part
+        next.barCount = max(8, min(4_000, Int((Double(part.barCount) * pow(1.5, -Double(delta))).rounded())))
+        guard !part.followsNewest,
+              let request = tradeChartRequest(symbol: part.subject.symbol, instance: instance, visibleCount: part.barCount) else { return next }
+        let bars = chartSeries(request, quote: nil).bars
+        guard let range = part.range(in: bars) else { return next }
+        let lower = max(0, (range.lowerBound + range.upperBound + 1 - next.barCount) / 2)
+        next.firstBar = bars[min(lower, bars.count - 1)].timestamp
+        next.followsNewest = lower + next.barCount >= bars.count
+        return next
     }
 
     public func setTradeChartExtendedHours(_ enabled: Bool) {
@@ -975,15 +1058,16 @@ extension KeelStore {
         let inst = tradeChartState.instance(for: instanceId)
         let pinnedIdx = resolvePinnedBarIndex(anchor: inst.pinnedBar, in: computed.bars, schedule: computed.schedule)
         let currentIdx: Int
-        if let hov = tradeChartState.hover, hov.instanceId == instanceId, hov.barIndex >= 0 {
-            currentIdx = hov.barIndex
+        if let hov = tradeChartState.hover, hov.instanceId == instanceId,
+           let hovered = hoveredBarIndex(hov, in: computed) {
+            currentIdx = hovered
         } else if let pinnedIdx {
             currentIdx = pinnedIdx
         } else {
             currentIdx = computed.bars.count - 1
         }
         let step = direction > 0 ? 1 : -1
-        let targetIdx = min(max(computed.frame.fromIndex, currentIdx + step), computed.bars.count - 1)
+        let targetIdx = min(max(computed.frame.fromIndex, currentIdx + step), computed.frame.toIndex)
         let bar = computed.bars[targetIdx]
         let wall = EasternWallTime(date: bar.timestamp)
         tradeChartState.hover = ChartHoverState(
@@ -997,6 +1081,18 @@ extension KeelStore {
         )
         notifyT16StateChanged()
         return true
+    }
+
+    /// The bar the hover reads: the one the arrow keys went to, or the one under the pointer.
+    private func hoveredBarIndex(_ hover: ChartHoverState, in computed: ComputedBarsAndFrame) -> Int? {
+        guard !computed.bars.isEmpty else { return nil }
+        if hover.isKeyboardDriven, let date = hover.date, let minute = hover.minuteOfDayET {
+            let wall = EasternWallTime(calendarDate: date, minuteOfDay: Int(minute), second: Int((minute * 60.0).rounded()) % 60)
+            guard let index = ChartGeometry.indexAtTime(bars: computed.bars, wallTime: wall, schedule: computed.schedule) else { return nil }
+            return min(max(index, computed.frame.fromIndex), computed.frame.toIndex)
+        }
+        let index = ChartGeometry.crosshair(in: computed.frame, px: hover.x, py: hover.y).barIndex
+        return computed.bars.indices.contains(index) ? index : nil
     }
 
     /// Clicks the chart plot to pin or unpin the bar under `x` (`chart.js` `svgEv.click`).
@@ -1070,6 +1166,26 @@ extension KeelStore {
         updateChartTransientToolMarker()
         notifyT16StateChanged()
         return true
+    }
+
+    /// The line of `target` is being dragged on the chart and stands at `price` now.
+    public func moveTradeChartTag(
+        _ target: ChartDraggableTagTarget,
+        from initialPrice: Double,
+        to price: Double,
+        instanceId: String = ChartInstanceState.mainInstanceId
+    ) {
+        let hasMoved = abs(price - initialPrice) >= 1e-6
+        tradeChartState.tagDrag = ChartTagDragState(
+            instanceId: instanceId,
+            target: target,
+            initialPrice: initialPrice,
+            startY: 0,
+            currentY: hasMoved ? 12 : 0,
+            currentPrice: price,
+            hasMoved: hasMoved
+        )
+        notifyT16StateChanged()
     }
 
     public func updateTradeChartTagDrag(
@@ -1571,6 +1687,7 @@ extension KeelStore {
         let plotHeight: Double
         let frameHeight: Double
         let enabledMAs: [Int]
+        let scalePrices: [Double]
     }
 
     private func resolveTradeChartSymbol(_ explicitSymbol: String?) -> String {
@@ -1585,7 +1702,8 @@ extension KeelStore {
         symbol: String,
         instanceId: String,
         box: ChartBox,
-        includePrices: [Double] = []
+        includePrices: [Double] = [],
+        pricesIfNear: [Double] = []
     ) -> ComputedBarsAndFrame {
         let inst = tradeChartState.instance(for: instanceId)
         let spec = ChartIntervalCatalog.spec(for: inst.intervalId)
@@ -1602,6 +1720,7 @@ extension KeelStore {
         let fw = max(80.0, totalW - TradeChartViewModel.axisWidthPoints)
         let fh = max(40.0, plotH - TradeChartViewModel.timeAxisHeightPoints)
 
+        let part = viewedPart(of: inst, symbol: symbol)
         let wantCount = Self.fittingBarCount(plotWidth: fw, interval: spec.barInterval, zoomLevel: inst.zoomLevel)
         let series = tradeChartRequest(symbol: symbol, instance: inst, visibleCount: wantCount)
             .map { chartSeries($0, quote: quote) } ?? .waiting
@@ -1611,7 +1730,10 @@ extension KeelStore {
         let pinnedIdx = resolvePinnedBarIndex(anchor: inst.pinnedBar, in: bars, schedule: schedule) ?? -1
         let fromIndex: Int
         let toIndex: Int?
-        if spec.isRangePreset || spec.isFullHistoryRange {
+        if let viewed = part?.range(in: bars) {
+            fromIndex = viewed.lowerBound
+            toIndex = viewed.upperBound
+        } else if spec.isRangePreset || spec.isFullHistoryRange {
             fromIndex = 0
             toIndex = nil
         } else if pinnedIdx >= 0 && pinnedIdx < bars.count - wantCount {
@@ -1623,10 +1745,12 @@ extension KeelStore {
             toIndex = nil
         }
 
+        let visible = bars.isEmpty ? [] : bars[fromIndex...(toIndex ?? bars.count - 1)]
+        let scalePrices = includePrices + Self.pricesInReach(pricesIfNear, of: visible)
         let options = ChartFrameOptions(
             showVolume: tradeChartState.showVolume,
             movingAverages: mas,
-            includePrices: includePrices,
+            includePrices: scalePrices,
             fromIndex: fromIndex,
             toIndex: toIndex,
             gapRight: 3.0,
@@ -1651,8 +1775,26 @@ extension KeelStore {
             plotWidth: fw,
             plotHeight: plotH,
             frameHeight: fh,
-            enabledMAs: mas
+            enabledMAs: mas,
+            scalePrices: scalePrices
         )
+    }
+
+    /// The prices the scale can take in without pressing the candles flat: they keep a quarter of its height.
+    private static func pricesInReach(_ prices: [Double], of bars: ArraySlice<Bar>) -> [Double] {
+        guard let first = bars.first else { return prices }
+        var low = bars.reduce(first.low) { min($0, $1.low) }
+        var high = bars.reduce(first.high) { max($0, $1.high) }
+        let room = (high - low) * 4.0
+        guard room > 0.0 else { return [] }
+        var taken: [Double] = []
+        for price in prices.sorted(by: { max(low - $0, $0 - high) < max(low - $1, $1 - high) }) {
+            guard max(high, price) - min(low, price) <= room else { continue }
+            low = min(low, price)
+            high = max(high, price)
+            taken.append(price)
+        }
+        return taken
     }
 
     /// How many candles fit into `plotWidth`; `zoomLevel` 0 is the usual width of a candle.
@@ -1670,6 +1812,11 @@ extension KeelStore {
             visibleCount: visibleCount
         )
         request.isZoomedOut = instance.zoomLevel < 0
+        if let part = viewedPart(of: instance, symbol: symbol) {
+            request.visibleCount = max(visibleCount, part.barCount)
+            request.isZoomedOut = true
+            request.firstBar = part.followsNewest ? nil : part.firstBar
+        }
         request.olderCount = instance.olderBarCount
         request.warmUpCount = settings.showMovingAverages ? (tradeChartState.enabledMovingAverages.max() ?? 0) : 0
         request.needsWholeDay = instance.pinnedBar != nil
@@ -1692,6 +1839,11 @@ extension KeelStore {
         }
         refreshReplayNeeds()
         let symbol = navigation.activeSymbol
+        for (instanceId, instance) in tradeChartState.instancesById
+        where instance.viewedPart != nil && viewedPart(of: instance, symbol: symbol) == nil {
+            tradeChartState.instancesById[instanceId]?.viewedPart = nil
+            tradeChartState.instancesById[instanceId]?.olderBarCount = 0
+        }
         guard let contract = chartContract(forSymbol: symbol) else { return }
         var needs: Set<MarketNeed> = [.facts(symbol), .quote(contract)]
         if contract.kind != .index { needs.insert(.pastSessions(contract)) }
@@ -1775,24 +1927,26 @@ extension KeelStore {
         let lastPrice = quote?.last ?? 0.0
 
         let rawLineDescriptors = buildRawLineDescriptors(symbol: symbol, quote: quote, decimals: dp)
-        let nearIncludePrices: [Double] = rawLineDescriptors.compactMap { item -> Double? in
-            if item.kind == .draft || item.isFixedQuoteMark {
-                return item.price
+        // Prices the user is working on are always on the scale; the others when they are near enough.
+        var workedOnPrices: [Double] = []
+        var otherPrices: [Double] = []
+        for item in rawLineDescriptors {
+            // The scale stands still under a line that is being dragged: it counts where the drag began.
+            let drag = tradeChartState.tagDrag.flatMap { $0.target.tagId == item.id ? $0 : nil }
+            let price = drag?.initialPrice ?? item.price
+            if item.kind == .draft || (item.kind == .order && abs(price - item.basePrice) > 1e-6) {
+                workedOnPrices.append(price)
+            } else if item.isFixedQuoteMark || (lastPrice > 0.0 && abs(price - lastPrice) / lastPrice < 0.035) {
+                otherPrices.append(price)
             }
-            if item.kind == .order && abs(item.price - item.basePrice) > 1e-6 {
-                return item.price
-            }
-            if lastPrice > 0.0 && abs(item.price - lastPrice) / lastPrice < 0.035 {
-                return item.price
-            }
-            return nil
         }
 
         let computed = computeChartBarsAndFrame(
             symbol: symbol,
             instanceId: instanceId,
             box: box,
-            includePrices: nearIncludePrices
+            includePrices: workedOnPrices,
+            pricesIfNear: otherPrices
         )
 
         let quoteHeader = buildQuoteHeader(symbol: symbol, quote: quote, contract: contract, decimals: dp, boxWidth: box.width)
@@ -1802,7 +1956,13 @@ extension KeelStore {
         var crosshairVM: TradeChartCrosshairViewModel?
         var hoveredIndex: Int?
         if let hov = tradeChartState.hover, hov.instanceId == instanceId, !computed.bars.isEmpty {
-            let cross = ChartGeometry.crosshair(in: computed.frame, px: hov.x, py: hov.y)
+            var px = hov.x
+            var py = hov.y
+            if hov.isKeyboardDriven, let index = hoveredBarIndex(hov, in: computed) {
+                px = computed.frame.x(forBarAt: index)
+                py = computed.frame.y(forPrice: computed.bars[index].close)
+            }
+            let cross = ChartGeometry.crosshair(in: computed.frame, px: px, py: py)
             if computed.bars.indices.contains(cross.barIndex) {
                 hoveredIndex = cross.barIndex
                 let tLabel = formatChartBarTimestamp(computed.bars[cross.barIndex], interval: computed.spec.barInterval)
@@ -2082,7 +2242,7 @@ extension KeelStore {
         // Trade Gallery (selected watchlist symbols as sparkline tiles)
         let gallery = buildTradeGallery(watchlistSnapshot: watchlistSnapshot, isFrozen: isFrozen)
 
-        return TradeChartViewModel(
+        var model = TradeChartViewModel(
             instanceId: instanceId,
             symbol: symbol,
             displayMode: navigation.tradeDisplayMode,
@@ -2106,6 +2266,8 @@ extension KeelStore {
             alertsUndoBanner: chartNote(forSymbol: symbol),
             gallery: gallery
         )
+        model.scalePrices = computed.scalePrices
+        return model
     }
 
     // MARK: - Quote Header, Toolbar, Lines, Zones, Tool Overlay, & Gallery Builders
@@ -2149,7 +2311,12 @@ extension KeelStore {
                 : quote?.previousClose
             if let closePx, closePx > 0.0 {
                 let extPct = ((lastPx - closePx) / closePx) * 100.0
-                extendedCloseLine = localizer.format("trade.extendedCloseLine", KeelFormat.decimal(closePx, decimals: dp), phraseBook.sessionName(activeSession), KeelFormat.decimal(lastPx, decimals: dp), KeelFormat.percent(extPct, decimals: 2, signed: true))
+                // Before the open it is the close of the trading day before; a half day closes at its own time.
+                let shownDay = schedule.tradeDate(at: refTimestamp)
+                let closeDay = activeSession == .after ? shownDay : schedule.previousTradingDay(before: shownDay)
+                let closeMinute = schedule.regularCloseMinute(on: closeDay) ?? schedule.defaultRegularCloseMinute
+                let closeTime = KeelFormat.timeOfDay(minute: closeMinute)
+                extendedCloseLine = localizer.format("trade.extendedCloseLine", explained(closeTime), KeelFormat.decimal(closePx, decimals: dp), phraseBook.sessionName(activeSession), KeelFormat.decimal(lastPx, decimals: dp), KeelFormat.percent(extPct, decimals: 2, signed: true))
             }
         }
         let sessionTag: String? = (activeSession != .regular && extendedCloseLine == nil)
@@ -2160,7 +2327,7 @@ extension KeelStore {
         if !replayEngine.isReplaying && boxWidth >= 1320.0 {
             let wallNow = EasternWallTime(date: clock.now)
             lastTimeText = (activeSession == .closed)
-                ? localizer.string("trade.marketClosedLine")
+                ? localizer.format("trade.marketClosedLine", explained(KeelFormat.timeOfDay(minute: schedule.lastRegularCloseMinute(before: wallNow))))
                 : localizer.format("trade.lastTradeAtET", wallNow.timeLabel)
         } else {
             lastTimeText = ""
@@ -2601,7 +2768,8 @@ extension KeelStore {
         }
 
         // 3. Enabled price-level AlertRules for `symbol` (`chart.js` `KA.alerts`)
-        for rule in alertEngineState.rules where rule.isEnabled && rule.subject.underlyingSymbol == symbol {
+        for rule in alertEngineState.rules
+        where rule.isEnabled && rule.subject.underlyingSymbol == symbol && isKnownYet(rule.createdAt) {
             guard rule.subject.category != .option || !rule.condition.kind.watchesOptionContract,
                   let baseLevel = rule.chartLevelPrice,
                   baseLevel.isFinite,
@@ -3314,7 +3482,7 @@ extension KeelStore {
         let wall = EasternWallTime(date: bar.timestamp)
         let dayLabel = chartDayLabel(wall.calendarDate)
         if interval.isIntraday || (interval.durationSeconds ?? 60) < 60 {
-            return "\(dayLabel) \u{00B7} \(explained("\(wall.timeLabel) ET"))"
+            return "\(dayLabel) \u{00B7} \(explained("\(ChartGeometry.clockLabel(wall, interval: interval)) ET"))"
         }
         return dayLabel
     }

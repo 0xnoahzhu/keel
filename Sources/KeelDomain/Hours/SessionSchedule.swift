@@ -730,6 +730,13 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         return isHalfDay(date) ? 780 : defaultRegularCloseMinute
     }
 
+    /// When the last regular session before `moment` closed: `780` after a half day.
+    public func lastRegularCloseMinute(before moment: EasternWallTime) -> Int {
+        let today = moment.calendarDate
+        if let close = regularCloseMinute(on: today), close <= moment.minuteOfDay { return close }
+        return regularCloseMinute(on: previousTradingDay(before: today)) ?? defaultRegularCloseMinute
+    }
+
     /// After-hours / extended closing minute in Eastern time (`1200` = `8:00 PM` ET on normal stock days, `1020` = `5:00 PM` ET on stock half days, `975` = `4:15 PM` ET / `795` = `1:15 PM` ET on extended-hours options).
     public func afterHoursCloseMinute(on date: TradeDate) -> Int? {
         guard isTradingDay(date) else { return nil }
