@@ -90,6 +90,16 @@ A58	feat(app): show what a stock really cost over all of its trades	ui
 A59	feat(app): make History a page with every stock, its result and its commissions	ui
 A60	feat(app): put search in the middle, for symbols only, and lock and unlock in one place	ui
 A61	feat(app): make a card of a result, in 30 styles	ui
+A62	feat(app): show the account IB Gateway is signed in to, and no switch between live and paper	ui
+A63	feat(app): give Keel sounds of its own	ui
+A70	fix(ui): bring colours, type and shared controls in line with the prototype	ui
+A64	fix(ui): bring the chart in line with the prototype	ui
+A65	fix(app): bring Trade and the list in the side bar in line with the prototype	ui
+A66	fix(app): bring the order window in line with the prototype	ui
+A67	fix(app): bring the option pages in line with the prototype	ui
+A68	fix(app): bring Charts, notifications and alerts in line with the prototype	ui
+A69	fix(app): bring Settings, menus and the lock screen in line with the prototype	ui
+A71	fix(app): bring Portfolio and the preview in line with the prototype	ui
 A23	refactor(app): take out the mirrored layout of the languages that are gone	ui
 A10	feat(app): complete both languages, accessibility, and the consistency pass	ui
 A11	feat(app): finalize Keel.app packaging, layered icon pipeline, and bundle checks	ui
