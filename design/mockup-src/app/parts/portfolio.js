@@ -4,7 +4,7 @@
 const F = KD.fmt, M = '−', D = '–';
 const sg = (v, d = 2) => (v == null ? D : F.sg(v, d)), nn = (v, d = 2) => (v == null ? D : F.n(v, d)), pc = v => (v == null ? '' : v >= 0 ? ' up' : ' down');
 const SES = {early: 'Early', overnight: 'Overnight', pre: 'Pre-market', regular: 'Regular', after: 'After-hours', weekend: 'Weekend'};
-const TABS = [['positions', 'Positions'], ['orders', 'Orders'], ['filled', 'Filled'], ['cancelled', 'Cancelled'], ['history', 'History']];
+const TABS = [['positions', 'Positions'], ['orders', 'Orders'], ['filled', 'Filled'], ['cancelled', 'Cancelled']];
 const KINDS = {positions: 'position', orders: 'order', filled: 'fill', cancelled: 'cancel'};
 const isOpt = p => p.kind === 'OPT';
 const optName = p => p.sym + ' ' + p.expiry.replace(/ \d{4}$/, '') + ' ' + F.n(p.strike, 0) + (p.right === 'P' ? ' Put' : ' Call');
@@ -13,6 +13,7 @@ const COLS = [
   {id: 'sym', label: 'Symbol', g: 'Position', w: 150, pin: true},
   {id: 'qty', label: 'Qty', g: 'Position', w: 56, num: true, v: p => p.qty, t: p => (isOpt(p) ? (p.qty < 0 ? 'Short ' : 'Long ') + F.n(Math.abs(p.qty), 0) : F.n(p.qty, 0))},
   {id: 'avg', label: 'Avg cost', g: 'Price', w: 62, num: true, v: p => p.avg, t: p => nn(p.avg)},
+  {id: 'tc', label: 'Diluted cost', g: 'Price', w: 96, num: true, tip: 'What the shares cost after all earlier trades of the stock. Sold at this price, nothing is won or lost'},
   {id: 'last', label: 'Last', g: 'Price', w: 58, num: true, live: true, v: p => p.last, t: p => nn(p.last)},
   {id: 'day', label: 'Day P&L', g: 'P&L', w: 76, num: true, live: true, pnl: true, v: p => p.dayPnl, t: p => sg(p.dayPnl)},
   {id: 'unr', label: 'Unrealized', g: 'P&L', w: 126, num: true, live: true, pnl: true, v: p => p.unrealized, t: p => sg(p.unrealized) + (p.unrealizedPct == null ? '' : '  ' + F.pct(p.unrealizedPct))},
@@ -36,7 +37,7 @@ const COLS = [
 ];
 const mm = p => (isOpt(p) ? (p.qty < 0 ? Math.abs(p.qty) * p.mult * p.underlyingLast * 0.2 : 0) : Math.abs(p.marketValue) * 0.25);
 const CI = {}; COLS.forEach(c => {CI[c.id] = c;});
-const DEF = ['sym', 'qty', 'avg', 'last', 'day', 'unr', 'mv', 'pct'];
+const DEF = ['sym', 'qty', 'avg', 'tc', 'last', 'day', 'unr', 'mv', 'pct'];
 const SCEN = [{id: 'sym'}, {id: 'qty'}, {id: 'last'}, {id: 'spx', label: 'Scenario price', w: 100, num: true}, {id: 'spnl', label: 'Scenario P&L', w: 100, num: true, pnl: true}, {id: 'share', label: 'Share of the move', w: 116, num: true}];
 const colList = s => (s.cols || DEF).filter(id => CI[id]);
 const widthOf = (s, id) => Math.max(CI[id].w, Math.min(640, (s.widths && s.widths[id]) || CI[id].w));
@@ -117,14 +118,14 @@ const parsePx = (t, q, base) => {
 };
 const qtyWords = (p, t) => {const n = parseInt(String(t).replace(/,/g, ''), 10); if (!(n >= 0) || n === Math.abs(p.qty)) return {ok: false, text: 'Type the quantity you want to hold.'}; const d = n - Math.abs(p.qty), long = p.qty > 0, buy = long ? d > 0 : d < 0; return {ok: true, n: Math.abs(d), side: buy ? 'BUY' : 'SELL', text: (buy ? 'Buy ' : 'Sell ') + F.n(Math.abs(d), 0) + ' to reach ' + F.n(n, 0) + ' (Return parks a draft)'};};
 const setCols = (A, patch, text) => {const s = A.st.portfolio, prev = {cols: s.cols, widths: s.widths}; A.put('portfolio', patch); A.do.note({where: 'columns', text, undo: {label: 'Undo Column Change', run: () => A.put('portfolio', prev)}});};
-const sortVal = (A, id, p) => {const c = CI[id]; if (!c) return 0; if (c.q) {const q = isOpt(p) ? null : A.q(p.sym); return !q ? -Infinity : id === 'range' ? q.high : id === 'vol' ? q.volume : q[c.q];} return id === 'sym' ? p.sym : c.v ? c.v(p) : 0;};
+const sortVal = (A, id, p) => {const c = CI[id]; if (!c) return 0; if (c.q) {const q = isOpt(p) ? null : A.q(p.sym); return !q ? -Infinity : id === 'range' ? q.high : id === 'vol' ? q.volume : q[c.q];} if (id === 'tc') {const x = costs(A)[p.id]; return x && x.ok ? x.v : null;} return id === 'sym' ? p.sym : c.v ? c.v(p) : 0;};
 const SUM = {day: 1, unr: 1, mv: 1, pct: 1, cost: 1, bwd: 1, delta: 1, gamma: 1, theta: 1, vega: 1, mm: 1};
 // the rows of Positions; also used by the list fragment
 const positions = (A, o, s) => {
-  const P = KA.positions(A), sc = scen(A), st = A.st, frz = !st.conn.up && !st.replay.on, real = realBy(A), ed = !!o.edit && !sc, sent = o.wording === 'sentence' && !sc;
-  const base = sc ? SCEN : colList(s).map(id => CI[id]), cols = ed ? [base[0], base[1], ECOL.entry, ECOL.stop, ECOL.target].concat(base.slice(2)) : base;
+  const P = KA.positions(A), sc = scen(A), st = A.st, frz = !st.conn.up && !st.replay.on, real = realBy(A), tc = costs(A), ed = !!o.edit && !sc, sent = o.wording === 'sentence' && !sc;
+  const wide = colList(s).reduce((a, id) => a + widthOf(s, id), 216), base = sc ? SCEN : colList(s).filter(id => id !== 'tc' || s.cols || !o.w || wide <= o.w).map(id => CI[id]), cols = ed ? [base[0], base[1], ECOL.entry, ECOL.stop, ECOL.target].concat(base.slice(2)) : base;
   const OR = ed ? KA.orders(A) : null;
-  return A.memo('pf.pos' + (ed ? 'e' : '') + (sent ? 's' : ''), [P, sc, st.sel, s.cols, s.widths, s.filter, s.sort, s.hold, s.drag, s.cell, s.edit, frz, A.can.trade, real, OR, ed && st.draft, ed && st.parked], () => {
+  return A.memo('pf.pos' + (ed ? 'e' : '') + (sent ? 's' : ''), [P, sc, st.sel, s.cols, s.widths, s.filter, s.sort, s.hold, s.drag, s.cell, s.edit, frz, A.can.trade, real, tc, o.w, OR, ed && st.draft, ed && st.parked], () => {
     const ws = cols.map(c => (sc || ECOL[c.id] ? c.w || CI[c.id].w : widthOf(s, c.id))), tmpl = ws.map(w => w + 'px').join(' ') + ' minmax(198px,1fr)', minW = ws.reduce((a, b) => a + b, 0) + 216;
     const sort = !sc && s.sort && CI[s.sort.key] ? s.sort : null, dr = s.drag;
     const head = cols.map((c, i) => {const d = CI[c.id], id = c.id, movable = !sc && !ECOL[id] && id !== 'sym', srt = sort && sort.key === id;
@@ -139,6 +140,7 @@ const positions = (A, o, s) => {
         if (c.id === 'share') return {t: r ? F.n(r.share, 1) + '%' : D, cls: 'num'};}
       const d = CI[c.id];
       if (d.id === 'real') {const v = real[p.sym]; return {t: v == null || isOpt(p) ? D : sg(v), cls: 'num' + pc(v) + src};}
+      if (d.id === 'tc') {const x = tc[p.id]; return {t: x ? x.text : D, tip: x ? x.why : '', cls: 'num' + (x && x.ok ? '' : ' muted') + src};}
       const t = d.q ? qcell(A, p, d.q) : d.t(p), v = d.v ? d.v(p) : null;
       return {t, cls: 'num' + (d.pnl ? pc(v) : '') + (d.live && frz ? ' pf-fz' : '') + src};
     };
@@ -168,9 +170,9 @@ const positions = (A, o, s) => {
     const by = {};
     P.filter(want).forEach(p => {if (!by[p.sym]) {by[p.sym] = []; groups.push(p.sym);} by[p.sym].push(p);});
     if (sort) {
-      const gv = g => {const L = by[g]; return SUM[sort.key] ? L.reduce((a, p) => a + (+sortVal(A, sort.key, p) || 0), 0) : sortVal(A, sort.key, L[0]);};
+      const gv = g => {const L = by[g]; return SUM[sort.key] ? L.reduce((a, p) => a + (+sortVal(A, sort.key, p) || 0), 0) : sortVal(A, sort.key, (sort.key === 'tc' && L.find(p => !isOpt(p))) || L[0]);};
       const V = {}; groups.forEach(g => {V[g] = gv(g);});
-      groups = groups.slice().sort((a, b) => (V[a] < V[b] ? -1 : V[a] > V[b] ? 1 : 0) * (sort.dir === 'desc' ? -1 : 1));
+      groups = groups.slice().sort((a, b) => (V[a] === null || V[b] === null ? (V[a] === null) - (V[b] === null) : 0) || (V[a] < V[b] ? -1 : V[a] > V[b] ? 1 : 0) * (sort.dir === 'desc' ? -1 : 1));
       if (s.hold && CI[sort.key].live) {const ix = g => {const i = s.hold.indexOf(g); return i < 0 ? 1e6 : i;}; groups = groups.slice().sort((a, b) => ix(a) - ix(b));}
     }
     const rows = [];
@@ -380,8 +382,12 @@ const filled = (A, o, s) => {
 // ---- History: the trades of the imported IBKR activity statements. Filled is today only; this is the record of the days before (the owner, 2026-12-22).
 // A trade is the same one when the account, the time, the contract, the quantity and the price agree, so a statement that overlaps another adds only what is new.
 // The rows are invented: [day, minute, contract, bought 1 or sold -1, quantity, price, commission, realized P&L (null: it opened), how an option ended]
-const HIST = [[-242,696,"TSLA",1,50,378.22,0.35,null],[-240,613,"NVDA",1,200,210.98,0.7,null],[-238,800,"NVDA May 15 210 C",1,2,7.4,1.3,null],[-235,668,"AAPL",1,150,207.18,0.53,null],[-232,900,"TSLA",-1,50,384.68,0.88,321.77],[-228,701,"MSFT",1,60,426.45,0.35,null],[-226,1010,"AMZN",1,80,189.99,0.35,null],[-221,389,"AMD",1,200,108.55,0.7,null],[-219,1070,"PLTR",1,200,60.2,0.7,null],[-214,827,"GOOGL",1,100,171.9,0.35,null],[-211,630,"NVDA May 15 210 C",-1,2,11.85,1.3,887.4],[-210,951,"JPM",1,50,239.55,0.35,null],[-207,621,"PLTR",-1,100,58.18,0.51,-202.86],[-207,872,"PLTR",-1,100,58.38,0.51,-182.86],[-205,755,"SPY",1,100,567.4,0.35,null],[-203,925,"COIN",1,40,258.31,0.35,null],[-200,743,"TSLA Jun 18 330 P",-1,1,9.1,1,null],[-200,1137,"COIN",-1,40,245.88,0.62,-498.17],[-199,939,"AMZN",-1,80,203.66,0.8,1092.45],[-196,933,"NVDA",1,200,222.2,0.7,null],[-190,909,"GOOGL",-1,100,160.05,0.79,-1186.14],[-186,706,"AAPL",1,150,204.53,0.53,null],[-179,301,"AVGO",1,40,188.19,0.35,null],[-176,900,"META",1,20,562.86,0.35,null],[-172,775,"AAPL Jul 17 240 C",1,3,4.2,1.95,null],[-172,1150,"SMCI",1,150,33.25,0.53,null],[-171,933,"SMCI",-1,150,33.8,0.67,81.3],[-169,980,"TSLA Jun 18 330 P",1,1,0,0,909,"Ep"],[-165,539,"TSLA",1,60,415.11,0.35,null],[-164,927,"JPM",-1,50,252.31,0.7,636.95],[-161,923,"TSLA",-1,60,427.79,1.06,759.39],[-158,707,"MSFT",1,60,418.54,0.35,null],[-155,852,"AVGO",-1,40,184.26,0.55,-158.1],[-150,818,"NVDA",-1,150,274.05,1.67,9458.31],[-147,630,"MU",1,120,128.62,0.42,null],[-144,848,"COST",1,0.5,984.75,0.35,null],[-140,834,"AMD",1,150,85.52,0.53,null],[-140,980,"AAPL Jul 17 240 C",-1,3,0,0,-1261.95,"Ep"],[-137,661,"AMD Aug 21 150 C",-1,2,3.35,1.3,null],[-133,968,"PLTR",1,150,59.3,0.53,null],[-128,921,"MU",-1,120,112.83,0.8,-1896.02],[-123,711,"INTC",1,300,17.47,1.05,null],[-120,319,"AAPL",-1,100,197.06,0.9,-1013.25],[-116,955,"PLTR",-1,150,60.18,0.78,130.69],[-115,860,"AMD Aug 21 150 C",1,2,1.2,1.3,427.4],[-109,748,"AMZN",1,100,199.76,0.35,null],[-108,875,"QQQ Sep 18 520 P",1,1,8.6,1,null],[-102,892,"INTC",-1,300,19.06,1.21,474.74],[-101,690,"NVDA",1,200,215.55,0.7,null],[-95,954,"COIN",1,50,423.27,0.35,null],[-92,405,"TSLA",1,40,402.33,0.35,null],[-87,753,"MSFT",1,50,434.48,0.35,null],[-87,805,"TSLA",-1,40,416.42,0.81,562.44],[-86,878,"TSM",1,60,165.9,0.35,null],[-84,868,"AMZN",-1,100,195.07,0.89,-470.24],[-81,910,"QQQ Sep 18 520 P",-1,1,12.4,1,378],[-80,904,"COIN",-1,50,401.7,0.91,-1079.76],[-79,692,"SOFI",1,400,14.31,1.4,null],[-77,783,"MSFT Oct 16 430 P",-1,1,6.9,1,null],[-74,973,"AMD",-1,100,90.06,0.6,-1849.95],[-72,887,"COST",-1,0.5,1021.77,0.36,17.8],[-70,703,"GOOGL",1,120,174.76,0.42,null],[-66,701,"AAPL",1,100,205.29,0.35,null],[-60,1138,"TSM",-1,60,180.27,0.65,861.2],[-58,815,"NVDA",-1,100,192.88,0.89,-2372.24],[-53,911,"MU",1,100,105.67,0.35,null],[-53,1101,"SOFI",-1,400,13.22,1.55,-438.95],[-51,848,"NFLX",1,10,992.57,0.35,null],[-49,980,"MSFT Oct 16 430 P",1,1,0,0,689,"Ep"],[-46,664,"MSFT",-1,50,461.05,0.99,1728.72],[-45,817,"ARM",1,80,173.77,0.35,null],[-44,679,"NVDA Nov 20 200 C",1,2,5.15,1.3,null],[-39,756,"UBER",1,100,75.5,0.35,null],[-39,1096,"GOOGL",-1,120,171.29,0.99,-417.81],[-37,852,"MU",-1,100,122.95,0.69,1726.96],[-36,743,"META Nov 20 600 C",-1,1,10.2,1,null],[-32,592,"NVDA",1,100,185.88,0.35,null],[-30,1005,"NFLX",-1,10,1040.38,0.64,477.11],[-25,739,"ARM",-1,80,150.38,0.68,-1872.23],[-24,659,"AAPL",1,50,227.41,0.35,null],[-21,813,"META Nov 20 600 C",1,1,6.3,1,388],[-18,863,"UBER",-1,50,72.89,0.45,-131.12],[-17,786,"NVDA",1,100,182.15,0.35,null],[-16,900,"NVDA",-1,100,186.03,0.87,-3618.22],[-14,910,"UBER",-1,50,75.93,0.46,20.87],[-14,980,"NVDA Nov 20 200 C",-1,2,0,0,-1031.3,"Ep"],[-11,650,"TSLA",1,50,364.19,0.35,null],[-11,829,"TSLA",-1,50,354.85,0.84,-468.19],[-10,695,"AMD",1,100,128.39,0.35,null],[-9,908,"AMD",-1,100,130.94,0.71,2237.94],[-4,585,"SPY",1,100,571.3,1,null],[-4,958,"AMD",-1,100,131.2,1,4566.65],[-3,662,"QQQ",1,100,498,1,null],[-2,631,"META",1,20,581.4,1,null],[-2,845,"TSLA Dec 18 340 P",-1,2,9.8,1.3,null],[-2,1214,"MSFT",1,50,450.41,1,null],[-1,80,"AMD",1,200,136.4,1,null],[-1,912,"MSFT",-1,50,448.2,1,1402.61],[-1,1010,"NVDA",1,50,178.21,0.5,null]];
-const STM = {nov: {file: 'DU0000000_20260401_20261130.csv', from: -247, to: -4}, dec: {file: 'DU0000000_20260401_20261203.csv', from: -247, to: -1}};
+const HIST = [[-242,696,"TSLA",1,50,378.22,0.35,null],[-240,613,"NVDA",1,200,210.98,0.7,null],[-238,800,"NVDA May 15 210 C",1,2,7.4,1.3,null],[-235,668,"AAPL",1,150,207.18,0.53,null],[-232,900,"TSLA",-1,50,384.68,0.88,321.77],[-228,701,"MSFT",1,60,426.45,0.35,null],[-226,1010,"AMZN",1,80,189.99,0.35,null],[-221,389,"AMD",1,200,108.55,0.7,null],[-219,1070,"PLTR",1,200,60.2,0.7,null],[-214,827,"GOOGL",1,100,171.9,0.35,null],[-211,630,"NVDA May 15 210 C",-1,2,11.85,1.3,887.4],[-210,951,"JPM",1,50,239.55,0.35,null],[-207,621,"PLTR",-1,100,58.18,0.51,-202.86],[-207,872,"PLTR",-1,100,58.38,0.51,-182.86],[-203,925,"COIN",1,40,258.31,0.35,null],[-200,743,"TSLA Jun 18 330 P",-1,1,9.1,1,null],[-200,1137,"COIN",-1,40,245.88,0.62,-498.17],[-199,939,"AMZN",-1,80,203.66,0.8,1092.45],[-196,933,"NVDA",1,200,222.2,0.7,null],[-190,909,"GOOGL",-1,100,160.05,0.79,-1186.14],[-189,655,"QQQ",1,100,428.2,0.35,null],[-179,301,"AVGO",1,40,188.19,0.35,null],[-172,775,"AAPL Jul 17 240 C",1,3,4.2,1.95,null],[-172,1150,"SMCI",1,150,33.25,0.53,null],[-171,933,"SMCI",-1,150,33.8,0.67,81.3],[-169,980,"TSLA Jun 18 330 P",1,1,0,0,909,"Ep"],[-165,539,"TSLA",1,60,415.11,0.35,null],[-164,927,"JPM",-1,50,252.31,0.7,636.95],[-161,923,"TSLA",-1,60,427.79,1.06,759.39],[-158,707,"MSFT",1,60,418.54,0.35,null],[-155,852,"AVGO",-1,40,184.26,0.55,-158.1],[-150,818,"NVDA",-1,400,274.05,4.45,22978.15],[-147,630,"MU",1,120,128.62,0.42,null],[-144,848,"COST",1,0.5,984.75,0.35,null],[-140,834,"AMD",1,150,85.52,0.53,null],[-140,980,"AAPL Jul 17 240 C",-1,3,0,0,-1261.95,"Ep"],[-137,661,"AMD Aug 21 150 C",-1,2,3.35,1.3,null],[-133,968,"PLTR",1,150,59.3,0.53,null],[-128,921,"MU",-1,120,112.83,0.8,-1896.02],[-123,711,"INTC",1,300,17.47,1.05,null],[-120,319,"AAPL",-1,150,197.06,1.35,-1519.88],[-116,955,"PLTR",-1,150,60.18,0.78,130.69],[-115,860,"AMD Aug 21 150 C",1,2,1.2,1.3,427.4],[-112,640,"PLTR",-1,100,64.1,0.54,null],[-109,748,"AMZN",1,100,199.76,0.35,null],[-108,875,"QQQ Sep 18 520 P",1,1,8.6,1,null],[-105,930,"PLTR",1,100,69.35,0.35,-525.89],[-102,892,"INTC",-1,300,19.06,1.21,474.74],[-101,690,"NVDA",1,200,215.55,0.7,null],[-100,740,"AAPL",1,150,212.03,0.53,null],[-95,954,"COIN",1,50,423.27,0.35,null],[-94,675,"QQQ",-1,100,535.9,1.84,10767.81],[-92,405,"TSLA",1,40,402.33,0.35,null],[-87,753,"MSFT",1,50,434.48,0.35,null],[-87,805,"TSLA",-1,40,416.42,0.81,562.44],[-86,878,"TSM",1,60,165.9,0.35,null],[-84,868,"AMZN",-1,100,195.07,0.89,-470.24],[-81,910,"QQQ Sep 18 520 P",-1,1,12.4,1,378],[-80,904,"COIN",-1,50,401.7,0.91,-1079.76],[-79,692,"SOFI",1,400,14.31,1.4,null],[-78,702,"COIN",-1,40,384.2,0.78,null],[-77,783,"MSFT Oct 16 430 P",-1,1,6.9,1,null],[-74,973,"AMD",-1,350,90.06,2.1,-3020.33],[-72,887,"COST",-1,0.5,1021.77,0.36,17.8],[-70,703,"GOOGL",1,120,174.76,0.42,null],[-66,701,"AAPL",1,100,205.29,0.35,null],[-64,570,"META",1,20,594.53,0.35,null],[-60,845,"COIN",1,40,311.6,0.35,2902.87],[-60,1138,"TSM",-1,60,180.27,0.65,861.2],[-58,815,"NVDA",-1,200,192.88,1.78,-4536.48],[-53,911,"MU",1,100,105.67,0.35,null],[-53,1101,"SOFI",-1,400,13.22,1.55,-438.95],[-51,848,"NFLX",1,10,992.57,0.35,null],[-49,980,"MSFT Oct 16 430 P",1,1,0,0,689,"Ep"],[-46,664,"MSFT",-1,50,461.05,0.99,1750.2],[-45,817,"ARM",1,80,173.77,0.35,null],[-44,679,"NVDA Nov 20 200 C",1,2,5.15,1.3,null],[-39,655,"NVDA",1,200,175.1,0.7,null],[-39,756,"UBER",1,100,75.5,0.35,null],[-39,1096,"GOOGL",-1,120,171.29,0.99,-417.81],[-37,852,"MU",-1,100,122.95,0.69,1726.96],[-37,910,"AMD",1,150,113.2,0.53,null],[-36,743,"META Nov 20 600 C",-1,1,10.2,1,null],[-30,1005,"NFLX",-1,10,1040.38,0.64,477.11],[-28,780,"AMD",1,100,122.44,0.35,null],[-25,739,"ARM",-1,80,150.38,0.68,-1872.23],[-24,659,"AAPL",1,100,227.41,0.35,null],[-21,813,"META Nov 20 600 C",1,1,6.3,1,388],[-18,863,"UBER",-1,50,72.89,0.45,-131.12],[-17,625,"NVDA",1,100,175.9,0.35,null],[-14,910,"UBER",-1,50,75.93,0.46,20.87],[-14,980,"NVDA Nov 20 200 C",-1,2,0,0,-1031.3,"Ep"],[-11,650,"TSLA",1,50,364.19,0.35,null],[-11,829,"TSLA",-1,50,354.85,0.84,-468.19],[-10,820,"NVDA",1,100,174.4,0.35,null],[-9,745,"MSFT",1,50,439.87,0.35,null],[-9,795,"NVDA",1,100,175.48,0.35,null],[-4,585,"SPY",1,100,571.3,1,null],[-4,958,"AMD",-1,100,131.2,1,1429],[-3,662,"QQQ",1,100,498,1,null],[-2,631,"META",1,20,581.4,1,null],[-2,845,"TSLA Dec 18 340 P",-1,2,9.8,1.3,null],[-1,80,"AMD",1,200,136.4,1,null],[-1,912,"MSFT",-1,50,448.2,1,904]];
+// an earlier statement (2025 and the first quarter of 2026), only stocks that are not held now (r13/bar/older.js)
+const OLDER = [[-700,692,"PLTR",1,200,37.84,0.7,null],[-696,882,"PLTR",-1,200,39.01,0.95,232.35],[-686,595,"COIN",1,50,139.94,0.35,null],[-675,684,"GOOGL",1,40,111.97,0.35,null],[-673,635,"GOOGL",-1,40,110.02,0.48,-78.83],[-662,690,"NFLX",1,20,657.15,0.35,null],[-662,810,"NFLX",-1,20,662.43,0.72,104.53],[-662,927,"COIN",-1,50,142.25,0.56,114.59],[-645,712,"INTC",1,200,16.3,0.7,null],[-641,740,"INTC",-1,200,16.2,0.82,-21.52],[-634,622,"MU",1,50,77.58,0.35,null],[-627,599,"MU",-1,50,80.1,0.47,125.18],[-626,597,"UBER",1,80,57.06,0.35,null],[-626,786,"UBER",-1,80,56.42,0.49,-52.04],[-612,654,"DIS",1,40,100.17,0.35,null],[-606,677,"DIS",-1,40,99.44,0.47,-30.02],[-602,598,"JPM",1,40,173.29,0.35,null],[-584,583,"COST",1,20,831.81,0.35,null],[-584,835,"JPM",-1,40,184.16,0.56,433.89],[-581,862,"COST",-1,20,854.3,0.83,448.62],[-574,675,"SOFI",1,800,12.05,2.8,null],[-571,773,"SOFI",-1,800,11.7,3.19,-285.99],[-563,702,"ARM",1,30,158.21,0.35,null],[-561,632,"ARM",-1,30,151.85,0.48,-191.63],[-550,609,"QCOM",1,80,181.14,0.35,null],[-550,665,"QCOM",-1,80,181.68,0.77,42.08],[-535,688,"CRM",1,30,215.03,0.35,null],[-522,579,"ORCL",1,50,128.38,0.35,null],[-515,858,"CRM",-1,30,219.07,0.54,120.31],[-513,585,"TSM",1,30,148.03,0.35,null],[-513,615,"ORCL",-1,50,136.18,0.55,389.1],[-501,600,"SMCI",1,150,31.66,0.53,null],[-501,725,"SMCI",-1,150,31.18,0.68,-73.21],[-501,785,"TSM",-1,30,149.22,0.48,34.87],[-486,638,"MRVL",1,40,78.64,0.35,null],[-476,676,"XOM",1,200,94.56,0.7,null],[-473,721,"MRVL",-1,40,79.55,0.45,35.6],[-473,891,"XOM",-1,200,93.32,1.25,-249.95],[-463,587,"BAC",1,200,28.98,0.7,null],[-449,626,"PLTR",1,100,48.99,0.35,null],[-444,597,"COIN",1,100,177.18,0.35,null],[-444,660,"BAC",-1,200,30.66,0.9,334.4],[-435,636,"PLTR",-1,100,50.98,0.51,198.14],[-430,789,"COIN",-1,100,187.72,0.89,1052.76],[-427,636,"GOOGL",1,40,142.87,0.35,null],[-424,819,"GOOGL",-1,40,147.22,0.52,173.13],[-417,610,"NFLX",1,20,836.35,0.35,null],[-406,617,"INTC",1,500,18.43,1.75,null],[-399,877,"INTC",-1,500,18.08,2.08,-178.83],[-396,928,"NFLX",-1,20,847.8,0.82,227.83],[-389,626,"MU",1,200,92.52,0.7,null],[-385,826,"MU",-1,200,91.88,1.24,-129.94],[-380,693,"UBER",1,50,61.84,0.35,null],[-378,871,"UBER",-1,50,63.57,0.45,85.7],[-364,626,"DIS",1,100,116.12,0.35,null],[-361,920,"DIS",-1,100,114.09,0.68,-204.03],[-358,717,"JPM",1,20,209.71,0.35,null],[-354,615,"JPM",-1,20,212.37,0.47,52.38],[-340,642,"COST",1,10,1040.57,0.35,null],[-336,671,"COST",-1,10,1031.95,0.64,-87.19],[-332,576,"SOFI",1,500,14.88,1.75,null],[-318,695,"ARM",1,50,229.79,0.35,null],[-311,758,"SOFI",-1,500,13.89,2.03,-498.78],[-305,601,"QCOM",1,80,210.25,0.35,null],[-304,800,"ARM",-1,50,224.38,0.67,-271.52],[-295,684,"CRM",1,30,209.2,0.35,null],[-284,606,"ORCL",1,40,152.4,0.35,null],[-284,739,"QCOM",-1,80,198.88,0.81,-910.76],[-284,902,"CRM",-1,30,220.69,0.54,343.81],[-270,686,"TSM",1,20,192.67,0.35,null],[-255,638,"ORCL",-1,40,140.13,0.51,-491.66],[-252,586,"TSM",-1,20,175.58,0.45,-342.6]];
+const TRADES = OLDER.map((t, i) => [t, 'o' + i]).concat(HIST.map((t, i) => [t, 'h' + i]));
+const yearOf = d => new Date(Date.UTC(2026, 11, 4) + d * 864e5).getUTCFullYear(), dayYear = d => F.dayShort(d) + ', ' + yearOf(d);
+const STM = {old: {file: 'DU0000000_20250102_20260331.csv', from: -701, to: -248}, nov: {file: 'DU0000000_20260401_20261130.csv', from: -247, to: -4}, dec: {file: 'DU0000000_20260401_20261203.csv', from: -247, to: -1}};
 const ENDS = {Ep: 'Expired', A: 'Assigned', Ex: 'Exercised'};
 const MONTH = {Jan: 'January', Feb: 'February', Mar: 'March', Apr: 'April', May: 'May', Jun: 'June', Jul: 'July', Aug: 'August', Sep: 'September', Oct: 'October', Nov: 'November', Dec: 'December'};
 const sesAt = m => (m < 240 ? 'overnight' : m < 570 ? 'pre' : m < 960 ? 'regular' : m < 1200 ? 'after' : m < 1260 ? 'early' : 'overnight');
@@ -390,17 +396,52 @@ const history = A => {
   const ids = (A.st.portfolio || {}).stm || [];
   return A.memo('pf.hist', [ids.join()], () => {
     const rows = [], byDay = {};
-    HIST.forEach((t, i) => {if (!ids.some(id => inStm(t, id))) return;
+    TRADES.forEach(([t, id0]) => {if (!ids.some(id => inStm(t, id))) return;
       const [day, minute, sym, sd, qty, px, commission, realized, end] = t, opt = !KD.SY[sym];
-      rows.push({id: 'h' + i, day, minute, side: sd > 0 ? 'BOT' : 'SLD', qty, sym, und: opt ? sym.split(' ')[0] : sym, px, venue: '', session: sesAt(minute), tradeDay: KD.tradeDate(day, minute), commission, realized, source: 'statement', end: end || '', mult: opt ? 100 : 1});});
+      rows.push({id: id0, day, minute, side: sd > 0 ? 'BOT' : 'SLD', qty, sym, und: opt ? sym.split(' ')[0] : sym, px, venue: '', session: sesAt(minute), tradeDay: KD.tradeDate(day, minute), commission, realized, source: 'statement', end: end || '', mult: opt ? 100 : 1});});
     rows.reverse();
     rows.forEach(r => (byDay[r.tradeDay] = byDay[r.tradeDay] || []).push(r));
     const days = Object.keys(byDay).map(Number).sort((a, b) => b - a).map(d => ({day: d, label: F.dayLabel(d), source: 'statement', sourceLabel: 'IB statement', sourceNote: 'From an imported IBKR activity statement.', rows: byDay[d]}));
     return {rows, days, byDay, from: ids.length ? Math.min(...ids.map(id => STM[id].from)) : null, to: ids.length ? Math.max(...ids.map(id => STM[id].to)) : null};
   });
 };
+// ---- Diluted cost: what a stock really cost, over every trade Keel knows of it: the imported statements and today's fills (the owner, 2026-12-23; r13/DILUTED-COST.md).
+// (all money paid for buying - all money received from selling, commissions in both) / shares held. Avg cost is IBKR's number for the shares held now and stays as it is.
+// A round runs from no shares to no shares. Trades that do not add up to the position give no number but the reason.
+const r4 = v => Math.round(v * 1e4) / 1e4;
+const costRounds = list => {
+  const out = []; let q = 0, r = null;
+  const put = (sd, qty, px, com, day) => {const x = sd > 0 ? r.b : r.s; x.q += qty; x.v += qty * px; r.net -= sd * qty * px + com; r.to = day; q = r4(q + sd * qty);};
+  list.forEach(t => {
+    const sd = t.side === 'BOT' ? 1 : -1, over = q * sd < 0 ? Math.max(0, r4(t.qty - Math.abs(q))) : 0, open = () => out.push(r = {from: t.day, to: t.day, long: sd > 0, b: {q: 0, v: 0}, s: {q: 0, v: 0}, net: 0, closed: false});
+    if (!q) open();
+    put(sd, r4(t.qty - over), t.px, t.commission * (t.qty - over) / t.qty, t.day); if (!q) r.closed = true;
+    if (over) {open(); put(sd, over, t.px, t.commission * over / t.qty, t.day);} // one trade that closes and turns the position belongs to two rounds
+  });
+  return {rounds: out, qty: q};
+};
+const missing = H => {const miss = []; if (H.to != null) for (let d = H.to + 1; d < 0; d++) if (KD.dayInfo(d).trading) miss.push(d);
+  return miss.length ? spanOf(miss[0], miss[miss.length - 1]).replace(', 2026', '') + (miss.length === 1 ? ' is' : ' are') + ' not imported yet.' : '';};
+const costOf = (p, H, today) => {
+  const {rounds, qty} = costRounds(H.rows.filter(r => r.sym === p.sym).reverse().concat(today.filter(f => f.sym === p.sym).sort((a, b) => a.minute - b.minute)));
+  const n = v => (v < 0 ? M : '') + F.n(Math.abs(v), v % 1 ? 4 : 0).replace(/(\.\d*?)0+$/, '$1'), gap = missing(H), held = Math.abs(p.qty), unit = held === 1 ? ' share' : ' shares';
+  if (qty !== p.qty) return {ok: false, v: null, text: D, lines: [], why: H.rows.length ? 'The imported trades add up to ' + n(qty) + (qty === 1 ? ' share' : ' shares') + ', not ' + n(p.qty) + '. ' + (gap || 'Import earlier statements.') : 'The trades before today are not imported.'};
+  const day = d => (d === 0 ? 'Today' : F.dayShort(d)), span = r => (r.from === r.to ? day(r.from) : day(r.from) + ' – ' + (r.to === 0 ? 'today' : F.dayShort(r.to))), leg = (w, x) => w + ' ' + n(x.q) + ' @ ' + nn(x.v / x.q);
+  const words = r => (r.long ? leg('Bought', r.b) + (r.s.q ? ', sold ' + (r.closed ? '@ ' + nn(r.s.v / r.s.q) : n(r.s.q) + ' @ ' + nn(r.s.v / r.s.q)) : '') : leg('Sold', r.s) + (r.b.q ? ', bought back ' + (r.closed ? '@ ' + nn(r.b.v / r.b.q) : n(r.b.q) + ' @ ' + nn(r.b.v / r.b.q)) : ''));
+  const done = rounds.filter(r => r.closed), cur = rounds.find(r => !r.closed), won = done.reduce((a, r) => a + r.net, 0), v = -(cur.net + won) / p.qty, long = p.qty > 0;
+  const old = done.length > 5 ? done.slice(0, done.length - 4) : [], shown = done.slice(old.length), sum = rs => rs.reduce((a, r) => a + r.net, 0);
+  const line = (k, when, text, val, tone, cls) => ({k: 'tc-' + k, when, text, val, valCls: 'qp-tc-v num' + (tone || ''), cls: 'qp-tc-l' + (cls || '')});
+  const lines = (old.length ? [line('old', span({from: old[0].from, to: old[old.length - 1].to}), old.length + ' earlier rounds', sg(sum(old)), pc(sum(old)))] : [])
+    .concat(shown.map((r, i) => line('r' + i, span(r), words(r), sg(r.net), pc(r.net))))
+    .concat([line('cur', cur.from === 0 ? 'Today' : 'Since ' + F.dayShort(cur.from), words(cur), nn(Math.abs(cur.net)) + ((cur.net < 0) === long ? (long ? ' paid' : ' received') : (long ? ' received' : ' paid'))),
+      line('sum', 'Diluted cost', (done.length ? '(' + (cur.net < 0 === long ? '' : M) + nn(Math.abs(cur.net)) + ' ' + ((won > 0) === long ? M : '+') + ' ' + nn(Math.abs(won)) + ')' : (cur.net < 0 === long ? '' : M) + nn(Math.abs(cur.net))) + ' ÷ ' + n(held) + unit, nn(v), '', ' sum')]);
+  return {ok: true, v, text: nn(v), why: '', lines, since: 'Since ' + (H.from != null ? dayYear(H.from) : 'today') + ', commissions included',
+    say: (v < 0 ? 'Below zero: ' + p.sym + (long ? ' earned more than these shares cost. ' : ' lost more than these shares brought in. ') : '') + 'Options and dividends are not counted.' + (gap ? ' ' + gap : H.from == null ? ' Earlier trades are not imported.' : '')};
+};
+const costs = A => {const P = KA.positions(A).filter(p => !isOpt(p)), H = history(A), T = KA.fills(A);
+  return A.memo('pf.tc', [T, H, P.map(p => p.id + p.qty).join()], () => {const o = {}, t = T.find(d => d.day === 0); P.forEach(p => {o[p.id] = costOf(p, H, t ? t.rows : []);}); return o;});};
 const histQ = s => String(s.histQ || '').trim().toUpperCase();
-const spanOf = (a, b) => (a === b ? F.dayShort(a) : F.dayShort(a) + ' – ' + F.dayShort(b)) + ', 2026';
+const spanOf = (a, b) => (a === b ? dayYear(a) : (yearOf(a) === yearOf(b) ? F.dayShort(a) : dayYear(a)) + ' – ' + dayYear(b));
 const hist = (A, o, s) => {
   const H = history(A), st = A.st, q = histQ(s);
   return {...A.memo('pf.histv', [H, st.sel, q], () => {
@@ -416,10 +457,10 @@ const hist = (A, o, s) => {
         menu: e => {A.do.select('fill', r.id); A.do.ctx(e, [{label: 'Replay This Moment', run: go}, {label: 'Show on Chart', run: () => A.do.symbol(r.und, {page: 'trade', view: 'chart'})}, {sep: true}, {label: 'Show Only ' + r.und, run: () => A.put('portfolio', {histQ: r.und})}]);}});
     });
     // the days between the last statement and today: Filled no longer has them and no statement does yet
-    const miss = []; if (H.to != null) for (let d = H.to + 1; d < 0; d++) if (KD.dayInfo(d).trading) miss.push(d);
+    const gap = q ? '' : missing(H);
     const all = sum(list);
     return {rows, ids: rows.filter(r => r.row).map(r => r.k.slice(5)), some: !!H.rows.length, none: !H.rows.length, count: H.rows.length, sumN: all.count, sumRe: all.real, sumReCls: all.realCls, sumCom: all.com, noMatch: !!q && !list.length, noMatchText: 'No trades in ' + q + '.',
-      cover: H.to == null ? '' : spanOf(H.from, H.to), gap: miss.length && !q ? spanOf(miss[0], miss[miss.length - 1]).replace(', 2026', '') + (miss.length === 1 ? ' is' : ' are') + ' not imported yet.' : '', hasGap: !!miss.length && !q};
+      cover: H.to == null ? '' : spanOf(H.from, H.to), gap, hasGap: !!gap};
   }), q: s.histQ || '', typeQ: e => A.put('portfolio', {histQ: e.target.value}), keyQ: e => {if (e.key === 'Escape' && s.histQ) {e.stopPropagation(); A.put('portfolio', {histQ: ''});}},
     note: s.impNote || '', noneText: s.impNote || 'Filled shows today only. Earlier trades come from an IBKR statement.', hasNote: !!s.impNote, noteOff: () => A.put('portfolio', {impNote: ''}), openImport: () => importOpen(A), openStm: e => A.do.pop('portfolio.statements', e)};
 };
@@ -431,8 +472,8 @@ const newIn = (had, id) => {const mine = HIST.filter(t => inStm(t, id)), old = m
 const importFile = (A, id) => {
   if (id === 'tx') return A.put('portfolio', {impErr: 'This is a Transactions export. It has no trade times and no profit and loss. Download the Activity Statement instead: see step 2.'});
   const here = A.st.acct !== 'live', had = (here ? A.st.portfolio.stm : (A.st.accts.paper || {}).stm) || [], {add, old} = newIn(had, id), stm = had.filter(x => x !== id && !covers(id, x)).concat(had.some(x => covers(x, id)) ? [] : id);
-  if (!here) {A.do.fileFor('paper', stm); A.put('portfolio', {tab: 'history', impErr: '', impNote: 'This statement is of PAPER U•••4821. ' + (add ? add + (add === 1 ? ' new trade is' : ' new trades are') + ' in the History of that account.' : 'All its trades were there already.')}); return void A.do.close('sheet');}
-  A.put('portfolio', {tab: 'history', stm, impErr: '', histQ: '', impNote: add ? add + (add === 1 ? ' new trade.' : ' new trades.') + (old ? ' ' + old + ' were already here.' : '') : 'Nothing new. All ' + old + ' trades were already here.'});
+  if (!here) {A.do.fileFor('paper', stm); A.do.go('history'); A.put('portfolio', {impErr: '', impNote: 'This statement is of PAPER U•••4821. ' + (add ? add + (add === 1 ? ' new trade is' : ' new trades are') + ' in the History of that account.' : 'All its trades were there already.')}); return void A.do.close('sheet');}
+  A.do.go('history'); A.put('portfolio', {stm, impErr: '', histQ: '', impNote: add ? add + (add === 1 ? ' new trade.' : ' new trades.') + (old ? ' ' + old + ' were already here.' : '') : 'Nothing new. All ' + old + ' trades were already here.'});
   A.do.close('sheet');
 };
 const importVals = (A, s) => {
@@ -444,7 +485,7 @@ const importVals = (A, s) => {
 };
 const stmVals = (A, s) => {
   const p = A.st.ui.pop, ids = s.stm || []; if (!p || p.id !== 'portfolio.statements' || !ids.length) return {on: false};
-  return {on: true, ...KA.place(A, {w: 340, h: 64 + ids.length * 44}, {side: 'bottom', align: 'end'}), rows: ids.map(id => ({k: 'pf-stm-' + id, label: spanOf(STM[id].from, STM[id].to), n: HIST.filter(t => inStm(t, id)).length + ' trades', file: STM[id].file,
+  return {on: true, ...KA.place(A, {w: 340, h: 64 + ids.length * 44}, {side: 'bottom', align: 'end'}), rows: ids.map(id => ({k: 'pf-stm-' + id, label: spanOf(STM[id].from, STM[id].to), n: TRADES.filter(([t]) => inStm(t, id)).length + ' trades', file: STM[id].file,
     remove: () => {const left = ids.filter(x => x !== id); A.put('portfolio', {stm: left, impNote: ''}); if (!left.length) A.do.close('pop');}}))};
 };
 // ---- Cancelled
@@ -569,8 +610,8 @@ const listOf = (A, s) => {
   return v.can.rows.filter(r => r.row).map(r => ['cancel', r.k.slice(5)]);
 };
 KA.part('portfolio', {
-  init: () => ({tab: 'positions', filter: 'all', symFilter: null, stm: ['nov'], histQ: '', impNote: '', impErr: '', impWeb: false, cols: null, widths: {}, sort: null, hold: null, drag: null, cdrag: null, cell: null, edit: null, closed: {}, wclosed: {}, armAll: false, marks: false, modPx: '', modQty: ''}),
-  model, COLS, DEF, parsePx, qtyWords, shortSentence, history, newIn,
+  init: () => ({tab: 'positions', filter: 'all', symFilter: null, stm: ['old', 'nov'], histQ: '', impNote: '', impErr: '', impWeb: false, cols: null, widths: {}, sort: null, hold: null, drag: null, cdrag: null, cell: null, edit: null, closed: {}, wclosed: {}, armAll: false, marks: false, modPx: '', modQty: ''}),
+  model, COLS, DEF, parsePx, qtyWords, shortSentence, history, costs, newIn,
   vals: (A, o) => {
     o = o || {};
     const s = A.st.portfolio;

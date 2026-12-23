@@ -98,7 +98,7 @@ const QP = (() => {
     const mode = o.quote || (o.sym ? 'last' : 'none'), qs = o.quoteSym || o.sym;
     const none = { last: '', chg: '', chgCls: 'qp-chg', session: '', sessionTip: '', ba: '', sizes: '', time: '', rows: [], sym: '', hasSym: false };
     return { cls: cx('qp-head', mode === 'none' && 'noq', mode === 'side' && 'side'), sym: o.sym || '', name: o.name || '', ans: String(o.ans), ansCls: cx('qp-ans-v', o.tone), word: o.word || '', wordCls: cx('qp-ans-w', o.wordTone),
-      pill: o.pill || '', pillCls: cx('qp-pill', o.pillTone), say: o.say || '', hasQuote: mode === 'last', hasSide: mode === 'side',
+      pill: o.pill || '', pillCls: cx('qp-pill', o.pillTone), say: o.say || '', cost: o.cost ? o.cost.text : '', costPick: o.cost ? o.cost.pick : null, hasCost: !!o.cost, hasQuote: mode === 'last', hasSide: mode === 'side',
       q: mode === 'last' ? Object.assign(quote(qs, o.tick), { hasSym: qs !== o.sym }) : mode === 'side' ? side(qs, o.tick) : none };
   };
 
@@ -320,7 +320,7 @@ const QP = (() => {
   // group(title, rows, note, { cov }) for the Details tab: a small heading (with an optional muted note at its right) over a fact block;
   // cov: QP.coverage(hours) draws an order's hours coverage bar between the heading and the rows (kind 4)
   const NOCOV = Object.freeze({ segs: [], ticks: [], hasNow: false, now: 0, nowTip: '' });
-  const group = (title, rows, note, o) => ({ title, rows: place(rows), note: note || '', hasNote: !!note, hasCov: !!(o && o.cov), cov: (o && o.cov) || NOCOV });
+  const group = (title, rows, note, o) => ({ title, rows: place(rows), note: note || '', hasNote: !!note, hasCov: !!(o && o.cov), cov: (o && o.cov) || NOCOV, lines: (o && o.lines) || [], hasSay: !!(o && o.say), say: (o && o.say) || '' });
 
   // ---- the hours coverage bar of an order (HOURS-SPEC section 2): one trade date, 8:00 PM to 8:00 PM, filled where the order works.
   // coverage(hours, widthPx = 488) → { segs: [{left, width, cls, tip}], ticks: [{left, label, cls}], hasNow, now }  (left and width in percent)

@@ -5,6 +5,7 @@
      rows    the position rows (KD.positionRows(0) by default; the prototype gives the core's, with this session's orders)
      alerts  the alerts (KD.ALERTS by default)
      go      { add, reduce, close, options, stop, modifyStop(order), alert, open, closePanel, drag, home }: what the commands and the title bar do (nothing by default)
+     cost    the diluted cost of the row (KA.parts.portfolio.costs(A)[id]); without it the head gives the share of net liquidation
      at, q   the prototype's replay moment and its quotes (QP.clock); a board gives neither: the live moment */
 const QKO = {
   // 'Sell stop' from an order, and its title 'Sell stop 172.00'
@@ -52,6 +53,9 @@ function QK1(id, st, set, ctx) {
       F.text('Implied volatility', (y.optionImpliedVol * 100).toFixed(1) + '%'), F.text('Historical volatility', (y.historicalVol * 100).toFixed(1) + '%'),
       F.text('Next dividend', y.dividend ? y.dividend.nextAmount.toFixed(2) + ' on ' + y.dividend.nextDate : 'No dividend'), F.text('Earnings', y.earnings ? y.earnings.short + ', ' + y.earnings.when + ' (est.)' : 'None given'),
       F.text('Shortable shares', fm.vol(y.shortableShares)), F.text('Exchange', ex)])]);
+  // the diluted cost (r13/DILUTED-COST.md): beside the average cost in the head, and how it came about under Position in Details; a board without ctx.cost has neither
+  const tc = ctx.cost;
+  if (tc) details.splice(1, 0, QP.group(tc.ok ? 'How the diluted cost came about' : 'Diluted cost', [], tc.ok ? tc.since : '', { lines: tc.lines, say: tc.ok ? tc.say : tc.why }));
   const TABS = [['overview', 'Overview'], ['book', 'Book'], ['news', 'News'], ['details', 'Details']], n = fm.n(Math.abs(pos.qty), 0);
   const sells = ords.filter((o) => o.side === 'SELL');
   // More: the position's protective stop. With one working, Modify Stop… opens it; without, Add Stop… opens a new stop order. (A stop AND a target on a held
@@ -65,7 +69,7 @@ function QK1(id, st, set, ctx) {
     bar: QP.bar({ glyph: 'briefcase', title: SYM, kind: 'Position', open: 'Open ' + SYM + ' on Trade', close: go.closePanel, openIt: go.open, drag: go.drag, home: go.home }),
     tabs: QP.tabs(TABS, st, set), on: QP.on(st, TABS.map((t) => t[0])),
     head: QP.head({ tick: ctx.tick || 0, sym: pos.sym, name: pos.name, ans: fm.sg(pos.unrealized, 2), tone: QP.dir(pos.unrealized), word: 'unrealized', pill: fm.pct(pos.unrealizedPct), pillTone: QP.dir(pos.unrealizedPct),
-      say: held + ' ' + n + ' @ ' + n2(pos.avg) + ' · ' + fm.n(pos.pctNetLiq, 1) + '% of net liquidation' }),
+      say: held + ' ' + n + ' @ ' + n2(pos.avg) + ' · ' + (tc ? '' : fm.n(pos.pctNetLiq, 1) + '% of net liquidation'), cost: tc ? { text: 'Diluted cost ' + tc.text, pick: () => set({ tab: 'details' }) } : null }),
     stage, facts, details, book: QP.book(SYM), news: QP.news(SYM, 6), newsSrc: 'Headlines through IB Gateway, from the news providers of the account.',
     cmds: QP.cmds([
       { label: 'Add…', key: 'B', tip: (long ? 'Buy more ' : 'Sell more ') + SYM + ' in the order window', pick: go.add },

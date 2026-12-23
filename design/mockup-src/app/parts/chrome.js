@@ -31,7 +31,7 @@ return R.w ? build() : memo(R, 'menus', [st, light(R), R.hooks], build);
 const tg = k => A => A.do.pref(k, !A.st.prefs[k]), sp = (k, v) => A => A.do.pref(k, v), pg = p => A => A.do.go(p), ov = (kind, id, arg) => A => (kind === 'pop' ? A.do.pop(id, null, arg) : A.do[kind](id, arg));
 // core's default for every command of KG.menus
 const CMD = {
-portfolio: pg('portfolio'), trade: A => A.do.symbol(A.st.nav.sym, {page: 'trade', view: 'chart'}), charts: pg('charts'), notifications: pg('notifications'),
+portfolio: pg('portfolio'), trade: A => A.do.symbol(A.st.nav.sym, {page: 'trade', view: 'chart'}), charts: pg('charts'), history: pg('history'), notifications: pg('notifications'),
 sidebar: tg('sidebar'), inspector: tg('inspector'), toolbar: tg('toolbar'), vap: tg('vap'), ma: tg('ma'), hollow: tg('hollow'), onTop: tg('onTop'), reduced: tg('reduced'), contrast: tg('contrast'), borders: tg('borders'), inactive: tg('inactive'), udSwap: tg('udSwap'), strip: tg('stripShow'), motion: tg('motionOff'),
 gClear: sp('glass', 'clear'), gDefault: sp('glass', 'default'), gTinted: sp('glass', 'tinted'), themeAuto: sp('theme', 'auto'), themeLight: sp('theme', 'light'), themeDark: sp('theme', 'dark'), switchTheme: A => sp('theme', A.light ? 'dark' : 'light')(A),
 details: A => A.do.pref('details', A.st.prefs.details === false), // View › Hide/Show Details: the Trade page's lower half (Book, News, Facts, Activity); the board adds the menu item

@@ -1,36 +1,14 @@
-<!-- palette: "Search or type an order" (Cmd-K). Fragment field (mode search: a glass toolbar field 160 to 420 wide; mode address: 320 to 720 wide). Fragment overlay: the panel (glass popover, about 640 x up to 460) -->
+<!-- palette: the search field of the toolbar (Cmd-K), for symbols only. Fragment field; fragment overlay: the panel, it stands on the field, its first line is the field, the results open downward out of it -->
 <!-- @@FRAG:field -->
-<div class="{{palette.fcls}}" data-k="pal-field" role="button" aria-label="Search or type an order" data-tip="{{palette.ftip}}" onClick="{{palette.open}}"><svg class="ic"><use href="#k-search"/></svg><span class="{{palette.ftextCls}}">{{palette.ftext}}</span><span class="kbd pal-k">⌘K</span></div>
+<div class="{{palette.fcls}}" data-k="pal-field" role="button" aria-label="{{palette.ftext}}" data-tip="{{palette.ftip}}" onClick="{{palette.open}}"><svg class="ic"><use href="#k-search"/></svg><span class="grow ell pal-ph">{{palette.ftext}}</span><span class="kbd pal-k">⌘K</span></div>
 <!-- @@/FRAG -->
 <!-- @@FRAG:overlay -->
-<sc-if value="{{palette.pan.on}}" hint-placeholder-val="{{ false }}"><div class="pop a-pop pal" data-ov="pop" data-k="pal" style="{{palette.pan.style}}">
-<label class="pal-in"><svg class="ic"><use href="#k-search"/></svg><input aria-label="Search or type an order" placeholder="Search or type an order" data-k="pal-in" autofocus value="{{palette.pan.q}}" onChange="{{palette.pan.onQ}}"><span class="kbd">esc</span></label>
-<div class="scroll-y pal-res" tabIndex="-1" data-k="pal-res">
-<sc-for list="{{palette.pan.groups}}" as="g" hint-placeholder-count="2">
-<div class="pal-cap">{{g.cap}}</div>
-<sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3">
-<div class="{{r.cls}}" data-k="{{r.k}}" onMouseMove="{{r.hover}}" onClick="{{r.run}}">
-<sc-if value="{{r.isOrder}}" hint-placeholder-val="{{ false }}"><div class="pal-ord">
-<div class="pal-ot"><span class="{{r.sideCls}}">{{r.side}}</span><b class="grow">{{r.title}}</b></div>
-<sc-for list="{{r.facts}}" as="f" hint-placeholder-count="3"><div class="pal-of"><span class="pal-ol">{{f.label}}</span><span class="{{f.cls}}">{{f.text}}</span></div></sc-for>
-<sc-for list="{{r.lines}}" as="l" hint-placeholder-count="1"><div class="{{l.cls}}"><svg class="ic s"><use href="#k-warning"/></svg><span>{{l.text}}</span></div></sc-for>
-<sc-if value="{{r.acts}}" hint-placeholder-val="{{ true }}"><div class="pal-oa"><div class="btn sm pri" data-k="pal-ticket" onClick="{{r.ticket}}">Open Ticket</div><span class="cr-why" data-tip="{{r.revWhy}}"><div class="{{r.revCls}}" data-k="pal-review" onClick="{{r.review}}">Review…</div></span><span class="muted t-callout grow">Nothing is sent from here.</span></div></sc-if>
-</div></sc-if>
-<sc-if value="{{r.isRow}}" hint-placeholder-val="{{ true }}">
-<sc-if value="{{r.hasSym}}" hint-placeholder-val="{{ false }}"><b class="pal-sym">{{r.sym}}</b></sc-if>
-<span class="grow ell">{{r.label}}</span>
-<sc-if value="{{r.hasSub}}" hint-placeholder-val="{{ false }}"><span class="muted ell pal-sub">{{r.sub}}</span></sc-if>
-<sc-if value="{{r.held}}" hint-placeholder-val="{{ false }}"><span class="tag" data-tip="You hold this">Held</span></sc-if>
-<sc-if value="{{r.hasKind}}" hint-placeholder-val="{{ false }}"><span class="tag">{{r.kind}}</span></sc-if>
-<sc-if value="{{r.btns}}" hint-placeholder-val="{{ false }}"><span class="pal-btns"><sc-for list="{{r.bs}}" as="b" hint-placeholder-count="4"><span class="cr-why" data-tip="{{b.why}}"><div class="{{b.cls}}" data-k="{{b.k}}" onClick="{{b.run}}">{{b.label}}</div></span></sc-for></span></sc-if>
-<sc-if value="{{r.hasKeys}}" hint-placeholder-val="{{ false }}"><span class="pal-keys"><sc-for list="{{r.keys}}" as="c" hint-placeholder-count="2"><span class="kbd">{{c.t}}</span></sc-for></span></sc-if>
-<sc-if value="{{r.ret}}" hint-placeholder-val="{{ false }}"><svg class="ic s pal-ret"><use href="#k-return"/></svg></sc-if>
-</sc-if>
-</div>
-</sc-for>
-</sc-for>
+<sc-if value="{{palette.pan.on}}" hint-placeholder-val="{{ false }}"><div class="pop pal" data-ov="pop" data-k="pal" style="{{palette.pan.style}}">
+<label class="pal-in"><svg class="ic"><use href="#k-search"/></svg><input aria-label="{{palette.ftext}}" placeholder="{{palette.ftext}}" spellcheck="false" autocomplete="off" data-k="pal-in" autofocus value="{{palette.pan.q}}" onChange="{{palette.pan.onQ}}"><span class="kbd">esc</span></label>
+<sc-if value="{{palette.pan.some}}" hint-placeholder-val="{{ true }}"><div class="scroll-y pal-res" tabIndex="-1" data-k="pal-res">
+<sc-if value="{{palette.pan.hasCap}}" hint-placeholder-val="{{ false }}"><div class="pal-cap">{{palette.pan.cap}}</div></sc-if>
+<sc-for list="{{palette.pan.rows}}" as="r" hint-placeholder-count="4"><div class="{{r.cls}}" data-k="{{r.k}}" onMouseMove="{{r.hover}}" onClick="{{r.run}}"><b class="pal-sym">{{r.sym}}</b><span class="ell pal-name">{{r.name}}</span><sc-if value="{{r.hasKind}}" hint-placeholder-val="{{ false }}"><span class="tag">{{r.kind}}</span></sc-if><sc-if value="{{r.held}}" hint-placeholder-val="{{ false }}"><span class="tag" data-tip="You hold this">Held</span></sc-if><span class="grow"></span><span class="num pal-last">{{r.last}}</span><span class="{{r.pctCls}}">{{r.pct}}</span></div></sc-for>
 <sc-if value="{{palette.pan.none}}" hint-placeholder-val="{{ false }}"><div class="pal-none" data-k="pal-none">{{palette.pan.noneText}}</div></sc-if>
-</div>
-<div class="pal-foot"><span class="kbd">↑</span><span class="kbd">↓</span><span>to move</span><span class="kbd">↩</span><span>to open</span><span class="grow"></span><span>Esc to close</span></div>
+</div></sc-if>
 </div></sc-if>
 <!-- @@/FRAG -->

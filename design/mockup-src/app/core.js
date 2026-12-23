@@ -4,7 +4,7 @@ const KA = (() => {
 const NONE = Object.freeze({}), EMPTY = Object.freeze([]), PARTS = Object.create(null), ORDER = [], RT = new WeakMap(), INITS = new WeakMap(), LED = new WeakMap(), N = KD.NOW, F = KD.fmt;
 let ACTIVE = null, MODE = 'paper'; // MODE: the account that is shown (paper, live)
 const DOC = typeof document !== 'undefined' && document;
-const PAGES = ['portfolio', 'trade', 'charts', 'notifications'], CORE = 'tick nav sel ui book draft parked review conn prefs lists alerts notifs replay whatIf lock undo own'.split(' '), LIVE = {PendingSubmit: 1, PreSubmitted: 1, Submitted: 1, PendingCancel: 1}, wk = o => !!LIVE[o.status] && !o.cancelling;
+const PAGES = ['portfolio', 'trade', 'charts', 'history', 'notifications'], CORE = 'tick nav sel ui book draft parked review conn prefs lists alerts notifs replay whatIf lock undo own'.split(' '), LIVE = {PendingSubmit: 1, PreSubmitted: 1, Submitted: 1, PendingCancel: 1}, wk = o => !!LIVE[o.status] && !o.cancelling;
 const BP = 'Not enough buying power for this size.', OTHER = 'Placed in another app. Keel can only cancel it with Cancel all.', MAYFILL = 'Cancel requested. May still fill until IBKR confirms.', MARGIN = 'Initial margin would exceed equity with loan: IBKR would reject this order.';
 const {abs, round, floor, min, max} = Math, r2 = v => round(v * 100) / 100, r4 = v => round(v * 1e4) / 1e4;
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k), isObj = v => !!v && typeof v === 'object' && !Array.isArray(v), okKey = k => typeof k === 'string' && !!k && k !== '__proto__';
@@ -705,7 +705,7 @@ settings: (R, w, pane, focus) => ACT.aux(R, w, 'settings', {pane: txt(pane) || '
 lock: (R, w) => {const d0 = R.live && DOC.activeElement, pf = R.downFocus; R.downFocus = null; if (w.lock.on) return false;
 // locked from the toolbar button or the Keel menu: the press moved the focus (to the button, or away), so the focus from before the press is the one to give back
 const d = d0 && (d0 === DOC.body || (d0.closest && d0.closest('[data-k="tb-lock"]'))) ? (pf && pf !== DOC.body && pf.isConnected ? pf : null) : d0;
-w.lock = {...w.lock, on: true, held: w.ui.alert}; shut(w, {alert: null}); R.lockFocus = d && d !== DOC.body ? {el: d, k: d.getAttribute ? d.getAttribute('data-k') : null} : null; if (d0 && d0.blur) d0.blur(); return true;},
+w.lock = {...w.lock, on: true, held: w.ui.alert, at: Date.now()}; shut(w, {alert: null}); R.lockFocus = d && d !== DOC.body ? {el: d, k: d.getAttribute ? d.getAttribute('data-k') : null} : null; if (d0 && d0.blur) d0.blur(); return true;},
 unlock: (R, w) => w.lock.on && (U(w, {menu: null, alert: w.lock.held}), (w.lock = {...w.lock, on: false, held: null}), refocus(R), true),
 undo: (R, w, id) => {
 const l = R.undo.list(), it = id == null ? l[l.length - 1] : l.find(x => x.id === id), m = w.ui.note;

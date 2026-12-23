@@ -146,6 +146,7 @@ The panel element, the body element and the `<sc-if>` around each tab body are w
 | `word` · `wordCls` | string | `'unrealized'` · `'qp-ans-w'`; `'▲ +4.41'` · `'qp-ans-w up'` (from `wordTone`) |
 | `pill` · `pillCls` | string | `'+4.63%'` · `'qp-pill up'` (from `pillTone`); `''` · `'qp-pill'` for none |
 | `say` | string | `'Held 600 @ 176.20 · 44.5% of net liquidation'` (plain text: a hole cannot carry `<b>`) |
+| `hasCost` · `cost` · `costPick` | boolean · string · function | from `cost: { text, pick }`: the diluted cost of a stock position after `say`, a button that opens its explanation in Details (`r13/DILUTED-COST.md`); `QP.group(…, { lines, say })` draws the rounds |
 | `hasQuote` · `hasSide` | boolean | which right column (`quote: 'last'` the default with a `sym`, `'side'`, `'none'`) |
 | `q.last` · `q.chg` · `q.chgCls` · `q.session` · `q.ba` | string | the usual column (`QP.quote(sym)`): `'184.35'` · `'▲ +5.96  +3.34%'` · `'qp-chg up'` · `'Regular'` · `'184.35 × 184.36'` (in a replay `'Replay 9:41 AM'`) |
 | `q.hasSym` · `q.sym` | boolean · string | true when `quoteSym` differs from the eyebrow's symbol: the column then starts with that symbol, muted ("TSLA 346.77", kind 2) |

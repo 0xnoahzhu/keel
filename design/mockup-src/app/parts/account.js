@@ -33,7 +33,7 @@ const tiles = (A, o, ac, sc) => {
   const scen = (v, f) => (sc && v != null ? {scen: '→ ' + f(v), hasScen: true} : {});
   const items = [
     it('netliq', 'Net liquidation', nn(nl), 'num ac-fig', H.netLiq, {hero: true, ...scen(sc && sc.netLiqAfter, nn)}),
-    it('day', 'Day P&L', sg(ac.dayPnl), pnlCls(ac.dayPnl) + ' ac-fig', H.dayPnl, {dim: frz, sub: dayPct == null ? '' : F.pct(dayPct), hasSub: dayPct != null, subCls: 'ac-sub ' + pnlCls(ac.dayPnl), ...scen(sc && ac.dayPnl != null ? ac.dayPnl + sc.total : null, sg)}),
+    it('day', 'Day P&L', sg(ac.dayPnl), pnlCls(ac.dayPnl) + ' ac-fig', H.dayPnl, {card: !ac.replay && !!KA.parts.cards, dim: frz, sub: dayPct == null ? '' : F.pct(dayPct), hasSub: dayPct != null, subCls: 'ac-sub ' + pnlCls(ac.dayPnl), ...scen(sc && ac.dayPnl != null ? ac.dayPnl + sc.total : null, sg)}),
     it('unr', 'Unrealized', sg(ac.unrealized), pnlCls(ac.unrealized) + ' ac-fig', H.unrealized, {dim: frz, ...scen(sc && ac.unrealized != null ? ac.unrealized + sc.total : null, sg)}),
     it('real', 'Realized today', sg(ac.realized), pnlCls(ac.realized) + ' ac-fig', H.realized),
     it('excess', 'Excess liquidity', nn(ac.excessLiquidity), 'num ac-fig', H.excessLiquidity + ' Click for the margin outlook.', {click: pop, bar: ac.excessLiquidity != null, barCls: exL[1] + ' ac-bar', barStyle: 'width: ' + share.toFixed(1) + '%', word: ac.excessLiquidity != null ? exL[0] : '', ...scen(sc && sc.excessLiquidityAfter, nn)}),

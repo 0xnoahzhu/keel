@@ -43,7 +43,8 @@ const KLK = (() => {
   // pick(h): opens or closes the menu. Also during the wait after five wrong PINs: choosing a stock does not weaken the lockout.
   function pick(h) { const st = h.st; if (busy(st)) return; const s = symOf(st, h); h.put({ menu: !st.menu, hi: Math.max(0, rows(h).findIndex((b) => b[0] === s)) }); if (!st.menu) seen(h, s); }   // lockset: rows(h), the shown row in view
   function choose(h, i) { const L = rows(h); if (L[i] && !busy(h.st)) h.put({ sym: L[i][0], menu: false }); }   // lockset: rows(h)
-  function touch(h) { const st = h.st; if (busy(st) || st.wait > 0 || h.touchId === false) return; h.put({ phase: 'bio', note: '', pin: '', menu: false, foc: null }); h.after('step', 760, () => open(h)); }
+  function touch(h) { const st = h.st; if (h.fresh && h.fresh()) return;   // the second half of a double click on Lock: the pointer stands on this button already
+    if (busy(st) || st.wait > 0 || h.touchId === false) return; h.put({ phase: 'bio', note: '', pin: '', menu: false, foc: null }); h.after('step', 760, () => open(h)); }
   function forgot(h) { if (!busy(h.st)) h.put({ reset: true, resetVal: '', menu: false }); }
   // the Tab order: the six places (no ring of their own: their cursor), the picker, Touch ID (not while it cannot be used), Forgot PIN?
   const ring = (h) => [null, 'pick'].concat(h.touchId !== false && !(h.st.wait > 0) ? ['touch'] : [], ['forgot']);
@@ -125,7 +126,7 @@ const KLK = (() => {
       cells, cellsCls: 'lk-cells' + (st.bad ? ' bad' : '') + (waiting ? ' off' : ''),
       msg, msgCls: 'lk-msg' + (bad ? ' bad' : warn ? ' warn' : st.note ? ' note' : ''),
       showTouch: h.touchId !== false, touchLabel: st.phase === 'bio' ? 'Touch ID…' : 'Unlock with Touch ID',
-      touchCls: 'btn lgc lk-touch' + (st.phase === 'bio' ? ' busy' : '') + (waiting ? ' off' : '') + (foc === 'touch' ? ' foc' : ''),
+      noTouch: h.touchId === false, touchCls: 'btn lgc lk-unl' + (st.phase === 'bio' ? ' busy' : '') + (waiting ? ' off' : '') + (foc === 'touch' ? ' foc' : ''),
       touch: () => touch(h),
       forgot: () => forgot(h),
       eat: (e) => { if (e && e.type === 'contextmenu') e.preventDefault(); if (e && e.stopPropagation) e.stopPropagation(); },
@@ -136,7 +137,7 @@ const KLK = (() => {
 })();
 // With the app kit: the part "lock". Core owns st.lock.on, A.do.lock() and A.do.unlock(); the root classes is-locked / is-opening follow st.lock (core.js, out.app).
 if (typeof KA !== 'undefined' && KA && typeof KA.part === 'function') {
-  const lkHost = (A) => ({ st: A.st.lock || KLK.init(), put: (p) => A.put('lock', p), after: (k, ms, fn) => A.after('lock.' + k, ms, fn), done: () => A.do.unlock(), touchId: !(A.st.prefs && A.st.prefs.unlockWith === 'pin'), still: !!(A.st.prefs && A.st.prefs.motionOff), filled: !!(A.st.prefs && A.st.prefs.hollow === false), mine: A.st.locklist ? A.st.locklist.mine : null, /* lockset: the user's own symbols (part locklist) */ q: (s) => (typeof A.q === 'function' ? A.q(s) : null) });
+  const lkHost = (A) => ({ fresh: () => Date.now() - ((A.st.lock || {}).at || 0) < 600, st: A.st.lock || KLK.init(), put: (p) => A.put('lock', p), after: (k, ms, fn) => A.after('lock.' + k, ms, fn), done: () => A.do.unlock(), touchId: !(A.st.prefs && A.st.prefs.unlockWith === 'pin'), still: !!(A.st.prefs && A.st.prefs.motionOff), filled: !!(A.st.prefs && A.st.prefs.hollow === false), mine: A.st.locklist ? A.st.locklist.mine : null, /* lockset: the user's own symbols (part locklist) */ q: (s) => (typeof A.q === 'function' ? A.q(s) : null) });
   KA.part('lock', { init: KLK.init, vals: (A) => KLK.vals(lkHost(A)), key: (A, e) => KLK.key(lkHost(A), e) });
 }
 /* KEEL-LOCK:END */

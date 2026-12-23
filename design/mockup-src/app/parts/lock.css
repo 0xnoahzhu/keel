@@ -34,7 +34,7 @@
 .keel .lk-mm{position:relative;justify-self:start}
 .keel .lk-per{margin-left:8px;font-size:17px;line-height:22px;font-weight:600;letter-spacing:0;color:var(--muted)}
 /* the strip under the chart (where the Trade page has its lower panels): a hairline above, the way in centred on x = 720 */
-.keel .lk-strip{position:absolute;left:0;right:0;top:696px;bottom:0;display:flex;flex-direction:column;align-items:center;padding-top:26px;box-sizing:border-box}
+.keel .lk-strip{position:absolute;left:0;right:0;top:696px;bottom:0;display:flex;flex-direction:column;align-items:center;padding-top:44px;box-sizing:border-box}
 .keel .lk-strip::before{content:"";position:absolute;left:14px;right:14px;top:0;height:1px;background:var(--line)}
 .keel .lk-strip .lk-cell{width:32px;height:36px;border-radius:var(--r-ctl);background:var(--ctl-f);box-shadow:var(--bord-c)}
 .keel .lk-strip .lk-cell.cur{box-shadow:var(--bord-c);outline:3px solid var(--focus);outline-offset:1px}
@@ -42,7 +42,7 @@
 .keel .lk-strip .lk-msg{margin-top:8px}
 .keel .lk-strip .lk-touch{margin-top:12px;gap:6px}
 .keel .lk-tid{width:17px;height:17px;flex:none}
-.keel .lk-forgot{margin-top:4px;padding:4px 8px;border:0;background:none;font:inherit;font-size:12px;line-height:16px}
+.keel .lk-forgot{margin-top:8px;padding:4px 8px;border:0;background:none;font:inherit;font-size:12px;line-height:16px}
 
 /* ---------- shared behaviour classes (a variant keeps them and may resize them) ---------- */
 .keel .lk-cells{display:flex;gap:8px}
@@ -102,15 +102,25 @@
 .keel .lk-yt{left:1355px;width:52px;text-align:left}
 .keel .lk-px{position:absolute;left:1349px;height:20px;padding:0 6px;border-radius:5px;background:var(--text);color:var(--bg);font-size:12px;line-height:20px;font-weight:600;white-space:nowrap}
 /* the picker: one fixed width, a long name ends in an ellipsis; secondary text in the toolbar's secondary inks (--ink2 dark, --muted-g light: 4.5:1 on the capsule) */
-.keel .lk-pickw{position:relative;flex:none;margin-left:auto;margin-right:6px;pointer-events:auto}
-.keel .lk-pick{gap:7px;width:236px;height:28px;padding:0 10px 0 13px;justify-content:flex-start}
+/* the toolbar of the locked page answers the app's own, place by place (owner, 2026-12-23): in the middle, where the app has its search field, the stock of the chart; in the corner, where the pointer has just
+   pressed Lock, the way back in. The padlock stays on the same spot, its words open to the left */
+.keel .lk-pickw{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:6;pointer-events:auto}
+.keel .lk-pick.btn{gap:7px;width:300px;height:36px;padding:0 13px 0 16px;justify-content:flex-start;border-radius:18px;background:var(--tb-well);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+.keel .lk-unl{position:absolute;right:8px;top:8px;box-sizing:border-box;display:flex;align-items:center;justify-content:flex-end;gap:9px;height:36px;padding:0 10px 0 16px;border-radius:18px;overflow:hidden;white-space:nowrap;font-weight:500;pointer-events:auto}
+.keel .lk-unl.btn{height:36px;padding:0 10px 0 16px;border-radius:18px;background:var(--tb-well);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;animation:lk-grow .3s cubic-bezier(.3,1.1,.4,1)}
+.keel .lk-unl.btn:hover:not(.off):not(.busy){background:linear-gradient(var(--g-hov),var(--g-hov)),var(--tb-well)}
+.keel .lk-unl.btn.off{opacity:.45}
+.keel .lk-pad{flex:none;width:16px;height:16px}
+.keel .lk-sign{padding:0 10px;color:var(--ink2)}
+.keel .lk-unl.busy .lk-pad{animation:lk-pulse .7s ease-in-out infinite alternate}
+@keyframes lk-grow{from{max-width:36px}to{max-width:260px}}
 .keel .lk-psym{flex:none;font-weight:600}
 .keel .lk-pname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;color:var(--ink2)}
 .keel .lk-pchev{flex:none;width:8px;height:12px;margin-left:1px;fill:none;stroke:var(--ink2);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .keel.light .lk-pname{color:var(--muted-g)}
 .keel.light .lk-pchev{stroke:var(--muted-g)}
 /* the menu: one highlight only, the one the pointer and the arrow keys move (.on); the kit's :hover highlight is switched off here */
-.keel .lk-menu{right:0;top:34px;min-width:250px}
+.keel .lk-menu{left:0;right:0;top:41px}
 .keel .lk-menu .mi{padding-left:26px;gap:10px;cursor:default}
 .keel .lk-menu .mi:hover:not(.on){background:none;color:inherit}
 .keel .lk-msym{flex:none;min-width:52px;font-weight:600;text-align:left}

@@ -256,3 +256,7 @@ Short replies such as "Go ahead, add it" or "Change it as planned" answer a ques
 229. **02:43**<br>Develop in parallel wherever that is possible, to go faster
 230. **02:44**<br>Stay with Carbon after all, and develop in parallel
 231. **02:56** · viewing Keel · Peek (in depth)<br>When agy's quota is used up, go on directly with yours; when agy is back, go on with agy's quota
+232. **07:14**<br>git remote add origin <email removed>:0xnoahzhu/keel.git<br>git branch -M main<br>git push -u origin main
+233. **07:16**<br>Why is there Chinese? Did I not say English only?
+234. **07:18**<br>Remove the Chinese from all commits, except the Chinese of the app's languages. Documents, comments and so on must all be in English
+235. **07:19**<br>If earlier commits contain Chinese and have been pushed, force a rebase for me and force-push them again
