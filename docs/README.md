@@ -21,6 +21,7 @@ Two folders hold documents.
 | [SOURCES.md](SOURCES.md) | Where did outside facts come from (IBKR, Tape, Apple)? What is deliberately not in the repository? | current |
 | [dev/STATEMENT-CSV.md](dev/STATEMENT-CSV.md) | What does the activity statement of IBKR look like as a CSV file, and when does a trade count once? | current |
 | [dev/GATEWAY-FACTS.md](dev/GATEWAY-FACTS.md) | What did a real paper Gateway answer on 2026-12-22, and what follows from it? | current |
+| [dev/LOG.md](dev/LOG.md) | What does Keel write into its log, how does code write a line, what does not stand in it, and how is a fault read out of it? | current |
 | [OWNER-MESSAGES.md](OWNER-MESSAGES.md) | What exactly did the owner say, and when? | generated |
 
 ## 2. What Keel has to do (`design/docs/`)
