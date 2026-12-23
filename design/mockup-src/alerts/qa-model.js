@@ -29,12 +29,12 @@ const quote = (sym, k) => {
 };
 
 // ── trading hours (HOURS-SPEC through KD): today's segments and the next trade date
-const NEXT = KD.dayInfo(3);                // Mon, Dec 7: starts Sun 6:00 PM
-const SESS = [['early', 'Early'], ['overnight', 'Overnight'], ['pre', 'Pre-market'], ['regular', 'Regular'], ['after', 'After-hours']];
+const NEXT = KD.dayInfo(3);                // Mon, Dec 7: starts Fri 8:00 PM
+const SESS = [['early', 'Early'], ['overnight', 'Overnight'], ['pre', 'Pre-market'], ['regular', 'Regular'], ['after', 'After-hours'], ['weekend', 'Weekend']];
 const HOURS = [
   { id: 'reg', label: 'Regular Hours', text: '9:30 AM to 4:00 PM ET', sess: ['regular'] },
   { id: 'ext', label: 'Pre-market to After-hours', text: '4:00 AM to 8:00 PM ET', sess: ['pre', 'regular', 'after'] },
-  { id: 'all', label: 'All Sessions', text: 'from 8:00 PM ET the evening before, Early and Overnight too', sess: ['early', 'overnight', 'pre', 'regular', 'after'] },
+  { id: 'all', label: 'All Sessions', text: 'day and night, weekends too', sess: ['early', 'overnight', 'pre', 'regular', 'after', 'weekend'] },
   { id: 'custom', label: 'Choose Sessions\u2026', text: '', sess: null },
 ];
 const hoursOf = (id) => HOURS.find((h) => h.id === id) || HOURS[1];
@@ -44,7 +44,7 @@ const joinAnd = (xs) => (xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', '
 // the first moment of the next trade date at which these sessions are open: "Mon 4:00 AM ET"
 const nextOpen = (sess) => {
   const s = NEXT.sessions.find((x) => sess.indexOf(x.key) >= 0) || NEXT.sessions[2];
-  return (s.startDay === 2 ? 'Sun ' : 'Mon ') + hm(s.start) + ' ET';
+  return (['Fri ', 'Sat ', 'Sun '][s.startDay] || 'Mon ') + hm(s.start) + ' ET';
 };
 const coverage = (sess) => KD.coverage('regular', 0, 0, NOW_M).map((g) => ({ key: g.key, label: g.label, from: g.from, to: g.to,
   tip: g.label + ' ' + g.startLabel + ' to ' + g.endLabel, covered: sess.indexOf(g.key) >= 0 }));

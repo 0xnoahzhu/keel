@@ -90,7 +90,7 @@ An entry is inert when the product, the working order, the contract, the trading
 | R1 | the order is a working order (modify) | every other entry | A working order keeps its order type: cancel it and place a new order to change it. | present ticket.js; ORDER-TYPES 5.1 REL (no change of kind on modify) |
 | R2 | the ticket is an option ticket | the 8 of 1.4 | as in 1.4 | 1.4 |
 | R3 | IB's contract details do not list the type for this contract (`orderTypes`) | that entry | Not offered by IBKR for this contract. | present ticket.js |
-| R4 | Trading hours = Early or Early + Day | every entry but Limit | Types that also work in Extended hours (Market, Stop, Stop Limit, Trailing Stop, Trailing Stop Limit, Limit if Touched, Relative, Snap to Midpoint): "{Early / Early + Day} takes limit orders only. Choose Regular or Extended hours for {a market order}." Types that work in regular hours only: "{Early / Early + Day} takes limit orders only. Choose Regular hours for {a market-on-close order}." Limit on Open: "{Early / Early + Day} takes DAY orders only. Choose Regular hours for a limit-on-open order." | HOURS-SPEC lines 58, 59, 64, 68 |
+| R4 | Trading hours = 24/7 | every entry but Limit | Types that also work in Extended hours (Market, Stop, Stop Limit, Trailing Stop, Trailing Stop Limit, Limit if Touched, Relative, Snap to Midpoint): "24/7 takes limit orders only. Choose Regular or Extended hours for {a market order}." Types that work in regular hours only: "24/7 takes limit orders only. Choose Regular hours for {a market-on-close order}." Limit on Open: "24/7 takes DAY and GTC orders only. Choose Regular hours for a limit-on-open order." | HOURS-SPEC section 2 (three choices since 2026-12-22) |
 | R5 | Trading hours = Extended hours | Market to Limit, MidPrice, Trailing Market if Touched, Market if Touched, Market on Open, Limit on Open, Market on Close, Limit on Close, Snap to Market | {Label} works in regular hours only. Choose Regular hours first. | 5.1 rows MTL (2109), MIDPRICE (321), TRAIL MIT, MIT (2109), MKT + OPG and LMT + OPG (2109), MOC, LOC, SNAP MKT; HOURS-SPEC line 64 (OPG) |
 | R6 | time in force is GTC, IOC or GTD | Market on Close, Limit on Close | {Label} is a DAY order only. Choose DAY first. | 5.1 MOC (113 in the doc, 201 for GTC on paper), LOC |
 | R7 | option ticket, time in force FOK | every entry but Limit and Market | Fill or kill takes Limit and Market orders only. Choose another time in force first. | 5.1 LMT and MKT rows (options also FOK); no other row lists FOK |
@@ -147,7 +147,7 @@ Each price field keeps the present distance line ("0.18 above the last price (0.
 | Snap to Midpoint | F7 ($) | "Set at about 184.35 if IB received it now (midpoint less 0.00)." plus the line of section 3 | Bid Mid Ask picks | that price | DAY GTC IOC GTD | — | Regular, Extended (N1) |
 | Snap to Market | F7 ($) | "Set at about 184.36 if IB received it now (the ask less 0.00)." plus section 3 | Bid Mid Ask picks | that price | DAY GTC IOC GTD | — | Regular |
 
-Sources: the "Sessions" and "Times in force" columns of ORDER-TYPES 5.1, one row each; the four session choices and their rules from HOURS-SPEC section 2. The time-in-force control of the stock ticket becomes DAY, GTC, IOC, GTD (OPG leaves it, section 7); the option ticket's is DAY, GTC, IOC, GTD, FOK (FOK: options only, HOURS-SPEC line 71). Early and Early + Day take Limit with DAY only (HOURS-SPEC lines 58 and 59). Options: Regular hours only, the control a read-only line "Options trade in regular hours only." (HOURS-SPEC line 57). IOC with Extended hours stays inert as today (line 64).
+Sources: the "Sessions" and "Times in force" columns of ORDER-TYPES 5.1, one row each; the three choices of hours and their rules from HOURS-SPEC section 2 (changed on 2026-12-22). The time-in-force control of the stock ticket becomes DAY, GTC, IOC, GTD (OPG leaves it, section 7); the option ticket's is DAY, GTC, IOC, GTD, FOK (FOK: options only, HOURS-SPEC line 71). 24/7 takes Limit with DAY or GTC only. Options: Regular hours only, the control a read-only line "Options trade in regular hours only." (HOURS-SPEC line 57). IOC with Extended hours is allowed since 2026-12-22 (IB accepts it), FOK and OPG are not.
 
 N1, under the Trading hours control when Extended hours is chosen with Stop, Trailing Stop, Trailing Stop Limit, Limit if Touched, Relative or Snap to Midpoint (grey, not a warning): "No IB answer is on record for {a stop} outside regular hours. The IB preview checks it." (ORDER-TYPES §7 question 5; HOURS-SPEC authority (1) is the owner's app, which allows them.)
 
@@ -166,7 +166,7 @@ Nothing is ever switched for the person. The window never lets a primary choice 
 - **Type menu** (primary choices: trading hours, time in force, Stop and target): the entries they exclude are inert (1.5, R4 to R8). So the person cannot pick Market on Close while GTC is set: the entry says "Market on Close is a DAY order only. Choose DAY first."
 - **The mirror** (HOURS-SPEC line 68: the rule works both ways). With a type chosen, the choices it excludes are inert, with these sentences:
   - Extended hours row, for the types of R5: "{Label} works in regular hours only."
-  - Early and Early + Day rows: for the types of R5, "{Label} works in regular hours only."; for the other types that are not Limit, the present "The Early sessions take limit orders only."
+  - 24/7 row: for the types of R5, "{Label} works in regular hours only."; for the other types that are not Limit, "24/7 takes limit orders only."
   - GTC, IOC and GTD with Market on Close or Limit on Close: "{Label} is a DAY order only."
   - FOK in the option ticket with any type but Limit and Market: "Fill or kill takes Limit and Market orders only."
   - Stop and target with the trailing types: "A trailing order is already an exit: attach a stop and target to an entry order." With Market on Open and Limit on Open: "A stop and target cannot be attached to an opening-auction order."
@@ -212,9 +212,9 @@ Pattern, as today: "{Buy/Sell} {qty} {symbol or contract}, {what}, {time in forc
 | Market | market | Buy 100 NVDA, market, day order, regular hours (until 4:00 PM ET) |
 | Market to Limit | market to limit | Buy 100 NVDA, market to limit, day order, regular hours (until 4:00 PM ET) |
 | MidPrice | at the midpoint / at the midpoint, at most 185.00 (sell: at least) | Buy 100 NVDA, at the midpoint, at most 185.00, day order, regular hours (until 4:00 PM ET) |
-| Stop | stop 186.00 | Buy 100 NVDA, stop 186.00, good till cancelled, regular hours (until 4:00 PM ET) |
+| Stop | stop 186.00 | Buy 100 NVDA, stop 186.00, good till cancelled, regular hours (9:30 AM to 4:00 PM ET) |
 | Stop Limit | stop 186.00, then limit 186.50 | Buy 100 NVDA, stop 186.00, then limit 186.50, day order, extended hours (until 8:00 PM ET) |
-| Trailing Stop | trailing stop 1.84 behind (now 182.34) / trailing stop 1 % behind (now 182.34) | Sell 100 NVDA, trailing stop 1.84 behind (now 182.34), good till cancelled, regular hours (until 4:00 PM ET) |
+| Trailing Stop | trailing stop 1.84 behind (now 182.34) / trailing stop 1 % behind (now 182.34) | Sell 100 NVDA, trailing stop 1.84 behind (now 182.34), good till cancelled, regular hours (9:30 AM to 4:00 PM ET) |
 | Trailing Stop Limit | trailing stop 1.84 behind (now 182.34), then limit 0.18 past the stop | Sell 100 NVDA, trailing stop 1.84 behind (now 182.34), then limit 0.18 past the stop, day order, regular hours (until 4:00 PM ET) |
 | Trailing Market if Touched | trailing market if touched 1.84 (trigger now 186.02) | Sell 100 NVDA, trailing market if touched 1.84 (trigger now 186.02), day order, regular hours (until 4:00 PM ET) |
 | Market if Touched | market if touched 182.00 | Buy 100 NVDA, market if touched 182.00, day order, regular hours (until 4:00 PM ET) |
@@ -328,6 +328,7 @@ Messages (same style as today's). **Changed on 2026-12-22 (step `A35`): a typed 
 - `moo` or `loo` with another time in force is refused: such an order is sent at the open (OPG).
 - The palette row's "Order" fact reads "{Label} {main price}": "Market if Touched 180.00", "Trailing Stop 2 %".
 - Opening the window from a typed order puts each number in its own field (the stop of `stp 215` goes into the Stop price, not into Stop and target: today's bug).
+- `24/7` is typed as it is written, `ext` and `rth` as before. `early`, `overnight`, `early+day` and `early + day` are refused with the sentence of HOURS-SPEC section 5.
 - Options are still not typed: the present block "Options are not typed here: pick the contract in the option chain." stays.
 
 ## 7. Market on Open and Limit on Open
@@ -343,7 +344,7 @@ Messages (same style as today's). **Changed on 2026-12-22 (step `A35`): a typed 
 ## 8. What stays; what is left
 
 ### 8.1 Stays as it is
-The window and its layout (r13/TICKET.md, the owner's choice "A, the large window"); the review inside the window with the 0.6 s arming delay; Return opens the review and Confirm sends, never one key; Esc and Close keep the draft; Side, sizing in shares / $ / Risk $ for stocks; the four trading-hours choices with their bars, sentences and the Early + Day refusal; Stop and target with its OCA line and zones; More from IB with IB Adaptive and its three priorities, the condition editor, good after, iceberg, one-time stop adjustment, trigger method shown read-only; the strategy builder for spreads and Review Combo; modify mode (a working order keeps its type and hours); the present sentences of HOURS-SPEC word for word; `KD.ORDER_TYPES` (seven entries) and `KD.hoursCheck` exactly as they are.
+The window and its layout (r13/TICKET.md, the owner's choice "A, the large window"); the review inside the window with the 0.6 s arming delay; Return opens the review and Confirm sends, never one key; Esc and Close keep the draft; Side, sizing in shares / $ / Risk $ for stocks; the three trading-hours choices with their bars, sentences and the refusal of a stock that is not traded 24/7; Stop and target with its OCA line and zones; More from IB with IB Adaptive and its three priorities, the condition editor, good after, iceberg, one-time stop adjustment, trigger method shown read-only; the strategy builder for spreads and Review Combo; modify mode (a working order keeps its type and hours); the present sentences of HOURS-SPEC word for word; `KD.ORDER_TYPES` (seven entries) and `KD.hoursCheck` exactly as they are.
 
 ### 8.2 Left for a later run
 - From ORDER-TYPES "offer later": Trailing Limit if Touched; Trailing MIT, Snap to Midpoint and Snap to Market for options (an option test); Snap to Primary; Pegged to Midpoint and Pegged to Best (IBKR ATS venue); Pegged to Benchmark; Pegged to Stock and Volatility (option fields); combo with per-leg prices, relative combos; Accumulate / Distribute; DTC; Day + Pre-Market; standalone OCA; direct routing; delta hedge; scale orders; the undocumented flags; minimum quantity on options.

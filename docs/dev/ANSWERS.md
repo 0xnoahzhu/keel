@@ -94,3 +94,6 @@
 
 ## Added 2026-12-22, 23:10, two accounts and two Macs
 - Each account will have its own data (`A49`; the division is in `design/docs/FEATURE-SPEC.md` 9.8). A step before it changes nothing for that, but builds nothing that joins the data of two accounts, and gives new things of the person (lists, alerts) random identifiers, because two Macs will exchange them (`A50`).
+
+## Added 2026-12-22, 23:50, the hours of an order
+- `design/docs/HOURS-SPEC.md` was written anew: three choices (Regular hours, Extended hours, 24/7) and a session for the weekend, as IBKR has them since 2026-12-17. The prototype in `design/mockup-src/` has them already, the app still has the four choices of before. `A51` changes them everywhere at once. A step before it leaves `TradingHoursChoice`, `SessionKind` and their sentences as they are, builds nothing new on Early and Early + Day, and does not take the difference between that page and the app for a fault.

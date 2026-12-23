@@ -254,7 +254,7 @@ if (h > 23 || mm > 59) return {ok: false, error: 'Type a time such as 3:45 PM'};
 const toMin = s => {const r = parseTime(s || ''); return r.ok ? r.value : null;};
 
 V.fmore = (A, c) => {
-const {d, t, q} = c, open = !!c.ui.more, HX = KD.HOURS.sentences, early = /^early/.test(d.hours), tk = c.tick;
+const {d, t, q} = c, open = !!c.ui.more, HX = KD.HOURS.sentences, always = d.hours === 'always', tk = c.tick;
 const count = [d.algo, (d.conditions && d.conditions.length) || d.cancelIf, d.goodAfter, d.iceberg, d.adjust].filter(Boolean).length, IN = c.inert, misfit = (c.chk.problems || []).filter(p => /^(algo|cond|cancelIf|iceberg|adjust)$/.test(p.field));
 const out = {open, count, label: 'More from IB' + (count ? ' (' + count + ' set' + (misfit.length ? ', ' + misfit.length + ' does not fit' : '') + ')' : ''), misfit: misfit.map(p => p.text), misfitOn: misfit.length > 0, discCls: 'disc' + (open ? ' open' : ''), flip: () => A.put('ticket', {more: !open}),
 trigger: 'Trigger on: ' + (c.opt ? 'Double bid/ask (IBKR default for options)' : 'Last (IBKR default for stocks)'), mod: !!c.mod};
@@ -265,11 +265,11 @@ out.algo = {swCls: 'sw' + (aSet ? ' on' : '') + (aBad ? ' tk-bad' : aWhy ? ' off
 flip: () => {if (aSet) return A.do.draft({algo: null, priority: null}); if (aWhy) return; A.do.draft({algo: 'Adaptive', priority: d.priority || 'Normal'});},
 prios: KD.ALGOS[0].priorities.map(p => ({label: p, k: 'tk-prio-' + p, cls: 'seg-i' + ((d.priority || 'Normal') === p ? ' on' : ''), pick: () => A.do.draft({priority: p})}))};
 // one condition: send only when, or cancel if
-const cx = (d.conditions && d.conditions[0]) || null, cc = d.cancelIf || null, cWhy = (cx ? IN.cond : cc ? IN.cancelIf : early ? HX.cond : IN.cond && IN.cancelIf ? IN.cond : '') || '';
+const cx = (d.conditions && d.conditions[0]) || null, cc = d.cancelIf || null, cWhy = (cx ? IN.cond : cc ? IN.cancelIf : always ? HX.cond : IN.cond && IN.cancelIf ? IN.cond : '') || '';
 out.cond = {has: !!(cx || cc), none: !(cx || cc), text: cx ? condText(cx) : cc ? condText(cc, true) : '', why: cWhy, whyOn: !!cWhy, k: 'tk-cond',
 btnCls: 'btn sm' + (cWhy && !(cx || cc) ? ' off' : ''), edit: e => !(cWhy && !(cx || cc)) && A.do.pop('ticket.cond', e), remove: () => A.do.draft({conditions: [], cancelIf: null}), note: cc ? 'Limit and midprice orders only; set when the order is placed.' : 'IBKR holds the order until the condition is met.'};
 // good after a time
-const gWhy = early ? HX.gat : '', gm = toMin(d.goodAfter);
+const gWhy = always ? HX.gat : '', gm = toMin(d.goodAfter);
 out.ga = fieldVm(A, c, 'goodAfter', 'Good after', d.goodAfter || '', v => (String(v).trim() ? parseTime(v) : {ok: true, value: null, note: ''}), v => A.do.draft({goodAfter: v == null ? null : hm(v)}),
 {step: dir => A.do.draft({goodAfter: hm(Math.max(0, (gm == null ? 600 : gm) + dir * 15))}), upTip: 'Later by 15 minutes', dnTip: 'Earlier by 15 minutes'});
 out.ga.why = gWhy; out.ga.whyOn = !!gWhy; out.ga.wrap = 'tk-sub' + (gWhy ? ' tk-dim' : ''); out.ga.hint = 'ET, today. Blank sends it at once.';

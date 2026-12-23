@@ -123,7 +123,7 @@ const drawing = (f, bars, o) => {
   const grid = f.yTicks.map(t => 'M0 ' + t.y + 'H' + pw).join('');
   const bands = f.bands.map(b => ({x: b.x, w: b.w, h: ph}));
   const tx = [];  // every label is HTML over the SVG (the runtime cannot put text inside SVG)
-  if (o.ext) f.bands.forEach(b => {const n = ({early: 'Early', overnight: 'Overnight', pre: 'Pre-market', after: 'After-hours'})[b.session]; if (n && b.w > 64) tx.push({t: n, cls: 'ch-tx ch-bandt', style: 'left:' + (b.x + 4) + 'px;top:2px'});});
+  if (o.ext) f.bands.forEach(b => {const n = ({early: 'Early', overnight: 'Overnight', pre: 'Pre-market', after: 'After-hours', weekend: 'Weekend'})[b.session]; if (n && b.w > 64) tx.push({t: n, cls: 'ch-tx ch-bandt', style: 'left:' + (b.x + 4) + 'px;top:2px'});});
   const seps = f.seps.map(s => ({d: 'M' + s.x + ' 0V' + ph}));
   f.seps.forEach(s => tx.push({t: s.label, cls: 'ch-tx ch-sept', style: 'left:' + (s.x + 4) + 'px;top:16px'}));
   f.yTicks.forEach(t => tx.push({ty: t.y, t: t.label, cls: 'ch-tx ch-yt', style: 'left:' + (pw + 6) + 'px;top:' + (t.y - 8) + 'px'}));
@@ -291,7 +291,7 @@ const barVals = (A, id, iv, ext, rp, ivOpen) => {
     meas: e => at(e, [['ruler', 'Ruler'], ['prange', 'Price Range'], ['trange', 'Time Range']].map(([k, l]) => ({label: l, chk: tool === k, run: () => putInst(A, id, {tool: tool === k ? null : k})}))),
     pat: e => at(e, [['tri', 'Triangle'], ['wedge', 'Wedge'], ['chan', 'Channel'], {sep: true}, ['ew3', 'Elliott Wave 3'], ['ew5', 'Elliott Wave 5'], ['ew8', 'Elliott Wave 8'], {sep: true}, ['hs', 'Head and Shoulders'], ['dt', 'Double Top'], ['db', 'Double Bottom']].map(x => (x.sep ? x : {label: x[1], chk: tool === x[0], run: () => putInst(A, id, {tool: tool === x[0] ? null : x[0]})}))),
     measCls: 'pull ch-pull' + (/ruler|range/.test(tool) ? ' on' : ''), patCls: 'pull ch-pull' + (tool && !/ruler|range/.test(tool) ? ' on' : ''),
-    extCls: 'btn sm' + (ext ? ' on' : ''), extTip: 'Extended hours: 9:00 PM (prior day) – 8:00 PM ET. ' + (ext ? 'Hide' : 'Show') + ' the Early, Overnight, Pre-market and After-hours bars', ext: () => A.put('chart', s => ({ext: s.ext === false})),
+    extCls: 'btn sm' + (ext ? ' on' : ''), extTip: (ext ? 'Hide' : 'Show') + ' the bars outside regular hours: Early, Overnight, Pre-market, After-hours and Weekend', ext: () => A.put('chart', s => ({ext: s.ext === false})),
     hasTool: !!tool, toolText: tool ? (/ruler|range/.test(tool) ? 'Drag on the chart to measure.' : 'Drag across the bars of the pattern.') + ' Esc leaves the tool.' : '', clear: () => putInst(A, id, {tool: null, draw: null}),
     replaying: rp.on, replayText: rp.on ? 'Replaying ' + KD.dayInfo(rp.day).label : '',
   };
@@ -313,7 +313,7 @@ const chartMenu = (A, id, sym, iv, isIdx, gate, q, f, e) => {
 
 const headVals = (A, sym, q, y, ses, isIdx, delayed, frozen, gate, id, iv, mode, o) => {
   const dp = F.dp(sym), st = A.st, rp = st.replay, key = ses.key, day = rp.on ? rp.day : 0;
-  const ext = key !== 'regular', tags = {early: 'Early', overnight: 'Overnight', pre: 'Pre-market', after: 'After-hours', closed: 'Closed'};
+  const ext = key !== 'regular', tags = {early: 'Early', overnight: 'Overnight', pre: 'Pre-market', after: 'After-hours', weekend: 'Weekend', closed: 'Closed'};
   let extLine = '';
   if (ext && !isIdx) {
     const ds = KD.dayStats(sym, key === 'after' ? day : day - 1) || KD.dayStats(sym, day), close = key === 'after' && ds ? ds.close : q.prevClose;

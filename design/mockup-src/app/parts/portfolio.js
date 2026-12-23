@@ -3,7 +3,7 @@
 (() => {
 const F = KD.fmt, M = '−', D = '–';
 const sg = (v, d = 2) => (v == null ? D : F.sg(v, d)), nn = (v, d = 2) => (v == null ? D : F.n(v, d)), pc = v => (v == null ? '' : v >= 0 ? ' up' : ' down');
-const SES = {early: 'Early', overnight: 'Overnight', pre: 'Pre-market', regular: 'Regular', after: 'After-hours'};
+const SES = {early: 'Early', overnight: 'Overnight', pre: 'Pre-market', regular: 'Regular', after: 'After-hours', weekend: 'Weekend'};
 const TABS = [['positions', 'Positions'], ['orders', 'Orders'], ['filled', 'Filled'], ['cancelled', 'Cancelled'], ['history', 'History']];
 const KINDS = {positions: 'position', orders: 'order', filled: 'fill', cancelled: 'cancel'};
 const isOpt = p => p.kind === 'OPT';

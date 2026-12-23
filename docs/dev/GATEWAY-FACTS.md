@@ -2,6 +2,25 @@
 
 Read on 2026-12-22 between 2:20 and 2:29 AM New York time (the Overnight session) from the owner's paper Gateway; the highest server version it offered was 228. The coordinator's own probe asked: hours, history and quotes over the text protocol at server version 200, previews and settings over Protobuf at 228. No order was placed; the number of open orders was 0 before and after. Where this page differs from a design document, this page wins. All times are New York times.
 
+## After the upgrade in the evening of 2026-12-22 (Stable 10.50.1j to 10.50.1l)
+
+The owner brought the paper Gateway from build j (of Dec 4) to build l (of Dec 16). Everything below was asked again between 2:10 and 2:25 AM New York time; reading and previews only, no open order before or after. **Nothing that Keel uses changed its form:** server version 228 as before, the same settings, contracts, hours, price steps, quotes, depth, prints, account values, option parameters, news, scanners and candles. IBKR publishes no notes for the letters. What is new is IBKR's own weekend trading (since 2026-12-17), and this version knows it.
+
+- **The weekend is a session.** `tradingHours` of the exchange `EARLY`: `20261222:2000-20261222:2100;20261223:2000-20261223:2100;20261225:2000-20261227:2100;20261228:2000-20261228:2100`, without rows for closed days. The long range is the weekend session, Friday 8:00 PM to Sunday 9:00 PM; it begins on that Friday although it is a holiday.
+- **Orders around the clock** (`SMART`, `includeEarly`, with or without `outsideRth`) as previews of 1 AAPL:
+  - Accepted: LMT with DAY (it comes back with the time in force `EARLY + DAY`) and, new, LMT with GTC (it comes back as `GTC` with `includeEarly`; build j had refused it with 10052). Also hidden, with the Adaptive algorithm, and a sale without a position.
+  - Refused with 10052 ("Invalid time in force:GTD"): GTD, IOC, FOK, OPG.
+  - Refused with 201: MKT, STP, STP LMT, TRAIL, TRAIL LIMIT, MIT, LIT, MTL, REL, MIDPRICE, SNAP MID, LOC; a display size, all or none, good after a time, conditions (also with `conditionsIncludeEarly`). The text names what does not fit: "Conditional orders not supported for this combination of exchange and security type."
+  - An option: 10378 ("EARLY order is not supported."). 10.5 shares: 10243.
+- **Not every stock has it.** AAPL, SPY, BRK B, BRK A, SOXL, ANT, LVWR, NVR and UVIX were accepted. Two OTC stocks were refused with 10378; their hours on SMART are 8:00 AM to 4:00 PM, and a request for them on the exchange `EARLY` ends with 200 ("No security definition has been found for the request"). So Keel can know it before an order is written.
+- The exchange `EARLY` alone (the hour before 9:00 PM and the weekend) takes LMT with DAY and GTC, not GTD. `OVERNIGHT` is refused with 10375 and `includeOvernight` with 10376 ("… is not supported for API version 228 and higher. Use … instead.").
+- Extended hours (`outsideRth`) take IOC as well as DAY and GTC; FOK is refused with 201.
+- An order that comes back from a preview has `lmtPrice` and `trailStopPrice` only when its type uses them. Build j had filled them in for MKT, TRAIL, MIT, MTL, MOC and SNAP too.
+- The Gateway now listens on port 4002. On 4001, where it was before, a connection is taken and ended at once.
+- **Finished candles stay as they are, nearly.** Of 64 finished five-minute candles of AAPL read twice, 24 hours apart, 61 were the same, two differed by one cent and one only in its average price; their trade date was still running at the first reading. Of four daily candles all prices were the same, one volume differed by 2 shares.
+- How long candles take: three days of five minutes (616) 0.98 s, a year of days 0.64 s, twenty days of five minutes (4,684) 1.90 s.
+- Not seen yet: quotes, candles and orders during a weekend.
+
 ## Hours
 
 - AAPL, SPY, TSLA and BRK B on SMART, zone `US/Eastern`, `tradingHours`:
@@ -9,7 +28,7 @@ Read on 2026-12-22 between 2:20 and 2:29 AM New York time (the Overnight session
 - The same contracts, `liquidHours`:
   `20261222:0930-20261222:1600;20261223:0930-20261223:1600;20261224:0930-20261224:1300;20261225:CLOSED;20261226:CLOSED;20261227:2100-20261228:2000`. The coming days carry the regular session; the last listed day repeats the whole trading span, which says nothing about its regular session.
 - Exchange `EARLY` is a known venue (AAPL has the same conId there). `OVERNIGHT` now answers exactly the same, so it is another name of the Early hour:
-  `20261221:2000-20261221:2100;20261222:2000-20261222:2100;20261223:2000-20261223:2100;20261225:CLOSED;20261226:CLOSED;20261225:2000-20261227:2100`. Trap: the last range runs from Friday 8:00 PM to Sunday 9:00 PM. Read it as the Early session of Monday's trade date, Sunday from 6:00 PM (HOURS-SPEC); its real start is not confirmed.
+  `20261221:2000-20261221:2100;20261222:2000-20261222:2100;20261223:2000-20261223:2100;20261225:CLOSED;20261226:CLOSED;20261225:2000-20261227:2100`. The last range, Friday 8:00 PM to Sunday 9:00 PM, is the weekend session that IBKR trades since 2026-12-17 (until the upgrade this page took it for a peculiarity of the interface).
 - SPX on CBOE has the zone `US/Central`: `20261222:0830-20261222:1500;20261223:0830-20261223:1500;20261224:0830-20261224:1200`. The zone belongs to the contract; convert it.
 - **Options have hours of their own.** Options on AAPL, TSLA, SPY, QQQ, F and PFE, `tradingHours`:
   `20261222:0730-20261222:0925;20261222:0930-20261222:1615;20261223:0730-20261223:0925;20261223:0930-20261223:1615;20261224:0730-20261224:0925;20261224:0930-20261224:1315`; `liquidHours` 0930-1600 (SPY and QQQ 0930-1615), 1300 on the half day. Options on KO: 0930-1600 in both, 1300 on the half day. An AAPL option had 5-minute bars from 7:30 to 9:20 AM and from 9:30 AM to 4:10 PM on Dec 21.
@@ -39,7 +58,7 @@ Read on 2026-12-22 between 2:20 and 2:29 AM New York time (the Overnight session
 - reqAccountSummary did not return Leverage, DayTradesRemaining, PreviousEquityWithLoanValue or PreviousDayEquityWithLoanValue. The account values have `Leverage-S`. Every one of them is optional.
 - `$LEDGER` rows are called `$LEDGER-CashBalance` and so on, with the currency BASE. The account values also hold rows in other currencies: Keel reads USD and BASE only.
 - PnLSingle: the day's and the unrealized figure were filled, realized was the "unset" number (1.7976931348623157E308), as decided for T05.
-- Paper or live: this Gateway listens on port 4001, the usual port of a live one, and is a paper account. Never infer it from the port. The account number says it: paper numbers start with D.
+- Paper or live: this Gateway listened on port 4001, the usual port of a live one, and is a paper account (since the upgrade on 4002). Never infer it from the port. The account number says it: paper numbers start with D.
 
 ## Search, news, scanners
 
@@ -54,7 +73,7 @@ Read on 2026-12-22 between 2:20 and 2:29 AM New York time (the Overnight session
 - An order that is too large: openOrder with margins and `suggestedSize`, then error 201 ("YOUR ORDER IS NOT ACCEPTED. IN ORDER TO OBTAIN THE DESIRED POSITION YOUR EQUITY WITH LOAN VALUE … MUST EXCEED THE INITIAL MARGIN …"). Both belong to the preview.
 - A vertical spread on SMART gets its margin; no 360.
 - The nine OutsideRTH margin fields stayed empty, at night too.
-- Early only (exchange `EARLY`): a DAY limit order is accepted, a market order gets 387. Early + Day (`includeEarly`): a DAY limit order was accepted with and without outsideRth at 2:28 AM, outside the Early hour (on 2026-12-08 the live account answered 10378); GTC gets 10052, a stop gets 201.
+- With build j (for build l see the section on the upgrade). Early only (exchange `EARLY`): a DAY limit order is accepted, a market order gets 387. Early + Day (`includeEarly`): a DAY limit order was accepted with and without outsideRth at 2:28 AM, outside the Early hour (on 2026-12-08 the live account answered 10378); GTC gets 10052, a stop gets 201.
 - An option with outsideRth is accepted, also one without an extended session (KO): IB does not refuse it in a preview, so Keel has to know from the hours. MKT, STP and TRAIL with outsideRth at night are accepted as well.
 - Accepted for AAPL: MKT, LMT, STP, STP LMT, TRAIL (amount and percent), TRAIL LIMIT, TRAIL MIT, TRAIL LIT, MIT, LIT, MTL, MOC, LOC, MKT and LMT with OPG, REL (amount, and percentOffset 0.01), MIDPRICE, SNAP MKT, SNAP MID, Adaptive on LMT and MKT. For an AAPL option: MKT, LMT, STP, STP LMT, TRAIL, TRAIL LIMIT, MIT, LIT, MTL, REL, SNAP MKT, SNAP MID, Adaptive on LMT; MIDPRICE gets 387.
 - A preview accepts the form of an order. It does not show how an offset is applied: the three wire questions of T03 stay open.
@@ -87,7 +106,7 @@ Placed by the owner in Tape (client 7) on the paper account on 2026-12-22 betwee
 
 ## Still open
 
-The Early hour itself (8:00 to 9:00 PM: quotes, previews), exercise, changing the hours of a working order.
+The Early hour itself (8:00 to 9:00 PM: quotes, previews), a weekend (quotes, candles, fills, and what happens before a Monday without trading), exercise, changing the hours of a working order.
 
 Questions of the code review (2026-12-22, `docs/dev/reviews/CODE-1.md`), to be answered when Keel is connected to a real Gateway for the first time:
 - **Orders.** After a change is refused, does the original order go on working in every case, and does the unchanged order always come before the error? Are there codes after which a new order works all the same (10349, a time in force set by a preset)? The sign of the limit offset of `TRAIL LIMIT` and of the offsets of snap orders, for a buy and for a sell. Does IB take a closing order while the stop is still being cancelled?
@@ -95,4 +114,4 @@ Questions of the code review (2026-12-22, `docs/dev/reviews/CODE-1.md`), to be a
 - **Lines.** Do one-time quotes, books, tapes and bars that keep updating count as market data lines? How many tick-by-tick streams does the account get? How often do one-time quotes of option strikes come back without a bid or an ask during regular hours when 60 are asked for together?
 - **Messages.** When does the profit of the day start again (8:00 PM, midnight, later), and are its fields unset then? What do the high and low ticks hold between 8:00 PM and 9:30 AM? Does a put deep in the money come with a delta of exactly -1? What does the dividend tick look like when the next date is not known? How late can a commission follow its fill?
 - **Bars.** Do one-hour bars of regular hours begin at 9:30?
-- **The history server sleeps at night.** In the night of 2026-12-23 no historical question was answered from about 1:05 AM ET on (`2105 HMDS data farm connection is broken:ushmds`), while the connection, the account and live prices went on. When it came back: see below, or not yet noted.
+- **The history server sleeps at night.** In the night of 2026-12-23 no historical question was answered from about 1:05 AM ET on (`2105 HMDS data farm connection is broken:ushmds`), while the connection, the account and live prices went on. It answered again at about 2:15 AM ET.

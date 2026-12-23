@@ -13,7 +13,7 @@ Round 5, design Chart, key chart (r13/LOCK5.md): an opaque page of the app: the 
     <div class="alert lk-alert" data-k="lock-reset">
       <h3>Reset Keel?</h3>
       <p>Your PIN can’t be recovered. Resetting returns Keel to a fresh install: you’ll reconnect to IB Gateway and set a new PIN.</p>
-      <p><b>Clears</b> all settings, cached market data, logs and your PIN.<br><b>Keeps</b> your IBKR account, positions and orders at IB, and the data folder (lists, alerts, notification history).</p>
+      <p><b>Clears</b> all settings, cached market data, the imported trade history, logs and your PIN.<br><b>Keeps</b> your IBKR account, positions and orders at IB, and your lists, alerts and notification history.</p>
       <input class="field" aria-label="Type RESET to confirm" placeholder="Type RESET to confirm" value="{{lock.reset.val}}" onChange="{{lock.reset.onChange}}" autofocus>
       <div class="lk-abtns"><button class="btn lgc" onClick="{{lock.reset.cancel}}" data-k="lock-reset-cancel">Cancel</button><button class="{{lock.reset.goCls}}" onClick="{{lock.reset.go}}" data-k="lock-reset-go">Reset Keel</button></div>
     </div>

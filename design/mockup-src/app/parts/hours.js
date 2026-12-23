@@ -1,6 +1,6 @@
 /* KEEL-HOURS:BEGIN v1 — the order's "Trading hours" control (docs/HOURS-SPEC.md section 2). A widget: KHR.vals(host) is its view-model.
    host = { order, moment, set, wide, menuOpen, openMenu, closeMenu }
-     order   what KD.hoursCheck takes: { sym, kind, type, tif, hours, bracket, iceberg, condition, goodAfter, working, gateway }
+     order   what KD.hoursCheck takes: { sym, kind, type, tif, hours, bracket, iceberg, condition, goodAfter, working, server }
      moment  { day, minute } the clock (default: KD.NOW)
      set     (key) => … called when the user picks an allowed choice; leave it out for a read-only control
      wide    true when the large bar is at least about 800 px wide (session names inside the bar, every tick labelled)
@@ -8,7 +8,7 @@
 const KHR = (() => {
   const pct = (x) => Math.round(x * 100000) / 1000 + '%';
   const segs = (cov) => cov.map((g) => ({ key: g.key, name: g.label, l: pct(g.from), w: pct(g.to - g.from),
-    cls: 'hr-sg' + (g.covered ? ' on' : '') + (g.key === 'closed' ? ' shut' : ''),
+    cls: 'hr-sg' + (g.covered ? ' on' : '') + (g.key === 'closed' ? ' shut' : '') + (g.key === 'weekend' ? ' wk' : ''),
     tip: g.label + ', ' + g.startLabel + ' to ' + g.endLabel + ' ET' + (g.key === 'closed' ? '' : g.covered ? '' : ' (not in this choice)') }));
   function vals(h) {
     h = h || {};
@@ -24,7 +24,7 @@ const KHR = (() => {
     const rows = all.map((t, i) => {
       const on = t.key === key, why = locked ? '' : chk.inert.hours[t.key] || '', next = all[i + 1];
       const merged = !!why && !!next && chk.inert.hours[next.key] === why;       // two rows with one reason: say it once, under the second
-      const cov = KD.coverage(t.key, td, nd, nm), status = statusOf(t.key);
+      const cov = KD.coverage(t.key, td, nd, nm, tif), status = statusOf(t.key);
       const pick = () => { if (!readOnly && !why && !on) h.set(t.key); };
       return { key: t.key, label: t.label, note: two ? oh[t.key] : '', hint: t.hint, on, inert: !!why, why, showWhy: !!why && !merged, status, sub: why || status,
         cls: 'hr-row' + (on ? ' on' : '') + (why ? ' off' : '') + (readOnly ? ' ro' : '') + (on && prob ? ' bad' : ''),
@@ -34,13 +34,12 @@ const KHR = (() => {
         pick, pickClose: () => { pick(); if (!why && h.closeMenu) h.closeMenu(); } };
     });
     const sel = rows.find((r) => r.on) || rows[0];
-    const cov = KD.coverage(key, td, nd, nm), at = cov.nowAt;
+    const cov = KD.coverage(key, td, nd, nm, tif), at = cov.nowAt;
     const big = { segs: segs(cov), nowOn: at != null, nowL: pct(at || 0), nowCls: 'hr-nowlab' + (at != null && at < 0.06 ? ' l' : at != null && at > 0.94 ? ' r' : ''),
-      ticks: cov.ticks.map((t, i, a) => ({ label: t.label, l: pct(t.at), cls: 'hr-tk' + (i === 0 ? ' first' : i === a.length - 1 ? ' last' : i === 1 ? ' tight' : '') })) };
+      ticks: cov.ticks.map((t, i, a) => ({ label: t.label, l: pct(t.at), cls: 'hr-tk' + (i === 0 ? ' first' : i === a.length - 1 ? ' last' : i === 1 && t.at < 0.1 ? ' tight' : '') })) };
     const lines = [];
     if (prob && !locked) lines.push({ cls: 'hr-line err', text: prob });
     chk.warnings.forEach((w) => lines.push({ cls: 'hr-line' + (w.id === 'W10' ? '' : ' warn'), text: w.text || w }));
-    if (key === 'earlyDay' && !locked) { const n = (all.find((t) => t.key === 'earlyDay') || {}).note; if (n) lines.push({ cls: 'hr-line', text: n }); }
     if (isWorking) lines.push({ cls: 'hr-line', text: chk.locked });
     return { label: 'Trading hours', key, ok: chk.ok, cls: 'hr' + (h.wide ? ' wide' : '') + (readOnly ? ' ro' : ''), isOption, isWorking, locked, choose: !isOption && !two, two, bigOn: !oh,
       optionText: isOption ? chk.locked : '', dateText: 'Trade date ' + cov.label, rows, shown: isWorking ? [sel] : rows, sel, big,

@@ -3,7 +3,7 @@
    The axis is one trade date: 8:00 PM the evening before (Sunday 6:00 PM for a Monday) to 8:00 PM, in minutes of the trade date's own day (negative = the evening before), as core's replay minute. */
 (() => {
 const F = KD.fmt, MINUS = '−', END = 1200, SPEEDS = [1, 10, 60];
-const SES = {early: 'Early', overnight: 'Overnight', pre: 'Pre-market', regular: 'Regular', after: 'After-hours'};
+const SES = {early: 'Early', overnight: 'Overnight', pre: 'Pre-market', regular: 'Regular', after: 'After-hours', weekend: 'Weekend'};
 const sg = (v, dp) => (v > 0 ? '+' : v < 0 ? MINUS : '') + F.n(Math.abs(v), dp == null ? 2 : dp);
 const hm = m => F.hm(((m % 1440) + 1440) % 1440);
 // the trade date's axis: start minute (−240, or −360 for a Monday), the session bands, a half day's closed rest

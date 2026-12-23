@@ -2,6 +2,8 @@
 
 > **Superseded for design work (2026-12-13).** Boards and kits follow `docs/HOURS-SPEC.md` (the control, its words, the session names kept from Tape) and `docs/IB-INTERFACES.md` section 5. This file stays as the research record; its corrected lines are listed in `docs/IB-INTERFACES.md` section 4.1 (marked IBS).
 
+> **Changed again on 2026-12-17 (written here on 2026-12-22).** IBKR trades US stocks at weekends too, and its order window has three choices: Regular Hours, Extended (23/5), 24/7 Trading. The lines below on Early, Early + Day, `EARLY` and `includeEarly` describe the state before. `docs/HOURS-SPEC.md` has the rules, `docs/dev/GATEWAY-FACTS.md` of the repository what a Gateway answered.
+
 Scope: US stocks, ETFs and their listed options, through IB Gateway and the TWS API. Compiled 2026-12-13 from official pages fetched and re-checked that day (saved under `pages/`, the re-check under `pages/verify/`). Nothing was tested on a Gateway. All times are US/Eastern (ET). "T-1" is the evening before, "T+1" the next day. No statement below rests on a third-party source; statements that rest on one official page are marked (one page).
 
 ## 1. What is true today

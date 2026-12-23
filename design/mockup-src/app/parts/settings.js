@@ -116,7 +116,7 @@ const general = (A, focus) => {
     R(A, null, 'Import from another Mac', 'btn', {btn: 'Import…', run: () => A.cmd('move.import'), help: 'Adds what is new. Nothing on this Mac gets lost.'})])];
 };
 const trading = A => [G('New Orders', [
-  R(A, 'hours', 'Default trading hours', 'seg', {options: KD.TRADING_HOURS.filter(t => t.canDefault).map(t => [t.key, t.label]), help: 'For stocks and ETFs. The two Early choices are made on each order and are never a default.'}),
+  R(A, 'hours', 'Default trading hours', 'seg', {options: KD.TRADING_HOURS.filter(t => t.canDefault).map(t => [t.key, t.label]), help: 'For stocks and ETFs. 24/7 is chosen on each order and is never a default.'}),
   R(A, 'qtyMode', 'Quantity in', 'seg', {options: [['shares', 'Shares'], ['usd', 'Dollars'], ['risk', 'Risk']]}),
   R(A, 'riskAmount', 'Risk per trade (USD)', 'field', {num: true, w: 100, help: 'Used when the quantity is set by risk.'}),
   R(A, 'tif', 'Time in force', 'popup', {options: [['DAY', 'Day'], ['GTC', 'Good till cancelled']]}),
@@ -146,7 +146,7 @@ const connection = A => {
   const c = A.st.conn;
   return [G('Gateway settings (read from IB Gateway)', [R(A, 'host', 'Host', 'field', {ro: true}), R(A, 'port', 'Port', 'field', {ro: true, num: true}), R(A, 'clientId', 'Client ID', 'field', {ro: true, num: true, help: 'Client 0 also sees orders placed in IBKR Mobile or TWS.'}),
     R(A, 'account', 'Account', 'info', {text: KA.badge().account + ' · ' + KA.badge().mode}),
-    R(A, null, 'Server version', 'info', {text: 'IB Gateway 10.53', help: 'Unlocks previews for combinations, Early + Day.'}),
+    R(A, null, 'Server version', 'info', {text: '228', help: '24/7 orders need 228 or later.'}),
     R(A, null, 'Read-Only API', 'info', {text: c.viewOnly ? 'On' : 'Off', help: c.viewOnly ? 'View only: IB Gateway’s Read-Only API is on. Orders and cancels are refused.' : 'Keel can send orders and cancels after your review.'}),
     R(A, null, 'Nightly restart', 'info', {text: '11:45 PM ET', help: 'Auto restart at 11:45 PM (from IB Gateway’s Lock and Exit settings).'}),
     R(A, 'autoReconnect', 'Reconnect automatically', 'switch', {ro: true})]),

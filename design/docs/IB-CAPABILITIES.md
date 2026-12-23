@@ -2,6 +2,8 @@
 
 > **Superseded (2026-12-13).** The master is `docs/IB-INTERFACES.md`; trading hours are in `docs/HOURS-SPEC.md`. Where this file disagrees with them, they win. The lines of this file that turned out wrong are listed in `docs/IB-INTERFACES.md` section 4 (marked IBC). Futures, forex, bonds and other asset classes mentioned here are out of scope: Keel is stocks, ETFs and their options only.
 
+> **Changed again on 2026-12-17 (written here on 2026-12-22).** IBKR trades US stocks at weekends too, and its order window has three choices: Regular Hours, Extended (23/5), 24/7 Trading. The lines below on Early, Early + Day, `EARLY` and `includeEarly` describe the state before. `docs/HOURS-SPEC.md` has the rules, `docs/dev/GATEWAY-FACTS.md` of the repository what a Gateway answered.
+
 Compiled 2026-12-06 from three research passes: the official TWS API docs for market and reference data, the official docs for account, orders, executions and connection (API Stable 10.50.02 of 2026-09-09, Latest 10.53.01 of 2026-11-25), and a read-only pass over Tape's code. Verified the same day, claim by claim, against the official pages listed in section 7; what was checked, changed and left open is in the Verification log at the end. Nothing was run against a live Gateway for this page. Rule for designers: every number and action in Keel comes from an API call listed here, or from Keel's own computation or storage on top of it.
 
 How to read

@@ -31,7 +31,7 @@ function QK4(id, st, set, ctx) {
   const nearAt = near.daily ? 'on ' + fm.dayLabel(near.day).split(', ')[1] : 'at ' + fm.hm(near.minute);
 
   // when can it fill: the order's covered sessions on this trade date (KD.coverage) and the time left in them today
-  const cov = KD.coverage(o.hours || 'regular'), nowIn = cov.find((g) => cov.nowAt != null && cov.nowAt >= g.from && cov.nowAt < g.to);
+  const cov = KD.coverage(o.hours || 'regular', undefined, undefined, undefined, o.tif), nowIn = cov.find((g) => cov.nowAt != null && cov.nowAt >= g.from && cov.nowAt < g.to);
   const until = win ? win[win.length - 1][1] : th.until;
   const workMin = win ? win.reduce((a, w) => a + w[1] - w[0], 0) : cov.filter((g) => g.covered).reduce((a, g) => a + g.hoursLong * 60, 0), endMin = until - NM;
   const leftMin = (win ? win.some((w) => NM >= w[0] && NM < w[1]) : nowIn && nowIn.covered) ? Math.max(0, endMin) : 0;

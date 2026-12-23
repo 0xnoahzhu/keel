@@ -21,7 +21,7 @@ const stop = e => {if (e && e.stopPropagation) e.stopPropagation();};
 const HOURS = [
   {id: 'ext', label: 'Pre-market to After-hours', sub: '4:00 AM\u20138:00 PM ET', ses: {pre: 1, regular: 1, after: 1}},
   {id: 'reg', label: 'Regular Hours Only', sub: '9:30 AM\u20134:00 PM ET, earlier on a half day', ses: {regular: 1}},
-  {id: 'all', label: 'All Sessions', sub: 'Early and Overnight too, from 8:00 PM ET the evening before', ses: {early: 1, overnight: 1, pre: 1, regular: 1, after: 1}}];
+  {id: 'all', label: 'All Sessions', sub: 'Day and night, weekends too', ses: {early: 1, overnight: 1, pre: 1, regular: 1, after: 1, weekend: 1}}];
 const HO = id => HOURS.find(h => h.id === id) || HOURS[0];
 const RULES = [['off', 'Only Once', 'Sounds once, then turns itself off.'], ['day', 'Once a Day', 'At most once a trading day. The trading day starts at 8:00 PM ET the evening before.'], ['every', 'Every Time', 'Each time it becomes true again. It must clearly go back first, and sounds at most once every 5 minutes.']];
 const IVS = [['5m', '5-minute'], ['1h', '1-hour']];

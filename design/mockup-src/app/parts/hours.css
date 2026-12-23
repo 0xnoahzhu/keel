@@ -21,6 +21,8 @@
 .keel .hr-sg:last-of-type::before { right: 0; }
 .keel .hr-sg.on::before { background: var(--accent); box-shadow: none; }
 .keel .hr-sg.shut::before { background: repeating-linear-gradient(135deg, rgba(var(--text-rgb), .20) 0, rgba(var(--text-rgb), .20) 1.5px, transparent 1.5px, transparent 4px); box-shadow: none; }
+/* the weekend is 49 hours drawn as seven: the large bar shows the cut */
+.keel .hr-bar .hr-sg.wk::before { -webkit-mask: linear-gradient(112deg, #000 calc(50% - 3.5px), transparent calc(50% - 3.5px), transparent calc(50% - 1.5px), #000 calc(50% - 1.5px), #000 calc(50% + 1.5px), transparent calc(50% + 1.5px), transparent calc(50% + 3.5px), #000 calc(50% + 3.5px)); mask: linear-gradient(112deg, #000 calc(50% - 3.5px), transparent calc(50% - 3.5px), transparent calc(50% - 1.5px), #000 calc(50% - 1.5px), #000 calc(50% + 1.5px), transparent calc(50% + 1.5px), transparent calc(50% + 3.5px), #000 calc(50% + 3.5px)); }
 .keel .hr-row.off .hr-sg.on::before, .keel .hr-mrow.off .hr-sg.on::before { background: rgba(var(--text-rgb), .34); }
 .keel .hr-row.off .hr-mini, .keel .hr-mrow.off .hr-mini { opacity: .6; }
 .keel .hr-now { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); box-shadow: 0 0 0 1px rgba(var(--bg-rgb), .85); }

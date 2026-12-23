@@ -17,7 +17,7 @@ const q = A.q(sym), y = KD.SY[sym], m = A.moment, st = A.st;
 if (!q) return {on: false};
 return A.memo('insp.q.' + sym, [q, m.day, m.minute, st.prefs.udSwap], () => {
 const sp = KC.spark(KD.spark(sym, 40, m.day), 72, 22, {base: q.prevClose}), up = q.chg >= 0, rng = q.high > q.low ? (q.last - q.low) / (q.high - q.low) : 0.5;
-const key = KD.sessionAt(m.minute, m.day), ext = y.tradable && /^(pre|after|overnight|early)$/.test(key) && !(key === 'after' && m.minute <= 960);
+const key = KD.sessionAt(m.minute, m.day), ext = y.tradable && /^(pre|after|overnight|early|weekend)$/.test(key) && !(key === 'after' && m.minute <= 960);
 let extText = '';
 if (ext) {const cd = key === 'after' ? m.day : KD.tradeDate(m.day, m.minute) - 1, ds = KD.dayStats(sym, cd) || KD.dayStats(sym, cd - 1), c = ds ? ds.close : q.prevClose;
 extText = 'Close 4:00 PM ' + F.n(c, dp(sym)) + ' · ' + (KD.HOURS[key] || {}).label + ' ' + F.n(q.last, dp(sym)) + ' ' + F.pct((q.last / c - 1) * 100);}

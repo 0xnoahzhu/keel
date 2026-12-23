@@ -160,15 +160,16 @@ Only US stocks (ETFs included) and their options. Futures, forex, bonds, crypto,
 - "+ Add symbol" in Charts (section 5) and adding to the watchlist: any stock, ETF or index that can be found at IB (an index is read-only; no orders can be placed on it).
 - Section 8 "Trading hours are data …": the hours quoted there are superseded by `docs/HOURS-SPEC.md`.
 
-### 9.2 The order's trading hours after the 23-hour change (replaces the "Trading hours" line of section 4)
-Trading hours: one of four choices, with the names Tape uses now: Regular hours / Extended hours / Early / Early + Day.
-• Beside each choice is a "trading-day coverage bar": from 8 PM the evening before to 8 PM that day, divided into the five segments Early, Overnight, Pre-market, Regular and After-hours; the segments this choice covers are solid, and "now" is marked; one sentence below states when this order starts and when it ends
-• Choices that do not combine are not hidden: they are grayed out, with the reason stated (the two Early choices take only limit orders and DAY, and cannot carry a stop and target / iceberg / condition / good-after time; IOC / FOK / OPG work in regular hours only; Early and Early + Day both need IB Gateway 10.53 or later). No choice is ever changed silently
+### 9.2 The order's trading hours (replaces the "Trading hours" line of section 4; since 2026-12-22 with IBKR's three choices)
+Trading hours: one of three choices, the ones IBKR's own order window has since 2026-12-17: Regular hours / Extended hours / 24/7 (day and night, weekends too). "Early" and "Early + Day", which stood here before, are gone at IBKR as well.
+• Beside each choice is a "trading-day coverage bar": from 8 PM the evening before to 8 PM that day, divided into the five segments Early, Overnight, Pre-market, Regular and After-hours; the segments this choice covers are solid, and "now" is marked; one sentence below states when this order starts and when it ends. A weekend is one short segment, at the end of Friday's bar and at the beginning of Monday's
+• Choices that do not combine are not hidden: they are grayed out, with the reason stated (24/7 takes only limit orders, DAY or GTC, and cannot carry a stop and target / iceberg / condition / good-after time; FOK / OPG work in regular hours only; 24/7 needs an IB Gateway with server version 228, and a stock that IBKR trades around the clock). No choice is ever changed silently
 • Options trade in regular hours only: this field becomes one read-only line of explanation
 • An order that is already working cannot change its trading hours (IBKR's rule): the only way is to cancel it and place it again, and the interface says so
 • When Extended hours is chosen for a market order, a note says: a market order fills in regular hours only; use a limit to trade outside them
 • The trading day starts at 8 PM the evening before: day P&L, the groups in Filled, the day separators on the charts and the replay timeline all go by the trading day; a fill on Thursday at 8:14 PM belongs to Friday
-• Session names for quotes: Early / Overnight / Pre-market / Regular / After-hours / Closed; "Overnight" is only the name of a part of the night and no longer an order choice
+• Session names for quotes: Weekend / Early / Overnight / Pre-market / Regular / After-hours / Closed; "Early" and "Overnight" are only names of parts of the night, not order choices
+• A fill at the weekend belongs to Monday
 Full rules, sentences and the mock model: `docs/HOURS-SPEC.md`.
 
 ### 9.3 Where older fills come from (settled on 2026-12-22: from imported activity statements only, tab History; what follows is the state before)

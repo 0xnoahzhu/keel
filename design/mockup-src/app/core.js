@@ -351,7 +351,7 @@ return px ? fillO(w, o, px) : 0;
 const alertTest = a => (a.test !== undefined ? a.test : a.px ? {f: 'last', op: a.op, v: a.px} : null);
 const AF = {last: q => q.last, bid: q => q.bid, ask: q => q.ask, bidSize: q => q.bidSize, askSize: q => q.askSize, volume: q => q.volume, turnover: q => q.volume * (q.vwap || q.last)};
 const aBand = L => max(Math.ceil(abs(L) * 0.0005 * 100 - 1e-9) / 100, 0.01);
-const AH = {ext: ['pre', 'regular', 'after'], reg: ['regular'], all: ['early', 'overnight', 'pre', 'regular', 'after']};
+const AH = {ext: ['pre', 'regular', 'after'], reg: ['regular'], all: ['early', 'overnight', 'pre', 'regular', 'after', 'weekend']};
 // engine: one step per live order per tick; returns fills
 const engine = w => {
 const tk = w.tick, len = w.book.orders.length;
@@ -422,7 +422,7 @@ const legs = Array.isArray(spec.legs) && isSym(spec.sym) ? spec.legs.map(leg(spe
 if (!s) return false;
 const side = s.netLabel === 'credit' ? 'SELL' : 'BUY', px = r2(num(spec.net) || mid), label = spec.sym + ' ' + (txt(spec.name) || 'combination'), title = (side === 'BUY' ? 'Buy ' : 'Sell ') + label, detail = legs.length + (legs[1] ? ' legs' : ' leg') + ' · net ' + s.netLabel + ' ' + fx(px), far = mid ? abs(px / mid - 1) : 0;
 ex = s.warnings.concat(far > 0.1 ? [{id: 'net', text: 'The net ' + s.netLabel + ' ' + fx(px) + ' is ' + f0(far * 100) + '% ' + (px > mid ? 'above' : 'below') + ' the market (' + fx(mid) + ').', mustTick: (side === 'BUY') === px > mid}] : []);
-o = {...O0, kind, sym: spec.sym, label, legs, side, qty: 1, type: 'LMT', px, mid, tif: spec.tif === 'GTC' ? 'GTC' : 'DAY', words: words(title, detail, 'Working', title + ', ' + detail.replace(' · ', ', ') + ', regular hours (until 4:00 PM ET)')};
+o = {...O0, kind, sym: spec.sym, label, legs, side, qty: 1, type: 'LMT', px, mid, tif: spec.tif === 'GTC' ? 'GTC' : 'DAY', words: words(title, detail, 'Working', title + ', ' + detail.replace(' · ', ', ') + (spec.tif === 'GTC' ? ', good till cancelled, regular hours (9:30 AM to 4:00 PM ET)' : ', regular hours (until 4:00 PM ET)'))};
 x = {stats: s};
 } else if (kind === 'exercise' && pos && pos.kind === 'OPT') {
 const lapse = spec.action === 'lapse', title = (lapse ? 'Let lapse ' : 'Exercise ') + f0(n) + ' ' + pos.label;
