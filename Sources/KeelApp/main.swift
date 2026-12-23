@@ -10,6 +10,13 @@ public enum KeelCommandLineMode: Sendable, Equatable {
     case interactive
     case snapshot(outputDirectory: URL, filterNames: Set<String>?, language: AppLanguageChoice = .english)
 
+    static let usage = "KeelApp --snapshot <folder> [--only <name>] [--language en|zh-Hans]"
+
+    /// Why Keel does not open. The bare program of a build folder would open the files of the person who builds it, and once did.
+    static func refusal(toOpenAs bundleIdentifier: String?) -> String? {
+        bundleIdentifier == nil ? "Keel opens as an app, not as a bare program (docs/dev/hand/README.md). \(usage)" : nil
+    }
+
     public static func parse(arguments: [String]) throws -> KeelCommandLineMode {
         var idx = 1
         var snapshotPath: String?
@@ -49,7 +56,10 @@ public enum KeelCommandLineMode: Sendable, Equatable {
                 }
                 language = choice
                 idx += 2
+            } else if arg.hasPrefix("--"), arg != "--trouble" {
+                throw NSError(domain: "KeelAppCLI", code: 2, userInfo: [NSLocalizedDescriptionKey: "Unknown option \(arg). \(usage)"])
             } else {
+                // macOS adds words of its own, such as -NSDocumentRevisionsDebugMode YES. AppDelegate reads --trouble.
                 idx += 1
             }
         }
@@ -101,6 +111,10 @@ private func runKeelApplication() {
         RunLoop.main.run()
 
     case .interactive:
+        if let refusal = KeelCommandLineMode.refusal(toOpenAs: Bundle.main.bundleIdentifier) {
+            FileHandle.standardError.write(Data("\(refusal)\n".utf8))
+            Darwin.exit(2)
+        }
         let log = AppLog(rootDirectory: AppDelegate.standardRootDirectory)
         let app = NSApplication.shared
         _ = app.setActivationPolicy(.regular)

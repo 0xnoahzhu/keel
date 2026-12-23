@@ -261,6 +261,19 @@ struct AppShellAndSnapshotTests {
         #expect(parsed == .snapshot(outputDirectory: URL(fileURLWithPath: outDir.path, isDirectory: true), filterNames: ["shell-portfolio"]))
     }
 
+    @Test("A word that the program does not know, and a program without its app, never open Keel on the files of the person")
+    func neverOpensByAccident() throws {
+        for word in ["--help", "--version", "--snapshots"] {
+            #expect(throws: (any Error).self, "\(word)") { try KeelCommandLineMode.parse(arguments: ["KeelApp", word]) }
+        }
+        // What macOS, Xcode and the hidden hand add.
+        for words in [[], ["-NSDocumentRevisionsDebugMode", "YES"], ["-AppleLanguages", "(zh-Hans)"], ["--trouble"]] {
+            #expect(try KeelCommandLineMode.parse(arguments: ["KeelApp"] + words) == .interactive, "\(words)")
+        }
+        #expect(KeelCommandLineMode.refusal(toOpenAs: nil) != nil)
+        #expect(KeelCommandLineMode.refusal(toOpenAs: "app.nevorix.keel") == nil)
+    }
+
     @Test("CommandPalettePopover avoids mid-layout subview rebuilds and MainWindowController.shutdown cleanly releases OptionChain, Palette, Review, and Store")
     func commandPaletteLayoutStabilityAndCrossMilestoneSnapshotTeardown() async throws {
         OffscreenRenderer.prepareHeadlessApplication()
