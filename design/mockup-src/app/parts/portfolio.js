@@ -78,7 +78,7 @@ const posMenu = (A, p) => e => {
   A.do.ctx(e, [it(a[0], 'Add to Position…'), it(a[1], 'Reduce Position…'), it(a[2], 'Close Position…')].concat(p.kind !== 'OPT' ? [] : [off ? {label: 'Exercise…', off: true, why: g.why} : p.qty > 0 ? {label: 'Exercise…', run: () => A.cmd('options.exercise', p.id)} : {label: 'Exercise…', off: true, why: 'Only a long option can be exercised: you are short this contract.'}]).concat([{sep: true},
     {label: 'Add Alert\u2026', run: () => A.cmd('alert', p.kind === 'OPT' ? {sym, subj: 'opt', pos: p.id} : {sym, subj: 'pos'})}, {sep: true},
     {label: 'Show ' + sym + ' on Chart', run: () => A.do.symbol(sym, {page: 'trade', view: 'chart'})}, {label: 'Open ' + sym + ' Option Chain', run: () => a[3].run()},
-    os.length ? {label: 'Show Orders for ' + sym, run: () => A.put('portfolio', {tab: 'orders', symFilter: sym})} : {label: 'Show Orders for ' + sym, off: true, why: 'No working orders on ' + sym + '.'}]));
+    os.length ? {label: 'Show Orders for ' + sym, run: () => A.put('portfolio', {tab: 'orders', symFilter: sym})} : {label: 'Show Orders for ' + sym, off: true, why: 'No working orders on ' + sym + '.'}, {sep: true}, {label: 'Make Card\u2026', run: () => A.cmd('makeCard')}]));
 };
 // the order window's types (r13/ORDER-WINDOW-TYPES.md): the price an order is shown and changed by, and its field in a modify ('px' or 'stop'; a trailing order's trail is changed in the window)
 const MAINK = x => (/^(MIT|LIT)$/.test(x.type) ? 'stop' : 'px');
@@ -373,7 +373,7 @@ const filled = (A, o, s) => {
           sym: r.sym, side: r.side === 'BOT' ? 'Bought' : 'Sold', sideCls: r.side === 'BOT' ? 'up' : 'down', qty: F.n(r.qty, 0), px: nn(r.px), venue: (SES[r.session] || r.session) + ' · ' + r.venue,
           com: wait ? 'waiting for IBKR' : nn(r.commission), comCls: wait ? 'muted t-callout' : 'num', mark: fm, hasMark: !!fm, markTip: fm === FILLMARK.liq ? 'IB closed this position itself (IB-initiated liquidation)' : fm ? 'IBKR flagged this price as pending a revision; a corrected fill may follow' : '', real: r.realized == null ? '' : sg(r.realized), realCls: 'num' + pc(r.realized),
           replay: e => {e.stopPropagation(); A.do.replay(r.day, r.minute);}, pick: () => A.do.select('fill', r.id), dbl: () => A.do.symbol(r.und || r.sym, {page: 'trade'}),
-          menu: e => {A.do.select('fill', r.id); A.do.ctx(e, [{label: 'Replay This Moment', run: () => A.do.replay(r.day, r.minute)}, {label: 'Show on Chart', run: () => A.do.symbol(r.und || r.sym, {page: 'trade', view: 'chart'})}]);}});
+          menu: e => {A.do.select('fill', r.id); A.do.ctx(e, [{label: 'Replay This Moment', run: () => A.do.replay(r.day, r.minute)}, {label: 'Show on Chart', run: () => A.do.symbol(r.und || r.sym, {page: 'trade', view: 'chart'})}, {sep: true}, r.realized ? {label: 'Make Card\u2026', run: () => A.cmd('makeCard')} : {label: 'Make Card\u2026', off: true, why: 'This trade closed nothing, so it has no result yet.'}]);}});
       });
     });
     return {rows, ids: rows.filter(r => r.row).map(r => r.k.slice(5)), empty: !days.length};
