@@ -232,10 +232,8 @@ struct TradingHoursTests {
             timeZoneId: "US/Eastern"
         )
         #expect(multiAAPL.closedDates.contains(TradeDate(year: 2026, month: 12, day: 5)))
-        // 3 Early gaps: Sun 18:00-21:00 (180m), Mon 20:00-21:00 (60m), Tue 20:00-21:00 (60m)
-        #expect(multiAAPL.earlySessionGaps.count == 3)
-        #expect(multiAAPL.earlySessionGaps[0].isSundayEarlyPause)
-        #expect(multiAAPL.earlySessionGaps[0].durationMinutes == 180)
+        // 2 Early gaps: Mon 20:00-21:00 (60m), Tue 20:00-21:00 (60m). Before Sunday 21:00 it is the weekend, which SMART does not name.
+        #expect(multiAAPL.earlySessionGaps.count == 2)
         #expect(multiAAPL.weekdayEarlyPauseGaps.count == 2)
         #expect(multiAAPL.weekdayEarlyPauseGaps[0].start == EasternWallTime(calendarDate: monDec7, minuteOfDay: 1_200))
         #expect(multiAAPL.weekdayEarlyPauseGaps[1].start == EasternWallTime(calendarDate: tueDec8, minuteOfDay: 1_200))
@@ -322,21 +320,21 @@ struct TradingHoursTests {
     @Test("TradingHoursChoice metadata and CoverageBar segments, ticks, and nowPosition hold across regular, Monday, half-day, and closed dates")
     func tradingHoursChoicesAndCoverageBars() throws {
         let choices = TradingHoursChoice.allCases
-        #expect(choices == [.regular, .extended, .early, .earlyDay])
-        #expect(choices.map(\.rawValue) == ["regular", "extended", "early", "earlyDay"])
-        #expect(choices.map(\.label) == ["Regular hours", "Extended hours", "Early", "Early + Day"])
-        #expect(choices.map(\.badgeMark) == ["", "EXT", "EARLY", "EARLY+DAY"])
-        #expect(choices.map(\.canBeDefault) == [true, true, false, false])
+        #expect(choices == [.regular, .extended, .always])
+        #expect(choices.map(\.rawValue) == ["regular", "extended", "always"])
+        #expect(choices.map(\.label) == ["Regular hours", "Extended hours", "24/7"])
+        #expect(choices.map(\.badgeMark) == ["", "EXT", "24/7"])
+        #expect(choices.map(\.canBeDefault) == [true, true, false])
         #expect(TradingHoursChoice.allowedDefaultChoices == [.regular, .extended])
-        #expect(choices.map(\.ibExchange) == ["SMART", "SMART", "EARLY", "SMART"])
-        #expect(choices.map(\.outsideRth) == [false, true, false, false])
-        #expect(choices.map(\.includeEarly) == [false, false, false, true])
-        #expect(choices.map(\.minimumServerVersion) == [nil, nil, 228, 228])
-        #expect(
-            TradingHoursChoice.earlyDay.previewCautionNote
-                == "IB refused Early + Day when it was last tried (Dec 8). The preview will check again."
-        )
-        #expect(TradingHoursChoice.regular.previewCautionNote == nil)
+        #expect(choices.map(\.ibExchange) == ["SMART", "SMART", "SMART"])
+        #expect(choices.map(\.outsideRth) == [false, true, false])
+        #expect(choices.map(\.includeEarly) == [false, false, true])
+        #expect(choices.map(\.minimumServerVersion) == [nil, nil, 228])
+
+        // An order that another program sent to the exchange EARLY has hours of its own that no menu offers.
+        let elsewhere = TradingHoursChoice.earlyVenueOnly
+        #expect(elsewhere.badgeMark == "EARLY" && elsewhere.ibExchange == "EARLY" && !elsewhere.includeEarly && !elsewhere.canBeDefault)
+        #expect(elsewhere.coveredSessions == [.weekend, .early])
 
         let schedule = SessionSchedule.usEquities
         let friDec4 = TradeDate.canonicalMockToday
@@ -365,7 +363,7 @@ struct TradingHoursTests {
 
         // Half-day Friday Nov 27, 2026: Regular 3.5h (9:30-1:00), After-hours 4.0h (1:00-5:00), Closed 3.0h (5:00-8:00, never covered)
         let friNov27 = TradeDate(year: 2026, month: 11, day: 27)
-        let halfBar = schedule.coverage(for: .earlyDay, tradeDate: friNov27, now: now)
+        let halfBar = schedule.coverage(for: .always, tradeDate: friNov27, now: now)
         #expect(halfBar.totalHours == 24.0)
         #expect(halfBar.segments.map(\.kind) == [.early, .overnight, .pre, .regular, .after, .closed])
         #expect(halfBar.segments.map(\.hoursLong) == [1.0, 7.0, 5.5, 3.5, 4.0, 3.0])
@@ -380,7 +378,7 @@ struct TradingHoursTests {
         #expect(holidayBar.ticks.isEmpty)
         #expect(holidayBar.nowPosition == nil)
 
-        // Sweep 55 calendar days across all 4 choices: active trade dates tile [0, 1] seamlessly
+        // Sweep 55 calendar days across all choices: active trade dates tile [0, 1] seamlessly
         for offset in -30...25 {
             let day = TradeDate(mockDayOffset: offset)
             for choice in choices {
@@ -391,7 +389,9 @@ struct TradingHoursTests {
                 }
                 #expect(bar.segments.first?.from == 0.0)
                 #expect(bar.segments.last?.to == 1.0)
-                let summedHours = bar.segments.reduce(0.0) { $0 + $1.hoursLong }
+                // Friday's bar ends with the weekend after it, which belongs to Monday.
+                let own = day.weekday == .friday && bar.segments.last?.kind == .weekend ? bar.segments.dropLast() : bar.segments[...]
+                let summedHours = own.reduce(0.0) { $0 + $1.hoursLong }
                 #expect(abs(summedHours - bar.totalHours) < 1e-9)
                 for idx in 1..<bar.segments.count {
                     #expect(abs(bar.segments[idx].from - bar.segments[idx - 1].to) < 1e-12)
@@ -421,24 +421,25 @@ struct TradingHoursTests {
                 == "Working now, and every trading day from 9:00 PM the evening before to 8:00 PM ET."
         )
         #expect(
-            schedule.statusSentence(choice: .early, tif: .day, now: fri152pm)
-                == "No Early session tonight (Friday). The next one is Sunday 6:00 PM to 9:00 PM ET."
+            schedule.statusSentence(choice: .earlyVenueOnly, tif: .day, now: fri152pm)
+                == "Starts Sunday 6:00 PM ET."
         )
+        // Before there were weekends nothing went on after a Friday.
         #expect(
-            schedule.statusSentence(choice: .earlyDay, tif: .day, now: fri152pm)
-                == "Today's Early session has passed. Works now until 8:00 PM ET."
+            schedule.statusSentence(choice: .always, tif: .day, now: fri152pm)
+                == "Working now. Ends at 8:00 PM ET."
         )
 
         // 2. Tuesday Dec 1, 2026 at 8:20 PM ET (Early), 11:30 PM ET (Overnight), 5:30 PM ET (After-hours)
         let tueDec1 = TradeDate(year: 2026, month: 12, day: 1)
         let tue820pm = tueDec1.easternDate(hour: 20, minute: 20)
         #expect(
-            schedule.statusSentence(choice: .early, tif: .day, now: tue820pm)
-                == "Early session now, until 9:00 PM ET."
+            schedule.statusSentence(choice: .earlyVenueOnly, tif: .day, now: tue820pm)
+                == "Working now. Ends at 9:00 PM ET."
         )
         #expect(
-            schedule.statusSentence(choice: .earlyDay, tif: .day, now: tue820pm)
-                == "Early session now, then works until 8:00 PM ET tomorrow."
+            schedule.statusSentence(choice: .always, tif: .day, now: tue820pm)
+                == "Working now. Ends at 8:00 PM ET tomorrow."
         )
         #expect(
             schedule.statusSentence(choice: .regular, tif: .day, now: tue820pm)
@@ -481,8 +482,8 @@ struct TradingHoursTests {
                 == "Starts at 9:30 AM ET."
         )
         #expect(
-            schedule.statusSentence(choice: .early, tif: .day, now: wed710am)
-                == "Next Early session tonight, 8:00 PM to 9:00 PM ET."
+            schedule.statusSentence(choice: .earlyVenueOnly, tif: .day, now: wed710am)
+                == "Starts at 8:00 PM ET."
         )
 
         // 4. Saturday Dec 5 at 10:00 AM ET & Sunday Dec 6 at 2:00 PM and 6:30 PM ET
@@ -493,12 +494,12 @@ struct TradingHoursTests {
                 == "Starts Sunday 9:00 PM ET."
         )
         #expect(
-            schedule.statusSentence(choice: .early, tif: .day, now: sunDec6.easternDate(hour: 14, minute: 0))
-                == "Next Early session tonight, 6:00 PM to 9:00 PM ET."
+            schedule.statusSentence(choice: .always, tif: .day, now: sunDec6.easternDate(hour: 14, minute: 0))
+                == "Starts at 6:00 PM ET."
         )
         #expect(
-            schedule.statusSentence(choice: .early, tif: .day, now: sunDec6.easternDate(hour: 18, minute: 30))
-                == "Early session now, until 9:00 PM ET."
+            schedule.statusSentence(choice: .always, tif: .day, now: sunDec6.easternDate(hour: 18, minute: 30))
+                == "Working now. Ends at 8:00 PM ET tomorrow."
         )
 
         // 5. Half-day Friday Nov 27 at 11:00 AM ET & Thanksgiving Eve Wednesday Nov 25 at 3:00 PM ET
@@ -513,8 +514,8 @@ struct TradingHoursTests {
         )
         let thanksgivingEve3pm = TradeDate(year: 2026, month: 11, day: 25).easternDate(hour: 15, minute: 0)
         #expect(
-            schedule.statusSentence(choice: .early, tif: .day, now: thanksgivingEve3pm)
-                == "No Early session tonight (Wednesday). The next one is Thursday 8:00 PM to 9:00 PM ET."
+            schedule.statusSentence(choice: .earlyVenueOnly, tif: .gtc, now: thanksgivingEve3pm)
+                == "Starts Thursday 8:00 PM ET, then in the Early hour and at weekends, until it fills or you cancel it."
         )
 
         // 6. Toolbar session status text (`HOURS-SPEC.md` §3)
@@ -526,12 +527,12 @@ struct TradingHoursTests {
         #expect(schedule.sessionInfo(at: sat10am).toolbarText == "Closed, Early opens Sunday 6:00 PM")
         #expect(schedule.sessionInfo(at: halfDay11am).toolbarText == "Regular, closes 1:00 PM")
 
-        // 7. Sweep every half-hour of 15 days across all 4 choices and 6 TIFs: always well-formed English sentence
+        // 7. Sweep every half-hour of 15 days across all choices and 6 TIFs: always well-formed English sentence
         for dayOffset in -13...1 {
             let day = TradeDate(mockDayOffset: dayOffset)
             for minute in stride(from: 0, to: 1_440, by: 30) {
                 let instant = day.easternDate(minuteOfDay: minute)
-                for choice in TradingHoursChoice.allCases {
+                for choice in TradingHoursChoice.allCases + [.earlyVenueOnly] {
                     for tif in TimeInForce.allCases {
                         let text = schedule.statusSentence(choice: choice, tif: tif, now: instant)
                         #expect(!text.isEmpty)
@@ -550,20 +551,16 @@ struct TradingHoursTests {
         #expect(optionCheck.inertHours[.extended] == "Options trade in regular hours only.")
 
         let oldGatewayCheck = HoursSentences.checkCombinations(
-            HoursCombinationQuery(orderType: "LMT", tif: .day, choice: .early, serverVersion: 221)
+            HoursCombinationQuery(orderType: "LMT", tif: .day, choice: .always, serverVersion: 227)
         )
         #expect(!oldGatewayCheck.isValid)
         #expect(
-            oldGatewayCheck.inertHours[.early]
-                == "The Early sessions need IB Gateway 10.53 or later. Update it, or choose Extended hours."
-        )
-        #expect(
-            oldGatewayCheck.inertHours[.earlyDay]
-                == "The Early sessions need IB Gateway 10.53 or later. Update it, or choose Extended hours."
+            oldGatewayCheck.inertHours[.always]
+                == "24/7 needs a newer IB Gateway. Update it, or choose Extended hours."
         )
 
         let sv228Check = HoursSentences.checkCombinations(
-            HoursCombinationQuery(orderType: "LMT", tif: .day, choice: .earlyDay, serverVersion: 228)
+            HoursCombinationQuery(orderType: "LMT", tif: .day, choice: .always, serverVersion: 228)
         )
         #expect(sv228Check.isValid)
 
@@ -572,22 +569,22 @@ struct TradingHoursTests {
         )
         #expect(mktExtendedCheck.isValid)
         #expect(mktExtendedCheck.warnings == ["A market order fills in regular hours only. Use a limit to trade outside them."])
-        #expect(mktExtendedCheck.inertHours[.early] == "The Early sessions take limit orders only.")
+        #expect(mktExtendedCheck.inertHours[.always] == "24/7 takes limit orders only.")
 
-        let earlyMirrorCheck = HoursSentences.checkCombinations(
-            HoursCombinationQuery(orderType: "LMT", tif: .day, choice: .early)
+        let alwaysMirrorCheck = HoursSentences.checkCombinations(
+            HoursCombinationQuery(orderType: "LMT", tif: .day, choice: .always)
         )
         #expect(
-            HoursSentences.mirroredEarlyLimitOnly(choice: .early, orderTypePhrase: "a stop")
-                == "Early takes limit orders only. Choose Regular or Extended hours for a stop."
+            HoursSentences.mirroredAlwaysLimitOnly(orderTypePhrase: "a stop")
+                == "24/7 takes limit orders only. Choose Regular or Extended hours for a stop."
         )
         #expect(
-            earlyMirrorCheck.inertTifs[.ioc]
-                == "Early takes DAY orders only. Choose Regular or Extended hours for an IOC order."
+            alwaysMirrorCheck.inertTifs[.ioc]
+                == "24/7 takes DAY and GTC orders only. Choose Regular or Extended hours for an IOC order."
         )
         #expect(
-            earlyMirrorCheck.inertBracket
-                == "Early cannot attach a stop and target (the stop is a stop order). Choose Regular or Extended hours for a bracket."
+            alwaysMirrorCheck.inertBracket
+                == "A stop and target cannot be attached to a 24/7 order (the stop is a stop order). Choose Regular or Extended hours for a bracket."
         )
 
         // Extended quote badge with U+2212 minus sign
@@ -638,7 +635,7 @@ struct TradingHoursTests {
         )
         let monMar9Summary = try #require(springParsed.daysByTradeDate[monMar9])
         #expect(monMar9Summary.hasEarlyPauseGap)
-        #expect(springParsed.earlySessionGaps.first?.isSundayEarlyPause == true)
+        #expect(springParsed.earlySessionGaps.isEmpty)
         #expect(monMar9Summary.extendedCloseMinute == 1_200)
 
         // 2. Fall Back: Sunday November 1, 2026 (clocks fall back 1:59:59 AM EDT -> 1:00:00 AM EST)
@@ -767,21 +764,18 @@ struct TradingHoursTests {
         #expect(centralCrossComma.tradingIntervals.count == 1)
         #expect(centralCrossComma.tradingIntervals[0].durationMinutes == 23 * 60)
 
-        // 5. Weekend multi-day SMART schedule emits disjoint non-overlapping gaps (Thu 20:00..21:00 + Fri 20:00..Sun 18:00 + Sun 18:00..21:00)
+        // 5. Weekend multi-day SMART schedule emits disjoint non-overlapping gaps (Thu 20:00..21:00 + Fri 20:00..Sun 21:00)
         let acrossWeekend = try HoursParser.parse(
             tradingHours: "20261203:2100-20261204:2000;20261205:CLOSED;20261206:2100-20261207:2000",
             timeZoneId: "US/Eastern"
         )
-        #expect(acrossWeekend.gaps.count == 3)
-        if acrossWeekend.gaps.count == 3 {
+        #expect(acrossWeekend.gaps.count == 2)
+        if acrossWeekend.gaps.count == 2 {
             #expect(acrossWeekend.gaps[0].end <= acrossWeekend.gaps[1].start)
-            #expect(acrossWeekend.gaps[1].end <= acrossWeekend.gaps[2].start)
             #expect(acrossWeekend.gaps[0].isWeekdayEarlyPause)
             #expect(acrossWeekend.gaps[0].durationMinutes == 60)
-            #expect(!acrossWeekend.gaps[1].isEarlySessionGap)
-            #expect(acrossWeekend.gaps[1].durationMinutes == 46 * 60)
-            #expect(acrossWeekend.gaps[2].isSundayEarlyPause)
-            #expect(acrossWeekend.gaps[2].durationMinutes == 3 * 60)
+            #expect(!acrossWeekend.gaps[1].isEarlySessionGap && acrossWeekend.gaps[1].isWeekendPause)
+            #expect(acrossWeekend.gaps[1].durationMinutes == 49 * 60)
         }
 
         // 6. 4:15 PM ETF option preserves 4:15 PM close in GTC/GTD statusSentence, reviewHoursClause, and beyond 2-day ContractDetails horizon
@@ -817,7 +811,7 @@ struct TradingHoursTests {
         #expect(spyOptSchedule.regularCloseMinute(on: monDec7) == 975)
         #expect(
             HoursSentences.reviewHoursClause(choice: .regular, tif: .gtc, tradeDate: monDec7, schedule: spyOptSchedule)
-                == "regular hours (until 4:15 PM ET)"
+                == "regular hours (9:30 AM to 4:15 PM ET)"
         )
 
         // 7. Stock contract with RTH-only parsed tradingHours (`09:30-16:00`) is closed before 9:30 AM and produces no zero-width segment
@@ -850,7 +844,7 @@ struct TradingHoursTests {
         let sat10am = TradeDate(year: 2026, month: 12, day: 5).easternDate(hour: 10, minute: 0)
         let blackFriday = TradeDate(year: 2026, month: 11, day: 27)
 
-        // 1. Verbatim status sentences for IOC, FOK, OPG, GTD, post-Early night, Saturday Early + Day, and no-Early symbol
+        // 1. Verbatim status sentences for IOC, FOK, OPG, GTD, a night, a Saturday, and a symbol that is not traded around the clock
         #expect(
             schedule.statusSentence(choice: .regular, tif: .ioc, now: fri152pm)
                 == "Works now: fills what it can at once and cancels the rest."
@@ -876,60 +870,62 @@ struct TradingHoursTests {
                 == "Working now, and every trading day from 9:30 AM to 4:00 PM ET until its date."
         )
         #expect(
-            schedule.statusSentence(choice: .early, tif: .day, now: tue1130pm)
-                == "Tonight's Early session has passed. The next one is Wednesday 8:00 PM to 9:00 PM ET."
+            schedule.statusSentence(choice: .earlyVenueOnly, tif: .day, now: tue1130pm)
+                == "Starts at 8:00 PM ET tomorrow."
         )
         #expect(
-            schedule.statusSentence(choice: .earlyDay, tif: .day, now: sat10am)
-                == "Starts Sunday 6:00 PM ET with the Early session."
+            schedule.statusSentence(choice: .always, tif: .day, now: sat10am)
+                == "Starts Sunday 6:00 PM ET."
         )
         let noEarlySchedule = SessionSchedule(profile: .usEquities, hasEarlySession: false)
         #expect(
-            noEarlySchedule.statusSentence(choice: .early, tif: .day, now: wed710am)
-                == "No Early session for this symbol."
+            noEarlySchedule.statusSentence(choice: .always, tif: .day, now: wed710am)
+                == "IBKR does not trade this stock 24/7."
         )
 
-        // Half-day reviewHoursClause: DAY ends at 5:00 PM ET on Black Friday; GTC states the recurring 8:00 PM ET daily close
+        // Half-day reviewHoursClause: DAY ends at 5:00 PM ET on Black Friday; GTC states its hours of every day
         #expect(
             HoursSentences.reviewHoursClause(choice: .extended, tif: .day, tradeDate: blackFriday)
                 == "extended hours (until 5:00 PM ET)"
         )
         #expect(
             HoursSentences.reviewHoursClause(choice: .extended, tif: .gtc, tradeDate: blackFriday)
-                == "extended hours (until 8:00 PM ET)"
+                == "extended hours (9:00 PM to 8:00 PM ET)"
         )
 
         // 2. All remaining rows of the HOURS-SPEC §2 combination table
-        let nonDayCheck = HoursSentences.checkCombinations(HoursCombinationQuery(orderType: "LMT", tif: .gtc, choice: .early))
-        #expect(!nonDayCheck.isValid)
-        #expect(nonDayCheck.inertHours[.early] == "The Early sessions take DAY orders only.")
-        #expect(nonDayCheck.inertHours[.earlyDay] == "The Early sessions take DAY orders only.")
+        for tif in [TimeInForce.ioc, .gtd, .fok, .opg] {
+            let check = HoursSentences.checkCombinations(HoursCombinationQuery(orderType: "LMT", tif: tif, choice: .always))
+            #expect(!check.isValid && check.inertHours[.always] == "24/7 takes DAY and GTC orders only.")
+        }
+        #expect(HoursSentences.checkCombinations(HoursCombinationQuery(orderType: "LMT", tif: .gtc, choice: .always)).isValid)
 
-        let bracketCheck = HoursSentences.checkCombinations(HoursCombinationQuery(orderType: "LMT", tif: .day, choice: .earlyDay, hasBracket: true))
+        let bracketCheck = HoursSentences.checkCombinations(HoursCombinationQuery(orderType: "LMT", tif: .day, choice: .always, hasBracket: true))
         #expect(!bracketCheck.isValid)
-        #expect(bracketCheck.inertHours[.early] == "A stop and target cannot be attached in the Early sessions (the stop is a stop order).")
-        #expect(bracketCheck.inertHours[.earlyDay] == "A stop and target cannot be attached in the Early sessions (the stop is a stop order).")
+        #expect(bracketCheck.inertHours[.always] == "A stop and target cannot be attached to a 24/7 order (the stop is a stop order).")
 
-        let icebergCheck = HoursSentences.checkCombinations(HoursCombinationQuery(orderType: "LMT", tif: .day, choice: .early, hasIceberg: true))
+        let icebergCheck = HoursSentences.checkCombinations(HoursCombinationQuery(orderType: "LMT", tif: .day, choice: .always, hasIceberg: true))
         #expect(!icebergCheck.isValid)
-        #expect(icebergCheck.inertHours[.early] == "The Early sessions do not take iceberg orders.")
-        #expect(icebergCheck.inertHours[.earlyDay] == "The Early sessions do not take iceberg orders.")
+        #expect(icebergCheck.inertHours[.always] == "24/7 does not take iceberg orders.")
 
-        let condCheck = HoursSentences.checkCombinations(HoursCombinationQuery(orderType: "LMT", tif: .day, choice: .early, hasCondition: true))
+        let condCheck = HoursSentences.checkCombinations(HoursCombinationQuery(orderType: "LMT", tif: .day, choice: .always, hasCondition: true))
         #expect(!condCheck.isValid)
-        #expect(condCheck.inertHours[.early] == "The Early sessions do not take conditional orders.")
+        #expect(condCheck.inertHours[.always] == "24/7 does not take conditional orders.")
 
-        let gatCheck = HoursSentences.checkCombinations(HoursCombinationQuery(orderType: "LMT", tif: .day, choice: .early, hasGoodAfterTime: true))
+        let gatCheck = HoursSentences.checkCombinations(HoursCombinationQuery(orderType: "LMT", tif: .day, choice: .always, hasGoodAfterTime: true))
         #expect(!gatCheck.isValid)
-        #expect(gatCheck.inertHours[.early] == "The Early sessions do not take good-after-time orders.")
+        #expect(gatCheck.inertHours[.always] == "24/7 does not take good-after-time orders.")
 
-        for rthTif in [TimeInForce.ioc, .fok, .opg] {
+        let extendedIoc = HoursSentences.checkCombinations(HoursCombinationQuery(orderType: "LMT", tif: .ioc, choice: .extended))
+        #expect(extendedIoc.isValid && extendedIoc.inertTifs[.ioc] == nil && extendedIoc.inertHours[.extended] == nil)
+
+        for rthTif in [TimeInForce.fok, .opg] {
             let extRthCheck = HoursSentences.checkCombinations(
                 HoursCombinationQuery(assetKind: rthTif == .fok ? .option : .stock, orderType: "LMT", tif: rthTif, choice: .extended)
             )
             #expect(!extRthCheck.isValid)
             if rthTif != .fok {
-                #expect(extRthCheck.inertHours[.extended] == "IOC, FOK and OPG orders work in regular trading hours only.")
+                #expect(extRthCheck.inertHours[.extended] == "FOK and OPG orders work in regular trading hours only.")
             }
         }
 
@@ -953,14 +949,13 @@ struct TradingHoursTests {
         #expect(!bracketIoc.isValid)
         #expect(bracketIoc.inertTifs[.ioc] == "A stop and target cannot use IOC, FOK or OPG.")
 
-        // Working-order hours lock and TIF change constraints (incl. working Extended + IOC rejection)
+        // Working-order hours lock and TIF change constraints (a working Extended order takes IOC)
         let workingExtIoc = HoursSentences.checkCombinations(
             HoursCombinationQuery(orderType: "LMT", tif: .ioc, choice: .extended, isWorkingOrder: true)
         )
-        #expect(!workingExtIoc.isValid)
+        #expect(workingExtIoc.isValid)
         #expect(workingExtIoc.lockedReason == "IBKR keeps a working order in its trading hours: cancel it and place a new order to change them.")
-        #expect(workingExtIoc.inertTifs[.ioc] == "IOC, FOK and OPG orders work in regular trading hours only.")
-        #expect(workingExtIoc.problems.contains(HoursCombinationProblem(field: "tif", text: "IOC, FOK and OPG orders work in regular trading hours only.")))
+        #expect(workingExtIoc.inertTifs[.ioc] == nil)
 
         // Unknown raw trading-hours key problem
         let unknownKey = HoursSentences.checkCombinations(HoursCombinationQuery(rawTradingHoursKey: "ext"))
@@ -970,7 +965,7 @@ struct TradingHoursTests {
             unknownKey.problems == [
                 HoursCombinationProblem(
                     field: "hours",
-                    text: "Unknown trading hours \u{201C}ext\u{201D}. Use regular, extended, early or earlyDay; this order would be Regular hours."
+                    text: "Unknown trading hours \u{201C}ext\u{201D}. Use regular, extended or always; this order would be Regular hours."
                 )
             ]
         )
@@ -1023,10 +1018,10 @@ struct TradingHoursTests {
         #expect(smartSchedule.session(at: thuDec24.easternDate(hour: 13, minute: 30)) == .after)
         #expect(smartSchedule.session(at: thuDec24.easternDate(hour: 17, minute: 0)) == .closed)
         #expect(smartSchedule.session(at: thuDec24.easternDate(hour: 20, minute: 30)) == .closed) // No Early before Christmas
-        #expect(smartSchedule.session(at: sunDec27.easternDate(hour: 18, minute: 0)) == .early)
+        #expect(smartSchedule.session(at: sunDec27.easternDate(hour: 18, minute: 0)) == .weekend)
         #expect(smartSchedule.session(at: sunDec27.easternDate(hour: 21, minute: 0)) == .overnight)
 
-        // 2. Exchange `EARLY` / `OVERNIGHT` weekend trap (`20261225:2000-20261227:2100` -> Sunday 6:00 PM ET for Monday Dec 28):
+        // 2. Exchange `EARLY`: `20261225:2000-20261227:2100` is the weekend of Monday Dec 28, although Friday is a holiday:
         let earlyVenueString = "20261221:2000-20261221:2100;20261222:2000-20261222:2100;20261223:2000-20261223:2100;20261225:CLOSED;20261226:CLOSED;20261225:2000-20261227:2100"
         let earlyParsed = try HoursParser.parse(tradingHours: earlyVenueString, timeZoneId: "US/Eastern")
         #expect(earlyParsed.closedDates == [friDec25, satDec26])
@@ -1036,22 +1031,23 @@ struct TradingHoursTests {
 
         let monEarly = try #require(earlyParsed.daysByTradeDate[monDec28])
         #expect(!monEarly.isClosed && !monEarly.isHalfDay)
-        #expect(monEarly.includesEarlyInTradingHours)
+        #expect(!monEarly.includesEarlyInTradingHours)
         #expect(monEarly.tradingIntervals.count == 1)
-        #expect(monEarly.tradingIntervals[0].start == EasternWallTime(calendarDate: sunDec27, minuteOfDay: 1_080))
+        #expect(monEarly.tradingIntervals[0].start == EasternWallTime(calendarDate: friDec25, minuteOfDay: 1_200))
         #expect(monEarly.tradingIntervals[0].end == EasternWallTime(calendarDate: sunDec27, minuteOfDay: 1_260))
 
-        // Combined SMART + EARLY schedule stays closed Fri evening, all Saturday, and Sunday before 6:00 PM ET:
+        // Combined SMART + EARLY schedule: the weekend from Friday evening to Sunday 9:00 PM ET:
         let combinedSmartAndEarly = try HoursParser.parse(
             tradingHours: "\(smartTrading);\(earlyVenueString)",
             liquidHours: smartLiquid,
             timeZoneId: "US/Eastern"
         )
         let combinedSchedule = SessionSchedule.usEquities.applying(parsedHours: combinedSmartAndEarly)
-        #expect(combinedSchedule.session(at: friDec25.easternDate(hour: 20, minute: 30)) == .closed)
-        #expect(combinedSchedule.session(at: satDec26.easternDate(hour: 14, minute: 0)) == .closed)
-        #expect(combinedSchedule.session(at: sunDec27.easternDate(hour: 17, minute: 59)) == .closed)
-        #expect(combinedSchedule.session(at: sunDec27.easternDate(hour: 18, minute: 0)) == .early)
+        #expect(combinedSchedule.session(at: friDec25.easternDate(hour: 19, minute: 59)) == .closed)
+        #expect(combinedSchedule.session(at: friDec25.easternDate(hour: 20, minute: 30)) == .weekend)
+        #expect(combinedSchedule.session(at: satDec26.easternDate(hour: 14, minute: 0)) == .weekend)
+        #expect(combinedSchedule.session(at: sunDec27.easternDate(hour: 20, minute: 59)) == .weekend)
+        #expect(combinedSchedule.session(at: sunDec27.easternDate(hour: 21, minute: 0)) == .overnight)
         #expect(combinedSchedule.tradeDate(at: sunDec27.easternDate(hour: 18, minute: 0)) == monDec28)
 
         // 3. SPX index on CBOE in `US/Central`:
@@ -1180,11 +1176,11 @@ struct TradingHoursTests {
         )
         #expect(
             HoursSentences.reviewHoursClause(choice: .extended, tif: .gtc, tradeDate: thuDec24, schedule: spyExtSchedule)
-                == "extended hours (until 4:15 PM ET)"
+                == "extended hours (7:30 AM to 4:15 PM ET)"
         )
 
-        // 5. Multi-day `EARLY` bridges across explicitly `:CLOSED` weekday holidays (MLK Day Monday & Thanksgiving Thursday)
-        //    keep the holiday closed and retain only the next open day's 20:00–21:00 ET Early session:
+        // 5. Multi-day `EARLY` ranges across holidays: over MLK Day Monday it is one weekend that belongs to Tuesday; over Thanksgiving
+        //    Thursday only the next open day's 20:00–21:00 ET Early session stays:
         let mlkMon = TradeDate(year: 2027, month: 1, day: 18)
         let tueJan19 = TradeDate(year: 2027, month: 1, day: 19)
         let earlyAcrossMlk = try HoursParser.parse(
@@ -1194,10 +1190,10 @@ struct TradingHoursTests {
         #expect(earlyAcrossMlk.closedDates.contains(mlkMon))
         #expect(earlyAcrossMlk.daysByTradeDate[mlkMon]?.isClosed == true)
         let tueAfterMlk = try #require(earlyAcrossMlk.daysByTradeDate[tueJan19])
-        #expect(!tueAfterMlk.isClosed && tueAfterMlk.includesEarlyInTradingHours)
+        #expect(!tueAfterMlk.isClosed && !tueAfterMlk.includesEarlyInTradingHours)
         #expect(tueAfterMlk.tradingIntervals == [
             try HoursInterval(
-                start: EasternWallTime(calendarDate: mlkMon, minuteOfDay: 1_200),
+                start: EasternWallTime(calendarDate: TradeDate(year: 2027, month: 1, day: 15), minuteOfDay: 1_200),
                 end: EasternWallTime(calendarDate: mlkMon, minuteOfDay: 1_260)
             )
         ])

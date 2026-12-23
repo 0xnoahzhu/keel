@@ -124,10 +124,11 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
         lostConnectionTimeText: String? = nil,
         isPeekOpen: Bool = false,
         peekSelectedIndexSymbol: String? = nil,
+        schedule: SessionSchedule = .usEquities,
         localizer: Localizer = .english
     ) -> MarketStripViewModel {
         let a11y = AccessibilityLabels(localizer: localizer)
-        let session = SessionSchedule.usEquities.session(at: timestamp)
+        let session = schedule.session(at: timestamp)
 
         guard settings.showMarketStrip else {
             return MarketStripViewModel(

@@ -89,7 +89,7 @@ public enum AlertHoursChoice: Sendable, Hashable, Codable {
         case .regularOnly:
             return "9:30 AM\u{2013}4:00 PM ET, earlier on a half day"
         case .allSessions:
-            return "Early and Overnight too, from 8:00 PM ET the evening before"
+            return "Day and night, weekends too"
         case .custom(let sessions):
             let ordered = SessionKind.orderedTradingSessions.filter { sessions.contains($0) }.map(\.label)
             guard !ordered.isEmpty else { return "Regular" }
@@ -106,7 +106,7 @@ public enum AlertHoursChoice: Sendable, Hashable, Codable {
         case .regularOnly:
             return [.regular]
         case .allSessions:
-            return [.early, .overnight, .pre, .regular, .after]
+            return SessionKind.orderedTradingSessions
         case .custom(let customSet):
             let filtered = SessionKind.orderedTradingSessions.filter { customSet.contains($0) }
             return filtered.isEmpty ? [.regular] : filtered

@@ -131,9 +131,14 @@ public enum OrderCommandParser: Sendable {
         "ext": .extended,
         "extended": .extended,
         "eth": .extended,
-        "early": .early,
-        "early+day": .earlyDay
+        "24/7": .always
     ]
+    /// The choices IBKR had until 2026-12-17: they stop the line instead of being taken for something else.
+    private static let goneHoursWords: Set<String> = ["early", "overnight", "early+day", "overnight+day"]
+
+    static func goneHoursMessage(_ words: String) -> String {
+        "\u{201C}\(words)\u{201D} is no order choice at IBKR any more. Type 24/7 for day and night, weekends too, or ext for extended hours."
+    }
 
     private static let conditionOperatorLookup: [String: OrderConditionOperator] = [
         "<": .below, "\u{2264}": .below, "below": .below, "under": .below,
@@ -146,7 +151,7 @@ public enum OrderCommandParser: Sendable {
     /// Order types that need no number, so that `@` may stand before them: `@ market`.
     private static let typesWithoutPrice: Set<String> = ["mkt", "market", "mtl", "midprice", "moo", "moc", "loo", "loc", "lmt", "limit"]
     /// Where the text of a condition that Keel cannot read ends.
-    private static let phraseStarts: Set<String> = typesWithoutPrice.union(hoursWordLookup.keys).union([
+    private static let phraseStarts: Set<String> = typesWithoutPrice.union(hoursWordLookup.keys).union(goneHoursWords).union([
         "@", "at", "stp", "stop", "mit", "lit", "rel", "cap", "snap", "trail", "offset", "risk", "day", "gtc", "ioc", "opg", "fok", "gtd",
         "adaptive", "if"
     ])
@@ -242,6 +247,7 @@ public enum OrderCommandParser: Sendable {
         var skippedTokens: [String] = []
         var typedTifs: [TypedPart<TimeInForce>] = []
         var typedHours: [TypedPart<TradingHoursChoice>] = []
+        var goneHours: String?
         var extraConditions: [String] = []
         var brokenConditions: [(words: String, unknownSymbol: String?)] = []
         var typedKinds: [TypedPart<String>] = []
@@ -434,9 +440,9 @@ public enum OrderCommandParser: Sendable {
                     while i + 1 < tokens.count, !phraseStarts.contains(tokens[i + 1]) { i += 1 }
                     brokenConditions.append((words(start, i), nil))
                 }
-            } else if w == "early", i + 2 < tokens.count, tokens[i + 1] == "+", tokens[i + 2] == "day" {
-                i += 2
-                typedHours.append(TypedPart(.earlyDay, words(start, i)))
+            } else if goneHoursWords.contains(w) {
+                if i + 2 < tokens.count, tokens[i + 1] == "+", tokens[i + 2] == "day" { i += 2 }
+                goneHours = goneHours ?? words(start, i)
             } else if let hw = hoursWordLookup[w] {
                 typedHours.append(TypedPart(hw, w))
             } else if w.hasPrefix("-"), w.count > 1, parseUnsignedTokenNumber(String(w.dropFirst())) != nil {
@@ -1006,6 +1012,7 @@ public enum OrderCommandParser: Sendable {
             addDiagnostic(.block, "Two times in force typed (\(list(typedTifs))): type only one.")
         }
         if hasTwo(typedHours) { addDiagnostic(.block, "Two trading hours typed (\(list(typedHours))): type only one.") }
+        if let goneHours { addDiagnostic(.block, goneHoursMessage(goneHours)) }
         if hasTwo(typedPriorities) { addDiagnostic(.block, "Two priorities typed (\(list(typedPriorities))): type only one.") }
 
         let menuEntryId = OrderMenuEntryId.derive(orderType: resolvedOrderType, tif: resolvedTif)

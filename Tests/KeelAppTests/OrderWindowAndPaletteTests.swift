@@ -173,7 +173,7 @@ struct OrderWindowAndPaletteTests {
         await store.shutdown()
     }
 
-    @Test("In-window Review enforces 0.6 s arming delay, W1–W10 must-tick warning checkboxes, and 10378 two-button Early/Extended fix")
+    @Test("In-window Review enforces 0.6 s arming delay, W1–W10 must-tick warning checkboxes, and the 10378 Extended hours fix")
     func inWindowReviewArmingWarningsAnd10378Fix() async throws {
         OffscreenRenderer.prepareHeadlessApplication()
         let clock = TestClock()
@@ -185,12 +185,15 @@ struct OrderWindowAndPaletteTests {
         winCtrl.workspaceRootView.frame = CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize)
         let sheet = winCtrl.orderWindowSheetController
 
-        // Part A: `10378` Early + Day refusal -> `Use Early` & `Use Extended hours` fix buttons -> re-preview & arm.
+        // Part A: `10378` refusal of 24/7 -> `Use Extended hours` fix button -> re-preview & arm.
+        await store.selectSymbol("BRK B")
         _ = await store.dispatchCommand(.buy)
+        // The price Keel proposes comes with the first quote.
+        for _ in 0..<4_000 where store.orderTicket()?.draft.limitPrice == nil { await Task.yield() }
         winCtrl.syncFromStore()
         sheet.applyTicketMutation { vm in
             vm.setBracket(false)
-            vm.chooseHours(.earlyDay)
+            vm.chooseHours(.always)
         }
         #expect(sheet.triggerReviewButton())
         await settleReviewTasks(clock: clock, controller: sheet, advanceMs: 700)
@@ -198,7 +201,7 @@ struct OrderWindowAndPaletteTests {
         let refusedReview = try #require(sheet.currentReviewSession?.review)
         #expect(!sheet.isConfirmButtonEnabled)
         #expect(refusedReview.preview.refusalText?.contains("10378") == true)
-        #expect(Set(sheet.reviewView.renderedFixChoices) == Set([.early, .extended]))
+        #expect(Set(sheet.reviewView.renderedFixChoices) == Set([.extended]))
 
         // Click `[Use Extended hours]` in the 10378 refusal card:
         #expect(sheet.reviewView.triggerHoursFix(.extended))

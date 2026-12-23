@@ -111,11 +111,11 @@ struct MockGatewayOrderTests {
 
     static let refusals: [Refusal] = [
         Refusal(code: 387, what: "market order on EARLY", venue: "EARLY", order: IBWireOrder(action: "BUY", totalQuantity: 1, orderType: "MKT")),
-        Refusal(code: 201, what: "GTC on EARLY", venue: "EARLY", order: limit("BUY", 1, 200, tif: "GTC")),
-        Refusal(code: 10_052, what: "Early + Day with GTC", order: IBWireOrder(
-            action: "BUY", totalQuantity: 1, orderType: "LMT", lmtPrice: 200, tif: "GTC", includeEarly: true
+        Refusal(code: 201, what: "IOC on EARLY", venue: "EARLY", order: limit("BUY", 1, 200, tif: "IOC")),
+        Refusal(code: 10_052, what: "24/7 with IOC", order: IBWireOrder(
+            action: "BUY", totalQuantity: 1, orderType: "LMT", lmtPrice: 200, tif: "IOC", includeEarly: true
         )),
-        Refusal(code: 201, what: "Early + Day with a stop", order: IBWireOrder(
+        Refusal(code: 201, what: "24/7 with a stop", order: IBWireOrder(
             action: "SELL", totalQuantity: 1, orderType: "STP", auxPrice: 200, tif: "DAY", includeEarly: true
         )),
         Refusal(code: 387, what: "midprice for an option", isOption: true, order: IBWireOrder(action: "BUY", totalQuantity: 1, orderType: "MIDPRICE")),
@@ -204,18 +204,22 @@ struct MockGatewayOrderTests {
                 #expect(heard.text("algoStrategy") == order.algoStrategy ?? "" && heard.pairs("algoParams") == order.algoParams)
             }
         }
-        // EARLY takes a limit for the day.
-        #expect(try await rig.client.previewOrder(
-            contract: MockGatewayMarketTests.at("EARLY"), order: Self.limit("BUY", 1, 200)
-        ).orderState.hasMarginFigures)
+        // EARLY takes a limit for the day and until it is cancelled.
+        for tif in ["DAY", "GTC"] {
+            #expect(try await rig.client.previewOrder(
+                contract: MockGatewayMarketTests.at("EARLY"), order: Self.limit("BUY", 1, 200, tif: tif)
+            ).orderState.hasMarginFigures)
+        }
         await rig.end()
     }
 
-    @Test("Early + Day as the live account answered it, and spreads with and without a preview")
+    @Test("24/7 as a real Gateway answered it, for the day and until it is cancelled, and spreads with and without a preview")
     func otherAnswers() async throws {
         let rig = try await connected()
         let early = IBWireOrder(action: "BUY", totalQuantity: 1, orderType: "LMT", lmtPrice: 200, tif: "DAY", includeEarly: true)
         #expect(try await rig.client.previewOrder(contract: Self.apple, order: early).orderState.hasMarginFigures)
+        let longer = IBWireOrder(action: "BUY", totalQuantity: 1, orderType: "LMT", lmtPrice: 200, tif: "GTC", includeEarly: true)
+        #expect(try await rig.client.previewOrder(contract: Self.apple, order: longer).orderState.hasMarginFigures)
 
         func leg(_ strike: Double) async throws -> Int32 {
             try #require(try await rig.client.fetchContractDetails(MockGatewayMarketTests.option("AAPL", "20270115", strike, "C")).first?.contract.conId)

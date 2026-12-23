@@ -1424,9 +1424,7 @@ public enum ChartGeometry: Sendable {
             targetDate = schedule.tradeDate(wallTime: wallTime)
         } else {
             let calDate = wallTime.calendarDate
-            let rollStart = calDate.weekday == .sunday
-                ? TradeDate.sundayEarlyStartMinuteET
-                : TradeDate.rollMinuteET
+            let rollStart = TradeDate.rollMinuteET
             guard schedule.isTradingDay(calDate), wallTime.minuteOfDay < rollStart else {
                 return nil
             }
@@ -2524,11 +2522,8 @@ public enum ChartGeometry: Sendable {
             }
         }
         if schedule.profile == .usEquities && schedule.isTradingDay(date.addingCalendarDays(1)) {
-            let eveStart = date.weekday == .sunday
-                ? TradeDate.sundayEarlyStartMinuteET
-                : TradeDate.rollMinuteET
-            if schedule.hasEarlySession {
-                raw.append(eveStart)
+            if schedule.hasEarlySession, let start = schedule.eveningStartMinute(onCalendarDay: date) {
+                raw.append(start)
             }
             raw.append(1_260)
         }

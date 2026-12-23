@@ -94,9 +94,11 @@ public struct OptionChainEnvironment: Sendable, Hashable {
         positions.first { $0.contract.id == contract.id }?.quantity.wholeShares ?? 0
     }
 
-    /// The combination preview of IBKR needs IB Gateway 10.53.
+    /// The first API version whose preview takes combinations: IB Gateway 10.53.
+    static let combinationPreviewServerVersion = 228
+
     var canPreviewCombinations: Bool {
-        (serverVersion ?? 0) >= HoursSentences.earlyMinimumServerVersion
+        (serverVersion ?? 0) >= Self.combinationPreviewServerVersion
     }
 }
 

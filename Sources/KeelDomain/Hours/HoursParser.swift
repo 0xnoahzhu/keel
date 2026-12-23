@@ -21,6 +21,22 @@ public enum HoursParseError: Error, Sendable, Hashable, Codable, CustomStringCon
     }
 }
 
+extension TradeDate {
+    /// This day, or the Monday after it when it is a Saturday or a Sunday.
+    var onOrAfterWeekend: TradeDate {
+        switch weekday {
+        case .saturday: return addingCalendarDays(2)
+        case .sunday: return addingCalendarDays(1)
+        default: return self
+        }
+    }
+}
+
+extension TradeDate.Weekday {
+    /// The evenings after which no trading day follows at once.
+    var isFridayOrWeekend: Bool { self == .friday || !isWeekday }
+}
+
 /// Half-open Eastern-time trading interval `[start, end)` normalized from an IB `tradingHours` or `liquidHours` range.
 public struct HoursInterval: Sendable, Hashable, Codable {
     public let start: EasternWallTime
@@ -50,18 +66,25 @@ public struct HoursInterval: Sendable, Hashable, Codable {
         Double(durationMinutes) / 60.0
     }
 
-    /// Trade date to which this interval belongs (evening starts at or after 8:00 PM ET on weekdays, or 6:00 PM ET on Sunday, belong to the next calendar date).
+    /// Whether this interval lasts over a whole Saturday: IBKR's weekend session, Friday 8:00 PM to Sunday 9:00 PM.
+    public var isWeekend: Bool {
+        let day = start.calendarDate
+        let isAtMidnight = start.minuteOfDay == 0 && start.second == 0
+        let first = isAtMidnight ? day : day.addingCalendarDays(1)
+        let saturday = first.addingCalendarDays(TradeDate.Weekday.saturday.rawValue - first.weekday.rawValue)
+        return end.calendarDate > saturday
+    }
+
+    /// Trade date to which this interval belongs: one that starts at or after 8:00 PM ET belongs to the next calendar date, one of a
+    /// Saturday or a Sunday to Monday.
     public var associatedTradeDate: TradeDate {
-        let eveningRoll = (start.calendarDate.weekday == .sunday)
-            ? TradeDate.sundayEarlyStartMinuteET
-            : TradeDate.rollMinuteET
-        if start.minuteOfDay >= eveningRoll {
-            return start.calendarDate.addingCalendarDays(1)
+        let day: TradeDate
+        if start.minuteOfDay >= TradeDate.rollMinuteET {
+            day = start.calendarDate.addingCalendarDays(1)
+        } else {
+            day = max(start.calendarDate, end.calendarDate)
         }
-        if end.calendarDate > start.calendarDate {
-            return end.calendarDate
-        }
-        return start.calendarDate
+        return day.onOrAfterWeekend
     }
 
     public func contains(_ instant: EasternWallTime) -> Bool {
@@ -83,15 +106,10 @@ public struct HoursGap: Sendable, Hashable, Codable {
         max(0, end.linearMinute - start.linearMinute)
     }
 
-    /// Trade date to which this pause gap belongs (`20:00–21:00` on weekdays or Sunday `18:00–21:00` belongs to the next calendar day's trade date).
+    /// Trade date to which this pause belongs: the one that begins at `20:00`, after a Friday Monday's.
     public var associatedTradeDate: TradeDate {
-        let eveningRoll = (start.calendarDate.weekday == .sunday)
-            ? TradeDate.sundayEarlyStartMinuteET
-            : TradeDate.rollMinuteET
-        if start.minuteOfDay >= eveningRoll {
-            return start.calendarDate.addingCalendarDays(1)
-        }
-        return end.calendarDate
+        let day = start.minuteOfDay >= TradeDate.rollMinuteET ? start.calendarDate.addingCalendarDays(1) : end.calendarDate
+        return day.onOrAfterWeekend
     }
 
     /// True when this gap is the 1-hour weeknight `20:00`–`21:00` ET pause on SMART (where IBKR's `EARLY` venue trades).
@@ -102,18 +120,13 @@ public struct HoursGap: Sendable, Hashable, Codable {
             && end.minuteOfDay == 1_260
     }
 
-    /// True when this gap is the 3-hour Sunday `18:00`–`21:00` ET Early window before `SMART` opens at `21:00` ET.
-    public var isSundayEarlyPause: Bool {
-        start.calendarDate == end.calendarDate
-            && start.calendarDate.weekday == .sunday
-            && start.minuteOfDay == TradeDate.sundayEarlyStartMinuteET
-            && end.minuteOfDay == 1_260
+    /// True when `SMART` pauses from the last session of a week to Sunday `21:00` ET: the time of the weekend session, if there is one.
+    public var isWeekendPause: Bool {
+        (try? HoursInterval(start: start, end: end))?.isWeekend == true
     }
 
-    /// True when this gap represents the Early session omitted from `SMART` `tradingHours` (either weeknight `20:00–21:00` or Sunday `18:00–21:00`).
-    public var isEarlySessionGap: Bool {
-        isWeekdayEarlyPause || isSundayEarlyPause
-    }
+    /// True when this gap is the Early hour that `SMART` leaves out of its `tradingHours`.
+    public var isEarlySessionGap: Bool { isWeekdayEarlyPause }
 }
 
 /// Parsed per-trade-date summary derived from IB `ContractDetails.tradingHours` and `liquidHours`.
@@ -126,9 +139,9 @@ public struct ParsedTradeDayHours: Sendable, Hashable, Codable {
     public let regularOpenMinute: Int?
     public let regularCloseMinute: Int?
     public let extendedCloseMinute: Int?
-    /// True when `tradingHours` itself covered the `20:00–21:00` (or Sunday `18:00–21:00`) Early window.
+    /// True when `tradingHours` itself covered the Early hour of the evening before.
     public let includesEarlyInTradingHours: Bool
-    /// True when `tradingHours` began at `21:00` ET the preceding evening, leaving the `20:00–21:00` (or Sunday `18:00–21:00`) Early pause gap on `SMART`.
+    /// True when `tradingHours` began at `21:00` ET the preceding evening, as `SMART` does: what was before stands on the exchange `EARLY`.
     public let hasEarlyPauseGap: Bool
     /// True when `liquidHours` returned IB's post-23x5 full-day span (`> 12` hours, e.g. `20261213:2100-20261214:2000`) rather than regular hours alone.
     public let liquidHoursIsFullDaySpan: Bool
@@ -199,7 +212,7 @@ public struct ParsedContractHours: Sendable, Hashable, Codable {
         self.daysByTradeDate = daysByTradeDate
     }
 
-    /// All Early-session gaps (weeknight `20:00–21:00` or Sunday `18:00–21:00` ET) detected in `SMART` `tradingHours`.
+    /// All Early hours (`20:00–21:00` ET) that `SMART` `tradingHours` leave out.
     public var earlySessionGaps: [HoursGap] {
         gaps.filter(\.isEarlySessionGap)
     }
@@ -271,6 +284,11 @@ public enum HoursParser: Sendable {
         throw .unknownTimeZone(trimmed)
     }
 
+    /// The ranges of one hours string in New York time, as they stand there.
+    static func intervals(of raw: String?, timeZoneId: String?) throws(HoursParseError) -> [HoursInterval] {
+        try parseScheduleList(raw, sourceTimeZone: resolveTimeZone(timeZoneId)).intervals
+    }
+
     /// Parses IB `tradingHours` and optional `liquidHours` strings, normalizing all times into `America/New_York`.
     public static func parse(
         tradingHours: String?,
@@ -285,25 +303,23 @@ public enum HoursParser: Sendable {
         let rawSplitLiquid = splitAtTradeDateBoundaries(mergeAdjacentOrOverlapping(parsedLiquid.intervals))
         let liquidDates = Set(rawSplitLiquid.map(\.associatedTradeDate))
 
-        // Discard overhang slices from multi-day `EARLY`/`OVERNIGHT` bridges (such as `20270115:2000-20270118:2100`
-        // across `20270118:CLOSED` MLK Day or `20261125:2000-20261126:2100` across `20261126:CLOSED` Thanksgiving)
-        // that land on a trade date explicitly marked `:CLOSED` with no `liquidHours` of its own.
-        let rawSplitTrading = splitAtTradeDateBoundaries(mergeAdjacentOrOverlapping(parsedTrading.intervals))
+        // A weekend is one session and stays whole; before a Monday without trading it belongs to the day after (`20270115:2000-20270118:2100`).
+        let weekends = parsedTrading.intervals.filter(\.isWeekend)
+        // A range over a holiday inside a week (`20261125:2000-20261126:2100` across `20261126:CLOSED`) is no session Keel knows:
+        // its part on a trade date marked `:CLOSED` with no `liquidHours` of its own is left out.
+        let rawSplitTrading = splitAtTradeDateBoundaries(mergeAdjacentOrOverlapping(parsedTrading.intervals.filter { !$0.isWeekend }))
             .filter { slice in
                 !(explicitClosedDates.contains(slice.associatedTradeDate) && !liquidDates.contains(slice.associatedTradeDate))
             }
 
-        let mergedIntervals = mergeAdjacentOrOverlapping(rawSplitTrading)
+        let mergedIntervals = (mergeAdjacentOrOverlapping(rawSplitTrading) + weekends).sorted { $0.start < $1.start }
         let mergedLiquid = mergeAdjacentOrOverlapping(rawSplitLiquid)
 
         var gapSet: Set<HoursGap> = []
         if let first = mergedIntervals.first, first.start.minuteOfDay == 1_260 {
             let eveDay = first.start.calendarDate
-            if eveDay.weekday != .friday && eveDay.weekday != .saturday {
-                let earlyStartMinute = (eveDay.weekday == .sunday)
-                    ? TradeDate.sundayEarlyStartMinuteET
-                    : TradeDate.rollMinuteET
-                let earlyStart = EasternWallTime(calendarDate: eveDay, minuteOfDay: earlyStartMinute)
+            if !eveDay.weekday.isFridayOrWeekend {
+                let earlyStart = EasternWallTime(calendarDate: eveDay, minuteOfDay: TradeDate.rollMinuteET)
                 gapSet.insert(HoursGap(start: earlyStart, end: first.start))
             }
         }
@@ -313,11 +329,8 @@ public enum HoursParser: Sendable {
                 let nextStart = mergedIntervals[idx].start
                 guard nextStart > prevEnd else { continue }
                 let eveDay = nextStart.calendarDate
-                if nextStart.minuteOfDay == 1_260 && eveDay.weekday != .friday && eveDay.weekday != .saturday {
-                    let earlyStartMinute = (eveDay.weekday == .sunday)
-                        ? TradeDate.sundayEarlyStartMinuteET
-                        : TradeDate.rollMinuteET
-                    let earlyStart = EasternWallTime(calendarDate: eveDay, minuteOfDay: earlyStartMinute)
+                if nextStart.minuteOfDay == 1_260 && !eveDay.weekday.isFridayOrWeekend {
+                    let earlyStart = EasternWallTime(calendarDate: eveDay, minuteOfDay: TradeDate.rollMinuteET)
                     if prevEnd < earlyStart {
                         gapSet.insert(HoursGap(start: prevEnd, end: earlyStart))
                         gapSet.insert(HoursGap(start: earlyStart, end: nextStart))
@@ -334,12 +347,20 @@ public enum HoursParser: Sendable {
             return lhs.end < rhs.end
         }
 
-        let perDayTradingIntervals = splitAtTradeDateBoundaries(mergedIntervals)
+        let perDayTradingIntervals = splitAtTradeDateBoundaries(mergedIntervals.filter { !$0.isWeekend })
         let perDayLiquidIntervals = splitAtTradeDateBoundaries(mergedLiquid)
 
         var tradingByDay: [TradeDate: [HoursInterval]] = [:]
         for interval in perDayTradingIntervals {
             tradingByDay[interval.associatedTradeDate, default: []].append(interval)
+        }
+
+        for weekend in weekends {
+            var date = weekend.associatedTradeDate
+            while explicitClosedDates.contains(date), !liquidDates.contains(date) {
+                date = date.addingCalendarDays(1).onOrAfterWeekend
+            }
+            tradingByDay[date, default: []].insert(weekend, at: 0)
         }
 
         var liquidByDay: [TradeDate: [HoursInterval]] = [:]
@@ -505,7 +526,7 @@ public enum HoursParser: Sendable {
         let previousEvening = date.addingCalendarDays(-1)
         let earlyStart = EasternWallTime(
             calendarDate: previousEvening,
-            minuteOfDay: previousEvening.weekday == .sunday ? TradeDate.sundayEarlyStartMinuteET : TradeDate.rollMinuteET
+            minuteOfDay: TradeDate.rollMinuteET
         )
         let ofEvening = tradingIntervals.filter { $0.start.calendarDate == previousEvening }
         let isIncluded = ofEvening.contains { $0.start <= earlyStart && $0.end > earlyStart }
@@ -595,9 +616,7 @@ public enum HoursParser: Sendable {
                         end: "\(endEastern.calendarDate.yyyymmdd):\(endEastern.minuteOfDay)"
                     )
                 }
-                if let clamped = try clampWeekendClosedWindow(start: startEastern, end: endEastern) {
-                    intervals.append(clamped)
-                }
+                intervals.append(try HoursInterval(start: startEastern, end: endEastern))
             }
         }
 
@@ -673,49 +692,15 @@ public enum HoursParser: Sendable {
         return EasternWallTime(date: instant)
     }
 
-    /// Clamps intervals that IB's `EARLY` / `OVERNIGHT` venue reports across the closed weekend window
-    /// (e.g. `20261225:2000-20261227:2100`, Friday 8:00 PM to Sunday 9:00 PM ET) so they begin at
-    /// Sunday `6:00 PM` ET (`18:00`, Monday's Early session per `GATEWAY-FACTS.md` & `HOURS-SPEC.md` §1).
-    private static func clampWeekendClosedWindow(
-        start: EasternWallTime,
-        end: EasternWallTime
-    ) throws(HoursParseError) -> HoursInterval? {
-        let sundayOfWeekend: TradeDate?
-        switch start.calendarDate.weekday {
-        case .friday where start.minuteOfDay >= TradeDate.rollMinuteET:
-            sundayOfWeekend = start.calendarDate.addingCalendarDays(2)
-        case .saturday:
-            sundayOfWeekend = start.calendarDate.addingCalendarDays(1)
-        case .sunday where start.minuteOfDay < TradeDate.sundayEarlyStartMinuteET:
-            sundayOfWeekend = start.calendarDate
-        default:
-            sundayOfWeekend = nil
-        }
-
-        if let sunday = sundayOfWeekend {
-            let sundayEarlyOpen = EasternWallTime(
-                calendarDate: sunday,
-                minuteOfDay: TradeDate.sundayEarlyStartMinuteET
-            )
-            guard end > sundayEarlyOpen else {
-                return nil
-            }
-            return try HoursInterval(start: max(start, sundayEarlyOpen), end: end)
-        }
-        return try HoursInterval(start: start, end: end)
-    }
-
     private static func splitAtTradeDateBoundaries(_ intervals: [HoursInterval]) -> [HoursInterval] {
         var result: [HoursInterval] = []
         for interval in intervals {
             var cursor = interval.start
             var day = interval.start.calendarDate
             while day <= interval.end.calendarDate {
-                let rollMinute = (day.weekday == .sunday)
-                    ? TradeDate.sundayEarlyStartMinuteET
-                    : TradeDate.rollMinuteET
-                let boundary = EasternWallTime(calendarDate: day, minuteOfDay: rollMinute)
-                if boundary > cursor && boundary < interval.end {
+                // No trade date ends on a Saturday or a Sunday.
+                let boundary = EasternWallTime(calendarDate: day, minuteOfDay: TradeDate.rollMinuteET)
+                if day.weekday.isWeekday && boundary > cursor && boundary < interval.end {
                     if let slice = try? HoursInterval(start: cursor, end: boundary) {
                         result.append(slice)
                     }

@@ -61,6 +61,7 @@ public actor IBBroker: KeelBroker {
         case completedOrders
         case executions
         case fill(String)
+        case quoteVenues
     }
 
     struct Outage {
@@ -174,6 +175,8 @@ public actor IBBroker: KeelBroker {
     var contractLookups: [String: Task<Contract, any Error>] = [:]
     var priceRules: [Int: PriceIncrementRule] = [:]
     var schedules: [String: (day: TradeDate, schedule: SessionSchedule)] = [:]
+    /// What IB said of a stock on the exchange `EARLY`.
+    var aroundTheClock: [String: (day: TradeDate, hours: AroundTheClockHours)] = [:]
     var borrowFees: [String: (day: TradeDate, percent: Double?)] = [:]
     var chains: [String: [Contract]] = [:]
     /// Contracts IB gave no details of.
@@ -459,7 +462,7 @@ public actor IBBroker: KeelBroker {
         return GatewayInfoSnapshot(
             host: configuration.host, port: configuration.port, clientId: session.map { Int($0.clientId) } ?? 0,
             accountId: account?.accountId, serverVersion: version,
-            gatewayVersionLabel: version >= 228 ? "IB Gateway 10.53 or later" : version > 0 ? "IB Gateway, API version \(version)" : "IB Gateway",
+            gatewayVersionLabel: version > 0 ? "IB Gateway, API version \(version)" : "IB Gateway",
             isReadOnlyAPI: isReadOnly, nightlyRestartMinuteET: nightlyRestartMinute, nightlyRestartLabel: nil,
             autoReconnect: configuration.autoReconnect, usEquitiesPermission: permission, usOptionsPermission: permission,
             delayedSymbols: delayedSymbols.sorted(), farms: farms, budget: budget,
@@ -799,6 +802,7 @@ public actor IBBroker: KeelBroker {
         case .completedOrders: await readFinishedOrders()
         case .executions: await readFills()
         case .fill(let id): publishFill(id)
+        case .quoteVenues: await followQuoteVenues()
         }
     }
 

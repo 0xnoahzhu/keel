@@ -13,6 +13,9 @@ public struct TradingWorkspace: Sendable {
     var factDates: [String: TradeDate] = [:]
     /// The questions for them that IBKR has not answered yet, by `Contract.id`.
     var factQuestions: [String: Task<Void, Never>] = [:]
+    /// What IBKR said about trading a stock day and night, with the trade date it was asked on, and the open questions (A57).
+    var aroundTheClock: [String: (day: TradeDate, hours: AroundTheClockHours)] = [:]
+    var aroundTheClockQuestions: [String: Task<Void, Never>] = [:]
     /// Option expiries by symbol, and their chains by symbol and expiry.
     public internal(set) var expirations: [String: [OptionExpirationSpec]] = [:]
     public internal(set) var chains: [String: [String: OptionChainSnapshot]] = [:]
@@ -99,6 +102,7 @@ extension KeelStore {
             priceIncrementRule: facts?.priceIncrementRule,
             serverVersion: gatewayInfo?.serverVersion,
             supportedOrderTypes: facts.flatMap { $0.supportedOrderTypes.isEmpty ? nil : $0.supportedOrderTypes },
+            aroundTheClock: aroundTheClockHours(of: contract),
             ineligibilityReason: facts?.ineligibilityReasons.first,
             gate: currentTradeGate(forSymbol: contract.symbol),
             now: clock.now,
@@ -177,6 +181,7 @@ extension KeelStore {
     public func loadFacts(for contract: Contract) async {
         addKnownContract(contract)
         syncOrderWindowNeeds()
+        loadAroundTheClockHours(of: contract)
         if trading.factDates[contract.id] != currentTradeDate { await waitForFacts(of: contract) }
         await flushBrokerEvents()
         tradingDidChange()

@@ -18,7 +18,8 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
     public var serverVersion: Int?
     /// API order types IB lists for this contract; nil when not known yet.
     public var supportedOrderTypes: [String]?
-    public var symbolSupportsEarly: Bool
+    /// What IBKR said about trading the symbol 24/7; `nil` until it has answered, and then nothing is dimmed.
+    public var aroundTheClock: AroundTheClockHours?
     /// IB's own words when the account cannot trade the contract.
     public var ineligibilityReason: String?
     public var gate: TradeActionGate
@@ -42,7 +43,7 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
         priceIncrementRule: PriceIncrementRule? = nil,
         serverVersion: Int? = nil,
         supportedOrderTypes: [String]? = nil,
-        symbolSupportsEarly: Bool = true,
+        aroundTheClock: AroundTheClockHours? = nil,
         ineligibilityReason: String? = nil,
         gate: TradeActionGate = .allowed,
         now: Date,
@@ -57,11 +58,12 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
         self.quote = quote
         self.position = position
         self.account = account
-        self.schedule = schedule ?? contract.sessionSchedule()
+        let schedule = schedule ?? contract.sessionSchedule()
+        self.schedule = aroundTheClock.map(schedule.applying(aroundTheClock:)) ?? schedule
         self.priceIncrementRule = priceIncrementRule
         self.serverVersion = serverVersion
         self.supportedOrderTypes = supportedOrderTypes
-        self.symbolSupportsEarly = symbolSupportsEarly
+        self.aroundTheClock = aroundTheClock
         self.ineligibilityReason = ineligibilityReason
         self.gate = gate
         self.now = now
@@ -85,7 +87,7 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
         OrderValidationContext(
             serverVersion: serverVersion,
             supportedOrderTypes: supportedOrderTypes,
-            symbolSupportsEarly: symbolSupportsEarly,
+            symbolSupportsEarly: aroundTheClock?.isTraded ?? true,
             isWorkingOrder: isWorkingOrder,
             ineligibilityReason: ineligibilityReason,
             schedule: schedule,

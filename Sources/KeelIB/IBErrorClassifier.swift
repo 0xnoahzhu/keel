@@ -93,15 +93,15 @@ public enum IBErrorCategory: Sendable, Hashable {
     case dataFarmConnecting(farm: String)
 
     // Orders, Previews & Contracts (`10378`, `10379`, `360`, `200`, `201`, `202`, `387`, `10052`, `399`, `404`, `2109`, `2161`, etc.)
-    /// Error `10378`: `EARLY` / `Early + Day` order unsupported (`BrokerError.earlyDayUnsupported`).
-    case earlyDayUnsupported
+    /// Error `10378`: IBKR does not trade this contract 24/7 (`BrokerError.notTradedAroundTheClock`).
+    case notTradedAroundTheClock
     /// Error `10379`: Conditional order in Early session unsupported.
     case earlyConditionUnsupported
     /// Error `360`: What-if preview unsupported for this `BAG` combo (`BrokerError.comboWhatIfUnsupported`, fallback to `.keelEstimate`).
     case comboWhatIfUnsupported
     /// Error `200`: No security definition found for contract.
     case unknownContract
-    /// Error `201`, `387`, `10052`, `10243`, `10244`, `10255`, `10257`, `10267`, `10329`: Order rejected by IBKR.
+    /// Error `201`, `387`, `10052`, `10243`, `10244`, `10255`, `10257`, `10267`, `10329`, `10375`, `10376`: Order rejected by IBKR.
     case orderRejected
     /// Error `105`, `439`, `440`, `462`, `10326`, `10327`: Order modification refused.
     case orderModifyRejected
@@ -183,8 +183,8 @@ public struct IBClassifiedError: Error, Sendable, Equatable, Hashable {
         switch category {
         case .readOnlyAPI:
             return .readOnlyAPI(code: code, message: message)
-        case .earlyDayUnsupported:
-            return .earlyDayUnsupported(code: code, message: message)
+        case .notTradedAroundTheClock:
+            return .notTradedAroundTheClock(code: code)
         case .comboWhatIfUnsupported:
             return .comboWhatIfUnsupported(code: code, message: message)
         case .unknownContract:
@@ -288,7 +288,7 @@ public enum IBErrorClassifier: Sendable {
         case 200:
             return (.unknownContract, .requestError)
 
-        case 201, 387, 163, 10_052, 10_243, 10_244, 10_255, 10_257, 10_267, 10_329:
+        case 201, 387, 163, 10_052, 10_243, 10_244, 10_255, 10_257, 10_267, 10_329, 10_375, 10_376:
             return (.orderRejected, .requestError)
 
         case 202:
@@ -422,7 +422,7 @@ public enum IBErrorClassifier: Sendable {
             return (.newsOrWshNotSubscribed, .requestError)
 
         case 10_378:
-            return (.earlyDayUnsupported, .requestError)
+            return (.notTradedAroundTheClock, .requestError)
 
         case 10_379:
             return (.earlyConditionUnsupported, .requestError)

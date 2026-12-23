@@ -12,9 +12,14 @@ public enum WireScenarioBuilder {
     /// recorded are made up.
     public static func recordedNight() -> WireScenario { night }
 
+    /// Tuesday, December 22 2026, 9:40 PM New York time: the same Gateway after its upgrade, with weekends and with a stock that is
+    /// not traded around the clock (`GATEWAY-FACTS.md`, "Upgrade to build 10.50.1l").
+    public static func upgradedEvening() -> WireScenario { upgraded }
+
     // Building one computes a year of prices for each symbol, so each is built once.
     private static let paper = buildPaperDay()
     private static let night = buildRecordedNight()
+    private static let upgraded = buildUpgradedEvening()
 
     private static func buildPaperDay() -> WireScenario {
         let day = TradeDate(year: 2026, month: 12, day: 4)
@@ -50,9 +55,18 @@ public enum WireScenarioBuilder {
         return scenario
     }
 
-    private static func buildRecordedNight() -> WireScenario {
-        let day = TradeDate(year: 2026, month: 12, day: 22)
-        let calendar = WireCalendar.usEquities(longDaysFrom: TradeDate(year: 2026, month: 12, day: 7))
+    private static func buildUpgradedEvening() -> WireScenario {
+        buildRecordedNight(
+            at: TradeDate(year: 2026, month: 12, day: 22).easternDate(minuteOfDay: 1_300), weekendsFrom: TradeDate(year: 2026, month: 12, day: 18)
+        )
+    }
+
+    private static func buildRecordedNight(
+        at moment: Date = TradeDate(year: 2026, month: 12, day: 22).easternDate(minuteOfDay: 140), weekendsFrom: TradeDate? = nil
+    ) -> WireScenario {
+        var calendar = WireCalendar.usEquities(longDaysFrom: TradeDate(year: 2026, month: 12, day: 7))
+        calendar.weekendsFrom = weekendsFrom
+        let day = calendar.tradeDate(at: moment)
         var account = paperDayAccount
         account.money = [
             "NetLiquidation": 262_430.00, "EquityWithLoanValue": 262_430.00, "PreviousDayEquityWithLoanValue": 262_010.40,
@@ -68,8 +82,9 @@ public enum WireScenarioBuilder {
         for tag in account.plain.keys where tag.hasPrefix("DayTradesRemaining") { account.plain[tag] = nil }
         account.realizedToday = 0
 
-        var scenario = WireScenario(moment: day.easternDate(minuteOfDay: 140), calendar: calendar, account: account)
+        var scenario = WireScenario(moment: moment, calendar: calendar, account: account)
         for row in core + others { scenario.add(row) }
+        if weekendsFrom != nil { scenario.add(overTheCounter) }
         for row in nightly { scenario.add(row) }
         for row in indices { scenario.add(row) }
         scenario.setLast("TSLA", 384.50, close: 381.12)
@@ -100,6 +115,7 @@ public enum WireScenarioBuilder {
         var lendable = 20.0
         var fee = 0.25
         var isFund = false
+        var isTradedEarly = true
     }
 
     private static let semiconductors = ("Technology", "Semiconductors", "Electronic Compo-Semicon")
@@ -160,6 +176,12 @@ public enum WireScenarioBuilder {
         Row(id: 910_000_004, symbol: "SMCI", name: "SUPER MICRO COMPUTER INC", last: 46.28, change: 7.82, volatility: 0.92, listing: "NASDAQ",
             volume: 38.0, industry: ("Technology", "Computers", "Computers-Integrated Sys"), hours: .optionShort, lendable: 0.4, fee: 6.8)
     ]
+
+    /// A made-up OTC stock. The real ones trade from 8:00 AM to 4:00 PM; this one has the hours of the others.
+    private static let overTheCounter = Row(
+        id: 910_000_007, symbol: "OTCEX", name: "OVER THE COUNTER EXAMPLE", last: 12.40, change: 0.40, volatility: 0.35, listing: "PINK",
+        volume: 0.2, industry: ("Industrial", "Miscellaneous", "Miscellaneous"), hours: .optionShort, isTradedEarly: false
+    )
 
     /// The two symbols of the recorded real orders besides TSLA.
     private static let nightly: [Row] = [
@@ -265,6 +287,7 @@ extension WireScenario {
             access: isIndex ? .delayed : .live, quote: quote
         )
         instrument.isFund = row.isFund
+        instrument.isTradedEarly = row.isTradedEarly
         (instrument.industry, instrument.category, instrument.subcategory) = row.industry
         instrument.averageVolume = row.volume * 1_000_000
         instrument.impliedVolatility = row.volatility

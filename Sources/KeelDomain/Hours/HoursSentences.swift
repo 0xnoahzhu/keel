@@ -5,19 +5,19 @@ public enum HoursSentences: Sendable {
     // MARK: - Verbatim HOURS-SPEC.md §2 & §3 Sentences
 
     public static let optionsRegularOnly = "Options trade in regular hours only."
-    public static let earlyNotForOptions = "The Early sessions are for stocks and ETFs only."
-    public static let earlyLimitOnly = "The Early sessions take limit orders only."
-    public static let earlyDayOnly = "The Early sessions take DAY orders only."
-    public static let earlyNoBracket = "A stop and target cannot be attached in the Early sessions (the stop is a stop order)."
-    public static let earlyNoIceberg = "The Early sessions do not take iceberg orders."
-    public static let earlyNoConditions = "The Early sessions do not take conditional orders."
-    public static let earlyNoGoodAfterTime = "The Early sessions do not take good-after-time orders."
-    public static let rthOnlyTifs = "IOC, FOK and OPG orders work in regular trading hours only."
-    public static let earlyNeedsGateway1053 = "The Early sessions need IB Gateway 10.53 or later. Update it, or choose Extended hours."
+    public static let optionsNotAroundTheClock = "Options are not traded 24/7."
+    public static let notTradedAroundTheClock = "IBKR does not trade this stock 24/7."
+    public static let alwaysLimitOnly = "24/7 takes limit orders only."
+    public static let alwaysDayAndGTCOnly = "24/7 takes DAY and GTC orders only."
+    public static let alwaysNoBracket = "A stop and target cannot be attached to a 24/7 order (the stop is a stop order)."
+    public static let alwaysNoIceberg = "24/7 does not take iceberg orders."
+    public static let alwaysNoConditions = "24/7 does not take conditional orders."
+    public static let alwaysNoGoodAfterTime = "24/7 does not take good-after-time orders."
+    public static let rthOnlyTifs = "FOK and OPG orders work in regular trading hours only."
+    public static let alwaysNeedsNewerGateway = "24/7 needs a newer IB Gateway. Update it, or choose Extended hours."
     public static let workingOrderKeepsHours = "IBKR keeps a working order in its trading hours: cancel it and place a new order to change them."
     public static let marketInExtendedWarning = "A market order fills in regular hours only. Use a limit to trade outside them."
-    public static let earlyDayPreviewHistoryNote = "IB refused Early + Day when it was last tried (Dec 8). The preview will check again."
-    public static let earlyDayRefused10378 = "IB did not accept Early + Day for this order (10378). Choose Early or Extended hours."
+    public static let alwaysRefused10378 = "IBKR does not trade this stock 24/7 (10378). Choose Extended hours."
 
     public static let fokOptionsOnly = "FOK is for options only."
     public static let opgNotForOptions = "OPG is not for options."
@@ -25,86 +25,61 @@ public enum HoursSentences: Sendable {
     public static let bracketNoImmediateOrOpeningTif = "A stop and target cannot use IOC, FOK or OPG."
     public static let workingOrderTifChangeRule = "A working order can change its time in force only between DAY and GTC, or to IOC."
 
-    public static let scheduleOverview = "Mon\u{2013}Fri ET \u{00B7} Early 8:00\u{2013}9:00 PM the evening before (Sunday from 6:00 PM) \u{00B7} overnight 9:00 PM\u{2013}4:00 AM \u{00B7} pre-market 4:00\u{2013}9:30 AM \u{00B7} regular 9:30 AM\u{2013}4:00 PM \u{00B7} after-hours 4:00\u{2013}8:00 PM"
-    public static let earlyNoBarsFromIB = "Early: no bars from IB"
+    public static let scheduleOverview = "ET \u{00B7} weekend Friday 8:00 PM\u{2013}Sunday 9:00 PM \u{00B7} Mon\u{2013}Fri: Early 8:00\u{2013}9:00 PM the evening before \u{00B7} overnight 9:00 PM\u{2013}4:00 AM \u{00B7} pre-market 4:00\u{2013}9:30 AM \u{00B7} regular 9:30 AM\u{2013}4:00 PM \u{00B7} after-hours 4:00\u{2013}8:00 PM"
 
-    /// Minimum IB server version required for both `.early` and `.earlyDay` (`IB Gateway 10.53+`, `HOURS-SPEC.md` §2).
-    public static let earlyMinimumServerVersion = 228
+    /// Minimum IB server version for `includeEarly` (`HOURS-SPEC.md` §2).
+    public static let aroundTheClockServerVersion = 228
 
     // MARK: - Mirrored Inert Reasons (`HOURS-SPEC.md` §2)
 
-    /// Mirrored reason shown on a non-Limit order type when `.early` or `.earlyDay` is selected.
-    public static func mirroredEarlyLimitOnly(
-        choice: TradingHoursChoice,
-        orderTypePhrase: String,
-        allowsExtendedHours: Bool = true
-    ) -> String {
+    /// Mirrored reason shown on an order type that is not Limit when 24/7 is selected.
+    public static func mirroredAlwaysLimitOnly(orderTypePhrase: String, allowsExtendedHours: Bool = true) -> String {
         let alternative = allowsExtendedHours ? "Regular or Extended hours" : "Regular hours"
-        return "\(choice.label) takes limit orders only. Choose \(alternative) for \(orderTypePhrase)."
+        return "\(alwaysLimitOnly) Choose \(alternative) for \(orderTypePhrase)."
     }
 
-    /// Mirrored reason shown on a non-`DAY` time in force when `.early` or `.earlyDay` is selected.
-    public static func mirroredEarlyDayOnly(
-        choice: TradingHoursChoice,
-        tif: TimeInForce
-    ) -> String {
+    /// Mirrored reason shown on a time in force that 24/7 does not take.
+    public static func mirroredAlwaysDayAndGTCOnly(tif: TimeInForce) -> String {
         let code = tif.rawValue
         let article = (code.hasPrefix("I") || code.hasPrefix("O")) ? "an" : "a"
-        return "\(choice.label) takes DAY orders only. Choose Regular or Extended hours for \(article) \(code) order."
+        let alternative = tif.excludesExtendedHours ? "Regular hours" : "Regular or Extended hours"
+        return "\(alwaysDayAndGTCOnly) Choose \(alternative) for \(article) \(code) order."
     }
 
-    /// Mirrored reason shown on an opening-auction order type (`Limit on Open`) when `.early` or `.earlyDay` is selected.
-    public static func mirroredEarlyDayOnlyForOrderType(
-        choice: TradingHoursChoice,
-        orderTypePhrase: String
-    ) -> String {
-        "\(choice.label) takes DAY orders only. Choose Regular hours for \(orderTypePhrase)."
+    /// Mirrored reason shown on an opening-auction order type (`Limit on Open`) when 24/7 is selected.
+    public static func mirroredAlwaysDayAndGTCOnly(orderTypePhrase: String) -> String {
+        "\(alwaysDayAndGTCOnly) Choose Regular hours for \(orderTypePhrase)."
     }
 
-    /// Mirrored reason shown on "Attach stop and target" when `.early` or `.earlyDay` is selected.
-    public static func mirroredEarlyNoBracket(choice: TradingHoursChoice) -> String {
-        "\(choice.label) cannot attach a stop and target (the stop is a stop order). Choose Regular or Extended hours for a bracket."
-    }
+    /// Mirrored reason shown on "Attach stop and target" when 24/7 is selected.
+    public static let mirroredAlwaysNoBracket = "\(alwaysNoBracket) Choose Regular or Extended hours for a bracket."
 
     /// Unknown trading-hours key diagnostic (`DATA-KIT` review finding F15).
     public static func unknownTradingHoursProblem(rawValue: String) -> String {
-        "Unknown trading hours \u{201C}\(rawValue)\u{201D}. Use regular, extended, early or earlyDay; this order would be Regular hours."
+        "Unknown trading hours \u{201C}\(rawValue)\u{201D}. Use regular, extended or always; this order would be Regular hours."
     }
 
     // MARK: - Review & Quote Hours Copy (`HOURS-SPEC.md` §2 & §3)
 
-    /// Formats the hours clause at the end of a review sentence (e.g. `"extended hours (until 8:00 PM ET)"`, or `"extended hours (until 5:00 PM ET)"` for a DAY order on a half day).
+    /// The hours clause at the end of a review sentence: a day order says until when it works (`"extended hours (until 8:00 PM ET)"`, or
+    /// `"until 5:00 PM ET"` on a half day), one that stays longer its hours of every day (`"extended hours (9:00 PM to 8:00 PM ET)"`), and one
+    /// that works at every hour nothing (`"24/7"`).
     public static func reviewHoursClause(
         choice: TradingHoursChoice,
         tif: TimeInForce = .day,
         tradeDate: TradeDate,
         schedule: SessionSchedule = .usEquities
     ) -> String {
-        let endMinute: Int
-        if (tif == .gtc || tif == .gtd) && !choice.requiresEarlySession {
-            switch choice {
-            case .regular:
-                endMinute = schedule.defaultRegularCloseMinute
-            case .extended, .earlyDay:
-                switch schedule.profile {
-                case .regularHoursOnly:
-                    endMinute = schedule.defaultRegularCloseMinute
-                case .extendedOptions:
-                    endMinute = schedule.defaultExtendedCloseMinute
-                case .usEquities:
-                    endMinute = min(TradeDate.rollMinuteET, schedule.defaultRegularCloseMinute + schedule.afterHoursDurationMinutes)
-                }
-            case .early:
-                endMinute = 1_260
-            }
-        } else {
-            endMinute = choice.closingMinute(on: tradeDate, schedule: schedule)
+        guard choice != .earlyVenueOnly else { return choice.reviewWords }
+        guard tif == .gtc || tif == .gtd else {
+            let end = KeelFormat.timeOfDay(minute: choice.closingMinute(on: tradeDate, schedule: schedule))
+            return "\(choice.reviewWords) (until \(end) ET)"
         }
-        let endText = KeelFormat.timeOfDay(minute: endMinute)
-        return "\(choice.reviewWords) (until \(endText) ET)"
+        guard let span = schedule.dailySpan(of: choice) else { return choice.reviewWords }
+        return "\(choice.reviewWords) (\(KeelFormat.timeOfDay(minute: span.start)) to \(KeelFormat.timeOfDay(minute: span.end)) ET)"
     }
 
-    /// Formats an outside-regular-hours quote tag (`"After-hours 184.90 +0.30%"`) when `session` is an extended session (`early`, `overnight`, `pre`, `after`).
+    /// Formats an outside-regular-hours quote tag (`"After-hours 184.90 +0.30%"`) when `session` is an extended session (`weekend`, `early`, `overnight`, `pre`, `after`).
     public static func extendedSessionQuoteBadge(
         session: SessionKind,
         price: Double,
@@ -192,8 +167,8 @@ public enum HoursSentences: Sendable {
             if isOption && !optionSupportsExtended {
                 return candidate == .regular ? nil : optionsRegularOnly
             }
-            if optionSupportsExtended && candidate.requiresEarlySession {
-                return earlyNotForOptions
+            if isOption && candidate.reachesEarlyVenue {
+                return optionsNotAroundTheClock
             }
             if query.isWorkingOrder {
                 return candidate == resolvedChoice ? nil : workingOrderKeepsHours
@@ -202,31 +177,31 @@ public enum HoursSentences: Sendable {
             case .regular:
                 return nil
             case .extended:
-                return query.tif.isRegularHoursOnly ? rthOnlyTifs : nil
-            case .early, .earlyDay:
-                if normalizedType != "LMT" {
-                    return earlyLimitOnly
+                return query.tif.excludesExtendedHours ? rthOnlyTifs : nil
+            case .always, .earlyVenueOnly:
+                if let serverVersion = query.serverVersion, serverVersion < aroundTheClockServerVersion {
+                    return alwaysNeedsNewerGateway
                 }
-                if query.tif != .day {
-                    return earlyDayOnly
+                if !query.symbolSupportsEarly || query.schedule?.hasEarlySession == false {
+                    return notTradedAroundTheClock
+                }
+                if normalizedType != "LMT" {
+                    return alwaysLimitOnly
+                }
+                if query.tif != .day && query.tif != .gtc {
+                    return alwaysDayAndGTCOnly
                 }
                 if query.hasBracket {
-                    return earlyNoBracket
+                    return alwaysNoBracket
                 }
                 if query.hasIceberg {
-                    return earlyNoIceberg
+                    return alwaysNoIceberg
                 }
                 if query.hasCondition {
-                    return earlyNoConditions
+                    return alwaysNoConditions
                 }
                 if query.hasGoodAfterTime {
-                    return earlyNoGoodAfterTime
-                }
-                if let serverVersion = query.serverVersion, serverVersion < earlyMinimumServerVersion {
-                    return earlyNeedsGateway1053
-                }
-                if !query.symbolSupportsEarly {
-                    return "No Early session for this symbol."
+                    return alwaysNoGoodAfterTime
                 }
                 return nil
             }
@@ -263,7 +238,7 @@ public enum HoursSentences: Sendable {
         }
 
         var inertHours: [TradingHoursChoice: String] = [:]
-        for choice in TradingHoursChoice.allCases {
+        for choice in Set(TradingHoursChoice.allCases + [resolvedChoice]) {
             if let reason = inertReason(for: choice) {
                 inertHours[choice] = reason
             }
@@ -271,9 +246,9 @@ public enum HoursSentences: Sendable {
 
         var inertTifs: [TimeInForce: String] = [:]
         for candidateTif in TimeInForce.allCases {
-            if resolvedChoice.requiresEarlySession && candidateTif != .day {
-                inertTifs[candidateTif] = mirroredEarlyDayOnly(choice: resolvedChoice, tif: candidateTif)
-            } else if resolvedChoice == .extended && candidateTif.isRegularHoursOnly {
+            if resolvedChoice.reachesEarlyVenue && candidateTif != .day && candidateTif != .gtc {
+                inertTifs[candidateTif] = mirroredAlwaysDayAndGTCOnly(tif: candidateTif)
+            } else if resolvedChoice == .extended && candidateTif.excludesExtendedHours {
                 inertTifs[candidateTif] = rthOnlyTifs
             } else if let fact = tifFactReason(for: candidateTif) {
                 inertTifs[candidateTif] = fact
@@ -288,8 +263,8 @@ public enum HoursSentences: Sendable {
         }
 
         let inertBracket: String?
-        if resolvedChoice.requiresEarlySession {
-            inertBracket = mirroredEarlyNoBracket(choice: resolvedChoice)
+        if resolvedChoice.reachesEarlyVenue {
+            inertBracket = mirroredAlwaysNoBracket
         } else if query.tif.isRegularHoursOnly {
             inertBracket = bracketNoImmediateOrOpeningTif
         } else {

@@ -252,6 +252,7 @@ internal extension BarGenerator {
             guard m < end else { return nil }
             return (d, CalendarBarSegment(calendarDay: d, startMinute: running.start.minuteOfDay, endMinute: end, session: running.kind))
         }
+        guard contract.kind == .index || session(of: contract, dayOffset: d, minuteET: m) != .closed else { return nil }
         let tradeDay = tradeDateOffset(dayOffset: d, minuteET: m)
         return barSegments(forTradeDay: tradeDay, extendedHours: extendedHours && contract.kind != .index)
             .first { $0.calendarDay == d && $0.startMinute <= m && m < $0.endMinute }

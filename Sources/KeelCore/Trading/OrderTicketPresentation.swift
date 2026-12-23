@@ -440,16 +440,13 @@ extension OrderTicketViewModel {
                 isSelected: choice == draft.tradingHours,
                 disabledReason: reason,
                 help: reason ?? phrases.text(schedule.hint(for: choice)),
-                bar: phrases.coverageBar(schedule.coverage(for: choice, now: now))
+                bar: phrases.coverageBar(schedule.coverage(for: choice, tif: draft.tif, now: now))
             )
         }
         var notices = validation.problems.filter { $0.field == "hours" }
             .map { TicketNotice(phrases.text($0.text), isRefusal: true) }
         notices += validation.warnings.filter { $0.id == "hours" || $0.id == "W10" }
             .map { TicketNotice(phrases.text($0.text)) }
-        if draft.tradingHours == .earlyDay {
-            notices.append(TicketNotice(phrases.text(HoursSentences.earlyDayPreviewHistoryNote)))
-        }
         if isOption, !schedule.hasExtendedSessions {
             notices.append(TicketNotice(phrases.text(HoursSentences.optionsRegularOnly)))
         }
@@ -460,7 +457,7 @@ extension OrderTicketViewModel {
             title: t("ticket.hours.title"),
             tradeDateText: t("ticket.hours.tradeDate", phrases.day(schedule.tradeDate(at: now))),
             rows: isOption && !schedule.hasExtendedSessions ? [] : rows,
-            bar: isOption ? nil : phrases.coverageBar(schedule.coverage(for: draft.tradingHours, now: now)),
+            bar: isOption ? nil : phrases.coverageBar(schedule.coverage(for: draft.tradingHours, tif: draft.tif, now: now)),
             status: phrases.text(OrderDescriber.timing(of: draft, schedule: schedule, now: now).sentence),
             notices: notices.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
         )

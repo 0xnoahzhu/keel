@@ -414,14 +414,14 @@ public final class LockScreenViewModel {
         return series.keptBars
     }
 
-    /// IB's bars of all exchanges have no Early session.
+    /// IB's bars of all exchanges have no Early session and no weekend.
     private var fetchedBars: [Bar]? {
         guard let key = series?.key, let bars = store.market.bars(key).value else { return nil }
         return Self.shown(bars)
     }
 
     private static func shown(_ bars: [Bar]) -> [Bar] {
-        Array(bars.filter { SessionSchedule.usEquities.session(at: $0.timestamp) != .early }.suffix(barCount))
+        Array(bars.filter { ![.early, .weekend, .closed].contains(SessionSchedule.usEquities.session(at: $0.timestamp)) }.suffix(barCount))
     }
 
     private var hasBarsToKeep: Bool {

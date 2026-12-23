@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import KeelDomain
+import KeelSimulate
 import KeelTestSupport
 @testable import KeelStorage
 @testable import KeelCore
@@ -226,6 +227,101 @@ struct CandlesInTheHubTests {
             #expect(isSame(bars(), Array(history.suffix(2_800))))
             #expect(await rig.broker.takeBarQuestions().count == 1)
         }
+    }
+
+    // MARK: - Weekends (A57)
+
+    /// From Monday, December 7, on; the first weekend begins on Friday the 18th.
+    private static func untilNow(_ rig: Rig) -> [Bar] {
+        let today = MadeHistory.schedule.tradeDate(at: rig.clock.now)
+        let days = MadeHistory.tradingDays(from: MadeHistory.date(12, 7), count: 12)
+        return MadeHistory.minutes(5, of: days.filter { $0 <= today }, until: rig.clock.now)
+    }
+
+    @Test("The candles of a weekend are kept with Monday, and only when Monday is over")
+    func weekendBelongsToMonday() async throws {
+        let id = CandleSeriesID(contract: contract, interval: .minute5, extendedHours: true)
+        let (friday, monday) = (MadeHistory.date(12, 18), MadeHistory.date(12, 21))
+        try await withRig(at: MadeHistory.date(12, 19).easternDate(hour: 12, minute: 0, second: 0)) { rig in
+            // Saturday, Sunday evening, Monday at noon: asked for again each time, and never kept.
+            for hours in [0, 34, 14] {
+                if hours > 0 { try await rig.startAgain() }
+                rig.clock.advance(by: .seconds(hours * 3_600))
+                await rig.broker.setHistory(Self.untilNow(rig), for: "ZZTA", interval: .minute5)
+                let bars = await open(rig)
+                #expect(isSame(bars, Array(Self.untilNow(rig).suffix(600))))
+                #expect(bars.contains { $0.session == SessionKind.weekend.rawValue })
+                #expect(try await rig.candles.days(id, count: 1).last?.tradeDate == friday)
+                let questions = await rig.broker.takeBarQuestions()
+                #expect(hours == 0 || questions == [BarQuery(durationTradingDays: 2)], "\(questions)")
+            }
+            try await rig.startAgain()
+            rig.clock.advance(by: .seconds(9 * 3_600))
+            await rig.broker.setHistory(Self.untilNow(rig), for: "ZZTA", interval: .minute5)
+            await open(rig)
+            let kept = try #require(try await rig.candles.days(id, count: 1).last)
+            #expect(kept.tradeDate == monday && kept.follows == friday)
+            #expect(isSame(kept.bars, MadeHistory.minutes(5, of: [monday])))
+            #expect(kept.bars.first?.timestamp == friday.easternDate(hour: 20, minute: 0, second: 0))
+        }
+    }
+
+    @Test("Paging back through a weekend goes on into Friday and asks for nothing twice")
+    func olderThanAWeekend() async throws {
+        try await withRig(at: MadeHistory.date(12, 21).easternDate(hour: 3, minute: 0, second: 0)) { rig in
+            let history = Self.untilNow(rig)
+            await rig.broker.setHistory(history, for: "ZZTA", interval: .minute5)
+            var count = await open(rig, count: 50).count
+            #expect(count == 50)
+            var questions = await rig.broker.takeBarQuestions()
+            for _ in 0..<8 {
+                rig.hub.loadOlder(contract, interval: .minute5, extendedHours: true, live: true, count: 200)
+                await rig.hub.settled()
+                count += 200
+                let bars = rig.hub.bars(contract, interval: .minute5, extendedHours: true, live: true).value ?? []
+                #expect(isSame(bars, Array(history.suffix(count))), "\(bars.count) of \(count)")
+                let more = await rig.broker.takeBarQuestions()
+                #expect(more.count <= 1 && !more.contains { questions.contains($0) })
+                questions += more
+            }
+        }
+    }
+
+    @Test("On a Saturday of the simulated market the chart pages back from the weekend into Thursday, and only finished trade dates are kept")
+    func simulatedWeekend() async throws {
+        let friday = TradeDate.canonicalMockToday
+        let clock = TestClock(now: friday.easternDate(hour: 19, minute: 50, second: 0))
+        let broker = SimulatedBroker(clock: clock)
+        let folder = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a57-hub")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let candles = CandleStore(diskStore: try DiskStore(rootDirectory: folder), source: .simulated, clock: clock)
+        let hub = MarketHub(broker: broker, clock: clock, diskStore: try DiskStore(rootDirectory: folder), candles: candles)
+        try await broker.connect()
+        await hub.start()
+        // A few candles of the weekend: the market trades while the clock goes on.
+        for _ in 0..<64 {
+            clock.advance(by: .seconds(900))
+            await broker.stepTick()
+        }
+        let nvidia = try #require(CanonicalMarket.contract(for: "NVDA"))
+        hub.setNeeds([.bars(nvidia, interval: .minute15, extendedHours: true, live: true, count: 5)], for: .tradeChart)
+        await hub.settled()
+        func bars() -> [Bar] { hub.bars(nvidia, interval: .minute15, extendedHours: true, live: true).value ?? [] }
+        #expect(bars().count == 5 && bars().allSatisfy { $0.session == SessionKind.weekend.rawValue })
+        for _ in 0..<4 {
+            let before = bars().count
+            hub.loadOlder(nvidia, interval: .minute15, extendedHours: true, live: true, count: 60)
+            await hub.settled()
+            #expect(bars().count == before + 60)
+            #expect(zip(bars(), bars().dropFirst()).allSatisfy { $0.timestamp < $1.timestamp })
+        }
+        #expect(bars().first.map { $0.timestamp < friday.addingCalendarDays(-1).easternDate(hour: 20, minute: 0, second: 0) } == true)
+        #expect(!bars().contains { $0.session == SessionKind.closed.rawValue })
+        let kept = try await candles.days(CandleSeriesID(contract: nvidia, interval: .minute15, extendedHours: true), count: 10_000)
+        #expect(kept.last?.tradeDate == friday)
+        await hub.stop()
+        await candles.close()
+        await broker.disconnect()
     }
 
     @Test("One question serves the chart and the small charts beside it")

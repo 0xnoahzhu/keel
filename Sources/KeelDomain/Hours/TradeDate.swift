@@ -63,9 +63,6 @@ public struct TradeDate: Sendable, Hashable, Comparable, Codable, CustomStringCo
     /// Standard 8:00 PM ET (`20:00`, minute `1200`) trade-date boundary.
     public static let rollMinuteET: Int = 1_200
 
-    /// Standard Sunday 6:00 PM ET (`18:00`, minute `1080`) Early-session start for a trading Monday.
-    public static let sundayEarlyStartMinuteET: Int = 1_080
-
     /// Four-digit Gregorian year.
     public let year: Int
     /// Month of year (`1...12`).

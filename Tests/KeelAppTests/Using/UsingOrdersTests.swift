@@ -59,6 +59,50 @@ struct UsingOrdersTests {
         }
     }
 
+    @Test("A57: 24/7 is chosen, reviewed and sent, and the order stands in Orders with its hours")
+    func sendsAnOrderAroundTheClock() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click(.row("NVDA", in: PortfolioTableView.self))
+            await user.press("b")
+            // Below the market, so that the order stays in the list.
+            try await user.click(.named("Limit price", in: OrderFormView.self))
+            await user.type("170.5")
+            await user.press(.tab)
+            try await user.click(.named("24/7", in: OrderFormView.self))
+            #expect(user.draft?.tradingHours == .always)
+            #expect(await user.waits { user.seesText("Working now. Ends at 8:00 PM ET. GTC goes on through the weekend.") })
+            try await user.click(.named("GTC", in: OrderFormView.self))
+            #expect(await user.waits { user.seesText("Working now, day and night, weekends too, until it fills or you cancel it.") })
+            try await user.click(.named("Review\u{2026}"))
+            #expect(await user.nowSees(.kind(OrderReviewView.self)))
+            let review = try #require(user.store.openedReview()).review
+            #expect(review.sentence.hasSuffix("limit 170.50, good till cancelled, 24/7"), "\(review.sentence)")
+            #expect(review.warnings.contains { $0.text == "Can fill at any hour, weekends too, when few trade and spreads are wide." })
+            #expect(await user.waits { !user.isReviewYoung })
+            await user.press(.return)
+            #expect(await user.waits { user.store.liveOpenOrders.contains { $0.limitPrice == 170.5 && $0.includeEarly && $0.tif == .gtc } })
+            try await user.click("Orders 5")
+            #expect(await user.nowSees(.row("170.50", in: PortfolioTableView.self)))
+        }
+    }
+
+    @Test("A57: on a Saturday the toolbar names the weekend, and the order window says when each choice of hours begins")
+    func ordersAtAWeekend() async throws {
+        // Nobody touches the Mac for a day: it must not lock itself.
+        try await AppUser.opensKeel(settings: KeelSettings(autoLockTimeout: .never)) { user in
+            user.clock.setNow(TradeDate(year: 2026, month: 12, day: 5).easternDate(hour: 12, minute: 0))
+            for _ in 0..<3 { await user.marketMovesOnce() }
+            #expect(user.store.toolbarStatus.sessionStatusText == "Weekend, until Sunday 9:00 PM ET")
+            try await user.click(.row("NVDA", in: PortfolioTableView.self))
+            await user.press("b")
+            #expect(await user.waits { user.seesText("Starts Monday 9:30 AM ET.") })
+            try await user.click(.named("Extended hours", in: OrderFormView.self))
+            #expect(await user.waits { user.seesText("Starts Sunday 9:00 PM ET.") })
+            try await user.click(.named("24/7", in: OrderFormView.self))
+            #expect(await user.waits { user.seesText("Working now, through the weekend. Ends Monday 8:00 PM ET.") })
+        }
+    }
+
     @Test("O3: the order window has the keyboard as soon as it opens, and Tab goes from field to field")
     func orderWindowHasKeyboard() async throws {
         try await AppUser.opensKeel { user in
@@ -1019,7 +1063,7 @@ struct UsingOrdersTests {
     @Test("N69: after IBKR has answered the footer of the review says no longer that a figure is in the review")
     func outsideMarginInFooter() async throws {
         try await AppUser.opensKeel { user in
-            for (line, figure) in [("buy 5 qqq @ 530 early", false), ("buy 5 qqq @ 530 ext", true)] {
+            for (line, figure) in [("buy 5 qqq @ 530 24/7", false), ("buy 5 qqq @ 530 ext", true)] {
                 try await user.typesOrder(line)
                 #expect(await user.nowSees("Buy QQQ"))
                 try await user.click(user.button("Review…"))

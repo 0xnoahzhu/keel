@@ -65,6 +65,9 @@ public protocol KeelBroker: Sendable {
         for contract: Contract,
         lastDays: Int
     ) async throws -> [HistoricalDaySchedule]
+    /// The hours in which `contract` trades 24/7 beside its other sessions: the evening hour and the weekend. `.notTraded` where IBKR
+    /// has none for it. IB says it on the contract's exchange `EARLY` (`GATEWAY-FACTS.md`).
+    func aroundTheClockHours(for contract: Contract) async throws -> AroundTheClockHours
     /// Daily implied or realized volatility of the last `lastDays` trading days, oldest first, as annualized fractions.
     func volatilityHistory(
         for contract: Contract,

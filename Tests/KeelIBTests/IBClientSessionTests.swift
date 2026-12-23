@@ -983,8 +983,8 @@ struct IBClientSessionTests {
         #expect(broken2110.category == .connectivityBrokenOnConnect)
 
         let early10378 = IBErrorClassifier.classify(id: 55, code: 10_378, message: "EARLY order is not supported.")
-        #expect(early10378.category == .earlyDayUnsupported)
-        #expect(early10378.toBrokerError() == .earlyDayUnsupported(code: 10_378, message: "EARLY order is not supported."))
+        #expect(early10378.category == .notTradedAroundTheClock)
+        #expect(early10378.toBrokerError() == .notTradedAroundTheClock(code: 10_378))
 
         let combo360 = IBErrorClassifier.classify(id: 56, code: 360, message: "No what-if check support for this combo order.")
         #expect(combo360.category == .comboWhatIfUnsupported)
@@ -1431,8 +1431,8 @@ struct IBClientSessionTests {
         }
         #expect((await client.state).isUpstreamHealthy == true)
 
-        // (e) `previewOrder` refusals `10378` (`Early + Day`) and `360` (`BAG` combo what-if).
-        let earlyDayPreviewTask = Task {
+        // (e) `previewOrder` refusals `10378` (24/7) and `360` (`BAG` combo what-if).
+        let alwaysPreviewTask = Task {
             try await client.previewOrder(
                 contract: IBWireContract(conId: 265_598, symbol: "AAPL"),
                 order: IBWireOrder(action: "BUY", totalQuantity: 10, orderType: "LMT", lmtPrice: 240.0, tif: "DAY", includeEarly: true)
@@ -1446,12 +1446,12 @@ struct IBClientSessionTests {
         }
         try await peer.send(.errorMessage(IBErrorMessageEvent(id: p1Req.orderId, errorCode: 10_378, errorMsg: "EARLY order is not supported.")))
         do {
-            _ = try await earlyDayPreviewTask.value
+            _ = try await alwaysPreviewTask.value
             Issue.record("Expected 10378 error")
         } catch let err as IBClientError {
             if case .classifiedGatewayError(let classified) = err {
-                #expect(classified.category == .earlyDayUnsupported)
-                #expect(classified.toBrokerError() == .earlyDayUnsupported(code: 10_378, message: "EARLY order is not supported."))
+                #expect(classified.category == .notTradedAroundTheClock)
+                #expect(classified.toBrokerError() == .notTradedAroundTheClock(code: 10_378))
             } else {
                 Issue.record("Unexpected IBClientError: \(err)")
             }

@@ -139,7 +139,7 @@ struct IBBrokerOrderTests {
         await rig.end()
     }
 
-    @Test("A Gateway that previews no combinations: 360, for the estimate of Keel. Early and day together: 10378")
+    @Test("A Gateway that previews no combinations: 360, for the estimate of Keel. 24/7 refused: 10378, with Extended hours to choose")
     func refusedPreviews() async throws {
         let rig = try await BrokerRig.connected()
         var answers = WireScenario.OrderAnswers()
@@ -150,10 +150,11 @@ struct IBBrokerOrderTests {
         let combo = await #expect(throws: BrokerError.self) { _ = try await rig.broker.previewOrder(spread) }
         guard case .comboWhatIfUnsupported(360, _)? = combo else { Issue.record("\(String(describing: combo))"); return }
         let early = BrokerOrderRequest(
-            contract: Self.apple, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 200, tradingHours: .earlyDay
+            contract: Self.apple, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 200, tradingHours: .always
         )
         let refusal = await #expect(throws: BrokerError.self) { _ = try await rig.broker.previewOrder(early) }
-        guard case .earlyDayUnsupported? = refusal else { Issue.record("\(String(describing: refusal))"); return }
+        #expect(refusal == .notTradedAroundTheClock())
+        #expect(refusal?.description == "IBKR does not trade this stock 24/7 (10378). Choose Extended hours.")
         let order = try #require(await rig.gateway.requests(named: "PlaceOrderRequest").last?.group("order"))
         #expect(order.flag("includeEarly"))
         await rig.end()

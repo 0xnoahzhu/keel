@@ -642,6 +642,9 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        // A word that is no choice any more (`early`, `earlyDay`) is no choice: the check of the draft names it.
+        let hoursWord = try container.decodeIfPresent(String.self, forKey: .tradingHours) ?? TradingHoursChoice.regular.rawValue
+        let hours = TradingHoursChoice(rawValue: hoursWord)
         self.init(
             id: try container.decode(String.self, forKey: .id),
             contract: try container.decode(Contract.self, forKey: .contract),
@@ -669,8 +672,8 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
             tif: try container.decode(TimeInForce.self, forKey: .tif),
             tifBeforeOpeningAuction: try container.decodeIfPresent(TimeInForce.self, forKey: .tifBeforeOpeningAuction),
             goodTillDate: try container.decodeIfPresent(String.self, forKey: .goodTillDate),
-            tradingHours: try container.decodeIfPresent(TradingHoursChoice.self, forKey: .tradingHours) ?? .regular,
-            rawTradingHoursKey: try container.decodeIfPresent(String.self, forKey: .rawTradingHoursKey),
+            tradingHours: hours ?? .regular,
+            rawTradingHoursKey: try container.decodeIfPresent(String.self, forKey: .rawTradingHoursKey) ?? (hours == nil ? hoursWord : nil),
             algoStrategy: try container.decodeIfPresent(String.self, forKey: .algoStrategy),
             adaptivePriority: try container.decodeIfPresent(AdaptivePriority.self, forKey: .adaptivePriority),
             conditions: try container.decodeIfPresent([OrderConditionSpec].self, forKey: .conditions) ?? [],
@@ -1181,9 +1184,9 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
         )
     }
 
-    /// The contract an order of this draft names: Early is a venue of its own for a stock or an ETF (`HOURS-SPEC.md` §2), everything else stays where it is.
+    /// The contract an order of this draft names: an order for the Early hour and the weekend alone stays on its own exchange (`HOURS-SPEC.md` §2), everything else stays where it is.
     internal func routedContract() throws(DomainScopeError) -> Contract {
-        guard tradingHours == .early,
+        guard tradingHours == .earlyVenueOnly,
               rawTradingHoursKey == nil,
               !isOption,
               !isCombo,

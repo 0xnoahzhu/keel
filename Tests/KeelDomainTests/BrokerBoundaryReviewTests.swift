@@ -160,26 +160,26 @@ struct BrokerBoundaryReviewTests {
         #expect(BrokerOrderRequest(draft: draft).adjustableStop == configured)
     }
 
-    @Test("Early goes to the EARLY venue for a stock or an ETF; Early + Day, options and combinations stay on SMART")
-    func requestRoutesEarlyToItsVenue() throws {
+    @Test("24/7 stays on SMART; only the hours that another program chose on the exchange EARLY go to it, and never for an option")
+    func onlyTheEarlyVenueLeavesSmart() throws {
         let nvda = try Self.nvda()
         func request(_ contract: Contract, _ hours: TradingHoursChoice) -> BrokerOrderRequest {
             BrokerOrderRequest(
                 draft: OrderDraft(contract: contract, side: .buy, orderType: "LMT", quantity: 15, limitPrice: 184.00, tradingHours: hours)
             )
         }
-        let early = request(nvda, .early)
+        let early = request(nvda, .earlyVenueOnly)
         #expect(early.contract.exchange == "EARLY")
         #expect(early.contract.id == nvda.id)
         #expect(early.contract.conId == nvda.conId)
-        #expect(early.tradingHours == .early)
-        #expect(request(nvda, .earlyDay).contract == nvda)
+        #expect(early.tradingHours == .earlyVenueOnly)
+        #expect(request(nvda, .always).contract == nvda)
         #expect(request(nvda, .extended).contract == nvda)
         let put = try Contract.option(underlying: "TSLA", expiry: "20261218", strike: 340.0, right: .put)
-        #expect(request(put, .early).contract == put)
+        #expect(request(put, .earlyVenueOnly).contract == put)
 
         // The request and the order of one draft name the same contract.
-        let draft = OrderDraft(contract: nvda, side: .buy, orderType: "LMT", quantity: 15, limitPrice: 184.00, tradingHours: .early)
+        let draft = OrderDraft(contract: nvda, side: .buy, orderType: "LMT", quantity: 15, limitPrice: 184.00, tradingHours: .earlyVenueOnly)
         #expect(try draft.toOrder().contract == BrokerOrderRequest(draft: draft).contract)
     }
 

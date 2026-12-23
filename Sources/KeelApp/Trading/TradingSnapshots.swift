@@ -50,7 +50,7 @@ public enum TradingSnapshots {
             ctx.windowController.syncFromStore()
             ctx.windowController.orderWindowSheetController.applyTicketMutation { vm in
                 vm.setBracket(false)
-                vm.chooseHours(.earlyDay)
+                vm.chooseHours(.always)
             }
         },
         SnapshotCase(name: "ticket-conditions-popover") { ctx in
@@ -100,12 +100,15 @@ public enum TradingSnapshots {
             await settleReviewPreviewAndArming(clock: ctx.clock, controller: ctx.windowController.orderWindowSheetController)
         },
         SnapshotCase(name: "ticket-review-10378") { ctx in
-            _ = await ctx.store.dispatchCommand(.trade)
+            // The one stock of the simulated market that a preview refuses although its hours say 24/7.
+            await ctx.store.selectSymbol("BRK B", page: .trade)
             _ = await ctx.store.dispatchCommand(.buy)
+            // Nothing can be reviewed before the first quote has brought a price.
+            for _ in 0..<4_000 where ctx.store.orderTicket()?.draft.limitPrice == nil { await Task.yield() }
             ctx.windowController.syncFromStore()
             ctx.windowController.orderWindowSheetController.applyTicketMutation { vm in
                 vm.setBracket(false)
-                vm.chooseHours(.earlyDay)
+                vm.chooseHours(.always)
             }
             _ = ctx.windowController.orderWindowSheetController.triggerReviewButton()
             await settleReviewPreviewAndArming(clock: ctx.clock, controller: ctx.windowController.orderWindowSheetController)

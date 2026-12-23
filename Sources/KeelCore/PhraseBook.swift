@@ -314,8 +314,15 @@ public struct PhraseBook: Sendable, Hashable {
         }
     }
 
+    /// The begin or the end of a session as a coverage bar names it: `"Fri 8:00 PM"` with its day in the user's language.
+    public func sessionEdge(_ label: String) -> String {
+        guard let match = label.wholeMatch(of: #/(Sun|Mon|Tue|Wed|Thu|Fri|Sat)( .+)/#) else { return label }
+        return "\(WorkspaceDayNames(language: localizer.language).translated(String(match.1)))\(match.2)"
+    }
+
     public func sessionName(_ session: SessionKind) -> String {
         switch session {
+        case .weekend: return localizer.string("session.weekend")
         case .early: return localizer.string("session.early")
         case .overnight: return localizer.string("session.overnight")
         case .pre: return localizer.string("session.pre")
@@ -329,8 +336,8 @@ public struct PhraseBook: Sendable, Hashable {
         switch choice {
         case .regular: return localizer.string("hours.choice.regular")
         case .extended: return localizer.string("hours.choice.extended")
-        case .early: return localizer.string("hours.choice.early")
-        case .earlyDay: return localizer.string("hours.choice.earlyDay")
+        case .always: return localizer.string("hours.choice.always")
+        case .earlyVenueOnly: return localizer.string("hours.choice.earlyVenueOnly")
         }
     }
 
@@ -363,6 +370,13 @@ public struct PhraseBook: Sendable, Hashable {
         case .after:
             let afterCloseMin = schedule.afterHoursCloseMinute(on: td) ?? info.closesAtMinute
             return localizer.format("session.toolbar.afterUntil", KeelFormat.timeOfDay(minute: afterCloseMin))
+        case .weekend:
+            let end = KeelFormat.timeOfDay(minute: info.closesAtMinute)
+            guard let last = info.closesAt?.calendarDate, last != EasternWallTime(date: date).calendarDate else {
+                return localizer.format("session.toolbar.weekendUntil", end)
+            }
+            let day = WorkspaceDayNames(language: localizer.language).longWeekday(last)
+            return localizer.format("session.weekendUntilDay", day, end)
         case .early:
             return localizer.format("session.toolbar.earlyUntil", KeelFormat.timeOfDay(minute: info.closesAtMinute))
         case .overnight:

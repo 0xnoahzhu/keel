@@ -849,7 +849,7 @@ public enum SimulatedOrderMatcher: Sendable {
             case .extended:
                 return optSchedule.hasExtendedSessions
                     && (optSession == .pre || optSession == .regular || optSession == .after)
-            case .early, .earlyDay:
+            case .always, .earlyVenueOnly:
                 return false
             }
         }
@@ -875,10 +875,8 @@ public enum SimulatedOrderMatcher: Sendable {
                 || context.session == .pre
                 || context.session == .regular
                 || context.session == .after
-        case .early:
-            return context.session == .early
-        case .earlyDay:
-            return context.session != .closed
+        case .always, .earlyVenueOnly:
+            return hours.covers(context.session)
         }
     }
 
@@ -1206,7 +1204,7 @@ public enum SimulatedOrderMatcher: Sendable {
         let venue: String
         if isOption {
             venue = "CBOE"
-        } else if currentOrder.contract.exchange == "EARLY" || context.session == .early {
+        } else if currentOrder.contract.exchange == "EARLY" || context.session == .early || context.session == .weekend {
             venue = "IBEOS"
         } else {
             venue = currentOrder.contract.primaryExchange ?? "SMART"
@@ -1441,7 +1439,6 @@ public enum SimulatedOrderMatcher: Sendable {
         }
         let tradeDate = SessionSchedule.usEquities.tradeDate(at: anchorDate)
         let isPriorEveningSession = parsed.minuteET >= 1_200
-            || (tradeDate.weekday == .monday && parsed.minuteET >= 1_080)
         let targetCalendarDate = isPriorEveningSession
             ? tradeDate.addingCalendarDays(-1)
             : tradeDate
@@ -1568,7 +1565,7 @@ public enum SimulatedOrderMatcher: Sendable {
         let anchorPlacedAt = placedAt ?? nowTs
         let hours = resolvedTradingHours(of: order)
 
-        if hours == .early {
+        if hours == .earlyVenueOnly, order.tif == .day {
             if let earlyEnd = nextEarlySessionEnd(after: anchorPlacedAt), nowTs >= earlyEnd {
                 return "Cancelled by IBKR: Early session ended at 9:00 PM ET"
             }

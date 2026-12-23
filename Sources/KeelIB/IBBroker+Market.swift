@@ -139,6 +139,7 @@ extension IBBroker {
     }
 
     private func stepQuote(_ id: String) async {
+        if connection.isConnected { await leaveOldVenue(id) }
         guard let line = quoteLines[id] else { return }
         if line.isWanted, connection.isConnected { await openQuote(id) }
         guard let target = quoteLines[id]?.target else {
@@ -152,6 +153,19 @@ extension IBBroker {
             if now.held.count == 1 { if now.isWanted { quoteLines[id]?.target = nil } else { quoteLines[id] = nil } }
             try? await client.unsubscribeMarketData(target: target, role: role)
         }
+    }
+
+    /// The line of a stock moves between SMART and `EARLY` with the hour. The price stands until the new exchange sends one.
+    private func leaveOldVenue(_ id: String) async {
+        guard let line = quoteLines[id], let target = line.target,
+              (target.wireContract.exchange == Self.earlyVenue) != (quoteVenue(for: line.contract) == Self.earlyVenue) else { return }
+        standStill(id)
+        quoteLines[id]?.snapshot = IBLiveQuoteSnapshot()
+        quoteLines[id]?.target = nil
+        quoteLines[id]?.held = []
+        quoteLines[id]?.hasLine = true
+        quoteLines[id]?.hasAskedForDelayed = false
+        for role in line.held { try? await client.unsubscribeMarketData(target: target, role: role) }
     }
 
     private func openQuote(_ id: String) async {
@@ -169,7 +183,8 @@ extension IBBroker {
                 return
             }
             guard quoteLines[id]?.isWanted == true else { return }
-            let target = IBSubscriptionTarget(wireContract: IBContractMapper.wire(known), contractId: known.id)
+            let wire = IBContractMapper.wire(known, exchange: quoteVenue(for: known))
+            let target = IBSubscriptionTarget(wireContract: wire, contractId: known.id)
             // The same instrument may be open under another name: its line has said everything already.
             if let twin = quoteLines.values.first(where: { $0.target?.key == target.key }) {
                 quoteLines[id]?.snapshot = twin.snapshot
@@ -338,7 +353,9 @@ extension IBBroker {
     private func handleQuote(_ target: IBSubscriptionTarget, _ event: IBEvent) {
         if case .errorMessage(let message) = event {
             let error = IBErrorClassifier.classify(message)
-            if error.shouldFallbackToDelayedMarketData {
+            if error.category == .unknownContract, target.wireContract.exchange == Self.earlyVenue {
+                earlyQuoteRefused(target, ids: quoteIds(of: target))
+            } else if error.shouldFallbackToDelayedMarketData {
                 askForDelayed(target)
             } else {
                 if !error.isNonFailingNotice { for id in quoteIds(of: target) { standStill(id) } }
@@ -649,6 +666,7 @@ extension IBBroker {
         for id in quoteLines.keys { quoteLines[id]?.hasAskedForDelayed = false }
         await settle(quoteLines.keys.map { .quote($0) } + depthLines.keys.map { .book($0) } + tapeLines.keys.map { .tape($0) })
         if all { await openBarsAgain() }
+        planQuoteVenues()
     }
 
     /// A quote asked for in the moment IB's servers went away was never answered, and `1102` keeps only what was running.

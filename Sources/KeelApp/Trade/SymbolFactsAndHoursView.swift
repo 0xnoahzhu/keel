@@ -181,7 +181,7 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
         let nowText = localizer.string("tradeDetail.now")
         let names = PhraseBook(localizer: localizer)
         let spoken = bar.segments.filter { $0.kind != .closed }
-            .map { "\(names.sessionName($0.kind)) \($0.startLabel) – \($0.endLabel)" }
+            .map { "\(names.sessionName($0.kind)) \(names.sessionEdge($0.startLabel)) – \(names.sessionEdge($0.endLabel))" }
             .joined(separator: ", ")
         return PageRowList.Item(id: Self.hoursBarId, height: 50, label: "\(explained(bar.label)): \(spoken)") { row in
             let theme = row.theme

@@ -672,11 +672,17 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     }
 
     private static func tradedPrice(of contract: Contract, atTick tick: Int, time: Date, overrides: [String: Double]) -> Double? {
+        if contract.kind != .option, !SimulatedWeekend.isTrade(tick), isWeekend(time) { return nil }
         if overrides.isEmpty, contract.kind != .option {
             return BarGenerator.lastPrice(symbol: contract.symbol, tick: tick)
         }
         let quote = resolveQuoteStatic(for: contract, atTick: tick, overrides: overrides, timestamp: time)
         return quote.flatMap { $0.last ?? $0.markPrice }
+    }
+
+    private static func isWeekend(_ time: Date) -> Bool {
+        let wall = EasternWallTime(date: time)
+        return BarGenerator.session(dayOffset: wall.calendarDate.mockDayOffset, minuteET: wall.minuteOfDay) == .weekend
     }
 
     /// The bars of what was traded since 1:52 PM, those that ran at `since` and later; the newest ends with the quote of now.
@@ -724,6 +730,23 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let now = currentSimulationTimestamp(forTick: currentTick)
         emitBudgetSnapshot(asOf: now)
         publishInitialQuotes(for: outcome.promotedQuotes, at: now)
+    }
+
+    public func aroundTheClockHours(for contract: Contract) async throws -> AroundTheClockHours {
+        catchUpAutomaticClockIfDue()
+        try requireConnectedForQuery()
+        guard contract.kind == .stock || contract.kind == .etf else { return .notTraded }
+        guard CanonicalMarket.rawInstrumentSpec(for: contract.symbol) != nil else { throw BrokerError.unknownSymbol(contract.symbol) }
+        guard serverVersion >= HoursSentences.aroundTheClockServerVersion, !SimulatedWeekend.regularStocks.contains(contract.symbol) else {
+            return .notTraded
+        }
+        // The next seven days, as IB lists them.
+        let schedule = BarGenerator.sessionSchedule(for: contract)
+        let today = schedule.tradeDate(at: currentSimulationTimestamp(forTick: currentTick))
+        return AroundTheClockHours(intervals: (0..<7).compactMap { offset in
+            schedule.segments(for: today.addingCalendarDays(offset)).first { $0.kind == .early || $0.kind == .weekend }
+                .flatMap { try? HoursInterval(start: $0.start, end: $0.end) }
+        })
     }
 
     public func tradingSchedule(
@@ -1123,9 +1146,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             algoParams["adaptivePriority"] = prio.rawValue
         }
 
-        // Route `.early` stock/ETF orders to venue `EARLY` with `outsideRth = false, includeEarly = false` (`HOURS-SPEC.md` §2).
+        // Route `.earlyVenueOnly` stock/ETF orders to venue `EARLY` with `outsideRth = false, includeEarly = false` (`HOURS-SPEC.md` §2).
         let routedContract: Contract
-        if normalizedRequest.tradingHours == .early,
+        if normalizedRequest.tradingHours == .earlyVenueOnly,
            normalizedRequest.comboLegs.isEmpty,
            normalizedRequest.contract.kind != .option,
            normalizedRequest.contract.exchange != "EARLY",
@@ -1408,16 +1431,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     reason: HoursSentences.workingOrderTifChangeRule
                 )
             }
-            if existingHours.requiresEarlySession && nextTif != .day {
+            if existingHours.reachesEarlyVenue && nextTif != .day && nextTif != .gtc {
                 throw BrokerError.orderNotModifiable(
                     id: existing.id,
-                    reason: HoursSentences.earlyDayOnly
-                )
-            }
-            if nextTif == .ioc && existingHours != .regular {
-                throw BrokerError.orderNotModifiable(
-                    id: existing.id,
-                    reason: HoursSentences.rthOnlyTifs
+                    reason: HoursSentences.alwaysDayAndGTCOnly
                 )
             }
             let allowedSwitch: Bool
@@ -3572,7 +3589,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             let wall = EasternWallTime(date: timestamp)
             let d = wall.calendarDate.mockDayOffset
             let m = wall.minuteOfDay
-            let equitySession = BarGenerator.session(dayOffset: d, minuteET: m)
+            let equitySession = BarGenerator.session(of: contract, dayOffset: d, minuteET: m)
 
             if contract.kind == .index && equitySession != .regular && overrides[key] == nil {
                 let closeDay = (BarGenerator.isTradingDay(dayOffset: d) && m >= 570)
@@ -3647,6 +3664,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     optionVolumeAverage: base.optionVolumeAverage
                 )
             }
+        }
+
+        if contract.kind != .index, timestamp.map(isWeekend) == true {
+            let price = overrides[key].map { SimulatedOrderMatcher.snapPrice(for: contract, rawPrice: $0) }
+            return SimulatedWeekend.quote(of: contract, tick: tick, price: price)
         }
 
         guard let rawOverridePx = overrides[key] else {
@@ -3932,7 +3954,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         timestamp: Date
     ) -> TradePrint? {
         let session = BarGenerator.sessionSchedule(for: contract).session(at: timestamp)
-        guard session != .closed else { return nil }
+        guard session != .closed, session != .weekend || SimulatedWeekend.isTrade(tick),
+              contract.kind == .option || session != .early && session != .weekend
+                || !SimulatedWeekend.regularStocks.contains(contract.symbol) else { return nil }
         guard let raw = ChainAndBookGenerator.timeAndSales(
             contract: contract,
             tick: tick,
@@ -4120,15 +4144,15 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
         let contractSchedule = BarGenerator.sessionSchedule(for: request.contract)
         if request.contract.kind == .option {
-            if request.tradingHours.requiresEarlySession {
-                throw .invalidOrderRequest(HoursSentences.earlyNotForOptions)
+            if request.tradingHours.reachesEarlyVenue {
+                throw .invalidOrderRequest(HoursSentences.optionsNotAroundTheClock)
             }
             if request.tradingHours == .extended && !contractSchedule.hasExtendedSessions {
                 throw .invalidOrderRequest(HoursSentences.optionsRegularOnly)
             }
         }
-        if request.tradingHours.requiresEarlySession && serverVersion < HoursSentences.earlyMinimumServerVersion {
-            throw .invalidOrderRequest(HoursSentences.earlyNeedsGateway1053)
+        if request.tradingHours.reachesEarlyVenue && serverVersion < HoursSentences.aroundTheClockServerVersion {
+            throw .invalidOrderRequest(HoursSentences.alwaysNeedsNewerGateway)
         }
 
         if let displaySize = request.displaySize {
@@ -4199,8 +4223,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 throw .invalidOrderRequest(HoursSentences.bracketNoImmediateOrOpeningTif)
             }
         }
-        if request.tradingHours.requiresEarlySession && request.allOrNone {
-            throw .invalidOrderRequest("The Early sessions do not take All-or-None orders (10257).")
+        if request.tradingHours.reachesEarlyVenue && request.allOrNone {
+            throw .invalidOrderRequest("24/7 does not take All-or-None orders (10257).")
         }
         if !(request.algoStrategy?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) {
             if request.algoStrategy != "Adaptive" {
@@ -4382,8 +4406,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             }
         }
 
-        if request.tradingHours == .earlyDay {
-            throw .earlyDayUnsupported()
+        if request.tradingHours.reachesEarlyVenue,
+           SimulatedWeekend.regularStocks.union(SimulatedWeekend.refusedStocks).contains(request.contract.symbol) {
+            throw .notTradedAroundTheClock()
         }
     }
 

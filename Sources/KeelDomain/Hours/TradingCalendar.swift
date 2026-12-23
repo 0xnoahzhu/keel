@@ -6,7 +6,7 @@ public struct TradingMoment: Sendable, Hashable, Codable {
     public let wallTime: EasternWallTime
     public let tradeDate: TradeDate
     public let session: SessionKind
-    /// Minute offset relative to `00:00` ET on `tradeDate` (negative during the preceding evening's Early/Overnight sessions, e.g. `-240..<0` or `-360..<0` on Sunday evening).
+    /// Minute offset relative to `00:00` ET on `tradeDate` (negative during the evening before and the weekend before a Monday).
     public let relativeMinuteET: Int
 
     public init(
@@ -219,7 +219,7 @@ public struct TradingCalendar: Sendable {
         wallTimeNow.minuteOfDay
     }
 
-    /// Today's active `TradeDate` according to `schedule` and `clock.now` (rolling at `8:00 PM` ET, or Sunday `6:00 PM` ET for a trading Monday).
+    /// Today's active `TradeDate` according to `schedule` and `clock.now` (rolling at `8:00 PM` ET; a weekend belongs to the Monday after it).
     public var today: TradeDate {
         schedule.tradeDate(at: clock.now)
     }

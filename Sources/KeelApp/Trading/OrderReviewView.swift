@@ -10,8 +10,8 @@ import KeelUI
 /// - Bold plain-language order sentence, type detail well, modify `Before` / `After` well, attached bracket / close notes,
 ///   multi-leg combo summary well, and option exercise well.
 /// - 5-segment trade-date coverage bar + session status sentence.
-/// - `IB preview` margin table (`Before | Change | After`), commission line, `10378` `Early + Day` refusal card with
-///   `Use Early` and `Use Extended hours` fix buttons, and suggested size button.
+/// - `IB preview` margin table (`Before | Change | After`), commission line, `10378` refusal card (24/7) with
+///   the `Use Extended hours` fix button, and suggested size button.
 /// - `W1`–`W10` warning cards with interactive `mustTick` checkboxes gating `Confirm`.
 @MainActor
 public final class OrderReviewView: KeelFlippedView, KeelThemeable {
@@ -183,7 +183,7 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
             y += eh + 10
         }
 
-        // 7. Trading hours coverage bar + status sentence (+ Early + Day Dec 8 history note when applicable)
+        // 7. Trading hours coverage bar + status sentence
         if let hours = review.hours {
             if let bar = hours.bar {
                 y += 2
@@ -207,21 +207,6 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
                 y += sh + 4
             }
 
-            if review.ticket?.draft.tradingHours == .earlyDay {
-                let historyText = review.environment.phrases.text(HoursSentences.earlyDayPreviewHistoryNote)
-                let histView = rows.view("history") {
-                    ReviewWrappedTextView(
-                        text: historyText,
-                        style: .subheadline,
-                        emphasized: false,
-                        color: theme.muted,
-                        theme: theme
-                    )
-                }
-                let hh = histView.measuredHeight(forWidth: contentW)
-                histView.frame = CGRect(x: padX, y: y, width: contentW, height: hh)
-                y += hh + 4
-            }
             y += 6
         }
 

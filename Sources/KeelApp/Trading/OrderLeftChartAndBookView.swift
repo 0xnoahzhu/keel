@@ -333,6 +333,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         let schedule = store.market.facts(stockContract).value?.schedule ?? stockContract.sessionSchedule()
         let isFrozen = (stockQuote?.feedKind.isFrozen == true) || (!store.connectionState.isConnected && !isReplaying)
         let sessionLabels: [SessionKind: String] = [
+            .weekend: localizer.string("session.weekend"),
             .early: localizer.string("session.early"),
             .overnight: localizer.string("session.overnight"),
             .pre: localizer.string("session.pre"),

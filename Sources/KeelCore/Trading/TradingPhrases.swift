@@ -194,13 +194,19 @@ public struct TradingPhrases: Sendable, Hashable {
                     from: segment.from,
                     to: segment.to,
                     isCovered: segment.isCovered,
-                    help: t("ticket.hours.segment", names.sessionName(segment.kind), segment.startLabel, segment.endLabel)
+                    help: t("ticket.hours.segment", names.sessionName(segment.kind), names.sessionEdge(segment.startLabel), names.sessionEdge(segment.endLabel))
                 )
             },
-            ticks: bar.ticks,
+            ticks: bar.ticks.map { $0.naming { shortWeekdayName($0.shortName) } },
             nowPosition: bar.nowPosition,
             nowLabel: t("ticket.hours.now")
         )
+    }
+
+    /// `"Fri 8:00 PM"` with its day in the user's language; a time alone stays.
+    private func edge(_ english: String) -> String {
+        guard let match = english.wholeMatch(of: #/(Sun|Mon|Tue|Wed|Thu|Fri|Sat)( \d{1,2}(?::\d{2})? [AP]M)?/#) else { return english }
+        return "\(shortWeekdayName(String(match.1)))\(match.2 ?? "")"
     }
 
     // MARK: - Orders in Words
@@ -460,8 +466,7 @@ public struct TradingPhrases: Sendable, Hashable {
             switch draft.tradingHours {
             case .regular: break
             case .extended: codes.append("EXT")
-            case .early: codes.append("EARLY")
-            case .earlyDay: codes.append("EARLY+DAY")
+            case .always, .earlyVenueOnly: codes.append(draft.tradingHours.badgeMark)
             }
         }
         if let time = draft.goodAfterTime, !time.isEmpty { codes += ["GAT", time] }
@@ -513,7 +518,8 @@ public struct TradingPhrases: Sendable, Hashable {
         return t("ticket.condition.\(key)", condition.symbol ?? "", price(condition.threshold ?? 0))
     }
 
-    /// `"regular hours (until 4:00 PM ET)"`. The end comes from the domain's rule for the time in force.
+    /// `"regular hours (until 4:00 PM ET)"`, or its hours of every day: `"extended hours (9:00 PM to 8:00 PM ET)"`. The times come from the
+    /// domain's rule for the time in force.
     private func hoursClause(_ choice: TradingHoursChoice, tif: TimeInForce, schedule: SessionSchedule, now: Date) -> String {
         let clause = HoursSentences.reviewHoursClause(
             choice: choice,
@@ -522,6 +528,10 @@ public struct TradingPhrases: Sendable, Hashable {
             schedule: schedule
         )
         let words = t("ticket.sentence.hours.\(choice.rawValue)")
+        if let span = clause.firstMatch(of: #/\((.+) to (.+) ET\)/#) {
+            let isEvening = choice.covers(.overnight) && schedule.profile == .usEquities
+            return t(isEvening ? "ticket.sentence.spanEvening" : "ticket.sentence.span", words, String(span.1), String(span.2))
+        }
         guard let until = clause.firstMatch(of: #/\(until (.+) ET\)/#) else { return words }
         return t("ticket.sentence.until", words, String(until.1))
     }
@@ -704,10 +714,15 @@ public struct TradingPhrases: Sendable, Hashable {
         if let choice = TradingHoursChoice.allCases.first(where: { $0.label == english }) { return hoursLabel(choice) }
         if parsedDay(english) != nil { return dayText(english) }
         if english.wholeMatch(of: #/[A-Z][a-z]+day/#) != nil { return weekdayName(english) }
-        if let match = english.wholeMatch(of: #/(Sun|Mon|Tue|Wed|Thu|Fri|Sat)( \d{1,2}:\d{2} [AP]M)?/#) {
-            return "\(shortWeekdayName(String(match.1)))\(match.2 ?? "")"
+        let named = edge(english)
+        if named != english { return named }
+        if let match = english.wholeMatch(of: #/([A-Z][a-z]{2} \d{1,2}:\d{2} [AP]M) to ([A-Z][a-z]{2} \d{1,2}:\d{2} [AP]M)/#) {
+            return t("peek.time.span", edge(String(match.1)), edge(String(match.2)))
         }
         if let clock = clock(english) { return clock }
+        if let match = english.wholeMatch(of: #/([A-Z][a-z]+day) (\d{1,2}:\d{2} [AP]M)/#) {
+            return "\(weekdayName(String(match.1))) \(match.2)"
+        }
         // The state of an auction order names its day in brackets: "(Monday 9:30 AM ET)".
         if localizer.language == .simplifiedChinese, let match = english.wholeMatch(of: #/\((.+)\)/#), let clock = clock(String(match.1)) {
             return "\u{FF08}\(clock)\u{FF09}"

@@ -672,38 +672,34 @@ struct SimulatedBrokerTests {
         await broker.disconnect()
     }
 
-    // MARK: - 5. 10378 Early + Day Refusal & Fix, OutsideRTH Margin, and 360 Gate
+    // MARK: - 5. 10378 Refusal of 24/7 & Fix, OutsideRTH Margin, and 360 Gate
 
-    @Test("10378 Early + Day refusal offers [.early, .extended] fixes; Extended populates OutsideRTH margin; sv < 228 gates Early and 360 combo preview")
-    func earlyDay10378RefusalAndFixes() async throws {
+    @Test("10378 for a stock that is not traded 24/7 offers Extended hours, which populates the OutsideRTH margin; sv < 228 gates 24/7 and 360 combo preview")
+    func refusal10378AndItsFix() async throws {
         let clock = TestClock(now: TestClock.canonicalNow)
         let broker = SimulatedBroker(clock: clock)
         try await broker.connect()
 
         let nvda = try #require(CanonicalMarket.contract(for: "NVDA"))
-        let earlyDayReq = BrokerOrderRequest(
-            contract: nvda,
-            side: .buy,
-            orderType: "LMT",
-            quantity: 100,
-            limitPrice: 184.00,
-            tif: .day,
-            tradingHours: .earlyDay
-        )
-
-        let expectedRefusal = BrokerError.earlyDayUnsupported(
+        func always(_ contract: Contract) -> BrokerOrderRequest {
+            BrokerOrderRequest(
+                contract: contract, side: .buy, orderType: "LMT", quantity: 100, limitPrice: 100.00, tif: .day, tradingHours: .always
+            )
+        }
+        let expectedRefusal = BrokerError.notTradedAroundTheClock(
             code: 10_378,
-            message: "IB did not accept Early + Day for this order (10378). Choose Early or Extended hours.",
-            suggestedChoices: [.early, .extended]
+            message: "IBKR does not trade this stock 24/7 (10378). Choose Extended hours.",
+            suggestedChoices: [.extended]
         )
-        await #expect(throws: expectedRefusal) {
-            _ = try await broker.previewOrder(earlyDayReq)
-        }
-        await #expect(throws: expectedRefusal) {
-            _ = try await broker.placeOrder(earlyDayReq)
+        // PLD says so with its hours too; the hours of BRK B do not say it.
+        for symbol in ["PLD", "BRK B"] {
+            let stock = try #require(CanonicalMarket.contract(for: symbol))
+            await #expect(throws: expectedRefusal) { _ = try await broker.previewOrder(always(stock)) }
+            await #expect(throws: expectedRefusal) { _ = try await broker.placeOrder(always(stock)) }
+            #expect(try await broker.aroundTheClockHours(for: stock).isTraded == (symbol == "BRK B"))
         }
 
-        // Fix 1: switch `tradingHours` to `.extended` -> succeeds and populates 1.5x OutsideRTH margin change.
+        // The fix: switch `tradingHours` to `.extended` -> succeeds and populates 1.5x OutsideRTH margin change.
         let extendedReq = BrokerOrderRequest(
             contract: nvda,
             side: .buy,
@@ -721,30 +717,21 @@ struct SimulatedBrokerTests {
         #expect(placedExt.outsideRth)
         #expect(!placedExt.includeEarly)
 
-        // Fix 2: switch `tradingHours` to `.early` -> succeeds on Gateway 10.53 (`sv == 228`).
-        let earlyReq = BrokerOrderRequest(
-            contract: nvda,
-            side: .buy,
-            orderType: "LMT",
-            quantity: 100,
-            limitPrice: 184.00,
-            tif: .day,
-            tradingHours: .early
-        )
-        let earlyPreview = try await broker.previewOrder(earlyReq)
-        #expect(earlyPreview.initMarginChangeOutsideRth == nil)
-        let placedEarly = try await broker.placeOrder(earlyReq)
-        #expect(placedEarly.contract.exchange == "EARLY")
-        #expect(!placedEarly.outsideRth)
-        #expect(!placedEarly.includeEarly)
+        // 24/7 itself, for a stock that is traded around the clock: on SMART with its own flag (`sv == 228`).
+        let alwaysReq = always(nvda)
+        let alwaysPreview = try await broker.previewOrder(alwaysReq)
+        #expect(alwaysPreview.initMarginChangeOutsideRth == nil && alwaysPreview.initMarginChange != nil)
+        let placedAlways = try await broker.placeOrder(alwaysReq)
+        #expect(placedAlways.contract.exchange == "SMART")
+        #expect(!placedAlways.outsideRth && placedAlways.includeEarly)
 
         await broker.disconnect()
 
-        // On an older Gateway (`sv == 221`, 10.50), Early is blocked and BAG combo what-if throws `360`.
+        // On an older Gateway (`sv == 221`), 24/7 is blocked and BAG combo what-if throws `360`.
         let olderBroker = SimulatedBroker(clock: clock, serverVersion: 221)
         try await olderBroker.connect()
-        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.earlyNeedsGateway1053)) {
-            _ = try await olderBroker.previewOrder(earlyReq)
+        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.alwaysNeedsNewerGateway)) {
+            _ = try await olderBroker.previewOrder(alwaysReq)
         }
 
         let c185 = try Contract.option(underlying: "NVDA", expiry: "20261218", strike: 185.0, right: .call, conId: 910_185)
@@ -1363,7 +1350,7 @@ struct SimulatedBrokerTests {
         await broker.stopLiveBars(contract: aaplCall, interval: .minute5, extendedHours: true)
         await broker.stopLiveBars(contract: qcomCall, interval: .minute5, extendedHours: true)
 
-        // Group 3 (DIA) and Group 4 (QCOM) options reject Extended hours; Early is rejected on AAPL option:
+        // Group 3 (DIA) and Group 4 (QCOM) options reject Extended hours; 24/7 is rejected on AAPL option:
         await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.optionsRegularOnly)) {
             _ = try await broker.previewOrder(
                 BrokerOrderRequest(contract: qcomCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 10.00, tradingHours: .extended)
@@ -1374,9 +1361,9 @@ struct SimulatedBrokerTests {
                 BrokerOrderRequest(contract: diaCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 10.00, tradingHours: .extended)
             )
         }
-        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.earlyNotForOptions)) {
+        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.optionsNotAroundTheClock)) {
             _ = try await broker.placeOrder(
-                BrokerOrderRequest(contract: aaplCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 10.00, tradingHours: .early)
+                BrokerOrderRequest(contract: aaplCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 10.00, tradingHours: .always)
             )
         }
 
@@ -1605,18 +1592,18 @@ struct SimulatedBrokerTests {
             )
         }
 
-        // 2. Early, Extended hours, MOC/LOC TIF, bracket, More-from-IB, BAG combo, and wrong-side price gates (`HOURS-SPEC.md` §2):
-        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.earlyLimitOnly)) {
+        // 2. 24/7, Extended hours, MOC/LOC TIF, bracket, More-from-IB, BAG combo, and wrong-side price gates (`HOURS-SPEC.md` §2):
+        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.alwaysLimitOnly)) {
             _ = try await broker.placeOrder(
-                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "MKT", quantity: 10, tradingHours: .early)
+                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "MKT", quantity: 10, tradingHours: .always)
             )
         }
-        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.earlyDayOnly)) {
+        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.alwaysDayAndGTCOnly)) {
             _ = try await broker.placeOrder(
-                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 184.00, tif: .gtc, tradingHours: .early)
+                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 184.00, tif: .gtd, goodTillDate: "20261218", tradingHours: .always)
             )
         }
-        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.earlyNoBracket)) {
+        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.alwaysNoBracket)) {
             _ = try await broker.placeOrder(
                 BrokerOrderRequest(
                     contract: nvda,
@@ -1624,17 +1611,17 @@ struct SimulatedBrokerTests {
                     orderType: "LMT",
                     quantity: 10,
                     limitPrice: 184.00,
-                    tradingHours: .early,
+                    tradingHours: .always,
                     bracket: BrokerBracketAttachment(stopPrice: 179.00, targetPrice: 192.00)
                 )
             )
         }
-        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.earlyNoIceberg)) {
+        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.alwaysNoIceberg)) {
             _ = try await broker.placeOrder(
-                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 50, limitPrice: 184.00, tradingHours: .early, displaySize: 10)
+                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 50, limitPrice: 184.00, tradingHours: .always, displaySize: 10)
             )
         }
-        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.earlyNoConditions)) {
+        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.alwaysNoConditions)) {
             _ = try await broker.placeOrder(
                 BrokerOrderRequest(
                     contract: nvda,
@@ -1642,19 +1629,19 @@ struct SimulatedBrokerTests {
                     orderType: "LMT",
                     quantity: 10,
                     limitPrice: 184.00,
-                    tradingHours: .early,
+                    tradingHours: .always,
                     conditions: [OrderConditionSpec(kind: .price, operator: .below, symbol: "NVDA", threshold: 183.00)]
                 )
             )
         }
-        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.earlyNoGoodAfterTime)) {
+        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.alwaysNoGoodAfterTime)) {
             _ = try await broker.placeOrder(
-                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 184.00, goodAfterTime: "20:15:00", tradingHours: .early)
+                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 184.00, goodAfterTime: "20:15:00", tradingHours: .always)
             )
         }
         await #expect(throws: BrokerError.self) {
             _ = try await broker.placeOrder(
-                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 184.00, tradingHours: .early, allOrNone: true)
+                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 184.00, tradingHours: .always, allOrNone: true)
             )
         }
         await #expect(throws: BrokerError.self) {
@@ -1664,7 +1651,7 @@ struct SimulatedBrokerTests {
         }
         await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.rthOnlyTifs)) {
             _ = try await broker.placeOrder(
-                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 184.00, tif: .ioc, tradingHours: .extended)
+                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 184.00, tif: .fok, tradingHours: .extended)
             )
         }
         await #expect(throws: BrokerError.self) {
@@ -1857,7 +1844,7 @@ struct SimulatedBrokerTests {
         }
         #expect(await broker.openOrders().map(\.id) == working)
 
-        // 6. `modifyOrder` guards (OPG/Early/Extended->IOC TIF locks, bundled market-order price edit, no-op patch, wrong-side stop, option snap):
+        // 6. `modifyOrder` guards (OPG/Early->IOC and Extended->FOK TIF locks, bundled market-order price edit, no-op patch, wrong-side stop, option snap):
         let amendedOpt = try await broker.modifyOrder(id: snappedAbove3.id, patch: BrokerOrderPatch(limitPrice: 3.53))
         #expect(amendedOpt.limitPrice == 3.55)
 
@@ -1872,7 +1859,7 @@ struct SimulatedBrokerTests {
             BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 170.00, tif: .day, tradingHours: .extended)
         )
         await #expect(throws: BrokerError.self) {
-            _ = try await broker.modifyOrder(id: extWorking.id, patch: BrokerOrderPatch(tif: .ioc))
+            _ = try await broker.modifyOrder(id: extWorking.id, patch: BrokerOrderPatch(tif: .fok))
         }
 
         let mocWorking = try await broker.placeOrder(
@@ -1892,19 +1879,20 @@ struct SimulatedBrokerTests {
             _ = try await broker.modifyOrder(id: "o1", patch: BrokerOrderPatch(stopPrice: 195.00))
         }
 
-        // 7. Early session (`Thu Dec 10 2026 8:15 PM ET`, Friday trade date): `exchange == "EARLY"`, modify TIF locked, `"IBEOS"` fill venue:
+        // 7. Early session (`Thu Dec 10 2026 8:15 PM ET`, Friday trade date): `exchange == "EARLY"`, DAY and GTC only, `"IBEOS"` fill venue:
         let thuDec10 = TradeDate(year: 2026, month: 12, day: 10)
         clock.setNow(thuDec10.easternDate(hour: 20, minute: 15))
         let earlyQuote = try #require(await broker.quote(for: nvda))
         let earlyWorking = try await broker.placeOrder(
-            BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 160.00, tradingHours: .early)
+            BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 160.00, tradingHours: .earlyVenueOnly)
         )
         #expect(earlyWorking.contract.exchange == "EARLY")
         #expect(!earlyWorking.outsideRth)
         #expect(!earlyWorking.includeEarly)
         await #expect(throws: BrokerError.self) {
-            _ = try await broker.modifyOrder(id: earlyWorking.id, patch: BrokerOrderPatch(tif: .gtc))
+            _ = try await broker.modifyOrder(id: earlyWorking.id, patch: BrokerOrderPatch(tif: .ioc))
         }
+        #expect(try await broker.modifyOrder(id: earlyWorking.id, patch: BrokerOrderPatch(tif: .gtc)).tif == .gtc)
 
         let earlyMarketable = try await broker.placeOrder(
             BrokerOrderRequest(
@@ -1913,7 +1901,7 @@ struct SimulatedBrokerTests {
                 orderType: "LMT",
                 quantity: 15,
                 limitPrice: (earlyQuote.ask ?? 185.00) + 1.00,
-                tradingHours: .early
+                tradingHours: .earlyVenueOnly
             )
         )
         await broker.stepTick()
@@ -2015,18 +2003,22 @@ struct SimulatedBrokerTests {
         // Saturday closed market (`Sat Dec 12 2026 12:00 PM ET`): stock quote has nil bid/ask, 0 sizes, and emits zero trade prints:
         let satDec12 = TradeDate(year: 2026, month: 12, day: 12)
         clock.setNow(satDec12.easternDate(hour: 12, minute: 0))
-        let satQuote = try #require(await broker.quote(for: nvda))
+        // A stock that is not traded around the clock is closed; NVDA is quoted, with a wide market.
+        let pld = try #require(CanonicalMarket.contract(for: "PLD"))
+        let satQuote = try #require(await broker.quote(for: pld))
         #expect(satQuote.bid == nil && satQuote.ask == nil && satQuote.bidSize == 0 && satQuote.askSize == 0)
         await tap.clear()
         await broker.stepTick()
         let satEvents = await tap.snapshot()
-        #expect(!satEvents.contains { if case .tradePrint = $0 { return true } else { return false } })
+        #expect(!satEvents.contains { if case .tradePrint(let id, _) = $0 { return id == pld.id } else { return false } })
+        let weekendQuote = try #require(await broker.quote(for: nvda))
+        #expect(try #require(weekendQuote.ask) - #require(weekendQuote.bid) > 0.2)
 
-        // Sunday `6:00–9:00 PM ET` Early session (`Sun Dec 13 2026 6:30 PM ET` -> `9:01 PM ET`): unmarketable Early order cancels at 9:00 PM ET:
+        // A Sunday evening, the end of the weekend (`Sun Dec 13 2026 6:30 PM ET` -> `9:01 PM ET`): an unmarketable order on EARLY cancels at 9:00 PM ET:
         let sunDec13 = TradeDate(year: 2026, month: 12, day: 13)
         clock.setNow(sunDec13.easternDate(hour: 18, minute: 30))
         let sunEarly = try await broker.placeOrder(
-            BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 120.00, tradingHours: .early)
+            BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 120.00, tradingHours: .earlyVenueOnly)
         )
         await broker.stepTick()
         #expect(hasOpen(await broker.openOrders(), id: sunEarly.id))

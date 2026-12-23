@@ -262,7 +262,7 @@ extension MockGateway {
             state.set("commissionAndFees", commission)
             state.set("commissionAndFeesCurrency", "USD")
         }
-        return WireMessage("OpenOrder", ["orderId": booked.orderId ?? 0, "contract": booked.contract, "order": booked.order, "orderState": state])
+        return WireMessage("OpenOrder", ["orderId": booked.orderId ?? 0, "contract": booked.contract, "order": WireOrderBookEngine.reported(booked.order), "orderState": state])
     }
 
     func statusMessage(_ booked: WireBookedOrder) -> WireMessage {
@@ -507,16 +507,17 @@ extension MockGateway {
     @discardableResult
     public func addForeignOrder(
         orderId: Int = 0, clientId: Int = 0, _ symbol: String, _ action: String, _ quantity: Decimal, _ type: String, limit: Double? = nil,
-        stop: Double? = nil, tif: String = "DAY", outside: Bool = false
+        stop: Double? = nil, tif: String = "DAY", outside: Bool = false, includeEarly: Bool = false, exchange: String = "SMART"
     ) -> Int64? {
         guard let instrument = market.instrument(symbol) else { return nil }
         let isResting = type != "MKT" && !WireOrderBookEngine.triggered.contains(type)
         let known = Set(book.working.map(\.permId))
         book.add(WireBookedOrder(
-            permId: 0, clientId: clientId, orderId: orderId, conId: instrument.id, contract: instrument.contract(),
+            permId: 0, clientId: clientId, orderId: orderId, conId: instrument.id, contract: instrument.contract(exchange: exchange),
             order: WireMessage("Order", [
                 "clientId": clientId, "orderId": orderId, "account": market.accountId, "action": action, "totalQuantity": quantity,
-                "orderType": type, "lmtPrice": limit, "auxPrice": stop, "tif": tif, "outsideRth": outside ? true : nil
+                "orderType": type, "lmtPrice": limit, "auxPrice": stop, "tif": tif, "outsideRth": outside ? true : nil,
+                "includeEarly": includeEarly ? true : nil
             ]),
             status: isResting ? "Submitted" : "PreSubmitted"
         ))

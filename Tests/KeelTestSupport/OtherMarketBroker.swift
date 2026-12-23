@@ -45,6 +45,7 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         case newsArticle
         case runScanner
         case searchSymbols
+        case aroundTheClockHours
     }
 
     public struct QuestionCounts: Sendable, Equatable {
@@ -76,6 +77,7 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         public var runScanner: Int = 0
         public var searchSymbols: Int = 0
         public var contractMetadata: Int = 0
+        public var aroundTheClockHours: Int = 0
 
         public init() {}
     }
@@ -268,6 +270,8 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
     public func activeLiveBarSeriesKeys() -> Set<String> {
         Set(subscribedLiveBarsByKey.keys)
     }
+
+    private var aroundTheClockBySymbol: [String: AroundTheClockHours] = [:]
 
     public func setMode(_ newMode: Mode) {
         mode = newMode
@@ -1115,6 +1119,15 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         out.sort { $0.rank < $1.rank }
         return out.map(\.match)
     }
+
+    public func aroundTheClockHours(for contract: Contract) async throws -> AroundTheClockHours {
+        questionCounts.aroundTheClockHours += 1
+        try await applyQueryGate(for: .aroundTheClockHours)
+        return aroundTheClockBySymbol[contract.symbol] ?? .unnamed
+    }
+
+    /// What the exchange EARLY says about a stock.
+    public func setAroundTheClock(_ hours: AroundTheClockHours, for symbol: String) { aroundTheClockBySymbol[symbol] = hours }
 
     public func contractMetadata(for contract: Contract) async throws -> ContractMetadata {
         questionCounts.contractMetadata += 1

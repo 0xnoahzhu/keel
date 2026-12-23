@@ -1631,9 +1631,7 @@ extension KeelStore {
         listingRows.append(makeRow(id: "list:data", label: localizer.string("tradeDetail.fact.data"), value: dataValue, tooltip: dataTip))
         sections.append(TradeFactSectionViewModel(id: "listing", title: localizer.string("tradeDetail.factSection.listing"), rows: listingRows))
 
-        let covChoice: TradingHoursChoice = (isIndex || (isOption && !schedule.hasExtendedSessions))
-            ? .regular
-            : .earlyDay
+        let covChoice: TradingHoursChoice = isOption && schedule.hasExtendedSessions ? .extended : isIndex || isOption ? .regular : .always
         let coverageBar = schedule.coverage(for: covChoice, tradeDate: owningTD, now: refTimestamp)
 
         return TradeFactsViewModel(

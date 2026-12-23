@@ -231,8 +231,8 @@ struct MarketDataReviewTests {
 
     @Test("No cell of the market strip moves while the market is closed")
     func marketStripWhileClosed() {
-        // A Saturday morning and Christmas.
-        for (day, minute) in [(1, 600), (Self.offset(12, 25), 660)] {
+        // The Saturday before the first weekend of this market, and Christmas.
+        for (day, minute) in [(-6, 600), (Self.offset(12, 25), 660)] {
             let still = CanonicalMarket.marketStrip(tick: 0, minuteET: minute, dayOffset: day)
             #expect(still.map(\.symbol) == ["SPY", "QQQ", "IWM", "VIX"])
             for tick in [1, 5, 7] {
@@ -241,6 +241,10 @@ struct MarketDataReviewTests {
                 #expect(cells.allSatisfy { $0.isClosed && $0.tickDirection == 0 })
             }
         }
+        // At weekends the funds trade, now and then; the VIX stands still.
+        let weekend = (0...15).map { CanonicalMarket.marketStrip(tick: $0, minuteET: 600, dayOffset: 1) }
+        #expect(Set(weekend.map { $0[0].last }).count == 2 && Set(weekend.map { $0[3] }).count == 1)
+        #expect(weekend.allSatisfy { !$0[0].isClosed && $0[0].session == .weekend && $0[3].isClosed })
         // In the evening the funds trade, only the VIX stands still.
         let evening = (0...7).map { CanonicalMarket.marketStrip(tick: $0, minuteET: 1_230, dayOffset: 3) }
         #expect(Set(evening.map { $0[0].last }).count > 1)

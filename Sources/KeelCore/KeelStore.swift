@@ -834,6 +834,7 @@ public final class KeelStore {
         notificationsCategory = .needsAction
         let tradingObserver = trading.observer
         trading.factQuestions.values.forEach { $0.cancel() }
+        trading.aroundTheClockQuestions.values.forEach { $0.cancel() }
         trading = TradingWorkspace()
         trading.observer = tradingObserver
         accountState = AccountWorkspaceState()
@@ -1106,6 +1107,7 @@ public final class KeelStore {
             lostConnectionTimeText: lostText,
             isPeekOpen: overlays.isPeekOpen,
             peekSelectedIndexSymbol: peekIdx,
+            schedule: marketSchedule,
             localizer: localizer
         )
         cachedMarketStripEntry = (stateVersion, now, replayEngine.isReplaying, m, built)
@@ -1124,7 +1126,7 @@ public final class KeelStore {
         }
         viewModelBuildCount &+= 1
         let refDate = m.isLive ? now : m.timestamp
-        let sessionText = phraseBook.toolbarSessionStatus(schedule: .usEquities, at: refDate)
+        let sessionText = phraseBook.toolbarSessionStatus(schedule: marketSchedule, at: refDate)
         let replayText: String?
         if replayEngine.isReplaying {
             let dayLabel = m.calendarDate.label

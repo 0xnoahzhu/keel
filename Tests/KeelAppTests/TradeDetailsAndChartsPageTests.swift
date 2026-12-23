@@ -498,7 +498,7 @@ struct TradeDetailsPageTests {
         #expect(!past.dayGroups.flatMap(\.rows).contains { $0.kind == .cancelled })
     }
 
-    @Test("Facts: the hours bar has the five sessions of the day and marks the one that is on")
+    @Test("Facts: the hours bar has the five sessions of the day and the weekend after a Friday, and marks the one that is on")
     func factsHoursBar() async throws {
         let page = try await PageFixture()
         defer { page.cleanUp() }
@@ -507,7 +507,7 @@ struct TradeDetailsPageTests {
         let model = try #require(facts.viewModel)
         #expect(!model.sections.isEmpty)
         let bar = model.tradingHoursCoverageBar
-        #expect(bar.segments.map(\.kind.rawValue) == ["early", "overnight", "pre", "regular", "after"])
+        #expect(bar.segments.map(\.kind.rawValue) == ["early", "overnight", "pre", "regular", "after", "weekend"])
         let now = try #require(bar.nowPosition)
         #expect(bar.segments.first { $0.from <= now && now < $0.to }?.kind == .regular)
         #expect(facts.list.items.contains { $0.id == SymbolFactsAndHoursView.hoursBarId })

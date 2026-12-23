@@ -40,18 +40,17 @@ struct IBMapperTests {
 
     // MARK: - Hours
 
-    @Test("Hours: a flag for the hours before and after the day, one for the early session, and the exchange EARLY for that alone")
+    @Test("Hours: a flag for the hours before and after the day, one for 24/7, and the exchange EARLY for the hours another program chose")
     func hours() throws {
         for (hours, outside, early, exchange) in [
-            (TradingHoursChoice.regular, false, false, "SMART"), (.extended, true, false, "SMART"), (.earlyDay, false, true, "SMART"), (.early, nil, nil, "EARLY")
-        ] as [(TradingHoursChoice, Bool?, Bool?, String)] {
+            (TradingHoursChoice.regular, false, false, "SMART"), (.extended, true, false, "SMART"), (.always, false, true, "SMART"), (.earlyVenueOnly, false, false, "EARLY")
+        ] as [(TradingHoursChoice, Bool, Bool, String)] {
             let request = BrokerOrderRequest(
                 contract: Self.apple, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 200, tradingHours: hours
             )
             #expect(try IBOrderMapper.wireContract(for: request).exchange == exchange, "\(hours)")
             let order = try Self.wire(request)
-            if let outside { #expect((order.outsideRth ?? false) == outside, "\(hours)") }
-            if let early { #expect((order.includeEarly ?? false) == early, "\(hours)") }
+            #expect((order.outsideRth ?? false) == outside && (order.includeEarly ?? false) == early, "\(hours)")
         }
     }
 

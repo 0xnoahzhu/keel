@@ -327,12 +327,13 @@ struct CommandPaletteTests {
             "buy nvda 100 trail 2%", "sell nvda 60 trail 400", "sell nvda 60 trail 2% offset", "sell nvda 60 trail 2% offset 0.10",
             "buy nvda 100 trail mit", "buy nvda 100 trail mit 1.5", "buy nvda 100 rel", "buy nvda 100 rel 0.02 cap 185",
             "buy nvda 100 snap mid", "buy nvda 100 snap mkt 0.02", "buy nvda 100 midprice 185", "buy nvda 100 mtl",
-            "buy nvda 100 @ 184 adaptive", "buy nvda 100 @ 184 adaptive urgent early", "buy nvda -100", "buy nvda 185 call",
+            "buy nvda 100 @ 184 adaptive", "buy nvda 100 @ 184 adaptive urgent early", "buy nvda 100 @ 184 24/7", "buy nvda 100 @ 184 24/7 stop 180", "buy nvda 100 mkt 24/7",
+            "buy nvda 100 @ 184 gtd dec 18 24/7", "buy nvda 100 @ 184 overnight", "buy nvda 100 @ 184 overnight + day", "buy nvda -100", "buy nvda 185 call",
             "buy zzzq 100", "close spy", "close aapl", "close nvda", "buy nvda 99999999999", "buy nvda $100", "buy nvda $5000",
             "buy nvda risk", "buy nvda @ 184 stop 180 risk 500", "buy nvda @ 184 stop 180 risk 1", "buy nvda 10.5",
             "buy nvda 100 @ 184 gtd", "buy nvda 100 @ 184 gtd dec 1", "buy nvda 100 @ 184 gtd dec 25", "buy nvda 100 @ 184 gtd dec 19",
             "buy nvda 100 @ 184 gtd jul 1", "buy nvda 100 moo gtc", "buy nvda 100 loo 183 ioc", "buy nvda 100 mkt moc",
-            "buy nvda 100 @ 184 gtc ioc", "buy nvda 100 @ 184 ext early", "buy nvda 100 @ 184 rth ext", "buy nvda 100 @ 184 7 8",
+            "buy nvda 100 @ 184 gtc ioc", "buy nvda 100 @ 184 ext 24/7", "buy nvda 100 @ 184 rth ext", "buy nvda 100 @ 184 7 8",
             "buy nvda 100 @ 184 if spy < 610 if aapl > 5", "buy nvda 100 @ 184 banana split", "buy nvda 100 @ 250",
             "sell nvda 60 @ 100", "buy nvda 9000 @ 184", "buy nvda 100 @ 184 fok", "buy nvda 100 @ 184 early+day",
             "buy nvda 100 @ 184 stop 190", "buy nvda 100 @ 184 gtc if spy > 610",
@@ -371,7 +372,7 @@ struct CommandPaletteTests {
         let typed: Set<String> = [
             "mit", "lit", "loc", "loo", "stp", "risk", "trail", "rel", "buy", "sell", "nvda", "aapl", "gtd", "fri", "dec",
             "offset", "banana", "split", "stop", "limit", "market", "moc", "moo", "mkt", "if", "spy", "call", "ZZZQ", "ZZZ", "zzz", "is", "cap",
-            "midprice", "lmt", "gtc", "ioc", "ext", "early", "rth", "adaptive", "patient", "urgent"
+            "midprice", "lmt", "gtc", "ioc", "ext", "early", "overnight", "day", "rth", "adaptive", "patient", "urgent"
         ]
         for language in EnglishLeftovers.scripts {
             let reader = TradingPhrases(localizer: Localizer(language: language), now: Fixture.now)

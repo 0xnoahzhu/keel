@@ -316,14 +316,16 @@ struct StorageAndUndoTests {
             #expect(try JSONDecoder().decode(AppLanguageChoice.self, from: data) == .system)
         }
 
-        // Trading hours defaults allow Regular and Extended, rejecting Early and Early + Day (`HOURS-SPEC.md` §2).
+        // Trading hours defaults allow Regular and Extended, rejecting 24/7 (`HOURS-SPEC.md` §2).
         _ = try await settingsStore.setDefaultTradingHours(.extended)
         #expect(try await settingsStore.current().defaultTradingHours == .extended)
-        await #expect(throws: StorageError.self) {
-            _ = try await settingsStore.setDefaultTradingHours(.early)
+        // A word of an earlier version falls back to Regular hours and takes nothing else of the file with it.
+        for word in ["early", "earlyDay"] {
+            let old = try JSONDecoder().decode(KeelSettings.self, from: Data(#"{"defaultTradingHours":"\#(word)","defaultRiskPerTradeUSD":750}"#.utf8))
+            #expect(old.defaultTradingHours == .regular && old.defaultRiskPerTradeUSD == 750)
         }
         await #expect(throws: StorageError.self) {
-            _ = try await settingsStore.setDefaultTradingHours(.earlyDay)
+            _ = try await settingsStore.setDefaultTradingHours(.always)
         }
 
         // Connection-lost notification in Keel is permanently locked on.

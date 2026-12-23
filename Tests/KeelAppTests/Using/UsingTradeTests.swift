@@ -660,7 +660,7 @@ struct UsingTradeTests {
             let sentence = "Buy AAPL Straddle, 2 legs, net debit 6.33"
             #expect(await user.nowSees(.kind(OrderReviewView.self)))
             let review = try #require(user.store.openedReview()).review
-            #expect(review.sentence.hasPrefix(sentence) && review.sentence.hasSuffix("good till cancelled, regular hours (until 4:00 PM ET)"), "\(review.sentence)")
+            #expect(review.sentence.hasPrefix(sentence) && review.sentence.hasSuffix("good till cancelled, regular hours (9:30 AM to 4:00 PM ET)"), "\(review.sentence)")
             #expect(await user.waits { !user.isReviewYoung })
             await user.press(.return)
             #expect(await user.waits { user.describesWindow("Sent to IBKR: \(sentence)").contains("good till cancelled, regular hours") })

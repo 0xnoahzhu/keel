@@ -197,7 +197,7 @@ struct TypedOrdersTests {
         ("buy 100 nvda @ 184 @ 185", ["@ 184", "@ 185"]), ("sell 100 nvda stp 180 stp 170", ["stp 180", "stp 170"]),
         ("buy 100 nvda rel 0.02 cap 185 cap 186", ["cap 185", "cap 186"]), ("buy 100 nvda 184 gtc ioc", ["gtc", "ioc"]),
         ("buy 100 nvda 184 gtd dec 18 gtc", ["gtd dec 18", "gtc"]), ("buy 100 nvda 184 gtd fri gtd mon", ["gtd fri", "gtd mon"]),
-        ("buy 100 nvda 184 ext early", ["ext", "early"]), ("buy 100 nvda moo gtc", ["gtc"]), ("buy 100 nvda lit 180 @ 181 lmt 182", ["@ 181", "lmt 182"]),
+        ("buy 100 nvda 184 ext 24/7", ["ext", "24/7"]), ("buy 100 nvda moo gtc", ["gtc"]), ("buy 100 nvda lit 180 @ 181 lmt 182", ["@ 181", "lmt 182"]),
         ("buy 100 nvda 184 adaptive patient adaptive urgent", ["patient", "urgent"])
     ])
     func twoOfAKind(line: String, words: [String]) throws {
@@ -280,9 +280,8 @@ struct TypedOrdersTests {
             Meant(line: "buy 100 nvda for 184", type: "LMT", quantity: 100, limit: 184),
             Meant(line: "buy 100 nvda @ $184", type: "LMT", quantity: 100, limit: 184),
             Meant(line: "BUY 100 NVDA @184 GTC EXT", type: "LMT", quantity: 100, limit: 184, tif: .gtc, hours: .extended),
-            Meant(line: "buy 100 nvda 184 early + day", type: "LMT", quantity: 100, limit: 184, hours: .earlyDay),
-            Meant(line: "buy 100 nvda 184 early+day", type: "LMT", quantity: 100, limit: 184, hours: .earlyDay),
-            Meant(line: "buy 100 nvda 184 early", type: "LMT", quantity: 100, limit: 184, hours: .early),
+            Meant(line: "buy 100 nvda 184 24/7", type: "LMT", quantity: 100, limit: 184, hours: .always),
+            Meant(line: "buy 100 nvda 184 24/7 gtc", type: "LMT", quantity: 100, limit: 184, tif: .gtc, hours: .always),
             Meant(line: "buy 100 nvda 184 gtd fri", type: "LMT", quantity: 100, limit: 184, tif: .gtd),
             Meant(line: "buy 100 nvda 184 gtd jan 15", type: "LMT", quantity: 100, limit: 184, tif: .gtd),
             Meant(line: "buy 100 nvda 184 adaptive urgent", type: "LMT", quantity: 100, limit: 184),
@@ -338,7 +337,7 @@ struct TypedOrdersTests {
             "@ 184 stop 179", "mkt stop 179", "trail 2%", "trail 2.5", "trail 2.5 offset 0.15", "trail mit 1.5", "mit 181", "lit 181 @ 181.5",
             "lit 181", "moo", "loo 183", "moc", "loc 186", "rel 0.02", "rel 0.02 cap 185", "snap mid 0.01", "snap mkt", ""
         ]
-        let ends = ["", "", "gtc", "gtd dec 18", "ioc", "day", "ext", "early", "early + day", "adaptive", "adaptive urgent", "if spy < 600", "if aapl >= 230"]
+        let ends = ["", "", "gtc", "gtd dec 18", "ioc", "day", "ext", "24/7", "24/7 gtc", "adaptive", "adaptive urgent", "if spy < 600", "if aapl >= 230"]
         let sizes = ["100", "1,000", "2k", "$5000", "7 shares", "", "risk 400"]
         let words = [
             "stp 176", "@ 188", "cap 189", "offset 0.25", "$750", "33", "33.5", "risk 640", "mit 177", "moc", "mkt", "trail 4%", "185c", "dec 18", "gtc",
@@ -366,7 +365,9 @@ struct TypedOrdersTests {
             let messages = command.diagnostics.map(\.text).joined(separator: "\n")
             let kept = Self.numbers(of: draft, day: command.goodTillDate)
             let told = Self.numbers(in: messages)
-            for number in Self.numbers(in: line) {
+            // 24/7 is a word: the hours of the order, or a message.
+            if typed.contains("24/7") { #expect(command.tradingHours == .always || !command.isValid, "\(line): \(command.summary) \(messages)") }
+            for number in Self.numbers(in: line.replacing("24/7", with: "")) {
                 #expect(kept.contains(number) || (!command.isValid && told.contains(number)), "\(line): \(number) is lost: \(command.summary) \(messages)")
             }
             if command.isValid {

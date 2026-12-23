@@ -145,11 +145,8 @@ public enum PeekOrderAndFillKinds: Sendable {
         let lastCoveredEndMinute: Int = coveredSegs.last?.endMinute ?? 960
         let remainingMinutesToday: Int = {
             guard isCurrentlyInCoveredWindow else { return 0 }
-            let nowMin = context.clock.calendarMinuteET
-            if lastCoveredEndMinute >= nowMin {
-                return lastCoveredEndMinute - nowMin
-            }
-            return 0
+            // From the evening before, and from a weekend, it is longer than the rest of this day.
+            return max(0, Int(tradeDate.easternDate(minuteOfDay: lastCoveredEndMinute).timeIntervalSince(context.clock.timestamp) / 60))
         }()
         let workPercent = totalWorkMinutes > 0
             ? (Double(remainingMinutesToday) / totalWorkMinutes) * 100.0
@@ -614,9 +611,9 @@ public enum PeekOrderAndFillKinds: Sendable {
         let isPastTradeDate = (tradeDateObj != context.clock.tradeDate)
         let whenText = KeelFormat.timeOfDay(minute: fillMinute)
 
-        let sessionKind = execution.sessionKind ?? SessionSchedule.usEquities.session(at: execution.timestamp)
+        let sessionKind = execution.sessionKind ?? context.clock.schedule.session(at: execution.timestamp)
         let sessionLabel = PeekClockSnapshot.displayLabel(for: sessionKind)
-        let segForSession = SessionSchedule.usEquities
+        let segForSession = context.clock.schedule
             .coverage(for: .regular, tradeDate: tradeDateObj, now: execution.timestamp)
             .segments
             .first(where: { $0.kind == sessionKind })

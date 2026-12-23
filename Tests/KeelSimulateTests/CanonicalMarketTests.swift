@@ -155,6 +155,8 @@ private actor StubBrokerActor: KeelBroker, BrokerSimulationControl {
         try CanonicalMarket.contractMetadata(for: contract)
     }
 
+    func aroundTheClockHours(for contract: Contract) async throws -> AroundTheClockHours { .unnamed }
+
     func previewOrder(_ request: BrokerOrderRequest) async throws -> OrderWhatIfPreview {
         OrderWhatIfPreview(
             initMarginBefore: 153_278.00,
@@ -173,8 +175,8 @@ private actor StubBrokerActor: KeelBroker, BrokerSimulationControl {
     func placeOrder(_ request: BrokerOrderRequest) async throws -> Order {
         guard simState.isConnectionUp else { throw BrokerError.notConnected }
         guard !simState.isReadOnly else { throw BrokerError.readOnlyAPI() }
-        if request.tradingHours == .earlyDay {
-            throw BrokerError.earlyDayUnsupported()
+        if request.tradingHours == .always {
+            throw BrokerError.notTradedAroundTheClock()
         }
         return try Order(
             id: "stub-placed",
@@ -311,19 +313,19 @@ struct CanonicalMarketTests {
         }
 
         await control.resetToCanonicalMoment()
-        let earlyDayReq = BrokerOrderRequest(
+        let alwaysReq = BrokerOrderRequest(
             contract: nvda,
             side: .buy,
             orderType: "LMT",
             quantity: 10,
             limitPrice: 184.00,
             tif: .day,
-            tradingHours: .earlyDay
+            tradingHours: .always
         )
-        await #expect(throws: BrokerError.earlyDayUnsupported()) {
-            _ = try await broker.placeOrder(earlyDayReq)
+        await #expect(throws: BrokerError.notTradedAroundTheClock()) {
+            _ = try await broker.placeOrder(alwaysReq)
         }
-        // Early alone is a session of its own, and a day order is what it takes.
+        // The hours that another program chose on the exchange EARLY are hours of their own.
         let earlyReq = BrokerOrderRequest(
             contract: nvda,
             side: .buy,
@@ -331,14 +333,14 @@ struct CanonicalMarketTests {
             quantity: 10,
             limitPrice: 184.00,
             tif: .day,
-            tradingHours: .early
+            tradingHours: .earlyVenueOnly
         )
         #expect(try await broker.placeOrder(earlyReq).status == .submitted)
 
         // Verbatim error wording checks (`ORDER-TYPES.md`, `FEATURE-SPEC.md`).
         #expect(BrokerError.notConnected.description.contains("Not connected to IB Gateway"))
         #expect(BrokerError.readOnlyAPI().description.contains("Read-Only API is on in IB Gateway"))
-        #expect(BrokerError.earlyDayUnsupported().description == "IB did not accept Early + Day for this order (10378). Choose Early or Extended hours.")
+        #expect(BrokerError.notTradedAroundTheClock().description == "IBKR does not trade this stock 24/7 (10378). Choose Extended hours.")
         #expect(BrokerError.foreignClientOrderCannotModifyOrSingleCancel(orderId: "o9", clientId: 7).description == "Placed in another app. Keel can only cancel it with Cancel all.")
 
         // Outage recovery summary formatting (`0:42`) & Exercise wire codes (`1`, `2`).

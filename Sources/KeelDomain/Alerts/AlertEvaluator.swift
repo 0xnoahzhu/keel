@@ -308,7 +308,7 @@ public struct AlertEngineState: Sendable, Hashable, Codable {
     /// before: until the regular session opens. `ofRunningToo` is for alerts that were not watched for a while.
     public func waitingForDayBars(at now: Date, ofRunningToo: Bool) -> AlertEngineState {
         let schedule = SessionSchedule.usEquities
-        guard [.early, .overnight, .pre].contains(schedule.session(at: now)) else { return self }
+        guard [.weekend, .early, .overnight, .pre].contains(schedule.session(at: now)) else { return self }
         let day = schedule.tradeDate(at: now)
         var copy = self
         copy.rules = rules.map { rule in
@@ -700,7 +700,7 @@ public enum AlertEvaluator: Sendable {
                     (watch.oldHigh, watch.oldLow) = (watch.namedHigh, watch.namedLow)
                     // At 8:00 PM IB's numbers can still be those of the old day, and an outage over the change of the day hides where
                     // the new one started: the first value sets the side.
-                    let isEvening = [.early, .overnight, .closed].contains(currentSession)
+                    let isEvening = [.weekend, .early, .overnight, .closed].contains(currentSession)
                     if spec.family != .reminder, isEvening || watch.outageStart != nil { watch.knowsSide = false }
                     rule = rule.copying(
                         isArmed: true,
@@ -1144,7 +1144,7 @@ public enum AlertEvaluator: Sendable {
         watch.level = probe.level
         guard measuresDayExtreme(rule.condition.kind), let quote = resolvePrimaryQuote(for: rule, snapshot: snapshot) else { return watch }
         (watch.namedHigh, watch.namedLow) = (quote.high, quote.low)
-        if [.early, .overnight, .pre, .closed].contains(scheduleForRule(rule, fallback: snapshot.schedule).session(at: snapshot.timestamp)) {
+        if [.weekend, .early, .overnight, .pre, .closed].contains(scheduleForRule(rule, fallback: snapshot.schedule).session(at: snapshot.timestamp)) {
             (watch.oldHigh, watch.oldLow) = (quote.high, quote.low)
         }
         return watch

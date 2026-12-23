@@ -6,10 +6,10 @@ import Foundation
 public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvertible {
     case notConnected
     case readOnlyAPI(code: Int = 321, message: String = BrokerError.defaultReadOnlyMessage)
-    case earlyDayUnsupported(
+    case notTradedAroundTheClock(
         code: Int = 10_378,
-        message: String = BrokerError.defaultEarlyDayRefusalMessage,
-        suggestedChoices: [TradingHoursChoice] = [.early, .extended]
+        message: String = HoursSentences.alwaysRefused10378,
+        suggestedChoices: [TradingHoursChoice] = [.extended]
     )
     case comboWhatIfUnsupported(code: Int = 360, message: String)
     case foreignClientOrderCannotModifyOrSingleCancel(orderId: String, clientId: Int)
@@ -47,8 +47,6 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
         "Not connected to IB Gateway. Orders cannot be sent until the connection is back."
     public static let defaultReadOnlyMessage =
         "View only: the Read-Only API is on in IB Gateway. Orders cannot be sent, changed or cancelled."
-    public static let defaultEarlyDayRefusalMessage =
-        "IB did not accept Early + Day for this order (10378). Choose Early or Extended hours."
     public static let defaultForeignClientOrderMessage =
         "Placed in another app. Keel can only cancel it with Cancel all."
 
@@ -58,7 +56,7 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
             return Self.defaultNotConnectedMessage
         case .readOnlyAPI(_, let message):
             return message
-        case .earlyDayUnsupported(_, let message, _):
+        case .notTradedAroundTheClock(_, let message, _):
             return message
         case .comboWhatIfUnsupported(_, let message):
             return message

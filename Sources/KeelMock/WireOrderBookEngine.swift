@@ -361,6 +361,12 @@ public struct WireOrderBookEngine: Sendable {
         if legs.count > 1, isPreview, market.answers.refusesPreviewOfCombinations {
             return Refusal(code: 360, text: "No what-if check support for this combo order.")
         }
+        if venue == "OVERNIGHT" {
+            return Refusal(code: 10375, text: "OVERNIGHT is not supported for API version 228 and higher. Use EARLY instead.")
+        }
+        if order.flag("includeOvernight") {
+            return Refusal(code: 10376, text: "includeOvernight is not supported for API version 228 and higher. Use includeEarly instead.")
+        }
         if !["SMART", "EARLY"].contains(venue), market.answers.refusesDirectRouting {
             return Refusal(code: 10329, text: "This order will be directly routed to \(venue). Direct routed orders may result in higher trade fees. "
                 + "Restriction is specified in Precautionary Settings of Global Configuration/API.")
@@ -374,7 +380,7 @@ public struct WireOrderBookEngine: Sendable {
         let hasConditions = !order.groups("conditions").isEmpty
         if venue == "EARLY" {
             if type != "LMT" { return unsupported }
-            if tif != "DAY", !tif.isEmpty {
+            if !["", "DAY", "GTC"].contains(tif) {
                 return invalid("The time-in-force \(tif) is invalid for this combination of exchange and security type.")
             }
             if (order.integer("displaySize") ?? 0) > 0 { return Refusal(code: 10255, text: "Iceberg orders are not supported for this combination of exchange and security type.") }
@@ -382,9 +388,14 @@ public struct WireOrderBookEngine: Sendable {
             if order.flag("sweepToFill") { return Refusal(code: 10267, text: "Sweep-to-fill orders are not supported for this combination of exchange and security type.") }
         }
         if order.flag("includeEarly") {
-            if market.answers.refusesEarlyAndDay { return Refusal(code: 10378, text: "EARLY order is not supported.") }
-            if tif != "DAY", !tif.isEmpty { return Refusal(code: 10052, text: "Invalid time in force:\(tif)") }
+            if market.answers.refusesEarlyAndDay || isOption || legs.contains(where: { !$0.instrument.isTradedEarly }) { return Refusal(code: 10378, text: "EARLY order is not supported.") }
+            if !["", "DAY", "GTC"].contains(tif) { return Refusal(code: 10052, text: "Invalid time in force:\(tif)") }
             if type != "LMT" { return invalid("The order type \(type) is not supported in the EARLY session.") }
+            func unfit(_ what: String) -> Refusal { invalid("\(what) not supported for this combination of exchange and security type.") }
+            if hasConditions { return unfit("Conditional orders") }
+            if (order.integer("displaySize") ?? 0) > 0 { return unfit("Iceberg orders") }
+            if order.flag("allOrNone") { return unfit("All-or-none orders") }
+            if !order.text("goodAfterTime").isEmpty { return unfit("Good-after-time orders") }
         }
         if hasConditions, order.flag("conditionsIncludeEarly") {
             return Refusal(code: 10379, text: "Conditions in the EARLY session are not supported.")
@@ -497,12 +508,20 @@ public struct WireOrderBookEngine: Sendable {
     /// The beginning is recorded; the rest of IB's sentence is not.
     static let notAtOnce = "If your order is not immediately executable, it may be rejected later when its price is too far from the market."
 
+    /// How an order comes back: a day order around the clock with the time in force `EARLY + DAY`.
+    static func reported(_ order: WireMessage) -> WireMessage {
+        guard order.flag("includeEarly"), ["", "DAY"].contains(order.text("tif")) else { return order }
+        var order = order
+        order.set("tif", "EARLY + DAY")
+        return order
+    }
+
     private func preview(
         _ orderId: Int, _ clientId: Int, _ contract: WireMessage, _ order: WireMessage, _ legs: [WireLeg],
         in market: WireScenario, at now: Date
     ) -> [Effect] {
         let margins = margins(of: order, legs, at: now, in: market)
-        var shown = order
+        var shown = Self.reported(order)
         shown.set("clientId", clientId)
         shown.set("orderId", orderId)
         shown.set("account", market.accountId)

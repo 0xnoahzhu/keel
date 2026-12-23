@@ -19,7 +19,7 @@ public enum IBOrderMapper {
 
     // MARK: - From Keel to the wire
 
-    /// The contract an order goes out with: the exchange EARLY for the Early hour alone, a bag for a combination, SMART otherwise.
+    /// The contract an order goes out with: the exchange EARLY for an order of the Early hour and the weekend alone, a bag for a combination, SMART otherwise.
     public static func wireContract(for request: BrokerOrderRequest) throws -> IBWireContract {
         guard request.comboLegs.isEmpty else {
             if let leg = request.comboLegs.first(where: { $0.conId <= 0 }) {
@@ -28,7 +28,7 @@ public enum IBOrderMapper {
             let legs = try wireLegs(request.comboLegs, side: request.side)
             return IBContractMapper.wire(combination: legs, on: request.contract)
         }
-        return IBContractMapper.wire(request.contract, exchange: request.tradingHours == .early ? "EARLY" : nil)
+        return IBContractMapper.wire(request.contract, exchange: request.tradingHours == .earlyVenueOnly ? "EARLY" : nil)
     }
 
     /// The legs as IB wants them for an order with this side, and the other way round: turning them twice changes nothing.
@@ -224,8 +224,8 @@ public enum IBOrderMapper {
         let cap = capTypes.contains(type) ? wire.lmtPrice.flatMap { $0 > 0 ? $0 : nil } : nil
         let conditions = wire.conditions.map { condition($0, book: book) }
         let adjusted = wire.adjustedOrderType.flatMap { $0.isEmpty || $0.uppercased() == "NONE" ? nil : $0 }
-        let hours: TradingHoursChoice = wire.includeEarly == true ? .earlyDay
-            : wireContract.exchange.uppercased() == "EARLY" ? .early : wire.outsideRth == true ? .extended : .regular
+        let hours: TradingHoursChoice = wire.includeEarly == true ? .always
+            : wireContract.exchange.uppercased() == "EARLY" ? .earlyVenueOnly : wire.outsideRth == true ? .extended : .regular
         return try Order(
             id: context.id,
             orderId: Int(context.orderId ?? wire.orderId ?? 0),
@@ -363,8 +363,7 @@ public enum IBOrderMapper {
             if (type == "MOC" || type == "LOC") && tif != .day {
                 throw refuse("\(type == "MOC" ? "Market on Close" : "Limit on Close") is a DAY order only.")
             }
-            if hours.requiresEarlySession && tif != .day { throw refuse(HoursSentences.earlyDayOnly) }
-            if tif == .ioc && hours != .regular { throw refuse(HoursSentences.rthOnlyTifs) }
+            if hours.reachesEarlyVenue && tif != .day && tif != .gtc { throw refuse(HoursSentences.alwaysDayAndGTCOnly) }
             switch (order.tif, tif) {
             case (.day, .gtc), (.gtc, .day), (.day, .ioc), (.gtc, .ioc), (.gtd, .ioc): break
             default: throw refuse(HoursSentences.workingOrderTifChangeRule)
@@ -498,6 +497,8 @@ public enum IBOrderMapper {
             order.adjustedTrailingAmount = nil
             order.adjustableTrailingUnit = nil
         }
+        // A day order around the clock comes back as `EARLY + DAY`.
+        if wire.tif?.uppercased().hasPrefix("EARLY") == true { order.tif = TimeInForce.day.rawValue }
         order.filledQuantity = nil
         order.whatIf = nil
         order.transmit = true

@@ -480,7 +480,7 @@ public struct KeelSettings: Sendable, Hashable, Codable {
         self.showMarketStripMiniChart = showMarketStripMiniChart
         self.marketStripSymbols = Self.sanitizeMarketStripSymbols(marketStripSymbols)
 
-        // Early and Early + Day are made per order and are never permitted as a default (`HOURS-SPEC.md` §2).
+        // 24/7 is chosen on each order and is never a default (`HOURS-SPEC.md` §2).
         self.defaultTradingHours = TradingHoursChoice.allowedDefaultChoices.contains(defaultTradingHours)
             ? defaultTradingHours
             : .regular
@@ -542,7 +542,7 @@ public struct KeelSettings: Sendable, Hashable, Codable {
             showMarketStrip: try container.decodeIfPresent(Bool.self, forKey: .showMarketStrip) ?? true,
             showMarketStripMiniChart: try container.decodeIfPresent(Bool.self, forKey: .showMarketStripMiniChart) ?? false,
             marketStripSymbols: try container.decodeIfPresent([String].self, forKey: .marketStripSymbols) ?? Self.defaultMarketStripSymbols,
-            defaultTradingHours: try container.decodeIfPresent(TradingHoursChoice.self, forKey: .defaultTradingHours) ?? .regular,
+            defaultTradingHours: try container.decodeIfPresent(String.self, forKey: .defaultTradingHours).flatMap(TradingHoursChoice.init(rawValue:)) ?? .regular,
             defaultQuantityMode: try container.decodeIfPresent(OrderSizeMode.self, forKey: .defaultQuantityMode) ?? .shares,
             riskPerTradeByAccount: try container.decodeIfPresent([AccountNumber: Double].self, forKey: .riskPerTradeByAccount) ?? [:],
             defaultRiskPerTradeUSD: try container.decodeIfPresent(Double.self, forKey: .defaultRiskPerTradeUSD),
@@ -853,7 +853,7 @@ public actor SettingsStore {
     @discardableResult
     public func setDefaultTradingHours(_ choice: TradingHoursChoice) async throws(StorageError) -> KeelSettings {
         guard TradingHoursChoice.allowedDefaultChoices.contains(choice) else {
-            throw .validationFailed("The two Early choices are made on each order and are never a default.")
+            throw .validationFailed("24/7 is chosen on each order and is never a default.")
         }
         return try await mutateField(
             keyPath: \.defaultTradingHours,

@@ -1421,7 +1421,7 @@ extension OrderDraft {
         let isPegged = type == "REL" || type.hasPrefix("SNAP")
         let isCapped = type == "REL" || type == "MIDPRICE"
         let hours = TradingHoursChoice(rawValue: order.tradingHours)
-            ?? (order.includeEarly ? (order.outsideRth ? .earlyDay : .early) : (order.outsideRth ? .extended : .regular))
+            ?? (order.includeEarly ? .always : order.outsideRth ? .extended : .regular)
         self.init(
             contract: order.contract,
             comboLegs: order.comboLegs,

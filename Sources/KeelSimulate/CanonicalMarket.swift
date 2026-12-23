@@ -381,7 +381,7 @@ public enum CanonicalMarket: Sendable {
     }
 
     private static let equityTradingHoursText =
-        "Mon\u{2013}Fri ET \u{00B7} Early 8:00\u{2013}9:00 PM the evening before (Sunday from 6:00 PM) \u{00B7} overnight 9:00 PM\u{2013}4:00 AM \u{00B7} pre-market 4:00\u{2013}9:30 AM \u{00B7} regular 9:30 AM\u{2013}4:00 PM \u{00B7} after-hours 4:00\u{2013}8:00 PM"
+        HoursSentences.scheduleOverview
 
     private static let indexTradingHoursText =
         "Mon\u{2013}Fri ET \u{00B7} regular 9:30 AM\u{2013}4:00 PM (an index is calculated in regular hours only)"
@@ -1737,7 +1737,7 @@ public enum CanonicalMarket: Sendable {
 
             // An index stands still outside regular hours, and everything does while the market is closed.
             let isCellClosed = (outsideRegular && proxySym == nil) || sess == .closed
-            let cellTick = isCellClosed ? 0 : k
+            let cellTick = isCellClosed ? 0 : (sess == .weekend ? SimulatedWeekend.lastTrade(upTo: k) : k)
             let liveQuote: Quote? = isLiveNow ? BarGenerator.quote(symbol: activeSym, tick: cellTick) : nil
             let frozenIndexCloseDay: Int? = (outsideRegular && proxySym == nil)
                 ? ((BarGenerator.isTradingDay(dayOffset: d) && m >= 570) ? d : BarGenerator.previousTradingDay(before: d))
@@ -1784,7 +1784,7 @@ public enum CanonicalMarket: Sendable {
                 session: sess,
                 isClosed: isCellClosed,
                 proxyForSymbol: proxySym != nil ? baseSym : nil,
-                tickDirection: isCellClosed ? 0 : (liveQuote?.tickDirection ?? 0)
+                tickDirection: isCellClosed || cellTick != k ? 0 : (liveQuote?.tickDirection ?? 0)
             )
         }
     }
@@ -1911,12 +1911,12 @@ public enum CanonicalMarket: Sendable {
     public static func dayInfo(tradeDayOffset offset: Int = 0) -> CanonicalTradeDayInfo {
         let td = TradeDate(mockDayOffset: offset)
         let trading = BarGenerator.isTradingDay(dayOffset: offset)
-        let prevDay = TradeDate(mockDayOffset: offset - 1)
-        let eveMin = BarGenerator.eveningStartMinuteET(dayOffset: offset - 1)
-        let startsAt = trading ? EasternWallTime(calendarDate: prevDay, minuteOfDay: eveMin) : nil
-        let startsLabel = trading ? "\(prevDay.weekday.shortName) \(KeelFormat.timeOfDay(minute: eveMin))" : nil
+        let first = BarGenerator.tradeDateSessionSpans(forTradeDay: offset).first
+        let startsAt = first.map { EasternWallTime(calendarDate: TradeDate(mockDayOffset: $0.startDay), minuteOfDay: $0.startMinute) }
+        let startsLabel = startsAt.map { "\($0.calendarDate.weekday.shortName) \(KeelFormat.timeOfDay(minute: $0.minuteOfDay))" }
 
         let sessionLabels: [SessionKind: String] = [
+            .weekend: "Weekend",
             .early: "Early",
             .overnight: "Overnight",
             .pre: "Pre-market",

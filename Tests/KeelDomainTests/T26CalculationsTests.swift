@@ -78,6 +78,7 @@ private actor DefaultExtensionProbeBroker: KeelBroker {
     func contractMetadata(for contract: Contract) async throws -> ContractMetadata {
         throw BrokerError.unknownSymbol(contract.symbol)
     }
+    func aroundTheClockHours(for contract: Contract) async throws -> AroundTheClockHours { .notTraded }
     func previewOrder(_ request: BrokerOrderRequest) async throws -> OrderWhatIfPreview {
         throw BrokerError.notConnected
     }

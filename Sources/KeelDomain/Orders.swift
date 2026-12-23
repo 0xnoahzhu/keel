@@ -69,6 +69,9 @@ public enum TimeInForce: String, Sendable, Hashable, Codable, CaseIterable {
         }
     }
 
+    /// FOK and OPG; IBKR takes an IOC outside regular hours (previews of 2026-12-22).
+    public var excludesExtendedHours: Bool { self == .fok || self == .opg }
+
     public var isRegularHoursOnly: Bool {
         switch self {
         case .ioc, .fok, .opg:

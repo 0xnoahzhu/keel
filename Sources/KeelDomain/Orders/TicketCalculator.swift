@@ -77,7 +77,7 @@ public struct ProjectedPosition: Sendable, Hashable, Codable {
     }
 }
 
-/// Refusal simulated or anticipated on a `whatIf` preview (e.g. `10378` on `Early + Day` or read-only index block).
+/// Refusal simulated or anticipated on a `whatIf` preview (e.g. `10378` on 24/7 or read-only index block).
 public struct OrderPreviewRefusal: Sendable, Hashable, Codable {
     public let code: Int?
     public let text: String
@@ -891,7 +891,7 @@ public enum TicketCalculator: Sendable {
         )
     }
 
-    /// Computes a deterministic local `whatIf` margin & commission estimate (and surfaces `10378` on `Early + Day`).
+    /// Computes a deterministic local `whatIf` margin & commission estimate (and surfaces `10378` on 24/7).
     public static func estimateWhatIf(
         _ draft: OrderDraft,
         quote: Quote?,
@@ -981,21 +981,8 @@ public enum TicketCalculator: Sendable {
         let maintAfter = round2(account.maintenanceMargin + maintDelta)
         let ewlAfter = round2(account.equityWithLoan - commMax)
 
-        let refusal: OrderPreviewRefusal?
-        if draft.tradingHours == .earlyDay {
-            refusal = OrderPreviewRefusal(
-                code: 10378,
-                text: HoursSentences.earlyDayRefused10378,
-                suggestedHoursChoices: [.early, .extended]
-            )
-        } else {
-            refusal = nil
-        }
-
         let warningText: String
-        if let refusal {
-            warningText = refusal.text
-        } else if initAfter > account.equityWithLoan {
+        if initAfter > account.equityWithLoan {
             warningText = "Initial margin would exceed equity with loan: IBKR would reject this order."
         } else {
             warningText = ""
@@ -1013,7 +1000,7 @@ public enum TicketCalculator: Sendable {
             commissionMin: commMin,
             commissionMax: commMax,
             warningText: warningText,
-            refusal: refusal,
+            refusal: nil,
             isKeelEstimate: true
         )
     }

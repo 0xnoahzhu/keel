@@ -81,9 +81,13 @@ struct LiveCandleTests {
         let close = TradeDate.canonicalMockToday.easternDate(hour: 16, minute: 0)
         #expect(try await market.bars(nvidia, .hour1).last?.timestamp == close)
         #expect(try await market.bars(nvidia, .minute5, extendedHours: false).last?.timestamp == close.addingTimeInterval(-300))
-        await market.runs(for: 4 * 3_600, every: 30)  // To 8:07 PM on Friday: the week is over.
-        #expect(try await market.bars(nvidia, .minute5).last?.timestamp == close.addingTimeInterval(4 * 3_600 - 300))
-        market.clock.advance(by: .seconds(48 * 3_600))  // To 8:07 PM on Sunday: Monday's trade date has begun.
+        await market.runs(for: 4 * 3_600, every: 30)  // To 8:07 PM on Friday: the weekend has begun.
+        let weekend = try #require(try await market.bars(nvidia, .minute5).last)
+        #expect(weekend.timestamp == close.addingTimeInterval(4 * 3_600 + 300) && weekend.session == SessionKind.weekend.rawValue)
+        #expect(weekend.tradeDayOffset == TradeDate(year: 2026, month: 12, day: 7).mockDayOffset)
+        // The one stock that is not traded around the clock has its last candle at 7:55 PM.
+        #expect(try await market.bars(try Self.stock("PLD"), .minute5).last?.timestamp == close.addingTimeInterval(4 * 3_600 - 300))
+        market.clock.advance(by: .seconds(48 * 3_600))  // To 8:07 PM on Sunday: still the weekend.
         await market.runs(for: 600, every: 30)
         let evening = try #require(try await market.bars(nvidia, .minute5).last)
         #expect(evening.timestamp == close.addingTimeInterval(52 * 3_600 + 900))

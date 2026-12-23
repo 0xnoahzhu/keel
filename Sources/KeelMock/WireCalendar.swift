@@ -41,8 +41,11 @@ public struct WireCalendar: Sendable, Hashable {
     public var halfDays: Set<TradeDate>
     /// The first trade date with the day of 23 hours. Before it a day begins at 4:00 AM. The real one began on Dec 7 2026.
     public var longDaysFrom: TradeDate
+    /// The first Friday on whose evening a weekend session began; `nil` for a Gateway from before the upgrade of Dec 22 2026.
+    public var weekendsFrom: TradeDate?
 
-    public init(holidays: Set<TradeDate>, halfDays: Set<TradeDate>, longDaysFrom: TradeDate) {
+    public init(holidays: Set<TradeDate>, halfDays: Set<TradeDate>, longDaysFrom: TradeDate, weekendsFrom: TradeDate? = nil) {
+        self.weekendsFrom = weekendsFrom
         self.holidays = holidays
         self.halfDays = halfDays
         self.longDaysFrom = longDaysFrom
@@ -133,13 +136,21 @@ public struct WireCalendar: Sendable, Hashable {
         return min(span.lowerBound, end)...end
     }
 
+    /// The Friday on whose evening the weekend before a Monday began.
+    private func weekendStart(before day: TradeDate) -> TradeDate? {
+        guard let first = weekendsFrom, day.weekday == .monday else { return nil }
+        let friday = day.addingCalendarDays(-3)
+        return friday >= first ? friday : nil
+    }
+
     /// Start and end of everything traded on `day` at the venue. `EARLY` and `OVERNIGHT` are names of the hour before 9:00 PM.
     public func sessions(of hours: WireHours, on day: TradeDate, venue: String = "SMART", regularOnly: Bool = false) -> [DateInterval] {
         guard isTradingDay(day) else { return [] }
         if hours == .stock, venue == "EARLY" || venue == "OVERNIGHT" {
             guard day >= longDaysFrom, !regularOnly else { return [] }
             let evening = day.addingCalendarDays(-1)
-            return [DateInterval(start: evening.easternDate(minuteOfDay: 1_200), end: evening.easternDate(minuteOfDay: 1_260))]
+            let start = weekendStart(before: day) ?? evening
+            return [DateInterval(start: start.easternDate(minuteOfDay: 1_200), end: evening.easternDate(minuteOfDay: 1_260))]
         }
         if regularOnly {
             var regular = shortened(hours.regular, on: day)
@@ -181,7 +192,8 @@ public struct WireCalendar: Sendable, Hashable {
         }
         let isEarly = venue == "EARLY" || venue == "OVERNIGHT"
         return stockDays(from: instant).compactMap { day -> String? in
-            guard isTradingDay(day) else { return "\(day.yyyymmdd):CLOSED" }
+            // Since the upgrade the exchange `EARLY` has no rows for closed days.
+            guard isTradingDay(day) else { return isEarly && weekendsFrom != nil ? nil : "\(day.yyyymmdd):CLOSED" }
             guard isEarly else { return sessions(of: .stock, on: day).first.map { entry($0, zone: hours.zone) } }
             // A Monday's Early hour is written as one long span from Friday 8:00 PM on.
             let evening = day.addingCalendarDays(-1)

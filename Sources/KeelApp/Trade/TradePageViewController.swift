@@ -575,6 +575,7 @@ public final class TradePageViewController: NSViewController {
 
         let sessionLabels: [SessionKind: String] = vm.toolbar.isExtendedHoursEnabled
             ? [
+                .weekend: loc.string("trade.session.weekend"),
                 .early: loc.string("trade.session.early"),
                 .overnight: loc.string("trade.session.overnight"),
                 .preMarket: loc.string("trade.session.preMarket"),

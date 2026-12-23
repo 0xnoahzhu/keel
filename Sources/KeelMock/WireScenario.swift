@@ -72,6 +72,8 @@ public struct WireInstrument: Sendable, Hashable, Identifiable {
     public var tradingClass: String
     public var hours: WireHours
     public var access: Access = .live
+    /// Whether IB trades it in the Early hour and at weekends. OTC stocks have no contract on `EARLY`.
+    public var isTradedEarly = true
     public var isFund = false
     public var industry = ""
     public var category = ""
@@ -126,6 +128,7 @@ public struct WireInstrument: Sendable, Hashable, Identifiable {
     /// Every place a request may name for it.
     public var venues: [String] {
         switch kind {
+        case .stock where !isTradedEarly: ["SMART", "PINK"]
         case .stock: ["SMART", "AMEX", "NYSE", "CBOE", "ARCA", "ISLAND", "NASDAQ", "BATS", "BYX", "IEX", "EDGEA", "MEMX", "IBKRATS", "EARLY", "OVERNIGHT"]
         case .option: ["SMART", "AMEX", "CBOE", "CBOE2", "PHLX", "ISE", "BOX", "NASDAQOM", "BATS", "MIAX"]
         case .index: [listing]
@@ -254,7 +257,7 @@ public struct WireAccount: Sendable, Hashable {
 public struct WireScenario: Sendable {
     /// How the Gateway answers orders and previews where a real one gave more than one answer, or where a test wants the other one.
     public struct OrderAnswers: Sendable, Hashable {
-        /// 10378 for Early + Day, as the live account answered on Dec 8 2026. The paper Gateway of Dec 22 accepted it.
+        /// 10378 for `includeEarly`, as the live account answered on Dec 8 2026. The paper Gateway of Dec 22 accepts it.
         public var refusesEarlyAndDay = false
         /// 360 for the preview of a combination, as IB's page on what-if says. The paper Gateway of Dec 22 gave its margin.
         public var refusesPreviewOfCombinations = false

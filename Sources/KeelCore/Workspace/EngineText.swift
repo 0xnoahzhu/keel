@@ -124,6 +124,12 @@ public struct WorkspaceDayNames: Sendable, Hashable {
         return day.easternDate(hour: 12, minute: 0).formatted(baseStyle.weekday(.abbreviated))
     }
 
+    /// `"Friday"`.
+    public func longWeekday(_ day: TradeDate) -> String {
+        guard language != .english else { return day.weekday.fullName }
+        return day.easternDate(hour: 12, minute: 0).formatted(baseStyle.weekday(.wide))
+    }
+
     /// `"Fri, Dec 4"`.
     public func weekdayAndDate(_ day: TradeDate) -> String {
         guard language != .english else { return day.label }

@@ -2888,7 +2888,7 @@ public final class MarketHub {
                         regularCloseMinute: regClose,
                         extendedCloseMinute: extClose,
                         includesEarlyInTradingHours: hasEarly,
-                        hasEarlyPauseGap: !hasEarly && schedule.hasEarlySession
+                        hasEarlyPauseGap: !hasEarly && schedule.hasEarlySession && schedule.weekend(before: cursor) == nil
                     )
                 )
             }

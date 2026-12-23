@@ -191,24 +191,22 @@ struct OrderValidationTests {
         #expect(r3.inert.types[.stopLimit] == nil)
         #expect(r3.inert.types[.relative] == "Not offered by IBKR for this contract.")
 
-        // R4: Early and Early + Day across all 18 entries word for word
+        // R4: 24/7 across all 18 entries word for word
         let extendedCapableNonLimit: Set<OrderMenuEntryId> = [
             .market, .stop, .stopLimit, .trailingStop, .trailingStopLimit,
             .limitIfTouched, .relative, .snapToMidpoint
         ]
-        for hours in [TradingHoursChoice.early, .earlyDay] {
-            let check = OrderValidator.check(
-                OrderDraft(contract: nvda, orderType: "LMT", limitPrice: 184.0, tif: .day, tradingHours: hours)
-            )
-            for entry in OrderMenu.entries {
-                if entry.id == .limit {
-                    #expect(check.inert.types[entry.id] == nil)
-                } else if entry.id == .limitOnOpen {
-                    #expect(check.inert.types[entry.id] == "\(hours.label) takes DAY orders only. Choose Regular hours for a limit-on-open order.")
-                } else {
-                    let alt = extendedCapableNonLimit.contains(entry.id) ? "Regular or Extended" : "Regular"
-                    #expect(check.inert.types[entry.id] == "\(hours.label) takes limit orders only. Choose \(alt) hours for \(entry.phrase).")
-                }
+        let always = OrderValidator.check(
+            OrderDraft(contract: nvda, orderType: "LMT", limitPrice: 184.0, tif: .day, tradingHours: .always)
+        )
+        for entry in OrderMenu.entries {
+            if entry.id == .limit {
+                #expect(always.inert.types[entry.id] == nil)
+            } else if entry.id == .limitOnOpen {
+                #expect(always.inert.types[entry.id] == "24/7 takes DAY and GTC orders only. Choose Regular hours for a limit-on-open order.")
+            } else {
+                let alt = extendedCapableNonLimit.contains(entry.id) ? "Regular or Extended" : "Regular"
+                #expect(always.inert.types[entry.id] == "24/7 takes limit orders only. Choose \(alt) hours for \(entry.phrase).")
             }
         }
 
@@ -271,12 +269,10 @@ struct OrderValidationTests {
             )
             let expected = "\(entry.label) works in regular hours only."
             #expect(mirror.inert.hours[.extended] == expected)
-            #expect(mirror.inert.hours[.early] == expected)
-            #expect(mirror.inert.hours[.earlyDay] == expected)
+            #expect(mirror.inert.hours[.always] == expected)
         }
         let stpMirror = OrderValidator.check(OrderDraft(contract: nvda, orderType: "STP", stopPrice: 188.0))
-        #expect(stpMirror.inert.hours[.early] == "The Early sessions take limit orders only.")
-        #expect(stpMirror.inert.hours[.earlyDay] == "The Early sessions take limit orders only.")
+        #expect(stpMirror.inert.hours[.always] == "24/7 takes limit orders only.")
 
         for closeType in [OrderMenuEntryId.marketOnClose, .limitOnClose] {
             let mirror = OrderValidator.check(OrderDraft(contract: nvda, orderType: closeType.rawValue, limitPrice: 185.0))
@@ -293,22 +289,21 @@ struct OrderValidationTests {
         let looMirror = OrderValidator.check(OrderDraft(contract: nvda, orderType: "LMT", limitPrice: 183.0, tif: .opg))
         #expect(looMirror.inert.bracket == "A stop and target cannot be attached to an opening-auction order.")
 
-        // Server version < 228 Early gate (`HOURS-SPEC.md` §2)
+        // Server version < 228 closes 24/7 (`HOURS-SPEC.md` §2)
         let sv221Check = OrderValidator.check(
-            OrderDraft(contract: nvda, orderType: "LMT", limitPrice: 184.0, tif: .day, tradingHours: .early),
+            OrderDraft(contract: nvda, orderType: "LMT", limitPrice: 184.0, tif: .day, tradingHours: .always),
             context: OrderValidationContext(serverVersion: 221)
         )
         #expect(!sv221Check.isValid)
-        #expect(sv221Check.inert.hours[.early] == "The Early sessions need IB Gateway 10.53 or later. Update it, or choose Extended hours.")
-        #expect(sv221Check.inert.hours[.earlyDay] == "The Early sessions need IB Gateway 10.53 or later. Update it, or choose Extended hours.")
-        #expect(sv221Check.problems.contains(OrderFieldProblem(field: "hours", text: "The Early sessions need IB Gateway 10.53 or later. Update it, or choose Extended hours.")))
+        #expect(sv221Check.inert.hours[.always] == "24/7 needs a newer IB Gateway. Update it, or choose Extended hours.")
+        #expect(sv221Check.problems.contains(OrderFieldProblem(field: "hours", text: "24/7 needs a newer IB Gateway. Update it, or choose Extended hours.")))
 
         let sv228Check = OrderValidator.check(
-            OrderDraft(contract: nvda, orderType: "LMT", limitPrice: 184.0, tif: .day, tradingHours: .early),
+            OrderDraft(contract: nvda, orderType: "LMT", limitPrice: 184.0, tif: .day, tradingHours: .always),
             context: OrderValidationContext(serverVersion: 228)
         )
         #expect(sv228Check.isValid)
-        #expect(sv228Check.inert.hours[.early] == nil)
+        #expect(sv228Check.inert.hours[.always] == nil)
 
         // More from IB inert & misfit flagging
         #expect(stpMirror.inert.algo == "IB Adaptive works on limit and market orders in regular hours only.")
@@ -655,7 +650,7 @@ struct OrderValidationTests {
             OrderFieldProblem(field: "initialStop", text: "A buy trailing stop must start above the market (184.35).")
         ])
 
-        // Index ticket is neutral and invalid; Early + Day estimate surfaces 10378 refusal
+        // Index ticket is neutral and invalid; a 24/7 estimate is no refusal
         let spx = try Contract.index("SPX", proxyETFSymbol: "SPY")
         let spxTicket = TicketCalculator.evaluate(OrderDraft(contract: spx, limitPrice: 6_150.0), quote: nil, account: account)
         #expect(!spxTicket.isValid)
@@ -663,13 +658,12 @@ struct OrderValidationTests {
         #expect(spxTicket.estimatedCommission == 0.0)
         #expect(spxTicket.problems.first == "An index cannot be traded. Trade its ETF or its options.")
 
-        let earlyDayWhatIf = TicketCalculator.estimateWhatIf(
-            OrderDraft(contract: nvda, side: .buy, orderType: "LMT", quantity: 100, limitPrice: 184.0, tradingHours: .earlyDay),
+        let alwaysWhatIf = TicketCalculator.estimateWhatIf(
+            OrderDraft(contract: nvda, side: .buy, orderType: "LMT", quantity: 100, limitPrice: 184.0, tradingHours: .always),
             quote: q,
             account: account
         )
-        #expect(earlyDayWhatIf.refusal?.code == 10_378)
-        #expect(earlyDayWhatIf.refusal?.suggestedHoursChoices == [.early, .extended])
+        #expect(alwaysWhatIf.refusal == nil)
     }
 
     // MARK: - 5. Order Sentences, Review Rows, Warnings `W1`–`W10`, and 0.6 s Review Arming
@@ -705,7 +699,7 @@ struct OrderValidationTests {
             OrderDescriber.sentence(
                 OrderDraft(contract: nvda, side: .sell, orderType: "TRAIL", quantity: 100, trailing: .amount(1.84), tif: .gtc),
                 context: ctx
-            ) == "Sell 100 NVDA, trailing stop 1.84 behind (now 182.34), good till cancelled, regular hours (until 4:00 PM ET)"
+            ) == "Sell 100 NVDA, trailing stop 1.84 behind (now 182.34), good till cancelled, regular hours (9:30 AM to 4:00 PM ET)"
         )
         #expect(
             OrderDescriber.sentence(
@@ -1015,11 +1009,11 @@ struct OrderValidationTests {
         #expect(!mitMissing.isValid)
         #expect(mitMissing.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "mit needs a trigger price, for example buy 100 nvda mit 180.")))
 
-        let earlyAttachedStop = parse("buy 100 nvda 184 stop 179 early + day")
-        #expect(!earlyAttachedStop.isValid)
-        #expect(earlyAttachedStop.tradingHours == .earlyDay)
-        #expect(earlyAttachedStop.diagnostics.contains(
-            ParsedCommandDiagnostic(level: .block, text: "A stop and target cannot be attached in the Early sessions (the stop is a stop order).")
+        let alwaysAttachedStop = parse("buy 100 nvda 184 stop 179 24/7")
+        #expect(!alwaysAttachedStop.isValid)
+        #expect(alwaysAttachedStop.tradingHours == .always)
+        #expect(alwaysAttachedStop.diagnostics.contains(
+            ParsedCommandDiagnostic(level: .block, text: "A stop and target cannot be attached to a 24/7 order (the stop is a stop order).")
         ))
 
         let typedOption = parse("buy 100 tsla dec 18 340 p 9.5")
@@ -1100,7 +1094,7 @@ struct OrderValidationTests {
         #expect(dStop.distanceText == "6.7% below the market")
         #expect(dStop.state == "Held at IB")
         #expect(dStop.stateNote == "Working \u{00B7} held at IB until 172.00 trades")
-        #expect(dStop.sentence == "Sell 600 NVDA, stop 172.00, good till cancelled, regular hours (until 4:00 PM ET)")
+        #expect(dStop.sentence == "Sell 600 NVDA, stop 172.00, good till cancelled, regular hours (9:30 AM to 4:00 PM ET)")
 
         // Close-position cancellation, >25% size, and LIVE account warnings
         let closeDraft = OrderDraft(
@@ -1487,8 +1481,8 @@ struct OrderValidationTests {
         #expect(workingMoo.inert.tifs[.ioc] == HoursSentences.workingOrderTifChangeRule)
         #expect(workingMoo.inert.tifs[.day] == HoursSentences.workingOrderTifChangeRule)
 
-        // `.early` draft routes Order.contract.exchange to "EARLY", and wire flags infer hours when tradingHours is default
-        let earlyOrder = try OrderDraft(contract: nvda, side: .buy, orderType: "LMT", quantity: 100, limitPrice: 184.0, tradingHours: .early)
+        // `.earlyVenueOnly` draft routes Order.contract.exchange to "EARLY", and wire flags infer hours when tradingHours is default
+        let earlyOrder = try OrderDraft(contract: nvda, side: .buy, orderType: "LMT", quantity: 100, limitPrice: 184.0, tradingHours: .earlyVenueOnly)
             .toOrder(orderId: 901)
         #expect(earlyOrder.contract.exchange == "EARLY")
 
@@ -1674,12 +1668,12 @@ struct OrderValidationTests {
         )
         #expect(at927Desc.stateNote == "Waits for 9:30 AM ET")
 
-        // Early and Early + Day are never offered and never pass checks on an option (even with an extended session):
-        for earlyChoice in [TradingHoursChoice.early, .earlyDay] {
-            let badEarly = OrderDraft(contract: aaplOpt, orderType: "LMT", quantity: 1, limitPrice: 4.50, tradingHours: earlyChoice)
-            let earlyCheck = OrderValidator.check(badEarly)
-            #expect(!earlyCheck.isValid)
-            #expect(earlyCheck.problems.contains(OrderFieldProblem(field: "hours", text: HoursSentences.earlyNotForOptions)))
+        // 24/7 is never offered and never passes checks on an option (even with an extended session):
+        for choice in [TradingHoursChoice.always, .earlyVenueOnly] {
+            let draft = OrderDraft(contract: aaplOpt, orderType: "LMT", quantity: 1, limitPrice: 4.50, tradingHours: choice)
+            let check = OrderValidator.check(draft)
+            #expect(!check.isValid)
+            #expect(check.problems.contains(OrderFieldProblem(field: "hours", text: "Options are not traded 24/7.")))
         }
 
         // 2. KO option without extended session keeps read-only "Options trade in regular hours only." and rejects Extended hours:

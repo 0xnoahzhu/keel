@@ -9,9 +9,11 @@ public struct FillRow: Sendable, Hashable, Codable, Identifiable {
     public let easternTimeLabel: String
     public let session: SessionKind
 
-    public init(_ execution: OrderExecution) {
+    /// `marketSchedule` names the sessions of a stock as the broker gives them.
+    public init(_ execution: OrderExecution, marketSchedule: SessionSchedule = .usEquities) {
         let wall = EasternWallTime(date: execution.timestamp)
-        let schedule = execution.contract.sessionSchedule()
+        let own = execution.contract.sessionSchedule()
+        let schedule = own.profile == .usEquities ? marketSchedule : own
         self.execution = execution
         self.tradeDate = schedule.tradeDate(at: execution.timestamp)
         self.easternCalendarDate = wall.calendarDate
@@ -32,8 +34,15 @@ public struct FillRow: Sendable, Hashable, Codable, Identifiable {
     /// Why a fill of the evening stands under the next day.
     public var priorEveningExplanation: String? {
         guard isPriorEveningFill else { return nil }
-        let rollText = (easternCalendarDate.weekday == .sunday) ? "6:00 PM on Sunday" : "8:00 PM the evening before"
-        return "This fill at \(easternCalendarDate.weekday.shortName) \(easternTimeLabel) ET belongs to the trade date \(tradeDate.label): a trade date starts at \(rollText)"
+        let fill = "This fill at \(easternCalendarDate.weekday.shortName) \(easternTimeLabel) ET belongs to the trade date \(tradeDate.label)"
+        switch easternCalendarDate.weekday {
+        case .sunday where WeekendTrading.ibkr.firstFriday.map({ easternCalendarDate < $0 }) == true:
+            return "\(fill): a trade date starts at 6:00 PM on Sunday"
+        case .friday, .saturday, .sunday:
+            return "\(fill): the weekend from 8:00 PM on Friday counts to it"
+        default:
+            return "\(fill): a trade date starts at 8:00 PM the evening before"
+        }
     }
 }
 
@@ -65,8 +74,8 @@ public struct TradeDayFillGroup: Sendable, Hashable, Codable, Identifiable {
     public var fills: [OrderExecution] { rows.map(\.execution) }
 
     /// The latest trade date first, and in it the latest fill.
-    public static func groups(of executions: [OrderExecution]) -> [TradeDayFillGroup] {
-        let rows = executions.map { FillRow($0) }.sorted {
+    public static func groups(of executions: [OrderExecution], marketSchedule: SessionSchedule = .usEquities) -> [TradeDayFillGroup] {
+        let rows = executions.map { FillRow($0, marketSchedule: marketSchedule) }.sorted {
             ($0.execution.timestamp, $0.id) > ($1.execution.timestamp, $1.id)
         }
         return Dictionary(grouping: rows, by: \.tradeDate).sorted { $0.key > $1.key }.map { TradeDayFillGroup(tradeDate: $0.key, rows: $0.value) }
@@ -120,5 +129,5 @@ extension KeelStore {
     }
 
     /// The tab Filled.
-    var shownFillGroups: [TradeDayFillGroup] { TradeDayFillGroup.groups(of: shownFills) }
+    var shownFillGroups: [TradeDayFillGroup] { TradeDayFillGroup.groups(of: shownFills, marketSchedule: marketSchedule) }
 }

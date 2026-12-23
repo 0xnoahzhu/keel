@@ -87,19 +87,23 @@ public struct ReviewWarningContext: Sendable, Hashable, Codable {
     public let priceIncrementRule: PriceIncrementRule?
     /// The moment of the review. An order that works already has none: its `Good after` has done its part.
     public let now: Date?
+    /// The hours of the symbol at the broker, when they are known: they tell whether it is a weekend.
+    public let schedule: SessionSchedule?
 
     public init(
         accountNetLiquidation: Double? = nil,
         accountMode: AccountMode = .paper,
         ordersCancelledByClose: [Order] = [],
         priceIncrementRule: PriceIncrementRule? = nil,
-        now: Date? = nil
+        now: Date? = nil,
+        schedule: SessionSchedule? = nil
     ) {
         self.accountNetLiquidation = accountNetLiquidation
         self.accountMode = accountMode
         self.ordersCancelledByClose = ordersCancelledByClose
         self.priceIncrementRule = priceIncrementRule
         self.now = now
+        self.schedule = schedule
     }
 }
 
@@ -288,6 +292,8 @@ public struct ReviewArmingState: Sendable, Hashable, Codable {
 public enum OrderDescriber: Sendable {
     public static let closingAuctionCutoffWarning =
         "IBKR must pass it on before the exchange's closing-auction cut-off: Nasdaq 3:55 PM ET; NYSE 3:50 PM ET, which IBKR passes on at 3:45 PM ET. On a half day the cut-off is earlier; the IB preview checks it."
+    public static let anyHourWarning =
+        "Can fill at any hour, weekends too, when few trade and spreads are wide."
     public static let outsideRegularHoursWarning =
         "Can fill outside regular hours, when prices jump and spreads are wide."
     public static let liveAccountWarning =
@@ -1233,10 +1239,13 @@ public enum OrderDescriber: Sendable {
 
         // Outside regular hours warning (stocks/ETFs, and options with an extended session).
         if input.tradingHours != .regular && (!isOpt || input.contract.sessionSchedule().hasExtendedSessions) {
+            let schedule = context.schedule ?? input.contract.sessionSchedule()
+            let isAnyHour = input.tradingHours.reachesEarlyVenue
+                && (input.tif == .gtc || context.now.map { schedule.session(at: $0) == .weekend } == true)
             out.append(
                 ReviewWarning(
                     id: "hours",
-                    text: outsideRegularHoursWarning,
+                    text: isAnyHour ? anyHourWarning : outsideRegularHoursWarning,
                     mustTick: false
                 )
             )

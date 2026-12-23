@@ -4,7 +4,7 @@ import Foundation
 public struct CoverageSegment: Sendable, Hashable, Codable {
     public let kind: SessionKind
     public let label: String
-    /// Normalized start fraction in `0.0...1.0` across the trade date (`8:00 PM` to `8:00 PM`, or Sunday `6:00 PM` to Monday `8:00 PM`).
+    /// Normalized start fraction in `0.0...1.0` across the trade date (`8:00 PM` to `8:00 PM`; a weekend at its beginning or its end is as wide as seven hours).
     public let from: Double
     /// Normalized end fraction in `0.0...1.0` across the trade date.
     public let to: Double
@@ -12,11 +12,11 @@ public struct CoverageSegment: Sendable, Hashable, Codable {
     public let startMinute: Int
     /// End minute of the Eastern calendar day (`0..<1440`).
     public let endMinute: Int
-    /// Formatted 12-hour start label (e.g. `"8:00 PM"` or `"6:00 PM"`).
+    /// Formatted 12-hour start label (e.g. `"8:00 PM"`, of a weekend `"Fri 8:00 PM"`).
     public let startLabel: String
     /// Formatted 12-hour end label (e.g. `"9:00 PM"` or `"4:00 PM"`).
     public let endLabel: String
-    /// Length of this segment in hours (e.g. `1.0`, `7.0`, `5.5`, `6.5`, `4.0`; `3.0` for Sunday Early).
+    /// Length of this segment in hours (e.g. `1.0`, `7.0`, `5.5`, `6.5`, `4.0`; `49.0` for a weekend).
     public let hoursLong: Double
     /// Whether the inspected `TradingHoursChoice` is active during this segment (`false` for `.closed` segments).
     public let isCovered: Bool
@@ -66,13 +66,25 @@ public struct CoverageTick: Sendable, Hashable, Codable {
     public let position: Double
     /// Eastern minute of the day this tick stands at (`570` = `9:30 AM`).
     public let minuteOfDay: Int
-    /// Compact tick text (`"8 PM"` for whole hours, `"9:30"` without meridiem for fractional hours, per `HOURS-SPEC.md` §2).
-    public let label: String
+    /// The day that the tick names: the Friday at which a weekend begins, the Sunday at which it ends.
+    public let weekday: TradeDate.Weekday?
+    /// Compact tick text (`"8 PM"` for whole hours, `"9:30"` without meridiem for fractional hours, `"Fri 8 PM"`, per `HOURS-SPEC.md` §2).
+    public private(set) var label: String
 
-    public init(position: Double, minuteOfDay: Int) {
+    public init(position: Double, minuteOfDay: Int, weekday: TradeDate.Weekday? = nil) {
         self.position = position
         self.minuteOfDay = minuteOfDay
-        self.label = Self.formatTickLabel(minuteOfDay: minuteOfDay)
+        self.weekday = weekday
+        let time = Self.formatTickLabel(minuteOfDay: minuteOfDay)
+        self.label = weekday.map { "\($0.shortName) \(time)" } ?? time
+    }
+
+    /// The same tick with its day in the user's words. A tick without a day stays as it is.
+    public func naming(_ day: (TradeDate.Weekday) -> String) -> CoverageTick {
+        guard let weekday else { return self }
+        var tick = self
+        tick.label = "\(day(weekday)) \(Self.formatTickLabel(minuteOfDay: minuteOfDay))"
+        return tick
     }
 
     /// Formats an Eastern minute-of-day as a coverage-bar tick (`1200` -> `"8 PM"`, `570` -> `"9:30"`).
@@ -89,8 +101,11 @@ public struct CoverageTick: Sendable, Hashable, Codable {
     }
 }
 
-/// Proportional visual model of one trade date's sessions (`8:00 PM` to `8:00 PM` ET, or Sunday `6:00 PM` to Monday `8:00 PM` ET) for a `TradingHoursChoice`.
+/// Proportional visual model of one trade date's sessions (`8:00 PM` to `8:00 PM` ET, of a Monday from Friday `8:00 PM` ET on) for a `TradingHoursChoice`.
 public struct CoverageBar: Sendable, Hashable, Codable {
+    /// A weekend of 48 to 50 hours is drawn as wide as seven (`HOURS-SPEC.md` §2).
+    static let weekendWidthMinutes = 420.0
+
     public let choice: TradingHoursChoice
     public let tradeDate: TradeDate
     /// Weekday and short date label for `tradeDate` (e.g. `"Fri, Dec 4"`).
@@ -99,7 +114,7 @@ public struct CoverageBar: Sendable, Hashable, Codable {
     public let segments: [CoverageSegment]
     /// Boundary tick labels under the bar (`8 PM`, `9 PM`, `4 AM`, `9:30`, `4 PM`, `8 PM`).
     public let ticks: [CoverageTick]
-    /// Total duration of the bar in hours (`24.0` on Tue–Fri including half-days, `26.0` on a normal Monday, `0.0` on a closed day).
+    /// Total duration of the bar in hours (`24.0` on Tue–Fri including half-days, `72.0` on a Monday after a weekend, `0.0` on a closed day), without the weekend that follows a Friday.
     public let totalHours: Double
     /// Normalized `[0.0, 1.0)` position of `now` when `now` falls inside this trade date's bar span, or `nil` for past/future trade dates.
     public let nowPosition: Double?

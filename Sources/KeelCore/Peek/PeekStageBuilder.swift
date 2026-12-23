@@ -257,6 +257,7 @@ public struct PeekClockSnapshot: Sendable, Hashable {
 
     public static func displayLabel(for session: SessionKind) -> String {
         switch session {
+        case .weekend: return "Weekend"
         case .early: return "Early"
         case .overnight: return "Overnight"
         case .pre: return "Pre-market"
@@ -640,7 +641,7 @@ public struct PeekCoverageSegmentViewModel: Sendable, Hashable, Codable, Identif
 public struct PeekCoverageTickViewModel: Sendable, Hashable, Codable, Identifiable {
     public let id: String
     public let leftPercent: Double
-    public let label: String
+    public internal(set) var label: String
     public let isFirst: Bool
     public let isLast: Bool
 }
@@ -649,7 +650,7 @@ public struct PeekCoverageTickViewModel: Sendable, Hashable, Codable, Identifiab
 public struct PeekCoverageBarViewModel: Sendable, Hashable, Codable {
     public let choice: TradingHoursChoice
     public internal(set) var segments: [PeekCoverageSegmentViewModel]
-    public let ticks: [PeekCoverageTickViewModel]
+    public internal(set) var ticks: [PeekCoverageTickViewModel]
     public let nowPercent: Double?
     public internal(set) var nowTooltip: String?
 }

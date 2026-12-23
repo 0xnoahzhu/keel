@@ -457,7 +457,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
 
     static let previewWarningId = "preview"
 
-    /// Takes the reason why IBKR sent no preview. Early + Day comes with the two choices that work (10378); a Gateway
+    /// Takes the reason why IBKR sent no preview. A stock that IBKR does not trade 24/7 comes with the hours that work (10378); a Gateway
     /// that cannot preview combinations (360) leaves them to Keel's own figures.
     public mutating func receive(previewFailure error: any Error) {
         guard kind != .exercise else { return }
@@ -469,7 +469,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         }
         var choices: [TradingHoursChoice] = []
         var code: Int?
-        if case .earlyDayUnsupported(let refusedCode, _, let suggested)? = error as? BrokerError {
+        if case .notTradedAroundTheClock(let refusedCode, _, let suggested)? = error as? BrokerError {
             code = refusedCode
             choices = kind == .modify ? [] : suggested
         }
@@ -648,7 +648,8 @@ extension OrderReviewViewModel {
                 accountMode: environment.account.mode,
                 ordersCancelledByClose: cancelledOrders,
                 priceIncrementRule: environment.priceIncrementRule,
-                now: kind == .modify ? nil : environment.now
+                now: kind == .modify ? nil : environment.now,
+                schedule: environment.schedule
             )
             var warnings = OrderDescriber.warnings(
                 draft,
@@ -959,7 +960,7 @@ extension OrderReviewViewModel {
     public var hours: OrderReviewHoursSection? {
         guard let draft = reviewedDraft, kind != .combo else { return nil }
         let schedule = environment.schedule
-        let coverage = schedule.coverage(for: draft.tradingHours, now: environment.now)
+        let coverage = schedule.coverage(for: draft.tradingHours, tif: draft.tif, now: environment.now)
         let isOpen = coverage.nowPosition.map { position in
             coverage.segments.contains { $0.isCovered && $0.from <= position && position < $0.to }
         } ?? false

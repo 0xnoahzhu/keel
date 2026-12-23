@@ -309,13 +309,14 @@ struct OrderTicketTests {
         }
         #expect(typeReason(ticket, .marketOnClose) == "Market on Close works in regular hours only. Choose Regular hours first.")
 
-        // R4: an Early session takes limit orders only, by the day, without a stop and target.
-        ticket.chooseHours(.early)
-        #expect(ticket.draft.tradingHours == .early)
-        #expect(typeReason(ticket, .stop) == "Early takes limit orders only. Choose Regular or Extended hours for a stop.")
-        let gtc = ticket.timeInForce.options.first { $0.id == "GTC" }
-        #expect(gtc?.disabledReason?.hasPrefix("Early takes DAY orders only.") == true)
-        #expect(ticket.bracket.disabledReason?.contains("cannot attach a stop and target") == true)
+        // R4: 24/7 takes limit orders only, with DAY or GTC, without a stop and target.
+        ticket.chooseHours(.always)
+        #expect(ticket.draft.tradingHours == .always)
+        #expect(typeReason(ticket, .stop) == "24/7 takes limit orders only. Choose Regular or Extended hours for a stop.")
+        #expect(ticket.timeInForce.options.first { $0.id == "GTC" }?.disabledReason == nil)
+        let gtd = ticket.timeInForce.options.first { $0.id == "GTD" }
+        #expect(gtd?.disabledReason == "24/7 takes DAY and GTC orders only. Choose Regular or Extended hours for a GTD order.")
+        #expect(ticket.bracket.disabledReason?.contains("cannot be attached to a 24/7 order") == true)
         ticket.setBracket(true)
         #expect(!ticket.draft.hasBracket)
         #expect(ticket.message?.isRefusal == true)
@@ -354,19 +355,22 @@ struct OrderTicketTests {
         #expect(typeReason(change, .limit) == "A working order keeps its order type: cancel it and place a new order to change it.")
     }
 
-    @Test("An older Gateway and a symbol without an Early session keep the Early choices out of reach")
-    func earlyRequirements() throws {
-        let old = try Fixture.ticket(environment: Fixture.environment(serverVersion: 214))
-        let row = old.hours.rows.first { $0.id == .early }
-        #expect(row?.disabledReason == "The Early sessions need IB Gateway 10.53 or later. Update it, or choose Extended hours.")
-        #expect(old.hours.rows.map(\.id) == [.regular, .extended, .early, .earlyDay])
-        // The same reason is not written twice in a row.
-        #expect(row?.detail == "" || old.hours.rows.last?.detail == row?.detail)
+    @Test("An older Gateway and a stock that IBKR does not trade around the clock keep 24/7 out of reach; without an answer nothing is dimmed")
+    func aroundTheClockRequirements() throws {
+        let old = try Fixture.ticket(environment: Fixture.environment(serverVersion: 227))
+        #expect(old.hours.rows.map(\.id) == [.regular, .extended, .always])
+        #expect(old.hours.rows.last?.disabledReason == "24/7 needs a newer IB Gateway. Update it, or choose Extended hours.")
+
+        let unanswered = try Fixture.ticket()
+        #expect(unanswered.hours.rows.allSatisfy { $0.disabledReason == nil })
 
         var environment = try Fixture.environment()
-        environment.symbolSupportsEarly = false
+        environment.aroundTheClock = .notTraded
         let none = try Fixture.ticket(environment: environment)
-        #expect(none.hours.rows.last?.disabledReason == "No Early session for this symbol.")
+        #expect(none.hours.rows.last?.disabledReason == "IBKR does not trade this stock 24/7.")
+        #expect(none.hours.rows.dropLast().allSatisfy { $0.disabledReason == nil })
+        environment.aroundTheClock = .unnamed
+        #expect(try Fixture.ticket(environment: environment).hours.rows.last?.disabledReason == nil)
     }
 
     // MARK: Typed Input
@@ -546,8 +550,9 @@ struct OrderTicketTests {
         #expect(extended.segments.filter(\.isCovered).count == 4)
         #expect(extended.segments.first { $0.kind == .regular }?.help == "Regular, 9:30 AM to 4:00 PM ET")
         #expect(extended.nowPosition != nil)
-        ticket.chooseHours(.earlyDay)
-        #expect(ticket.hours.notices.contains { $0.text.contains("Dec 8") })
+        ticket.chooseHours(.always)
+        #expect(ticket.hours.bar?.segments.allSatisfy(\.isCovered) == true)
+        #expect(ticket.hours.notices.isEmpty)
 
         // A weekend: the order waits for Monday.
         let saturday = try Fixture.ticket(environment: Fixture.environment(now: Fixture.eastern(2026, 12, 5, 11)))
@@ -947,7 +952,7 @@ struct OrderTicketTests {
         for moment in moments {
             for contract in contracts {
                 let schedule = contract.sessionSchedule()
-                for choice in TradingHoursChoice.allCases {
+                for choice in TradingHoursChoice.allCases + [.earlyVenueOnly] {
                     check(schedule.hint(for: choice, on: schedule.tradeDate(at: moment)))
                     TimeInForce.allCases.forEach { check(schedule.statusSentence(choice: choice, tif: $0, now: moment)) }
                 }
@@ -1014,8 +1019,8 @@ struct OrderTicketTests {
         #expect(ticket.footer.sentence == "\u{4E70}\u{5165} 100 \u{80A1} NVDA\u{FF0C}\u{9650}\u{4EF7} 184.00\u{FF0C}\u{5F53}\u{65E5}\u{6709}\u{6548}\u{FF0C}\u{5E38}\u{89C4}\u{65F6}\u{6BB5}\u{FF08}\u{81F3}\u{7F8E}\u{4E1C} 4:00 PM\u{FF09}")
         #expect(ticket.hours.status == "\u{73B0}\u{5728}\u{6709}\u{6548}\u{3002}\u{7F8E}\u{4E1C} 4:00 PM \u{7ED3}\u{675F}\u{3002}")
         #expect(ticket.footer.reviewTitle == "\u{590D}\u{6838}…")
-        ticket.chooseHours(.early)
-        #expect(ticket.type.groups.flatMap(\.entries).first { $0.id == .stop }?.disabledReason?.contains("\u{65E9}\u{591C}\u{76D8}\u{53EA}\u{63A5}\u{53D7}\u{9650}\u{4EF7}\u{5355}") == true)
+        ticket.chooseHours(.always)
+        #expect(ticket.type.groups.flatMap(\.entries).first { $0.id == .stop }?.disabledReason?.contains("24/7 \u{53EA}\u{63A5}\u{53D7}\u{9650}\u{4EF7}\u{5355}") == true)
         #expect(ticket.chart.line(.entry)?.label == "\u{4E70}\u{5165}\u{9650}\u{4EF7} 184.00 \u{00B7} 100")
         ticket.type("bid+0.05", in: .limitPrice)
         ticket.commit(.limitPrice)
@@ -1443,18 +1448,18 @@ struct OrderReviewTests {
         #expect(review.preview.outsideHoursText == "IBKR sent no outside-hours margin for this order.")
     }
 
-    @Test("Early + Day is refused with 10378; Early and Extended hours repair it, and the preview is asked again")
+    @Test("24/7 is refused with 10378; Extended hours repair it, and the preview is asked again")
     @MainActor
-    func earlyDayFix() async throws {
+    func hoursFix() async throws {
         let clock = TestClock()
         var asked: [TradingHoursChoice] = []
         let session = OrderReviewSession(
-            review: try review { $0.chooseHours(.earlyDay) },
+            review: try review { $0.chooseHours(.always) },
             clock: clock,
             actions: .init(
                 preview: { request in
                     asked.append(request.tradingHours)
-                    if request.tradingHours == .earlyDay { throw BrokerError.earlyDayUnsupported() }
+                    if request.tradingHours == .always { throw BrokerError.notTradedAroundTheClock() }
                     return Fixture.preview()
                 },
                 send: { _ in }
@@ -1465,26 +1470,26 @@ struct OrderReviewTests {
         clock.advance(by: .seconds(1))
         try await settle { session.review.preview.refusalText != nil }
         let refused = session.review
-        #expect(refused.preview.refusalText == HoursSentences.earlyDayRefused10378)
-        #expect(refused.preview.fixes.map(\.id) == [.early, .extended])
-        #expect(refused.preview.fixes.map(\.title) == ["Use Early", "Use Extended hours"])
+        #expect(refused.preview.refusalText == HoursSentences.alwaysRefused10378)
+        #expect(refused.preview.fixes.map(\.id) == [.extended])
+        #expect(refused.preview.fixes.map(\.title) == ["Use Extended hours"])
         #expect(refused.preview.cannotSendText == nil)
         #expect(!refused.footer.isConfirmEnabled)
         #expect(refused.footer.statusText.isEmpty)
 
         session.useHours(.regular)
         #expect(session.review == refused)
-        session.useHours(.early)
+        session.useHours(.extended)
         #expect(session.review.preview.askingText != nil)
         #expect(!session.review.footer.isConfirmEnabled)
-        #expect(session.review.ticket?.draft.tradingHours == .early)
-        #expect(session.review.sentence.contains("Early"))
+        #expect(session.review.ticket?.draft.tradingHours == .extended)
+        #expect(session.review.sentence.contains("extended hours"))
         await clock.waitForSleepers(atLeast: 1)
         try await settle { session.review.preview.askingText == nil }
         #expect(!session.review.footer.isConfirmEnabled)
         clock.advance(by: .milliseconds(600))
         try await settle { session.review.footer.isConfirmEnabled }
-        #expect(asked == [.earlyDay, .early])
+        #expect(asked == [.always, .extended])
     }
 
     @Test("A smaller size suggested by IBKR can be taken, and the order is reviewed again with it")
@@ -1543,8 +1548,9 @@ struct OrderReviewTests {
         #expect(stock.hours?.bar != nil)
         #expect(stock.hours?.status == "Working now. Ends at 4:00 PM ET.")
         #expect(stock.hours?.isWaiting == false)
-        let waiting = try review { $0.chooseHours(.early) }
-        #expect(waiting.hours?.isWaiting == true)
+        var saturday = try Fixture.ticket(environment: Fixture.environment(now: Fixture.eastern(2026, 12, 5, 11)))
+        saturday.chooseHours(.extended)
+        #expect(OrderReviewViewModel.order(in: saturday).hours?.isWaiting == true)
 
         let environment = try Fixture.environment(Fixture.call(), quote: Fixture.optionQuote(), held: 2)
         let option = OrderReviewViewModel.order(in: try Fixture.ticket(environment: environment))
@@ -2187,17 +2193,19 @@ struct OrderStoreTests {
         }
     }
 
-    @Test("Refusal 10378 offers two other choices of hours; one click repairs the order and the draft")
+    @Test("Refusal 10378 offers the hours that work; one click repairs the order and the draft")
     func refusedHours() async throws {
         try await Fixture.run { store, clock in
-            #expect(store.openOrderTicket(symbol: "NVDA", side: .buy))
+            #expect(store.openOrderTicket(symbol: "BRK B", side: .buy))
+            // The price Keel proposes comes with the first quote.
+            await Fixture.settle { store.orderTicket()?.draft.limitPrice != nil }
             var ticket = try #require(store.orderTicket())
-            ticket.chooseHours(.earlyDay)
+            ticket.chooseHours(.always)
             store.updateOrderDraft(ticket.draft)
             #expect(store.openOrderReview())
             let session = try #require(store.openedReview())
             await Fixture.settle { session.review.arming.previewPhase != .asking }
-            #expect(session.review.preview.fixes.map(\.id) == [.early, .extended])
+            #expect(session.review.preview.fixes.map(\.id) == [.extended], "\(session.review.preview)")
             #expect(!session.review.footer.isConfirmEnabled)
             store.useHoursInReview(.extended)
             #expect(store.activeOrderDraft?.tradingHours == .extended)

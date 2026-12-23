@@ -415,7 +415,7 @@ extension IBBroker {
             return
         }
         switch error.category {
-        case .orderRejected, .priceIncrementViolation, .orderConditionRejected, .earlyDayUnsupported, .earlyConditionUnsupported,
+        case .orderRejected, .priceIncrementViolation, .orderConditionRejected, .notTradedAroundTheClock, .earlyConditionUnsupported,
              .unknownContract, .readOnlyAPI, .orderModifyRejected:
             guard entry.finished == nil else { return }
             if entry.change != nil {
@@ -533,10 +533,10 @@ extension IBBroker {
                 throw BrokerError.invalidOrderRequest(OrderValidator.comboNoBracketReason)
             }
         }
-        if request.tradingHours.requiresEarlySession {
-            guard request.contract.kind != .option else { throw BrokerError.invalidOrderRequest(HoursSentences.earlyNotForOptions) }
-            guard (session?.serverVersion.rawValue ?? 0) >= HoursSentences.earlyMinimumServerVersion else {
-                throw BrokerError.invalidOrderRequest(HoursSentences.earlyNeedsGateway1053)
+        if request.tradingHours.reachesEarlyVenue {
+            guard request.contract.kind != .option else { throw BrokerError.invalidOrderRequest(HoursSentences.optionsNotAroundTheClock) }
+            guard isEarlyVenueKnown else {
+                throw BrokerError.invalidOrderRequest(HoursSentences.alwaysNeedsNewerGateway)
             }
         }
         var legs: [ComboOrderLeg] = []
@@ -578,7 +578,7 @@ extension IBBroker {
     }
 
     /// Asks IB what an order would do to the margin, without placing it. A combination that IB does not preview is refused with `360`:
-    /// the review then shows Keel's own estimate and says so. The Early sessions together with the day are refused with `10378`.
+    /// the review then shows Keel's own estimate and says so. 24/7 is refused with `10378` for a stock that IBKR does not trade around the clock.
     public func previewOrder(_ request: BrokerOrderRequest) async throws -> OrderWhatIfPreview {
         try requireTrading(in: request.accountId)
         let request = try await prepared(request)

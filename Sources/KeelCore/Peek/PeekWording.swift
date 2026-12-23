@@ -150,6 +150,11 @@ struct PeekWording: Sendable {
                 segment.tooltip = text(segment.tooltip)
                 return segment
             }
+            bar.ticks = bar.ticks.map { tick in
+                var tick = tick
+                tick.label = text(tick.label)
+                return tick
+            }
             return bar
         }
         return group

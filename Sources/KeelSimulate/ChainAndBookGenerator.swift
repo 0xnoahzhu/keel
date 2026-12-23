@@ -791,7 +791,11 @@ public enum ChainAndBookGenerator: Sendable {
         at timestamp: Date? = nil
     ) -> OrderBookSnapshot {
         guard contract.kind == .option, let opt = contract.option else {
-            return orderBook(symbol: contract.symbol, tick: rawTick, levels: levels)
+            let book = orderBook(symbol: contract.symbol, tick: rawTick, levels: levels)
+            guard contract.kind != .index, let wall = timestamp.map(EasternWallTime.init(date:)) else { return book }
+            let session = BarGenerator.session(of: contract, dayOffset: wall.calendarDate.mockDayOffset, minuteET: wall.minuteOfDay)
+            guard session == .weekend, let quote = SimulatedWeekend.quote(of: contract, tick: max(0, rawTick), price: nil) else { return book }
+            return SimulatedWeekend.book(book, around: quote)
         }
 
         let k = max(0, rawTick)

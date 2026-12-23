@@ -2,7 +2,7 @@ import Foundation
 
 /// Environment and contract capabilities used when validating an order draft or working order (`ORDER-WINDOW-TYPES.md` §1.5 & §2.4, `HOURS-SPEC.md` §2).
 public struct OrderValidationContext: Sendable, Hashable, Codable {
-    /// Connected IB Gateway `serverVersion` (`< 228` gates both `.early` and `.earlyDay` with `HoursSentences.earlyNeedsGateway1053`).
+    /// Connected IB Gateway `serverVersion` (`< 228` dims 24/7 with `HoursSentences.alwaysNeedsNewerGateway`).
     public let serverVersion: Int?
     /// Optional list of `ContractDetails.orderTypes` strings offered by IBKR for this contract (`R3`). When `nil`, falls back to `contract.supportedOrderTypes` if non-empty.
     public let supportedOrderTypes: [String]?
@@ -190,7 +190,7 @@ public enum OrderValidator: Sendable {
     public static let comboAllowedTypesReason =
         "Combination orders take Limit or Market only."
 
-    /// Evaluates `R1`–`R8`, reverse trading-hours/TIF/bracket rules, `sv < 228` Early gating, `BAG` combo constraints, and `More from IB` misfits for `draft`.
+    /// Evaluates `R1`–`R8`, reverse trading-hours/TIF/bracket rules, `sv < 228` and 24/7, `BAG` combo constraints, and `More from IB` misfits for `draft`.
     public static func check(
         _ draft: OrderDraft,
         context: OrderValidationContext = .init()
@@ -255,9 +255,9 @@ public enum OrderValidator: Sendable {
         let trimmed = order.tradingHours.trimmingCharacters(in: .whitespacesAndNewlines)
         let wireInferred: TradingHoursChoice
         if order.includeEarly {
-            wireInferred = .earlyDay
+            wireInferred = .always
         } else if order.contract.exchange == "EARLY" {
-            wireInferred = .early
+            wireInferred = .earlyVenueOnly
         } else if order.outsideRth {
             wireInferred = .extended
         } else {
@@ -272,7 +272,8 @@ public enum OrderValidator: Sendable {
             }
             return (parsed, nil)
         }
-        return (.regular, order.tradingHours)
+        // A word Keel does not know, such as one of the old choices, says nothing; what IB itself keeps of the order does.
+        return wireInferred == .regular ? (.regular, order.tradingHours) : (wireInferred, nil)
     }
 
     // MARK: - Core Evaluator
@@ -344,7 +345,7 @@ public enum OrderValidator: Sendable {
         )
         let hoursResult = HoursSentences.checkCombinations(hoursQuery)
         let hours = hoursResult.resolvedChoice
-        let isEarly = hours.requiresEarlySession
+        let isAlways = hours.reachesEarlyVenue
         let entryId = OrderMenuEntryId.derive(orderType: normalizedType, tif: input.tif)
         let currentEntry = entryId.map(OrderMenu.entry(for:))
 
@@ -380,14 +381,13 @@ public enum OrderValidator: Sendable {
                     let reason = "\(currentEntry.label) works in regular hours only."
                     inertHours[.extended] = reason
                     if !isOption {
-                        inertHours[.early] = reason
-                        inertHours[.earlyDay] = reason
+                        inertHours[.always] = reason
                     }
                 }
                 if isOption && currentEntry.id != .limit && currentEntry.id != .market {
                     inertTifs[.fok] = OrderMenu.fokLimitAndMarketOnlyMirrorReason
                 }
-                if let bracketReason = currentEntry.bracketInertReason, !(isEarly && inertBracket != nil) {
+                if let bracketReason = currentEntry.bracketInertReason, !(isAlways && inertBracket != nil) {
                     inertBracket = bracketReason
                 }
             }
@@ -410,8 +410,8 @@ public enum OrderValidator: Sendable {
             : nil
 
         let inertSendCond: String?
-        if isEarly {
-            inertSendCond = HoursSentences.earlyNoConditions
+        if isAlways {
+            inertSendCond = HoursSentences.alwaysNoConditions
         } else if currentEntry?.allowsSendCondition(isOption: isOption) == true {
             inertSendCond = nil
         } else {
@@ -419,8 +419,8 @@ public enum OrderValidator: Sendable {
         }
 
         let inertCancelCond: String?
-        if isEarly {
-            inertCancelCond = HoursSentences.earlyNoConditions
+        if isAlways {
+            inertCancelCond = HoursSentences.alwaysNoConditions
         } else if currentEntry?.allowsCancelCondition(isOption: isOption) == true {
             inertCancelCond = nil
         } else {
@@ -428,8 +428,8 @@ public enum OrderValidator: Sendable {
         }
 
         let inertIceberg: String?
-        if isEarly {
-            inertIceberg = HoursSentences.earlyNoIceberg
+        if isAlways {
+            inertIceberg = HoursSentences.alwaysNoIceberg
         } else if currentEntry?.allowsIceberg == true {
             inertIceberg = nil
         } else {
@@ -441,7 +441,7 @@ public enum OrderValidator: Sendable {
             ? nil
             : adjustableStopInertReason
 
-        let inertGoodAfter: String? = isEarly ? HoursSentences.earlyNoGoodAfterTime : nil
+        let inertGoodAfter: String? = isAlways ? HoursSentences.alwaysNoGoodAfterTime : nil
 
         // 4. Problems list (`HOURS-SPEC.md` §2 + `ORDER-WINDOW-TYPES.md` §1.5 & §2.4).
         var problems: [OrderFieldProblem] = []
@@ -507,13 +507,13 @@ public enum OrderValidator: Sendable {
             if input.hasAlgo, let inertAlgo {
                 addProblem(field: "algo", text: inertAlgo + removeOrChooseAnotherTypeSuffix)
             }
-            if input.hasSendCondition, let inertSendCond, !isEarly {
+            if input.hasSendCondition, let inertSendCond, !isAlways {
                 addProblem(field: "cond", text: inertSendCond + removeOrChooseAnotherTypeSuffix)
             }
-            if input.hasCancelCondition, let inertCancelCond, !isEarly {
+            if input.hasCancelCondition, let inertCancelCond, !isAlways {
                 addProblem(field: "cancelIf", text: inertCancelCond + removeOrChooseAnotherTypeSuffix)
             }
-            if input.hasIceberg, let inertIceberg, !isEarly {
+            if input.hasIceberg, let inertIceberg, !isAlways {
                 addProblem(field: "iceberg", text: inertIceberg + removeOrChooseAnotherTypeSuffix)
             }
             if input.hasAdjustableStop, let inertAdjust {
@@ -611,16 +611,12 @@ public enum OrderValidator: Sendable {
         if let offeredTypes, !offeredTypes.contains(candidate.apiOrderType) {
             return OrderMenu.notOfferedForContractReason
         }
-        // R4: Early or Early + Day.
-        if hours.requiresEarlySession && candidate.id != .limit {
+        // R4: 24/7.
+        if hours.reachesEarlyVenue && candidate.id != .limit {
             if candidate.id == .limitOnOpen {
-                return HoursSentences.mirroredEarlyDayOnlyForOrderType(
-                    choice: hours,
-                    orderTypePhrase: candidate.phrase
-                )
+                return HoursSentences.mirroredAlwaysDayAndGTCOnly(orderTypePhrase: candidate.phrase)
             }
-            return HoursSentences.mirroredEarlyLimitOnly(
-                choice: hours,
+            return HoursSentences.mirroredAlwaysLimitOnly(
                 orderTypePhrase: candidate.phrase,
                 allowsExtendedHours: !candidate.isRegularHoursOnly
             )
@@ -727,8 +723,7 @@ public enum OrderValidator: Sendable {
 
         let inertHours: [TradingHoursChoice: String] = [
             .extended: comboRegularOnlyReason,
-            .early: comboRegularOnlyReason,
-            .earlyDay: comboRegularOnlyReason
+            .always: comboRegularOnlyReason
         ]
         let inertTifs: [TimeInForce: String] = [
             .fok: comboNoFokReason,

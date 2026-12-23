@@ -392,6 +392,11 @@ public enum BarGenerator: Sendable {
     /// Classifies an Eastern `(dayOffset, minuteET)` moment into its `SessionKind` (`HOURS-SPEC.md` §1).
     public static func session(dayOffset rawDay: Int, minuteET rawMinute: Int) -> SessionKind {
         let (d, m) = normalizeMoment(dayOffset: rawDay, minuteET: rawMinute)
+        let monday = tradeDateOffset(dayOffset: d, minuteET: m)
+        if let friday = weekendStartDay(beforeTradeDay: monday) {
+            if (d, m) < (friday, 1_200) { return .closed }
+            if (d, m) < (monday - 1, 1_260) { return .weekend }
+        }
         let eve = eveningStartMinuteET(dayOffset: d)
         if m >= eve {
             guard isTradingDay(dayOffset: d + 1) else { return .closed }
@@ -424,8 +429,11 @@ public enum BarGenerator: Sendable {
         guard isTradingDay(dayOffset: T) else { return [] }
         let prev = T - 1
         let close = closeMinuteET(dayOffset: T)
+        let opening = weekendStartDay(beforeTradeDay: T).map {
+            SessionSpan(session: .weekend, startDay: $0, startMinute: 1_200, endDay: prev, endMinute: 1_260)
+        } ?? SessionSpan(session: .early, startDay: prev, startMinute: eveningStartMinuteET(dayOffset: prev), endDay: prev, endMinute: 1_260)
         var out: [SessionSpan] = [
-            SessionSpan(session: .early, startDay: prev, startMinute: eveningStartMinuteET(dayOffset: prev), endDay: prev, endMinute: 1_260),
+            opening,
             SessionSpan(session: .overnight, startDay: prev, startMinute: 1_260, endDay: T, endMinute: 240),
             SessionSpan(session: .pre, startDay: T, startMinute: 240, endDay: T, endMinute: 570),
             SessionSpan(session: .regular, startDay: T, startMinute: 570, endDay: T, endMinute: close),
@@ -451,29 +459,12 @@ public enum BarGenerator: Sendable {
         }
         var segments: [CalendarBarSegment] = []
         for span in tradeDateSessionSpans(forTradeDay: T) where span.session != .closed {
-            if span.startDay == span.endDay {
+            for day in span.startDay...span.endDay {
                 segments.append(
                     CalendarBarSegment(
-                        calendarDay: span.startDay,
-                        startMinute: span.startMinute,
-                        endMinute: span.endMinute,
-                        session: span.session
-                    )
-                )
-            } else {
-                segments.append(
-                    CalendarBarSegment(
-                        calendarDay: span.startDay,
-                        startMinute: span.startMinute,
-                        endMinute: 1_440,
-                        session: span.session
-                    )
-                )
-                segments.append(
-                    CalendarBarSegment(
-                        calendarDay: span.endDay,
-                        startMinute: 0,
-                        endMinute: span.endMinute,
+                        calendarDay: day,
+                        startMinute: day == span.startDay ? span.startMinute : 0,
+                        endMinute: day == span.endDay ? span.endMinute : 1_440,
                         session: span.session
                     )
                 )
@@ -885,7 +876,7 @@ public enum BarGenerator: Sendable {
             return 0.012 * f * (0.3 + (1.7 * Double(minute - 240)) / 330.0)
         case .after:
             return f * (0.004 + 0.035 * exp(-Double(minute - closeMinute) / 50.0))
-        case .early:
+        case .early, .weekend:
             return 0.00012
         case .overnight:
             return 0.0012
@@ -1709,7 +1700,7 @@ public enum BarGenerator: Sendable {
             let calOffset = wall.calendarDate.mockDayOffset
             let tdOffset = tradeDateOffset(dayOffset: calOffset, minuteET: wall.minuteOfDay)
             // Counted from midnight of the trade date, a weekend or a holiday can lie between. Before the trade date's first
-            // session begins (8:00 PM the evening before, on Sunday 6:00 PM) the newest bars are those of the day before it.
+            // session begins (8:00 PM the evening before, on a Sunday without a weekend before it 6:00 PM) the newest bars are those of the day before it.
             let minute = (calOffset - tdOffset) * 1_440 + wall.minuteOfDay
             if tdOffset > 0 {
                 resolvedDayOffset = 0
@@ -1802,7 +1793,7 @@ public enum BarGenerator: Sendable {
     /// SMART `15m` lock-screen candle series starting at `9:00 PM` ET the evening before (`LOCK6-IB.md` Q5, `68` buckets at canonical `1:52 PM` ET).
     public static func lockScreenBars(symbol rawSymbol: String, dayOffset: Int = 0) -> [Bar] {
         bars(symbol: rawSymbol, interval: .minute15, dayOffset: dayOffset, extendedHours: true)
-            .filter { $0.session != SessionKind.early.rawValue }
+            .filter { $0.session != SessionKind.early.rawValue && $0.session != SessionKind.weekend.rawValue }
     }
 
     // MARK: - Private Intraday, Sub-Minute, and Option Bar Helpers
@@ -1824,7 +1815,7 @@ public enum BarGenerator: Sendable {
         var out: [(raw: RawComputedBar, tradeDay: Int)] = []
         for seg in segs {
             let D = fullDayMinutes(S, dayOffset: seg.calendarDay)
-            let u = (seg.calendarDay < T) ? (until < 0 ? until + 1_440 : 1_440) : until
+            let u = (seg.calendarDay < T) ? min(1_440, until + (T - seg.calendarDay) * 1_440) : until
             var s = seg.startMinute
             while s < seg.endMinute && s < u {
                 let e = min(s + k, seg.endMinute, u)
@@ -2126,7 +2117,7 @@ public enum BarGenerator: Sendable {
     }
 
     private static let cachedEquitiesSchedule: SessionSchedule = buildHistoricalSessionSchedule(
-        base: .usEquities,
+        base: SessionSchedule.usEquities.applying(weekendTrading: SimulatedWeekend.trading),
         fullDayRegularCloseMinute: 960
     )
 
