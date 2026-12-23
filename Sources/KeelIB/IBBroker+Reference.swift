@@ -568,6 +568,8 @@ extension IBBroker {
         guard case .newsArticle(let article)? = answer.first else {
             throw BrokerError.articleNotFound(providerCode: providerCode, articleId: articleId)
         }
+        // Type 1 is a PDF as Base64 (`IB-CAPABILITIES.md`, "News"): its letters are no text.
+        guard article.articleType != 1 else { throw BrokerError.articleIsPDF }
         let known = headlinesById[articleId]
         let moment = known?.timestamp ?? clock.now
         let wall = EasternWallTime(date: moment)

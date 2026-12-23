@@ -20,6 +20,8 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
     case exerciseNotAllowed(reason: String)
     case unknownSymbol(String)
     case articleNotFound(providerCode: String, articleId: String)
+    /// The article comes as a PDF and not as text.
+    case articleIsPDF
     case scannerNotFound(code: String)
     case scopeViolation(DomainScopeError)
     case gatewayError(code: Int, message: String)
@@ -60,6 +62,8 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
             return trimmed.isEmpty ? "Unknown symbol." : "Unknown symbol \(trimmed)."
         case .articleNotFound(let providerCode, let articleId):
             return "News article '\(articleId)' from '\(providerCode)' was not found."
+        case .articleIsPDF:
+            return "This article is a PDF, which Keel does not show."
         case .scannerNotFound(let code):
             return "Market scanner '\(code)' is not offered."
         case .scopeViolation(let scopeError):
@@ -552,6 +556,15 @@ public enum QuoteReaderRole: String, Sendable, Hashable, Codable, CaseIterable {
     case foreground
     /// Background alert watcher — first to be shed when shared market-data lines reach capacity.
     case alert
+    /// The instrument an order is being written on, or a position being closed — its line is never taken away.
+    case order
+}
+
+/// The lines IB counts one by one, for one instrument.
+public enum MarketLineKind: String, Sendable, Hashable, Codable, CaseIterable {
+    case quote
+    case book
+    case trades
 }
 
 /// Kind of annualized volatility series requested from `KeelBroker.volatilityHistory` (`PLAN.md` `T26` §2, `GATEWAY-FACTS.md`).

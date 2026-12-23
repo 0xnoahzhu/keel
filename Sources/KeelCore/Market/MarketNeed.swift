@@ -123,6 +123,8 @@ extension MarketReading: Hashable where Value: Hashable {}
 public enum MarketQuoteRole: String, Sendable, Hashable, Codable, CaseIterable {
     case foreground
     case alert
+    /// What an order is being written on: its line is never taken away.
+    case order
 }
 
 /// Kind of historical volatility series requested through `MarketHub`.
@@ -471,8 +473,8 @@ public struct MarketHubConfiguration: Sendable, Equatable {
 
     public init(
         releaseGraceSeconds: Double = 3.0,
-        maxActiveBooks: Int = 3,
-        maxActiveTradeStreams: Int = 5,
+        maxActiveBooks: Int = BrokerDataBudget.defaultDepthLinesLimit,
+        maxActiveTradeStreams: Int = BrokerDataBudget.defaultTickByTickStreamsLimit,
         maxUnneededSeries: Int = 60,
         maxTradesPerContract: Int = 500,
         searchSpacingSeconds: Double = 1.0,

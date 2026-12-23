@@ -20,6 +20,7 @@ struct BrokerRig {
 
     init(
         _ scenario: WireScenario = WireScenarioBuilder.paperDay(), serverVersion: Int = 228, limits: MockGateway.Limits = .none,
+        budget: IBMarketDataBudgetConfiguration = IBMarketDataBudgetConfiguration(),
         configure: (inout IBBrokerConfiguration) -> Void = { _ in }
     ) async {
         let clock = TestClock(now: scenario.moment)
@@ -29,6 +30,7 @@ struct BrokerRig {
         session.heartbeatIntervalSeconds = 1_000_000
         session.handshakeTimeoutSeconds = 1_000_000
         session.previewMarginWaitTimeoutSeconds = 1_000_000
+        session.budget = budget
         let client = IBClient(transportFactory: gateway.transportFactory, configuration: session, clock: clock)
         var configuration = IBBrokerConfiguration(host: "gateway.test", port: 9)
         configuration.answerSeconds = 1_000_000
@@ -52,9 +54,10 @@ struct BrokerRig {
 
     static func connected(
         _ scenario: WireScenario = WireScenarioBuilder.paperDay(), serverVersion: Int = 228, limits: MockGateway.Limits = .none,
+        budget: IBMarketDataBudgetConfiguration = IBMarketDataBudgetConfiguration(),
         configure: (inout IBBrokerConfiguration) -> Void = { _ in }
     ) async throws -> BrokerRig {
-        let rig = await BrokerRig(scenario, serverVersion: serverVersion, limits: limits, configure: configure)
+        let rig = await BrokerRig(scenario, serverVersion: serverVersion, limits: limits, budget: budget, configure: configure)
         try await rig.broker.connect()
         return rig
     }
@@ -71,7 +74,10 @@ struct BrokerRig {
     }
 
     /// Asks again and again until a reading of the broker says yes.
-    func until(_ what: String, sourceLocation: SourceLocation = #_sourceLocation, _ isTrue: () async throws -> Bool) async throws {
+    func until(
+        _ what: String, isolation: isolated (any Actor)? = #isolation, sourceLocation: SourceLocation = #_sourceLocation,
+        _ isTrue: () async throws -> Bool
+    ) async throws {
         while try await !isTrue() {
             guard !Task.isCancelled else {
                 Issue.record("It never came to this: \(what)", sourceLocation: sourceLocation)

@@ -37,6 +37,8 @@ public struct WirePrint: Sendable, Hashable {
     public var size: Decimal
     public var venue: String
     public var conditions: String
+    /// An average price or a late report goes over the tape and into the volume, and is no last price.
+    public var countsAsLast = true
 }
 
 /// An instrument the scenario knows: a US stock, an ETF, an index or an option.
@@ -191,14 +193,19 @@ public struct WireHeadline: Sendable, Hashable {
     public var text: String
     public var symbols: [String]
     public var body: String
+    /// 0 for text or HTML, 1 for a PDF as Base64.
+    public var articleType: Int
 
-    public init(at: Date, provider: String, article: String, text: String, symbols: [String], body: String) {
+    public init(
+        at: Date, provider: String, article: String, text: String, symbols: [String], body: String, articleType: Int = 0
+    ) {
         self.at = at
         self.provider = provider
         self.article = article
         self.text = text
         self.symbols = symbols
         self.body = body
+        self.articleType = articleType
     }
 }
 

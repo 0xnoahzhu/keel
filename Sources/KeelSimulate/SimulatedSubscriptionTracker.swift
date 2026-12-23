@@ -60,13 +60,15 @@ public struct SimulatedSubscriptionTracker: Sendable {
     private struct QuoteRoleCounts: Sendable, Hashable {
         var foreground: Int = 0
         var alert: Int = 0
+        /// What an order is being written on: its line is never taken away.
+        var order: Int = 0
 
         var total: Int {
-            foreground + alert
+            foreground + alert + order
         }
 
         var isAlertOnly: Bool {
-            foreground == 0 && alert > 0
+            foreground == 0 && order == 0 && alert > 0
         }
     }
 
@@ -80,11 +82,11 @@ public struct SimulatedSubscriptionTracker: Sendable {
 
     /// Active streaming quote subscriptions in least-recently-used (`oldest -> newest`) order.
     public private(set) var quoteContracts: [Contract] = []
-    /// Alert-only quote subscriptions currently shed/deferred off active lines due to `marketDataLinesLimit` pressure, in FIFO order (`PLAN.md` `T26` §3).
+    /// Quotes that are read and have no line, because `marketDataLinesLimit` is reached; the oldest first. Those of alerts only come last to a free line.
     public private(set) var deferredAlertContracts: [Contract] = []
     /// Active Level 2 order-book subscriptions in least-recently-used (`oldest -> newest`) order (`<= 3`).
     public private(set) var depthSubscriptions: [SimulatedDepthSubscription] = []
-    /// Active Time & Sales tick-by-tick subscriptions in least-recently-used (`oldest -> newest`) order (`<= 3`).
+    /// Active Time & Sales tick-by-tick subscriptions in least-recently-used (`oldest -> newest`) order (`<= 5`).
     public private(set) var timeAndSalesContracts: [Contract] = []
     /// Active `keepUpToDate` bar subscriptions in least-recently-used (`oldest -> newest`) order.
     public private(set) var liveBarSubscriptions: [SimulatedLiveBarSubscription] = []
@@ -235,6 +237,7 @@ public struct SimulatedSubscriptionTracker: Sendable {
         }
         switch role {
         case .foreground: return counts.foreground
+        case .order: return counts.order
         case .alert: return counts.alert
         }
     }
@@ -296,7 +299,7 @@ public struct SimulatedSubscriptionTracker: Sendable {
         return depthSubscriptions.first(where: { Self.subscriptionKey(for: $0.contract) == key })?.readerCount ?? 0
     }
 
-    // MARK: - Time & Sales (`<= 3` Tick-by-Tick Streams, Ref-Counted + LRU Eviction)
+    // MARK: - Time & Sales (`<= 5` Tick-by-Tick Streams, Ref-Counted + LRU Eviction)
 
     /// Subscribes `contract` to Time & Sales prints, sharing one stream across concurrent readers and replacing
     /// the oldest stream when exceeding `tickByTickStreamsLimit` (`settings.js`).
@@ -537,6 +540,8 @@ public struct SimulatedSubscriptionTracker: Sendable {
         switch role {
         case .foreground:
             counts.foreground += 1
+        case .order:
+            counts.order += 1
         case .alert:
             counts.alert += 1
         }
@@ -547,6 +552,10 @@ public struct SimulatedSubscriptionTracker: Sendable {
         case .foreground:
             if counts.foreground > 0 {
                 counts.foreground -= 1
+            }
+        case .order:
+            if counts.order > 0 {
+                counts.order -= 1
             }
         case .alert:
             if counts.alert > 0 {
@@ -569,7 +578,9 @@ public struct SimulatedSubscriptionTracker: Sendable {
         var promoted: [Contract] = []
         while quoteContracts.count + liveBarSubscriptions.count < marketDataLinesLimit,
               !deferredAlertContracts.isEmpty {
-            let next = deferredAlertContracts.removeFirst()
+            // What is on the screen comes before what only an alert watches.
+            let index = deferredAlertContracts.firstIndex { !isAlertOnlyKey(Self.subscriptionKey(for: $0)) } ?? 0
+            let next = deferredAlertContracts.remove(at: index)
             let key = Self.subscriptionKey(for: next)
             guard (quoteRoleCounts[key]?.total ?? 0) > 0 else { continue }
             quoteContracts.append(next)
@@ -599,35 +610,19 @@ public struct SimulatedSubscriptionTracker: Sendable {
                 continue
             }
 
-            if preferringQuotesOverLiveBars {
-                // Keep the newly added/promoted quote (`quoteContracts.last`) alive:
-                // evict older quotes first when available, otherwise evict the oldest live-bar stream.
-                if quoteContracts.count > 1 {
-                    let evicted = quoteContracts.removeFirst()
-                    let key = Self.subscriptionKey(for: evicted)
-                    quoteRoleCounts.removeValue(forKey: key)
-                    evictedQuoteIds.insert(key)
-                } else if !liveBarSubscriptions.isEmpty {
-                    liveBarSubscriptions.removeFirst()
-                } else if !quoteContracts.isEmpty {
-                    let evicted = quoteContracts.removeFirst()
-                    let key = Self.subscriptionKey(for: evicted)
-                    quoteRoleCounts.removeValue(forKey: key)
-                    evictedQuoteIds.insert(key)
-                } else {
-                    break
-                }
+            // The newly added quote stays, and so does one that an order is being written on.
+            let oldest = quoteContracts.firstIndex { contract in
+                let key = Self.subscriptionKey(for: contract)
+                return key != protectedQuoteKey && quoteRoleCounts[key]?.order == 0
+            }
+            if let oldest {
+                let evicted = quoteContracts.remove(at: oldest)
+                deferredAlertContracts.append(evicted)
+                evictedQuoteIds.insert(Self.subscriptionKey(for: evicted))
+            } else if liveBarSubscriptions.count > (preferringQuotesOverLiveBars ? 0 : 1) {
+                liveBarSubscriptions.removeFirst()
             } else {
-                if !quoteContracts.isEmpty {
-                    let evicted = quoteContracts.removeFirst()
-                    let key = Self.subscriptionKey(for: evicted)
-                    quoteRoleCounts.removeValue(forKey: key)
-                    evictedQuoteIds.insert(key)
-                } else if liveBarSubscriptions.count > 1 {
-                    liveBarSubscriptions.removeFirst()
-                } else {
-                    break
-                }
+                break
             }
         }
         return evictedQuoteIds

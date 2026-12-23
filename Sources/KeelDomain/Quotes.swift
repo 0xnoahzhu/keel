@@ -499,3 +499,18 @@ public struct TradePrint: Sendable, Hashable, Codable {
         session.flatMap(SessionKind.init(rawValue:))
     }
 }
+
+extension Quote {
+    /// The same prices, marked as standing still: nothing keeps them up to date.
+    public var standing: Quote {
+        guard !feedKind.isFrozen else { return self }
+        return Quote(
+            symbol: symbol, last: last, lastSize: lastSize, bid: bid, ask: ask, bidSize: bidSize, askSize: askSize, open: open, high: high,
+            low: low, previousClose: previousClose, regularClose: regularClose, markPrice: markPrice, vwap: vwap, volume: volume,
+            averageVolume: averageVolume, openInterest: openInterest, week52High: week52High, week52Low: week52Low,
+            historicalVolatility: historicalVolatility, optionImpliedVolatility: optionImpliedVolatility, shortableShares: shortableShares,
+            shortableLevel: shortableLevel, borrowFeeRate: borrowFeeRate, indicativeNAV: indicativeNAV, greeks: greeks, isHalted: isHalted,
+            tickDirection: tickDirection, feedKind: feedKind.isDelayed ? .delayedFrozen : .frozen, lastTradeTimestamp: lastTradeTimestamp
+        )
+    }
+}

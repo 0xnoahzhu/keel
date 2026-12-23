@@ -2839,6 +2839,10 @@ public final class KeelStore {
             recordCollectedNumberChange()
             return
 
+        case .marketLineChanged(_, let line, _):
+            // An alert whose quote has lost its line is not watched, and says so.
+            if line == .quote { checkAlertsWithoutLine() }
+
         case .brokerNotice:
             // `MarketHub` keeps the notices on depth beside the book.
             recordCollectedNumberChange()
@@ -2923,8 +2927,32 @@ public final class KeelStore {
             account: effectiveAccountForAlerts,
             barsBySeries: onlyAccount ? [:] : liveBarsBySeries,
             usualSlotVolumeBySymbolAndMinute: onlyAccount ? [:] : usualSlotVolumes,
-            headlines: incomingHeadlines
+            headlines: incomingHeadlines,
+            unwatchedAlertIdsNoLine: alertIdsWithoutLine
         )
+    }
+
+    private var alertIdsWithoutLine: Set<String> {
+        guard !unwatchedContractIds.isEmpty else { return [] }
+        return Set(alertEngineState.rules.filter { rule in
+            guard rule.isEnabled else { return false }
+            let shares = rule.subject.underlyingSymbol.flatMap { equityAndIndexContractIdsBySymbol[$0] }
+            return [rule.subject.contract?.id, shares].contains { $0.map(unwatchedContractIds.contains) ?? false }
+        }.map(\.id))
+    }
+
+    /// Looks which alerts are not watched once every line that is on its way has its answer: the bell names them in one entry.
+    private func checkAlertsWithoutLine() {
+        guard !isCheckingAlertLines else { return }
+        isCheckingAlertLines = true
+        market.track { [weak self] in
+            await self?.market.linesAnswered()
+            guard let self else { return }
+            isCheckingAlertLines = false
+            unwatchedContractIds = market.contractIdsWithoutLine[.quote] ?? []
+            _ = await runLiveAlertEvaluation()
+            bumpVersion()
+        }
     }
 
     @discardableResult
@@ -3714,6 +3742,9 @@ public final class KeelStore {
     private var alertBarFeeds: [AlertBarSeriesKey: Contract] = [:]
     /// By symbol and minute of the day: the mean volume of that 5-minute bar on the earlier days of the series.
     private var usualSlotVolumes: [String: [Int: Double]] = [:]
+    /// The contracts without a market data line, as the alerts know them.
+    private var unwatchedContractIds: Set<String> = []
+    private var isCheckingAlertLines = false
     private var nextAlertBarRequests: [AlertBarSeriesKey: Date] = [:]
     /// Alerts that were added, changed, or turned on before their bars came: whether they are already true is not known yet.
     private var alertsNewToTheirBars: Set<String> = []

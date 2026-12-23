@@ -8,6 +8,8 @@ public enum IBQuoteConsumerRole: String, Sendable, Hashable, Codable, CaseIterab
     case foreground
     /// Background price/indicator alert watcher — shed first at the 95-line soft ceiling or upon IB error `101`.
     case alert
+    /// The instrument an order is being written on, or a position being closed: its line is never taken away.
+    case order
 }
 
 /// Canonical identity of a subscribed market-data contract stream (`ANSWERS.md` T13, `PLAN.md` `T21` §1 & `T11`).
@@ -86,6 +88,7 @@ public struct IBQuoteLineEntry: Sendable, Equatable, Hashable {
     public var marketDataOptions: [String: String]
     public var foregroundReaderCount: Int
     public var alertReaderCount: Int
+    public var orderReaderCount: Int
 
     public init(
         target: IBSubscriptionTarget,
@@ -93,7 +96,8 @@ public struct IBQuoteLineEntry: Sendable, Equatable, Hashable {
         genericTickList: String = "",
         marketDataOptions: [String: String] = [:],
         foregroundReaderCount: Int = 0,
-        alertReaderCount: Int = 0
+        alertReaderCount: Int = 0,
+        orderReaderCount: Int = 0
     ) {
         self.target = target
         self.reqId = reqId
@@ -101,16 +105,20 @@ public struct IBQuoteLineEntry: Sendable, Equatable, Hashable {
         self.marketDataOptions = marketDataOptions
         self.foregroundReaderCount = max(0, foregroundReaderCount)
         self.alertReaderCount = max(0, alertReaderCount)
+        self.orderReaderCount = max(0, orderReaderCount)
     }
 
     public var totalReaderCount: Int {
-        foregroundReaderCount + alertReaderCount
+        foregroundReaderCount + alertReaderCount + orderReaderCount
     }
 
-    /// True when only `.alert` readers hold this line (`foregroundReaderCount == 0 && alertReaderCount > 0`).
+    /// True when only `.alert` readers hold this line.
     public var isAlertOnly: Bool {
-        foregroundReaderCount == 0 && alertReaderCount > 0
+        foregroundReaderCount == 0 && orderReaderCount == 0 && alertReaderCount > 0
     }
+
+    /// An order is being written on this instrument: nobody takes its line.
+    public var isPinned: Bool { orderReaderCount > 0 }
 
     public var isActiveOnWire: Bool {
         reqId != nil
@@ -143,7 +151,7 @@ public struct IBDepthLineEntry: Sendable, Equatable, Hashable {
     }
 }
 
-/// Active tick-by-tick Time & Sales stream entry (`<= 3` streams).
+/// Active tick-by-tick Time & Sales stream entry (`<= 5` streams at 100 lines).
 public struct IBTickByTickLineEntry: Sendable, Equatable, Hashable {
     public let target: IBSubscriptionTarget
     public var reqId: Int32
@@ -302,7 +310,7 @@ public struct IBMarketDataBudgetConfiguration: Sendable, Equatable {
     public var hardMarketDataLinesLimit: Int
     /// Maximum concurrent Level 2 market-depth books (`3`).
     public var depthLinesLimit: Int
-    /// Maximum concurrent tick-by-tick Time & Sales streams (`3`).
+    /// Maximum concurrent tick-by-tick Time & Sales streams (`5` at 100 lines).
     public var tickByTickStreamsLimit: Int
     /// Maximum concurrent market scanner subscriptions (`10`).
     public var scannersLimit: Int
@@ -335,19 +343,26 @@ public struct IBMarketDataBudgetConfiguration: Sendable, Equatable {
 ///
 /// - Enforces the `95/100` shared line ceiling across quotes and `keepUpToDate` live bars.
 /// - Shares one wire `reqId` across multiple readers of the same `IBSubscriptionTarget` (`conId` / `Contract.id`).
-/// - Sheds `.alert`-only quote streams first when opening a `96th` line (or when IB Gateway sends error `101`),
-///   deferring shed alert lines so they can be restored automatically once foreground lines close.
-/// - Enforces `<= 3` depth lines, `<= 3` tick-by-tick streams, and `<= 10` scanners (`<= 50` rows).
+/// - Sheds `.alert`-only quote streams first when opening a `96th` line (or when IB Gateway sends error `101`), then the quote on
+///   screen that was asked for longest ago, and never the one an order is written on.
+/// - Enforces `<= 3` depth lines, `<= 5` tick-by-tick streams, and `<= 10` scanners (`<= 50` rows).
+/// - Whoever loses a line waits with all its readers and gets one again as soon as one is free. `lineNumbers` tells who has one.
 public struct MarketDataBudget: Sendable {
     public let configuration: IBMarketDataBudgetConfiguration
 
     /// Active wire quote subscriptions in least-recently-used (`oldest -> newest`) order.
     public private(set) var activeQuoteLines: [IBQuoteLineEntry] = []
-    /// Alert-only quote subscriptions currently deferred/shed off wire due to line-ceiling pressure, in FIFO order.
-    public private(set) var deferredAlertLines: [IBQuoteLineEntry] = []
+    /// Quote subscriptions that have readers and no line, in the order they lost it.
+    public private(set) var waitingQuoteLines: [IBQuoteLineEntry] = []
+    /// The ones among them that only alerts read.
+    public var deferredAlertLines: [IBQuoteLineEntry] { waitingQuoteLines.filter(\.isAlertOnly) }
+    /// Books, tapes and running bars that have readers and no line. Their numbers count no more.
+    public private(set) var waitingDepthLines: [IBDepthLineEntry] = []
+    public private(set) var waitingTickByTickLines: [IBTickByTickLineEntry] = []
+    public private(set) var waitingLiveBarLines: [IBLiveBarLineEntry] = []
     /// Active Level 2 market-depth subscriptions in LRU (`oldest -> newest`) order (`<= 3`).
     public private(set) var activeDepthLines: [IBDepthLineEntry] = []
-    /// Active tick-by-tick Time & Sales subscriptions in LRU (`oldest -> newest`) order (`<= 3`).
+    /// Active tick-by-tick Time & Sales subscriptions in LRU (`oldest -> newest`) order (`<= 5`).
     public private(set) var activeTickByTickLines: [IBTickByTickLineEntry] = []
     /// Active `keepUpToDate` live candlestick subscriptions in LRU (`oldest -> newest`) order.
     public private(set) var activeLiveBarLines: [IBLiveBarLineEntry] = []
@@ -410,85 +425,70 @@ public struct MarketDataBudget: Sendable {
             )
         }
 
-        // 2. Check if currently parked in `deferredAlertLines`.
-        var baseEntry: IBQuoteLineEntry
-        if let deferredIdx = deferredAlertLines.firstIndex(where: { $0.target.key == target.key }) {
-            baseEntry = deferredAlertLines.remove(at: deferredIdx)
-            incrementCount(on: &baseEntry, role: role)
-            baseEntry.genericTickList = Self.mergeGenericTickLists(baseEntry.genericTickList, genericTickList)
-            baseEntry.marketDataOptions.merge(marketDataOptions) { _, new in new }
+        // 2. It may be waiting for a line; a new reader is a reason to give it one now.
+        var entry: IBQuoteLineEntry
+        if let place = waitingQuoteLines.firstIndex(where: { $0.target.key == target.key }) {
+            entry = waitingQuoteLines.remove(at: place)
         } else {
-            baseEntry = IBQuoteLineEntry(
-                target: target,
-                reqId: nil,
-                genericTickList: Self.mergeGenericTickLists("", genericTickList),
-                marketDataOptions: marketDataOptions,
-                foregroundReaderCount: (role == .foreground) ? 1 : 0,
-                alertReaderCount: (role == .alert) ? 1 : 0
-            )
+            entry = IBQuoteLineEntry(target: target, reqId: nil)
         }
+        incrementCount(on: &entry, role: role)
+        entry.genericTickList = Self.mergeGenericTickLists(entry.genericTickList, genericTickList)
+        entry.marketDataOptions.merge(marketDataOptions) { _, new in new }
+        return openQuote(entry, reason: .softCeilingReached, allocateReqId: allocateReqId)
+    }
 
-        // 3. Enforce `effectiveSharedLineCeiling` (`95` soft ceiling) before opening a new wire line.
-        var wireRequests: [IBRequest] = []
-        var shedRecords: [IBShedQuoteRecord] = []
+    /// Gives an instrument that waits a line, at the cost of another one: somebody has just opened it.
+    public mutating func claimQuote(target: IBSubscriptionTarget, allocateReqId: () -> Int32) -> IBQuoteAcquireOutcome? {
+        guard let place = waitingQuoteLines.firstIndex(where: { $0.target.key == target.key }), !waitingQuoteLines[place].isAlertOnly
+        else { return nil }
+        return openQuote(waitingQuoteLines.remove(at: place), reason: .softCeilingReached, allocateReqId: allocateReqId)
+    }
 
+    /// Opens a line for `entry`, or lets it wait when nobody may lose one for it.
+    private mutating func openQuote(
+        _ entry: IBQuoteLineEntry, reason: IBLineShedReason, allocateReqId: () -> Int32
+    ) -> IBQuoteAcquireOutcome {
+        var entry = entry
+        var requests: [IBRequest] = []
+        var shed: [IBShedQuoteRecord] = []
+        entry.reqId = nil
         if activeSharedLineCount >= effectiveSharedLineCeiling {
-            // Always shed oldest `.alert`-only quote line FIRST.
-            if let alertIdx = activeQuoteLines.firstIndex(where: \.isAlertOnly) {
-                var evictedAlert = activeQuoteLines.remove(at: alertIdx)
-                if let oldReqId = evictedAlert.reqId {
-                    wireRequests.append(.cancelMktData(IBCancelMarketDataRequest(reqId: oldReqId)))
-                    shedRecords.append(
-                        IBShedQuoteRecord(
-                            target: evictedAlert.target,
-                            cancelledReqId: oldReqId,
-                            wasAlertOnly: true,
-                            reason: .softCeilingReached
-                        )
-                    )
-                }
-                evictedAlert.reqId = nil
-                deferredAlertLines.append(evictedAlert)
-            } else if baseEntry.isAlertOnly {
-                // All 95 active lines are foreground UI streams — defer this alert-only stream without evicting UI data.
-                deferredAlertLines.append(baseEntry)
-                return IBQuoteAcquireOutcome(
-                    entry: baseEntry,
-                    wasSharedExistingWireLine: false,
-                    wireRequests: [],
-                    shedLines: []
-                )
-            } else if !activeQuoteLines.isEmpty {
-                // All 95 active lines are foreground quotes and a 96th foreground quote is requested: evict LRU quote (never self).
-                let evicted = activeQuoteLines.removeFirst()
-                if let oldReqId = evicted.reqId {
-                    wireRequests.append(.cancelMktData(IBCancelMarketDataRequest(reqId: oldReqId)))
-                    shedRecords.append(
-                        IBShedQuoteRecord(
-                            target: evicted.target,
-                            cancelledReqId: oldReqId,
-                            wasAlertOnly: false,
-                            reason: .softCeilingReached
-                        )
-                    )
-                }
-            } else if !activeLiveBarLines.isEmpty {
-                let evictedLiveBar = activeLiveBarLines.removeFirst()
-                wireRequests.append(.cancelHistoricalData(IBCancelHistoricalDataRequest(reqId: evictedLiveBar.reqId)))
+            // An alert never takes the line of anybody.
+            guard !entry.isAlertOnly, freeOneLine(reason: reason, requests: &requests, shed: &shed) else {
+                waitingQuoteLines.append(entry)
+                return IBQuoteAcquireOutcome(entry: entry, wasSharedExistingWireLine: false, wireRequests: [], shedLines: [])
             }
         }
+        let reqId = allocateReqId()
+        entry.reqId = reqId
+        activeQuoteLines.append(entry)
+        requests.append(Self.makeQuoteRequest(for: entry, reqId: reqId))
+        return IBQuoteAcquireOutcome(entry: entry, wasSharedExistingWireLine: false, wireRequests: requests, shedLines: shed)
+    }
 
-        let newReqId = allocateReqId()
-        baseEntry.reqId = newReqId
-        activeQuoteLines.append(baseEntry)
-        wireRequests.append(Self.makeQuoteRequest(for: baseEntry, reqId: newReqId))
-
-        return IBQuoteAcquireOutcome(
-            entry: baseEntry,
-            wasSharedExistingWireLine: false,
-            wireRequests: wireRequests,
-            shedLines: shedRecords
-        )
+    /// Takes the line of whoever can do without it best: a quote that only alerts read, then the quote on screen that was asked for
+    /// longest ago, then the oldest running bars. Returns `false` when orders are being written on everything that is left.
+    private mutating func freeOneLine(
+        reason: IBLineShedReason, requests: inout [IBRequest], shed: inout [IBShedQuoteRecord]
+    ) -> Bool {
+        if let place = activeQuoteLines.firstIndex(where: \.isAlertOnly) ?? activeQuoteLines.firstIndex(where: { !$0.isPinned }) {
+            var loser = activeQuoteLines.remove(at: place)
+            if let reqId = loser.reqId {
+                requests.append(.cancelMktData(IBCancelMarketDataRequest(reqId: reqId)))
+                shed.append(IBShedQuoteRecord(
+                    target: loser.target, cancelledReqId: reqId, wasAlertOnly: loser.isAlertOnly, reason: reason
+                ))
+            }
+            loser.reqId = nil
+            waitingQuoteLines.append(loser)
+            return true
+        }
+        guard !activeLiveBarLines.isEmpty else { return false }
+        let loser = activeLiveBarLines.removeFirst()
+        requests.append(.cancelHistoricalData(IBCancelHistoricalDataRequest(reqId: loser.reqId)))
+        waitingLiveBarLines.append(loser)
+        return true
     }
 
     /// Releases one reader lease for `target` under `role`, closing the wire line only when the last reader leaves
@@ -498,14 +498,9 @@ public struct MarketDataBudget: Sendable {
         role: IBQuoteConsumerRole = .foreground,
         allocateReqId: () -> Int32
     ) -> [IBRequest] {
-        if let deferredIdx = deferredAlertLines.firstIndex(where: { $0.target.key == target.key }) {
-            var entry = deferredAlertLines[deferredIdx]
-            decrementCount(on: &entry, role: role)
-            if entry.totalReaderCount == 0 {
-                deferredAlertLines.remove(at: deferredIdx)
-            } else {
-                deferredAlertLines[deferredIdx] = entry
-            }
+        if let place = waitingQuoteLines.firstIndex(where: { $0.target.key == target.key }) {
+            decrementCount(on: &waitingQuoteLines[place], role: role)
+            if waitingQuoteLines[place].totalReaderCount == 0 { waitingQuoteLines.remove(at: place) }
             return []
         }
 
@@ -517,7 +512,8 @@ public struct MarketDataBudget: Sendable {
         decrementCount(on: &entry, role: role)
         if entry.totalReaderCount > 0 {
             activeQuoteLines[activeIdx] = entry
-            return []
+            // With an alert as its last reader it may have to make way for something on screen that waits.
+            return serveWaitingLines(allocateReqId: allocateReqId)
         }
 
         activeQuoteLines.remove(at: activeIdx)
@@ -525,116 +521,40 @@ public struct MarketDataBudget: Sendable {
         if let reqId = entry.reqId {
             requests.append(.cancelMktData(IBCancelMarketDataRequest(reqId: reqId)))
         }
-        requests.append(contentsOf: promoteDeferredAlertsIfPossible(allocateReqId: allocateReqId))
+        requests.append(contentsOf: serveWaitingLines(allocateReqId: allocateReqId))
         return requests
     }
 
-    /// Handles IB error `101` (`Max number of tickers has been reached`) on `failedReqId`:
-    /// lowers the dynamic line ceiling, sheds an `.alert`-only stream first, and retries `failedReqId` if it was a foreground stream.
+    /// Handles IB error `101` (`Max number of tickers has been reached`) on `failedReqId`: the Gateway is full at the lines that are
+    /// open, which lowers the ceiling. A quote on screen takes the line of another one; everything else waits.
+    ///
+    /// A number that belongs to no standing line is a one-time question: its refusal says nothing about the lines.
     public mutating func handleMaxTickersError101(
         failedReqId: Int32,
         allocateReqId: () -> Int32
     ) -> IBError101Resolution {
-        guard let failedIdx = activeQuoteLines.firstIndex(where: { $0.reqId == failedReqId }) else {
-            // Even if `failedReqId` wasn't a tracked quote line, shed one alert-only line if we exceed capacity.
-            dynamicError101Ceiling = max(1, activeSharedLineCount - 1)
-            var requests: [IBRequest] = []
-            var shed: [IBShedQuoteRecord] = []
-            if activeSharedLineCount > effectiveSharedLineCeiling,
-               let alertIdx = activeQuoteLines.firstIndex(where: \.isAlertOnly)
-            {
-                var evicted = activeQuoteLines.remove(at: alertIdx)
-                if let oldId = evicted.reqId {
-                    requests.append(.cancelMktData(IBCancelMarketDataRequest(reqId: oldId)))
-                    shed.append(
-                        IBShedQuoteRecord(
-                            target: evicted.target,
-                            cancelledReqId: oldId,
-                            wasAlertOnly: true,
-                            reason: .gatewayMaxTickersError101
-                        )
-                    )
-                }
-                evicted.reqId = nil
-                deferredAlertLines.append(evicted)
-            }
-            return IBError101Resolution(wireRequests: requests, shedLines: shed, retriedEntry: nil)
+        if let place = activeLiveBarLines.firstIndex(where: { $0.reqId == failedReqId }) {
+            waitingLiveBarLines.append(activeLiveBarLines.remove(at: place))
+            dynamicError101Ceiling = max(1, activeSharedLineCount)
+            return IBError101Resolution(wireRequests: [], shedLines: [], retriedEntry: nil)
         }
-
-        // `failedReqId` was rejected by Gateway and is not actually open on the server.
-        var failedEntry = activeQuoteLines.remove(at: failedIdx)
-        failedEntry.reqId = nil
-
-        // The server was full at the count *before* `failedEntry` was attempted.
-        let availableServerSlots = max(1, activeSharedLineCount)
-        dynamicError101Ceiling = availableServerSlots
-
-        var wireRequests: [IBRequest] = []
-        var shedRecords: [IBShedQuoteRecord] = []
-
-        if failedEntry.isAlertOnly {
-            deferredAlertLines.append(failedEntry)
-            return IBError101Resolution(
-                wireRequests: [],
-                shedLines: [],
-                retriedEntry: nil
-            )
+        guard let place = activeQuoteLines.firstIndex(where: { $0.reqId == failedReqId }) else {
+            return IBError101Resolution(wireRequests: [], shedLines: [], retriedEntry: nil)
         }
-
-        // Foreground stream hit `101`: shed the oldest alert-only line FIRST so the foreground stream can take its slot!
-        if let alertIdx = activeQuoteLines.firstIndex(where: \.isAlertOnly) {
-            var evictedAlert = activeQuoteLines.remove(at: alertIdx)
-            if let shedReqId = evictedAlert.reqId {
-                wireRequests.append(.cancelMktData(IBCancelMarketDataRequest(reqId: shedReqId)))
-                shedRecords.append(
-                    IBShedQuoteRecord(
-                        target: evictedAlert.target,
-                        cancelledReqId: shedReqId,
-                        wasAlertOnly: true,
-                        reason: .gatewayMaxTickersError101
-                    )
-                )
-            }
-            evictedAlert.reqId = nil
-            deferredAlertLines.append(evictedAlert)
-
-            let retryReqId = allocateReqId()
-            failedEntry.reqId = retryReqId
-            activeQuoteLines.append(failedEntry)
-            wireRequests.append(Self.makeQuoteRequest(for: failedEntry, reqId: retryReqId))
-            return IBError101Resolution(
-                wireRequests: wireRequests,
-                shedLines: shedRecords,
-                retriedEntry: failedEntry
-            )
+        let failed = activeQuoteLines.remove(at: place)
+        dynamicError101Ceiling = max(1, activeSharedLineCount)
+        guard activeSharedLineCount > 0 else {
+            // Other programs hold every line: the next attempt comes with the next reader, or with a new connection.
+            var waiting = failed
+            waiting.reqId = nil
+            waitingQuoteLines.append(waiting)
+            return IBError101Resolution(wireRequests: [], shedLines: [], retriedEntry: nil)
         }
-
-        // No alert-only line available: evict oldest foreground quote line to make room for the newer foreground request.
-        if !activeQuoteLines.isEmpty {
-            let evicted = activeQuoteLines.removeFirst()
-            if let shedReqId = evicted.reqId {
-                wireRequests.append(.cancelMktData(IBCancelMarketDataRequest(reqId: shedReqId)))
-                shedRecords.append(
-                    IBShedQuoteRecord(
-                        target: evicted.target,
-                        cancelledReqId: shedReqId,
-                        wasAlertOnly: false,
-                        reason: .gatewayMaxTickersError101
-                    )
-                )
-            }
-            let retryReqId = allocateReqId()
-            failedEntry.reqId = retryReqId
-            activeQuoteLines.append(failedEntry)
-            wireRequests.append(Self.makeQuoteRequest(for: failedEntry, reqId: retryReqId))
-            return IBError101Resolution(
-                wireRequests: wireRequests,
-                shedLines: shedRecords,
-                retriedEntry: failedEntry
-            )
-        }
-
-        return IBError101Resolution(wireRequests: [], shedLines: [], retriedEntry: nil)
+        let outcome = openQuote(failed, reason: .gatewayMaxTickersError101, allocateReqId: allocateReqId)
+        return IBError101Resolution(
+            wireRequests: outcome.wireRequests, shedLines: outcome.shedLines,
+            retriedEntry: outcome.entry.isActiveOnWire ? outcome.entry : nil
+        )
     }
 
     /// Gives an open quote line a new number and returns the request for it: the Gateway refused the one before. `nil` when nobody
@@ -651,7 +571,7 @@ public struct MarketDataBudget: Sendable {
         if let active = activeQuoteLines.first(where: { $0.target.key == target.key }) {
             return active
         }
-        return deferredAlertLines.first(where: { $0.target.key == target.key })
+        return waitingQuoteLines.first(where: { $0.target.key == target.key })
     }
 
     public func quoteEntry(forReqId reqId: Int32) -> IBQuoteLineEntry? {
@@ -702,10 +622,11 @@ public struct MarketDataBudget: Sendable {
             wireRequests.append(
                 .cancelMktDepth(IBCancelMarketDepthRequest(reqId: evicted.reqId, isSmartDepth: evicted.isSmartDepth))
             )
+            waitingDepthLines.append(evicted)
         }
 
         let newReqId = allocateReqId()
-        let entry = IBDepthLineEntry(
+        var entry = IBDepthLineEntry(
             target: target,
             reqId: newReqId,
             numRows: clampedRows,
@@ -713,12 +634,22 @@ public struct MarketDataBudget: Sendable {
             marketDepthOptions: marketDepthOptions,
             readerCount: 1
         )
+        if let place = waitingDepthLines.firstIndex(where: { $0.target.key == target.key }) {
+            let waiting = waitingDepthLines.remove(at: place)
+            entry.readerCount += waiting.readerCount
+            entry.numRows = max(entry.numRows, waiting.numRows)
+        }
         activeDepthLines.append(entry)
         wireRequests.append(Self.makeDepthRequest(for: entry))
         return (entry, wireRequests)
     }
 
-    public mutating func releaseDepth(target: IBSubscriptionTarget) -> [IBRequest] {
+    public mutating func releaseDepth(target: IBSubscriptionTarget, allocateReqId: () -> Int32) -> [IBRequest] {
+        if let place = waitingDepthLines.firstIndex(where: { $0.target.key == target.key }) {
+            waitingDepthLines[place].readerCount -= 1
+            if waitingDepthLines[place].readerCount <= 0 { waitingDepthLines.remove(at: place) }
+            return []
+        }
         guard let idx = activeDepthLines.firstIndex(where: { $0.target.key == target.key }) else {
             return []
         }
@@ -728,13 +659,42 @@ public struct MarketDataBudget: Sendable {
         }
         let removed = activeDepthLines.remove(at: idx)
         return [.cancelMktDepth(IBCancelMarketDepthRequest(reqId: removed.reqId, isSmartDepth: removed.isSmartDepth))]
+            + serveWaitingDepth(allocateReqId: allocateReqId)
+    }
+
+    /// The Gateway refused a book: it holds no line. With `waits` it is asked for again as soon as another book closes, else it is
+    /// given up, and its place goes to one that waits.
+    public mutating func refuseDepth(reqId: Int32, waits: Bool, allocateReqId: () -> Int32) -> [IBRequest] {
+        guard let place = activeDepthLines.firstIndex(where: { $0.reqId == reqId }) else { return [] }
+        let refused = activeDepthLines.remove(at: place)
+        guard waits else { return serveWaitingDepth(allocateReqId: allocateReqId) }
+        waitingDepthLines.append(refused)
+        return []
+    }
+
+    /// Gives an open book a new number and returns the request for it: IB stopped the one before.
+    public mutating func renewDepth(target: IBSubscriptionTarget, allocateReqId: () -> Int32) -> IBRequest? {
+        guard let place = activeDepthLines.firstIndex(where: { $0.target.key == target.key }) else { return nil }
+        activeDepthLines[place].reqId = allocateReqId()
+        return Self.makeDepthRequest(for: activeDepthLines[place])
+    }
+
+    private mutating func serveWaitingDepth(allocateReqId: () -> Int32) -> [IBRequest] {
+        var requests: [IBRequest] = []
+        while activeDepthLines.count < configuration.depthLinesLimit, !waitingDepthLines.isEmpty {
+            var next = waitingDepthLines.removeFirst()
+            next.reqId = allocateReqId()
+            activeDepthLines.append(next)
+            requests.append(Self.makeDepthRequest(for: next))
+        }
+        return requests
     }
 
     public func depthEntry(forReqId reqId: Int32) -> IBDepthLineEntry? {
         activeDepthLines.first(where: { $0.reqId == reqId })
     }
 
-    // MARK: - Tick-by-Tick Time & Sales (`<= 3` Streams, Ref-Counted + LRU Eviction)
+    // MARK: - Tick-by-Tick Time & Sales (`<= 5` Streams, Ref-Counted + LRU Eviction)
 
     public mutating func acquireTickByTick(
         target: IBSubscriptionTarget,
@@ -761,10 +721,11 @@ public struct MarketDataBudget: Sendable {
         while activeTickByTickLines.count >= configuration.tickByTickStreamsLimit {
             let evicted = activeTickByTickLines.removeFirst()
             wireRequests.append(.cancelTickByTickData(IBCancelTickByTickRequest(reqId: evicted.reqId)))
+            waitingTickByTickLines.append(evicted)
         }
 
         let newReqId = allocateReqId()
-        let entry = IBTickByTickLineEntry(
+        var entry = IBTickByTickLineEntry(
             target: target,
             reqId: newReqId,
             tickType: tickType,
@@ -772,6 +733,9 @@ public struct MarketDataBudget: Sendable {
             ignoreSize: ignoreSize,
             readerCount: 1
         )
+        if let place = waitingTickByTickLines.firstIndex(where: { $0.target.key == target.key && $0.tickType == tickType }) {
+            entry.readerCount += waitingTickByTickLines.remove(at: place).readerCount
+        }
         activeTickByTickLines.append(entry)
         wireRequests.append(Self.makeTickByTickRequest(for: entry))
         return (entry, wireRequests)
@@ -779,8 +743,14 @@ public struct MarketDataBudget: Sendable {
 
     public mutating func releaseTickByTick(
         target: IBSubscriptionTarget,
-        tickType: String = "AllLast"
+        tickType: String = "AllLast",
+        allocateReqId: () -> Int32
     ) -> [IBRequest] {
+        if let place = waitingTickByTickLines.firstIndex(where: { $0.target.key == target.key && $0.tickType == tickType }) {
+            waitingTickByTickLines[place].readerCount -= 1
+            if waitingTickByTickLines[place].readerCount <= 0 { waitingTickByTickLines.remove(at: place) }
+            return []
+        }
         guard let idx = activeTickByTickLines.firstIndex(where: {
             $0.target.key == target.key && $0.tickType == tickType
         }) else {
@@ -792,6 +762,27 @@ public struct MarketDataBudget: Sendable {
         }
         let removed = activeTickByTickLines.remove(at: idx)
         return [.cancelTickByTickData(IBCancelTickByTickRequest(reqId: removed.reqId))]
+            + serveWaitingTapes(allocateReqId: allocateReqId)
+    }
+
+    /// The Gateway refused a tape; see `refuseDepth`.
+    public mutating func refuseTickByTick(reqId: Int32, waits: Bool, allocateReqId: () -> Int32) -> [IBRequest] {
+        guard let place = activeTickByTickLines.firstIndex(where: { $0.reqId == reqId }) else { return [] }
+        let refused = activeTickByTickLines.remove(at: place)
+        guard waits else { return serveWaitingTapes(allocateReqId: allocateReqId) }
+        waitingTickByTickLines.append(refused)
+        return []
+    }
+
+    private mutating func serveWaitingTapes(allocateReqId: () -> Int32) -> [IBRequest] {
+        var requests: [IBRequest] = []
+        while activeTickByTickLines.count < configuration.tickByTickStreamsLimit, !waitingTickByTickLines.isEmpty {
+            var next = waitingTickByTickLines.removeFirst()
+            next.reqId = allocateReqId()
+            activeTickByTickLines.append(next)
+            requests.append(Self.makeTickByTickRequest(for: next))
+        }
+        return requests
     }
 
     public func tickByTickEntry(forReqId reqId: Int32) -> IBTickByTickLineEntry? {
@@ -815,50 +806,17 @@ public struct MarketDataBudget: Sendable {
 
         var wireRequests: [IBRequest] = []
         var shedRecords: [IBShedQuoteRecord] = []
-
-        if activeSharedLineCount >= effectiveSharedLineCeiling {
-            if let alertIdx = activeQuoteLines.firstIndex(where: \.isAlertOnly) {
-                var evictedAlert = activeQuoteLines.remove(at: alertIdx)
-                if let oldReqId = evictedAlert.reqId {
-                    wireRequests.append(.cancelMktData(IBCancelMarketDataRequest(reqId: oldReqId)))
-                    shedRecords.append(
-                        IBShedQuoteRecord(
-                            target: evictedAlert.target,
-                            cancelledReqId: oldReqId,
-                            wasAlertOnly: true,
-                            reason: .softCeilingReached
-                        )
-                    )
-                }
-                evictedAlert.reqId = nil
-                deferredAlertLines.append(evictedAlert)
-            } else if !activeQuoteLines.isEmpty {
-                let evicted = activeQuoteLines.removeFirst()
-                if let oldReqId = evicted.reqId {
-                    wireRequests.append(.cancelMktData(IBCancelMarketDataRequest(reqId: oldReqId)))
-                    shedRecords.append(
-                        IBShedQuoteRecord(
-                            target: evicted.target,
-                            cancelledReqId: oldReqId,
-                            wasAlertOnly: false,
-                            reason: .softCeilingReached
-                        )
-                    )
-                }
-            } else if !activeLiveBarLines.isEmpty {
-                let evictedBar = activeLiveBarLines.removeFirst()
-                wireRequests.append(.cancelHistoricalData(IBCancelHistoricalDataRequest(reqId: evictedBar.reqId)))
-            }
-        }
-
-        let newReqId = allocateReqId()
-        let entry = IBLiveBarLineEntry(
-            streamKey: streamKey,
-            reqId: newReqId,
-            formatDate: formatDate,
-            chartOptions: chartOptions,
-            readerCount: 1
+        var entry = IBLiveBarLineEntry(
+            streamKey: streamKey, reqId: 0, formatDate: formatDate, chartOptions: chartOptions, readerCount: 1
         )
+        if let place = waitingLiveBarLines.firstIndex(where: { $0.streamKey == streamKey }) {
+            entry.readerCount += waitingLiveBarLines.remove(at: place).readerCount
+        }
+        if activeSharedLineCount >= effectiveSharedLineCeiling {
+            // Even an order goes on without the running bars of a chart; a chart whose line cannot be paid for is refused by IB.
+            _ = freeOneLine(reason: .softCeilingReached, requests: &wireRequests, shed: &shedRecords)
+        }
+        entry.reqId = allocateReqId()
         activeLiveBarLines.append(entry)
         wireRequests.append(Self.makeLiveBarsRequest(for: entry))
         return (entry, false, wireRequests, shedRecords)
@@ -868,6 +826,11 @@ public struct MarketDataBudget: Sendable {
         streamKey: IBLiveBarStreamKey,
         allocateReqId: () -> Int32
     ) -> [IBRequest] {
+        if let place = waitingLiveBarLines.firstIndex(where: { $0.streamKey == streamKey }) {
+            waitingLiveBarLines[place].readerCount -= 1
+            if waitingLiveBarLines[place].readerCount <= 0 { waitingLiveBarLines.remove(at: place) }
+            return []
+        }
         guard let idx = activeLiveBarLines.firstIndex(where: { $0.streamKey == streamKey }) else {
             return []
         }
@@ -876,11 +839,8 @@ public struct MarketDataBudget: Sendable {
             return []
         }
         let removed = activeLiveBarLines.remove(at: idx)
-        var requests: [IBRequest] = [
-            .cancelHistoricalData(IBCancelHistoricalDataRequest(reqId: removed.reqId))
-        ]
-        requests.append(contentsOf: promoteDeferredAlertsIfPossible(allocateReqId: allocateReqId))
-        return requests
+        return [.cancelHistoricalData(IBCancelHistoricalDataRequest(reqId: removed.reqId))]
+            + serveWaitingLines(allocateReqId: allocateReqId)
     }
 
     public func liveBarEntry(forReqId reqId: Int32) -> IBLiveBarLineEntry? {
@@ -998,8 +958,24 @@ public struct MarketDataBudget: Sendable {
             requests.append(Self.makeScannerRequest(for: activeScannerLines[idx]))
         }
 
-        requests.append(contentsOf: promoteDeferredAlertsIfPossible(allocateReqId: allocateReqId))
+        requests.append(contentsOf: serveWaitingLines(allocateReqId: allocateReqId))
+        requests.append(contentsOf: serveWaitingDepth(allocateReqId: allocateReqId))
+        requests.append(contentsOf: serveWaitingTapes(allocateReqId: allocateReqId))
         return requests
+    }
+
+    /// The number of the line of everything that is read; `nil` for what waits for one.
+    var lineNumbers: [IBLineOwner: Int32?] {
+        var numbers: [IBLineOwner: Int32?] = [:]
+        for line in waitingQuoteLines { numbers.updateValue(nil, forKey: .quote(line.target)) }
+        for line in waitingDepthLines { numbers.updateValue(nil, forKey: .depth(line.target)) }
+        for line in waitingTickByTickLines { numbers.updateValue(nil, forKey: .tape(line.target)) }
+        for line in waitingLiveBarLines { numbers.updateValue(nil, forKey: .bars(line.streamKey)) }
+        for line in activeQuoteLines { numbers.updateValue(line.reqId, forKey: .quote(line.target)) }
+        for line in activeDepthLines { numbers.updateValue(line.reqId, forKey: .depth(line.target)) }
+        for line in activeTickByTickLines { numbers.updateValue(line.reqId, forKey: .tape(line.target)) }
+        for line in activeLiveBarLines { numbers.updateValue(line.reqId, forKey: .bars(line.streamKey)) }
+        return numbers
     }
 
     /// Snapshot of current telemetry in `KeelDomain.BrokerDataBudget` form (`Settings › Data Budget`).
@@ -1031,7 +1007,10 @@ public struct MarketDataBudget: Sendable {
     /// Clears all tracked subscriptions and resets dynamic error-101 ceiling.
     public mutating func removeAll() {
         activeQuoteLines.removeAll()
-        deferredAlertLines.removeAll()
+        waitingQuoteLines.removeAll()
+        waitingDepthLines.removeAll()
+        waitingTickByTickLines.removeAll()
+        waitingLiveBarLines.removeAll()
         activeDepthLines.removeAll()
         activeTickByTickLines.removeAll()
         activeLiveBarLines.removeAll()
@@ -1041,16 +1020,34 @@ public struct MarketDataBudget: Sendable {
 
     // MARK: - Private Helpers
 
-    private mutating func promoteDeferredAlertsIfPossible(allocateReqId: () -> Int32) -> [IBRequest] {
-        var promotedRequests: [IBRequest] = []
-        while activeSharedLineCount < effectiveSharedLineCeiling, !deferredAlertLines.isEmpty {
-            var restored = deferredAlertLines.removeFirst()
-            let newReqId = allocateReqId()
-            restored.reqId = newReqId
-            activeQuoteLines.append(restored)
-            promotedRequests.append(Self.makeQuoteRequest(for: restored, reqId: newReqId))
+    /// Gives free lines to those who wait: first what an order is written on, then what is on screen, then running bars, then alerts.
+    /// Something on screen also takes the line of an alert.
+    private mutating func serveWaitingLines(allocateReqId: () -> Int32) -> [IBRequest] {
+        var requests: [IBRequest] = []
+        while true {
+            let isFull = activeSharedLineCount >= effectiveSharedLineCeiling
+            let quote = waitingQuoteLines.firstIndex(where: \.isPinned) ?? waitingQuoteLines.firstIndex { !$0.isAlertOnly }
+            if isFull {
+                guard quote != nil || !waitingLiveBarLines.isEmpty, activeQuoteLines.contains(where: \.isAlertOnly) else { break }
+                var shed: [IBShedQuoteRecord] = []
+                _ = freeOneLine(reason: .softCeilingReached, requests: &requests, shed: &shed)
+            }
+            if quote == nil, !waitingLiveBarLines.isEmpty {
+                var bars = waitingLiveBarLines.removeFirst()
+                bars.reqId = allocateReqId()
+                activeLiveBarLines.append(bars)
+                requests.append(Self.makeLiveBarsRequest(for: bars))
+            } else if let place = quote ?? waitingQuoteLines.indices.first {
+                var next = waitingQuoteLines.remove(at: place)
+                let reqId = allocateReqId()
+                next.reqId = reqId
+                activeQuoteLines.append(next)
+                requests.append(Self.makeQuoteRequest(for: next, reqId: reqId))
+            } else {
+                break
+            }
         }
-        return promotedRequests
+        return requests
     }
 
     private func incrementCount(on entry: inout IBQuoteLineEntry, role: IBQuoteConsumerRole) {
@@ -1059,6 +1056,8 @@ public struct MarketDataBudget: Sendable {
             entry.foregroundReaderCount += 1
         case .alert:
             entry.alertReaderCount += 1
+        case .order:
+            entry.orderReaderCount += 1
         }
     }
 
@@ -1068,6 +1067,8 @@ public struct MarketDataBudget: Sendable {
             entry.foregroundReaderCount = max(0, entry.foregroundReaderCount - 1)
         case .alert:
             entry.alertReaderCount = max(0, entry.alertReaderCount - 1)
+        case .order:
+            entry.orderReaderCount = max(0, entry.orderReaderCount - 1)
         }
     }
 

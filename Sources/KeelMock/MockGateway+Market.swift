@@ -123,6 +123,17 @@ extension MockGateway {
         for message in quote(reqId, line, instrument, parts) { send(message, to: id) }
     }
 
+    private func sendUncounted(_ trade: WirePrint, _ reqId: Int, _ line: QuoteLine, to id: Int) {
+        guard let instrument = instrument(of: line), !line.isDelayed else { return }
+        send(WireMessage("TickSize", ["reqId": reqId, "tickType": 8, "size": instrument.quote.volume]), to: id)
+        guard line.extras.contains(233) else { return }
+        let words = [
+            WireNumber.text(trade.price), Self.long(trade.size), String(Int(trade.at.timeIntervalSince1970 * 1_000)),
+            Self.long(instrument.quote.volume), WireNumber.text(instrument.quote.last), "true"
+        ]
+        send(WireMessage("TickString", ["reqId": reqId, "tickType": 48, "value": words.joined(separator: ";")]), to: id)
+    }
+
     private func quote(_ reqId: Int, _ line: QuoteLine, _ instrument: WireInstrument, _ parts: Set<QuotePart>) -> [WireMessage] {
         let quote = instrument.quote
         var result: [WireMessage] = []
@@ -442,7 +453,11 @@ extension MockGateway {
             for (reqId, line) in session.quotes.sorted(by: { $0.key < $1.key }) {
                 let touches = line.conId == conId || line.legs.contains { $0.conId == conId }
                 if touches {
-                    sendQuote(reqId, line, to: id, parts: trade == nil ? [.book] : [.trade, .day])
+                    if let trade, !trade.countsAsLast {
+                        sendUncounted(trade, reqId, line, to: id)
+                    } else {
+                        sendQuote(reqId, line, to: id, parts: trade == nil ? [.book] : [.trade, .day])
+                    }
                 } else if ([line.conId] + line.legs.map(\.conId)).contains(where: { market.instrument($0)?.option?.underlying == conId }) {
                     // An option has no trade when its underlying has one, but its quote and its greeks move.
                     sendQuote(reqId, line, to: id, parts: [.book, .model])
@@ -453,7 +468,7 @@ extension MockGateway {
                 sendTape(reqId, line, to: id, instrument, trade: trade)
             }
             for reqId in session.depths.keys.sorted() where session.depths[reqId]?.conId == conId { refreshDepth(reqId, on: id) }
-            guard let trade else { continue }
+            guard let trade, trade.countsAsLast else { continue }
             for (reqId, line) in session.bars.sorted(by: { $0.key < $1.key }) where line.conId == conId { extend(reqId, line, with: trade, on: id) }
         }
         tellProfits()
@@ -498,6 +513,21 @@ extension MockGateway {
     ) {
         guard let instrument = market.instrument(symbol) else { return }
         trade(conId: instrument.id, price: price, size: size, venue: venue, conditions: conditions)
+    }
+
+    /// A trade that is no last price: an average price, or one that is reported late. It counts for the volume, stands in RT Volume (48)
+    /// and goes over the tape; the ticks of the last price (4, 5, 45) do not come.
+    public func reportUncounted(_ symbol: String, price: Double, size: Decimal, venue: String = "FINRA", conditions: String = "W") {
+        performDue()
+        guard let known = market.instrument(symbol), var instrument = market.instruments[known.id] else { return }
+        var print = WirePrint(at: clock.now, price: price, size: size, venue: venue, conditions: conditions)
+        print.countsAsLast = false
+        instrument.prints.append(print)
+        instrument.quote.volume += size
+        instrument.quote.trades += 1
+        market.instruments[known.id] = instrument
+        tell(known.id, trade: print)
+        flush()
     }
 
     /// The same for any instrument the scenario holds by its number: a stock, an index, an option with a name of its own.

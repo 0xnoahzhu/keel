@@ -355,6 +355,11 @@ extension MockGateway {
             refuse(id, reqId, 321, "Error validating request.-'bP' : cause - End time is not supported for a query that is kept up to date.")
             return
         }
+        // Kept up to date from bars of five seconds on (`IB-CAPABILITIES.md`, "Self-updating series").
+        if request.flag("keepUpToDate"), request.text("barSizeSetting") == "1 secs" {
+            refuse(id, reqId, 321, "Error validating request.-'bP' : cause - The bar size is too small for a query that is kept up to date.")
+            return
+        }
         let past = WireHistory(market: market, now: clock.now)
         if show == "SCHEDULE" {
             answerHistory(past.schedule(for: request, of: instrument), reqId, on: id)
@@ -490,7 +495,7 @@ extension MockGateway {
             refuse(id, reqId, 10172, "Failed to request news article:No data available")
             return
         }
-        send(WireMessage("NewsArticle", ["reqId": reqId, "articleType": 0, "articleText": found.body]), to: id)
+        send(WireMessage("NewsArticle", ["reqId": reqId, "articleType": found.articleType, "articleText": found.body]), to: id)
     }
 
     private func bulletin(_ bulletin: WireBulletin) -> WireMessage {

@@ -632,7 +632,7 @@ struct MessageSchemaTests {
 
     // MARK: - 4. Market Data, Sentinels, Fractional Sizes, Depth, Tick-by-Tick, and Option Calc
 
-    @Test("Market data requests/events, -1 no-quote sentinel, fractional TickSize, -1/-2/DBL_MAX uncomputed greeks, depth, and TickByTick")
+    @Test("Market data requests/events, -1 no-quote sentinel, fractional TickSize, -2/DBL_MAX uncomputed greeks, depth, and TickByTick")
     func marketDataSchemas() throws {
         let aapl = IBWireContract(conId: 265598, symbol: "AAPL", secType: "STK", exchange: "SMART", primaryExch: "NASDAQ", currency: "USD")
         let aaplCall = IBWireContract(
@@ -752,7 +752,7 @@ struct MessageSchemaTests {
         uncomputedProto.writeDouble(fieldNumber: 6, -1.0) // optPrice uncomputed
         uncomputedProto.writeDouble(fieldNumber: 7, Double.greatestFiniteMagnitude) // pvDividend DBL_MAX
         uncomputedProto.writeDouble(fieldNumber: 8, -2.0) // gamma uncomputed
-        uncomputedProto.writeDouble(fieldNumber: 9, -1.0) // vega uncomputed
+        uncomputedProto.writeDouble(fieldNumber: 9, -2.0) // vega uncomputed
         uncomputedProto.writeDouble(fieldNumber: 10, -2.0) // theta uncomputed
         uncomputedProto.writeDouble(fieldNumber: 11, Double.greatestFiniteMagnitude) // undPrice DBL_MAX
         var uncomputedProtoReader = ProtoReader(data: uncomputedProto.data)
@@ -770,7 +770,7 @@ struct MessageSchemaTests {
         let uncomputedClassicData = try ClassicFieldCodec.encodeFields([
             "501", "10", "0",
             "-1.0", "-2.0", "-1.0", unsetDblStr,
-            "-2.0", "-1.0", "-2.0", unsetDblStr
+            "-2.0", "-2.0", "-2.0", unsetDblStr
         ])
         var uncomputedClassicReader = ClassicFieldReader(data: uncomputedClassicData)
         let decodedClassicUncomputed = try IBTickOptionComputationEvent.decodeClassic(from: &uncomputedClassicReader)

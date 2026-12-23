@@ -69,14 +69,11 @@ public enum IBWireSentinels {
         return value
     }
 
-    /// Maps IB option-computation greek sentinels (`-1`, `-2`, `DBL_MAX`, non-finite) to `nil` (`IB-INTERFACES.md` §2.5, §4.5 #34).
-    /// Valid negative greeks such as `-0.45` delta or `-0.08` theta are preserved.
+    /// Maps IB option-computation greek sentinels (`-2`, `DBL_MAX`, non-finite) to `nil` (`IB-INTERFACES.md` §2.5, §4.5 #34).
+    /// `-1` means "not computed" for the volatility and the prices alone: a put far in the money has a delta of exactly `-1`.
     public static func normalizeOptionGreek(_ value: Double?) -> Double? {
         guard let valid = normalizeOptionalDouble(value) else { return nil }
-        if valid == -1.0 || valid == -2.0 {
-            return nil
-        }
-        return valid
+        return valid == -2.0 ? nil : valid
     }
 
     /// Maps IB non-negative option-computation metrics (`impliedVol`, `optPrice`, `pvDividend`, `undPrice`) where `< 0` (incl. `-1`, `-2`) or `DBL_MAX` means uncomputed.
@@ -522,7 +519,7 @@ public struct ClassicFieldReader: Sendable {
         return IBWireSentinels.normalizeOptionalDouble(value)
     }
 
-    /// Reads an option greek field (`delta`, `gamma`, `vega`, `theta`), mapping empty, `-1`, `-2`, and `DBL_MAX` sentinels to `nil`.
+    /// Reads an option greek field (`delta`, `gamma`, `vega`, `theta`), mapping empty, `-2`, and `DBL_MAX` sentinels to `nil`.
     public mutating func readOptionGreek() throws -> Double? {
         let value = try readOptionalDouble()
         return IBWireSentinels.normalizeOptionGreek(value)

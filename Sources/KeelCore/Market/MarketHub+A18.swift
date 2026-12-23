@@ -9,6 +9,7 @@ extension MarketQuoteRole {
         switch self {
         case .foreground: return .foreground
         case .alert: return .alert
+        case .order: return .order
         }
     }
 }
@@ -119,6 +120,11 @@ extension MarketHub {
 
     /// Returns when the quotes of `contract` have been asked for, so that the first one can be read after the events.
     internal func quotesAsked(for contract: Contract) async {
-        await activeTaskByGenerationKey["quoteSub|\(contract.id)"]?.task.value
+        await lineOperation(.quote, of: contract.id)?.value
+    }
+
+    /// Returns when the broker has answered every call for a line that is on its way.
+    internal func linesAnswered() async {
+        while let call = anyLineOperation { await call.value }
     }
 }

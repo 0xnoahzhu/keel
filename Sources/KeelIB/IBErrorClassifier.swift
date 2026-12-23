@@ -468,11 +468,11 @@ public enum IBErrorClassifier: Sendable {
         if let colonIdx = trimmed.lastIndex(of: ":") {
             let candidate = trimmed[trimmed.index(after: colonIdx)...]
                 .trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
-            if !candidate.isEmpty, candidate.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }) {
+            if !candidate.isEmpty, candidate.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" || $0 == "." }) {
                 return candidate
             }
         }
-        if let dotIdx = trimmed.lastIndex(of: ".") {
+        if !trimmed.contains(":"), let dotIdx = trimmed.lastIndex(of: ".") {
             let tail = trimmed[trimmed.index(after: dotIdx)...]
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             if !tail.isEmpty,

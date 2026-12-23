@@ -447,7 +447,8 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
             return
         }
 
-        setAccessibilityLabel("\(vm.symbol) \(vm.name) \(vm.lastText) \(vm.changeText) \(vm.changePercentText)")
+        let standing = vm.isFrozen ? vm.frozenText.map { " \($0)" } ?? "" : ""
+        setAccessibilityLabel("\(vm.symbol) \(vm.name) \(vm.lastText) \(vm.changeText) \(vm.changePercentText)\(standing)")
 
         if vm.isReadOnlyIndex {
             buyButton.isHidden = true

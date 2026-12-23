@@ -3661,3 +3661,6 @@
 "alertwin.now.inOneDay" = "in {n} day";
 "alertwin.suffix.day" = " day";
 "alerts.value.oneDay" = "{n} day";
+/* A34: market data lines */
+"common.frozenHelp" = "The price stands still: IB Gateway sends no new one for this symbol at the moment.";
+"tradeDetail.refused.pdf" = "This article is a PDF, which Keel does not show.";

@@ -3661,3 +3661,6 @@
 "alertwin.now.inOneDay" = "还有 {n} 天";
 "alertwin.suffix.day" = " 天";
 "alerts.value.oneDay" = "{n} 天";
+/* A34: market data lines */
+"common.frozenHelp" = "价格暂不更新：IB Gateway 目前没有为该代码发送新的价格。";
+"tradeDetail.refused.pdf" = "这篇文章是 PDF，Keel 不显示。";

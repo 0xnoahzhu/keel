@@ -502,6 +502,7 @@ struct MockGatewaySessionTests {
     func lineLimits() async throws {
         var limits = MockGateway.Limits()
         limits.quoteLines = 2
+        limits.tickByTickLines = 3
         let rig = await MockGatewayRig(limits: limits)
         try await rig.client.connect()
         let symbols: [(Int32, String)] = [(265_598, "AAPL"), (272_093, "MSFT"), (756_733, "SPY"), (4_391, "AMD")]

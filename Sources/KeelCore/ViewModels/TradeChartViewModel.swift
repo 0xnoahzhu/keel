@@ -2090,8 +2090,9 @@ extension KeelStore {
                 let lTone: SemanticValueTone = isFrozen ? .neutral : .forChange(changeVal, ofSymbol: symbol)
                 let tip: String
                 if isFrozen {
-                    let lost = currentLostConnectionClockLabel() ?? "now"
-                    tip = localizer.format("trade.tag.frozenSince", "\(lost)")
+                    let lost = connectionState.isConnected ? nil : currentLostConnectionClockLabel()
+                    tip = lost.map { localizer.format("trade.tag.frozenSince", $0) }
+                        ?? localizer.string("common.frozenHelp")
                 } else if computed.spec.barInterval.isIntraday {
                     tip = localizer.string("trade.tag.timeLeftBar")
                 } else {
@@ -2368,9 +2369,10 @@ extension KeelStore {
 
         let isDelayed = quote?.feedKind.isDelayed == true
         let isFrozen = (quote?.feedKind.isFrozen == true) || (!connectionState.isConnected && !replayEngine.isReplaying)
-        let lostLabel = currentLostConnectionClockLabel()
-        let frozenText = isFrozen ? phraseBook.frozenSince(lostLabel ?? "now") : nil
-        let frozenTip = isFrozen ? localizer.string("trade.frozenTip") : nil
+        let lostLabel = connectionState.isConnected ? nil : currentLostConnectionClockLabel()
+        // A price can stand still while the connection is up: its line was needed elsewhere.
+        let frozenText = isFrozen ? lostLabel.map(phraseBook.frozenSince) ?? localizer.string("common.frozen") : nil
+        let frozenTip = isFrozen ? localizer.string(lostLabel == nil ? "common.frozenHelp" : "trade.frozenTip") : nil
 
         let gate = currentTradeGate(forSymbol: symbol)
         let buyBtn: TradeHeaderActionButtonViewModel?

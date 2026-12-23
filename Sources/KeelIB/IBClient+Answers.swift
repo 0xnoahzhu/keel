@@ -146,7 +146,7 @@ extension IBClient {
     public func renewMarketData(target: IBSubscriptionTarget) async throws {
         guard state.isConnectedToGateway else { throw IBClientError.notConnected }
         guard let request = marketDataBudget.renewQuote(target: target, allocateReqId: { self.allocateRequestId() }) else { return }
-        try await send(request)
+        try await sendRenewed(request)
     }
 
     /// Emits `.mark(id)`: whoever reads the events has then seen everything up to now.

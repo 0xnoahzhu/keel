@@ -740,7 +740,7 @@ struct WireCodecTests {
         #expect(try reader.readDouble() == 0.0)       // empty required double -> 0.0
         #expect(try reader.readOptionalDouble() == nil) // DBL_MAX -> nil
         #expect(try reader.readDouble() == .infinity)
-        #expect(try reader.readOptionGreek() == nil)  // -1 -> nil
+        #expect(try reader.readOptionGreek() == -1.0) // the delta of a put far in the money
         #expect(try reader.readOptionGreek() == nil)  // -2 -> nil
         #expect(try reader.readOptionGreek() == nil)  // DBL_MAX -> nil
         #expect(try reader.readOptionGreek() == -0.45) // valid negative greek preserved

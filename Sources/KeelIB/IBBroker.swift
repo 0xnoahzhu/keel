@@ -116,7 +116,10 @@ public actor IBBroker: KeelBroker {
     var quoteLines: [String: QuoteLine] = [:]
     var depthLines: [String: DepthLine] = [:]
     var tapeLines: [String: TapeLine] = [:]
+    var unsettled: Set<LineKey> = []
+    var settlers: [LineKey: Task<Void, Never>] = [:]
     var barLines: [IBLiveBarStreamKey: BarLine] = [:]
+    var secondLines: [SecondKey: SecondLine] = [:]
     var isAskingForDelayed = false
 
     // Reference data
@@ -395,7 +398,11 @@ public actor IBBroker: KeelBroker {
         case .sessionStateChanged(.disconnected(let reason)):
             guard isLoaded, reason != .clientRequested, outage?.isTransport != true || connection.isConnected else { return }
             connectionLost(isTransport: true, at: clock.now)
-        case .sessionStateChanged(.connected(let snapshot)): session = snapshot
+        case .sessionStateChanged(.connected(let snapshot)):
+            session = snapshot
+            setPaused(snapshot.isPausedByCompetingSession)
+        case .lineChanged(let owner, let hasLine): lineChanged(owner, hasLine: hasLine)
+        case .lineRefused(let owner, let error): lineRefused(owner, error)
         case .connectivityLost(_, let lostAt, _):
             guard isLoaded, outage == nil else { return }
             connectionLost(isTransport: false, at: lostAt)
@@ -408,8 +415,8 @@ public actor IBBroker: KeelBroker {
             isReadOnly = true
             publishConnectionDetails()
         case .competingSessionPaused(let message):
-            isPausedByCompetingSession = true
-            publishConnectionDetails()
+            setPaused(true)
+            quotesPaused()
             hub.publish(.brokerNotice(code: 10_197, message: message, timestamp: clock.now))
         case .budgetUpdated(let next):
             budget = next
@@ -417,12 +424,14 @@ public actor IBBroker: KeelBroker {
         case .classifiedError(let error): handle(error)
         case .depthUnsubscribedExchangesNoted(_, let target, let exchanges, _):
             if let target { noteMissingDepth(target, exchanges: exchanges) }
-        case .quoteLineShed(let record):
-            hub.publish(.brokerNotice(
-                code: 101, message: "No market data line is left for \(record.target.symbol).", timestamp: clock.now
-            ))
-        case .sessionStateChanged, .managedAccountsUpdated, .messageRateHalved, .heartbeatTimedOut: break
+        case .quoteLineShed, .sessionStateChanged, .managedAccountsUpdated, .messageRateHalved, .heartbeatTimedOut: break
         }
+    }
+
+    private func setPaused(_ isPaused: Bool) {
+        guard isPausedByCompetingSession != isPaused else { return }
+        isPausedByCompetingSession = isPaused
+        publishConnectionDetails()
     }
 
     private func publishConnectionDetails() {

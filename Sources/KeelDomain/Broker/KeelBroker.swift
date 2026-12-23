@@ -18,6 +18,8 @@ public protocol KeelBroker: Sendable {
     func executions(lastNDays: Int) async -> [OrderExecution]
     func quoteAtFill(contract: Contract, at: Date) async -> BidAskSnapshot?
 
+    /// Quotes, books and tapes count their readers: every call to subscribe is one more until it is unsubscribed. They stay subscribed over
+    /// an outage and a new connection. Which of them has a line comes as `BrokerEvent.marketLineChanged`.
     func subscribeQuotes(_ contracts: [Contract]) async
     /// Like `subscribeQuotes(_:)`, which means `.foreground`; a line that only `.alert` readers hold is the first to go when the lines run out.
     func subscribeQuotes(_ contracts: [Contract], for role: QuoteReaderRole) async

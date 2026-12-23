@@ -16,6 +16,27 @@ extension IBBroker {
         var readers = 1
         /// Asked for again after an outage, and the history has not come yet.
         var isReplaying = false
+        /// When the series lost its line outside an outage.
+        var stoodStillAt: Date?
+    }
+
+    /// Running bars of one second. IB keeps none up to date under five seconds, so they are built from the trades of the tape.
+    struct SecondLine {
+        let contract: Contract
+        let extendedHours: Bool
+        let schedule: SessionSchedule
+        var readers = 1
+        /// The bar of the newest trade. The history brings the first one.
+        var bar: Bar?
+        /// `bar` was built here and not by IB.
+        var isOwn = false
+        /// The trades that came before the history did.
+        var waiting: [TradePrint]? = []
+    }
+
+    struct SecondKey: Hashable {
+        let contractId: String
+        let extendedHours: Bool
     }
 
     /// What to ask IB for, and what to keep of the answer.
@@ -36,6 +57,10 @@ extension IBBroker {
         let hours = extendedHours && interval.isIntraday && known.kind != .index
         let schedule = await self.schedule(for: known)
         let plan = Self.plan(query, interval: interval, extendedHours: hours, schedule: schedule, now: clock.now)
+        if keepUpToDate, plan.end == nil, interval == .second1, known.kind == .stock || known.kind == .etf {
+            return try await openSeconds(contract, known: known, extendedHours: hours, plan: plan, schedule: schedule)
+        }
+        let keepUpToDate = keepUpToDate && interval != .second1
         var bars: [Bar]
         let running = keepUpToDate ? liveKey(contract, interval, hours) : nil
         if let running { barLines[running]?.readers += 1 }
@@ -58,12 +83,17 @@ extension IBBroker {
 
     public func stopLiveBars(contract: Contract, interval: BarInterval, extendedHours: Bool) async {
         let hours = extendedHours && interval.isIntraday && contract.kind != .index
+        if interval == .second1 {
+            await closeSeconds(SecondKey(contractId: contract.id, extendedHours: hours), of: contract)
+            return
+        }
         guard let key = liveKey(contract, interval, hours), let line = barLines[key] else { return }
         guard line.readers <= 1 else {
             barLines[key]?.readers -= 1
             return
         }
         barLines[key] = nil
+        if !barLines.values.contains(where: \.isReplaying) { arrive(.bars) }
         line.waiter?.resume(throwing: CancellationError())
         try? await client.unsubscribeLiveBars(streamKey: key)
     }
@@ -108,6 +138,80 @@ extension IBBroker {
         }
     }
 
+    // MARK: - Bars of one second
+
+    private func openSeconds(
+        _ contract: Contract, known: Contract, extendedHours: Bool, plan: HistoryPlan, schedule: SessionSchedule
+    ) async throws -> [Bar] {
+        let key = SecondKey(contractId: contract.id, extendedHours: extendedHours)
+        let isFirst = secondLines[key] == nil
+        if isFirst {
+            secondLines[key] = SecondLine(contract: contract, extendedHours: extendedHours, schedule: schedule)
+            await subscribeTimeAndSales(contract)
+        } else {
+            secondLines[key]?.readers += 1
+        }
+        var bars: [Bar]
+        do {
+            bars = try await history(
+                IBContractMapper.wire(known), interval: .second1, plan: plan, extendedHours: extendedHours, schedule: schedule
+            )
+        } catch {
+            await closeSeconds(key, of: contract)
+            throw error
+        }
+        if let waiting = secondLines[key]?.waiting {
+            secondLines[key]?.waiting = nil
+            secondLines[key]?.bar = bars.last
+            for print in waiting {
+                guard let bar = addToSecond(print, key: key) else { continue }
+                if bars.last?.timestamp == bar.timestamp { bars[bars.count - 1] = bar } else { bars.append(bar) }
+            }
+        }
+        return Self.keep(plan, of: bars, schedule: schedule, now: clock.now)
+    }
+
+    private func closeSeconds(_ key: SecondKey, of contract: Contract) async {
+        guard let readers = secondLines[key]?.readers else { return }
+        if readers > 1 {
+            secondLines[key]?.readers = readers - 1
+        } else {
+            secondLines[key] = nil
+            await unsubscribeTimeAndSales(contract)
+        }
+    }
+
+    /// A trade of the tape, for the charts of one second that are open.
+    func tradePrinted(_ print: TradePrint, contractId: String) {
+        guard !print.isUnreported else { return }
+        for (key, line) in secondLines where key.contractId == contractId {
+            if line.waiting != nil {
+                secondLines[key]?.waiting?.append(print)
+            } else if let bar = addToSecond(print, key: key) {
+                hub.publish(.liveBarUpdated(contract: line.contract, interval: .second1, extendedHours: line.extendedHours, bar: bar))
+            }
+        }
+    }
+
+    /// The bar the trade belongs to, with the trade in it. The second the history ended in stays as IB gave it.
+    private func addToSecond(_ print: TradePrint, key: SecondKey) -> Bar? {
+        guard let line = secondLines[key], line.extendedHours || print.session == SessionKind.regular.rawValue else { return nil }
+        let bar: Bar
+        if let last = line.bar, print.timestamp <= last.timestamp {
+            guard print.timestamp == last.timestamp, line.isOwn else { return nil }
+            bar = last.with(print)
+        } else {
+            let day = line.schedule.tradeDate(at: print.timestamp).calendarDays(from: line.schedule.tradeDate(at: clock.now))
+            bar = Bar(
+                timestamp: print.timestamp, open: print.price, high: print.price, low: print.price, close: print.price, volume: print.size,
+                vwap: print.price, tradeCount: 1, interval: .second1, session: print.session, tradeDayOffset: day
+            )
+            secondLines[key]?.isOwn = true
+        }
+        secondLines[key]?.bar = bar
+        return bar
+    }
+
     private func finishBarHistory(_ key: IBLiveBarStreamKey, error: (any Error)? = nil) {
         guard var line = barLines[key] else { return }
         let waiter = line.waiter
@@ -148,7 +252,8 @@ extension IBBroker {
     private func barsCameAgain(_ bars: [Bar], key: IBLiveBarStreamKey) {
         guard let line = barLines[key], line.isReplaying else { return }
         barLines[key]?.isReplaying = false
-        if let lostAt = outage?.lostAt {
+        barLines[key]?.stoodStillAt = nil
+        if let lostAt = line.stoodStillAt ?? outage?.lostAt {
             let length = TimeInterval(line.interval.durationSeconds ?? 86_400)
             let missed = bars.filter { $0.timestamp.addingTimeInterval(length) > lostAt }
             outage?.backfilledBars += missed.count
@@ -159,9 +264,25 @@ extension IBBroker {
         if !barLines.values.contains(where: \.isReplaying) { arrive(.bars) }
     }
 
+    /// A running series that has lost its line stands still; its history comes again with the next one.
+    func barLineChanged(_ key: IBLiveBarStreamKey, hasLine: Bool) {
+        guard let line = barLines[key], line.isComplete else { return }
+        if hasLine {
+            if line.stoodStillAt != nil { barLines[key]?.isReplaying = true }
+        } else {
+            if line.stoodStillAt == nil { barLines[key]?.stoodStillAt = clock.now }
+            // Nobody waits for its history as long as it has no line.
+            barLines[key]?.isReplaying = false
+            if !barLines.values.contains(where: \.isReplaying) { arrive(.bars) }
+            tellNoLine(101, "No market data line is left for the chart of \(line.contract.symbol).")
+        }
+    }
+
     func expectBarHistories() {
         forget(.bars)
-        for key in barLines.keys where barLines[key]?.isComplete == true { barLines[key]?.isReplaying = true }
+        for key in barLines.keys where barLines[key]?.isComplete == true && barLines[key]?.stoodStillAt == nil {
+            barLines[key]?.isReplaying = true
+        }
     }
 
     func waitForBarHistories() async {
@@ -421,5 +542,16 @@ extension IBBroker {
         }
         // IB answers with every price that traded.
         return BarStatistics.mergeVolumeBuckets(buckets)
+    }
+}
+
+private extension Bar {
+    func with(_ print: TradePrint) -> Bar {
+        let total = volume + print.size
+        return Bar(
+            timestamp: timestamp, open: open, high: max(high, print.price), low: min(low, print.price), close: print.price, volume: total,
+            vwap: total > 0 ? ((vwap ?? close) * Double(volume) + print.price * Double(print.size)) / Double(total) : nil,
+            tradeCount: (tradeCount ?? 0) + 1, interval: interval, session: session, tradeDayOffset: tradeDayOffset
+        )
     }
 }

@@ -358,16 +358,9 @@ public struct IBLiveQuoteSnapshot: Sendable, Equatable, Hashable {
             }
         case .rtVolume, .rtTrdVolume:
             // Format: `"price;size;msEpoch;totalVolume;vwap;singleTradeFlag"` with fractional decimals (`GATEWAY-FACTS.md` §Quotes).
+            // It also names trades that are no last price, such as average prices and late reports, and does not mark them: the last
+            // price, its size and its time come from ticks 4, 5 and 45 alone.
             let parts = event.value.split(separator: ";", omittingEmptySubsequences: false)
-            if parts.count >= 1, let px = IBWireSentinels.parseOptionalDecimalDouble(String(parts[0])), px > 0 {
-                last = px
-            }
-            if parts.count >= 2, let sz = IBWireSentinels.parseOptionalDecimal(String(parts[1])) {
-                lastSize = sz
-            }
-            if parts.count >= 3, let epochMs = Int64(parts[2]) {
-                lastTradeTimestamp = epochMs / 1_000
-            }
             if parts.count >= 4, let totalVol = IBWireSentinels.parseOptionalDecimal(String(parts[3])) {
                 volume = totalVol
             }
@@ -438,6 +431,11 @@ public enum IBClientEvent: Sendable, Equatable {
     case competingSessionPaused(message: String)
     case messageRateHalved(newMaxPerSecond: Int)
     case quoteLineShed(IBShedQuoteRecord)
+    /// A quote, a book, a tape or a running series has got a line, also when it got another one, or it has lost its line and waits.
+    /// What came over the line before counts no more.
+    case lineChanged(IBLineOwner, hasLine: Bool)
+    /// The Gateway does not give this book or this tape, and nobody asks for it again.
+    case lineRefused(IBLineOwner, IBClassifiedError)
     case quoteSnapshotUpdated(target: IBSubscriptionTarget, reqId: Int32, quote: IBLiveQuoteSnapshot)
     case depthUnsubscribedExchangesNoted(reqId: Int32, target: IBSubscriptionTarget?, exchanges: [String], message: String)
     case connectivityLost(code: Int, lostAt: Date, message: String)
@@ -728,6 +726,13 @@ public actor IBClient {
     // Live quote snapshots & depth notes
     private var quoteSnapshotsByTargetKey: [String: IBLiveQuoteSnapshot] = [:]
     private var depthUnsubscribedExchangesByTargetKey: [String: [String]] = [:]
+    /// The number of every line as it was last told.
+    private var announcedLines: [IBLineOwner: Int32?] = [:]
+    /// The lines whose request has gone out, and the ones whose request waits for its turn.
+    private var writtenLines: Set<Int32> = []
+    private var waitingLineRequests: [Int32: Task<Void, any Error>] = [:]
+    /// The books that had a row since they were asked for.
+    private var startedDepthLines: Set<Int32> = []
 
     // Standing non-market-data subscriptions replayed on `1101` / socket reconnect
     private var desiredMarketDataType: IBMarketDataType?
@@ -1233,6 +1238,11 @@ public actor IBClient {
 
     /// Paces `request` through `PacingScheduler` and writes its encoded wire frame onto the active connection.
     public func send(_ request: IBRequest) async throws {
+        try await send(request, asLine: nil)
+    }
+
+    /// With the number of a line of the budget, the request is dropped when nobody wants that line any more once its turn has come.
+    private func send(_ request: IBRequest, asLine lineNumber: Int32?) async throws {
         guard let connection = frameConnection,
               let serverVersion = activeServerVersion()
         else {
@@ -1246,6 +1256,10 @@ public actor IBClient {
             throw IBClientError.notConnected
         }
         _ = connection
+        if let lineNumber {
+            guard isStillWanted(request) else { return }
+            writtenLines.insert(lineNumber)
+        }
         do {
             try await liveConnection.sendRequest(request, serverVersion: serverVersion)
         } catch {
@@ -1253,10 +1267,89 @@ public actor IBClient {
         }
     }
 
+    /// Sends what the budget decided, in a task of its own: a line belongs to all its readers, so the one who asked for it first cannot
+    /// take it along when he leaves.
     private func sendSequence(_ requests: [IBRequest]) async throws {
-        for request in requests {
+        guard !requests.isEmpty else { return }
+        try await Task { for request in requests { try await self.sendLine(request) } }.value
+    }
+
+    private func sendLine(_ request: IBRequest) async throws {
+        if let ended = Self.lineEnded(by: request) {
+            // Nobody has to end what was never asked for.
+            guard writtenLines.remove(ended) != nil else {
+                waitingLineRequests[ended]?.cancel()
+                return
+            }
+            try await send(request)
+        } else if let number = Self.lineOpened(by: request) {
+            guard isStillWanted(request) else { return }
+            let sending = Task { try await self.send(request, asLine: number) }
+            waitingLineRequests[number] = sending
+            defer { waitingLineRequests[number] = nil }
+            do { try await sending.value } catch { if isStillWanted(request) { throw error } }
+        } else {
             try await send(request)
         }
+    }
+
+    private static func lineOpened(by request: IBRequest) -> Int32? {
+        switch request {
+        case .reqMktData(let line): line.reqId
+        case .reqMktDepth(let line): line.reqId
+        case .reqTickByTickData(let line): line.reqId
+        case .reqHistoricalData(let line): line.reqId
+        case .reqScannerSubscription(let line): line.reqId
+        default: nil
+        }
+    }
+
+    private static func lineEnded(by request: IBRequest) -> Int32? {
+        switch request {
+        case .cancelMktData(let line): line.reqId
+        case .cancelMktDepth(let line): line.reqId
+        case .cancelTickByTickData(let line): line.reqId
+        case .cancelHistoricalData(let line): line.reqId
+        case .cancelScannerSubscription(let line): line.reqId
+        default: nil
+        }
+    }
+
+    /// Tells who has got a line, another line or none since the last time. Follows every change of the budget at once.
+    private func announceLines() {
+        let numbers = marketDataBudget.lineNumbers
+        let before = announcedLines
+        announcedLines = numbers
+        for (owner, number) in numbers {
+            if let known = before[owner], known == number { continue }
+            if number != nil, case .quote(let target) = owner { quoteSnapshotsByTargetKey[target.key] = nil }
+            emit(.lineChanged(owner, hasLine: number != nil))
+        }
+        startedDepthLines.formIntersection(marketDataBudget.activeDepthLines.map(\.reqId))
+    }
+
+    /// Announces a change of the budget and sends its requests. When they cannot be sent, `giveBack` takes the new reader out again:
+    /// whoever gets an error has no line.
+    private func carryOut(_ requests: [IBRequest], orElse giveBack: () -> [IBRequest] = { [] }) async throws {
+        announceLines()
+        do {
+            try await sendSequence(requests)
+        } catch {
+            let undo = giveBack()
+            announceLines()
+            if state.isConnectedToGateway { try? await sendSequence(undo) }
+            await emitBudgetSnapshot()
+            throw error
+        }
+    }
+
+    func sendRenewed(_ request: IBRequest) async throws { try await carryOut([request]) }
+
+    /// The same beside the loop that reads: the pacing can hold a request up for seconds, and the answers are read at once.
+    private func carryOutBeside(_ requests: [IBRequest]) {
+        announceLines()
+        guard state.isConnectedToGateway, !requests.isEmpty else { return }
+        Task { [weak self] in try? await self?.sendSequence(requests) }
     }
 
     private func sendRawWithoutSessionGate(
@@ -1308,9 +1401,20 @@ public actor IBClient {
         for shed in outcome.shedLines {
             emit(.quoteLineShed(shed))
         }
-        try await sendSequence(outcome.wireRequests)
+        try await carryOut(outcome.wireRequests) {
+            marketDataBudget.releaseQuote(target: target, role: role, allocateReqId: { self.allocateRequestId() })
+        }
         await emitBudgetSnapshot()
         return outcome.entry
+    }
+
+    /// Somebody has opened an instrument that waits for a line: it gets one, and the quote that was asked for longest ago waits instead.
+    public func claimMarketData(target: IBSubscriptionTarget) async throws {
+        guard state.isConnectedToGateway else { throw IBClientError.notConnected }
+        guard let outcome = marketDataBudget.claimQuote(target: target, allocateReqId: { self.allocateRequestId() }) else { return }
+        for shed in outcome.shedLines { emit(.quoteLineShed(shed)) }
+        try await carryOut(outcome.wireRequests)
+        await emitBudgetSnapshot()
     }
 
     /// Releases one reader lease on `target`'s quote subscription, sending `cancelMktData` only when the last reader leaves.
@@ -1326,6 +1430,7 @@ public actor IBClient {
         if marketDataBudget.quoteEntry(for: target) == nil {
             quoteSnapshotsByTargetKey.removeValue(forKey: target.key)
         }
+        announceLines()
         if state.isConnectedToGateway, !requests.isEmpty {
             try await sendSequence(requests)
         }
@@ -1360,14 +1465,15 @@ public actor IBClient {
             marketDepthOptions: marketDepthOptions,
             allocateReqId: { self.allocateRequestId() }
         )
-        try await sendSequence(requests)
+        try await carryOut(requests) { marketDataBudget.releaseDepth(target: target, allocateReqId: { self.allocateRequestId() }) }
         await emitBudgetSnapshot()
         return entry
     }
 
     /// Releases one reader lease on `target`'s Level 2 market-depth subscription.
     public func unsubscribeMarketDepth(target: IBSubscriptionTarget) async throws {
-        let requests = marketDataBudget.releaseDepth(target: target)
+        let requests = marketDataBudget.releaseDepth(target: target, allocateReqId: { self.allocateRequestId() })
+        announceLines()
         if marketDataBudget.activeDepthLines.first(where: { $0.target.key == target.key }) == nil {
             depthUnsubscribedExchangesByTargetKey.removeValue(forKey: target.key)
         }
@@ -1377,7 +1483,7 @@ public actor IBClient {
         await emitBudgetSnapshot()
     }
 
-    /// Acquires or shares a reference-counted tick-by-tick Time & Sales stream (`<= 3` streams, `STK` only).
+    /// Acquires or shares a reference-counted tick-by-tick Time & Sales stream (`<= 5` streams, `STK` only).
     @discardableResult
     public func subscribeTickByTick(
         target: IBSubscriptionTarget,
@@ -1395,7 +1501,9 @@ public actor IBClient {
             ignoreSize: ignoreSize,
             allocateReqId: { self.allocateRequestId() }
         )
-        try await sendSequence(requests)
+        try await carryOut(requests) {
+            marketDataBudget.releaseTickByTick(target: target, tickType: tickType, allocateReqId: { self.allocateRequestId() })
+        }
         await emitBudgetSnapshot()
         return entry
     }
@@ -1405,7 +1513,10 @@ public actor IBClient {
         target: IBSubscriptionTarget,
         tickType: String = "AllLast"
     ) async throws {
-        let requests = marketDataBudget.releaseTickByTick(target: target, tickType: tickType)
+        let requests = marketDataBudget.releaseTickByTick(
+            target: target, tickType: tickType, allocateReqId: { self.allocateRequestId() }
+        )
+        announceLines()
         if state.isConnectedToGateway, !requests.isEmpty {
             try await sendSequence(requests)
         }
@@ -1431,7 +1542,9 @@ public actor IBClient {
         for shed in outcome.shedLines {
             emit(.quoteLineShed(shed))
         }
-        try await sendSequence(outcome.wireRequests)
+        try await carryOut(outcome.wireRequests) {
+            marketDataBudget.releaseLiveBars(streamKey: streamKey, allocateReqId: { self.allocateRequestId() })
+        }
         await emitBudgetSnapshot()
         return outcome.entry
     }
@@ -1442,6 +1555,7 @@ public actor IBClient {
             streamKey: streamKey,
             allocateReqId: { self.allocateRequestId() }
         )
+        announceLines()
         if state.isConnectedToGateway, !requests.isEmpty {
             try await sendSequence(requests)
         }
@@ -1460,7 +1574,7 @@ public actor IBClient {
             subscription: subscription,
             allocateReqId: { self.allocateRequestId() }
         )
-        try await sendSequence(requests)
+        try await carryOut(requests) { marketDataBudget.releaseScanner(key: entry.key) }
         await emitBudgetSnapshot()
         return entry
     }
@@ -2020,7 +2134,15 @@ public actor IBClient {
         case .openOrder(let openOrderEvent):
             handleOpenOrder(openOrderEvent)
 
+        case .marketDepth(let row):
+            if marketDataBudget.depthEntry(forReqId: row.reqId) != nil { startedDepthLines.insert(row.reqId) }
+
         case .tickPrice(let tickPrice):
+            // IB does not say when the other session of the login has ended: the prices come again.
+            if case .connected(let session) = state, session.isPausedByCompetingSession {
+                updateSessionCompetingPause(false)
+                await emitBudgetSnapshot()
+            }
             handleQuoteTick(reqId: tickPrice.reqId) { $0.applyTickPrice(tickPrice) }
 
         case .tickSize(let tickSize):
@@ -2279,6 +2401,7 @@ public actor IBClient {
     private func handleErrorMessage(_ event: IBErrorMessageEvent, generation: UInt64) async {
         let classified = IBErrorClassifier.classify(event)
         emit(.classifiedError(classified))
+        await noteEndedLine(event.id, classified)
 
         switch classified.category {
         case .maxMessageRateExceeded:
@@ -2287,7 +2410,11 @@ public actor IBClient {
             emit(.messageRateHalved(newMaxPerSecond: newRate))
 
         case .maxMarketDataLinesReached:
-            // Error `101`: shed oldest `.alert`-only stream first and retry if foreground.
+            // Error `101`: shed oldest `.alert`-only stream first and retry if foreground. A one-time question is refused, and that is all.
+            guard marketDataBudget.quoteEntry(forReqId: event.id) != nil || marketDataBudget.liveBarEntry(forReqId: event.id) != nil else {
+                failPendingRequestWaiters(forReqId: event.id, classified: classified)
+                break
+            }
             let resolution = marketDataBudget.handleMaxTickersError101(
                 failedReqId: event.id,
                 allocateReqId: { self.allocateRequestId() }
@@ -2295,10 +2422,7 @@ public actor IBClient {
             for shed in resolution.shedLines {
                 emit(.quoteLineShed(shed))
             }
-            if !resolution.wireRequests.isEmpty {
-                // Beside the loop that reads, for the same reason as the replay after 1101.
-                Task { [weak self] in try? await self?.sendSequence(resolution.wireRequests) }
-            }
+            carryOutBeside(resolution.wireRequests)
             await emitBudgetSnapshot()
 
         case .historicalPacingViolation:
@@ -2374,6 +2498,30 @@ public actor IBClient {
         default:
             failPendingRequestWaiters(forReqId: event.id, classified: classified)
         }
+    }
+
+    /// A book or a tape the Gateway refuses holds no line. When there were too many, it waits for one of the others to close; a book that
+    /// IB stops (`316`) is asked for again, once per book that has begun.
+    private func noteEndedLine(_ reqId: Int32, _ error: IBClassifiedError) async {
+        guard reqId != IBWireSentinels.noValidId, !error.isNonFailingNotice, error.category != .competingLiveSession, error.code != 317
+        else { return }
+        let allocate: () -> Int32 = { self.allocateRequestId() }
+        if let line = marketDataBudget.depthEntry(forReqId: reqId) {
+            writtenLines.remove(reqId)
+            if error.code == 316, startedDepthLines.contains(reqId) {
+                carryOutBeside(marketDataBudget.renewDepth(target: line.target, allocateReqId: allocate).map { [$0] } ?? [])
+            } else {
+                if error.code != 309 { emit(.lineRefused(.depth(line.target), error)) }
+                carryOutBeside(marketDataBudget.refuseDepth(reqId: reqId, waits: error.code == 309, allocateReqId: allocate))
+            }
+        } else if let line = marketDataBudget.tickByTickEntry(forReqId: reqId) {
+            writtenLines.remove(reqId)
+            if error.code != 10_190 { emit(.lineRefused(.tape(line.target), error)) }
+            carryOutBeside(marketDataBudget.refuseTickByTick(reqId: reqId, waits: error.code == 10_190, allocateReqId: allocate))
+        } else {
+            return
+        }
+        await emitBudgetSnapshot()
     }
 
     private func failPendingRequestWaiters(forReqId reqId: Int32, classified: IBClassifiedError) {
@@ -2535,6 +2683,7 @@ public actor IBClient {
             allocateReqId: { self.allocateRequestId() }
         )
         requests.append(contentsOf: marketDataReplays)
+        announceLines()
 
         if configuration.refreshOrdersAndExecutionsOnRestore {
             requests.append(.reqAllOpenOrders)
@@ -2549,7 +2698,7 @@ public actor IBClient {
         }
 
         lastReplayRequestCount = requests.count
-        for request in requests where isStillWanted(request) { try await send(request) }
+        for request in requests where isStillWanted(request) { try await sendLine(request) }
         return requests
     }
 
@@ -2691,6 +2840,7 @@ public actor IBClient {
             await transport.close()
         }
         frameConnection = nil
+        writtenLines.removeAll()
 
         let closeErr = IBClientError.sessionClosed(reason)
         failAllOneShotWaiters(with: closeErr)
@@ -2698,6 +2848,7 @@ public actor IBClient {
         if clearSubscriptions {
             marketDataBudget.removeAll()
             quoteSnapshotsByTargetKey.removeAll()
+            announcedLines.removeAll()
             depthUnsubscribedExchangesByTargetKey.removeAll()
             desiredMarketDataType = nil
             isPositionsSubscribed = false

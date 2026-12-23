@@ -37,6 +37,8 @@ public enum BrokerEvent: Sendable, Hashable, Codable {
     case headlineReceived(NewsHeadline)
     case bulletinReceived(ExchangeBulletin)
     case dataBudgetUpdated(BrokerDataBudget)
+    /// An instrument that is read has lost its line, or has got it back. What was read over it before stands still in between.
+    case marketLineChanged(contractId: String, line: MarketLineKind, hasLine: Bool)
     case brokerNotice(code: Int, message: String, timestamp: Date)
 
     /// Canonical `Contract.id` for market-data events (`nil` for non-contract events).
@@ -44,7 +46,8 @@ public enum BrokerEvent: Sendable, Hashable, Codable {
         switch self {
         case .quoteUpdated(let contractId, _),
              .depthUpdated(let contractId, _),
-             .tradePrint(let contractId, _):
+             .tradePrint(let contractId, _),
+             .marketLineChanged(let contractId, _, _):
             return contractId
         case .liveBarUpdated(let contract, _, _, _),
              .optionGreeksUpdated(let contract, _):

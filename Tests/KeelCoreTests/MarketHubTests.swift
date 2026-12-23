@@ -335,6 +335,45 @@ struct MarketHubTests {
         await hub.stop()
     }
 
+    // MARK: - 2b. Lines That Are Lost and Come Back (A34)
+
+    @Test("A34: a book and a tape without a line say so until they have it again, and a surface that opens a waiting symbol asks for its line")
+    @MainActor
+    func linesThatComeAndGo() async throws {
+        let (_, broker, _, hub, rootURL) = try await makeHarness()
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let zzta = OtherMarketBroker.contract(for: "ZZTA")
+        hub.setNeeds([.quote(zzta), .book(zzta), .trades(zzta)], for: .tradeChart)
+        await hub.settled()
+        #expect(hub.book(zzta).isReady && hub.trades(zzta).isReady)
+
+        for line in MarketLineKind.allCases { await broker.emitLine(line, of: zzta, hasLine: false) }
+        await hub.settled()
+        #expect(hub.contractIdsWithoutLine[.quote] == [zzta.id])
+        #expect(hub.book(zzta).error == .gatewayError(code: 309, message: "IB gives three order books at a time."))
+        #expect(hub.trades(zzta).error == .gatewayError(code: 10_190, message: "IB gives five streams of trades at a time."))
+        // Another need of the same surface changes nothing about it.
+        hub.setNeeds([.quote(zzta), .book(zzta), .trades(zzta), .headlines("ZZTA")], for: .tradeChart)
+        await hub.settled()
+        #expect(hub.book(zzta).error != nil && hub.trades(zzta).error != nil)
+
+        let before = await broker.counts()
+        hub.setNeeds([.quote(zzta)], for: .watchlist)
+        await hub.settled()
+        let after = await broker.counts()
+        #expect(after.subscribeQuotes == before.subscribeQuotes + 1)
+        #expect(after.unsubscribeQuotes == before.unsubscribeQuotes + 1, "The reader that asked leaves again: one in the app is one there.")
+
+        await broker.emitLine(.book, of: zzta, hasLine: true)
+        await broker.emitLine(.trades, of: zzta, hasLine: true)
+        await broker.emitLine(.quote, of: zzta, hasLine: true)
+        await hub.settled()
+        let waiting = hub.contractIdsWithoutLine.values.reduce(0) { $0 + $1.count }
+        #expect(waiting == 0)
+        #expect(hub.book(zzta).error == nil && hub.trades(zzta).error == nil)
+        await hub.stop()
+    }
+
     // MARK: - 3. Outage Survival & Automatic Re-Subscription After Reconnect
 
     @Test("After a lost connection, prior values remain readable with their original asOf timestamp and active needs are asked again on reconnect")
@@ -418,9 +457,10 @@ struct MarketHubTests {
         let countsAfterReconnect = await broker.counts()
         // Facts were already fetched on today's trade date, so `contractMetadata` stays 1 while live streams and queries were re-asked!
         #expect(countsAfterReconnect.contractMetadata == 1)
-        #expect(countsAfterReconnect.subscribeQuotes == 2)
-        #expect(countsAfterReconnect.subscribeDepth == 2)
-        #expect(countsAfterReconnect.subscribeTimeAndSales == 2)
+        // The broker keeps the readers over an outage (`KeelBroker`): asked twice, each of them would count twice there.
+        #expect(countsAfterReconnect.subscribeQuotes == 1)
+        #expect(countsAfterReconnect.subscribeDepth == 1)
+        #expect(countsAfterReconnect.subscribeTimeAndSales == 1)
         #expect(countsAfterReconnect.bars == 2)
         #expect(countsAfterReconnect.headlines == 2)
         #expect(countsAfterReconnect.runScanner == 2)

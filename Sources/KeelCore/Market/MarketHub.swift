@@ -108,6 +108,15 @@ public final class MarketHub {
     private var tradesSlotsByContractId: [String: TradesSlot] = [:]
     private var barLeasesByKey: [MarketBarSeriesKey: BarLease] = [:]
 
+    /// What the broker has no line for at the moment. It opens each of them again by itself as soon as one is free.
+    public private(set) var contractIdsWithoutLine: [MarketLineKind: Set<String>] = [:]
+    /// The calls for one line go to the broker one after another in the order they were decided: each of them counts a reader there.
+    private var lineOperations: [LineOperationKey: (token: UInt64, task: Task<Void, Never>)] = [:]
+    private struct LineOperationKey: Hashable {
+        let line: MarketLineKind
+        let contractId: String
+    }
+
     private var volumeByPriceLeases: [VolumeByPriceKey: QueryLease<VolumeByPriceKey>] = [:]
     private var pastSessionsLeases: [String: QueryLease<String>] = [:]
     private var volatilityLeases: [VolatilityKey: QueryLease<VolatilityKey>] = [:]
@@ -303,6 +312,13 @@ public final class MarketHub {
 
         case .quoteUpdated(let contractId, let incomingQuote):
             let mergedQuote = mergeExistingGreeksIfNeeded(into: incomingQuote, contractId: contractId)
+            if mergedQuote.feedKind.isFrozen, case .ready(_, let asOf)? = quotesByContractId[contractId] {
+                // The price stands: it is as old as it was.
+                quotesByContractId[contractId] = .ready(mergedQuote, asOf: asOf)
+                updateCachedChainWithOptionQuote(contractId: contractId, quote: mergedQuote, asOf: asOf)
+                notifyChanged()
+                return
+            }
             quotesByContractId[contractId] = .ready(mergedQuote, asOf: now)
             if let g = mergedQuote.greeks {
                 greeksByContractId[contractId] = .ready(g, asOf: now)
@@ -323,18 +339,12 @@ public final class MarketHub {
                     slot.hasReceivedFirstRows = true
                 }
                 if slot.pendingUnsubscribeOnFirstRows && slot.hasReceivedFirstRows {
-                    bookSlotsByContractId.removeValue(forKey: contractId)
-                    let contractToUnsub = slot.contract
-                    launchTrackedOperation { [broker] in
-                        await broker.unsubscribeDepth(contractToUnsub)
-                    }
-                    // Freeing a depth slot may allow a queued winning book to subscribe immediately.
-                    reconcileBooks(forceAfterReconnect: false)
-                    notifyChanged()
+                    giveBackPendingBook(slot.contract)
                     return
                 }
                 bookSlotsByContractId[contractId] = slot
             }
+            if isWithoutLine(.book, contractId) { return }
             // Do not overwrite an eviction refusal with a trailing snapshot from before unsubscribe took effect.
             if let current = booksByContractId[contractId],
                case .refused(let err) = current,
@@ -344,6 +354,10 @@ public final class MarketHub {
                 return
             }
             booksByContractId[contractId] = .ready(effectiveSnapshot, asOf: now)
+            notifyChanged()
+
+        case .marketLineChanged(let contractId, let line, let hasLine):
+            lineChanged(line, contractId: contractId, hasLine: hasLine)
             notifyChanged()
 
         case .tradePrint(let contractId, let print):
@@ -405,6 +419,72 @@ public final class MarketHub {
         }
     }
 
+    // MARK: - Lines the broker has lost or found again
+
+    private func isWithoutLine(_ line: MarketLineKind, _ contractId: String) -> Bool {
+        contractIdsWithoutLine[line]?.contains(contractId) == true
+    }
+
+    private func lineChanged(_ line: MarketLineKind, contractId: String, hasLine: Bool) {
+        if hasLine {
+            guard contractIdsWithoutLine[line]?.remove(contractId) != nil else { return }
+        } else {
+            let isRead = switch line {
+            case .quote: quoteSlotsByContractId[contractId] != nil
+            case .book: bookSlotsByContractId[contractId] != nil
+            case .trades: tradesSlotsByContractId[contractId] != nil
+            }
+            // Nobody reads it any more: this was still on its way.
+            guard isRead else { return }
+            contractIdsWithoutLine[line, default: []].insert(contractId)
+        }
+        switch line {
+        case .quote:
+            break
+        case .book:
+            guard let slot = bookSlotsByContractId[contractId], slot.isSubscribedOnWire else { return }
+            if !hasLine, slot.pendingUnsubscribeOnFirstRows {
+                // Its first rows never come, and there is nothing left to end at the Gateway.
+                giveBackPendingBook(slot.contract)
+                return
+            }
+            bookSlotsByContractId[contractId]?.hasReceivedFirstRows = false
+            booksByContractId[contractId] = hasLine ? .waiting : .refused(
+                .gatewayError(code: Self.bookLimitErrorCode, message: Self.bookLimitRefusalMessage)
+            )
+        case .trades:
+            guard tradesSlotsByContractId[contractId]?.isSubscribedOnWire == true else { return }
+            seriesStore.setTradesRefusal(
+                hasLine ? nil : .gatewayError(code: Self.tradesLimitErrorCode, message: Self.tradesLimitRefusalMessage),
+                forContractId: contractId
+            )
+        }
+    }
+
+    /// Ends a book nobody needs any more, now that the Gateway accepts the end of it.
+    private func giveBackPendingBook(_ contract: Contract) {
+        bookSlotsByContractId.removeValue(forKey: contract.id)
+        contractIdsWithoutLine[.book]?.remove(contract.id)
+        launchLineOperation(.book, of: contract.id) { [broker] in
+            await broker.unsubscribeDepth(contract)
+        }
+        // Freeing a depth slot may allow a queued winning book to subscribe immediately.
+        reconcileBooks()
+        notifyChanged()
+    }
+
+    /// A surface has just opened something that waits for a line: the broker is asked for it once more, by a reader that leaves again.
+    private func claimLines(for opened: Set<MarketNeed>, isOrder: Bool) {
+        for need in opened {
+            guard case .quote(let contract) = need, isWithoutLine(.quote, contract.id) else { continue }
+            let role: MarketQuoteRole = isOrder ? .order : .foreground
+            launchLineOperation(.quote, of: contract.id) { [broker] in
+                await broker.subscribeQuotes([contract], for: role.readerRole)
+                await broker.unsubscribeQuotes([contract], for: role.readerRole)
+            }
+        }
+    }
+
     // MARK: - Declarative Surface Needs (`setNeeds`, `release`)
 
     /// Declares the complete set of `MarketNeed`s currently required by `surface`.
@@ -429,6 +509,7 @@ public final class MarketHub {
 
         guard isStarted else { return }
         reconcileAllNeeds(forceAfterReconnect: false)
+        claimLines(for: needs.subtracting(previous), isOrder: surface == .orderWindow)
     }
 
     /// Releases all `MarketNeed`s held by `surface` (for example when `surface` is hidden or closed).
@@ -488,7 +569,7 @@ public final class MarketHub {
             return .waiting
         }
         if !connectionState.isConnected, case .ready(let q, let asOf) = reading {
-            return .ready(Self.frozenQuote(q), asOf: asOf)
+            return .ready(q.standing, asOf: asOf)
         }
         return reading
     }
@@ -506,7 +587,7 @@ public final class MarketHub {
                 let candidateId = "\(prefix):\(norm)"
                 if let found = quotesByContractId[candidateId] {
                     if !connectionState.isConnected, case .ready(let q, let asOf) = found {
-                        return .ready(Self.frozenQuote(q), asOf: asOf)
+                        return .ready(q.standing, asOf: asOf)
                     }
                     return found
                 }
@@ -922,9 +1003,10 @@ public final class MarketHub {
 
     private func reconcileAllNeeds(forceAfterReconnect: Bool) {
         reconcileFacts()
-        reconcileQuotes(forceAfterReconnect: forceAfterReconnect)
-        reconcileBooks(forceAfterReconnect: forceAfterReconnect)
-        reconcileTrades(forceAfterReconnect: forceAfterReconnect)
+        // The broker keeps the readers of quotes, books and tapes over an outage and opens their lines again: they are asked for once.
+        reconcileQuotes()
+        reconcileBooks()
+        reconcileTrades()
         reconcileBars(forceAfterReconnect: forceAfterReconnect)
         reconcileVolumeByPrice(forceAfterReconnect: forceAfterReconnect)
         reconcilePastSessions(forceAfterReconnect: forceAfterReconnect)
@@ -938,7 +1020,7 @@ public final class MarketHub {
     }
 
     private func handleConnectionLost() {
-        // When the broker link drops, wire subscriptions end with the socket while cached `.ready(value, asOf)` stays readable.
+        // Cached `.ready(value, asOf)` stays readable. Quotes, books and tapes stay subscribed: the broker opens their lines again.
         cancelAllInFlightTasks()
         inFlightFactsKeys.removeAll()
         inFlightLoadOlderKeys.removeAll()
@@ -946,20 +1028,6 @@ public final class MarketHub {
         inFlightOptionModelKeys.removeAll()
         inFlightSearchQueryKey = nil
 
-        for (cid, var slot) in quoteSlotsByContractId {
-            slot.subscribedRole = nil
-            quoteSlotsByContractId[cid] = slot
-        }
-        for (cid, var slot) in bookSlotsByContractId {
-            slot.isSubscribedOnWire = false
-            slot.hasReceivedFirstRows = false
-            slot.pendingUnsubscribeOnFirstRows = false
-            bookSlotsByContractId[cid] = slot
-        }
-        for (cid, var slot) in tradesSlotsByContractId {
-            slot.isSubscribedOnWire = false
-            tradesSlotsByContractId[cid] = slot
-        }
         for (key, var lease) in barLeasesByKey {
             // The broker counts the readers of a running series, and the one after the outage counts anew.
             if lease.isLiveSubscribed { stopLiveBars(lease.key) }
@@ -1073,22 +1141,19 @@ public final class MarketHub {
 
     // MARK: 2. Quotes (`.quote` foreground + `.alertQuote` alert role)
 
-    private func reconcileQuotes(forceAfterReconnect: Bool) {
+    private func reconcileQuotes() {
         var desiredByContractId: [String: (contract: Contract, role: MarketQuoteRole)] = [:]
 
-        for needs in needsBySurface.values {
+        for (surface, needs) in needsBySurface {
             for need in needs {
                 switch need {
                 case .quote(let c):
                     let best = symbolDirectory.knownContract(id: c.id) ?? c
-                    desiredByContractId[c.id] = (best, .foreground)
+                    let isOrder = surface == .orderWindow || desiredByContractId[c.id]?.role == .order
+                    desiredByContractId[c.id] = (best, isOrder ? .order : .foreground)
                 case .alertQuote(let c):
                     let best = symbolDirectory.knownContract(id: c.id) ?? c
-                    if let existing = desiredByContractId[c.id], existing.role == .foreground {
-                        desiredByContractId[c.id] = (best, .foreground)
-                    } else {
-                        desiredByContractId[c.id] = (best, .alert)
-                    }
+                    desiredByContractId[c.id] = (best, desiredByContractId[c.id]?.role ?? .alert)
                 default:
                     break
                 }
@@ -1108,11 +1173,11 @@ public final class MarketHub {
             let needsSubscribe: Bool
             // The role that is given back when another one takes its place, so that a broker that counts readers loses none.
             var replacedRole: MarketQuoteRole?
-            if forceAfterReconnect || slot.subscribedRole == nil {
+            if slot.subscribedRole == nil {
                 needsSubscribe = true
             } else if let held = slot.subscribedRole, held != desired.role {
                 if broker is any MarketExtendedBroker {
-                    needsSubscribe = (desired.role == .foreground)
+                    needsSubscribe = (held == .alert)
                 } else {
                     needsSubscribe = true
                     replacedRole = held
@@ -1127,7 +1192,7 @@ public final class MarketHub {
             if needsSubscribe {
                 let targetContract = desired.contract
                 let role = desired.role
-                launchGenerationGuardedOperation(key: "quoteSub|\(cid)") { [broker, replacedRole] _ in
+                launchLineOperation(.quote, of: cid) { [broker, replacedRole] in
                     if let ext = broker as? any MarketExtendedBroker {
                         await ext.subscribeQuotes([targetContract], forRole: role)
                     } else {
@@ -1161,9 +1226,8 @@ public final class MarketHub {
                 }
                 guard let role = expiring.subscribedRole else { return }
                 let contractToUnsub = expiring.contract
-                // Invalidate any lingering subscribe generation before unsubscribing.
-                self.bumpGeneration(for: "quoteSub|\(cid)")
-                self.launchTrackedOperation { [broker = self.broker] in
+                self.contractIdsWithoutLine[.quote]?.remove(cid)
+                self.launchLineOperation(.quote, of: cid) { [broker = self.broker] in
                     if let ext = broker as? any MarketExtendedBroker {
                         await ext.unsubscribeQuotes([contractToUnsub], forRole: role)
                     } else {
@@ -1191,7 +1255,7 @@ public final class MarketHub {
 
     // MARK: 3. Order Books (`<= 3` limit, oldest loses slot with reason, cancel only after first rows)
 
-    private func reconcileBooks(forceAfterReconnect: Bool) {
+    private func reconcileBooks() {
         var neededByContractId: [String: (contract: Contract, rows: Int, newestOrder: UInt64)] = [:]
 
         for (surface, needs) in needsBySurface {
@@ -1315,7 +1379,7 @@ public final class MarketHub {
                         self.bookSlotsByContractId[cid] = expiring
                     } else {
                         self.bookSlotsByContractId.removeValue(forKey: cid)
-                        self.reconcileBooks(forceAfterReconnect: false)
+                        self.reconcileBooks()
                     }
                 }
                 bookSlotsByContractId[cid] = slot
@@ -1343,23 +1407,21 @@ public final class MarketHub {
 
             // Clear any earlier 309 eviction refusal now that this contract won a slot again.
             if let existingReading = booksByContractId[cid],
-               case .refused = existingReading {
+               case .refused = existingReading, !isWithoutLine(.book, cid) {
                 booksByContractId[cid] = .waiting
                 didMutateReadings = true
             }
 
-            if slot.isSubscribedOnWire && slot.pendingUnsubscribeOnFirstRows && !forceAfterReconnect {
+            if slot.isSubscribedOnWire && slot.pendingUnsubscribeOnFirstRows {
                 // Rescued before first rows arrived: wire subscription is still live!
                 slot.pendingUnsubscribeOnFirstRows = false
                 bookSlotsByContractId[cid] = slot
                 continue
             }
 
-            if !slot.isSubscribedOnWire || forceAfterReconnect {
-                if forceAfterReconnect || wireCount < maxBooks {
-                    if !slot.isSubscribedOnWire {
-                        wireCount += 1
-                    }
+            if !slot.isSubscribedOnWire {
+                if wireCount < maxBooks {
+                    wireCount += 1
                     slot.isSubscribedOnWire = true
                     slot.hasReceivedFirstRows = false
                     slot.pendingUnsubscribeOnFirstRows = false
@@ -1367,7 +1429,7 @@ public final class MarketHub {
 
                     let targetContract = slot.contract
                     let targetRows = slot.requestedRows
-                    launchGenerationGuardedOperation(key: "bookSub|\(cid)") { [broker] _ in
+                    launchLineOperation(.book, of: cid) { [broker] in
                         await broker.subscribeDepth(targetContract, rows: targetRows)
                     }
                 } else {
@@ -1386,12 +1448,12 @@ public final class MarketHub {
 
     private func releaseWireBookSlot(_ slot: inout BookSlot, contractId: String) {
         guard slot.isSubscribedOnWire else { return }
-        bumpGeneration(for: "bookSub|\(contractId)")
-        if slot.hasReceivedFirstRows {
+        if slot.hasReceivedFirstRows || isWithoutLine(.book, contractId) {
             slot.isSubscribedOnWire = false
             slot.pendingUnsubscribeOnFirstRows = false
+            contractIdsWithoutLine[.book]?.remove(contractId)
             let contractToUnsub = slot.contract
-            launchTrackedOperation { [broker] in
+            launchLineOperation(.book, of: contractId) { [broker] in
                 await broker.unsubscribeDepth(contractToUnsub)
             }
         } else {
@@ -1413,7 +1475,7 @@ public final class MarketHub {
 
     // MARK: 4. Trades / Time & Sales (`<= 5` limit, oldest loses slot with reason)
 
-    private func reconcileTrades(forceAfterReconnect: Bool) {
+    private func reconcileTrades() {
         var neededByContractId: [String: (contract: Contract, newestOrder: UInt64)] = [:]
 
         for (surface, needs) in needsBySurface {
@@ -1471,9 +1533,9 @@ public final class MarketHub {
             if let slot = tradesSlotsByContractId.removeValue(forKey: cid) {
                 slot.graceTask?.cancel()
                 if slot.isSubscribedOnWire {
-                    bumpGeneration(for: "tradesSub|\(cid)")
+                    contractIdsWithoutLine[.trades]?.remove(cid)
                     let contractToUnsub = slot.contract
-                    launchTrackedOperation { [broker] in
+                    launchLineOperation(.trades, of: cid) { [broker] in
                         await broker.unsubscribeTimeAndSales(contractToUnsub)
                     }
                 }
@@ -1494,9 +1556,9 @@ public final class MarketHub {
                 slot.graceTask?.cancel()
                 tradesSlotsByContractId.removeValue(forKey: cid)
                 wireCount -= 1
-                bumpGeneration(for: "tradesSub|\(cid)")
+                contractIdsWithoutLine[.trades]?.remove(cid)
                 let contractToUnsub = slot.contract
-                launchTrackedOperation { [broker] in
+                launchLineOperation(.trades, of: cid) { [broker] in
                     await broker.unsubscribeTimeAndSales(contractToUnsub)
                 }
             } else if slot.isSubscribedOnWire && !slot.isInGracePeriod {
@@ -1518,9 +1580,9 @@ public final class MarketHub {
                         return
                     }
                     guard expiring.isSubscribedOnWire else { return }
-                    self.bumpGeneration(for: "tradesSub|\(cid)")
+                    self.contractIdsWithoutLine[.trades]?.remove(cid)
                     let contractToUnsub = expiring.contract
-                    self.launchTrackedOperation { [broker = self.broker] in
+                    self.launchLineOperation(.trades, of: cid) { [broker = self.broker] in
                         await broker.unsubscribeTimeAndSales(contractToUnsub)
                     }
                 }
@@ -1542,16 +1604,16 @@ public final class MarketHub {
             slot.graceTask = nil
             slot.isInGracePeriod = false
 
-            if case .refused = seriesStore.tradesReading(forContractId: cid) {
+            if case .refused = seriesStore.tradesReading(forContractId: cid), !isWithoutLine(.trades, cid) {
                 seriesStore.setTradesRefusal(nil, forContractId: cid)
                 didMutateReadings = true
             }
 
-            if !slot.isSubscribedOnWire || forceAfterReconnect {
+            if !slot.isSubscribedOnWire {
                 slot.isSubscribedOnWire = true
                 tradesSlotsByContractId[cid] = slot
                 let targetContract = slot.contract
-                launchGenerationGuardedOperation(key: "tradesSub|\(cid)") { [broker] _ in
+                launchLineOperation(.trades, of: cid) { [broker] in
                     await broker.subscribeTimeAndSales(targetContract)
                 }
             } else {
@@ -2409,6 +2471,28 @@ public final class MarketHub {
         }
     }
 
+    private func launchLineOperation(
+        _ line: MarketLineKind, of contractId: String, operation: @escaping @MainActor () async -> Void
+    ) {
+        let key = LineOperationKey(line: line, contractId: contractId)
+        let token = beginInFlightOperation()
+        let earlier = lineOperations[key]?.task
+        let task = Task { @MainActor [weak self] in
+            await earlier?.value
+            await operation()
+            guard let self else { return }
+            if self.lineOperations[key]?.token == token { self.lineOperations[key] = nil }
+            self.endInFlightOperation(token: token)
+        }
+        lineOperations[key] = (token: token, task: task)
+    }
+
+    internal var anyLineOperation: Task<Void, Never>? { lineOperations.values.first?.task }
+
+    internal func lineOperation(_ line: MarketLineKind, of contractId: String) -> Task<Void, Never>? {
+        lineOperations[LineOperationKey(line: line, contractId: contractId)]?.task
+    }
+
     private func beginInFlightOperation() -> UInt64 {
         let token = nextInFlightToken
         nextInFlightToken &+= 1
@@ -2766,42 +2850,6 @@ public final class MarketHub {
             isHalted: quote.isHalted,
             tickDirection: quote.tickDirection,
             feedKind: quote.feedKind,
-            lastTradeTimestamp: quote.lastTradeTimestamp
-        )
-    }
-
-    private static func frozenQuote(_ quote: Quote) -> Quote {
-        let frozenFeed: MarketDataFeedKind = quote.feedKind.isDelayed ? .delayedFrozen : .frozen
-        return Quote(
-            symbol: quote.symbol,
-            last: quote.last,
-            lastSize: quote.lastSize,
-            bid: quote.bid,
-            ask: quote.ask,
-            bidSize: quote.bidSize,
-            askSize: quote.askSize,
-            open: quote.open,
-            high: quote.high,
-            low: quote.low,
-            previousClose: quote.previousClose,
-            regularClose: quote.regularClose,
-            markPrice: quote.markPrice,
-            vwap: quote.vwap,
-            volume: quote.volume,
-            averageVolume: quote.averageVolume,
-            openInterest: quote.openInterest,
-            week52High: quote.week52High,
-            week52Low: quote.week52Low,
-            historicalVolatility: quote.historicalVolatility,
-            optionImpliedVolatility: quote.optionImpliedVolatility,
-            shortableShares: quote.shortableShares,
-            shortableLevel: quote.shortableLevel,
-            borrowFeeRate: quote.borrowFeeRate,
-            indicativeNAV: quote.indicativeNAV,
-            greeks: quote.greeks,
-            isHalted: quote.isHalted,
-            tickDirection: quote.tickDirection,
-            feedKind: frozenFeed,
             lastTradeTimestamp: quote.lastTradeTimestamp
         )
     }

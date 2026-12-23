@@ -305,6 +305,8 @@ public struct ChartsGridTileViewModel: Sendable, Hashable, Codable, Identifiable
     public let isDelayed: Bool
     public let isFrozen: Bool
     public let frozenStatusText: String?
+    /// Why the price stands: no connection, or no new prices for this symbol alone.
+    public let frozenTooltip: String
     public let cell: CellRect
     public let renderMode: ChartsGridTileRenderMode
     public let isSelected: Bool
@@ -1606,6 +1608,7 @@ extension KeelStore {
             isDelayed: quote?.feedKind.isDelayed == true,
             isFrozen: tileFrozen,
             frozenStatusText: tileFrozen ? localizer.string("common.frozen") : nil,
+            frozenTooltip: localizer.string(isFrozen ? "chartsPage.frozenTip" : "common.frozenHelp"),
             cell: cell,
             renderMode: renderMode,
             isSelected: isTileSelected,

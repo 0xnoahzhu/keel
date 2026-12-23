@@ -178,7 +178,7 @@ let package = Package(
         ),
         .testTarget(
             name: "KeelIBTests",
-            dependencies: ["KeelDomain", "KeelWire", "KeelIB", "KeelMock", "KeelSimulate"],
+            dependencies: ["KeelDomain", "KeelStorage", "KeelCore", "KeelWire", "KeelIB", "KeelMock", "KeelSimulate"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

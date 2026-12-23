@@ -53,6 +53,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
     private var currentTick: Int = 0
     private var holdPrices: Bool = false
+    private var contractIdsWithoutLine: Set<String> = []
     private var isConnectionUp: Bool = true
     private var isExplicitlyDisconnected: Bool = false
     private var isReadOnly: Bool = false
@@ -326,7 +327,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             .accountUpdated(acct),
             .positionsUpdated(pos),
             .ordersSnapshot(open: currentOpenOrdersList(), completed: completedOrderRecords)
-        ])
+        ] + currentStreamEvents(atTick: effectiveQuoteTick, at: currentSimulationTimestamp(forTick: currentTick)))
     }
 
     public func disconnect() async {
@@ -1642,7 +1643,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 isConnectionUp = true
                 let conn = buildConnectionState()
                 let gw = buildGatewayInfoSnapshot()
-                eventHub.publish([.connectionChanged(conn), .gatewayInfoUpdated(gw)])
+                eventHub.publish(
+                    [.connectionChanged(conn), .gatewayInfoUpdated(gw)]
+                        + currentStreamEvents(atTick: effectiveQuoteTick, at: currentSimulationTimestamp(forTick: currentTick))
+                )
             }
         } else {
             guard isConnectionUp else { return }
@@ -1698,45 +1702,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 )
             )
         } else if isConnectionUp && !isExplicitlyDisconnected {
-            let tick = effectiveQuoteTick
-            for contract in subscriptions.quoteContracts {
-                if let q = resolveQuote(for: contract, atTick: tick) {
-                    eventsToEmit.append(.quoteUpdated(contractId: contract.id, quote: q))
-                    if contract.kind == .option, let greeks = q.greeks {
-                        eventsToEmit.append(.optionGreeksUpdated(contract: contract, greeks: greeks))
-                    }
-                }
-            }
-            for depthSub in subscriptions.depthSubscriptions {
-                eventsToEmit.append(
-                    .depthUpdated(
-                        contractId: depthSub.contract.id,
-                        book: ChainAndBookGenerator.orderBook(
-                            contract: depthSub.contract,
-                            tick: tick,
-                            levels: depthSub.rows,
-                            at: now
-                        )
-                    )
-                )
-            }
-            for tapeContract in subscriptions.timeAndSalesContracts {
-                if let latestPrint = latestActiveTradePrint(for: tapeContract, atTick: tick, timestamp: now) {
-                    eventsToEmit.append(.tradePrint(contractId: tapeContract.id, print: latestPrint))
-                }
-            }
-            for barSub in subscriptions.liveBarSubscriptions {
-                if let liveBar = latestLiveBar(for: barSub, atTick: tick, now: now) {
-                    eventsToEmit.append(
-                        .liveBarUpdated(
-                            contract: barSub.contract,
-                            interval: barSub.interval,
-                            extendedHours: barSub.extendedHours,
-                            bar: liveBar
-                        )
-                    )
-                }
-            }
+            eventsToEmit.append(contentsOf: currentStreamEvents(atTick: effectiveQuoteTick, at: now))
         }
         eventHub.publish(eventsToEmit)
     }
@@ -2088,6 +2054,36 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         eventHub.publish(tickEvents)
     }
 
+    /// Everything that is subscribed as it stands now: a connection that comes back brings it without being asked.
+    private func currentStreamEvents(atTick tick: Int, at now: Date) -> [BrokerEvent] {
+        guard !subscriptions.isPausedByCompetingSession else { return [] }
+        var events: [BrokerEvent] = []
+        for contract in subscriptions.quoteContracts {
+            guard let quote = resolveQuote(for: contract, atTick: tick) else { continue }
+            events.append(.quoteUpdated(contractId: contract.id, quote: quote))
+            if contract.kind == .option, let greeks = quote.greeks {
+                events.append(.optionGreeksUpdated(contract: contract, greeks: greeks))
+            }
+        }
+        for book in subscriptions.depthSubscriptions {
+            events.append(.depthUpdated(
+                contractId: book.contract.id,
+                book: ChainAndBookGenerator.orderBook(contract: book.contract, tick: tick, levels: book.rows, at: now)
+            ))
+        }
+        for contract in subscriptions.timeAndSalesContracts {
+            guard let print = latestActiveTradePrint(for: contract, atTick: tick, timestamp: now) else { continue }
+            events.append(.tradePrint(contractId: contract.id, print: print))
+        }
+        for series in subscriptions.liveBarSubscriptions {
+            guard let bar = latestLiveBar(for: series, atTick: tick, now: now) else { continue }
+            events.append(.liveBarUpdated(
+                contract: series.contract, interval: series.interval, extendedHours: series.extendedHours, bar: bar
+            ))
+        }
+        return events
+    }
+
     private func performOutageRecovery() async {
         let lostTick = outageLostTick ?? currentTick
         let lostAt = outageLostAt ?? currentSimulationTimestamp(forTick: lostTick)
@@ -2142,50 +2138,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         recoveryEvents.append(.positionsUpdated(pos))
         recoveryEvents.append(.ordersSnapshot(open: currentOpenOrdersList(), completed: completedOrderRecords))
 
-        if !subscriptions.isPausedByCompetingSession {
-            for contract in subscriptions.quoteContracts {
-                if let q = resolveQuote(for: contract, atTick: currentTick) {
-                    recoveryEvents.append(.quoteUpdated(contractId: contract.id, quote: q))
-                    if contract.kind == .option, let greeks = q.greeks {
-                        recoveryEvents.append(.optionGreeksUpdated(contract: contract, greeks: greeks))
-                    }
-                }
-            }
-            for depthSub in subscriptions.depthSubscriptions {
-                recoveryEvents.append(
-                    .depthUpdated(
-                        contractId: depthSub.contract.id,
-                        book: ChainAndBookGenerator.orderBook(
-                            contract: depthSub.contract,
-                            tick: currentTick,
-                            levels: depthSub.rows,
-                            at: restoredAt
-                        )
-                    )
-                )
-            }
-            for tapeContract in subscriptions.timeAndSalesContracts {
-                if let latestPrint = latestActiveTradePrint(
-                    for: tapeContract,
-                    atTick: currentTick,
-                    timestamp: restoredAt
-                ) {
-                    recoveryEvents.append(.tradePrint(contractId: tapeContract.id, print: latestPrint))
-                }
-            }
-            for barSub in subscriptions.liveBarSubscriptions {
-                if let liveBar = latestLiveBar(for: barSub, atTick: currentTick, now: restoredAt) {
-                    recoveryEvents.append(
-                        .liveBarUpdated(
-                            contract: barSub.contract,
-                            interval: barSub.interval,
-                            extendedHours: barSub.extendedHours,
-                            bar: liveBar
-                        )
-                    )
-                }
-            }
-        }
+        recoveryEvents.append(contentsOf: currentStreamEvents(atTick: currentTick, at: restoredAt))
 
         let summary = BrokerOutageRecoverySummary(
             lostAt: lostAt,
@@ -4243,6 +4196,23 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private func emitBudgetSnapshot(asOf now: Date) {
         let budget = subscriptions.budget(asOf: now)
         eventHub.publish(.dataBudgetUpdated(budget))
+        announceQuoteLines()
+    }
+
+    /// Says which quotes have lost their line and which have it again.
+    private func announceQuoteLines() {
+        let waiting = subscriptions.deferredAlertContracts
+        let waitingIds = Set(waiting.map(\.id))
+        for contract in waiting where !contractIdsWithoutLine.contains(contract.id) {
+            if let quote = resolveQuote(for: contract, atTick: effectiveQuoteTick) {
+                eventHub.publish(.quoteUpdated(contractId: contract.id, quote: quote.standing))
+            }
+            eventHub.publish(.marketLineChanged(contractId: contract.id, line: .quote, hasLine: false))
+        }
+        for id in contractIdsWithoutLine.subtracting(waitingIds).sorted() {
+            eventHub.publish(.marketLineChanged(contractId: id, line: .quote, hasLine: true))
+        }
+        contractIdsWithoutLine = waitingIds
     }
 
     private func currentOpenOrdersList() -> [Order] {

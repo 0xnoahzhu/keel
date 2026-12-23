@@ -681,12 +681,12 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         var texts: [(String, KeelTagTone, String)] = []
         if showsCandles {
             if let session = content.context.sessionTag { texts.append((session, .info, "")) }
-            if tile.isFrozen { texts.append((localizer.string("phrase.frozen"), .warning, localizer.string("chartsPage.frozenTip"))) }
+            if tile.isFrozen { texts.append((localizer.string("phrase.frozen"), .warning, tile.frozenTooltip)) }
             if tile.isDelayed { texts.append((localizer.string("phrase.delayed"), .warning, localizer.string("chartsPage.delayedTip"))) }
         } else if isOnPage {
             if tile.isDelayed { texts.append((localizer.string("phrase.delayed"), .neutral, localizer.string("chartsPage.delayedTip"))) }
             if tile.isReadOnlyIndex { texts.append((localizer.string("chartsPage.index"), .neutral, localizer.string("chartsPage.indexTip"))) }
-            if tile.isFrozen { texts.append((localizer.string("phrase.frozen"), .warning, localizer.string("chartsPage.frozenTip"))) }
+            if tile.isFrozen { texts.append((localizer.string("phrase.frozen"), .warning, tile.frozenTooltip)) }
         }
         let gap: CGFloat = showsCandles ? 6 : 4
         var x: CGFloat = showsCandles ? 8 + candleHeadTextWidth + max(28, intervalButton.intrinsicContentSize.width) + gap : 8

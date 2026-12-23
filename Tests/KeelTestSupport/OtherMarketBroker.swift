@@ -383,6 +383,11 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         eventHub.publish(.brokerNotice(code: code, message: message, timestamp: clock.now))
     }
 
+    /// The Gateway takes a line away, or gives it back.
+    public func emitLine(_ line: MarketLineKind, of contract: Contract, hasLine: Bool) {
+        eventHub.publish(.marketLineChanged(contractId: contract.id, line: line, hasLine: hasLine))
+    }
+
     // MARK: - KeelBroker Lifecycle & Account State
 
     public func connect() async throws {
@@ -390,15 +395,19 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         isConnectedFlag = true
         let conn = currentConnectionState()
         eventHub.publish(.connectionChanged(conn))
+        answerAllAgain()
         emitCurrentBudget()
+    }
+
+    private func answerAllAgain() {
+        for (contract, _) in subscribedQuotesById.values { Task { await self.answerQuotes([contract]) } }
+        for (contract, rows) in subscribedDepthById.values { Task { await self.answerDepth(contract, rows: rows) } }
+        for contract in subscribedTradesById.values { Task { await self.answerTrades(contract) } }
     }
 
     public func disconnect() async {
         questionCounts.disconnect += 1
         isConnectedFlag = false
-        subscribedQuotesById.removeAll()
-        subscribedDepthById.removeAll()
-        subscribedTradesById.removeAll()
         subscribedLiveBarsByKey.removeAll()
         cancelAllSilentWaiters()
         eventHub.publish(.connectionChanged(.disconnected))
@@ -475,7 +484,7 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         questionCounts.subscribeQuotes += 1
         questionCounts.subscribedQuoteContracts += contracts.count
         switch role {
-        case .foreground:
+        case .foreground, .order:
             questionCounts.subscribeQuotesForeground += 1
         case .alert:
             questionCounts.subscribeQuotesAlert += 1
@@ -485,7 +494,10 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
             subscribedQuotesById[contract.id] = (contract, role)
         }
         emitCurrentBudget()
+        await answerQuotes(contracts)
+    }
 
+    private func answerQuotes(_ contracts: [Contract]) async {
         guard isConnectedFlag, isConnectionUpFlag else { return }
         switch mode {
         case .silent, .refusing:
@@ -525,7 +537,10 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         questionCounts.subscribeDepth += 1
         subscribedDepthById[contract.id] = (contract, max(1, rows))
         emitCurrentBudget()
+        await answerDepth(contract, rows: rows)
+    }
 
+    private func answerDepth(_ contract: Contract, rows: Int) async {
         guard isConnectedFlag, isConnectionUpFlag, !suppressInitialDepthSnapshot else {
             return
         }
@@ -554,7 +569,10 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         questionCounts.subscribeTimeAndSales += 1
         subscribedTradesById[contract.id] = contract
         emitCurrentBudget()
+        await answerTrades(contract)
+    }
 
+    private func answerTrades(_ contract: Contract) async {
         guard isConnectedFlag, isConnectionUpFlag else { return }
         switch mode {
         case .silent, .refusing:
@@ -1189,10 +1207,7 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         let now = clock.now
         if !up {
             lostAtTimestamp = now
-            // Subscriptions drop with the connection on a real socket.
-            subscribedQuotesById.removeAll()
-            subscribedDepthById.removeAll()
-            subscribedTradesById.removeAll()
+            // `KeelBroker` keeps the readers of quotes, books and tapes and opens their lines again.
             subscribedLiveBarsByKey.removeAll()
             eventHub.publish(.connectionChanged(.reconnecting(lostAt: now, attempt: 1)))
         } else {
@@ -1211,6 +1226,7 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
                     )
                 )
             )
+            answerAllAgain()
         }
         emitCurrentBudget()
     }

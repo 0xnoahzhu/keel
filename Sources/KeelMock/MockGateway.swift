@@ -67,7 +67,8 @@ public actor MockGateway {
         public var sameContractHistory = 6
         public var quoteLines = 100
         public var depthLines = 3
-        public var tickByTickLines = 3
+        /// Five at 100 lines (`IB-INTERFACES.md`, "Time and sales").
+        public var tickByTickLines = 5
         public var scanners = 10
         /// A search within this many seconds after another one is never answered.
         public var secondsBetweenSearches = 1.0
@@ -623,6 +624,7 @@ public actor MockGateway {
                     sendQuote(reqId, line, to: id, parts: QuotePart.all)
                 }
             }
+            if !isCompeting { for reqId in (sessions[id]?.depths ?? [:]).keys.sorted() { refreshDepth(reqId, on: id) } }
         }
         flush()
     }
