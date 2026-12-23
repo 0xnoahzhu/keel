@@ -48,7 +48,7 @@ final class AccountTitleButton: KeelFlippedView, KeelThemeable {
     var isEnabled: Bool { !tagView.isHidden }
 
     func show(_ status: ToolbarStatusSnapshot, isOpen: Bool, localizer: Localizer) {
-        numberText = status.account?.masked ?? "\u{2014}"
+        numberText = status.account?.masked ?? localizer.string("toolbar.notConnected")
         self.isOpen = isOpen
         tagView.model = KeelTagModel(
             text: status.accountModeBadgeText, tone: status.account?.mode == .live ? .danger : .warning, isCompact: true

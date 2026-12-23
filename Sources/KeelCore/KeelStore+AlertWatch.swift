@@ -39,7 +39,7 @@ extension KeelStore {
         let date: Date
     }
 
-    private var watchedFileURL: URL {
+    var watchedFileURL: URL {
         diskStore.dataDirectory.appendingPathComponent("alerts-watched.json", isDirectory: false)
     }
 
@@ -105,7 +105,8 @@ extension KeelStore {
     }
 
     func stopAlertWatch() async {
-        await saveWatchedUntil()
+        // Without a connection nothing was watched: what was missed still begins where the last run ended.
+        if !isAwaitingFirstConnection { await saveWatchedUntil() }
         alertWatch.search?.cancel()
         stopAlertClock()
         alertWatch = AlertWatching()

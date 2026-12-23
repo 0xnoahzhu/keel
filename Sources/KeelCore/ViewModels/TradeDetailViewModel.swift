@@ -617,7 +617,7 @@ extension KeelStore {
         let quote = underlying.flatMap { self.quote(for: $0) }
 
         let isFrozen = !connectionState.isConnected && !replayEngine.isReplaying
-        let frozenText = isFrozen ? phraseBook.frozenSince(currentLostConnectionClockLabel() ?? "now") : nil
+        let frozenText = isFrozen ? frozenLine() : nil
         let bannerNotes: [String]
         if let frozenText {
             bannerNotes = [frozenText]

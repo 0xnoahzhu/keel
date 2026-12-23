@@ -36,7 +36,7 @@ extension DiskStore {
             guard let found = try readData(at: url) else { return nil }
             data = found
         } catch {
-            guard case .ioFailure = error else { throw error }
+            // Whatever the reason, also a link that leads out of the folder: Keel starts with what the other files say.
             leaveAlone(url, because: .unreadable)
             return nil
         }
@@ -65,7 +65,7 @@ extension DiskStore {
             guard let found = try readData(at: url) else { return ([], true) }
             data = found
         } catch {
-            guard case .ioFailure = error else { throw error }
+            // Whatever the reason, also a link that leads out of the folder: Keel starts with what the other files say.
             leaveAlone(url, because: .unreadable)
             filesLeftAlone.insert(companion.url.standardizedFileURL.path(percentEncoded: false))
             return ([], false)

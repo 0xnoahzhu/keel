@@ -34,7 +34,7 @@ struct UsingTheLockTests {
             try picture("after-reset", of: user)
             #expect(!user.store.connectionState.isConnected)
             #expect(await user.nowMisses(.row("NVDA", in: PortfolioTableView.self)))
-            #expect(!user.sees("DU0000000"))
+            #expect(!user.sees("DU\u{2022}\u{2022}\u{2022}0000"))
             // Nobody knows the account now: neither paper nor live.
             #expect(!user.sees("LIVE") && !user.sees("PAPER"))
             try await user.click("Filled")

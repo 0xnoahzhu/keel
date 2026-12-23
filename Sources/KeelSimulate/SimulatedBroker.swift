@@ -45,6 +45,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private var orderMishap: OrderMishap?
     private var cancelMishaps: [String: CancelMishap] = [:]
     private var searchManner = SearchManner.atOnce
+    private var gatewayMishap: GatewayMishap?
+    private var silentConnections: [UUID: CheckedContinuation<Void, Never>] = [:]
+    private var hasEverConnected = false
+    /// Counts what ends a connection: one that was on its way when it happened does not stand any more.
+    private var disconnections = 0
     private var lateOrder: CheckedContinuation<Bool, Never>?
     private var lostAnswers: [(account: AccountNumber, id: String, isChange: Bool, hasArrived: Bool)] = []
     private var outageLostTick: Int?
@@ -312,6 +317,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     }
 
     public func connect() async throws {
+        let before = disconnections
+        try await passGateway()
+        guard before == disconnections else { throw BrokerError.notConnected }
+        if gatewayMishap == .withoutServers { return }
+        hasEverConnected = true
         if !isConnectionUp && outageLostTick != nil && !isExplicitlyDisconnected {
             await performOutageRecovery()
             resolveLostAnswers()
@@ -342,6 +352,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     }
 
     public func disconnect() async {
+        disconnections += 1
+        endSilence()
+        endWait(isAnswered: false)
         stopTickerLoop()
         isExplicitlyDisconnected = true
         isConnectionUp = false
@@ -987,6 +1000,58 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     }
 
     public func meetCancel(ofOrder id: String, with mishap: CancelMishap?) { cancelMishaps[id] = mishap }
+
+    /// How the IB Gateway of this market takes a connection (`G04`). `nil`: at once.
+    public enum GatewayMishap: Sendable, Equatable {
+        /// Nobody listens at the address, or the Gateway does not take Keel.
+        case refuses(BrokerError)
+        /// The connection stands after this time.
+        case slow(Duration)
+        /// Nothing ever comes back.
+        case silent
+        /// The Gateway takes Keel, and has no connection to IBKR itself (1100).
+        case withoutServers
+
+        /// The words for the hidden hand (`docs/dev/hand/README.md`).
+        public static func named(_ word: String?) -> GatewayMishap? {
+            switch word {
+            case "away": .refuses(.notConnected)
+            case "euro": .refuses(.accountNotInDollars(currency: "EUR"))
+            case "slow": .slow(.seconds(10))
+            case "silent": .silent
+            case "servers": .withoutServers
+            default: nil
+            }
+        }
+    }
+
+    /// Holds until something else is said, or until the connection is turned on in the menu Simulate.
+    public func meetConnections(with mishap: GatewayMishap?) {
+        gatewayMishap = mishap
+        if mishap != nil, outageLostTick == nil, !hasEverConnected {
+            isConnectionUp = false
+            isExplicitlyDisconnected = true
+        }
+    }
+
+    private func passGateway() async throws {
+        switch gatewayMishap {
+        case nil, .withoutServers: return
+        case .refuses(let error): throw error
+        case .slow(let time):
+            do { try await clock.sleep(for: time) } catch { throw BrokerError.notConnected }
+        case .silent:
+            let id = UUID()
+            await withCheckedContinuation { silentConnections[id] = $0 }
+            throw BrokerError.notConnected
+        }
+    }
+
+    private func endSilence() {
+        let waiting = silentConnections
+        silentConnections = [:]
+        waiting.values.forEach { $0.resume() }
+    }
 
     /// An order that another program placed, as the lists of IBKR show it. With the numbers 0 and 0 it is one of TWS.
     public func addOrder(ofOtherProgram order: Order) {
@@ -2014,6 +2079,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     public func setConnectionUp(_ up: Bool) async {
         catchUpAutomaticClockIfDue()
         if up {
+            gatewayMishap = nil
+            // The first connection is made by the app.
+            guard hasEverConnected || !isExplicitlyDisconnected else { return }
             guard !isConnectionUp else { return }
             isExplicitlyDisconnected = false
             if outageLostTick != nil {

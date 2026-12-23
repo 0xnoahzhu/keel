@@ -147,8 +147,8 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
         let isFrozen = !isConnected && !isReplaying
         let frozenTip: String?
         if isFrozen {
-            let sinceText = lostConnectionTimeText ?? PhraseBook.easternClockLabel(for: timestamp)
-            frozenTip = localizer.format("strip.frozenTooltip", sinceText)
+            // Without a time no connection has stood yet.
+            frozenTip = lostConnectionTimeText.map { localizer.format("strip.frozenTooltip", $0) } ?? localizer.string("toolbar.notConnected")
         } else {
             frozenTip = nil
         }

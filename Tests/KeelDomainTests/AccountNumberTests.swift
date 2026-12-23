@@ -21,6 +21,15 @@ struct AccountNumberTests {
         #expect(("U0042" as AccountNumber).masked == "U\u{2022}\u{2022}\u{2022}")
     }
 
+    @Test("In the words of IBKR every number of an account is masked, and nothing else (G04)")
+    func maskedInWords() {
+        let dots = "\u{2022}\u{2022}\u{2022}"
+        #expect(AccountNumber.masked(in: "No trading permission for account DU1234567.") == "No trading permission for account DU\(dots)4567.")
+        #expect(AccountNumber.masked(in: "U7654321 and DF1234567 (201)") == "U\(dots)4321 and DF\(dots)4567 (201)")
+        let other = "SPX261218C05000 at 6012.50, order 1234567, F 100, USD 2500000"
+        #expect(AccountNumber.masked(in: other) == other)
+    }
+
     @Test("A number has to look like one", arguments: ["", "   ", "DU 0000", "../DU0000000", "-", String(repeating: "1", count: 33)])
     func refused(_ raw: String) {
         #expect(throws: DomainScopeError.self) { try AccountNumber(raw) }

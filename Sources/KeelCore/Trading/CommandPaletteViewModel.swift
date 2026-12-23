@@ -104,7 +104,8 @@ public struct PaletteEnvironment: Sendable {
     /// Quotes by `Contract.id`.
     public var quotes: [String: Quote]
     public var positions: [Position]
-    public var account: AccountFigures
+    /// `nil` until IB Gateway has named one: the palette still knows pages, commands and symbols, and no order.
+    public var account: AccountFigures?
     public var activeContract: Contract?
     public var lists: [WatchlistSet]
     public var menus: [MenuSection]
@@ -118,7 +119,7 @@ public struct PaletteEnvironment: Sendable {
         contracts: [Contract],
         quotes: [String: Quote] = [:],
         positions: [Position] = [],
-        account: AccountFigures,
+        account: AccountFigures?,
         activeContract: Contract? = nil,
         lists: [WatchlistSet] = [],
         menus: [MenuSection] = [],
@@ -359,7 +360,7 @@ public struct CommandPaletteViewModel: Sendable {
         guard !trimmedQuery.isEmpty, groups.isEmpty else { return nil }
         if answer == .waiting { return t("watchlist.searchingIB") }
         if let refusal { return environment.localizer.refusalSentence(refusal, now: environment.now) }
-        return t("palette.empty", trimmedQuery)
+        return environment.account == nil ? t("market.notConnected") : t("palette.empty", trimmedQuery)
     }
 
     /// Below the rows: that Keel is still searching while a Return waits for IB, or why IB did not answer.
@@ -464,13 +465,14 @@ extension CommandPaletteViewModel {
     // MARK: Order
 
     private func typedOrder(_ text: String) -> ParsedCommand? {
+        guard let account = environment.account else { return nil }
         var quotes: [String: Quote] = [:]
         for contract in universe { quotes[contract.symbol] = environment.quotes[contract.id] }
         let command = OrderCommandParser.parse(
             text,
             universe: universe,
             quotes: quotes,
-            account: environment.account,
+            account: account,
             positions: environment.positions,
             now: environment.now,
             schedule: environment.schedule

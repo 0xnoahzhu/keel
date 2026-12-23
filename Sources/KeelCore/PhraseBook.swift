@@ -176,6 +176,10 @@ public struct PhraseBook: Sendable, Hashable {
         )
     }
 
+    /// `PAPER DU•••0000`: how an account is named wherever it is shown or read aloud (`G04`). Nothing but the broker and the files has its
+    /// whole number.
+    public func accountName(_ number: AccountNumber) -> String { "\(accountModeLabel(number.mode)) \(number.masked)" }
+
     /// Evaluates the top-of-pane connection banner (`chrome.js` `bannerVm`).
     public func connectionBanner(
         connectionState: BrokerConnectionState,

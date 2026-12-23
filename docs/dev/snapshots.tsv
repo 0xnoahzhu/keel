@@ -238,3 +238,5 @@ A50	mac-import-done
 A50	mac-import-nothing-new
 A50	settings-another-mac
 A50	menu-file
+G04	start-not-connected
+G04	start-not-connected-trade

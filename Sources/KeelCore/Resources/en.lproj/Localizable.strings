@@ -3997,9 +3997,6 @@
 "portfolio.fact.priorWeekend" = "This fill at %@ ET belongs to the trade date %@: the weekend from 8:00 PM on Friday counts to it";
 /* G05: prices as they are, and Portfolio before a connection */
 "portfolio.priceCell.rel" = "Rel";
-"portfolio.offline.title" = "Keel is not connected";
-"portfolio.offline.text" = "Without IB Gateway Keel does not know your positions, orders and fills.";
-"portfolio.offline.connect" = "Connect";
 /* A53 */
 "menu.item.noteProblem" = "Note a Problem…";
 "problem.title" = "Note a Problem";
@@ -4145,3 +4142,19 @@
 "mac.count.entry" = "%@ entries";
 "mac.stays.many.one" = "%@ is newer here and stays as it is.";
 "mac.stays.deleted.many.one" = "%@ was deleted here later and stays deleted.";
+
+/* G04: the window before the connection, and orders without an answer */
+"start.notConnected" = "Not connected.";
+"start.connect" = "Connect";
+"start.connecting" = "Keel is connecting to IB Gateway.";
+"start.noAnswer" = "IB Gateway does not answer.";
+"start.serversAway" = "IB Gateway is open but has no connection to IBKR.";
+"start.triesAgain" = "Keel keeps trying.";
+"start.alertsWait" = "Not connected: distances wait for IB Gateway.";
+"start.folder.title" = "Keel cannot use its folder";
+"start.folder.text" = "Keel keeps its settings, lists and alerts in %@, and macOS does not let it: %@";
+"start.folder.quit" = "Quit";
+"start.question.unknown" = "The connection broke before IBKR answered, and the lists of IBKR, which begin at midnight in New York, do not tell what became of the order. Look in your activity statement before you send it again.";
+"start.question.notKept" = "The connection broke before IBKR answered, and Keel could not write that down. Look in Orders whether the order is there before you send it again.";
+"start.portfolio.title" = "Not connected";
+"start.portfolio.text" = "Positions, orders and fills come from IB Gateway. Imported trades are under History.";

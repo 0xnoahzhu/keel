@@ -156,7 +156,7 @@ public struct IBClassifiedError: Error, Sendable, Equatable, Hashable {
     ) {
         self.id = id
         self.code = code
-        self.message = message
+        self.message = AccountNumber.masked(in: message)
         self.errorTime = errorTime
         self.advancedOrderRejectJson = advancedOrderRejectJson
         self.category = category

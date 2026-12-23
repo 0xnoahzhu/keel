@@ -219,14 +219,14 @@ struct PricesAsTheyAreTests {
             for tab in [PortfolioTabId.positions, .orders, .filled, .cancelled] {
                 store.selectPortfolioTab(tab)
                 let page = await store.portfolioViewModel()
-                #expect(page.isNotConnectedYet && page.isAccountKnown)
+                #expect(page.isNotConnectedYet && !page.isAccountKnown, "no header of an account that is not known")
                 #expect(page.tabs.filter { $0.id != .history }.allSatisfy { $0.countText == KeelFormat.emDash }, "\(page.tabs.map(\.countText))")
                 #expect(page.accountHeader.tiles.allSatisfy { $0.formattedValue == KeelFormat.emDash }, "\(page.accountHeader.tiles.map(\.formattedValue))")
                 #expect(!store.isPreviewPossible)
             }
             store.selectPortfolioTab(.history)
             #expect(store.isPreviewPossible)
-            await store.connectFromPortfolio()
+            await store.reconnectNow()
             let page = await store.portfolioViewModel()
             #expect(!page.isNotConnectedYet && page.positionsTab.rows.isEmpty == false)
             #expect(page.tabs.first?.countText == "\(store.effectivePositions.count)")
@@ -238,29 +238,13 @@ struct PricesAsTheyAreTests {
         let (store, root) = try await KeelStore.makeInMemoryTestStore()
         defer { try? FileManager.default.removeItem(at: root) }
         #expect(await store.portfolioViewModel().isNotConnectedYet)
-        await store.connectFromPortfolio()
+        await store.open()
+        #expect(await store.portfolioViewModel().isNotConnectedYet)
+        await store.connect()
         #expect(store.isStarted && store.connectionState.isConnected)
         await store.setSimulatedConnection(up: false)
         let page = await store.portfolioViewModel()
         #expect(!page.isNotConnectedYet && !page.positionsTab.rows.isEmpty)
-        await store.shutdown()
-    }
-
-    @Test("Two presses of Connect connect once")
-    func twoPresses() async throws {
-        let clock = TestClock(now: OtherMarketBroker.referenceNow)
-        let broker = OtherMarketBroker(clock: clock)
-        let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-g05")
-        defer { try? FileManager.default.removeItem(at: root) }
-        let store = try KeelStore(
-            broker: broker, clock: clock, diskStore: try DiskStore(rootDirectory: root), effects: .silent(),
-            firstStart: .empty
-        )
-        async let first: Void = store.connectFromPortfolio()
-        async let second: Void = store.connectFromPortfolio()
-        _ = await (first, second)
-        #expect(store.isStarted)
-        #expect(await broker.counts().connect == 1)
         await store.shutdown()
     }
 }

@@ -102,6 +102,11 @@ public protocol KeelBroker: Sendable {
     func cancelOrder(id: String, in account: AccountNumber) async throws
     func cancelAllOrders(in account: AccountNumber) async throws
     func exerciseOption(_ request: OptionExerciseRequest) async throws
+
+    /// What the lists of IBKR say about orders whose answer an earlier run of Keel, or an earlier visit to their account, has lost: an answer
+    /// for each, in their order. It asks and sends nothing. It throws when the lists cannot be read now.
+    /// The answers that are lost while the account stays on show come as `BrokerEvent.sentOrderResolved`.
+    func findOrders(_ questions: [OrderQuestion], in account: AccountNumber) async throws -> [OrderFinding]
 }
 
 /// Bars, and whether a part of them could not be read.
@@ -120,6 +125,12 @@ extension KeelBroker {
     /// Of a broker without a `BrokerEventHub` nobody knows how far it was read.
     public func eventFeed() -> BrokerEventFeed {
         BrokerEventFeed(events: events()) { true }
+    }
+
+    public func findOrders(_ questions: [OrderQuestion], in account: AccountNumber) async throws -> [OrderFinding] {
+        let lists = await openOrders(of: account) + completedOrders(of: account).map(\.order)
+        guard await connectionState().accountId == account else { throw BrokerError.notConnected }
+        return questions.map { $0.finding(in: lists) }
     }
 
     public func barAnswer(

@@ -21,6 +21,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private let isolateSampleDayOverride: Bool?
     private let logWriter: LogWriter?
     private var problemRecords: ProblemRecords?
+    /// How the simulated IB Gateway takes the connection of this start: tests and the hidden hand.
+    private let customGateway: SimulatedBroker.GatewayMishap?
+    private var gatewayMishap: SimulatedBroker.GatewayMishap?
+    /// Says that the folder of Keel cannot be used, and why. Keel ends when it returns.
+    private let tellOfFolder: (@MainActor (NSAlert) -> Void)?
 
     private var sleepNotificationToken: (any NSObjectProtocol)?
     private var wakeNotificationToken: (any NSObjectProtocol)?
@@ -35,7 +40,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         customClock: (any KeelClock)? = nil,
         customEffects: SystemEffects? = nil,
         isolateSampleDay: Bool? = nil,
-        logWriter: LogWriter? = nil
+        logWriter: LogWriter? = nil,
+        gateway: SimulatedBroker.GatewayMishap? = nil,
+        tellOfFolder: (@MainActor (NSAlert) -> Void)? = nil
     ) {
         self.logWriter = logWriter
         self.isHeadless = isHeadless
@@ -43,6 +50,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         self.customClock = customClock
         self.customEffects = customEffects
         self.isolateSampleDayOverride = isolateSampleDay
+        customGateway = gateway
+        self.tellOfFolder = tellOfFolder
         super.init()
     }
 
@@ -71,10 +80,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         // The hidden hand may ask for a test market; without its word it is the sample day.
         let testMarket = LongExpiry.named(ProcessInfo.processInfo.environment["KEEL_TEST_MARKET"])
         let broker = SimulatedBroker(clock: clock, longExpiry: testMarket)
+        gatewayMishap = customGateway ?? .named(ProcessInfo.processInfo.environment["KEEL_TEST_GATEWAY"])
         return Market(broker: broker, simulationControl: broker, clock: clock, firstStart: DemoContent.sampleDay)
     }
 
-    /// Bootstraps `KeelStore` backed by `SimulatedBroker` (`RULES.md` Rule 12) and constructs `MenuController` + `MainWindowController`.
+    /// Builds the store from what Keel has kept, then the menus and the window, and connects when they stand (`PLAN.md` G04). Returns when the
+    /// first attempt has its answer; the window does not wait for it.
     public func bootstrapWorkspace() async {
         guard store == nil else { return }
         isTerminating = false
@@ -83,93 +94,122 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             OffscreenRenderer.prepareHeadlessApplication()
         }
 
+        let built: (store: KeelStore, market: Market)
         do {
-            let rootURL: URL
-            if let customRootDirectory {
-                rootURL = customRootDirectory
-            } else if isHeadless {
-                rootURL = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-app-headless")
-            } else {
-                let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-                    ?? FileManager.default.temporaryDirectory
-                rootURL = base.appendingPathComponent("Keel", isDirectory: true)
-            }
-
-            let disk = try DiskStore(rootDirectory: rootURL, logWriter: logWriter)
-            let effects: SystemEffects
-            if let customEffects {
-                effects = customEffects
-            } else if isHeadless {
-                effects = .silent()
-            } else {
-                effects = .live(lockFolder: disk.lockDirectory) { [weak self] answer in
-                    self?.handle(answer)
-                }
-            }
-            let market = chooseMarket()
-            let isolateSampleDay = isolateSampleDayOverride ?? (!isHeadless && market.simulationControl != nil)
-            // Before the store connects, so that nothing of the first moments is missing.
-            if let logWriter {
-                let records = ProblemRecords(writer: logWriter)
-                records.follow(market.broker)
-                problemRecords = records
-            }
-            let builtStore = try KeelStore(
-                broker: market.broker,
-                simulationControl: market.simulationControl,
-                clock: market.clock,
-                diskStore: disk,
-                effects: effects,
-                firstStart: market.firstStart,
-                useIsolatedSampleDayFolder: isolateSampleDay,
-                refreshInterval: .milliseconds(200)
-            )
-            if !isHeadless {
-                builtStore.isAppInForeground = NSApplication.shared.isActive
-            }
-            try await builtStore.start()
-            // For the hidden hand: a sample day on which IBKR refuses cancels and sends warnings.
-            if CommandLine.arguments.contains("--trouble"), let simulated = market.broker as? SimulatedBroker {
-                await simulated.meetTrouble()
-            }
-
-            let menuCtrl = MenuController(
-                store: builtStore,
-                attachToApplicationMenuBar: !isHeadless
-            )
-            let winCtrl = MainWindowController(
-                store: builtStore,
-                createLiveWindow: !isHeadless
-            )
-
-            winCtrl.problemDesk.records = problemRecords
-
-            // The windows open and close after the menu bar has heard of a change.
-            menuCtrl.otherWindows = { [weak winCtrl] in winCtrl?.otherOpenWindows ?? [] }
-            winCtrl.menuBar = { [weak menuCtrl] in menuCtrl?.mainMenu }
-            winCtrl.onWindowsChanged = { [weak menuCtrl] in menuCtrl?.rebuildMainMenu() }
-
-            builtStore.anotherMac.keelVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-            if !isHeadless {
-                let name = Host.current().localizedName ?? "Mac"
-                builtStore.anotherMac.macName = { name }
-            }
-            builtStore.anotherMac.askForFile = { [weak winCtrl] in await AnotherMacSheet.askForFile(over: winCtrl?.window) }
-
-            self.store = builtStore
-            self.menuController = menuCtrl
-            self.mainWindowController = winCtrl
-
-            if !isHeadless {
-                winCtrl.placeMainWindow()
-                winCtrl.showWindow(nil)
-                builtStore.isAppInForeground = true
-            }
-            if let fileToOpen { builtStore.anotherMac.open(fileToOpen) }
-            fileToOpen = nil
+            built = try await makeStore()
         } catch {
-            FileHandle.standardError.write(Data("KeelApp bootstrap failed: \(error)\n".utf8))
+            return folderCannotBeUsed(error)
         }
+        let builtStore = built.store
+        if !isHeadless {
+            builtStore.isAppInForeground = NSApplication.shared.isActive
+        }
+        let simulated = built.market.broker as? SimulatedBroker
+        if let gatewayMishap { await simulated?.meetConnections(with: gatewayMishap) }
+        await builtStore.open()
+
+        let menuCtrl = MenuController(
+            store: builtStore,
+            attachToApplicationMenuBar: !isHeadless
+        )
+        let winCtrl = MainWindowController(
+            store: builtStore,
+            createLiveWindow: !isHeadless
+        )
+
+        // The windows open and close after the menu bar has heard of a change.
+        menuCtrl.otherWindows = { [weak winCtrl] in winCtrl?.otherOpenWindows ?? [] }
+        winCtrl.menuBar = { [weak menuCtrl] in menuCtrl?.mainMenu }
+        winCtrl.onWindowsChanged = { [weak menuCtrl] in menuCtrl?.rebuildMainMenu() }
+        winCtrl.problemDesk.records = problemRecords
+
+        builtStore.anotherMac.keelVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        if !isHeadless {
+            let name = Host.current().localizedName ?? "Mac"
+            builtStore.anotherMac.macName = { name }
+        }
+        builtStore.anotherMac.askForFile = { [weak winCtrl] in await AnotherMacSheet.askForFile(over: winCtrl?.window) }
+
+        self.store = builtStore
+        self.menuController = menuCtrl
+        self.mainWindowController = winCtrl
+
+        if !isHeadless {
+            winCtrl.placeMainWindow()
+            winCtrl.showWindow(nil)
+            builtStore.isAppInForeground = true
+        }
+        if let fileToOpen { builtStore.anotherMac.open(fileToOpen) }
+        fileToOpen = nil
+
+        await builtStore.connect()
+        // For the hidden hand: a sample day on which IBKR refuses cancels and sends warnings.
+        if CommandLine.arguments.contains("--trouble") {
+            await simulated?.meetTrouble()
+        }
+    }
+
+    private func makeStore() async throws -> (store: KeelStore, market: Market) {
+        let rootURL: URL
+        if let customRootDirectory {
+            rootURL = customRootDirectory
+        } else if isHeadless {
+            rootURL = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-app-headless")
+        } else {
+            let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+                ?? FileManager.default.temporaryDirectory
+            rootURL = base.appendingPathComponent("Keel", isDirectory: true)
+        }
+
+        let disk = try DiskStore(rootDirectory: rootURL, logWriter: logWriter)
+        try await disk.proveUsable()
+        let effects: SystemEffects
+        if let customEffects {
+            effects = customEffects
+        } else if isHeadless {
+            effects = .silent()
+        } else {
+            effects = .live(lockFolder: disk.lockDirectory) { [weak self] answer in
+                self?.handle(answer)
+            }
+        }
+        let market = chooseMarket()
+        let isolateSampleDay = isolateSampleDayOverride ?? (!isHeadless && market.simulationControl != nil)
+        // Before the store connects, so that nothing of the first moments is missing.
+        if let logWriter {
+            let records = ProblemRecords(writer: logWriter)
+            records.follow(market.broker)
+            problemRecords = records
+        }
+        return (try KeelStore(
+            broker: market.broker,
+            simulationControl: market.simulationControl,
+            clock: market.clock,
+            diskStore: disk,
+            effects: effects,
+            firstStart: market.firstStart,
+            useIsolatedSampleDayFolder: isolateSampleDay,
+            refreshInterval: .milliseconds(200)
+        ), market)
+    }
+
+    /// Without its folder Keel has no settings, no lists and no lock: it says so in the language of the Mac, and quits.
+    private func folderCannotBeUsed(_ error: any Error) {
+        let localizer = Localizer(choice: KeelSettings().language)
+        var (path, reason) = ("", error.localizedDescription)
+        if case .ioFailure(let place, let detail)? = error as? StorageError { (path, reason) = (place, detail) }
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = localizer.string("start.folder.title")
+        alert.informativeText = localizer.format(
+            "start.folder.text", (path as NSString).abbreviatingWithTildeInPath, reason
+        )
+        alert.addButton(withTitle: localizer.string("start.folder.quit"))
+        if let tellOfFolder { return tellOfFolder(alert) }
+        guard !isHeadless else { return FileHandle.standardError.write(Data("Keel: \(alert.informativeText)\n".utf8)) }
+        NSApplication.shared.activate()
+        alert.runModal()
+        NSApplication.shared.terminate(nil)
     }
 
     /// A double click on a file of Keel, or one that was dropped on the icon.

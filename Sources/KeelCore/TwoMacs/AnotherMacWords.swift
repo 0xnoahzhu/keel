@@ -261,7 +261,7 @@ struct AnotherMacWords {
         let accounts = news.trades.filter { !$0.isNothingNew }
         let new = accounts.map(\.new).reduce(0, +), other = accounts.map { $0.changed + $0.takenOut }.reduce(0, +)
         let told = accounts.map { trade -> String in
-            let account = HistoryWords.masked(trade.account)
+            let account = PhraseBook(localizer: localizer).accountName(trade.account)
             return sentences([
                 accounts.count > 1 && trade.new > 0
                     ? localizer.format("mac.trades.forNew", account, KeelFormat.integer(trade.new)) : localizer.format("mac.trades.for", account),
@@ -281,7 +281,7 @@ struct AnotherMacWords {
         if !removed.isEmpty { told.append(localizer.format(removed.count == 1 ? "mac.set.stocks.removed.one" : "mac.set.stocks.removed", names(removed))) }
         if news.isLockOrderNew { told.append(localizer.string("mac.set.stocks.order")) }
         for change in news.riskPerTrade {
-            told.append(localizer.format("mac.set.risk", HistoryWords.masked(change.thing.account), KeelFormat.decimal(change.thing.amount, decimals: 2)))
+            told.append(localizer.format("mac.set.risk", PhraseBook(localizer: localizer).accountName(change.thing.account), KeelFormat.decimal(change.thing.amount, decimals: 2)))
         }
         var areas: [String] = []
         for setting in news.settings + news.layouts where !areas.contains(setting.areaKey) { areas.append(setting.areaKey) }
@@ -290,7 +290,7 @@ struct AnotherMacWords {
         let staying = stays(news.staying.compactMap { thing -> (String, Bool)? in
             switch thing {
             case .setting(let setting): (areaAtStart(setting), false)
-            case .riskPerTrade(let risk): (HistoryWords.masked(risk.account), false)
+            case .riskPerTrade(let risk): (PhraseBook(localizer: localizer).accountName(risk.account), false)
             case .deletedLockStock(let stock): (stock.symbol, true)
             default: nil
             }

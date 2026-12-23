@@ -390,6 +390,33 @@ extension IBBroker {
         publishEnds()
     }
 
+    /// Orders of an earlier run: IB names them by client and order number, and one that has ended only by what it is.
+    public func findOrders(_ questions: [OrderQuestion], in number: AccountNumber) async throws -> [OrderFinding] {
+        guard connection.isConnected, account?.accountId == number, let clientId = session?.clientId, await readFills(), await sweepOpenOrders(),
+              await readFinishedOrders(), connection.isConnected, account?.accountId == number else { throw BrokerError.notConnected }
+        return questions.map { finding(for: $0, clientId: clientId) }
+    }
+
+    private func finding(for question: OrderQuestion, clientId: Int32) -> OrderFinding {
+        switch question.message {
+        case .change(let before, _):
+            let named = before.permId.flatMap { registry.entry(named: String($0), clientId: clientId) }
+                ?? registry.entry(named: question.id, clientId: clientId)
+                ?? registry.entry(clientId: Int32(clamping: before.clientId), orderId: Int32(clamping: before.orderId))
+            return question.finding(about: named?.order)
+        case .order(let request):
+            guard let orderId = question.id.split(separator: "-").last.flatMap({ Int32($0) }) else { return .unknown }
+            if let entry = registry.entry(clientId: clientId, orderId: orderId), entry.isKnownToIB {
+                return question.finding(about: entry.order)
+            }
+            guard var contract = try? IBOrderMapper.wireContract(for: request),
+                  let wire = try? IBOrderMapper.wireOrder(for: request, account: request.accountId, now: question.sentAt) else { return .unknown }
+            if contract.conId == nil, contract.comboLegs.isEmpty { contract.conId = book.conId(of: request.contract).map(Int32.init) }
+            let sent = IBOrderRegistry.Entry(id: question.id, contract: contract, wire: wire, status: .pendingSubmit)
+            return registry.namelessTwin(of: sent, since: question.sentAt).map { .arrived($0) } ?? .notArrived(nil)
+        }
+    }
+
     func handle(_ error: IBClassifiedError) {
         if exercises.contains(error.id), !error.isNonFailingNotice, let waiters = orderWaiters[error.id] {
             made("the exercise is refused", of: error)
@@ -659,7 +686,7 @@ extension IBBroker {
             equityWithLoanAfterOutsideRth: state.equityWithLoanAfterOutsideRTH,
             commission: state.commissionAndFees, commissionMin: state.minCommissionAndFees, commissionMax: state.maxCommissionAndFees,
             suggestedSize: result.suggestedSize.map { NSDecimalNumber(decimal: $0).doubleValue },
-            warningText: result.warnings.isEmpty ? nil : result.warnings.joined(separator: "\n"),
+            warningText: result.warnings.isEmpty ? nil : AccountNumber.masked(in: result.warnings.joined(separator: "\n")),
             rejectReason: result.trailingRejection201.map { bare($0.message) } ?? IBContractMapper.text(state.rejectReason)
         )
     }

@@ -1202,6 +1202,7 @@ public final class NotificationsViewModel {
     /// `"Frozen since 1:52 PM: distances wait for IB Gateway."`
     public var alertsFrozenText: String? {
         guard !store.connectionState.isConnected else { return nil }
+        guard !store.isAwaitingFirstConnection else { return localizer.string("start.alertsWait") }
         let lostAt = store.lastDisconnectedAt ?? store.clock.now
         return localizer.slotted("notifications.alerts.frozen", ["t": EasternWallTime(date: lostAt).timeLabel])
     }

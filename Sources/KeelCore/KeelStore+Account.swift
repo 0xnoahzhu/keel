@@ -76,11 +76,11 @@ extension KeelStore {
     }
 
     public func fullName(of number: AccountNumber) -> String {
-        "\(phraseBook.accountModeLabel(number.mode)) \(number.masked)"
+        phraseBook.accountName(number)
     }
 
     /// An invented day keeps its accounts in its own folder, which every start empties.
-    private var accountsDisk: DiskStore { sampleDayDiskStore ?? diskStore }
+    var accountsDisk: DiskStore { sampleDayDiskStore ?? diskStore }
 
     func seenAccounts() async -> [BrokerAccount] {
         (try? await accountsDisk.loadAccounts()) ?? []
@@ -115,12 +115,14 @@ extension KeelStore {
     // MARK: - The First One
 
     /// The connection of a start: the account IB Gateway names is on show from the first moment.
-    func beginWithConnectedAccount() async throws(StorageError) {
+    func beginWithConnectedAccount() async {
+        // The person may have picked an account before any connection stood (`goToPicked`).
+        let isPicked = accountDesk.isChanging
         accountDesk.isChanging = true
-        defer { accountDesk.isChanging = false }
+        defer { accountDesk.isChanging = isPicked }
         if let named = connectionState.accountId {
             await claimStored(for: named)
-            beginAccount(named, with: try await keptAlerts(of: named))
+            beginAccount(named, with: (try? await keptAlerts(of: named)) ?? alertEngineState.rules)
             if !firstStart.alerts.isEmpty { try? await saveAlertRules() }
             if !firstStart.notifications.isEmpty, (try? await notificationStore.allEntries(for: named))?.isEmpty == true {
                 _ = try? await notificationStore.appendAll(firstStart.notifications, for: named, asOf: clock.now)
@@ -207,9 +209,13 @@ extension KeelStore {
             await leave(for: next)
             accountDesk.note = nil
         }
+        let isFirst = isAwaitingFirstConnection
+        if isFirst { firstConnectionDesk.endAttempt() }
         do {
             try await broker.showAccount(next)
             accountDesk.unreachable = nil
+            if isFirst { await takeOverConnection() }
+            if isAwaitingFirstConnection { connectionWasRefused(Self.serversAway) }
         } catch {
             accountDesk.unreachable = next
         }
@@ -256,6 +262,7 @@ extension KeelStore {
         }
         await readAccount()
         await rememberAccounts()
+        await findKeptOrders()
         await tradeHistory.load()
         await refreshNotificationsAndUndoState()
         updateMarketNeeds()
@@ -265,7 +272,7 @@ extension KeelStore {
     // MARK: - Orders on Their Way
 
     /// Returns when every message about an order has its answer, or when the connection that would bring it is gone.
-    private func ordersAnswered() async {
+    func ordersAnswered() async {
         guard accountDesk.ordersOnTheirWay > 0, connectionState.isConnected else { return }
         await withCheckedContinuation { accountDesk.waitingForAnswers.append($0) }
     }

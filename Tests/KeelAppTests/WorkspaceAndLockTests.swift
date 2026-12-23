@@ -365,7 +365,7 @@ struct WorkspaceAndLockTests {
         winCtrl.syncFromStore()
         #expect(winCtrl.shortcutsWindowController.embeddedCardView.isHidden)
 
-        // `About Keel` (`320 × 300`) shows `Keel`, version, and `DU0000000 · PAPER` (`RULES.md` Rule 11).
+        // `About Keel` (`320 × 300`) shows `Keel`, version, and `DU•••0000 · PAPER` (`RULES.md` Rule 11).
         _ = await store.dispatchCommand(.about)
         winCtrl.syncFromStore()
         #expect(!winCtrl.aboutWindowController.embeddedCardView.isHidden)
@@ -373,7 +373,7 @@ struct WorkspaceAndLockTests {
         // The reset above took the account away; the person connects again.
         #expect(winCtrl.aboutWindowController.viewModel.accountText == nil)
         await store.reconnectNow()
-        #expect(winCtrl.aboutWindowController.viewModel.accountText == "DU0000000 \u{00B7} PAPER")
+        #expect(winCtrl.aboutWindowController.viewModel.accountText == "DU\u{2022}\u{2022}\u{2022}0000 \u{00B7} PAPER")
 
         await winCtrl.lockScreenCoverView.stop()
         await store.shutdown()

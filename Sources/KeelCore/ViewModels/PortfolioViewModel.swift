@@ -1996,7 +1996,7 @@ extension KeelStore {
         }
 
         let isFrozen = !connectionState.isConnected && !replayEngine.isReplaying
-        let frozenText = isFrozen ? phraseBook.frozenSince(currentLostConnectionClockLabel() ?? "now") : nil
+        let frozenText = isFrozen ? frozenLine() : nil
         let replayBanner: String?
         if replayEngine.isReplaying {
             let m = replayEngine.moment

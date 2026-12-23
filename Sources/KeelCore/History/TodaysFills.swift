@@ -86,10 +86,12 @@ extension KeelStore {
     /// The calendar day in New York. The fills that IB gives begin with it, at midnight.
     var newYorkDay: TradeDate { EasternWallTime(date: clock.now).calendarDate }
 
-    /// Whether the account at the moment on show is known: now, and in a replay from midnight in New York on.
+    /// Whether the account at the moment on show is known: now, and in a replay from midnight in New York on. Before the first
+    /// connection nobody has told anything about it (`G04`): neither "no positions" nor a sum of zero is true then.
     /// IB keeps no positions, orders and fills of earlier days (`docs/DECISIONS.md`, 2026-12-22).
     public var isPortfolioKnown: Bool {
-        !replayEngine.isReplaying || EasternWallTime(date: replayEngine.moment.timestamp).calendarDate >= newYorkDay
+        guard !isAwaitingFirstConnection else { return false }
+        return !replayEngine.isReplaying || EasternWallTime(date: replayEngine.moment.timestamp).calendarDate >= newYorkDay
     }
 
     /// On an earlier day the lists of the account are one sentence, and there is nothing to preview; the same goes for a day

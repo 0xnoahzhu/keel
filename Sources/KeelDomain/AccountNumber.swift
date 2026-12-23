@@ -6,7 +6,7 @@ import Foundation
 /// Who reads or writes orders, positions, fills, figures, notices about orders, alerts on a position, the history of trades or the risk
 /// per trade hands one over, and there is no default anywhere: a call that forgets the account does not compile.
 public struct AccountNumber: Sendable, Hashable, Codable, CodingKeyRepresentable, Comparable, CustomStringConvertible {
-    /// The number as IBKR writes it. For IBKR and for the disk; on screen stands `masked` or, where the person checks an order, this.
+    /// The number as IBKR writes it. For IBKR and for the disk; on screen, and read aloud, stands `masked` (`G04`).
     public let text: String
 
     public init(_ raw: String) throws(DomainScopeError) {
@@ -28,6 +28,12 @@ public struct AccountNumber: Sendable, Hashable, Codable, CodingKeyRepresentable
         let letters = text.prefix { $0.isLetter }.uppercased()
         let digits = text.drop { $0.isLetter }
         return "\(letters)\u{2022}\u{2022}\u{2022}\(digits.count > 4 ? String(digits.suffix(4)) : "")"
+    }
+
+    /// The words of IBKR with every number of an account in them masked: `DU1234567` and the like stand in some of its messages.
+    public static func masked(in words: String) -> String {
+        guard words.contains(where: \.isNumber) else { return words }
+        return words.replacing(#/\b(?:D?[UFI])\d{5,9}\b/#) { match in (try? AccountNumber(String(match.0)).masked) ?? String(match.0) }
     }
 
     /// Masked too, so that no message and no test output writes the number out by accident.

@@ -233,7 +233,7 @@ struct UsingAlertsTests {
             try await opensSettings(.connection, user)
             let host = user.store.settings.gatewayHost
             #expect(await user.waits { spokenTexts(user).contains { $0.contains(host) } }, "\(spokenTexts(user))")
-            #expect(spokenTexts(user).contains { $0.contains("DU0000000") })
+            #expect(spokenTexts(user).contains { $0.contains("DU\u{2022}\u{2022}\u{2022}0000") } && !spokenTexts(user).contains { $0.contains("DU0000000") })
 
             try await opensSettings(.privacyAndSecurity, user)
             #expect(await user.waits { spokenTexts(user).contains { $0.hasPrefix("AMD") } }, "\(spokenTexts(user))")

@@ -282,7 +282,7 @@ struct UsingAccountsTests {
             try await user.click(user.button("Review…"))
             #expect(await user.nowSees(.kind(OrderReviewView.self)))
             #expect(user.store.openedReview()?.review.accountNumber == Self.live)
-            #expect(user.orderWindowSays(Self.live.text) && !user.orderWindowSays(Self.paper.text))
+            #expect(user.orderWindowSays(Self.live.masked) && !user.orderWindowSays(Self.paper.masked) && !user.orderWindowSays(Self.live.text))
         }
     }
 

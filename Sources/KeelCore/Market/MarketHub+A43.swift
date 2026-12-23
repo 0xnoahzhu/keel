@@ -242,7 +242,12 @@ extension MarketHub {
     /// The bars of `key` did not come.
     func barsDidNotCome(_ error: BrokerError, key: MarketBarSeriesKey, count: Int) {
         guard connectionState.isConnected, Self.isSilence(error) else {
-            seriesStore.storeFailure(error, for: key, preserveExistingReadyOnDisconnect: !connectionState.isConnected)
+            if !connectionState.isConnected, !seriesStore.reading(for: key).isReady {
+                // Also before the first connection (`G04`): the finished candles that are kept stand there, and their end comes with it.
+                seriesStore.storeSilence(error, for: key)
+            } else {
+                seriesStore.storeFailure(error, for: key, preserveExistingReadyOnDisconnect: !connectionState.isConnected)
+            }
             return
         }
         seriesStore.storeSilence(error, for: key)

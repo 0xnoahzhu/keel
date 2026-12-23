@@ -39,7 +39,7 @@ extension OrderTicketViewModel {
             sizesText: "\(KeelFormat.integer(quote?.bidSize)) \u{00D7} \(KeelFormat.integer(quote?.askSize))",
             modeTag: localizer.string(environment.account.mode == .live ? "toolbar.live" : "toolbar.paper"),
             isLive: environment.account.mode == .live,
-            accountText: t("ticket.account", environment.account.accountId.text),
+            accountText: t("ticket.account", environment.account.accountId.masked),
             marks: headerMarks,
             optionFigures: optionFigures,
             notice: headerNotice

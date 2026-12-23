@@ -1317,7 +1317,8 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     }
 
     private var isShowingFrozenLine: Bool {
-        !store.connectionState.isConnected && !store.replayEngine.isReplaying
+        // Before the first connection there is nothing that could stand still.
+        !store.connectionState.isConnected && !store.isAwaitingFirstConnection && !store.replayEngine.isReplaying
     }
 
     private var isShowingReplayLine: Bool {

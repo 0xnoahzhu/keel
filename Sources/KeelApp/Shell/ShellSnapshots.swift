@@ -16,6 +16,11 @@ public enum ShellSnapshots {
         SnapshotCase(name: "shell-notifications") { ctx in
             _ = await ctx.store.dispatchCommand(.notifications)
         },
+        // G04: the window stands before any connection does.
+        SnapshotCase(name: "start-not-connected", gateway: .refuses(.notConnected)) { _ in },
+        SnapshotCase(name: "start-not-connected-trade", gateway: .refuses(.notConnected)) { ctx in
+            _ = await ctx.store.dispatchCommand(.trade)
+        },
         SnapshotCase(name: "shell-offline-banner") { ctx in
             await ctx.settle()
             await ctx.store.setSimulatedConnection(up: false)

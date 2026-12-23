@@ -396,11 +396,6 @@ public struct HistoryWords: Sendable {
             : ranges.count > 4 ? [localizer.format("history.moreGaps", ranges.count - 3)] : []) + named
         return localizer.format(isOneDay ? "history.missingOne" : "history.missing", list.joined(separator: localizer.string("history.listComma")))
     }
-
-    /// `"LIVE U•••7306"`: an account is never written out.
-    static func masked(_ account: AccountNumber) -> String {
-        "\(account.mode == .paper ? "PAPER" : "LIVE") \(account.masked)"
-    }
 }
 
 // MARK: - What an Import Brought, and Why One Brought Nothing
@@ -435,7 +430,7 @@ extension TradeHistory {
                 value == 1 ? localizer.string(one) : localizer.format(many, KeelFormat.integer(value))
             }
             if let other {
-                sentences.append(localizer.format("history.note.ofAccount", HistoryWords.masked(other)))
+                sentences.append(localizer.format("history.note.ofAccount", PhraseBook(localizer: localizer).accountName(other)))
                 sentences.append(number(summary.new, "history.note.newOtherOne", "history.note.newOther"))
             } else if summary.new > 0 {
                 sentences.append(number(summary.new, "history.note.newOne", "history.note.new"))

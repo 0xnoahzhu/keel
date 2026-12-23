@@ -1523,7 +1523,7 @@ extension KeelStore {
 
         let isFrozen = !connectionState.isConnected && !replayEngine.isReplaying
         let frozenText = isFrozen
-            ? "\(phraseBook.frozenSince(currentLostConnectionClockLabel() ?? "now")) ET"
+            ? frozenLine(ending: " ET")
             : nil
         let replayText: String?
         if replayEngine.isReplaying {

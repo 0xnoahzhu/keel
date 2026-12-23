@@ -200,7 +200,7 @@ struct SettingsAndLockViewModelTests {
     /// Numbers, addresses, names, and the names of the languages in themselves.
     private static func isTheSameEverywhere(_ text: String) -> Bool {
         text.replacing(/AM|PM|ET/, with: "").filter(\.isLetter).isEmpty
-            || ["DU0000000 \u{00B7} PAPER", "IB Gateway 10.53", "macOS", "F, PFE", "PIN", "0.6 s"].contains(text)
+            || ["DU\u{2022}\u{2022}\u{2022}0000 \u{00B7} PAPER", "IB Gateway 10.53", "macOS", "F, PFE", "PIN", "0.6 s"].contains(text)
             || AppLanguageChoice.allCases.contains { $0 != .system && $0.nativeDisplayName == text }
     }
 
@@ -564,7 +564,7 @@ struct SettingsAndLockViewModelTests {
                     return rows.first { $0.id == id }
                 }.first)
             }
-            #expect(try row("gateway.account").control == .info("DU0000000 \u{00B7} PAPER"))
+            #expect(try row("gateway.account").control == .info("DU\u{2022}\u{2022}\u{2022}0000 \u{00B7} PAPER"))
             await store.setSimulatedConnection(up: false)
             #expect(try row("connection.state").label == "Not connected since 1:52 PM.")
             guard case .button(let button) = try row("connection.state").control else { return }
@@ -1008,7 +1008,7 @@ struct SettingsAndLockViewModelTests {
             #expect(model.name == "Keel")
             #expect(model.versionText == "Version 1.0")
             #expect(model.text == "A trading client for Interactive Brokers: US stocks, ETFs and their options, through IB Gateway 10.53 on this Mac.")
-            #expect(model.accountText == "DU0000000 \u{00B7} PAPER")
+            #expect(model.accountText == "DU\u{2022}\u{2022}\u{2022}0000 \u{00B7} PAPER")
             let english = (text: model.text, icon: model.iconLabel)
             for language in Support.translations {
                 try await store.changeSetting(.language(language))

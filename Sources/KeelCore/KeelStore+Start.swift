@@ -1,0 +1,230 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+
+// Keel opens with what it has kept, whatever the broker says; the connection comes afterwards (`PLAN.md` G04).
+//
+// `open()` reads the disk and nothing else. `connect()` makes the connection that names the account; until one stands, `firstConnection` says
+// how it goes, and no page has a price, a position or an order to show. A connection that was lost later is another matter: the broker looks
+// for it by itself, and what it had sent stays, frozen.
+
+/// Where the first connection of this run is, as long as none has stood.
+public enum FirstConnection: Sendable, Hashable {
+    /// After Reset Keel: the person connects.
+    case afterReset
+    case connecting
+    /// It did not stand, and why.
+    case refused(BrokerError)
+}
+
+/// The attempts at the first connection.
+struct FirstConnectionDesk {
+    var state: FirstConnection?
+    /// Every attempt has a number; one that is not the latest any more changes nothing.
+    var number = 0
+    /// The question to the broker is on its way.
+    var isAsking = false
+    /// It stands, and the store is taking over what the broker has.
+    var isTakingOver = false
+    var refusals = 0
+    var retry: Task<Void, Never>?
+    /// The symbol and the selection that a start without a connection began with. They are chosen anew when positions are there, unless the
+    /// person has gone elsewhere.
+    var place: (symbol: String, selection: WorkspaceSelection?)?
+
+    mutating func endAttempt() {
+        number += 1
+        isAsking = false
+        isTakingOver = false
+        retry?.cancel()
+        retry = nil
+    }
+}
+
+extension KeelStore {
+    /// Seconds before the next attempt by itself; the last one repeats.
+    static let connectionPauses = [5.0, 10, 20, 30]
+
+    /// `nil` as soon as a connection has stood in this run, or since the last reset.
+    public var firstConnection: FirstConnection? { firstConnectionDesk.state }
+    public var isAwaitingFirstConnection: Bool { firstConnectionDesk.state != nil }
+
+    // MARK: - The Window First
+
+    /// Loads what Keel keeps and is ready to be shown. The broker is asked for nothing.
+    public func open() async {
+        guard !isStarted else { return }
+        await loadKept()
+        firstConnectionDesk.state = .connecting
+        await beginWithoutConnection()
+    }
+
+    // MARK: - The Connection Afterwards
+
+    /// The first connection. Returns when it stands or is refused; after a refusal Keel goes on trying by itself. Pressed once more while one
+    /// is on its way, it begins anew.
+    public func connect() async {
+        guard isStarted, isAwaitingFirstConnection, !firstConnectionDesk.isTakingOver else { return }
+        let wasAsking = firstConnectionDesk.isAsking
+        firstConnectionDesk.endAttempt()
+        let number = firstConnectionDesk.number
+        firstConnectionDesk.state = .connecting
+        firstConnectionDesk.refusals = 0
+        accountDesk.unreachable = nil
+        notifyT16StateChanged()
+        if wasAsking {
+            await broker.disconnect()
+            guard number == firstConnectionDesk.number else { return }
+        }
+        await attemptConnection(number)
+    }
+
+    private func attemptConnection(_ number: Int) async {
+        firstConnectionDesk.isAsking = true
+        do {
+            try await broker.connect()
+            guard number == firstConnectionDesk.number else {
+                // Keel was quit or reset meanwhile, and nobody wants this one.
+                if !isStarted || firstConnectionDesk.state == .afterReset { await broker.disconnect() }
+                return
+            }
+            firstConnectionDesk.isAsking = false
+            await takeOverConnection()
+            // IB Gateway is there, and IBKR behind it is not: nothing of the account has come.
+            if number == firstConnectionDesk.number, isAwaitingFirstConnection { connectionWasRefused(Self.serversAway) }
+        } catch {
+            guard number == firstConnectionDesk.number, isAwaitingFirstConnection else { return }
+            firstConnectionDesk.isAsking = false
+            connectionWasRefused((error as? BrokerError) ?? .gatewayError(code: 0, message: error.localizedDescription))
+        }
+    }
+
+    func connectionWasRefused(_ error: BrokerError) {
+        firstConnectionDesk.state = .refused(error)
+        if Self.isWorthAnotherAttempt(error) {
+            let pause = Self.connectionPauses[min(firstConnectionDesk.refusals, Self.connectionPauses.count - 1)]
+            firstConnectionDesk.refusals += 1
+            let number = firstConnectionDesk.number
+            firstConnectionDesk.retry = Task { [weak self, clock] in
+                do { try await clock.sleep(for: .seconds(pause)) } catch { return }
+                guard let self, !Task.isCancelled, number == self.firstConnectionDesk.number else { return }
+                self.firstConnectionDesk.retry = nil
+                await self.attemptConnection(number)
+            }
+        }
+        notifyT16StateChanged()
+    }
+
+    /// What `BrokerConnectionState` says of a Gateway without the servers of IBKR (1100).
+    static let serversAway = BrokerError.gatewayError(code: 1100, message: "")
+
+    /// An account in another currency stays one.
+    static func isWorthAnotherAttempt(_ error: BrokerError) -> Bool {
+        if case .accountNotInDollars = error { false } else { true }
+    }
+
+    // MARK: - What Is Said
+
+    /// One line above the pages until the first connection stands.
+    var firstConnectionBanner: ConnectionBannerState? {
+        guard let state = firstConnectionDesk.state else { return nil }
+        if state == .afterReset { return nil }
+        let isTryingOn = if case .refused(let error) = state { Self.isWorthAnotherAttempt(error) } else { false }
+        return .lost(
+            sinceTimeText: "",
+            attempt: 1,
+            title: localizer.string("start.notConnected"),
+            body: firstConnectionSentence ?? "",
+            attemptSubtitle: isTryingOn ? localizer.string("start.triesAgain") : "",
+            reconnectButtonTitle: localizer.string("start.connect"),
+            settingsButtonTitle: phraseBook.connectionSettings
+        )
+    }
+
+    /// Why no connection stands yet, in one sentence.
+    public var firstConnectionSentence: String? {
+        switch firstConnectionDesk.state {
+        case nil: nil
+        case .afterReset: localizer.string("phrase.afterReset")
+        case .connecting: localizer.string("start.connecting")
+        case .refused(.notConnected): localizer.string("start.noAnswer")
+        case .refused(Self.serversAway): localizer.string("start.serversAway")
+        case .refused(let error): explained(error.description)
+        }
+    }
+
+    // MARK: - Orders Without an Answer
+
+    /// Keeps the question on the disk, before anything else happens. When the disk does not take it, a notice says where to look.
+    func keepQuestion(_ question: OrderQuestion) async {
+        do {
+            try await accountsDisk.keepOrderQuestion(question)
+        } catch {
+            await tellOfLostAnswer(question.told, in: question.account, detail: "start.question.notKept")
+        }
+    }
+
+    func forgetQuestion(_ id: String, of account: AccountNumber) async {
+        try? await accountsDisk.forgetOrderQuestion(id, of: account)
+    }
+
+    /// Asks the lists of IBKR for the orders of the shown account whose answer an earlier run or an earlier visit lost. Those of this visit
+    /// come from the broker by themselves.
+    func findKeptOrders() async {
+        // One whose answer was lost this moment is on its way to the disk.
+        await ordersAnswered()
+        guard let account = shownAccount, connectionState.accountId == account,
+              let kept = try? await accountsDisk.orderQuestions(of: account), account == shownAccount else { return }
+        let questions = kept.filter { trading.unanswered[$0.id] == nil }
+        guard !questions.isEmpty else { return }
+        for question in questions { trading.unanswered[question.id] = UnansweredOrder(question) }
+        Task { [weak self] in await self?.find(questions, in: account) }
+    }
+
+    private func find(_ questions: [OrderQuestion], in account: AccountNumber) async {
+        while account == shownAccount, isStarted {
+            // Without a connection there are no lists; the next one asks again.
+            guard connectionState.accountId == account else {
+                for question in questions { trading.unanswered[question.id] = nil }
+                return
+            }
+            if let findings = try? await broker.findOrders(questions, in: account) {
+                for (question, finding) in zip(questions, findings) {
+                    guard account == shownAccount else { return }
+                    // The broker knew it too, and was faster.
+                    guard trading.unanswered[question.id] != nil else { continue }
+                    switch finding {
+                    case .arrived(let order):
+                        await resolveUnansweredOrder(id: question.id, isChange: question.isChange, hasArrived: true, order: order)
+                    case .notArrived(let order):
+                        await resolveUnansweredOrder(id: question.id, isChange: question.isChange, hasArrived: false, order: order)
+                    case .unknown:
+                        await leaveOrderUnknown(id: question.id)
+                    }
+                }
+                await refreshT17NotificationsAndUndo()
+                return
+            }
+            do { try await clock.sleep(for: .seconds(5)) } catch { return }
+        }
+    }
+
+    /// The lists of IBKR hold the open orders, and what ended or was filled since midnight in New York.
+    func isBeyondLists(_ sentAt: Date) -> Bool {
+        EasternWallTime(date: sentAt).calendarDate < EasternWallTime(date: clock.now).calendarDate
+    }
+}
+
+extension UnansweredOrder {
+    /// One of an earlier run: no review is open on it.
+    init(_ question: OrderQuestion) {
+        self.init(draft: question.draft, sentence: "", order: question.told, sentAt: question.sentAt)
+    }
+}
+
+extension KeelStore {
+    /// "Frozen since 1:52 PM"; before the first connection there is no such time, and the line is "Frozen" alone.
+    func frozenLine(ending: String = "") -> String {
+        currentLostConnectionClockLabel().map { phraseBook.frozenSince($0) + ending } ?? localizer.string("common.frozen")
+    }
+}

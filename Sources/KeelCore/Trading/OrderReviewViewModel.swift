@@ -510,7 +510,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     }
 
     private static func accountName(_ number: AccountNumber, _ localizer: Localizer) -> String {
-        "\(PhraseBook(localizer: localizer).accountModeLabel(number.mode)) \(number.masked)"
+        PhraseBook(localizer: localizer).accountName(number)
     }
 
     private static func sentences(_ all: [String], _ localizer: Localizer) -> String {
@@ -786,7 +786,7 @@ extension OrderReviewViewModel {
 
 extension OrderReviewViewModel {
     public var title: String { t("review.title.\(kind.rawValue)") }
-    public var accountText: String { t("ticket.account", environment.account.accountId.text) }
+    public var accountText: String { t("ticket.account", environment.account.accountId.masked) }
     /// The account the review was opened in: its orders go there or nowhere.
     var accountNumber: AccountNumber { environment.account.accountId }
     public var isLive: Bool { environment.account.mode == .live }

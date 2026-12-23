@@ -6,19 +6,6 @@ extension KeelStore {
     /// on show.
     public var isAccountUnknownWithoutConnection: Bool {
         !replayEngine.isReplaying && !connectionState.isConnected
-            && (isAwaitingConnectionAfterReset || (liveAccount == nil && (!isStarted || accountDesk.unreachable != nil)))
-    }
-
-    /// `Connect` on the Portfolio page.
-    public func connectFromPortfolio() async {
-        // The second press of an impatient person must not start Keel twice.
-        guard !isConnectingFromPortfolio else { return }
-        isConnectingFromPortfolio = true
-        defer { isConnectingFromPortfolio = false }
-        if isStarted || isAwaitingConnectionAfterReset {
-            await reconnectNow()
-        } else {
-            try? await start()
-        }
+            && (isAwaitingFirstConnection || isAwaitingConnectionAfterReset || (liveAccount == nil && (!isStarted || accountDesk.unreachable != nil)))
     }
 }

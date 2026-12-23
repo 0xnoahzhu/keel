@@ -3997,9 +3997,6 @@
 "portfolio.fact.priorWeekend" = "此笔成交于美东%@，属于交易日 %@：从周五 8:00 PM 开始的周末计入该交易日";
 /* G05: prices as they are, and Portfolio before a connection */
 "portfolio.priceCell.rel" = "相对";
-"portfolio.offline.title" = "Keel 未连接";
-"portfolio.offline.text" = "未连接 IB Gateway 时，Keel 不知道你的持仓、订单和成交。";
-"portfolio.offline.connect" = "连接";
 /* A53 */
 "menu.item.noteProblem" = "记录问题…";
 "problem.title" = "记录问题";
@@ -4145,3 +4142,19 @@
 "mac.count.entry" = "%@ 项";
 "mac.stays.many.one" = "%@在这里的版本较新，保持不变。";
 "mac.stays.deleted.many.one" = "%@后来在这里删除了，不会恢复。";
+
+/* G04: the window before the connection, and orders without an answer */
+"start.notConnected" = "未连接。";
+"start.connect" = "连接";
+"start.connecting" = "Keel 正在连接 IB Gateway。";
+"start.noAnswer" = "IB Gateway 没有应答。";
+"start.serversAway" = "IB Gateway 已打开，但没有连接到 IBKR。";
+"start.triesAgain" = "Keel 会继续尝试。";
+"start.alertsWait" = "未连接：距离等待 IB Gateway 连接后更新。";
+"start.folder.title" = "Keel 无法使用它的文件夹";
+"start.folder.text" = "Keel 把设置、列表和提醒存放在 %@，但 macOS 不允许访问：%@";
+"start.folder.quit" = "退出";
+"start.question.unknown" = "IBKR 答复之前连接中断了，而 IBKR 的列表从纽约时间午夜开始，无法说明这个订单的结果。重新发送之前，请先查看活动报表。";
+"start.question.notKept" = "IBKR 答复之前连接中断了，Keel 也没能把这件事记下来。重新发送之前，请先在“订单”中查看它是否已在那里。";
+"start.portfolio.title" = "未连接";
+"start.portfolio.text" = "持仓、订单和成交来自 IB Gateway。已导入的交易在“历史”中。";

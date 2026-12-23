@@ -9,11 +9,18 @@ It opens a copy of the app built in this folder: the real app with its real even
     zsh docs/dev/hand/open.sh NAME new chinese     the same, macOS set to Simplified Chinese
     zsh docs/dev/hand/open.sh NAME new long        the same on a test market: NVDA Jan 15 with 165 strikes, one held and one ordered far away
     zsh docs/dev/hand/open.sh NAME new trouble     the same day with an order of TWS, two cancels that IBKR refuses, a notice and a margin warning
+    zsh docs/dev/hand/open.sh NAME new away        a start without a connection: nobody listens at the address of IB Gateway
+    zsh docs/dev/hand/open.sh NAME new slow        the connection stands after ten seconds
+    zsh docs/dev/hand/open.sh NAME new silent      IB Gateway never answers
+    zsh docs/dev/hand/open.sh NAME new servers     IB Gateway is open and has no connection to IBKR
+    zsh docs/dev/hand/open.sh NAME new euro        it is signed in to an account kept in euros, which Keel refuses
     zsh docs/dev/hand/do.sh NAME <<'EOF'    does the commands below, one per line, and prints what happened
     ...
     zsh docs/dev/hand/quit.sh NAME          ends this one copy (never end a process in another way)
 
 Wait about 4 s after opening. At the end quit every copy you opened.
+
+After a start with `away`, `silent`, `servers` or `euro` the item for the connection in the menu Simulate opens the IB Gateway of the simulated market (it takes every connection from then on) and connects; `Connect` in the banner tries again as things are. Without it Keel stays without a connection, and what it keeps can be used: lists, settings, the import of a statement, the lock, quitting.
 
 ## Commands
 | Command | What it does |

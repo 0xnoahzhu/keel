@@ -428,6 +428,8 @@ public final class KeelStore {
     public private(set) var lastDisconnectedAt: Date?
     /// After Reset Keel nothing of the account is shown until the person connects again (`KeelStore.resetKeelFromLock`).
     public private(set) var isAwaitingConnectionAfterReset: Bool = false
+    /// The first connection of this run (`KeelStore+Start.swift`).
+    var firstConnectionDesk = FirstConnectionDesk()
     public private(set) var activeOutageNotificationId: String?
     public private(set) var lastOutageRecovery: BrokerOutageRecoverySummary?
     public private(set) var gatewayInfo: GatewayInfoSnapshot?
@@ -526,8 +528,6 @@ public final class KeelStore {
     /// The lock screen stays until a reset has cleared everything behind it.
     private var isResettingKeel: Bool = false
     private var isConnectingAfterReset: Bool = false
-    /// `Connect` on the Portfolio page was pressed and is not answered yet (G05).
-    var isConnectingFromPortfolio = false
     private var observerOrder: [UUID] = []
     private var observers: [UUID: ObserverEntry] = [:]
     internal var cachedPositionRowsEntry: (version: UInt64, now: Date, isReplaying: Bool, moment: ReplayMoment, rows: [PositionRow])?
@@ -625,69 +625,104 @@ public final class KeelStore {
     /// Loads persisted state, resolves the startup page (`Portfolio` by default per `FEATURE-SPEC.md` §2 & §8), connects to `broker`, and starts consuming `broker.events()`.
     public func start() async throws {
         guard !isStarted else { return }
-        try await loadKept()
+        await loadKept()
         lockState = await readLockState()
-        try await connectToBroker()
+        // The app does not wait for a long history, and shows it without a connection too.
+        market.track { [weak self] in await self?.tradeHistory.load() }
+        try await broker.connect()
+        await takeOverConnection()
     }
 
-    /// Reads what Keel keeps on the disk.
-    private func loadKept() async throws {
+    /// Everything a start does before, and without, a connection (`KeelStore+Start.swift`).
+    func beginWithoutConnection() async {
+        lockState = await readLockState()
+        connectionState = .disconnected
+        await market.start(attachEventStream: false)
+        market.handle(.connectionChanged(.disconnected))
+        chooseFirstSymbol()
+        firstConnectionDesk.place = (navigation.activeSymbol, selection)
+        isStarted = true
+        beginNewDayAtMidnight()
+        market.track { [weak self] in await self?.tradeHistory.load() }
+        updateMarketNeeds()
+        await refreshNotificationsAndUndoState()
+        bumpVersion()
+    }
+
+    /// Reads what Keel keeps on the disk. A file that cannot be read costs what stands in it, and never the start: the notification about
+    /// kept files names it.
+    func loadKept() async {
+        var missing: [KeptFileNotice] = []
+        func reading<Value>(_ url: URL, _ read: () async throws -> Value) async -> Value? {
+            do { return try await read() } catch {
+                missing.append(KeptFileNotice(fileName: url.lastPathComponent, finding: .unreadable))
+                return nil
+            }
+        }
         replayEngine.updateLiveClock(date: clock.now)
 
         _ = try? await diskStore.cleanupInterruptedWrites()
         if useIsolatedSampleDayFolder {
-            try await diskStore.resetSampleDayDirectory()
+            _ = await reading(diskStore.sampleDayDirectory) { try await diskStore.resetSampleDayDirectory() }
         }
 
         // Passively read macOS notification authorization state at launch without ever prompting (`PLAN.md` A16).
         notificationPermissionState = await effects.notifier.permissionState()
 
-        let loadedSettings = try await settingsStore.load()
+        let loadedSettings = await reading(diskStore.settingsFileURL) { try await settingsStore.load() } ?? KeelSettings()
         applyLoadedSettings(loadedSettings)
         await loadPersistedWorkspaceLayout()
         await giveRandomIds()
         navigation.page = loadedSettings.resolvedLaunchPage
 
-        let wlSnapshot = try await watchlistStore.load()
+        let wlSnapshot = await reading(diskStore.watchlistsFileURL) { try await watchlistStore.load() }
+            ?? WatchlistWorkspaceSnapshot(lists: WatchlistSet.firstStart(with: firstStart.lists))
         watchlists = wlSnapshot.lists
         selectedWatchlistId = wlSnapshot.selectedListId
         watchlistArrangement = WatchlistArrangement(wlSnapshot)
 
         // A disk that takes nothing does not keep Keel from starting: what is not saved still counts while Keel runs.
-        _ = try await notificationStore.load(for: nil)
+        _ = await reading(diskStore.notificationsFileURL) { try await notificationStore.load(for: nil) }
         _ = try? await notificationStore.setRetentionDays(loadedSettings.notificationRetentionDays, asOf: clock.now)
         // What belongs to the account that Keel showed last is there before the connection stands; whose the rest is, IB Gateway says.
         accountDesk = AccountDesk(seen: await seenAccounts())
         shownAccount = accountDesk.seen.first?.number
         alertEngineState = AlertEngineState(
-            rules: try await keptAlerts(of: shownAccount),
+            rules: await reading(diskStore.alertsFileURL) { try await keptAlerts(of: shownAccount) } ?? [],
             configuration: loadedSettings.alertConfiguration
         )
 
-        _ = try await lockSymbolList.load()
+        _ = await reading(diskStore.lockSymbolsFileURL) { try await lockSymbolList.load() }
         await beginChangeBook()
-        await tellAboutKeptFiles()
+        // Asked about when the connection stands; whether the file is whole is said now.
+        _ = try? await accountsDisk.allOrderQuestions()
+        await tellAboutKeptFiles(also: missing)
     }
 
-    /// Connects, takes over the account, and listens to the broker from then on.
-    private func connectToBroker() async throws {
-        // After a reset the person may have gone to a stock before connecting.
-        let isAtItsPlace = isAwaitingConnectionAfterReset
-        // The app does not wait for a long history, and shows it without a connection too.
-        market.track { [weak self] in await self?.tradeHistory.load() }
-        try await broker.connect()
+    /// The broker is connected: takes over the account, and listens to the broker from then on.
+    func takeOverConnection() async {
+        let attempt = firstConnectionDesk.number
+        firstConnectionDesk.isTakingOver = true
+        // After a reset, or a start without a connection, the person may have gone to a stock before.
+        let place = firstConnectionDesk.place
+        let isAtItsPlace = isAwaitingFirstConnection && !(place.map { $0.symbol == navigation.activeSymbol && $0.selection == selection } ?? false)
         // Listened to from here on: what the broker said before it was connected is not a lost connection.
         let feed = broker.eventFeed()
         let stream = feed.events
         hasReadBrokerEvents = feed.isRead
 
         // Prime initial broker state synchronously before returning so callers never race the async event task.
-        connectionState = await broker.connectionState()
+        let state = await broker.connectionState()
+        if isAwaitingFirstConnection, !state.isConnected {
+            firstConnectionDesk.isTakingOver = false
+            return
+        }
+        connectionState = state
         gatewayInfo = await broker.gatewayInfo()
         if let gw = gatewayInfo {
             dataBudget = gw.budget
         }
-        try await beginWithConnectedAccount()
+        await beginWithConnectedAccount()
         beginNewDayAtMidnight()
         liveBulletins = await broker.bulletins()
         _ = try? await lockSymbolList.setGatewayConnected(connectionState.isConnected)
@@ -700,8 +735,12 @@ public final class KeelStore {
             self.recordCollectedNumberChange()
         }
         await resumeAlertWatch()
+        // Keel was quit or reset while it read all this.
+        guard attempt == firstConnectionDesk.number else { return }
         isStarted = true
         isAwaitingConnectionAfterReset = false
+        firstConnectionDesk = FirstConnectionDesk(number: firstConnectionDesk.number)
+        eventStreamTask?.cancel()
         eventStreamTask = Task { @MainActor [weak self] in
             for await event in stream {
                 guard !Task.isCancelled, let self else { break }
@@ -712,8 +751,12 @@ public final class KeelStore {
             }
         }
 
-        if !isAtItsPlace { chooseFirstSymbol() }
+        if !isAtItsPlace {
+            if place != nil { selection = nil }
+            chooseFirstSymbol()
+        }
         updateMarketNeeds()
+        await findKeptOrders()
         await flushBrokerEvents()
         if waitsForFirstAnswers { await market.settled() }
         await refreshNotificationsAndUndoState()
@@ -757,6 +800,7 @@ public final class KeelStore {
             await persistWorkspaceLayoutIfModified()
             await stopAlertWatch()
         }
+        firstConnectionDesk.endAttempt()
         abortActiveReviewForShutdown()
         collectedFlushTask?.cancel()
         collectedFlushTask = nil
@@ -775,6 +819,8 @@ public final class KeelStore {
         isStarted = false
         await stopT27MarketHub()
         await broker.disconnect()
+        // An order that was on its way has its question on the disk before Keel is gone.
+        await questionsAreKept()
         await tradeHistory.close()
         bumpVersion()
     }
@@ -792,6 +838,8 @@ public final class KeelStore {
         connectionState = .disconnected
         lastDisconnectedAt = clock.now
         isAwaitingConnectionAfterReset = true
+        firstConnectionDesk.state = .afterReset
+        firstConnectionDesk.place = nil
         accountDesk = AccountDesk()
         shownAccount = nil
         activeOutageNotificationId = nil
@@ -871,7 +919,7 @@ public final class KeelStore {
 
         // The numbers of the connection that ended.
         try? await settingsStore.updateDataBudgetTelemetry(DataBudgetTelemetry())
-        try? await loadKept()
+        await loadKept()
         applyWorkspaceLayout(Self.defaultWorkspaceLayoutRecord)
         savedLayoutRecord = currentWorkspaceLayoutRecord()
         lockSymbols = nil
@@ -883,12 +931,16 @@ public final class KeelStore {
 
     /// The connection that a person makes after a reset. The simulated market begins its day again.
     private func connectAfterReset() async {
-        guard !isConnectingAfterReset else { return }
-        isConnectingAfterReset = true
-        defer { isConnectingAfterReset = false }
-        await simulationControl?.resetToCanonicalMoment()
-        try? await connectToBroker()
+        if firstConnectionDesk.state == .afterReset {
+            guard !isConnectingAfterReset else { return }
+            isConnectingAfterReset = true
+            defer { isConnectingAfterReset = false }
+            await simulationControl?.resetToCanonicalMoment()
+        }
+        await connect()
     }
+
+    @concurrent private nonisolated static func turnOnSharedThreads() async {}
 
     /// Drains all pending `broker.events()` emissions and any in-flight actor persistence triggered by them deterministically.
     public func flushBrokerEvents(cycles: Int = 12) async {
@@ -899,6 +951,8 @@ public final class KeelStore {
         while idleTurns < requiredIdleTurns {
             let countBefore = processedBrokerEventCount
             await Task.yield()
+            // An event of the stream comes by way of the shared threads. On a busy Mac that takes longer than many turns of this one.
+            await Self.turnOnSharedThreads()
             if isProcessingBrokerEvent || processedBrokerEventCount != countBefore {
                 idleTurns = 0
             } else {
@@ -1046,7 +1100,7 @@ public final class KeelStore {
 
     /// Persistent connection banner (`nil` when connected & writable with no unacknowledged outage recovery).
     public var connectionBanner: ConnectionBannerState? {
-        anotherMac.banner ?? accountBanner ?? phraseBook.connectionBanner(
+        anotherMac.banner ?? accountBanner ?? firstConnectionBanner ?? phraseBook.connectionBanner(
             connectionState: connectionState,
             lastRecovery: lastOutageRecovery,
             fallbackLostTime: lastDisconnectedAt ?? clock.now,
@@ -2437,13 +2491,26 @@ public final class KeelStore {
     }
 
     /// Submits an order through `KeelBroker`, enforcing the active `TradeActionGate` (never sends while replaying).
-    public func placeOrder(_ request: BrokerOrderRequest) async throws -> Order {
+    public func placeOrder(_ request: BrokerOrderRequest) async throws -> Order { try await placeOrder(request, draft: nil, told: nil) }
+
+    /// `draft` and `told`: what is kept of the order when its answer is lost (`OrderQuestion`).
+    func placeOrder(_ request: BrokerOrderRequest, draft: OrderDraft?, told: OrderDraft?) async throws -> Order {
         let gate = currentTradeGate(forSymbol: request.contract.symbol)
         guard gate.isAllowed else {
             throw KeelStoreOrderGateError.blocked(gate)
         }
         registerContract(request.contract)
-        let placed = try await sending(in: request.accountId) { try await broker.placeOrder(request) }
+        let sentAt = clock.now
+        let placed = try await sending(in: request.accountId) {
+            do {
+                return try await broker.placeOrder(request)
+            } catch BrokerError.answerUnknown(let id, let isChange) {
+                await keepQuestion(OrderQuestion(
+                    id: id, account: request.accountId, sentAt: sentAt, message: .order(request), draft: draft, told: told
+                ))
+                throw BrokerError.answerUnknown(id: id, isChange: isChange)
+            }
+        }
         if placed.accountId == shownAccount { upsertOpenOrder(placed) }
         bumpVersion()
         return placed
@@ -2451,11 +2518,30 @@ public final class KeelStore {
 
     /// Modifies a working order through `KeelBroker`, enforcing the active `TradeActionGate`.
     public func modifyOrder(id: String, patch: BrokerOrderPatch, in account: AccountNumber) async throws -> Order {
+        try await modifyOrder(id: id, patch: patch, in: account, told: nil)
+    }
+
+    func modifyOrder(id: String, patch: BrokerOrderPatch, in account: AccountNumber, told: OrderDraft?) async throws -> Order {
         let gate = tradeGate
         guard gate.isAllowed else {
             throw KeelStoreOrderGateError.blocked(gate)
         }
-        let modified = try await sending(in: account) { try await broker.modifyOrder(id: id, patch: patch, in: account) }
+        let sentAt = clock.now
+        let before = liveOpenOrders.first { $0.id == id }
+        let modified = try await sending(in: account) {
+            do {
+                return try await broker.modifyOrder(id: id, patch: patch, in: account)
+            } catch BrokerError.answerUnknown(let name, let isChange) {
+                if let before {
+                    await keepQuestion(OrderQuestion(
+                        id: name, account: account, sentAt: sentAt, message: .change(before: before, patch), draft: nil, told: told
+                    ))
+                } else {
+                    await tellOfLostAnswer(told, in: account, detail: "start.question.notKept")
+                }
+                throw BrokerError.answerUnknown(id: name, isChange: isChange)
+            }
+        }
         if modified.accountId == shownAccount { upsertOpenOrder(modified) }
         bumpVersion()
         return modified
@@ -2687,6 +2773,12 @@ public final class KeelStore {
             if up { await connectAfterReset() }
             return
         }
+        if isAwaitingFirstConnection {
+            // Somebody has opened the IB Gateway of the simulated market.
+            guard up else { return }
+            await simulationControl?.setConnectionUp(true)
+            return await connect()
+        }
         await simulationControl?.setConnectionUp(up)
         await flushBrokerEvents()
     }
@@ -2827,7 +2919,7 @@ public final class KeelStore {
         connectionState = state
         guard state.accountId == account else {
             alertWatch.leaveAccount()
-            lastDisconnectedAt = clock.now
+            if !isAwaitingFirstConnection { lastDisconnectedAt = clock.now }
             return
         }
         gatewayInfo = info
@@ -2877,6 +2969,13 @@ public final class KeelStore {
             if accountDesk.ordersOnTheirWay == 0 { ordersAreAnswered() }
         }
         return try await message()
+    }
+
+    /// At the end of Keel: the answers that the end of the connection has cut off are written down. Two seconds are enough, or never.
+    private func questionsAreKept() async {
+        guard accountDesk.ordersOnTheirWay > 0 else { return }
+        let end = ContinuousClock.now + .seconds(2)
+        while accountDesk.ordersOnTheirWay > 0, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(5)) }
     }
 
     func openAccountAlert(_ alert: ConfirmationAlertOverlay) {
@@ -2950,6 +3049,7 @@ public final class KeelStore {
                 await runLiveAlertEvaluation()
             } else if !wasConnected && newState.isConnected {
                 alertWatchCameBack()
+                await findKeptOrders()
             }
             await refreshNotificationsAndUndoState()
 
@@ -4430,6 +4530,8 @@ public final class KeelStore {
         } else if let account = accountDesk.unreachable {
             // The Gateway of the account on show, not any that answers.
             await changeAccount(to: account)
+        } else if isAwaitingFirstConnection {
+            await connect()
         } else if simulationControl != nil {
             await setSimulatedConnection(up: true)
         } else {

@@ -52,6 +52,8 @@ struct UnansweredOrder: Sendable {
     let sentence: String
     /// The order itself, for the notification.
     let order: OrderDraft?
+    /// When it left Keel.
+    let sentAt: Date
 }
 
 // MARK: - Order Window
@@ -534,18 +536,20 @@ extension KeelStore {
             },
             send: { [weak self] submission in
                 guard let self else { throw CancellationError() }
+                let draft = review.kind == .place ? self.trading.review?.review.ticket?.draft ?? review.ticket?.draft : nil
+                let sentAt = self.clock.now
                 do {
                     switch submission {
                     case .place(let request):
                         let replaced = self.liveOpenOrders.filter { request.cancelsWorkingOrderIds.contains($0.id) }
-                        let order = try await self.placeOrder(request)
+                        let order = try await self.placeOrder(request, draft: draft, told: review.reviewedDraft)
                         if account == self.shownAccount {
                             self.trading.sentOrderId = order.id
                             if !replaced.isEmpty { self.trading.replacedOrders[order.id] = replaced }
                         }
                         await self.notify(.placed, order)
                     case .modify(let id, let patch):
-                        let order = try await self.modifyOrder(id: id, patch: patch, in: account)
+                        let order = try await self.modifyOrder(id: id, patch: patch, in: account, told: review.reviewedDraft)
                         if account == self.shownAccount {
                             self.trading.sentOrderId = order.id
                             self.dropPendingOrderModification(orderId: id)
@@ -560,8 +564,9 @@ extension KeelStore {
                         await self.tellOfLostAnswer(review.reviewedDraft, in: account)
                         throw BrokerError.answerUnknown(id: id, isChange: isChange)
                     }
-                    let draft = review.kind == .place ? self.trading.review?.review.ticket?.draft ?? review.ticket?.draft : nil
-                    self.trading.unanswered[id] = UnansweredOrder(draft: draft, sentence: review.sentence, order: review.reviewedDraft)
+                    self.trading.unanswered[id] = UnansweredOrder(
+                        draft: draft, sentence: review.sentence, order: review.reviewedDraft, sentAt: sentAt
+                    )
                     // The sheet was left meanwhile: its draft is kept back here, not offered.
                     if !self.isReviewOnScreen, let draft { self.forgetSentDraft(draft) }
                     throw BrokerError.answerUnknown(id: id, isChange: isChange)
@@ -683,16 +688,29 @@ extension KeelStore {
     /// What the lists of the next connection say about an order or a change whose answer was lost: the review says it when it is
     /// still open, a notification otherwise. A draft that never arrived is offered again.
     func resolveUnansweredOrder(id: String, isChange: Bool, hasArrived: Bool, order: Order?) async {
-        let lost = trading.unanswered.removeValue(forKey: id)
+        // Nobody asks any more, or not yet: `findKeptOrders` reads the questions of an account when it is on show again.
+        // One whose answer was lost this moment is on its way to the disk, and its review does not know it yet.
+        if trading.unanswered[id] == nil { await ordersAnswered() }
+        guard let lost = trading.unanswered[id] else { return order.map(takeOrder) ?? () }
+        // Not in the lists of today says nothing about an order of yesterday.
+        if !hasArrived, !isChange, isBeyondLists(lost.sentAt) { return await leaveOrderUnknown(id: id) }
+        trading.unanswered[id] = nil
+        let account = shownAccount
+        await tellResolved(lost, id: id, isChange: isChange, hasArrived: hasArrived, order: order)
+        // Last: when Keel ends in between, the next start tells it again instead of never.
+        if let account { await forgetQuestion(id, of: account) }
+    }
+
+    private func tellResolved(_ lost: UnansweredOrder, id: String, isChange: Bool, hasArrived: Bool, order: Order?) async {
         if let order { takeOrder(order) }
         let shown = isReviewOnScreen ? trading.review : nil
-        let session = shown?.review.isAnswerUnknown == true && shown?.review.sentence == lost?.sentence ? shown : nil
+        let session = shown?.review.isAnswerUnknown == true && shown?.review.sentence == lost.sentence ? shown : nil
         guard hasArrived else {
             if let session {
                 session.resolve(hasArrived: false)
                 return
             }
-            if let draft = lost?.draft, activeOrderDraft?.contract.id != draft.contract.id, parkedOrderDraftsByKey[draft.contract.id] == nil {
+            if let draft = lost.draft, activeOrderDraft?.contract.id != draft.contract.id, parkedOrderDraftsByKey[draft.contract.id] == nil {
                 parkOrderDraft(draft, key: draft.contract.id)
             }
             await notifyLost(lost, order: order, isChange: isChange)
@@ -703,14 +721,21 @@ extension KeelStore {
         if let session {
             session.resolve(hasArrived: true)
             endReview()
-            if let draft = lost?.draft { forgetSentDraft(draft) }
+            if let draft = lost.draft { forgetSentDraft(draft) }
             closeOrderWindowParkingDraft()
             await postTradingNote(session.review.sentText, in: Self.orderNotes)
             await startFollowingSentOrder(id: order.id, sentence: session.review.sentence)
-        } else if let draft = lost?.draft {
+        } else if let draft = lost.draft {
             forgetSentDraft(draft)
         }
         await notify(isChange ? .changed : .placed, order, isUnread: true)
+    }
+
+    /// The lists of IBKR cannot tell any more what became of it: a notice says where to look, and nothing is offered again.
+    func leaveOrderUnknown(id: String) async {
+        guard let lost = trading.unanswered.removeValue(forKey: id), let account = shownAccount else { return }
+        await tellOfLostAnswer(lost.order, in: account, detail: "start.question.unknown")
+        await forgetQuestion(id, of: account)
     }
 
     /// A sent order leaves no draft behind, open or kept, that could be sent a second time.
@@ -830,13 +855,13 @@ extension KeelStore {
 extension KeelStore {
     /// What the palette searches: contracts, lists, commands and pages, with the account for typed orders.
     public func paletteEnvironment() -> PaletteEnvironment? {
-        guard let account = liveAccount else { return nil }
+        guard isStarted else { return nil }
         let known = knownContracts
         return PaletteEnvironment(
             contracts: known,
             quotes: quotes(for: known),
             positions: effectivePositions,
-            account: account,
+            account: liveAccount,
             activeContract: known.first { $0.symbol == navigation.activeSymbol },
             lists: watchlists.filter { !$0.isHidden },
             menus: menus(),

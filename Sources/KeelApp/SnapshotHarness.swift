@@ -40,6 +40,8 @@ public struct SnapshotCase: Sendable {
     public let hasDemoContent: Bool
     /// The test market with a long expiration, instead of the sample day alone.
     public let longExpiry: LongExpiry?
+    /// How IB Gateway takes the start: the window is drawn as it stands before the first connection.
+    public let gateway: SimulatedBroker.GatewayMishap?
     public let prepare: @MainActor @Sendable (SnapshotContext) async throws -> Void
 
     public init(
@@ -47,12 +49,14 @@ public struct SnapshotCase: Sendable {
         size: CGSize = KeelMetrics.windowDefaultSize,
         hasDemoContent: Bool = true,
         longExpiry: LongExpiry? = nil,
+        gateway: SimulatedBroker.GatewayMishap? = nil,
         prepare: @escaping @MainActor @Sendable (SnapshotContext) async throws -> Void = { _ in }
     ) {
         self.name = name
         self.size = size
         self.hasDemoContent = hasDemoContent
         self.longExpiry = longExpiry
+        self.gateway = gateway
         self.prepare = prepare
     }
 }
@@ -200,7 +204,13 @@ public enum SnapshotHarness {
             try? FileManager.default.removeItem(at: tempDir)
         }
 
-        try await store.start()
+        if let gateway = snapshotCase.gateway {
+            await broker.meetConnections(with: gateway)
+            await store.open()
+            await store.connect()
+        } else {
+            try await store.start()
+        }
         let windowController = MainWindowController(store: store, createLiveWindow: false)
         let context = SnapshotContext(
             store: store,

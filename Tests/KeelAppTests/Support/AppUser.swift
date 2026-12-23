@@ -85,6 +85,7 @@ final class AppUser: ShortInReports {
         secrets: (any SecretStore)? = nil,
         held: [String: Decimal] = [:],
         longExpiry: LongExpiry? = nil,
+        gateway: SimulatedBroker.GatewayMishap? = nil,
         _ work: @MainActor (AppUser) async throws -> Void
     ) async throws {
         await AppUserTurn.take()
@@ -96,7 +97,7 @@ final class AppUser: ShortInReports {
         try await KeelTypography.$textSizeScope.withValue(KeelTextSizeScope()) {
             try await worksInKeel(
                 width: width, height: height, settings: settings, mac: mac, folder: folder, secrets: secrets, held: held,
-                longExpiry: longExpiry, ofProcess, work
+                longExpiry: longExpiry, gateway: gateway, ofProcess, work
             )
         }
     }
@@ -110,12 +111,13 @@ final class AppUser: ShortInReports {
         secrets: (any SecretStore)?,
         held: [String: Decimal],
         longExpiry: LongExpiry?,
+        gateway: SimulatedBroker.GatewayMishap?,
         _ sizeOfTexts: KeelTextSizeScope,
         _ work: @MainActor (AppUser) async throws -> Void
     ) async throws {
         let user = try await AppUser(
             size: CGSize(width: width, height: height), settings: settings, mac: mac, folder: folder, secrets: secrets, held: held,
-            longExpiry: longExpiry, sizeOfTexts
+            longExpiry: longExpiry, gateway: gateway, sizeOfTexts
         )
         do {
             try await work(user)
@@ -128,7 +130,7 @@ final class AppUser: ShortInReports {
 
     private init(
         size: CGSize, settings: KeelSettings?, mac: SlowMac?, folder shared: URL?, secrets: (any SecretStore)?,
-        held: [String: Decimal], longExpiry: LongExpiry?, _ sizeOfTexts: KeelTextSizeScope
+        held: [String: Decimal], longExpiry: LongExpiry?, gateway: SimulatedBroker.GatewayMishap?, _ sizeOfTexts: KeelTextSizeScope
     ) async throws {
         OffscreenRenderer.prepareHeadlessApplication()
         AppUserStage.prepared
@@ -156,7 +158,13 @@ final class AppUser: ShortInReports {
             ),
             refreshInterval: .milliseconds(200)
         )
-        try await store.start()
+        if let gateway {
+            // As the app starts: the window first, the connection afterwards.
+            await broker.meetConnections(with: gateway)
+            await store.open()
+        } else {
+            try await store.start()
+        }
         menuController = MenuController(store: store)
         sizeOfTexts.textStep = AppearanceAndAccessibilityApplier.textStep(for: store.settings.textSize)
         controller = MainWindowController(store: store, createLiveWindow: true)
@@ -179,6 +187,7 @@ final class AppUser: ShortInReports {
             sizeOfTexts.textStep = AppearanceAndAccessibilityApplier.textStep(for: self.store.settings.textSize)
             self.refreshCount += 1
         }
+        if gateway != nil { Task { [store] in await store.connect() } }
         await settle()
     }
 

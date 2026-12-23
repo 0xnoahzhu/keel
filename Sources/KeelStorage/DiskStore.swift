@@ -491,6 +491,51 @@ public actor DiskStore {
         configDirectory.appendingPathComponent("accounts.json", isDirectory: false)
     }
 
+    // MARK: - Orders Without an Answer (`config/unanswered-orders.json`)
+
+    /// The orders and changes of `account` that IBKR never answered (`PLAN.md` `G04`).
+    public func orderQuestions(of account: AccountNumber) throws(StorageError) -> [OrderQuestion] {
+        try allOrderQuestions().filter { $0.account == account }
+    }
+
+    public func keepOrderQuestion(_ question: OrderQuestion) throws(StorageError) {
+        try writeJSON(try allOrderQuestions().filter { !($0.id == question.id && $0.account == question.account) } + [question], to: questionsFileURL)
+    }
+
+    public func forgetOrderQuestion(_ id: String, of account: AccountNumber) throws(StorageError) {
+        let all = try allOrderQuestions()
+        let left = all.filter { !($0.id == id && $0.account == account) }
+        guard left.count != all.count else { return }
+        try writeJSON(left, to: questionsFileURL)
+    }
+
+    public func allOrderQuestions() throws(StorageError) -> [OrderQuestion] {
+        try readKept([OrderQuestion].self, at: questionsFileURL, defaults: []) ?? []
+    }
+
+    /// Reset Keel takes it with the other things of an account.
+    private nonisolated var questionsFileURL: URL {
+        configDirectory.appendingPathComponent("unanswered-orders.json", isDirectory: false)
+    }
+
+    // MARK: - The Folder Itself
+
+    /// Whether Keel can keep anything at all: makes its folder when it is not there, and writes, reads and deletes a file in it. The error has
+    /// the words of macOS.
+    public func proveUsable() throws(StorageError) {
+        let probe = rootDirectory.appendingPathComponent(".keel-probe", isDirectory: false)
+        do {
+            try FileManager.default.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
+            try Data("Keel".utf8).write(to: probe)
+            _ = try Data(contentsOf: probe)
+            try FileManager.default.removeItem(at: probe)
+        } catch {
+            // A disk that is full still gives what stands on it, and Keel starts with that.
+            if (error as? CocoaError)?.code == .fileWriteOutOfSpace { return }
+            throw .ioFailure(path: rootDirectory.path(percentEncoded: false), detail: error.localizedDescription)
+        }
+    }
+
     // MARK: - Alerts & Lock Symbols Persistence (`data/`)
 
     /// Alerts on a position of before `A49` name no account: they go to the first one that connects.

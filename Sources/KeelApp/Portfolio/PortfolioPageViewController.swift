@@ -172,8 +172,12 @@ public final class PortfolioPageViewController: NSViewController {
         accountSummaryView.isHidden = !nextVM.isAccountKnown
         tableView.hide(isHistory || nextVM.displayMode == .gallery)
         galleryView.hide(isHistory || nextVM.displayMode != .gallery)
-        if isHistory, !nextVM.isNotConnectedYet {
-            // The other two keep what they showed last; after a reset nothing of the account may stay in them.
+        if isHistory {
+            // The other two keep what they showed last, but never what an account had that is gone after Reset Keel.
+            if nextVM.isNotConnectedYet {
+                galleryView.portfolioViewModel = nextVM
+                tableView.portfolioViewModel = nextVM
+            }
         } else if nextVM.displayMode == .gallery {
             galleryView.localizer = loc
             galleryView.portfolioViewModel = nextVM

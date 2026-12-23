@@ -982,7 +982,7 @@ public final class SettingsViewModel {
             row("gateway.port", .info(String(info?.port ?? settings.gatewayPort))),
             row("gateway.client", .info(String(info?.clientId ?? settings.gatewayClientId)), help: text("gateway.client.help")),
             row("gateway.account", .info(
-                store.shownAccount.map { "\($0.text) \u{00B7} \(store.phraseBook.accountModeLabel($0.mode))" } ?? ""
+                store.shownAccount.map { "\($0.masked) \u{00B7} \(store.phraseBook.accountModeLabel($0.mode))" } ?? "\u{2014}"
             ))
         ]
         if let info {
@@ -992,11 +992,14 @@ public final class SettingsViewModel {
                 help: info.serverVersion >= Self.comboPreviewServerVersion ? text("gateway.version.help") : nil
             ))
         }
-        gateway.append(row(
-            "gateway.readOnly",
-            .info(text(isReadOnly ? "gateway.readOnly.on" : "gateway.readOnly.off")),
-            help: text(isReadOnly ? "gateway.readOnly.on.help" : "gateway.readOnly.off.help")
-        ))
+        // Whether the Gateway takes orders, nobody has said before the first connection.
+        if info != nil {
+            gateway.append(row(
+                "gateway.readOnly",
+                .info(text(isReadOnly ? "gateway.readOnly.on" : "gateway.readOnly.off")),
+                help: text(isReadOnly ? "gateway.readOnly.on.help" : "gateway.readOnly.off.help")
+            ))
+        }
         if let count = info?.unreadMessages, count > 0 {
             gateway.append(row("gateway.unread", .info(KeelFormat.integer(count)), help: text("gateway.unread.help")))
         }
@@ -1021,11 +1024,12 @@ public final class SettingsViewModel {
             section("connection", [
                 SettingsRow(
                     id: "connection.state",
-                    label: isConnected ? text("connection.up") : text("connection.down", ["t": lostAt]),
-                    help: nil,
+                    label: isConnected ? text("connection.up")
+                        : store.isAwaitingFirstConnection ? localizer.string("start.notConnected") : text("connection.down", ["t": lostAt]),
+                    help: isConnected ? nil : store.firstConnectionSentence,
                     control: .button(SettingsButton(
                         text: "",
-                        title: localizer.string("phrase.reconnectNow"),
+                        title: localizer.string(store.isAwaitingFirstConnection ? "start.connect" : "phrase.reconnectNow"),
                         command: .reconnect,
                         offReason: isConnected ? text("connection.up.reason") : nil
                     ))
@@ -1039,7 +1043,7 @@ public final class SettingsViewModel {
 
     private func dataRows(_ info: GatewayInfoSnapshot?, isConnected: Bool) -> [SettingsRow] {
         guard let info else {
-            return [row("data.farms", .info(text("data.farms.broken")))]
+            return [row("data.farms", .info(localizer.string("toolbar.notConnected")))]
         }
         var rows = [
             row("data.stocks", .info(store.phraseBook.permissionLabel(info.usEquitiesPermission))),

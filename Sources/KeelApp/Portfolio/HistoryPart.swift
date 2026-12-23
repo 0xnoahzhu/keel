@@ -51,7 +51,6 @@ final class HistoryPart {
 
     private func connect() {
         view.onSelectTab = { [store] in store.selectPortfolioTab($0) }
-        view.onConnect = { [store] in Task { await store.connectFromPortfolio() } }
         view.onImport = { [weak self] in self?.openImport() }
         view.onQuery = { [store] in store.tradeHistory.setQuery($0) }
         view.onCloseNote = { [store] in store.tradeHistory.closeNote() }
