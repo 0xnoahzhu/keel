@@ -1889,7 +1889,7 @@ final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemeable {
         }
 
         if window?.firstResponder === self {
-            KeelDrawing.drawFocusRing(rect.insetBy(dx: 1, dy: 1), radius: 5, color: theme.focusRing)
+            KeelDrawing.drawInnerFocusRing(rect, radius: 5, color: theme.focusRing)
         }
 
         if !model.isNumeric {

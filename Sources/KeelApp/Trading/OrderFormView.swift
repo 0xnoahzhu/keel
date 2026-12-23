@@ -1963,7 +1963,7 @@ private final class FormHoursRadioRowView: FormPressableRowView, KeelThemeable {
             KeelDrawing.fillRoundedRect(dot, radius: dot.width * 0.5, color: theme.onTint)
         } else {
             let alpha: CGFloat = row.isEnabled ? 1.0 : 0.42
-            KeelDrawing.fillRoundedRect(radioRect, radius: radioSize * 0.5, color: theme.controlFill.withAlphaComponent(alpha))
+            KeelDrawing.fillRoundedRect(radioRect, radius: radioSize * 0.5, color: theme.controlFill.faded(by: alpha))
             KeelDrawing.strokeRoundedRect(
                 radioRect,
                 radius: radioSize * 0.5,

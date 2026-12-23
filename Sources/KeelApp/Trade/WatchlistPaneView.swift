@@ -168,11 +168,13 @@ public final class WatchlistPickerPopover: KeelFlippedView, KeelThemeable {
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
             cardView.theme = theme
             needsDisplay = true
+            needsLayout = true
         }
     }
 
     public var popoverCardFrame: CGRect { cardView.frame }
 
+    private let surface = KeelLayerSurfaceView(kind: .popover, theme: .default)
     private let cardView: WatchlistPickerCardView
     private let gestures = OrderedWork()
     private var anchorInWindow: CGRect = .zero
@@ -186,6 +188,7 @@ public final class WatchlistPickerPopover: KeelFlippedView, KeelThemeable {
         self.cardView = WatchlistPickerCardView(theme: theme)
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
+        addSubview(surface)
         addSubview(cardView)
         takesKeyboard(first: { [weak self] in self })
         setAccessibilityElement(true)
@@ -354,6 +357,7 @@ public final class WatchlistPickerPopover: KeelFlippedView, KeelThemeable {
             bounds: windowBounds.insetBy(dx: 6, dy: 8)
         )
         cardView.frame = placed.frame
+        surface.place(in: bounds, card: placed.frame, radius: KeelMetrics.popoverCornerRadius, theme: theme)
         cardView.layoutSubtreeIfNeeded()
         cardView.scrollToActiveRowIfNeeded()
     }
@@ -583,14 +587,6 @@ private final class WatchlistPickerCardView: KeelFlippedView, KeelThemeable {
     override func draw(_ dirtyRect: NSRect) {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
-        let r = KeelMetrics.popoverCornerRadius
-        let fill = theme.glassFill(
-            for: .popover,
-            isOffscreen: window == nil || OffscreenRenderer.isRenderingOffscreen || theme.reduceTransparency
-        )
-        KeelDrawing.fillRoundedRect(rect, radius: r, color: fill)
-        KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 1.0, color: theme.glassBorderRing)
-
         // Divider above footer actions (`margin: 2px 14px`)
         let sep = NSBezierPath()
         sep.lineWidth = 1.0

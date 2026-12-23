@@ -1192,7 +1192,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
                 }
                 let barW = max(3, (bidBox.width - 4) * b.cumulativeFraction)
                 let barRect = CGRect(x: bidBox.maxX - barW, y: ry + 2.5, width: barW, height: rowH - 5)
-                KeelDrawing.fillRoundedRect(barRect, radius: 3, color: theme.rise.withAlphaComponent(0.15))
+                KeelDrawing.fillRoundedRect(barRect, radius: 3, color: theme.riseFill.withAlphaComponent(0.15))
 
                 drawBidColumns(
                     in: bidBox,
@@ -1215,7 +1215,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
                 }
                 let barW = max(3, (askBox.width - 4) * a.cumulativeFraction)
                 let barRect = CGRect(x: askBox.minX, y: ry + 2.5, width: barW, height: rowH - 5)
-                KeelDrawing.fillRoundedRect(barRect, radius: 3, color: theme.fall.withAlphaComponent(0.15))
+                KeelDrawing.fillRoundedRect(barRect, radius: 3, color: theme.fallFill.withAlphaComponent(0.15))
 
                 drawAskColumns(
                     in: askBox,

@@ -45,7 +45,8 @@ public enum DrawnTextRecorder {
         }
     }
 
-    static func note(_ text: @autoclosure () -> DrawnText) {
+    /// For a view that draws its text by itself instead of through `KeelTypography`.
+    public static func note(_ text: @autoclosure () -> DrawnText) {
         guard isListening.load(ordering: .acquiring) else { return }
         let entry = text()
         collected.withLock { _ = $0.insert(entry) }

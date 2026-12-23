@@ -55,7 +55,7 @@ struct MiniLineDrawing {
             line.lineJoinStyle = .round
             line.move(to: points[0])
             points.dropFirst().forEach { line.line(to: $0) }
-            (isRising ? theme.rise : theme.fall).withAlphaComponent(alpha).setStroke()
+            (isRising ? theme.riseFill : theme.fallFill).withAlphaComponent(alpha).setStroke()
             line.stroke()
         }
 

@@ -671,7 +671,7 @@ final class LockPinCellsView: KeelFlippedView {
                 width: Self.cellSize.width,
                 height: Self.cellSize.height
             )
-            KeelDrawing.fillRoundedRect(cellRect, radius: 6, color: theme.controlSubtleFill.withAlphaComponent(alpha))
+            KeelDrawing.fillRoundedRect(cellRect, radius: 6, color: theme.controlSubtleFill.faded(by: alpha))
             KeelDrawing.strokeRoundedRect(cellRect, radius: 6, lineWidth: 1.0, color: theme.line.withAlphaComponent(alpha))
 
             if cellState.hasCursor && showsCursor {
@@ -1022,10 +1022,11 @@ private final class LockPickerDropdownView: KeelFlippedView, KeelThemeable {
     var theme: KeelTheme {
         didSet {
             rowsView.theme = theme
-            needsDisplay = true
+            needsLayout = true
         }
     }
 
+    private let surface = KeelLayerSurfaceView(kind: .menu, theme: .default)
     private let scrollView = NSScrollView()
     private let rowsView: LockPickerMenuRowsView
 
@@ -1053,6 +1054,7 @@ private final class LockPickerDropdownView: KeelFlippedView, KeelThemeable {
         scrollView.autohidesScrollers = true
         scrollView.borderType = .noBorder
         scrollView.documentView = rowsView
+        addSubview(surface)
         addSubview(scrollView)
     }
 
@@ -1074,20 +1076,12 @@ private final class LockPickerDropdownView: KeelFlippedView, KeelThemeable {
 
     override func layout() {
         super.layout()
+        surface.place(in: bounds, card: bounds, radius: KeelMetrics.menuCornerRadius, theme: theme)
         let inner = bounds.insetBy(dx: 0, dy: 5)
         scrollView.frame = inner
         scrollView.fitDocument { _ in rowsView.preferredHeight }
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let r = KeelMetrics.menuCornerRadius
-        let fill = theme.glassFill(
-            for: .menu,
-            isOffscreen: window == nil || OffscreenRenderer.isRenderingOffscreen || theme.reduceTransparency
-        )
-        KeelDrawing.fillRoundedRect(bounds, radius: r, color: fill)
-        KeelDrawing.strokeRoundedRect(bounds, radius: r, lineWidth: 1.0, color: theme.glassBorderRing)
-    }
 }
 
 @MainActor

@@ -60,9 +60,11 @@ public enum KeelTextStyle: String, Sendable, Hashable, Codable, CaseIterable {
     public func defaultWeight(emphasized: Bool) -> NSFont.Weight {
         switch self {
         case .headline:
-            return emphasized ? .bold : .semibold
-        case .largeTitle, .title1, .title2, .title3:
-            return emphasized ? .bold : .medium
+            return .bold
+        case .largeTitle, .title1, .title2:
+            return emphasized ? .bold : .regular
+        case .title3:
+            return emphasized ? .semibold : .regular
         case .body, .callout, .subheadline, .footnote, .monospaced:
             return emphasized ? .semibold : .regular
         }

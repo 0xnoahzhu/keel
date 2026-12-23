@@ -80,6 +80,7 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
             cardView.theme = theme
             needsDisplay = true
+            needsLayout = true
         }
     }
 
@@ -88,6 +89,7 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
 
     public var popoverCardFrame: CGRect { cardView.frame }
 
+    private let surface = KeelLayerSurfaceView(kind: .popover, theme: .default)
     private let cardView: AddSymbolPopoverCardView
     private var anchorInWindow: CGRect = .zero
 
@@ -111,6 +113,7 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
         shownQuery = store.watchlistUIState.addQuery
         cardView.onPointAt = { [weak self] index in self?.highlight(index) }
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
+        addSubview(surface)
         addSubview(cardView)
         setAccessibilityElement(true)
         setAccessibilityRole(.popover)
@@ -217,6 +220,7 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
             bounds: windowBounds.insetBy(dx: 6, dy: 8)
         )
         cardView.frame = placed.frame
+        surface.place(in: bounds, card: placed.frame, radius: KeelMetrics.popoverCornerRadius, theme: theme)
     }
 
     /// Moves candidate highlight up (`-1`) or down (`+1`) among candidates not already in the target list.
@@ -371,14 +375,6 @@ private final class AddSymbolPopoverCardView: KeelFlippedView, KeelThemeable {
     override func draw(_ dirtyRect: NSRect) {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
-        let r = KeelMetrics.popoverCornerRadius
-        let fill = theme.glassFill(
-            for: .popover,
-            isOffscreen: window == nil || OffscreenRenderer.isRenderingOffscreen || theme.reduceTransparency
-        )
-        KeelDrawing.fillRoundedRect(rect, radius: r, color: fill)
-        KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 1.0, color: theme.glassBorderRing)
-
         guard !rows.isEmpty else {
             let emptyRect = rect.insetBy(dx: 14, dy: 0)
             KeelTypography.drawSingleLine(

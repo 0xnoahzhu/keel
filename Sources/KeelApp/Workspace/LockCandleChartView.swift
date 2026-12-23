@@ -132,7 +132,7 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
             let bodyTop = CGFloat(candle.bodyTop)
             let bodyBottom = max(bodyTop + 1.0, CGFloat(candle.bodyBottom))
             let wickBottom = CGFloat(candle.wickBottom)
-            let color = candle.isRising ? theme.rise : theme.fall
+            let color = candle.isRising ? theme.riseFill : theme.fallFill
 
             let wickPath = NSBezierPath()
             wickPath.lineWidth = 1.0

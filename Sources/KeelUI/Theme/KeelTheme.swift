@@ -87,15 +87,21 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         reduceMotion ? 0.0 : KeelMetrics.popoverAnimationDuration
     }
 
+    public var sheetAnimationDuration: TimeInterval {
+        reduceMotion ? 0.0 : KeelMetrics.sheetAnimationDuration
+    }
+
+    public var switchAnimationDuration: TimeInterval {
+        reduceMotion ? 0.0 : KeelMetrics.switchAnimationDuration
+    }
+
     // MARK: - Content & Chrome Dynamic Colors (`Graphite` Palette)
 
     /// Primary opaque content background (`--bg`: `#1E1E20` dark, `#F5F5F7` light).
     public var background: NSColor {
         dynamicColor(
             dark: srgb(0x1E, 0x1E, 0x20),
-            light: srgb(0xF5, 0xF5, 0xF7),
-            highContrastDark: srgb(0x14, 0x14, 0x16),
-            highContrastLight: srgb(0xFA, 0xFA, 0xFC)
+            light: srgb(0xF5, 0xF5, 0xF7)
         )
     }
 
@@ -103,9 +109,7 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     public var sidebarBackground: NSColor {
         dynamicColor(
             dark: srgb(0x18, 0x18, 0x1A),
-            light: srgb(0xEC, 0xEC, 0xEE),
-            highContrastDark: srgb(0x10, 0x10, 0x12),
-            highContrastLight: srgb(0xE4, 0xE4, 0xE8)
+            light: srgb(0xEC, 0xEC, 0xEE)
         )
     }
 
@@ -113,9 +117,7 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     public var panel: NSColor {
         dynamicColor(
             dark: srgb(0x25, 0x25, 0x28),
-            light: srgb(0xFF, 0xFF, 0xFF),
-            highContrastDark: srgb(0x22, 0x22, 0x26),
-            highContrastLight: srgb(0xFF, 0xFF, 0xFF)
+            light: srgb(0xFF, 0xFF, 0xFF)
         )
     }
 
@@ -123,9 +125,7 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     public var sunk: NSColor {
         dynamicColor(
             dark: srgb(0x2E, 0x2E, 0x32),
-            light: srgb(0xEB, 0xEB, 0xEE),
-            highContrastDark: srgb(0x2A, 0x2A, 0x2F),
-            highContrastLight: srgb(0xE2, 0xE2, 0xE7)
+            light: srgb(0xEB, 0xEB, 0xEE)
         )
     }
 
@@ -133,29 +133,91 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     public var edgeBand: NSColor {
         dynamicColor(
             dark: srgb(0x24, 0x24, 0x26),
-            light: srgb(0xF5, 0xF5, 0xF7),
-            highContrastDark: srgb(0x1C, 0x1C, 0x1F),
-            highContrastLight: srgb(0xF5, 0xF5, 0xF7)
+            light: srgb(0xF5, 0xF5, 0xF7)
         )
     }
 
-    /// Bordered control fill (`--ctl`: `#333338` dark, `#FFFFFF` light).
+    /// Fill of a button, a pop-up, a segmented control, a tag (`--ctl`). Translucent and without a border: it takes the tone of what it lies on.
+    /// Dim it with `faded(by:)`, not with `withAlphaComponent`, which would make it solid white or black.
     public var controlFill: NSColor {
         dynamicColor(
-            dark: srgb(0x33, 0x33, 0x38),
-            light: srgb(0xFF, 0xFF, 0xFF),
-            highContrastDark: srgb(0x38, 0x38, 0x3E),
-            highContrastLight: srgb(0xFF, 0xFF, 0xFF)
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.13),
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.075),
+            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.2),
+            highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.13)
         )
     }
 
-    /// Subtle control fill (`--ctl-f`).
+    /// Fill of a field, a tab bar, a chip, a disabled button (`--ctl-f`). Translucent, like `controlFill`.
     public var controlSubtleFill: NSColor {
         dynamicColor(
-            dark: srgb(0x2B, 0x2B, 0x30),
-            light: srgb(0xF0, 0xF0, 0xF3),
-            highContrastDark: srgb(0x30, 0x30, 0x36),
-            highContrastLight: srgb(0xEA, 0xEA, 0xEF)
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.055),
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.055),
+            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.1),
+            highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.07)
+        )
+    }
+
+    /// Track of a meter, a slider or a progress bar (`--ctl-t`).
+    public var controlTrack: NSColor {
+        dynamicColor(
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.12),
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.09),
+            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.26),
+            highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.2)
+        )
+    }
+
+    /// Fill of the search field on side bar glass (`--ctl-s`).
+    public var sidebarSearchFill: NSColor {
+        dynamicColor(
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.25),
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.015)
+        )
+    }
+
+    /// Light on the upper and lower rim of a search field (`--rim-s`).
+    public var fieldRim: NSColor {
+        dynamicColor(
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.18),
+            light: srgb(0xFF, 0xFF, 0xFF, alpha: 0.6)
+        )
+    }
+
+    /// Fill of a group of rows in a form (`--box`).
+    public var groupBox: NSColor {
+        dynamicColor(
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.019),
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.034)
+        )
+    }
+
+    /// Line below the head of a table (`--th-line`).
+    public var tableHeaderLine: NSColor {
+        dynamicColor(
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.125),
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.105),
+            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.5),
+            highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.5)
+        )
+    }
+
+    /// Fill of a help tag (`--tip-bg`).
+    public var tooltipFill: NSColor {
+        dynamicColor(
+            dark: srgb(0x3A, 0x3A, 0x3E),
+            light: srgb(0xF2, 0xF2, 0xF4)
+        )
+    }
+
+    /// Edge of a control. The controls have none: only Show Borders and Increase Contrast of macOS ask for one (`--bord`, `--bord-c`).
+    public var controlEdge: NSColor? {
+        guard increaseContrast || showBorders else { return nil }
+        return dynamicColor(
+            dark: srgb(0xE6, 0xE6, 0xEA, alpha: 0.3),
+            light: srgb(0x1D, 0x1D, 0x1F, alpha: 0.3),
+            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.55),
+            highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.55)
         )
     }
 
@@ -172,18 +234,18 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         dynamicColor(
             dark: srgb(0x38, 0x38, 0x3D),
             light: srgb(0xDE, 0xDE, 0xE3),
-            highContrastDark: srgb(0x64, 0x64, 0x6E),
-            highContrastLight: srgb(0x9E, 0x9E, 0xA8)
+            highContrastDark: srgb(0x6C, 0x6C, 0x74),
+            highContrastLight: srgb(0x8C, 0x8C, 0x95)
         )
     }
 
     /// Subtle form/table hairline (`--sep`).
     public var separator: NSColor {
         dynamicColor(
-            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.09),
-            light: srgb(0x00, 0x00, 0x00, alpha: 0.08),
-            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.24),
-            highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.22)
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.1),
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.09),
+            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.42),
+            highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.42)
         )
     }
 
@@ -191,9 +253,9 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     public var tableHeaderSeparator: NSColor {
         dynamicColor(
             dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.17),
-            light: srgb(0x00, 0x00, 0x00, alpha: 0.13),
-            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.34),
-            highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.28)
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.1),
+            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.5),
+            highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.45)
         )
     }
 
@@ -202,8 +264,8 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         dynamicColor(
             dark: srgb(0x29, 0x29, 0x2D),
             light: srgb(0xEC, 0xEC, 0xEF),
-            highContrastDark: srgb(0x38, 0x38, 0x3F),
-            highContrastLight: srgb(0xD8, 0xD8, 0xDF)
+            highContrastDark: srgb(0x3A, 0x3A, 0x40),
+            highContrastLight: srgb(0xC9, 0xC9, 0xD0)
         )
     }
 
@@ -211,9 +273,7 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     public var alternatingRow: NSColor {
         dynamicColor(
             dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.047),
-            light: srgb(0x00, 0x00, 0x00, alpha: 0.028),
-            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.075),
-            highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.05)
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.03)
         )
     }
 
@@ -232,18 +292,18 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         dynamicColor(
             dark: srgb(0x9C, 0x9C, 0xA3),
             light: srgb(0x6B, 0x6B, 0x70),
-            highContrastDark: srgb(0xC8, 0xC8, 0xD0),
-            highContrastLight: srgb(0x42, 0x42, 0x47)
+            highContrastDark: srgb(0xCD, 0xCD, 0xD3),
+            highContrastLight: srgb(0x3B, 0x3B, 0x41)
         )
     }
 
     /// Tertiary decoration text (`--faint`: passes >= 3:1 contrast).
     public var faint: NSColor {
         dynamicColor(
-            dark: srgb(0x6E, 0x6E, 0x76),
-            light: srgb(0x88, 0x88, 0x90),
-            highContrastDark: srgb(0x9A, 0x9A, 0xA4),
-            highContrastLight: srgb(0x5E, 0x5E, 0x66)
+            dark: srgb(0x7C, 0x7C, 0x84),
+            light: srgb(0x85, 0x85, 0x8B),
+            highContrastDark: srgb(0xA9, 0xA9, 0xB1),
+            highContrastLight: srgb(0x56, 0x56, 0x5D)
         )
     }
 
@@ -251,21 +311,31 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     public var glassInk: NSColor {
         let inactive = isWindowInactive
         return dynamicColor(
-            dark: srgb(0xF5, 0xF5, 0xF7, alpha: inactive ? 0.64 : 1.0),
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: inactive ? 0.64 : 1.0),
             light: srgb(0x1D, 0x1D, 0x1F, alpha: inactive ? 0.64 : 1.0),
             highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: inactive ? 0.72 : 1.0),
             highContrastLight: srgb(0x00, 0x00, 0x00, alpha: inactive ? 0.72 : 1.0)
         )
     }
 
-    /// Secondary ink on Liquid Glass (`--ink2` / `--muted-g`).
+    /// Placeholders, headings of menus and other secondary words on glass (`--ink2`); a label beside a value is `glassLabel`.
     public var glassSecondaryInk: NSColor {
         let inactive = isWindowInactive
         return dynamicColor(
-            dark: srgb(0xB7, 0xB4, 0xB3, alpha: inactive ? 0.50 : 1.0),
-            light: srgb(0x5F, 0x5F, 0x64, alpha: inactive ? 0.50 : 1.0),
-            highContrastDark: srgb(0xDC, 0xDC, 0xE2, alpha: inactive ? 0.62 : 1.0),
-            highContrastLight: srgb(0x36, 0x36, 0x3B, alpha: inactive ? 0.62 : 1.0)
+            dark: srgb(0xB4, 0xB4, 0xB9, alpha: inactive ? 0.50 : 1.0),
+            light: srgb(0x66, 0x66, 0x6B, alpha: inactive ? 0.50 : 1.0),
+            highContrastDark: srgb(0xD0, 0xD0, 0xD6, alpha: inactive ? 0.62 : 1.0),
+            highContrastLight: srgb(0x3B, 0x3B, 0x41, alpha: inactive ? 0.62 : 1.0)
+        )
+    }
+
+    /// Labels on glass and in the side bar (`--muted-g`).
+    public var glassLabel: NSColor {
+        dynamicColor(
+            dark: srgb(0x9C, 0x9C, 0xA3),
+            light: srgb(0x62, 0x62, 0x67),
+            highContrastDark: srgb(0xCD, 0xCD, 0xD3),
+            highContrastLight: srgb(0x3B, 0x3B, 0x41)
         )
     }
 
@@ -277,8 +347,19 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         return dynamicColor(
             dark: srgb(0x86, 0xAB, 0xE2),
             light: srgb(0x3D, 0x6D, 0xB3),
-            highContrastDark: srgb(0xA4, 0xC4, 0xF4),
-            highContrastLight: srgb(0x23, 0x50, 0x94)
+            highContrastDark: srgb(0xA9, 0xC8, 0xF7),
+            highContrastLight: srgb(0x1F, 0x4C, 0x8F)
+        )
+    }
+
+    /// Links and other words in the accent colour (`--accent-ink`); `accent` is for icons and marks.
+    public var accentInk: NSColor {
+        if isWindowInactive { return muted }
+        return dynamicColor(
+            dark: srgb(0x86, 0xAB, 0xE2),
+            light: srgb(0x2F, 0x5A, 0x9A),
+            highContrastDark: srgb(0xA9, 0xC8, 0xF7),
+            highContrastLight: srgb(0x1F, 0x4C, 0x8F)
         )
     }
 
@@ -286,9 +367,7 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     public var accentSoft: NSColor {
         dynamicColor(
             dark: srgb(0x25, 0x31, 0x45),
-            light: srgb(0xE1, 0xEA, 0xF7),
-            highContrastDark: srgb(0x2C, 0x3D, 0x58),
-            highContrastLight: srgb(0xD2, 0xE1, 0xF5)
+            light: srgb(0xE1, 0xEA, 0xF7)
         )
     }
 
@@ -296,15 +375,15 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     public var tint: NSColor {
         if isWindowInactive {
             return dynamicColor(
-                dark: srgb(0x48, 0x48, 0x4E),
-                light: srgb(0xC8, 0xC8, 0xCE)
+                dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.26),
+                light: srgb(0x00, 0x00, 0x00, alpha: 0.2)
             )
         }
         return dynamicColor(
             dark: srgb(0x3D, 0x6D, 0xB3),
             light: srgb(0x3D, 0x6D, 0xB3),
-            highContrastDark: srgb(0x2E, 0x5E, 0xA6),
-            highContrastLight: srgb(0x26, 0x52, 0x96)
+            highContrastDark: srgb(0x2B, 0x56, 0x99),
+            highContrastLight: srgb(0x1F, 0x4C, 0x8F)
         )
     }
 
@@ -335,10 +414,10 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     /// Unfocused or inactive row selection background (`--sel-row-dim`).
     public var selectedRowUnfocused: NSColor {
         dynamicColor(
-            dark: srgb(0x38, 0x38, 0x3E),
-            light: srgb(0xDC, 0xDC, 0xE2),
-            highContrastDark: srgb(0x48, 0x48, 0x50),
-            highContrastLight: srgb(0xCE, 0xCE, 0xD6)
+            dark: srgb(0x3C, 0x3C, 0x3E),
+            light: srgb(0xDE, 0xDE, 0xE0),
+            highContrastDark: srgb(0x58, 0x58, 0x5A),
+            highContrastLight: srgb(0xC4, 0xC4, 0xC6)
         )
     }
 
@@ -385,7 +464,7 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     /// Pressed overlay (`--press`).
     public var pressOverlay: NSColor {
         dynamicColor(
-            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.12),
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.11),
             light: srgb(0x00, 0x00, 0x00, alpha: 0.09)
         )
     }
@@ -394,86 +473,82 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     public var focusRing: NSColor {
         dynamicColor(
             dark: srgb(0x86, 0xAB, 0xE2, alpha: 0.72),
-            light: srgb(0x3D, 0x6D, 0xB3, alpha: 0.62)
+            light: srgb(0x3D, 0x6D, 0xB3, alpha: 0.6),
+            highContrastDark: srgb(0xC9, 0xDD, 0xFB),
+            highContrastLight: srgb(0x1F, 0x4C, 0x8F)
         )
     }
 
     /// Modal sheet & confirmation alert backdrop scrim (`--scrim`).
     public var scrim: NSColor {
         dynamicColor(
-            dark: srgb(0x00, 0x00, 0x00, alpha: 0.48),
-            light: srgb(0x00, 0x00, 0x00, alpha: 0.28)
+            dark: srgb(0x00, 0x00, 0x00, alpha: 0.45),
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.22)
         )
     }
 
     // MARK: - Semantic Green / Red / Warning and Rise/Fall Swap (`ud-swap`)
 
-    /// Unswapped Graphite green (`#4CC47F` dark, `#1E8449` light).
+    /// Unswapped green for text, icons and thin lines (`--c-g-ink`); `baseGreenFill` is the one for areas and candles.
     public var baseGreen: NSColor {
         dynamicColor(
             dark: srgb(0x4C, 0xC4, 0x7F),
-            light: srgb(0x1E, 0x84, 0x49),
-            highContrastDark: srgb(0x68, 0xE0, 0x9A),
-            highContrastLight: srgb(0x13, 0x68, 0x36)
+            light: srgb(0x17, 0x69, 0x3A),
+            highContrastDark: srgb(0x6F, 0xE3, 0xA2),
+            highContrastLight: srgb(0x0E, 0x63, 0x33)
         )
     }
 
     public var baseGreenSoft: NSColor {
         dynamicColor(
-            dark: srgb(0x4C, 0xC4, 0x7F, alpha: 0.18),
-            light: srgb(0x1E, 0x84, 0x49, alpha: 0.14),
-            highContrastDark: srgb(0x68, 0xE0, 0x9A, alpha: 0.25),
-            highContrastLight: srgb(0x13, 0x68, 0x36, alpha: 0.20)
+            dark: srgb(0x26, 0x3C, 0x31),
+            light: srgb(0xE4, 0xF0, 0xE9)
         )
     }
 
-    /// Unswapped Graphite red (`#F2766B` dark, `#C0392B` light). Used for errors & destructive actions regardless of `ud-swap`.
+    /// Red for the text and the icon of an error (`--c-r-ink`), regardless of `ud-swap`; `dangerFill` is the one for areas.
     public var danger: NSColor {
         dynamicColor(
             dark: srgb(0xF2, 0x76, 0x6B),
-            light: srgb(0xC0, 0x39, 0x2B),
-            highContrastDark: srgb(0xFF, 0x96, 0x8C),
-            highContrastLight: srgb(0x9C, 0x22, 0x16)
+            light: srgb(0xA8, 0x32, 0x26),
+            highContrastDark: srgb(0xFF, 0x98, 0x8D),
+            highContrastLight: srgb(0x9B, 0x26, 0x19)
         )
     }
 
     public var dangerSoft: NSColor {
         dynamicColor(
-            dark: srgb(0xF2, 0x76, 0x6B, alpha: 0.18),
-            light: srgb(0xC0, 0x39, 0x2B, alpha: 0.14),
-            highContrastDark: srgb(0xFF, 0x96, 0x8C, alpha: 0.25),
-            highContrastLight: srgb(0x9C, 0x22, 0x16, alpha: 0.20)
+            dark: srgb(0x44, 0x2E, 0x2E),
+            light: srgb(0xF7, 0xE7, 0xE6)
         )
     }
 
     /// Urgent badge bright red (`--red`).
     public var urgentBadgeRed: NSColor {
         dynamicColor(
-            dark: srgb(0xE5, 0x48, 0x3F),
-            light: srgb(0xD9, 0x38, 0x2E)
+            dark: srgb(0xFF, 0x42, 0x45),
+            light: srgb(0xFF, 0x38, 0x3C)
         )
     }
 
-    /// Graphite warning amber (`--warn`: `#D9A55B` dark, `#B7791F` light).
+    /// Amber for text and icons (`--warn-ink`); `warningFill` is the one for areas and marks.
     public var warning: NSColor {
         dynamicColor(
             dark: srgb(0xD9, 0xA5, 0x5B),
-            light: srgb(0xB7, 0x79, 0x1F),
-            highContrastDark: srgb(0xF0, 0xC1, 0x78),
-            highContrastLight: srgb(0x8C, 0x58, 0x0C)
+            light: srgb(0x7D, 0x52, 0x10),
+            highContrastDark: srgb(0xF2, 0xC5, 0x7F),
+            highContrastLight: srgb(0x6B, 0x44, 0x09)
         )
     }
 
     public var warningSoft: NSColor {
         dynamicColor(
-            dark: srgb(0xD9, 0xA5, 0x5B, alpha: 0.18),
-            light: srgb(0xB7, 0x79, 0x1F, alpha: 0.14),
-            highContrastDark: srgb(0xF0, 0xC1, 0x78, alpha: 0.25),
-            highContrastLight: srgb(0x8C, 0x58, 0x0C, alpha: 0.20)
+            dark: srgb(0x40, 0x36, 0x2B),
+            light: srgb(0xF5, 0xEC, 0xE0)
         )
     }
 
-    /// Rising price / gain / Buy color (`--up`, swapped with `fall` when `riseAndFallSwapped` is true).
+    /// Text of a rising price or a gain (`--up-ink`, swapped with `fall` when `riseAndFallSwapped` is true).
     public var rise: NSColor {
         riseAndFallSwapped ? danger : baseGreen
     }
@@ -482,7 +557,7 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         riseAndFallSwapped ? dangerSoft : baseGreenSoft
     }
 
-    /// Falling price / loss / Sell color (`--down`, swapped with `rise` when `riseAndFallSwapped` is true).
+    /// Text of a falling price or a loss (`--down-ink`, swapped with `rise` when `riseAndFallSwapped` is true).
     public var fall: NSColor {
         riseAndFallSwapped ? baseGreen : danger
     }
@@ -491,13 +566,67 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         riseAndFallSwapped ? baseGreenSoft : dangerSoft
     }
 
+    /// Green of areas, candles and marks (`--c-g`). In light it is brighter than the green of text.
+    public var baseGreenFill: NSColor {
+        dynamicColor(
+            dark: srgb(0x4C, 0xC4, 0x7F),
+            light: srgb(0x1E, 0x84, 0x49),
+            highContrastDark: srgb(0x6F, 0xE3, 0xA2),
+            highContrastLight: srgb(0x0E, 0x63, 0x33)
+        )
+    }
+
+    /// Red of areas, candles and marks (`--c-r`).
+    public var dangerFill: NSColor {
+        dynamicColor(
+            dark: srgb(0xF2, 0x76, 0x6B),
+            light: srgb(0xC0, 0x39, 0x2B),
+            highContrastDark: srgb(0xFF, 0x98, 0x8D),
+            highContrastLight: srgb(0x9B, 0x26, 0x19)
+        )
+    }
+
+    /// Amber of areas and marks (`--warn`).
+    public var warningFill: NSColor {
+        dynamicColor(
+            dark: srgb(0xD9, 0xA5, 0x5B),
+            light: srgb(0xB7, 0x79, 0x1F),
+            highContrastDark: srgb(0xF2, 0xC5, 0x7F),
+            highContrastLight: srgb(0x7A, 0x4E, 0x0B)
+        )
+    }
+
+    /// Title of a button that cancels or deletes, and of such an entry in a menu (`--danger`).
+    public var destructiveInk: NSColor {
+        dynamicColor(
+            dark: srgb(0xFF, 0xA0, 0x97),
+            light: srgb(0xA8, 0x32, 0x26),
+            highContrastDark: srgb(0xFF, 0xA0, 0x97),
+            highContrastLight: srgb(0x9B, 0x26, 0x19)
+        )
+    }
+
+    /// Candles, bars and buttons that stand for rising and Buy (`--up`, swapped like `rise`).
+    public var riseFill: NSColor { riseAndFallSwapped ? dangerFill : baseGreenFill }
+
+    /// Candles, bars and buttons that stand for falling and Sell (`--down`, swapped like `fall`).
+    public var fallFill: NSColor { riseAndFallSwapped ? baseGreenFill : dangerFill }
+
+    /// Title on `riseFill` and `fallFill` (`--on-accent`): nearly black in dark, white in light.
+    public var onAccent: NSColor {
+        dynamicColor(
+            dark: srgb(0x10, 0x14, 0x18),
+            light: srgb(0xFF, 0xFF, 0xFF)
+        )
+    }
+
     /// Resolves a semantic `KeelTextTone` to its dynamic `NSColor`.
     public func color(for tone: KeelTextTone) -> NSColor {
         switch tone {
         case .primary: return text
         case .muted: return muted
         case .faint: return faint
-        case .accent: return accent
+        case .accent: return accentInk
         case .rise: return rise
         case .fall: return fall
         case .warning: return warning
@@ -536,41 +665,45 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         case .tintedPrimary:
             return tint
         case .tintedRise:
-            return isWindowInactive ? selectedRowUnfocused : rise
+            return isWindowInactive ? selectedRowUnfocused : riseFill
         case .tintedFall:
-            return isWindowInactive ? selectedRowUnfocused : fall
+            return isWindowInactive ? selectedRowUnfocused : fallFill
         case .sidebarPane, .inspectorPane:
             let opaque = isOffscreen || reduceTransparency || increaseContrast
-            let alpha = opaque ? 1.0 : glassAlpha(base: 0.86)
+            let alpha = opaque ? 1.0 : paneAlpha
             return dynamicColor(
-                dark: srgb(0x27, 0x27, 0x29, alpha: alpha),
+                dark: srgb(0x29, 0x29, 0x2B, alpha: alpha),
                 light: srgb(0xEC, 0xEC, 0xEE, alpha: alpha),
-                highContrastDark: srgb(0x16, 0x16, 0x18, alpha: 1.0),
-                highContrastLight: srgb(0xF2, 0xF2, 0xF5, alpha: 1.0)
+                highContrastDark: srgb(0x0E, 0x0E, 0x10, alpha: 1.0),
+                highContrastLight: srgb(0xFA, 0xFA, 0xFC, alpha: 1.0)
             )
         case .menu, .popover, .alert:
+            // Over the blurred page the glass is thin. A picture has no blur: there it is the tone that comes out over the page.
             let opaque = isOffscreen || reduceTransparency || increaseContrast
-            let alpha = opaque ? 1.0 : glassAlpha(base: 0.92)
-            return dynamicColor(
-                dark: srgb(0x38, 0x38, 0x3C, alpha: alpha),
-                light: srgb(0xF8, 0xF8, 0xFA, alpha: alpha),
-                highContrastDark: srgb(0x1E, 0x1E, 0x22, alpha: 1.0),
-                highContrastLight: srgb(0xFF, 0xFF, 0xFF, alpha: 1.0)
-            )
-        case .capsule, .floatingPanel, .chip:
-            let opaque = isOffscreen || reduceTransparency || increaseContrast
-            let alpha = opaque ? 1.0 : glassAlpha(base: 0.84)
-            if isWindowInactive {
+            if opaque {
                 return dynamicColor(
-                    dark: srgb(0x3A, 0x39, 0x38, alpha: opaque ? 1.0 : 0.88),
-                    light: srgb(0xEB, 0xEB, 0xEE, alpha: opaque ? 1.0 : 0.88)
+                    dark: reduceTransparency ? srgb(0x35, 0x35, 0x38) : srgb(0x3A, 0x3A, 0x3D),
+                    light: srgb(0xF6, 0xF6, 0xF8),
+                    highContrastDark: srgb(0x0A, 0x0A, 0x0C),
+                    highContrastLight: srgb(0xFF, 0xFF, 0xFF)
                 )
             }
+            let (darkAlpha, lightAlpha): (CGFloat, CGFloat) = switch glassLevel {
+            case .clear: (0.5, 0.5)
+            case .default: (0.6, 0.8)
+            case .tinted: (0.95, 0.95)
+            }
             return dynamicColor(
-                dark: srgb(0x47, 0x45, 0x46, alpha: alpha),
-                light: srgb(0xEE, 0xEE, 0xF1, alpha: alpha),
-                highContrastDark: srgb(0x26, 0x26, 0x2B, alpha: 1.0),
-                highContrastLight: srgb(0xFF, 0xFF, 0xFF, alpha: 1.0)
+                dark: srgb(0x4E, 0x4E, 0x51, alpha: darkAlpha),
+                light: srgb(0xF6, 0xF6, 0xF8, alpha: lightAlpha)
+            )
+        case .capsule, .floatingPanel, .chip:
+            // The controls of the toolbar are flat: a translucent well without a rim (owner, 2026-12-23), in every contrast.
+            return dynamicColor(
+                dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.1),
+                light: srgb(0x00, 0x00, 0x00, alpha: 0.06),
+                highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.1),
+                highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.06)
             )
         }
     }
@@ -581,40 +714,114 @@ public struct KeelTheme: Sendable, Hashable, Codable {
             return .clear
         }
         return dynamicColor(
-            dark: srgb(0xFF, 0xFF, 0xFF, alpha: increaseContrast ? 0.34 : 0.20),
-            light: srgb(0xFF, 0xFF, 0xFF, alpha: 0.85)
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.13),
+            light: srgb(0xFF, 0xFF, 0xFF, alpha: 0.9),
+            highContrastDark: .clear,
+            highContrastLight: .clear
         )
     }
 
-    /// Outer edge ring on glass shapes (`--g-edge`, strengthened by `showBorders` and `increaseContrast`).
+    /// Hairline around menus, popovers and questions (`--g-edge`); with more contrast a clear edge (`--g-ring`).
     public var glassBorderRing: NSColor {
-        let strong = showBorders || increaseContrast
-        return dynamicColor(
-            dark: srgb(0xFF, 0xFF, 0xFF, alpha: strong ? 0.36 : 0.14),
-            light: srgb(0x00, 0x00, 0x00, alpha: strong ? 0.28 : 0.10)
+        dynamicColor(
+            dark: showBorders ? srgb(0xE6, 0xE6, 0xEA, alpha: 0.3) : srgb(0x00, 0x00, 0x00, alpha: 0.6),
+            light: showBorders ? srgb(0x1D, 0x1D, 0x1F, alpha: 0.3) : srgb(0x00, 0x00, 0x00, alpha: 0.17),
+            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.72),
+            highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.75)
+        )
+    }
+
+    /// Hairline around a sheet (`--sheet-shadow`).
+    public var sheetEdge: NSColor {
+        dynamicColor(
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.14),
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.16),
+            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.72),
+            highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.75)
         )
     }
 
     /// Selected pill inside a glass toolbar capsule or sidebar (`--g-sel`, `MACOS27-MEASURED.md` §2 & §3).
     public var glassSelectedPill: NSColor {
         dynamicColor(
-            dark: srgb(0x5D, 0x5B, 0x5A),
-            light: srgb(0xFF, 0xFF, 0xFF),
-            highContrastDark: srgb(0x6E, 0x6E, 0x76),
-            highContrastLight: srgb(0xDC, 0xDC, 0xE4)
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.11),
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.085)
+        )
+    }
+
+    /// Pointed at, on glass and on a tab (`--g-hov`).
+    public var glassHover: NSColor {
+        dynamicColor(
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.07),
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.05)
+        )
+    }
+
+    /// Pressed, on glass and on a tab (`--g-press`).
+    public var glassPress: NSColor {
+        dynamicColor(
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.14),
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.1)
+        )
+    }
+
+    /// Line between the side bar or the inspector and the page (`--g-div`).
+    public var glassDivider: NSColor {
+        dynamicColor(
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.135),
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.13),
+            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.55),
+            highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.55)
+        )
+    }
+
+    /// Entry of a menu: a little softer than the ink of the window.
+    public var menuText: NSColor {
+        dynamicColor(
+            dark: srgb(0xE6, 0xE6, 0xEA, alpha: 0.92),
+            light: srgb(0x1D, 0x1D, 0x1F, alpha: 0.92),
+            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.92),
+            highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.92)
+        )
+    }
+
+    /// Shortcut and submenu arrow of a menu (`--mi-k`).
+    public var menuShortcut: NSColor {
+        dynamicColor(
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.5),
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.56),
+            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.75),
+            highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.75)
+        )
+    }
+
+    /// Dimmed entry of a menu (`--mi-off`).
+    public var menuDisabled: NSColor {
+        dynamicColor(
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.27),
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.28),
+            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.45),
+            highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.45)
+        )
+    }
+
+    /// Line between the groups of a menu (`--mi-sep`).
+    public var menuSeparator: NSColor {
+        dynamicColor(
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.14),
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.11),
+            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.5),
+            highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.5)
         )
     }
 
     // MARK: - Internal Dynamic Color Construction
 
-    private func glassAlpha(base: CGFloat) -> CGFloat {
+    private var paneAlpha: CGFloat {
         switch glassLevel {
-        case .clear:
-            return max(0.62, base - 0.14)
-        case .default:
-            return base
-        case .tinted:
-            return min(0.96, base + 0.08)
+        case .clear: 0.62
+        case .default: 0.86
+        case .tinted: 0.97
         }
     }
 
@@ -655,6 +862,22 @@ public struct KeelTheme: Sendable, Hashable, Codable {
 
     private func srgb(_ r: Int, _ g: Int, _ b: Int, alpha: CGFloat = 1.0) -> NSColor {
         Self.srgb(r, g, b, alpha: alpha)
+    }
+}
+
+extension NSColor {
+    /// The same colour, `share` as strong as it is. The fills of the controls are translucent already, so `withAlphaComponent`,
+    /// which sets the strength anew, would draw them solid.
+    public func faded(by share: CGFloat) -> NSColor {
+        guard share < 1 else { return self }
+        return NSColor(name: nil) { appearance in
+            var faded = self
+            appearance.performAsCurrentDrawingAppearance {
+                let color = self.usingColorSpace(.sRGB) ?? self
+                faded = color.withAlphaComponent(color.alphaComponent * share)
+            }
+            return faded
+        }
     }
 }
 

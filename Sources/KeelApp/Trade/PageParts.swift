@@ -182,7 +182,7 @@ final class PageLinkView: KeelFlippedView, KeelThemeable {
             CGRect(x: bounds.midX - width * 0.5, y: bounds.midY + 7, width: width, height: 1).fill()
         }
         if window?.firstResponder === self {
-            KeelDrawing.drawFocusRing(bounds.insetBy(dx: -1, dy: 1), radius: 4, color: theme.focusRing)
+            KeelDrawing.drawFocusRing(bounds.insetBy(dx: 0, dy: 2), radius: 4, color: theme.focusRing)
         }
     }
 }

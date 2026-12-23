@@ -354,7 +354,7 @@ public final class KeelTableView: NSView, KeelThemeable {
 
         resolvedColumnRects = columnFrames(forTotalWidth: bounds.width)
 
-        var y: CGFloat = 4
+        var y: CGFloat = 3
         var frames: [CGRect] = []
         frames.reserveCapacity(entries.count)
         for entry in entries {
@@ -805,6 +805,9 @@ private final class TableHeaderSurfaceView: NSView {
         }
     }
 
+    /// Room on both sides of what stands in a cell, in the heads, the rows and the totals.
+    static let cellPadding: CGFloat = 4
+
     override func draw(_ dirtyRect: NSRect) {
         guard let owner else { return }
         let theme = owner.theme
@@ -819,7 +822,7 @@ private final class TableHeaderSurfaceView: NSView {
         linePath.lineWidth = 1.0
         linePath.move(to: CGPoint(x: 0, y: rect.maxY - 0.5))
         linePath.line(to: CGPoint(x: rect.maxX, y: rect.maxY - 0.5))
-        theme.line.setStroke()
+        theme.tableHeaderLine.setStroke()
         linePath.stroke()
 
         let colRects = owner.resolvedColumnRects
@@ -841,9 +844,8 @@ private final class TableHeaderSurfaceView: NSView {
 
             if isLifted {
                 let chipRect = cellRect.insetBy(dx: 1, dy: 3)
-                KeelDrawing.fillRoundedRect(chipRect, radius: 6, color: theme.liftedSurface)
-                KeelDrawing.strokeRoundedRect(chipRect, radius: 6, lineWidth: 1.0, color: theme.accent)
-            } else if idx > 0 && !col.title.isEmpty {
+                KeelDrawing.drawLifted(chipRect, radius: 6, theme: theme)
+            } else if !col.title.isEmpty {
                 let sep = NSBezierPath()
                 sep.lineWidth = 1.0
                 sep.move(to: CGPoint(x: cellRect.minX, y: cellRect.minY + 6))
@@ -858,29 +860,28 @@ private final class TableHeaderSurfaceView: NSView {
                 KeelDrawing.fillRoundedRect(gripBar, radius: 1, color: theme.accent)
             }
 
-            let font = KeelTypography.systemFont(ofSize: 11, weight: isSorted ? .bold : .medium)
-            let fg = isSorted ? theme.text : theme.muted
-            var textBox = cellRect.insetBy(dx: 7, dy: 0)
+            let font = KeelTypography.systemFont(ofSize: 11, weight: isSorted ? .semibold : .regular)
+            let fg = theme.glassInk
+            var textBox = cellRect.insetBy(dx: Self.cellPadding, dy: 0)
 
             if isSorted, let dir = owner.sortState?.direction {
-                let arrowSize: CGFloat = 9
-                let arrowX = (col.alignment == .right) ? (cellRect.maxX - 14) : min(cellRect.maxX - 14, cellRect.minX + 8 + KeelTypography.measureSingleLine(col.title, font: font).width + 4)
-                if col.alignment == .right {
-                    textBox.size.width = max(0, textBox.width - 12)
-                }
+                // The arrow stands at the right end of its column, and the title makes room for it.
+                let arrowSize: CGFloat = 12
+                let arrowX = cellRect.maxX - 6 - arrowSize
+                textBox.size.width = max(0, arrowX - 2 - textBox.minX)
                 let arrowRect = CGRect(x: arrowX, y: cellRect.midY - arrowSize * 0.5, width: arrowSize, height: arrowSize)
                 KeelDrawing.drawChevron(
                     direction: dir == .ascending ? .up : .down,
                     in: arrowRect,
-                    lineWidth: 1.5,
-                    color: fg
+                    lineWidth: 1.4,
+                    color: theme.glassSecondaryInk
                 )
             }
 
             KeelTypography.drawSingleLine(col.title, in: textBox, font: font, color: fg, alignment: col.alignment)
 
             if window?.firstResponder === self && focusedColumnIndex == idx {
-                KeelDrawing.drawFocusRing(cellRect.insetBy(dx: 1, dy: 2), radius: 5, color: theme.focusRing)
+                KeelDrawing.drawInnerFocusRing(cellRect, radius: 7, color: theme.focusRing)
             }
         }
     }
@@ -934,16 +935,16 @@ private final class TableBodyDocumentView: NSView {
 
     fileprivate func actionRects(for row: KeelTableRow, rowRect: CGRect, theme: KeelTheme) -> [(action: KeelTableRowAction, rect: CGRect)] {
         guard !row.hoverActions.isEmpty else { return [] }
-        let font = KeelTypography.systemFont(ofSize: 12, weight: .medium)
-        var cursorX = rowRect.maxX - KeelMetrics.rowHorizontalInset - 6
+        let font = KeelTypography.systemFont(ofSize: 11)
+        var cursorX = rowRect.maxX - KeelMetrics.rowHorizontalInset - TableHeaderSurfaceView.cellPadding
         var result: [(KeelTableRowAction, CGRect)] = []
         for action in row.hoverActions.reversed() {
-            let w = ceil(KeelTypography.measureSingleLine(action.title, font: font).width + 14)
-            let h: CGFloat = 22
+            let w = ceil(KeelTypography.measureSingleLine(action.title, font: font).width + 10)
+            let h: CGFloat = 20
             cursorX -= w
             let r = CGRect(x: cursorX, y: rowRect.midY - h * 0.5, width: w, height: h)
             result.append((action, r))
-            cursorX -= 4
+            cursorX -= 3
         }
         return result.reversed()
     }
@@ -955,7 +956,7 @@ private final class TableBodyDocumentView: NSView {
         let font = KeelTypography.systemFont(ofSize: 13, weight: cell.isBold ? .semibold : .regular)
         let textW = KeelTypography.measureSingleLine(cell.text, font: font).width
         let tagSize = KeelTagView.measuredSize(for: tag)
-        let x = colRect.minX + 6 + indent + dotPad + textW + 6
+        let x = colRect.minX + TableHeaderSurfaceView.cellPadding + indent + dotPad + textW + 6
         guard x + tagSize.width <= colRect.maxX else { return nil }
         return CGRect(x: x, y: colRect.midY - tagSize.height * 0.5, width: tagSize.width, height: tagSize.height)
     }
@@ -1124,8 +1125,7 @@ private final class TableBodyDocumentView: NSView {
                 width: max(60, vis.width - 20),
                 height: pillH
             )
-            KeelDrawing.fillRoundedRect(pillRect, radius: 6, color: theme.liftedSurface)
-            KeelDrawing.strokeRoundedRect(pillRect, radius: 6, lineWidth: 0.75, color: theme.line)
+            KeelDrawing.drawLifted(pillRect, radius: 6, theme: theme)
             KeelTypography.drawSingleLine(
                 notice,
                 in: pillRect.insetBy(dx: 8, dy: 0),
@@ -1202,9 +1202,9 @@ private final class TableBodyDocumentView: NSView {
             let dx = owner.columnReorderController.translation(forItemAt: colIdx)
             let colHeaderRect = owner.resolvedColumnRects[colIdx].offsetBy(dx: dx, dy: 0)
             let cellRect = CGRect(
-                x: colHeaderRect.minX + 6,
+                x: colHeaderRect.minX + TableHeaderSurfaceView.cellPadding,
                 y: frame.minY,
-                width: max(0, colHeaderRect.width - 12),
+                width: max(0, colHeaderRect.width - TableHeaderSurfaceView.cellPadding * 2),
                 height: frame.height
             )
             let tone = cell.tone == .primary ? .muted : cell.tone
@@ -1221,14 +1221,13 @@ private final class TableBodyDocumentView: NSView {
         owner: KeelTableView,
         theme: KeelTheme
     ) {
-        let insetRect = frame.insetBy(dx: KeelMetrics.rowHorizontalInset, dy: 0.5)
+        let insetRect = frame.insetBy(dx: KeelMetrics.rowHorizontalInset, dy: 0)
         let isSelected = owner.selectedRowIds.contains(row.id)
         let isFocusedSel = isSelected && owner.isSelectionFocused
         let isHovered = (owner.hoveredRowId == row.id)
 
         if isLifted {
-            KeelDrawing.fillRoundedRect(insetRect, radius: KeelMetrics.rowCornerRadius, color: theme.liftedSurface)
-            KeelDrawing.strokeRoundedRect(insetRect, radius: KeelMetrics.rowCornerRadius, lineWidth: 1.0, color: theme.accent)
+            KeelDrawing.drawLifted(insetRect, radius: KeelMetrics.rowCornerRadius, theme: theme)
         } else if isSelected {
             let fill = isFocusedSel ? theme.selectedRowFocused : theme.selectedRowUnfocused
             KeelDrawing.fillRoundedRect(insetRect, radius: KeelMetrics.rowCornerRadius, color: fill)
@@ -1262,7 +1261,7 @@ private final class TableBodyDocumentView: NSView {
             }
 
             let indent: CGFloat = (colIdx == 0 && row.isIndentedChild) ? 18 : 0
-            var leadOffset: CGFloat = 6 + indent
+            var leadOffset: CGFloat = TableHeaderSurfaceView.cellPadding + indent
 
             if let dotTone = cell.leadingDotTone {
                 let dotColor = isFocusedSel ? theme.onTint : theme.color(for: dotTone)
@@ -1279,7 +1278,7 @@ private final class TableBodyDocumentView: NSView {
             let baseFg = isFocusedSel ? theme.onTint : theme.color(for: cell.tone)
             let fg = cell.isFrozen ? baseFg.withAlphaComponent(0.55) : baseFg
 
-            var availW = max(0, rawBox.width - leadOffset - 6)
+            var availW = max(0, rawBox.width - leadOffset - TableHeaderSurfaceView.cellPadding)
             if let tag = cell.inlineTag,
                let tagRect = inlineTagRect(for: cell, colRect: rawBox, isIndented: colIdx == 0 && row.isIndentedChild) {
                 KeelTagView.draw(
@@ -1312,24 +1311,12 @@ private final class TableBodyDocumentView: NSView {
                 let backColor = isSelected ? (isFocusedSel ? theme.selectedRowFocused : theme.selectedRowUnfocused) : theme.background
                 KeelDrawing.fillRoundedRect(backing, radius: KeelMetrics.rowCornerRadius, color: backColor)
             }
-            let btnFont = KeelTypography.systemFont(ofSize: 12, weight: .medium)
             for (action, rect) in actPairs {
-                let btnFill = isFocusedSel ? theme.panel : theme.controlFill
-                let isActHovered = (owner.hoveredActionKey?.rowId == row.id && owner.hoveredActionKey?.actionId == action.id)
-                KeelDrawing.fillRoundedRect(rect, radius: 5, color: btnFill)
-                if isActHovered && action.isEnabled {
-                    KeelDrawing.fillRoundedRect(rect, radius: 5, color: theme.hoverOverlay)
-                }
-                KeelDrawing.strokeRoundedRect(rect, radius: 5, lineWidth: 1.0, color: theme.line)
-                let btnFg: NSColor
-                if !action.isEnabled {
-                    btnFg = theme.muted.withAlphaComponent(0.55)
-                } else if action.role == .destructive {
-                    btnFg = theme.danger
-                } else {
-                    btnFg = theme.text
-                }
-                KeelTypography.drawSingleLine(action.title, in: rect.insetBy(dx: 4, dy: 0), font: btnFont, color: btnFg, alignment: .center)
+                let isPointedAt = owner.hoveredActionKey?.rowId == row.id && owner.hoveredActionKey?.actionId == action.id
+                KeelDrawing.drawRowButton(
+                    action.title, in: rect, isOnChosenRow: isFocusedSel, isPointedAt: isPointedAt,
+                    isDestructive: action.role == .destructive, isEnabled: action.isEnabled, theme: theme
+                )
             }
         }
     }
@@ -1359,14 +1346,14 @@ private final class TableFooterSurfaceView: NSView {
             guard let cell = footer.cells[col.id] else { continue }
             let colHeaderRect = owner.resolvedColumnRects[colIdx]
             let cellRect = CGRect(
-                x: colHeaderRect.minX + 6,
+                x: colHeaderRect.minX + TableHeaderSurfaceView.cellPadding,
                 y: 0,
-                width: max(0, colHeaderRect.width - 12),
+                width: max(0, colHeaderRect.width - TableHeaderSurfaceView.cellPadding * 2),
                 height: bounds.height
             )
             let font = KeelTypography.systemFont(
                 ofSize: 13,
-                weight: cell.isBold ? .semibold : .medium,
+                weight: .semibold,
                 tabularDigits: cell.isTabularNumeric
             )
             KeelTypography.drawSingleLine(

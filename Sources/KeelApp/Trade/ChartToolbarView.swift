@@ -831,7 +831,7 @@ public final class TradeAlertHeaderButton: KeelFlippedView, KeelThemeable {
     override public func draw(_ dirtyRect: NSRect) {
         let rect = bounds
         let alpha: CGFloat = isEnabled ? 1.0 : 0.45
-        KeelDrawing.fillRoundedRect(rect, radius: 6, color: theme.controlFill.withAlphaComponent(alpha))
+        KeelDrawing.fillRoundedRect(rect, radius: 6, color: theme.controlFill.faded(by: alpha))
         if isHovered && isEnabled {
             KeelDrawing.fillRoundedRect(rect, radius: 6, color: theme.hoverOverlay)
         }
@@ -1571,11 +1571,13 @@ public final class ChartIntervalPopover: KeelFlippedView, KeelThemeable {
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
             cardView.theme = theme
             needsDisplay = true
+            needsLayout = true
         }
     }
 
     public var popoverCardFrame: CGRect { cardView.frame }
 
+    private let surface = KeelLayerSurfaceView(kind: .popover, theme: .default)
     private let cardView: ChartIntervalPopoverCardView
     private var anchorInWindow: CGRect = .zero
 
@@ -1590,6 +1592,7 @@ public final class ChartIntervalPopover: KeelFlippedView, KeelThemeable {
         self.cardView = ChartIntervalPopoverCardView(groups: built, theme: theme)
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
+        addSubview(surface)
         addSubview(cardView)
         takesKeyboard()
         setAccessibilityElement(true)
@@ -1630,6 +1633,7 @@ public final class ChartIntervalPopover: KeelFlippedView, KeelThemeable {
             bounds: windowBounds.insetBy(dx: 8, dy: 8)
         )
         cardView.frame = placed.frame
+        surface.place(in: bounds, card: placed.frame, radius: KeelMetrics.popoverCornerRadius, theme: theme)
     }
 
     override public func mouseDown(with event: NSEvent) {
@@ -1792,14 +1796,6 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
     override func draw(_ dirtyRect: NSRect) {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
-        let r = KeelMetrics.popoverCornerRadius
-        let fill = theme.glassFill(
-            for: .popover,
-            isOffscreen: window == nil || OffscreenRenderer.isRenderingOffscreen || theme.reduceTransparency
-        )
-        KeelDrawing.fillRoundedRect(rect, radius: r, color: fill)
-        KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 1.0, color: theme.glassBorderRing)
-
         let layout = computeLayout(forWidth: rect.width)
         let headFont = KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false)
         let noteFont = KeelTypography.font(.subheadline, emphasized: false, tabularDigits: false)

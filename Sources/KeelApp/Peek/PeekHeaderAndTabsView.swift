@@ -42,9 +42,9 @@ internal enum PeekThemePalette {
         if let colorRole {
             switch colorRole {
             case .green:
-                return theme.baseGreenInk
+                return theme.baseGreen
             case .red:
-                return theme.dangerInk
+                return theme.danger
             case .amber:
                 return theme.warning
             case .neutral:
@@ -53,9 +53,9 @@ internal enum PeekThemePalette {
         }
         switch tone {
         case .up:
-            return theme.riseInk
+            return theme.rise
         case .down:
-            return theme.fallInk
+            return theme.fall
         case .warn:
             return theme.warning
         case .accent:
@@ -75,9 +75,9 @@ internal enum PeekThemePalette {
         if let colorRole {
             switch colorRole {
             case .green:
-                return (theme.baseGreenSoft, theme.baseGreenInk)
+                return (theme.baseGreenSoft, theme.baseGreen)
             case .red:
-                return (theme.dangerSoft, theme.dangerInk)
+                return (theme.dangerSoft, theme.danger)
             case .amber:
                 return (theme.warningSoft, theme.warning)
             case .neutral:
@@ -86,9 +86,9 @@ internal enum PeekThemePalette {
         }
         switch tone {
         case .up:
-            return (theme.riseSoft, theme.riseInk)
+            return (theme.riseSoft, theme.rise)
         case .down:
-            return (theme.fallSoft, theme.fallInk)
+            return (theme.fallSoft, theme.fall)
         case .warn:
             return (theme.warningSoft, theme.warning)
         case .accent:
@@ -104,9 +104,9 @@ internal enum PeekThemePalette {
     ) -> (fill: NSColor, foreground: NSColor) {
         switch tone {
         case .up:
-            return (theme.riseSoft, theme.riseInk)
+            return (theme.riseSoft, theme.rise)
         case .down:
-            return (theme.fallSoft, theme.fallInk)
+            return (theme.fallSoft, theme.fall)
         case .warn:
             return (theme.warningSoft, theme.warning)
         case .plain, .muted, .accent:
@@ -788,13 +788,13 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
         // 3. `Open` capsule button (`qp-open`, height 24, radius 12)
         var titleMaxX = rightEdge
         if titleBar.hasOpenButton {
-            KeelDrawing.fillRoundedRect(openButtonRect, radius: 12.0, color: theme.buttonGround)
+            KeelDrawing.fillRoundedRect(openButtonRect, radius: 12.0, color: theme.controlFill)
             if pressedPart == .open {
                 KeelDrawing.fillRoundedRect(openButtonRect, radius: 12.0, color: theme.pressOverlay)
             } else if hoveredPart == .open {
                 KeelDrawing.fillRoundedRect(openButtonRect, radius: 12.0, color: theme.hoverOverlay)
             }
-            if theme.drawsButtonEdges { KeelDrawing.strokeRoundedRect(openButtonRect, radius: 12.0, lineWidth: 1.0, color: theme.line) }
+            if let edge = theme.controlEdge { KeelDrawing.strokeRoundedRect(openButtonRect, radius: 12.0, lineWidth: 1.0, color: edge) }
             let openFont = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false)
             KeelTypography.drawSingleLine(
                 localizer.string("peek.bar.open"),
@@ -1157,13 +1157,13 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
         if let first = tabHitRects.first, let last = tabHitRects.last {
             let font = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false)
             let track = first.rect.union(last.rect).insetBy(dx: -2.5, dy: -2.5)
-            KeelDrawing.fillRoundedRect(track, radius: 14, color: theme.tabsGround)
-            if theme.drawsButtonEdges { KeelDrawing.strokeRoundedRect(track, radius: 14, lineWidth: 1, color: theme.line) }
+            KeelDrawing.fillRoundedRect(track, radius: 14, color: theme.controlSubtleFill)
+            if let edge = theme.controlEdge { KeelDrawing.strokeRoundedRect(track, radius: 14, lineWidth: 1, color: edge) }
             for item in tabRow.tabs {
                 guard let hit = tabHitRects.first(where: { $0.id == item.id }) else { continue }
                 if item.isSelected {
-                    KeelDrawing.fillRoundedRect(hit.rect, radius: 11.5, color: theme.chosenTabGround)
-                    if theme.drawsButtonEdges { KeelDrawing.strokeRoundedRect(hit.rect, radius: 11.5, lineWidth: 1, color: theme.line) }
+                    KeelDrawing.fillRoundedRect(hit.rect, radius: 11.5, color: theme.controlTrack)
+                    if let edge = theme.controlEdge { KeelDrawing.strokeRoundedRect(hit.rect, radius: 11.5, lineWidth: 1, color: edge) }
                 } else if hoveredPart == .tab(item.id) {
                     KeelDrawing.fillRoundedRect(hit.rect, radius: 11.5, color: theme.hoverOverlay)
                 }
@@ -1175,8 +1175,8 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
         if let first = rightSegmentHitRects.first, let last = rightSegmentHitRects.last {
             let font = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: false)
             let track = first.rect.union(last.rect)
-            KeelDrawing.fillRoundedRect(track, radius: 6, color: theme.buttonGround)
-            if theme.drawsButtonEdges { KeelDrawing.strokeRoundedRect(track, radius: 6, lineWidth: 1, color: theme.line) }
+            KeelDrawing.fillRoundedRect(track, radius: 6, color: theme.controlFill)
+            if let edge = theme.controlEdge { KeelDrawing.strokeRoundedRect(track, radius: 6, lineWidth: 1, color: edge) }
             for seg in tabRow.rightSegments {
                 guard let hit = rightSegmentHitRects.first(where: { $0.id == seg.id }) else { continue }
                 if seg.isSelected {

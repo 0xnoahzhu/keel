@@ -1223,9 +1223,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
 
         // 2. Centered `1040 × 680` opaque Graphite sheet card (`theme.panel`, never glass per `LIQUID-GLASS-RULES.md`)
         let card = sheetCardFrame
-        let r = KeelMetrics.sheetCornerRadius
-        KeelDrawing.fillRoundedRect(card, radius: r, color: theme.panel)
-        KeelDrawing.strokeRoundedRect(card, radius: r, lineWidth: 1.0, color: theme.line)
+        KeelLayerCard.draw(card, radius: KeelMetrics.sheetCornerRadius, theme: theme)
 
         drawHeader(in: CGRect(x: card.minX, y: card.minY, width: card.width, height: 56))
         let footerH = Self.footerHeight + impactLayout.extraHeight

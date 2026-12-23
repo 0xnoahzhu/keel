@@ -902,7 +902,7 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
                 strikeR.fill()
 
                 if strikeRow.isInsideExpectedMove {
-                    theme.warning.setFill()
+                    theme.warningFill.setFill()
                     CGRect(x: strikeR.minX, y: strikeR.minY, width: 3, height: strikeR.height).fill()
                     CGRect(x: strikeR.maxX - 3, y: strikeR.minY, width: 3, height: strikeR.height).fill()
                 }
@@ -1077,7 +1077,7 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
         path.setLineDash(pattern, count: pattern.count, phase: 0)
         path.move(to: CGPoint(x: 0, y: y))
         path.line(to: CGPoint(x: width, y: y))
-        theme.warning.setStroke()
+        theme.warningFill.setStroke()
         path.stroke()
     }
 }

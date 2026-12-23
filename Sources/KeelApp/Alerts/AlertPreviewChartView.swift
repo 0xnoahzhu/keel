@@ -215,9 +215,9 @@ final class AlertPreviewLegendView: AlertsSurfaceView {
         for (text, isFilled) in [(soundsText, true), (quietText, false)] {
             let dot = leading(CGRect(x: x, y: Self.rowHeight * 0.5 - 4, width: 8, height: 8))
             if isFilled {
-                KeelDrawing.fillRoundedRect(dot, radius: 4, color: theme.warning)
+                KeelDrawing.fillRoundedRect(dot, radius: 4, color: theme.warningFill)
             } else {
-                KeelDrawing.strokeRoundedRect(dot, radius: 4, lineWidth: 1.5, color: theme.warning)
+                KeelDrawing.strokeRoundedRect(dot, radius: 4, lineWidth: 1.5, color: theme.warningFill)
             }
             x += 13
             let width = width(of: text)

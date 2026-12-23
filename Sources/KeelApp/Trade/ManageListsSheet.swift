@@ -535,9 +535,7 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
         bounds.fill()
 
         let card = sheetCardFrame
-        let r = KeelMetrics.sheetCornerRadius
-        KeelDrawing.fillRoundedRect(card, radius: r, color: theme.panel)
-        KeelDrawing.strokeRoundedRect(card, radius: r, lineWidth: 1.0, color: theme.line)
+        KeelLayerCard.draw(card, radius: KeelMetrics.sheetCornerRadius, theme: theme)
 
         let loc = store.localizer
         let titleRect = CGRect(x: card.minX + 20, y: card.minY + 18, width: max(0, card.width - 40), height: 22)

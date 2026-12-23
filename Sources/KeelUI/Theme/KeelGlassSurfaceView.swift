@@ -1,10 +1,10 @@
 import AppKit
 
-/// Reusable Liquid Glass surface view (`GLASS-KIT-SPEC.md` `lg`, `MACOS27-MEASURED.md`).
+/// Glass behind the side bar, a menu or a group of the toolbar (`GLASS-KIT-SPEC.md` `lg`, `MACOS27-MEASURED.md`).
 ///
-/// In a live window with standard transparency, hosts an internal `NSVisualEffectView` behind its rim and border.
-/// When rendered offscreen without a window (`OffscreenRenderer`), or when `reduceTransparency` / `increaseContrast`
-/// is active, draws the measured plain Graphite tone fill so glass controls remain crisp and legible.
+/// In a window an `NSVisualEffectView` blurs the page and the tint of the design lies on it. Without a window
+/// (`OffscreenRenderer`), or when `reduceTransparency` / `increaseContrast` is active, a plain fill of the same tone stands there.
+/// The groups of the toolbar are flat wells: a translucent fill and nothing else.
 public final class KeelGlassSurfaceView: NSView, KeelThemeable {
     public var kind: KeelGlassKind {
         didSet { updateEffectConfiguration() }
@@ -15,7 +15,7 @@ public final class KeelGlassSurfaceView: NSView, KeelThemeable {
     }
 
     public var drawsRimAndBorder: Bool {
-        didSet { needsDisplay = true }
+        didSet { paint.needsDisplay = true }
     }
 
     public var theme: KeelTheme {
@@ -23,6 +23,8 @@ public final class KeelGlassSurfaceView: NSView, KeelThemeable {
     }
 
     private let effectView = NSVisualEffectView()
+    /// Above the blur: a view cannot draw over its own subviews.
+    private let paint = KeelPaintView()
 
     public init(
         kind: KeelGlassKind = .capsule,
@@ -35,7 +37,13 @@ public final class KeelGlassSurfaceView: NSView, KeelThemeable {
         self.drawsRimAndBorder = drawsRimAndBorder
         self.theme = theme
         super.init(frame: .zero)
-        setupEffectView()
+        effectView.blendingMode = .withinWindow
+        effectView.wantsLayer = true
+        paint.onDraw = { [weak self] rect in self?.drawSurface(in: rect) }
+        for view in [effectView, paint] {
+            view.autoresizingMask = [.width, .height]
+            addSubview(view)
+        }
         updateEffectConfiguration()
     }
 
@@ -46,27 +54,15 @@ public final class KeelGlassSurfaceView: NSView, KeelThemeable {
 
     override public var isFlipped: Bool { true }
 
-    private var usesPlainFill: Bool {
-        window == nil
-            || OffscreenRenderer.isRenderingOffscreen
-            || theme.reduceTransparency
-            || theme.increaseContrast
-            || kind == .tintedPrimary
-            || kind == .tintedRise
-            || kind == .tintedFall
+    private var isFlat: Bool {
+        switch kind {
+        case .capsule, .floatingPanel, .chip, .tintedPrimary, .tintedRise, .tintedFall: true
+        case .sidebarPane, .inspectorPane, .menu, .popover, .alert: false
+        }
     }
 
-    private func setupEffectView() {
-        effectView.blendingMode = .withinWindow
-        effectView.wantsLayer = true
-        effectView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(effectView, positioned: .below, relativeTo: nil)
-        NSLayoutConstraint.activate([
-            effectView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            effectView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            effectView.topAnchor.constraint(equalTo: topAnchor),
-            effectView.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ])
+    private var usesPlainFill: Bool {
+        isFlat || window == nil || OffscreenRenderer.isRenderingOffscreen || theme.reduceTransparency || theme.increaseContrast
     }
 
     override public func viewDidMoveToWindow() {
@@ -74,54 +70,42 @@ public final class KeelGlassSurfaceView: NSView, KeelThemeable {
         updateEffectConfiguration()
     }
 
+    override public func layout() {
+        super.layout()
+        effectView.frame = bounds
+        paint.frame = bounds
+    }
+
     private func updateEffectConfiguration() {
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
-        let plain = usesPlainFill
-        effectView.isHidden = plain
+        effectView.isHidden = usesPlainFill
         effectView.material = theme.visualEffectMaterial(for: kind)
         effectView.state = theme.isWindowInactive ? .inactive : .active
-        let clampedRadius = max(0, cornerRadius)
-        effectView.layer?.cornerRadius = clampedRadius
+        effectView.layer?.cornerRadius = max(0, cornerRadius)
         effectView.layer?.masksToBounds = true
-        needsDisplay = true
+        needsLayout = true
+        paint.needsDisplay = true
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        let rect = bounds
+    private func drawSurface(in rect: CGRect) {
         guard rect.width > 0, rect.height > 0 else { return }
+        effectView.isHidden = usesPlainFill
         let radius = min(cornerRadius, min(rect.width, rect.height) * 0.5)
-
-        if usesPlainFill {
-            effectView.isHidden = true
-            let fill = theme.glassFill(for: kind, isOffscreen: true)
+        let fill = theme.glassFill(for: kind, isOffscreen: usesPlainFill)
+        guard !isFlat else {
             KeelDrawing.fillRoundedRect(rect, radius: radius, color: fill)
-        } else {
-            effectView.isHidden = false
-            let tintOverlay = theme.glassFill(for: kind, isOffscreen: false)
-            KeelDrawing.fillRoundedRect(rect, radius: radius, color: tintOverlay)
+            return
         }
-
-        guard drawsRimAndBorder else { return }
-
-        // Specular top rim (`--g-rim-hi`, suppressed on inactive windows and tinted fills)
-        if !theme.isWindowInactive,
-           kind != .tintedPrimary,
-           kind != .tintedRise,
-           kind != .tintedFall,
-           rect.height >= 8 {
-            NSGraphicsContext.current?.saveGraphicsState()
-            let clip = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: max(0, radius - 0.5), yRadius: max(0, radius - 0.5))
-            clip.addClip()
-            let rimPath = NSBezierPath()
-            rimPath.lineWidth = 1.0
-            rimPath.move(to: CGPoint(x: rect.minX + radius * 0.4, y: rect.minY + 1.0))
-            rimPath.line(to: CGPoint(x: rect.maxX - radius * 0.4, y: rect.minY + 1.0))
-            theme.glassTopRim.setStroke()
-            rimPath.stroke()
-            NSGraphicsContext.current?.restoreGraphicsState()
-        }
-
-        let borderWidth: CGFloat = (theme.showBorders || theme.increaseContrast) ? 1.25 : 0.75
-        KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: borderWidth, color: theme.glassBorderRing)
+        KeelDrawing.fillRoundedRect(rect, radius: radius, color: fill)
+        if drawsRimAndBorder { KeelLayerCard.drawEdges(rect, radius: radius, theme: theme) }
     }
+}
+
+/// Draws what its owner says, and lets every click through.
+final class KeelPaintView: NSView {
+    var onDraw: ((CGRect) -> Void)?
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) { onDraw?(bounds) }
 }

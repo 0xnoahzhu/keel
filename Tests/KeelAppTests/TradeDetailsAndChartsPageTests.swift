@@ -773,11 +773,14 @@ struct ChartsPageTests {
         charts.setTabs.onOverflow?(rect)
         page.refresh()
         #expect(itemIds(charts.openMenuRows()) == hidden)
-        charts.runMenuItem(hidden[0])
+        // Not the list that the sidebar shows by itself.
+        let sidebarList = page.store.selectedWatchlistId
+        let chosen = try #require(hidden.first { $0 != sidebarList })
+        charts.runMenuItem(chosen)
         page.refresh()
-        #expect(page.store.chartsGridState.activeSetId == hidden[0])
-        #expect(charts.viewModel.visibleTabSets.contains { $0.setId == hidden[0] })
-        #expect(page.store.selectedWatchlistId != hidden[0], "the sidebar keeps its list")
+        #expect(page.store.chartsGridState.activeSetId == chosen)
+        #expect(charts.viewModel.visibleTabSets.contains { $0.setId == chosen })
+        #expect(page.store.selectedWatchlistId == sidebarList, "the sidebar keeps its list")
     }
 
     @Test("A set tab is dragged into its place, hidden sets keep theirs, one Undo takes it back and Escape drops nothing")

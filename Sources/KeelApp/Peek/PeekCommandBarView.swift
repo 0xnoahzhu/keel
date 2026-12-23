@@ -292,7 +292,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
         // 1. Primary command capsules
         for (btn, rect) in buttonHitRects {
             let alpha: CGFloat = btn.isEnabled ? 1.0 : 0.45
-            KeelDrawing.fillRoundedRect(rect, radius: 15.0, color: theme.buttonGround)
+            KeelDrawing.fillRoundedRect(rect, radius: 15.0, color: theme.controlFill.faded(by: alpha))
             if btn.isEnabled {
                 if pressedTarget == .command(btn.id) {
                     KeelDrawing.fillRoundedRect(rect, radius: 15.0, color: theme.pressOverlay)
@@ -300,8 +300,8 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
                     KeelDrawing.fillRoundedRect(rect, radius: 15.0, color: theme.hoverOverlay)
                 }
             }
-            if theme.drawsButtonEdges {
-                KeelDrawing.strokeRoundedRect(rect, radius: 15.0, lineWidth: 1.0, color: theme.line.withAlphaComponent(alpha))
+            if let edge = theme.controlEdge {
+                KeelDrawing.strokeRoundedRect(rect, radius: 15.0, lineWidth: 1.0, color: edge.faded(by: alpha))
             }
 
             let tw = KeelTypography.measureSingleLine(btn.title, font: titleFont).width + 1.0
@@ -320,8 +320,8 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
                     width: kw,
                     height: 17.0
                 )
-                KeelDrawing.fillRoundedRect(keyRect, radius: 5.0, color: theme.keyCapGround)
-                KeelDrawing.strokeRoundedRect(keyRect, radius: 5.0, lineWidth: 1, color: theme.keyCapEdge)
+                KeelDrawing.fillRoundedRect(keyRect, radius: 5.0, color: theme.controlSubtleFill)
+                KeelDrawing.strokeRoundedRect(keyRect, radius: 5.0, lineWidth: 1, color: theme.controlTrack)
                 KeelTypography.drawSingleLine(
                     key,
                     in: keyRect,
@@ -334,14 +334,14 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
 
         // 2. Right-aligned `More ⌄` capsule
         if commandBar.hasMoreButton {
-            let fill = commandBar.isMoreMenuOpen ? theme.selectionSoft : theme.buttonGround
+            let fill = commandBar.isMoreMenuOpen ? theme.selectionSoft : theme.controlFill
             KeelDrawing.fillRoundedRect(moreButtonRect, radius: 15.0, color: fill)
             if pressedTarget == .more {
                 KeelDrawing.fillRoundedRect(moreButtonRect, radius: 15.0, color: theme.pressOverlay)
             } else if hoveredTarget == .more && !commandBar.isMoreMenuOpen {
                 KeelDrawing.fillRoundedRect(moreButtonRect, radius: 15.0, color: theme.hoverOverlay)
             }
-            if theme.drawsButtonEdges { KeelDrawing.strokeRoundedRect(moreButtonRect, radius: 15.0, lineWidth: 1.0, color: theme.line) }
+            if let edge = theme.controlEdge { KeelDrawing.strokeRoundedRect(moreButtonRect, radius: 15.0, lineWidth: 1.0, color: edge) }
 
             let moreTitle = localizer.string("peek.cmd.more")
             let tw = KeelTypography.measureSingleLine(moreTitle, font: titleFont).width + 1.0

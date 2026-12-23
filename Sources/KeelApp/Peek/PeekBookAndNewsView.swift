@@ -242,7 +242,7 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
         cursorY += 18.0
 
         // 3. 8 Asks (`17 pt` each, right-anchored soft fall bar)
-        let askBarFill = theme.fall.withAlphaComponent(0.16)
+        let askBarFill = theme.fallFill.withAlphaComponent(0.16)
         for ask in book.asks.prefix(8) {
             drawBookLevelRow(
                 ask,
@@ -290,7 +290,7 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
         cursorY += 22.0
 
         // 5. 8 Bids (`17 pt` each, right-anchored soft rise bar)
-        let bidBarFill = theme.rise.withAlphaComponent(0.16)
+        let bidBarFill = theme.riseFill.withAlphaComponent(0.16)
         for bid in book.bids.prefix(8) {
             drawBookLevelRow(
                 bid,

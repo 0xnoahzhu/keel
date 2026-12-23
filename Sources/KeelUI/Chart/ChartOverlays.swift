@@ -1673,13 +1673,13 @@ internal enum ChartOverlays {
             color = theme.accent
             dashes = []
         case .buyOrder:
-            color = theme.rise
+            color = theme.riseFill
             dashes = [5, 4]
         case .sellOrder:
-            color = theme.fall
+            color = theme.fallFill
             dashes = [5, 4]
         case .alert:
-            color = theme.warning
+            color = theme.warningFill
             if style == .alert {
                 dashes = [5, 3]
                 width = 1.2
@@ -1690,10 +1690,10 @@ internal enum ChartOverlays {
             color = theme.text
             dashes = [6, 3]
         case .draftStop:
-            color = theme.fall
+            color = theme.fallFill
             dashes = []
         case .draftTarget:
-            color = theme.rise
+            color = theme.riseFill
             dashes = []
         case .draftPegged:
             color = theme.text.withAlphaComponent(0.8)
@@ -1737,26 +1737,26 @@ internal enum ChartOverlays {
             ink = theme.accent
         case .buyOrder:
             fill = theme.panel
-            border = theme.rise
+            border = theme.riseFill
             ink = theme.rise
         case .sellOrder:
             fill = theme.panel
-            border = theme.fall
+            border = theme.fallFill
             ink = theme.fall
         case .alert:
             fill = theme.panel
-            border = theme.warning
+            border = theme.warningFill
             ink = theme.warning
         case .draftEntry:
             fill = theme.text
             border = nil
             ink = theme.background
         case .draftStop:
-            fill = theme.fall
+            fill = theme.fallFill
             border = nil
             ink = KeelTheme.srgb(0xFF, 0xFF, 0xFF)
         case .draftTarget:
-            fill = theme.rise
+            fill = theme.riseFill
             border = nil
             ink = KeelTheme.srgb(0xFF, 0xFF, 0xFF)
         case .draftPegged, .neutral, .lastPrice:
@@ -1770,7 +1770,7 @@ internal enum ChartOverlays {
             KeelDrawing.strokeRoundedRect(pillRect, radius: 5.0, lineWidth: 1.0, color: border)
         }
         if item.line.isSelected {
-            KeelDrawing.drawFocusRing(pillRect.insetBy(dx: -1.5, dy: -1.5), radius: 6.5, color: theme.focusRing)
+            KeelDrawing.drawFocusRing(pillRect, radius: 5, color: theme.focusRing)
         }
 
         var contentX = pillRect.minX + 6.0
@@ -1840,11 +1840,11 @@ internal enum ChartOverlays {
 
         switch pill.style {
         case .lastUp:
-            fill = theme.rise
+            fill = theme.riseFill
             border = nil
             ink = KeelTheme.srgb(0xFF, 0xFF, 0xFF)
         case .lastDown:
-            fill = theme.fall
+            fill = theme.fallFill
             border = nil
             ink = KeelTheme.srgb(0xFF, 0xFF, 0xFF)
         case .lastFrozen:
@@ -1857,7 +1857,7 @@ internal enum ChartOverlays {
             ink = theme.background
         case .alertWarning:
             fill = theme.panel
-            border = theme.warning
+            border = theme.warningFill
             ink = theme.warning
         case .eventMarker:
             fill = theme.panel
@@ -1962,8 +1962,8 @@ internal enum ChartOverlays {
         let r: CGFloat = 4.5
         let rect = CGRect(x: center.x - r, y: center.y - r, width: r * 2.0, height: r * 2.0)
         ctx.saveGState()
-        ctx.setFillColor((willSound ? theme.warning : theme.panel).cgColor)
-        ctx.setStrokeColor(theme.warning.cgColor)
+        ctx.setFillColor((willSound ? theme.warningFill : theme.panel).cgColor)
+        ctx.setStrokeColor(theme.warningFill.cgColor)
         ctx.setLineWidth(1.5)
         ctx.fillEllipse(in: rect)
         ctx.strokeEllipse(in: rect)

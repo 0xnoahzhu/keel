@@ -307,7 +307,7 @@ public final class KeelMenuView: NSView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            glassView.theme = theme
+            needsLayout = true
             openSubmenuView?.theme = theme
             needsDisplay = true
         }
@@ -319,7 +319,9 @@ public final class KeelMenuView: NSView, KeelThemeable {
     public private(set) var openSubmenuView: KeelMenuView?
     public private(set) var openSubmenuRowIndex: Int?
 
-    private let glassView: KeelGlassSurfaceView
+    private let surface: KeelLayerSurfaceView
+    /// The entries, above the glass: a view cannot draw over its own subviews.
+    private let entries = KeelPaintView()
     private var trackingAreaRef: NSTrackingArea?
     private var typeSelectBuffer = ""
     private var lastTypeSelectTimestamp: TimeInterval = 0
@@ -338,13 +340,11 @@ public final class KeelMenuView: NSView, KeelThemeable {
         self.highlightedRowIndex = highlightedRowIndex
         self.theme = theme
         self.onSelectItem = onSelectItem
-        self.glassView = KeelGlassSurfaceView(
-            kind: .menu,
-            cornerRadius: KeelMetrics.menuCornerRadius,
-            theme: theme
-        )
+        self.surface = KeelLayerSurfaceView(kind: .menu, theme: theme)
         super.init(frame: .zero)
-        addSubview(glassView)
+        entries.onDraw = { [weak self] _ in self?.drawEntries() }
+        addSubview(surface)
+        addSubview(entries)
         setAccessibilityElement(true)
         setAccessibilityRole(.menu)
     }
@@ -459,7 +459,7 @@ public final class KeelMenuView: NSView, KeelThemeable {
         let font = KeelTypography.font(.body)
         let headFont = KeelTypography.font(.subheadline, emphasized: true)
         let leadPad: CGFloat = reservesCheckColumn ? 31 : 17
-        var maxW: CGFloat = 120
+        var maxW: CGFloat = 96
 
         var totalH = KeelMetrics.menuPadding * 2
         for row in rows {
@@ -468,15 +468,15 @@ public final class KeelMenuView: NSView, KeelThemeable {
                 totalH += KeelMetrics.menuSeparatorHeight
             case .header(let text):
                 totalH += KeelMetrics.menuHeaderHeight
-                let w = leadPad + KeelTypography.measureSingleLine(text, font: headFont).width + 18
+                let w = 17 + KeelTypography.measureSingleLine(text, font: headFont).width + 17
                 maxW = max(maxW, w)
             case .item(let item):
                 totalH += KeelMetrics.menuItemHeight
-                var w = leadPad + KeelTypography.measureSingleLine(item.title, font: font).width + 18
+                var w = leadPad + KeelTypography.measureSingleLine(item.title, font: font).width + 16
                 if let key = item.shortcutText, !key.isEmpty {
-                    w += 24 + KeelTypography.measureSingleLine(key, font: font).width
+                    w += 28 + KeelTypography.measureSingleLine(key, font: font).width
                 } else if item.hasSubmenu {
-                    w += 24
+                    w += 11.5
                 }
                 maxW = max(maxW, w)
             }
@@ -486,8 +486,13 @@ public final class KeelMenuView: NSView, KeelThemeable {
 
     override public func layout() {
         super.layout()
-        glassView.frame = bounds
+        surface.place(in: bounds, card: bounds, radius: KeelMetrics.menuCornerRadius, theme: theme)
+        entries.frame = bounds
         positionSubmenuView()
+    }
+
+    override public var needsDisplay: Bool {
+        didSet { if needsDisplay { entries.needsDisplay = true } }
     }
 
     override public func viewWillMove(toSuperview newSuperview: NSView?) {
@@ -822,24 +827,12 @@ public final class KeelMenuView: NSView, KeelThemeable {
         }
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        // Note: `glassView` renders the menu glass background & rim; draw items above it inside a foreground layer or directly here when subview is behind.
-        // Because `draw(_:)` runs BEFORE subviews in AppKit, we draw item content via `drawForeground` in an overlay subview or directly without `glassView` covering it.
-        // Let's keep `glassView.isHidden = true` during draw and render the exact menu surface + items in one crisp Core Graphics pass!
-        glassView.isHidden = true
+    private func drawEntries() {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
-        let radius = KeelMetrics.menuCornerRadius
-
-        let bg = theme.glassFill(
-            for: .menu,
-            isOffscreen: window == nil || OffscreenRenderer.isRenderingOffscreen || theme.reduceTransparency
-        )
-        KeelDrawing.fillRoundedRect(rect, radius: radius, color: bg)
-        KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: 1.0, color: theme.glassBorderRing)
 
         let hasCheck = reservesCheckColumn
-        let leadX: CGFloat = hasCheck ? 30.5 : 17
+        let leadX: CGFloat = hasCheck ? 31 : 17
         let rects = rowRects()
         let font = KeelTypography.font(.body)
         let headFont = KeelTypography.font(.subheadline, emphasized: true)
@@ -853,12 +846,12 @@ public final class KeelMenuView: NSView, KeelThemeable {
                 let y = r.midY
                 sep.move(to: CGPoint(x: hasCheck ? 30 : 16, y: y))
                 sep.line(to: CGPoint(x: rect.width - 16, y: y))
-                theme.separator.setStroke()
+                theme.menuSeparator.setStroke()
                 sep.stroke()
 
             case .header(let heading):
-                let hRect = CGRect(x: leadX, y: r.minY + 2, width: max(0, rect.width - leadX - 14), height: r.height - 2)
-                KeelTypography.drawSingleLine(heading, in: hRect, font: headFont, color: theme.muted, alignment: .left)
+                let hRect = CGRect(x: 17, y: r.minY + 5, width: max(0, rect.width - 34), height: 14)
+                KeelTypography.drawSingleLine(heading, in: hRect, font: headFont, color: theme.glassSecondaryInk, alignment: .left)
 
             case .item(let item):
                 let isHi = (highlightedRowIndex == idx && item.isEnabled)
@@ -869,17 +862,17 @@ public final class KeelMenuView: NSView, KeelThemeable {
 
                 let fg: NSColor
                 if !item.isEnabled {
-                    fg = theme.glassSecondaryInk.withAlphaComponent(0.45)
+                    fg = theme.menuDisabled
                 } else if isHi {
                     fg = theme.onTint
                 } else if item.isDestructive {
-                    fg = theme.danger
+                    fg = theme.destructiveInk
                 } else {
-                    fg = theme.glassInk
+                    fg = theme.menuText
                 }
 
                 if item.isChecked == true {
-                    let ckRect = CGRect(x: 13.5, y: r.midY - 4.5, width: 9.5, height: 9.5)
+                    let ckRect = CGRect(x: 10.5, y: r.midY - 7, width: 14, height: 14)
                     KeelDrawing.drawCheckmark(in: ckRect, lineWidth: 1.6, color: fg)
                 }
 
@@ -887,13 +880,13 @@ public final class KeelMenuView: NSView, KeelThemeable {
                 if let key = item.shortcutText, !key.isEmpty {
                     let keyW = KeelTypography.measureSingleLine(key, font: font).width
                     let keyRect = CGRect(x: rect.width - 16 - keyW, y: r.minY, width: keyW + 2, height: r.height)
-                    let keyColor = isHi ? theme.onTint : theme.glassInk.withAlphaComponent(0.50)
+                    let keyColor = isHi ? theme.onTint : item.isEnabled ? theme.menuShortcut : theme.menuDisabled
                     KeelTypography.drawSingleLine(key, in: keyRect, font: font, color: keyColor, alignment: .right)
-                    trailReserved = 16 + keyW + 14
+                    trailReserved = 16 + keyW + 8
                 } else if item.hasSubmenu {
-                    let chevRect = CGRect(x: rect.width - 24, y: r.midY - 5, width: 8, height: 10)
-                    KeelDrawing.drawChevron(direction: .right, in: chevRect, lineWidth: 1.4, color: isHi ? theme.onTint : theme.glassSecondaryInk)
-                    trailReserved = 30
+                    let chevRect = CGRect(x: rect.width - 27.5, y: r.midY - 6.5, width: 13, height: 13)
+                    KeelDrawing.drawChevron(direction: .right, in: chevRect, lineWidth: 1.5, color: isHi ? theme.onTint : item.isEnabled ? theme.menuShortcut : theme.menuDisabled)
+                    trailReserved = 28
                 }
 
                 let titleRect = CGRect(

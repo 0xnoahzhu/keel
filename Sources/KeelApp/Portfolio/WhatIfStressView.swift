@@ -671,8 +671,8 @@ private final class WhatIfPlotCanvasView: KeelFlippedView, KeelThemeable {
 
         let pillColor: NSColor
         switch viewModel.currentCurveTone {
-        case .positive: pillColor = theme.rise
-        case .negative: pillColor = theme.fall
+        case .positive: pillColor = theme.riseFill
+        case .negative: pillColor = theme.fallFill
         case .warning: pillColor = theme.warning
         case .critical: pillColor = theme.danger
         case .neutral: pillColor = theme.text

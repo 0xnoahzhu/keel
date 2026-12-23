@@ -41,6 +41,7 @@ public final class KeelChip: NSView, KeelThemeable {
     public var onRemove: (() -> Void)?
 
     private var isHovered = false
+    private var isPressed = false
     private var isRemoveHovered = false
     private var hasOwnAccessibilityLabel = false
     private var trackingAreaRef: NSTrackingArea?
@@ -80,10 +81,8 @@ public final class KeelChip: NSView, KeelThemeable {
     override public var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
 
     override public var intrinsicContentSize: NSSize {
-        let font = KeelTypography.systemFont(ofSize: 12, weight: .medium)
-        let textW = KeelTypography.measureSingleLine(title, font: font).width
-        let trail: CGFloat = showsRemoveButton ? 22 : 10
-        return NSSize(width: ceil(10 + textW + trail), height: 24)
+        let textW = KeelTypography.measureSingleLine(title, font: KeelTypography.font(.callout)).width
+        return NSSize(width: ceil(9 + textW + (showsRemoveButton ? 22 : 9)), height: 22)
     }
 
     public var removeHitRect: CGRect {
@@ -148,8 +147,15 @@ public final class KeelChip: NSView, KeelThemeable {
         if showsRemoveButton && removeHitRect.contains(pt) {
             onRemove?()
         } else {
+            isPressed = true
+            needsDisplay = true
             onSelect?()
         }
+    }
+
+    override public func mouseUp(with event: NSEvent) {
+        isPressed = false
+        needsDisplay = true
     }
 
     override public func keyDown(with event: NSEvent) {
@@ -171,35 +177,31 @@ public final class KeelChip: NSView, KeelThemeable {
         guard rect.width > 0, rect.height > 0 else { return }
         let radius = rect.height * 0.5
 
-        let fill: NSColor
-        let border: NSColor
+        let strength: CGFloat = isEnabled ? 1 : 0.4
         if isLifted {
-            fill = theme.liftedSurface
-            border = theme.accent
+            KeelDrawing.drawLifted(rect, radius: radius, theme: theme)
         } else if isSelected {
-            fill = theme.selectionSoft
-            border = theme.accent.withAlphaComponent(0.65)
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.selectionSoft.faded(by: strength))
+            KeelDrawing.strokeRoundedRect(rect, radius: radius, color: theme.accent.withAlphaComponent(0.55 * strength))
         } else {
-            fill = theme.controlSubtleFill
-            border = theme.line
+            let fill = !isEnabled ? theme.controlSubtleFill.faded(by: strength)
+                : isPressed ? theme.controlTrack : isHovered ? theme.controlFill : theme.controlSubtleFill
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: fill)
+            if let edge = theme.controlEdge { KeelDrawing.strokeRoundedRect(rect, radius: radius, color: edge.faded(by: strength)) }
+        }
+        if window?.firstResponder === self, isEnabled {
+            KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
         }
 
-        KeelDrawing.fillRoundedRect(rect, radius: radius, color: fill)
-        if isHovered && isEnabled && !isLifted {
-            KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.hoverOverlay)
-        }
-        KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: isLifted ? 1.25 : 1.0, color: border)
-
-        let alpha: CGFloat = isEnabled ? 1.0 : 0.45
-        let font = KeelTypography.systemFont(ofSize: 12, weight: .medium)
-        let textX: CGFloat = theme.layoutDirection == .rightToLeft ? (showsRemoveButton ? 22 : 10) : 10
-        let textW = max(0, rect.width - 10 - (showsRemoveButton ? 22 : 10))
-        let textRect = CGRect(x: textX, y: 0, width: textW, height: rect.height)
+        let font = KeelTypography.font(.callout)
+        let cross: CGFloat = showsRemoveButton ? 22 : 9
+        let textX: CGFloat = theme.layoutDirection == .rightToLeft ? cross : 9
+        let textRect = CGRect(x: textX, y: 0, width: max(0, rect.width - 9 - cross), height: rect.height)
         KeelTypography.drawSingleLine(
             title,
             in: textRect,
             font: font,
-            color: theme.text.withAlphaComponent(alpha),
+            color: theme.text.faded(by: strength),
             alignment: .left
         )
 
@@ -213,7 +215,7 @@ public final class KeelChip: NSView, KeelThemeable {
                 in: circle,
                 radius: 2.8,
                 lineWidth: 1.3,
-                color: (isRemoveHovered ? theme.text : theme.muted).withAlphaComponent(alpha)
+                color: (isRemoveHovered ? theme.text : theme.muted).faded(by: strength)
             )
         }
     }
@@ -320,13 +322,26 @@ public final class KeelTagView: NSView, KeelThemeable {
     }
 
     public static func measuredSize(for model: KeelTagModel) -> CGSize {
-        let fontSize: CGFloat = model.isCompact || model.tone == .scannerIB ? 10.5 : 11
-        let weight: NSFont.Weight = (model.tone == .warning || model.tone == .danger || model.tone == .scannerIB || model.tone == .solidTint) ? .semibold : .medium
-        let font = KeelTypography.systemFont(ofSize: fontSize, weight: weight)
-        let textW = KeelTypography.measureSingleLine(model.text, font: font).width
-        let h: CGFloat = model.isCompact || model.tone == .scannerIB ? 16 : 20
-        let pad: CGFloat = model.isCompact || model.tone == .scannerIB ? 8 : 12
-        return CGSize(width: ceil(textW + pad), height: h)
+        let look = Look(model)
+        let width = KeelTypography.measureSingleLine(model.text, font: look.font).width
+        return CGSize(width: ceil(width + look.padding * 2), height: look.height)
+    }
+
+    /// There is one size of tags; the chip of a working order is larger, because it is pressed, and `IB` beside a name is narrower.
+    private struct Look {
+        let font: NSFont
+        let height: CGFloat, padding: CGFloat, radius: CGFloat
+
+        init(_ model: KeelTagModel) {
+            if model.tone == .orderChip {
+                (font, height, padding, radius) = (KeelTypography.systemFont(ofSize: 11, weight: .medium), 20, 6, 5)
+            } else {
+                let isNarrow = model.isCompact || model.tone == .scannerIB
+                (font, height, padding, radius) = (
+                    KeelTypography.systemFont(ofSize: 10, weight: .semibold), isNarrow ? 15 : 16, isNarrow ? 3 : 5, 4
+                )
+            }
+        }
     }
 
     override public func mouseDown(with event: NSEvent) {
@@ -353,24 +368,17 @@ public final class KeelTagView: NSView, KeelThemeable {
         isOnFocusedSelectedRow: Bool = false
     ) {
         guard rect.width > 0, rect.height > 0 else { return }
-        let radius: CGFloat = model.isCompact || model.tone == .scannerIB ? 4 : 5
-
+        let look = Look(model)
         let fill: NSColor
         let fg: NSColor
-        var border: NSColor?
 
         if isOnFocusedSelectedRow {
             fill = NSColor.white.withAlphaComponent(0.24)
             fg = NSColor.white
         } else {
             switch model.tone {
-            case .neutral:
+            case .neutral, .scannerIB:
                 fill = theme.controlFill
-                fg = theme.text
-                border = theme.line
-            case .scannerIB:
-                // Lighter than the popover, the sheet or the sidebar it lies on.
-                fill = theme.selectedRowOverlay
                 fg = theme.text
             case .info, .orderChip:
                 fill = theme.accentSoft
@@ -393,15 +401,8 @@ public final class KeelTagView: NSView, KeelThemeable {
             }
         }
 
-        KeelDrawing.fillRoundedRect(rect, radius: radius, color: fill)
-        if let border {
-            KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: 0.75, color: border)
-        }
-
-        let fontSize: CGFloat = model.isCompact || model.tone == .scannerIB ? 10.5 : 11
-        let weight: NSFont.Weight = (model.tone == .warning || model.tone == .danger || model.tone == .scannerIB || model.tone == .solidTint) ? .semibold : .medium
-        let font = KeelTypography.systemFont(ofSize: fontSize, weight: weight)
-        KeelTypography.drawSingleLine(model.text, in: rect.insetBy(dx: 3, dy: 0), font: font, color: fg, alignment: .center)
+        KeelDrawing.fillRoundedRect(rect, radius: look.radius, color: fill)
+        KeelTypography.drawSingleLine(model.text, in: rect.insetBy(dx: 2, dy: 0), font: look.font, color: fg, alignment: .center)
     }
 }
 
@@ -454,8 +455,8 @@ public final class KeelBadgeView: NSView, KeelThemeable {
         case .statusDot:
             return NSSize(width: 8, height: 8)
         case .neutralCount(let text), .urgentRedCount(let text):
-            let font = KeelTypography.systemFont(ofSize: 10.5, weight: .semibold)
-            let w = max(18, KeelTypography.measureSingleLine(text, font: font).width + 10)
+            let font = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
+            let w = max(16, KeelTypography.measureSingleLine(text, font: font).width + 10)
             return NSSize(width: ceil(w), height: 16)
         }
     }
@@ -469,13 +470,12 @@ public final class KeelBadgeView: NSView, KeelThemeable {
             let dotRect = CGRect(x: rect.midX - d * 0.5, y: rect.midY - d * 0.5, width: d, height: d)
             KeelDrawing.fillRoundedRect(dotRect, radius: d * 0.5, color: theme.color(for: tone))
         case .neutralCount(let text):
-            KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.sunk)
-            KeelDrawing.strokeRoundedRect(rect, radius: rect.height * 0.5, lineWidth: 0.75, color: theme.line)
-            let font = KeelTypography.systemFont(ofSize: 10.5, weight: .semibold)
+            KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.controlFill)
+            let font = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
             KeelTypography.drawSingleLine(text, in: rect, font: font, color: theme.text, alignment: .center)
         case .urgentRedCount(let text):
             KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.urgentBadgeRed)
-            let font = KeelTypography.systemFont(ofSize: 10.5, weight: .bold)
+            let font = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
             KeelTypography.drawSingleLine(text, in: rect, font: font, color: .white, alignment: .center)
         }
     }
@@ -579,7 +579,7 @@ public final class KeelMeterView: NSView, KeelThemeable {
             let w = KeelTypography.measureSingleLine(captionText, font: font).width
             return NSSize(width: ceil(120 + 8 + w), height: 16)
         }
-        return NSSize(width: 120, height: 10)
+        return NSSize(width: 120, height: 16)
     }
 
     override public func draw(_ dirtyRect: NSRect) {
@@ -593,26 +593,10 @@ public final class KeelMeterView: NSView, KeelThemeable {
             captionW = 0
         }
 
-        let barH: CGFloat = min(10, rect.height)
+        let barH: CGFloat = min(16, rect.height)
         let barW = max(16, rect.width - captionW)
         let trackRect = CGRect(x: rect.minX, y: rect.midY - barH * 0.5, width: barW, height: barH)
-        let radius = min(4, barH * 0.5)
-
-        KeelDrawing.fillRoundedRect(trackRect, radius: radius, color: theme.sunk)
-        KeelDrawing.strokeRoundedRect(trackRect, radius: radius, lineWidth: 0.75, color: theme.line)
-
-        let frac = normalizedFraction
-        if frac > 0 {
-            let fillColor: NSColor
-            switch resolvedTone {
-            case .critical: fillColor = theme.danger
-            case .warning: fillColor = theme.warning
-            case .normal, .automatic: fillColor = theme.tint
-            }
-            let fillW = max(barH * 0.5, trackRect.width * frac)
-            let fillRect = CGRect(x: trackRect.minX, y: trackRect.minY, width: min(trackRect.width, fillW), height: trackRect.height)
-            KeelDrawing.fillRoundedRect(fillRect, radius: radius, color: fillColor)
-        }
+        KeelDrawing.drawMeter(trackRect, fraction: normalizedFraction, tone: resolvedTone, theme: theme)
 
         if let captionText, !captionText.isEmpty {
             let capRect = CGRect(x: trackRect.maxX + 8, y: rect.minY, width: max(0, rect.width - trackRect.width - 8), height: rect.height)

@@ -751,7 +751,7 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
                 .fill(using: .sourceOver)
         }
         for gap in connectionGaps(in: track) {
-            theme.warning.withAlphaComponent(0.35).setFill()
+            theme.warningFill.withAlphaComponent(0.35).setFill()
             gap.fill(using: .sourceOver)
         }
 
@@ -772,7 +772,7 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
             color: theme.tint
         )
         if window?.firstResponder === self {
-            KeelDrawing.drawFocusRing(track.insetBy(dx: -2, dy: -2), radius: 4, color: theme.focusRing)
+            KeelDrawing.drawFocusRing(track, radius: 4, color: theme.focusRing)
         }
     }
 

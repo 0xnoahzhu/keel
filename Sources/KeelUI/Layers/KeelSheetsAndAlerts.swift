@@ -41,6 +41,7 @@ public final class KeelSheetOverlayView: NSView, KeelThemeable {
             contentView.applyKeelTheme(theme)
             cancelButton?.theme = theme
             confirmButton?.theme = theme
+            needsLayout = true
             needsDisplay = true
         }
     }
@@ -50,6 +51,13 @@ public final class KeelSheetOverlayView: NSView, KeelThemeable {
 
     private var cancelButton: KeelButton?
     private var confirmButton: KeelButton?
+    private let surface: KeelLayerSurfaceView
+    private let headPaint = KeelPaintView()
+    private var hasToOpen = false
+
+    /// A sheet with a title or buttons of its own: 20 above the title, 20 around the buttons, no lines.
+    private static let headHeight: CGFloat = 48
+    private static let footHeight: CGFloat = 20 + KeelMetrics.controlHeightMedium + 20
 
     public init(
         sheetTitle: String? = nil,
@@ -71,8 +79,12 @@ public final class KeelSheetOverlayView: NSView, KeelThemeable {
         self.theme = theme
         self.onCancel = onCancel
         self.onConfirm = onConfirm
+        self.surface = KeelLayerSurfaceView(kind: nil, theme: theme)
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
+        addSubview(surface)
+        addSubview(headPaint)
+        headPaint.onDraw = { [weak self] _ in self?.drawTitle() }
         addSubview(contentView)
         rebuildFooterButtons()
         takesKeyboard()
@@ -121,7 +133,7 @@ public final class KeelSheetOverlayView: NSView, KeelThemeable {
             let btn = KeelButton(
                 title: cancelTitle,
                 role: .standard,
-                size: .largeCapsule,
+                size: .medium,
                 theme: theme,
                 onAction: { [weak self] in self?.onCancel?() }
             )
@@ -132,7 +144,7 @@ public final class KeelSheetOverlayView: NSView, KeelThemeable {
             let btn = KeelButton(
                 title: confirmTitle,
                 role: .primary,
-                size: .largeCapsule,
+                size: .medium,
                 isEnabled: isConfirmEnabled,
                 theme: theme,
                 onAction: { [weak self] in self?.onConfirm?() }
@@ -145,9 +157,9 @@ public final class KeelSheetOverlayView: NSView, KeelThemeable {
     override public func layout() {
         super.layout()
         let card = sheetCardFrame
-        let headerH: CGFloat = (sheetTitle?.isEmpty == false) ? 48 : 0
+        let headerH: CGFloat = (sheetTitle?.isEmpty == false) ? Self.headHeight : 0
         let hasFooter = (cancelButton != nil || confirmButton != nil)
-        let footerH: CGFloat = hasFooter ? 56 : 0
+        let footerH: CGFloat = hasFooter ? Self.footHeight : 0
 
         contentView.frame = CGRect(
             x: card.minX,
@@ -163,7 +175,7 @@ public final class KeelSheetOverlayView: NSView, KeelThemeable {
                 let s = confirmButton.intrinsicContentSize
                 cursorX -= s.width
                 confirmButton.frame = CGRect(x: cursorX, y: centerY - s.height * 0.5, width: s.width, height: s.height)
-                cursorX -= 10
+                cursorX -= 8
             }
             if let cancelButton {
                 let s = cancelButton.intrinsicContentSize
@@ -171,6 +183,24 @@ public final class KeelSheetOverlayView: NSView, KeelThemeable {
                 cancelButton.frame = CGRect(x: cursorX, y: centerY - s.height * 0.5, width: s.width, height: s.height)
             }
         }
+        surface.place(in: bounds, card: card, radius: KeelMetrics.sheetCornerRadius, theme: theme)
+        headPaint.frame = CGRect(x: card.minX, y: card.minY, width: card.width, height: headerH)
+        headPaint.needsDisplay = true
+        if hasToOpen, bounds.width > 0 {
+            hasToOpen = false
+            KeelLayerMotion.comeDown(self, card: card, theme: theme)
+        }
+    }
+
+    override public func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { KeelLayerMotion.noteLeaving(self) }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override public func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        hasToOpen = KeelLayerMotion.opensNow(self, theme: theme)
+        needsLayout = true
     }
 
     override public func mouseDown(with event: NSEvent) {
@@ -194,38 +224,17 @@ public final class KeelSheetOverlayView: NSView, KeelThemeable {
         // Dimmed backdrop scrim
         theme.scrim.setFill()
         bounds.fill()
+    }
 
-        // Centered OPAQUE Graphite sheet card (`--panel`, never glass per `GLASS-KIT.md` §1 rule 3)
-        let card = sheetCardFrame
-        let r = KeelMetrics.sheetCornerRadius
-        KeelDrawing.fillRoundedRect(card, radius: r, color: theme.panel)
-        KeelDrawing.strokeRoundedRect(card, radius: r, lineWidth: 1.0, color: theme.line)
-
-        if let sheetTitle, !sheetTitle.isEmpty {
-            let titleRect = CGRect(x: card.minX + 20, y: card.minY, width: max(0, card.width - 40), height: 48)
-            KeelTypography.drawSingleLine(
-                sheetTitle,
-                in: titleRect,
-                font: KeelTypography.font(.title2, emphasized: true),
-                color: theme.text,
-                alignment: theme.layoutDirection == .rightToLeft ? .right : .left
-            )
-            let sep = NSBezierPath()
-            sep.lineWidth = 1.0
-            sep.move(to: CGPoint(x: card.minX, y: card.minY + 48))
-            sep.line(to: CGPoint(x: card.maxX, y: card.minY + 48))
-            theme.separator.setStroke()
-            sep.stroke()
-        }
-
-        if cancelButton != nil || confirmButton != nil {
-            let sep = NSBezierPath()
-            sep.lineWidth = 1.0
-            sep.move(to: CGPoint(x: card.minX, y: card.maxY - 56))
-            sep.line(to: CGPoint(x: card.maxX, y: card.maxY - 56))
-            theme.separator.setStroke()
-            sep.stroke()
-        }
+    private func drawTitle() {
+        guard let sheetTitle, !sheetTitle.isEmpty else { return }
+        KeelTypography.drawSingleLine(
+            sheetTitle,
+            in: CGRect(x: 20, y: 20, width: max(0, headPaint.bounds.width - 40), height: 16),
+            font: KeelTypography.font(.headline),
+            color: theme.text,
+            alignment: theme.layoutDirection == .rightToLeft ? .right : .left
+        )
     }
 }
 
@@ -246,7 +255,7 @@ public final class KeelConfirmationAlertView: NSView, KeelThemeable {
             if asksTheSame(as: oldValue) {
                 suppressionCheckbox?.state = overlay.isSuppressionChecked ? .on : .off
                 needsLayout = true
-                needsDisplay = true
+                words.needsDisplay = true
             } else {
                 rebuildAlertControls()
             }
@@ -258,7 +267,9 @@ public final class KeelConfirmationAlertView: NSView, KeelThemeable {
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
             suppressionCheckbox?.theme = theme
             for btn in buttonViews { btn.theme = theme }
+            needsLayout = true
             needsDisplay = true
+            words.needsDisplay = true
         }
     }
 
@@ -267,6 +278,14 @@ public final class KeelConfirmationAlertView: NSView, KeelThemeable {
 
     private var suppressionCheckbox: KeelCheckbox?
     private var buttonViews: [KeelButton] = []
+    private let surface: KeelLayerSurfaceView
+    private let words = KeelPaintView()
+    private var hasToOpen = false
+
+    // Where things stand in the card (`.alert` of the design).
+    private static let inset: CGFloat = 16
+    private static let headInset: CGFloat = 20
+    private static let buttonGap: CGFloat = 8
 
     public init(
         overlay: ConfirmationAlertOverlay,
@@ -278,8 +297,12 @@ public final class KeelConfirmationAlertView: NSView, KeelThemeable {
         self.theme = theme
         self.onSelectButton = onSelectButton
         self.onToggleSuppression = onToggleSuppression
+        self.surface = KeelLayerSurfaceView(kind: .alert, theme: theme)
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
+        words.onDraw = { [weak self] _ in self?.drawWords() }
+        addSubview(surface)
+        addSubview(words)
         setAccessibilityElement(true)
         setAccessibilityRole(.sheet)
         setAccessibilityLabel(overlay.title)
@@ -361,52 +384,87 @@ public final class KeelConfirmationAlertView: NSView, KeelThemeable {
     }
 
     public var alertCardFrame: CGRect {
-        let cardW = min(max(240, bounds.width - 32), KeelMetrics.alertDefaultWidth)
-        let innerW = cardW - 40
-        let titleBounds = (overlay.title as NSString).boundingRect(
-            with: CGSize(width: innerW, height: 200),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: KeelTypography.attributes(style: .title3, color: theme.text, emphasized: true, lineBreakMode: .byWordWrapping)
-        )
-        let msgBounds = (overlay.message as NSString).boundingRect(
-            with: CGSize(width: innerW, height: 300),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: KeelTypography.attributes(style: .callout, color: theme.muted, lineBreakMode: .byWordWrapping)
-        )
-        var cardH: CGFloat = 20 + ceil(titleBounds.height) + 8
-        if !overlay.message.isEmpty {
-            cardH += ceil(msgBounds.height) + 12
-        }
-        if suppressionCheckbox != nil {
-            cardH += 28
-        }
-        cardH += 34 + 18
-
+        let cardW = min(max(240, bounds.width - 32), max(KeelMetrics.alertDefaultWidth, widthOfButtons))
+        let innerW = cardW - Self.inset * 2
+        var cardH = Self.headInset + height(of: overlay.title, style: .headline, width: innerW)
+        if !overlay.message.isEmpty { cardH += 6 + height(of: overlay.message, style: .subheadline, width: innerW) }
+        if suppressionCheckbox != nil { cardH += 12 + Self.checkboxHeight }
+        cardH += 16 + CGFloat(buttonRows) * KeelMetrics.controlHeightLarge + CGFloat(buttonRows - 1) * Self.buttonGap + Self.inset
         return CGRect(
             x: ((bounds.width - cardW) * 0.5).rounded(),
             y: ((bounds.height - cardH) * 0.5).rounded(),
             width: cardW,
-            height: cardH
+            height: ceil(cardH)
         )
+    }
+
+    private static let checkboxHeight: CGFloat = 20
+
+    private func height(of text: String, style: KeelTextStyle, width: CGFloat) -> CGFloat {
+        ceil((text as NSString).boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: KeelTypography.attributes(style: style, color: theme.text, lineBreakMode: .byWordWrapping)
+        ).height)
+    }
+
+    /// Two answers stand side by side and are equally wide. Where a longer one does not fit, the card grows up to a third;
+    /// beyond that, and with three or more, the answers stand below one another.
+    private var widthOfButtons: CGFloat {
+        guard buttonRows == 1 else { return 0 }
+        let widest = buttonViews.map(\.intrinsicContentSize.width).max() ?? 0
+        return Self.inset * 2 + widest * CGFloat(buttonViews.count) + Self.buttonGap * CGFloat(max(0, buttonViews.count - 1))
+    }
+
+    private var buttonRows: Int {
+        guard buttonViews.count > 1 else { return 1 }
+        let widest = buttonViews.map(\.intrinsicContentSize.width).max() ?? 0
+        let needed = Self.inset * 2 + widest * CGFloat(buttonViews.count) + Self.buttonGap * CGFloat(buttonViews.count - 1)
+        return needed <= KeelMetrics.alertDefaultWidth * 4 / 3 ? 1 : buttonViews.count
     }
 
     override public func layout() {
         super.layout()
         let card = alertCardFrame
-        let btnY = card.maxY - 18 - KeelControlSize.largeCapsule.height
+        let innerW = card.width - Self.inset * 2
+        let high = KeelMetrics.controlHeightLarge
+        let rows = buttonRows
+        let firstY = card.maxY - Self.inset - CGFloat(rows) * high - CGFloat(rows - 1) * Self.buttonGap
 
         if let chk = suppressionCheckbox {
-            chk.frame = CGRect(x: card.minX + 20, y: btnY - 30, width: card.width - 40, height: 22)
+            chk.frame = CGRect(x: card.minX + Self.inset, y: firstY - 16 - Self.checkboxHeight, width: innerW, height: Self.checkboxHeight)
         }
+        for (index, button) in buttonViews.enumerated() {
+            if rows == 1 {
+                let count = CGFloat(buttonViews.count)
+                let width = (innerW - Self.buttonGap * (count - 1)) / count
+                button.frame = CGRect(x: card.minX + Self.inset + CGFloat(index) * (width + Self.buttonGap), y: firstY, width: width, height: high)
+            } else {
+                // Below one another the answer that does something stands on top, as in the questions of macOS.
+                let row = CGFloat(buttonViews.count - 1 - index)
+                button.frame = CGRect(x: card.minX + Self.inset, y: firstY + row * (high + Self.buttonGap), width: innerW, height: high)
+            }
+        }
+        surface.place(in: bounds, card: card, radius: KeelMetrics.alertCornerRadius, theme: theme)
+        words.frame = card
+        words.needsDisplay = true
+        if hasToOpen, bounds.width > 0 {
+            hasToOpen = false
+            for view in subviews {
+                KeelLayerMotion.grow(view, from: CGPoint(x: card.midX - view.frame.minX, y: card.midY - view.frame.minY), theme: theme)
+            }
+        }
+    }
 
-        guard !buttonViews.isEmpty else { return }
-        let gap: CGFloat = 10
-        let equalW = max(92, floor((card.width - 40 - gap * CGFloat(buttonViews.count - 1)) / CGFloat(buttonViews.count)))
-        var x = card.minX + 20
-        for btn in buttonViews {
-            btn.frame = CGRect(x: x, y: btnY, width: equalW, height: KeelControlSize.largeCapsule.height)
-            x += equalW + gap
-        }
+    override public func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { KeelLayerMotion.noteLeaving(self) }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override public func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        hasToOpen = KeelLayerMotion.opensNow(self, theme: theme)
+        needsLayout = true
     }
 
     /// The title is the name of the sheet; what the question says besides is drawn, and read here.
@@ -461,38 +519,19 @@ public final class KeelConfirmationAlertView: NSView, KeelThemeable {
     override public func draw(_ dirtyRect: NSRect) {
         theme.scrim.setFill()
         bounds.fill()
+    }
 
-        let card = alertCardFrame
-        let r = KeelMetrics.alertCornerRadius
-        let fill = theme.glassFill(
-            for: .alert,
-            isOffscreen: window == nil || OffscreenRenderer.isRenderingOffscreen || theme.reduceTransparency
+    private func drawWords() {
+        let side: NSTextAlignment = theme.layoutDirection == .rightToLeft ? .right : .left
+        let width = max(0, words.bounds.width - Self.inset * 2)
+        let title = CGRect(
+            x: Self.inset, y: Self.headInset, width: width, height: height(of: overlay.title, style: .headline, width: width)
         )
-        KeelDrawing.fillRoundedRect(card, radius: r, color: fill)
-        KeelDrawing.strokeRoundedRect(card, radius: r, lineWidth: 1.0, color: theme.glassBorderRing)
-
-        let innerX = card.minX + 20
-        let innerW = max(0, card.width - 40)
-        var y = card.minY + 18
-
-        let titleUsed = KeelTypography.drawWrapped(
-            overlay.title,
-            in: CGRect(x: innerX, y: y, width: innerW, height: 120),
-            style: .title3,
-            color: theme.glassInk,
-            emphasized: true,
-            alignment: theme.layoutDirection == .rightToLeft ? .right : .left
+        KeelTypography.drawWrapped(overlay.title, in: title, style: .headline, color: theme.glassInk, alignment: side)
+        guard !overlay.message.isEmpty else { return }
+        let message = CGRect(
+            x: Self.inset, y: title.maxY + 6, width: width, height: height(of: overlay.message, style: .subheadline, width: width)
         )
-        y += titleUsed + 6
-
-        if !overlay.message.isEmpty {
-            KeelTypography.drawWrapped(
-                overlay.message,
-                in: CGRect(x: innerX, y: y, width: innerW, height: max(0, card.maxY - y - 54)),
-                style: .callout,
-                color: theme.glassSecondaryInk,
-                alignment: theme.layoutDirection == .rightToLeft ? .right : .left
-            )
-        }
+        KeelTypography.drawWrapped(overlay.message, in: message, style: .subheadline, color: theme.glassInk, alignment: side)
     }
 }

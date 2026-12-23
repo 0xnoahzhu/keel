@@ -698,7 +698,7 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                     mk.setLineDash(dash, count: 2, phase: 0)
                     mk.move(to: CGPoint(x: lx + 1, y: y + 3.5))
                     mk.line(to: CGPoint(x: lx + 1, y: y + 12.5))
-                    (line.isStopMarker ? theme.warning : theme.muted).setStroke()
+                    (line.isStopMarker ? theme.warningFill : theme.muted).setStroke()
                     mk.stroke()
                     lx += 7
                 }
@@ -795,7 +795,7 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
             ordPath.setLineDash(dash, count: 2, phase: 0)
             ordPath.move(to: CGPoint(x: rect.minX, y: py))
             ordPath.line(to: CGPoint(x: rect.maxX, y: py))
-            (isStopOrder ? theme.warning : theme.muted).withAlphaComponent(alpha).setStroke()
+            (isStopOrder ? theme.warningFill : theme.muted).withAlphaComponent(alpha).setStroke()
             ordPath.stroke()
         }
 
@@ -811,7 +811,7 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                 path.line(to: p)
             }
         }
-        let lineColor = (tone == .negative ? theme.fall : theme.rise).withAlphaComponent(alpha)
+        let lineColor = (tone == .negative ? theme.fallFill : theme.riseFill).withAlphaComponent(alpha)
         lineColor.setStroke()
         path.stroke()
     }
@@ -860,7 +860,7 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
             p.setLineDash(dash, count: 2, phase: 0)
             p.move(to: CGPoint(x: ox, y: rect.minY - 1))
             p.line(to: CGPoint(x: ox, y: rect.minY + 9))
-            (mk.isStop ? theme.warning : theme.muted).setStroke()
+            (mk.isStop ? theme.warningFill : theme.muted).setStroke()
             p.stroke()
         }
 
@@ -902,13 +902,13 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                 tri.line(to: CGPoint(x: cx + 4, y: rect.minY + 8))
                 tri.line(to: CGPoint(x: cx - 4, y: rect.minY + 8))
                 tri.close()
-                theme.rise.setFill()
+                theme.riseFill.setFill()
             } else {
                 tri.move(to: CGPoint(x: cx - 4, y: rect.minY))
                 tri.line(to: CGPoint(x: cx + 4, y: rect.minY))
                 tri.line(to: CGPoint(x: cx, y: rect.minY + 8))
                 tri.close()
-                theme.fall.setFill()
+                theme.fallFill.setFill()
             }
             tri.fill()
         }

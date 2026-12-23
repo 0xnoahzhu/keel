@@ -144,13 +144,16 @@ public final class KeelButton: NSView, KeelThemeable {
         let font = buttonFont
         let textWidth = KeelTypography.measureSingleLine(title, font: font).width
         let iconWidth: CGFloat = leadingSymbolName != nil ? (title.isEmpty ? 14 : 18) : 0
-        let width = max(controlSize.height, ceil(textWidth + iconWidth + controlSize.horizontalPadding * 2))
+        let width = max(controlSize.height, ceil(textWidth + iconWidth + horizontalPadding * 2))
         return NSSize(width: width, height: controlSize.height)
     }
 
+    private var horizontalPadding: CGFloat {
+        role == .plain ? min(7, controlSize.horizontalPadding) : controlSize.horizontalPadding
+    }
+
     private var buttonFont: NSFont {
-        let weight: NSFont.Weight = (role == .primary || role == .buy || role == .sell || isToggled) ? .semibold : .medium
-        return KeelTypography.systemFont(ofSize: controlSize.fontSize, weight: weight)
+        KeelTypography.systemFont(ofSize: controlSize.fontSize, weight: controlSize == .extraLargeCapsule ? .medium : .regular)
     }
 
     override public func updateTrackingAreas() {
@@ -216,11 +219,11 @@ public final class KeelButton: NSView, KeelThemeable {
     }
 
     override public func draw(_ dirtyRect: NSRect) {
-        let rect = bounds
+        let rect = controlSize.face(in: bounds)
         guard rect.width > 0, rect.height > 0 else { return }
         let radius = controlSize.cornerRadius
 
-        let (fillColor, borderColor, fgColor) = resolvedColors()
+        let (fillColor, borderColor, tintedFg) = resolvedColors()
 
         if fillColor != .clear {
             KeelDrawing.fillRoundedRect(rect, radius: radius, color: fillColor)
@@ -233,16 +236,16 @@ public final class KeelButton: NSView, KeelThemeable {
             }
         }
         if let borderColor {
-            let bw: CGFloat = theme.increaseContrast ? 1.25 : 1.0
-            KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: bw, color: borderColor)
+            KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: isToggled ? 1 : 0.5, color: borderColor)
+        }
+        if let edge = role == .plain && theme.increaseContrast ? nil : theme.controlEdge {
+            KeelDrawing.strokeRoundedRect(rect, radius: radius, color: isEnabled ? edge : edge.faded(by: Self.disabledStrength))
         }
         if window?.firstResponder === self && isEnabled {
             KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
         }
 
-        let contentAlpha: CGFloat = isEnabled ? 1.0 : 0.42
-        let tintedFg = fgColor.withAlphaComponent(fgColor.alphaComponent * contentAlpha)
-        let pad = controlSize.horizontalPadding
+        let pad = horizontalPadding
 
         if let symbol = leadingSymbolName {
             if title.isEmpty {
@@ -265,41 +268,29 @@ public final class KeelButton: NSView, KeelThemeable {
         }
     }
 
+    /// How strong a button that cannot be pressed is drawn, as a whole.
+    private static let disabledStrength: CGFloat = 0.6
+
+    /// The line is a thin one inside the edge; a button without Show Borders or more contrast has none.
     private func resolvedColors() -> (fill: NSColor, border: NSColor?, foreground: NSColor) {
         if !isEnabled {
-            let fill: NSColor = role == .plain ? .clear : theme.controlSubtleFill
-            let border: NSColor? = (role == .plain && !theme.showBorders) ? nil : theme.line.withAlphaComponent(0.5)
-            return (fill, border, theme.muted)
+            return (theme.controlSubtleFill.faded(by: Self.disabledStrength), nil, theme.faint.faded(by: Self.disabledStrength))
         }
 
         switch role {
         case .primary:
             return (theme.tint, nil, theme.onTint)
-        case .buy:
-            if theme.isWindowInactive {
-                return (theme.controlFill, theme.line, theme.muted)
-            }
-            return (theme.rise, nil, NSColor.white)
-        case .sell:
-            if theme.isWindowInactive {
-                return (theme.controlFill, theme.line, theme.muted)
-            }
-            return (theme.fall, nil, NSColor.white)
+        case .buy, .sell:
+            if theme.isWindowInactive { return (theme.controlFill, nil, theme.muted) }
+            return (role == .buy ? theme.riseFill : theme.fallFill, nil, theme.onAccent)
         case .destructive:
-            if theme.isWindowInactive {
-                return (theme.controlSubtleFill, theme.line, theme.muted)
-            }
-            return (theme.dangerSoft, theme.danger.withAlphaComponent(0.55), theme.danger)
+            if theme.isWindowInactive { return (theme.controlSubtleFill, nil, theme.muted) }
+            return (theme.dangerSoft, theme.dangerFill.withAlphaComponent(0.4), theme.destructiveInk)
         case .plain:
-            let fill: NSColor = isToggled ? theme.selectionSoft : .clear
-            let border: NSColor? = theme.showBorders ? theme.line : nil
-            let fg: NSColor = isToggled ? theme.accent : theme.text
-            return (fill, border, fg)
+            return (isToggled ? theme.selectionSoft : .clear, nil, isToggled ? theme.accentInk : theme.text)
         case .standard:
-            if isToggled {
-                return (theme.selectionSoft, theme.accent, theme.text)
-            }
-            return (theme.controlFill, theme.line, theme.text)
+            if isToggled { return (theme.selectionSoft, theme.accent.withAlphaComponent(0.55), theme.text) }
+            return (theme.controlFill, nil, theme.text)
         }
     }
 }
@@ -331,7 +322,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
             switch self {
             case .compact20: return 11.5
             case .regular24: return 13
-            case .toolbar28: return 14.5
+            case .toolbar28: return 17
             }
         }
     }
@@ -371,6 +362,9 @@ public final class KeelIconButton: NSView, KeelThemeable {
         didSet { needsDisplay = true }
     }
 
+    /// The icon in the softer colour: the cross of a note and other buttons that stay in the background.
+    public let isQuiet: Bool
+
     public var theme: KeelTheme {
         didSet { needsDisplay = true }
     }
@@ -390,6 +384,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
         isEnabled: Bool = true,
         badgeText: String? = nil,
         badgeIsUrgent: Bool = false,
+        isQuiet: Bool = false,
         toolTipText: String? = nil,
         theme: KeelTheme = .default,
         onAction: (() -> Void)? = nil
@@ -402,6 +397,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
         self.isEnabled = isEnabled
         self.badgeText = badgeText
         self.badgeIsUrgent = badgeIsUrgent
+        self.isQuiet = isQuiet
         self.theme = theme
         self.onAction = onAction
         super.init(frame: .zero)
@@ -490,6 +486,15 @@ public final class KeelIconButton: NSView, KeelThemeable {
         }
     }
 
+    /// The cross and the plus of Apple fill their box to the edges; in the design they stand as small as the other icons weigh.
+    private static func share(of symbolName: String) -> CGFloat {
+        switch symbolName {
+        case "xmark": 0.74
+        case "plus": 0.8
+        default: 1
+        }
+    }
+
     override public func draw(_ dirtyRect: NSRect) {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
@@ -503,15 +508,16 @@ public final class KeelIconButton: NSView, KeelThemeable {
         }
 
         if isEnabled {
+            let isOnGlass = sizeStyle == .toolbar28
             if isPressed {
-                KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.pressOverlay)
+                KeelDrawing.fillRoundedRect(rect, radius: radius, color: isOnGlass ? theme.glassPress : theme.pressOverlay)
             } else if isHovered {
-                KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.hoverOverlay)
+                KeelDrawing.fillRoundedRect(rect, radius: radius, color: isOnGlass ? theme.glassHover : theme.hoverOverlay)
             }
         }
 
-        if isBordered || (theme.showBorders && sizeStyle != .toolbar28) {
-            KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: 1.0, color: theme.line)
+        if sizeStyle != .toolbar28, isBordered || !theme.increaseContrast, let edge = theme.controlEdge {
+            KeelDrawing.strokeRoundedRect(rect, radius: radius, color: edge)
         }
 
         if window?.firstResponder === self && isEnabled {
@@ -522,33 +528,26 @@ public final class KeelIconButton: NSView, KeelThemeable {
         if sizeStyle == .toolbar28 {
             baseColor = theme.glassInk
         } else {
-            baseColor = isToggled ? theme.accent : theme.text
+            baseColor = isToggled ? theme.accent : isQuiet ? theme.muted : theme.text
         }
-        let iconColor = isEnabled ? baseColor : theme.muted.withAlphaComponent(0.45)
+        let iconColor = isEnabled ? baseColor : (sizeStyle == .toolbar28 ? theme.glassInk.faded(by: 0.38) : theme.faint.faded(by: 0.6))
         let iconBox = rect.insetBy(dx: 3, dy: 3)
         KeelDrawing.drawSymbol(
             named: symbolName,
             in: iconBox,
-            pointSize: sizeStyle.symbolPointSize,
+            pointSize: sizeStyle.symbolPointSize * Self.share(of: symbolName),
             color: iconColor
         )
 
         if let badgeText, !badgeText.isEmpty {
-            let font = KeelTypography.systemFont(ofSize: 10, weight: .bold)
-            let w = max(14, KeelTypography.measureSingleLine(badgeText, font: font).width + 7)
-            let badgeRect = CGRect(
-                x: max(0, rect.maxX - w + 2),
-                y: rect.minY - 1,
-                width: w,
-                height: 14
+            // It stands out of the corner of the button, and with it out of the well of the toolbar.
+            let font = KeelTypography.systemFont(ofSize: 10.5, weight: .bold)
+            let w = max(16, KeelTypography.measureSingleLine(badgeText, font: font).width + 6)
+            let badgeRect = CGRect(x: rect.maxX + 6 - w, y: rect.minY - 5, width: w, height: 16)
+            KeelDrawing.fillRoundedRect(badgeRect, radius: 8, color: badgeIsUrgent ? theme.urgentBadgeRed : theme.muted)
+            KeelTypography.drawSingleLine(
+                badgeText, in: badgeRect, font: font, color: badgeIsUrgent ? .white : theme.background, alignment: .center
             )
-            let bg = badgeIsUrgent ? theme.urgentBadgeRed : theme.controlFill
-            let fg = badgeIsUrgent ? NSColor.white : theme.text
-            KeelDrawing.fillRoundedRect(badgeRect, radius: 7, color: bg)
-            if !badgeIsUrgent {
-                KeelDrawing.strokeRoundedRect(badgeRect, radius: 7, lineWidth: 0.75, color: theme.line)
-            }
-            KeelTypography.drawSingleLine(badgeText, in: badgeRect, font: font, color: fg, alignment: .center)
         }
     }
 }

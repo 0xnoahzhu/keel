@@ -87,6 +87,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     public func applicationDidFinishLaunching(_ notification: Notification) {
         _ = notification
         if !isHeadless {
+            // For this run only, nothing is written: macOS waits longer before a help tag than the design does.
+            UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": Int(KeelMetrics.tooltipDelay * 1000)])
             installSystemSleepObserver()
         }
         Task { @MainActor in

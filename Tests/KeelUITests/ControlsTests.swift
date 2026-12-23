@@ -1167,7 +1167,7 @@ struct ControlsTests {
     @Test("A14: a segmented control that fits its titles is narrower, and a click still finds the segment under it")
     func segmentsFitTheirTitles() {
         let items = ["All", "Stocks", "Options"].map { KeelSegmentItem(id: $0, title: $0) }
-        let equal = KeelSegmentedControl(segments: items, visualStyle: .content, size: .small)
+        let equal = KeelSegmentedControl(segments: items, visualStyle: .content, size: .small, fitsTitles: false)
         let fitted = KeelSegmentedControl(segments: items, visualStyle: .content, size: .small, fitsTitles: true)
         #expect(fitted.intrinsicContentSize.width < equal.intrinsicContentSize.width)
         fitted.frame = CGRect(origin: .zero, size: fitted.intrinsicContentSize)

@@ -56,6 +56,7 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
     /// Invoked when the user presses `Esc` or clicks outside the menu card.
     public var onDismiss: (() -> Void)?
 
+    private let surface = KeelLayerSurfaceView(kind: .menu, theme: .default)
     private let menuCardView = OrderTypeMenuCardView()
     private let reasonTooltipView: KeelTooltipView
     private var trackingAreaRef: NSTrackingArea?
@@ -72,6 +73,7 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
         reasonTooltipView.isHidden = true
+        addSubview(surface)
         addSubview(menuCardView)
         addSubview(reasonTooltipView)
         setAccessibilityElement(true)
@@ -188,6 +190,7 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
         )
 
         menuCardView.frame = CGRect(x: clampedX, y: clampedY, width: size.width, height: size.height)
+        surface.place(in: bounds, card: menuCardView.frame, radius: KeelMetrics.menuCornerRadius, theme: theme)
         updateReasonTooltipPlacement()
         menuCardView.needsDisplay = true
         needsDisplay = true
@@ -515,13 +518,6 @@ private final class OrderTypeMenuCardView: KeelFlippedView {
 
         var activeTheme = owner.theme
         activeTheme.isWindowInactive = false
-
-        let radius = KeelMetrics.menuCornerRadius
-        let isOffscreen = (window == nil || OffscreenRenderer.isRenderingOffscreen || activeTheme.reduceTransparency)
-        let bg = activeTheme.glassFill(for: .menu, isOffscreen: isOffscreen)
-
-        KeelDrawing.fillRoundedRect(rect, radius: radius, color: bg)
-        KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: 1.0, color: activeTheme.glassBorderRing)
 
         let isRTL = (activeTheme.layoutDirection == .rightToLeft)
         let align: NSTextAlignment = isRTL ? .right : .left

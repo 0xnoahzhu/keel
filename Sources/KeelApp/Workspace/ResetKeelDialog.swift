@@ -184,13 +184,7 @@ public final class ResetKeelDialog: KeelFlippedView, KeelThemeable {
         bounds.fill()
 
         let card = cardFrame
-        let r = KeelMetrics.alertCornerRadius
-        let fill = theme.glassFill(
-            for: .alert,
-            isOffscreen: window == nil || OffscreenRenderer.isRenderingOffscreen || theme.reduceTransparency
-        )
-        KeelDrawing.fillRoundedRect(card, radius: r, color: fill)
-        KeelDrawing.strokeRoundedRect(card, radius: r, lineWidth: 1.0, color: theme.glassBorderRing)
+        KeelLayerCard.draw(card, radius: KeelMetrics.alertCornerRadius, kind: .alert, theme: theme)
 
         let innerX = card.minX + 18
         let innerW = max(0, card.width - 36)

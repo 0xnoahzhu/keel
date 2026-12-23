@@ -1148,13 +1148,13 @@ internal enum ChartDrawing {
             let fill: NSColor
             switch zone.tone {
             case .gain:
-                fill = theme.rise.withAlphaComponent(0.12)
+                fill = theme.riseFill.withAlphaComponent(0.12)
             case .loss:
-                fill = theme.fall.withAlphaComponent(0.12)
+                fill = theme.fallFill.withAlphaComponent(0.12)
             case .trail:
-                fill = theme.fall.withAlphaComponent(0.07)
+                fill = theme.fallFill.withAlphaComponent(0.07)
             case .alertRange:
-                fill = theme.warning.withAlphaComponent(0.16)
+                fill = theme.warningFill.withAlphaComponent(0.16)
             case .accent:
                 fill = theme.accent.withAlphaComponent(0.12)
             }
@@ -1210,7 +1210,7 @@ internal enum ChartDrawing {
     ) {
         guard frame.volumeBox != nil else { return }
 
-        let upFill = theme.rise.withAlphaComponent(0.30)
+        let upFill = theme.riseFill.withAlphaComponent(0.30)
         upFill.setFill()
         for bar in frame.paths.volumeUpBars where indexFilter(bar.index) {
             let rect = ChartMath.safeRect(x: bar.x, y: bar.y, width: bar.width, height: bar.height)
@@ -1219,7 +1219,7 @@ internal enum ChartDrawing {
             }
         }
 
-        let downFill = theme.fall.withAlphaComponent(0.30)
+        let downFill = theme.fallFill.withAlphaComponent(0.30)
         downFill.setFill()
         for bar in frame.paths.volumeDownBars where indexFilter(bar.index) {
             let rect = ChartMath.safeRect(x: bar.x, y: bar.y, width: bar.width, height: bar.height)
@@ -1243,8 +1243,8 @@ internal enum ChartDrawing {
             ctx.setAlpha(0.55)
         }
 
-        let upColor = theme.rise
-        let downColor = theme.fall
+        let upColor = theme.riseFill
+        let downColor = theme.fallFill
 
         // Up wicks
         ctx.setStrokeColor(upColor.cgColor)
@@ -1345,7 +1345,7 @@ internal enum ChartDrawing {
             areaColor = theme.accent.withAlphaComponent(0.18)
             lineWidth = 1.6
         } else if layout.isCompactSparkTile {
-            lineColor = isUp ? theme.rise : theme.fall
+            lineColor = isUp ? theme.riseFill : theme.fallFill
             areaColor = theme.accent.withAlphaComponent(0.07)
             lineWidth = 1.4
         } else {
@@ -1431,7 +1431,7 @@ internal enum ChartDrawing {
                 color = theme.accent
                 dashes = []
             case (.simple, 50):
-                color = theme.warning
+                color = theme.warningFill
                 dashes = []
             case (.simple, 200):
                 color = theme.text.withAlphaComponent(0.55)
@@ -1527,7 +1527,7 @@ internal enum ChartDrawing {
         }
 
         if bollinger.spec.display == .allBands {
-            ctx.setStrokeColor(theme.warning.withAlphaComponent(0.85).cgColor)
+            ctx.setStrokeColor(theme.warningFill.withAlphaComponent(0.85).cgColor)
             ctx.setLineWidth(1.1)
             ctx.setLineDash(phase: 0, lengths: [3, 2])
             strokeSeriesValues(
@@ -1647,7 +1647,7 @@ internal enum ChartDrawing {
             for p in expiryPts { ctx.addLine(to: p) }
             ctx.addLine(to: CGPoint(x: expiryPts[expiryPts.count - 1].x, y: zeroY))
             ctx.closePath()
-            ctx.setFillColor((isProfit ? theme.rise : theme.fall).withAlphaComponent(0.14).cgColor)
+            ctx.setFillColor((isProfit ? theme.riseFill : theme.fallFill).withAlphaComponent(0.14).cgColor)
             ctx.fillPath()
             ctx.restoreGState()
         }
@@ -1774,7 +1774,7 @@ internal enum ChartDrawing {
                 width: bar.width,
                 height: max(1.0, bar.y1 - bar.y0)
             )
-            let fill = (bar.isPositive ? theme.rise : theme.fall).withAlphaComponent(0.42)
+            let fill = (bar.isPositive ? theme.riseFill : theme.fallFill).withAlphaComponent(0.42)
             fill.setFill()
             ctx.fill(rect)
         }
@@ -1786,7 +1786,7 @@ internal enum ChartDrawing {
             case .primary:
                 color = theme.tint
             case .secondary:
-                color = theme.warning
+                color = theme.warningFill
             case .tertiary:
                 color = theme.text.withAlphaComponent(0.65)
             }

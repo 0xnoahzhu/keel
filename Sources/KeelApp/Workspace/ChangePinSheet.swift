@@ -248,9 +248,7 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
         KeelDrawing.fillRoundedRect(bounds, radius: KeelMetrics.windowCornerRadius, color: theme.scrim)
 
         let card = cardFrame
-        let r = KeelMetrics.sheetCornerRadius
-        KeelDrawing.fillRoundedRect(card, radius: r, color: theme.panel)
-        KeelDrawing.strokeRoundedRect(card, radius: r, lineWidth: 1.0, color: theme.line)
+        KeelLayerCard.draw(card, radius: KeelMetrics.sheetCornerRadius, theme: theme)
 
         let isRTL = (theme.layoutDirection == .rightToLeft)
         let align: NSTextAlignment = isRTL ? .right : .left
@@ -287,8 +285,7 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
                 color: theme.text,
                 alignment: align
             )
-            KeelDrawing.fillRoundedRect(box, radius: 6, color: theme.sunk)
-            KeelDrawing.strokeRoundedRect(box, radius: 6, lineWidth: 1.0, color: theme.line)
+            KeelDrawing.drawField(box, radius: 6, theme: theme)
             if let editor = pair.1.currentEditor(), window?.firstResponder === editor {
                 KeelDrawing.drawFocusRing(box, radius: 6, color: theme.focusRing)
             }

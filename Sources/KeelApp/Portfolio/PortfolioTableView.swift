@@ -1693,8 +1693,8 @@ final class PortfolioStickyFooterView: KeelFlippedView {
             let rect = CGRect(x: tr.x - sx, y: 0, width: tr.width, height: bounds.height).insetBy(dx: 4, dy: 0)
             let fg: NSColor
             switch cell.tone {
-            case .positive: fg = theme.riseInk
-            case .negative: fg = theme.fallInk
+            case .positive: fg = theme.rise
+            case .negative: fg = theme.fall
             case .warning: fg = theme.warning
             case .critical: fg = theme.danger
             case .neutral: fg = theme.text
@@ -2531,8 +2531,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 baseFg = theme.onTint
             } else {
                 switch cell.tone {
-                case .positive: baseFg = theme.riseInk
-                case .negative: baseFg = theme.fallInk
+                case .positive: baseFg = theme.rise
+                case .negative: baseFg = theme.fall
                 case .warning: baseFg = theme.warning
                 case .critical: baseFg = theme.danger
                 case .neutral: baseFg = r.kind == .groupSubtotal || cell.text == KeelFormat.emDash ? theme.muted : theme.text
@@ -3188,15 +3188,15 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
 
         if isOnSelectedRow {
             fill = theme.panel
-            border = theme.drawsButtonEdges ? theme.line : .clear
+            border = theme.controlEdge ?? .clear
             fg = isEnabled ? theme.text : theme.muted.withAlphaComponent(0.55)
         } else if isDestructive && isEnabled {
             fill = theme.dangerSoft
             border = theme.danger.withAlphaComponent(0.55)
             fg = theme.danger
         } else {
-            fill = theme.buttonGround
-            border = theme.drawsButtonEdges ? theme.line : .clear
+            fill = theme.controlFill
+            border = theme.controlEdge ?? .clear
             fg = isEnabled ? theme.text : theme.muted.withAlphaComponent(0.50)
         }
 
@@ -3217,7 +3217,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         isOnSelectedRow: Bool,
         theme: KeelTheme
     ) {
-        let fill = isOnSelectedRow ? theme.panel : theme.buttonGround
+        let fill = isOnSelectedRow ? theme.panel : theme.controlFill
         KeelDrawing.fillRoundedRect(rect, radius: 5, color: fill)
         KeelDrawing.strokeRoundedRect(rect, radius: 5, lineWidth: 0.75, color: theme.line)
         KeelDrawing.drawSymbol(

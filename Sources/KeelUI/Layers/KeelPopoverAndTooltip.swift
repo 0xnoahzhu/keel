@@ -151,8 +151,13 @@ public final class KeelPopoverView: NSView, KeelThemeable {
     }
 
     public var arrowCenterOffset: CGFloat {
-        didSet { needsDisplay = true }
+        didSet { needsLayout = true }
     }
+
+    /// Without an arrow the card lies 6 below its button, as a menu does (the calendar of the time line).
+    public let showsArrow: Bool
+
+    private var arrowHeight: CGFloat { showsArrow ? KeelMetrics.popoverArrowHeight : 0 }
 
     public var contentInsets: NSEdgeInsets {
         didSet {
@@ -165,17 +170,21 @@ public final class KeelPopoverView: NSView, KeelThemeable {
         didSet {
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
             contentView.applyKeelTheme(theme)
-            needsDisplay = true
+            needsLayout = true
         }
     }
 
     public var onCancel: (() -> Void)?
+
+    private let surface: KeelLayerSurfaceView
+    private var hasToOpen = false
 
     public init(
         contentView: NSView,
         arrowDirection: KeelPopoverSide = .top,
         arrowCenterOffset: CGFloat = 48,
         contentInsets: NSEdgeInsets = NSEdgeInsets(top: 10, left: 8, bottom: 10, right: 8),
+        showsArrow: Bool = true,
         theme: KeelTheme = .default,
         onCancel: (() -> Void)? = nil
     ) {
@@ -183,10 +192,13 @@ public final class KeelPopoverView: NSView, KeelThemeable {
         self.arrowDirection = arrowDirection
         self.arrowCenterOffset = arrowCenterOffset
         self.contentInsets = contentInsets
+        self.showsArrow = showsArrow
         self.theme = theme
         self.onCancel = onCancel
+        self.surface = KeelLayerSurfaceView(kind: .popover, theme: theme)
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
+        addSubview(surface)
         addSubview(contentView)
         setAccessibilityElement(true)
         setAccessibilityRole(.popover)
@@ -202,21 +214,23 @@ public final class KeelPopoverView: NSView, KeelThemeable {
     override public var acceptsFirstResponder: Bool { true }
 
     /// Positions this popover relative to `anchor` inside `bounds` (including its `9 pt` arrow protrusion).
+    /// `gap` is the distance between the button and the card; without it the arrow has 2 pt of air.
     @discardableResult
     public func place(
         at anchor: CGRect,
         bodySize: CGSize,
         preferredSide: KeelPopoverSide = .bottom,
         alignment: KeelPopoverAlignment = .center,
+        gap: CGFloat? = nil,
         bounds: CGRect
     ) -> KeelPlacedGeometry {
-        let arrowH = KeelMetrics.popoverArrowHeight
+        let arrowH = arrowHeight
         let placed = KeelPlacement.place(
             anchor: anchor,
             size: bodySize,
             preferredSide: preferredSide,
             alignment: alignment,
-            gap: arrowH + 2,
+            gap: gap ?? (showsArrow ? arrowH + 2 : 6),
             bounds: bounds
         )
         arrowDirection = placed.side.arrowDirection
@@ -241,7 +255,7 @@ public final class KeelPopoverView: NSView, KeelThemeable {
     }
 
     private var cardBodyRect: CGRect {
-        let a = KeelMetrics.popoverArrowHeight
+        let a = arrowHeight
         switch arrowDirection {
         case .top:
             return CGRect(x: 0, y: a, width: bounds.width, height: max(0, bounds.height - a))
@@ -263,6 +277,33 @@ public final class KeelPopoverView: NSView, KeelThemeable {
             width: max(0, body.width - contentInsets.left - contentInsets.right),
             height: max(0, body.height - contentInsets.top - contentInsets.bottom)
         )
+        let arrow = showsArrow ? KeelLayerCard.Arrow(side: arrowDirection, center: arrowCenterOffset) : nil
+        surface.place(in: bounds, card: body, radius: KeelMetrics.popoverCornerRadius, arrow: arrow, theme: theme)
+        if hasToOpen, bounds.width > 0 {
+            hasToOpen = false
+            KeelLayerMotion.grow(self, from: arrowTip, theme: theme)
+        }
+    }
+
+    /// The point of the control that the popover belongs to, in its own bounds.
+    private var arrowTip: CGPoint {
+        switch arrowDirection {
+        case .top: CGPoint(x: arrowCenterOffset, y: 0)
+        case .bottom: CGPoint(x: arrowCenterOffset, y: bounds.maxY)
+        case .left: CGPoint(x: 0, y: arrowCenterOffset)
+        case .right: CGPoint(x: bounds.maxX, y: arrowCenterOffset)
+        }
+    }
+
+    override public func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { KeelLayerMotion.noteLeaving(self) }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override public func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        hasToOpen = KeelLayerMotion.opensNow(self, theme: theme)
+        needsLayout = true
     }
 
     override public func keyDown(with event: NSEvent) {
@@ -272,68 +313,6 @@ public final class KeelPopoverView: NSView, KeelThemeable {
         } else {
             super.keyDown(with: event)
         }
-    }
-
-    override public func draw(_ dirtyRect: NSRect) {
-        let body = cardBodyRect
-        guard body.width > 0, body.height > 0 else { return }
-
-        let fill = theme.glassFill(
-            for: .popover,
-            isOffscreen: window == nil || OffscreenRenderer.isRenderingOffscreen || theme.reduceTransparency
-        )
-        let border = theme.glassBorderRing
-        let r = KeelMetrics.popoverCornerRadius
-        let aw = KeelMetrics.popoverArrowWidth * 0.5
-        let ah = KeelMetrics.popoverArrowHeight
-
-        KeelDrawing.fillRoundedRect(body, radius: r, color: fill)
-        KeelDrawing.strokeRoundedRect(body, radius: r, lineWidth: 1.0, color: border)
-
-        let arrowFillPath = NSBezierPath()
-        let arrowEdgePath = NSBezierPath()
-        switch arrowDirection {
-        case .top:
-            let cx = min(body.maxX - r - aw, max(body.minX + r + aw, body.minX + arrowCenterOffset))
-            arrowFillPath.move(to: CGPoint(x: cx - aw, y: body.minY + 1.5))
-            arrowFillPath.line(to: CGPoint(x: cx, y: body.minY - ah))
-            arrowFillPath.line(to: CGPoint(x: cx + aw, y: body.minY + 1.5))
-            arrowEdgePath.move(to: CGPoint(x: cx - aw, y: body.minY + 0.5))
-            arrowEdgePath.line(to: CGPoint(x: cx, y: body.minY - ah))
-            arrowEdgePath.line(to: CGPoint(x: cx + aw, y: body.minY + 0.5))
-        case .bottom:
-            let cx = min(body.maxX - r - aw, max(body.minX + r + aw, body.minX + arrowCenterOffset))
-            arrowFillPath.move(to: CGPoint(x: cx - aw, y: body.maxY - 1.5))
-            arrowFillPath.line(to: CGPoint(x: cx, y: body.maxY + ah))
-            arrowFillPath.line(to: CGPoint(x: cx + aw, y: body.maxY - 1.5))
-            arrowEdgePath.move(to: CGPoint(x: cx - aw, y: body.maxY - 0.5))
-            arrowEdgePath.line(to: CGPoint(x: cx, y: body.maxY + ah))
-            arrowEdgePath.line(to: CGPoint(x: cx + aw, y: body.maxY - 0.5))
-        case .left:
-            let cy = min(body.maxY - r - aw, max(body.minY + r + aw, body.minY + arrowCenterOffset))
-            arrowFillPath.move(to: CGPoint(x: body.minX + 1.5, y: cy - aw))
-            arrowFillPath.line(to: CGPoint(x: body.minX - ah, y: cy))
-            arrowFillPath.line(to: CGPoint(x: body.minX + 1.5, y: cy + aw))
-            arrowEdgePath.move(to: CGPoint(x: body.minX + 0.5, y: cy - aw))
-            arrowEdgePath.line(to: CGPoint(x: body.minX - ah, y: cy))
-            arrowEdgePath.line(to: CGPoint(x: body.minX + 0.5, y: cy + aw))
-        case .right:
-            let cy = min(body.maxY - r - aw, max(body.minY + r + aw, body.minY + arrowCenterOffset))
-            arrowFillPath.move(to: CGPoint(x: body.maxX - 1.5, y: cy - aw))
-            arrowFillPath.line(to: CGPoint(x: body.maxX + ah, y: cy))
-            arrowFillPath.line(to: CGPoint(x: body.maxX - 1.5, y: cy + aw))
-            arrowEdgePath.move(to: CGPoint(x: body.maxX - 0.5, y: cy - aw))
-            arrowEdgePath.line(to: CGPoint(x: body.maxX + ah, y: cy))
-            arrowEdgePath.line(to: CGPoint(x: body.maxX - 0.5, y: cy + aw))
-        }
-        arrowFillPath.close()
-        fill.setFill()
-        arrowFillPath.fill()
-
-        border.setStroke()
-        arrowEdgePath.lineWidth = 1.0
-        arrowEdgePath.lineJoinStyle = .round
-        arrowEdgePath.stroke()
     }
 }
 
@@ -411,17 +390,17 @@ public final class KeelTooltipView: NSView, KeelThemeable {
 
     public func measuredSize(maxWidth: CGFloat = KeelMetrics.tooltipMaxWidth) -> CGSize {
         let attrs = KeelTypography.attributes(
-            style: .callout,
+            style: .subheadline,
             color: theme.text,
             lineBreakMode: .byWordWrapping
         )
-        let innerMaxW = max(40, maxWidth - 18)
+        let innerMaxW = max(40, maxWidth - 14)
         let box = (text as NSString).boundingRect(
             with: CGSize(width: innerMaxW, height: 400),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: attrs
         )
-        return CGSize(width: ceil(min(maxWidth, box.width + 18)), height: ceil(max(24, box.height + 10)))
+        return CGSize(width: ceil(min(maxWidth, box.width + 14)), height: ceil(box.height + 6))
     }
 
     override public var intrinsicContentSize: NSSize {
@@ -448,12 +427,19 @@ public final class KeelTooltipView: NSView, KeelThemeable {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
         let r = KeelMetrics.tooltipCornerRadius
-        KeelDrawing.fillRoundedRect(rect, radius: r, color: theme.liftedSurface)
-        KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 1.0, color: theme.line)
+        NSGraphicsContext.current?.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = .black.withAlphaComponent(0.25)
+        shadow.shadowBlurRadius = 10
+        shadow.shadowOffset = NSSize(width: 0, height: -3)
+        shadow.set()
+        KeelDrawing.fillRoundedRect(rect, radius: r, color: theme.tooltipFill)
+        NSGraphicsContext.current?.restoreGraphicsState()
+        KeelDrawing.strokeRoundedRect(rect.insetBy(dx: -0.5, dy: -0.5), radius: r + 0.5, lineWidth: 0.5, color: theme.text.withAlphaComponent(0.2))
         KeelTypography.drawWrapped(
             text,
-            in: rect.insetBy(dx: 9, dy: 5),
-            style: .callout,
+            in: rect.insetBy(dx: 7, dy: 3),
+            style: .subheadline,
             color: theme.text,
             alignment: .left
         )

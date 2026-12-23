@@ -286,7 +286,8 @@ struct UsingTheWindowTests {
             DrawnTextRecorder.start()
             bar.cacheDisplay(in: bar.bounds, to: picture)
             let text = try #require(DrawnTextRecorder.stop().first { $0.text == bar.model.text })
-            #expect(text.isWrapped)
+            // In one line when it fits there, else in as many as it needs.
+            #expect(text.isWrapped || text.neededSize.width <= text.availableSize.width)
             #expect(text.neededSize.height <= text.availableSize.height + 0.5)
             let rows = try await user.frame(of: .row("NVDA", in: ListPaneView.self))
             #expect(try await user.frame(of: .view(bar)).maxY <= rows.minY)

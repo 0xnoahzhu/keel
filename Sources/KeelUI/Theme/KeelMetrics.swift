@@ -35,15 +35,15 @@ public enum KeelControlSize: String, Sendable, Hashable, Codable, CaseIterable {
         case .mini: return 7
         case .small: return 9
         case .medium: return 13
-        case .largeCapsule: return 16
-        case .extraLargeCapsule: return 18
+        case .largeCapsule: return 15
+        case .extraLargeCapsule: return 20
         }
     }
 
     public var fontSize: CGFloat {
         switch self {
-        case .mini: return 11
-        case .small: return 12
+        case .mini: return 10
+        case .small: return 11
         case .medium: return 13
         case .largeCapsule: return 13
         case .extraLargeCapsule: return 13
@@ -74,10 +74,10 @@ public enum KeelMetrics {
     public static let alertWindowSize = CGSize(width: 1180, height: 744)
 
     // Controls
-    public static let controlHeightMini: CGFloat = 18
-    public static let controlHeightSmall: CGFloat = 22
+    public static let controlHeightMini: CGFloat = 16
+    public static let controlHeightSmall: CGFloat = 20
     public static let controlHeightMedium: CGFloat = 24
-    public static let controlHeightLarge: CGFloat = 30
+    public static let controlHeightLarge: CGFloat = 28
     public static let controlHeightXL: CGFloat = 36
 
     public static let controlRadiusMini: CGFloat = 4
@@ -86,6 +86,7 @@ public enum KeelMetrics {
 
     public static let switchSize = CGSize(width: 36, height: 16)
     public static let checkboxSize: CGFloat = 16
+    public static let checkboxRadius: CGFloat = 5
     public static let searchFieldSidebarHeight: CGFloat = 28
     public static let minClickableSize: CGFloat = 20
     public static let defaultClickableSize: CGFloat = 28
@@ -97,9 +98,9 @@ public enum KeelMetrics {
     public static let sidebarRowHeight: CGFloat = 32
     public static let sidebarSectionHeaderHeight: CGFloat = 28
     public static let groupBannerHeight: CGFloat = 30
-    public static let tableFooterHeight: CGFloat = 30
+    public static let tableFooterHeight: CGFloat = 34
     public static let rowCornerRadius: CGFloat = 7
-    public static let rowHorizontalInset: CGFloat = 6
+    public static let rowHorizontalInset: CGFloat = 4
 
     // Menus, Popovers, Sheets, Alerts, Tooltips
     public static let menuCornerRadius: CGFloat = 13
@@ -109,14 +110,14 @@ public enum KeelMetrics {
     public static let menuHeaderHeight: CGFloat = 20
     public static let menuHighlightRadius: CGFloat = 7
 
-    public static let popoverCornerRadius: CGFloat = 12
-    public static let popoverArrowWidth: CGFloat = 18
+    public static let popoverCornerRadius: CGFloat = 14
+    public static let popoverArrowWidth: CGFloat = 22
     public static let popoverArrowHeight: CGFloat = 9
-    public static let sheetCornerRadius: CGFloat = 14
-    public static let alertCornerRadius: CGFloat = 14
-    public static let alertDefaultWidth: CGFloat = 352
+    public static let sheetCornerRadius: CGFloat = 16
+    public static let alertCornerRadius: CGFloat = 20
+    public static let alertDefaultWidth: CGFloat = 268
     public static let cardCornerRadius: CGFloat = 10
-    public static let tooltipCornerRadius: CGFloat = 6
+    public static let tooltipCornerRadius: CGFloat = 5
     public static let tooltipMaxWidth: CGFloat = 300
 
     // Spacing Grid
@@ -133,6 +134,10 @@ public enum KeelMetrics {
     public static let reorderAnimationDuration: TimeInterval = 0.16
     public static let tickFlashDuration: TimeInterval = 0.90
     public static let popoverAnimationDuration: TimeInterval = 0.14
+    public static let sheetAnimationDuration: TimeInterval = 0.24
+    public static let switchAnimationDuration: TimeInterval = 0.15
+    /// How long the pointer rests on a control before its help tag shows.
+    public static let tooltipDelay: TimeInterval = 0.6
 }
 
 /// Crisp vector drawing helpers shared across controls, tables, and layers.
@@ -172,8 +177,89 @@ public enum KeelDrawing {
         path.stroke()
     }
 
-    /// Draws a focus ring around `rect`.
+    /// A button at the end of a row. On the chosen row it is a card of the page, so that it does not sink into the colour of the choice.
+    @MainActor
+    public static func drawRowButton(
+        _ title: String, in rect: CGRect, isOnChosenRow: Bool, isPointedAt: Bool, isPressed: Bool = false,
+        isDestructive: Bool = false, isEnabled: Bool = true, theme: KeelTheme
+    ) {
+        fillRoundedRect(rect, radius: KeelMetrics.controlRadiusSmall, color: isOnChosenRow ? theme.panel : theme.controlFill)
+        if isEnabled, isPressed || isPointedAt {
+            fillRoundedRect(rect, radius: KeelMetrics.controlRadiusSmall, color: isPressed ? theme.pressOverlay : theme.hoverOverlay)
+        }
+        if let edge = theme.controlEdge { strokeRoundedRect(rect, radius: KeelMetrics.controlRadiusSmall, color: edge) }
+        KeelTypography.drawSingleLine(
+            title, in: rect.insetBy(dx: 3, dy: 0), font: KeelTypography.systemFont(ofSize: 11),
+            color: !isEnabled ? theme.faint : isDestructive ? theme.destructiveInk : theme.text, alignment: .center
+        )
+    }
+
+    /// The box of a field: a soft fill without an edge, and a red line inside when what stands there is wrong.
+    @MainActor
+    public static func drawField(_ box: CGRect, radius: CGFloat, hasError: Bool = false, isEnabled: Bool = true, theme: KeelTheme) {
+        let strength: CGFloat = isEnabled ? 1 : 0.4
+        fillRoundedRect(box, radius: radius, color: theme.controlSubtleFill.faded(by: strength))
+        if hasError {
+            strokeRoundedRect(box, radius: radius, color: theme.dangerFill)
+        } else if let edge = theme.controlEdge {
+            strokeRoundedRect(box, radius: radius, color: edge.faded(by: strength))
+        }
+    }
+
+    /// A level: its fill ends straight, only the track has round corners.
+    @MainActor
+    public static func drawMeter(_ track: CGRect, fraction: CGFloat, tone: KeelMeterTone = .normal, theme: KeelTheme) {
+        let radius = min(2.5, track.height * 0.5)
+        fillRoundedRect(track, radius: radius, color: theme.controlTrack)
+        NSGraphicsContext.current?.saveGraphicsState()
+        NSBezierPath(roundedRect: track, xRadius: radius, yRadius: radius).addClip()
+        let fill = switch tone {
+        case .critical: theme.dangerFill
+        case .warning: theme.warningFill
+        case .normal, .automatic: theme.tint
+        }
+        fill.setFill()
+        CGRect(x: track.minX, y: track.minY, width: track.width * min(1, max(0, fraction)), height: track.height).fill(using: .sourceOver)
+        NSGraphicsContext.current?.restoreGraphicsState()
+        if let edge = theme.controlEdge { strokeRoundedRect(track, radius: radius, color: edge) }
+    }
+
+    /// The button that takes a number one step down or up.
+    @MainActor
+    public static func drawStepButton(_ rect: CGRect, isPlus: Bool, isPressed: Bool = false, isEnabled: Bool = true, theme: KeelTheme) {
+        let strength: CGFloat = isEnabled ? 1 : 0.6
+        fillRoundedRect(rect, radius: KeelMetrics.controlRadiusSmall, color: (isEnabled ? theme.controlFill : theme.controlSubtleFill).faded(by: strength))
+        if isPressed { fillRoundedRect(rect, radius: KeelMetrics.controlRadiusSmall, color: theme.pressOverlay) }
+        if let edge = theme.controlEdge { strokeRoundedRect(rect, radius: KeelMetrics.controlRadiusSmall, color: edge.faded(by: strength)) }
+        (isEnabled ? theme.text : theme.faint.faded(by: strength)).setFill()
+        CGRect(x: rect.midX - 4.5, y: rect.midY - 0.6, width: 9, height: 1.2).fill(using: .sourceOver)
+        if isPlus { CGRect(x: rect.midX - 0.6, y: rect.midY - 4.5, width: 1.2, height: 9).fill(using: .sourceOver) }
+    }
+
+    /// The surface of something that is carried with the pointer: above its neighbours, with a shadow and a thin line around it.
+    @MainActor
+    public static func drawLifted(_ rect: CGRect, radius: CGFloat, theme: KeelTheme) {
+        let isDark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        NSGraphicsContext.current?.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = .black.withAlphaComponent(isDark ? 0.36 : 0.18)
+        shadow.shadowBlurRadius = 16
+        shadow.shadowOffset = NSSize(width: 0, height: -6)
+        shadow.set()
+        fillRoundedRect(rect, radius: radius, color: theme.liftedSurface)
+        NSGraphicsContext.current?.restoreGraphicsState()
+        strokeRoundedRect(
+            rect.insetBy(dx: -0.5, dy: -0.5), radius: radius + 0.5, lineWidth: 0.5, color: theme.text.withAlphaComponent(isDark ? 0.18 : 0.12)
+        )
+    }
+
+    /// Draws the ring of the keyboard around a control: 3 points wide, one point outside of `rect`. A view may draw beyond its bounds.
     public static func drawFocusRing(_ rect: CGRect, radius: CGFloat, color: NSColor) {
+        strokeRoundedRect(rect.insetBy(dx: -4, dy: -4), radius: radius + 4, lineWidth: 3.0, color: color)
+    }
+
+    /// The ring of a row, a heading or an entry of a list: inside, because the neighbours leave no room for it.
+    public static func drawInnerFocusRing(_ rect: CGRect, radius: CGFloat, color: NSColor) {
         strokeRoundedRect(rect, radius: radius, lineWidth: 2.0, color: color)
     }
 
@@ -210,7 +296,7 @@ public enum KeelDrawing {
         named symbolName: String,
         in rect: CGRect,
         pointSize: CGFloat = 13,
-        weight: NSFont.Weight = .medium,
+        weight: NSFont.Weight = .regular,
         color: NSColor
     ) {
         guard rect.width > 0, rect.height > 0 else { return }

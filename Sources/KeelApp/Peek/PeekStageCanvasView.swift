@@ -393,10 +393,10 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
         // 2. Candle series (`1M`: rising hollow filled with `--qp-well`, falling filled)
         if stage.isCandleSeries {
             if !stage.upWickPath.isEmpty {
-                strokeSVGPaths([stage.upWickPath], offsetX: ox, in: ctx, color: theme.rise, lineWidth: 1.0)
+                strokeSVGPaths([stage.upWickPath], offsetX: ox, in: ctx, color: theme.riseFill, lineWidth: 1.0)
             }
             if !stage.downWickPath.isEmpty {
-                strokeSVGPaths([stage.downWickPath], offsetX: ox, in: ctx, color: theme.fall, lineWidth: 1.0)
+                strokeSVGPaths([stage.downWickPath], offsetX: ox, in: ctx, color: theme.fallFill, lineWidth: 1.0)
             }
             if !stage.upBodyPath.isEmpty,
                let upCG = PeekSVGPathParser.parse(stage.upBodyPath, offsetX: ox) {
@@ -405,7 +405,7 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
                 ctx.setFillColor(theme.background.cgColor)
                 ctx.fillPath()
                 ctx.addPath(upCG)
-                ctx.setStrokeColor(theme.rise.cgColor)
+                ctx.setStrokeColor(theme.riseFill.cgColor)
                 ctx.setLineWidth(1.0)
                 ctx.strokePath()
                 ctx.restoreGState()
@@ -414,10 +414,10 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
                let downCG = PeekSVGPathParser.parse(stage.downBodyPath, offsetX: ox) {
                 ctx.saveGState()
                 ctx.addPath(downCG)
-                ctx.setFillColor(theme.fall.cgColor)
+                ctx.setFillColor(theme.fallFill.cgColor)
                 ctx.fillPath()
                 ctx.addPath(downCG)
-                ctx.setStrokeColor(theme.fall.cgColor)
+                ctx.setStrokeColor(theme.fallFill.cgColor)
                 ctx.setLineWidth(1.0)
                 ctx.strokePath()
                 ctx.restoreGState()
@@ -431,7 +431,7 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
                 if let cg = PeekSVGPathParser.parse(custom.path, offsetX: ox) {
                     ctx.saveGState()
                     ctx.addPath(cg)
-                    ctx.setFillColor(theme.rise.withAlphaComponent(0.14).cgColor)
+                    ctx.setFillColor(theme.riseFill.withAlphaComponent(0.14).cgColor)
                     ctx.fillPath()
                     ctx.restoreGState()
                 }
@@ -439,7 +439,7 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
                 if let cg = PeekSVGPathParser.parse(custom.path, offsetX: ox) {
                     ctx.saveGState()
                     ctx.addPath(cg)
-                    ctx.setFillColor(theme.fall.withAlphaComponent(0.14).cgColor)
+                    ctx.setFillColor(theme.fallFill.withAlphaComponent(0.14).cgColor)
                     ctx.fillPath()
                     ctx.restoreGState()
                 }
@@ -450,7 +450,7 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
             case .line3:
                 strokeSVGPaths([custom.path], offsetX: ox, in: ctx, color: theme.muted, lineWidth: 2.0, dashes: [1.5, 3.0])
             case .rejectedStopGapBracket:
-                strokeSVGPaths([custom.path], offsetX: ox, in: ctx, color: theme.warning, lineWidth: 1.4)
+                strokeSVGPaths([custom.path], offsetX: ox, in: ctx, color: theme.warningFill, lineWidth: 1.4)
             }
         }
     }
@@ -721,8 +721,8 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
                 let l3Color: NSColor
                 if let l3Tone = entry.line3Tone {
                     switch l3Tone {
-                    case .up: l3Color = theme.riseInk
-                    case .down: l3Color = theme.fallInk
+                    case .up: l3Color = theme.rise
+                    case .down: l3Color = theme.fall
                     case .warn: l3Color = theme.warning
                     case .last: l3Color = theme.accentInk
                     case .avg, .plain: l3Color = theme.text

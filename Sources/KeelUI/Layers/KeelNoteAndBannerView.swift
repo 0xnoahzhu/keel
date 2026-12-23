@@ -117,11 +117,11 @@ public final class KeelNoteBarView: NSView, KeelThemeable {
     }
 
     private var textStartX: CGFloat {
-        model.leadingSymbolName?.isEmpty == false ? 27 : 10
+        model.leadingSymbolName?.isEmpty == false ? 31 : 10
     }
 
     private func textWidth(forWidth width: CGFloat) -> CGFloat {
-        max(0, trailingControlsStartX(forWidth: width) - 6 - textStartX)
+        max(0, trailingControlsStartX(forWidth: width) - 4 - textStartX)
     }
 
     private func rebuildControls() {
@@ -161,6 +161,7 @@ public final class KeelNoteBarView: NSView, KeelThemeable {
                 symbolName: "xmark",
                 accessibilityTitle: model.dismissAccessibilityLabel,
                 sizeStyle: .compact20,
+                isQuiet: true,
                 theme: theme,
                 onAction: { [weak self] in self?.onDismiss?() }
             )
@@ -215,31 +216,18 @@ public final class KeelNoteBarView: NSView, KeelThemeable {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
 
-        let fill: NSColor
-        let border: NSColor
-        let textFg: NSColor
-        switch model.tone {
-        case .neutral:
-            fill = theme.sunk
-            border = theme.line
-            textFg = theme.text
-        case .warning:
-            fill = theme.warningSoft
-            border = theme.warning.withAlphaComponent(0.55)
-            textFg = theme.warning
-        case .error:
-            fill = theme.dangerSoft
-            border = theme.danger.withAlphaComponent(0.55)
-            textFg = theme.danger
+        // The tone is in the ground and in the icon; the words keep the colour of the page.
+        let (fill, iconFg) = switch model.tone {
+        case .neutral: (theme.sunk, theme.muted)
+        case .warning: (theme.warningSoft, theme.warning)
+        case .error: (theme.dangerSoft, theme.danger)
         }
-
         KeelDrawing.fillRoundedRect(rect, radius: 7, color: fill)
-        KeelDrawing.strokeRoundedRect(rect, radius: 7, lineWidth: 0.75, color: border)
 
         if let sym = model.leadingSymbolName, !sym.isEmpty {
-            let iconBox = CGRect(x: 9, y: rect.midY - 6.5, width: 13, height: 13)
-            let iconFg = model.tone == .neutral ? theme.muted : textFg
-            KeelDrawing.drawSymbol(named: sym, in: iconBox, pointSize: 12, color: iconFg)
+            KeelDrawing.drawSymbol(
+                named: sym, in: CGRect(x: 10, y: rect.midY - 6.5, width: 13, height: 13), pointSize: 9.5, color: iconFg
+            )
         }
 
         let textRect = CGRect(x: textStartX, y: 0, width: textWidth(forWidth: rect.width), height: rect.height)
@@ -249,7 +237,7 @@ public final class KeelNoteBarView: NSView, KeelThemeable {
                 model.text,
                 in: CGRect(x: textRect.minX, y: (rect.height - height) * 0.5, width: textRect.width, height: height),
                 style: .callout,
-                color: textFg
+                color: theme.text
             )
             return
         }
@@ -257,7 +245,7 @@ public final class KeelNoteBarView: NSView, KeelThemeable {
             model.text,
             in: textRect,
             font: KeelTypography.font(.callout),
-            color: textFg,
+            color: theme.text,
             alignment: .left
         )
     }
@@ -328,7 +316,7 @@ public final class KeelBannerView: NSView, KeelThemeable {
     override public var isFlipped: Bool { true }
 
     override public var intrinsicContentSize: NSSize {
-        NSSize(width: 600, height: 34)
+        NSSize(width: 600, height: 36)
     }
 
     private func rebuildButtons() {
@@ -348,7 +336,7 @@ public final class KeelBannerView: NSView, KeelThemeable {
             )
             let set = KeelButton(
                 title: settingsTitle,
-                role: .plain,
+                role: .standard,
                 size: .small,
                 theme: theme,
                 onAction: { [weak self] in self?.onOpenConnectionSettings?() }
@@ -413,7 +401,7 @@ public final class KeelBannerView: NSView, KeelThemeable {
             let s = secondaryButton.intrinsicContentSize
             cursorX -= s.width
             secondaryButton.frame = CGRect(x: cursorX, y: cy - s.height * 0.5, width: s.width, height: s.height)
-            cursorX -= 6
+            cursorX -= 8
         }
         if let primaryButton {
             let s = primaryButton.intrinsicContentSize
@@ -426,65 +414,39 @@ public final class KeelBannerView: NSView, KeelThemeable {
         let rect = bounds
         let isWarn: Bool
         let symbol: String
-        let lineText: String
-        /// Drawn in bold before the line.
-        var lead = ""
+        /// The title in bold, what it means, and what stands behind it in a softer colour.
+        let title: String, body: String
+        var rest = ""
         switch state {
-        case .lost(_, _, let title, let body, let attemptSub, _, _):
-            isWarn = true
-            symbol = "wifi.slash"
-            lineText = "\(title) \(body) \(attemptSub)"
-        case .restored(_, _, let title, let body, _):
-            isWarn = false
-            symbol = "info.circle"
-            lineText = "\(title) \(body)"
-        case .accountChanged(let title, let body, _):
-            isWarn = false
-            symbol = "checkmark"
-            lead = title
-            lineText = body
-        case .anotherMac(let title, let body, let isProblem, _, _):
-            isWarn = isProblem
-            symbol = isProblem ? "exclamationmark.triangle" : "checkmark"
-            lead = title
-            lineText = body
-        case .viewOnly(let title, let body, _):
-            isWarn = false
-            symbol = "lock.shield"
-            lineText = "\(title) \(body)"
+        case .lost(_, _, let head, let text, let attempt, _, _):
+            (isWarn, symbol, title, body, rest) = (true, "wifi.slash", head, text, attempt)
+        case .restored(_, _, let head, let text, _), .accountChanged(let head, let text, _):
+            (isWarn, symbol, title, body) = (false, "checkmark", head, text)
+        case .anotherMac(let head, let text, let isProblem, _, _):
+            (isWarn, symbol, title, body) = (isProblem, isProblem ? "exclamationmark.triangle" : "checkmark", head, text)
+        case .viewOnly(let head, let text, _):
+            (isWarn, symbol, title, body) = (false, "lock.shield", head, text)
         }
 
-        let fill = isWarn ? theme.warningSoft : theme.accentSoft
-        fill.setFill()
-        rect.fill()
+        (isWarn ? theme.warningSoft : theme.accentSoft).setFill()
+        rect.fill(using: .sourceOver)
+        theme.line.setFill()
+        CGRect(x: 0, y: rect.maxY - 1, width: rect.width, height: 1).fill(using: .sourceOver)
 
-        let bottomLine = NSBezierPath()
-        bottomLine.lineWidth = 1.0
-        bottomLine.move(to: CGPoint(x: 0, y: rect.maxY - 0.5))
-        bottomLine.line(to: CGPoint(x: rect.maxX, y: rect.maxY - 0.5))
-        (isWarn ? theme.warning.withAlphaComponent(0.45) : theme.line).setStroke()
-        bottomLine.stroke()
-
-        let iconFg = isWarn ? theme.warning : theme.accent
-        KeelDrawing.drawSymbol(named: symbol, in: CGRect(x: 12, y: rect.midY - 7, width: 14, height: 14), pointSize: 13, color: iconFg)
-
-        let rightLimit = (primaryButton?.frame.minX ?? (rect.width - 12)) - 10
-        var textX: CGFloat = 32
-        if !lead.isEmpty {
-            let font = KeelTypography.font(.callout, emphasized: true)
-            let width = min(KeelTypography.measureSingleLine(lead, font: font).width, max(0, rightLimit - textX))
-            KeelTypography.drawSingleLine(
-                lead, in: CGRect(x: textX, y: 0, width: width, height: rect.height), font: font, color: theme.text, alignment: .left
-            )
-            textX += width + 5
-        }
-        let textRect = CGRect(x: textX, y: 0, width: max(0, rightLimit - textX), height: rect.height)
-        KeelTypography.drawSingleLine(
-            lineText,
-            in: textRect,
-            font: KeelTypography.font(.callout, emphasized: false),
-            color: theme.text,
-            alignment: .left
+        KeelDrawing.drawSymbol(
+            named: symbol, in: CGRect(x: 14, y: rect.midY - 8, width: 16, height: 16), pointSize: 13,
+            color: isWarn ? theme.warning : theme.accentInk
         )
+
+        let rightLimit = (primaryButton?.frame.minX ?? (rect.width - 2)) - 8
+        let regular = KeelTypography.font(.body), bold = KeelTypography.font(.body, emphasized: true)
+        var textX: CGFloat = 38
+        for (text, font, color) in [(title, bold, theme.text), (body, regular, theme.text), (rest, regular, theme.muted)] where !text.isEmpty {
+            let width = min(KeelTypography.measureSingleLine(text, font: font).width, max(0, rightLimit - textX))
+            KeelTypography.drawSingleLine(
+                text, in: CGRect(x: textX, y: 0, width: width, height: rect.height), font: font, color: color, alignment: .left
+            )
+            textX += width + 4
+        }
     }
 }

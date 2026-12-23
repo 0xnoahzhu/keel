@@ -211,7 +211,7 @@ public final class StrategyPayoffCanvasView: KeelFlippedView, KeelThemeable {
             for be in sec.breakevens where be.x.isFinite && be.y.isFinite {
                 let dotRect = CGRect(x: CGFloat(be.x) - 4.5, y: CGFloat(be.y) - 4.5, width: 9, height: 9)
                 let dotPath = NSBezierPath(ovalIn: dotRect)
-                theme.warning.setFill()
+                theme.warningFill.setFill()
                 dotPath.fill()
                 dotPath.lineWidth = 1.5
                 theme.background.setStroke()

@@ -1117,7 +1117,7 @@ private final class ReviewWarningCardView: KeelFlippedView, KeelThemeable {
                 )
             }
             if window?.firstResponder === self {
-                KeelDrawing.drawFocusRing(boxRect.insetBy(dx: -1, dy: -1), radius: 5, color: theme.focusRing)
+                KeelDrawing.drawFocusRing(boxRect, radius: 4, color: theme.focusRing)
             }
         } else {
             let iconRect = CGRect(x: leadX, y: 8, width: 14, height: 14)

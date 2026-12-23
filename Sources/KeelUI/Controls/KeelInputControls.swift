@@ -6,14 +6,17 @@ import KeelDomain
 extension NSTextField {
     /// While a field is edited AppKit begins the editing anew when its look is set, also to the same: it selects all, and reports
     /// that the editing has ended. Only what is really different is set.
-    public func applyLook(font: NSFont, color: NSColor, alignment: NSTextAlignment, placeholder: String, placeholderColor: NSColor) {
+    public func applyLook(
+        font: NSFont, color: NSColor, alignment: NSTextAlignment, placeholder: String, placeholderColor: NSColor,
+        placeholderFont: NSFont? = nil
+    ) {
         if self.font != font { self.font = font }
         if textColor?.looksLike(color) != true { textColor = color }
         if self.alignment != alignment { self.alignment = alignment }
         let hint = placeholder.isEmpty ? nil : NSAttributedString(
             string: placeholder,
             attributes: [
-                .font: font,
+                .font: placeholderFont ?? font,
                 .foregroundColor: placeholderColor,
                 .paragraphStyle: KeelTypography.placeholderParagraph(alignment)
             ]
@@ -192,6 +195,14 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
         }
     }
 
+    /// Only the text, for a field that lies in something with a ground of its own, as the name of a set of charts does.
+    public var isBare = false {
+        didSet {
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
     /// A picture that somebody else may see does not show what is typed here (`KeelTextField.cover`).
     public var isPrivate = false
 
@@ -287,20 +298,20 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
         inputField.keepsEditing {
             inputField.applyLook(
                 font: font,
-                color: isEnabled ? theme.text : theme.muted,
+                color: isEnabled ? theme.text : theme.text.faded(by: 0.4),
                 alignment: textAlignment,
                 placeholder: placeholder,
-                placeholderColor: theme.muted.withAlphaComponent(0.75)
+                placeholderColor: theme.glassSecondaryInk
             )
         }
     }
 
     private var labelHeight: CGFloat {
-        (labelText?.isEmpty == false) ? 16 : 0
+        (labelText?.isEmpty == false) ? 18 : 0
     }
 
     private var errorHeight: CGFloat {
-        hasError ? 16 : 0
+        hasError ? 18 : 0
     }
 
     override public var intrinsicContentSize: NSSize {
@@ -309,9 +320,10 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
     }
 
     private var fieldBoxRect: CGRect {
-        CGRect(
+        let spare = max(0, bounds.height - labelHeight - controlSize.height - errorHeight)
+        return CGRect(
             x: 0,
-            y: labelHeight,
+            y: labelHeight + (spare * 0.5).rounded(.down),
             width: bounds.width,
             height: controlSize.height
         )
@@ -322,9 +334,9 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
         let box = fieldBoxRect
         let textHeight = ceil(controlSize.fontSize + 4)
         inputField.frame = CGRect(
-            x: box.minX + 7,
+            x: box.minX + (isBare ? 0 : 7),
             y: box.minY + (box.height - textHeight) * 0.5,
-            width: max(0, box.width - 14),
+            width: max(0, box.width - (isBare ? 0 : 14)),
             height: textHeight
         )
     }
@@ -387,25 +399,23 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
             KeelTypography.drawSingleLine(
                 labelText,
                 in: labelRect,
-                font: KeelTypography.font(.subheadline, emphasized: true),
+                font: KeelTypography.font(.subheadline),
                 color: theme.muted,
                 alignment: theme.layoutDirection == .rightToLeft ? .right : .left
             )
         }
 
+        guard !isBare else { return }
         let box = fieldBoxRect
         let radius = controlSize.cornerRadius
-        KeelDrawing.fillRoundedRect(box, radius: radius, color: isEnabled ? theme.sunk : theme.controlSubtleFill)
-
-        let borderColor = hasError ? theme.danger : theme.line
-        KeelDrawing.strokeRoundedRect(box, radius: radius, lineWidth: hasError ? 1.25 : 1.0, color: borderColor)
+        KeelDrawing.drawField(box, radius: radius, hasError: hasError, isEnabled: isEnabled, theme: theme)
 
         if let editor = inputField.currentEditor(), window?.firstResponder === editor {
-            KeelDrawing.drawFocusRing(box, radius: radius, color: hasError ? theme.danger : theme.focusRing)
+            KeelDrawing.drawFocusRing(box, radius: radius, color: theme.focusRing)
         }
 
         if let errorText, !errorText.isEmpty {
-            let errRect = CGRect(x: 0, y: box.maxY + 2, width: bounds.width, height: 14)
+            let errRect = CGRect(x: 0, y: box.maxY + 4, width: bounds.width, height: 14)
             KeelTypography.drawSingleLine(
                 errorText,
                 in: errRect,
@@ -565,14 +575,14 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
     }
 
     private func updateStyling() {
-        let font = KeelTypography.systemFont(ofSize: controlSize.fontSize, weight: .medium, tabularDigits: true)
+        let font = KeelTypography.systemFont(ofSize: controlSize.fontSize, tabularDigits: true)
         inputField.keepsEditing {
             inputField.applyLook(
                 font: font,
-                color: isEnabled ? theme.text : theme.muted,
+                color: isEnabled ? theme.text : theme.text.faded(by: 0.4),
                 alignment: .right,
                 placeholder: placeholder,
-                placeholderColor: theme.muted.withAlphaComponent(0.75)
+                placeholderColor: theme.glassSecondaryInk
             )
         }
     }
@@ -637,11 +647,16 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
 
     private var stepperWidth: CGFloat { 42 }
     private var stepperGap: CGFloat { 3 }
+    /// The step button under the pointer that is held down: -1 or 1.
+    private var pressedStep = 0 {
+        didSet { needsDisplay = true }
+    }
 
     private var inputBoxRect: CGRect {
-        CGRect(
+        let spare = max(0, bounds.height - controlSize.height - (hasError ? 18 : 0))
+        return CGRect(
             x: 0,
-            y: 0,
+            y: (spare * 0.5).rounded(.down),
             width: max(40, bounds.width - stepperWidth - stepperGap),
             height: controlSize.height
         )
@@ -649,15 +664,15 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
 
     private var minusButtonRect: CGRect {
         let startX = inputBoxRect.maxX + stepperGap
-        return CGRect(x: startX, y: 0, width: 20, height: controlSize.height)
+        return CGRect(x: startX, y: inputBoxRect.midY - 10, width: 20, height: 20)
     }
 
     private var plusButtonRect: CGRect {
-        CGRect(x: minusButtonRect.maxX + 2, y: 0, width: 20, height: controlSize.height)
+        minusButtonRect.offsetBy(dx: 22, dy: 0)
     }
 
     override public var intrinsicContentSize: NSSize {
-        let h = controlSize.height + (hasError ? 16 : 0)
+        let h = controlSize.height + (hasError ? 18 : 0)
         return NSSize(width: 132, height: h)
     }
 
@@ -678,10 +693,16 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
         let pt = convert(event.locationInWindow, from: nil)
         let big = event.modifierFlags.contains(.shift)
         if minusButtonRect.contains(pt) {
+            pressedStep = -1
             _ = step(direction: -1, largeStep: big)
         } else if plusButtonRect.contains(pt) {
+            pressedStep = 1
             _ = step(direction: 1, largeStep: big)
         }
+    }
+
+    override public func mouseUp(with event: NSEvent) {
+        pressedStep = 0
     }
 
     /// The whole box takes the click, not only the line of text in it.
@@ -719,26 +740,18 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
         let box = inputBoxRect
         let radius = controlSize.cornerRadius
 
-        KeelDrawing.fillRoundedRect(box, radius: radius, color: isEnabled ? theme.sunk : theme.controlSubtleFill)
-        let borderColor = hasError ? theme.danger : theme.line
-        KeelDrawing.strokeRoundedRect(box, radius: radius, lineWidth: hasError ? 1.25 : 1.0, color: borderColor)
+        KeelDrawing.drawField(box, radius: radius, hasError: hasError, isEnabled: isEnabled, theme: theme)
 
         if let editor = inputField.currentEditor(), window?.firstResponder === editor {
-            KeelDrawing.drawFocusRing(box, radius: radius, color: hasError ? theme.danger : theme.focusRing)
+            KeelDrawing.drawFocusRing(box, radius: radius, color: theme.focusRing)
         }
 
-        // Adjacent `-` and `+` stepper buttons (`ticket.css` `.tk-st`)
-        let btnFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold)
-        let btnFg = isEnabled ? theme.text : theme.muted.withAlphaComponent(0.45)
-
-        for (rect, glyph) in [(minusButtonRect, KeelFormat.minusSign), (plusButtonRect, KeelFormat.plusSign)] {
-            KeelDrawing.fillRoundedRect(rect, radius: max(4, radius - 1), color: isEnabled ? theme.controlFill : theme.controlSubtleFill)
-            KeelDrawing.strokeRoundedRect(rect, radius: max(4, radius - 1), lineWidth: 1.0, color: theme.line)
-            KeelTypography.drawSingleLine(glyph, in: rect, font: btnFont, color: btnFg, alignment: .center)
+        for (rect, direction) in [(minusButtonRect, -1), (plusButtonRect, 1)] {
+            KeelDrawing.drawStepButton(rect, isPlus: direction > 0, isPressed: pressedStep == direction, isEnabled: isEnabled, theme: theme)
         }
 
         if let errorText, !errorText.isEmpty {
-            let errRect = CGRect(x: 0, y: box.maxY + 2, width: bounds.width, height: 14)
+            let errRect = CGRect(x: 0, y: box.maxY + 4, width: bounds.width, height: 14)
             KeelTypography.drawSingleLine(
                 errorText,
                 in: errRect,
@@ -934,7 +947,8 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
                 color: isInToolbar ? theme.glassInk : theme.text,
                 alignment: theme.layoutDirection == .rightToLeft ? .right : .left,
                 placeholder: placeholder,
-                placeholderColor: isInToolbar ? theme.glassSecondaryInk : theme.muted
+                placeholderColor: theme.glassSecondaryInk,
+                placeholderFont: KeelTypography.systemFont(ofSize: 13, weight: .medium)
             )
         }
     }
@@ -982,14 +996,14 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         return KeelTypography.measureSingleLine(shortcutHint, font: hintFont).width + 8
     }
 
-    private var hintFont: NSFont { isInToolbar ? KeelTypography.systemFont(ofSize: 12) : KeelTypography.systemFont(ofSize: 11, weight: .medium) }
+    private var hintFont: NSFont { KeelTypography.systemFont(ofSize: 12) }
 
     /// The panel keeps its `esc` while something is typed, where other fields have the cross that empties them.
     private var showsCross: Bool { surfaceStyle != .panel && !inputField.stringValue.isEmpty }
 
     override public func layout() {
         super.layout()
-        let leadPad: CGFloat = 30
+        let leadPad: CGFloat = isInToolbar ? 29.5 : 26
         let trailPad: CGFloat = showsCross ? 34 : shortcutHintWidth.map { $0 + 14 } ?? 12
         let textH: CGFloat = 18
         let x = theme.layoutDirection == .rightToLeft ? trailPad : leadPad
@@ -1075,22 +1089,23 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
             KeelDrawing.drawFlatWell(rect, theme: theme, isHovered: isHovered)
         case .panel:
             break
-        case .sidebar:
-            KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.controlFill)
-            KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: 0.75, color: theme.glassBorderRing)
-        case .content:
-            KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.sunk)
-            KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: 1.0, color: theme.line)
+        case .sidebar, .content:
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: surfaceStyle == .sidebar ? theme.sidebarSearchFill : theme.controlSubtleFill)
+            KeelLayerCard.drawRims(rect, radius: radius, color: theme.fieldRim)
+        }
+        if !isInToolbar, let edge = theme.controlEdge {
+            KeelDrawing.strokeRoundedRect(rect, radius: radius, color: edge)
         }
 
         if surfaceStyle != .panel, window?.firstResponder === self || (inputField.currentEditor().map { window?.firstResponder === $0 } ?? false) {
             KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
         }
 
-        let iconX = theme.layoutDirection == .rightToLeft ? (rect.maxX - 24) : 10
-        let iconRect = CGRect(x: iconX, y: rect.midY - 6.5, width: 13, height: 13)
-        let iconColor = isInToolbar ? theme.glassSecondaryInk : theme.muted
-        KeelDrawing.drawSymbol(named: "magnifyingglass", in: iconRect, pointSize: 12.5, color: iconColor)
+        let iconSize: CGFloat = isInToolbar ? 17 : 13
+        let iconX = theme.layoutDirection == .rightToLeft ? (rect.maxX - 9 - iconSize) : 9
+        let iconRect = CGRect(x: iconX, y: rect.midY - iconSize * 0.5, width: iconSize, height: iconSize)
+        let iconColor = theme.glassSecondaryInk
+        KeelDrawing.drawSymbol(named: "magnifyingglass", in: iconRect, pointSize: isInToolbar ? 14.5 : 12, color: iconColor)
 
         if showsCross {
             let clr = clearButtonRect
@@ -1100,7 +1115,7 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
             let font = hintFont
             let x = theme.layoutDirection == .rightToLeft ? 8 : (rect.maxX - w - 8)
             let hintRect = CGRect(x: x, y: rect.midY - 8, width: w, height: 16)
-            KeelTypography.drawSingleLine(shortcutHint, in: hintRect, font: font, color: isInToolbar ? theme.muted : iconColor, alignment: .center)
+            KeelTypography.drawSingleLine(shortcutHint, in: hintRect, font: font, color: theme.glassLabel, alignment: .center)
         }
     }
 }
