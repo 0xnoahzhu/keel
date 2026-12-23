@@ -251,7 +251,7 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
     override public func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = NSTrackingArea(
+        let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,
@@ -629,7 +629,7 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
     override public func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = NSTrackingArea(
+        let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,

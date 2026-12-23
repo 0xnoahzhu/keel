@@ -257,7 +257,7 @@ final class BellPopoverBodyView: AlertsSurfaceView {
             markAllButton.title = model.markAllReadTitle
             markAllButton.isEnabled = model.canMarkAllRead
             markAllButton.disabledReason = model.markAllReadOffReason
-            note.show([.notifications], from: coordinator)
+            note.show([.notifications], in: .popover, from: coordinator)
             list.show(
                 model.popoverGroups,
                 words: NotificationRowView.Words(model: model),

@@ -338,6 +338,8 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
     public let showProxyButton: KeelButton
     public let alertButton: TradeAlertHeaderButton
     public let alertCountButton: TradeAlertCountHeaderButton
+    /// The number beside `Alert…`: shows the alerts of this symbol, at the place given in the window's coordinates.
+    public var onShowAlerts: ((_ symbol: String?, _ anchor: OverlayAnchorRect) -> Void)?
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
@@ -419,7 +421,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         }
         alertCountButton.onAction = { [weak self] in
             guard let self else { return }
-            self.store.togglePopover("notifications.bell", argument: self.displayModel?.symbol)
+            self.onShowAlerts?(self.displayModel?.symbol, PageOverlaySupport.anchor(for: self.alertCountButton.frame, of: self))
         }
     }
 
@@ -761,7 +763,7 @@ public final class TradeAlertHeaderButton: KeelFlippedView, KeelThemeable {
     override public func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = NSTrackingArea(
+        let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,
@@ -852,7 +854,7 @@ public final class TradeAlertCountHeaderButton: KeelFlippedView, KeelThemeable {
     override public func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = NSTrackingArea(
+        let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,
@@ -1000,23 +1002,8 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         convert(moreButton.frame, to: rootView)
     }
 
-    private var enclosingWorkspaceRootView: NSView? {
-        var cur: NSView? = self
-        var last: NSView? = self
-        while let next = cur {
-            last = next
-            cur = next.superview
-        }
-        return last
-    }
-
     public func toggleIntervalPopover() {
-        var anchor: OverlayAnchorRect?
-        if let root = enclosingWorkspaceRootView {
-            let r = convert(moreButton.frame, to: root)
-            anchor = OverlayAnchorRect(x: Double(r.minX), y: Double(r.minY), width: Double(r.width), height: Double(r.height))
-        }
-        store.toggleTradeChartIntervalPopover(anchor: anchor)
+        store.toggleTradeChartIntervalPopover(anchor: PageOverlaySupport.anchor(for: moreButton.frame, of: self))
     }
 
     public func presentIndicatorsMenu() {
@@ -1093,7 +1080,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
 
     private func presentMenuBelow(button: NSView, items: [ContextMenuItemSpec]) {
         let localPt = CGPoint(x: button.frame.minX, y: button.frame.maxY + 4)
-        let rootPt = enclosingWorkspaceRootView.map { convert(localPt, to: $0) } ?? localPt
+        let rootPt = convert(localPt, to: PageOverlaySupport.rootView(of: self))
         store.presentContextMenu(ContextMenuOverlay(x: Double(rootPt.x), y: Double(rootPt.y), items: items))
     }
 
@@ -1271,7 +1258,7 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
     override public func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = NSTrackingArea(
+        let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,
@@ -1376,7 +1363,7 @@ public final class CompactToolbarPullDownButton: KeelFlippedView, KeelThemeable 
     override public func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = NSTrackingArea(
+        let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,
@@ -1476,7 +1463,7 @@ public final class CompactToolbarToggleButton: KeelFlippedView, KeelThemeable {
     override public func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = NSTrackingArea(
+        let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,
@@ -1684,7 +1671,7 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = NSTrackingArea(
+        let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,

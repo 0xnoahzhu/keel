@@ -255,7 +255,7 @@ public final class LiveSoundOutput: NSObject, SoundOutput, NSSoundDelegate {
         super.init()
     }
 
-    public func play(_ cue: KeelSoundCue) async {
+    @MainActor public func play(_ cue: KeelSoundCue) async {
         let spec = SoundCueSpec.spec(for: cue)
         let sysPlaying = Set(
             spec.soundNames.filter { NSSound(named: NSSound.Name($0))?.isPlaying == true }
@@ -333,7 +333,7 @@ public final class LiveUserNotifier: NSObject, UserNotifier, UNUserNotificationC
         center.delegate = self
     }
 
-    public func permissionState() async -> NotificationPermissionState {
+    @MainActor public func permissionState() async -> NotificationPermissionState {
         configureCenterDelegateIfAvailable()
         guard let center = notificationCenterIfBundled else {
             return .denied
@@ -342,7 +342,7 @@ public final class LiveUserNotifier: NSObject, UserNotifier, UNUserNotificationC
         return NotificationPermissionPolicy.mapAuthorizationStatus(status)
     }
 
-    public func requestPermissionIfNeeded() async -> NotificationPermissionState {
+    @MainActor public func requestPermissionIfNeeded() async -> NotificationPermissionState {
         configureCenterDelegateIfAvailable()
         guard let center = notificationCenterIfBundled else {
             return .denied
@@ -361,7 +361,7 @@ public final class LiveUserNotifier: NSObject, UserNotifier, UNUserNotificationC
         return await permissionState()
     }
 
-    public func post(_ request: SystemNotificationRequest) async {
+    @MainActor public func post(_ request: SystemNotificationRequest) async {
         configureCenterDelegateIfAvailable()
         guard let center = notificationCenterIfBundled else {
             return
@@ -396,7 +396,7 @@ public final class LiveUserNotifier: NSObject, UserNotifier, UNUserNotificationC
         try? await center.add(unRequest)
     }
 
-    public func removeDelivered(ids: [String]) async {
+    @MainActor public func removeDelivered(ids: [String]) async {
         guard !ids.isEmpty else { return }
         configureCenterDelegateIfAvailable()
         guard let center = notificationCenterIfBundled else {
@@ -406,7 +406,7 @@ public final class LiveUserNotifier: NSObject, UserNotifier, UNUserNotificationC
         center.removePendingNotificationRequests(withIdentifiers: ids)
     }
 
-    public func setBadgeCount(_ unreadCount: Int) async {
+    @MainActor public func setBadgeCount(_ unreadCount: Int) async {
         let label = LiveEffectDecisions.dockBadgeLabel(forUnreadCount: unreadCount)
         if NSApplication.shared.activationPolicy() == .regular {
             NSApplication.shared.dockTile.badgeLabel = label

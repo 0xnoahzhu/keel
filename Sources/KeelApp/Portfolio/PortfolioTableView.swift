@@ -220,7 +220,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
 
     fileprivate var ordersFlatEntries: [OrdersFlatEntry] = []
     fileprivate var filledFlatEntries: [FilledFlatEntry] = []
-    fileprivate var hoveredRowKey: String?
+    fileprivate(set) var hoveredRowKey: String?
     fileprivate var statementHintBarFrame: CGRect = .zero
     fileprivate var cancelledProvenanceFrame: CGRect = .zero
     fileprivate var activeHeaderDragPointerX: CGFloat?
@@ -538,38 +538,36 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     }
 
     private func syncNoteBars(ordersNote: InlineNote?, columnsNote: InlineNote?) {
-        ordersNoteBarView?.removeFromSuperview()
-        ordersNoteBarView = nil
-        if let note = ordersNote {
-            let bar = makeNoteBar(note: note, area: .orders)
-            addSubview(bar)
-            ordersNoteBarView = bar
-        }
-
-        columnsNoteBarView?.removeFromSuperview()
-        columnsNoteBarView = nil
-        if let note = columnsNote, !portfolioViewModel.columnChooser.isOpen {
-            let bar = makeNoteBar(note: note, area: .columns)
-            addSubview(bar)
-            columnsNoteBarView = bar
-        }
+        ordersNoteBarView = noteBar(for: ordersNote, area: .orders, reusing: ordersNoteBarView)
+        let shownColumnsNote = portfolioViewModel.columnChooser.isOpen ? nil : columnsNote
+        columnsNoteBarView = noteBar(for: shownColumnsNote, area: .columns, reusing: columnsNoteBarView)
     }
 
-    private func makeNoteBar(note: InlineNote, area: UndoArea) -> KeelNoteBarView {
+    private func noteBar(for note: InlineNote?, area: UndoArea, reusing former: KeelNoteBarView?) -> KeelNoteBarView? {
+        guard let note else {
+            former?.removeFromSuperview()
+            return nil
+        }
         let tone: KeelNoteTone
         switch note.kind {
         case .info: tone = .neutral
         case .warning: tone = .warning
         case .error: tone = .error
         }
-        return KeelNoteBarView(
-            model: KeelNoteBarModel(
-                text: note.text,
-                tone: tone,
-                undoTitle: note.undoLabel != nil ? localizer.string("phrase.undo") : nil,
-                dismissAccessibilityLabel: localizer.string("a11y.dismiss"),
-                showsDismissButton: true
-            ),
+        let model = KeelNoteBarModel(
+            text: note.text,
+            tone: tone,
+            undoTitle: note.undoLabel != nil ? localizer.string("phrase.undo") : nil,
+            dismissAccessibilityLabel: localizer.string("a11y.dismiss"),
+            showsDismissButton: true
+        )
+        if let former {
+            former.model = model
+            former.theme = theme
+            return former
+        }
+        let bar = KeelNoteBarView(
+            model: model,
             theme: theme,
             onUndo: { [weak self] in self?.onUndoInlineNote?(area) },
             onDismiss: { [weak self] in
@@ -581,6 +579,8 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
                 }
             }
         )
+        addSubview(bar)
+        return bar
     }
 
     private func rebuildColumnTracks() {
@@ -1278,7 +1278,7 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = NSTrackingArea(
+        let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect],
             owner: self,
@@ -1799,7 +1799,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
     override public func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = NSTrackingArea(
+        let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,

@@ -40,7 +40,7 @@ final class AlertsLinkView: AlertsSurfaceView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(
+        addTrackingArea(KeelTrackingArea(
             rect: bounds,
             options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self
@@ -197,7 +197,7 @@ final class NotificationRowView: AlertsSurfaceView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(
+        addTrackingArea(KeelTrackingArea(
             rect: bounds,
             options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self
@@ -514,9 +514,9 @@ final class AlertsNoteStripView: AlertsSurfaceView {
 
     var height: CGFloat { bar == nil ? 0 : insets.top + Self.noteHeight + insets.bottom }
 
-    /// Shows the first of `areas` that has a note.
-    func show(_ areas: [UndoArea], from coordinator: AlertsCoordinator) {
-        guard let (next, model) = areas.lazy.compactMap({ coordinator.noteModel(for: $0) }).first else {
+    /// Shows the first of `areas` that has a note which stands in `place`.
+    func show(_ areas: [UndoArea], in place: InlineNotePlace, from coordinator: AlertsCoordinator) {
+        guard let (next, model) = areas.lazy.compactMap({ coordinator.noteModel(for: $0, in: place) }).first else {
             bar?.removeFromSuperview()
             bar = nil
             note = nil

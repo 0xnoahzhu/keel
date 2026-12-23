@@ -337,6 +337,8 @@ public final class KeelStore {
     public let lockSymbolList: LockSymbolList
     public let undoStack: UndoStack
     public let effects: SystemEffects
+    /// Starts sounds and notifications without waiting for them (A27).
+    private let effectsDesk: SystemEffectsDesk
     public let replayEngine: ReplayEngine
     public let market: MarketHub
 
@@ -354,6 +356,12 @@ public final class KeelStore {
     public private(set) var selection: WorkspaceSelection?
     public private(set) var multiSelectedPositionIds: [String] = []
     public private(set) var overlays: WorkspaceOverlayState = WorkspaceOverlayState()
+    /// What the open menu does with a line of its own (`presentContextMenu`).
+    public typealias ContextMenuHandler = @MainActor (ContextMenuItemSpec) -> Bool
+    public private(set) var contextMenuHandler: ContextMenuHandler?
+    /// Counts the menus that were opened, so that two menus with the same lines are told apart.
+    public private(set) var openedMenuCount = 0
+
     public private(set) var undoSnapshot: UndoSnapshot = UndoSnapshot(undoEntries: [], redoEntries: [], notesByArea: [:])
     public private(set) var lockState: LockState?
 
@@ -502,6 +510,7 @@ public final class KeelStore {
         self.diskStore = diskStore
         self.undoStack = undoStack
         self.effects = effects
+        self.effectsDesk = SystemEffectsDesk(effects: effects)
         self.useIsolatedSampleDayFolder = useIsolatedSampleDayFolder
         let isolatedSampleDisk: DiskStore? = useIsolatedSampleDayFolder
             ? try DiskStore(rootDirectory: diskStore.sampleDayDirectory)
@@ -1618,8 +1627,12 @@ public final class KeelStore {
         bumpVersion()
     }
 
-    public func presentContextMenu(_ menu: ContextMenuOverlay?) {
+    /// Opens a right-click or pull-down menu, or closes it. `onSelect` belongs to this menu until it closes and answers whether
+    /// the line was its own; what it leaves goes to the command of the line and to the lines that every page shares.
+    public func presentContextMenu(_ menu: ContextMenuOverlay?, onSelect: ContextMenuHandler? = nil) {
         guard !isLocked || menu == nil else { return }
+        contextMenuHandler = menu == nil ? nil : onSelect
+        if menu != nil { openedMenuCount &+= 1 }
         overlays.openMenuId = nil
         overlays.tooltip = nil
         overlays.contextMenu = menu
@@ -2363,7 +2376,7 @@ public final class KeelStore {
         overlays.confirmationAlert = nil
         lockState = try? await lockManager.state()
         if settings.lockSoundEnabled {
-            await effects.sound.play(.lock)
+            effectsDesk.play(.lock)
         }
         await refreshNotificationsAndUndoState()
         bumpVersion()
@@ -2398,7 +2411,7 @@ public final class KeelStore {
             heldConfirmationAlertWhileLocked = nil
         }
         if settings.lockSoundEnabled {
-            await effects.sound.play(.unlock)
+            effectsDesk.play(.unlock)
         }
         await refreshNotificationsAndUndoState()
     }
@@ -2943,13 +2956,13 @@ public final class KeelStore {
                 _ = try? await notificationStore.append(delivery.inAppNotification, asOf: clock.now)
             }
             if delivery.shouldPlaySound && channels.sound {
-                await effects.sound.play(.priceAlert)
+                effectsDesk.play(.priceAlert)
             }
             if !isAppInForeground,
                settings.enableMacOSNotifications,
                channels.macOS,
                let sysNotif = delivery.systemNotification {
-                await effects.notifier.post(
+                postToMacOS(
                     SystemNotificationRequest(
                         id: delivery.replacementKey,
                         inAppNotificationId: delivery.inAppNotification.id,
@@ -2961,7 +2974,6 @@ public final class KeelStore {
                         timestamp: sysNotif.timestamp
                     )
                 )
-                notificationPermissionState = await effects.notifier.permissionState()
             }
         }
         await refreshNotificationsAndUndoState()
@@ -2998,11 +3010,11 @@ public final class KeelStore {
             _ = try? await notificationStore.append(item, asOf: clock.now)
         }
         if channels.sound {
-            await effects.sound.play(soundCue)
+            effectsDesk.play(soundCue)
         }
         if !isAppInForeground && settings.enableMacOSNotifications && channels.macOS {
             let outbound = isLocked ? item.redactedForLockedScreen() : item
-            await effects.notifier.post(
+            postToMacOS(
                 SystemNotificationRequest(
                     id: outbound.id,
                     inAppNotificationId: item.id,
@@ -3014,7 +3026,6 @@ public final class KeelStore {
                     timestamp: outbound.timestamp
                 )
             )
-            notificationPermissionState = await effects.notifier.permissionState()
         }
         await refreshNotificationsAndUndoState()
     }
@@ -3077,17 +3088,18 @@ public final class KeelStore {
             watchlists = wl.lists
             selectedWatchlistId = wl.selectedListId
         }
+        await refreshLockSymbols()
         await refreshNotificationsAndUndoState()
         bumpVersion()
     }
 
     private func refreshNotificationsAndUndoState() async {
-        if let entries = try? await notificationStore.allEntries(isLocked: isLocked) {
-            notificationEntries = entries
-        }
-        if let badge = try? await notificationStore.badgeSummary(isConnectionUp: connectionState.isConnected) {
+        let entries = try? await notificationStore.allEntries(isLocked: isLocked)
+        let badge = try? await notificationStore.badgeSummary(isConnectionUp: connectionState.isConnected)
+        if let entries { notificationEntries = entries }
+        if let badge {
             notificationBadge = badge
-            await effects.notifier.setBadgeCount(badge.unreadCount)
+            effectsDesk.setBadgeCount(badge.unreadCount)
         }
         await refreshUndoSnapshot()
     }
@@ -3781,6 +3793,7 @@ public final class KeelStore {
             label: label,
             area: .alerts,
             noteText: note,
+            origin: overlays.popover?.id == NotificationsViewModel.popoverId ? .bell : .page,
             undo: { [weak self] in try await self?.replaceAlert(id: id, with: old, at: index) },
             redo: { [weak self] in try await self?.replaceAlert(id: id, with: new, at: index) }
         )
@@ -3810,7 +3823,7 @@ public final class KeelStore {
     public func setNotificationRead(id: String, _ isRead: Bool) async {
         _ = try? await notificationStore.markRead(id: id, isRead: isRead)
         if isRead {
-            await effects.notifier.removeDelivered(ids: SystemNotificationIds.deliveredIdentifiers(forInAppId: id))
+            takeBackNotifications(ids: SystemNotificationIds.deliveredIdentifiers(forInAppId: id))
         }
         await refreshNotificationsAndUndoState()
         bumpVersion()
@@ -3822,7 +3835,7 @@ public final class KeelStore {
         if !unreadIds.isEmpty {
             var deliveredIds = unreadIds.flatMap(SystemNotificationIds.deliveredIdentifiers(forInAppId:))
             deliveredIds.append("alert-coalesced-burst")
-            await effects.notifier.removeDelivered(ids: deliveredIds)
+            takeBackNotifications(ids: deliveredIds)
         }
         await refreshNotificationsAndUndoState()
         bumpVersion()
@@ -3832,7 +3845,7 @@ public final class KeelStore {
     public func setNotificationHandled(id: String, _ isHandled: Bool) async {
         _ = try? await notificationStore.setHandled(id: id, isHandled: isHandled)
         if isHandled {
-            await effects.notifier.removeDelivered(ids: SystemNotificationIds.deliveredIdentifiers(forInAppId: id))
+            takeBackNotifications(ids: SystemNotificationIds.deliveredIdentifiers(forInAppId: id))
         }
         await refreshNotificationsAndUndoState()
         bumpVersion()
@@ -3841,7 +3854,7 @@ public final class KeelStore {
     /// Deletes the entry only: the fill, the order, or the alert it tells of is not touched.
     public func deleteNotification(id: String) async {
         _ = try? await notificationStore.dismiss(id: id)
-        await effects.notifier.removeDelivered(ids: SystemNotificationIds.deliveredIdentifiers(forInAppId: id))
+        takeBackNotifications(ids: SystemNotificationIds.deliveredIdentifiers(forInAppId: id))
         await refreshNotificationsAndUndoState()
         bumpVersion()
     }
@@ -3925,7 +3938,9 @@ public final class KeelStore {
         case .macOSNotifications(let value):
             updated = try await settingsStore.setEnableMacOSNotifications(value)
             if value {
-                notificationPermissionState = await effects.notifier.requestPermissionIfNeeded()
+                effectsDesk.notify { [weak self] notifier in
+                    self?.adoptPermission(await notifier.requestPermissionIfNeeded())
+                }
             }
         case .channels(let kind, let flags): updated = try await settingsStore.setNotificationChannels(flags, for: kind)
         case .alerts(let value): updated = try await settingsStore.setAlertConfiguration(value)
@@ -4022,7 +4037,7 @@ public final class KeelStore {
             overlays.tooltip = nil
             overlays.confirmationAlert = nil
             if settings.lockSoundEnabled {
-                await effects.sound.play(.lock)
+                effectsDesk.play(.lock)
             }
             await refreshNotificationsAndUndoState()
         }
@@ -4226,10 +4241,25 @@ public final class KeelStore {
 
     /// Passively refreshes macOS notification authorization state (e.g. when returning to foreground after changing System Settings).
     public func refreshNotificationPermissionState() async {
-        let current = await effects.notifier.permissionState()
+        adoptPermission(await effects.notifier.permissionState())
+    }
+
+    private func adoptPermission(_ current: NotificationPermissionState) {
         guard current != notificationPermissionState else { return }
         notificationPermissionState = current
         bumpVersion()
+    }
+
+    /// The first notification makes macOS ask for permission; the market does not wait for the answer.
+    private func postToMacOS(_ request: SystemNotificationRequest) {
+        effectsDesk.notify { [weak self] notifier in
+            await notifier.post(request)
+            self?.adoptPermission(await notifier.permissionState())
+        }
+    }
+
+    private func takeBackNotifications(ids: [String]) {
+        effectsDesk.notify { await $0.removeDelivered(ids: ids) }
     }
 
     /// The side of a copied order or fill: IB's short form in English, the word of the tables in Chinese.

@@ -1161,6 +1161,14 @@ extension KeelStore {
 
     // MARK: - Alert Level Move & `0.05`-Snapped Instant Chart Alert (`⌘Z` / `⇧⌘Z` Undo in `.alerts`)
 
+    /// The note about an alert that was set or moved on the chart of `symbol`. It does not stand over another symbol's chart.
+    func chartNote(forSymbol symbol: String) -> InlineNote? {
+        guard let note = shownNote(for: .alerts), place(of: note) == .chart, note.origin == .chart(symbol: symbol) else {
+            return nil
+        }
+        return note
+    }
+
     /// Moves an existing price-level `AlertRule` to `rawNewPrice`, persisting to `DiskStore` and recording `"Move Alert"` on `UndoStack`.
     @discardableResult
     public func moveAlertLevel(alertId: String, toPrice rawNewPrice: Double) async -> Bool {
@@ -1186,6 +1194,7 @@ extension KeelStore {
             label: "Move Alert",
             area: .alerts,
             noteText: "Moved \(symbol) alert to \(pxLabel).",
+            origin: .chart(symbol: symbol),
             undo: { @MainActor [weak self] in
                 guard let self else { return }
                 try? await self.addOrReplaceAlertRule(existing)
@@ -1252,6 +1261,7 @@ extension KeelStore {
             label: "Add Alert",
             area: .alerts,
             noteText: "Alert set on \(sym) at \(pxText).",
+            origin: .chart(symbol: sym),
             undo: { @MainActor [weak self] in
                 guard let self else { return }
                 await self.removeT16AlertRule(id: ruleId)
@@ -2093,7 +2103,7 @@ extension KeelStore {
             zones: zones,
             toolOverlay: toolOverlay,
             emptyState: emptyState,
-            alertsUndoBanner: shownNote(for: .alerts),
+            alertsUndoBanner: chartNote(forSymbol: symbol),
             gallery: gallery
         )
     }

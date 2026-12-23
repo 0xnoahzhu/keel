@@ -431,14 +431,12 @@ public final class PeekContainerController: NSViewController {
     }
 
     private func syncMoreMenuOverlay(commandBar: PeekCommandBarViewModel) {
-        moreMenuView?.removeFromSuperview()
-        moreMenuView = nil
-
         guard commandBar.isMoreMenuOpen, !commandBar.moreItems.isEmpty else {
+            moreMenuView?.removeFromSuperview()
+            moreMenuView = nil
             return
         }
 
-        let byId = Dictionary(uniqueKeysWithValues: commandBar.moreItems.map { ($0.id, $0) })
         let rows: [KeelMenuView.Row] = commandBar.moreItems.map { item in
             .item(KeelMenuView.Item(
                 id: item.id,
@@ -450,11 +448,18 @@ public final class PeekContainerController: NSViewController {
         }
         var activeTheme = theme
         activeTheme.isWindowInactive = false
+        if let menu = moreMenuView {
+            // The menu stays open under the pointer while the market moves; only what it offers may change.
+            if menu.rows != rows { menu.rows = rows }
+            if menu.theme != activeTheme { menu.theme = activeTheme }
+            return
+        }
         let menu = KeelMenuView(
             rows: rows,
             theme: activeTheme,
             onSelectItem: { [weak self] itemId in
-                guard let self, let chosen = byId[itemId], chosen.isEnabled else { return }
+                guard let self,
+                      let chosen = self.viewModel.commandBar.moreItems.first(where: { $0.id == itemId }), chosen.isEnabled else { return }
                 Task { @MainActor in
                     _ = await self.store.executePeekCommand(chosen.action)
                 }

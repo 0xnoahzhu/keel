@@ -57,7 +57,6 @@ public final class PortfolioPageViewController: NSViewController {
     private var cachedLedgerGroups: [TradeDayFillGroup]?
     private var lastSyncedLedgerKey: String = ""
     private var isSyncingStore: Bool = false
-    private var activeContextMenuHandlers: [String: @MainActor () -> Void] = [:]
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
@@ -269,17 +268,6 @@ public final class PortfolioPageViewController: NSViewController {
             }
         }
         return false
-    }
-
-    /// Invokes a context-menu action registered by the most recent Portfolio row or tile right-click.
-    @discardableResult
-    public func invokeContextMenuItem(id: String) -> Bool {
-        guard let handler = activeContextMenuHandlers[id] else {
-            return false
-        }
-        store.presentContextMenu(nil)
-        handler()
-        return true
     }
 
     /// Presents the rich row context menu for a held `Position` at `rootPoint` in the window/workspace root container.
@@ -526,10 +514,11 @@ public final class PortfolioPageViewController: NSViewController {
         }
 
         // Inline feedback / Undo notes & Context Menu
-        tableView.onUndoInlineNote = { [weak self] _ in
+        tableView.onUndoInlineNote = { [weak self] area in
             guard let self else { return }
+            let entryId = self.store.undoSnapshot.note(for: area)?.undoEntryId
             Task { @MainActor in
-                _ = await self.store.performUndo()
+                _ = await self.store.performUndo(entryId: entryId)
             }
         }
         tableView.onDismissInlineNote = { [weak self] area in
@@ -569,8 +558,9 @@ public final class PortfolioPageViewController: NSViewController {
         }
         columnChooserPopover.onUndoColumnChange = { [weak self] in
             guard let self else { return }
+            let entryId = self.store.undoSnapshot.note(for: .columns)?.undoEntryId
             Task { @MainActor in
-                _ = await self.store.performUndo()
+                _ = await self.store.performUndo(entryId: entryId)
             }
         }
         columnChooserPopover.onDismissNote = { [weak self] in
@@ -764,13 +754,18 @@ public final class PortfolioPageViewController: NSViewController {
                 handlers[entry.spec.id] = h
             }
         }
-        activeContextMenuHandlers = handlers
         store.presentContextMenu(
             ContextMenuOverlay(
                 x: Double(rootPoint.x),
                 y: Double(rootPoint.y),
                 items: specs
-            )
+            ),
+            onSelect: { [weak store, handlers] spec in
+                guard let store, let handler = handlers[spec.id] else { return false }
+                store.presentContextMenu(nil)
+                handler()
+                return true
+            }
         )
     }
 
@@ -820,15 +815,10 @@ public final class PortfolioPageViewController: NSViewController {
     }
 
     public static func overlayHostView(for view: NSView, windowContentView: NSView? = nil) -> NSView {
-        if let content = windowContentView ?? view.window?.contentView,
-           view === content || view.isDescendant(of: content) {
-            return content
+        if let windowContentView, view.isDescendant(of: windowContentView) {
+            return windowContentView
         }
-        var cur: NSView = view
-        while let parent = cur.superview {
-            cur = parent
-        }
-        return cur
+        return PageOverlaySupport.rootView(of: view)
     }
 
     private func resolveOverlayHostView() -> NSView {
@@ -892,26 +882,6 @@ public final class PortfolioPageViewController: NSViewController {
                     ?? tableView.modifyAnchorRect(forOrderId: targetOid, in: host)
                     ?? CGRect(x: hostBounds.width - 200, y: 260, width: 64, height: 22)
                 _ = modifyOrderPopover.place(at: anchor, within: hostBounds)
-            }
-        }
-
-        // Wire live selection on `MainWindowController`'s `KeelMenuView` for custom row context menu actions
-        if store.overlays.contextMenu != nil, !activeContextMenuHandlers.isEmpty {
-            for sub in host.subviews {
-                if let menuView = sub as? KeelMenuView {
-                    menuView.onSelectItem = { [weak self] itemId in
-                        guard let self else { return }
-                        if !self.invokeContextMenuItem(id: itemId) {
-                            let matchedSpec = self.store.overlays.contextMenu?.items.first(where: { $0.id == itemId })
-                            self.store.presentContextMenu(nil)
-                            if let cmdId = matchedSpec?.commandId {
-                                Task { @MainActor in
-                                    _ = await self.store.dispatchCommand(cmdId)
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }

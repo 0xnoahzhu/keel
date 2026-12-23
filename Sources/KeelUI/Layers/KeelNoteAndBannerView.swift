@@ -42,7 +42,10 @@ public struct KeelNoteBarModel: Sendable, Hashable {
 /// Persistent in-place feedback & Undo bar (`GLASS-KIT.md` R6, `portfolio-with-option-dark.png`, `sidebar-drag-refused-dark.png`, `A13` item 5).
 public final class KeelNoteBarView: NSView, KeelThemeable {
     public var model: KeelNoteBarModel {
-        didSet { rebuildControls() }
+        didSet {
+            // Another note is another offer and gets buttons of its own; the same note keeps those that may be pressed.
+            if model != oldValue { rebuildControls() }
+        }
     }
 
     public var theme: KeelTheme {
@@ -91,7 +94,34 @@ public final class KeelNoteBarView: NSView, KeelThemeable {
     override public var isFlipped: Bool { true }
 
     override public var intrinsicContentSize: NSSize {
-        NSSize(width: 320, height: 28)
+        NSSize(width: 320, height: Self.lineHeight)
+    }
+
+    private static let lineHeight: CGFloat = 28
+
+    /// The height in which the whole text can be read: one line where there is room for it, as many as it needs in a narrow column.
+    public func preferredHeight(forWidth width: CGFloat) -> CGFloat {
+        let room = textWidth(forWidth: width)
+        guard room > 0, KeelTypography.measureSingleLine(model.text, font: KeelTypography.font(.callout)).width > room else {
+            return Self.lineHeight
+        }
+        return max(Self.lineHeight, wrappedTextHeight(forWidth: room) + 10)
+    }
+
+    private func wrappedTextHeight(forWidth width: CGFloat) -> CGFloat {
+        ceil((model.text as NSString).boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: KeelTypography.attributes(style: .callout, color: theme.text, lineBreakMode: .byWordWrapping)
+        ).height)
+    }
+
+    private var textStartX: CGFloat {
+        model.leadingSymbolName?.isEmpty == false ? 27 : 10
+    }
+
+    private func textWidth(forWidth width: CGFloat) -> CGFloat {
+        max(0, trailingControlsStartX(forWidth: width) - 6 - textStartX)
     }
 
     private func rebuildControls() {
@@ -143,8 +173,8 @@ public final class KeelNoteBarView: NSView, KeelThemeable {
         needsDisplay = true
     }
 
-    private var trailingControlsStartX: CGFloat {
-        var cursorX = bounds.width - 6
+    private func trailingControlsStartX(forWidth width: CGFloat) -> CGFloat {
+        var cursorX = width - 6
         if let dismissButton {
             cursorX -= dismissButton.intrinsicContentSize.width + 4
         }
@@ -206,16 +236,23 @@ public final class KeelNoteBarView: NSView, KeelThemeable {
         KeelDrawing.fillRoundedRect(rect, radius: 7, color: fill)
         KeelDrawing.strokeRoundedRect(rect, radius: 7, lineWidth: 0.75, color: border)
 
-        var textX: CGFloat = 10
         if let sym = model.leadingSymbolName, !sym.isEmpty {
             let iconBox = CGRect(x: 9, y: rect.midY - 6.5, width: 13, height: 13)
             let iconFg = model.tone == .neutral ? theme.muted : textFg
             KeelDrawing.drawSymbol(named: sym, in: iconBox, pointSize: 12, color: iconFg)
-            textX = 27
         }
 
-        let maxX = max(textX, trailingControlsStartX - 6)
-        let textRect = CGRect(x: textX, y: 0, width: max(0, maxX - textX), height: rect.height)
+        let textRect = CGRect(x: textStartX, y: 0, width: textWidth(forWidth: rect.width), height: rect.height)
+        if rect.height > Self.lineHeight {
+            let height = min(rect.height, wrappedTextHeight(forWidth: textRect.width))
+            KeelTypography.drawWrapped(
+                model.text,
+                in: CGRect(x: textRect.minX, y: (rect.height - height) * 0.5, width: textRect.width, height: height),
+                style: .callout,
+                color: textFg
+            )
+            return
+        }
         KeelTypography.drawSingleLine(
             model.text,
             in: textRect,
@@ -231,7 +268,18 @@ public final class KeelNoteBarView: NSView, KeelThemeable {
 /// Top-of-content opaque connection / Read-Only banner built directly from `KeelCore.ConnectionBannerState`.
 public final class KeelBannerView: NSView, KeelThemeable {
     public var state: ConnectionBannerState {
-        didSet { rebuildButtons() }
+        didSet {
+            guard state != oldValue else { return }
+            if case .lost(_, _, let title, let body, _, let reconnect, let settings) = state,
+               case .lost(_, _, _, _, _, let oldReconnect, let oldSettings) = oldValue,
+               reconnect == oldReconnect, settings == oldSettings {
+                // The attempts are counted while somebody presses Reconnect Now.
+                setAccessibilityLabel("\(title) \(body)")
+                needsDisplay = true
+            } else {
+                rebuildButtons()
+            }
+        }
     }
 
     public var theme: KeelTheme {

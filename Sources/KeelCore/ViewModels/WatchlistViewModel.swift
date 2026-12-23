@@ -838,6 +838,19 @@ extension KeelStore {
         return true
     }
 
+    // MARK: - Taking Symbols Out of a List
+
+    /// Every way to take a symbol out of a list ends here: the Delete key and the menu of its row leave the same note with Undo.
+    public func removeSymbol(_ symbol: String, fromWatchlist listId: String) async {
+        _ = try? await watchlistStore.removeSymbol(symbol, fromListId: listId)
+        await refreshT16UndoAndWatchlists()
+    }
+
+    public func moveSymbol(_ symbol: String, fromWatchlist listId: String, toWatchlist destinationId: String) async {
+        try? await watchlistStore.moveSymbol(symbol, fromListId: listId, toListId: destinationId)
+        await refreshT16UndoAndWatchlists()
+    }
+
     // MARK: - Column Header Sorting, Live Pointer Hold (`"Order held while you point"`), & Column Drag/Resize
 
     /// Cycles a column header through `1st click (numbers largest first, Symbol A..Z) -> 2nd click (reversed) -> 3rd click (My Order / IB's Rank)`.
@@ -1366,9 +1379,7 @@ extension KeelStore {
 
         // `Delete` / `Backspace` removes the symbol (or posts fixed-list warning)
         if (event.key == .delete || event.key == .forwardDelete), curIdx >= 0 {
-            let sym = rows[curIdx].symbol
-            _ = try? await watchlistStore.removeSymbol(sym, fromListId: listId)
-            await refreshT16UndoAndWatchlists()
+            await removeSymbol(rows[curIdx].symbol, fromWatchlist: listId)
             return true
         }
 

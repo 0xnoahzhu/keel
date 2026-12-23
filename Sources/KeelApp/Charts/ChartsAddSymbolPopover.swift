@@ -206,7 +206,7 @@ final class ChartsSymbolResultsView: KeelFlippedView, KeelThemeable {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = NSTrackingArea(
+        let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseMoved, .activeAlways, .inVisibleRect],
             owner: self,

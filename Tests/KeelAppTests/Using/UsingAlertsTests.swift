@@ -3,6 +3,7 @@ import Testing
 @testable import KeelApp
 @testable import KeelCore
 @testable import KeelDomain
+@testable import KeelStorage
 @testable import KeelUI
 
 /// Alerts, the bell, Notifications and Settings, used the way a person uses them.
@@ -57,6 +58,102 @@ struct UsingAlertsTests {
             try await user.click(.named("Orders, ", in: NotificationCategoriesView.self))
             #expect(await user.nowSees(.named("Buy limit 170.00 × 10 NVDA placed", in: NotificationListView.self)))
             #expect(user.sees(.named("Buy limit 170.00 × 10 NVDA cancelled", in: NotificationListView.self)))
+        }
+    }
+
+    @Test("A2: the menu of a notification opens at the pointer")
+    func menuOfNotification() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Notifications")
+            let list = try #require(user.sight.views(of: NotificationRowView.self).last)
+            try await user.rightClick(.view(list))
+            try await user.expectsMenuAtPointer("the last notification")
+        }
+    }
+
+    @Test("A7: the choices of a pop-up button in Settings open at the button", arguments: ["Open at launch", "Language", "Candles"])
+    func choicesOpenAtButton(name: String) async throws {
+        try await AppUser.opensKeel { user in
+            await user.press(",", .command)
+            await user.turns(to: try #require(await user.opensWindow("settings")))
+            let button = try await user.frame(of: .named(name))
+            try await user.click(.named(name))
+            #expect(try await user.distance(from: .kind(KeelMenuView.self), to: button) <= 8)
+            let menu = try await user.frame(of: .kind(KeelMenuView.self))
+            #expect(CGRect(origin: .zero, size: user.window.frame.size).contains(menu))
+        }
+    }
+
+    @Test("S9: a chip of the market strip is dragged to another place in Settings while the market moves")
+    func dragsChip() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click("Edit market strip")
+            await user.turns(to: try #require(await user.opensWindow("settings")))
+            let strip = try #require(user.sight.views(of: MarketStripReorderView.self).first as? MarketStripReorderView)
+            let before = user.store.settings.marketStripSymbols
+            try await user.holdMouse(on: .view(strip.chipViews[0]))
+            await user.marketMovesOnce()
+            let step = strip.chipViews[2].frame.midX - strip.chipViews[0].frame.midX
+            await user.dragPointer(by: CGVector(dx: step + 6, dy: 0))
+            await user.letGo()
+            let after = [before[1], before[2], before[0]] + before.dropFirst(3)
+            #expect(await user.waits { user.store.settings.marketStripSymbols == after })
+            #expect(strip.window != nil, "the pane keeps its views")
+        }
+    }
+
+    @Test("A14: Command-Z takes a stock of the lock screen back out of the list that Settings shows")
+    func undoIsShownInSettings() async throws {
+        try await AppUser.opensKeel { user in
+            user.store.openSettings(pane: .privacyAndSecurity)
+            await user.turns(to: try #require(await user.opensWindow("settings")))
+            let list = try #require(user.sight.views(of: LockStocksListBoxView.self).first as? LockStocksListBoxView)
+            let before = list.rows.map(\.symbol)
+            try await user.store.addLockSymbol(LockSymbolEntry(contract: .stock("PLTR", conId: 444_857_009, name: "Palantir", primaryExchange: "NASDAQ")))
+            #expect(await user.waits { list.rows.count == before.count + 1 })
+            await user.press("z", .command)
+            #expect(await user.waits { list.rows.map(\.symbol) == before })
+        }
+    }
+
+    @Test("A23: after Add Alert its note stands once, also with the bell open on Alerts")
+    func alertNoteStandsOnce() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            try await user.chooses("Trade", "Add Alert…")
+            await user.press(.return)
+            #expect(await user.waits { user.notes("Alert added").count == 1 })
+            try await user.click("Notifications, 3 unread, needs attention")
+            user.controller.alertsCoordinator.notifications.chooseTab(.alerts)
+            await user.settle()
+            #expect(user.notes("Alert added").count == 1)
+        }
+    }
+
+    @Test("A3: prices and the badge go on while the sound of an alert plays")
+    func pricesGoOnDuringSoundOfAlert() async throws {
+        let mac = SlowMac()
+        try await AppUser.opensKeel(mac: mac) { user in
+            let nvda = try #require(user.store.alertEngineState.rules.first { $0.subject.contract?.symbol == "NVDA" })
+            let price = try #require(user.store.equityOrIndexQuote(forSymbol: "NVDA")?.last)
+            for kind in [AlertKindId.risesAbove, .fallsBelow] {
+                let level = price + (kind == .risesAbove ? 0.02 : -0.02)
+                try await user.store.addOrReplaceAlertRule(
+                    AlertRule(
+                        id: "sound-\(kind.rawValue)", subject: nvda.subject,
+                        condition: AlertCondition(kind: kind, parameters: [.value: .number(level)]),
+                        summaryText: "NVDA", repeatRule: .everyTime, hours: .allSessions, createdAt: user.store.clock.now
+                    )
+                )
+            }
+            let unread = user.store.notificationBadge.unreadCount
+            for _ in 0..<40 where mac.playCount == 0 { await user.marketMovesOnce() }
+            #expect(mac.playCount > 0)
+            #expect(await user.waits { user.store.notificationBadge.unreadCount > unread })
+            let quote = user.store.equityOrIndexQuote(forSymbol: "NVDA")
+            for _ in 0..<3 { await user.marketMovesOnce() }
+            #expect(user.store.equityOrIndexQuote(forSymbol: "NVDA") != quote)
+            #expect(!mac.hasEnded, "the app waited for macOS")
         }
     }
 }

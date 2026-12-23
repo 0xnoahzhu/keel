@@ -2,6 +2,7 @@ import AppKit
 import Testing
 @testable import KeelApp
 @testable import KeelCore
+@testable import KeelDomain
 @testable import KeelUI
 
 /// The preview panel and the Charts page. C1 to C4 are findings of `docs/dev/reviews/WALK-1.md`; whoever repairs one takes its
@@ -81,6 +82,19 @@ struct UsingChartsTests {
             withKnownIssue("C4", isIntermittent: true) {
                 #expect(user.symbolsOfList == before)
                 #expect(user.store.navigation.page == .charts)
+            }
+        }
+    }
+
+    @Test("C26: the menus of the Charts page open at the pointer and beside their buttons", arguments: [CGSize(width: 1440, height: 900), CGSize(width: 960, height: 600)])
+    func menusOfChartsPage(size: CGSize) async throws {
+        try await AppUser.opensKeel(width: size.width, height: size.height) { user in
+            try await user.chooses("View", "Charts")
+            let page = Spot.view(user.controller.chartsPageViewController.view)
+            for (x, y) in [(0.3, 0.3), (0.3, 0.8)] {
+                try await user.rightClick(page.part(x, y))
+                try await user.expectsMenuAtPointer("the tile at \(x), \(y)")
+                await user.press(.escape)
             }
         }
     }

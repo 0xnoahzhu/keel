@@ -255,8 +255,6 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
         addableListView.localizer = localizer
         addableListView.groups = viewModel.addableGroups
 
-        noteBarView?.removeFromSuperview()
-        noteBarView = nil
         if let note = viewModel.inlineNote {
             let tone: KeelNoteTone
             switch note.kind {
@@ -264,20 +262,28 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
             case .warning: tone = .warning
             case .error: tone = .error
             }
-            let nb = KeelNoteBarView(
-                model: KeelNoteBarModel(
-                    text: note.text,
-                    tone: tone,
-                    undoTitle: note.undoLabel != nil ? localizer.string("phrase.undo") : nil,
-                    dismissAccessibilityLabel: localizer.string("a11y.dismiss"),
-                    showsDismissButton: true
-                ),
-                theme: theme,
-                onUndo: { [weak self] in self?.onUndoColumnChange?() },
-                onDismiss: { [weak self] in self?.onDismissNote?() }
+            let model = KeelNoteBarModel(
+                text: note.text,
+                tone: tone,
+                undoTitle: note.undoLabel != nil ? localizer.string("phrase.undo") : nil,
+                dismissAccessibilityLabel: localizer.string("a11y.dismiss"),
+                showsDismissButton: true
             )
-            addSubview(nb)
-            noteBarView = nb
+            if let noteBarView {
+                noteBarView.model = model
+            } else {
+                let bar = KeelNoteBarView(
+                    model: model,
+                    theme: theme,
+                    onUndo: { [weak self] in self?.onUndoColumnChange?() },
+                    onDismiss: { [weak self] in self?.onDismissNote?() }
+                )
+                addSubview(bar)
+                noteBarView = bar
+            }
+        } else {
+            noteBarView?.removeFromSuperview()
+            noteBarView = nil
         }
         needsLayout = true
         needsDisplay = true
@@ -406,7 +412,7 @@ private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = NSTrackingArea(
+        let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,
@@ -629,7 +635,7 @@ private final class AddableColumnsDocumentView: KeelFlippedView, KeelThemeable {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = NSTrackingArea(
+        let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,

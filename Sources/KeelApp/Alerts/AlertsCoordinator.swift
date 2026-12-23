@@ -82,9 +82,9 @@ public final class AlertsCoordinator {
 
     // MARK: Undo
 
-    /// The note that a change in `area` left, ready for the note bar, or `nil`.
-    func noteModel(for area: UndoArea) -> (note: InlineNoteText, model: KeelNoteBarModel)? {
-        guard let note = notifications.note(for: area) else { return nil }
+    /// The note that a change in `area` left, ready for the note bar of `place`, or `nil`.
+    func noteModel(for area: UndoArea, in place: InlineNotePlace) -> (note: InlineNoteText, model: KeelNoteBarModel)? {
+        guard let note = notifications.note(for: area, in: place) else { return nil }
         let tone: KeelNoteTone
         switch store.undoSnapshot.note(for: area)?.kind {
         case .warning: tone = .warning

@@ -2,6 +2,7 @@ import AppKit
 import Testing
 @testable import KeelApp
 @testable import KeelCore
+@testable import KeelDomain
 @testable import KeelUI
 
 /// Portfolio: tables, gallery and their menus. P1 to P4 are findings of `docs/dev/reviews/WALK-1.md`; whoever repairs one takes its
@@ -47,9 +48,7 @@ struct UsingPortfolioTests {
         try await AppUser.opensKeel { user in
             try await user.rightClick(.row("NVDA", in: PortfolioTableView.self))
             try await user.click(.row("Add to Position…"))
-            await withKnownIssue("P3", isIntermittent: true) {
-                #expect(await user.nowSees("Buy NVDA"))
-            }
+            #expect(await user.nowSees("Buy NVDA"))
         }
     }
 
@@ -127,6 +126,34 @@ struct UsingPortfolioTests {
             try await user.click("Orders 6")
             try await user.click("Cancel All…")
             #expect(await user.waits { user.button("Cancel 6 Orders?").window != nil })
+        }
+    }
+
+    @Test("P3: the menu of a position opens at the pointer", arguments: [CGSize(width: 1440, height: 900), CGSize(width: 960, height: 600)])
+    func menuOpensAtPointer(size: CGSize) async throws {
+        try await AppUser.opensKeel(width: size.width, height: size.height) { user in
+            for symbol in ["NVDA", "QQQ"] {
+                try await user.rightClick(.row(symbol, in: PortfolioTableView.self).part(0.2, 0.5))
+                try await user.expectsMenuAtPointer("\(symbol)")
+                await user.press(.escape)
+            }
+        }
+    }
+
+    @Test("P21: the market goes on while a sound plays and while macOS asks for permission")
+    func marketGoesOnBesideSounds() async throws {
+        let mac = SlowMac()
+        try await AppUser.opensKeel(mac: mac) { user in
+            user.store.isAppInForeground = false
+            let contract = try #require(user.store.equityOrIndexContract(forSymbol: "NVDA"))
+            _ = try await user.store.placeOrder(BrokerOrderRequest(contract: contract, side: .buy, orderType: "MKT", quantity: 1))
+            #expect(await user.nowSees("Filled 4"))
+            #expect(await user.waits { mac.playCount > 0 && mac.postCount > 0 })
+            #expect(user.store.effectivePositions.first { $0.contract.symbol == "NVDA" }?.quantity == 601)
+            let before = try await user.text(of: .row("QQQ", in: ListPaneView.self))
+            for _ in 0..<3 { await user.marketMovesOnce() }
+            #expect(try await user.text(of: .row("QQQ", in: ListPaneView.self)) != before)
+            #expect(!mac.hasEnded, "the app waited for macOS")
         }
     }
 }

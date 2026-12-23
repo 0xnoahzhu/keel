@@ -395,9 +395,17 @@ public final class OptionChainViewController: NSViewController {
                 x: Double(resolvedPoint.x),
                 y: Double(resolvedPoint.y),
                 items: specs
-            )
+            ),
+            onSelect: { [weak self] spec in
+                guard let self else { return false }
+                Task { @MainActor in
+                    if !(await self.invokeContractMenuItem(id: spec.id)) {
+                        self.store.presentContextMenu(nil)
+                    }
+                }
+                return true
+            }
         )
-        syncPopoverAndMenuOverlays()
         return true
     }
 
@@ -849,15 +857,7 @@ public final class OptionChainViewController: NSViewController {
     }
 
     private func resolveOverlayHostView() -> NSView {
-        if let content = surfaceView.window?.contentView,
-           surfaceView === content || surfaceView.isDescendant(of: content) {
-            return content
-        }
-        var cur: NSView = surfaceView
-        while let parent = cur.superview {
-            cur = parent
-        }
-        return cur
+        PageOverlaySupport.rootView(of: surfaceView)
     }
 
     private func syncPopoverAndMenuOverlays() {
@@ -888,21 +888,6 @@ public final class OptionChainViewController: NSViewController {
                 anchor = groupBarView.columnsButtonAnchorRect(in: host)
             }
             _ = columnChooserPopover.place(at: anchor, within: hostBounds)
-        }
-
-        if isActiveOptionsPage, store.overlays.contextMenu != nil, activeContractMenuState != nil {
-            for sub in host.subviews {
-                if let menuView = sub as? KeelMenuView {
-                    menuView.onSelectItem = { [weak self] itemId in
-                        guard let self else { return }
-                        Task { @MainActor in
-                            if !(await self.invokeContractMenuItem(id: itemId)) {
-                                self.store.presentContextMenu(nil)
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }

@@ -34,10 +34,8 @@ struct UsingTradeTests {
             #expect(await user.nowSees(.row("Exercise…")))
             for _ in 0..<5 { await user.press(.down) }
             await user.press(.return)
-            await withKnownIssue("T2", isIntermittent: true) {
-                #expect(await user.nowSees(.kind(OrderReviewView.self)))
-                #expect(user.sees("Exercise Option"))
-            }
+            #expect(await user.nowSees(.kind(OrderReviewView.self)))
+            #expect(user.sees("Exercise Option"))
         }
     }
 
@@ -64,9 +62,7 @@ struct UsingTradeTests {
         try await AppUser.opensKeel { user in
             try await user.rightClick(.row("NVDA", in: PortfolioTableView.self))
             try await user.click(.row("Reduce Position…"))
-            await withKnownIssue("T4", isIntermittent: true) {
-                #expect(await user.nowSees("Sell NVDA"))
-            }
+            #expect(await user.nowSees("Sell NVDA"))
         }
     }
 
@@ -78,6 +74,73 @@ struct UsingTradeTests {
             try await user.click(.at(1359, 158))
             await user.waits(.seconds(1))
             try await user.chooses("Edit", "Undo Straddle")
+        }
+    }
+
+    @Test("T5: the menus of the chart and of its toolbar open at the pointer", arguments: [CGSize(width: 1440, height: 900), CGSize(width: 960, height: 600)])
+    func menusOfChartOpenAtPointer(size: CGSize) async throws {
+        try await AppUser.opensKeel(width: size.width, height: size.height) { user in
+            try await user.chooses("View", "Trade")
+            let chart = Spot.view(user.controller.tradePageViewController.chartCanvasView)
+            for share in [0.2, 0.7] {
+                try await user.rightClick(chart.part(0.4, share))
+                try await user.expectsMenuAtPointer("the chart at \(share)")
+                await user.press(.escape)
+            }
+            for name in ["Indicators", "Measure", "Patterns"] where user.sees(.named(name)) {
+                let button = try await user.frame(of: .named(name))
+                try await user.click(.named(name))
+                #expect(try await user.distance(from: .kind(KeelMenuView.self), to: button) <= 8, "\(name)")
+                await user.press(.escape)
+            }
+        }
+    }
+
+    @Test("T5: the menu of a contract in the chain opens at the pointer")
+    func menuOfContractOpensAtPointer() async throws {
+        try await AppUser.opensKeel(width: 1100, height: 700) { user in
+            try await user.chooses("View", "Trade")
+            try await user.click("Options")
+            let chain = Spot.view(user.controller.tradePageViewController.optionChainViewController.view)
+            for share in [0.5, 0.8] {
+                try await user.rightClick(chain.part(0.2, share))
+                try await user.expectsMenuAtPointer("the chain at \(share)")
+                await user.press(.escape)
+            }
+        }
+    }
+
+    @Test("T15: the number beside Alert… opens the alerts of this symbol, beside the number")
+    func numberOpensAlertsOfSymbol() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            let number = Spot.named("1", in: TradeQuoteHeaderView.self)
+            let place = try await user.frame(of: number)
+            try await user.click(number)
+            #expect(await user.nowSees(.kind(BellPopoverBodyView.self)))
+            let bell = user.controller.alertsCoordinator.notifications
+            #expect(bell.tab == .alerts)
+            #expect(bell.alertSymbol == "NVDA")
+            #expect(try await user.distance(from: .kind(BellPopoverBodyView.self), to: place) <= 24)
+        }
+    }
+
+    @Test("T24: the note about an alert that was set on the chart stands on this chart and nowhere else")
+    func chartNoteStandsOnce() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            try await user.rightClick(.view(user.controller.tradePageViewController.chartCanvasView).part(0.4, 0.3))
+            let item = try #require(user.sight.things().first { $0.name.hasPrefix("Alert at") })
+            try await user.click(.row(item.name))
+            #expect(await user.waits { user.notes("NVDA").count == 1 })
+            #expect(user.notes("NVDA").first?.superview === user.controller.tradePageViewController.chartCanvasView.superview)
+            try await user.click(.row("AAPL", in: ListPaneView.self))
+            #expect(await user.waits { user.notes("NVDA").isEmpty })
+            try await user.click(.row("NVDA", in: ListPaneView.self))
+            #expect(await user.waits { user.notes("NVDA").count == 1 })
+            let alerts = user.store.alertEngineState.rules.count
+            try await user.click("Undo")
+            #expect(await user.waits { user.store.alertEngineState.rules.count == alerts - 1 })
         }
     }
 }

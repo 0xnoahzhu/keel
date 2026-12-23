@@ -73,6 +73,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     private var confirmationAlertView: KeelConfirmationAlertView?
     private var auxiliaryScrimView = KeelFlippedView()
     private(set) var openMenuOverlayView: KeelMenuView?
+    private var shownMenu: ShownMenu?
+    private var shownTooltip: TooltipOverlay?
     private weak var responderBehindMenu: NSResponder?
     private var tooltipOverlayView: KeelTooltipView?
     private var observerToken: UUID?
@@ -159,6 +161,9 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         }
 
         super.init(window: liveWin)
+        tradePageViewController.quoteHeaderView.onShowAlerts = { [weak alerts] symbol, anchor in
+            alerts?.notifications.showAlerts(on: symbol, anchor: anchor)
+        }
 
         if let keyWin = liveWin as? KeyRoutingWindow {
             keyWin.onUserActivity = { [weak self] in
@@ -799,31 +804,70 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         return event.modifierFlags.isDisjoint(with: [.command, .control])
     }
 
-    /// The store makes a new menu view on every change: the highlighted row and an open submenu stay, and so does the keyboard.
-    private func resumeMenu(from previous: KeelMenuView?) {
-        guard !alertsCoordinator.menus.isOpen else { return }
-        if let menu = openMenuOverlayView {
-            if let previous {
-                menu.resume(from: previous)
-            } else {
-                responderBehindMenu = window?.firstResponder
-            }
+    /// A menu that opens takes the keyboard, and gives it back when it closes.
+    private func giveKeyboard(to menu: KeelMenuView?, after previous: KeelMenuView?) {
+        guard menu !== previous, !alertsCoordinator.menus.isOpen else { return }
+        if let menu {
+            if previous == nil { responderBehindMenu = window?.firstResponder }
             window?.makeFirstResponder(menu.keyboardView)
         } else if previous != nil, let window, window.firstResponder === window {
             window.makeFirstResponder(responderBehindMenu)
         }
     }
 
+    /// The menu that is open: a section of the menu bar, or a right-click menu by its number.
+    private enum ShownMenu: Equatable {
+        case section(MenuSectionId)
+        case context(Int)
+    }
+
+    /// A menu keeps its view, its highlighted line and its handler from its opening until it closes; the market moves on behind it.
     private func syncMenuAndTooltipOverlays() {
         let previousMenu = openMenuOverlayView
-        openMenuOverlayView?.removeFromSuperview()
-        openMenuOverlayView = nil
-        tooltipOverlayView?.removeFromSuperview()
-        tooltipOverlayView = nil
-
         var activeTheme = theme
         activeTheme.isWindowInactive = false
 
+        let wanted: ShownMenu?
+        if let openSectionId = store.overlays.openMenuId {
+            wanted = .section(openSectionId)
+        } else if store.overlays.contextMenu?.items.isEmpty == false {
+            wanted = .context(store.openedMenuCount)
+        } else {
+            wanted = nil
+        }
+
+        if wanted != shownMenu || openMenuOverlayView == nil {
+            openMenuOverlayView?.removeFromSuperview()
+            openMenuOverlayView = makeOpenMenu(theme: activeTheme)
+            shownMenu = wanted
+            if let menu = openMenuOverlayView { rootView.addSubview(menu) }
+        } else if let menu = openMenuOverlayView {
+            if menu.theme != activeTheme { menu.theme = activeTheme }
+            // The commands of the menu bar are dimmed and ticked while it is open; the lines of a right-click menu stay.
+            if case .section = wanted, let rows = makeOpenMenu(theme: activeTheme)?.rows, rows != menu.rows { menu.rows = rows }
+        }
+
+        if let tip = store.overlays.tooltip {
+            if tooltipOverlayView == nil || tip != shownTooltip || tooltipOverlayView?.theme != activeTheme {
+                tooltipOverlayView?.removeFromSuperview()
+                let tipView = KeelTooltipView(overlay: tip, bounds: rootView.bounds, theme: activeTheme)
+                rootView.addSubview(tipView)
+                tooltipOverlayView = tipView
+                shownTooltip = tip
+            }
+        } else {
+            tooltipOverlayView?.removeFromSuperview()
+            tooltipOverlayView = nil
+        }
+
+        // A08: the alert surfaces fill in their own menus (check marks, reasons, what a line does).
+        alertsCoordinator.menus.adopt(openMenuOverlayView)
+        // A submenu opens beside its line: the menu has its place before the next layout of the window.
+        placeMenuAndTooltip(in: rootView.bounds)
+        giveKeyboard(to: openMenuOverlayView, after: previousMenu)
+    }
+
+    private func makeOpenMenu(theme activeTheme: KeelTheme) -> KeelMenuView? {
         if let openSectionId = store.overlays.openMenuId,
            let section = store.menus().first(where: { $0.id == openSectionId }),
            !section.entries.isEmpty {
@@ -841,8 +885,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             menuView.onDismiss = { [weak self] in
                 self?.store.setOpenMenu(nil)
             }
-            rootView.addSubview(menuView)
-            openMenuOverlayView = menuView
+            return menuView
         } else if let ctx = store.overlays.contextMenu, !ctx.items.isEmpty {
             let byId = Dictionary(uniqueKeysWithValues: ctx.items.map { ($0.id, $0) })
             let rows = TradeMenuSpecCodec.toMenuRows(ctx.items).map { row -> KeelMenuView.Row in
@@ -873,12 +916,14 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                     submenuRows: subRows
                 ))
             }
+            let handler = store.contextMenuHandler
             let menuView = KeelMenuView(
                 rows: rows,
                 theme: activeTheme,
                 onSelectItem: { [weak self] rawId in
                     guard let self else { return }
                     if let spec = byId[rawId] {
+                        if handler?(spec) == true { return }
                         self.handleContextMenuItemSelected(spec)
                     } else if rawId.hasPrefix("wl-moveTo:") {
                         self.handleContextMenuItemSelected(ContextMenuItemSpec(id: rawId, title: ""))
@@ -888,21 +933,9 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             menuView.onDismiss = { [weak self] in
                 self?.store.presentContextMenu(nil)
             }
-            rootView.addSubview(menuView)
-            openMenuOverlayView = menuView
+            return menuView
         }
-
-        if let tip = store.overlays.tooltip {
-            let tipView = KeelTooltipView(overlay: tip, bounds: rootView.bounds, theme: activeTheme)
-            rootView.addSubview(tipView)
-            tooltipOverlayView = tipView
-        }
-
-        // A08: the alert surfaces fill in their own menus (check marks, reasons, what a line does).
-        alertsCoordinator.menus.adopt(openMenuOverlayView)
-        // The new view stands where the old one stood before its submenu opens again: a refresh need not lay out the window.
-        placeMenuAndTooltip(in: rootView.bounds)
-        resumeMenu(from: previousMenu)
+        return nil
     }
 
     private func layoutWorkspace() {
@@ -1114,20 +1147,12 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             } else if actionId.hasPrefix("wl-moveTo:") {
                 let parts = actionId.dropFirst("wl-moveTo:".count).split(separator: ":", maxSplits: 2)
                 if parts.count == 3 {
-                    _ = try? await store.watchlistStore.moveSymbol(
-                        String(parts[2]),
-                        fromListId: String(parts[0]),
-                        toListId: String(parts[1])
-                    )
-                    await sidebarViewController.listPaneView.refreshAsyncState()
-                    await tradePageViewController.listPaneView.refreshAsyncState()
+                    await store.moveSymbol(String(parts[2]), fromWatchlist: String(parts[0]), toWatchlist: String(parts[1]))
                 }
             } else if actionId.hasPrefix("wl-remove:") {
                 let parts = actionId.dropFirst("wl-remove:".count).split(separator: ":")
                 if parts.count == 2 {
-                    _ = try? await store.watchlistStore.removeSymbol(String(parts[1]), fromListId: String(parts[0]))
-                    await sidebarViewController.listPaneView.refreshAsyncState()
-                    await tradePageViewController.listPaneView.refreshAsyncState()
+                    await store.removeSymbol(String(parts[1]), fromWatchlist: String(parts[0]))
                 }
             } else if actionId.hasPrefix("ch-ma:") {
                 if let p = Int(actionId.dropFirst("ch-ma:".count)) {
@@ -1216,7 +1241,7 @@ private final class KeyRoutingWindow: NSWindow {
 }
 
 @MainActor
-private final class WorkspaceRootContainerView: KeelFlippedView, KeelThemeable {
+private final class WorkspaceRootContainerView: KeelFlippedView, KeelThemeable, KeelPointerCovering {
     var theme: KeelTheme {
         didSet {
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
@@ -1228,10 +1253,14 @@ private final class WorkspaceRootContainerView: KeelFlippedView, KeelThemeable {
     var onKeyDown: ((NSEvent) -> Void)?
     var onUserActivity: (() -> Void)?
 
-    /// What VoiceOver can reach while a sheet, a question or the lock screen covers the rest; nil when all of it is free.
+    let pointerCover = KeelPointerCover()
+
+    /// What VoiceOver and the pointer can reach while a sheet, a question or the lock screen covers the rest; nil when all of
+    /// it is free.
     var reachableSurfaces: [NSView]? {
         didSet {
             if oldValue?.map(ObjectIdentifier.init) != reachableSurfaces?.map(ObjectIdentifier.init) {
+                pointerCover.reachable = reachableSurfaces
                 NSAccessibility.post(element: self, notification: .layoutChanged)
             }
         }

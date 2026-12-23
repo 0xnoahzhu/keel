@@ -101,7 +101,16 @@ public final class KeelSheetOverlayView: NSView, KeelThemeable {
         )
     }
 
+    /// A button that stays keeps its view and changes its title: a press survives whatever else changes meanwhile.
     private func rebuildFooterButtons() {
+        needsLayout = true
+        needsDisplay = true
+        if let cancelButton, let confirmButton, let cancelButtonTitle, let confirmButtonTitle,
+           !cancelButtonTitle.isEmpty, !confirmButtonTitle.isEmpty {
+            cancelButton.title = cancelButtonTitle
+            confirmButton.title = confirmButtonTitle
+            return
+        }
         cancelButton?.removeFromSuperview()
         confirmButton?.removeFromSuperview()
         cancelButton = nil
@@ -130,8 +139,6 @@ public final class KeelSheetOverlayView: NSView, KeelThemeable {
             addSubview(btn)
             confirmButton = btn
         }
-        needsLayout = true
-        needsDisplay = true
     }
 
     override public func layout() {
@@ -230,7 +237,17 @@ public final class KeelSheetOverlayView: NSView, KeelThemeable {
 /// - `Escape` (or `⌘.`) triggers the `.cancel` button.
 public final class KeelConfirmationAlertView: NSView, KeelThemeable {
     public var overlay: ConfirmationAlertOverlay {
-        didSet { rebuildAlertControls() }
+        didSet {
+            guard overlay != oldValue else { return }
+            setAccessibilityLabel(overlay.title)
+            if asksTheSame(as: oldValue) {
+                suppressionCheckbox?.state = overlay.isSuppressionChecked ? .on : .off
+                needsLayout = true
+                needsDisplay = true
+            } else {
+                rebuildAlertControls()
+            }
+        }
     }
 
     public var theme: KeelTheme {
@@ -276,6 +293,13 @@ public final class KeelConfirmationAlertView: NSView, KeelThemeable {
 
     public var hasDefaultReturnButton: Bool {
         overlay.buttons.contains(where: { $0.role == .default })
+    }
+
+    /// The same question with the same answers: its buttons stay, so that a press and its release meet the same view whatever
+    /// changes in between. Another question gets buttons of its own, and a press on the old ones answers nothing.
+    private func asksTheSame(as old: ConfirmationAlertOverlay) -> Bool {
+        overlay.kind == old.kind && overlay.buttons == old.buttons && overlay.suppressionLabel == old.suppressionLabel
+            && (overlay.kind != .informational || overlay.title == old.title)
     }
 
     private func rebuildAlertControls() {

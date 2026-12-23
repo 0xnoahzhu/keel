@@ -47,6 +47,14 @@ public enum InlineNoteKind: String, Sendable, Hashable, Codable, CaseIterable {
     case error = "err"
 }
 
+/// Where the change was made that a note tells about. The note stands there, and nowhere else at the same time.
+public enum InlineNoteOrigin: Sendable, Hashable, Codable {
+    case page
+    /// On the chart of this symbol: an alert that was set or moved there.
+    case chart(symbol: String)
+    case bell
+}
+
 /// Persistent in-place feedback banner shown in a specific `UndoArea` until the next operation in that area or explicit user dismissal (`FEATURE-SPEC.md` §9.6).
 public struct InlineNote: Sendable, Hashable, Codable, Identifiable {
     public let area: UndoArea
@@ -54,19 +62,22 @@ public struct InlineNote: Sendable, Hashable, Codable, Identifiable {
     public let kind: InlineNoteKind
     public let undoEntryId: Int?
     public let undoLabel: String?
+    public let origin: InlineNoteOrigin
 
     public init(
         area: UndoArea,
         text: String,
         kind: InlineNoteKind = .info,
         undoEntryId: Int? = nil,
-        undoLabel: String? = nil
+        undoLabel: String? = nil,
+        origin: InlineNoteOrigin = .page
     ) {
         self.area = area
         self.text = text
         self.kind = kind
         self.undoEntryId = undoEntryId
         self.undoLabel = undoLabel
+        self.origin = origin
     }
 
     public var id: String { area.rawValue }
@@ -79,12 +90,14 @@ public struct UndoEntryDescriptor: Sendable, Hashable, Codable, Identifiable {
     public let label: String
     public let area: UndoArea?
     public let noteText: String?
+    public let origin: InlineNoteOrigin
 
-    public init(id: Int, label: String, area: UndoArea? = nil, noteText: String? = nil) {
+    public init(id: Int, label: String, area: UndoArea? = nil, noteText: String? = nil, origin: InlineNoteOrigin = .page) {
         self.id = id
         self.label = label
         self.area = area
         self.noteText = noteText
+        self.origin = origin
     }
 }
 
@@ -159,6 +172,7 @@ public actor UndoStack {
         label: String,
         area: UndoArea? = nil,
         noteText: String? = nil,
+        origin: InlineNoteOrigin = .page,
         undo: @escaping @Sendable () async throws -> Void,
         redo: (@Sendable () async throws -> Void)? = nil
     ) -> UndoEntryDescriptor {
@@ -176,7 +190,8 @@ public actor UndoStack {
             id: id,
             label: trimmedLabel.isEmpty ? "Action" : trimmedLabel,
             area: area,
-            noteText: cleanedNote
+            noteText: cleanedNote,
+            origin: origin
         )
         let entry = Entry(descriptor: descriptor, undoAction: undo, redoAction: redo)
         undoEntries.append(entry)
@@ -195,7 +210,8 @@ public actor UndoStack {
                     text: cleanedNote,
                     kind: .info,
                     undoEntryId: id,
-                    undoLabel: descriptor.label
+                    undoLabel: descriptor.label,
+                    origin: origin
                 )
             } else {
                 notesByArea.removeValue(forKey: area)
@@ -339,7 +355,8 @@ public actor UndoStack {
                     text: text,
                     kind: .info,
                     undoEntryId: entry.descriptor.id,
-                    undoLabel: entry.descriptor.label
+                    undoLabel: entry.descriptor.label,
+                    origin: entry.descriptor.origin
                 )
             } else {
                 notesByArea.removeValue(forKey: area)

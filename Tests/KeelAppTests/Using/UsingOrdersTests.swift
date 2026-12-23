@@ -309,6 +309,20 @@ struct UsingOrdersTests {
             #expect(end.x + end.width <= room + 1)
         }
     }
+
+    @Test("O15: a filled order is shown although the sound of its fill has not ended")
+    func fillIsShownWhileSoundPlays() async throws {
+        let mac = SlowMac()
+        try await AppUser.opensKeel(mac: mac) { user in
+            let contract = try #require(user.store.equityOrIndexContract(forSymbol: "AAPL"))
+            for count in 1...3 {
+                _ = try await user.store.placeOrder(BrokerOrderRequest(contract: contract, side: .buy, orderType: "MKT", quantity: 1))
+                #expect(await user.nowSees(.named("Filled \(3 + count)", in: PortfolioTableView.self)))
+            }
+            #expect(mac.playCount >= 1)
+            #expect(!mac.hasEnded, "the app waited for macOS")
+        }
+    }
 }
 
 extension AppUser {

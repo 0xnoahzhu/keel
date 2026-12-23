@@ -200,7 +200,7 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
             candidateAreas = []
         }
         for area in candidateAreas {
-            if let note = notes[area] {
+            if let note = notes[area], store.place(of: note) == .page {
                 return note
             }
         }

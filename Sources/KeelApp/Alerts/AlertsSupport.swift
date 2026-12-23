@@ -409,8 +409,10 @@ public final class AlertsMenuPresenter {
 
     /// Fills in the view of the open menu, or puts everything away once no menu of the alert surfaces is open.
     func adopt(_ menuView: KeelMenuView?) {
+        if isOpen, let menuView, menuView === shownMenu { return }
         outsideClickView?.removeFromSuperview()
         guard isOpen, let menuView else {
+            shownMenu = nil
             outsideClickView = nil
             if !isOpen, !lines.isEmpty {
                 lines = []
@@ -420,8 +422,6 @@ public final class AlertsMenuPresenter {
             return
         }
         menuView.rows = rows
-        // The window makes a new menu view on every change of the store; the highlighted line stays.
-        menuView.highlightedRowIndex = shownMenu?.highlightedRowIndex
         menuView.onSelectItem = { [weak self] id in
             _ = self?.choose(id: id)
         }

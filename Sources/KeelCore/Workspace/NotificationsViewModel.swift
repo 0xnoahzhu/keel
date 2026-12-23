@@ -1345,6 +1345,12 @@ public final class NotificationsViewModel {
     public func note(for area: UndoArea) -> InlineNoteText? {
         store.undoSnapshot.note(for: area).map { InlineNoteText(note: $0, localizer: localizer) }
     }
+
+    /// The same, but only while it stands in `place`.
+    public func note(for area: UndoArea, in place: InlineNotePlace) -> InlineNoteText? {
+        guard let note = store.undoSnapshot.note(for: area), store.place(of: note) == place else { return nil }
+        return InlineNoteText(note: note, localizer: localizer)
+    }
 }
 
 /// A note in the user's language with its button.

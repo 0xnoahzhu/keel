@@ -174,6 +174,7 @@ public final class WatchlistPickerPopover: KeelFlippedView, KeelThemeable {
     public var popoverCardFrame: CGRect { cardView.frame }
 
     private let cardView: WatchlistPickerCardView
+    private let gestures = OrderedWork()
     private var anchorInWindow: CGRect = .zero
 
     public init(
@@ -191,19 +192,19 @@ public final class WatchlistPickerPopover: KeelFlippedView, KeelThemeable {
 
         cardView.onPressRowStart = { [weak self] visibleIndex, y in
             guard let self else { return }
-            Task { @MainActor in
+            self.gestures.add {
                 await self.store.beginWatchlistPickerRowPress(atVisibleIndex: visibleIndex, startY: Double(y))
             }
         }
         cardView.onPressRowDrag = { [weak self] y in
             guard let self else { return }
-            Task { @MainActor in
+            self.gestures.add {
                 await self.store.updateWatchlistReorderDrag(currentY: Double(y))
             }
         }
         cardView.onPressRowEnd = { [weak self] cancelled in
             guard let self else { return }
-            Task { @MainActor in
+            self.gestures.add {
                 await self.store.endWatchlistReorderDrag(cancelled: cancelled)
             }
         }
@@ -524,7 +525,7 @@ private final class WatchlistPickerCardView: KeelFlippedView, KeelThemeable {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = NSTrackingArea(
+        let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,

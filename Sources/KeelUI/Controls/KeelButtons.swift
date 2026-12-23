@@ -16,6 +16,7 @@ public enum KeelButtonRole: String, Sendable, Hashable, Codable, CaseIterable {
 public final class KeelButton: NSView, KeelThemeable {
     public var title: String {
         didSet {
+            setAccessibilityLabel(resolvedAccessibilityLabel)
             invalidateIntrinsicContentSize()
             needsDisplay = true
         }
@@ -151,7 +152,7 @@ public final class KeelButton: NSView, KeelThemeable {
         if let trackingAreaRef {
             removeTrackingArea(trackingAreaRef)
         }
-        let area = NSTrackingArea(
+        let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,
@@ -429,7 +430,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
         if let trackingAreaRef {
             removeTrackingArea(trackingAreaRef)
         }
-        let area = NSTrackingArea(
+        let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,

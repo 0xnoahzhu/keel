@@ -210,7 +210,7 @@ final class NotificationsPageView: AlertsSurfaceView {
         replayBox.text = model.replayText ?? ""
         replayBox.isHidden = model.replayText == nil
         // Alerts have no place of their own on this page, so their note is shown here as well.
-        note.show([.notifications, .alerts], from: coordinator)
+        note.show([.notifications, .alerts], in: .page, from: coordinator)
         list.show(
             model.pageGroups,
             words: NotificationRowView.Words(model: model),
@@ -404,7 +404,7 @@ final class NotificationCategoryRowView: AlertsSurfaceView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(
+        addTrackingArea(KeelTrackingArea(
             rect: bounds,
             options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self

@@ -108,7 +108,15 @@ public final class ListPaneView: NSView, KeelThemeable {
     private var observerToken: UUID?
     private var asyncRefreshTask: Task<Void, Never>?
     private var isPointerInsideList = false
-    private var heldSymbolOrderWhilePointing: [String]?
+    /// The order that stands still while the pointer is on the list. It belongs to one list and one sorting: another head that is
+    /// pressed sorts at once.
+    private struct HeldOrder {
+        let listId: String
+        let sort: ListSortState
+        let symbols: [String]
+    }
+    private var heldOrderWhilePointing: HeldOrder?
+    private let gestures = OrderedWork()
     private var trackingAreaRef: NSTrackingArea?
     private var lastRenderedPricesBySymbol: [String: Double] = [:]
     private var flashStateBySymbol: [String: (isUp: Bool, tick: Int)] = [:]
@@ -164,14 +172,14 @@ public final class ListPaneView: NSView, KeelThemeable {
         rowsView.onPressStart = { [weak self] rowIndex, y in
             guard let self else { return }
             self.window?.makeFirstResponder(self)
-            Task { @MainActor in
+            self.gestures.add {
                 await self.store.beginWatchlistSymbolPress(atRowIndex: rowIndex, startY: Double(y))
                 await self.refreshAsyncState()
             }
         }
         rowsView.onPressDrag = { [weak self] y in
             guard let self else { return }
-            Task { @MainActor in
+            self.gestures.add {
                 await self.store.updateWatchlistReorderDrag(currentY: Double(y))
                 await self.refreshAsyncState()
             }
@@ -180,7 +188,7 @@ public final class ListPaneView: NSView, KeelThemeable {
             guard let self else { return }
             if !didMove && !cancelled && doubleClick, self.rowsView.rows.indices.contains(rowIndex) {
                 let sym = self.rowsView.rows[rowIndex].symbol
-                Task { @MainActor in
+                self.gestures.add {
                     await self.store.endWatchlistReorderDrag(cancelled: true)
                     await self.store.selectSymbol(sym, page: .trade, tradeSubView: .chart)
                     await self.refreshAsyncState()
@@ -189,7 +197,7 @@ public final class ListPaneView: NSView, KeelThemeable {
             }
             if !didMove && !cancelled, self.rowsView.rows.indices.contains(rowIndex) {
                 let sym = self.rowsView.rows[rowIndex].symbol
-                Task { @MainActor in
+                self.gestures.add {
                     await self.store.endWatchlistReorderDrag(cancelled: true)
                     if self.store.navigation.page == .trade && !self.store.overlays.isPeekOpen {
                         await self.store.selectSymbol(sym, page: .trade, tradeSubView: nil)
@@ -200,7 +208,7 @@ public final class ListPaneView: NSView, KeelThemeable {
                 }
                 return
             }
-            Task { @MainActor in
+            self.gestures.add {
                 await self.store.endWatchlistReorderDrag(cancelled: cancelled)
                 await self.refreshAsyncState()
             }
@@ -396,7 +404,6 @@ public final class ListPaneView: NSView, KeelThemeable {
         } else {
             sortStateByListId.removeValue(forKey: listId)
         }
-        heldSymbolOrderWhilePointing = nil
         applySyncedState()
 
         Task { @MainActor in
@@ -435,19 +442,7 @@ public final class ListPaneView: NSView, KeelThemeable {
     }
 
     private func anchorRectInRoot(for localRect: CGRect) -> OverlayAnchorRect? {
-        guard let root = enclosingWorkspaceRootView else { return nil }
-        let r = convert(localRect, to: root)
-        return OverlayAnchorRect(x: Double(r.minX), y: Double(r.minY), width: Double(r.width), height: Double(r.height))
-    }
-
-    private var enclosingWorkspaceRootView: NSView? {
-        var cur: NSView? = self
-        var last: NSView? = self
-        while let next = cur {
-            last = next
-            cur = next.superview
-        }
-        return last
+        PageOverlaySupport.anchor(for: localRect, of: self)
     }
 
     // MARK: - Programmatic Interaction Helpers for Deterministic Unit Tests
@@ -648,89 +643,64 @@ public final class ListPaneView: NSView, KeelThemeable {
         if let refusal = store.watchlistUIState.sortedDragRefusal,
            refusal.listId == list.id,
            sortStateByListId[list.id] != nil {
-            let model = KeelNoteBarModel(
-                text: refusal.text,
-                tone: .neutral,
-                actionTitle: refusal.actionButtonTitle,
-                dismissAccessibilityLabel: store.accessibilityLabels.dismissButtonLabel()
+            showNote(
+                KeelNoteBarModel(
+                    text: refusal.text,
+                    tone: .neutral,
+                    actionTitle: refusal.actionButtonTitle,
+                    dismissAccessibilityLabel: store.accessibilityLabels.dismissButtonLabel()
+                ),
+                onAction: { store in await store.resetWatchlistSortToMyOrder(forListId: list.id) }
             )
-            if let existing = noteBarView {
-                existing.model = model
-                existing.onAction = { [weak self] in
-                    guard let self else { return }
-                    Task { @MainActor in
-                        await self.store.resetWatchlistSortToMyOrder(forListId: list.id)
-                        await self.refreshAsyncState()
-                    }
-                }
-            } else {
-                let bar = KeelNoteBarView(
-                    model: model,
-                    theme: theme,
-                    onAction: { [weak self] in
-                        guard let self else { return }
-                        Task { @MainActor in
-                            await self.store.resetWatchlistSortToMyOrder(forListId: list.id)
-                            await self.refreshAsyncState()
-                        }
-                    },
-                    onDismiss: { [weak self] in
-                        guard let self else { return }
-                        self.store.watchlistUIState.sortedDragRefusal = nil
-                        Task { @MainActor in
-                            await self.store.dismissInlineNote(in: .lists)
-                            await self.refreshAsyncState()
-                        }
-                    }
-                )
-                addSubview(bar)
-                noteBarView = bar
-            }
-            return
-        }
-
-        if let note = store.shownNote(for: .lists) {
+        } else if let note = store.shownNote(for: .lists), store.place(of: note) == .page {
             let tone: KeelNoteTone
             switch note.kind {
             case .info: tone = .neutral
             case .warning: tone = .warning
             case .error: tone = .error
             }
-            let model = KeelNoteBarModel(
-                text: note.text,
-                tone: tone,
-                leadingSymbolName: note.kind == .warning ? "exclamationmark.triangle" : (note.kind == .error ? "xmark.octagon" : nil),
-                undoTitle: note.canUndo ? store.phraseBook.undo : nil,
-                dismissAccessibilityLabel: store.accessibilityLabels.dismissButtonLabel()
+            showNote(
+                KeelNoteBarModel(
+                    text: note.text,
+                    tone: tone,
+                    leadingSymbolName: note.kind == .warning ? "exclamationmark.triangle" : (note.kind == .error ? "xmark.octagon" : nil),
+                    undoTitle: note.canUndo ? store.phraseBook.undo : nil,
+                    dismissAccessibilityLabel: store.accessibilityLabels.dismissButtonLabel()
+                ),
+                onUndo: { store in _ = await store.performUndo(entryId: note.undoEntryId) }
             )
-            if let existing = noteBarView {
-                existing.model = model
-                existing.onAction = nil
-            } else {
-                let bar = KeelNoteBarView(
-                    model: model,
-                    theme: theme,
-                    onUndo: { [weak self] in
-                        guard let self else { return }
-                        Task { @MainActor in
-                            _ = await self.store.performUndo(entryId: note.undoEntryId)
-                            await self.refreshAsyncState()
-                        }
-                    },
-                    onDismiss: { [weak self] in
-                        guard let self else { return }
-                        Task { @MainActor in
-                            await self.store.dismissInlineNote(in: .lists)
-                            await self.refreshAsyncState()
-                        }
-                    }
-                )
-                addSubview(bar)
-                noteBarView = bar
-            }
         } else {
             noteBarView?.removeFromSuperview()
             noteBarView = nil
+        }
+    }
+
+    /// Shows a note with buttons that act on this note, also when the bar of the note before is still there.
+    private func showNote(
+        _ model: KeelNoteBarModel,
+        onUndo: (@MainActor (KeelStore) async -> Void)? = nil,
+        onAction: (@MainActor (KeelStore) async -> Void)? = nil
+    ) {
+        let bar = noteBarView ?? KeelNoteBarView(model: model, theme: theme)
+        bar.model = model
+        bar.onUndo = { [weak self] in self?.answerNote { await onUndo?($0) } }
+        bar.onAction = { [weak self] in self?.answerNote { await onAction?($0) } }
+        bar.onDismiss = { [weak self] in
+            self?.answerNote { store in
+                store.watchlistUIState.sortedDragRefusal = nil
+                await store.dismissInlineNote(in: .lists)
+            }
+        }
+        if noteBarView == nil {
+            addSubview(bar)
+            noteBarView = bar
+        }
+    }
+
+    private func answerNote(_ answer: @escaping @MainActor (KeelStore) async -> Void) {
+        Task { @MainActor in
+            await answer(store)
+            await refreshAsyncState()
         }
     }
 
@@ -838,20 +808,22 @@ public final class ListPaneView: NSView, KeelThemeable {
         button.onColumnMoveStart = { [weak self] colId, xInHeader in
             guard let self else { return }
             self.store.setWatchlistSidebarWidth(self.containerWidthInt)
-            Task { @MainActor in
+            self.gestures.add {
                 await self.store.beginWatchlistColumnMoveOrSort(column: colId, startX: Double(xInHeader))
                 self.applySyncedState()
             }
         }
         button.onColumnMoveUpdate = { [weak self] xInHeader in
             guard let self else { return }
-            let mids = self.columnFrames(in: self.headerRowRect.width).map { Double($0.rect.midX) }
-            self.store.updateWatchlistColumnMoveDrag(currentX: Double(xInHeader), headerMidpoints: mids)
-            self.applySyncedState()
+            self.gestures.add {
+                let mids = self.columnFrames(in: self.headerRowRect.width).map { Double($0.rect.midX) }
+                self.store.updateWatchlistColumnMoveDrag(currentX: Double(xInHeader), headerMidpoints: mids)
+                self.applySyncedState()
+            }
         }
         button.onColumnMoveEnd = { [weak self] cancelled in
             guard let self else { return }
-            Task { @MainActor in
+            self.gestures.add {
                 await self.store.endWatchlistColumnMoveOrSort(cancelled: cancelled)
                 await self.refreshAsyncState()
             }
@@ -859,26 +831,28 @@ public final class ListPaneView: NSView, KeelThemeable {
         button.onResizeStart = { [weak self] colId, xInSelf in
             guard let self else { return }
             self.store.setWatchlistSidebarWidth(self.containerWidthInt)
-            Task { @MainActor in
+            self.gestures.add {
                 await self.store.beginWatchlistColumnResize(column: colId, startX: Double(xInSelf))
                 self.applySyncedState()
             }
         }
         button.onResizeUpdate = { [weak self] xInSelf in
             guard let self else { return }
-            self.store.updateWatchlistColumnResize(currentX: Double(xInSelf))
-            self.applySyncedState()
+            self.gestures.add {
+                self.store.updateWatchlistColumnResize(currentX: Double(xInSelf))
+                self.applySyncedState()
+            }
         }
         button.onResizeEnd = { [weak self] cancelled in
             guard let self else { return }
-            Task { @MainActor in
+            self.gestures.add {
                 await self.store.endWatchlistColumnResize(cancelled: cancelled)
                 await self.refreshAsyncState()
             }
         }
         button.onResizeDoubleClickReset = { [weak self] colId in
             guard let self else { return }
-            Task { @MainActor in
+            self.gestures.add {
                 await self.store.resetWatchlistColumnWidth(colId)
                 await self.refreshAsyncState()
             }
@@ -905,7 +879,7 @@ public final class ListPaneView: NSView, KeelThemeable {
             ]
         }
         let localPt = explicitPt ?? CGPoint(x: titleButtonRect.minX, y: titleButtonRect.maxY + 4)
-        let rootPt = enclosingWorkspaceRootView.map { convert(localPt, to: $0) } ?? localPt
+        let rootPt = convert(localPt, to: PageOverlaySupport.rootView(of: self))
         store.presentContextMenu(ContextMenuOverlay(x: Double(rootPt.x), y: Double(rootPt.y), items: items))
     }
 
@@ -918,7 +892,7 @@ public final class ListPaneView: NSView, KeelThemeable {
             isEnabled: isCustomized,
             disabledReason: isCustomized ? nil : loc.string("watchlist.columnsDefaultReason")
         )
-        let rootPt = enclosingWorkspaceRootView.map { convert(localPt, to: $0) } ?? localPt
+        let rootPt = convert(localPt, to: PageOverlaySupport.rootView(of: self))
         store.presentContextMenu(ContextMenuOverlay(x: Double(rootPt.x), y: Double(rootPt.y), items: [item]))
     }
 
@@ -988,7 +962,7 @@ public final class ListPaneView: NSView, KeelThemeable {
             )
         ]
 
-        let rootPt = enclosingWorkspaceRootView.map { convert(localPt, to: $0) } ?? localPt
+        let rootPt = convert(localPt, to: PageOverlaySupport.rootView(of: self))
         store.presentContextMenu(ContextMenuOverlay(x: Double(rootPt.x), y: Double(rootPt.y), items: items))
     }
 
@@ -1097,7 +1071,8 @@ public final class ListPaneView: NSView, KeelThemeable {
 
         if let sortState = sortStateByListId[list.id] {
             let storeHeld = store.watchlistUIState.heldSymbolOrderByListId[list.id]
-            let activeHeldOrder = heldSymbolOrderWhilePointing ?? storeHeld
+            let ownHeld = heldOrderWhilePointing.flatMap { $0.listId == list.id && $0.sort == sortState ? $0.symbols : nil }
+            let activeHeldOrder = ownHeld ?? storeHeld
             if (isPointerInsideList || store.watchlistUIState.isPointerOverRows),
                sortState.column != .symbol,
                let frozenOrder = activeHeldOrder,
@@ -1128,7 +1103,7 @@ public final class ListPaneView: NSView, KeelThemeable {
                     }
                 }
                 if isPointerInsideList && sortState.column != .symbol {
-                    heldSymbolOrderWhilePointing = items.map(\.symbol)
+                    heldOrderWhilePointing = HeldOrder(listId: list.id, sort: sortState, symbols: items.map(\.symbol))
                 }
             }
         }
@@ -1269,6 +1244,10 @@ public final class ListPaneView: NSView, KeelThemeable {
         return out
     }
 
+    private var noteHeight: CGFloat {
+        noteBarView?.preferredHeight(forWidth: max(0, bounds.width - 20)) ?? 0
+    }
+
     override public func layout() {
         super.layout()
         let plusSize = plusButton.intrinsicContentSize
@@ -1295,8 +1274,8 @@ public final class ListPaneView: NSView, KeelThemeable {
 
         var yCursor: CGFloat = 60
         if let noteBarView {
-            noteBarView.frame = CGRect(x: 10, y: yCursor, width: max(0, bounds.width - 20), height: 28)
-            yCursor += 32
+            noteBarView.frame = CGRect(x: 10, y: yCursor, width: max(0, bounds.width - 20), height: noteHeight)
+            yCursor += noteHeight + 4
         }
         if isShowingFrozenLine {
             yCursor += 26
@@ -1317,7 +1296,7 @@ public final class ListPaneView: NSView, KeelThemeable {
         if let trackingAreaRef {
             removeTrackingArea(trackingAreaRef)
         }
-        let area = NSTrackingArea(
+        let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,
@@ -1330,7 +1309,7 @@ public final class ListPaneView: NSView, KeelThemeable {
     override public func mouseEntered(with event: NSEvent) {
         isPointerInsideList = true
         if let sort = sortStateByListId[activeList.id], sort.column != .symbol {
-            heldSymbolOrderWhilePointing = rowsView.rows.map(\.symbol)
+            heldOrderWhilePointing = HeldOrder(listId: activeList.id, sort: sort, symbols: rowsView.rows.map(\.symbol))
             Task { @MainActor in
                 await store.setWatchlistRowsPointerHovered(true)
             }
@@ -1340,8 +1319,8 @@ public final class ListPaneView: NSView, KeelThemeable {
 
     override public func mouseExited(with event: NSEvent) {
         isPointerInsideList = false
-        if heldSymbolOrderWhilePointing != nil || store.watchlistUIState.isPointerOverRows {
-            heldSymbolOrderWhilePointing = nil
+        if heldOrderWhilePointing != nil || store.watchlistUIState.isPointerOverRows {
+            heldOrderWhilePointing = nil
             Task { @MainActor in
                 await store.setWatchlistRowsPointerHovered(false)
             }
@@ -1473,7 +1452,7 @@ public final class ListPaneView: NSView, KeelThemeable {
         }
 
         // 3. Frozen / Replay status lines
-        var statusY = 60.0 + (noteBarView != nil ? 32.0 : 0.0)
+        var statusY = 60.0 + (noteBarView != nil ? noteHeight + 4 : 0.0)
         if isShowingFrozenLine {
             let pillRect = CGRect(x: 10, y: statusY, width: max(0, bounds.width - 20), height: 22)
             KeelDrawing.fillRoundedRect(pillRect, radius: 6, color: theme.warningSoft)
@@ -1607,7 +1586,7 @@ private final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemea
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = NSTrackingArea(
+        let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,

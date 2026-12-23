@@ -18,8 +18,11 @@ public enum KeelSoundCue: String, Sendable, Hashable, Codable, CaseIterable {
 }
 
 /// Abstract audio output sink so tests and `--snapshot` runs never emit sound on the host Mac (`RULES.md` Rule 15).
+///
+/// Runs on the caller's actor: a sink that has nothing to wait for has done its work when the call that starts it returns.
 public protocol SoundOutput: Sendable {
-    func play(_ cue: KeelSoundCue) async
+    /// Returns when the sound has ended. Nobody waits for it but the desk of effects (`SystemEffectsDesk`).
+    nonisolated(nonsending) func play(_ cue: KeelSoundCue) async
 }
 
 /// macOS Notification Center authorization state observed passively or after an explicit permission prompt (`PLAN.md` A16).
@@ -114,22 +117,22 @@ public struct SystemNotificationRequest: Sendable, Hashable, Codable, Identifiab
 
 /// Abstract macOS Notification Center & Dock-badge sink (`RULES.md` Rule 15, `LIQUID-GLASS-RULES.md` §9).
 public protocol UserNotifier: Sendable {
-    func post(_ request: SystemNotificationRequest) async
-    func removeDelivered(ids: [String]) async
+    nonisolated(nonsending) func post(_ request: SystemNotificationRequest) async
+    nonisolated(nonsending) func removeDelivered(ids: [String]) async
     /// Sets the Dock unread count badge (`0` clears the badge; never displays stock prices or figures).
-    func setBadgeCount(_ unreadCount: Int) async
+    nonisolated(nonsending) func setBadgeCount(_ unreadCount: Int) async
     /// Passively queries current macOS notification permission without ever prompting the user (`PLAN.md` A16).
-    func permissionState() async -> NotificationPermissionState
+    nonisolated(nonsending) func permissionState() async -> NotificationPermissionState
     /// Asks macOS for notification permission only when `.notDetermined` (called on first post or when turning `Send to macOS` on, never at launch).
-    func requestPermissionIfNeeded() async -> NotificationPermissionState
+    nonisolated(nonsending) func requestPermissionIfNeeded() async -> NotificationPermissionState
 }
 
 extension UserNotifier {
-    public func permissionState() async -> NotificationPermissionState {
+    public nonisolated(nonsending) func permissionState() async -> NotificationPermissionState {
         .authorized
     }
 
-    public func requestPermissionIfNeeded() async -> NotificationPermissionState {
+    public nonisolated(nonsending) func requestPermissionIfNeeded() async -> NotificationPermissionState {
         await permissionState()
     }
 }
@@ -196,7 +199,7 @@ public final class SilentSoundOutput: SoundOutput, Sendable {
         recorded.withLock { $0.count }
     }
 
-    public func play(_ cue: KeelSoundCue) async {
+    public nonisolated(nonsending) func play(_ cue: KeelSoundCue) async {
         recorded.withLock { $0.append(cue) }
     }
 
@@ -263,11 +266,11 @@ public final class SilentUserNotifier: UserNotifier, Sendable {
         state.withLock { $0.promptOutcome = outcome == .notDetermined ? .denied : outcome }
     }
 
-    public func permissionState() async -> NotificationPermissionState {
+    public nonisolated(nonsending) func permissionState() async -> NotificationPermissionState {
         state.withLock { $0.permission }
     }
 
-    public func requestPermissionIfNeeded() async -> NotificationPermissionState {
+    public nonisolated(nonsending) func requestPermissionIfNeeded() async -> NotificationPermissionState {
         state.withLock { state in
             if state.permission == .notDetermined {
                 state.permissionRequestCount += 1
@@ -277,7 +280,7 @@ public final class SilentUserNotifier: UserNotifier, Sendable {
         }
     }
 
-    public func post(_ request: SystemNotificationRequest) async {
+    public nonisolated(nonsending) func post(_ request: SystemNotificationRequest) async {
         state.withLock { state in
             if state.permission == .notDetermined {
                 state.permissionRequestCount += 1
@@ -289,7 +292,7 @@ public final class SilentUserNotifier: UserNotifier, Sendable {
         }
     }
 
-    public func removeDelivered(ids: [String]) async {
+    public nonisolated(nonsending) func removeDelivered(ids: [String]) async {
         state.withLock { state in
             state.removedIds.append(contentsOf: ids)
             for id in ids {
@@ -298,7 +301,7 @@ public final class SilentUserNotifier: UserNotifier, Sendable {
         }
     }
 
-    public func setBadgeCount(_ unreadCount: Int) async {
+    public nonisolated(nonsending) func setBadgeCount(_ unreadCount: Int) async {
         let clamped = max(0, unreadCount)
         state.withLock { $0.badgeCount = clamped }
     }

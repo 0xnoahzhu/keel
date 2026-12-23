@@ -629,6 +629,15 @@ public struct EngineText: Sendable, Hashable {
 
 // MARK: - The Same for What the Store Shows
 
+/// Where a note with Undo stands (`KeelStore.place(of:)`).
+public enum InlineNotePlace: Sendable, Hashable {
+    case chart
+    /// In the popover or the sheet that the change was made in.
+    case popover
+    /// In the bar under the toolbar, in the list or in the window that the change was made in.
+    case page
+}
+
 extension KeelStore {
     /// An explanation that the domain or a store gives in English (`TradingPhrases.text`), in the user's language.
     public func explained(_ english: String) -> String {
@@ -646,8 +655,21 @@ extension KeelStore {
             text: EngineText(localizer: localizer).note(note.text),
             kind: note.kind,
             undoEntryId: note.undoEntryId,
-            undoLabel: note.undoLabel.map(explained)
+            undoLabel: note.undoLabel.map(explained),
+            origin: note.origin
         )
+    }
+
+    /// The one place where a note stands now. It is said once: on the chart, in the popover it was made in, or on the page.
+    public func place(of note: InlineNote) -> InlineNotePlace {
+        let isBellOpen = overlays.popover?.id == NotificationsViewModel.popoverId
+        if note.area == .columns {
+            return overlays.popover?.id == PortfolioColumnChooserViewModel.popoverId ? .popover : .page
+        }
+        if note.area == .lists, overlays.sheet?.id == "watchlist.lists" { return .popover }
+        if isBellOpen, note.area == .notifications || note.origin == .bell { return .popover }
+        if case .chart = note.origin, navigation.page == .trade { return .chart }
+        return .page
     }
 }
 

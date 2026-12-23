@@ -67,7 +67,7 @@ final class AlertsTabView: AlertsSurfaceView {
 
     /// Returns `true` when the tab needs a new layout.
     func refresh() -> Bool {
-        note.show([.alerts], from: coordinator)
+        note.show([.alerts], in: .popover, from: coordinator)
         statusLabel.text = [model.quietText, model.alertsFrozenText].compactMap(\.self).joined(separator: "\n")
         alertsTitle.text = model.tabTitle(.alerts)
         alertsBadge.style = .neutralCount(model.alertCountText)
@@ -296,7 +296,7 @@ class AlertsTabRowView: AlertsSurfaceView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(
+        addTrackingArea(KeelTrackingArea(
             rect: bounds,
             options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self

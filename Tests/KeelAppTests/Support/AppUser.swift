@@ -76,11 +76,12 @@ final class AppUser: ShortInReports {
         width: CGFloat = 1440,
         height: CGFloat = 900,
         settings: KeelSettings? = nil,
+        mac: SlowMac? = nil,
         _ work: @MainActor (AppUser) async throws -> Void
     ) async throws {
         await AppUserTurn.take()
         defer { AppUserTurn.give() }
-        let user = try await AppUser(size: CGSize(width: width, height: height), settings: settings)
+        let user = try await AppUser(size: CGSize(width: width, height: height), settings: settings, mac: mac)
         do {
             try await work(user)
         } catch {
@@ -90,7 +91,7 @@ final class AppUser: ShortInReports {
         await user.leaves()
     }
 
-    private init(size: CGSize, settings: KeelSettings?) async throws {
+    private init(size: CGSize, settings: KeelSettings?, mac: SlowMac?) async throws {
         OffscreenRenderer.prepareHeadlessApplication()
         AppUserStage.prepared
         AppUserStage.clipboard.clearContents()
@@ -103,8 +104,8 @@ final class AppUser: ShortInReports {
             broker: broker,
             initialSettings: settings,
             effects: SystemEffects(
-                sound: silent.sound,
-                notifier: silent.notifier,
+                sound: mac ?? silent.sound,
+                notifier: mac ?? silent.notifier,
                 pasteboard: StageClipboard(),
                 secretStore: silent.secretStore,
                 biometricAuth: silent.biometricAuth

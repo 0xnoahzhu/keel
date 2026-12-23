@@ -14,17 +14,13 @@ struct UsingTheWindowTests {
         try await AppUser.opensKeel { user in
             try await user.chooses("Trade", "Cancel All Orders…")
             try await user.click("Keep Orders")
-            await withKnownIssue("S1", isIntermittent: true) {
-                #expect(await user.nowMisses(.kind(KeelConfirmationAlertView.self)))
-            }
+            #expect(await user.nowMisses(.kind(KeelConfirmationAlertView.self)))
             #expect(!user.store.liveOpenOrders.isEmpty)
         }
         try await AppUser.opensKeel { user in
             try await user.chooses("Trade", "Cancel All Orders…")
             try await user.click(.named("Cancel All Orders", in: KeelConfirmationAlertView.self))
-            await withKnownIssue("S1", isIntermittent: true) {
-                #expect(await user.waits { user.store.liveOpenOrders.isEmpty })
-            }
+            #expect(await user.waits { user.store.liveOpenOrders.isEmpty })
         }
     }
 
@@ -36,9 +32,7 @@ struct UsingTheWindowTests {
             #expect(await user.nowSees(.named("Delete List", in: KeelConfirmationAlertView.self)))
             let before = user.store.watchlists.count
             try await user.click(.named("Delete List", in: KeelConfirmationAlertView.self))
-            await withKnownIssue("S1", isIntermittent: true) {
-                #expect(await user.waits { user.store.watchlists.count == before - 1 })
-            }
+            #expect(await user.waits { user.store.watchlists.count == before - 1 })
         }
     }
 
@@ -130,11 +124,176 @@ struct UsingTheWindowTests {
             }
         }
     }
+
+    // MARK: What opens stands beside what opened it
+
+    @Test("S8: the menu of a row and of the list's name opens at the pointer", arguments: [CGSize(width: 1440, height: 900), CGSize(width: 960, height: 600)])
+    func menusOfListOpenAtPointer(size: CGSize) async throws {
+        try await AppUser.opensKeel(width: size.width, height: size.height) { user in
+            for symbol in ["NVDA", "META", "QQQ"] {
+                try await user.rightClick(.row(symbol, in: ListPaneView.self))
+                try await user.expectsMenuAtPointer("the row of \(symbol)")
+                await user.press(.escape)
+            }
+            try await user.rightClick(.named("Last", in: ListPaneView.self))
+            try await user.expectsMenuAtPointer("the head Last")
+            await user.press(.escape)
+            try await user.rightClick(.at(40, 205))
+            try await user.expectsMenuAtPointer("the name of the list")
+        }
+    }
+
+    @Test("S8: the lists and the results of a search open under what was pressed")
+    func popoversOfListOpenBelowIt() async throws {
+        try await AppUser.opensKeel(width: 960, height: 600) { user in
+            try await user.click(.at(40, 205))
+            let name = CGRect(x: 8, y: 193, width: 100, height: 24)
+            #expect(try await user.distance(from: .kind(WatchlistPickerPopover.self), to: name) <= 12)
+            await user.press(.escape)
+            let bell = try await user.frame(of: "Notifications, 3 unread, needs attention")
+            try await user.click("Notifications, 3 unread, needs attention")
+            #expect(try await user.distance(from: .kind(BellPopoverBodyView.self), to: bell) <= 24)
+        }
+    }
+
+    // MARK: Lists
+
+    @Test("S6: Remove from List in the menu of a row leaves the note with Undo that the Delete key leaves")
+    func removeByMenuCanBeUndone() async throws {
+        try await AppUser.opensKeel { user in
+            let list = try #require(user.store.watchlists.first { $0.id == user.store.selectedWatchlistId })
+            var notes: [String] = []
+            for way in ["menu", "key"] {
+                if way == "menu" {
+                    try await user.rightClick(.row("META", in: ListPaneView.self))
+                    try await user.click(.row("Remove from List"))
+                } else {
+                    try await user.click(.row("META", in: ListPaneView.self))
+                    await user.press(.delete)
+                }
+                #expect(await user.nowMisses(.row("META", in: ListPaneView.self)), "\(way)")
+                notes.append(try #require(user.notes("META").first, "\(way)").model.text)
+                try await user.click(.named("Undo", in: ListPaneView.self))
+                #expect(await user.nowSees(.row("META", in: ListPaneView.self)), "\(way)")
+                #expect(user.store.watchlists.first { $0.id == list.id }?.symbols == list.symbols, "\(way)")
+            }
+            #expect(notes[0] == notes[1])
+        }
+    }
+
+    @Test("S6: Undo in the note takes back the change that the note tells about, also when another note stood there before")
+    func undoOfSecondNote() async throws {
+        try await AppUser.opensKeel { user in
+            for symbol in ["META", "TSLA"] {
+                try await user.rightClick(.row(symbol, in: ListPaneView.self))
+                try await user.click(.row("Remove from List"))
+                #expect(await user.waits { !user.notes(symbol).isEmpty })
+            }
+            try await user.click(.named("Undo", in: ListPaneView.self))
+            #expect(await user.nowSees(.row("TSLA", in: ListPaneView.self)))
+            #expect(!user.sees(.row("META", in: ListPaneView.self)))
+        }
+    }
+
+    @Test("S27: a note in the sidebar can be read in full")
+    func noteInSidebarIsWhole() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.rightClick(.row("META", in: ListPaneView.self))
+            try await user.click(.row("Remove from List"))
+            #expect(await user.waits { !user.notes("META").isEmpty })
+            let bar = try #require(user.notes("META").first)
+            let picture = try #require(bar.bitmapImageRepForCachingDisplay(in: bar.bounds))
+            DrawnTextRecorder.start()
+            bar.cacheDisplay(in: bar.bounds, to: picture)
+            let text = try #require(DrawnTextRecorder.stop().first { $0.text == bar.model.text })
+            #expect(text.isWrapped)
+            #expect(text.neededSize.height <= text.availableSize.height + 0.5)
+            let rows = try await user.frame(of: .row("NVDA", in: ListPaneView.self))
+            #expect(try await user.frame(of: .view(bar)).maxY <= rows.minY)
+        }
+    }
+
+    @Test("S7: another head sorts at once, also while the pointer rests on the list")
+    func sortsAtOnce() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click(.named("Last", in: ListPaneView.self))
+            #expect(user.listFigures(0) == user.listFigures(0).sorted(by: >))
+            try await user.click(.named("Change %", in: ListPaneView.self))
+            #expect(user.listSort == .init(column: .changePercent, order: .descending))
+            #expect(user.listFigures(2) == user.listFigures(2).sorted(by: >))
+            try await user.click(.at(224, 234))
+            #expect(user.listSort == .init(column: .changePercent, order: .ascending))
+            #expect(user.listFigures(2) == user.listFigures(2).sorted(by: <))
+        }
+    }
+
+    @Test("S25: however short the press is, the head that was pressed sorts")
+    func shortPressSortsByThisHead() async throws {
+        try await AppUser.opensKeel { user in
+            for (column, x) in [(ListPaneView.SortColumn.last, CGFloat(120)), (.change, 172), (.changePercent, 224), (.last, 120)] {
+                user.tapsWithoutATurn(CGPoint(x: x, y: 234))
+                #expect(await user.waits { user.listSort?.column == column }, "\(column)")
+            }
+        }
+    }
+
+    // MARK: Commands and what lies behind
+
+    @Test("S14: Replay Day… opens the calendar at the replay bar, from every page", arguments: ["Portfolio", "Trade", "Charts", "Notifications"])
+    func replayDay(page: String) async throws {
+        try await AppUser.opensKeel(width: 960, height: 600) { user in
+            try await user.chooses("View", page)
+            try await user.chooses("Trade", "Replay Day…")
+            #expect(await user.nowSees(.kind(ReplayCalendarPopover.self)))
+            #expect(user.store.navigation.page == .trade)
+            let day = user.controller.tradePageViewController.replayTimelineBarView
+            #expect(try await user.distance(from: .kind(ReplayCalendarPopover.self), to: user.place(of: day)) <= 16)
+        }
+    }
+
+    @Test("A19: what lies behind a sheet or a question does not follow the pointer, and does again when it is closed")
+    func coveredPageStaysStill() async throws {
+        try await AppUser.opensKeel { user in
+            let table = try #require(user.sight.views(of: PortfolioTableView.self).first as? PortfolioTableView)
+            let row = Spot.row("MSFT", in: PortfolioTableView.self)
+            try await user.hover(over: row)
+            #expect(table.hoveredRowKey == "positions:2")
+            let place = try await user.frame(of: row)
+            try await user.chooses("Trade", "Cancel All Orders…")
+            #expect(await user.nowSees(.kind(KeelConfirmationAlertView.self)))
+            #expect(table.hoveredRowKey == nil)
+            try await user.hover(over: .at(place.midX, place.maxY + 14))
+            #expect(table.hoveredRowKey == nil)
+            try await user.click("Keep Orders")
+            try await user.hover(over: row)
+            #expect(table.hoveredRowKey == "positions:2")
+        }
+    }
 }
 
 extension AppUser {
     /// The symbols of the list in the sidebar.
     var symbolsOfList: [String] {
         store.watchlists.first { $0.id == store.selectedWatchlistId }?.symbols ?? []
+    }
+
+}
+
+extension AppUser {
+    /// How the list on show is sorted.
+    fileprivate var listSort: ListPaneView.ListSortState? {
+        let pane = controller.sidebarViewController.listPaneView
+        return pane.sortStateByListId[pane.activeList.id]
+    }
+
+    /// The figures of one column of the list, from the top to the bottom.
+    fileprivate func listFigures(_ column: Int) -> [Double] {
+        sight.things()
+            .filter { $0.role == "Row" && $0.view.isDescendant(of: controller.sidebarViewController.listPaneView) }
+            .sorted { $0.frame.minY < $1.frame.minY }
+            .compactMap { row in
+                let figure = row.value.split(separator: " ")[column]
+                return Double(figure.replacing("\u{2212}", with: "-").replacing("+", with: "").replacing("%", with: ""))
+            }
     }
 }

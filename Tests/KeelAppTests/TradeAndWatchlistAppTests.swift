@@ -317,14 +317,14 @@ struct TradeAndWatchlistAppTests {
         winCtrl.syncFromStore()
         #expect(!list.marksPreviewedRow)
 
-        // The store draws the menu anew on every change: an open submenu stays (A14, menus).
+        // The store changes while the menu is open: the menu stays, with its submenu (A14, A27).
         store.setOpenMenu(.view)
         winCtrl.syncFromStore()
         let menu = try #require(winCtrl.openMenuOverlayView)
         let row = try #require(menu.rows.firstIndex { if case .item(let item) = $0 { item.submenuRows != nil } else { false } })
         #expect(menu.openSubmenu(atRow: row, focusFirstItem: true))
         winCtrl.syncFromStore()
-        #expect(winCtrl.openMenuOverlayView !== menu)
+        #expect(winCtrl.openMenuOverlayView === menu)
         #expect(winCtrl.openMenuOverlayView?.openSubmenuRowIndex == row)
         store.setOpenMenu(nil)
         winCtrl.syncFromStore()

@@ -59,6 +59,7 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
 
     private let scrollView = NSScrollView()
     private let rowsContainerView: ManageListsRowsCanvasView
+    private let gestures = OrderedWork()
     private let doneButton: KeelButton
     private var noteBarView: KeelNoteBarView?
     private var renameField: KeelTextField?
@@ -101,19 +102,19 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
 
         rowsContainerView.onPressStart = { [weak self] rowIndex, y in
             guard let self else { return }
-            Task { @MainActor in
+            self.gestures.add {
                 await self.store.beginManageListsRowPress(atIndex: rowIndex, startY: Double(y))
             }
         }
         rowsContainerView.onPressDrag = { [weak self] y in
             guard let self else { return }
-            Task { @MainActor in
+            self.gestures.add {
                 await self.store.updateWatchlistReorderDrag(currentY: Double(y))
             }
         }
         rowsContainerView.onPressEnd = { [weak self] cancelled in
             guard let self else { return }
-            Task { @MainActor in
+            self.gestures.add {
                 await self.store.endWatchlistReorderDrag(cancelled: cancelled)
             }
         }
@@ -352,25 +353,21 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
                 undoTitle: note.canUndo ? store.phraseBook.undo : nil,
                 dismissAccessibilityLabel: store.accessibilityLabels.dismissButtonLabel()
             )
-            if let existing = noteBarView {
-                existing.model = model
-            } else {
-                let bar = KeelNoteBarView(
-                    model: model,
-                    theme: theme,
-                    onUndo: { [weak self] in
-                        guard let self else { return }
-                        Task { @MainActor in
-                            _ = await self.store.performUndo(entryId: note.undoEntryId)
-                        }
-                    },
-                    onDismiss: { [weak self] in
-                        guard let self else { return }
-                        Task { @MainActor in
-                            await self.store.dismissInlineNote(in: .lists)
-                        }
-                    }
-                )
+            let bar = noteBarView ?? KeelNoteBarView(model: model, theme: theme)
+            bar.model = model
+            bar.onUndo = { [weak self] in
+                guard let self else { return }
+                Task { @MainActor in
+                    _ = await self.store.performUndo(entryId: note.undoEntryId)
+                }
+            }
+            bar.onDismiss = { [weak self] in
+                guard let self else { return }
+                Task { @MainActor in
+                    await self.store.dismissInlineNote(in: .lists)
+                }
+            }
+            if noteBarView == nil {
                 addSubview(bar)
                 noteBarView = bar
             }

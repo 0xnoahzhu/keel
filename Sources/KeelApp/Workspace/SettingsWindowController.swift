@@ -188,6 +188,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
     private var popUpMenuOverlay: KeelMenuView?
 
     private var sectionFramesById: [String: CGRect] = [:]
+    private var sectionViews: [String: NSView] = [:]
     private var renderedPane: SettingsPane?
 
     init(viewModel: SettingsViewModel, theme: KeelTheme) {
@@ -314,10 +315,11 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         needsDisplay = true
     }
 
+    /// Lays out the groups of the pane. A group keeps its view, and with it the press, the drag and the keyboard that are in
+    /// it, as long as the pane shows it: a changed value goes into the view that is there.
     private func rebuildFormSections() {
-        for sub in formDocumentView.subviews {
-            sub.removeFromSuperview()
-        }
+        let formerViews = sectionViews
+        sectionViews.removeAll()
         marketStripReorderView = nil
         lockScreenStocksView = nil
         sectionFramesById.removeAll()
@@ -327,11 +329,9 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         let cardW = mainW - 40
         let cardX: CGFloat = 20
         var y: CGFloat = 4
+        var shown: [NSView] = []
 
-        let isRTL = (theme.layoutDirection == .rightToLeft)
-        let sections = viewModel.sections
-
-        for section in sections {
+        for section in viewModel.sections {
             let sectionStartY = y
             let showsGroupHeader: Bool
             if case .marketStrip = section.content {
@@ -342,105 +342,118 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
 
             if showsGroupHeader {
                 y += (sectionStartY <= 6) ? 2 : 10
-                let headerLabel = SectionTitleView(title: section.title, theme: theme)
+                let headerKey = "title:\(section.id)"
+                let headerLabel = (formerViews[headerKey] as? SectionTitleView) ?? SectionTitleView(title: section.title, theme: theme)
+                headerLabel.title = section.title
                 headerLabel.frame = CGRect(x: cardX + 10, y: y, width: cardW - 20, height: 15)
-                formDocumentView.addSubview(headerLabel)
+                sectionViews[headerKey] = headerLabel
+                shown.append(headerLabel)
                 y += 19
             } else if sectionStartY > 6 {
                 y += 10
             }
 
-            switch section.content {
-            case .appearance(let options, let help):
-                let appCard = AppearancePreviewSectionView(
-                    options: options,
-                    helpText: help,
-                    theme: theme,
-                    onSelect: { [weak self] change in
-                        guard let self else { return }
-                        self.onUserActivity?()
-                        Task { @MainActor in
-                            await self.viewModel.perform(change)
-                        }
-                    }
-                )
-                let h = appCard.preferredHeight(forWidth: cardW)
-                appCard.frame = CGRect(x: cardX, y: y, width: cardW, height: h)
-                formDocumentView.addSubview(appCard)
-                y += h
+            let card = sectionView(for: section, reusing: formerViews[section.id])
+            let h = card.preferredHeight(forWidth: cardW)
+            card.frame = CGRect(x: cardX, y: y, width: cardW, height: h)
+            sectionViews[section.id] = card
+            shown.append(card)
+            y += h
 
-            case .rows(let rows):
-                let groupCard = SettingsRowsGroupCardView(
-                    rows: rows,
-                    isHighlighted: section.isHighlighted,
-                    viewModel: viewModel,
-                    theme: theme,
-                    onUserActivity: { [weak self] in self?.onUserActivity?() },
-                    onOpenPopUpMenu: { [weak self] options, anchorInForm in
-                        guard let self else { return }
-                        let inCard = self.formDocumentView.convert(anchorInForm, to: self)
-                        self.presentPopUpMenu(options: options, at: inCard)
-                    },
-                    onImportFileRequested: { [weak self] in
-                        self?.promptStatementImportIfInteractive()
-                    }
-                )
-                let h = groupCard.preferredHeight(forWidth: cardW)
-                groupCard.frame = CGRect(x: cardX, y: y, width: cardW, height: h)
-                formDocumentView.addSubview(groupCard)
-                y += h
+            sectionFramesById[section.id] = CGRect(x: cardX, y: sectionStartY, width: cardW, height: y - sectionStartY)
+        }
 
-            case .marketStrip:
-                let stripView = MarketStripReorderView(
+        if !formDocumentView.subviews.elementsEqual(shown, by: ===) {
+            formDocumentView.subviews = shown
+        }
+        y += 28
+        formDocumentView.frame = CGRect(x: 0, y: 0, width: mainW, height: max(y, scrollView.bounds.height))
+    }
+
+    private func sectionView(for section: SettingsSection, reusing former: NSView?) -> any SettingsSectionCard {
+        switch section.content {
+        case .appearance(let options, let help):
+            if let card = former as? AppearancePreviewSectionView {
+                card.options = options
+                card.helpText = help
+                return card
+            }
+            return AppearancePreviewSectionView(
+                options: options,
+                helpText: help,
+                theme: theme,
+                onSelect: { [weak self] change in self?.perform(change) }
+            )
+
+        case .rows(let rows):
+            if let card = former as? SettingsRowsGroupCardView, card.take(rows: rows, isHighlighted: section.isHighlighted) {
+                return card
+            }
+            return SettingsRowsGroupCardView(
+                rows: rows,
+                isHighlighted: section.isHighlighted,
+                viewModel: viewModel,
+                theme: theme,
+                onUserActivity: { [weak self] in self?.onUserActivity?() },
+                onOpenPopUpMenu: { [weak self] options, button in
+                    guard let self else { return }
+                    self.presentPopUpMenu(options: options, at: button.convert(button.bounds, to: self))
+                },
+                onImportFileRequested: { [weak self] in
+                    self?.promptStatementImportIfInteractive()
+                }
+            )
+
+        case .marketStrip:
+            let stripView: MarketStripReorderView
+            if let kept = former as? MarketStripReorderView {
+                kept.reload(sectionTitle: section.title, isHighlightedSection: section.isHighlighted)
+                stripView = kept
+            } else {
+                stripView = MarketStripReorderView(
                     viewModel: viewModel,
                     sectionTitle: section.title,
                     isHighlightedSection: section.isHighlighted,
                     theme: theme
                 )
                 stripView.onUserActivity = { [weak self] in self?.onUserActivity?() }
-                let h = stripView.preferredHeight(forWidth: cardW)
-                stripView.frame = CGRect(x: cardX, y: y, width: cardW, height: h)
-                formDocumentView.addSubview(stripView)
-                marketStripReorderView = stripView
-                y += h
+            }
+            marketStripReorderView = stripView
+            return stripView
 
-            case .notificationMatrix(let columns, let rows):
-                let matrixCard = NotificationMatrixCardView(
-                    columns: columns,
-                    rows: rows,
-                    theme: theme,
-                    onToggle: { [weak self] change in
-                        guard let self else { return }
-                        self.onUserActivity?()
-                        Task { @MainActor in
-                            await self.viewModel.perform(change)
-                        }
-                    }
-                )
-                let h = matrixCard.preferredHeight(forWidth: cardW)
-                matrixCard.frame = CGRect(x: cardX, y: y, width: cardW, height: h)
-                formDocumentView.addSubview(matrixCard)
-                y += h
+        case .notificationMatrix(let columns, let rows):
+            if let card = former as? NotificationMatrixCardView, card.take(columns: columns, rows: rows) {
+                return card
+            }
+            return NotificationMatrixCardView(
+                columns: columns,
+                rows: rows,
+                theme: theme,
+                onToggle: { [weak self] change in self?.perform(change) }
+            )
 
-            case .lockScreenStocks:
-                let stocksView = LockScreenStocksView(viewModel: viewModel.lockStocks, theme: theme)
+        case .lockScreenStocks:
+            let stocksView: LockScreenStocksView
+            if let kept = former as? LockScreenStocksView {
+                kept.reloadFromViewModel()
+                stocksView = kept
+            } else {
+                stocksView = LockScreenStocksView(viewModel: viewModel.lockStocks, theme: theme)
                 stocksView.onUserActivity = { [weak self] in self?.onUserActivity?() }
                 stocksView.onOpenAddPopover = { [weak self] _ in
                     self?.syncLockStocksSearchPopover()
                 }
-                let h = stocksView.preferredHeight(forWidth: cardW)
-                stocksView.frame = CGRect(x: cardX, y: y, width: cardW, height: h)
-                formDocumentView.addSubview(stocksView)
-                lockScreenStocksView = stocksView
-                y += h
             }
-
-            sectionFramesById[section.id] = CGRect(x: cardX, y: sectionStartY, width: cardW, height: y - sectionStartY)
-            _ = isRTL
+            lockScreenStocksView = stocksView
+            return stocksView
         }
+    }
 
-        y += 28
-        formDocumentView.frame = CGRect(x: 0, y: 0, width: mainW, height: max(y, scrollView.bounds.height))
+    private func perform(_ change: SettingChange) {
+        onUserActivity?()
+        Task { @MainActor in
+            await viewModel.perform(change)
+        }
     }
 
     private func syncLockStocksSearchPopover() {
@@ -750,7 +763,7 @@ private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = NSTrackingArea(
+        let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,
@@ -847,9 +860,20 @@ private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
 
 // MARK: - Section Subviews (`Appearance`, `Rows`, `Notification Matrix`)
 
+/// The view of one group of a pane.
+@MainActor
+private protocol SettingsSectionCard: NSView {
+    func preferredHeight(forWidth width: CGFloat) -> CGFloat
+}
+
+extension MarketStripReorderView: SettingsSectionCard {}
+extension LockScreenStocksView: SettingsSectionCard {}
+
 @MainActor
 private final class SectionTitleView: KeelFlippedView, KeelThemeable {
-    let title: String
+    var title: String {
+        didSet { needsDisplay = true }
+    }
     var theme: KeelTheme {
         didSet { needsDisplay = true }
     }
@@ -878,9 +902,13 @@ private final class SectionTitleView: KeelFlippedView, KeelThemeable {
 
 /// `Auto | Light | Dark` miniature window-preview chooser at the top of `Settings › General` (`settings.css` `.sg-prevs`).
 @MainActor
-private final class AppearancePreviewSectionView: KeelFlippedView, KeelThemeable {
-    let options: [SettingsOption]
-    let helpText: String
+private final class AppearancePreviewSectionView: KeelFlippedView, KeelThemeable, SettingsSectionCard {
+    var options: [SettingsOption] {
+        didSet { needsDisplay = true }
+    }
+    var helpText: String {
+        didSet { needsDisplay = true }
+    }
     let onSelect: (SettingChange) -> Void
 
     var theme: KeelTheme {
@@ -993,12 +1021,12 @@ private final class AppearancePreviewSectionView: KeelFlippedView, KeelThemeable
 
 /// Standard grouped rows card (`gbox` > `form-row`) rendering `segments`, `popUp`, `toggle`, `field`, `info`, `meter`, `button`, and `statement`.
 @MainActor
-private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable {
-    let rows: [SettingsRow]
-    let isHighlighted: Bool
+private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, SettingsSectionCard {
+    private(set) var rows: [SettingsRow]
+    private(set) var isHighlighted: Bool
     let viewModel: SettingsViewModel
     let onUserActivity: () -> Void
-    let onOpenPopUpMenu: ([SettingsOption], CGRect) -> Void
+    let onOpenPopUpMenu: ([SettingsOption], KeelPopUpButton) -> Void
     let onImportFileRequested: () -> Void
 
     var theme: KeelTheme {
@@ -1019,9 +1047,9 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable {
     }
 
     private struct RowLayoutEntry {
-        let row: SettingsRow
+        var row: SettingsRow
         let primaryView: NSView?
-        let secondaryInfoText: String?
+        var secondaryInfoText: String?
         var rowFrame: CGRect = .zero
     }
 
@@ -1033,7 +1061,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable {
         viewModel: SettingsViewModel,
         theme: KeelTheme,
         onUserActivity: @escaping () -> Void,
-        onOpenPopUpMenu: @escaping ([SettingsOption], CGRect) -> Void,
+        onOpenPopUpMenu: @escaping ([SettingsOption], KeelPopUpButton) -> Void,
         onImportFileRequested: @escaping () -> Void
     ) {
         self.rows = rows
@@ -1053,8 +1081,97 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
+    /// Puts new values into the controls that are there. False when the rows are other rows, which need controls of their own.
+    func take(rows newRows: [SettingsRow], isHighlighted newHighlight: Bool) -> Bool {
+        guard rows.elementsEqual(newRows, by: Self.keepsControl) else { return false }
+        guard rows != newRows || isHighlighted != newHighlight else { return true }
+        rows = newRows
+        isHighlighted = newHighlight
+        for (idx, row) in newRows.enumerated() where rowControls[idx].row != row {
+            rowControls[idx].row = row
+            update(&rowControls[idx])
+        }
+        needsLayout = true
+        needsDisplay = true
+        return true
+    }
+
+    private static func keepsControl(_ old: SettingsRow, _ new: SettingsRow) -> Bool {
+        guard old.id == new.id, old.label == new.label else { return false }
+        switch (old.control, new.control) {
+        case (.segments, .segments), (.popUp, .popUp), (.toggle, .toggle), (.info, .info), (.meter, .meter),
+             (.button, .button), (.statement, .statement):
+            return true
+        case (.field(let former), .field(let next)):
+            return former.field == next.field
+        default:
+            return false
+        }
+    }
+
+    private func update(_ entry: inout RowLayoutEntry) {
+        switch entry.row.control {
+        case .segments(let options):
+            let control = entry.primaryView as? KeelSegmentedControl
+            control?.segments = options.enumerated().map { KeelSegmentItem(id: "\($0.offset)", title: $0.element.title) }
+            control?.selectedId = options.firstIndex(where: \.isSelected).map(String.init)
+        case .popUp(let options):
+            let control = entry.primaryView as? KeelPopUpButton
+            control?.options = options.enumerated().map { KeelMenuChoiceOption(id: "\($0.offset)", title: $0.element.title) }
+            control?.selectedId = options.firstIndex(where: \.isSelected).map(String.init)
+        case .toggle(let toggle):
+            let control = entry.primaryView as? KeelSwitch
+            control?.isOn = toggle.isOn
+            control?.isEnabled = toggle.change != nil
+            control?.toolTip = toggle.offReason
+        case .field(let state):
+            let control = entry.primaryView as? KeelTextField
+            control?.text = state.text
+            control?.errorText = state.isValid ? nil : " "
+        case .info(let text):
+            entry.secondaryInfoText = text
+        case .meter(let meter):
+            let control = entry.primaryView as? KeelMeterView
+            control?.value = meter.fraction * 100.0
+            control?.tone = Self.tone(of: meter)
+        case .button(let spec):
+            entry.secondaryInfoText = spec.text.isEmpty ? nil : spec.text
+            let control = entry.primaryView as? KeelButton
+            control?.title = spec.title
+            control?.isEnabled = spec.offReason == nil
+            control?.disabledReason = spec.offReason
+        case .statement:
+            break
+        }
+    }
+
+    private static func tone(of meter: SettingsMeter) -> KeelMeterTone {
+        switch meter.band {
+        case .normal: .normal
+        case .warning: .warning
+        case .critical: .critical
+        }
+    }
+
+    /// The options that row `index` shows now.
+    private func options(ofRow index: Int) -> [SettingsOption] {
+        switch rows[index].control {
+        case .segments(let options), .popUp(let options): options
+        default: []
+        }
+    }
+
+    private func choose(_ optionId: String, inRow index: Int) {
+        let options = options(ofRow: index)
+        guard let choice = Int(optionId), options.indices.contains(choice) else { return }
+        onUserActivity()
+        Task { @MainActor in
+            await viewModel.perform(options[choice].change)
+        }
+    }
+
     private func buildRowControls() {
-        for row in rows {
+        for (rowIndex, row) in rows.enumerated() {
             var controlView: NSView?
             var trailingText: String?
 
@@ -1071,13 +1188,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable {
                     size: .small,
                     accessibilityLabel: row.label,
                     theme: theme,
-                    onSelect: { [weak self] selectedId in
-                        guard let self, let idx = Int(selectedId), options.indices.contains(idx) else { return }
-                        self.onUserActivity()
-                        Task { @MainActor in
-                            await self.viewModel.perform(options[idx].change)
-                        }
-                    }
+                    onSelect: { [weak self] selectedId in self?.choose(selectedId, inRow: rowIndex) }
                 )
                 addSubview(seg)
                 controlView = seg
@@ -1094,18 +1205,12 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable {
                     size: .medium,
                     accessibilityLabel: row.label,
                     theme: theme,
-                    onSelect: { [weak self] selectedId in
-                        guard let self, let idx = Int(selectedId), options.indices.contains(idx) else { return }
-                        self.onUserActivity()
-                        Task { @MainActor in
-                            await self.viewModel.perform(options[idx].change)
-                        }
-                    }
+                    onSelect: { [weak self] selectedId in self?.choose(selectedId, inRow: rowIndex) }
                 )
                 pop.onOpenCustomMenu = { [weak self, weak pop] _ in
                     guard let self, let pop else { return }
                     self.onUserActivity()
-                    self.onOpenPopUpMenu(options, pop.frame)
+                    self.onOpenPopUpMenu(self.options(ofRow: rowIndex), pop)
                 }
                 addSubview(pop)
                 controlView = pop
@@ -1117,7 +1222,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable {
                     isEnabled: toggle.change != nil,
                     theme: theme,
                     onToggle: { [weak self] _ in
-                        guard let self, let change = toggle.change else { return }
+                        guard let self, case .toggle(let toggle) = self.rows[rowIndex].control, let change = toggle.change else { return }
                         self.onUserActivity()
                         Task { @MainActor in
                             await self.viewModel.perform(change)
@@ -1157,16 +1262,10 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable {
                 trailingText = text
 
             case .meter(let meter):
-                let tone: KeelMeterTone
-                switch meter.band {
-                case .normal: tone = .normal
-                case .warning: tone = .warning
-                case .critical: tone = .critical
-                }
                 let meterView = KeelMeterView(
                     value: meter.fraction * 100.0,
                     maximum: 100.0,
-                    tone: tone,
+                    tone: Self.tone(of: meter),
                     accessibilityLabel: row.label,
                     theme: theme
                 )
@@ -1183,7 +1282,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable {
                     disabledReason: spec.offReason,
                     theme: theme,
                     onAction: { [weak self] in
-                        guard let self else { return }
+                        guard let self, case .button(let spec) = self.rows[rowIndex].control else { return }
                         self.onUserActivity()
                         if spec.command == .importStatement {
                             self.onImportFileRequested()
@@ -1377,9 +1476,9 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable {
 
 /// Three-column `In Keel | macOS | Sound` notification matrix card in `Settings › Notifications` (`settings.html` `.sg-mh`/`.sg-mc`).
 @MainActor
-private final class NotificationMatrixCardView: KeelFlippedView, KeelThemeable {
+private final class NotificationMatrixCardView: KeelFlippedView, KeelThemeable, SettingsSectionCard {
     let columns: [String]
-    let rows: [NotificationMatrixRow]
+    private(set) var rows: [NotificationMatrixRow]
     let onToggle: (SettingChange) -> Void
 
     var theme: KeelTheme {
@@ -1417,16 +1516,16 @@ private final class NotificationMatrixCardView: KeelFlippedView, KeelThemeable {
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
 
-        for row in rows {
+        for (rowIndex, row) in rows.enumerated() {
             var switches: [KeelSwitch] = []
-            for cell in row.cells {
+            for (cellIndex, cell) in row.cells.enumerated() {
                 let sw = KeelSwitch(
                     isOn: cell.isOn,
                     accessibilityLabel: cell.accessibilityLabel,
                     isEnabled: cell.change != nil,
                     theme: theme,
-                    onToggle: { _ in
-                        if let change = cell.change {
+                    onToggle: { [weak self] _ in
+                        if let change = self?.rows[rowIndex].cells[cellIndex].change {
                             onToggle(change)
                         }
                     }
@@ -1444,6 +1543,25 @@ private final class NotificationMatrixCardView: KeelFlippedView, KeelThemeable {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("Programmatic AppKit only")
+    }
+
+    /// Puts new states into the switches that are there. False when the rows or columns are others.
+    func take(columns newColumns: [String], rows newRows: [NotificationMatrixRow]) -> Bool {
+        let keepsSwitches = columns == newColumns && rows.elementsEqual(newRows) {
+            $0.id == $1.id && $0.title == $1.title
+                && $0.cells.map(\.accessibilityLabel) == $1.cells.map(\.accessibilityLabel)
+        }
+        guard keepsSwitches else { return false }
+        guard rows != newRows else { return true }
+        rows = newRows
+        for (switches, row) in zip(switchMatrix, newRows) {
+            for (toggle, cell) in zip(switches, row.cells) {
+                toggle.isOn = cell.isOn
+                toggle.isEnabled = cell.change != nil
+                toggle.toolTip = cell.offReason
+            }
+        }
+        return true
     }
 
     private func computeRowFrames(forWidth width: CGFloat) -> [CGRect] {

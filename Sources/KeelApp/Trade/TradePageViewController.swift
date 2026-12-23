@@ -452,11 +452,7 @@ public final class TradePageViewController: NSViewController {
             )
         )
 
-        var rootView: NSView = chartCanvasView
-        while let next = rootView.superview {
-            rootView = next
-        }
-        let winPt = chartCanvasView.convert(ctxEvent.locationInView, to: rootView)
+        let winPt = chartCanvasView.convert(ctxEvent.locationInView, to: PageOverlaySupport.rootView(of: chartCanvasView))
         store.presentContextMenu(ContextMenuOverlay(x: Double(winPt.x), y: Double(winPt.y), items: items))
     }
 
@@ -567,25 +563,21 @@ public final class TradePageViewController: NSViewController {
             undoTitle: note.canUndo ? store.phraseBook.undo : nil,
             dismissAccessibilityLabel: store.accessibilityLabels.dismissButtonLabel()
         )
-        if let existing = chartAlertsNoteView {
-            existing.model = model
-        } else {
-            let bar = KeelNoteBarView(
-                model: model,
-                theme: theme,
-                onUndo: { [weak self] in
-                    guard let self else { return }
-                    Task { @MainActor in
-                        _ = await self.store.performUndo(entryId: note.undoEntryId)
-                    }
-                },
-                onDismiss: { [weak self] in
-                    guard let self else { return }
-                    Task { @MainActor in
-                        await self.store.dismissInlineNote(in: .alerts)
-                    }
-                }
-            )
+        let bar = chartAlertsNoteView ?? KeelNoteBarView(model: model, theme: theme)
+        bar.model = model
+        bar.onUndo = { [weak self] in
+            guard let self else { return }
+            Task { @MainActor in
+                _ = await self.store.performUndo(entryId: note.undoEntryId)
+            }
+        }
+        bar.onDismiss = { [weak self] in
+            guard let self else { return }
+            Task { @MainActor in
+                await self.store.dismissInlineNote(in: .alerts)
+            }
+        }
+        if chartAlertsNoteView == nil {
             containerView.addSubview(bar)
             chartAlertsNoteView = bar
             containerView.needsLayout = true
