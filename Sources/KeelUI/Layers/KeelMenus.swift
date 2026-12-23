@@ -289,6 +289,7 @@ public final class KeelMenuView: NSView, KeelThemeable {
 
     public var rows: [Row] {
         didSet {
+            spokenRows = nil
             closeSubmenu()
             invalidateIntrinsicContentSize()
             needsDisplay = true
@@ -319,6 +320,8 @@ public final class KeelMenuView: NSView, KeelThemeable {
     private var lastTypeSelectTimestamp: TimeInterval = 0
     private var isSubmenuChild = false
     private var isSubmenuKeyboardActive = false
+    /// The rows as VoiceOver reads them. They stay the same elements while the rows do, or it would lose its place.
+    private var spokenRows: [(row: Int, element: KeelChoiceElement)]?
 
     public init(
         rows: [Row],
@@ -532,6 +535,7 @@ public final class KeelMenuView: NSView, KeelThemeable {
             theme: theme
         )
         child.isSubmenuChild = true
+        child.setAccessibilityLabel(item.title)
         if focusFirstItem {
             child.highlightedRowIndex = child.firstEnabledRowIndex
         }
@@ -653,18 +657,66 @@ public final class KeelMenuView: NSView, KeelThemeable {
 
     override public func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        let rects = rowRects()
-        guard let idx = rects.firstIndex(where: { $0.contains(pt) }),
-              case .item(let item) = rows[idx],
-              item.isEnabled else {
-            return
-        }
+        guard let idx = rowRects().firstIndex(where: { $0.contains(pt) }) else { return }
+        choose(row: idx, focusesSubmenu: false)
+    }
+
+    private func choose(row idx: Int, focusesSubmenu: Bool) {
+        guard rows.indices.contains(idx), case .item(let item) = rows[idx], item.isEnabled else { return }
         if let sub = item.submenuRows, !sub.isEmpty {
-            _ = openSubmenu(atRow: idx, focusFirstItem: false)
+            _ = openSubmenu(atRow: idx, focusFirstItem: focusesSubmenu)
             return
         }
         guard !item.hasSubmenu else { return }
         onSelectItem?(item.id)
+    }
+
+    // MARK: VoiceOver
+
+    /// The rows are drawn; VoiceOver gets one element for each: its title, its tick, why it is dimmed, its shortcut.
+    override public func accessibilityChildren() -> [Any]? {
+        speakableRows().map(\.element)
+    }
+
+    override public func accessibilitySelectedChildren() -> [Any]? {
+        speakableRows().filter { $0.row == highlightedRowIndex }.map(\.element)
+    }
+
+    private func speakableRows() -> [(row: Int, element: KeelChoiceElement)] {
+        let rects = rowRects()
+        if let spokenRows {
+            for (row, element) in spokenRows { element.place(at: rects[row], in: self) }
+            return spokenRows
+        }
+        let made = rows.indices.compactMap { idx -> (row: Int, element: KeelChoiceElement)? in
+            switch rows[idx] {
+            case .separator:
+                return nil
+            case .header(let title):
+                return (idx, KeelChoiceElement.text(title, rect: rects[idx], in: self))
+            case .item(let item):
+                return (idx, KeelChoiceElement.make(
+                    label: item.title,
+                    help: item.isEnabled ? item.shortcutText : item.disabledReason,
+                    role: .menuItem,
+                    rect: rects[idx],
+                    in: self,
+                    isSelected: item.isChecked,
+                    isEnabled: item.isEnabled,
+                    onPress: { [weak self] in self?.choose(row: idx, focusesSubmenu: true) }
+                ))
+            }
+        }
+        spokenRows = made
+        return made
+    }
+
+    /// Tells VoiceOver where the arrow keys have gone.
+    private func speakHighlight() {
+        guard NSWorkspace.shared.isVoiceOverEnabled,
+              let element = speakableRows().first(where: { $0.row == highlightedRowIndex })?.element else { return }
+        NSAccessibility.post(element: element, notification: .focusedUIElementChanged)
+        NSAccessibility.post(element: self, notification: .selectedChildrenChanged)
     }
 
     override public func keyDown(with event: NSEvent) {
@@ -734,6 +786,7 @@ public final class KeelMenuView: NSView, KeelThemeable {
             return false
         }) {
             highlightedRowIndex = hit
+            speakHighlight()
         }
     }
 
@@ -753,6 +806,7 @@ public final class KeelMenuView: NSView, KeelThemeable {
             let idx = (start + delta * step + rows.count * 2) % rows.count
             if case .item(let it) = rows[idx], it.isEnabled {
                 highlightedRowIndex = idx
+                speakHighlight()
                 return
             }
         }

@@ -653,7 +653,7 @@ final class AlertFormView: AlertsSurfaceView {
     func show(_ model: AlertWindowViewModel) -> Bool {
         // An indicator is computed from its bars for these words: once is enough.
         let nowText = model.nowText
-        let invalidText = model.invalidText
+        let invalidText = model.problemText
         questionLabel.text = model.questionTitle
         keyHintLabel.text = model.keyHint
         grid.setAccessibilityLabel(model.questionTitle)

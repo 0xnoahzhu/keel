@@ -82,8 +82,8 @@ public struct Quote: Sendable, Hashable, Codable {
     public let bidSize: Int?
     public let askSize: Int?
     public let open: Double?
-    public let high: Double?
-    public let low: Double?
+    public private(set) var high: Double?
+    public private(set) var low: Double?
     public let previousClose: Double?
     public let regularClose: Double?
     public let markPrice: Double?
@@ -91,8 +91,8 @@ public struct Quote: Sendable, Hashable, Codable {
     public let volume: Int?
     public let averageVolume: Int?
     public let openInterest: Int?
-    public let week52High: Double?
-    public let week52Low: Double?
+    public private(set) var week52High: Double?
+    public private(set) var week52Low: Double?
     public let historicalVolatility: Double?
     public let optionImpliedVolatility: Double?
     public let shortableShares: Int?
@@ -169,6 +169,16 @@ public struct Quote: Sendable, Hashable, Codable {
         self.tickDirection = tickDirection < 0 ? -1 : (tickDirection > 0 ? 1 : 0)
         self.feedKind = feedKind
         self.lastTradeTimestamp = lastTradeTimestamp
+    }
+
+    /// The same quote, its high and low of the day and of 52 weeks reaching at least as far as `range`.
+    package func reaching(_ range: ClosedRange<Double>) -> Quote {
+        var copy = self
+        copy.high = high.map { max($0, range.upperBound) }
+        copy.low = low.map { min($0, range.lowerBound) }
+        copy.week52High = week52High.map { max($0, range.upperBound) }
+        copy.week52Low = week52Low.map { min($0, range.lowerBound) }
+        return copy
     }
 
     public init(from decoder: any Decoder) throws {

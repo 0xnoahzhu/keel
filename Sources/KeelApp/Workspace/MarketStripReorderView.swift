@@ -131,6 +131,7 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
 
     public func reload(sectionTitle: String, isHighlightedSection: Bool) {
         self.sectionTitle = sectionTitle
+        setAccessibilityLabel(sectionTitle)
         self.isHighlightedSection = isHighlightedSection
         let next = viewModel.marketStrip
         currentEditor = next
@@ -140,6 +141,7 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
             symbolField.text = next.fieldText
         }
         symbolField.placeholder = next.fieldPlaceholder
+        symbolField.setAccessibilityLabel(next.fieldPlaceholder)
         addButton.title = next.addTitle
         addButton.isEnabled = (next.addOffReason == nil)
         addButton.disabledReason = next.addOffReason
@@ -281,6 +283,27 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
             symbolField.frame = computed.field
             addButton.frame = computed.add
         }
+    }
+
+    // MARK: - The Line Below the Title
+
+    private var hintRect: CGRect { CGRect(x: 12, y: 26, width: max(0, bounds.width - 24), height: 14) }
+
+    /// How the symbols are moved, or why the typed one cannot be added.
+    private var hintLine: String {
+        currentEditor.fieldText.isEmpty ? currentEditor.hint : currentEditor.addOffReason ?? currentEditor.hint
+    }
+
+    private var isTypedSymbolRefused: Bool {
+        !currentEditor.fieldText.isEmpty && currentEditor.addOffReason != nil && !currentEditor.isSearching
+    }
+
+    override public func accessibilityChildren() -> [Any]? {
+        let count = CGRect(x: 12, y: 9, width: max(0, bounds.width - 24), height: 16)
+        return [
+            KeelChoiceElement.text(sectionTitle, value: currentEditor.countText, rect: count, in: self),
+            KeelChoiceElement.text(hintLine, rect: hintRect, in: self)
+        ] + (super.accessibilityChildren() ?? [])
     }
 
     // MARK: - Pointer & Keyboard Reorder
@@ -459,12 +482,11 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
             KeelTypography.drawSingleLine(currentEditor.countText, in: countRect, font: countFont, color: theme.muted, alignment: .left)
         }
 
-        let hintRect = CGRect(x: 12, y: 26, width: max(0, rect.width - 24), height: 14)
         KeelTypography.drawSingleLine(
-            currentEditor.hint,
+            hintLine,
             in: hintRect,
             font: KeelTypography.font(.subheadline, tabularDigits: false),
-            color: theme.muted,
+            color: isTypedSymbolRefused ? theme.danger : theme.muted,
             alignment: isRTL ? .right : .left
         )
     }

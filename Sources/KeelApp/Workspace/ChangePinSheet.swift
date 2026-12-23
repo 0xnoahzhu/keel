@@ -13,6 +13,7 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
     public var form: PINChangeForm {
         didSet {
             syncFromForm()
+            if form.message != oldValue.message { announce(form.message) }
         }
     }
 
@@ -176,6 +177,29 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
         }
     }
 
+    /// The explanation and the reason why a PIN was refused are drawn; VoiceOver reads them here.
+    override public func accessibilityChildren() -> [Any]? {
+        let card = cardFrame
+        let explanation = CGRect(x: card.minX + 18, y: card.minY + 42, width: card.width - 36, height: 52)
+        let texts = [KeelChoiceElement.text(form.explanation, rect: explanation, in: self)]
+            + (form.message.map { [KeelChoiceElement.text($0, rect: messageRect(in: card), in: self)] } ?? [])
+        return texts + (super.accessibilityChildren() ?? [])
+    }
+
+    /// Says a new message aloud, as the lock screen does.
+    private func announce(_ message: String?) {
+        guard let message, let window else { return }
+        NSAccessibility.post(
+            element: window,
+            notification: .announcementRequested,
+            userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.high.rawValue]
+        )
+    }
+
+    private func messageRect(in card: CGRect) -> CGRect {
+        CGRect(x: card.minX + 18, y: card.minY + 104 + CGFloat(form.asksCurrentPIN ? 3 : 2) * 38, width: card.width - 36, height: 18)
+    }
+
     /// The whole box of a field takes the click, not only the line of text in it.
     override public func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point), hit === self else { return super.hitTest(point) }
@@ -264,10 +288,9 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
         }
 
         if let msg = form.message, !msg.isEmpty {
-            let msgY = card.minY + 104 + CGFloat(labels.count) * 38
             KeelTypography.drawSingleLine(
                 msg,
-                in: CGRect(x: card.minX + 18, y: msgY, width: card.width - 36, height: 18),
+                in: messageRect(in: card),
                 font: KeelTypography.font(.callout, tabularDigits: false),
                 color: theme.danger,
                 alignment: align

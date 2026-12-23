@@ -18,6 +18,8 @@ public final class ChartsPageViewController: NSViewController {
     static let tabDragToolId = "charts.tabDrag"
 
     static let toolsHeight: CGFloat = 44
+    /// In a page too narrow for all of them only the intervals stay beside the sets, and the other tools stand in a second row.
+    private static let secondRowHeight: CGFloat = 34
     private static let margin: CGFloat = 8
 
     public let store: KeelStore
@@ -455,7 +457,8 @@ public final class ChartsPageViewController: NSViewController {
 
     /// The view model counts one line for a note; what a long one needs more is taken from the tiles.
     private func moreLines(inPageOfWidth width: CGFloat) -> CGFloat {
-        noteBar.map { $0.preferredHeight(forWidth: max(0, width - 2 * Self.margin)) - $0.intrinsicContentSize.height } ?? 0
+        let ofNote = noteBar.map { $0.preferredHeight(forWidth: max(0, width - 2 * Self.margin)) - $0.intrinsicContentSize.height } ?? 0
+        return ofNote + (toolsForm(inPageOfWidth: width).hasSecondRow ? Self.secondRowHeight : 0)
     }
 
     /// The view model counts seven points for a letter; names in other scripts are wider, so the drawn widths decide.
@@ -491,6 +494,8 @@ public final class ChartsPageViewController: NSViewController {
         setTabs.overflowToolTip = loc.string("chartsPage.moreSets")
         setTabs.renameLabel = loc.string("chartsPage.setName")
         setTabs.setAccessibilityLabel(loc.string("chartsPage.sets"))
+        intervalSegments.setAccessibilityLabel(loc.string("charts.syncInterval"))
+        popOutButton.accessibilityTitle = loc.string("charts.popOut")
         syncButton.title = loc.string("charts.sync")
         syncButton.toolTip = loc.string("chartsPage.syncTip")
         unpinButton.title = loc.string("chartsPage.unpin")
@@ -688,8 +693,9 @@ public final class ChartsPageViewController: NSViewController {
         layoutTools()
         let width = surfaceView.bounds.width - 2 * Self.margin
         let noteHeight = noteBar?.preferredHeight(forWidth: max(0, width)) ?? 0
-        let top = Self.toolsHeight + (noteBar == nil ? 0 : noteHeight + Self.margin)
-        noteBar?.frame = CGRect(x: Self.margin, y: Self.toolsHeight, width: max(0, width), height: noteHeight)
+        let toolsHeight = Self.toolsHeight + (toolsForm(inPageOfWidth: surfaceView.bounds.width).hasSecondRow ? Self.secondRowHeight : 0)
+        let top = toolsHeight + (noteBar == nil ? 0 : noteHeight + Self.margin)
+        noteBar?.frame = CGRect(x: Self.margin, y: toolsHeight, width: max(0, width), height: noteHeight)
         let area = CGRect(
             x: Self.margin,
             y: top,
@@ -710,6 +716,7 @@ public final class ChartsPageViewController: NSViewController {
         var showsLensWord = true
         var showsUnpin: Bool
         var gap: CGFloat = 8
+        var hasSecondRow = false
     }
 
     /// The tools that `form` shows, from the end of the row to its middle.
@@ -755,11 +762,16 @@ public final class ChartsPageViewController: NSViewController {
         for step in steps where width(ofTools: form) > room {
             step(&form)
         }
+        guard width(ofTools: form) > room else { return form }
+        form = ToolsForm(showsReplayTag: viewModel.replayBannerText != nil, showsUnpin: viewModel.isLensPinned, hasSecondRow: true)
+        for step in steps where width(ofTools: form) > pageWidth - 2 * Self.margin {
+            step(&form)
+        }
         return form
     }
 
     private func width(ofTools form: ToolsForm) -> CGFloat {
-        let tools = toolsFromEnd(form)
+        let tools = toolsFromEnd(form).filter { !form.hasSecondRow || $0.view !== intervalSegments }
         return tools.map(\.size.width).reduce(0, +) + form.gap * CGFloat(max(0, tools.count - 1))
     }
 
@@ -777,13 +789,15 @@ public final class ChartsPageViewController: NSViewController {
 
         var end = bounds.width - Self.margin
         for tool in toolsFromEnd(form) {
+            let isBesideSets = form.hasSecondRow && tool.view === intervalSegments
+            if isBesideSets { toolsWidth = tool.size.width }
             tool.view.frame = place.rect(
-                x: end - tool.size.width,
-                y: ((Self.toolsHeight - tool.size.height) * 0.5).rounded(),
+                x: (isBesideSets ? bounds.width - Self.margin : end) - tool.size.width,
+                y: ((Self.toolsHeight - tool.size.height) * 0.5).rounded() + (form.hasSecondRow && !isBesideSets ? Self.secondRowHeight : 0),
                 width: tool.size.width,
                 height: tool.size.height
             )
-            end -= tool.size.width + form.gap
+            if !isBesideSets { end -= tool.size.width + form.gap }
         }
         setTabs.availableWidth = max(60, bounds.width - 3 * Self.margin - toolsWidth)
         setTabs.frame = place.rect(

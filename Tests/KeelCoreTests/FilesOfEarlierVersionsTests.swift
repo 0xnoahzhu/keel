@@ -98,6 +98,15 @@ struct FilesOfEarlierVersionsTests {
             """#)
     ]
 
+    @Test("N99: the switch of before for screen sharing goes on as the one for notifications", arguments: [true, false])
+    func switchOfBefore(isOn: Bool) throws {
+        let text = #"{"schemaVersion":1,"hideBalancesWhileSharing":\#(isOn)}"#
+        let read = try JSONDecoder().decode(KeelSettings.self, from: Data(text.utf8))
+        #expect(read.hideBalancesInNotifications == isOn)
+        let again = try JSONDecoder().decode(KeelSettings.self, from: JSONEncoder().encode(read))
+        #expect(again.hideBalancesInNotifications == isOn)
+    }
+
     @Test("Everything in them is read, nothing is put aside, and nobody is told anything")
     func filesOfBefore() async throws {
         let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a36-before")

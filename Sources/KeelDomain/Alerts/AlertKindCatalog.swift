@@ -110,12 +110,12 @@ public enum AlertKindId: String, Sendable, Hashable, Codable, CaseIterable {
 }
 
 extension AlertKindId {
-    /// Conditions on what only a stock or an ETF has: a bid and an ask, shares that change hands, and halts. An index is a number that
-    /// IB calculates, and none of them can ever come true on it.
+    /// Conditions on what only a stock or an ETF has: a bid and an ask, shares that change hands, halts, and headlines. An index is a
+    /// number that IB calculates, and none of them can ever come true on it.
     var needsTrading: Bool {
         switch self {
         case .bidRisesAbove, .askFallsBelow, .volumeAbove, .usualFiveMinVolume, .turnoverAbove, .bidSizeAbove, .askSizeAbove,
-             .haltedOrResumed:
+             .haltedOrResumed, .newHeadline:
             return true
         default:
             return false

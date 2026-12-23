@@ -83,9 +83,14 @@ extension KeelStore {
         !replayEngine.isReplaying || EasternWallTime(date: replayEngine.moment.timestamp).calendarDate >= newYorkDay
     }
 
-    /// On an earlier day the lists of the account are one sentence, and there is nothing to preview.
+    /// On an earlier day the lists of the account are one sentence, and there is nothing to preview; the same goes for a day
+    /// without notifications.
     public var isPreviewPossible: Bool {
-        navigation.page != .portfolio || isPortfolioKnown || portfolioState.activeTab == .history
+        switch navigation.page {
+        case .portfolio: isPortfolioKnown || portfolioState.activeTab == .history
+        case .notifications: previewSelection != nil
+        case .trade, .charts: true
+        }
     }
 
     /// The fills of today, at the moment on show.

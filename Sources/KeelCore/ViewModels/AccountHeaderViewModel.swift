@@ -592,7 +592,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
         let marginOutlookVM = MarginOutlookPopoverViewModel(
             isOpen: isMarginPopoverOpen,
             lookAheadTitle: localizer.string("account.marginLookAheadTitle"),
-            lookAheadWhenText: engineText.explained(rawOutlook.lookAheadWhenLabel),
+            lookAheadWhenText: projected.figures.lookAhead.map { localizer.format("account.marginLookAheadWhen", $0.atLabel) } ?? "",
             lookAheadExcessLiquidityText: shown(rawOutlook.lookAheadExcessLiquidityText),
             lookAheadInitialMarginText: shown(rawOutlook.lookAheadInitialMarginText),
             lookAheadMaintenanceMarginText: shown(rawOutlook.lookAheadMaintenanceMarginText),

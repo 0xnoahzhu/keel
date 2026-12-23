@@ -1226,6 +1226,9 @@ public enum PeekStageBuilder: Sendable {
         limit: Int = newsLimit
     ) -> (items: [PeekNewsItemViewModel], sourceCaption: String) {
         let norm = PeekBuildContext.normalized(symbol)
+        guard context.instrument(norm)?.kind != .index else {
+            return (items: [], sourceCaption: context.localizer.string("news.noneForIndex"))
+        }
         let own = context.market.headlines(norm)
         let general = context.market.headlines(nil)
         let ownList = own.value ?? []

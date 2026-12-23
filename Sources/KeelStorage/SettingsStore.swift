@@ -403,7 +403,8 @@ public struct KeelSettings: Sendable, Hashable, Codable {
     public var unlockMethod: UnlockMethodChoice
     public var autoLockTimeout: AutoLockTimeoutChoice
     public var lockSoundEnabled: Bool
-    public var hideBalancesWhileSharing: Bool
+    /// Notifications of macOS name no balances and no positions.
+    public var hideBalancesInNotifications: Bool
 
     // Pane 5: Connection (settings-only in simulated mode per `ANSWERS.md`)
     public var gatewayHost: String
@@ -449,7 +450,7 @@ public struct KeelSettings: Sendable, Hashable, Codable {
         unlockMethod: UnlockMethodChoice = .touchIDOrPIN,
         autoLockTimeout: AutoLockTimeoutChoice = .minutes15,
         lockSoundEnabled: Bool = true,
-        hideBalancesWhileSharing: Bool = true,
+        hideBalancesInNotifications: Bool = true,
         gatewayHost: String = "127.0.0.1",
         gatewayPort: Int = 4_002,
         gatewayClientId: Int = 0,
@@ -500,7 +501,7 @@ public struct KeelSettings: Sendable, Hashable, Codable {
         self.unlockMethod = unlockMethod
         self.autoLockTimeout = autoLockTimeout
         self.lockSoundEnabled = lockSoundEnabled
-        self.hideBalancesWhileSharing = hideBalancesWhileSharing
+        self.hideBalancesInNotifications = hideBalancesInNotifications
 
         let cleanedHost = gatewayHost.trimmingCharacters(in: .whitespacesAndNewlines)
         self.gatewayHost = cleanedHost.isEmpty ? "127.0.0.1" : cleanedHost
@@ -517,6 +518,11 @@ public struct KeelSettings: Sendable, Hashable, Codable {
         self.showMovingAverages = showMovingAverages
         var seenIntervals = Set<BarInterval>()
         self.pinnedChartIntervals = pinnedChartIntervals.filter { seenIntervals.insert($0).inserted }
+    }
+
+    /// Names that earlier versions of the file had.
+    private enum FormerKeys: String, CodingKey {
+        case hideBalancesWhileSharing
     }
 
     public init(from decoder: any Decoder) throws {
@@ -552,7 +558,8 @@ public struct KeelSettings: Sendable, Hashable, Codable {
             unlockMethod: try container.decodeIfPresent(UnlockMethodChoice.self, forKey: .unlockMethod) ?? .touchIDOrPIN,
             autoLockTimeout: try container.decodeIfPresent(AutoLockTimeoutChoice.self, forKey: .autoLockTimeout) ?? .minutes15,
             lockSoundEnabled: try container.decodeIfPresent(Bool.self, forKey: .lockSoundEnabled) ?? true,
-            hideBalancesWhileSharing: try container.decodeIfPresent(Bool.self, forKey: .hideBalancesWhileSharing) ?? true,
+            hideBalancesInNotifications: try container.decodeIfPresent(Bool.self, forKey: .hideBalancesInNotifications)
+                ?? decoder.container(keyedBy: FormerKeys.self).decodeIfPresent(Bool.self, forKey: .hideBalancesWhileSharing) ?? true,
             gatewayHost: try container.decodeIfPresent(String.self, forKey: .gatewayHost) ?? "127.0.0.1",
             gatewayPort: try container.decodeIfPresent(Int.self, forKey: .gatewayPort) ?? 4_002,
             gatewayClientId: try container.decodeIfPresent(Int.self, forKey: .gatewayClientId) ?? 0,
@@ -567,6 +574,11 @@ public struct KeelSettings: Sendable, Hashable, Codable {
             pinnedChartIntervals: try container.decodeIfPresent([BarInterval].self, forKey: .pinnedChartIntervals)
                 ?? [.minute1, .minute5, .minute15, .hour1, .day1]
         )
+    }
+
+    /// A distance of the default stop or target with its unit: `2%`, `2R`, and dollars, which are stored as a bare number, as `$3`.
+    public static func distanceLabel(_ stored: String) -> String {
+        stored.last?.isNumber == true && !stored.hasPrefix("$") ? "$" + stored : stored
     }
 
     /// Universal order-review invariant (`FEATURE-SPEC.md` §8, `settings.js` line 108).
@@ -907,7 +919,7 @@ public actor SettingsStore {
         return try await mutateField(
             keyPath: \.defaultBracketStopDistance,
             newValue: trimmed,
-            noteText: "Stop distance: \(trimmed)."
+            noteText: "Stop distance: \(KeelSettings.distanceLabel(trimmed))."
         )
     }
 
@@ -920,7 +932,7 @@ public actor SettingsStore {
         return try await mutateField(
             keyPath: \.defaultBracketTargetDistance,
             newValue: trimmed,
-            noteText: "Target: \(trimmed)."
+            noteText: "Target: \(KeelSettings.distanceLabel(trimmed))."
         )
     }
 
@@ -1026,11 +1038,11 @@ public actor SettingsStore {
     }
 
     @discardableResult
-    public func setHideBalancesWhileSharing(_ hide: Bool) async throws(StorageError) -> KeelSettings {
+    public func setHideBalancesInNotifications(_ hide: Bool) async throws(StorageError) -> KeelSettings {
         try await mutateField(
-            keyPath: \.hideBalancesWhileSharing,
+            keyPath: \.hideBalancesInNotifications,
             newValue: hide,
-            noteText: "Hide balances while sharing the screen: \(hide ? "on" : "off")."
+            noteText: "Leave balances and positions out of macOS notifications: \(hide ? "on" : "off")."
         )
     }
 

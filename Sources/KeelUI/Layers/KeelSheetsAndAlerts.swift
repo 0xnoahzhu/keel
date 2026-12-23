@@ -406,6 +406,14 @@ public final class KeelConfirmationAlertView: NSView, KeelThemeable {
         }
     }
 
+    /// The title is the name of the sheet; what the question says besides is drawn, and read here.
+    override public func accessibilityChildren() -> [Any]? {
+        let card = alertCardFrame
+        let text = CGRect(x: card.minX + 20, y: card.minY + 18, width: card.width - 40, height: max(0, card.height - 72))
+        let message = overlay.message.isEmpty ? [] : [KeelChoiceElement.text(overlay.message, rect: text, in: self)]
+        return message + (super.accessibilityChildren() ?? [])
+    }
+
     override public func mouseDown(with event: NSEvent) {
         // Intercepts scrim clicks.
     }

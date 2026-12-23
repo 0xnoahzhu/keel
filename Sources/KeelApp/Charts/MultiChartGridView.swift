@@ -451,7 +451,8 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         removeButton.toolTip = tile.removeTooltip
         setAccessibilitySelected(tile.isSelected)
         setAccessibilityLabel(
-            ([tile.symbol, tile.name, tile.lastText, tile.changePercentText, tile.interval.localizedLabel(using: localizer)] + marks.map(\.model.text))
+            ([tile.symbol, tile.name, tile.lastText, tile.changePercentText, tile.interval.localizedLabel(using: localizer)] + marks.map(\.model.text)
+                + (tile.isFrozen && hasFrozenInHead ? [frozenTag.text] : []))
                 .joined(separator: ", ")
         )
     }
@@ -605,6 +606,17 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         return HeadTexts(tile: tile, fonts: (Self.symbolFont, Self.priceFont, Self.changeFont), room: lineHeadBox.width - taken)
     }
 
+    private var frozenTag: KeelTagModel { KeelTagModel(text: localizer.string("phrase.frozen"), tone: .warning, isCompact: true) }
+
+    /// In a chart window `Frozen` stands in the head of a small tile when there is room for it, else below, as on the page.
+    var hasFrozenInHead: Bool {
+        guard !isOnPage else { return false }
+        let interval = tile.cell.width >= 260
+            ? KeelTypography.measureSingleLine(tile.interval.localizedLabel(using: localizer), font: KeelTypography.systemFont(ofSize: 11)).width + 13
+            : 0
+        return lineHead.width + KeelTagView.measuredSize(for: frozenTag).width + interval <= lineHeadBox.width
+    }
+
     /// Before the interval; the button that removes the tile stands at the end.
     private var candleHead: HeadTexts {
         let taken = max(28, intervalButton.intrinsicContentSize.width) + 26 + 14
@@ -725,6 +737,8 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             if tile.isDelayed { texts.append((localizer.string("phrase.delayed"), .neutral, localizer.string("chartsPage.delayedTip"))) }
             if tile.isReadOnlyIndex { texts.append((localizer.string("chartsPage.index"), .neutral, localizer.string("chartsPage.indexTip"))) }
             if tile.isFrozen { texts.append((localizer.string("phrase.frozen"), .warning, tile.frozenTooltip)) }
+        } else if tile.isFrozen, !hasFrozenInHead {
+            texts.append((localizer.string("phrase.frozen"), .warning, tile.frozenTooltip))
         }
         let gap: CGFloat = showsCandles ? 6 : 4
         var x: CGFloat = showsCandles ? 8 + candleHead.width + max(28, intervalButton.intrinsicContentSize.width) + gap : 8
@@ -797,9 +811,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             color: theme.text.withAlphaComponent(tile.isFrozen ? 0.55 : 1)
         )
         if head.showsChange { row.leading(tile.changePercentText, font: head.changeFont, color: changeColor) }
-        if !isOnPage, tile.isFrozen {
-            row.tag(KeelTagModel(text: localizer.string("phrase.frozen"), tone: .warning, isCompact: true))
-        }
+        if tile.isFrozen, hasFrozenInHead { row.tag(frozenTag) }
 
         for mark in marks { KeelTagView.draw(model: mark.model, in: mark.rect, theme: theme) }
         if !removeButton.isHidden {

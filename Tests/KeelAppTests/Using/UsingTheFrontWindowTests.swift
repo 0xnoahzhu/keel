@@ -100,6 +100,53 @@ struct UsingTheFrontWindowTests {
         }
     }
 
+    @Test("N85: a click beside a right-click menu only closes it", arguments: ["chart", "list", "positions"])
+    func clickBesideARightClickMenu(place: String) async throws {
+        try await AppUser.opensKeel { user in
+            if place == "chart" { await user.press("2", .command) }
+            let spot: Spot = switch place {
+            case "chart": .at(700, 400)
+            case "list": .row("AAPL", in: ListPaneView.self)
+            default: .row("AMD", in: PortfolioTableView.self)
+            }
+            // Beside the menu lies another row of the list, or the page.
+            let row = try await user.frame(of: .row("MSFT", in: ListPaneView.self))
+            let beside: Spot = place == "chart" ? .at(row.midX, row.midY) : .at(500, 800)
+            try await user.rightClick(spot)
+            #expect(await user.nowSees(.kind(KeelMenuView.self)))
+            let (page, tab, symbol) = (user.store.navigation.page, user.store.portfolioState.activeTab, user.store.navigation.activeSymbol)
+            try await user.click(beside)
+            #expect(await user.nowMisses(.kind(KeelMenuView.self)))
+            #expect(user.store.navigation.page == page && user.store.portfolioState.activeTab == tab)
+            #expect(user.store.navigation.activeSymbol == symbol)
+        }
+    }
+
+    @Test("N86: VoiceOver finds the lines of an open menu, knows the ticked and the dimmed ones, and presses them")
+    func menusSpeak() async throws {
+        try await AppUser.opensKeel { user in
+            @MainActor func lines() -> [any NSAccessibilityProtocol] {
+                user.window.contentView?.firstSubview(KeelMenuView.self)?.accessibilityChildren()?.compactMap { $0 as? any NSAccessibilityProtocol } ?? []
+            }
+            try await user.rightClick(.row("AAPL", in: ListPaneView.self))
+            #expect(await user.nowSees(.kind(KeelMenuView.self)))
+            let names = lines().compactMap { $0.accessibilityLabel() }
+            #expect(names.count > 3 && names.allSatisfy { !$0.isEmpty }, "\(names)")
+            #expect(lines().allSatisfy { ($0.accessibilityFrame()).width > 40 })
+            // The same line stays the same element, or VoiceOver would lose its place.
+            #expect(lines().first === lines().first)
+            await user.press(.escape)
+
+            await user.press("2", .command)
+            try await user.click("Indicators")
+            #expect(await user.nowSees(.kind(KeelMenuView.self)))
+            let average = try #require(lines().first { $0.accessibilityRole() == .menuItem && $0.accessibilityLabel() == "MA 20" })
+            #expect(average.accessibilityValue() as? Int == 1)
+            #expect(average.accessibilityPerformPress())
+            #expect(await user.waits { !user.store.tradeChartState.enabledMovingAverages.contains(20) })
+        }
+    }
+
     struct CoveringLayer: Sendable, CustomTestStringConvertible {
         let name: String
         let open: @MainActor @Sendable (AppUser) async throws -> Void
@@ -400,7 +447,7 @@ extension UsingTheFrontWindowTests.EditedField {
     ]
 }
 
-private extension NSView {
+extension NSView {
     func firstSubview<Kind: NSView>(_ kind: Kind.Type) -> Kind? {
         if let found = self as? Kind { return found }
         return subviews.lazy.filter { !$0.isHidden }.compactMap { $0.firstSubview(kind) }.first

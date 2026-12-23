@@ -69,7 +69,7 @@ public enum NewsAndScannerDataset: Sendable {
 
     /// Returns headlines mentioning `symbol` newest-first followed by market-wide headlines newest-first (`KD.news`).
     ///
-    /// When `symbol` is `nil` or empty, returns all headlines newest-first up to `limit`.
+    /// When `symbol` is `nil` or empty, returns all headlines newest-first up to `limit`. An index has none.
     public static func headlines(symbol rawSymbol: String? = nil, limit: Int = 5) -> [NewsHeadline] {
         let maxItems = max(0, limit)
         guard maxItems > 0 else { return [] }
@@ -86,6 +86,8 @@ public enum NewsAndScannerDataset: Sendable {
             return Array(sorted.prefix(maxItems)).map { toNewsHeadline($0, querySymbol: nil) }
         }
         let query = (try? Contract.normalizeUSSymbol(trimmed)) ?? trimmed.uppercased()
+        // As IB answers for SPX, NDX, RUT and VIX (`GATEWAY-FACTS.md`).
+        guard CanonicalMarket.contract(for: query)?.kind != .index else { return [] }
         let direct = sorted.filter { $0.symbols.contains(query) }
         let marketWide = sorted.filter { $0.symbols.isEmpty }
         return Array((direct + marketWide).prefix(maxItems)).map { toNewsHeadline($0, querySymbol: query) }

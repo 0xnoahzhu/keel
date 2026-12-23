@@ -905,6 +905,9 @@ public final class AlertWindowViewModel {
         }.first
     }
 
+    /// What stands in the place of the line about the market: a field that cannot be read, or that the alert could not be written.
+    public var problemText: String? { invalidText ?? (hasSaveFailed ? localizer.string("alertwin.notSaved") : nil) }
+
     /// Names the sentence: another kind or another subject has other fields, also where they are called the same.
     public var sentenceId: [String] {
         [kind.rawValue, subject.category.rawValue, subject.contract?.id ?? ""]
@@ -1058,8 +1061,12 @@ public final class AlertWindowViewModel {
     /// False while a field holds something that is not a number within its limits.
     public var canSave: Bool { invalidText == nil }
 
-    /// Adds or saves the alert and closes the window. Returns `false` and leaves the window open when a field cannot be read.
+    private var hasSaveFailed = false
+
+    /// Adds or saves the alert and closes the window. Returns `false` and leaves the window open when a field cannot be read or the
+    /// alert cannot be written.
     public func save() async -> Bool {
+        hasSaveFailed = false
         guard canSave else {
             onChange?()
             return false
@@ -1076,6 +1083,8 @@ public final class AlertWindowViewModel {
                 context: context
             )
         } catch {
+            hasSaveFailed = true
+            onChange?()
             return false
         }
         store.closeSheet("alertwin")

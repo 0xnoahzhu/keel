@@ -38,6 +38,96 @@ struct UsingTheWindowTests {
         }
     }
 
+    @Test("A47 point 6: beside the docked preview a narrow window gives the room of the sidebar to the page, and stores nothing of it")
+    func sidebarMakesRoom() async throws {
+        try await AppUser.opensKeel(width: 960, height: 600) { user in
+            @MainActor func pageWidth() -> CGFloat { user.controller.portfolioPageViewController.view.frame.width }
+            let list = Spot.kind(ListPaneView.self)
+            #expect(user.sees(list))
+            try await user.click(.row("AMD", in: PortfolioTableView.self))
+            await user.press(.space)
+            #expect(await user.nowSees(.kind(PeekCommandBarView.self)))
+            #expect(await user.nowMisses(list))
+            #expect(pageWidth() >= 420)
+            #expect(user.store.settings.showSidebar)
+
+            // All tabs of Portfolio stand whole in what is left.
+            let table = user.controller.portfolioPageViewController.tableView
+            let bar = try #require(table.subviews.compactMap { $0 as? KeelTabBar }.first)
+            let (tabs, room) = (bar.frame, table.bounds)
+            #expect(tabs.minX >= 0 && tabs.maxX <= room.maxX, "\(tabs) \(room)")
+            #expect(!user.drawnTexts(in: bar).contains { $0.isCutOff })
+
+            // Called back it lies over the page, and a click beside it sends it away and does nothing else.
+            let width = pageWidth()
+            await user.press("s", [.command, .control])
+            #expect(await user.nowSees(list))
+            #expect(pageWidth() == width)
+            let selection = user.store.selection
+            try await user.click(.at(380, 300))
+            #expect(await user.nowMisses(list))
+            #expect(user.store.selection == selection)
+            #expect(user.store.settings.showSidebar)
+
+            await user.press(.escape)
+            #expect(await user.nowMisses(.kind(PeekCommandBarView.self)))
+            #expect(await user.nowSees(list))
+
+            // A sidebar that the person has hidden stays hidden.
+            await user.press("s", [.command, .control])
+            #expect(await user.waits { !user.store.settings.showSidebar })
+            await user.press(.space)
+            #expect(await user.nowSees(.kind(PeekCommandBarView.self)))
+            await user.press(.escape)
+            #expect(await user.nowMisses(.kind(PeekCommandBarView.self)))
+            #expect(await user.nowMisses(list))
+            #expect(!user.store.settings.showSidebar)
+        }
+    }
+
+    @Test("A47 point 6: where there is room for the page the sidebar stays beside the preview")
+    func sidebarStaysWithRoom() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click(.row("AMD", in: PortfolioTableView.self))
+            await user.press(.space)
+            #expect(await user.nowSees(.kind(PeekCommandBarView.self)))
+            #expect(await user.nowSees(.kind(ListPaneView.self)))
+        }
+    }
+
+    @Test("A47 point 7: the market strip shows whole prices only, and nothing lies over them", arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    func stripInTheSmallestWindow(language: AppLanguageChoice) async throws {
+        try await AppUser.opensKeel(width: 960, height: 600, settings: KeelSettings(language: language)) { user in
+            try await user.click(.row("AMD", in: PortfolioTableView.self))
+            await user.press(.space)
+            await user.broker.setConnectionUp(false)
+            #expect(await user.waits { !user.store.connectionState.isConnected })
+            await user.settle()
+            let strip = user.controller.marketStripView
+            let cells = strip.cellRects.map(\.rect)
+            let frozen = try #require(strip.frozenTagRect)
+            let edges = strip.subviews.filter { !$0.isHidden && $0.frame.width > 0 }.map(\.frame.minX) + [frozen.minX]
+            #expect(!cells.isEmpty)
+            for cell in cells { #expect(edges.allSatisfy { cell.maxX <= $0 }, "\(cell) \(edges)") }
+        }
+    }
+
+    @Test("N95: with large text the lines under the order book are whole", arguments: [AppLanguageChoice.english, .simplifiedChinese], [900, 878, 840])
+    func linesUnderTheBook(language: AppLanguageChoice, height: Int) async throws {
+        try await AppUser.opensKeel(height: CGFloat(height), settings: KeelSettings(language: language, textSize: .large)) { user in
+            await user.press("2", .command)
+            #expect(await user.nowSees(.kind(OrderBookPaneView.self)))
+            let book = try #require(try await user.finds(.kind(OrderBookPaneView.self)).view as? OrderBookPaneView)
+            await user.settle()
+            let window = try #require(user.window.contentView)
+            for line in book.footerPlacements.map(\.frame) {
+                let place = book.convert(line, to: window)
+                #expect(place.maxY <= window.bounds.maxY, "\(place)")
+            }
+            #expect(book.rowPlacements.count >= 6)
+        }
+    }
+
     @Test("S2: Command-K and Command-F open the search panel ready to type", arguments: ["k", "f"])
     func searchPanelTakesTyping(key: Character) async throws {
         try await AppUser.opensKeel { user in

@@ -56,6 +56,36 @@ struct UsingThePreviewTests {
         }
     }
 
+    @Test("A47: a click in the preview that was dragged off its place counts as using Keel")
+    func floatingPreviewIsActivity() async throws {
+        try await AppUser.opensKeel { user in
+            let peek = try await floatsPreview(of: .row("NVDA", in: PortfolioTableView.self), user)
+            let lock = user.controller.lockScreenCoverView
+            let count = lock.recordedActivityCount
+            let panel = peek.ensureFloatingPanel()
+            let press = try #require(NSEvent.mouseEvent(
+                with: .leftMouseDown, location: CGPoint(x: 2, y: 2), modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+            panel.sendEvent(press)
+            #expect(lock.recordedActivityCount > count)
+        }
+    }
+
+    @Test("A47: on an empty page of Notifications there is nothing to preview, and Quick Look is dimmed")
+    func nothingToPreview() async throws {
+        try await AppUser.opensKeel { user in
+            await user.press("n", [.command, .shift])
+            #expect(await user.waits { user.store.isPreviewPossible })
+            // A day without any.
+            #expect((1...20).contains { user.store.enterReplay(dayOffset: -$0, relativeMinuteET: 700) && user.store.listedNotificationEntries.isEmpty })
+            await user.settle()
+            #expect(!user.store.isPreviewPossible)
+            await user.press(.space)
+            #expect(await user.nowMisses(.kind(PeekCommandBarView.self)))
+        }
+    }
+
     @Test("N30: an order window lies over the preview that was dragged off its place, and keeps its side")
     func orderWindowOverTheFloatingPreview() async throws {
         try await AppUser.opensKeel { user in

@@ -83,9 +83,9 @@ struct SettingsAndLockViewModelTests {
             }
             #expect(tried[.general] == 12)
             #expect(tried[.trading] == 7)
-            // Eight kinds in three channels without the fixed one, the alert defaults, and the macOS switch.
-            #expect(tried[.notifications] == 23 + 12 + 1)
-            #expect(tried[.privacyAndSecurity] == 6)
+            // Eight kinds in three channels without the fixed one, the alert defaults, and the two switches of macOS.
+            #expect(tried[.notifications] == 23 + 12 + 2)
+            #expect(tried[.privacyAndSecurity] == 5)
             #expect(tried[.connection] == nil && tried[.dataBudget] == nil, "these two only show what IB says")
         }
     }
@@ -358,6 +358,25 @@ struct SettingsAndLockViewModelTests {
             #expect(await enter(.targetDistance, "3r"))
             #expect(store.settings.defaultBracketTargetDistance == "3R")
             #expect(await !enter(.targetDistance, "3x"))
+
+            // N89: a number alone is dollars, and the field says so.
+            #expect(await enter(.stopDistance, "3"))
+            #expect(model.fieldState(.stopDistance).text == "$3")
+            #expect(model.note?.text == "Stop distance: $3.")
+            #expect(store.settings.defaultBracketStopDistance == "3")
+            #expect(await enter(.stopDistance, "$2.50"))
+            #expect(store.settings.defaultBracketStopDistance == "2.50")
+            #expect(await enter(.stopDistance, "3 %"))
+            #expect(model.fieldState(.stopDistance).text == "3%")
+            for wrong in ["$3%", "$", "$0"] { #expect(await !enter(.stopDistance, wrong), "\(wrong)") }
+            #expect(await !enter(.targetDistance, "$2R"))
+            model.choosePane(.trading)
+            for id in ["bracket.stop", "bracket.target"] {
+                let row = model.sections.flatMap { section -> [SettingsRow] in
+                    if case .rows(let rows) = section.content { rows } else { [] }
+                }.first { $0.id == id }
+                #expect(row?.help?.contains("$") == true, "\(id)")
+            }
 
             model.typeField(.riskPerTrade, "9")
             model.choosePane(.connection)

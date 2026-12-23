@@ -920,7 +920,7 @@ extension KeelStore {
         let rows = precomputedPositionRows ?? currentPortfolioPositionRows()
         let snapshot = currentEffectiveAccountFigures(positionRows: rows)
         let replayLabel = replayEngine.isReplaying
-            ? exchangeCalendar.dayInfo(for: replayEngine.moment.tradeDate).label
+            ? replayEngine.moment.calendarDate.label
             : nil
         let lostLabel = currentLostConnectionClockLabel()
         let selectedPosId: String?
@@ -1983,7 +1983,7 @@ extension KeelStore {
         let replayBanner: String?
         if replayEngine.isReplaying {
             let m = replayEngine.moment
-            let dayLbl = exchangeCalendar.dayInfo(for: m.tradeDate).label
+            let dayLbl = m.calendarDate.label
             if localizer.language == .english {
                 replayBanner = localizer.format("portfolio.replayBanner", dayLbl, KeelFormat.timeOfDay(minute: m.calendarMinuteET))
             } else {

@@ -94,6 +94,42 @@ struct UsingTheLockTests {
         }
     }
 
+    @Test("N88: on the lock screen a new candle begins every fifteen minutes")
+    func candlesGoOn() async throws {
+        try await AppUser.opensKeel { user in
+            await user.press("l", .command)
+            #expect(await user.nowSees("Enter 6-character PIN"))
+            let contract = try #require(user.store.equityOrIndexContract(forSymbol: user.controller.lockScreenCoverView.viewModel.symbol))
+            let key = MarketBarSeriesKey(contract: contract, interval: .minute15, extendedHours: true, isLive: true)
+            @MainActor func newest() -> Int? {
+                (user.store.market.bars(key).value?.last?.timestamp).map { EasternWallTime(date: $0).minuteOfDay }
+            }
+            #expect(await user.waits { newest() == 13 * 60 + 45 })
+            await user.waits(.seconds(24 * 60))
+            #expect(await user.waits { newest() == 14 * 60 + 15 }, "\(newest() ?? 0)")
+        }
+    }
+
+    @Test("A47 point 7: Undo and Redo work in the field of Reset Keel, although the menus are empty while Keel is locked")
+    func undoInResetField() async throws {
+        try await AppUser.opensKeel { user in
+            await user.press("l", .command)
+            try await user.click("Forgot PIN?")
+            #expect(await user.nowSees(.kind(ResetKeelDialog.self)))
+            await user.type("RES")
+            #expect(user.keyboardOwner.text == "RES")
+            var steps = 0
+            while user.keyboardOwner.text != "", steps < 3 {
+                await user.press("z", .command)
+                steps += 1
+            }
+            #expect(user.keyboardOwner.text == "", "after \(steps) times Undo")
+            for _ in 0..<steps { await user.press("z", [.command, .shift]) }
+            #expect(user.keyboardOwner.text == "RES")
+            #expect(user.store.isLocked)
+        }
+    }
+
     @Test("The app opens its window, locked, although the PIN file cannot be read")
     func appOpensLocked() async throws {
         OffscreenRenderer.prepareHeadlessApplication()

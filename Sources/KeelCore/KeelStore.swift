@@ -398,6 +398,11 @@ public final class KeelStore {
     /// The inspector is the order window: the menu names what it would do now, however the window was closed.
     public var isInspectorVisible: Bool { activeOrderDraft != nil }
     public private(set) var isToolbarVisible: Bool = true
+    /// Beside the docked preview the window has no room for the sidebar. The window says so; it is no wish of the person and is never stored.
+    public private(set) var isSidebarCrowdedOut = false
+    /// The person called the sidebar back meanwhile: it lies over the page.
+    private var isSidebarCalledBack = false
+    public var isSidebarVisible: Bool { isSidebarCrowdedOut ? isSidebarCalledBack : settings.showSidebar }
     public private(set) var isFullScreen: Bool = false
     // A21: windows of their own beside the main window. The one in front is `overlays.auxiliaryWindow`.
     public private(set) var auxiliaryWindowsBehind: [AuxiliaryWindowOverlay] = []
@@ -492,6 +497,8 @@ public final class KeelStore {
     internal var isUpdatingMarketNeeds: Bool = false
     /// Text of the add field that was sent with Return before IB had answered.
     internal var addWhenFoundQuery: String?
+    /// The same for Add Symbol of the Charts page.
+    internal var chartsAddWhenFoundQuery: String?
     internal var pastQuotes: [String: (version: UInt64, moment: ReplayMoment, quote: Quote?)] = [:]
     /// Tests and snapshots with an answering broker read what `start()` asked for as soon as it returns.
     internal var waitsForFirstAnswers: Bool = false
@@ -857,6 +864,7 @@ public final class KeelStore {
         await restartAlertWatch()
         symbolsWithoutContract = []
         addWhenFoundQuery = nil
+        chartsAddWhenFoundQuery = nil
         pastQuotes = [:]
         cachedPositionRowsEntry = nil
         cachedMarketStripEntry = nil
@@ -1007,11 +1015,11 @@ public final class KeelStore {
     public func currentTradeGate(forSymbol rawSymbol: String?) -> TradeActionGate {
         let assetKind = rawSymbol.flatMap { knownContract(forSymbol: $0)?.kind }
         let m = replayEngine.moment
-        let dayLabel = exchangeCalendar.dayInfo(for: m.tradeDate).label
+        let dayLabel = m.calendarDate.label
         return phraseBook.tradeGate(
             isLocked: isLocked,
             isReplaying: replayEngine.isReplaying,
-            replayDayOffset: m.tradeDayOffset,
+            replayDayOffset: m.calendarDayOffset,
             replayDayLabel: dayLabel,
             replayCalendarMinuteET: m.calendarMinuteET,
             isConnected: connectionState.isConnected,
@@ -1135,7 +1143,7 @@ public final class KeelStore {
         let sessionText = phraseBook.toolbarSessionStatus(schedule: .usEquities, at: refDate)
         let replayText: String?
         if replayEngine.isReplaying {
-            let dayLabel = exchangeCalendar.dayInfo(for: m.tradeDate).label
+            let dayLabel = m.calendarDate.label
             replayText = localizer.format("replay.replayingDate", explained(dayLabel))
         } else {
             replayText = nil
@@ -1218,7 +1226,7 @@ public final class KeelStore {
             isConnected: connectionState.isConnected,
             isReadOnlyAPI: isReadOnlyAPI,
             holdPrices: holdPrices,
-            isSidebarVisible: settings.showSidebar,
+            isSidebarVisible: isSidebarVisible,
             isInspectorVisible: isInspectorVisible,
             isMarketStripVisible: settings.showMarketStrip,
             areTradeDetailsVisible: settings.showTradeDetails,
@@ -1338,7 +1346,7 @@ public final class KeelStore {
         case .quickLook:
             toggleQuickLook()
         case .sidebar:
-            await setSidebarVisible(!settings.showSidebar)
+            await setSidebarVisible(!isSidebarVisible)
         case .inspector:
             if isOrderReviewOpen {
                 return true
@@ -2055,8 +2063,19 @@ public final class KeelStore {
     }
 
     public func setSidebarVisible(_ visible: Bool) async {
-        guard settings.showSidebar != visible else { return }
-        applyLoadedSettings(await settingsStore.showing(\.showSidebar, visible))
+        guard isSidebarVisible != visible else { return }
+        if isSidebarCrowdedOut {
+            isSidebarCalledBack = visible
+        } else {
+            applyLoadedSettings(await settingsStore.showing(\.showSidebar, visible))
+        }
+        bumpVersion()
+    }
+
+    public func setSidebarCrowdedOut(_ isCrowdedOut: Bool) {
+        guard isSidebarCrowdedOut != isCrowdedOut else { return }
+        isSidebarCrowdedOut = isCrowdedOut
+        isSidebarCalledBack = false
         bumpVersion()
     }
 
@@ -2528,8 +2547,8 @@ public final class KeelStore {
         }
 
         let snapshot = makeCurrentAlertMarketSnapshot()
-        if let idx = alertEngineState.rules.firstIndex(where: { $0.id == rule.id }) {
-            let old = alertEngineState.rules[idx]
+        let replaced = alertEngineState.rules.first { $0.id == rule.id }
+        if let old = replaced, let idx = alertEngineState.rules.firstIndex(where: { $0.id == rule.id }) {
             alertEngineState.rules[idx] = rule
             // What is measured has changed, or the alert is on again: it never sounds at once.
             if rule.condition != old.condition || rule.hours != old.hours || rule.subject.contract?.id != old.subject.contract?.id
@@ -2545,8 +2564,22 @@ public final class KeelStore {
         }
         learnDayExtremes(for: rule)
         await runLiveAlertEvaluation()
-        try await diskStore.saveAlerts(alertEngineState.rules)
+        try await writeAlerts(orBringBack: replaced, id: rule.id)
         bumpVersion()
+    }
+
+    /// Writes the alerts. When the disk refuses, the alert `id` is again what it was before the change, so that a second try is a
+    /// new one and nothing is on that would be gone after quitting.
+    private func writeAlerts(orBringBack old: AlertRule?, id: String, at index: Int? = nil) async throws(StorageError) {
+        do {
+            try await diskStore.saveAlerts(alertEngineState.rules)
+        } catch {
+            let place = alertEngineState.rules.firstIndex { $0.id == id }
+            if let place { alertEngineState.rules.remove(at: place) }
+            if let old { alertEngineState.rules.insert(old, at: min(place ?? index ?? 0, alertEngineState.rules.count)) }
+            bumpVersion()
+            throw error
+        }
     }
 
     // MARK: - Lock & Unlock Lifecycle (`LOCK-SPEC.md` §6, `core.js` `ACT.lock`)
@@ -3192,8 +3225,7 @@ public final class KeelStore {
 
         var engineState = alertEngineState
         engineState.configuration = settings.alertConfiguration
-        engineState.configuration.redactBalancesInNotifications =
-            settings.alertConfiguration.redactBalancesInNotifications || settings.hideBalancesWhileSharing
+        engineState.configuration.redactBalancesInNotifications = settings.hideBalancesInNotifications
 
         let snapshot = makeCurrentAlertMarketSnapshot(
             onlySymbol: onlySymbol,
@@ -4023,7 +4055,7 @@ public final class KeelStore {
     }
 
     private func finishAlertChange(label: String, note: String?, old: AlertRule) async throws(StorageError) {
-        try await diskStore.saveAlerts(alertEngineState.rules)
+        try await writeAlerts(orBringBack: old, id: old.id)
         await recordAlertChange(
             label: label,
             note: note,
@@ -4059,8 +4091,8 @@ public final class KeelStore {
     ) async throws(StorageError) {
         if let rule { return try await restoreAlert(rule, insteadOf: replaced, at: index) }
         guard let place = alertEngineState.rules.firstIndex(where: { $0.id == id }) else { return }
-        alertEngineState.rules.remove(at: place)
-        try await diskStore.saveAlerts(alertEngineState.rules)
+        let removed = alertEngineState.rules.remove(at: place)
+        try await writeAlerts(orBringBack: removed, id: id, at: place)
         bumpVersion()
     }
 
@@ -4195,7 +4227,7 @@ public final class KeelStore {
         case .unlockMethod(let value): updated = try await settingsStore.setUnlockMethod(value)
         case .autoLock(let value): updated = try await settingsStore.setAutoLockTimeout(value)
         case .lockSound(let value): updated = try await settingsStore.setLockSoundEnabled(value)
-        case .hideBalances(let value): updated = try await settingsStore.setHideBalancesWhileSharing(value)
+        case .hideBalances(let value): updated = try await settingsStore.setHideBalancesInNotifications(value)
         }
         applyLoadedSettings(updated)
         await updateLock { try await $0.state() }

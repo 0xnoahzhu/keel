@@ -62,6 +62,11 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     private let contentColumnView = KeelCoveredLayer()
     private let pageContainerView = KeelFlippedView()
     private let sidebarResizeHandleView = SidebarResizeDividerView()
+    /// Beside a sidebar that lies over the page: a click there sends it away.
+    private lazy var sidebarCoverView = MenuCoverView { [weak self] in
+        guard let store = self?.store else { return }
+        Task { await store.setSidebarVisible(false) }
+    }
     private let offscreenWindowControlsView: OffscreenTrafficLightsView
 
     /// Settings, Keyboard Shortcuts and About as real windows; nil in pictures and tests, which draw them as cards.
@@ -95,6 +100,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         let language: SupportedLanguage
         let page: WorkspacePageId
         let showSidebar: Bool
+        let isSidebarCrowdedOut: Bool
         let showToolbar: Bool
         let showMarketStrip: Bool
         let bannerHeight: CGFloat
@@ -226,7 +232,11 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 
     /// Sets the sidebar width, clamping strictly to `212...340 pt` (`ANSWERS.md`).
     public func setSidebarWidth(_ proposedWidth: CGFloat) {
-        let clamped = min(KeelMetrics.sidebarMaxWidth, max(KeelMetrics.sidebarMinWidth, proposedWidth.rounded()))
+        // Beside the docked preview it grows as far as the page can spare it.
+        let room = dockedPeekReservedWidth > 0 && !store.isSidebarCrowdedOut
+            ? rootView.bounds.width - dockedPeekReservedWidth - Self.narrowestPageBesidePeek
+            : KeelMetrics.sidebarMaxWidth
+        let clamped = min(KeelMetrics.sidebarMaxWidth, room, max(KeelMetrics.sidebarMinWidth, proposedWidth.rounded()))
         guard clamped != sidebarWidth else { return }
         sidebarWidth = clamped
         toolbarController.sidebarWidth = clamped
@@ -349,6 +359,9 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         rootView.onUserActivity = { [weak self] in
             self?.noteWorkspaceUserActivity()
         }
+        peekContainerController.onUserActivity = { [weak self] in
+            self?.noteWorkspaceUserActivity()
+        }
         rootView.onKeyDown = { [weak self] event in
             guard let self else { return false }
             // In the opened app the press climbs on to the window, which asks `KeyRouter` what to do with it.
@@ -357,6 +370,9 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                 _ = await self.handleAppKitKeyEvent(event)
             }
             return true
+        }
+        rootView.onResize = { [weak self] in
+            self?.updateRoomForSidebar()
         }
         rootView.onLayout = { [weak self] in
             self?.layoutWorkspace()
@@ -379,6 +395,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         unlockedWorkspaceLayer.addSubview(sidebarViewController.view)
         unlockedWorkspaceLayer.addSubview(sidebarResizeHandleView)
         unlockedWorkspaceLayer.addSubview(peekContainerController.view)
+        unlockedWorkspaceLayer.addSubview(sidebarCoverView)
         unlockedWorkspaceLayer.addSubview(toolbarController.toolbarView)
         unlockedWorkspaceLayer.addSubview(offscreenWindowControlsView)
 
@@ -466,9 +483,11 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         notificationsPageViewController.view.hide(activePage != .notifications)
 
         // Sidebar, Toolbar, & Peek visibility
-        let sideVisible = store.settings.showSidebar
+        updateRoomForSidebar()
+        let sideVisible = store.isSidebarVisible
         sidebarViewController.view.hide(!sideVisible)
         sidebarResizeHandleView.isHidden = !sideVisible
+        sidebarCoverView.isHidden = !sideVisible || !store.isSidebarCrowdedOut
         toolbarController.toolbarView.isHidden = !store.isToolbarVisible
         sidebarViewController.topClearanceHeight = store.isToolbarVisible ? KeelMetrics.toolbarHeight : Self.windowButtonsHeight
         peekContainerController.view.isHidden = !store.overlays.isPeekOpen
@@ -560,6 +579,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             language: language,
             page: activePage,
             showSidebar: sideVisible,
+            isSidebarCrowdedOut: store.isSidebarCrowdedOut,
             showToolbar: store.isToolbarVisible,
             showMarketStrip: store.settings.showMarketStrip,
             bannerHeight: bannerAndNoteBarView.preferredHeight,
@@ -828,7 +848,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             }
 
         case WatchlistAddResultsPopoverViewModel.popoverId:
-            let activeListPane = store.settings.showSidebar
+            let activeListPane = store.isSidebarVisible
                 ? sidebarViewController.listPaneView
                 : tradePageViewController.listPaneView
             if let existing = addSymbolPopoverView {
@@ -1042,6 +1062,18 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     /// The upper edge of the window that belongs to its three buttons when the toolbar is hidden.
     private static let windowButtonsHeight: CGFloat = 40
 
+    private static let narrowestPageBesidePeek: CGFloat = 440
+
+    private var dockedPeekReservedWidth: CGFloat {
+        store.overlays.isPeekOpen && !store.overlays.isPeekFloating ? PeekContainerController.dockedWidth + 14 : 0
+    }
+
+    /// Beside the docked preview the page keeps at least 440 points; the sidebar makes room, as in the apps of macOS.
+    private func updateRoomForSidebar() {
+        let reserved = dockedPeekReservedWidth
+        store.setSidebarCrowdedOut(reserved > 0 && rootView.bounds.width - sidebarWidth - reserved < Self.narrowestPageBesidePeek)
+    }
+
     private func layoutWorkspace() {
         let bounds = rootView.bounds
         guard bounds.width > 0, bounds.height > 0 else { return }
@@ -1050,7 +1082,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         lockScreenCoverView.frame = bounds
 
         // Without the toolbar and the sidebar the close button and its neighbors would lie on the page.
-        let buttonsH: CGFloat = store.settings.showSidebar ? 0 : Self.windowButtonsHeight
+        let buttonsH: CGFloat = store.isSidebarVisible ? 0 : Self.windowButtonsHeight
         let toolbarH: CGFloat = store.isToolbarVisible ? KeelMetrics.toolbarHeight : buttonsH
         toolbarController.sidebarWidth = sidebarWidth
         toolbarController.toolbarView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: KeelMetrics.toolbarHeight)
@@ -1059,7 +1091,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         offscreenWindowControlsView.isHidden = !showOffscreenControls
         offscreenWindowControlsView.frame = CGRect(x: 19, y: 19, width: 62, height: 14)
 
-        let sideVisible = store.settings.showSidebar
+        let sideVisible = store.isSidebarVisible
         let resolvedSideW: CGFloat = sideVisible ? min(sidebarWidth, max(KeelMetrics.sidebarMinWidth, bounds.width - 360)) : 0
 
         if sideVisible {
@@ -1068,12 +1100,10 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         }
 
         // Docked Peek reflows the content column so zero content ever lies underneath it (`PANEL.md` R1).
-        let isPeekDocked = store.overlays.isPeekOpen && !store.overlays.isPeekFloating
-        let peekGutter: CGFloat = 14
-        let dockedPeekReservedW: CGFloat = isPeekDocked ? (PeekContainerController.dockedWidth + peekGutter) : 0
-
-        let contentX = resolvedSideW
-        let contentW = max(0, bounds.width - resolvedSideW - dockedPeekReservedW)
+        // Without room for page and sidebar the sidebar lies over the page, when it is called.
+        let contentX = store.isSidebarCrowdedOut ? 0 : resolvedSideW
+        let contentW = max(0, bounds.width - contentX - dockedPeekReservedWidth)
+        sidebarCoverView.frame = CGRect(x: resolvedSideW + 3, y: toolbarH, width: max(0, bounds.width - resolvedSideW - 3), height: bounds.height)
         let contentY = toolbarH
         let contentH = max(0, bounds.height - contentY)
         contentColumnView.frame = CGRect(x: contentX, y: contentY, width: contentW, height: contentH)
@@ -1135,7 +1165,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         }
 
         if let pickerPop = watchlistPickerPopoverView {
-            let activeListPane = store.settings.showSidebar
+            let activeListPane = store.isSidebarVisible
                 ? sidebarViewController.listPaneView
                 : tradePageViewController.listPaneView
             let anchor = store.overlays.popover?.anchor.map {
@@ -1145,7 +1175,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         }
 
         if let addPop = addSymbolPopoverView {
-            let activeListPane = store.settings.showSidebar
+            let activeListPane = store.isSidebarVisible
                 ? sidebarViewController.listPaneView
                 : tradePageViewController.listPaneView
             let anchor = store.overlays.popover?.anchor.map {
@@ -1339,7 +1369,7 @@ extension MainWindowController: KeyRouterOwner {
             guard navigation.tradeSubView == .chart else { return nil }
             if navigation.tradeDisplayMode == .gallery { return tradePageViewController.galleryView.tilesView }
             guard store.overlays.isPeekOpen else { return nil }
-            return store.settings.showSidebar ? sidebarViewController.listPaneView : tradePageViewController.listPaneView
+            return store.settings.showSidebar || store.isSidebarCrowdedOut ? sidebarViewController.listPaneView : tradePageViewController.listPaneView
         case .charts:
             return chartsPageViewController.gridView
         case .notifications:
@@ -1365,6 +1395,7 @@ private final class WorkspaceRootContainerView: KeelFlippedView, KeelThemeable, 
         }
     }
 
+    var onResize: (() -> Void)?
     var onLayout: (() -> Void)?
     var onKeyDown: ((NSEvent) -> Bool)?
     var onUserActivity: (() -> Void)?
@@ -1412,6 +1443,11 @@ private final class WorkspaceRootContainerView: KeelFlippedView, KeelThemeable, 
     }
 
     override var acceptsFirstResponder: Bool { true }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        onResize?()
+    }
 
     override func layout() {
         super.layout()

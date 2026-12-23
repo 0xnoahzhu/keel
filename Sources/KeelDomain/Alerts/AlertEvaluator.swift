@@ -1046,6 +1046,18 @@ public enum AlertEvaluator: Sendable {
                     needsAction: false,
                     isUnread: true
                 )
+            } else if nextState.configuration.redactBalancesInNotifications {
+                sysSummary = NotificationItem(
+                    id: summaryId,
+                    timestamp: snapshot.timestamp,
+                    kind: .priceAlert,
+                    symbol: nil,
+                    title: summaryItem.title,
+                    body: overflowSoundedRules.filter { !tellsOfHoldings($0) }.prefix(4).map(\.summaryText).joined(separator: ", "),
+                    destination: summaryItem.destination,
+                    needsAction: false,
+                    isUnread: true
+                )
             } else {
                 sysSummary = summaryItem
             }
@@ -2743,6 +2755,14 @@ public enum AlertEvaluator: Sendable {
         return item
     }
 
+    /// Whether the words of an alert name a balance or what is held.
+    private static func tellsOfHoldings(_ rule: AlertRule) -> Bool {
+        switch rule.subject.category {
+        case .stockPosition, .account: true
+        default: [.positionPnLAbove, .positionPnLBelow].contains(rule.condition.kind)
+        }
+    }
+
     private static func buildSystemNotification(
         from inApp: NotificationItem,
         rule: AlertRule,
@@ -2772,7 +2792,7 @@ public enum AlertEvaluator: Sendable {
             )
         }
 
-        // Position & account balance privacy mode ("Notification text: No balances or positions", ALERTS.md §5).
+        // `Leave balances and positions out of macOS notifications` (ALERTS.md §5).
         if configuration.redactBalancesInNotifications {
             switch rule.subject.category {
             case .stockPosition:

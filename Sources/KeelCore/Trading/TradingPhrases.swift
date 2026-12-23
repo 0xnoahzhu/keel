@@ -210,7 +210,7 @@ public struct TradingPhrases: Sendable, Hashable {
         guard !draft.isCombo else {
             return t(draft.side == .buy ? "ticket.title.buy" : "ticket.title.sell", "\(draft.contract.symbol) \(comboName(draft.comboName))")
         }
-        return t(draft.side == .buy ? "ticket.title.buy" : "ticket.title.sell", shortWhat(draft, quote: quote, rule: rule))
+        return t(draft.side == .buy ? "ticket.title.buyType" : "ticket.title.sellType", shortWhat(draft, quote: quote, rule: rule))
     }
 
     private func shortWhat(_ draft: OrderDraft, quote: Quote?, rule: PriceIncrementRule? = nil) -> String {
@@ -667,6 +667,10 @@ public struct TradingPhrases: Sendable, Hashable {
             }
             // A short template around words nobody translated is an accident: IB's own sentences stay as IB wrote them.
             if template.literalLength < 12, zip(captures, values).contains(where: { $0 == $1 && Self.isProse($0) }) { continue }
+            // `Sell stop 172.00` names an order, `Sell NVDA` a stock: in Chinese the first is one word, without a space.
+            let isOrderType = values.first?.first.map { $0.isLetter && !$0.isASCII } == true
+            if isOrderType, template.pieces == ["Buy ", ""] { return t("ticket.title.buyType", values[0]) }
+            if isOrderType, template.pieces == ["Sell ", ""] { return t("ticket.title.sellType", values[0]) }
             return localizer.format(template.key, arguments: values)
         }
         return nil

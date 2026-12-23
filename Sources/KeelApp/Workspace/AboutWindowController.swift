@@ -116,6 +116,12 @@ private final class AboutWindowCardView: KeelFlippedView, KeelThemeable, Auxilia
         needsDisplay = true
     }
 
+    /// The name and the version are the name of the card; the rest is drawn, and read here.
+    override func accessibilityChildren() -> [Any]? {
+        let text = [viewModel.text, viewModel.accountText ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
+        return [KeelChoiceElement.text(text, rect: CGRect(x: 24, y: 175, width: max(0, bounds.width - 48), height: 88), in: self)]
+    }
+
     private var closeControlsRect: CGRect {
         CGRect(x: 16, y: 16, width: 66, height: 20)
     }

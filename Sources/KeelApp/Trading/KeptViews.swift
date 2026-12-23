@@ -87,6 +87,7 @@ extension KeptViews {
         }
         control.set(\.segments, segments)
         control.set(\.selectedId, selectedId)
+        control.setAccessibilityLabel(accessibilityLabel)
         control.onSelect = onSelect
         return control
     }
@@ -104,6 +105,7 @@ extension KeptViews {
             KeelSwitch(isOn: isOn, accessibilityLabel: accessibilityLabel, isEnabled: isEnabled, theme: theme)
         }
         control.set(\.isOn, isOn)
+        control.setAccessibilityLabel(accessibilityLabel)
         control.set(\.isInvalidWhenOn, isInvalidWhenOn)
         control.set(\.isEnabled, isEnabled)
         control.onToggle = onToggle

@@ -1006,7 +1006,9 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         // 1. Tab & Filter Bar (`36 pt`)
         let barH: CGFloat = 36
         var leftX = padX + 4
-        let tabSize = tabBar.intrinsicContentSize
+        // In a narrow page the tabs come closer together.
+        var tabSize = tabBar.intrinsicContentSize
+        tabSize.width = min(tabSize.width, max(0, bounds.width - 2 * leftX))
         tabBar.frame = CGRect(x: leftX, y: (barH - tabSize.height) * 0.5, width: tabSize.width, height: tabSize.height)
         leftX += tabSize.width + 8
 
@@ -1144,7 +1146,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         for text in [whole, localizer.string("phrase.frozen")] {
             let width = KeelTypography.measureSingleLine(text, font: KeelTypography.font(.callout)).width + 6
             if let span = freeBarSpans.first(where: { $0.width >= width }) {
-                return (text, CGRect(x: span.maxX - width, y: span.minY, width: width, height: span.height))
+                return (text, CGRect(x: span.maxX - width, y: span.minY + 8, width: width, height: span.height - 16))
             }
         }
         return nil

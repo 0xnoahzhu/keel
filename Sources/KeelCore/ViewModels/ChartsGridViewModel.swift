@@ -889,6 +889,7 @@ extension KeelStore {
     public func updateChartsAddSymbolQuery(_ query: String) {
         chartsGridState.addQuery = query
         chartsGridState.addHighlightedIndex = 0
+        chartsAddWhenFoundQuery = nil
         market.search(query)
         notifyT16StateChanged()
     }
@@ -919,7 +920,12 @@ extension KeelStore {
                 targetSymbol = candidates.first(where: { !$0.isAlreadyInSet })?.symbol
             }
         }
-        guard let chosen = targetSymbol else { return false }
+        guard let chosen = targetSymbol else {
+            // Return before IB has answered: the typed symbol is added when the answer names it, if the text still stands.
+            let query = chartsGridState.addQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            if explicitSymbol == nil, !query.isEmpty, case .waiting = market.searchReading(query) { chartsAddWhenFoundQuery = query }
+            return false
+        }
 
         guard (try? await watchlistStore.addSymbol(
             chosen,
@@ -1184,7 +1190,7 @@ extension KeelStore {
         let count = cappedSymbols.count
 
         // The sidebar shows this note too: one Undo at a time, the page has it while the sidebar is hidden.
-        let undoNote = settings.showSidebar ? nil : shownNote(for: .lists)
+        let undoNote = isSidebarVisible ? nil : shownNote(for: .lists)
         let areaW = max(80.0, cleanW - 2.0 * GridLayout.defaultGap)
         let areaH = max(
             80.0,
@@ -1285,7 +1291,7 @@ extension KeelStore {
         if replayEngine.isReplaying {
             let m = replayEngine.moment
             let dayShort = WorkspaceDayNames(language: localizer.language).translated(
-                m.tradeDate.shortLabel
+                m.calendarDate.shortLabel
             )
             replayBanner = localizer.format(
                 "charts.replayingBanner",

@@ -134,6 +134,37 @@ struct UsingTheKeyboardTests {
         }
     }
 
+    @Test("N87: Tab goes round through the whole window and comes back where it began, and with Shift the other way", arguments: ["1", "2", "3", "n"], [900.0, 600])
+    func tabGoesRound(page: Character, height: Double) async throws {
+        try await AppUser.opensKeel(width: height == 900 ? 1440 : 960, height: height) { user in
+            await user.press(Key(page), page == "n" ? [.command, .shift] : .command)
+            await user.settle()
+            await user.press(.tab)
+            let first = user.keyboardOwner
+            var round = [first]
+            while round.count < 90 {
+                await user.press(.tab)
+                #expect(user.keyboardOwner.responder !== user.window, "after \(round.last.map(String.init(describing:)) ?? "")")
+                if user.keyboardOwner == first { break }
+                round.append(user.keyboardOwner)
+            }
+            #expect(user.keyboardOwner == first, "\(round)")
+            #expect(round.contains { $0.isIn(KeelSearchField.self) }, "the toolbar is part of it")
+            #expect(round.contains { $0.isIn(ListPaneView.self) }, "the list too")
+            let pageView: NSView = switch page {
+            case "1": user.controller.portfolioPageViewController.view
+            case "2": user.controller.tradePageViewController.mainView
+            case "3": user.controller.chartsPageViewController.gridView
+            default: user.controller.notificationsPageViewController.view
+            }
+            #expect(round.contains { ($0.responder as? NSView)?.isDescendant(of: pageView) == true }, "and the page: \(round)")
+            for expected in round.reversed() {
+                await user.press(.tab, .shift)
+                #expect(user.keyboardOwner == expected)
+            }
+        }
+    }
+
     @Test("O3: from the first field of the order window Tab reaches Review and comes round, and never leaves the window")
     func tabInOrderWindow() async throws {
         try await AppUser.opensKeel { user in

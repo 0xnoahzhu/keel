@@ -123,6 +123,8 @@ public struct MarketStripEditor: Sendable, Hashable {
     public let addTitle: String
     /// Why `Add` is dimmed.
     public let addOffReason: String?
+    /// IB is still being asked about the typed symbol.
+    public let isSearching: Bool
 }
 
 public enum NotificationChannel: String, Sendable, Hashable, CaseIterable {
@@ -320,6 +322,8 @@ public final class SettingsViewModel {
     private let stripSearch = DelayedSearch()
     /// The typed strip symbol that IB was asked about last.
     private var searchedStripSymbol: String?
+    /// Return was pressed before IB had answered.
+    private var stripSymbolToAdd: String?
 
     public init(store: KeelStore) {
         self.store = store
@@ -521,12 +525,19 @@ public final class SettingsViewModel {
             fieldText: stripFieldText,
             fieldPlaceholder: text("strip.field"),
             addTitle: text("strip.add"),
-            addOffReason: stripAddOffReason
+            addOffReason: stripAddOffReason,
+            isSearching: isStripSymbolAwaited
         )
     }
 
     private var typedStripSymbol: String {
         (try? Contract.normalizeUSSymbol(stripFieldText)) ?? stripFieldText.trimmingCharacters(in: .whitespaces).uppercased()
+    }
+
+    private var isStripSymbolAwaited: Bool {
+        let symbol = typedStripSymbol
+        return !symbol.isEmpty && store.connectionState.isConnected && searchedStripSymbol != symbol
+            && store.equityOrIndexContract(forSymbol: symbol) == nil
     }
 
     private var stripAddOffReason: String? {
@@ -537,8 +548,7 @@ public final class SettingsViewModel {
         if symbol.isEmpty { return text("strip.typeFirst") }
         if stripSymbols.contains(symbol) { return text("strip.already") }
         if store.equityOrIndexContract(forSymbol: symbol) == nil {
-            let isWaiting = store.connectionState.isConnected && searchedStripSymbol != symbol
-            return isWaiting ? text("search.searching") : text("strip.unknown", ["sym": symbol])
+            return isStripSymbolAwaited ? text("search.searching") : text("strip.unknown", ["sym": symbol])
         }
         return nil
     }
@@ -546,6 +556,7 @@ public final class SettingsViewModel {
     /// Takes the typed symbol. One that Keel has not met yet is looked up at IB after a short rest.
     public func typeStripSymbol(_ text: String) {
         stripFieldText = text.uppercased()
+        stripSymbolToAdd = nil
         let symbol = typedStripSymbol
         if symbol.isEmpty || store.equityOrIndexContract(forSymbol: symbol) != nil || !store.connectionState.isConnected {
             stripSearch.cancel()
@@ -564,11 +575,13 @@ public final class SettingsViewModel {
         }
         searchedStripSymbol = symbol
         onChange?()
+        if stripSymbolToAdd == symbol, typedStripSymbol == symbol { await addStripSymbol() }
     }
 
-    /// `Add`, or Return in the field.
+    /// `Add`, or Return in the field. A symbol that IB is still asked about is added when the answer is there.
     @discardableResult
     public func addStripSymbol() async -> Bool {
+        stripSymbolToAdd = isStripSymbolAwaited ? typedStripSymbol : nil
         guard stripAddOffReason == nil else { return false }
         let symbol = typedStripSymbol
         guard (try? await store.addMarketStripSymbol(symbol)) != nil else { return false }
@@ -676,8 +689,8 @@ public final class SettingsViewModel {
             ]),
             section("bracket", [
                 row("bracket.attach", toggle(settings.attachBracketByDefault) { .attachBracket($0) }),
-                row("bracket.stop", .field(fieldState(.stopDistance))),
-                row("bracket.target", .field(fieldState(.targetDistance))),
+                row("bracket.stop", .field(fieldState(.stopDistance)), help: text("bracket.stop.help")),
+                row("bracket.target", .field(fieldState(.targetDistance)), help: text("bracket.target.help")),
                 row("bracket.stopType", .popUp(options(
                     BracketStopTypeChoice.allCases,
                     selected: settings.defaultBracketStopType,
@@ -694,8 +707,8 @@ public final class SettingsViewModel {
         case .riskPerTrade:
             let amount = settings.defaultRiskPerTradeUSD
             return KeelFormat.decimal(amount, decimals: amount.rounded() == amount ? 0 : 2)
-        case .stopDistance: return settings.defaultBracketStopDistance
-        case .targetDistance: return settings.defaultBracketTargetDistance
+        case .stopDistance: return KeelSettings.distanceLabel(settings.defaultBracketStopDistance)
+        case .targetDistance: return KeelSettings.distanceLabel(settings.defaultBracketTargetDistance)
         }
     }
 
@@ -717,16 +730,18 @@ public final class SettingsViewModel {
             }
             return .riskPerTrade(amount)
         case .stopDistance:
-            return Self.isDistance(typed, allowsMultiple: false) ? .stopDistance(typed) : nil
+            return Self.distance(typed, allowsMultiple: false).map { .stopDistance($0) }
         case .targetDistance:
-            return Self.isDistance(typed, allowsMultiple: true) ? .targetDistance(typed.uppercased()) : nil
+            return Self.distance(typed, allowsMultiple: true).map { .targetDistance($0) }
         }
     }
 
-    /// `2%`, `1.50`, and for a target also `2R`: twice the stop distance.
-    private static func isDistance(_ text: String, allowsMultiple: Bool) -> Bool {
-        guard let match = text.wholeMatch(of: /([0-9]+(?:\.[0-9]+)?)(%|[Rr])?/), (Double(match.1) ?? 0) > 0 else { return false }
-        return allowsMultiple || match.2?.uppercased() != "R"
+    /// `2%`, `$1.50`, and for a target also `2R`: twice the stop distance. A number alone is dollars, and dollars are stored so.
+    private static func distance(_ text: String, allowsMultiple: Bool) -> String? {
+        guard let match = text.wholeMatch(of: /(\$ ?)?([0-9]+(?:\.[0-9]+)?) ?(%|[Rr])?/), (Double(match.2) ?? 0) > 0 else { return nil }
+        let unit = match.3?.uppercased() ?? ""
+        guard match.1 == nil || unit.isEmpty, allowsMultiple || unit != "R" else { return nil }
+        return match.2 + unit
     }
 
     public func typeField(_ field: SettingsField, _ text: String) {
@@ -746,7 +761,6 @@ public final class SettingsViewModel {
     // MARK: Notifications
 
     private var notificationSections: [SettingsSection] {
-        let hidesAmounts = settings.alertConfiguration.redactBalancesInNotifications || settings.hideBalancesWhileSharing
         let deniedHelp = store.notificationPermissionState == .denied ? text("macOS.denied.help") : nil
         return [
             SettingsSection(
@@ -761,7 +775,7 @@ public final class SettingsViewModel {
             section("alerts", alertRows),
             section("macOS", [
                 row("macOS.send", toggle(settings.enableMacOSNotifications) { .macOSNotifications($0) }, help: deniedHelp),
-                row("macOS.text", .info(text(hidesAmounts ? "macOS.text.noAmounts" : "macOS.text.full"))),
+                row("macOS.hideBalances", toggle(settings.hideBalancesInNotifications) { .hideBalances($0) }, help: text("macOS.hideBalances.help")),
                 row("macOS.kept", .info(localizer.counted(
                     settings.notificationRetentionDays, one: "settings.macOS.kept.one", many: "settings.macOS.kept.many"
                 )))
@@ -863,9 +877,6 @@ public final class SettingsViewModel {
                 content: .lockScreenStocks,
                 isHighlighted: false
             ),
-            section("sharing", [
-                row("hideBalances", toggle(settings.hideBalancesWhileSharing) { .hideBalances($0) }, help: text("hideBalances.help"))
-            ]),
             section("aboutLock", [
                 row("aboutLock.text", .statement, help: text("aboutLock.text.help"))
             ])
@@ -1128,6 +1139,8 @@ public final class LockStocksViewModel {
     private var answeredQuery = ""
     private var matches: [LockSymbolSearchMatch] = []
     private var didSearchFail = false
+    /// Return was pressed before IB had answered this query.
+    private var queryToAdd: String?
     private var highlighted: String?
     private let search = DelayedSearch()
 
@@ -1248,12 +1261,14 @@ public final class LockStocksViewModel {
         matches = []
         didSearchFail = false
         highlighted = nil
+        queryToAdd = nil
     }
 
     /// Asks IB 400 ms after the last change, so typing a name costs one request.
     public func type(_ text: String) {
         searchText = text
         highlighted = nil
+        queryToAdd = nil
         let query = LockSymbolList.normalizeSearchQuery(text)
         if query.isEmpty {
             search.cancel()
@@ -1277,6 +1292,10 @@ public final class LockStocksViewModel {
         matches = answer ?? []
         didSearchFail = answer == nil
         onChange?()
+        if queryToAdd == query {
+            queryToAdd = nil
+            await add(query.uppercased())
+        }
     }
 
     public var searchState: LockStockSearchState {
@@ -1342,8 +1361,12 @@ public final class LockStocksViewModel {
                 onChange?()
             }
         case .return:
+            let query = LockSymbolList.normalizeSearchQuery(searchText)
             if let symbol = highlightedSymbol {
                 await add(symbol)
+            } else if !query.isEmpty, query != answeredQuery {
+                // IB is still asked: the typed symbol is added when the answer names it.
+                queryToAdd = query
             }
         default:
             return false

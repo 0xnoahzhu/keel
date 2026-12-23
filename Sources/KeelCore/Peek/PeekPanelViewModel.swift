@@ -1477,7 +1477,7 @@ extension KeelStore {
             panelHeight: panelHeight,
             windowWidth: windowWidth,
             windowHeight: windowHeight,
-            isSidebarVisible: settings.showSidebar,
+            isSidebarVisible: isSidebarVisible,
             page: navigation.page,
             displayMode: navigation.activeDisplayMode,
             portfolioTab: portfolioState.activeTab,

@@ -676,6 +676,57 @@ struct UsingTradeTests {
         }
     }
 
+    @Test("N94: a replay of the evening before names one day everywhere")
+    func oneDayOfAReplay() async throws {
+        try await AppUser.opensKeel { user in
+            await user.press("2", .command)
+            // 11:45 PM on Thursday begins the trade date of Friday.
+            #expect(user.store.enterReplay(dayOffset: 0, relativeMinuteET: -15))
+            await user.settle()
+            let days = user.sight.things().flatMap { [$0.name, $0.value] }.filter { $0.contains("11:45") || $0.contains("Replaying") }
+            let right = days.filter { $0.contains("Dec 3") }
+            #expect(!right.isEmpty, "\(days)")
+            let wrong = days.filter { $0.contains("Dec 4") }
+            #expect(wrong.isEmpty, "\(wrong)")
+        }
+    }
+
+    @Test("N97: Trade and the order window call the same things by the same words in Chinese")
+    func sameWordsInChinese() async throws {
+        let chinese = Localizer(language: .simplifiedChinese)
+        try await AppUser.opensKeel(settings: KeelSettings(language: .simplifiedChinese)) { user in
+            await user.press("2", .command)
+            await user.settle()
+            let trade = Set(user.drawnTexts().map(\.text))
+            await user.press("b")
+            #expect(await user.nowSees(.kind(OrderFormView.self)))
+            await user.settle()
+            let window = Set(user.drawnTexts(in: user.controller.orderWindowSheetController.view).map(\.text))
+            // Best bid, and the subscriptions of market depth.
+            for word in ["\u{6700}\u{4F18}\u{4E70}", "\u{6DF1}\u{5EA6}\u{8BA2}\u{9605}"] {
+                let (one, other) = (trade.filter { $0.contains(word) }, window.filter { $0.contains(word) })
+                #expect(!one.isEmpty && !other.isEmpty, "\(one) \(other)")
+            }
+            // The line of the draft on both charts.
+            for (inWindow, onTrade) in [("limit.buy", "buyLimit"), ("limit.sell", "sellLimit"), ("stop.buy", "buyStop"),
+                                        ("limitOnOpen.sell", "sellLimitOnOpen"), ("limitOnClose.buy", "buyLimitOnClose")] {
+                #expect(chinese.string("ticket.chart.\(inWindow)") == chinese.string("trade.fact.line.\(onTrade)"))
+            }
+            // `Sell stop` is one word wherever the engine names it; `Sell NVDA` keeps its space.
+            let stop = chinese.string("trade.fact.line.sellStop").prefix(4)
+            #expect(user.store.explained("Closing cancels Sell stop 172.00 \u{00D7} 600.").contains("\(stop) 172.00"))
+            #expect(user.store.explained("Sell NVDA").hasSuffix(" NVDA"))
+            #expect(chinese.string("ticket.title.sellType").contains("%@"))
+            #expect(!chinese.string("ticket.title.sellType").contains(" %@"))
+            // The head of an index says in the same language why it has no Buy and Sell.
+            await user.press(.escape)
+            await user.settle()
+            await user.store.selectSymbol("SPX", page: .trade)
+            await user.settle()
+            #expect(user.drawnTexts().contains { $0.text == user.store.phraseBook.indexNotTradable })
+        }
+    }
+
     @Test("N23: in the review of a combination every Buy is green and every Sell red, in both languages", arguments: [SupportedLanguage.english, .simplifiedChinese])
     func coloursOfTheLegs(language: SupportedLanguage) async throws {
         let words = Localizer(language: language)

@@ -212,6 +212,178 @@ struct UsingAlertsTests {
         }
     }
 
+    /// Opens Settings at a pane.
+    private func opensSettings(_ pane: SettingsPane, _ user: AppUser) async throws {
+        user.store.openSettings(pane: pane)
+        await user.turns(to: try #require(await user.opensWindow("settings")))
+        await user.settle()
+    }
+
+    @MainActor
+    private func spokenTexts(_ user: AppUser) -> [String] {
+        (user.window.contentView?.spokenElements ?? []).flatMap {
+            [$0.accessibilityLabel(), $0.accessibilityValue() as? String].compactMap(\.self)
+        }
+    }
+
+    @Test("N92: VoiceOver reads the stocks added for the lock screen, the values of Connection, and why a PIN was refused")
+    func settingsSpeak() async throws {
+        try await AppUser.opensKeel { user in
+            try await opensSettings(.connection, user)
+            let host = user.store.settings.gatewayHost
+            #expect(await user.waits { spokenTexts(user).contains { $0.contains(host) } }, "\(spokenTexts(user))")
+            #expect(spokenTexts(user).contains { $0.contains("DU0000000") })
+
+            try await opensSettings(.privacyAndSecurity, user)
+            #expect(await user.waits { spokenTexts(user).contains { $0.hasPrefix("AMD") } }, "\(spokenTexts(user))")
+            #expect(spokenTexts(user).contains { $0.hasPrefix("SPY") })
+            let own = try #require(user.window.contentView?.spokenElements.first { $0.accessibilityLabel()?.hasPrefix("SPY") == true })
+            #expect(own.accessibilityPerformPress())
+            #expect(await user.waits {
+                user.window.contentView?.spokenElements.first { $0.accessibilityLabel()?.hasPrefix("SPY") == true }?.isAccessibilitySelected() == true
+            })
+
+            try await user.click("Change PIN…")
+            #expect(await user.nowSees(.kind(ChangePinSheet.self)))
+            for pin in ["123456", "135790", "135791"] {
+                await user.type(pin)
+                if pin != "135791" { await user.press(.tab) }
+            }
+            await user.press(.return)
+            #expect(await user.waits { spokenTexts(user).contains("The two new PINs are not the same.") }, "\(spokenTexts(user))")
+        }
+        try await AppUser.opensKeel { user in
+            await user.press("l", .command)
+            try await user.click("Forgot PIN?")
+            #expect(await user.nowSees(.kind(ResetKeelDialog.self)))
+            let dialog = try #require(user.window.contentView?.firstSubview(ResetKeelDialog.self))
+            #expect(dialog.spokenElements.contains { ($0.accessibilityLabel()?.count ?? 0) > 80 })
+        }
+    }
+
+    @Test("N93: after a change of the language VoiceOver calls everything by its new name")
+    func namesFollowTheLanguage() async throws {
+        let (english, chinese) = (Localizer(language: .english), Localizer(language: .simplifiedChinese))
+        try await AppUser.opensKeel { user in
+            // Everything that keeps its views is built in English first.
+            for page in ["1", "2", "3"] { await user.press(Key(Character(page)), .command) }
+            await user.press("2", .command)
+            await user.press("b")
+            #expect(await user.nowSees(.kind(OrderFormView.self)))
+            #expect(spokenTexts(user).contains(english.string("a11y.group.tif")) || spokenTexts(user).contains("Time in force"))
+            await user.press(.escape)
+            try await opensSettings(.general, user)
+            let main = try #require(user.controller.window)
+            try await user.store.changeSetting(.language(.simplifiedChinese))
+            await user.settle()
+            // The words of the English table that Chinese does not use as they are.
+            let words = Set(Localizer.allKeys(for: .english).filter { chinese.string($0) != english.string($0) && english.string($0).contains(where: \.isLowercase) }.map { english.string($0) })
+                .subtracting(Localizer.allKeys(for: .simplifiedChinese).map { chinese.string($0) })
+            @MainActor func expectsNoEnglish(_ place: String) {
+                #expect(Set(spokenTexts(user)).intersection(words).isEmpty, "\(place): \(Set(spokenTexts(user)).intersection(words))")
+            }
+            for pane in SettingsPane.allCases {
+                user.store.openSettings(pane: pane)
+                await user.settle()
+                expectsNoEnglish("\(pane)")
+            }
+            await user.turns(to: main)
+            for page in ["1", "2", "3"] {
+                await user.press(Key(Character(page)), .command)
+                await user.settle()
+                expectsNoEnglish("page \(page)")
+            }
+            await user.press("2", .command)
+            await user.press("b")
+            #expect(await user.nowSees(.kind(OrderFormView.self)))
+            expectsNoEnglish("order window")
+        }
+    }
+
+    @Test("N96: the strip says why a typed symbol cannot be added, and adds a known one whose Return came before the answer")
+    func stripSaysWhy() async throws {
+        try await AppUser.opensKeel { user in
+            try await opensSettings(.general, user)
+            let editor = try #require(user.window.contentView?.firstSubview(MarketStripReorderView.self))
+            editor.scrollToVisible(editor.bounds)
+            await user.settle()
+            try await user.click(.kind(NSTextField.self, in: MarketStripReorderView.self))
+            await user.type("zzzz")
+            #expect(await user.waits { spokenTexts(user).contains("Keel does not know ZZZZ.") }, "\(spokenTexts(user))")
+            #expect(user.drawnTexts(in: editor).contains { $0.text == "Keel does not know ZZZZ." })
+
+            await user.press("a", .command)
+            await user.type("avgo")
+            await user.press(.return)
+            #expect(await user.waits { user.store.settings.marketStripSymbols.last == "AVGO" }, "\(user.store.settings.marketStripSymbols)")
+        }
+    }
+
+    @Test("N99: the switch in Notifications keeps balances and positions out of what macOS shows, and is on at first", arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    func balancesInNotifications(language: AppLanguageChoice) async throws {
+        let mac = SlowMac()
+        try await AppUser.opensKeel(settings: KeelSettings(language: language), mac: mac) { user in
+            #expect(user.store.settings.hideBalancesInNotifications)
+            #expect(user.store.alertEngineState.configuration.redactBalancesInNotifications)
+            try await opensSettings(.notifications, user)
+            let name = user.store.localizer.string("settings.macOS.hideBalances")
+            let control = try #require(user.window.contentView?.spokenElements.compactMap { $0 as? KeelSwitch }.first { $0.accessibilityLabel() == name })
+            control.scrollToVisible(control.bounds)
+            await user.settle()
+            try await user.click(.view(control))
+            #expect(await user.waits { !user.store.settings.hideBalancesInNotifications })
+            #expect(await user.waits { !user.store.alertEngineState.configuration.redactBalancesInNotifications })
+            #expect(!user.store.localizer.string("settings.macOS.hideBalances.help").isEmpty)
+        }
+    }
+
+    @Test("A47 point 9: an index has no headlines: New Alert does not offer New Headline, and News says so in one sentence")
+    func noHeadlinesForAnIndex() async throws {
+        var settings = KeelSettings()
+        settings.alertConfiguration.allowIndexAlerts = true
+        try await AppUser.opensKeel(settings: settings) { user in
+            user.store.openAlertWindow(.symbol("NVDA"))
+            #expect(await user.nowSees(.named("New Headline", in: AlertFormView.self)))
+            await user.press(.escape)
+            user.store.openAlertWindow(.symbol("SPX"))
+            #expect(await user.nowSees(.kind(AlertFormView.self)))
+            #expect(await user.nowSees(.named("RSI", in: AlertFormView.self)))
+            #expect(!user.sees(.named("New Headline", in: AlertFormView.self)))
+            await user.press(.escape)
+            await user.store.selectSymbol("SPX", page: .trade)
+            #expect(await user.waits { user.store.navigation.activeSymbol == "SPX" })
+            try await user.click("News")
+            let sentence = "IBKR has no headlines for an index."
+            #expect(await user.waits { user.controller.window?.contentView?.spokenElements.contains { $0.accessibilityLabel() == sentence } == true
+                    || user.sees(.named(sentence)) })
+        }
+    }
+
+    @Test("A47 point 9: when the alerts cannot be written the window stays open and says why, and a second try makes one alert")
+    func alertThatCannotBeWritten() async throws {
+        try await AppUser.opensKeel { user in
+            let file = user.store.diskStore.rootDirectory.appendingPathComponent("data/alerts.json")
+            let before = user.store.alertEngineState.rules
+            // A folder in the place of the file: nothing can be written there.
+            let kept = try? Data(contentsOf: file)
+            try? FileManager.default.removeItem(at: file)
+            try FileManager.default.createDirectory(at: file.appendingPathComponent("in the way"), withIntermediateDirectories: true)
+            try await user.chooses("Trade", "Add Alert…")
+            #expect(await user.nowSees(.kind(AlertFormView.self)))
+            for _ in 0..<2 {
+                try await user.click(user.button("Add Alert"))
+                #expect(await user.waits { user.sight.things().contains { ($0.name + $0.value).contains("The alert could not be saved.") } })
+                #expect(user.sees(.kind(AlertFormView.self)))
+                #expect(user.store.alertEngineState.rules.map(\.id) == before.map(\.id))
+            }
+            try FileManager.default.removeItem(at: file)
+            try kept?.write(to: file)
+            try await user.click(user.button("Add Alert"))
+            #expect(await user.nowMisses(.kind(AlertFormView.self)))
+            #expect(user.store.alertEngineState.rules.count == before.count + 1)
+        }
+    }
+
     @Test("A24: Open the Option Chain of a notification opens it at the expiry and the row of its contract")
     func notificationOpensItsContract() async throws {
         try await AppUser.opensKeel { user in

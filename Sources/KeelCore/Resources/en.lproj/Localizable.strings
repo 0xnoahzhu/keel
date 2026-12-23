@@ -933,7 +933,6 @@
 "settings.group.macOS" = "macOS";
 "settings.group.unlock" = "Unlock";
 "settings.group.lockStocks" = "Lock Screen Stocks";
-"settings.group.sharing" = "Sharing";
 "settings.group.aboutLock" = "About the Lock";
 "settings.group.gateway" = "Gateway settings (read from IB Gateway)";
 "settings.group.data" = "Data permissions and farm states (from IB Gateway)";
@@ -1034,9 +1033,6 @@
 "settings.alerts.focus.help" = "Sends alerts as Time Sensitive, so a Focus that allows it lets them sound.";
 "settings.alerts.missed" = "Tell me what alerts missed while Keel was closed";
 "settings.macOS.send" = "Send macOS notifications while Keel is in the background";
-"settings.macOS.text" = "Notification text";
-"settings.macOS.text.noAmounts" = "No balances or positions";
-"settings.macOS.text.full" = "With balances and positions";
 "settings.macOS.kept" = "Kept on this Mac";
 "settings.macOS.kept.one" = "{n} day";
 "settings.macOS.kept.many" = "{n} days";
@@ -1069,8 +1065,6 @@
 "settings.autoLock.60" = "After 60 minutes";
 "settings.autoLock.never" = "Never";
 "settings.lockSound" = "Lock sound";
-"settings.hideBalances" = "Hide balances while sharing the screen";
-"settings.hideBalances.help" = "Balances, P&L and quantities show as dots while the screen is shared or recorded.";
 "settings.aboutLock.text" = "Locking Keel does not stop trading through the logged-in IB Gateway.";
 "settings.aboutLock.text.help" = "Orders at IBKR keep working and alerts keep running while Keel is locked.";
 "settings.lock.add.tip" = "Add a symbol";
@@ -3934,3 +3928,13 @@
 "review.fact.sharesStay" = "%@ shares stay. IBKR sells them only in its own apps.";
 "review.fact.lessThanOneShare" = "You hold %@ %@. IBKR sells less than one share only in its own apps.";
 "review.bracket.stopLimit" = "stop %@, then limit %@";
+/* A47 */
+"settings.macOS.hideBalances" = "Leave balances and positions out of macOS notifications";
+"settings.macOS.hideBalances.help" = "Others can read them on a locked or shared screen.";
+"settings.bracket.stop.help" = "A percentage of the price, such as 2%, or dollars a share, such as $3.";
+"settings.bracket.target.help" = "A percentage of the price, such as 4%, a multiple of the stop distance, such as 2R, or dollars a share, such as $6.";
+"account.marginLookAheadWhen" = "at %@ ET";
+"ticket.title.buyType" = "Buy %@";
+"ticket.title.sellType" = "Sell %@";
+"news.noneForIndex" = "IBKR has no headlines for an index.";
+"alertwin.notSaved" = "The alert could not be saved. Check the free space on this Mac and try again.";

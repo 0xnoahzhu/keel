@@ -562,7 +562,7 @@ extension KeelStore {
     @discardableResult
     public func startNewWatchlistFlow(initialName: String? = nil) async -> WatchlistSet? {
         closeT16PopoverIfMatching(WatchlistPickerPopoverViewModel.popoverId)
-        if !settings.showSidebar {
+        if !isSidebarVisible {
             await setSidebarVisible(true)
         }
         guard let created = try? await watchlistStore.createList(name: initialName ?? localizer.string("watchlist.newListName")) else {
@@ -619,7 +619,7 @@ extension KeelStore {
         if snap.selectedListId != targetId {
             _ = await selectWatchlist(id: targetId)
         }
-        if !settings.showSidebar {
+        if !isSidebarVisible {
             await setSidebarVisible(true)
         }
         watchlistUIState.isAddFieldActive = false
@@ -753,7 +753,7 @@ extension KeelStore {
     /// - If an automatic or scanner list is on screen, switches to the user's first visible editable list (or creates a new list if none exists).
     @discardableResult
     public func openWatchlistAddSymbolField() async -> Bool {
-        if !settings.showSidebar {
+        if !isSidebarVisible {
             await setSidebarVisible(true)
         }
         guard let snap = try? await watchlistStore.snapshot() else { return false }
@@ -1466,11 +1466,24 @@ extension KeelStore {
 
     /// Adds the symbol that was asked for with Return before IB had answered.
     internal func commitAddWhenFound() {
+        commitChartsAddWhenFound()
         guard let query = addWhenFoundQuery else { return }
         if case .waiting = market.searchReading(query) { return }
         addWhenFoundQuery = nil
         guard query == watchlistUIState.addQuery.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
         market.track { [weak self] in _ = await self?.commitWatchlistAddSymbol() }
+    }
+
+    private func commitChartsAddWhenFound() {
+        guard let query = chartsAddWhenFoundQuery else { return }
+        let answer = market.searchReading(query)
+        if case .waiting = answer { return }
+        chartsAddWhenFoundQuery = nil
+        let symbol = query.uppercased()
+        guard query == chartsGridState.addQuery.trimmingCharacters(in: .whitespacesAndNewlines),
+              overlays.popover?.id == ChartsAddSymbolPopoverViewModel.popoverId,
+              answer.value?.contains(where: { $0.symbol == symbol && $0.kind != .option }) == true else { return }
+        market.track { [weak self] in _ = await self?.commitChartsAddSymbol(symbol) }
     }
 
     /// Takes the answers of the scanner lists: the rows with their figures, and the symbols as members of the list.
@@ -1513,7 +1526,7 @@ extension KeelStore {
         if replayEngine.isReplaying {
             let m = replayEngine.moment
             let dayShort = WorkspaceDayNames(language: localizer.language).translated(
-                exchangeCalendar.dayInfo(for: m.tradeDate).shortLabel
+                m.calendarDate.shortLabel
             )
             replayText = localizer.format("watchlist.replayAsOf", dayShort, KeelFormat.timeOfDay(minute: m.calendarMinuteET))
         } else {

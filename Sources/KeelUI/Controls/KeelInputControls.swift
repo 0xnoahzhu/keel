@@ -745,7 +745,9 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     public var placeholder: String {
         didSet {
             updateStyling()
-            if !hasOwnAccessibilityLabel { inputField.setSpokenName(placeholder) }
+            guard !hasOwnAccessibilityLabel else { return }
+            inputField.setSpokenName(placeholder)
+            if onOpenPanel != nil { super.setAccessibilityLabel(placeholder) }
         }
     }
 
@@ -864,7 +866,8 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         inputField.isEditable = isEnabled
         inputField.setAccessibilityRole(.textField)
         inputField.setAccessibilitySubrole(.searchField)
-        hasOwnAccessibilityLabel = accessibilityLabel?.isEmpty == false
+        // A name that is only the placeholder goes with it into another language.
+        hasOwnAccessibilityLabel = accessibilityLabel?.isEmpty == false && accessibilityLabel != placeholder
         inputField.setSpokenName(accessibilityLabel ?? placeholder)
         inputField.onEscapeKey = { [weak self] in
             self?.clearOrCancel()

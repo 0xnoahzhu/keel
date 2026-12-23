@@ -91,8 +91,8 @@ public struct AccountFigures: Sendable, Hashable, Codable {
     public let mode: AccountMode
     public let currency: String
     public let netLiquidation: Double
-    public let dayPnL: Double
-    public let unrealizedPnL: Double
+    public private(set) var dayPnL: Double
+    public private(set) var unrealizedPnL: Double
     public let realizedPnL: Double
     public let excessLiquidity: Double
     public let buyingPower: Double
@@ -198,6 +198,14 @@ public struct AccountFigures: Sendable, Hashable, Codable {
         self.asOfTimestamp = asOfTimestamp
         self.lookAhead = lookAhead
         self.postExpiration = postExpiration
+    }
+
+    /// The same balances with the profit and loss of this moment.
+    package func withLive(dayPnL: Double, unrealizedPnL: Double) -> AccountFigures {
+        var copy = self
+        copy.dayPnL = dayPnL
+        copy.unrealizedPnL = unrealizedPnL
+        return copy
     }
 
     public init(from decoder: any Decoder) throws {

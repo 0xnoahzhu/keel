@@ -321,6 +321,30 @@ private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable
         return maxH
     }
 
+    /// Every line is drawn; VoiceOver reads what it does and its keys, column by column.
+    override func accessibilityChildren() -> [Any]? {
+        guard columns.contains(where: { !$0.isEmpty }) else {
+            return [KeelChoiceElement.text(emptyText, rect: CGRect(x: 24, y: bounds.height * 0.42, width: bounds.width - 48, height: 24), in: self)]
+        }
+        let colW = columnWidth(forTotalWidth: bounds.width, colCount: ShortcutsViewModel.columnCount)
+        var spoken: [KeelChoiceElement] = []
+        for (index, groups) in columns.enumerated() where index < ShortcutsViewModel.columnCount {
+            let x = horizontalPadding + CGFloat(index) * (colW + columnGap)
+            var y: CGFloat = 4
+            for group in groups {
+                spoken.append(.text(group.title, rect: CGRect(x: x, y: y + 4, width: colW, height: 15), in: self))
+                y += 23
+                for row in group.rows {
+                    let height = rowHeight(row: row, colWidth: colW)
+                    spoken.append(.text(row.actionDescription, value: row.keys, rect: CGRect(x: x, y: y, width: colW, height: height), in: self))
+                    y += height
+                }
+                y += 12
+            }
+        }
+        return spoken
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }

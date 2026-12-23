@@ -83,6 +83,9 @@ public struct ReplayMoment: Sendable, Hashable, Codable {
         self.isLive = isLive
     }
 
+    /// The day on the calendar that `calendarMinuteET` belongs to: 11:45 PM of the evening that opens a trade date is the day before.
+    public var calendarDate: TradeDate { tradeDate.addingCalendarDays(calendarDayOffset - tradeDayOffset) }
+
     public var formattedTimeET: String {
         "\(KeelFormat.timeOfDay(minute: calendarMinuteET)) ET"
     }
@@ -508,11 +511,11 @@ public final class ReplayEngine {
     public func tradeGate(phraseBook: PhraseBook = .english) -> TradeActionGate {
         guard state.isReplaying else { return .allowed }
         let m = moment
-        let dayLabel = calendar.dayInfo(for: m.tradeDate).label
+        let dayLabel = m.calendarDate.label
         return phraseBook.tradeGate(
             isLocked: false,
             isReplaying: true,
-            replayDayOffset: m.tradeDayOffset,
+            replayDayOffset: m.calendarDayOffset,
             replayDayLabel: dayLabel,
             replayCalendarMinuteET: m.calendarMinuteET,
             isConnected: true,

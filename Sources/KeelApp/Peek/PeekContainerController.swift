@@ -19,6 +19,8 @@ public final class PeekContainerController: NSViewController {
     public static let floatingHeight: CGFloat = CGFloat(PeekPanelMetrics.referenceHeightWithFoot)
 
     public let store: KeelStore
+    /// Using the preview while it is a window of its own.
+    public var onUserActivity: (() -> Void)?
 
     public var theme: KeelTheme {
         didSet {
@@ -223,6 +225,7 @@ public final class PeekContainerController: NSViewController {
             panel = existing
         } else {
             let created = PeekFloatingPanel(contentRect: rect)
+            created.onUserActivity = { [weak self] in self?.onUserActivity?() }
             created.onDoubleClickHome = { [weak self] in
                 self?.store.dockPeekHome()
             }

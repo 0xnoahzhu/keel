@@ -1111,7 +1111,8 @@ extension KeelStore {
             )
         }
 
-        let allForSymbol = mergedHeadlines(forSymbol: baseSymbol)
+        let isIndex = equityOrIndexContract(forSymbol: baseSymbol)?.kind == .index
+        let allForSymbol = isIndex ? [] : mergedHeadlines(forSymbol: baseSymbol)
         let filtered = allForSymbol.filter { item in
             guard let selectedProvider else { return true }
             return item.providerCode == selectedProvider
@@ -1183,6 +1184,8 @@ extension KeelStore {
         let emptyMsg: String?
         if !headlineRows.isEmpty {
             emptyMsg = nil
+        } else if isIndex {
+            emptyMsg = localizer.string("news.noneForIndex")
         } else {
             switch market.headlines(baseSymbol) {
             case .ready: emptyMsg = localizer.format("tradeDetail.newsEmpty", baseSymbol)

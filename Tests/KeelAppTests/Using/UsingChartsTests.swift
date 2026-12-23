@@ -367,6 +367,67 @@ struct UsingChartsTests {
         }
     }
 
+    @Test("A47 point 7: Return pressed before the search has answered adds the symbol when the answer names it, and no other")
+    func returnBeforeTheAnswer() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Charts")
+            for (typed, isAdded) in [("AVG", false), ("AVGO", true)] {
+                let before = user.symbolsOfCharts
+                try await user.click(.named("Add Symbol"))
+                #expect(await user.nowSees(.kind(ChartsAddSymbolPopover.self)))
+                await user.pressQuickly(typed.map { (Key($0), .shift) } + [(.return, [])])
+                await user.waits(.seconds(2))
+                #expect(user.symbolsOfCharts == before + (isAdded ? [typed] : []))
+                if !isAdded { await user.press(.escape) }
+            }
+        }
+    }
+
+    @Test("A47 point 6: beside the preview the tools of Charts lie beside each other and over nothing", arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    func toolsInANarrowPage(language: AppLanguageChoice) async throws {
+        try await AppUser.opensKeel(width: 960, height: 600, settings: KeelSettings(language: language)) { user in
+            await user.press("3", .command)
+            for hasPreview in [false, true] {
+                if hasPreview {
+                    try await user.click(.kind(ChartTileView.self))
+                    await user.press(.space)
+                    #expect(await user.nowSees(.kind(PeekCommandBarView.self)))
+                }
+                let page = user.controller.chartsPageViewController
+                let grid = page.gridView.frame
+                let tools = page.gridView.superview?.subviews.filter { !$0.isHidden && $0 !== page.gridView && $0.frame.height < 40 && $0.frame.width > 0 } ?? []
+                #expect(tools.count > 5)
+                for (index, tool) in tools.enumerated() {
+                    #expect(tool.frame.minX >= 0 && tool.frame.maxX <= grid.maxX, "\(type(of: tool)) \(tool.frame)")
+                    #expect(tool.frame.maxY <= grid.minY + 9, "\(type(of: tool)) \(tool.frame) \(grid)")
+                    for other in tools[(index + 1)...] {
+                        #expect(!tool.frame.insetBy(dx: 0.5, dy: 0.5).intersects(other.frame), "\(type(of: tool)) \(type(of: other))")
+                    }
+                }
+            }
+        }
+    }
+
+    @Test("A47 point 7: Frozen lies inside the narrow tiles of a chart window")
+    func frozenInNarrowTiles() async throws {
+        try await AppUser.opensKeel { user in
+            await user.press("3", .command)
+            try await user.opensChartWindow()
+            user.window.setContentSize(CGSize(width: 440, height: 420))
+            await user.broker.setConnectionUp(false)
+            #expect(await user.waits { !user.store.connectionState.isConnected })
+            await user.settle()
+            let tiles = user.sight.views(of: ChartTileView.self, in: user.window.contentView).compactMap { $0 as? ChartTileView }
+            #expect(!tiles.isEmpty)
+            for tile in tiles {
+                #expect(user.drawnTexts(in: tile).count { $0.text == "Frozen" } == 1)
+                // No room beside the figures of the head: the tag stands below them.
+                #expect(!tile.hasFrozenInHead)
+                #expect(tile.accessibilityLabel()?.contains("Frozen") == true)
+            }
+        }
+    }
+
     @Test("C23: VoiceOver calls the sets, the arrangement and the buttons of a chart window by the names they show")
     func namesOnCharts() async throws {
         try await AppUser.opensKeel { user in
@@ -546,6 +607,10 @@ private extension AppUser {
     }
 
     /// Opens the chart window of the menu and goes on in it.
+    var symbolsOfCharts: [String] {
+        store.watchlists.first { $0.id == store.chartsGridState.activeSetId }?.symbols ?? []
+    }
+
     func opensChartWindow() async throws {
         try await chooses("File", "Open Chart in New Window")
         _ = await waits { !self.controller.chartsPageViewController.popOutWindows.isEmpty }

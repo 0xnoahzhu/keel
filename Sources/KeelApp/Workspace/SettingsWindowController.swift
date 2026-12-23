@@ -875,7 +875,10 @@ extension LockScreenStocksView: SettingsSectionCard {}
 @MainActor
 private final class SectionTitleView: KeelFlippedView, KeelThemeable {
     var title: String {
-        didSet { needsDisplay = true }
+        didSet {
+            setAccessibilityLabel(title)
+            needsDisplay = true
+        }
     }
     var theme: KeelTheme {
         didSet { needsDisplay = true }
@@ -885,6 +888,9 @@ private final class SectionTitleView: KeelFlippedView, KeelThemeable {
         self.title = title
         self.theme = theme
         super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+        setAccessibilityLabel(title)
     }
 
     @available(*, unavailable)
@@ -943,7 +949,7 @@ private final class AppearancePreviewSectionView: KeelFlippedView, KeelThemeable
             KeelChoiceElement.make(label: option.title, rect: cardSlotRect(at: index), in: self, isSelected: option.isSelected) { [weak self] in
                 self?.onSelect(option.change)
             }
-        }
+        } + [KeelChoiceElement.text(helpText, rect: CGRect(x: 14, y: 90, width: max(0, bounds.width - 28), height: 14), in: self)]
     }
 
     func preferredHeight(forWidth width: CGFloat) -> CGFloat {
@@ -1120,6 +1126,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
     }
 
     private func update(_ entry: inout RowLayoutEntry) {
+        entry.primaryView?.setAccessibilityHelp(entry.row.help)
         switch entry.row.control {
         case .segments(let options):
             let control = entry.primaryView as? KeelSegmentedControl
@@ -1309,7 +1316,26 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                 break
             }
 
+            controlView?.setAccessibilityHelp(row.help)
             rowControls.append(RowLayoutEntry(row: row, primaryView: controlView, secondaryInfoText: trailingText))
+        }
+    }
+
+    /// A control says its line by itself. A line without one, or with a value beside it, is drawn, and read here.
+    override func accessibilityChildren() -> [Any]? {
+        rowControls.flatMap { entry -> [Any] in
+            var spoken: [Any] = []
+            let isStatement = entry.row.control == .statement
+            if entry.primaryView == nil || entry.secondaryInfoText != nil {
+                spoken.append(KeelChoiceElement.text(
+                    entry.row.label,
+                    value: isStatement ? entry.row.help : entry.secondaryInfoText,
+                    help: isStatement ? nil : entry.row.help,
+                    rect: entry.rowFrame,
+                    in: self
+                ))
+            }
+            return spoken + NSAccessibility.unignoredChildren(from: entry.primaryView.map { [$0] } ?? [])
         }
     }
 

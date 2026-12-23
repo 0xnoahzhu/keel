@@ -102,6 +102,21 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
         needsDisplay = true
     }
 
+    /// The built-in stocks, the count, why nothing can be added and the line below are drawn; VoiceOver reads them here.
+    override public func accessibilityChildren() -> [Any]? {
+        let w = max(0, bounds.width - 24)
+        let bar = builtInSectionHeight + ownHeaderHeight + listBoxView.preferredHeight
+        var texts = [
+            KeelChoiceElement.text(viewModel.builtInTitle, value: viewModel.builtInText, rect: CGRect(x: 12, y: 9, width: w, height: 34), in: self),
+            KeelChoiceElement.text(viewModel.countText, rect: CGRect(x: max(80, bounds.width - 152), y: bar + 2, width: 140, height: 24), in: self)
+        ]
+        if let line = viewModel.line {
+            texts.append(KeelChoiceElement.text(line, rect: CGRect(x: 12, y: bar + bottomBarHeight + 8, width: w, height: 18), in: self))
+        }
+        texts.append(KeelChoiceElement.text(viewModel.footer, rect: CGRect(x: 10, y: cardHeight + 6, width: w, height: 15), in: self))
+        return texts + (super.accessibilityChildren() ?? [])
+    }
+
     private var builtInSectionHeight: CGFloat { 52 }
     private var ownHeaderHeight: CGFloat { 32 }
     private var bottomBarHeight: CGFloat { 32 }
@@ -272,7 +287,25 @@ public final class LockStocksListBoxView: KeelFlippedView, KeelThemeable {
 
     override public var acceptsFirstResponder: Bool { true }
 
+    /// The rows are drawn; VoiceOver reads each one, and selects it as a click does.
+    override public func accessibilityChildren() -> [Any]? {
+        guard !rows.isEmpty else { return [KeelChoiceElement.text(viewModel.emptyText, rect: bounds, in: self)] }
+        return rows.enumerated().map { index, row in
+            KeelChoiceElement.make(
+                label: [row.symbol, row.name, row.exchange].filter { !$0.isEmpty }.joined(separator: ", "),
+                role: .button,
+                rect: rowRect(at: index),
+                in: self,
+                isSelected: row.isSelected
+            ) { [weak self] in
+                self?.onUserActivity?()
+                Task { @MainActor in await self?.viewModel.select(row.symbol) }
+            }
+        }
+    }
+
     public func reloadFromViewModel() {
+        setAccessibilityLabel(viewModel.ownTitle)
         rows = viewModel.rows
         needsDisplay = true
     }
@@ -549,6 +582,26 @@ private final class SearchResultsDocumentView: KeelFlippedView, KeelThemeable {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("Programmatic AppKit only")
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        switch state {
+        case .hint(let text), .searching(let text), .message(let text):
+            return [KeelChoiceElement.text(text, rect: CGRect(x: 7, y: 4, width: max(0, bounds.width - 14), height: 20), in: self)]
+        case .results(let rows):
+            let height = CGFloat(LockStocksViewModel.rowHeight)
+            return rows.enumerated().map { index, row in
+                KeelChoiceElement.make(
+                    label: [row.symbol, row.name, row.trailingText].filter { !$0.isEmpty }.joined(separator: ", "),
+                    help: row.tooltip,
+                    role: .button,
+                    rect: CGRect(x: 0, y: CGFloat(index) * height, width: bounds.width, height: height),
+                    in: self,
+                    isSelected: row.isHighlighted,
+                    isEnabled: row.canAdd
+                ) { [weak self] in self?.onPickSymbol?(row.symbol) }
+            }
+        }
     }
 
     override func updateTrackingAreas() {

@@ -320,7 +320,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
 
         toolTip = vm.isCollapsed ? loc.string("replayBar.expandTip") : nil
         setAccessibilityLabel(
-            labels.replayTimelineLabel(dateLabel: vm.dateLabel, timeLabel: vm.timeLabelET, isLive: isLive)
+            labels.replayTimelineLabel(dateLabel: isLive ? vm.dateLabel : store.replayEngine.moment.calendarDate.label, timeLabel: vm.timeLabelET, isLive: isLive)
         )
     }
 

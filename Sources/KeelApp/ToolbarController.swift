@@ -132,7 +132,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
                     id: "sidebar",
                     symbolName: "sidebar.left",
                     accessibilityLabel: a11y.sidebarToggleLabel(),
-                    toolTip: a11y.sidebarToggleHelp(isSidebarVisible: store.settings.showSidebar)
+                    toolTip: a11y.sidebarToggleHelp(isSidebarVisible: store.isSidebarVisible)
                 )
             ],
             theme: theme
@@ -328,7 +328,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         let status = store.toolbarStatus
         let renderKey = ToolbarRenderKey(
             status: status,
-            showSidebar: store.settings.showSidebar,
+            showSidebar: store.isSidebarVisible,
             language: store.localizer.language,
             bell: notifications?.bell,
             isBellOpen: store.overlays.popover?.id == "notifications.bell"
@@ -343,7 +343,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
                 id: "sidebar",
                 symbolName: "sidebar.left",
                 accessibilityLabel: a11y.sidebarToggleLabel(),
-                toolTip: a11y.sidebarToggleHelp(isSidebarVisible: store.settings.showSidebar)
+                toolTip: a11y.sidebarToggleHelp(isSidebarVisible: store.isSidebarVisible)
             )
         ]
 
@@ -411,7 +411,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         let h = KeelMetrics.toolbarGroupHeight
         let y = (bounds.height - h) * 0.5
         let gap = KeelMetrics.toolbarGroupGap
-        let sideVisible = store.settings.showSidebar
+        let sideVisible = store.isSidebarVisible
 
         // 1. Leading sidebar toggle capsule
         let sideToggleX: CGFloat = sideVisible ? max(96, sidebarWidth - 46) : 96

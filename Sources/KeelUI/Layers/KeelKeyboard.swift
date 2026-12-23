@@ -394,6 +394,22 @@ final class KeelFieldEditor: NSTextView {
         }
     }
 
+    /// Undo and Redo of the typing work where the menu bar is empty too: behind the lock.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard window?.firstResponder === self, event.charactersIgnoringModifiers?.lowercased() == "z", let undoManager else {
+            return super.performKeyEquivalent(with: event)
+        }
+        if modifiers == [.command], undoManager.canUndo {
+            undoManager.undo()
+        } else if modifiers == [.command, .shift], undoManager.canRedo {
+            undoManager.redo()
+        } else {
+            return super.performKeyEquivalent(with: event)
+        }
+        return true
+    }
+
     @objc private func undoIsDone() {
         guard isChangeUntold else { return }
         isChangeUntold = false
@@ -557,7 +573,8 @@ public enum KeelKeyOrder {
 
     /// The text field of a control that is a frame around one.
     static func innermostField(of view: NSView) -> NSTextField? {
-        if let control = view as? KeelFieldControl { return control.fieldForKeyboard }
+        // A field that only shows where to search cannot be typed in: its frame has the keyboard then.
+        if let field = (view as? KeelFieldControl)?.fieldForKeyboard, field.isEditable { return field }
         if view.acceptsFirstResponder { return nil }
         return stops(in: view).lazy.compactMap { $0 as? NSTextField }.first
     }

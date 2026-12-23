@@ -248,7 +248,8 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         super.layout()
         let edge: CGFloat = 14, barHeight: CGFloat = 36, end = bounds.width - edge
         var x = edge + 4, y: CGFloat = 0
-        let tabs = tabBar.intrinsicContentSize
+        var tabs = tabBar.intrinsicContentSize
+        tabs.width = min(tabs.width, max(0, bounds.width - 2 * x))
         tabBar.frame = CGRect(x: x, y: (barHeight - tabs.height) / 2, width: tabs.width, height: tabs.height)
         x = tabBar.frame.maxX + 18
         // Beside the docked preview, what does not fit goes into the next row.

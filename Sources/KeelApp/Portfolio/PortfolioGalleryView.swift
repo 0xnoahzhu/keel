@@ -218,8 +218,9 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
         let padX: CGFloat = 14
         let headerH: CGFloat = 36
 
-        let tabSize = tabBar.intrinsicContentSize
         var cursorX = padX + 4
+        var tabSize = tabBar.intrinsicContentSize
+        tabSize.width = min(tabSize.width, max(0, bounds.width - 2 * cursorX))
         tabBar.frame = CGRect(x: cursorX, y: (headerH - tabSize.height) * 0.5, width: tabSize.width, height: tabSize.height)
         cursorX += tabSize.width + 8
 

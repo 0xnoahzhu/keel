@@ -150,7 +150,7 @@ public final class TradePageViewController: NSViewController {
         let isOptions = (store.navigation.tradeSubView == .optionChain)
         let isGallery = (!isOptions && store.navigation.tradeDisplayMode == .gallery)
         let isChartList = (!isOptions && !isGallery)
-        let showInPageList = isChartList && !store.settings.showSidebar
+        let showInPageList = isChartList && !store.settings.showSidebar && !store.isSidebarCrowdedOut
         let showDetails = isChartList && store.settings.showTradeDetails
 
         optionChainViewController.view.hide(!isOptions)
@@ -190,7 +190,7 @@ public final class TradePageViewController: NSViewController {
             return
         }
 
-        let showListCol = !store.settings.showSidebar
+        let showListCol = !store.settings.showSidebar && !store.isSidebarCrowdedOut
         let listW: CGFloat = showListCol ? min(300, max(212, bounds.width * 0.32)) : 0
         if showListCol {
             listPaneView.frame = CGRect(x: 0, y: 0, width: listW, height: bounds.height)

@@ -60,7 +60,7 @@ public final class SidebarViewController: NSViewController {
 
         observerToken = store.addObserver(isVisible: { [weak store] in
             guard let store else { return false }
-            return !store.isLocked && store.settings.showSidebar
+            return !store.isLocked && store.isSidebarVisible
         }) { [weak self] in
             self?.reloadDestinationsFromStore(force: false)
         }

@@ -51,8 +51,8 @@ extension KeelStore {
 
     private var isListOnScreen: Bool {
         guard !isLocked else { return false }
-        if settings.showSidebar { return true }
-        return navigation.page == .trade && navigation.tradeSubView == .chart && navigation.tradeDisplayMode == .list
+        if isSidebarVisible { return true }
+        return !isSidebarCrowdedOut && navigation.page == .trade && navigation.tradeSubView == .chart && navigation.tradeDisplayMode == .list
     }
 
     private var isStripOnScreen: Bool { !isLocked && settings.showMarketStrip }

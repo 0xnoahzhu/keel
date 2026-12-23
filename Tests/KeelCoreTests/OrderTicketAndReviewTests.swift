@@ -1015,7 +1015,7 @@ struct OrderTicketTests {
         #expect(ticket.footer.reviewTitle == "\u{590D}\u{6838}…")
         ticket.chooseHours(.early)
         #expect(ticket.type.groups.flatMap(\.entries).first { $0.id == .stop }?.disabledReason?.contains("\u{65E9}\u{591C}\u{76D8}\u{53EA}\u{63A5}\u{53D7}\u{9650}\u{4EF7}\u{5355}") == true)
-        #expect(ticket.chart.line(.entry)?.label == "\u{9650}\u{4EF7}\u{4E70}\u{5165} 184.00 \u{00B7} 100")
+        #expect(ticket.chart.line(.entry)?.label == "\u{4E70}\u{5165}\u{9650}\u{4EF7} 184.00 \u{00B7} 100")
         ticket.type("bid+0.05", in: .limitPrice)
         ticket.commit(.limitPrice)
         #expect(ticket.prices.fields.first?.help == "+0.05\u{FF0C}\u{76F8}\u{5BF9} \u{4E70}\u{4EF7} 184.10")

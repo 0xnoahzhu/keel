@@ -23,8 +23,8 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
 
     public private(set) var viewModel: MarketStripViewModel
 
-    private var cellRects: [(item: MarketStripItemViewModel, rect: CGRect)] = []
-    private var frozenTagRect: CGRect?
+    private(set) var cellRects: [(item: MarketStripItemViewModel, rect: CGRect)] = []
+    private(set) var frozenTagRect: CGRect?
     private var hoveredBaseSymbol: String?
     private var trackingAreaRef: NSTrackingArea?
     private var observerToken: UUID?
@@ -129,13 +129,8 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
         var x: CGFloat = 6
         for item in viewModel.items {
             let cellW = measureCellWidth(item)
-            if !cellRects.isEmpty && x + cellW > rightLimit {
-                break
-            }
-            let clampedW = min(cellW, max(0, rightLimit - x))
-            if clampedW >= 48 {
-                cellRects.append((item, CGRect(x: x, y: 3, width: clampedW, height: 22)))
-            }
+            if x + cellW > rightLimit { break }
+            cellRects.append((item, CGRect(x: x, y: 3, width: cellW, height: 22)))
             x += cellW + 4
         }
     }

@@ -577,6 +577,28 @@ struct UsingPortfolioTests {
 
     // MARK: - docs/dev/reviews/WALK-2.md
 
+    @Test("N91: the account says when IB sent its figures: with every update, and after a fill")
+    func accountTellsItsTime() async throws {
+        try await AppUser.opensKeel { user in
+            #expect(user.store.liveAccount?.asOfLabel == "1:50 PM")
+            await user.waits(.seconds(11 * 60))
+            #expect(user.store.liveAccount?.asOfMinuteET ?? 0 >= 14 * 60, "\(user.store.liveAccount?.asOfLabel ?? "")")
+            let label = try #require(user.store.liveAccount?.asOfLabel)
+            #expect(await user.waits { user.drawnTexts().contains { $0.text.contains(label) } })
+        }
+    }
+
+    @Test("N98: in Chinese Margin outlook names a time, not a price")
+    func outlookNamesATime() async throws {
+        let chinese = Localizer(language: .simplifiedChinese)
+        try await AppUser.opensKeel(settings: KeelSettings(language: .simplifiedChinese)) { user in
+            let header = user.store.accountHeaderViewModel()
+            #expect(header.marginOutlook.lookAheadWhenText == chinese.format("account.marginLookAheadWhen", "4:00 PM"))
+            // The word for price.
+            #expect(header.marginOutlook.lookAheadWhenText.contains("\u{4EF7}") == false)
+        }
+    }
+
     @Test("N6: in a replay the tag of the positions lies over no control", arguments: [(960.0, 600.0), (1100, 700), (1440, 900)])
     func replayTagHasRoom(width: Double, height: Double) async throws {
         try await AppUser.opensKeel(width: width, height: height) { user in

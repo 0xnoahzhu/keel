@@ -206,35 +206,45 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
         viewModel?.isSideBySideWideLayout == true
     }
 
+    /// The rungs that have room above the lines at the foot, which take two rows each when the text is large or the pane narrow.
+    private var shownRungs: (asks: [TradeOrderBookRowViewModel], bids: [TradeOrderBookRowViewModel]) {
+        guard let vm = viewModel else { return ([], []) }
+        let room = bounds.height - footerHeights.reduce(0, +) - ladderTop - BookTabParts.columnHeadHeight - 24
+        let count = max(1, Int(room / BookTabParts.rowHeight) / (isTwoSided ? 1 : 2))
+        // One below the other, the best ask stands last.
+        return (Array(isTwoSided ? vm.asksTop.prefix(count) : vm.asksTop.suffix(count)), Array(vm.bids.prefix(count)))
+    }
+
     /// The rungs with their places in this view.
     public var rowPlacements: [RowPlacement] {
-        guard let vm = viewModel, !vm.isUnavailable else { return [] }
+        guard viewModel?.isUnavailable == false else { return [] }
+        let rungs = shownRungs
         let rowHeight = BookTabParts.rowHeight
         let firstY = ladderTop + BookTabParts.columnHeadHeight
         if isTwoSided {
             let half = bounds.width * 0.5
-            let bids = vm.bids.enumerated().map { index, row in
+            let bids = rungs.bids.enumerated().map { index, row in
                 RowPlacement(row: row, frame: place.rect(x: 0, y: firstY + CGFloat(index) * rowHeight, width: half, height: rowHeight))
             }
-            let asks = vm.asksTop.enumerated().map { index, row in
+            let asks = rungs.asks.enumerated().map { index, row in
                 RowPlacement(row: row, frame: place.rect(x: half, y: firstY + CGFloat(index) * rowHeight, width: half, height: rowHeight))
             }
             return bids + asks
         }
-        let asks = vm.asksTop.enumerated().map { index, row in
+        let asks = rungs.asks.enumerated().map { index, row in
             RowPlacement(row: row, frame: CGRect(x: 0, y: firstY + CGFloat(index) * rowHeight, width: bounds.width, height: rowHeight))
         }
-        let bidsY = firstY + CGFloat(vm.asksTop.count) * rowHeight + 24
-        let bids = vm.bids.enumerated().map { index, row in
+        let bidsY = firstY + CGFloat(rungs.asks.count) * rowHeight + 24
+        let bids = rungs.bids.enumerated().map { index, row in
             RowPlacement(row: row, frame: CGRect(x: 0, y: bidsY + CGFloat(index) * rowHeight, width: bounds.width, height: rowHeight))
         }
         return asks + bids
     }
 
     private var spreadFrame: CGRect {
-        guard let vm = viewModel else { return .zero }
+        let rungs = shownRungs
         let firstY = ladderTop + BookTabParts.columnHeadHeight
-        let rows = isTwoSided ? max(vm.asksTop.count, vm.bids.count) : vm.asksTop.count
+        let rows = isTwoSided ? max(rungs.asks.count, rungs.bids.count) : rungs.asks.count
         return CGRect(x: 0, y: firstY + CGFloat(rows) * BookTabParts.rowHeight, width: bounds.width, height: 24)
     }
 
@@ -488,13 +498,18 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
 
     // MARK: - Lines under the ladder
 
+    private var footerHeights: [CGFloat] {
+        guard let vm = viewModel, !vm.isUnavailable else { return [] }
+        let width = max(0, bounds.width - BookTabParts.padding * 2)
+        return vm.footerLines.map { line in
+            KeelTypography.measureSingleLine(line.text, font: BookTabParts.noteFont).width > width ? 34 : 18
+        }
+    }
+
     var footerPlacements: [(line: TradeOrderBookFooterLineViewModel, frame: CGRect)] {
         guard let vm = viewModel, !vm.isUnavailable else { return [] }
         let width = max(0, bounds.width - BookTabParts.padding * 2)
-        let heights = vm.footerLines.map { line -> CGFloat in
-            let textWidth = KeelTypography.measureSingleLine(line.text, font: BookTabParts.noteFont).width
-            return textWidth > width ? 34 : 18
-        }
+        let heights = footerHeights
         // At the foot of the pane; in a low one they come after the ladder, and what has no room is cut off below.
         var y = max(bounds.height - heights.reduce(0, +), ladderBottom)
         return zip(vm.footerLines, heights).map { line, height in

@@ -2692,4 +2692,80 @@ struct PreviewAndAccountTests {
         let preview = try await broker.previewOrder(BrokerOrderRequest(contract: call, side: .sell, orderType: "LMT", quantity: 1, limitPrice: 2.15))
         #expect(try #require(preview.initMarginChange) > 3_000)
     }
+
+    @Test("N90: with everything sold no margin is in use, nothing expires, and what was bought and sold today is a day trade")
+    func flatAccount() async throws {
+        let broker = try await connected()
+        let begin = await broker.accountFigures()
+        let nvda = try #require(CanonicalMarket.contract(for: "NVDA"))
+        for side in [OrderSide.buy, .sell] {
+            _ = try await outcome(BrokerOrderRequest(contract: nvda, side: side, orderType: "MKT", quantity: 10), in: broker)
+        }
+        #expect(await broker.accountFigures().dayTradesRemaining == begin.dayTradesRemaining - 1)
+
+        try await broker.cancelAllOrders()
+        var margin = await broker.accountFigures().initialMargin
+        for position in await broker.positions() {
+            _ = try await outcome(BrokerOrderRequest(
+                contract: position.contract, side: position.quantity > 0 ? .sell : .buy, orderType: "MKT", quantity: abs(position.quantity.wholeShares)
+            ), in: broker)
+            let next = await broker.accountFigures().initialMargin
+            #expect(next < margin, "\(position.contract.displayLabel)")
+            margin = next
+        }
+        #expect(await broker.positions().isEmpty)
+        let flat = await broker.accountFigures()
+        #expect(flat.initialMargin == 0 && flat.maintenanceMargin == 0)
+        #expect(flat.excessLiquidity == flat.equityWithLoan)
+        #expect(flat.lookAhead?.initialMargin == 0 && flat.lookAhead?.maintenanceMargin == 0)
+        #expect(flat.postExpiration == nil)
+        #expect(flat.buyingPower == KDMath.r2(4 * flat.availableFunds))
+    }
+
+    @Test("N91: the figures are as of the last regular update, or of the last fill")
+    func timeOfTheFigures() async throws {
+        let clock = TestClock(now: TestClock.canonicalNow)
+        let broker = SimulatedBroker(clock: clock)
+        try await broker.connect()
+        #expect(await broker.accountFigures().asOfLabel == "1:50 PM")
+        #expect(await broker.accountFigures() == CanonicalMarket.accountFigures())
+        for _ in 0..<(4 * 60) { clock.advance(seconds: 1) }
+        let later = await broker.accountFigures()
+        #expect(later.asOfLabel == "1:56 PM")
+        #expect(later.asOfMinuteET == 13 * 60 + 56)
+        let nvda = try #require(CanonicalMarket.contract(for: "NVDA"))
+        for _ in 0..<60 { clock.advance(seconds: 1) }
+        _ = try await outcome(BrokerOrderRequest(contract: nvda, side: .buy, orderType: "MKT", quantity: 1), in: broker)
+        let now = await broker.accountFigures()
+        #expect(try #require(now.asOfTimestamp) > (try #require(later.asOfTimestamp)) && now.initialMargin > later.initialMargin)
+    }
+
+    @Test("A47 point 7: high and low of a quote follow the prices")
+    func highAndLowFollow() async throws {
+        let clock = TestClock(now: TestClock.canonicalNow)
+        let broker = SimulatedBroker(clock: clock)
+        try await broker.connect()
+        for symbol in ["NVDA", "AAPL", "SPX"] {
+            let contract = try #require(CanonicalMarket.contract(for: symbol))
+            let start = try #require(await broker.quote(for: contract))
+            let (high, low) = (try #require(start.high), try #require(start.low))
+            await broker.setPriceOverride(high * 1.02, for: contract)
+            await broker.stepTick()
+            let top = try #require(await broker.quote(for: contract))
+            #expect(try #require(top.high) >= (try #require(top.last)), "\(symbol)")
+            await broker.setPriceOverride(low * 0.98, for: contract)
+            await broker.stepTick()
+            let bottom = try #require(await broker.quote(for: contract))
+            #expect(try #require(bottom.low) <= (try #require(bottom.last)), "\(symbol)")
+            // The high of before is not forgotten.
+            #expect(bottom.high == top.high, "\(symbol)")
+        }
+    }
+
+    @Test("A47 point 9: IBKR sends no headlines for an index")
+    func headlinesOfAnIndex() async throws {
+        let broker = try await connected()
+        #expect(try await broker.headlines(symbol: "SPX", limit: 5).isEmpty)
+        #expect(try await !broker.headlines(symbol: "NVDA", limit: 5).isEmpty)
+    }
 }

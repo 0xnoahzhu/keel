@@ -29,8 +29,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         var deltaCostToday: Double
         var sessionRealizedPnL: Double
         var wasTouchedThisSession: Bool
-        /// The initial margin the open contracts were booked with. Nil for what the account began the day with.
-        var bookedInitMargin: Double?
+        /// What the account holds back for this position. The margin of the account is the sum over what is held.
+        var margin = SimulatedMargin()
+        /// Something was opened today that no closing has met yet: the next closing makes a day trade.
+        var hasOpenedToday = false
     }
 
     // MARK: - Configuration & Clock
@@ -89,13 +91,13 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private var holdingsByKey: [String: SessionPositionEntry] = [:]
     private var holdingKeyOrder: [String] = []
     private var sessionCashDelta: Double = 0.0
-    private var sessionCommissionTotal: Double = 0.0
     private var sessionRealizedTotal: Double = 0.0
-    private var sessionInitMarginDelta: Double = 0.0
-    private var sessionMaintMarginDelta: Double = 0.0
     private var sessionFillCount: Int = 0
     /// What a test market holds of a symbol instead of the shares of the canonical day, which has whole shares only.
     private let heldQuantities: [String: Decimal]
+    private var sessionDayTradeCount: Int = 0
+    /// The figures as IB sent them last, and how many fills there had been then.
+    private var accountStanding: (figures: AccountFigures, fillCount: Int)?
     private var nextSequenceNumber: Int = 1
     private var nextIBOrderId: Int = 4_201
     private var delayedNoticeEmittedSymbols: Set<String> = []
@@ -177,6 +179,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             )
             initialOrder.append(key)
         }
+        Self.bookSeedMargins(in: &initialHoldings, order: initialOrder)
         self.holdingsByKey = initialHoldings
         self.holdingKeyOrder = initialOrder
         let initialWorking = CanonicalMarket.openOrders.map { ord in
@@ -238,12 +241,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             holdingsByKey: initialHoldings,
             clientOverrides: [:],
             timestamp: initialNow,
+            asOf: Self.accountUpdateTime(at: initialNow),
             sessionFillCount: 0,
             sessionCashDelta: 0.0,
-            sessionCommissionTotal: 0.0,
             sessionRealizedTotal: 0.0,
-            sessionInitMarginDelta: 0.0,
-            sessionMaintMarginDelta: 0.0
+            sessionDayTradeCount: 0
         )
 
         self.eventHub = BrokerEventHub(
@@ -621,6 +623,14 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         return earlier.dropLast() + [last.continued(by: first)] + later.dropFirst()
     }
 
+    private static func tradedPrice(of contract: Contract, atTick tick: Int, time: Date, overrides: [String: Double]) -> Double? {
+        if overrides.isEmpty, contract.kind != .option {
+            return BarGenerator.lastPrice(symbol: contract.symbol, tick: tick)
+        }
+        let quote = resolveQuoteStatic(for: contract, atTick: tick, overrides: overrides, timestamp: time)
+        return quote.flatMap { $0.last ?? $0.markPrice }
+    }
+
     /// The bars of what was traded since 1:52 PM, those that ran at `since` and later; the newest ends with the quote of now.
     private func liveBars(
         of contract: Contract,
@@ -631,13 +641,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         until end: Date = .distantFuture
     ) -> [Bar] {
         let tick = effectiveQuoteTick
-        let trades = liveTape.trades(of: contract, through: tick) { tick, time, overrides in
-            if overrides.isEmpty, contract.kind != .option {
-                return BarGenerator.lastPrice(symbol: contract.symbol, tick: tick)
-            }
-            let quote = Self.resolveQuoteStatic(for: contract, atTick: tick, overrides: overrides, timestamp: time)
-            return quote.flatMap { $0.last ?? $0.markPrice }
-        }
+        let trades = liveTape.trades(of: contract, through: tick) { Self.tradedPrice(of: contract, atTick: $0, time: $1, overrides: $2) }
         var from = trades.startIndex
         if let since, interval.isIntraday {
             let start = SimulatedLiveTape.barStart(at: since, contract: contract, interval: interval, extendedHours: extendedHours) ?? since
@@ -1731,12 +1735,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         guard var optHolding = holdingsByKey[key] else {
             throw BrokerError.exerciseNotAllowed(reason: "Option position not found.")
         }
-        if optHolding.bookedInitMargin != nil {
-            let released = releasedOptionMargin(of: optHolding, closing: Decimal(request.quantity), atTick: effectiveQuoteTick)
-            optHolding.bookedInitMargin = optHolding.bookedInitMargin.map { KDMath.r2($0 - released) }
-            sessionInitMarginDelta = KDMath.r2(sessionInitMarginDelta - released)
-            sessionMaintMarginDelta = KDMath.r2(sessionMaintMarginDelta - KDMath.r2(released * 0.8))
-        }
+        optHolding.margin = optHolding.margin - releasedMargin(of: optHolding, closing: Decimal(request.quantity))
 
         if request.action == .exercise {
             // Settle option contracts into underlying stock shares at strike (`review.js` line 99),
@@ -1925,11 +1924,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
         sessionExecutionsNewestFirst.removeAll()
         sessionCashDelta = 0.0
-        sessionCommissionTotal = 0.0
         sessionRealizedTotal = 0.0
-        sessionInitMarginDelta = 0.0
-        sessionMaintMarginDelta = 0.0
         sessionFillCount = 0
+        sessionDayTradeCount = 0
+        accountStanding = nil
         nextSequenceNumber = 1
         nextIBOrderId = 4_201
 
@@ -1958,6 +1956,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             )
             resetOrder.append(key)
         }
+        Self.bookSeedMargins(in: &resetHoldings, order: resetOrder)
         holdingsByKey = resetHoldings
         holdingKeyOrder = resetOrder
         workingEntries = CanonicalMarket.openOrders.map { ord in
@@ -2202,11 +2201,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
         // 3. Emit live account and position P&L updates.
         let pos = buildPositions(atTick: currentTick)
+        let lastSentAt = accountStanding?.figures.asOfTimestamp
         let acct = buildAccountFigures(atTick: currentTick, positions: pos)
-        if orderOutcome.fillsCount > 0 {
-            tickEvents.append(.positionsUpdated(pos))
-            tickEvents.append(.accountUpdated(acct))
-        }
+        if orderOutcome.fillsCount > 0 { tickEvents.append(.positionsUpdated(pos)) }
+        if orderOutcome.fillsCount > 0 || acct.asOfTimestamp != lastSentAt { tickEvents.append(.accountUpdated(acct)) }
         tickEvents.append(
             .accountPnLUpdated(
                 LiveAccountPnLUpdate(
@@ -2548,13 +2546,45 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         held != 0 && (held > 0) != (signedQuantity > 0) ? min(Decimal(abs(signedQuantity)), abs(held)) : 0
     }
 
-    /// The initial margin that closing contracts sets free: their part of what was booked, or what a short option takes alone.
-    private func releasedOptionMargin(of entry: SessionPositionEntry, closing units: Decimal, atTick tick: Int) -> Double {
-        guard units > 0, entry.quantity != 0 else { return 0 }
-        if let booked = entry.bookedInitMargin { return KDMath.r2(booked * Double(units) / Double(abs(entry.quantity))) }
-        guard entry.quantity < 0 else { return 0 }
-        let spot = resolveUnderlyingSpot(symbol: entry.contract.symbol, atTick: tick)
-        return KDMath.r2(Double(units) * Double(entry.contract.multiplier) * spot * 0.20)
+    /// The part of its margin that a position gives back when `units` of it are closed.
+    private func releasedMargin(of entry: SessionPositionEntry?, closing units: Decimal) -> SimulatedMargin {
+        guard let entry, units > 0, entry.quantity != 0 else { return SimulatedMargin() }
+        return units >= abs(entry.quantity) ? entry.margin : entry.margin * (Double(units) / Double(abs(entry.quantity)))
+    }
+
+    /// What a trade in shares does to the margin: what it closes gives its part back, what it opens is margined at `price`.
+    private func stockMarginChange(_ contract: Contract, by signedQuantity: Int, price: Double) -> SimulatedMargin {
+        let entry = holdingsByKey[SimulatedSubscriptionTracker.subscriptionKey(for: contract)]
+        let closed = closedUnits(held: entry?.quantity ?? 0, by: signedQuantity)
+        // As one share at the price of all that is opened: what is left of an order that also closes a part of a share is no whole number.
+        let opened = TicketCalculator.stockInitialMarginChange(
+            contract: contract, side: .buy, heldQuantity: 0, orderQuantity: 1, price: price * Double(Decimal(abs(signedQuantity)) - closed)
+        )
+        return SimulatedMargin(opening: opened) - releasedMargin(of: entry, closing: closed)
+    }
+
+    /// The margin of the account at the start, divided among what it began the day with: `CanonicalMarket` says what the
+    /// options need that expire next, and the shares carry the rest by their value and the rate of their kind.
+    private static func bookSeedMargins(in holdings: inout [String: SessionPositionEntry], order: [String]) {
+        let account = CanonicalMarket.accountFigures()
+        let ratio = account.maintenanceMargin / account.initialMargin
+        let forShares = account.postExpiration?.margin ?? account.initialMargin
+        let weights = order.map { key in
+            guard let entry = holdings[key] else { return 0.0 }
+            let value = Double(abs(entry.quantity)) * Double(entry.contract.multiplier) * (entry.seedCanonicalMark ?? entry.averagePrice)
+            return entry.contract.kind == .option ? value : TicketCalculator.stockInitialMarginChange(
+                contract: entry.contract, side: .buy, heldQuantity: 0, orderQuantity: 1, price: value
+            )
+        }
+        for isOption in [true, false] {
+            let group = zip(order, weights).filter { (holdings[$0.0]?.contract.kind == .option) == isOption }
+            let sum = group.reduce(0) { $0 + $1.1 }
+            guard sum > 0 else { continue }
+            for (key, weight) in group {
+                let initial = (isOption ? account.initialMargin - forShares : forShares) * weight / sum
+                holdings[key]?.margin = SimulatedMargin(initial: initial, maintenance: initial * ratio)
+            }
+        }
     }
 
     private func optionOrderCost(of slices: [SimulatedFillSlice], order: Order?, atTick tick: Int, now: Date) -> OptionOrderCost {
@@ -2619,33 +2649,15 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let prevAvg = existing?.averagePrice ?? 0.0
 
         let commission: Double
-        let initMarginChange: Double
-        var bookedInitMargin: Double?
+        let marginChange: SimulatedMargin
         if isOption {
             commission = KDMath.r2((orderCost?.commissionPerContract ?? 0.65) * Double(slice.quantity))
-            let released = existing.map {
-                releasedOptionMargin(of: $0, closing: closedUnits(held: prevQty, by: signedQty), atTick: effectiveQuoteTick)
-            } ?? 0
-            let opened = orderCost?.marginByKey[key] ?? 0
-            initMarginChange = KDMath.r2(opened - released)
-            if existing?.bookedInitMargin != nil || prevQty == 0 || (prevQty > 0) != (prevQty + Decimal(signedQty) > 0) {
-                bookedInitMargin = max(0, KDMath.r2((existing?.bookedInitMargin ?? 0) - (existing?.bookedInitMargin == nil ? 0 : released) + opened))
-            } else if opened != 0, let existing {
-                bookedInitMargin = KDMath.r2(releasedOptionMargin(of: existing, closing: abs(prevQty), atTick: effectiveQuoteTick) + opened)
-            }
+            marginChange = SimulatedMargin(opening: orderCost?.marginByKey[key] ?? 0)
+                - releasedMargin(of: existing, closing: closedUnits(held: prevQty, by: signedQty))
         } else {
             commission = TicketCalculator.stockTieredCommission(shares: slice.quantity, price: slice.price)
-            initMarginChange = KDMath.r2(
-                TicketCalculator.stockInitialMarginChange(
-                    contract: contract,
-                    side: slice.side,
-                    heldQuantity: prevQty,
-                    orderQuantity: slice.quantity,
-                    price: slice.price
-                )
-            )
+            marginChange = stockMarginChange(contract, by: signedQty, price: slice.price)
         }
-        let maintMarginChange = KDMath.r2(initMarginChange * 0.8)
 
         let closedUnits = closedUnits(held: prevQty, by: signedQty)
         let realized: Double?
@@ -2678,7 +2690,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             entry.deltaCostToday = KDMath.rd(entry.deltaCostToday + Double(signedQty) * slice.price, 6)
             entry.sessionRealizedPnL = KDMath.r2(entry.sessionRealizedPnL + (realized ?? 0.0))
             entry.wasTouchedThisSession = true
-            entry.bookedInitMargin = bookedInitMargin
+            entry.margin = entry.margin + marginChange
             holdingsByKey[key] = entry
         } else {
             let posId = isOption ? contract.id : contract.symbol
@@ -2696,16 +2708,14 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 deltaCostToday: KDMath.rd(Double(signedQty) * slice.price, 6),
                 sessionRealizedPnL: realized ?? 0.0,
                 wasTouchedThisSession: true,
-                bookedInitMargin: bookedInitMargin
+                margin: marginChange
             )
             holdingKeyOrder.append(key)
         }
+        countDayTrade(key: key, closed: closedUnits, opened: Decimal(slice.quantity) - closedUnits)
 
         sessionCashDelta = KDMath.r2(sessionCashDelta - Double(signedQty * mult) * slice.price - commission)
-        sessionCommissionTotal = KDMath.r2(sessionCommissionTotal + commission)
         sessionRealizedTotal = KDMath.r2(sessionRealizedTotal + (realized ?? 0.0))
-        sessionInitMarginDelta = KDMath.r2(sessionInitMarginDelta + initMarginChange)
-        sessionMaintMarginDelta = KDMath.r2(sessionMaintMarginDelta + maintMarginChange)
         sessionFillCount += 1
 
         let execId = allocateRecordId(prefix: "x")
@@ -2732,6 +2742,17 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         return execution
     }
 
+    /// A day trade opens and closes the same contract on one day; closing in several parts what was opened once is one.
+    private func countDayTrade(key: String, closed: Decimal, opened: Decimal) {
+        guard var entry = holdingsByKey[key] else { return }
+        if closed > 0, entry.hasOpenedToday {
+            sessionDayTradeCount += 1
+            entry.hasOpenedToday = false
+        }
+        if opened > 0 { entry.hasOpenedToday = true }
+        holdingsByKey[key] = entry
+    }
+
     private func applyUnderlyingPositionAdjustment(
         contract: Contract,
         signedQuantity: Int,
@@ -2744,19 +2765,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let side: OrderSide = (signedQuantity > 0) ? .buy : .sell
         let absShares = abs(signedQuantity)
 
-        let marginReferencePrice = max(0.01, fillPrice)
-        let initMarginChange = KDMath.r2(
-            TicketCalculator.stockInitialMarginChange(
-                contract: contract,
-                side: side,
-                heldQuantity: prevQty,
-                orderQuantity: absShares,
-                price: marginReferencePrice
-            )
-        )
-        let maintMarginChange = KDMath.r2(initMarginChange * 0.8)
-        sessionInitMarginDelta = KDMath.r2(sessionInitMarginDelta + initMarginChange)
-        sessionMaintMarginDelta = KDMath.r2(sessionMaintMarginDelta + maintMarginChange)
+        let marginChange = stockMarginChange(contract, by: signedQuantity, price: max(0.01, fillPrice))
 
         let closedUnits: Decimal
         if prevQty != 0 && ((prevQty > 0) != (signedQuantity > 0)) {
@@ -2793,6 +2802,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             entry.deltaCostToday = KDMath.rd(entry.deltaCostToday + Double(signedQuantity) * fillPrice, 6)
             entry.sessionRealizedPnL = KDMath.r2(entry.sessionRealizedPnL + realized)
             entry.wasTouchedThisSession = true
+            entry.margin = entry.margin + marginChange
             holdingsByKey[key] = entry
         } else {
             holdingsByKey[key] = SessionPositionEntry(
@@ -2808,7 +2818,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 deltaUnitsToday: signedQuantity,
                 deltaCostToday: KDMath.rd(Double(signedQuantity) * fillPrice, 6),
                 sessionRealizedPnL: realized,
-                wasTouchedThisSession: true
+                wasTouchedThisSession: true,
+                margin: marginChange
             )
             holdingKeyOrder.append(key)
         }
@@ -2997,12 +3008,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         holdingsByKey: [String: SessionPositionEntry],
         clientOverrides: [String: Double],
         timestamp: Date,
+        asOf: Date,
         sessionFillCount: Int,
         sessionCashDelta: Double,
-        sessionCommissionTotal: Double,
         sessionRealizedTotal: Double,
-        sessionInitMarginDelta: Double,
-        sessionMaintMarginDelta: Double
+        sessionDayTradeCount: Int
     ) -> AccountFigures {
         let base = CanonicalMarket.accountFigures(tick: tick)
 
@@ -3026,7 +3036,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let liveDayPnL = KDMath.r2(openDaySum + closedDaySum)
         let liveUnrealized = KDMath.r2(positions.reduce(0.0) { $0 + ($1.unrealizedPnL ?? 0.0) })
 
-        if sessionFillCount == 0 {
+        if sessionFillCount == 0, asOf == CanonicalMarket.accountAsOfTimestamp {
             if accountId == base.accountId
                 && accountMode == base.mode
                 && liveDayPnL == base.dayPnL
@@ -3081,14 +3091,41 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let cash = KDMath.r2(base.cash + sessionCashDelta)
         let ewl = KDMath.r2(cash + stockMV + optionMV)
         let netLiq = KDMath.r2(ewl + base.accruedDividends + base.accruedInterest)
-        let initMargin = KDMath.r2(max(0.0, base.initialMargin + sessionInitMarginDelta))
-        let maintMargin = KDMath.r2(max(0.0, base.maintenanceMargin + sessionMaintMarginDelta))
+        let held = holdingKeyOrder.compactMap { holdingsByKey[$0] }.filter { $0.quantity != 0 }
+        let initMargin = KDMath.r2(held.reduce(0) { $0 + $1.margin.initial })
+        let maintMargin = KDMath.r2(held.reduce(0) { $0 + $1.margin.maintenance })
         let excessLiq = KDMath.r2(ewl - maintMargin)
         let availFunds = KDMath.r2(ewl - initMargin)
-        let buyingPower = KDMath.r2(max(0.0, base.buyingPower - 4.0 * sessionInitMarginDelta - 4.0 * sessionCommissionTotal))
+        let buyingPower = KDMath.r2(max(0.0, 4.0 * availFunds))
         let realized = KDMath.r2(base.realizedPnL + sessionRealizedTotal)
         let leverage = netLiq > 0 ? KDMath.r2((abs(stockMV) + abs(optionMV)) / netLiq) : 0.0
         let cushion = AccountProjection.computeCushion(excessLiquidity: excessLiq, netLiquidation: netLiq)
+
+        // At the next change the margins grow by the same part as at the start; what expires next gives its margin back.
+        let lookAhead = base.lookAhead.map { start in
+            let nextInit = KDMath.r2(initMargin * start.initialMargin / base.initialMargin)
+            let nextMaint = KDMath.r2(maintMargin * start.maintenanceMargin / base.maintenanceMargin)
+            return MarginLookAhead(
+                atLabel: start.atLabel,
+                atMinute: start.atMinute,
+                initialMargin: nextInit,
+                maintenanceMargin: nextMaint,
+                excessLiquidity: KDMath.r2(netLiq - nextMaint),
+                availableFunds: KDMath.r2(ewl - nextInit)
+            )
+        }
+        let nextExpiry = held.compactMap { $0.contract.option.flatMap { TradeDate(yyyymmdd: $0.expiry) } }.min()
+        let postExpiration = nextExpiry.map { expiry in
+            let given = held.filter { $0.contract.option?.expiry == expiry.yyyymmdd }.reduce(0) { $0 + $1.margin.initial }
+            let margin = KDMath.r2(initMargin - given)
+            return PostExpirationOutlook(
+                expiryLabel: expiry.shortLabel,
+                expiryDate: expiry,
+                margin: margin,
+                excessLiquidity: KDMath.r2(netLiq - margin)
+            )
+        }
+        let asOfMinute = EasternWallTime(date: asOf).minuteOfDay
 
         if let updated = try? AccountFigures(
             accountId: accountId,
@@ -3112,21 +3149,33 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             accruedInterest: base.accruedInterest,
             sma: base.sma,
             cushion: cushion,
-            dayTradesRemaining: base.dayTradesRemaining,
-            dayTradesRemainingWindow: base.dayTradesRemainingWindow,
-            asOfLabel: base.asOfLabel,
-            asOfMinuteET: base.asOfMinuteET,
-            asOfTimestamp: base.asOfTimestamp,
-            lookAhead: base.lookAhead,
-            postExpiration: base.postExpiration
+            dayTradesRemaining: max(0, base.dayTradesRemaining - sessionDayTradeCount),
+            dayTradesRemainingWindow: base.dayTradesRemainingWindow.map { max(0, $0 - sessionDayTradeCount) },
+            asOfLabel: KeelFormat.timeOfDay(minute: asOfMinute),
+            asOfMinuteET: asOfMinute,
+            asOfTimestamp: asOf,
+            lookAhead: lookAhead,
+            postExpiration: postExpiration
         ) {
             return updated
         }
         return base
     }
 
+    /// The time of the newest regular update at `now`: IB sends the figures about every three minutes.
+    private static func accountUpdateTime(at now: Date) -> Date {
+        let start = CanonicalMarket.accountAsOfTimestamp
+        return start.addingTimeInterval((now.timeIntervalSince(start) / 180).rounded(.down) * 180)
+    }
+
+    /// The profit and loss is live. Everything else is as IB sent it last: with the regular update, or after a fill.
     private func buildAccountFigures(atTick tick: Int, positions: [Position]) -> AccountFigures {
-        Self.buildAccountFiguresStatic(
+        let now = currentSimulationTimestamp(forTick: tick)
+        let update = Self.accountUpdateTime(at: now)
+        let isAfterFill = sessionFillCount != (accountStanding?.fillCount ?? 0)
+        let sentAt = accountStanding?.figures.asOfTimestamp
+        let isStanding = !isAfterFill && sentAt.map { $0 >= update && $0 <= now } == true
+        let current = Self.buildAccountFiguresStatic(
             accountId: accountId,
             accountMode: accountMode,
             atTick: tick,
@@ -3134,14 +3183,18 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             holdingKeyOrder: holdingKeyOrder,
             holdingsByKey: holdingsByKey,
             clientOverrides: activeClientOverrides,
-            timestamp: currentSimulationTimestamp(forTick: tick),
+            timestamp: now,
+            asOf: isAfterFill ? now : update,
             sessionFillCount: sessionFillCount,
             sessionCashDelta: sessionCashDelta,
-            sessionCommissionTotal: sessionCommissionTotal,
             sessionRealizedTotal: sessionRealizedTotal,
-            sessionInitMarginDelta: sessionInitMarginDelta,
-            sessionMaintMarginDelta: sessionMaintMarginDelta
+            sessionDayTradeCount: sessionDayTradeCount
         )
+        if isStanding, let standing = accountStanding {
+            return standing.figures.withLive(dayPnL: current.dayPnL, unrealizedPnL: current.unrealizedPnL)
+        }
+        accountStanding = (current, sessionFillCount)
+        return current
     }
 
     private func computeWhatIfPreview(for request: BrokerOrderRequest) -> OrderWhatIfPreview {
@@ -3178,37 +3231,26 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             let optCommission = TicketCalculator.optionCommission(contracts: optContracts)
             commMin = KDMath.r2(optCommission.low + stkMin)
             commMax = KDMath.r2(optCommission.high + stkMax)
-            di = optionMarginChange(
+            (di, dm) = optionMarginChange(
                 for: request,
                 referencePrice: px,
                 atTick: tick,
                 now: now,
                 overrides: overridesSnapshot
-            )
-            dm = KDMath.r2(di * 0.8)
+            ).rounded
         } else if request.contract.kind == .option {
             (commMin, commMax) = TicketCalculator.optionCommission(contracts: request.quantity)
-            di = optionMarginChange(
+            (di, dm) = optionMarginChange(
                 for: request,
                 referencePrice: px,
                 atTick: tick,
                 now: now,
                 overrides: overridesSnapshot
-            )
-            dm = KDMath.r2(di * 0.8)
+            ).rounded
         } else {
-            let key = SimulatedSubscriptionTracker.subscriptionKey(for: request.contract)
-            let heldQty = holdingsByKey[key]?.quantity ?? 0
-            di = KDMath.r2(
-                TicketCalculator.stockInitialMarginChange(
-                    contract: request.contract,
-                    side: request.side,
-                    heldQuantity: heldQty,
-                    orderQuantity: request.quantity,
-                    price: px
-                )
-            )
-            dm = KDMath.r2(di * 0.8)
+            (di, dm) = stockMarginChange(
+                request.contract, by: request.side == .buy ? request.quantity : -request.quantity, price: px
+            ).rounded
             commMin = TicketCalculator.stockTieredCommission(shares: request.quantity, price: px)
             commMax = KDMath.r2(commMin + Double(request.quantity) * 0.003)
 
@@ -3268,12 +3310,16 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
     private func resolveQuote(for contract: Contract, atTick tick: Int) -> Quote? {
         let now = currentSimulationTimestamp(forTick: tick)
-        return Self.resolveQuoteStatic(
+        guard let quote = Self.resolveQuoteStatic(
             for: contract,
             atTick: tick,
             overrides: activeClientOverrides,
             timestamp: now
-        )
+        ) else { return nil }
+        guard contract.kind != .option, let range = liveTape.regularRange(of: contract, through: tick, price: {
+            Self.tradedPrice(of: contract, atTick: $0, time: $1, overrides: $2)
+        }) else { return quote }
+        return quote.reaching(range)
     }
 
     private func resolveUnderlyingSpot(symbol: String, atTick tick: Int) -> Double {
@@ -3536,7 +3582,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         atTick tick: Int,
         now: Date,
         overrides: [String: Double]
-    ) -> Double {
+    ) -> SimulatedMargin {
         let opened = computeOptionStrategyBuyingPower(
             for: request, referencePrice: referencePrice, atTick: tick, now: now, overrides: overrides
         )
@@ -3545,17 +3591,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             : request.comboLegs.compactMap { leg in
                 leg.contract.map { ($0, (leg.side == .buy ? leg.ratio : -leg.ratio) * request.quantity) }
             }
-        let released = legs.reduce(0.0) { sum, leg in
-            guard let entry = holdingsByKey[SimulatedSubscriptionTracker.subscriptionKey(for: leg.contract)] else { return sum }
-            guard leg.contract.kind == .option else {
-                return sum - min(0, TicketCalculator.stockInitialMarginChange(
-                    contract: leg.contract, side: leg.units > 0 ? .buy : .sell, heldQuantity: entry.quantity,
-                    orderQuantity: abs(leg.units), price: resolveUnderlyingSpot(symbol: leg.contract.symbol, atTick: tick)
-                ))
-            }
-            return sum + releasedOptionMargin(of: entry, closing: closedUnits(held: entry.quantity, by: leg.units), atTick: tick)
+        return legs.reduce(SimulatedMargin(opening: opened)) { sum, leg in
+            let entry = holdingsByKey[SimulatedSubscriptionTracker.subscriptionKey(for: leg.contract)]
+            return sum - releasedMargin(of: entry, closing: closedUnits(held: entry?.quantity ?? 0, by: leg.units))
         }
-        return KDMath.r2(opened - released)
     }
 
     private func computeOptionStrategyBuyingPower(

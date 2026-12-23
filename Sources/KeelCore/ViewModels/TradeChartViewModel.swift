@@ -2413,7 +2413,7 @@ extension KeelStore {
         if isIndex {
             buyBtn = nil
             sellBtn = nil
-            indexExplanation = OrderValidator.indexNotTradableReason
+            indexExplanation = phraseBook.indexNotTradable
         } else {
             buyBtn = TradeHeaderActionButtonViewModel(
                 id: "buy",
@@ -2572,7 +2572,7 @@ extension KeelStore {
         let replayText: String? = replayEngine.isReplaying
             ? localizer.format(
                 "replay.replayingDate",
-                chartDayLabel(replayEngine.moment.tradeDate)
+                chartDayLabel(replayEngine.moment.calendarDate)
             )
             : nil
 

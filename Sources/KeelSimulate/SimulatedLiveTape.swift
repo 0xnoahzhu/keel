@@ -26,6 +26,7 @@ internal struct SimulatedLiveTape {
     private var runs: [Run]
     private var overrideChanges: [(tick: Int, prices: [String: Double])] = []
     private var tradesByKey: [String: (lastTick: Int, trades: [Trade])] = [:]
+    private var rangesByKey: [String: (seen: Int, range: ClosedRange<Double>?)] = [:]
 
     init(tick: Int, at time: Date) {
         runs = [Run(firstTick: tick, lastTick: tick, firstTime: time, spacing: 0)]
@@ -83,6 +84,26 @@ internal struct SimulatedLiveTape {
         }
         tradesByKey[key] = known
         return known.trades
+    }
+
+    /// Between which prices the contract traded in the regular hours of December 4, up to `tick`.
+    mutating func regularRange(
+        of contract: Contract,
+        through tick: Int,
+        price: (_ tick: Int, _ time: Date, _ overrides: [String: Double]) -> Double?
+    ) -> ClosedRange<Double>? {
+        let trades = trades(of: contract, through: tick, price: price)
+        let key = SimulatedSubscriptionTracker.subscriptionKey(for: contract)
+        var known = rangesByKey[key] ?? (seen: 0, range: nil)
+        for trade in trades.dropFirst(known.seen) {
+            let wall = EasternWallTime(date: trade.time)
+            guard wall.calendarDate == .canonicalMockToday,
+                  BarGenerator.session(dayOffset: 0, minuteET: wall.minuteOfDay) == .regular else { continue }
+            known.range = min(known.range?.lowerBound ?? trade.price, trade.price)...max(known.range?.upperBound ?? trade.price, trade.price)
+        }
+        known.seen = trades.count
+        rangesByKey[key] = known
+        return known.range
     }
 
     // MARK: - Bars

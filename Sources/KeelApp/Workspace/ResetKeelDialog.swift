@@ -157,6 +157,14 @@ public final class ResetKeelDialog: KeelFlippedView, KeelThemeable {
         }
     }
 
+    /// What the reset clears and keeps is drawn; VoiceOver reads it here, before the field.
+    override public func accessibilityChildren() -> [Any]? {
+        let card = cardFrame
+        let text = CGRect(x: card.minX + 18, y: card.minY + 44, width: card.width - 36, height: max(0, confirmationField.frame.minY - card.minY - 56))
+        let spoken = [form.text, form.clears, form.keeps].map { $0.replacingOccurrences(of: "**", with: "") }.joined(separator: " ")
+        return [KeelChoiceElement.text(spoken, rect: text, in: self)] + (super.accessibilityChildren() ?? [])
+    }
+
     override public func mouseDown(with event: NSEvent) {
         // Intercepts clicks behind the Reset Keel dialog.
     }

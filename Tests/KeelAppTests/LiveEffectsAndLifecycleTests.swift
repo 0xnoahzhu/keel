@@ -372,12 +372,16 @@ struct LiveEffectsAndLifecycleTests {
         let store = try #require(delegate.store)
         let winCtrl = try #require(delegate.mainWindowController)
 
-        // Today on the sample day has canonical fills in `Portfolio › Filled`, `as of 1:50 PM`, and active Dec 18 TSLA put (not expired!).
+        // Today on the sample day has canonical fills in `Portfolio › Filled`, figures as of the last update (every three minutes
+        // from 1:50 PM; on a busy Mac the test arrives here later than it began), and active Dec 18 TSLA put (not expired!).
         let todayTD = SessionSchedule.usEquities.tradeDate(at: store.clock.now)
         #expect(todayTD == TradeDate(year: 2026, month: 12, day: 4))
         let filled = await store.portfolioViewModel().filledTab.daySections
         #expect(filled.map(\.rows.count) == [3])
-        #expect(store.liveAccount?.asOfLabel == "1:50 PM")
+        let asOf = try #require(store.liveAccount?.asOfMinuteET)
+        let nowMinute = EasternWallTime(date: store.clock.now).minuteOfDay
+        #expect(asOf >= 13 * 60 + 50 && (asOf - (13 * 60 + 50)) % 3 == 0 && asOf <= nowMinute)
+        #expect(store.liveAccount?.asOfLabel == KeelFormat.timeOfDay(minute: asOf))
 
         let tslaPutPos = try #require(store.livePositions.first { $0.contract.kind == .option })
         let putExpiry = try #require(tslaPutPos.contract.option.flatMap { TradeDate(yyyymmdd: $0.expiry) })

@@ -423,7 +423,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
                 replayAsOfText: isReplaying
                     ? localizer.format(
                         "phrase.asOf",
-                        "\(moment.tradeDate.label), \(KeelFormat.timeOfDay(minute: moment.calendarMinuteET)) ET"
+                        "\(moment.calendarDate.label), \(KeelFormat.timeOfDay(minute: moment.calendarMinuteET)) ET"
                     )
                     : nil,
                 depthUsed: store.dataBudget.depthLinesUsed,

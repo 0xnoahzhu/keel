@@ -235,9 +235,9 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         observerToken = store.addObserver(isVisible: { [weak store, isEmbeddedInSidebar] in
             guard let store, !store.isLocked else { return false }
             if isEmbeddedInSidebar {
-                return store.settings.showSidebar
+                return store.isSidebarVisible
             } else {
-                return !store.settings.showSidebar
+                return !store.settings.showSidebar && !store.isSidebarCrowdedOut
                     && store.navigation.page == .trade
                     && store.navigation.tradeSubView == .chart
                     && store.navigation.tradeDisplayMode == .list
@@ -1422,7 +1422,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
 
     private func reportRowsInSight() {
         // One list is on screen: this one, or the list beside the sidebar's place.
-        guard isEmbeddedInSidebar == store.settings.showSidebar else { return }
+        guard isEmbeddedInSidebar == (store.isSidebarVisible || store.isSidebarCrowdedOut) else { return }
         store.setListRowsInSight(symbolsInSight)
     }
 
@@ -1618,7 +1618,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             KeelDrawing.fillRoundedRect(pillRect, radius: 6, color: theme.sunk)
             let m = store.replayEngine.moment
             let dayText = WorkspaceDayNames(language: loc.language).translated(
-                store.exchangeCalendar.dayInfo(for: m.tradeDate).shortLabel
+                m.calendarDate.shortLabel
             )
             let timeText = KeelFormat.timeOfDay(minute: m.calendarMinuteET)
             let replayText = loc.format("watchlist.replayAsOf", dayText, timeText)
