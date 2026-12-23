@@ -233,6 +233,7 @@ final class KeyRoutingWindow: KeelWindow {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        KeelPressLog.shared.saw(event, in: self)
         switch event.type {
         case .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
             onUserActivity?()
@@ -251,6 +252,7 @@ final class KeyRoutingWindow: KeelWindow {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        KeelPressLog.shared.saw(event, in: self)
         guard event.type == .keyDown, let router, !event.modifierFlags.isDisjoint(with: [.command, .control]) else {
             return super.performKeyEquivalent(with: event)
         }

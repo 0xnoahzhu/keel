@@ -355,6 +355,14 @@ public final class KeelStore {
     public let replayEngine: ReplayEngine
     public private(set) var market: MarketHub
 
+    // What the log remembers between two lines (`Log/KeelStore+Log.swift`).
+    let orderThreads: OrderThreads
+    var shownInLog: LogFields?
+    /// While a person moves or zooms the main chart: every other change of its range is one of Keel.
+    var isRangeSetByPerson = false
+    var alertsInLog: [String: AlertMeasurement] = [:]
+    var positionsInLog: (since: Date, quantities: [String: Decimal])?
+
     // MARK: - Published Workspace State
 
     public private(set) var stateVersion: UInt64 = 0
@@ -380,10 +388,17 @@ public final class KeelStore {
     public private(set) var openedMenuCount = 0
 
     public private(set) var undoSnapshot: UndoSnapshot = UndoSnapshot(undoEntries: [], redoEntries: [], notesByArea: [:])
-    public private(set) var lockState: LockState?
+    public private(set) var lockState: LockState? {
+        didSet {
+            guard let before = oldValue, let now = lockState, now.failedAttempts > before.failedAttempts else { return }
+            log.write(.app, "wrong-pin", ["inARow": now.failedAttempts, "waitSeconds": now.remainingLockoutSeconds])
+        }
+    }
 
     // Order draft & in-window review lifecycle (`core.js` `draft`, `parked`, `review`)
-    public private(set) var activeOrderDraft: OrderDraft?
+    public private(set) var activeOrderDraft: OrderDraft? {
+        didSet { orderThreads.draftChanged(activeOrderDraft) }
+    }
     public private(set) var isActiveOrderDraftTouched: Bool = false
     public private(set) var parkedOrderDraftsByKey: [String: OrderDraft] = [:]
     public private(set) var isOrderReviewOpen: Bool = false
@@ -556,7 +571,7 @@ public final class KeelStore {
         notificationStore: NotificationStore? = nil,
         lockManager: LockManager? = nil,
         lockSymbolList: LockSymbolList? = nil,
-        undoStack: UndoStack = UndoStack(),
+        undoStack givenUndoStack: UndoStack? = nil,
         effects: SystemEffects = .silent(),
         replayEngine: ReplayEngine? = nil,
         firstStart: FirstStartContent = .empty,
@@ -567,12 +582,14 @@ public final class KeelStore {
         self.simulationControl = simulationControl
         self.clock = clock
         self.diskStore = diskStore
+        let undoStack = givenUndoStack ?? UndoStack(log: diskStore.log)
         self.undoStack = undoStack
         self.effects = effects
         self.effectsDesk = SystemEffectsDesk(effects: effects)
+        self.orderThreads = OrderThreads(log: diskStore.log, clock: clock)
         self.useIsolatedSampleDayFolder = useIsolatedSampleDayFolder
         let isolatedSampleDisk: DiskStore? = useIsolatedSampleDayFolder
-            ? try DiskStore(rootDirectory: diskStore.sampleDayDirectory, clock: clock)
+            ? try DiskStore(rootDirectory: diskStore.sampleDayDirectory, clock: clock, log: diskStore.log)
             : nil
         self.sampleDayDiskStore = isolatedSampleDisk
         let transientAccountDisk = isolatedSampleDisk ?? diskStore
@@ -625,12 +642,27 @@ public final class KeelStore {
     /// Loads persisted state, resolves the startup page (`Portfolio` by default per `FEATURE-SPEC.md` §2 & §8), connects to `broker`, and starts consuming `broker.events()`.
     public func start() async throws {
         guard !isStarted else { return }
-        await loadKept()
+        await logged("kept-files") { await loadKept() }
         lockState = await readLockState()
         // The app does not wait for a long history, and shows it without a connection too.
         market.track { [weak self] in await self?.tradeHistory.load() }
-        try await broker.connect()
-        await takeOverConnection()
+        try await logged("broker") {
+            try await broker.connect()
+            await takeOverConnection()
+        }
+        logState(why: "start")
+    }
+
+    /// A part of the start, with its duration or its error.
+    func logged(_ part: String, _ work: () async throws -> Void) async rethrows {
+        let start = ContinuousClock.now
+        do {
+            try await work()
+            log.write(.app, "started", ["part": part, "took": start.duration(to: .now)])
+        } catch {
+            log.write(.app, "not-started", ["part": part, "took": start.duration(to: .now), "error": LogFields(error: error)])
+            throw error
+        }
     }
 
     /// Everything a start does before, and without, a connection (`KeelStore+Start.swift`).
@@ -655,13 +687,14 @@ public final class KeelStore {
         var missing: [KeptFileNotice] = []
         func reading<Value>(_ url: URL, _ read: () async throws -> Value) async -> Value? {
             do { return try await read() } catch {
+                log.failed("read a kept file", error, ["file": url.lastPathComponent])
                 missing.append(KeptFileNotice(fileName: url.lastPathComponent, finding: .unreadable))
                 return nil
             }
         }
         replayEngine.updateLiveClock(date: clock.now)
 
-        _ = try? await diskStore.cleanupInterruptedWrites()
+        await log.attempt("cleanup interrupted writes") { try await diskStore.cleanupInterruptedWrites() }
         if useIsolatedSampleDayFolder {
             _ = await reading(diskStore.sampleDayDirectory) { try await diskStore.resetSampleDayDirectory() }
         }
@@ -683,9 +716,10 @@ public final class KeelStore {
 
         // A disk that takes nothing does not keep Keel from starting: what is not saved still counts while Keel runs.
         _ = await reading(diskStore.notificationsFileURL) { try await notificationStore.load(for: nil) }
-        _ = try? await notificationStore.setRetentionDays(loadedSettings.notificationRetentionDays, asOf: clock.now)
+        await log.attempt("set retention days") { try await notificationStore.setRetentionDays(loadedSettings.notificationRetentionDays, asOf: clock.now) }
         // What belongs to the account that Keel showed last is there before the connection stands; whose the rest is, IB Gateway says.
         accountDesk = AccountDesk(seen: await seenAccounts())
+        for account in accountDesk.seen { log.learn(.account(account.number.text)) }
         shownAccount = accountDesk.seen.first?.number
         alertEngineState = AlertEngineState(
             rules: await reading(diskStore.alertsFileURL) { try await keptAlerts(of: shownAccount) } ?? [],
@@ -725,7 +759,7 @@ public final class KeelStore {
         await beginWithConnectedAccount()
         beginNewDayAtMidnight()
         liveBulletins = await broker.bulletins()
-        _ = try? await lockSymbolList.setGatewayConnected(connectionState.isConnected)
+        await log.attempt("set gateway connected") { try await lockSymbolList.setGatewayConnected(connectionState.isConnected) }
         await startT27MarketHub()
         // The app does not wait for the news: a Gateway that is slow with them would hold up the window.
         market.track { [weak self, broker] in
@@ -791,7 +825,7 @@ public final class KeelStore {
             facts: copies.map { NotificationFact(label: "Kept as", value: $0) },
             isUnread: true
         )
-        _ = try? await notificationStore.append(item, of: .everyone, asOf: clock.now)
+        await log.attempt("keep a notification") { try await notificationStore.append(item, of: .everyone, asOf: clock.now) }
     }
 
     /// Cleanly cancels background event & replay tasks and disconnects the broker so zero tasks outlive tests.
@@ -816,6 +850,7 @@ public final class KeelStore {
         eventStreamTask?.cancel()
         eventStreamTask = nil
         isProcessingBrokerEvent = false
+        if isStarted { log.write(.app, "store-closed") }
         isStarted = false
         await stopT27MarketHub()
         await broker.disconnect()
@@ -869,7 +904,7 @@ public final class KeelStore {
         connectReplaySource()
         market.onChange = nil
         let candleDisk = sampleDayDiskStore ?? diskStore
-        try? await market.candles?.clear()
+        await log.attempt("clear the candles") { try await market.candles?.clear() }
         market = MarketHub(
             broker: broker, clock: clock, diskStore: candleDisk,
             candles: Self.candleStore(on: candleDisk, clock: clock, isSimulated: simulationControl != nil)
@@ -918,7 +953,7 @@ public final class KeelStore {
         cachedToolbarStatusEntry = nil
 
         // The numbers of the connection that ended.
-        try? await settingsStore.updateDataBudgetTelemetry(DataBudgetTelemetry())
+        await log.attempt("update data budget telemetry") { try await settingsStore.updateDataBudgetTelemetry(DataBudgetTelemetry()) }
         await loadKept()
         applyWorkspaceLayout(Self.defaultWorkspaceLayoutRecord)
         savedLayoutRecord = currentWorkspaceLayoutRecord()
@@ -935,6 +970,7 @@ public final class KeelStore {
             guard !isConnectingAfterReset else { return }
             isConnectingAfterReset = true
             defer { isConnectingAfterReset = false }
+            firstConnectionDesk.whyInLog = "connected after a reset"
             await simulationControl?.resetToCanonicalMoment()
         }
         await connect()
@@ -953,7 +989,7 @@ public final class KeelStore {
             await Task.yield()
             // An event of the stream comes by way of the shared threads. On a busy Mac that takes longer than many turns of this one.
             await Self.turnOnSharedThreads()
-            if isProcessingBrokerEvent || processedBrokerEventCount != countBefore {
+            if isProcessingBrokerEvent || processedBrokerEventCount != countBefore || !hasReadBrokerEvents() {
                 idleTurns = 0
             } else {
                 idleTurns += 1
@@ -1333,13 +1369,18 @@ public final class KeelStore {
     /// Dispatches a menu or toolbar command by `CommandId`, returning `false` when dimmed or blocked.
     @discardableResult
     public func dispatchCommand(_ id: CommandId) async -> Bool {
+        let act = LoggedAct(log, "command", ["command": id.rawValue]); defer { act.end() }
         let currentMenus = menus()
         if let item = CommandRouter.find(id, in: currentMenus), !item.isEnabled {
-            return false
+            return act.no("it is dimmed")
         }
         if isLocked && id != .lock && !id.isSystemCommand {
-            return false
+            return act.no("Keel is locked")
         }
+        return act.said(await carryOut(id))
+    }
+
+    private func carryOut(_ id: CommandId) async -> Bool {
 
         heldReturn.end()
         // Close transient menus on command invocation.
@@ -1425,22 +1466,22 @@ public final class KeelStore {
                 _ = openOrderTicket(symbol: effectiveTradeSymbol, side: .buy)
             }
         case .strip:
-            try? await setShowMarketStrip(!settings.showMarketStrip)
+            await log.attempt("set show market strip") { try await setShowMarketStrip(!settings.showMarketStrip) }
         case .themeAuto:
-            try? await setTheme(.auto)
+            await log.attempt("set theme") { try await setTheme(.auto) }
         case .themeLight:
-            try? await setTheme(.light)
+            await log.attempt("set theme") { try await setTheme(.light) }
         case .themeDark:
-            try? await setTheme(.dark)
+            await log.attempt("set theme") { try await setTheme(.dark) }
         case .switchTheme:
-            try? await setTheme(isResolvedLightAppearance ? .dark : .light)
+            await log.attempt("set theme") { try await setTheme(isResolvedLightAppearance ? .dark : .light) }
         case .vap:
             await setVolumeProfileVisible(!settings.showVolumeProfile)
         case .ma:
             await setMovingAveragesVisible(!settings.showMovingAverages)
         case .hollow:
             let nextStyle: CandleStyleChoice = (settings.candleStyle == .hollowRising) ? .allFilled : .hollowRising
-            if let updated = try? await settingsStore.setCandleStyle(nextStyle) {
+            if let updated = (await log.attempt("set candle style") { try await settingsStore.setCandleStyle(nextStyle) }) {
                 applyLoadedSettings(updated)
                 await refreshUndoSnapshot()
             }
@@ -1518,7 +1559,7 @@ public final class KeelStore {
             isWindowInactive.toggle()
         case .udSwap:
             let nextPolarity: RiseAndFallColorChoice = settings.riseAndFall.isSwapped ? .greenUp : .redUp
-            if let updated = try? await settingsStore.setRiseAndFall(nextPolarity) {
+            if let updated = (await log.attempt("set rise and fall") { try await settingsStore.setRiseAndFall(nextPolarity) }) {
                 applyLoadedSettings(updated)
                 await refreshUndoSnapshot()
             }
@@ -1595,7 +1636,7 @@ public final class KeelStore {
                 isOption: event.modifiers.contains(.option),
                 isCapsLockOn: event.isCapsLockOn
             )
-            if let outcome = try? await lockManager.handleKey(lockEvent) {
+            if let outcome = (await log.attempt("handle key") { try await lockManager.handleKey(lockEvent) }) {
                 let updatedLock = await readLockState()
                 let wasLocked = isLocked
                 lockState = updatedLock
@@ -1696,6 +1737,7 @@ public final class KeelStore {
         )
 
         let outcome = CommandRouter.evaluateEscape(stack)
+        log.write(.do, "escape", ["result": outcome == .none || outcome == .blockedByLock ? "refused" : "done", "what": String(describing: outcome)])
         switch outcome {
         case .dismissedTooltip:
             overlays.tooltip = nil
@@ -1752,7 +1794,8 @@ public final class KeelStore {
     // MARK: - Navigation, Selection, Overlays, & Quick Look Actions
 
     public func navigate(to page: WorkspacePageId) async {
-        guard navigation.page != page else { return }
+        let act = LoggedAct(log, "navigate", ["page": String(describing: page)]); defer { act.end() }
+        guard navigation.page != page else { act.no("navigation.page != page"); return }
         let entry = NavigationHistoryEntry(
             page: navigation.page,
             activeSymbol: navigation.activeSymbol,
@@ -1765,7 +1808,7 @@ public final class KeelStore {
         navigation.forwardStack.removeAll()
         navigation.page = page
         settlePreviewSelection()
-        try? await settingsStore.recordVisitedPage(page)
+        await act.attempt("record visited page") { try await settingsStore.recordVisitedPage(page) }
         bumpVersion()
     }
 
@@ -1774,7 +1817,10 @@ public final class KeelStore {
         page: WorkspacePageId? = nil,
         tradeSubView: TradeSubView? = nil
     ) async {
-        guard let norm = try? Contract.normalizeUSSymbol(rawSymbol) else { return }
+        let act = LoggedAct(log, "select-symbol",
+            ["symbol": rawSymbol, "page": page.map { String(describing: $0) }, "tradeSubView": tradeSubView.map { String(describing: $0) }]
+        ); defer { act.end() }
+        guard let norm = try? Contract.normalizeUSSymbol(rawSymbol) else { act.no("let norm = try? Contract.normalizeUSSymbol(rawSymbol)"); return }
         let targetPage = page ?? navigation.page
         let targetView = tradeSubView ?? navigation.tradeSubView
 
@@ -1803,14 +1849,15 @@ public final class KeelStore {
             navigation.tradeSubView = targetView
             // It was selected for the page that is in front now.
             selectionPlace = placeInFront
-            try? await settingsStore.recordVisitedPage(targetPage)
+            await act.attempt("record visited page") { try await settingsStore.recordVisitedPage(targetPage) }
         }
         bumpVersion()
     }
 
     @discardableResult
     public func navigateBack() async -> Bool {
-        guard let previous = navigation.backStack.popLast() else { return false }
+        let act = LoggedAct(log, "navigate-back"); defer { act.end() }
+        guard let previous = navigation.backStack.popLast() else { return act.no("let previous = navigation.backStack.popLast()") }
         let current = NavigationHistoryEntry(
             page: navigation.page,
             activeSymbol: navigation.activeSymbol,
@@ -1821,14 +1868,15 @@ public final class KeelStore {
         navigation.activeSymbol = previous.activeSymbol
         navigation.tradeSubView = previous.tradeSubView
         settlePreviewSelection()
-        try? await settingsStore.recordVisitedPage(previous.page)
+        await act.attempt("record visited page") { try await settingsStore.recordVisitedPage(previous.page) }
         bumpVersion()
         return true
     }
 
     @discardableResult
     public func navigateForward() async -> Bool {
-        guard let next = navigation.forwardStack.popLast() else { return false }
+        let act = LoggedAct(log, "navigate-forward"); defer { act.end() }
+        guard let next = navigation.forwardStack.popLast() else { return act.no("let next = navigation.forwardStack.popLast()") }
         let current = NavigationHistoryEntry(
             page: navigation.page,
             activeSymbol: navigation.activeSymbol,
@@ -1839,12 +1887,15 @@ public final class KeelStore {
         navigation.activeSymbol = next.activeSymbol
         navigation.tradeSubView = next.tradeSubView
         settlePreviewSelection()
-        try? await settingsStore.recordVisitedPage(next.page)
+        await act.attempt("record visited page") { try await settingsStore.recordVisitedPage(next.page) }
         bumpVersion()
         return true
     }
 
     public func setDisplayMode(_ mode: WorkspaceDisplayMode, for page: WorkspacePageId? = nil) {
+        let act = LoggedAct(log, "set-display-mode",
+            ["mode": String(describing: mode), "page": page.map { String(describing: $0) }]
+        ); defer { act.end() }
         let target = page ?? navigation.page
         switch target {
         case .portfolio:
@@ -1879,10 +1930,12 @@ public final class KeelStore {
     func rememberSelectionPlace() { selectionPlace = placeInFront }
 
     public func toggleQuickLook() {
+        let act = LoggedAct(log, "toggle-quick-look"); defer { act.end() }
         togglePeek()
     }
 
     public func closeQuickLook() {
+        let act = LoggedAct(log, "close-quick-look"); defer { act.end() }
         overlays.isPeekOpen = false
         overlays.isPeekFloating = false
         overlays.isPeekMoreMenuOpen = false
@@ -1925,7 +1978,8 @@ public final class KeelStore {
     }
 
     public func togglePopover(_ id: String, anchor: OverlayAnchorRect? = nil, argument: String? = nil) {
-        guard !isLocked else { return }
+        let act = LoggedAct(log, "toggle-popover", ["id": id, "argument": argument]); defer { act.end() }
+        guard !isLocked else { act.no("!isLocked"); return }
         if overlays.popover?.id == id && overlays.popover?.anchor == anchor {
             overlays.popover = nil
         } else {
@@ -1938,7 +1992,8 @@ public final class KeelStore {
     }
 
     public func openSheet(_ id: String, argument: String? = nil) {
-        guard !isLocked else { return }
+        let act = LoggedAct(log, "open-sheet", ["id": id, "argument": argument]); defer { act.end() }
+        guard !isLocked else { act.no("!isLocked"); return }
         overlays.openMenuId = nil
         overlays.contextMenu = nil
         overlays.popover = nil
@@ -1948,7 +2003,10 @@ public final class KeelStore {
     }
 
     public func openAuxiliaryWindow(_ id: String, settingsPane: SettingsPane? = nil, focusTarget: String? = nil) {
-        guard !isLocked else { return }
+        let act = LoggedAct(log, "open-auxiliary-window",
+            ["id": id, "settingsPane": settingsPane.map { String(describing: $0) }, "focusTarget": focusTarget]
+        ); defer { act.end() }
+        guard !isLocked else { act.no("!isLocked"); return }
         overlays.openMenuId = nil
         overlays.contextMenu = nil
         overlays.popover = nil
@@ -1984,7 +2042,8 @@ public final class KeelStore {
     }
 
     public func closeAuxiliaryWindow(_ id: String) {
-        guard auxiliaryWindow(id) != nil else { return }
+        let act = LoggedAct(log, "close-auxiliary-window", ["id": id]); defer { act.end() }
+        guard auxiliaryWindow(id) != nil else { act.no("auxiliaryWindow(id) != nil"); return }
         if overlays.auxiliaryWindow?.id == id { overlays.auxiliaryWindow = nil }
         auxiliaryWindowsBehind.removeAll { $0.id == id }
         bumpVersion()
@@ -2025,6 +2084,7 @@ public final class KeelStore {
     }
 
     public func openSettings(pane: SettingsPane = .general, focusTarget: String? = nil) {
+        let act = LoggedAct(log, "open-settings", ["pane": String(describing: pane), "focusTarget": focusTarget]); defer { act.end() }
         openAuxiliaryWindow("settings", settingsPane: pane, focusTarget: focusTarget)
     }
 
@@ -2045,6 +2105,7 @@ public final class KeelStore {
     }
 
     public func dismissConnectionBanner() {
+        let act = LoggedAct(log, "dismiss-connection-banner"); defer { act.end() }
         guard anotherMac.banner == nil else { return anotherMac.dismissDone() }
         accountDesk.note = nil
         lastOutageRecovery = nil
@@ -2055,7 +2116,9 @@ public final class KeelStore {
 
     /// Handles a click or double-click on a Market Strip cell (`Q-Peek.src.html` line 1143).
     public func activateMarketStripCell(baseSymbol: String, doubleClick: Bool = false) async {
+        let act = LoggedAct(log, "activate-market-strip-cell", ["baseSymbol": baseSymbol, "doubleClick": doubleClick]); defer { act.end() }
         guard let item = marketStrip.items.first(where: { $0.baseSymbol == baseSymbol }) else {
+            act.no("let item = marketStrip.items.first(where: { $0.baseSymbol == baseSymbol })")
             return
         }
         if !doubleClick && overlays.isPeekOpen && item.isReadOnlyIndex {
@@ -2073,76 +2136,96 @@ public final class KeelStore {
     }
 
     public func openMarketStripSettings() {
+        let act = LoggedAct(log, "open-market-strip-settings"); defer { act.end() }
         openSettings(pane: .general, focusTarget: "strip")
     }
 
     public func setShowMarketStrip(_ show: Bool) async throws(StorageError) {
+        let act = LoggedAct(log, "set-show-market-strip", ["show": show], canThrow: true); defer { act.end() }
         let updated = try await settingsStore.setShowMarketStrip(show)
         applyLoadedSettings(updated)
         await refreshUndoSnapshot()
         bumpVersion()
+        act.done()
     }
 
     public func setShowMarketStripMiniChart(_ show: Bool) async throws(StorageError) {
+        let act = LoggedAct(log, "set-show-market-strip-mini-chart", ["show": show], canThrow: true); defer { act.end() }
         let updated = try await settingsStore.setShowMarketStripMiniChart(show)
         applyLoadedSettings(updated)
         await refreshUndoSnapshot()
         bumpVersion()
+        act.done()
     }
 
     public func addMarketStripSymbol(_ symbol: String) async throws(StorageError) {
+        let act = LoggedAct(log, "add-market-strip-symbol", ["symbol": symbol], canThrow: true); defer { act.end() }
         let updated = try await settingsStore.addMarketStripSymbol(symbol)
         applyLoadedSettings(updated)
         await refreshUndoSnapshot()
         bumpVersion()
+        act.done()
     }
 
     public func removeMarketStripSymbol(_ symbol: String) async throws(StorageError) {
+        let act = LoggedAct(log, "remove-market-strip-symbol", ["symbol": symbol], canThrow: true); defer { act.end() }
         let updated = try await settingsStore.removeMarketStripSymbol(symbol)
         applyLoadedSettings(updated)
         await refreshUndoSnapshot()
         bumpVersion()
+        act.done()
     }
 
     public func reorderMarketStripSymbol(fromIndex: Int, toIndex: Int) async throws(StorageError) {
+        let act = LoggedAct(log, "reorder-market-strip-symbol", ["fromIndex": fromIndex, "toIndex": toIndex], canThrow: true); defer { act.end() }
         let updated = try await settingsStore.reorderMarketStripSymbol(fromIndex: fromIndex, toIndex: toIndex)
         applyLoadedSettings(updated)
         await refreshUndoSnapshot()
         bumpVersion()
+        act.done()
     }
 
     public func moveMarketStripSymbol(_ symbol: String, by offset: Int) async throws(StorageError) {
+        let act = LoggedAct(log, "move-market-strip-symbol", ["symbol": symbol, "offset": offset], canThrow: true); defer { act.end() }
         let updated = try await settingsStore.moveMarketStripSymbol(symbol, by: offset)
         applyLoadedSettings(updated)
         await refreshUndoSnapshot()
         bumpVersion()
+        act.done()
     }
 
     // MARK: - Settings, Theme, Language & Undo/Redo
 
     public func setTheme(_ theme: AppearanceThemeChoice) async throws(StorageError) {
+        let act = LoggedAct(log, "set-theme", ["theme": String(describing: theme)], canThrow: true); defer { act.end() }
         let updated = try await settingsStore.setTheme(theme)
         applyLoadedSettings(updated)
         await refreshUndoSnapshot()
         bumpVersion()
+        act.done()
     }
 
     public func setLanguage(_ language: AppLanguageChoice) async throws(StorageError) {
+        let act = LoggedAct(log, "set-language", ["language": String(describing: language)], canThrow: true); defer { act.end() }
         let updated = try await settingsStore.setLanguage(language)
         applyLoadedSettings(updated)
         await refreshUndoSnapshot()
         bumpVersion()
+        act.done()
     }
 
     public func setLaunchPage(_ choice: LaunchPageChoice) async throws(StorageError) {
+        let act = LoggedAct(log, "set-launch-page", ["choice": String(describing: choice)], canThrow: true); defer { act.end() }
         let updated = try await settingsStore.setLaunchPage(choice)
         applyLoadedSettings(updated)
         await refreshUndoSnapshot()
         bumpVersion()
+        act.done()
     }
 
     public func setSidebarVisible(_ visible: Bool) async {
-        guard isSidebarVisible != visible else { return }
+        let act = LoggedAct(log, "set-sidebar-visible", ["visible": visible]); defer { act.end() }
+        guard isSidebarVisible != visible else { act.no("isSidebarVisible != visible"); return }
         if isSidebarCrowdedOut {
             isSidebarCalledBack = visible
         } else {
@@ -2159,33 +2242,38 @@ public final class KeelStore {
     }
 
     public func setTradeDetailsVisible(_ visible: Bool) async {
-        guard settings.showTradeDetails != visible else { return }
+        let act = LoggedAct(log, "set-trade-details-visible", ["visible": visible]); defer { act.end() }
+        guard settings.showTradeDetails != visible else { act.no("settings.showTradeDetails != visible"); return }
         applyLoadedSettings(await settingsStore.showing(\.showTradeDetails, visible))
         bumpVersion()
     }
 
     public func setReplayTimelineCollapsed(_ collapsed: Bool) async {
+        let act = LoggedAct(log, "set-replay-timeline-collapsed", ["collapsed": collapsed]); defer { act.end() }
         replayEngine.setCollapsed(collapsed)
         applyLoadedSettings(await settingsStore.showing(\.showReplayBar, !collapsed))
         bumpVersion()
     }
 
     public func setVolumeProfileVisible(_ visible: Bool) async {
-        guard settings.showVolumeProfile != visible else { return }
+        let act = LoggedAct(log, "set-volume-profile-visible", ["visible": visible]); defer { act.end() }
+        guard settings.showVolumeProfile != visible else { act.no("settings.showVolumeProfile != visible"); return }
         applyLoadedSettings(await settingsStore.showing(\.showVolumeProfile, visible))
         bumpVersion()
     }
 
     public func setMovingAveragesVisible(_ visible: Bool) async {
-        guard settings.showMovingAverages != visible else { return }
+        let act = LoggedAct(log, "set-moving-averages-visible", ["visible": visible]); defer { act.end() }
+        guard settings.showMovingAverages != visible else { act.no("settings.showMovingAverages != visible"); return }
         applyLoadedSettings(await settingsStore.showing(\.showMovingAverages, visible))
         bumpVersion()
     }
 
     @discardableResult
     public func performUndo(entryId: Int? = nil) async -> Bool {
-        guard let _ = try? await undoStack.undo(entryId: entryId) else {
-            return false
+        let act = LoggedAct(log, "perform-undo", ["entryId": entryId]); defer { act.end() }
+        guard (await act.attempt("undo") { try await undoStack.undo(entryId: entryId) }) != nil else {
+            return act.no("(await act.attempt('undo') { try await undoStack.undo(entryId: entryId) }) != nil")
         }
         await reloadStoresAfterUndoRedo()
         return true
@@ -2193,14 +2281,16 @@ public final class KeelStore {
 
     @discardableResult
     public func performRedo() async -> Bool {
-        guard let _ = try? await undoStack.redo() else {
-            return false
+        let act = LoggedAct(log, "perform-redo"); defer { act.end() }
+        guard (await act.attempt("redo") { try await undoStack.redo() }) != nil else {
+            return act.no("(await act.attempt('redo') { try await undoStack.redo() }) != nil")
         }
         await reloadStoresAfterUndoRedo()
         return true
     }
 
     public func dismissInlineNote(in area: UndoArea) async {
+        let act = LoggedAct(log, "dismiss-inline-note", ["area": area.rawValue]); defer { act.end() }
         await undoStack.dismissNote(in: area)
         await refreshUndoSnapshot()
         bumpVersion()
@@ -2210,6 +2300,7 @@ public final class KeelStore {
 
     @discardableResult
     public func enterReplay(dayOffset: Int? = nil, relativeMinuteET: Int? = nil) -> Bool {
+        let act = LoggedAct(log, "enter-replay", ["dayOffset": dayOffset, "relativeMinuteET": relativeMinuteET]); defer { act.end() }
         pauseReplayPlayback()
         let changed = replayEngine.enterReplay(dayOffset: dayOffset, relativeMinuteET: relativeMinuteET)
         if replayEngine.isReplaying && isOrderReviewOpen {
@@ -2225,6 +2316,7 @@ public final class KeelStore {
 
     @discardableResult
     public func returnToLive() -> Bool {
+        let act = LoggedAct(log, "return-to-live"); defer { act.end() }
         pauseReplayPlayback()
         replayEngine.updateLiveClock(date: clock.now)
         let changed = replayEngine.returnToLive()
@@ -2234,6 +2326,7 @@ public final class KeelStore {
 
     @discardableResult
     public func stepReplayDay(_ direction: Int) -> Bool {
+        let act = LoggedAct(log, "step-replay-day", ["direction": direction]); defer { act.end() }
         pauseReplayPlayback()
         let changed = replayEngine.stepTradingDay(direction)
         if replayEngine.isReplaying && isOrderReviewOpen {
@@ -2245,6 +2338,7 @@ public final class KeelStore {
 
     @discardableResult
     public func stepReplayMinutes(_ deltaMinutes: Int) -> Bool {
+        let act = LoggedAct(log, "step-replay-minutes", ["deltaMinutes": deltaMinutes]); defer { act.end() }
         pauseReplayPlayback()
         let changed = replayEngine.stepMinutes(deltaMinutes)
         bumpVersion()
@@ -2252,6 +2346,7 @@ public final class KeelStore {
     }
 
     public func setReplaySpeed(_ speed: ReplaySpeed) {
+        let act = LoggedAct(log, "set-replay-speed", ["speed": String(describing: speed)]); defer { act.end() }
         replayEngine.setSpeed(speed)
         if replayEngine.isPlaying {
             restartReplayTimerLoop()
@@ -2260,6 +2355,7 @@ public final class KeelStore {
     }
 
     public func toggleReplayPlayback() {
+        let act = LoggedAct(log, "toggle-replay-playback"); defer { act.end() }
         if replayEngine.isPlaying {
             pauseReplayPlayback()
         } else {
@@ -2268,8 +2364,9 @@ public final class KeelStore {
     }
 
     public func startReplayPlayback() {
+        let act = LoggedAct(log, "start-replay-playback"); defer { act.end() }
         replayEngine.updateLiveClock(date: clock.now)
-        guard replayEngine.startPlaying() else { return }
+        guard replayEngine.startPlaying() else { act.no("replayEngine.startPlaying()"); return }
         if isOrderReviewOpen {
             isOrderReviewOpen = false
             if overlays.sheet?.id == "review" {
@@ -2281,6 +2378,7 @@ public final class KeelStore {
     }
 
     public func pauseReplayPlayback() {
+        let act = LoggedAct(log, "pause-replay-playback"); defer { act.end() }
         replayPlaybackTask?.cancel()
         replayPlaybackTask = nil
         _ = replayEngine.pause()
@@ -2317,14 +2415,17 @@ public final class KeelStore {
         menuOrderType: OrderMenuEntryId = .limit,
         quantity: Int = 100
     ) -> Bool {
+        let act = LoggedAct(log, "open-order-ticket",
+            ["symbol": rawSymbol, "side": side, "menuOrderType": String(describing: menuOrderType), "quantity": quantity]
+        ); defer { act.end() }
         let gate = currentTradeGate(forSymbol: rawSymbol)
         guard gate.isAllowed else {
             raiseTradeGateDeniedAlert(reason: gate.reason)
-            return false
+            return act.no()
         }
         guard let contract = knownContract(forSymbol: rawSymbol) ?? (try? Contract.stock(rawSymbol)),
               contract.kind != .index else {
-            return false
+            return act.no("let contract = knownContract(forSymbol: rawSymbol) ?? (try? Contract.stock(rawSymbol)),...")
         }
         registerContract(contract)
 
@@ -2339,7 +2440,7 @@ public final class KeelStore {
             isActiveOrderDraftTouched = true
         } else {
             // The defaults of Settings and of the order type (hours, size mode, stop and target) come from the ticket (T18).
-            guard let environment = orderTicketEnvironment(for: contract) else { return false }
+            guard let environment = orderTicketEnvironment(for: contract) else { return act.no() }
             let touched = (menuOrderType != .limit || quantity != 100)
             var draft = OrderTicketViewModel.freshDraft(side: side, menuType: menuOrderType, environment: environment)
             if touched {
@@ -2363,6 +2464,8 @@ public final class KeelStore {
     public func closeOrderWindowParkingDraft() {
         if let draft = activeOrderDraft, isActiveOrderDraftTouched, !isUnanswered(draft) {
             parkedOrderDraftsByKey[draft.contract.id] = draft
+        } else if let draft = activeOrderDraft {
+            orderThreads.draftDiscarded(contractId: draft.contract.id)
         }
         // What the window said about its draft goes with it.
         trading.draftNoteOwner = nil
@@ -2377,13 +2480,14 @@ public final class KeelStore {
 
     @discardableResult
     public func openOrderReview() -> Bool {
+        let act = LoggedAct(log, "open-order-review"); defer { act.end() }
         let sym = activeOrderDraft?.contract.symbol
         let gate = currentTradeGate(forSymbol: sym)
         guard gate.isAllowed else {
             raiseTradeGateDeniedAlert(reason: gate.reason)
-            return false
+            return act.no()
         }
-        guard activeOrderDraft != nil else { return false }
+        guard activeOrderDraft != nil else { return act.no("activeOrderDraft != nil") }
         isOrderReviewOpen = true
         overlays.sheet = SheetOverlay(id: "orderWindow")
         startReviewOfOpenTicket()
@@ -2393,17 +2497,18 @@ public final class KeelStore {
 
     @discardableResult
     public func askCancelOrder(id: String) -> Bool {
+        let act = LoggedAct(log, "ask-cancel-order", ["id": id]); defer { act.end() }
         let gate = tradeGate
         guard gate.isAllowed else {
             raiseTradeGateDeniedAlert(reason: gate.reason)
-            return false
+            return act.no("the trade gate")
         }
         guard let order = liveOpenOrders.first(where: { $0.id == id && $0.status.isWorking }) else {
-            return false
+            return act.no("it does not work any more")
         }
         if !order.isPlacedByKeel(clientId: gatewayInfo?.clientId ?? 0) {
             raiseTradeGateDeniedAlert(reason: phraseBook.outsideKeel)
-            return false
+            return act.no("it was not sent by Keel")
         }
         if isCancelAlertResting {
             Task { @MainActor [weak self] in
@@ -2425,21 +2530,24 @@ public final class KeelStore {
 
     @discardableResult
     public func askCancelAllOrders() -> Bool {
+        let act = LoggedAct(log, "ask-cancel-all-orders"); defer { act.end() }
         let gate = tradeGate
         guard gate.isAllowed else {
             raiseTradeGateDeniedAlert(reason: gate.reason)
-            return false
+            return act.no("the trade gate")
         }
         let workingCount = workingOrderCount
-        guard workingCount > 0 else { return false }
+        guard workingCount > 0 else { return act.no("no order works") }
         overlays.confirmationAlert = CancelOrderAlerts.all(count: workingCount, localizer: localizer)
         bumpVersion()
         return true
     }
 
     public func answerConfirmationAlert(buttonIndex: Int) async {
+        let act = LoggedAct(log, "answer-confirmation-alert", ["buttonIndex": buttonIndex]); defer { act.end() }
         guard let alert = overlays.confirmationAlert,
               alert.buttons.indices.contains(buttonIndex) else {
+            act.no("let alert = overlays.confirmationAlert, alert.buttons.indices.contains(buttonIndex)")
             return
         }
         let pressed = alert.buttons[buttonIndex]
@@ -2484,10 +2592,18 @@ public final class KeelStore {
     public func previewOrder(_ request: BrokerOrderRequest) async throws -> OrderWhatIfPreview {
         let gate = currentTradeGate(forSymbol: request.contract.symbol)
         guard gate.isAllowed else {
+            orderThreads.previewFailed(KeelStoreOrderGateError.blocked(gate), contract: request.contract)
             throw KeelStoreOrderGateError.blocked(gate)
         }
-        guard request.accountId == shownAccount else { throw BrokerError.anotherAccount(request.accountId) }
-        return try await broker.previewOrder(request)
+        do {
+            guard request.accountId == shownAccount else { throw BrokerError.anotherAccount(request.accountId) }
+            let preview = try await broker.previewOrder(request)
+            orderThreads.previewAnswered(preview, contract: request.contract)
+            return preview
+        } catch {
+            orderThreads.previewFailed(error, contract: request.contract)
+            throw error
+        }
     }
 
     /// Submits an order through `KeelBroker`, enforcing the active `TradeActionGate` (never sends while replaying).
@@ -2497,20 +2613,26 @@ public final class KeelStore {
     func placeOrder(_ request: BrokerOrderRequest, draft: OrderDraft?, told: OrderDraft?) async throws -> Order {
         let gate = currentTradeGate(forSymbol: request.contract.symbol)
         guard gate.isAllowed else {
+            orderThreads.refused("place", number: (orderThreads.reviewed?.number ?? 0), by: "the trade gate", ["why": gate.reason])
             throw KeelStoreOrderGateError.blocked(gate)
         }
         registerContract(request.contract)
         let sentAt = clock.now
-        let placed = try await sending(in: request.accountId) {
-            do {
-                return try await broker.placeOrder(request)
-            } catch BrokerError.answerUnknown(let id, let isChange) {
-                await keepQuestion(OrderQuestion(
-                    id: id, account: request.accountId, sentAt: sentAt, message: .order(request), draft: draft, told: told
-                ))
-                throw BrokerError.answerUnknown(id: id, isChange: isChange)
+        let (number, start) = (orderThreads.placing(request), ContinuousClock.now)
+        defer { orderThreads.answered(number) }
+        let placed = try await logged(number, "place") {
+            try await sending(in: request.accountId) {
+                do {
+                    return try await broker.placeOrder(request)
+                } catch BrokerError.answerUnknown(let id, let isChange) {
+                    await keepQuestion(OrderQuestion(
+                        id: id, account: request.accountId, sentAt: sentAt, message: .order(request), draft: draft, told: told
+                    ))
+                    throw BrokerError.answerUnknown(id: id, isChange: isChange)
+                }
             }
         }
+        orderThreads.sent(placed, number: number, tookSince: start)
         if placed.accountId == shownAccount { upsertOpenOrder(placed) }
         bumpVersion()
         return placed
@@ -2524,24 +2646,30 @@ public final class KeelStore {
     func modifyOrder(id: String, patch: BrokerOrderPatch, in account: AccountNumber, told: OrderDraft?) async throws -> Order {
         let gate = tradeGate
         guard gate.isAllowed else {
+            orderThreads.refused("change", number: orderThreads.number(of: .order(id: id)), by: "the trade gate", ["why": gate.reason])
             throw KeelStoreOrderGateError.blocked(gate)
         }
         let sentAt = clock.now
         let before = liveOpenOrders.first { $0.id == id }
-        let modified = try await sending(in: account) {
-            do {
-                return try await broker.modifyOrder(id: id, patch: patch, in: account)
-            } catch BrokerError.answerUnknown(let name, let isChange) {
-                if let before {
-                    await keepQuestion(OrderQuestion(
-                        id: name, account: account, sentAt: sentAt, message: .change(before: before, patch), draft: nil, told: told
-                    ))
-                } else {
-                    await tellOfLostAnswer(told, in: account, detail: "start.question.notKept")
+        let number = orderThreads.sending("changing", contract: before?.contract, id: id, LogFields(patch: patch))
+        let start = ContinuousClock.now
+        let modified = try await logged(number, "change") {
+            try await sending(in: account) {
+                do {
+                    return try await broker.modifyOrder(id: id, patch: patch, in: account)
+                } catch BrokerError.answerUnknown(let name, let isChange) {
+                    if let before {
+                        await keepQuestion(OrderQuestion(
+                            id: name, account: account, sentAt: sentAt, message: .change(before: before, patch), draft: nil, told: told
+                        ))
+                    } else {
+                        await tellOfLostAnswer(told, in: account, detail: "start.question.notKept")
+                    }
+                    throw BrokerError.answerUnknown(id: name, isChange: isChange)
                 }
-                throw BrokerError.answerUnknown(id: name, isChange: isChange)
             }
         }
+        orderThreads.sent(modified, number: number, tookSince: start)
         if modified.accountId == shownAccount { upsertOpenOrder(modified) }
         bumpVersion()
         return modified
@@ -2551,9 +2679,14 @@ public final class KeelStore {
     public func cancelOrder(id: String, in account: AccountNumber) async throws {
         let gate = tradeGate
         guard gate.isAllowed else {
+            orderThreads.refused("cancel", number: orderThreads.number(of: .order(id: id)), by: "the trade gate", ["why": gate.reason])
             throw KeelStoreOrderGateError.blocked(gate)
         }
-        try await sending(in: account) { try await broker.cancelOrder(id: id, in: account) }
+        let order = liveOpenOrders.first { $0.id == id }
+        let number = orderThreads.sending("cancelling", contract: order?.contract, id: id, [
+            "status": order?.status, "filled": order?.filledQuantity
+        ])
+        try await logged(number, "cancel") { try await sending(in: account) { try await broker.cancelOrder(id: id, in: account) } }
         bumpVersion()
     }
 
@@ -2561,9 +2694,13 @@ public final class KeelStore {
     public func cancelAllOrders(in account: AccountNumber) async throws {
         let gate = tradeGate
         guard gate.isAllowed else {
+            orderThreads.refused("cancel all", number: (orderThreads.reviewed?.number ?? 0), by: "the trade gate", ["why": gate.reason])
             throw KeelStoreOrderGateError.blocked(gate)
         }
-        try await sending(in: account) { try await broker.cancelAllOrders(in: account) }
+        for order in liveOpenOrders where order.status.isWorking {
+            _ = orderThreads.sending("cancelling", contract: order.contract, id: order.id, ["all": true, "status": order.status])
+        }
+        try await logged(0, "cancel all") { try await sending(in: account) { try await broker.cancelAllOrders(in: account) } }
         bumpVersion()
     }
 
@@ -2571,10 +2708,26 @@ public final class KeelStore {
     public func exerciseOption(_ request: OptionExerciseRequest) async throws {
         let gate = currentTradeGate(forSymbol: request.contract.symbol)
         guard gate.isAllowed else {
+            orderThreads.refused("exercise", number: (orderThreads.reviewed?.number ?? 0), by: "the trade gate", ["why": gate.reason])
             throw KeelStoreOrderGateError.blocked(gate)
         }
-        try await sending(in: request.accountId) { try await broker.exerciseOption(request) }
+        let number = orderThreads.sending("exercising", contract: request.contract, [
+            "action": String(describing: request.action), "quantity": request.quantity
+        ])
+        try await logged(number, "exercise") { try await sending(in: request.accountId) { try await broker.exerciseOption(request) } }
         bumpVersion()
+    }
+
+    /// What goes to the broker about an order: a refusal stands in the thread of the order.
+    private func logged<T>(_ number: Int, _ what: String, _ work: () async throws -> T) async throws -> T {
+        do {
+            return try await work()
+        } catch {
+            // An order of the account that has left the screen does not reach the broker.
+            let isStopped = if case .anotherAccount? = error as? BrokerError { true } else { false }
+            orderThreads.refused(what, number: number, by: isStopped ? "Keel" : "the broker", ["error": LogFields(error: error)])
+            throw error
+        }
     }
 
     // MARK: - T18: Order Window, Review, Palette & Option Chain (`Trading/KeelStoreTrading.swift` holds the rest)
@@ -2629,13 +2782,15 @@ public final class KeelStore {
 
     /// The box `Do not ask again today` in the open alert.
     public func setConfirmationAlertSuppression(_ isOn: Bool) {
+        let act = LoggedAct(log, "set-confirmation-alert-suppression", ["isOn": isOn]); defer { act.end() }
         overlays.confirmationAlert?.isSuppressionChecked = isOn
         bumpVersion()
     }
 
     func showList(id: String) async -> Bool {
-        guard watchlists.contains(where: { $0.id == id }) else { return false }
-        _ = try? await watchlistStore.selectList(id: id)
+        let act = LoggedAct(log, "show-list", ["id": id]); defer { act.end() }
+        guard watchlists.contains(where: { $0.id == id }) else { return act.no("watchlists.contains(where: { $0.id == id })") }
+        await act.attempt("select list") { try await watchlistStore.selectList(id: id) }
         selectedWatchlistId = id
         bumpVersion()
         return true
@@ -2654,6 +2809,7 @@ public final class KeelStore {
 
     public func addOrReplaceAlertRule(_ rule: AlertRule) async throws(StorageError) {
         let account = shownAccount
+        let act = LoggedAct(log, "keep-alert", LogFields(alert: rule).with(["isOn": rule.isEnabled, "level": rule.chartLevelPrice, "values": rule.condition.valuesInLog, "repeats": rule.repeatRule.rawValue]), canThrow: true); defer { act.end() }
         if let contract = rule.subject.contract {
             registerContract(contract)
             await askForQuote(of: contract, inAlert: true)
@@ -2674,7 +2830,7 @@ public final class KeelStore {
                 alertEngineState = alertEngineState.takingSide(id: rule.id, snapshot: snapshot)
             }
         } else {
-            if let updated = try? alertEngineState.addingRule(rule, snapshot: snapshot) {
+            if let updated = (log.attempt("adding rule") { try alertEngineState.addingRule(rule, snapshot: snapshot) }) {
                 alertEngineState = updated
             } else {
                 alertEngineState.rules.append(rule)
@@ -2684,6 +2840,7 @@ public final class KeelStore {
         await runLiveAlertEvaluation()
         try await writeAlerts(orBringBack: replaced, id: rule.id)
         bumpVersion()
+        act.done()
     }
 
     /// Writes the alerts. When the disk refuses, the alert `id` is again what it was before the change, so that a second try is a
@@ -2692,6 +2849,7 @@ public final class KeelStore {
         do {
             try await saveAlertRules()
         } catch {
+            log.failed("write the alerts", error)
             let place = alertEngineState.rules.firstIndex { $0.id == id }
             if let place { alertEngineState.rules.remove(at: place) }
             if let old { alertEngineState.rules.insert(old, at: min(place ?? index ?? 0, alertEngineState.rules.count)) }
@@ -2704,9 +2862,10 @@ public final class KeelStore {
 
     @discardableResult
     public func lockWorkspace() async -> Bool {
-        guard !isLocked else { return false }
+        let act = LoggedAct(log, "lock-workspace"); defer { act.end() }
+        guard !isLocked else { return act.no("!isLocked") }
         // A lock that fails to close counts as closed; only without a PIN there is nothing to close.
-        guard (try? await lockManager.lock(reason: .manual)) ?? true else {
+        guard (await act.attempt("lock") { try await lockManager.lock(reason: .manual) }) ?? true else {
             await undoStack.postNote(
                 in: .settings,
                 text: localizer.string("settings.pin.needed"),
@@ -2715,7 +2874,7 @@ public final class KeelStore {
             await refreshUndoSnapshot()
             // The note stands in this pane, next to the button that sets a PIN (A21).
             openSettings(pane: .privacyAndSecurity)
-            return false
+            return act.no("no PIN is set")
         }
         heldReturn.end()
         heldConfirmationAlertWhileLocked = overlays.confirmationAlert
@@ -2734,8 +2893,9 @@ public final class KeelStore {
     }
 
     public func unlockWithTouchID() async -> Bool {
-        guard isLocked else { return false }
-        let unlocked = (try? await lockManager.requestTouchIDUnlock(localizedReason: localizer.string("lock.touchID.reason"))) ?? false
+        let act = LoggedAct(log, "unlock-with-touch-id"); defer { act.end() }
+        guard isLocked else { return act.no("isLocked") }
+        let unlocked = (await act.attempt("request touch idunlock") { try await lockManager.requestTouchIDUnlock(localizedReason: localizer.string("lock.touchID.reason")) }) ?? false
         lockState = await readLockState()
         if unlocked {
             await completeWorkspaceUnlock()
@@ -2746,7 +2906,7 @@ public final class KeelStore {
 
     public func enterLockPINText(_ pinText: String, capsLock: Bool? = nil) async -> LockState? {
         let wasLocked = isLocked
-        let updated = (try? await lockManager.enterText(pinText, capsLock: capsLock)) ?? closedLockState()
+        let updated = (await log.attempt("enter text") { try await lockManager.enterText(pinText, capsLock: capsLock) }) ?? closedLockState()
         lockState = updated
         if wasLocked && !updated.isLocked {
             await completeWorkspaceUnlock()
@@ -2769,6 +2929,7 @@ public final class KeelStore {
     // MARK: - Simulation Controls (`Simulate` Menu)
 
     public func setSimulatedConnection(up: Bool) async {
+        let act = LoggedAct(log, "set-simulated-connection", ["up": up]); defer { act.end() }
         if isAwaitingConnectionAfterReset {
             if up { await connectAfterReset() }
             return
@@ -2784,11 +2945,13 @@ public final class KeelStore {
     }
 
     public func setSimulatedReadOnly(_ readOnly: Bool) async {
+        let act = LoggedAct(log, "set-simulated-read-only", ["readOnly": readOnly]); defer { act.end() }
         await simulationControl?.setReadOnly(readOnly)
         await flushBrokerEvents()
     }
 
     public func setHoldPrices(_ hold: Bool) async {
+        let act = LoggedAct(log, "set-hold-prices", ["hold": hold]); defer { act.end() }
         holdPrices = hold
         await simulationControl?.setHoldPrices(hold)
         bumpVersion()
@@ -2802,6 +2965,7 @@ public final class KeelStore {
     }
 
     public func resetSimulationToCanonicalMoment() async {
+        let act = LoggedAct(log, "reset-simulation-to-canonical-moment"); defer { act.end() }
         guard !isAwaitingConnectionAfterReset else { return await connectAfterReset() }
         pauseReplayPlayback()
         _ = replayEngine.returnToLive()
@@ -2832,6 +2996,11 @@ public final class KeelStore {
     /// THE PLACE that says what goes with the account: everything of the shown one leaves the store in this one step, and `next` is on
     /// show, with nothing but its own stored alerts. What belongs to the market or to the person is not mentioned here and stays.
     func leaveAccount(for next: AccountNumber, with alerts: [AlertRule]) {
+        // What the log follows of the account: its drafts, its review, and what is to be compared after an outage.
+        orderThreads.reviewClosed(why: "another account is on show")
+        orderThreads.forgetDrafts()
+        positionsInLog = nil
+
         // The replay is one of the account's day.
         replayPlaybackTask?.cancel()
         replayPlaybackTask = nil
@@ -2905,6 +3074,7 @@ public final class KeelStore {
 
     /// The account that connected first in this run: nothing of another one has been on show.
     func beginAccount(_ first: AccountNumber, with alerts: [AlertRule]) {
+        log.learn(.account(first.text))
         if shownAccount != first { tradeHistory.leaveAccount() }
         shownAccount = first
         alertEngineState.rules = alerts
@@ -2931,7 +3101,7 @@ public final class KeelStore {
             let open = await broker.openOrders(of: account)
             let completed = await broker.completedOrders(of: account)
             let executions = await broker.executions(of: account)
-            guard account == shownAccount else { return }
+            guard account == shownAccount else { return logLateAnswer("readAccount", account: account) }
             guard messages == accountMessageCount else { continue }
             liveAccount = figures
             livePositions = positions
@@ -2952,7 +3122,10 @@ public final class KeelStore {
     func readOrders(of account: AccountNumber) async -> Bool {
         let completed = await broker.completedOrders(of: account)
         let open = await broker.openOrders(of: account)
-        guard account == shownAccount else { return false }
+        guard account == shownAccount else {
+            logLateAnswer("readOrders", account: account)
+            return false
+        }
         liveCompletedOrders = completed
         liveOpenOrders = open
         return true
@@ -3006,7 +3179,7 @@ public final class KeelStore {
         // A fill can arrive while the broker answers.
         let executions = await broker.executions(of: account)
         let completed = await broker.completedOrders(of: account)
-        guard account == shownAccount else { return }
+        guard account == shownAccount else { return logLateAnswer("readTodaysLists", account: account) }
         let known = Set(executions.map(\.fillId))
         liveExecutions = (liveExecutions.filter { !known.contains($0.fillId) } + executions).sorted { $0.timestamp > $1.timestamp }
         liveCompletedOrders = completed
@@ -3018,7 +3191,9 @@ public final class KeelStore {
         replayEngine.updateLiveClock(date: clock.now)
         if let owner = event.accountId {
             // A late answer of an account that is not on show any more, or not yet: its lists are read when it is.
-            guard owner == shownAccount else { return }
+            guard owner == shownAccount else {
+                return logLateAnswer(LogFields.naming(event).name, account: owner)
+            }
             accountMessageCount &+= 1
         }
         forwardT27BrokerEvent(event)
@@ -3034,7 +3209,7 @@ public final class KeelStore {
             if !newState.isConnected { ordersAreAnswered() }
             connectionState = newState
             if !newState.isConnected { heldReturn.end() }
-            _ = try? await lockSymbolList.setGatewayConnected(newState.isConnected)
+            await log.attempt("set gateway connected") { try await lockSymbolList.setGatewayConnected(newState.isConnected) }
             if wasConnected && !newState.isConnected {
                 let lostDate: Date
                 if case .reconnecting(let at, _) = newState {
@@ -3044,6 +3219,7 @@ public final class KeelStore {
                 }
                 lastDisconnectedAt = lostDate
                 lastOutageRecovery = nil
+                rememberPositionsInLog(since: lostDate)
                 alertWatchWasInterrupted(at: lostDate)
                 await recordOutageLostNotification(at: lostDate)
                 await runLiveAlertEvaluation()
@@ -3066,10 +3242,12 @@ public final class KeelStore {
                     body: "Back since \(restoredTime).",
                     isUnread: true
                 )
-                _ = try? await notificationStore.append(updatedItem, of: .everyone, asOf: clock.now)
+                await log.attempt("keep a notification") { try await notificationStore.append(updatedItem, of: .everyone, asOf: clock.now) }
                 activeOutageNotificationId = nil
             }
             await refreshNotificationsAndUndoState()
+            comparePositionsInLog()
+            logState(why: "after an outage")
 
         case .nightlyRestart(let restartedAt, let reconnectedAt):
             let downSecs = max(0, Int(reconnectedAt.timeIntervalSince(restartedAt).rounded()))
@@ -3082,12 +3260,12 @@ public final class KeelStore {
                 isUnread: false
             )
             if settings.channels(for: .systemNotice).inKeel {
-                _ = try? await notificationStore.append(notice, of: .everyone, asOf: clock.now)
+                await log.attempt("keep a notification") { try await notificationStore.append(notice, of: .everyone, asOf: clock.now) }
                 await refreshNotificationsAndUndoState()
             }
 
         case .gatewayInfoUpdated(let info):
-            if let named = info.accountId, named != shownAccount { return }
+            if let named = info.accountId, named != shownAccount { return logLateAnswer("gatewayInfoUpdated", account: named) }
             let previous = gatewayInfo
             gatewayInfo = info
             dataBudget = info.budget
@@ -3159,7 +3337,7 @@ public final class KeelStore {
             if let idx = livePositions.firstIndex(where: { $0.id == positionId }) {
                 let old = livePositions[idx]
                 targetSymbol = old.contract.symbol
-                if let updated = try? Position(
+                if let updated = (log.attempt("build position") { try Position(
                     id: old.id,
                     accountId: old.accountId,
                     contract: old.contract,
@@ -3171,7 +3349,7 @@ public final class KeelStore {
                     unrealizedPnL: unrealizedPnL ?? old.unrealizedPnL,
                     realizedPnL: realizedPnL ?? old.realizedPnL,
                     greeks: old.greeks
-                ) {
+                ) }) {
                     livePositions[idx] = updated
                 }
             }
@@ -3184,6 +3362,7 @@ public final class KeelStore {
         case .orderUpdated(let order):
             registerContract(order.contract)
             upsertOpenOrder(order)
+            orderThreads.statusCame(order)
             await followSentOrder(update: order)
 
         case .ordersSnapshot(_, let open, let completed):
@@ -3191,9 +3370,11 @@ public final class KeelStore {
             for comp in completed { registerContract(comp.order.contract) }
             liveOpenOrders = open
             liveCompletedOrders = completed
+            for order in open + completed.map(\.order) { orderThreads.statusCame(order) }
             await followSentOrder()
 
-        case .orderRejected(let account, let orderId, _, let reason):
+        case .orderRejected(let account, let orderId, let code, let reason):
+            orderThreads.told("refused", orderId: orderId, ["by": "IBKR", "code": code, "why": reason])
             await followSentOrder(rejection: (orderId, reason))
             // Like a cancelled order it stands in a row of its own from now on (N41).
             guard await readOrders(of: account) else { return }
@@ -3234,6 +3415,7 @@ public final class KeelStore {
             )
 
         case .executionRecorded(let execution):
+            orderThreads.fillCame(execution, isAgain: false)
             registerContract(execution.contract)
             if !liveExecutions.contains(where: { $0.execId == execution.execId }) {
                 liveExecutions.insert(execution, at: 0)
@@ -3259,6 +3441,7 @@ public final class KeelStore {
 
         case .executionUpdated(let execution):
             // The same fill with its commission or its corrected price. It was told already: no second note and no sound.
+            orderThreads.fillCame(execution, isAgain: true)
             registerContract(execution.contract)
             if let place = liveExecutions.firstIndex(where: { $0.fillId == execution.fillId }) {
                 liveExecutions[place] = execution
@@ -3266,10 +3449,12 @@ public final class KeelStore {
                 liveExecutions.insert(execution, at: 0)
             }
 
-        case .orderChangeRefused(_, let orderId, _, let reason):
+        case .orderChangeRefused(_, let orderId, let code, let reason):
+            orderThreads.told("change-refused", orderId: orderId, ["by": "IBKR", "code": code, "why": reason])
             await notifyChangeRefused(orderId: orderId, reason: reason)
 
-        case .orderCancelRefused(let account, let orderId, _, let reason):
+        case .orderCancelRefused(let account, let orderId, let code, let reason):
+            orderThreads.told("cancel-refused", orderId: orderId, ["by": "IBKR", "code": code, "why": reason])
             await cancelWasRefused(orderId: orderId, reason: reason, in: account)
 
         case .orderNotice(let account, let orderId, let code, let message, _):
@@ -3279,9 +3464,11 @@ public final class KeelStore {
             await marginWarningCame(message, of: account, at: timestamp)
 
         case .sentOrderResolved(_, let orderId, let isChange, let hasArrived, let order):
+            orderThreads.told("answer-came", orderId: orderId, ["isChange": isChange, "hasArrived": hasArrived])
             await resolveUnansweredOrder(id: orderId, isChange: isChange, hasArrived: hasArrived, order: order)
 
-        case .orderCancelled(let account, let orderId, _, _):
+        case .orderCancelled(let account, let orderId, let reason, let at):
+            orderThreads.told("cancelled", orderId: orderId, ["why": reason, "at": at])
             guard await readOrders(of: account) else { return }
             await followSentOrder()
             await notifyEndOfOrder(id: orderId)
@@ -3290,7 +3477,9 @@ public final class KeelStore {
             liveQuotesByContractId[contractId] = quote
             alertWatch.contractsWithLiveQuote.insert(contractId)
             if activeOrderDraft?.contract.id == contractId, !isOrderReviewOpen {
+                orderThreads.isFollowingMarket = true
                 activeOrderDraft = openDraftAtTheMarket()
+                orderThreads.isFollowingMarket = false
             }
             // Live AlertEvaluator keeps running even while Day Replay is active (`PLAN.md` T15, `FEATURE-SPEC.md` §3, §8).
             let sounded = await runLiveAlertEvaluation(
@@ -3346,7 +3535,7 @@ public final class KeelStore {
             liveGreeksByContractId[contract.id] = greeks
             if let idx = livePositions.firstIndex(where: { $0.contract.id == contract.id }) {
                 let old = livePositions[idx]
-                if let updated = try? Position(
+                if let updated = (log.attempt("build position") { try Position(
                     id: old.id,
                     accountId: old.accountId,
                     contract: old.contract,
@@ -3358,7 +3547,7 @@ public final class KeelStore {
                     unrealizedPnL: old.unrealizedPnL,
                     realizedPnL: old.realizedPnL,
                     greeks: greeks
-                ) {
+                ) }) {
                     livePositions[idx] = updated
                 }
             }
@@ -3409,7 +3598,7 @@ public final class KeelStore {
                 historyRequestsPer10MinLimit: budget.historyRequestsPer10MinLimit,
                 depthSubscribedSymbols: budget.depthSubscribedSymbols
             )
-            try? await settingsStore.updateDataBudgetTelemetry(telemetry)
+            await log.attempt("update data budget telemetry") { try await settingsStore.updateDataBudgetTelemetry(telemetry) }
             recordCollectedNumberChange()
             return
 
@@ -3574,8 +3763,9 @@ public final class KeelStore {
         let previousRules = alertEngineState.rules
         let account = shownAccount
         alertEngineState = stepResult.state
+        logAlerts(stepResult, before: previousRules, snapshot: snapshot)
         if stepResult.state.rules != previousRules {
-            try? await saveAlertRules()
+            await log.attempt("save alerts") { try await saveAlertRules() }
         }
 
         guard !stepResult.deliveries.isEmpty else { return false }
@@ -3584,11 +3774,17 @@ public final class KeelStore {
         for delivery in stepResult.deliveries {
             let owner = owner(of: delivery, among: stepResult.state.rules, in: account)
             if channels.inKeel {
-                _ = try? await notificationStore.append(delivery.inAppNotification, of: owner, asOf: clock.now)
+                await log.attempt("keep a notification") { try await notificationStore.append(delivery.inAppNotification, of: owner, asOf: clock.now) }
             }
             if delivery.shouldPlaySound && channels.sound {
                 effectsDesk.play(.priceAlert)
             }
+            logDelivery(
+                .alert, id: delivery.alertId, item: delivery.inAppNotification, inKeel: channels.inKeel,
+                sound: delivery.shouldPlaySound && channels.sound, wantsSound: delivery.shouldPlaySound,
+                macOS: !isAppInForeground && settings.enableMacOSNotifications && channels.macOS && delivery.systemNotification != nil,
+                wantsMacOS: delivery.systemNotification != nil
+            )
             if !isAppInForeground,
                settings.enableMacOSNotifications,
                channels.macOS,
@@ -3633,6 +3829,23 @@ public final class KeelStore {
         )
     }
 
+    /// The one word about a log that cannot be written; Keel goes on without it.
+    public func tellThatLogCannotBeWritten(isDiskFull: Bool) async {
+        await deliverCategoryNotification(
+            preferenceKind: .systemNotice,
+            soundCue: .systemNotice,
+            owner: .everyone,
+            item: NotificationItem(
+                id: nextGeneratedNotificationId(prefix: "log"),
+                timestamp: clock.now,
+                kind: .system,
+                title: localizer.string("log.stopped"),
+                body: localizer.string(isDiskFull ? "log.stopped.full" : "log.stopped.other"),
+                isUnread: true
+            )
+        )
+    }
+
     func deliverCategoryNotification(
         preferenceKind: NotificationPreferenceKind,
         soundCue: KeelSoundCue,
@@ -3641,13 +3854,21 @@ public final class KeelStore {
     ) async {
         let channels = settings.channels(for: preferenceKind)
         if channels.inKeel {
-            _ = try? await notificationStore.append(item, of: owner, asOf: clock.now)
+            await log.attempt("keep a notification") { try await notificationStore.append(item, of: owner, asOf: clock.now) }
         }
         // Of another account only its own list tells, for the time when it is on show again.
-        guard owner.isVisible(in: shownAccount) else { return }
+        guard owner.isVisible(in: shownAccount) else {
+            return logDelivery(
+                .do, id: nil, item: item, inKeel: channels.inKeel, sound: false, wantsSound: false, macOS: false, wantsMacOS: false
+            )
+        }
         if channels.sound {
             effectsDesk.play(soundCue)
         }
+        logDelivery(
+            .do, id: nil, item: item, inKeel: channels.inKeel, sound: channels.sound, wantsSound: true,
+            macOS: !isAppInForeground && settings.enableMacOSNotifications && channels.macOS, wantsMacOS: true
+        )
         if !isAppInForeground && settings.enableMacOSNotifications && channels.macOS {
             let outbound = isLocked ? item.redactedForLockedScreen() : withoutPosition(item)
             postToMacOS(
@@ -3719,10 +3940,10 @@ public final class KeelStore {
     }
 
     func reloadStoresAfterUndoRedo() async {
-        if let updatedSettings = try? await settingsStore.current() {
+        if let updatedSettings = (await log.attempt("read the settings") { try await settingsStore.current() }) {
             applyLoadedSettings(updatedSettings)
         }
-        if let wl = try? await watchlistStore.snapshot() {
+        if let wl = (await log.attempt("read the lists") { try await watchlistStore.snapshot() }) {
             watchlists = wl.lists
             selectedWatchlistId = wl.selectedListId
             watchlistArrangement = WatchlistArrangement(wl)
@@ -3734,8 +3955,10 @@ public final class KeelStore {
 
     internal func refreshNotificationsAndUndoState() async {
         let account = shownAccount
-        let entries = try? await notificationStore.allEntries(for: account, isLocked: isLocked)
-        let badge = try? await notificationStore.badgeSummary(for: account, isConnectionUp: connectionState.isConnected)
+        let entries = await log.attempt("read the notifications") { try await notificationStore.allEntries(for: account, isLocked: isLocked) }
+        let badge = await log.attempt("count the notifications") {
+            try await notificationStore.badgeSummary(for: account, isConnectionUp: connectionState.isConnected)
+        }
         guard account == shownAccount else { return }
         if let entries { notificationEntries = entries }
         if let badge {
@@ -3769,6 +3992,7 @@ public final class KeelStore {
     }
 
     func raiseTradeGateDeniedAlert(reason: String) {
+        log.write(.do, "trade-gate", ["result": "refused", "why": reason])
         raiseAlert(.tradeGateDenied, title: localizer.string("review.blocked.title"), message: reason)
     }
 
@@ -3810,6 +4034,7 @@ public final class KeelStore {
     }
 
     func bumpVersion() {
+        logView()
         collectedFlushTask?.cancel()
         collectedFlushTask = nil
         hasPendingCollectedChanges = false
@@ -3970,7 +4195,7 @@ public final class KeelStore {
     }
 
     internal func refreshT16UndoAndWatchlists() async {
-        if let wl = try? await watchlistStore.snapshot() {
+        if let wl = (await log.attempt("read the lists") { try await watchlistStore.snapshot() }) {
             watchlists = wl.lists
             selectedWatchlistId = wl.selectedListId
             watchlistArrangement = WatchlistArrangement(wl)
@@ -4072,7 +4297,7 @@ public final class KeelStore {
 
     internal func removeT16AlertRule(id: String) async {
         alertEngineState.rules.removeAll(where: { $0.id == id })
-        try? await saveAlertRules()
+        await log.attempt("save alerts") { try await saveAlertRules() }
         bumpVersion()
     }
 
@@ -4082,18 +4307,21 @@ public final class KeelStore {
     public private(set) var lockSymbols: LockSymbolListSnapshot?
 
     public func openAlertWindow(_ request: AlertWindowRequest) {
+        let act = LoggedAct(log, "open-alert-window"); defer { act.end() }
         openSheet("alertwin", argument: request.argument)
     }
 
     /// Closes the sheet with this id. Another sheet that is open by now stays.
     public func closeSheet(_ id: String) {
-        guard overlays.sheet?.id == id else { return }
+        let act = LoggedAct(log, "close-sheet", ["id": id]); defer { act.end() }
+        guard overlays.sheet?.id == id else { act.no("overlays.sheet?.id == id"); return }
         overlays.sheet = nil
         bumpVersion()
     }
 
     public func closePopover() {
-        guard overlays.popover != nil else { return }
+        let act = LoggedAct(log, "close-popover"); defer { act.end() }
+        guard overlays.popover != nil else { act.no("overlays.popover != nil"); return }
         overlays.popover = nil
         bumpVersion()
     }
@@ -4226,7 +4454,8 @@ public final class KeelStore {
 
     /// Deletes an alert. Undo puts it back where it was. Its notifications, and all orders and fills, stay.
     public func deleteAlert(id: String) async throws(StorageError) {
-        guard let rule = alertEngineState.rules.first(where: { $0.id == id }) else { return }
+        let act = LoggedAct(log, "delete-alert", ["id": id], canThrow: true); defer { act.end() }
+        guard let rule = alertEngineState.rules.first(where: { $0.id == id }) else { act.no("let rule = alertEngineState.rules.first(where: { $0.id == id })"); return }
         let index = alertEngineState.rules.firstIndex { $0.id == id } ?? 0
         try await replaceAlert(id: id, with: nil)
         await recordAlertChange(
@@ -4236,11 +4465,13 @@ public final class KeelStore {
             to: nil,
             index: index
         )
+        act.done()
     }
 
     /// Pauses an alert or turns it back on. Turning on never sounds at once: a price beyond the level has to go back first.
     public func setAlertEnabled(id: String, _ isEnabled: Bool) async throws(StorageError) {
-        guard let old = alertEngineState.rules.first(where: { $0.id == id }), old.isEnabled != isEnabled else { return }
+        let act = LoggedAct(log, "set-alert-enabled", ["id": id, "isEnabled": isEnabled], canThrow: true); defer { act.end() }
+        guard let old = alertEngineState.rules.first(where: { $0.id == id }), old.isEnabled != isEnabled else { act.no("let old = alertEngineState.rules.first(where: { $0.id == id }), old.isEnabled != isEnab..."); return }
         alertEngineState = alertEngineState.togglingRule(
             id: id,
             isEnabled: isEnabled,
@@ -4248,22 +4479,27 @@ public final class KeelStore {
         )
         if isEnabled { learnDayExtremes(for: old) }
         try await finishAlertChange(label: isEnabled ? "Turn Alert On" : "Turn Alert Off", note: nil, old: old)
+        act.done()
     }
 
     /// `Not Again Today`: the alert stays on and is quiet until the next trading day.
     public func quietAlertForToday(id: String) async throws(StorageError) {
-        guard let old = alertEngineState.rules.first(where: { $0.id == id }) else { return }
+        let act = LoggedAct(log, "quiet-alert-for-today", ["id": id], canThrow: true); defer { act.end() }
+        guard let old = alertEngineState.rules.first(where: { $0.id == id }) else { act.no("let old = alertEngineState.rules.first(where: { $0.id == id })"); return }
         alertEngineState = alertEngineState.applyingNotAgainToday(id: id, at: clock.now)
         try await finishAlertChange(label: "Not Again Today", note: nil, old: old)
+        act.done()
     }
 
     /// `Move Level…`: the same alert at another price, on again. Repeat, hours, note, and record stay.
     public func moveAlertLevel(id: String, to level: Double) async throws(StorageError) {
-        guard let old = alertEngineState.rules.first(where: { $0.id == id }) else { return }
+        let act = LoggedAct(log, "move-alert-level", ["id": id, "level": level], canThrow: true); defer { act.end() }
+        guard let old = alertEngineState.rules.first(where: { $0.id == id }) else { act.no("let old = alertEngineState.rules.first(where: { $0.id == id })"); return }
         alertEngineState = alertEngineState.movingLevel(id: id, to: level, currentPrice: alertMarketPrice(for: old))
             .takingSide(id: id, snapshot: makeCurrentAlertMarketSnapshot())
-        guard let moved = alertEngineState.rules.first(where: { $0.id == id }), moved != old else { return }
+        guard let moved = alertEngineState.rules.first(where: { $0.id == id }), moved != old else { act.no("let moved = alertEngineState.rules.first(where: { $0.id == id }), moved != old"); return }
         try await finishAlertChange(label: "Move Alert", note: "Alert moved: \(moved.summaryText).", old: old)
+        act.done()
     }
 
     /// The price an alert is measured against: the option's own for an option price, the stock's otherwise.
@@ -4277,6 +4513,7 @@ public final class KeelStore {
 
     /// No sounds and no macOS notifications until this moment. Alerts keep watching and keep their record.
     public func setAlertsQuiet(_ mode: AlertDoNotDisturbMode) {
+        let act = LoggedAct(log, "set-alerts-quiet", ["mode": String(describing: mode)]); defer { act.end() }
         alertEngineState = alertEngineState.settingDoNotDisturb(mode)
         bumpVersion()
     }
@@ -4441,7 +4678,8 @@ public final class KeelStore {
     // MARK: Notifications with Undo
 
     public func setNotificationRead(id: String, _ isRead: Bool) async {
-        _ = try? await notificationStore.markRead(id: id, in: shownAccount, isRead: isRead)
+        let act = LoggedAct(log, "set-notification-read", ["id": id, "isRead": isRead]); defer { act.end() }
+        await act.attempt("mark read") { try await notificationStore.markRead(id: id, in: shownAccount, isRead: isRead) }
         if isRead {
             takeBackNotifications(ids: SystemNotificationIds.deliveredIdentifiers(forInAppId: id))
         }
@@ -4450,8 +4688,9 @@ public final class KeelStore {
     }
 
     public func markAllNotificationsRead() async {
+        let act = LoggedAct(log, "mark-all-notifications-read"); defer { act.end() }
         let unreadIds = notificationEntries.filter { $0.item.isUnread }.map(\.id)
-        _ = try? await notificationStore.markAllRead(in: shownAccount)
+        await act.attempt("mark all read") { try await notificationStore.markAllRead(in: shownAccount) }
         if !unreadIds.isEmpty {
             var deliveredIds = unreadIds.flatMap(SystemNotificationIds.deliveredIdentifiers(forInAppId:))
             deliveredIds.append("alert-coalesced-burst")
@@ -4463,7 +4702,8 @@ public final class KeelStore {
 
     /// Takes a notification off `Needs Action`, or puts it back.
     public func setNotificationHandled(id: String, _ isHandled: Bool) async {
-        _ = try? await notificationStore.setHandled(id: id, in: shownAccount, isHandled: isHandled)
+        let act = LoggedAct(log, "set-notification-handled", ["id": id, "isHandled": isHandled]); defer { act.end() }
+        await act.attempt("set handled") { try await notificationStore.setHandled(id: id, in: shownAccount, isHandled: isHandled) }
         if isHandled {
             takeBackNotifications(ids: SystemNotificationIds.deliveredIdentifiers(forInAppId: id))
         }
@@ -4473,7 +4713,8 @@ public final class KeelStore {
 
     /// Deletes the entry only: the fill, the order, or the alert it tells of is not touched.
     public func deleteNotification(id: String) async {
-        _ = try? await notificationStore.dismiss(id: id, in: shownAccount)
+        let act = LoggedAct(log, "delete-notification", ["id": id]); defer { act.end() }
+        await act.attempt("dismiss") { try await notificationStore.dismiss(id: id, in: shownAccount) }
         takeBackNotifications(ids: SystemNotificationIds.deliveredIdentifiers(forInAppId: id))
         await refreshNotificationsAndUndoState()
         bumpVersion()
@@ -4484,14 +4725,16 @@ public final class KeelStore {
     /// `Fix and Send Again…` on a rejected order: the ticket with that order's fields. Nothing is sent.
     @discardableResult
     public func openOrderTicket(correcting order: Order) -> Bool {
-        openTicket(with: OrderDraft(correcting: order))
+        let act = LoggedAct(log, "open-order-ticket", ["orderId": order.orderId]); defer { act.end() }
+        return act.said(openTicket(with: OrderDraft(correcting: order)))
     }
 
     /// `Fix and Send Again…` on a stop that never went live: a stop 2% beyond the market, for as many shares as the rejected
     /// order had. Without one that Keel can name, for the shares held.
     @discardableResult
     public func openReplacementStopTicket(symbol: String, rejected: RejectedStop? = nil) -> Bool {
-        guard let contract = equityOrIndexContract(forSymbol: symbol) else { return false }
+        let act = LoggedAct(log, "open-replacement-stop-ticket", ["symbol": symbol]); defer { act.end() }
+        guard let contract = equityOrIndexContract(forSymbol: symbol) else { return act.no("let contract = equityOrIndexContract(forSymbol: symbol)") }
         let held = livePositions.first { $0.contract.id == contract.id }?.quantity ?? 0
         let side: OrderSide = rejected?.side ?? (held < 0 ? .buy : .sell)
         let market = quote(for: contract)
@@ -4524,7 +4767,8 @@ public final class KeelStore {
     }
 
     public func reconnectNow() async {
-        guard !connectionState.isConnected else { return }
+        let act = LoggedAct(log, "reconnect-now"); defer { act.end() }
+        guard !connectionState.isConnected else { act.no("!connectionState.isConnected"); return }
         if isAwaitingConnectionAfterReset {
             await connectAfterReset()
         } else if let account = accountDesk.unreachable {
@@ -4535,7 +4779,7 @@ public final class KeelStore {
         } else if simulationControl != nil {
             await setSimulatedConnection(up: true)
         } else {
-            try? await broker.connect()
+            await act.attempt("connect") { try await broker.connect() }
         }
     }
 
@@ -4543,6 +4787,7 @@ public final class KeelStore {
 
     /// Writes one setting at once. `SettingsStore` leaves the note with Undo.
     public func changeSetting(_ change: SettingChange) async throws(StorageError) {
+        let act = LoggedAct(log, "change-setting", ["change": String(describing: change)], canThrow: true); defer { act.end() }
         let updated: KeelSettings
         switch change {
         case .theme(let value): updated = try await settingsStore.setTheme(value)
@@ -4582,12 +4827,13 @@ public final class KeelStore {
         await updateLock { try await $0.state() }
         await refreshUndoSnapshot()
         bumpVersion()
+        act.done()
     }
 
     // MARK: Lock Screen Stocks
 
     public func refreshLockSymbols() async {
-        guard let snapshot = try? await lockSymbolList.snapshot(), snapshot != lockSymbols else { return }
+        guard let snapshot = (await log.attempt("read the lists") { try await lockSymbolList.snapshot() }), snapshot != lockSymbols else { return }
         lockSymbols = snapshot
         bumpVersion()
     }
@@ -4602,18 +4848,23 @@ public final class KeelStore {
     }
 
     public func selectLockSymbol(_ symbol: String?) async {
-        _ = try? await lockSymbolList.selectSettingsRow(symbol)
+        let act = LoggedAct(log, "select-lock-symbol", ["symbol": symbol]); defer { act.end() }
+        await act.attempt("select settings row") { try await lockSymbolList.selectSettingsRow(symbol) }
         await refreshLockSymbols()
     }
 
     public func addLockSymbol(_ entry: LockSymbolEntry) async throws(StorageError) {
+        let act = LoggedAct(log, "add-lock-symbol", ["symbol": entry.symbol], canThrow: true); defer { act.end() }
         _ = try await lockSymbolList.addSymbol(entry)
         await finishLockSymbolChange()
+        act.done()
     }
 
     public func removeLockSymbol(_ symbol: String) async throws(StorageError) {
+        let act = LoggedAct(log, "remove-lock-symbol", ["symbol": symbol], canThrow: true); defer { act.end() }
         _ = try await lockSymbolList.removeSymbol(symbol)
         await finishLockSymbolChange()
+        act.done()
     }
 
     /// US stocks and ETFs that match a symbol or a company name, as IB finds them.
@@ -4638,7 +4889,7 @@ public final class KeelStore {
     /// The state of the lock. A lock that gives none counts as closed.
     private func readLockState() async -> LockState {
         if isResettingKeel { return closedLockState() }
-        return (try? await lockManager.state()) ?? closedLockState()
+        return (await log.attempt("read the state of the lock") { try await lockManager.state() }) ?? closedLockState()
     }
 
     private func closedLockState() -> LockState {
@@ -4648,7 +4899,7 @@ public final class KeelStore {
     /// Runs one action on the lock and takes over its new state. An action that unlocks goes on straight into the app.
     @discardableResult
     public func updateLock(_ action: @MainActor (LockManager) async throws -> LockState) async -> LockState? {
-        guard let updated = try? await action(lockManager) else { return lockState }
+        guard let updated = (await log.attempt("change the lock") { try await action(lockManager) }) else { return lockState }
         await adoptLockState(updated)
         return updated
     }
@@ -4677,6 +4928,7 @@ public final class KeelStore {
 
     /// Sets the first PIN, or changes it after the current one is typed.
     public func changeLockPIN(current: String, new: String, confirmation: String) async throws(StorageError) {
+        let act = LoggedAct(log, "change-lock-pin", canThrow: true); defer { act.end() }
         if lockState?.hasPIN == true {
             lockState = try await lockManager.changePIN(currentPIN: current, newPIN: new, confirmNewPIN: confirmation)
         } else {
@@ -4687,14 +4939,16 @@ public final class KeelStore {
         }
         await refreshUndoSnapshot()
         bumpVersion()
+        act.done()
     }
 
     /// `Reset Keel`: settings, caches, logs, imported trades and the PIN go, and the connection with them; the account at IB
     /// stays. The lock screen goes last, when nothing of the account is behind it any more.
     public func resetKeelFromLock() async -> Bool {
-        guard !isResettingKeel else { return false }
+        let act = LoggedAct(log, "reset-keel-from-lock"); defer { act.end() }
+        guard !isResettingKeel else { return act.no("!isResettingKeel") }
         isResettingKeel = true
-        let didReset = (try? await lockManager.confirmResetKeel()) == true
+        let didReset = (await act.attempt("confirm reset keel") { try await lockManager.confirmResetKeel() }) == true
         if didReset { await beginAgainAfterReset() }
         isResettingKeel = false
         await adoptLockState(await readLockState())
@@ -4884,7 +5138,8 @@ public final class KeelStore {
     public private(set) var isQuickLookHintClosed = false
 
     public func closeQuickLookHint() {
-        guard !isQuickLookHintClosed else { return }
+        let act = LoggedAct(log, "close-quick-look-hint"); defer { act.end() }
+        guard !isQuickLookHintClosed else { act.no("!isQuickLookHintClosed"); return }
         isQuickLookHintClosed = true
         scheduleWorkspaceLayoutSave()
         bumpVersion()
@@ -4922,9 +5177,9 @@ public final class KeelStore {
 
     private func loadPersistedWorkspaceLayout() async {
         let first = Self.defaultWorkspaceLayoutRecord
-        let loaded = try? await diskStore.readKept(
+        let loaded = await log.attempt("read kept") { try await diskStore.readKept(
             WorkspaceLayoutRecord.self, at: diskStore.layoutFileURL, defaults: first, newestVersion: first.schemaVersion
-        )
+        ) }
         if let loaded { applyWorkspaceLayout(loaded) }
         savedLayoutRecord = currentWorkspaceLayoutRecord()
     }
@@ -4978,7 +5233,7 @@ public final class KeelStore {
         let record = currentWorkspaceLayoutRecord()
         let layoutExists = FileManager.default.fileExists(atPath: diskStore.layoutFileURL.path(percentEncoded: false))
         guard layoutExists || record != Self.defaultWorkspaceLayoutRecord else { return }
-        try? await diskStore.writeJSON(record, to: diskStore.layoutFileURL)
+        await log.attempt("write a file") { try await diskStore.writeJSON(record, to: diskStore.layoutFileURL) }
         await diskStore.noteLayout(record.personSettings)
     }
 
@@ -4987,7 +5242,7 @@ public final class KeelStore {
         await layoutWrite?.value
         let record = currentWorkspaceLayoutRecord()
         savedLayoutRecord = record
-        try? await diskStore.writeJSON(record, to: diskStore.layoutFileURL)
+        await log.attempt("write a file") { try await diskStore.writeJSON(record, to: diskStore.layoutFileURL) }
         await diskStore.noteLayout(record.personSettings)
     }
 
@@ -5001,7 +5256,7 @@ public final class KeelStore {
             defer { disk.endWriteScope(token) }
             while let record = self?.currentWorkspaceLayoutRecord(), record != self?.savedLayoutRecord {
                 self?.savedLayoutRecord = record
-                try? await disk.writeJSON(record, to: disk.layoutFileURL)
+                await disk.log.attempt("write a file") { try await disk.writeJSON(record, to: disk.layoutFileURL) }
                 await disk.noteLayout(record.personSettings)
             }
             self?.layoutWrite = nil

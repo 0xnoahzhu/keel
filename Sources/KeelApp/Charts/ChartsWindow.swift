@@ -13,6 +13,7 @@ final class ChartsWindow: KeelWindow {
     var onUnusedKey: ((NSEvent) -> Void)?
 
     override func sendEvent(_ event: NSEvent) {
+        KeelPressLog.shared.saw(event, in: self)
         switch event.type {
         case .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
             onUserActivity?()

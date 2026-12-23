@@ -52,14 +52,14 @@ public actor TradeHistoryStore {
     private let clock: any KeelClock
     private let calendar: TradingCalendar
 
-    public init(fileURL: URL, clock: any KeelClock) {
-        database = SQLiteDatabase(url: fileURL, migrations: Self.migrations, clock: clock)
+    public init(fileURL: URL, clock: any KeelClock, log: KeelLog = .silent) {
+        database = SQLiteDatabase(url: fileURL, migrations: Self.migrations, clock: clock, log: log)
         self.clock = clock
         calendar = TradingCalendar(schedule: .usEquities, clock: clock)
     }
 
     public init(diskStore: DiskStore, clock: any KeelClock) {
-        self.init(fileURL: diskStore.historyDatabaseURL, clock: clock)
+        self.init(fileURL: diskStore.historyDatabaseURL, clock: clock, log: diskStore.log)
     }
 
     // MARK: - Changes

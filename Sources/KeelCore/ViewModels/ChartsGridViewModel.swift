@@ -482,7 +482,7 @@ extension KeelStore {
         box: ChartBox = ChartBox(x: 0.0, y: 0.0, width: 1160.0, height: 760.0),
         availableTabsWidth explicitTabsWidth: Double? = nil
     ) async -> ChartsGridViewModel {
-        let wlSnapshot = (try? await watchlistStore.snapshot())
+        let wlSnapshot = (await log.attempt("read the lists") { try await watchlistStore.snapshot() })
             ?? WatchlistWorkspaceSnapshot(lists: watchlists, selectedListId: selectedWatchlistId)
         return buildChartsGridViewModel(
             box: box,
@@ -495,6 +495,7 @@ extension KeelStore {
 
     /// Selects a set tab on the `Charts` page **without** changing `selectedWatchlistId` in the sidebar (`ANSWERS.md`).
     public func selectChartsGridSet(id: String) {
+        let act = LoggedAct(log, "select-charts-grid-set", ["id": id]); defer { act.end() }
         chartsGridState.activeSetId = id
         chartsGridState.hoveredLensIndex = nil
         chartsGridState.pinnedLensIndex = nil
@@ -503,9 +504,11 @@ extension KeelStore {
     }
 
     public func beginChartsSetRename(id: String) async {
-        guard let snap = try? await watchlistStore.snapshot(),
+        let act = LoggedAct(log, "begin-charts-set-rename", ["id": id]); defer { act.end() }
+        guard let snap = (await act.attempt("read the lists") { try await watchlistStore.snapshot() }),
               let target = snap.lists.first(where: { $0.id == id }),
               target.canRename else {
+            act.no("let snap = (await act.attempt('read the lists') { try await watchlistStore.snapshot() }...")
             return
         }
         chartsGridState.renamingSetId = id
@@ -519,11 +522,12 @@ extension KeelStore {
     }
 
     public func commitChartsSetRename() async {
-        guard let setId = chartsGridState.renamingSetId else { return }
+        let act = LoggedAct(log, "commit-charts-set-rename"); defer { act.end() }
+        guard let setId = chartsGridState.renamingSetId else { act.no("let setId = chartsGridState.renamingSetId"); return }
         let text = chartsGridState.setRenameText
         chartsGridState.renamingSetId = nil
         setTextInputFocused(false)
-        _ = try? await watchlistStore.renameList(id: setId, to: text)
+        await act.attempt("rename list") { try await watchlistStore.renameList(id: setId, to: text) }
         await refreshT16UndoAndWatchlists()
     }
 
@@ -581,7 +585,8 @@ extension KeelStore {
 
     /// Commits or cancels a horizontal set-tab drag, reordering `WatchlistStore` as 1 Undo step while keeping hidden sets in place (`ANSWERS.md`).
     public func endChartsSetTabDrag(cancelled: Bool = false) async {
-        guard let drag = chartsGridState.setTabDrag else { return }
+        let act = LoggedAct(log, "end-charts-set-tab-drag", ["cancelled": cancelled]); defer { act.end() }
+        guard let drag = chartsGridState.setTabDrag else { act.no("let drag = chartsGridState.setTabDrag"); return }
         chartsGridState.setTabDrag = nil
         if !drag.hasExceededThreshold {
             if !cancelled {
@@ -595,11 +600,11 @@ extension KeelStore {
             notifyT16StateChanged()
             return
         }
-        _ = try? await watchlistStore.moveVisibleList(
+        await act.attempt("move visible list") { try await watchlistStore.moveVisibleList(
             shownIds: drag.shownSetIds,
             from: drag.fromIndex,
             to: drag.toIndex
-        )
+        ) }
         await refreshT16UndoAndWatchlists()
     }
 
@@ -610,7 +615,7 @@ extension KeelStore {
         y: Double = 0.0,
         present: Bool = true
     ) async -> [ContextMenuItemSpec] {
-        guard let snap = try? await watchlistStore.snapshot(),
+        guard let snap = (await log.attempt("read the lists") { try await watchlistStore.snapshot() }),
               let set = snap.lists.first(where: { $0.id == setId }) else {
             return []
         }
@@ -645,10 +650,11 @@ extension KeelStore {
     /// Presents the `Delete Set…` confirmation alert (`grid.js` `askDelete`).
     @discardableResult
     public func requestDeleteChartsSet(id: String) async -> Bool {
-        guard let snap = try? await watchlistStore.snapshot(),
+        let act = LoggedAct(log, "request-delete-charts-set", ["id": id]); defer { act.end() }
+        guard let snap = (await act.attempt("read the lists") { try await watchlistStore.snapshot() }),
               let target = snap.lists.first(where: { $0.id == id }),
               target.canDelete else {
-            return false
+            return act.no("let snap = (await act.attempt('read the lists') { try await watchlistStore.snapshot() }...")
         }
         let targetName = target.localizedDisplayName(using: localizer)
         chartsGridState.pendingDeleteSetId = id
@@ -668,13 +674,14 @@ extension KeelStore {
 
     @discardableResult
     public func confirmPendingChartsSetDeletion() async -> Bool {
-        guard let id = chartsGridState.pendingDeleteSetId else { return false }
+        let act = LoggedAct(log, "confirm-pending-charts-set-deletion"); defer { act.end() }
+        guard let id = chartsGridState.pendingDeleteSetId else { return act.no("let id = chartsGridState.pendingDeleteSetId") }
         chartsGridState.pendingDeleteSetId = nil
         dismissT16ConfirmationAlert()
         chartsGridState.poppedOutWindows.removeAll(where: { $0.setId == id })
-        guard (try? await watchlistStore.deleteList(id: id)) != nil else { return false }
+        guard (await act.attempt("delete list") { try await watchlistStore.deleteList(id: id) }) != nil else { return act.no("(await act.attempt('delete list') { try await watchlistStore.deleteList(id: id) }) != nil") }
         if chartsGridState.activeSetId == id,
-           let snap = try? await watchlistStore.snapshot() {
+           let snap = (await act.attempt("read the lists") { try await watchlistStore.snapshot() }) {
             chartsGridState.activeSetId = snap.selectedListId
         }
         await refreshT16UndoAndWatchlists()
@@ -684,13 +691,15 @@ extension KeelStore {
     // MARK: - Interval, Sync (`Interval` & `Crosshair`), `Lens`, `Arrange`, & Tile Navigation
 
     public func setChartsToolbarInterval(_ interval: ChartsGridInterval) {
+        let act = LoggedAct(log, "set-charts-toolbar-interval", ["interval": String(describing: interval)]); defer { act.end() }
         chartsGridState.toolbarInterval = interval
         chartsGridState.perSymbolIntervals.removeAll()
         notifyT16StateChanged()
     }
 
     public func setChartsIntervalSync(_ synced: Bool) {
-        guard chartsGridState.isIntervalSynced != synced else { return }
+        let act = LoggedAct(log, "set-charts-interval-sync", ["synced": synced]); defer { act.end() }
+        guard chartsGridState.isIntervalSynced != synced else { act.no("chartsGridState.isIntervalSynced != synced"); return }
         chartsGridState.isIntervalSynced = synced
         if synced {
             chartsGridState.perSymbolIntervals.removeAll()
@@ -699,7 +708,8 @@ extension KeelStore {
     }
 
     public func setChartsCrosshairSync(_ synced: Bool) {
-        guard chartsGridState.isCrosshairSynced != synced else { return }
+        let act = LoggedAct(log, "set-charts-crosshair-sync", ["synced": synced]); defer { act.end() }
+        guard chartsGridState.isCrosshairSynced != synced else { act.no("chartsGridState.isCrosshairSynced != synced"); return }
         chartsGridState.isCrosshairSynced = synced
         if !synced {
             chartsGridState.syncedCrosshairTime = nil
@@ -710,9 +720,10 @@ extension KeelStore {
     /// Steps a single tile's interval when `Interval` sync is turned off (`grid.js` `stepIv`).
     @discardableResult
     public func stepChartsTileInterval(symbol rawSymbol: String) -> Bool {
+        let act = LoggedAct(log, "step-charts-tile-interval", ["symbol": rawSymbol]); defer { act.end() }
         guard !chartsGridState.isIntervalSynced,
               let sym = try? Contract.normalizeUSSymbol(rawSymbol) else {
-            return false
+            return act.no("!chartsGridState.isIntervalSynced, let sym = try? Contract.normalizeUSSymbol(rawSymbol)")
         }
         let current = chartsGridState.perSymbolIntervals[sym] ?? chartsGridState.toolbarInterval
         chartsGridState.perSymbolIntervals[sym] = current.next
@@ -721,7 +732,10 @@ extension KeelStore {
     }
 
     public func setChartsTileInterval(symbol rawSymbol: String, interval: ChartsGridInterval) {
-        guard let sym = try? Contract.normalizeUSSymbol(rawSymbol) else { return }
+        let act = LoggedAct(log, "set-charts-tile-interval",
+            ["symbol": rawSymbol, "interval": String(describing: interval)]
+        ); defer { act.end() }
+        guard let sym = try? Contract.normalizeUSSymbol(rawSymbol) else { act.no("let sym = try? Contract.normalizeUSSymbol(rawSymbol)"); return }
         if chartsGridState.isIntervalSynced {
             chartsGridState.toolbarInterval = interval
             chartsGridState.perSymbolIntervals.removeAll()
@@ -734,8 +748,9 @@ extension KeelStore {
     /// Toggles `Lens` magnification (`factor = 2.2`, requires `>= 2` tiles; `grid.js` `lens`).
     @discardableResult
     public func toggleChartsLens() async -> Bool {
+        let act = LoggedAct(log, "toggle-charts-lens"); defer { act.end() }
         let vm = await chartsGridViewModel()
-        guard vm.tileCount >= 2 else { return false }
+        guard vm.tileCount >= 2 else { return act.no("vm.tileCount >= 2") }
         chartsGridState.isLensEnabled.toggle()
         chartsGridState.hoveredLensIndex = nil
         chartsGridState.pinnedLensIndex = nil
@@ -754,8 +769,9 @@ extension KeelStore {
 
     /// Clicks a tile to select it and (when `Lens` is enabled on `>= 2` tiles) toggle Lens pinning on that tile (`grid.js` `tile.pick`).
     public func clickChartsTile(at index: Int) async {
+        let act = LoggedAct(log, "click-charts-tile", ["index": index]); defer { act.end() }
         let vm = await chartsGridViewModel()
-        guard vm.tiles.indices.contains(index) else { return }
+        guard vm.tiles.indices.contains(index) else { act.no("vm.tiles.indices.contains(index)"); return }
         let sym = vm.tiles[index].symbol
         chartsGridState.selectedTileSymbol = sym
         let isIdx = chartContract(forSymbol: sym)?.kind == .index
@@ -774,7 +790,8 @@ extension KeelStore {
     }
 
     public func unpinChartsLens() {
-        guard chartsGridState.pinnedLensIndex != nil else { return }
+        let act = LoggedAct(log, "unpin-charts-lens"); defer { act.end() }
+        guard chartsGridState.pinnedLensIndex != nil else { act.no("chartsGridState.pinnedLensIndex != nil"); return }
         chartsGridState.pinnedLensIndex = nil
         updateChartsTransientMarker()
         notifyT16StateChanged()
@@ -782,7 +799,8 @@ extension KeelStore {
 
     /// Changes display-only tile ordering (`My Order`, `By Change`, `Nearest to an Alert`, `Position Size`) without mutating the underlying `WatchlistSet` (`grid.js` `arrange`).
     public func setChartsArrangeMode(_ mode: GridArrangeMode) {
-        guard chartsGridState.arrangeMode != mode else { return }
+        let act = LoggedAct(log, "set-charts-arrange-mode", ["mode": String(describing: mode)]); defer { act.end() }
+        guard chartsGridState.arrangeMode != mode else { act.no("chartsGridState.arrangeMode != mode"); return }
         chartsGridState.arrangeMode = mode
         chartsGridState.hoveredLensIndex = nil
         chartsGridState.pinnedLensIndex = nil
@@ -825,8 +843,9 @@ extension KeelStore {
     /// Walks tile selection (and pinned `Lens` focus when pinned) across the 1–16 grid with arrow keys (`GridLayout.neighbor`, `grid.js` `key`).
     @discardableResult
     public func walkChartsGrid(direction: GridNavigationDirection) async -> Bool {
+        let act = LoggedAct(log, "walk-charts-grid"); defer { act.end() }
         let vm = await chartsGridViewModel()
-        guard !vm.tiles.isEmpty else { return false }
+        guard !vm.tiles.isEmpty else { return act.no("!vm.tiles.isEmpty") }
         let cells = vm.tiles.map(\.cell)
 
         if chartsGridState.isLensEnabled, let pinned = chartsGridState.pinnedLensIndex, cells.indices.contains(pinned) {
@@ -844,7 +863,7 @@ extension KeelStore {
         let nextIdx: Int
         if let currentIdx {
             guard let neighbor = GridLayout.neighbor(in: cells, from: currentIdx, direction: direction) else {
-                return false
+                return act.no()
             }
             nextIdx = neighbor
         } else {
@@ -860,11 +879,12 @@ extension KeelStore {
     /// The same in the window of a set: the arrow keys stay among its own tiles.
     @discardableResult
     public func walkChartsWindow(setId: String, direction: GridNavigationDirection) async -> Bool {
+        let act = LoggedAct(log, "walk-charts-window", ["setId": setId]); defer { act.end() }
         let tiles = await chartsGridViewModel().poppedOutWindows.first { $0.setId == setId }?.tiles ?? []
-        guard let first = tiles.first else { return false }
+        guard let first = tiles.first else { return act.no("let first = tiles.first") }
         var next = first
         if let current = tiles.firstIndex(where: \.isSelected) {
-            guard let neighbor = GridLayout.neighbor(in: tiles.map(\.cell), from: current, direction: direction) else { return false }
+            guard let neighbor = GridLayout.neighbor(in: tiles.map(\.cell), from: current, direction: direction) else { return act.no() }
             next = tiles[neighbor]
         }
         setSelection(next.isReadOnlyIndex ? .index(next.symbol) : .symbol(next.symbol))
@@ -875,8 +895,9 @@ extension KeelStore {
 
     @discardableResult
     public func openChartsAddSymbolPopover(anchor: OverlayAnchorRect? = nil) async -> Bool {
+        let act = LoggedAct(log, "open-charts-add-symbol-popover"); defer { act.end() }
         let vm = await chartsGridViewModel()
-        guard vm.canAddSymbol else { return false }
+        guard vm.canAddSymbol else { return act.no("vm.canAddSymbol") }
         chartsGridState.addQuery = ""
         chartsAddPointedSymbol = nil
         openT16Popover(ChartsAddSymbolPopoverViewModel.popoverId, anchor: anchor)
@@ -903,8 +924,9 @@ extension KeelStore {
     /// Adds `symbol`, or what `Return` takes (`ReturnInField`), to the active `Charts` set, enforcing the `16`-symbol cap and keeping the popover open (`grid.js` `addSym`).
     @discardableResult
     public func commitChartsAddSymbol(_ explicitSymbol: String? = nil) async -> Bool {
+        let act = LoggedAct(log, "commit-charts-add-symbol", ["explicitSymbol": explicitSymbol]); defer { act.end() }
         let vm = await chartsGridViewModel()
-        guard let setId = vm.activeSetId, vm.canAddSymbol else { return false }
+        guard let setId = vm.activeSetId, vm.canAddSymbol else { return act.no("let setId = vm.activeSetId, vm.canAddSymbol") }
 
         let chosen: String
         if let explicitSymbol {
@@ -927,18 +949,18 @@ extension KeelStore {
                     answer: { [weak self] in self?.searchAnswer(for: typed) ?? .refused },
                     take: { [weak self] in _ = await self?.commitChartsAddSymbol() }
                 )
-                return false
+                return act.no("IBKR has not answered yet")
             case .nothing:
-                return false
+                return act.no("nothing to take")
             }
         }
 
-        guard (try? await watchlistStore.addSymbol(
+        guard (await act.attempt("add symbol") { try await watchlistStore.addSymbol(
             chosen,
             toListId: setId,
             enforceChartsGridLimit: true
-        )) != nil else {
-            return false
+        ) }) != nil else {
+            return act.no()
         }
         // The new tile asks for its own quote and bars as soon as it is drawn.
         if let contract = market.knownContract(chosen) { registerT16Contract(contract) }
@@ -952,15 +974,16 @@ extension KeelStore {
 
     @discardableResult
     public func removeSymbolFromActiveChartsSet(_ rawSymbol: String) async -> Bool {
+        let act = LoggedAct(log, "remove-symbol-from-active-charts-set", ["symbol": rawSymbol]); defer { act.end() }
         let vm = await chartsGridViewModel()
         guard let setId = vm.activeSetId,
-              let snap = try? await watchlistStore.snapshot(),
+              let snap = (await act.attempt("read the lists") { try await watchlistStore.snapshot() }),
               let set = snap.lists.first(where: { $0.id == setId }),
               set.canEditSymbols else {
-            return false
+            return act.no("let setId = vm.activeSetId, let snap = (await act.attempt('read the lists') { try await...")
         }
-        guard (try? await watchlistStore.removeSymbol(rawSymbol, fromListId: setId)) != nil else {
-            return false
+        guard (await act.attempt("remove symbol") { try await watchlistStore.removeSymbol(rawSymbol, fromListId: setId) }) != nil else {
+            return act.no("(await act.attempt('remove symbol') { try await watchlistStore.removeSymbol(rawSymbol, ...")
         }
         await refreshT16UndoAndWatchlists()
         return true
@@ -971,13 +994,14 @@ extension KeelStore {
     /// Opens `setId` (the active `Charts` set by default) in an auxiliary pop-out window, or brings its existing pop-out window to the front (`grid.js` `popOut`).
     @discardableResult
     public func popOutChartsSet(id explicitSetId: String? = nil) async -> Bool {
-        let snap = (try? await watchlistStore.snapshot())
+        let act = LoggedAct(log, "pop-out-charts-set", ["explicitSetId": explicitSetId]); defer { act.end() }
+        let snap = (await act.attempt("read the lists") { try await watchlistStore.snapshot() })
             ?? WatchlistWorkspaceSnapshot(lists: watchlists, selectedListId: selectedWatchlistId)
         let resolvedId = explicitSetId
             ?? resolveActiveChartsSet(from: snap)?.id
         guard let setId = resolvedId,
               snap.lists.contains(where: { $0.id == setId }) else {
-            return false
+            return act.no("let setId = resolvedId, snap.lists.contains(where: { $0.id == setId })")
         }
         chartsGridState.popOutRequestCount += 1
 
@@ -1016,7 +1040,9 @@ extension KeelStore {
     }
 
     public func toggleChartsPopOutKeepOnTop(setId: String) {
+        let act = LoggedAct(log, "toggle-charts-pop-out-keep-on-top", ["setId": setId]); defer { act.end() }
         guard let idx = chartsGridState.poppedOutWindows.firstIndex(where: { $0.setId == setId }) else {
+            act.no("let idx = chartsGridState.poppedOutWindows.firstIndex(where: { $0.setId == setId })")
             return
         }
         chartsGridState.poppedOutWindows[idx].keepOnTop.toggle()
@@ -1048,6 +1074,7 @@ extension KeelStore {
     }
 
     public func closeChartsPopOutWindow(setId: String) {
+        let act = LoggedAct(log, "close-charts-pop-out-window", ["setId": setId]); defer { act.end() }
         if let idx = chartsGridState.poppedOutWindows.firstIndex(where: { $0.setId == setId }) {
             let win = chartsGridState.poppedOutWindows.remove(at: idx)
             chartsGridState.rememberedPopOutFramesBySetId[setId] = win.frameRect
@@ -1057,6 +1084,7 @@ extension KeelStore {
 
     /// Closes `setId`'s pop-out window, focuses `setId` on the `Charts` page, and navigates to `Charts` without mutating the sidebar watchlist selection (`grid.js` `backToMain`).
     public func returnChartsPopOutToMainWindow(setId: String) async {
+        let act = LoggedAct(log, "return-charts-pop-out-to-main-window", ["setId": setId]); defer { act.end() }
         closeChartsPopOutWindow(setId: setId)
         chartsGridState.activeSetId = setId
         await navigate(to: .charts)
@@ -1935,7 +1963,8 @@ extension KeelStore {
 
     /// Keeps the lens on this tile (`Pin Lens Here`).
     public func pinChartsLens(at index: Int) {
-        guard chartsGridState.isLensEnabled, chartsGridState.pinnedLensIndex != index else { return }
+        let act = LoggedAct(log, "pin-charts-lens", ["index": index]); defer { act.end() }
+        guard chartsGridState.isLensEnabled, chartsGridState.pinnedLensIndex != index else { act.no("chartsGridState.isLensEnabled, chartsGridState.pinnedLensIndex != index"); return }
         chartsGridState.pinnedLensIndex = index
         chartsGridState.hoveredLensIndex = index
         updateChartsTransientMarker()
@@ -1944,8 +1973,9 @@ extension KeelStore {
 
     /// Takes `symbol` out of a set that need not be the one on the page: it can be in a window of its own.
     public func removeChartsSymbol(_ symbol: String, fromSetId setId: String) async {
+        let act = LoggedAct(log, "remove-charts-symbol", ["symbol": symbol, "setId": setId]); defer { act.end() }
         guard watchlists.first(where: { $0.id == setId })?.canEditSymbols == true,
-              (try? await watchlistStore.removeSymbol(symbol, fromListId: setId)) != nil else { return }
+              (await act.attempt("remove symbol") { try await watchlistStore.removeSymbol(symbol, fromListId: setId) }) != nil else { act.no("watchlists.first(where: { $0.id == setId })?.canEditSymbols == true, (await log.attempt..."); return }
         await refreshT16UndoAndWatchlists()
     }
 
@@ -1958,8 +1988,9 @@ extension KeelStore {
 
     /// Puts the set at `from` in the place of the one at `to`; hidden sets keep theirs, and one Undo takes it back.
     public func moveChartsSetTab(shownIds: [String], from: Int, to: Int) async {
-        guard shownIds.indices.contains(from), shownIds.indices.contains(to), from != to else { return }
-        _ = try? await watchlistStore.moveVisibleList(shownIds: shownIds, from: from, to: to)
+        let act = LoggedAct(log, "move-charts-set-tab", ["from": from, "to": to]); defer { act.end() }
+        guard shownIds.indices.contains(from), shownIds.indices.contains(to), from != to else { act.no("shownIds.indices.contains(from), shownIds.indices.contains(to), from != to"); return }
+        await act.attempt("move visible list") { try await watchlistStore.moveVisibleList(shownIds: shownIds, from: from, to: to) }
         await refreshT16UndoAndWatchlists()
     }
 

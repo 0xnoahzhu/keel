@@ -156,9 +156,11 @@ public final class TestClock: KeelClock, Sendable {
         startUptime + Self.seconds(of: elapsed)
     }
 
-    /// Somebody sets the clock of the Mac: the date is another one, and no time has passed.
-    public func setWallClock(to newDate: Date) {
+    /// Somebody sets the clock of the Mac: the date is another one, and no time has passed. With `passed`, both at the same moment,
+    /// so that nobody on another thread sees one without the other; this wakes no sleeper.
+    public func setWallClock(to newDate: Date, passed: Duration = .zero) {
         state.withLock { state in
+            state.elapsed += passed
             state.anchorDate = newDate.addingTimeInterval(-Self.seconds(of: state.elapsed))
             state.explicitNow = newDate
         }

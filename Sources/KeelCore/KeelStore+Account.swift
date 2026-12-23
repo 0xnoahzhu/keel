@@ -83,7 +83,7 @@ extension KeelStore {
     var accountsDisk: DiskStore { sampleDayDiskStore ?? diskStore }
 
     func seenAccounts() async -> [BrokerAccount] {
-        (try? await accountsDisk.loadAccounts()) ?? []
+        (await log.attempt("read the accounts") { try await accountsDisk.loadAccounts() }) ?? []
     }
 
     private func rememberAccounts() async {
@@ -94,7 +94,7 @@ extension KeelStore {
         }
         guard let place, accountDesk.seen.first != place else { return }
         accountDesk.seen = [place] + accountDesk.seen.filter { $0.number != shownAccount }
-        try? await accountsDisk.saveAccounts(accountDesk.seen)
+        await log.attempt("save the accounts") { try await accountsDisk.saveAccounts(accountDesk.seen) }
     }
 
     // MARK: - What Is Stored
@@ -106,10 +106,10 @@ extension KeelStore {
 
     /// What Keel stored before it knew the number of an account belongs to the first one that connects.
     private func claimStored(for account: AccountNumber) async {
-        try? await notificationStore.claim(for: account)
-        try? await diskStore.claimAlerts(for: account)
-        try? await settingsStore.claimRiskPerTrade(for: account)
-        if let settings = try? await settingsStore.current() { adoptSettings(settings) }
+        await log.attempt("claim the notifications") { try await notificationStore.claim(for: account) }
+        await log.attempt("claim the alerts") { try await diskStore.claimAlerts(for: account) }
+        await log.attempt("claim the risk per trade") { try await settingsStore.claimRiskPerTrade(for: account) }
+        if let settings = (await log.attempt("read the settings") { try await settingsStore.current() }) { adoptSettings(settings) }
     }
 
     // MARK: - The First One
@@ -122,10 +122,10 @@ extension KeelStore {
         defer { accountDesk.isChanging = isPicked }
         if let named = connectionState.accountId {
             await claimStored(for: named)
-            beginAccount(named, with: (try? await keptAlerts(of: named)) ?? alertEngineState.rules)
-            if !firstStart.alerts.isEmpty { try? await saveAlertRules() }
+            beginAccount(named, with: (await log.attempt("read the alerts") { try await keptAlerts(of: named) }) ?? alertEngineState.rules)
+            if !firstStart.alerts.isEmpty { await log.attempt("save alerts") { try await saveAlertRules() } }
             if !firstStart.notifications.isEmpty, (try? await notificationStore.allEntries(for: named))?.isEmpty == true {
-                _ = try? await notificationStore.appendAll(firstStart.notifications, for: named, asOf: clock.now)
+                await log.attempt("keep the notifications") { try await notificationStore.appendAll(firstStart.notifications, for: named, asOf: clock.now) }
             }
         }
         await readAccount()
@@ -143,8 +143,13 @@ extension KeelStore {
     /// A row of the popover, of the menu, or the button beside an imported statement. Keel asks before LIVE, and before it closes an
     /// order that is being written.
     public func chooseAccount(_ number: AccountNumber, forHistory: Bool = false) {
-        guard !isLocked, !isAwaitingConnectionAfterReset else { return }
+        guard !isLocked, !isAwaitingConnectionAfterReset else {
+            return logAccountChange(
+                from: shownAccount, to: number, by: "person", step: "refused", why: isLocked ? "Keel is locked" : "Keel was reset"
+            )
+        }
         guard number != shownAccount || accountDesk.picked != nil else {
+            logAccountChange(from: shownAccount, to: number, by: "person", step: "refused", why: "it is on show")
             closePopover()
             return
         }
@@ -155,6 +160,7 @@ extension KeelStore {
             Task { [weak self] in await self?.changeAccount(to: number) }
             return
         }
+        logAccountChange(from: shownAccount, to: number, by: "person", step: "asked", why: hasOrder ? "an order is being written" : "it is a live one")
         let isLive = number.mode == .live
         let message = localizer.string(isLive ? "account.ask.live.text" : "account.ask.paper.text")
         let order = localizer.string("account.ask.order")
@@ -176,6 +182,9 @@ extension KeelStore {
     /// Goes to an account without asking. Of two quick picks the last one counts.
     public func changeAccount(to number: AccountNumber) async {
         accountDesk.picked = number
+        if accountDesk.ordersOnTheirWay > 0, connectionState.isConnected {
+            logAccountChange(from: shownAccount, to: number, by: "person", step: "waits", why: "an order has no answer yet")
+        }
         await settleAccount()
     }
 
@@ -205,6 +214,7 @@ extension KeelStore {
         let showsHistory = accountDesk.goesToHistory
         accountDesk.goesToHistory = false
         guard next != shownAccount || accountDesk.unreachable == next else { return }
+        let (former, start, why) = (shownAccount, ContinuousClock.now, firstConnectionDesk.whyInLog)
         if next != shownAccount {
             await leave(for: next)
             accountDesk.note = nil
@@ -214,10 +224,16 @@ extension KeelStore {
         do {
             try await broker.showAccount(next)
             accountDesk.unreachable = nil
+            logAccountChange(from: former, to: next, by: "person", step: "done")
             if isFirst { await takeOverConnection() }
-            if isAwaitingFirstConnection { connectionWasRefused(Self.serversAway) }
+            if isAwaitingFirstConnection {
+                connectionWasRefused(Self.serversAway, after: start.duration(to: .now))
+            } else if isFirst {
+                firstConnectionStands(after: start.duration(to: .now), why: why)
+            }
         } catch {
             accountDesk.unreachable = next
+            logAccountChange(from: former, to: next, by: "person", step: "refused", why: String(describing: error))
         }
         await arrive()
         if showsHistory {
@@ -229,6 +245,7 @@ extension KeelStore {
     /// IB Gateway is signed in to another account: Keel shows that one, and one line says so.
     private func follow(_ named: AccountNumber) async {
         let isFirst = shownAccount == nil
+        logAccountChange(from: shownAccount, to: named, by: "gateway", step: "done")
         let closedOrder = isOrderBeingWritten
         await leave(for: named)
         accountDesk.unreachable = nil
@@ -242,7 +259,7 @@ extension KeelStore {
         let former = shownAccount
         let lost = trading.unanswered.values.map(\.order)
         let openCancels = ordersWithOpenCancel
-        let alerts = (try? await keptAlerts(of: next)) ?? []
+        let alerts = (await log.attempt("read the alerts") { try await keptAlerts(of: next) }) ?? []
         await undoStack.clearAll()
         leaveAccount(for: next, with: alerts)
         // Once more, for a note that was on its way there.
@@ -258,7 +275,7 @@ extension KeelStore {
     private func arrive() async {
         if let shownAccount, accountDesk.seen.isEmpty, await broker.connectionState().accountId == shownAccount {
             await claimStored(for: shownAccount)
-            if let alerts = try? await keptAlerts(of: shownAccount) { changeAlertEngine { $0.rules = alerts } }
+            if let alerts = (await log.attempt("read the alerts") { try await keptAlerts(of: shownAccount) }) { changeAlertEngine { $0.rules = alerts } }
         }
         await readAccount()
         await rememberAccounts()

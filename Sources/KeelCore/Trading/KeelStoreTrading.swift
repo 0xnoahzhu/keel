@@ -120,7 +120,7 @@ extension KeelStore {
     }
 
     /// The id of the working order that the open window or the open review changes, whether it still works or not.
-    private var idOfOrderInChange: String? {
+    var idOfOrderInChange: String? {
         guard let sheet = overlays.sheet, sheet.id == Self.orderWindowSheetId || sheet.id == Self.reviewSheetId,
               let argument = sheet.argument, argument.hasPrefix(Self.changePrefix) else { return nil }
         return String(argument.dropFirst(Self.changePrefix.count))
@@ -224,7 +224,8 @@ extension KeelStore {
     /// does not wait for IBKR; what IBKR says about the contract arrives while it is open.
     @discardableResult
     public func openOrderTicket(for contract: Contract, side: OrderSide) async -> Bool {
-        guard passesGate(for: contract), let environment = orderTicketEnvironment(for: contract) else { return false }
+        let act = LoggedAct(log, "open-order-ticket", ["contract": contract, "side": side]); defer { act.end() }
+        guard passesGate(for: contract), let environment = orderTicketEnvironment(for: contract) else { return act.no("passesGate(for: contract), let environment = orderTicketEnvironment(for: contract)") }
         let open = activeOrderDraft.flatMap { $0.contract.id == contract.id ? $0 : nil }
         var ticket = OrderTicketViewModel(
             draft: open ?? parkedOrderDraftsByKey[contract.id] ?? OrderTicketViewModel.freshDraft(side: side, environment: environment),
@@ -241,7 +242,8 @@ extension KeelStore {
     /// otherwise the window shows what is missing.
     @discardableResult
     public func openOrderTicket(draft: OrderDraft, reviews: Bool) async -> Bool {
-        guard passesGate(for: draft.contract) else { return false }
+        let act = LoggedAct(log, "open-order-ticket", ["reviews": reviews]); defer { act.end() }
+        guard passesGate(for: draft.contract) else { return act.no("passesGate(for: draft.contract)") }
         let id = draft.contract.id
         let replaced = activeOrderDraft?.contract.id == id ? activeOrderDraft : parkedOrderDraftsByKey[id]
         showOrderWindow(draft, isUnderReview: false)
@@ -257,7 +259,8 @@ extension KeelStore {
     /// on the order. Nothing is sent, and no new order comes of it. An order from another program cannot be changed.
     @discardableResult
     public func openOrderChange(id: String) async -> Bool {
-        guard let contract = showOrderChange(id: id) else { return false }
+        let act = LoggedAct(log, "open-order-change", ["id": id]); defer { act.end() }
+        guard let contract = showOrderChange(id: id) else { return act.no("let contract = showOrderChange(id: id)") }
         await loadFacts(for: contract)
         return true
     }
@@ -265,7 +268,8 @@ extension KeelStore {
     /// The same for a button or a line on a chart, which do not wait for what IBKR says about the contract.
     @discardableResult
     public func openModifyOrderReview(orderId: String) -> Bool {
-        guard let contract = showOrderChange(id: orderId) else { return false }
+        let act = LoggedAct(log, "open-modify-order-review", ["orderId": orderId]); defer { act.end() }
+        guard let contract = showOrderChange(id: orderId) else { return act.no("let contract = showOrderChange(id: orderId)") }
         Task { [weak self] in await self?.loadFacts(for: contract) }
         return true
     }
@@ -321,7 +325,8 @@ extension KeelStore {
 
     /// Undo in the note about a draft. The note goes.
     public func undoDraftNote() async {
-        _ = try? await undoStack.undoNote(in: Self.draftNotes)
+        let act = LoggedAct(log, "undo-draft-note"); defer { act.end() }
+        await act.attempt("undo note") { try await undoStack.undoNote(in: Self.draftNotes) }
         await dismissDraftNote()
     }
 
@@ -332,6 +337,7 @@ extension KeelStore {
 
     /// Closes the window. A draft the user worked on stays and can be resumed.
     public func closeOrderWindow() async {
+        let act = LoggedAct(log, "close-order-window"); defer { act.end() }
         let isKept = isActiveOrderDraftTouched && activeOrderDraft != nil
         closeOrderWindowParkingDraft()
         if isKept { await postTradingNote(localizer.string("ticket.draft.kept"), in: Self.draftNotes) }
@@ -339,10 +345,11 @@ extension KeelStore {
 
     /// Clear in the order window. Undo brings the old draft back.
     public func clearOrderDraft() async {
-        guard var ticket = orderTicket(), !ticket.isModifying else { return }
+        let act = LoggedAct(log, "clear-order-draft"); defer { act.end() }
+        guard var ticket = orderTicket(), !ticket.isModifying else { act.no("var ticket = orderTicket(), !ticket.isModifying"); return }
         let old = ticket.clear()
         updateOrderDraft(ticket.draft)
-        guard old.isTouched else { return }
+        guard old.isTouched else { act.no("old.isTouched"); return }
         let text = localizer.format("ticket.draft.cleared", tradingPhrases.contractLabel(old.contract))
         trading.draftNoteOwner = (text, old.contract.id)
         await undoStack.record(
@@ -356,8 +363,9 @@ extension KeelStore {
 
     /// Discards the open or the kept draft of a contract. Undo brings it back as a kept one.
     public func discardOrderDraft(contractId: String) async {
+        let act = LoggedAct(log, "discard-order-draft", ["contractId": contractId]); defer { act.end() }
         let isOpen = activeOrderDraft?.contract.id == contractId
-        guard let draft = isOpen ? activeOrderDraft : parkedOrderDraftsByKey[contractId] else { return }
+        guard let draft = isOpen ? activeOrderDraft : parkedOrderDraftsByKey[contractId] else { act.no("let draft = isOpen ? activeOrderDraft : parkedOrderDraftsByKey[contractId]"); return }
         if isOpen {
             setOrderDraft(nil, isReviewOpen: false)
             closeOrderWindowParkingDraft()
@@ -414,7 +422,8 @@ extension KeelStore {
     /// Review in the order window: a new order, or the change of a working one. False while something stands against it.
     @discardableResult
     public func openReview(of ticket: OrderTicketViewModel) -> Bool {
-        guard passesGate(for: ticket.draft.contract), ticket.reviewDisabledReason == nil else { return false }
+        let act = LoggedAct(log, "open-review"); defer { act.end() }
+        guard passesGate(for: ticket.draft.contract), ticket.reviewDisabledReason == nil else { return act.no("passesGate(for: ticket.draft.contract), ticket.reviewDisabledReason == nil") }
         if ticket.isModifying {
             keepChange(of: ticket)
             setOrderDraft(activeOrderDraft, isReviewOpen: true)
@@ -441,7 +450,8 @@ extension KeelStore {
     /// `Attach Stop and Target…`: a stop 3 % beyond the market that stays until it is cancelled, for all that is held
     /// (`chrome.js`, `stopTarget`). It takes the place of a draft of the same contract, which undo brings back.
     func openProtectiveStopTicket() async -> Bool {
-        guard let position = positionForTradeMenu, let environment = orderTicketEnvironment(for: position.contract) else { return false }
+        let act = LoggedAct(log, "open-protective-stop-ticket"); defer { act.end() }
+        guard let position = positionForTradeMenu, let environment = orderTicketEnvironment(for: position.contract) else { return act.no("let position = positionForTradeMenu, let environment = orderTicketEnvironment(for: posi...") }
         let isLong = position.quantity > 0
         let last = environment.quote?.last.flatMap { $0 > 0 ? $0 : nil }
         return await openOrderTicket(draft: OrderDraft(
@@ -461,8 +471,9 @@ extension KeelStore {
     /// Reviews the closing of the position in a symbol. True when the review opened, or when a note says why it cannot.
     @discardableResult
     public func openClosePositionReview(symbol: String) -> Bool {
+        let act = LoggedAct(log, "open-close-position-review", ["symbol": symbol]); defer { act.end() }
         guard let position = heldPosition(ofSymbol: symbol, in: effectivePositions.filter { $0.quantity != 0 }),
-              passesGate(for: position.contract) else { return false }
+              passesGate(for: position.contract) else { return act.no("let position = heldPosition(ofSymbol: symbol, in: effectivePositions.filter { $0.quanti...") }
         reviewClosing(of: position)
         return true
     }
@@ -483,8 +494,9 @@ extension KeelStore {
     /// Reviews the closing of a position, shares or one option contract.
     @discardableResult
     public func openClosingReview(contractId: String) async -> Bool {
+        let act = LoggedAct(log, "open-closing-review", ["contractId": contractId]); defer { act.end() }
         guard let position = effectivePositions.first(where: { $0.contract.id == contractId && $0.quantity != 0 }),
-              passesGate(for: position.contract) else { return false }
+              passesGate(for: position.contract) else { return act.no("let position = effectivePositions.first(where: { $0.contract.id == contractId && $0.qua...") }
         // The price comes from the quote; the rest may arrive while the sheet is open.
         if quote(for: position.contract) == nil {
             market.setNeeds([.quote(position.contract)], for: .orderWindow)
@@ -498,8 +510,9 @@ extension KeelStore {
     /// Reviews the strategy beside the option chain.
     @discardableResult
     public func openComboReview(_ subject: ComboReviewSubject) async -> Bool {
+        let act = LoggedAct(log, "open-combo-review"); defer { act.end() }
         guard passesGate(for: subject.draft.contract),
-              let environment = orderTicketEnvironment(for: subject.draft.contract) else { return false }
+              let environment = orderTicketEnvironment(for: subject.draft.contract) else { return act.no("passesGate(for: subject.draft.contract), let environment = orderTicketEnvironment(for: ...") }
         showReview(argument: nil)
         start(.combination(subject, environment: environment))
         await loadFacts(for: subject.draft.contract)
@@ -560,6 +573,7 @@ extension KeelStore {
                         try await self.exerciseOption(request)
                     }
                 } catch BrokerError.answerUnknown(let id, let isChange) {
+                    self.logOrderWithoutAnswer(id: id, isChange: isChange)
                     guard account == self.shownAccount else {
                         await self.tellOfLostAnswer(review.reviewedDraft, in: account)
                         throw BrokerError.answerUnknown(id: id, isChange: isChange)
@@ -575,6 +589,11 @@ extension KeelStore {
         ))
         trading.review = session
         trading.reviewSheet = overlays.sheet
+        let shown = shownQuote(of: review.environment.contract, at: clock.now)
+        orderThreads.reviewOpened(
+            review, changes: review.kind == .modify ? idOfOrderInChange : nil, quote: shown?.quote, quoteAge: shown?.age
+        )
+        logState(why: "a review opened")
         watchTrading()
         session.start()
         return session
@@ -611,6 +630,7 @@ extension KeelStore {
         let session = trading.review
         trading.review = nil
         trading.reviewSheet = nil
+        if let session { orderThreads.reviewClosed(why: session.outcome == nil ? "left" : "sent") }
         session?.cancel()
     }
 
@@ -629,12 +649,14 @@ extension KeelStore {
 
     /// Trades in other hours, after IBKR refused the chosen ones (10378). The draft of the window follows.
     public func useHoursInReview(_ choice: TradingHoursChoice) {
+        let act = LoggedAct(log, "use-hours-in-review", ["choice": String(describing: choice)]); defer { act.end() }
         trading.review?.useHours(choice)
         keepDraftOfReview()
     }
 
     /// Takes the size IBKR suggests in its preview. The draft of the window follows.
     public func useSuggestedSizeInReview() {
+        let act = LoggedAct(log, "use-suggested-size-in-review"); defer { act.end() }
         trading.review?.useSuggestedSize()
         keepDraftOfReview()
     }
@@ -661,8 +683,22 @@ extension KeelStore {
     /// Sends the reviewed order. Once IBKR has it the sheet closes and a note repeats the order; a refusal stays in the
     /// sheet, or becomes a note when the sheet was left meanwhile.
     public func confirmReview() async {
-        guard let session = trading.review, let sheet = trading.reviewSheet else { return }
+        guard let session = trading.review, let sheet = trading.reviewSheet else {
+            log.write(.do, "confirm-review", ["result": "refused", "why": "no review is open"])
+            return
+        }
+        let canSend = session.outcome == nil && session.review.footer.isConfirmEnabled
+        let why = canSend ? nil : session.review.footer.statusText
+        if canSend {
+            let shown = shownQuote(of: session.review.environment.contract, at: clock.now)
+            orderThreads.confirmed(session.review, quote: shown?.quote, quoteAge: shown?.age)
+            logState(why: "confirm")
+        }
         await session.confirm()
+        let isSent = session.outcome != nil
+        log.write(.do, "confirm-review", [
+            "result": isSent ? "done" : "refused", "why": isSent ? nil : why ?? session.review.preview.refusalText
+        ])
         // Its notes and its draft went with the account.
         guard session.review.accountNumber == shownAccount else { return }
         let isCurrent = trading.review === session
@@ -994,7 +1030,9 @@ extension KeelStore {
     /// Asks IBKR for the expiries of a symbol. False when it did not answer.
     @discardableResult
     public func loadOptionExpirations(for contract: Contract) async -> Bool {
-        guard contract.isTradable, let found = try? await broker.optionExpirations(underlying: contract.symbol) else { return false }
+        guard contract.isTradable, let found = (await log.attempt("load the expiries of a symbol") {
+            try await broker.optionExpirations(underlying: contract.symbol)
+        }) else { return false }
         trading.expirations[contract.symbol] = found.sorted { $0.tradeDate < $1.tradeDate }
         tradingDidChange()
         return true
@@ -1004,7 +1042,9 @@ extension KeelStore {
     @discardableResult
     public func loadOptionChain(for contract: Contract, expiryId: String) async -> Bool {
         guard contract.isTradable,
-              let snapshot = try? await broker.optionChain(underlying: contract.symbol, expiryId: expiryId) else { return false }
+              let snapshot = (await log.attempt("load an option chain") {
+                  try await broker.optionChain(underlying: contract.symbol, expiryId: expiryId)
+              }) else { return false }
         trading.chains[contract.symbol, default: [:]][expiryId] = snapshot
         tradingDidChange()
         return true
@@ -1014,6 +1054,7 @@ extension KeelStore {
 
     /// Opens the option chain of `symbol`; at `contract` it shows its expiry with the cursor on its row.
     public func openOptionChain(of symbol: String, at contract: Contract?) async {
+        let act = LoggedAct(log, "open-option-chain", ["symbol": symbol, "contract": contract]); defer { act.end() }
         if let contract, let option = contract.option {
             let held = effectivePositions.first { $0.contract.id == contract.id }?.quantity ?? 1
             peekState.focusedChainCursor = PeekOptionChainCursorFocus(
@@ -1043,7 +1084,8 @@ extension KeelStore {
 
     /// The contract under the cursor of the chain: Quick Look shows it as long as that chain is on the page.
     public func previewChainContract(_ contract: Contract?) {
-        guard contract?.id != peekState.previewedOptionContract?.id else { return }
+        let act = LoggedAct(log, "preview-chain-contract", ["contract": contract]); defer { act.end() }
+        guard contract?.id != peekState.previewedOptionContract?.id else { act.no("contract?.id != peekState.previewedOptionContract?.id"); return }
         peekState.isPreviewOfChain = contract != nil
         if overlays.isPeekOpen {
             previewOptionContract(contract)

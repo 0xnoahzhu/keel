@@ -302,8 +302,10 @@ public final class LiveSoundOutput: NSObject, SoundOutput, NSSoundDelegate {
 public final class LiveUserNotifier: NSObject, UserNotifier, UNUserNotificationCenterDelegate {
     private let onAnswer: (@MainActor @Sendable (NoticeAnswer) -> Void)?
     private var hasConfiguredCenter = false
+    private let log: KeelLog
 
-    public init(onAnswer: (@MainActor @Sendable (NoticeAnswer) -> Void)? = nil) {
+    public init(log: KeelLog = .silent, onAnswer: (@MainActor @Sendable (NoticeAnswer) -> Void)? = nil) {
+        self.log = log
         self.onAnswer = onAnswer
         super.init()
         configureCenterDelegateIfAvailable()
@@ -345,7 +347,9 @@ public final class LiveUserNotifier: NSObject, UserNotifier, UNUserNotificationC
         ) else {
             return current
         }
-        let granted = (try? await center.requestAuthorization(options: [.alert, .badge])) ?? false
+        let granted = await log.attempt("ask macOS for notifications") {
+            try await center.requestAuthorization(options: [.alert, .badge])
+        } ?? false
         if granted {
             return .authorized
         }
@@ -362,10 +366,13 @@ public final class LiveUserNotifier: NSObject, UserNotifier, UNUserNotificationC
             trigger: .firstNotificationPost,
             currentState: permission
         ) {
-            let granted = (try? await center.requestAuthorization(options: [.alert, .badge])) ?? false
+            let granted = await log.attempt("ask macOS for notifications") {
+                try await center.requestAuthorization(options: [.alert, .badge])
+            } ?? false
             permission = granted ? .authorized : (await permissionState())
         }
         guard permission == .authorized else {
+            log.write(.do, "macos-notification", ["result": "refused", "of": request.id, "why": "permission \(permission)"])
             return
         }
 
@@ -384,7 +391,12 @@ public final class LiveUserNotifier: NSObject, UserNotifier, UNUserNotificationC
             content: content,
             trigger: nil
         )
-        try? await center.add(unRequest)
+        do {
+            try await center.add(unRequest)
+            log.write(.do, "macos-notification", ["result": "done", "of": request.id])
+        } catch {
+            log.failed("hand a notification to macOS", error)
+        }
     }
 
     @MainActor public func removeDelivered(ids: [String]) async {
@@ -491,11 +503,12 @@ extension SystemEffects {
     @MainActor
     public static func live(
         lockFolder: URL,
+        log: KeelLog = .silent,
         onAnswer: (@MainActor @Sendable (NoticeAnswer) -> Void)? = nil
     ) -> SystemEffects {
         SystemEffects(
             sound: LiveSoundOutput(),
-            notifier: LiveUserNotifier(onAnswer: onAnswer),
+            notifier: LiveUserNotifier(log: log, onAnswer: onAnswer),
             pasteboard: LivePasteboardOutput(),
             secretStore: FileSecretStore(folder: lockFolder),
             biometricAuth: LocalAuthenticationBiometricAuth()

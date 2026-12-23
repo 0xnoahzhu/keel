@@ -46,6 +46,9 @@ public struct SimulatedDepthSubscription: Sendable, Hashable, Codable {
 public struct SimulatedSubscriptionTracker: Sendable {
     public static let historyWindowSeconds: TimeInterval = 600.0
 
+    /// A line that is taken away without a word stands in the log.
+    var log = KeelLog.silent
+
     private struct WeightedHistoryStamp: Sendable, Hashable {
         let timestamp: Date
         let weight: Int
@@ -589,6 +592,12 @@ public struct SimulatedSubscriptionTracker: Sendable {
         return promoted
     }
 
+    private func tookLineAway(_ contract: Contract, _ why: String) {
+        log.write(.broker, "sim-line-taken-away", LogFields(contract: contract).with([
+            "why": why, "lines": quoteContracts.count + liveBarSubscriptions.count, "limit": marketDataLinesLimit
+        ]))
+    }
+
     private mutating func enforceSharedMarketDataLineLimit(
         preferringQuotesOverLiveBars: Bool,
         protectedQuoteKey: String?
@@ -606,6 +615,7 @@ public struct SimulatedSubscriptionTracker: Sendable {
                 if !deferredAlertContracts.contains(where: { Self.subscriptionKey(for: $0) == key }) {
                     deferredAlertContracts.append(shed)
                 }
+                tookLineAway(shed, "only an alert needs it")
                 evictedQuoteIds.insert(key)
                 continue
             }
@@ -618,9 +628,11 @@ public struct SimulatedSubscriptionTracker: Sendable {
             if let oldest {
                 let evicted = quoteContracts.remove(at: oldest)
                 deferredAlertContracts.append(evicted)
+                tookLineAway(evicted, "it is the oldest")
                 evictedQuoteIds.insert(Self.subscriptionKey(for: evicted))
             } else if liveBarSubscriptions.count > (preferringQuotesOverLiveBars ? 0 : 1) {
-                liveBarSubscriptions.removeFirst()
+                let candles = liveBarSubscriptions.removeFirst()
+                tookLineAway(candles.contract, "running candles come last")
             } else {
                 break
             }

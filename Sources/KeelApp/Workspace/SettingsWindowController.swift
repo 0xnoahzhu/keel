@@ -53,6 +53,7 @@ public final class SettingsWindowController: NSWindowController {
         self.embeddedCardView = card
         super.init(window: nil)
 
+        vm.showFolder = { NSWorkspace.shared.open($0) }
         vm.onChange = { [weak self] in
             self?.cardView.reloadFromViewModel()
         }

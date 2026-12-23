@@ -1610,12 +1610,14 @@ extension KeelStore {
     }
 
     public func selectReplayMomentEvent(_ row: PeekReplayMomentRowViewModel) {
-        guard let target = row.selectionTarget else { return }
+        let act = LoggedAct(log, "select-replay-moment-event"); defer { act.end() }
+        guard let target = row.selectionTarget else { act.no("let target = row.selectionTarget"); return }
         peekState.previewedOptionContract = nil
         setSelection(target)
     }
 
     public func jumpToReplayMomentEvent(_ row: PeekReplayMomentRowViewModel) {
+        let act = LoggedAct(log, "jump-to-replay-moment-event"); defer { act.end() }
         enterPeekReplay(tradeDate: row.replayTradeDate, relativeMinuteET: row.replayRelativeMinuteET)
     }
 
@@ -1623,7 +1625,8 @@ extension KeelStore {
 
     /// Opens Peek at its docked home (`PANEL.md` R2: reopening always starts docked, never floating).
     public func openPeek() {
-        guard !overlays.isPeekOpen, isPreviewPossible else { return }
+        let act = LoggedAct(log, "open-peek"); defer { act.end() }
+        guard !overlays.isPeekOpen, isPreviewPossible else { act.no("!overlays.isPeekOpen, isPreviewPossible"); return }
         snapSelectionToGalleryTileIfNeeded()
         settlePreviewSelection(isOpening: true)
         peekState.floatingOrigin = nil
@@ -1633,6 +1636,7 @@ extension KeelStore {
 
     /// Closes Peek without committing navigation, restoring the Trade page's symbol selection if a Watchlist row was only previewed (`PANEL.md` R4).
     public func closePeek() {
+        let act = LoggedAct(log, "close-peek"); defer { act.end() }
         peekState.floatingOrigin = nil
         peekState.dragSessionStartOrigin = nil
         closeQuickLook()
@@ -1640,6 +1644,7 @@ extension KeelStore {
 
     /// Toggles Peek open (docked at home) or closed (`Space` / `⌘Y`).
     public func togglePeek() {
+        let act = LoggedAct(log, "toggle-peek"); defer { act.end() }
         if overlays.isPeekOpen {
             closePeek()
         } else {
@@ -1684,6 +1689,7 @@ extension KeelStore {
     }
 
     public func endPeekTitleBarDrag() {
+        let act = LoggedAct(log, "end-peek-title-bar-drag"); defer { act.end() }
         peekState.dragSessionStartOrigin = nil
         notifyT16StateChanged()
     }
@@ -1694,7 +1700,8 @@ extension KeelStore {
         windowWidth: Double = PeekLayoutGeometry.defaultWindowWidth,
         windowHeight: Double = PeekLayoutGeometry.defaultWindowHeight
     ) {
-        guard overlays.isPeekOpen else { return }
+        let act = LoggedAct(log, "float-peek", ["windowWidth": windowWidth, "windowHeight": windowHeight]); defer { act.end() }
+        guard overlays.isPeekOpen else { act.no("overlays.isPeekOpen"); return }
         peekState.floatingOrigin = PeekLayoutGeometry.clampFloatingOrigin(
             origin,
             windowWidth: windowWidth,
@@ -1706,40 +1713,47 @@ extension KeelStore {
 
     /// Double-clicking the title bar returns a floating Peek panel to its docked home beside the content (`PANEL.md` R2).
     public func dockPeekHome() {
-        guard overlays.isPeekOpen else { return }
+        let act = LoggedAct(log, "dock-peek-home"); defer { act.end() }
+        guard overlays.isPeekOpen else { act.no("overlays.isPeekOpen"); return }
         peekState.floatingOrigin = nil
         peekState.dragSessionStartOrigin = nil
         setT17PeekOverlayFlags(isOpen: true, isFloating: false, isMoreMenuOpen: overlays.isPeekMoreMenuOpen)
     }
 
     public func selectPeekTab(_ tab: PeekTabId) {
+        let act = LoggedAct(log, "select-peek-tab", ["tab": String(describing: tab)]); defer { act.end() }
         peekState.preferredTab = tab
         setT17PeekOverlayFlags(isOpen: overlays.isPeekOpen, isFloating: overlays.isPeekFloating, isMoreMenuOpen: false)
     }
 
     public func selectPeekRange(_ range: PeekChartRange) {
+        let act = LoggedAct(log, "select-peek-range", ["range": String(describing: range)]); defer { act.end() }
         peekState.selectedRange = range
         setT17PeekOverlayFlags(isOpen: overlays.isPeekOpen, isFloating: overlays.isPeekFloating, isMoreMenuOpen: false)
     }
 
     public func selectPeekContractPictureMode(_ mode: PeekContractPictureMode) {
+        let act = LoggedAct(log, "select-peek-contract-picture-mode", ["mode": String(describing: mode)]); defer { act.end() }
         peekState.contractPictureMode = mode
         setT17PeekOverlayFlags(isOpen: overlays.isPeekOpen, isFloating: overlays.isPeekFloating, isMoreMenuOpen: false)
     }
 
     public func togglePeekMoreMenu() {
-        guard overlays.isPeekOpen else { return }
+        let act = LoggedAct(log, "toggle-peek-more-menu"); defer { act.end() }
+        guard overlays.isPeekOpen else { act.no("overlays.isPeekOpen"); return }
         setPeekMoreMenuOpen(!overlays.isPeekMoreMenuOpen)
     }
 
     public func dismissPeekFirstUseHint() {
-        guard !peekState.isFirstUseHintDismissed else { return }
+        let act = LoggedAct(log, "dismiss-peek-first-use-hint"); defer { act.end() }
+        guard !peekState.isFirstUseHintDismissed else { act.no("!peekState.isFirstUseHintDismissed"); return }
         peekState.isFirstUseHintDismissed = true
         notifyT16StateChanged()
     }
 
     /// Focuses or clears a single option contract for Kind 7 (`Q-P-Contract`, `Payoff | Price` preview on the Option Chain).
     public func previewOptionContract(_ contract: Contract?) {
+        let act = LoggedAct(log, "preview-option-contract", ["contract": contract]); defer { act.end() }
         if let contract {
             guard contract.kind == .option else { return }
             registerT16Contract(contract)
@@ -1750,7 +1764,8 @@ extension KeelStore {
 
     /// Previews a Watchlist symbol without navigating away from or replacing `Trade`'s `navigation.activeSymbol` (`PANEL.md` R4).
     public func previewWatchlistSymbolInPeek(_ rawSymbol: String) {
-        guard let norm = try? Contract.normalizeUSSymbol(rawSymbol) else { return }
+        let act = LoggedAct(log, "preview-watchlist-symbol-in-peek", ["symbol": rawSymbol]); defer { act.end() }
+        guard let norm = try? Contract.normalizeUSSymbol(rawSymbol) else { act.no("let norm = try? Contract.normalizeUSSymbol(rawSymbol)"); return }
         peekState.previewedOptionContract = nil
         if isPeekIndex(norm) {
             setSelection(.index(norm))
@@ -1774,8 +1789,9 @@ extension KeelStore {
     /// `⌘`-click on a `Portfolio › Positions` (`List`) row adds or removes it from the multi-selection (`Q-Peek.src.html` `PK.multiPick`).
     @discardableResult
     public func toggleMultiSelectedPosition(id: String) -> Bool {
+        let act = LoggedAct(log, "toggle-multi-selected-position", ["id": id]); defer { act.end() }
         let orderedIds = currentVisiblePortfolioPositionIds()
-        guard orderedIds.contains(id) else { return false }
+        guard orderedIds.contains(id) else { return act.no("orderedIds.contains(id)") }
         peekState.previewedOptionContract = nil
         let currentSelectedId: String? = {
             if case .position(let pid) = selection { return pid }
@@ -1801,6 +1817,7 @@ extension KeelStore {
     /// `⇧`-click on a `Portfolio › Positions` (`List`) row selects the contiguous run from the anchor (`Q-Peek.src.html` `PK.multiPick`).
     @discardableResult
     public func extendMultiSelectedPositions(toId id: String) -> Bool {
+        let act = LoggedAct(log, "extend-multi-selected-positions", ["id": id]); defer { act.end() }
         let orderedIds = currentVisiblePortfolioPositionIds()
         let currentSelectedId: String? = {
             if case .position(let pid) = selection { return pid }
@@ -1814,7 +1831,7 @@ extension KeelStore {
         }()
         guard let i = orderedIds.firstIndex(of: anchor),
               let j = orderedIds.firstIndex(of: id) else {
-            return false
+            return act.no("let i = orderedIds.firstIndex(of: anchor), let j = orderedIds.firstIndex(of: id)")
         }
         peekState.previewedOptionContract = nil
         peekState.multiSelectionAnchorId = anchor
@@ -1828,6 +1845,7 @@ extension KeelStore {
 
     /// An arrow key has gone to a row of the Portfolio tables: the preview follows, and several chosen positions are one again.
     public func walkPortfolioList(to selection: WorkspaceSelection) {
+        let act = LoggedAct(log, "walk-portfolio-list"); defer { act.end() }
         if !multiSelectedPositionIds.isEmpty { setT17MultiSelectedPositionIds([]) }
         peekState.previewedOptionContract = nil
         setSelection(selection)
@@ -1836,14 +1854,15 @@ extension KeelStore {
     /// `⇧↑` / `⇧↓` extends or shrinks the contiguous `Positions` multi-selection by one row (`Q-Peek.src.html` `PK.multiStep`).
     @discardableResult
     public func stepMultiSelectedPositions(direction: Int) -> Bool {
+        let act = LoggedAct(log, "step-multi-selected-positions", ["direction": direction]); defer { act.end() }
         guard navigation.page == .portfolio,
               navigation.portfolioDisplayMode == .list,
               portfolioState.activeTab == .positions,
               case .position(let curId) = selection else {
-            return false
+            return act.no("navigation.page == .portfolio, navigation.portfolioDisplayMode == .list, portfolioState...")
         }
         let orderedIds = currentVisiblePortfolioPositionIds()
-        guard let curIdx = orderedIds.firstIndex(of: curId) else { return false }
+        guard let curIdx = orderedIds.firstIndex(of: curId) else { return act.no("let curIdx = orderedIds.firstIndex(of: curId)") }
         let nextIdx = curIdx + (direction < 0 ? -1 : 1)
         guard orderedIds.indices.contains(nextIdx) else { return true }
 
@@ -1855,7 +1874,7 @@ extension KeelStore {
             }
             return curId
         }()
-        guard let anchorIdx = orderedIds.firstIndex(of: anchor) else { return false }
+        guard let anchorIdx = orderedIds.firstIndex(of: anchor) else { return act.no("let anchorIdx = orderedIds.firstIndex(of: anchor)") }
         peekState.previewedOptionContract = nil
         peekState.multiSelectionAnchorId = anchor
         let run = Array(orderedIds[min(anchorIdx, nextIdx)...max(anchorIdx, nextIdx)])
@@ -2031,15 +2050,17 @@ extension KeelStore {
     public func activatePeekOpen(
         windowWidth: Double = PeekLayoutGeometry.defaultWindowWidth
     ) async -> Bool {
+        let act = LoggedAct(log, "activate-peek-open", ["windowWidth": windowWidth]); defer { act.end() }
         let vm = peekPanelViewModel(windowWidth: windowWidth)
         setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
         peekState.floatingOrigin = nil
-        return await executePeekCommand(vm.openReturnAction)
+        return act.said(await executePeekCommand(vm.openReturnAction))
     }
 
     /// Dispatches any `PeekCommandAction` to `KeelStore`'s existing Order Window, Review, Option Chain, Alert, Replay, Charts, or Notification handlers (`PANEL.md` R10).
     @discardableResult
     public func executePeekCommand(_ action: PeekCommandAction) async -> Bool {
+        let act = LoggedAct(log, "execute-peek-command", ["action": String(describing: action)]); defer { act.end() }
         setT17PeekOverlayFlags(
             isOpen: overlays.isPeekOpen,
             isFloating: overlays.isPeekFloating,
@@ -2048,16 +2069,16 @@ extension KeelStore {
 
         switch action {
         case .addToPosition(let symbol, let side):
-            return openOrderTicket(symbol: symbol, side: side)
+            return act.said(openOrderTicket(symbol: symbol, side: side))
 
         case .reducePosition(let symbol, let side, let quantity):
-            return openOrderTicket(symbol: symbol, side: side, menuOrderType: .limit, quantity: max(1, quantity))
+            return act.said(openOrderTicket(symbol: symbol, side: side, menuOrderType: .limit, quantity: max(1, quantity)))
 
         case .closePositionReview(let positionId):
             guard let position = effectivePositions.first(where: { $0.id == positionId && $0.quantity != 0 }) else {
-                return false
+                return act.no()
             }
-            return await openClosingReview(contractId: position.contract.id)
+            return act.said(await openClosingReview(contractId: position.contract.id))
 
         case .openOptionChain(let symbol, let focusContract):
             setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
@@ -2089,10 +2110,10 @@ extension KeelStore {
             )
 
         case .modifyOrder(let orderId):
-            return openModifyOrderReview(orderId: orderId)
+            return act.said(openModifyOrderReview(orderId: orderId))
 
         case .cancelOrder(let orderId):
-            return askCancelOrder(id: orderId)
+            return act.said(askCancelOrder(id: orderId))
 
         case .openAlertWindow(let symbol, let positionId, let isOptionPosition):
             let arg: String
@@ -2119,7 +2140,7 @@ extension KeelStore {
                     tif: settings.defaultTimeInForce
                 )
             }
-            return openOrderTicket(symbol: symbol, side: .buy)
+            return act.said(openOrderTicket(symbol: symbol, side: .buy))
 
         case .sellSymbol(let symbol, let optionContract):
             if let optionContract {
@@ -2134,7 +2155,7 @@ extension KeelStore {
                     tif: settings.defaultTimeInForce
                 )
             }
-            return openOrderTicket(symbol: symbol, side: .sell)
+            return act.said(openOrderTicket(symbol: symbol, side: .sell))
 
         case .openSymbolOnTrade(let symbol):
             setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
@@ -2171,7 +2192,7 @@ extension KeelStore {
                 return true
             }
             let orderSide: OrderSide = (side == .sell) ? .sell : .buy
-            return openOrderTicket(symbol: symbol, side: orderSide, menuOrderType: .limit, quantity: max(1, quantity))
+            return act.said(openOrderTicket(symbol: symbol, side: orderSide, menuOrderType: .limit, quantity: max(1, quantity)))
 
         case .showOrderInPortfolio(let orderId, let symbol):
             setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
@@ -2219,7 +2240,7 @@ extension KeelStore {
             let gate = currentTradeGate(forSymbol: contract.symbol)
             guard gate.isAllowed else {
                 raiseT16GateAlert(gate.reason)
-                return false
+                return act.no()
             }
             setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
             peekState.floatingOrigin = nil
@@ -2237,27 +2258,27 @@ extension KeelStore {
             return true
 
         case .notificationPrimary(let notificationId):
-            return await executeNotificationPrimaryAction(notificationId: notificationId)
+            return act.said(await executeNotificationPrimaryAction(notificationId: notificationId))
 
         case .toggleNotificationRead(let notificationId, let markAsRead):
-            _ = try? await notificationStore.markRead(id: notificationId, in: shownAccount, isRead: markAsRead)
+            await act.attempt("mark read") { try await notificationStore.markRead(id: notificationId, in: shownAccount, isRead: markAsRead) }
             await refreshT17NotificationsAndUndo()
             return true
 
         case .markNotificationHandled(let notificationId):
-            _ = try? await notificationStore.setHandled(id: notificationId, in: shownAccount, isHandled: true)
+            await act.attempt("set handled") { try await notificationStore.setHandled(id: notificationId, in: shownAccount, isHandled: true) }
             await refreshT17NotificationsAndUndo()
             return true
 
         case .deleteNotification(let notificationId):
             setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
             peekState.floatingOrigin = nil
-            _ = try? await notificationStore.dismiss(id: notificationId, in: shownAccount)
+            await act.attempt("dismiss") { try await notificationStore.dismiss(id: notificationId, in: shownAccount) }
             await refreshT17NotificationsAndUndo()
             return true
 
         case .openPositionsAsCharts(_, let symbols):
-            return await openSelectedPositionsAsChartsSet(symbols: symbols)
+            return act.said(await openSelectedPositionsAsChartsSet(symbols: symbols))
         }
     }
 
@@ -2848,7 +2869,7 @@ extension KeelStore {
            n.destination != NotificationDestination.orders.rawValue,
            let sym = n.symbol,
            let parsed = RejectedStop(notificationTitle: n.title) {
-            _ = try? await notificationStore.markRead(id: n.id, in: shownAccount, isRead: true)
+            await log.attempt("mark read") { try await notificationStore.markRead(id: n.id, in: shownAccount, isRead: true) }
             await refreshT17NotificationsAndUndo()
             return openCustomPeekOrderDraft(
                 contract: market.knownContract(sym),
@@ -2866,7 +2887,7 @@ extension KeelStore {
             return false
         }
 
-        _ = try? await notificationStore.markRead(id: n.id, in: shownAccount, isRead: true)
+        await log.attempt("mark read") { try await notificationStore.markRead(id: n.id, in: shownAccount, isRead: true) }
         await refreshT17NotificationsAndUndo()
 
         switch n.destination {
@@ -2940,14 +2961,14 @@ extension KeelStore {
 
         if matchedList == nil {
             let listName = localizer.string("peek.several.selectedPositionsListName")
-            if let created = try? await watchlistStore.createList(name: listName, symbols: cappedSymbols) {
+            if let created = (await log.attempt("create list") { try await watchlistStore.createList(name: listName, symbols: cappedSymbols) }) {
                 await refreshT16UndoAndWatchlists()
                 matchedList = created
             }
         }
 
         if let list = matchedList {
-            _ = try? await watchlistStore.selectList(id: list.id)
+            await log.attempt("select list") { try await watchlistStore.selectList(id: list.id) }
             await refreshT16UndoAndWatchlists()
             chartsGridState.activeSetId = list.id
             chartsGridState.pinnedLensIndex = nil

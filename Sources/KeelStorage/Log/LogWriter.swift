@@ -67,6 +67,10 @@ public struct LogWritten: Sendable, Hashable {
 public struct LogUsage: Sendable, Hashable {
     public let bytes: Int
     public let days: Int
+
+    public init(bytes: Int, days: Int) {
+        (self.bytes, self.days) = (bytes, days)
+    }
 }
 
 /// Writes the log: a JSON object in each line, a file for each day of New York, in `logs/` of Keel's root folder.

@@ -164,6 +164,19 @@ public struct Localizer: Sendable, Hashable {
         return result
     }
 
+    /// Whether a text is one of Keel's own as it stands in its language files: a name of a control, never what somebody typed.
+    public static func isOwnText(_ text: String) -> Bool {
+        let own = ownTexts.withLock { cached -> Set<String> in
+            if let cached { return cached }
+            let made = Set(SupportedLanguage.allCases.flatMap { catalog(for: $0).values })
+            cached = made
+            return made
+        }
+        return own.contains(text)
+    }
+
+    private static let ownTexts = Mutex<Set<String>?>(nil)
+
     /// Returns every `SupportedLanguage` whose `.lproj/Localizable.strings` catalog is present and non-empty in `Bundle.module`.
     public static func availableBundleLanguages() -> Set<SupportedLanguage> {
         var found = Set<SupportedLanguage>()

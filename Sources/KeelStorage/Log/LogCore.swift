@@ -68,8 +68,9 @@ final class LogCore: Sendable {
         var isAgeUnknown = false
         var isAwake = false
         var isEnded = false
-        /// A caller waited too long once: from then on it hands over only.
+        /// Callers waited too long several times in a row: from then on they hand over only. Once alone it was a busy computer.
         var handsOver = false
+        var longWaits = 0
         var lastLook = -Double.infinity
         var timeZone = ""
         var observers: [(kinds: Set<LogKind>, tell: @Sendable (LogWritten) -> Void)] = []
@@ -124,6 +125,7 @@ final class LogCore: Sendable {
     /// Lines the thread writes in one go. A caller that comes meanwhile waits for these at most.
     private static let batch = 32
     private static let secondsBetweenTries = 10.0
+    static let longWaitsInARow = 3
 
     init(
         folder: URL, cleaner: LogCleaner, about: LogAbout, macClock: any KeelClock, limits: LogLimits,
@@ -272,9 +274,10 @@ final class LogCore: Sendable {
             if !isWritten { usleep(20) }
         }
         let shouldRing = state.withLock { state in
-            if waited > limits.longestWait, !state.handsOver {
+            state.longWaits = waited > limits.longestWait ? state.longWaits + 1 : 0
+            if state.longWaits >= Self.longWaitsInARow, !state.handsOver {
                 state.handsOver = true
-                say("hand-over", ["waited": waited], &state)
+                say("hand-over", ["waited": waited, "times": state.longWaits], &state)
             }
             let hasNews = !state.written.isEmpty || (state.firstTrouble != nil && !state.isTroubleTold)
             return (state.hasWaiting || hasNews) && wakes(&state)

@@ -459,9 +459,16 @@ public final class BrokerEventHub: Sendable {
     }
 
     private let state: Mutex<HubState>
+    private let log: KeelLog
+    private let clock: any KeelClock
 
-    public init(initialState: BrokerStateSnapshot = BrokerStateSnapshot()) {
+    /// `clock` says to which trade date an order in the log belongs.
+    public init(
+        initialState: BrokerStateSnapshot = BrokerStateSnapshot(), log: KeelLog = .silent, clock: any KeelClock = SystemClock()
+    ) {
         self.state = Mutex(HubState(snapshot: initialState))
+        self.log = log
+        self.clock = clock
     }
 
     deinit {
@@ -544,6 +551,8 @@ public final class BrokerEventHub: Sendable {
     /// Publishes an ordered batch of `BrokerEvent`s atomically under one lock acquisition.
     public func publish(_ events: [BrokerEvent]) {
         guard !events.isEmpty else { return }
+        // Here every event still stands by itself: behind this place quotes that nobody has read yet are put together.
+        for event in events { log.event(event, now: clock.now) }
 
         let resumptions: [(CheckedContinuation<BrokerEvent?, Never>, BrokerEvent?)] = state.withLock { hubState in
             guard !hubState.isHubFinished else { return [] }

@@ -82,6 +82,9 @@ public final class MarketHub {
     public let broker: any KeelBroker
     public let clock: any KeelClock
     public let diskStore: DiskStore
+    var log: KeelLog { diskStore.log }
+    /// Whose needs are being looked after at the moment: who asked, for the questions that start now.
+    private var askingSurface: String?
     public let configuration: MarketHubConfiguration
     public let seriesStore: SeriesStore
     public let symbolDirectory: SymbolDirectory
@@ -187,6 +190,7 @@ public final class MarketHub {
     private var eventStreamTask: Task<Void, Never>?
     private var isProcessingDirectEvent: Bool = false
     private var directProcessedEventCount: UInt64 = 0
+    /// Says whether what the broker published has arrived; idle turns alone can be over sooner.
     private var hasReadDirectEvents: @Sendable () -> Bool = { true }
 
     // MARK: - Initialization
@@ -535,6 +539,8 @@ public final class MarketHub {
         }
 
         guard isStarted else { return }
+        askingSurface = surface.rawValue
+        defer { askingSurface = nil }
         reconcileAllNeeds(forceAfterReconnect: false)
         claimLines(for: needs.subtracting(previous), isOrder: surface == .orderWindow)
     }
@@ -548,6 +554,8 @@ public final class MarketHub {
         tradesOrderBySurfaceAndContract.removeValue(forKey: surface)
 
         guard isStarted else { return }
+        askingSurface = surface.rawValue
+        defer { askingSurface = nil }
         reconcileAllNeeds(forceAfterReconnect: false)
     }
 
@@ -889,6 +897,7 @@ public final class MarketHub {
                 guard let self else { return }
                 self.inFlightArticleKeys.remove(key)
                 guard isCurrent() else { return }
+                self.didNotCome(error)
                 self.articleReadings[key] = .refused(Self.asBrokerError(error))
                 self.notifyChanged()
             }
@@ -950,6 +959,7 @@ public final class MarketHub {
                 guard let self else { return }
                 self.inFlightOptionModelKeys.remove(key)
                 guard isCurrent() else { return }
+                self.didNotCome(error)
                 self.optionModelReadings[key] = .refused(Self.asBrokerError(error))
                 self.notifyChanged()
             }
@@ -996,7 +1006,7 @@ public final class MarketHub {
         while idleTurns < cycles {
             let countBefore = directProcessedEventCount
             await Task.yield()
-            if isProcessingDirectEvent || directProcessedEventCount != countBefore {
+            if isProcessingDirectEvent || directProcessedEventCount != countBefore || !hasReadDirectEvents() {
                 idleTurns = 0
             } else {
                 idleTurns += 1
@@ -1123,17 +1133,18 @@ public final class MarketHub {
                     requestedSymbol: requestedSymbol,
                     asOf: now
                 )
-                try? await diskStore.cacheContract(
+                await log.attempt("cache contract") { try await diskStore.cacheContract(
                     toPersist.contractToCache,
                     timeZoneId: metadata.timeZoneId,
                     at: now
-                )
-                try? await diskStore.cacheMarketRule(toPersist.ruleToCache, at: now)
+                ) }
+                await log.attempt("cache market rule") { try await diskStore.cacheMarketRule(toPersist.ruleToCache, at: now) }
                 self.notifyChanged()
             } catch {
                 guard let self else { return }
                 self.inFlightFactsKeys.remove(factsKey)
                 guard isCurrent() else { return }
+                self.didNotCome(error)
                 self.symbolDirectory.storeFactsFailure(
                     Self.asBrokerError(error),
                     forFactsKey: factsKey,
@@ -1803,6 +1814,7 @@ public final class MarketHub {
                 self.notifyChanged()
             } catch {
                 guard let self, isCurrent() else { return }
+                self.didNotCome(error)
                 self.barsDidNotCome(Self.asBrokerError(error), key: key, count: count)
                 self.activeTaskByGenerationKey.removeValue(forKey: genKey)
                 self.notifyChanged()
@@ -2407,6 +2419,7 @@ public final class MarketHub {
            self[keyPath: table][key]?.isReady == true {
             return
         }
+        log.write(.data, "refused", ["what": "\(Key.self)", "of": String(describing: key), "error": LogFields(error: error)])
         if case .notConnected = brokerErr, self[keyPath: table][key]?.isReady == true {
             return
         }
@@ -2440,10 +2453,17 @@ public final class MarketHub {
                     self.inFlightSearchQueryKey = nil
                 }
                 guard isCurrent() else { return }
+                self.didNotCome(error)
                 self.searchReadingsByQuery[queryKey] = .refused(Self.asBrokerError(error))
                 self.notifyChanged()
             }
         }
+    }
+
+    /// A question of the hub has no answer: the surface says so, and the log says which place in the code it was.
+    private func didNotCome(_ error: any Error, function: String = #function, line: Int = #line) {
+        guard !(error is CancellationError) else { return }
+        log.write(.data, "not-loaded", ["function": function, "codeLine": line, "error": LogFields(error: error)])
     }
 
     // MARK: - Generation & In-Flight Task Primitives
@@ -2470,12 +2490,20 @@ public final class MarketHub {
     ) {
         let generation = bumpGeneration(for: key)
         let token = beginInFlightOperation()
+        let asker = askingSurface
         let task = Task { @MainActor [weak self] in
-            await operation { [weak self] in
-                guard let self, self.isStarted else { return false }
-                return self.currentGenerationByKey[key] == generation
+            await BrokerAsker.$name.withValue(asker) {
+                await operation { [weak self] in
+                    guard let self, self.isStarted else { return false }
+                    return self.currentGenerationByKey[key] == generation
+                }
             }
             guard let self else { return }
+            // Somebody asked again meanwhile, or nobody waits any more: what came was not used.
+            if self.isStarted, self.currentGenerationByKey[key] != generation {
+                let what = key.hasPrefix("search|") ? "search" : key
+                self.log.write(.broker, "answer-not-used", ["what": what, "for": asker, "why": "asked again or no longer needed"])
+            }
             if self.activeTaskByGenerationKey[key]?.token == token {
                 self.activeTaskByGenerationKey.removeValue(forKey: key)
             }
@@ -2503,9 +2531,10 @@ public final class MarketHub {
         let key = LineOperationKey(line: line, contractId: contractId)
         let token = beginInFlightOperation()
         let earlier = lineOperations[key]?.task
+        let asker = askingSurface
         let task = Task { @MainActor [weak self] in
             await earlier?.value
-            await operation()
+            await BrokerAsker.$name.withValue(asker) { await operation() }
             guard let self else { return }
             if self.lineOperations[key]?.token == token { self.lineOperations[key] = nil }
             self.endInFlightOperation(token: token)

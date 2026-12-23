@@ -4158,3 +4158,15 @@
 "start.question.notKept" = "IBKR 答复之前连接中断了，Keel 也没能把这件事记下来。重新发送之前，请先在“订单”中查看它是否已在那里。";
 "start.portfolio.title" = "未连接";
 "start.portfolio.text" = "持仓、订单和成交来自 IB Gateway。已导入的交易在“历史”中。";
+/* A52: the log */
+"settings.group.onThisMac" = "本机";
+"settings.log" = "日志";
+"settings.log.used" = "{n} MB，最近 {days} 天";
+"settings.log.used.day" = "{n} MB，1 天";
+"settings.log.used.none" = "无";
+"settings.log.show" = "在访达中显示";
+"settings.log.none" = "还没有日志。";
+"settings.log.help" = "按天记录 Keel 做了什么，只保存在本机。";
+"log.stopped" = "Keel 无法写入日志";
+"log.stopped.full" = "这台 Mac 已没有可用空间。Keel 会继续工作，但之后的操作不会记入日志。";
+"log.stopped.other" = "Keel 会继续工作，但之后的操作不会记入日志。";

@@ -86,6 +86,7 @@ final class AppUser: ShortInReports {
         held: [String: Decimal] = [:],
         longExpiry: LongExpiry? = nil,
         gateway: SimulatedBroker.GatewayMishap? = nil,
+        log: LogWriter? = nil,
         _ work: @MainActor (AppUser) async throws -> Void
     ) async throws {
         await AppUserTurn.take()
@@ -97,7 +98,7 @@ final class AppUser: ShortInReports {
         try await KeelTypography.$textSizeScope.withValue(KeelTextSizeScope()) {
             try await worksInKeel(
                 width: width, height: height, settings: settings, mac: mac, folder: folder, secrets: secrets, held: held,
-                longExpiry: longExpiry, gateway: gateway, ofProcess, work
+                longExpiry: longExpiry, gateway: gateway, log: log, ofProcess, work
             )
         }
     }
@@ -112,12 +113,13 @@ final class AppUser: ShortInReports {
         held: [String: Decimal],
         longExpiry: LongExpiry?,
         gateway: SimulatedBroker.GatewayMishap?,
+        log: LogWriter?,
         _ sizeOfTexts: KeelTextSizeScope,
         _ work: @MainActor (AppUser) async throws -> Void
     ) async throws {
         let user = try await AppUser(
             size: CGSize(width: width, height: height), settings: settings, mac: mac, folder: folder, secrets: secrets, held: held,
-            longExpiry: longExpiry, gateway: gateway, sizeOfTexts
+            longExpiry: longExpiry, gateway: gateway, log: log, sizeOfTexts
         )
         do {
             try await work(user)
@@ -130,7 +132,8 @@ final class AppUser: ShortInReports {
 
     private init(
         size: CGSize, settings: KeelSettings?, mac: SlowMac?, folder shared: URL?, secrets: (any SecretStore)?,
-        held: [String: Decimal], longExpiry: LongExpiry?, gateway: SimulatedBroker.GatewayMishap?, _ sizeOfTexts: KeelTextSizeScope
+        held: [String: Decimal], longExpiry: LongExpiry?, gateway: SimulatedBroker.GatewayMishap?, log: LogWriter?,
+        _ sizeOfTexts: KeelTextSizeScope
     ) async throws {
         OffscreenRenderer.prepareHeadlessApplication()
         AppUserStage.prepared
@@ -140,12 +143,13 @@ final class AppUser: ShortInReports {
         let isSecondStart = shared.map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("config/layout.json").path) } ?? false
 
         clock = TestClock()
-        broker = SimulatedBroker(clock: clock, heldQuantities: held, longExpiry: longExpiry)
+        broker = SimulatedBroker(clock: clock, heldQuantities: held, longExpiry: longExpiry, log: log?.log ?? .silent)
         let silent = SystemEffects.silent()
         (store, folder) = try await KeelStore.makeInMemoryTestStore(
             clock: clock,
             broker: broker,
             rootDirectory: shared,
+            logWriter: log,
             initialSettings: settings,
             // Secrets of a test come with the PIN they hold.
             initialPIN: secrets == nil ? "123456" : nil,
@@ -173,6 +177,7 @@ final class AppUser: ShortInReports {
         // The same on every Mac, whatever its owner has chosen in System Settings.
         store.setDisplayOptions(reduceTransparency: false, increaseContrast: false, showBorders: false, reduceMotion: true)
 
+        if log != nil { KeelPressLog.shared.follow(store) }
         AppUserStage.user = self
         AppUserStage.putOnStage(window)
         if isSecondStart {
@@ -193,6 +198,7 @@ final class AppUser: ShortInReports {
 
     private func leaves() async {
         if held != nil { await letGo() }
+        KeelPressLog.shared.log = .silent
         if let observer { store.removeObserver(observer) }
         areasUnderPointer = []
         nativeMenu = nil

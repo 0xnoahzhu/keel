@@ -831,7 +831,7 @@ extension KeelStore {
             areDetailsVisible: detailsVisible
         )
         let resolvedBox = explicitBox ?? ChartBox(x: 0.0, y: 0.0, width: 860.0, height: defaultHeight)
-        let wlSnapshot = (try? await watchlistStore.snapshot())
+        let wlSnapshot = (await log.attempt("read the lists") { try await watchlistStore.snapshot() })
             ?? WatchlistWorkspaceSnapshot(lists: watchlists, selectedListId: selectedWatchlistId)
         return buildTradeChartViewModel(
             symbol: resolvedSymbol,
@@ -860,6 +860,7 @@ extension KeelStore {
         _ intervalId: String,
         instanceId: String = ChartInstanceState.mainInstanceId
     ) {
+        let act = LoggedAct(log, "select-trade-chart-interval", ["intervalId": intervalId, "instanceId": instanceId]); defer { act.end() }
         let spec = ChartIntervalCatalog.spec(for: intervalId)
         var inst = tradeChartState.instance(for: instanceId)
         inst.intervalId = spec.id
@@ -873,6 +874,7 @@ extension KeelStore {
     }
 
     public func stepTradeChartInterval(instanceId: String = ChartInstanceState.mainInstanceId) {
+        let act = LoggedAct(log, "step-trade-chart-interval", ["instanceId": instanceId]); defer { act.end() }
         var inst = tradeChartState.instance(for: instanceId)
         inst.intervalId = ChartIntervalCatalog.nextTileIntervalId(after: inst.intervalId)
         inst.zoomLevel = 0
@@ -885,6 +887,7 @@ extension KeelStore {
 
     /// Toggles `★` favorite pin status for `intervalId` on the chart toolbar (`chart.js` `ivMenu.star`).
     public func togglePinnedChartInterval(_ intervalId: String) {
+        let act = LoggedAct(log, "toggle-pinned-chart-interval", ["intervalId": intervalId]); defer { act.end() }
         let canonicalId = ChartIntervalCatalog.spec(for: intervalId).id
         if let idx = tradeChartState.pinnedIntervals.firstIndex(of: canonicalId) {
             tradeChartState.pinnedIntervals.remove(at: idx)
@@ -904,11 +907,15 @@ extension KeelStore {
         instanceId: String = ChartInstanceState.mainInstanceId,
         anchor: OverlayAnchorRect? = nil
     ) {
+        let act = LoggedAct(log, "toggle-trade-chart-interval-popover", ["instanceId": instanceId]); defer { act.end() }
         togglePopover(TradeChartToolbarViewModel.intervalPopoverId, anchor: anchor, argument: instanceId)
     }
 
     public func zoomTradeChart(by delta: Int, instanceId: String = ChartInstanceState.mainInstanceId) {
-        guard delta != 0 else { return }
+        let act = LoggedAct(log, "zoom-trade-chart", ["delta": delta, "instanceId": instanceId]); defer { act.end() }
+        guard delta != 0 else { act.no("delta != 0"); return }
+        isRangeSetByPerson = true
+        defer { isRangeSetByPerson = false }
         var inst = tradeChartState.instance(for: instanceId)
         if let part = viewedPart(of: inst, symbol: navigation.activeSymbol) {
             inst.viewedPart = zoomed(part, by: delta, instance: inst)
@@ -921,6 +928,9 @@ extension KeelStore {
     }
 
     public func setTradeChartZoom(_ zoom: Int, instanceId: String = ChartInstanceState.mainInstanceId) {
+        let act = LoggedAct(log, "set-trade-chart-zoom", ["zoom": zoom, "instanceId": instanceId]); defer { act.end() }
+        isRangeSetByPerson = true
+        defer { isRangeSetByPerson = false }
         var inst = tradeChartState.instance(for: instanceId)
         inst.zoomLevel = max(-6, min(8, zoom))
         inst.viewedPart = nil
@@ -936,7 +946,10 @@ extension KeelStore {
         in box: ChartBox = ChartBox(x: 0.0, y: 0.0, width: 860.0, height: 420.0),
         instanceId: String = ChartInstanceState.mainInstanceId
     ) {
-        guard bars.indices.contains(range.lowerBound), bars.indices.contains(range.upperBound) else { return }
+        let act = LoggedAct(log, "view-trade-chart", ["instanceId": instanceId, "candles": range.count]); defer { act.end() }
+        isRangeSetByPerson = true
+        defer { isRangeSetByPerson = false }
+        guard bars.indices.contains(range.lowerBound), bars.indices.contains(range.upperBound) else { act.no("bars.indices.contains(range.lowerBound), bars.indices.contains(range.upperBound)"); return }
         var inst = tradeChartState.instance(for: instanceId)
         inst.viewedPart = ChartViewedPart(
             subject: chartSubject(of: inst, symbol: navigation.activeSymbol),
@@ -979,14 +992,16 @@ extension KeelStore {
     }
 
     public func setTradeChartExtendedHours(_ enabled: Bool) {
-        guard tradeChartState.showExtendedHours != enabled else { return }
+        let act = LoggedAct(log, "set-trade-chart-extended-hours", ["enabled": enabled]); defer { act.end() }
+        guard tradeChartState.showExtendedHours != enabled else { act.no("tradeChartState.showExtendedHours != enabled"); return }
         tradeChartState.showExtendedHours = enabled
         refreshTradeChartNeeds()
         notifyT16StateChanged()
     }
 
     public func toggleTradeChartMovingAverage(_ period: Int) async {
-        guard ChartIntervalCatalog.availableMovingAverages.contains(period) else { return }
+        let act = LoggedAct(log, "toggle-trade-chart-moving-average", ["period": period]); defer { act.end() }
+        guard ChartIntervalCatalog.availableMovingAverages.contains(period) else { act.no("ChartIntervalCatalog.availableMovingAverages.contains(period)"); return }
         if !settings.showMovingAverages {
             await setMovingAveragesVisible(true)
         }
@@ -1001,13 +1016,15 @@ extension KeelStore {
     }
 
     public func setTradeChartShowVolume(_ show: Bool) {
-        guard tradeChartState.showVolume != show else { return }
+        let act = LoggedAct(log, "set-trade-chart-show-volume", ["show": show]); defer { act.end() }
+        guard tradeChartState.showVolume != show else { act.no("tradeChartState.showVolume != show"); return }
         tradeChartState.showVolume = show
         notifyT16StateChanged()
     }
 
     /// Toggles the lower `Trade` details pane (`⇧⌘Y` / timeline chevron; `Q-Peek.src.html` line 769).
     public func toggleTradeDetails() async {
+        let act = LoggedAct(log, "toggle-trade-details"); defer { act.end() }
         await setTradeDetailsVisible(!settings.showTradeDetails)
     }
 
@@ -1130,8 +1147,9 @@ extension KeelStore {
     }
 
     public func unpinTradeChartBar(instanceId: String = ChartInstanceState.mainInstanceId) {
+        let act = LoggedAct(log, "unpin-trade-chart-bar", ["instanceId": instanceId]); defer { act.end() }
         var inst = tradeChartState.instance(for: instanceId)
-        guard inst.pinnedBar != nil else { return }
+        guard inst.pinnedBar != nil else { act.no("inst.pinnedBar != nil"); return }
         inst.pinnedBar = nil
         tradeChartState.instancesById[instanceId] = inst
         updateChartTransientToolMarker()
@@ -1222,6 +1240,11 @@ extension KeelStore {
     /// - Draft tag: mutates `activeOrderDraft` (`isTouched = true`).
     public func endTradeChartTagDrag(cancelled: Bool = false) async {
         guard let drag = tradeChartState.tagDrag else { return }
+        let act = LoggedAct(log, "end-trade-chart-tag-drag", [
+            "tag": String(describing: drag.target), "moved": drag.hasMoved, "from": drag.initialPrice, "to": drag.currentPrice,
+            "cancelled": cancelled
+        ])
+        defer { act.end() }
         tradeChartState.tagDrag = nil
         updateChartTransientToolMarker()
 
@@ -1274,7 +1297,9 @@ extension KeelStore {
 
     /// Discards a staged chart/cell order modification before Review confirmation (`chart.js` `labelVals.drop`).
     public func discardPendingOrderModification(orderId: String) {
+        let act = LoggedAct(log, "discard-pending-order-modification", ["orderId": orderId]); defer { act.end() }
         guard portfolioState.pendingModificationsByOrderId.removeValue(forKey: orderId) != nil else {
+            act.no("portfolioState.pendingModificationsByOrderId.removeValue(forKey: orderId) != nil")
             return
         }
         notifyT16StateChanged()
@@ -1293,21 +1318,22 @@ extension KeelStore {
     /// Moves an existing price-level `AlertRule` to `rawNewPrice`, persisting to `DiskStore` and recording `"Move Alert"` on `UndoStack`.
     @discardableResult
     public func moveAlertLevel(alertId: String, toPrice rawNewPrice: Double) async -> Bool {
+        let act = LoggedAct(log, "move-alert-level", ["alertId": alertId, "rawNewPrice": rawNewPrice]); defer { act.end() }
         guard let existing = alertEngineState.rules.first(where: { $0.id == alertId }),
               rawNewPrice.isFinite,
               rawNewPrice > 0.0 else {
-            return false
+            return act.no("let existing = alertEngineState.rules.first(where: { $0.id == alertId }), rawNewPrice.i...")
         }
         let symbol = existing.subject.underlyingSymbol ?? navigation.activeSymbol
         let currentQuote = equityOrIndexQuote(forSymbol: symbol)
         let currentLast = currentQuote?.last
         let snapped = AlertKindCatalog.snapToTick(rawNewPrice, minTick: existing.subject.minTick)
         if let prevLevel = existing.chartLevelPrice, abs(prevLevel - snapped) < 1e-6 {
-            return false
+            return act.no()
         }
 
         let updated = existing.movingLevel(to: snapped, currentPrice: currentLast)
-        try? await addOrReplaceAlertRule(updated)
+        await act.attempt("keep the alert") { try await addOrReplaceAlertRule(updated) }
 
         let dp = existing.subject.priceDecimals
         let pxLabel = KeelFormat.decimal(snapped, decimals: dp)
@@ -1318,11 +1344,11 @@ extension KeelStore {
             origin: .chart(symbol: symbol),
             undo: { @MainActor [weak self] in
                 guard let self else { return }
-                try? await self.restoreAlert(existing, insteadOf: updated)
+                await act.attempt("restore alert") { try await self.restoreAlert(existing, insteadOf: updated) }
             },
             redo: { @MainActor [weak self] in
                 guard let self else { return }
-                try? await self.restoreAlert(updated, insteadOf: existing)
+                await act.attempt("restore alert") { try await self.restoreAlert(updated, insteadOf: existing) }
             }
         )
         await refreshT16UndoAndWatchlists()
@@ -1335,18 +1361,22 @@ extension KeelStore {
         symbol explicitSymbol: String? = nil,
         atRawPrice rawPrice: Double
     ) async -> AlertRule? {
+        let act = LoggedAct(log, "create-price-alert", ["symbol": explicitSymbol, "price": rawPrice]); defer { act.end() }
         let sym = resolveTradeChartSymbol(explicitSymbol)
         guard rawPrice.isFinite, rawPrice > 0.0,
               let contract = chartContract(forSymbol: sym) else {
+            act.no("no such price or contract")
             return nil
         }
         let allowIndex = settings.alertConfiguration.allowIndexAlerts
         if contract.kind == .index && !allowIndex {
+            act.no("alerts on an index are off")
             return nil
         }
         let snappedPrice = ChartGeometry.snap(rawPrice, to: TradeChartViewModel.instantAlertSnapIncrement)
         guard snappedPrice > 0.0,
               let subject = try? AlertSubject.forContract(contract, allowIndex: allowIndex) else {
+            act.no("the contract takes no alert")
             return nil
         }
 
@@ -1372,10 +1402,11 @@ extension KeelStore {
             lastEvaluatedValue: currentLast,
             allowIndexAlerts: allowIndex
         ) else {
+            act.no("the alert is not valid")
             return nil
         }
 
-        try? await addOrReplaceAlertRule(created)
+        await act.attempt("keep the alert") { try await addOrReplaceAlertRule(created) }
         let dp = chartPriceDecimals(forSymbol: sym)
         let pxText = KeelFormat.decimal(snappedPrice, decimals: dp)
         await undoStack.record(
@@ -1389,7 +1420,7 @@ extension KeelStore {
             },
             redo: { @MainActor [weak self] in
                 guard let self else { return }
-                try? await self.restoreAlert(created, insteadOf: nil)
+                await log.attempt("restore alert") { try await self.restoreAlert(created, insteadOf: nil) }
             }
         )
         await refreshT16UndoAndWatchlists()
@@ -1507,6 +1538,9 @@ extension KeelStore {
         _ tool: ActiveChartTool?,
         instanceId: String = ChartInstanceState.mainInstanceId
     ) {
+        let act = LoggedAct(log, "set-trade-chart-tool",
+            ["tool": tool.map { String(describing: $0) }, "instanceId": instanceId]
+        ); defer { act.end() }
         var inst = tradeChartState.instance(for: instanceId)
         if inst.activeTool == tool {
             inst.activeTool = nil
@@ -1570,8 +1604,9 @@ extension KeelStore {
         cancelled: Bool = false,
         instanceId: String = ChartInstanceState.mainInstanceId
     ) {
+        let act = LoggedAct(log, "end-trade-chart-tool-drag", ["cancelled": cancelled, "instanceId": instanceId]); defer { act.end() }
         var inst = tradeChartState.instance(for: instanceId)
-        guard var drawing = inst.toolDrawing else { return }
+        guard var drawing = inst.toolDrawing else { act.no("var drawing = inst.toolDrawing"); return }
         if cancelled || drawing.end == nil {
             inst.toolDrawing = nil
         } else {
@@ -1587,6 +1622,7 @@ extension KeelStore {
         leaveTool: Bool = false,
         instanceId: String = ChartInstanceState.mainInstanceId
     ) {
+        let act = LoggedAct(log, "clear-trade-chart-tool-drawing", ["leaveTool": leaveTool, "instanceId": instanceId]); defer { act.end() }
         var inst = tradeChartState.instance(for: instanceId)
         inst.toolDrawing = nil
         if leaveTool {
@@ -1635,9 +1671,10 @@ extension KeelStore {
     /// Walks selection across `Trade` Gallery tiles in Finder reading order (`Q-Peek.src.html` `PK.walk`).
     @discardableResult
     public func walkTradeGallery(direction: GridNavigationDirection, columnsCount: Int = 4) async -> Bool {
+        let act = LoggedAct(log, "walk-trade-gallery", ["columnsCount": columnsCount]); defer { act.end() }
         let vm = await tradeChartViewModel()
         let tiles = vm.gallery.tiles
-        guard !tiles.isEmpty else { return false }
+        guard !tiles.isEmpty else { return act.no("!tiles.isEmpty") }
         let cols = max(1, columnsCount)
         let n = tiles.count
         let currentIndex = tiles.firstIndex(where: \.isSelected)
@@ -1671,9 +1708,10 @@ extension KeelStore {
     /// Activates the currently selected `Trade` Gallery tile (`Return` or double-click), switching `Trade` back to `.list` chart view on that symbol.
     @discardableResult
     public func activateSelectedTradeGalleryTile() async -> Bool {
+        let act = LoggedAct(log, "activate-selected-trade-gallery-tile"); defer { act.end() }
         let vm = await tradeChartViewModel()
         guard let selected = vm.gallery.tiles.first(where: \.isSelected) ?? vm.gallery.tiles.first else {
-            return false
+            return act.no("let selected = vm.gallery.tiles.first(where: .isSelected) ?? vm.gallery.tiles.first")
         }
         setDisplayMode(.list, for: .trade)
         await selectSymbol(selected.symbol, page: .trade, tradeSubView: .chart)

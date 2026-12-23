@@ -74,6 +74,7 @@ public enum SettingsCommand: String, Sendable, Hashable {
     case clearCandles
     case exportForMac
     case importFromMac
+    case showLog
 }
 
 public struct SettingsButton: Sendable, Hashable {
@@ -327,6 +328,11 @@ public final class SettingsViewModel {
     private func draft(_ field: SettingsField) -> String? {
         field == .riskPerTrade && riskDraftAccount != store.shownAccount ? nil : drafts[field]
     }
+    /// What `logs/` holds, and when it was counted (`A52`).
+    private var logUsage: LogUsage?
+    private var logUsageAsked: Date?
+    /// Shows a folder in Finder. The window sets it.
+    public var showFolder: (URL) -> Bool = { _ in false }
     private let stripSearch = DelayedSearch()
     /// The typed strip symbol that IB was asked about last.
     private var searchedStripSymbol: String?
@@ -433,7 +439,7 @@ public final class SettingsViewModel {
 
     /// Writes a choice or a switch.
     public func perform(_ change: SettingChange) async {
-        try? await store.changeSetting(change)
+        await store.log.attempt("change setting") { try await store.changeSetting(change) }
         onChange?()
     }
 
@@ -608,6 +614,7 @@ public final class SettingsViewModel {
     /// `Add`, or Return in the field. A symbol that IB is still asked about is added when the answer is there.
     @discardableResult
     public func addStripSymbol() async -> Bool {
+        let act = LoggedAct(store.log, "add-strip-symbol"); defer { act.end() }
         let symbol = typedStripSymbol
         // The field shows no rows: the only one that Return can take is the symbol itself.
         let isKnown = store.equityOrIndexContract(forSymbol: symbol) != nil || stripSymbols.count >= KeelSettings.maxMarketStripSymbols
@@ -622,11 +629,11 @@ public final class SettingsViewModel {
                 answer: { [weak self] in self?.stripAnswer ?? .refused },
                 take: { [weak self] in _ = await self?.addStripSymbol() }
             )
-            return false
+            return act.no("IBKR has not answered yet")
         case .nothing:
-            return false
+            return act.no(stripAddOffReason ?? "nothing to take")
         }
-        guard (try? await store.addMarketStripSymbol(symbol)) != nil else { return false }
+        guard (await act.attempt("add market strip symbol") { try await store.addMarketStripSymbol(symbol) }) != nil else { return false }
         stripFieldText = ""
         focusedStripSymbol = symbol
         onChange?()
@@ -635,7 +642,7 @@ public final class SettingsViewModel {
 
     /// The ✕ of a chip.
     public func removeStripSymbol(_ symbol: String) async {
-        try? await store.removeMarketStripSymbol(symbol)
+        await store.log.attempt("remove market strip symbol") { try await store.removeMarketStripSymbol(symbol) }
         onChange?()
     }
 
@@ -656,7 +663,7 @@ public final class SettingsViewModel {
             focusStripSymbol(focused)
             return .focusChip(focused)
         case (.arrowLeft, .command), (.arrowRight, .command):
-            try? await store.moveMarketStripSymbol(symbol, by: step)
+            await store.log.attempt("move market strip symbol") { try await store.moveMarketStripSymbol(symbol, by: step) }
             focusedStripSymbol = symbol
             onChange?()
             return .focusChip(symbol)
@@ -684,13 +691,16 @@ public final class SettingsViewModel {
 
     /// Lets the chip go: it takes its new place, or goes back when it was far outside. One drop is one step for Undo.
     public func dropStripChip() async {
-        guard let drag = stripDrag else { return }
+        let act = LoggedAct(store.log, "drop-strip-chip"); defer { act.end() }
+        guard let drag = stripDrag else { act.no("no chip is dragged"); return }
         stripDrag = nil
         if stripSymbols.indices.contains(drag.from) {
             focusedStripSymbol = stripSymbols[drag.from]
         }
         if !drag.isOutside, drag.from != drag.to {
-            try? await store.reorderMarketStripSymbol(fromIndex: drag.from, toIndex: drag.to)
+            await act.attempt("reorder market strip symbol") { try await store.reorderMarketStripSymbol(fromIndex: drag.from, toIndex: drag.to) }
+        } else {
+            act.no(drag.isOutside ? "it was dropped outside" : "it is where it was")
         }
         onChange?()
     }
@@ -794,11 +804,14 @@ public final class SettingsViewModel {
 
     /// Return in the field, or leaving it: writes a readable value, and puts the old one back otherwise.
     public func commitField(_ field: SettingsField) async {
+        let act = LoggedAct(store.log, "commit-setting-field", ["field": String(describing: field)]); defer { act.end() }
         let typed = draft(field)
         drafts[field] = nil
-        guard let draft = typed else { return }
+        guard let draft = typed else { act.no("nothing was typed"); return }
         if let change = change(for: field, text: draft) {
-            try? await store.changeSetting(change)
+            await act.attempt("change setting") { try await store.changeSetting(change) }
+        } else {
+            act.no("the value cannot be read")
         }
         onChange?()
     }
@@ -930,6 +943,7 @@ public final class SettingsViewModel {
 
     /// `Change PIN…`, or `Set PIN…` as long as there is none.
     public func beginPINChange() {
+        let act = LoggedAct(store.log, "begin-pin-change"); defer { act.end() }
         let hasPIN = store.lockState?.hasPIN ?? false
         pinForm = PINChangeForm(
             title: text(hasPIN ? "pin.ask" : "pin.askFirst"),
@@ -946,6 +960,8 @@ public final class SettingsViewModel {
     }
 
     public func cancelPINChange() {
+        // Closing Settings asks for this too, with or without a form.
+        if pinForm != nil { LoggedAct(store.log, "cancel-pin-change").end() }
         pinForm = nil
         onChange?()
     }
@@ -953,11 +969,14 @@ public final class SettingsViewModel {
     /// Checks the three entries and changes the PIN. The form stays open with a message when something is wrong.
     @discardableResult
     public func submitPIN(current: String, new: String, confirmation: String) async -> Bool {
-        guard pinForm != nil else { return false }
+        let act = LoggedAct(store.log, "submit-pin"); defer { act.end() }
+        guard pinForm != nil else { return act.no("the form is closed") }
         if new.count != LockManager.pinLength || new.contains(where: \.isWhitespace) {
             pinForm?.message = text("pin.format")
+            act.no("not six characters")
         } else if new != confirmation {
             pinForm?.message = text("pin.mismatch")
+            act.no("the two entries differ")
         } else {
             do {
                 try await store.changeLockPIN(current: current, new: new, confirmation: confirmation)
@@ -965,6 +984,7 @@ public final class SettingsViewModel {
             } catch {
                 let isWrongPIN = error == .validationFailed("Incorrect PIN")
                 pinForm?.message = isWrongPIN ? localizer.string("lock.message.incorrect") : text("pin.format")
+                act.no(isWrongPIN ? "the current one is wrong" : "it could not be kept")
             }
         }
         onChange?()
@@ -1077,11 +1097,14 @@ public final class SettingsViewModel {
         case .changePIN: beginPINChange()
         case .reconnect: await store.reconnectNow()
         case .clearCandles:
-            try? await store.market.candles?.clear()
+            await store.log.attempt("clear the candles") { try await store.market.candles?.clear() }
             candleSizeAsked = nil
             await countCandles()
         case .exportForMac: store.anotherMac.openExport()
         case .importFromMac: store.anotherMac.chooseFile()
+        case .showLog:
+            let folder = store.diskStore.logsDirectory
+            store.log.write(.do, "show-log", ["result": showFolder(folder) ? "done" : "refused"])
         }
     }
 
@@ -1091,7 +1114,7 @@ public final class SettingsViewModel {
         let now = store.clock.now
         if let asked = candleSizeAsked, abs(now.timeIntervalSince(asked)) < 10 { return }
         candleSizeAsked = now
-        let size = try? await store.market.candles?.size()
+        let size = await store.log.attempt("measure the candles") { try await store.market.candles?.size() }
         guard size != candleSize else { return }
         candleSize = size
         onChange?()
@@ -1107,6 +1130,29 @@ public final class SettingsViewModel {
             command: .clearCandles,
             offReason: bytes > 0 ? nil : text("candles.none")
         )), help: text("candles.help"))
+    }
+
+    private func countLog() async {
+        let now = store.clock.now
+        if let asked = logUsageAsked, abs(now.timeIntervalSince(asked)) < 10 { return }
+        logUsageAsked = now
+        let usage = await store.diskStore.logUsage()
+        guard usage != logUsage else { return }
+        logUsage = usage
+        onChange?()
+    }
+
+    /// `Log`: its size, its days, and the way to its folder.
+    private var logRow: SettingsRow {
+        Task { await countLog() }
+        let usage = logUsage ?? LogUsage(bytes: 0, days: 0)
+        let size = usage.bytes > 0 ? KeelFormat.decimal(max(0.1, Double(usage.bytes) / 1_000_000), decimals: 1) : "0"
+        return row("log", .button(SettingsButton(
+            text: text(usage.days == 0 ? "log.used.none" : usage.days == 1 ? "log.used.day" : "log.used", ["n": size, "days": KeelFormat.integer(usage.days)]),
+            title: text("log.show"),
+            command: .showLog,
+            offReason: usage.days > 0 ? nil : text("log.none")
+        )), help: text("log.help"))
     }
 
     private var budgetSections: [SettingsSection] {
@@ -1131,7 +1177,7 @@ public final class SettingsViewModel {
                 meter("scanners", used: budget.scannersUsed, limit: budget.scannersLimit),
                 meter("history", used: budget.historyRequestsLast10Min, limit: budget.historyRequestsPer10MinLimit)
             ]),
-            section("candles", [candlesRow]),
+            section("onThisMac", [candlesRow, logRow]),
             section("subscriptions", [
                 row("budget.books", .info(held.isEmpty ? text("budget.books.none") : held.joined(separator: ", "))),
                 row("budget.delayed", .info(store.phraseBook.delayed15To20Min))
@@ -1264,7 +1310,7 @@ public final class LockStocksViewModel {
     /// The minus button. It works without a connection too.
     public func removeSelected() async {
         guard let selected else { return }
-        try? await store.removeLockSymbol(selected)
+        await store.log.attempt("remove lock symbol") { try await store.removeLockSymbol(selected) }
         onChange?()
     }
 
@@ -1335,7 +1381,7 @@ public final class LockStocksViewModel {
     }
 
     private func runSearch(_ query: String) async {
-        let answer = try? await store.searchLockSymbols(query)
+        let answer = await store.log.attempt("search lock symbols") { try await store.searchLockSymbols(query) }
         // Something else was typed while IB answered.
         guard isSearchOpen, LockSymbolList.normalizeSearchQuery(searchText) == query else { return }
         answeredQuery = query
@@ -1411,8 +1457,9 @@ public final class LockStocksViewModel {
     /// Adds a stock: the search closes, and the new row is selected.
     @discardableResult
     public func add(_ symbol: String) async -> Bool {
-        guard canAdd, let match = currentMatches.first(where: { $0.symbol == symbol }), match.canAdd else { return false }
-        guard (try? await store.addLockSymbol(match.entry)) != nil else { return false }
+        let act = LoggedAct(store.log, "add-lock-stock", ["symbol": symbol]); defer { act.end() }
+        guard canAdd, let match = currentMatches.first(where: { $0.symbol == symbol }), match.canAdd else { return act.no("it cannot be added") }
+        guard (await act.attempt("add lock symbol") { try await store.addLockSymbol(match.entry) }) != nil else { return false }
         closeSearch()
         await store.selectLockSymbol(match.symbol)
         onChange?()

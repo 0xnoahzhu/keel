@@ -60,8 +60,8 @@ public actor CandleStore {
     /// Reads the whole file once after each start, beside the questions: with millions of candles that takes seconds.
     private(set) var wholeFileCheck: Task<Void, Never>?
 
-    public init(fileURL: URL, source: Source, clock: any KeelClock, limit: Int = CandleStore.defaultLimit) {
-        database = SQLiteDatabase(url: fileURL, migrations: Self.migrations, clock: clock, isCache: true)
+    public init(fileURL: URL, source: Source, clock: any KeelClock, limit: Int = CandleStore.defaultLimit, log: KeelLog = .silent) {
+        database = SQLiteDatabase(url: fileURL, migrations: Self.migrations, clock: clock, isCache: true, log: log)
         url = fileURL
         self.source = source
         self.clock = clock
@@ -69,7 +69,7 @@ public actor CandleStore {
     }
 
     public init(diskStore: DiskStore, source: Source, clock: any KeelClock) {
-        self.init(fileURL: diskStore.candleDatabaseURL, source: source, clock: clock)
+        self.init(fileURL: diskStore.candleDatabaseURL, source: source, clock: clock, log: diskStore.log)
     }
 
     // MARK: - Reading

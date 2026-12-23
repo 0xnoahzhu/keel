@@ -48,7 +48,7 @@ extension MarketHub {
 
         let series = CandleSeriesID(contract: key.contract, interval: key.interval, extendedHours: key.extendedHours)
         let wanted = max(count, key.tradeDate == nil ? seriesStore.cachedBarCount(for: key) : 0)
-        let kept = (try? await candles.days(series, endingWith: key.tradeDate, count: wanted)) ?? []
+        let kept = (await log.attempt("read kept candles") { try await candles.days(series, endingWith: key.tradeDate, count: wanted) }) ?? []
         guard isCurrent() else { return nil }
         let schedule = schedule(for: key.contract)
         let keptBars = KeptCandles.bars(of: kept, now: clock.now, schedule: schedule)
@@ -89,7 +89,8 @@ extension MarketHub {
                 case .split:
                     await forgetEverything(of: key)
                 case .doesNotFit:
-                    try? await candles.forget(kept.map(\.tradeDate), of: series)
+                    keptDoNotFit(series, days: kept.count)
+                    await log.attempt("forget candles") { try await candles.forget(kept.map(\.tradeDate), of: series) }
                 }
                 guard isCurrent() else { return nil }
             }
@@ -105,7 +106,9 @@ extension MarketHub {
             switch KeptCandles.compare(kept, with: answer.bars) {
             case .fits(let corrected): await replace(corrected, of: series, with: answer, answeredAt: now, kept: kept, schedule: schedule)
             case .split: await forgetEverything(of: key)
-            case .doesNotFit: try? await candles.forget(kept.map(\.tradeDate), of: series)
+            case .doesNotFit:
+                keptDoNotFit(series, days: kept.count)
+                await log.attempt("forget candles") { try await candles.forget(kept.map(\.tradeDate), of: series) }
             }
         }
         keep(answer, answeredAt: now, startsWhole: false, of: series, schedule: schedule)
@@ -150,7 +153,7 @@ extension MarketHub {
             of: answer.bars, answeredAt: answeredAt, startsWhole: startsWhole, interval: series.interval, schedule: schedule
         )
         guard !days.isEmpty else { return }
-        track { try? await candles.keep(days, of: series) }
+        track { [log] in await log.attempt("keep candles") { try await candles.keep(days, of: series) } }
     }
 
     /// Keeps what the answer has, and forgets a corrected trade date that it has only a part of.
@@ -158,16 +161,30 @@ extension MarketHub {
         _ corrected: [TradeDate], of series: CandleSeriesID, with answer: BarAnswer, answeredAt: Date, kept: [CandleDay],
         schedule: SessionSchedule
     ) async {
+        if !corrected.isEmpty {
+            log.write(.data, "candles-corrected", [
+                "contract": series.contractId, "interval": series.interval, "tradeDates": corrected
+            ])
+        }
         guard let first = answer.bars.first else { return }
         let day = BarStatistics.barTradeDate(of: first, schedule: schedule)
         let startsWhole = kept.first { $0.tradeDate == day }?.bars.first.map { first.timestamp <= $0.timestamp } ?? false
-        if series.interval.isIntraday, corrected.contains(day), !startsWhole || answer.misses { try? await candles?.forget([day], of: series) }
+        if series.interval.isIntraday, corrected.contains(day), !startsWhole || answer.misses {
+            await log.attempt("forget candles") { try await candles?.forget([day], of: series) }
+        }
         keep(answer, answeredAt: answeredAt, startsWhole: startsWhole, of: series, schedule: schedule)
+    }
+
+    private func keptDoNotFit(_ series: CandleSeriesID, days: Int) {
+        log.write(.data, "candles-thrown-away", [
+            "contract": series.contractId, "interval": series.interval, "days": days, "why": "they do not fit the answer"
+        ])
     }
 
     /// The shares of a contract were split: what is known of its earlier prices is wrong in every series.
     private func forgetEverything(of key: MarketBarSeriesKey) async {
-        try? await candles?.forgetEverything(ofContract: key.contract.id)
+        log.write(.data, "candles-thrown-away", LogFields(contract: key.contract).with(["interval": key.interval, "why": "split"]))
+        await log.attempt("forget the candles of a contract") { try await candles?.forgetEverything(ofContract: key.contract.id) }
         for other in seriesStore.forgetBars(ofContract: key.contract.id, except: key) {
             guard let lease = barLeasesByKey[other] else { continue }
             if lease.isLiveSubscribed { stopLiveBars(other) }
@@ -193,7 +210,7 @@ extension MarketHub {
         var missing = count
         if isKept, let candles {
             let day = BarStatistics.barTradeDate(of: earliest, schedule: schedule)
-            let days = (try? await candles.days(series, endingWith: day, count: count + candlesPerDay(key))) ?? []
+            let days = (await log.attempt("read kept candles") { try await candles.days(series, endingWith: day, count: count + candlesPerDay(key)) }) ?? []
             guard isCurrent() else { return }
             let older = KeptCandles.bars(of: days, now: clock.now, schedule: schedule).prefix { $0.timestamp < earliest.timestamp }.suffix(count)
             if let first = older.first {
@@ -209,7 +226,7 @@ extension MarketHub {
             ? BarQuery.ending(at: edge.timestamp, durationTradingDays: daysHolding(missing, of: key, schedule: schedule))
             : BarQuery.ending(at: edge.timestamp, count: missing + 1)
         let older = MarketBarSeriesKey(contract: contract, interval: key.interval, extendedHours: key.extendedHours)
-        guard let answer = try? await ask(older, query), isCurrent() else { return }
+        guard let answer = (await log.attempt("ask") { try await ask(older, query) }), isCurrent() else { return }
         let before = answer.bars.filter { $0.timestamp < edge.timestamp }
         if isKept, let answeredAt = seriesStore.answeredAt(for: key) {
             // The trade date that was cut off here is whole now.
@@ -251,6 +268,9 @@ extension MarketHub {
             return
         }
         seriesStore.storeSilence(error, for: key)
+        log.write(.data, "history-silent", LogFields(contract: key.contract).with([
+            "interval": key.interval, "tradeDate": key.tradeDate, "trials": historySilence?.trials ?? 0, "error": LogFields(error: error)
+        ]))
         var silence = historySilence ?? HistorySilence()
         silence.waiting.removeAll { $0.key == key }
         silence.waiting.append((key, count))
@@ -275,6 +295,10 @@ extension MarketHub {
         silence.waiting.removeAll { !isBarSeriesNeededNow($0.key) }
         silence.trials += 1
         historySilence = silence
+        log.write(.data, "history-trial", [
+            "trial": silence.trials, "waiting": silence.waiting.count, "contract": silence.waiting.last?.key.contract.id,
+            "nextIn": HistorySilence.pause(afterTrials: silence.trials)
+        ])
         guard let next = silence.waiting.last else {
             endHistorySilence()
             return nil
@@ -291,6 +315,7 @@ extension MarketHub {
     }
 
     private func historyCameBack(asked: MarketBarSeriesKey) {
+        log.write(.data, "history-answers-again", ["trials": historySilence?.trials ?? 0])
         let waiting = historySilence?.waiting ?? []
         endHistorySilence()
         for one in waiting where one.key != asked && isBarSeriesNeededNow(one.key) { fetchAgain(one.key, count: one.count) }
@@ -309,6 +334,7 @@ extension MarketHub {
         if farm.connectivity == .broken {
             guard historySilence == nil else { return }
             historySilence = HistorySilence()
+            log.write(.data, "history-silent", ["farm": farm.name, "why": "the farm is broken"])
             startTrials()
         } else if let before, before != farm.connectivity, let silence = historySilence {
             // Every other change of the connection says again that the farm is there; the silence of a question weighs more than that.

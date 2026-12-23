@@ -476,19 +476,50 @@ public struct AlertNotificationDelivery: Sendable, Hashable, Codable {
     }
 }
 
+/// Why an alert was not measured in a step.
+public enum AlertNotMeasured: String, Sendable, Hashable, Codable {
+    case notConnected = "not connected"
+    case ended = "it has ended"
+    case noLine = "no market data line"
+    case outsideItsHours = "outside its hours"
+    case waitsForCandles = "waits for the candles of the day"
+    case noPrice = "no live price yet"
+    case notLive = "the price is not live"
+    case valueMissing = "a value is missing"
+    case sideNotKnown = "the side is not known yet"
+    case levelMoved = "the level has moved"
+}
+
+/// What one step made of one alert. The log keeps it, so that an alert that did not sound can be explained.
+public struct AlertMeasurement: Sendable, Hashable, Codable {
+    public let alertId: String
+    /// `nil`: it was measured.
+    public let why: AlertNotMeasured?
+    public let before: Double?
+    public let value: Double?
+    public let level: Double?
+    /// 1 above, -1 below, as the alert remembers it.
+    public let side: Int?
+    public let isArmed: Bool
+}
+
 /// Complete output of `AlertEvaluator.evaluate(state:snapshot:)`.
 public struct AlertEvaluationStepResult: Sendable, Hashable, Codable {
     public let state: AlertEngineState
     public let outcomes: [AlertStepOutcome]
     public let deliveries: [AlertNotificationDelivery]
     public let evaluatedRuleCount: Int
+    /// The alerts this step looked at, those that it passed over too.
+    public let measurements: [AlertMeasurement]
 
     public init(
         state: AlertEngineState,
         outcomes: [AlertStepOutcome],
         deliveries: [AlertNotificationDelivery],
-        evaluatedRuleCount: Int = 0
+        evaluatedRuleCount: Int = 0,
+        measurements: [AlertMeasurement] = []
     ) {
+        self.measurements = measurements
         self.state = state
         self.outcomes = outcomes
         self.deliveries = deliveries
@@ -548,7 +579,10 @@ public enum AlertEvaluator: Sendable {
             for key in nextState.fastMoveWindows.keys {
                 nextState.fastMoveWindows[key]?.reset()
             }
-            return AlertEvaluationStepResult(state: nextState, outcomes: [], deliveries: [])
+            let passedOver = nextState.rules.filter { rule in
+                (!onlyAccount || rule.subject.category == .account) && (onlySymbol == nil || rule.subject.underlyingSymbol == onlySymbol)
+            }.map { measurement(of: $0, why: $0.offReason?.isPermanentlyEnded == true ? .ended : .notConnected) }
+            return AlertEvaluationStepResult(state: nextState, outcomes: [], deliveries: [], measurements: passedOver)
         }
 
         nextState = nextState.connectionCameBack(at: snapshot.timestamp)
@@ -613,6 +647,7 @@ public enum AlertEvaluator: Sendable {
         nextState.recentSoundTimestamps.removeAll { $0 <= oneMinuteAgo }
         var overflowSoundedRules: [AlertRule] = []
         var evaluatedRuleCount = 0
+        var measurements: [AlertMeasurement] = []
 
         for idx in nextState.rules.indices {
             var rule = nextState.rules[idx]
@@ -664,6 +699,7 @@ public enum AlertEvaluator: Sendable {
             }
 
             if rule.offReason?.isPermanentlyEnded == true || snapshot.unwatchedAlertIdsNoLine.contains(rule.id) {
+                measurements.append(measurement(of: rule, why: rule.offReason?.isPermanentlyEnded == true ? .ended : .noLine))
                 continue
             }
 
@@ -721,6 +757,7 @@ public enum AlertEvaluator: Sendable {
             )
             // The count of days changes at 8:00 PM, when options do not trade: it is told in the alert's own hours.
             if rule.condition.kind == .daysBeforeExpiry, !inSession {
+                measurements.append(measurement(of: rule, why: .outsideItsHours))
                 nextState.rules[idx] = rule
                 continue
             }
@@ -739,6 +776,7 @@ public enum AlertEvaluator: Sendable {
             )
 
             guard probe.isEvaluatable else {
+                measurements.append(measurement(of: rule, why: whyNotMeasured(rule, snapshot: snapshot), value: probe.currentValue))
                 if !rule.watch.knowsSide, isCalmSoFar(rule, in: nextState.fastMoveWindows, now: snapshot.timestamp) {
                     var watch = rule.watch
                     watch.knowsSide = true
@@ -750,11 +788,18 @@ public enum AlertEvaluator: Sendable {
 
             // Nothing sounds without a crossing that Keel has seen, and a level that has moved is not a price that has crossed it.
             if (!rule.watch.knowsSide && hasSide(rule.condition.kind)) || rule.watch.isMoved(to: probe.level) {
+                let isSideKnown = rule.watch.knowsSide || !hasSide(rule.condition.kind)
+                measurements.append(measurement(
+                    of: rule, why: isSideKnown ? .levelMoved : .sideNotKnown, value: probe.currentValue, level: probe.level.first
+                ))
                 nextState.rules[idx] = takingSide(
                     rule, snapshot: snapshot, fastMoveWindows: nextState.fastMoveWindows, catalog: catalog
                 )
                 continue
             }
+            measurements.append(measurement(
+                of: rule, why: nil, value: probe.currentValue, level: probe.level.first, side: probe.updatedCrossSide
+            ))
             let outageGapLabel = rule.watch.outageLabel
             rule = rule.copying(watch: watchState(of: rule, after: probe, snapshot: snapshot))
 
@@ -1080,11 +1125,29 @@ public enum AlertEvaluator: Sendable {
             state: nextState,
             outcomes: outcomes,
             deliveries: deliveries,
-            evaluatedRuleCount: evaluatedRuleCount
+            evaluatedRuleCount: evaluatedRuleCount,
+            measurements: measurements
         )
     }
 
     // MARK: - The Side an Alert Stands On (A37)
+
+    private static func measurement(
+        of rule: AlertRule, why: AlertNotMeasured?, value: Double? = nil, level: Double? = nil, side: Int? = nil
+    ) -> AlertMeasurement {
+        AlertMeasurement(
+            alertId: rule.id, why: why, before: rule.lastEvaluatedValue, value: value, level: level ?? rule.chartLevelPrice,
+            side: side ?? rule.lastCrossSide, isArmed: rule.isArmed
+        )
+    }
+
+    private static func whyNotMeasured(_ rule: AlertRule, snapshot: AlertMarketSnapshot) -> AlertNotMeasured {
+        guard rule.subject.category != .account else { return .valueMissing }
+        guard let quote = resolvePrimaryQuote(for: rule, snapshot: snapshot) else { return .noPrice }
+        if quote.feedKind != .live { return .notLive }
+        if rule.watch.awaitsDayBars { return .waitsForCandles }
+        return .valueMissing
+    }
 
     /// Whether an alert of this kind has to know where the value was before: a headline and a reminder are events, and the days to
     /// an expiry only count down.

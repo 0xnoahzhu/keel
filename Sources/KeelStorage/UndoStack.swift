@@ -1,4 +1,5 @@
 import Foundation
+import KeelDomain
 
 /// Logical UI surface area hosting at most one persistent inline note (`FEATURE-SPEC.md` §9.6, `GLASS-KIT.md` R6).
 public struct UndoArea: Sendable, Hashable, Codable, ExpressibleByStringLiteral, CustomStringConvertible {
@@ -162,8 +163,11 @@ public actor UndoStack {
     private var redoEntries: [Entry] = []
     private var notesByArea: [UndoArea: InlineNote] = [:]
 
-    public init(maxDepth: Int = 50) {
+    private let log: KeelLog
+
+    public init(maxDepth: Int = 50, log: KeelLog = .silent) {
         self.maxDepth = max(1, maxDepth)
+        self.log = log
     }
 
     /// Records a reversible async operation on the undo stack, clearing redo history and updating `area`'s inline note.
@@ -202,6 +206,10 @@ public actor UndoStack {
             clearNotesMatching(entryIds: droppedIds)
         }
         redoEntries.removeAll()
+        // The label can hold the name of a list, which is typed text: only labels without one stand in the log whole.
+        log.write(.do, "changed", [
+            "what": Self.verb(of: descriptor), "area": area?.rawValue, "undo": id, "result": "done"
+        ])
 
         if let area {
             if let cleanedNote {
@@ -255,6 +263,7 @@ public actor UndoStack {
             notesByArea.removeValue(forKey: area)
             return
         }
+        log.write(.view, "note", ["area": area.rawValue, "tone": kind.rawValue])
         notesByArea[area] = InlineNote(
             area: area,
             text: trimmed,
@@ -305,7 +314,13 @@ public actor UndoStack {
             entry = last
         }
 
-        try await entry.undoAction()
+        do { try await entry.undoAction() } catch {
+            log.write(.do, "undo", ["undo": entry.descriptor.id, "result": "refused", "error": LogFields(error: error)])
+            throw error
+        }
+        log.write(.do, "undo", [
+            "undo": entry.descriptor.id, "what": Self.verb(of: entry.descriptor), "area": entry.descriptor.area?.rawValue, "result": "done"
+        ])
 
         if let postAwaitIndex = undoEntries.lastIndex(where: { $0.descriptor.id == entry.descriptor.id }) {
             undoEntries.remove(at: postAwaitIndex)
@@ -336,7 +351,13 @@ public actor UndoStack {
             return nil
         }
 
-        try await redoAction()
+        do { try await redoAction() } catch {
+            log.write(.do, "redo", ["undo": entry.descriptor.id, "result": "refused", "error": LogFields(error: error)])
+            throw error
+        }
+        log.write(.do, "redo", [
+            "undo": entry.descriptor.id, "what": Self.verb(of: entry.descriptor), "area": entry.descriptor.area?.rawValue, "result": "done"
+        ])
 
         if let postAwaitIndex = redoEntries.lastIndex(where: { $0.descriptor.id == entry.descriptor.id }) {
             redoEntries.remove(at: postAwaitIndex)
@@ -370,6 +391,16 @@ public actor UndoStack {
         undoEntries.removeAll()
         redoEntries.removeAll()
         notesByArea.removeAll()
+    }
+
+    private static let plainLabels: Set<String> = [
+        "Add Alert", "Move Alert", "Add Symbol", "Remove Symbol", "Move Symbol", "New List", "Rename List", "Move List", "Delete List",
+        "Column Change", "Setting Change", "Discard Draft", "Dismiss Notification", "Remove Statement"
+    ]
+
+    private static func verb(of descriptor: UndoEntryDescriptor) -> String {
+        if plainLabels.contains(descriptor.label) { return descriptor.label }
+        return descriptor.label.split(separator: " ").first.map(String.init) ?? "Action"
     }
 
     private func clearNotesMatching(entryIds: Set<Int>) {

@@ -195,7 +195,9 @@ public actor DiskStore {
     /// The date in the name of a file that is put aside.
     let clock: any KeelClock
     /// Who writes `logs/` of this root folder; Reset Keel goes through it.
-    private let logWriter: LogWriter?
+    private nonisolated let logWriter: LogWriter?
+    /// The log of the app. Whoever has this store writes into it too; silent where nobody handed one in.
+    public nonisolated let log: KeelLog
     /// Files that Keel reads and does not write (`DamagedFile.swift`).
     var filesLeftAlone: Set<String> = []
     var keptFileNotices: [KeptFileNotice] = []
@@ -213,10 +215,11 @@ public actor DiskStore {
     /// Creates a `DiskStore` rooted strictly inside `rootDirectory`.
     /// Tests and snapshot runs pass a temporary folder so `~/Library` is never accessed (Rule 15).
     public init(
-        rootDirectory: URL, clock: any KeelClock = SystemClock(), logWriter: LogWriter? = nil
+        rootDirectory: URL, clock: any KeelClock = SystemClock(), logWriter: LogWriter? = nil, log: KeelLog? = nil
     ) throws(StorageError) {
         self.clock = clock
         self.logWriter = logWriter
+        self.log = log ?? logWriter?.log ?? .silent
         let standardized = rootDirectory.standardizedFileURL
         let rawPath = standardized.path(percentEncoded: false)
         guard !rawPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, rawPath != "/" else {
@@ -257,6 +260,12 @@ public actor DiskStore {
     /// Resettable market metadata and candle caches folder (`caches/`), wiped on **Reset Keel**.
     public nonisolated var cachesDirectory: URL {
         rootDirectory.appendingPathComponent("caches", isDirectory: true)
+    }
+
+    /// How much the log takes and how many days it goes back, for Settings.
+    @concurrent
+    public nonisolated func logUsage() async -> LogUsage {
+        logWriter?.usage() ?? LogUsage(bytes: LogFolder.bytes(in: logsDirectory), days: LogFolder.days(in: logsDirectory).count)
     }
 
     /// The log (`docs/dev/LOG.md`), wiped on **Reset Keel**. `LogWriter` writes it.
@@ -370,10 +379,16 @@ public actor DiskStore {
     func readData(at url: URL) throws(StorageError) -> Data? {
         try assertInsideRoot(url)
         let path = url.path(percentEncoded: false)
-        guard FileManager.default.fileExists(atPath: path) else { return nil }
+        guard FileManager.default.fileExists(atPath: path) else {
+            log.write(.data, "absent", ["file": nameInLog(url)])
+            return nil
+        }
         do {
-            return try Data(contentsOf: url)
+            let data = try Data(contentsOf: url)
+            log.write(.data, "read", ["file": nameInLog(url), "bytes": data.count])
+            return data
         } catch {
+            log.write(.data, "not-read", ["file": nameInLog(url), "error": LogFields(error: error)])
             throw .ioFailure(path: path, detail: error.localizedDescription)
         }
     }
@@ -909,7 +924,11 @@ public actor DiskStore {
         defer { endWriteScope(writeToken) }
 
         try assertInsideRoot(destinationURL)
-        guard !isLeftAlone(destinationURL) else { return }
+        guard !isLeftAlone(destinationURL) else {
+            log.write(.data, "not-written", ["file": nameInLog(destinationURL), "why": "it is left alone"])
+            return
+        }
+        let start = ContinuousClock.now
         let fm = FileManager.default
         let parentDir = destinationURL.deletingLastPathComponent()
         try assertInsideRoot(parentDir)
@@ -918,6 +937,7 @@ public actor DiskStore {
         do {
             try fm.createDirectory(at: parentDir, withIntermediateDirectories: true)
         } catch {
+            log.write(.data, "not-written", ["file": nameInLog(destinationURL), "error": LogFields(error: error)])
             throw .ioFailure(path: parentPath, detail: error.localizedDescription)
         }
 
@@ -944,9 +964,20 @@ public actor DiskStore {
                 let message = String(cString: strerror(code))
                 throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSLocalizedDescriptionKey: message])
             }
+            log.write(.data, "written", [
+                "file": nameInLog(destinationURL), "bytes": data.count, "took": start.duration(to: .now)
+            ], atMostPerMinute: 5, per: nameInLog(destinationURL))
         } catch {
+            log.write(.data, "not-written", ["file": nameInLog(destinationURL), "error": LogFields(error: error)])
             throw .ioFailure(path: destinationPath, detail: error.localizedDescription)
         }
+    }
+
+    /// The path from the folder of Keel on.
+    nonisolated func nameInLog(_ url: URL) -> String {
+        let root = rootDirectory.path(percentEncoded: false)
+        let path = url.standardizedFileURL.path(percentEncoded: false)
+        return path.hasPrefix(root) ? String(path.dropFirst(root.count)).trimmingCharacters(in: ["/"]) : url.lastPathComponent
     }
 
     // MARK: - A16 Sample-Day Isolation, Crash Staging Cleanup, & Graceful Quit Write Drain

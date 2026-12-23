@@ -4158,3 +4158,15 @@
 "start.question.notKept" = "The connection broke before IBKR answered, and Keel could not write that down. Look in Orders whether the order is there before you send it again.";
 "start.portfolio.title" = "Not connected";
 "start.portfolio.text" = "Positions, orders and fills come from IB Gateway. Imported trades are under History.";
+/* A52: the log */
+"settings.group.onThisMac" = "On This Mac";
+"settings.log" = "Log";
+"settings.log.used" = "{n} MB, last {days} days";
+"settings.log.used.day" = "{n} MB, 1 day";
+"settings.log.used.none" = "None";
+"settings.log.show" = "Show in Finder";
+"settings.log.none" = "There is no log yet.";
+"settings.log.help" = "What Keel did, day by day. It stays on this Mac.";
+"log.stopped" = "Keel cannot write its log";
+"log.stopped.full" = "This Mac has no free space. Keel works on, but what it does now is missing in the log.";
+"log.stopped.other" = "Keel works on, but what it does now is missing in the log.";

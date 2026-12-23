@@ -222,9 +222,7 @@ public final class WatchlistPickerPopover: KeelFlippedView, KeelThemeable {
         }
         cardView.onNewList = { [weak self] in
             guard let self else { return }
-            Task { @MainActor in
-                _ = await self.store.startNewWatchlistFlow()
-            }
+            self.store.keyAnswers.answer { [store = self.store] in _ = await store.startNewWatchlistFlow() }
         }
         cardView.onOpenScannerSubmenu = { [weak self] rowFrameInCard in
             self?.presentScannerSubmenu(forRowFrameInCard: rowFrameInCard)

@@ -48,7 +48,7 @@ extension KeelStore {
     /// The alerts of the last run have no side: nobody watched since.
     func resumeAlertWatch() async {
         changeAlertEngine { $0 = $0.forgettingSides() }
-        let watched = try? await diskStore.readJSON(WatchedUntil.self, at: watchedFileURL)
+        let watched = await log.attempt("read a file") { try await diskStore.readJSON(WatchedUntil.self, at: watchedFileURL) }
         if let date = watched?.date, date < clock.now {
             alertWatch.gap = AlertWatching.Gap(start: date, isOutage: false)
         }
@@ -101,7 +101,7 @@ extension KeelStore {
     func saveWatchedUntil() async {
         guard !alertEngineState.rules.isEmpty else { return }
         alertWatch.lastSaved = clock.now
-        try? await diskStore.writeJSON(WatchedUntil(date: alertWatch.gap?.start ?? clock.now), to: watchedFileURL)
+        await log.attempt("write a file") { try await diskStore.writeJSON(WatchedUntil(date: alertWatch.gap?.start ?? clock.now), to: watchedFileURL) }
     }
 
     func stopAlertWatch() async {
@@ -233,10 +233,12 @@ extension KeelStore {
         guard let entry = result.silentSummaryNotification.map({ account == nil ? $0 : $0.named("\($0.id)-account") }) else { return }
         if !gap.isOutage {
             changeAlertEngine { $0 = $0.notingMissed(in: result) }
-            try? await saveAlertRules()
+            await log.attempt("save alerts") { try await saveAlertRules() }
         }
         if settings.channels(for: .priceAlert).inKeel {
-            _ = try? await notificationStore.append(entry, of: account.map(DataOwner.account) ?? .everyone, asOf: clock.now)
+            await log.attempt("keep a notification") {
+                try await notificationStore.append(entry, of: account.map(DataOwner.account) ?? .everyone, asOf: clock.now)
+            }
         }
         await refreshNotificationsAndUndoState()
         tradingDidChange()

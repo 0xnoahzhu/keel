@@ -507,9 +507,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         let sheetId = store.overlays.sheet?.id
         if !locked, sheetId == WatchlistManageSheetViewModel.sheetId, store.overlays.sheet?.argument == "new" {
             store.closeSheet(WatchlistManageSheetViewModel.sheetId)
-            Task { @MainActor [weak self] in
-                _ = await self?.store.startNewWatchlistFlow()
-            }
+            // The list is written to the disk before its name can be typed: what is typed meanwhile waits for the field.
+            store.keyAnswers.answer { [weak self] in _ = await self?.store.startNewWatchlistFlow() }
         }
         let effectiveSheetId = store.overlays.sheet?.id
         let showOrderWindow = !locked && (

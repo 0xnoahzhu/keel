@@ -15,6 +15,7 @@ public final class SQLiteDatabase {
     /// What is in it can be fetched again: a damaged file is thrown away without a word, and nobody waits at the start until the
     /// whole of it has been read (`isWhole`).
     private let isCache: Bool
+    private let log: KeelLog
     private var mustCheck: Bool
     private var wasOpened = false
     private var connection: SQLiteConnection?
@@ -27,7 +28,8 @@ public final class SQLiteDatabase {
     private static let filesAreMine = NSLock()
 
     /// `migrations[n]` is the script that takes a file from version n to n + 1. One that was given out is never changed again.
-    public init(url: URL, migrations: [String], clock: any KeelClock, isCache: Bool = false) {
+    public init(url: URL, migrations: [String], clock: any KeelClock, isCache: Bool = false, log: KeelLog = .silent) {
+        self.log = log
         self.url = url
         self.migrations = migrations
         self.clock = clock
@@ -130,6 +132,7 @@ public final class SQLiteDatabase {
         do {
             return try open()
         } catch let error as DatabaseError {
+            log.write(.data, "not-opened", ["file": url.lastPathComponent, "error": LogFields(error: error)], atMostPerMinute: 10)
             switch error {
             case .damaged:
                 try putAside(because: error)
@@ -206,6 +209,7 @@ public final class SQLiteDatabase {
         if isCache {
             let path = url.path(percentEncoded: false)
             for file in [path, path + "-wal", path + "-shm"] { unlink(file) }
+            log.write(.data, "thrown-away", ["file": url.lastPathComponent, "why": "damaged"])
             return
         }
         let stamp = DiskStore.dateInName(clock.now)

@@ -19,6 +19,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private let customClock: (any KeelClock)?
     private let customEffects: SystemEffects?
     private let isolateSampleDayOverride: Bool?
+    private let appLog: AppLog?
+    /// The one writer of `logs/`: that of `appLog`, or the one a test hands in.
     private let logWriter: LogWriter?
     private var problemRecords: ProblemRecords?
     /// How the simulated IB Gateway takes the connection of this start: tests and the hidden hand.
@@ -26,6 +28,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var gatewayMishap: SimulatedBroker.GatewayMishap?
     /// Says that the folder of Keel cannot be used, and why. Keel ends when it returns.
     private let tellOfFolder: (@MainActor (NSAlert) -> Void)?
+
+    /// Keel's own folder on this Mac.
+    static var standardRootDirectory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("Keel", isDirectory: true)
+    }
 
     private var sleepNotificationToken: (any NSObjectProtocol)?
     private var wakeNotificationToken: (any NSObjectProtocol)?
@@ -40,11 +49,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         customClock: (any KeelClock)? = nil,
         customEffects: SystemEffects? = nil,
         isolateSampleDay: Bool? = nil,
+        log: AppLog? = nil,
         logWriter: LogWriter? = nil,
         gateway: SimulatedBroker.GatewayMishap? = nil,
         tellOfFolder: (@MainActor (NSAlert) -> Void)? = nil
     ) {
-        self.logWriter = logWriter
+        self.appLog = log
+        self.logWriter = log?.writer ?? logWriter
         self.isHeadless = isHeadless
         self.customRootDirectory = customRootDirectory
         self.customClock = customClock
@@ -77,11 +88,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The one place that chooses the broker: today the simulated one on its sample day (Friday, Dec 4, 2026, from 1:52 PM ET).
     private func chooseMarket() -> Market {
         let clock = customClock ?? (isHeadless ? TestClock() : SampleDayClock(startDate: TestClock.canonicalNow))
+        let log = logWriter?.log ?? .silent
+        log.setBroker(.simulated)
+        log.setKeelClock(clock)
         // The hidden hand may ask for a test market; without its word it is the sample day.
         let testMarket = LongExpiry.named(ProcessInfo.processInfo.environment["KEEL_TEST_MARKET"])
-        let broker = SimulatedBroker(clock: clock, longExpiry: testMarket)
+        let broker = SimulatedBroker(clock: clock, longExpiry: testMarket, log: log)
         gatewayMishap = customGateway ?? .named(ProcessInfo.processInfo.environment["KEEL_TEST_GATEWAY"])
-        return Market(broker: broker, simulationControl: broker, clock: clock, firstStart: DemoContent.sampleDay)
+        return Market(
+            broker: broker.logged(by: log, clock: clock), simulationControl: broker, clock: clock, firstStart: DemoContent.sampleDay
+        )
     }
 
     /// Builds the store from what Keel has kept, then the menus and the window, and connects when they stand (`PLAN.md` G04). Returns when the
@@ -98,16 +114,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             built = try await makeStore()
         } catch {
+            appLog?.log.write(.fault, "no-start", ["error": LogFields(error: error)])
             return folderCannotBeUsed(error)
         }
         let builtStore = built.store
         if !isHeadless {
             builtStore.isAppInForeground = NSApplication.shared.isActive
         }
-        let simulated = built.market.broker as? SimulatedBroker
+        let simulated = built.market.simulationControl as? SimulatedBroker
         if let gatewayMishap { await simulated?.meetConnections(with: gatewayMishap) }
-        await builtStore.open()
+        await part("store") { await builtStore.open() }
 
+        let windowsBegan = ContinuousClock.now
         let menuCtrl = MenuController(
             store: builtStore,
             attachToApplicationMenuBar: !isHeadless
@@ -139,6 +157,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             winCtrl.showWindow(nil)
             builtStore.isAppInForeground = true
         }
+        appLog?.log.write(.app, "started", ["part": "windows", "took": windowsBegan.duration(to: .now)])
+        appLog?.follow(builtStore)
         if let fileToOpen { builtStore.anotherMac.open(fileToOpen) }
         fileToOpen = nil
 
@@ -156,9 +176,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if isHeadless {
             rootURL = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-app-headless")
         } else {
-            let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-                ?? FileManager.default.temporaryDirectory
-            rootURL = base.appendingPathComponent("Keel", isDirectory: true)
+            rootURL = Self.standardRootDirectory
         }
 
         let disk = try DiskStore(rootDirectory: rootURL, logWriter: logWriter)
@@ -169,7 +187,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if isHeadless {
             effects = .silent()
         } else {
-            effects = .live(lockFolder: disk.lockDirectory) { [weak self] answer in
+            effects = .live(lockFolder: disk.lockDirectory, log: disk.log) { [weak self] answer in
                 self?.handle(answer)
             }
         }
@@ -220,6 +238,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             fileToOpen = file
         }
+    }
+
+    private func part<T>(_ name: String, _ work: () async throws -> T) async rethrows -> T {
+        if let appLog { try await appLog.part(name, work) } else { try await work() }
+    }
+
+    /// The records write into the log as well: they end first.
+    private func endLog(why: String) {
+        problemRecords?.end()
+        if let appLog { appLog.end(why: why) } else { logWriter?.end(why: why) }
     }
 
     public func applicationDidBecomeActive(_ notification: Notification) {
@@ -280,8 +308,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         isTerminating = false
         hasCompletedTermination = true
-        problemRecords?.end()
-        logWriter?.end(why: "quit")
+        appLog?.log.write(.app, "quit", [
+            "writesDone": outcome.writesCompletedBeforeTimeout, "disconnected": outcome.brokerDisconnected
+        ])
+        endLog(why: "quit")
         return outcome
     }
 
@@ -296,6 +326,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             self.wakeNotificationToken = nil
         }
         guard !hasCompletedTermination else { return }
+        endLog(why: "quit before the store was closed")
         let winCtrl = mainWindowController
         if let activeStore = store {
             Task { @MainActor in

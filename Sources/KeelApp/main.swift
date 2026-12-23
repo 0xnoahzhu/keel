@@ -101,12 +101,10 @@ private func runKeelApplication() {
         RunLoop.main.run()
 
     case .interactive:
+        let log = AppLog(rootDirectory: AppDelegate.standardRootDirectory)
         let app = NSApplication.shared
         _ = app.setActivationPolicy(.regular)
-        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        let log = LogWriter(rootDirectory: folder.appendingPathComponent("Keel", isDirectory: true))
-        let delegate = AppDelegate(isHeadless: false, logWriter: log)
+        let delegate = AppDelegate(isHeadless: false, log: log)
         app.delegate = delegate
         app.run()
     }

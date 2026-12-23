@@ -388,6 +388,34 @@ struct BrokerEventHubTests {
         #expect(feed.isRead(), "nobody reads any longer")
     }
 
+    @Test("Looking 200,000 times whether everything was read costs nothing, and the reader can go while somebody looks", .timeLimit(.minutes(1)))
+    func lookingCostsNothing() async throws {
+        let hub = BrokerEventHub()
+        var feed: BrokerEventFeed? = hub.feed()
+        let events = try #require(feed).events
+        let asked = AsyncStream<Void>.makeStream()
+        let goOn = AsyncStream<Void>.makeStream()
+        hub.publish(.accountUpdated(try Self.makeSampleAccount()))
+        #expect(feed?.isRead() == false)
+        let reading = Task {
+            for await event in events {
+                guard case .accountUpdated = event else { continue }
+                asked.continuation.yield()
+                for await _ in goOn.stream { break }
+            }
+        }
+        for await _ in asked.stream { break }
+        // Taken, but not dealt with.
+        #expect(feed?.isRead() == false)
+        goOn.continuation.yield()
+        while feed?.isRead() == false { try await Task.sleep(for: .milliseconds(1)) }
+        for _ in 0..<200_000 where feed?.isRead() != true { Issue.record("nothing was published"); break }
+        reading.cancel()
+        await reading.value
+        #expect(feed?.isRead() == true)
+        feed = nil
+    }
+
     @Test("Subscriber queues unregister automatically on early loop break and on Task cancellation")
     func subscriberUnregistersOnBreakAndOnCancellation() async {
         let hub = BrokerEventHub()

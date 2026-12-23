@@ -345,6 +345,7 @@ open class KeelWindow: NSWindow {
     }
 
     override open func sendEvent(_ event: NSEvent) {
+        KeelPressLog.shared.saw(event, in: self)
         let keyboard = KeelKeyboard.of(self)
         keyboard.handedBack = nil
         guard event.type == .leftMouseDown else {
@@ -355,6 +356,12 @@ open class KeelWindow: NSWindow {
         keyboard.isMousePress = true
         super.sendEvent(event)
         keyboard.isMousePress = false
+    }
+
+    /// A shortcut does not come through `sendEvent`.
+    override open func performKeyEquivalent(with event: NSEvent) -> Bool {
+        KeelPressLog.shared.saw(event, in: self)
+        return super.performKeyEquivalent(with: event)
     }
 
     /// Tab that no view wanted.

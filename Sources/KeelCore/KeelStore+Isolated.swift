@@ -10,6 +10,7 @@ extension KeelStore {
         simulationControl: (any BrokerSimulationControl)? = nil,
         clock: TestClock,
         rootDirectory: URL? = nil,
+        logWriter: LogWriter? = nil,
         initialSettings: KeelSettings? = nil,
         initialPIN: String? = "123456",
         lockOnLaunch: Bool = false,
@@ -19,11 +20,12 @@ extension KeelStore {
         waitsForFirstAnswers: Bool = false
     ) async throws -> (store: KeelStore, rootDirectory: URL) {
         let rootURL = try rootDirectory ?? DiskStore.makeTemporaryRootDirectory(prefix: "keel-core-store")
-        let disk = try DiskStore(rootDirectory: rootURL, clock: clock)
+        let disk = try DiskStore(rootDirectory: rootURL, clock: clock, logWriter: logWriter)
         if let initialSettings {
             try await disk.writeJSON(initialSettings, to: disk.settingsFileURL)
         }
-        let undo = UndoStack()
+        let broker = broker.logged(by: disk.log, clock: clock)
+        let undo = UndoStack(log: disk.log)
         let settingsStore = SettingsStore(diskStore: disk, undoStack: undo)
         let lockSymbols = LockSymbolList(diskStore: disk, undoStack: undo)
         let lockManager = LockManager(

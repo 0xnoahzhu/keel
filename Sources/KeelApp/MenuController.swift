@@ -48,6 +48,7 @@ final class UndoCommandTarget: NSObject, NSMenuItemValidation {
     @objc func undo(_ sender: Any?) {
         if let text = editedText {
             text.undoManager?.undo()
+            store?.log.write(.do, "undo-typing", ["result": "done"])
         } else {
             Task { @MainActor [weak store] in _ = await store?.dispatchCommand(.undo) }
         }
@@ -56,6 +57,7 @@ final class UndoCommandTarget: NSObject, NSMenuItemValidation {
     @objc func redo(_ sender: Any?) {
         if let text = editedText {
             text.undoManager?.redo()
+            store?.log.write(.do, "redo-typing", ["result": "done"])
         } else {
             Task { @MainActor [weak store] in _ = await store?.dispatchCommand(.redo) }
         }

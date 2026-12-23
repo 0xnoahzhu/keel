@@ -961,12 +961,14 @@ extension KeelStore {
     // MARK: - Account & What-If Mutations
 
     public func setAccountDetailsExpanded(_ expanded: Bool) {
-        guard accountState.isDetailsExpanded != expanded else { return }
+        let act = LoggedAct(log, "set-account-details-expanded", ["expanded": expanded]); defer { act.end() }
+        guard accountState.isDetailsExpanded != expanded else { act.no("accountState.isDetailsExpanded != expanded"); return }
         accountState.isDetailsExpanded = expanded
         notifyT16StateChanged()
     }
 
     public func setWhatIfOpen(_ open: Bool) {
+        let act = LoggedAct(log, "set-what-if-open", ["open": open]); defer { act.end() }
         if open && replayEngine.isReplaying {
             return
         }
@@ -978,7 +980,8 @@ extension KeelStore {
     }
 
     public func setWhatIfMovePercent(_ rawMove: Double) {
-        guard !replayEngine.isReplaying else { return }
+        let act = LoggedAct(log, "set-what-if-move-percent", ["rawMove": rawMove]); defer { act.end() }
+        guard !replayEngine.isReplaying else { act.no("!replayEngine.isReplaying"); return }
         accountState.whatIfMovePercent = WhatIfEngine.clampMove(rawMove)
         accountState.whatIfMoveInputText = nil
         setT16WhatIfOpenFlag(true)
@@ -992,17 +995,19 @@ extension KeelStore {
 
     @discardableResult
     public func commitWhatIfMoveInputText() -> Bool {
-        guard let text = accountState.whatIfMoveInputText else { return false }
+        let act = LoggedAct(log, "commit-what-if-move"); defer { act.end() }
+        guard let text = accountState.whatIfMoveInputText else { return act.no("nothing was typed") }
         if let parsed = WhatIfEngine.parseMoveText(text) {
             setWhatIfMovePercent(parsed)
             return true
         }
         accountState.whatIfMoveInputText = nil
         notifyT16StateChanged()
-        return false
+        return act.no("it is not a number")
     }
 
     public func nudgeWhatIfMove(direction: Int, isShift: Bool = false) {
+        let act = LoggedAct(log, "nudge-what-if-move", ["direction": direction, "isShift": isShift]); defer { act.end() }
         let next = WhatIfEngine.nudgeMove(
             accountState.whatIfMovePercent,
             direction: direction,
@@ -1012,20 +1017,26 @@ extension KeelStore {
     }
 
     public func resetWhatIfMove() {
+        let act = LoggedAct(log, "reset-what-if-move"); defer { act.end() }
         setWhatIfMovePercent(0.0)
     }
 
     public func clearWhatIfUnderlyingFocus() {
+        let act = LoggedAct(log, "clear-what-if-underlying-focus"); defer { act.end() }
         setSelection(nil)
     }
 
     public func toggleMarginOutlookPopover(anchor: OverlayAnchorRect? = nil) {
+        let act = LoggedAct(log, "toggle-margin-outlook-popover"); defer { act.end() }
         togglePopover(AccountHeroTileViewModel.marginOutlookPopoverId, anchor: anchor)
     }
 
     // MARK: - Portfolio Tab, Filter, Range, & Hover Freeze Mutations
 
     public func selectPortfolioTab(_ tab: PortfolioTabId, symbolFilter: String? = nil) {
+        let act = LoggedAct(log, "select-portfolio-tab",
+            ["tab": String(describing: tab), "symbolFilter": symbolFilter]
+        ); defer { act.end() }
         portfolioState.activeTab = tab
         portfolioState.isCancelAllArmed = false
         if let symbolFilter {
@@ -1036,12 +1047,14 @@ extension KeelStore {
     }
 
     public func setPortfolioAssetFilter(_ filter: PortfolioAssetFilter) {
+        let act = LoggedAct(log, "set-portfolio-asset-filter", ["filter": String(describing: filter)]); defer { act.end() }
         portfolioState.assetFilter = filter
         settlePreviewSelection()
         notifyT16StateChanged()
     }
 
     public func setPortfolioOrderSymbolFilter(_ symbol: String?) {
+        let act = LoggedAct(log, "set-portfolio-order-symbol-filter", ["symbol": symbol]); defer { act.end() }
         if let symbol, !symbol.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             portfolioState.orderSymbolFilter = (try? Contract.normalizeUSSymbol(symbol))
                 ?? symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -1073,6 +1086,7 @@ extension KeelStore {
 
     /// Clicks a `Positions` column header to cycle `ascending -> descending -> nil` (`portfolio.js` `sortClick`).
     public func togglePortfolioSort(column: PortfolioColumnId) {
+        let act = LoggedAct(log, "toggle-portfolio-sort", ["column": String(describing: column)]); defer { act.end() }
         portfolioState.sort = PortfolioSortDescriptor.toggled(
             current: portfolioState.sort,
             clickedColumn: column
@@ -1093,7 +1107,8 @@ extension KeelStore {
     // MARK: - Portfolio Column Chooser, Header Drag (> 4 pt), Edge Resize (<= 640 pt), & Undo
 
     public func togglePortfolioColumnChooser(anchor: OverlayAnchorRect? = nil) {
-        guard !isWhatIfOpen else { return }
+        let act = LoggedAct(log, "toggle-portfolio-column-chooser"); defer { act.end() }
+        guard !isWhatIfOpen else { act.no("!isWhatIfOpen"); return }
         togglePopover(PortfolioColumnChooserViewModel.popoverId, anchor: anchor)
     }
 
@@ -1135,7 +1150,8 @@ extension KeelStore {
 
     /// Ends a `Positions` column drag (`< 4 pt` without `Esc` sorts the column; `Esc` cancels without mutating; drop pushes `"Undo Column Change"`).
     public func endPortfolioColumnDrag(cancelled: Bool = false) async {
-        guard let drag = portfolioState.columnDrag else { return }
+        let act = LoggedAct(log, "end-portfolio-column-drag", ["cancelled": cancelled]); defer { act.end() }
+        guard let drag = portfolioState.columnDrag else { act.no("let drag = portfolioState.columnDrag"); return }
         portfolioState.columnDrag = nil
         if !drag.hasExceededThreshold {
             if !cancelled {
@@ -1156,7 +1172,10 @@ extension KeelStore {
     }
 
     public func movePortfolioColumn(_ column: PortfolioColumnId, toIndex destinationIndex: Int) async {
-        guard column != .symbol else { return }
+        let act = LoggedAct(log, "move-portfolio-column",
+            ["column": String(describing: column), "destinationIndex": destinationIndex]
+        ); defer { act.end() }
+        guard column != .symbol else { act.no("column != .symbol"); return }
         await applyPortfolioColumnLayout(
             portfolioState.columnLayout.moving(column, to: destinationIndex),
             noteText: "Moved \(column.label)."
@@ -1164,18 +1183,25 @@ extension KeelStore {
     }
 
     public func movePortfolioColumnByKeyboard(_ column: PortfolioColumnId, offset: Int) async {
+        let act = LoggedAct(log, "move-portfolio-column-by-keyboard",
+            ["column": String(describing: column), "offset": offset]
+        ); defer { act.end() }
         guard column != .symbol,
               offset != 0,
               let currentIdx = portfolioState.columnLayout.visibleColumns.firstIndex(of: column) else {
+            act.no("column != .symbol, offset != 0, let currentIdx = portfolioState.columnLayout.visibleCol...")
             return
         }
         let targetIdx = max(1, min(portfolioState.columnLayout.visibleColumns.count - 1, currentIdx + offset))
-        guard targetIdx != currentIdx else { return }
+        guard targetIdx != currentIdx else { act.no("targetIdx != currentIdx"); return }
         await movePortfolioColumn(column, toIndex: targetIdx)
     }
 
     public func setPortfolioColumnVisible(_ column: PortfolioColumnId, isVisible: Bool) async {
-        guard column != .symbol else { return }
+        let act = LoggedAct(log, "set-portfolio-column-visible",
+            ["column": String(describing: column), "isVisible": isVisible]
+        ); defer { act.end() }
+        guard column != .symbol else { act.no("column != .symbol"); return }
         let next = isVisible
             ? portfolioState.columnLayout.showing(column)
             : portfolioState.columnLayout.hiding(column)
@@ -1196,7 +1222,8 @@ extension KeelStore {
     }
 
     public func updatePortfolioColumnResize(currentX: Double) {
-        guard var session = portfolioState.columnResize else { return }
+        let act = LoggedAct(log, "update-portfolio-column-resize", ["currentX": currentX]); defer { act.end() }
+        guard var session = portfolioState.columnResize else { act.no("var session = portfolioState.columnResize"); return }
         let delta = currentX - session.startX
         let clamped = PortfolioColumnLayout.clampWidth(session.initialWidth + delta, for: session.column)
         session.currentWidth = clamped
@@ -1206,7 +1233,8 @@ extension KeelStore {
     }
 
     public func endPortfolioColumnResize(cancelled: Bool = false) async {
-        guard let session = portfolioState.columnResize else { return }
+        let act = LoggedAct(log, "end-portfolio-column-resize", ["cancelled": cancelled]); defer { act.end() }
+        guard let session = portfolioState.columnResize else { act.no("let session = portfolioState.columnResize"); return }
         portfolioState.columnResize = nil
         if cancelled {
             portfolioState.columnLayout = session.previousLayout
@@ -1224,7 +1252,8 @@ extension KeelStore {
 
     /// Double-click on a column's right edge restores its default width (`FEATURE-SPEC.md` §2).
     public func resetPortfolioColumnWidth(_ column: PortfolioColumnId) async {
-        guard portfolioState.columnLayout.customWidths[column] != nil else { return }
+        let act = LoggedAct(log, "reset-portfolio-column-width", ["column": String(describing: column)]); defer { act.end() }
+        guard portfolioState.columnLayout.customWidths[column] != nil else { act.no("portfolioState.columnLayout.customWidths[column] != nil"); return }
         await applyPortfolioColumnLayout(
             portfolioState.columnLayout.resettingWidth(of: column),
             noteText: "\(column.label) is back to its default width."
@@ -1232,6 +1261,7 @@ extension KeelStore {
     }
 
     public func resetAllPortfolioColumns() async {
+        let act = LoggedAct(log, "reset-all-portfolio-columns"); defer { act.end() }
         await applyPortfolioColumnLayout(
             .default,
             noteText: "Columns are back to the default order and widths."
@@ -1241,7 +1271,7 @@ extension KeelStore {
     private func applyPortfolioColumnLayout(_ nextLayout: PortfolioColumnLayout, noteText: String) async {
         let previousLayout = portfolioState.columnLayout
         guard nextLayout != previousLayout else { return }
-        if let updated = try? await settingsStore.setPortfolioColumnLayout(nextLayout, noteText: noteText) {
+        if let updated = (await log.attempt("set portfolio column layout") { try await settingsStore.setPortfolioColumnLayout(nextLayout, noteText: noteText) }) {
             applyLoadedSettings(updated)
         } else {
             portfolioState.columnLayout = nextLayout
@@ -1252,6 +1282,7 @@ extension KeelStore {
     // MARK: - Cell Pencil-Edit (Opens/Parks Draft or Pending Patch Without Sending)
 
     public func setPortfolioInlineEditMode(_ enabled: Bool) {
+        let act = LoggedAct(log, "set-portfolio-inline-edit-mode", ["enabled": enabled]); defer { act.end() }
         portfolioState.isInlineEditColumnsVisible = enabled
         if !enabled {
             portfolioState.selectedCell = nil
@@ -1261,6 +1292,9 @@ extension KeelStore {
     }
 
     public func selectPortfolioCell(positionId: String, column: PortfolioEditableCellColumn) {
+        let act = LoggedAct(log, "select-portfolio-cell",
+            ["positionId": positionId, "column": String(describing: column)]
+        ); defer { act.end() }
         setSelection(.position(id: positionId))
         portfolioState.selectedCell = PortfolioSelectedCell(positionId: positionId, column: column)
         notifyT16StateChanged()
@@ -1268,11 +1302,14 @@ extension KeelStore {
 
     @discardableResult
     public func beginPortfolioCellEdit(positionId: String, column: PortfolioEditableCellColumn) -> Bool {
+        let act = LoggedAct(log, "begin-portfolio-cell-edit",
+            ["positionId": positionId, "column": String(describing: column)]
+        ); defer { act.end() }
         let rows = currentPortfolioPositionRows()
-        guard let row = rows.first(where: { $0.id == positionId }) else { return false }
+        guard let row = rows.first(where: { $0.id == positionId }) else { return act.no("let row = rows.first(where: { $0.id == positionId })") }
         if column == .quantity {
             // Where no order can be written, and while What If shows its own figures, there is nothing to type.
-            guard !row.isOption, !isWhatIfOpen, currentTradeGate(forSymbol: row.underlyingSymbol).isAllowed else { return false }
+            guard !row.isOption, !isWhatIfOpen, currentTradeGate(forSymbol: row.underlyingSymbol).isAllowed else { return act.no() }
         }
         setSelection(.position(id: positionId))
         portfolioState.selectedCell = PortfolioSelectedCell(positionId: positionId, column: column)
@@ -1305,9 +1342,10 @@ extension KeelStore {
     }
 
     public func stepPortfolioCellEdit(direction: Int, isShift: Bool = false) {
-        guard var edit = portfolioState.activeCellEdit, direction != 0 else { return }
+        let act = LoggedAct(log, "step-portfolio-cell-edit", ["direction": direction, "isShift": isShift]); defer { act.end() }
+        guard var edit = portfolioState.activeCellEdit, direction != 0 else { act.no("var edit = portfolioState.activeCellEdit, direction != 0"); return }
         let rows = currentPortfolioPositionRows()
-        guard let row = rows.first(where: { $0.id == edit.positionId }) else { return }
+        guard let row = rows.first(where: { $0.id == edit.positionId }) else { act.no("let row = rows.first(where: { $0.id == edit.positionId })"); return }
         let mult = (direction > 0 ? 1 : -1) * (isShift ? 10 : 1)
 
         if edit.column == .quantity {
@@ -1333,14 +1371,15 @@ extension KeelStore {
     /// Commits a cell pencil-edit: parks an `OrderDraft` or stages a `PortfolioPendingOrderModification`, **never** transmitting an order (`FEATURE-SPEC.md` §2, `portfolio.js` `commitEdit`).
     @discardableResult
     public func commitPortfolioCellEdit() async -> Bool {
-        guard let edit = portfolioState.activeCellEdit else { return false }
+        let act = LoggedAct(log, "commit-portfolio-cell-edit"); defer { act.end() }
+        guard let edit = portfolioState.activeCellEdit else { return act.no("let edit = portfolioState.activeCellEdit") }
         portfolioState.activeCellEdit = nil
         setTextInputFocused(false)
 
         let rows = currentPortfolioPositionRows()
         guard let row = rows.first(where: { $0.id == edit.positionId }) else {
             notifyT16StateChanged()
-            return false
+            return act.no()
         }
 
         if edit.column == .quantity {
@@ -1350,7 +1389,7 @@ extension KeelStore {
             )
             guard parsed.isValid else {
                 notifyT16StateChanged()
-                return false
+                return act.no()
             }
             let q = quote(for: row.contract)
             let defaultLimit = (parsed.orderSide == .buy) ? (q?.ask ?? q?.last) : (q?.bid ?? q?.last)
@@ -1410,7 +1449,7 @@ extension KeelStore {
                 kind: .warning
             )
             await refreshT16UndoAndWatchlists()
-            return false
+            return act.no()
         }
 
         if let existingOrder {
@@ -1418,7 +1457,7 @@ extension KeelStore {
             let patch = spec.buildPatch(for: existingOrder, parsedPrice: typedPrice, parsedQuantity: nil)
             guard let pending = PortfolioPendingOrderModification.make(orderId: existingOrder.id, patch: patch, localizer: localizer) else {
                 notifyT16StateChanged()
-                return false
+                return act.no()
             }
             portfolioState.pendingModificationsByOrderId[existingOrder.id] = pending
             notifyT16StateChanged()
@@ -1435,7 +1474,7 @@ extension KeelStore {
         if edit.column != .entry, let reason = OrderDescriber.lessThanOneShareText(held: row.quantity, contract: row.contract) {
             await undoStack.postNote(in: .orders, text: reason, kind: .warning)
             await refreshT16UndoAndWatchlists()
-            return false
+            return act.no()
         }
         let draft = OrderDraft(
             contract: row.contract,
@@ -1467,11 +1506,12 @@ extension KeelStore {
 
     @discardableResult
     public func resumeParkedDraft(key: String) -> Bool {
-        guard let parked = parkedOrderDraftsByKey[key] else { return false }
+        let act = LoggedAct(log, "resume-parked-draft", ["key": key]); defer { act.end() }
+        guard let parked = parkedOrderDraftsByKey[key] else { return act.no("let parked = parkedOrderDraftsByKey[key]") }
         let gate = currentTradeGate(forSymbol: parked.contract.symbol)
         guard gate.isAllowed else {
             raiseT16GateAlert(gate.reason)
-            return false
+            return act.no()
         }
         activateT16OrderDraft(parked, removeParkedKey: key)
         return true
@@ -1479,6 +1519,7 @@ extension KeelStore {
 
     @discardableResult
     public func discardOrderDraft(key: String) async -> Bool {
+        let act = LoggedAct(log, "discard-order-draft", ["key": key]); defer { act.end() }
         if let active = activeOrderDraft, (active.contract.id == key || active.contract.symbol == key) {
             clearT16ActiveOrderDraft()
             if active.isTouched {
@@ -1500,7 +1541,7 @@ extension KeelStore {
         }
         guard let parked = parkedOrderDraftsByKey[key]
             ?? parkedOrderDraftsByKey.values.first(where: { $0.contract.symbol == key }) else {
-            return false
+            return act.no("let parked = parkedOrderDraftsByKey[key] ?? parkedOrderDraftsByKey.values.first(where: ...")
         }
         let actualKey = parkedOrderDraftsByKey[key] != nil ? key : parked.contract.id
         removeT16ParkedDraft(key: actualKey)
@@ -1524,11 +1565,12 @@ extension KeelStore {
 
     @discardableResult
     public func openModifyOrderPopover(orderId: String, anchor: OverlayAnchorRect? = nil) -> Bool {
+        let act = LoggedAct(log, "open-modify-order-popover", ["orderId": orderId]); defer { act.end() }
         guard let order = effectiveOpenOrders.first(where: { $0.id == orderId && $0.status.isWorking }) else {
-            return false
+            return act.no("let order = effectiveOpenOrders.first(where: { $0.id == orderId && $0.status.isWorking })")
         }
         if portfolioState.pendingModificationsByOrderId[orderId] != nil {
-            return openModifyOrderReview(orderId: orderId)
+            return act.said(openModifyOrderReview(orderId: orderId))
         }
         let spec = PortfolioModifyFieldSpec.spec(for: order)
         let initialPx: String
@@ -1557,22 +1599,26 @@ extension KeelStore {
     }
 
     public func nudgeModifyPopoverPrice(direction: Int, isShift: Bool = false) {
+        let act = LoggedAct(log, "nudge-modify-popover-price", ["direction": direction, "isShift": isShift]); defer { act.end() }
         guard direction != 0,
               let orderId = portfolioState.modifyPopoverOrderId,
               let order = effectiveOpenOrders.first(where: { $0.id == orderId }) else {
+            act.no("direction != 0, let orderId = portfolioState.modifyPopoverOrderId, let order = effectiv...")
             return
         }
         guard let field = PortfolioModifyFieldSpec.spec(for: order).field?.ticketField,
-              var ticket = readModifyPopover(for: order)?.ticket else { return }
+              var ticket = readModifyPopover(for: order)?.ticket else { act.no("let field = PortfolioModifyFieldSpec.spec(for: order).field?.ticketField, var ticket = ..."); return }
         ticket.step(field, direction: direction, isLarge: isShift)
         portfolioState.modifyPriceText = ticket.storedText(for: field)
         notifyT16StateChanged()
     }
 
     public func nudgeModifyPopoverQuantity(direction: Int, isShift: Bool = false) {
+        let act = LoggedAct(log, "nudge-modify-popover-quantity", ["direction": direction, "isShift": isShift]); defer { act.end() }
         guard direction != 0,
               let orderId = portfolioState.modifyPopoverOrderId,
               let order = effectiveOpenOrders.first(where: { $0.id == orderId }) else {
+            act.no("direction != 0, let orderId = portfolioState.modifyPopoverOrderId, let order = effectiv...")
             return
         }
         let step = (direction > 0 ? 1 : -1) * (isShift ? 10 : 1)
@@ -1584,32 +1630,34 @@ extension KeelStore {
     /// Validates the `Modify…` popover and transitions into Order Review without transmitting anything to IBKR (`portfolio.js` `modPop`).
     @discardableResult
     public func submitModifyPopoverToReview() -> Bool {
+        let act = LoggedAct(log, "submit-modify-popover-to-review"); defer { act.end() }
         guard let orderId = portfolioState.modifyPopoverOrderId,
               let order = effectiveOpenOrders.first(where: { $0.id == orderId && $0.status.isWorking }) else {
-            return false
+            return act.no("let orderId = portfolioState.modifyPopoverOrderId, let order = effectiveOpenOrders.firs...")
         }
         let gate = tradeGate
         guard gate.isAllowed else {
             raiseT16GateAlert(gate.reason)
-            return false
+            return act.no()
         }
-        guard canOrderBeModified(order).allowed else { return false }
+        guard canOrderBeModified(order).allowed else { return act.no("canOrderBeModified(order).allowed") }
 
         guard let typed = readModifyPopover(for: order), typed.note?.isRefusal != true,
               let pending = PortfolioPendingOrderModification.make(orderId: orderId, patch: typed.ticket.patch, localizer: localizer) else {
-            return false
+            return act.no("let typed = readModifyPopover(for: order), typed.note?.isRefusal != true, let pending =...")
         }
         portfolioState.pendingModificationsByOrderId[orderId] = pending
         closeT16PopoverIfMatching(PortfolioModifyPopoverViewModel.popoverId)
-        return openModifyOrderReview(orderId: orderId)
+        return act.said(openModifyOrderReview(orderId: orderId))
     }
 
     /// Step 1 of two-step `Cancel All` on the `Orders` tab (`portfolio.js` `cancelAll`).
     @discardableResult
     public func armPortfolioCancelAll() -> Bool {
-        guard tradeGate.isAllowed else { return false }
+        let act = LoggedAct(log, "arm-portfolio-cancel-all"); defer { act.end() }
+        guard tradeGate.isAllowed else { return act.no("tradeGate.isAllowed") }
         let cancellable = effectiveOpenOrders.filter(isReachedByCancelAll)
-        guard !cancellable.isEmpty else { return false }
+        guard !cancellable.isEmpty else { return act.no("!cancellable.isEmpty") }
         portfolioState.activeTab = .orders
         portfolioState.isCancelAllArmed = true
         settlePreviewSelection()
@@ -1618,7 +1666,8 @@ extension KeelStore {
     }
 
     public func disarmPortfolioCancelAll() {
-        guard portfolioState.isCancelAllArmed else { return }
+        let act = LoggedAct(log, "disarm-portfolio-cancel-all"); defer { act.end() }
+        guard portfolioState.isCancelAllArmed else { act.no("portfolioState.isCancelAllArmed"); return }
         portfolioState.isCancelAllArmed = false
         notifyT16StateChanged()
     }
@@ -1626,9 +1675,10 @@ extension KeelStore {
     /// Step 2 of two-step `Cancel All`: disarms the inline bar and raises the confirmation alert (`portfolio.js` `confirmAll`).
     @discardableResult
     public func confirmArmedPortfolioCancelAll() -> Bool {
-        guard portfolioState.isCancelAllArmed else { return false }
+        let act = LoggedAct(log, "confirm-armed-portfolio-cancel-all"); defer { act.end() }
+        guard portfolioState.isCancelAllArmed else { return act.no("portfolioState.isCancelAllArmed") }
         portfolioState.isCancelAllArmed = false
-        return askCancelAllOrders()
+        return act.said(askCancelAllOrders())
     }
 
     /// What IBKR turned down today, without the ones that were cleared. IB calls a rejected order finished; one that stays on the
@@ -1642,6 +1692,7 @@ extension KeelStore {
     }
 
     public func clearRejectedOrder(id: String) {
+        let act = LoggedAct(log, "clear-rejected-order", ["id": id]); defer { act.end() }
         portfolioState.clearedRejectedOrderIds.insert(id)
         if selection == .cancelledOrder(id: id) { setSelection(nil) }
         notifyT16StateChanged()
@@ -1650,6 +1701,7 @@ extension KeelStore {
     /// Walks selection across `Portfolio` Gallery tiles in Finder reading order (`Q-Peek.src.html` `PK.walk`).
     @discardableResult
     public func walkPortfolioGallery(direction: GridNavigationDirection, columnsCount: Int = 4) async -> Bool {
+        let act = LoggedAct(log, "walk-portfolio-gallery", ["columnsCount": columnsCount]); defer { act.end() }
         let targets: [WorkspaceSelection], currentIndex: Int?
         if portfolioState.activeTab == .history {
             let tiles = tradeHistory.tileEntries(localizer: localizer)
@@ -1660,7 +1712,7 @@ extension KeelStore {
             targets = tiles.map(\.selectionTarget)
             currentIndex = tiles.firstIndex(where: \.isSelected)
         }
-        guard !targets.isEmpty else { return false }
+        guard !targets.isEmpty else { return act.no("!targets.isEmpty") }
         let cols = max(1, columnsCount)
         let n = targets.count
 
@@ -1749,9 +1801,11 @@ extension KeelStore {
         guard let base = liveAccount else { return AccountHeaderViewModel.figuresBeforeArrival }
         if replayEngine.isReplaying {
             let rp = replayEngine.replayedAccount()
+            // Of a day before today IBKR knows no account; the page says so instead of showing figures.
+            guard rp.isKnown else { return base }
             let asOfMinute = EasternWallTime(date: replayEngine.moment.timestamp).minuteOfDay
             let summedUnr = positionRows.reduce(0.0) { $0 + ($1.unrealizedPnL ?? 0.0) }
-            if let replayed = try? AccountFigures(
+            if let replayed = (log.attempt("build account figures") { try AccountFigures(
                 accountId: base.accountId,
                 mode: base.mode,
                 currency: base.currency,
@@ -1780,7 +1834,7 @@ extension KeelStore {
                 asOfTimestamp: rp.timestamp,
                 lookAhead: nil,
                 postExpiration: nil
-            ) {
+            ) }) {
                 return replayed
             }
             return base
@@ -4171,7 +4225,8 @@ extension KeelStore {
 
     /// `Add Alert…` of an order: about its stock or its option, also when the stock is held; the window offers the position beside it.
     public func openAlertWindow(forOrder id: String) {
-        guard let order = effectiveOpenOrders.first(where: { $0.id == id }) else { return }
+        let act = LoggedAct(log, "open-alert-window", ["id": id]); defer { act.end() }
+        guard let order = effectiveOpenOrders.first(where: { $0.id == id }) else { act.no("let order = effectiveOpenOrders.first(where: { $0.id == id })"); return }
         openAlertWindow(order.contract.kind == .option ? .option(contractId: order.contract.id) : .symbol(order.contract.symbol))
     }
 
@@ -4183,7 +4238,10 @@ extension KeelStore {
         orderType: String = "LMT",
         quantity: Int = 1
     ) -> Bool {
-        guard contract.kind != .index else { return false }
+        let act = LoggedAct(log, "open-portfolio-contract-order-ticket",
+            ["contract": contract, "side": side, "orderType": orderType, "quantity": quantity]
+        ); defer { act.end() }
+        guard contract.kind != .index else { return act.no("contract.kind != .index") }
         if contract.kind != .option {
             let menuType: OrderMenuEntryId = (orderType == "STP") ? .stop : .limit
             return openOrderTicket(
@@ -4196,7 +4254,7 @@ extension KeelStore {
         let gate = currentTradeGate(forSymbol: contract.symbol)
         guard gate.isAllowed else {
             raiseT16GateAlert(gate.reason)
-            return false
+            return act.no()
         }
         registerT16Contract(contract)
         let q = quote(for: contract)

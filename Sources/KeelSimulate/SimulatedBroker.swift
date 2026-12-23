@@ -68,6 +68,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private var lastEvaluatedMinuteET: Int = CanonicalMarket.canonicalMinuteET
 
     private var subscriptions = SimulatedSubscriptionTracker()
+    /// What the simulated IBKR decides by itself (`docs/dev/LOG.md`).
+    private let log: KeelLog
     /// Contracts whose last prints were already sent once: a stream that is asked for again goes on where it is.
     private var contractsWithPrintHistory: Set<String> = []
     private var priceOverrides: [String: Double] = [:]
@@ -139,8 +141,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         serverVersion: Int = GatewayInfoSnapshot.defaultMockServerVersion,
         gatewayVersionLabel: String? = nil,
         heldQuantities: [String: Decimal] = [:],
-        longExpiry: LongExpiry? = nil
+        longExpiry: LongExpiry? = nil,
+        log: KeelLog = .silent
     ) {
+        self.log = log
         self.heldQuantities = heldQuantities
         self.longExpiry = longExpiry
         let startNow = clock.now
@@ -241,8 +245,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 positions: seedPositions,
                 openOrders: initialBook.workingEntries.map(\.order).filter { $0.status.isWorking },
                 completedOrders: initialBook.completedOrderRecords
-            )
+            ),
+            log: log, clock: clock
         )
+        subscriptions.log = log
     }
 
     deinit {
@@ -2864,6 +2870,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let mult = contract.multiplier
         let signedQty = (slice.side == .buy) ? slice.quantity : -slice.quantity
         let isOption = (contract.kind == .option)
+        let quote = log.isSilent ? nil : resolveQuote(for: contract, atTick: effectiveQuoteTick)
+        log.write(.broker, "sim-matched", LogFields(contract: contract).with([
+            "id": slice.orderId, "orderId": slice.ibOrderId, "side": slice.side, "quantity": slice.quantity, "price": slice.price,
+            "bid": quote?.bid, "ask": quote?.ask, "last": quote?.last, "auction": slice.auctionSession?.rawValue, "at": timestamp
+        ]))
 
         let existing = holdingsByKey[key]
         let prevQty = existing?.quantity ?? 0
@@ -4116,6 +4127,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
               let livePx = q.last ?? q.markPrice else {
             return nil
         }
+        log.writeWhenChanged(.broker, "sim-candle", of: "\(contract.id) \(bar.interval)", LogFields(contract: contract).with([
+            "interval": String(describing: bar.interval), "candle": bar.timestamp, "session": bar.session
+        ]))
         return Bar(
             timestamp: bar.timestamp,
             open: bar.open,

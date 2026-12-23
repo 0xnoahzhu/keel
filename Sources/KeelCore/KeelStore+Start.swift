@@ -31,6 +31,8 @@ struct FirstConnectionDesk {
     /// The symbol and the selection that a start without a connection began with. They are chosen anew when positions are there, unless the
     /// person has gone elsewhere.
     var place: (symbol: String, selection: WorkspaceSelection?)?
+    /// For the line of the log when it stands.
+    var whyInLog = "start"
 
     mutating func endAttempt() {
         number += 1
@@ -54,7 +56,7 @@ extension KeelStore {
     /// Loads what Keel keeps and is ready to be shown. The broker is asked for nothing.
     public func open() async {
         guard !isStarted else { return }
-        await loadKept()
+        await logged("kept-files") { await loadKept() }
         firstConnectionDesk.state = .connecting
         await beginWithoutConnection()
     }
@@ -80,6 +82,7 @@ extension KeelStore {
     }
 
     private func attemptConnection(_ number: Int) async {
+        let (start, why) = (ContinuousClock.now, firstConnectionDesk.whyInLog)
         firstConnectionDesk.isAsking = true
         do {
             try await broker.connect()
@@ -91,16 +94,27 @@ extension KeelStore {
             firstConnectionDesk.isAsking = false
             await takeOverConnection()
             // IB Gateway is there, and IBKR behind it is not: nothing of the account has come.
-            if number == firstConnectionDesk.number, isAwaitingFirstConnection { connectionWasRefused(Self.serversAway) }
+            guard number == firstConnectionDesk.number else { return }
+            if isAwaitingFirstConnection {
+                connectionWasRefused(Self.serversAway, after: start.duration(to: .now))
+            } else {
+                firstConnectionStands(after: start.duration(to: .now), why: why)
+            }
         } catch {
             guard number == firstConnectionDesk.number, isAwaitingFirstConnection else { return }
             firstConnectionDesk.isAsking = false
-            connectionWasRefused((error as? BrokerError) ?? .gatewayError(code: 0, message: error.localizedDescription))
+            connectionWasRefused((error as? BrokerError) ?? .gatewayError(code: 0, message: error.localizedDescription), after: start.duration(to: .now))
         }
     }
 
-    func connectionWasRefused(_ error: BrokerError) {
+    func firstConnectionStands(after took: Duration, why: String) {
+        log.write(.app, "started", ["part": "broker", "took": took])
+        logState(why: why)
+    }
+
+    func connectionWasRefused(_ error: BrokerError, after took: Duration) {
         firstConnectionDesk.state = .refused(error)
+        log.write(.app, "not-started", ["part": "broker", "took": took, "error": LogFields(error: error)])
         if Self.isWorthAnotherAttempt(error) {
             let pause = Self.connectionPauses[min(firstConnectionDesk.refusals, Self.connectionPauses.count - 1)]
             firstConnectionDesk.refusals += 1
@@ -165,7 +179,7 @@ extension KeelStore {
     }
 
     func forgetQuestion(_ id: String, of account: AccountNumber) async {
-        try? await accountsDisk.forgetOrderQuestion(id, of: account)
+        await log.attempt("forget a question about an order") { try await accountsDisk.forgetOrderQuestion(id, of: account) }
     }
 
     /// Asks the lists of IBKR for the orders of the shown account whose answer an earlier run or an earlier visit lost. Those of this visit
@@ -174,7 +188,7 @@ extension KeelStore {
         // One whose answer was lost this moment is on its way to the disk.
         await ordersAnswered()
         guard let account = shownAccount, connectionState.accountId == account,
-              let kept = try? await accountsDisk.orderQuestions(of: account), account == shownAccount else { return }
+              let kept = (await log.attempt("read the questions about orders") { try await accountsDisk.orderQuestions(of: account) }), account == shownAccount else { return }
         let questions = kept.filter { trading.unanswered[$0.id] == nil }
         guard !questions.isEmpty else { return }
         for question in questions { trading.unanswered[question.id] = UnansweredOrder(question) }
@@ -190,13 +204,15 @@ extension KeelStore {
             }
             if let findings = try? await broker.findOrders(questions, in: account) {
                 for (question, finding) in zip(questions, findings) {
-                    guard account == shownAccount else { return }
+                    guard account == shownAccount else { return logLateAnswer("findOrders", account: account) }
                     // The broker knew it too, and was faster.
                     guard trading.unanswered[question.id] != nil else { continue }
                     switch finding {
                     case .arrived(let order):
+                        orderThreads.told("answer-came", orderId: question.id, ["isChange": question.isChange, "hasArrived": true])
                         await resolveUnansweredOrder(id: question.id, isChange: question.isChange, hasArrived: true, order: order)
                     case .notArrived(let order):
+                        orderThreads.told("answer-came", orderId: question.id, ["isChange": question.isChange, "hasArrived": false])
                         await resolveUnansweredOrder(id: question.id, isChange: question.isChange, hasArrived: false, order: order)
                     case .unknown:
                         await leaveOrderUnknown(id: question.id)

@@ -99,6 +99,7 @@ extension DiskStore {
     func leaveAlone(_ url: URL, because finding: KeptFileNotice.Finding) {
         guard filesLeftAlone.insert(url.standardizedFileURL.path(percentEncoded: false)).inserted else { return }
         keptFileNotices.append(KeptFileNotice(fileName: url.lastPathComponent, finding: finding))
+        log.write(.data, "left-alone", ["file": nameInLog(url), "why": String(describing: finding)])
     }
 
     func isLeftAlone(_ url: URL) -> Bool {
@@ -124,10 +125,12 @@ extension DiskStore {
             return
         }
         keptFileNotices.append(KeptFileNotice(fileName: url.lastPathComponent, finding: .damaged(copyPath: copy)))
+        log.write(.data, "damaged", ["file": nameInLog(url), "putAside": copy])
         do {
             try write()
         } catch {
             guard case .ioFailure = error else { throw error }
+            log.write(.data, "left-alone", ["file": nameInLog(url), "why": "what could be read of it was not written"])
             filesLeftAlone.insert(url.standardizedFileURL.path(percentEncoded: false))
         }
     }

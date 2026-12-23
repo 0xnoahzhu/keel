@@ -716,7 +716,8 @@ public final class AlertWindowViewModel {
 
     /// Another subject starts with its own first kind and its own suggested numbers. Repeat, Hours and Note stay.
     public func chooseSubject(_ request: AlertWindowRequest) async {
-        guard let next = Self.subject(for: request, store: store), next != subject else { return }
+        let act = LoggedAct(store.log, "choose-alert-subject", ["of": request.argument]); defer { act.end() }
+        guard let next = Self.subject(for: request, store: store), next != subject else { act.no("it is not another one"); return }
         subject = next
         kind = catalog.defaultKind(for: next)
         values.removeAll()
@@ -758,9 +759,10 @@ public final class AlertWindowViewModel {
     /// Chooses a kind. A dimmed one stays as it is.
     @discardableResult
     public func chooseKind(_ id: AlertKindId) -> Bool {
+        let act = LoggedAct(store.log, "choose-alert-kind", ["condition": id.rawValue]); defer { act.end() }
         guard catalog.specs(for: subject).contains(where: { $0.id == id }),
               catalog.disabledReason(for: id, context: makeContext()) == nil else {
-            return false
+            return act.no("it is dimmed")
         }
         if id != kind {
             kind = id
@@ -947,9 +949,11 @@ public final class AlertWindowViewModel {
 
     /// Up and Down in a field, or its two arrows. Shift takes ten steps.
     public func stepValue(_ key: AlertFieldKey, direction: Int, tenSteps: Bool = false) {
+        let act = LoggedAct(store.log, "step-alert-value", ["field": key.rawValue, "direction": direction, "tenSteps": tenSteps]); defer { act.end() }
         guard let spec = catalog.spec(for: kind).fields[key],
               let current = parameters(for: kind).number(for: key),
               let next = spec.stepNumber(current, direction: direction, tenSteps: tenSteps) else {
+            act.no("there is no further step")
             return
         }
         typedText[key] = nil
@@ -959,7 +963,9 @@ public final class AlertWindowViewModel {
 
     /// Chooses a word of the sentence. Turning RSI around swaps 70 and 30.
     public func chooseOption(_ optionId: String, for key: AlertFieldKey) {
+        let act = LoggedAct(store.log, "choose-alert-option", ["field": key.rawValue, "option": optionId]); defer { act.end() }
         guard case .picker(let options)? = catalog.spec(for: kind).fields[key], options.contains(where: { $0.id == optionId }) else {
+            act.no("no such option")
             return
         }
         let current = AlertCondition(kind: kind, parameters: parameters(for: kind))
@@ -988,6 +994,7 @@ public final class AlertWindowViewModel {
     }
 
     public func chooseRepeat(_ rule: AlertRepeatRule) {
+        let act = LoggedAct(store.log, "choose-alert-repeat", ["repeats": rule.rawValue]); defer { act.end() }
         repeatRule = rule
         onChange?()
     }
@@ -1013,6 +1020,7 @@ public final class AlertWindowViewModel {
     public var canChooseHours: Bool { subject.category != .account }
 
     public func chooseHours(_ choice: AlertHoursChoice) {
+        let act = LoggedAct(store.log, "choose-alert-hours", ["hours": String(describing: choice)]); defer { act.end() }
         hours = choice
         onChange?()
     }
@@ -1066,10 +1074,11 @@ public final class AlertWindowViewModel {
     /// Adds or saves the alert and closes the window. Returns `false` and leaves the window open when a field cannot be read or the
     /// alert cannot be written.
     public func save() async -> Bool {
+        let act = LoggedAct(store.log, "save-alert", ["alert": editedRuleId, "condition": kind.rawValue]); defer { act.end() }
         hasSaveFailed = false
         guard canSave else {
             onChange?()
-            return false
+            return act.no("a field cannot be read")
         }
         let context = makeContext()
         do {
@@ -1085,7 +1094,7 @@ public final class AlertWindowViewModel {
         } catch {
             hasSaveFailed = true
             onChange?()
-            return false
+            return act.no("it could not be written")
         }
         store.closeSheet("alertwin")
         return true

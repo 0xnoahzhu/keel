@@ -11,6 +11,7 @@ extension KeelStore {
         clock: TestClock = TestClock(),
         broker: (any KeelBroker)? = nil,
         rootDirectory: URL? = nil,
+        logWriter: LogWriter? = nil,
         initialSettings: KeelSettings? = nil,
         initialPIN: String? = "123456",
         lockOnLaunch: Bool = false,
@@ -18,12 +19,13 @@ extension KeelStore {
         seedCanonicalData: Bool = true,
         refreshInterval: Duration = .zero
     ) async throws -> (store: KeelStore, rootDirectory: URL) {
-        let resolvedBroker = broker ?? SimulatedBroker(clock: clock)
+        let resolvedBroker = broker ?? SimulatedBroker(clock: clock, log: logWriter?.log ?? .silent)
         return try await makeIsolated(
             broker: resolvedBroker,
             simulationControl: resolvedBroker as? SimulatedBroker,
             clock: clock,
             rootDirectory: rootDirectory,
+            logWriter: logWriter,
             initialSettings: initialSettings,
             initialPIN: initialPIN,
             lockOnLaunch: lockOnLaunch,

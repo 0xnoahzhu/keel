@@ -321,6 +321,7 @@ public final class NotificationsViewModel {
     }
 
     public func showAlerts(on symbol: String?, anchor: OverlayAnchorRect? = nil) {
+        let act = LoggedAct(store.log, "show-alerts", ["symbol": symbol]); defer { act.end() }
         tab = .alerts
         alertSymbol = symbol
         if !isPopoverOpen {
@@ -330,11 +331,13 @@ public final class NotificationsViewModel {
     }
 
     public func showEveryAlert() {
+        let act = LoggedAct(store.log, "show-every-alert"); defer { act.end() }
         alertSymbol = nil
         changed()
     }
 
     public func chooseTab(_ next: NotificationPopoverTab) {
+        let act = LoggedAct(store.log, "choose-notifications-tab", ["tab": String(describing: next)]); defer { act.end() }
         tab = next
         levelEditor = nil
         changed()
@@ -362,6 +365,7 @@ public final class NotificationsViewModel {
     }
 
     public func chooseFilter(_ next: NotificationPopoverFilter) {
+        let act = LoggedAct(store.log, "choose-notifications-filter", ["filter": String(describing: next)]); defer { act.end() }
         filter = next
         changed()
     }
@@ -434,6 +438,7 @@ public final class NotificationsViewModel {
     }
 
     public func chooseCategory(_ next: NotificationPageCategory) {
+        let act = LoggedAct(store.log, "choose-notifications-category", ["category": String(describing: next)]); defer { act.end() }
         category = next
         store.notifyT16StateChanged()
         changed()
@@ -1251,12 +1256,12 @@ public final class NotificationsViewModel {
             store.closePopover()
             store.openAlertWindow(.edit(ruleId: id))
         case .setOn(let isOn):
-            try? await store.setAlertEnabled(id: id, isOn)
+            await store.log.attempt("set alert enabled") { try await store.setAlertEnabled(id: id, isOn) }
         case .delete:
             if levelEditor?.ruleId == id {
                 levelEditor = nil
             }
-            try? await store.deleteAlert(id: id)
+            await store.log.attempt("delete alert") { try await store.deleteAlert(id: id) }
         case .afterSound(let action):
             await perform(action, onAlert: id)
         case .freeLine:
@@ -1266,9 +1271,9 @@ public final class NotificationsViewModel {
 
     private func perform(_ action: AlertPostFireAction, onAlert id: String) async {
         switch action {
-        case .watchAgain: try? await store.setAlertEnabled(id: id, true)
-        case .turnOff: try? await store.setAlertEnabled(id: id, false)
-        case .notAgainToday: try? await store.quietAlertForToday(id: id)
+        case .watchAgain: await store.log.attempt("set alert enabled") { try await store.setAlertEnabled(id: id, true) }
+        case .turnOff: await store.log.attempt("set alert enabled") { try await store.setAlertEnabled(id: id, false) }
+        case .notAgainToday: await store.log.attempt("quiet alert for today") { try await store.quietAlertForToday(id: id) }
         case .moveLevel: beginMovingLevel(of: id)
         }
     }
@@ -1277,8 +1282,10 @@ public final class NotificationsViewModel {
 
     /// Opens the field with a level beyond the current price that no other alert on that side uses.
     public func beginMovingLevel(of id: String) {
+        let act = LoggedAct(store.log, "begin-moving-alert-level", ["alert": id]); defer { act.end() }
         guard let rule = store.alertEngineState.rules.first(where: { $0.id == id }),
               let price = store.alertMarketPrice(for: rule) else {
+            act.no("no such alert, or no price for it")
             return
         }
         let others = store.alertEngineState.rules
@@ -1301,6 +1308,7 @@ public final class NotificationsViewModel {
     }
 
     public func cancelMovingLevel() {
+        let act = LoggedAct(store.log, "cancel-moving-alert-level"); defer { act.end() }
         levelEditor = nil
         changed()
     }
@@ -1308,9 +1316,10 @@ public final class NotificationsViewModel {
     /// Return in the field: moves the alert and turns it on again. The field stays open while the price cannot be read.
     @discardableResult
     public func commitLevel() async -> Bool {
-        guard let editor = levelEditor, let level = Self.price(from: editor.text) else { return false }
+        let act = LoggedAct(store.log, "commit-alert-level", ["alert": levelEditor?.ruleId]); defer { act.end() }
+        guard let editor = levelEditor, let level = Self.price(from: editor.text) else { return act.no("the price cannot be read") }
         levelEditor = nil
-        try? await store.moveAlertLevel(id: editor.ruleId, to: level)
+        await act.attempt("move alert level") { try await store.moveAlertLevel(id: editor.ruleId, to: level) }
         changed()
         return true
     }
@@ -1364,12 +1373,14 @@ public final class NotificationsViewModel {
     public var showInPortfolioTitle: String { localizer.string("notifications.risks.portfolio") }
 
     public func selectRisk(_ id: String) {
+        let act = LoggedAct(store.log, "select-risk", ["id": id]); defer { act.end() }
         selectedRiskId = id
         changed()
     }
 
     public func openRisk(_ id: String) async {
-        guard let risk = store.positionRisks().first(where: { $0.id == id }) else { return }
+        let act = LoggedAct(store.log, "open-risk", ["id": id]); defer { act.end() }
+        guard let risk = store.positionRisks().first(where: { $0.id == id }) else { act.no("the risk is gone"); return }
         selectedRiskId = id
         if risk.opensOptionChain {
             let contract = store.effectivePositions.first { $0.id == risk.positionId }?.contract
@@ -1381,7 +1392,8 @@ public final class NotificationsViewModel {
     }
 
     public func showRiskInPortfolio(_ id: String) async {
-        guard let risk = store.positionRisks().first(where: { $0.id == id }) else { return }
+        let act = LoggedAct(store.log, "show-risk-in-portfolio", ["id": id]); defer { act.end() }
+        guard let risk = store.positionRisks().first(where: { $0.id == id }) else { act.no("the risk is gone"); return }
         store.closePopover()
         store.setSelection(.position(id: risk.positionId))
         await store.navigate(to: .portfolio)

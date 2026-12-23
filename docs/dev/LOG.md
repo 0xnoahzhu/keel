@@ -53,7 +53,7 @@ writer.end(why: "quit")                         // the last thing Keel does
 
 Fields are a literal: `["order": 17, "symbol": contract.symbol, "limit": order.limitPrice, "side": order.side]`. A `nil` is left out. `LogFields(contract:)` gives `symbol`, and `contract` for an option. An enum with texts needs `extension X: LogWritable {}`. Values of several types inside another value need `as LogFields`. Bytes that nobody can read are `LogValue.bytes`.
 
-A call costs the caller about 1 microsecond when it counts and about 10 when it writes at once (optimized; three times as much in a debug build). When a caller had to wait longer than 5 milliseconds, all callers only hand over for the rest of the run (`log` `hand-over`); the thread writes the lines within moments.
+A call costs the caller about 1 microsecond when it counts and about 10 when it writes at once (optimized; three times as much in a debug build). When a caller had to wait longer than 5 milliseconds three times in a row, all callers only hand over for the rest of the run (`log` `hand-over`); the thread writes the lines within moments.
 
 `writer.whenWritten([.fault]) { line in … }` tells of a line after it is written, on the writer's thread; do not wait for the log there. `writer.beforeReset { … }` is for whoever holds a file open in `logs/`. `writer.unfinishedRuns` names the runs that did not end in order. `writer.usage()` has size and days for Settings.
 
@@ -88,7 +88,34 @@ Keys that mean the same everywhere, because the reader looks for them:
 
 `fault` lines that Keel writes by itself: `error` and `missed` (`what`, `at` = file and line, `error`), `too-much` (a day above 15 MB, with the bytes of each kind).
 
-`log` is the log about itself: `head` (first line of each file: `form`, `why` = `start`, `day`, `reset`, `missing` or `again`, `version`, `commit`, `macOS`, `language`, `timeZone`, `began`, `unfinished`), `end` (the run ended in order: `why`, `ran`), `clock-set` (`by`, `before`), `time-zone` (`from`, `to`), `left-out` and `dropped` (lines that are missing, and how many), `hand-over` (`waited`), `again` (it can be written again: `lost`, `error`).
+`log` is the log about itself: `head` (first line of each file: `form`, `why` = `start`, `day`, `reset`, `missing` or `again`, `version`, `commit`, `macOS`, `language`, `timeZone`, `began`, `unfinished`), `end` (the run ended in order: `why`, `ran`), `clock-set` (`by`, `before`), `time-zone` (`from`, `to`), `left-out` and `dropped` (lines that are missing, and how many), `hand-over` (`waited`, `times`), `again` (it can be written again: `lost`, `error`).
+
+### What the app writes (A52)
+
+The log travels with the disk store: `DiskStore.log`, `KeelStore.log`, `MarketHub.log`. Without a `LogWriter` it is silent, as in every test that asks for none.
+
+- **`app`**: `opened` (`lastRunEnded`), `run-without-an-end` (`of`), `started` and `not-started` for each `part` of the start (`kept-files`, `store`, `windows`, and after them `broker`: the first connection), `ready` (the windows stand), `load` every five minutes (`memoryMB`, `percentOfACore`), `sleep`, `wake`, `screens`, `screens-off`, `screens-on`, `in-front`, `behind`, `store-closed`, `quit`; `lock` (`why`), `unlock`, `wrong-pin` (`inARow`, `waitSeconds`).
+- **`press`**: `click`, `double-click`, `right-click`, `key`, `key-held`, `typing`. `KeelPressLog` sees an event in `sendEvent` and `performKeyEquivalent` of every window class; a new window class that keeps an event for itself calls `KeelPressLog.shared.saw(event, in: self)` first. `name` and `part` are there only when the text is one of Keel's own (`Localizable.strings`), `symbol` when a word of the row is a symbol Keel knows. On the lock, and in Settings while a new PIN is asked for, every key is only `typing`.
+- **`do`**: a function that a person or Keel can call has a `LoggedAct` at its head:
+
+```swift
+let act = LoggedAct(log, "remove-symbol", ["symbol": symbol]); defer { act.end() }
+guard isOpen else { return act.no("isOpen") }       // refused, and why
+await act.attempt("remove a symbol") { try … }      // an error makes it a refused one
+```
+
+  A function that throws says `LoggedAct(…, canThrow: true)` and `act.done()` before it returns; without it the act counts as refused by an error. Not for functions that run by themselves with every quote. `command` is the command of the menu bar, the palette or a key. **A `press` with no `do`, `view` or `order` behind it did nothing.**
+- **`view`**: `KeelStore.logView` compares what stands on the screen after every change, whoever made it. A new part of the screen needs one line in `viewInLog`. `zoom`, `chartPart` and `olderCandles` say `by`: a `person` or `Keel`. Never a name that was typed: lists by `id`.
+- **`broker`**: `LoggedBroker` writes every call with `for` (who asked: `BrokerAsker.$name.withValue("chart") { … }`), `took`, and the result or the `error`; `BrokerEventHub` every event, prices counted by contract and minute. A broker that takes on another protocol than `KeelBroker` needs it in the wrapper too. From the simulated IBKR: `sim-matched`, `sim-line-taken-away`, `sim-candle`.
+- **`order`**: `OrderThreads`: `opened`, `typed`, `understood`, `discarded`, `review-opened`, `preview`, `confirm` (both with everything that the sheet showed, the quote and its `age`), `review-closed`, `placing`, `changing`, `cancelling`, `exercising`, `sent`, `refused` (`by`), `status`, `fill`, `fill-corrected`, `cancelled`, `change-refused`, `cancel-refused`, `no-answer`, `answer-came`. A price that goes along with the market is not `understood` again. The first status of a new order often comes before the answer; it is known by its contract, side, quantity, type and limit. `order` 0 is something without an order that Keel knows.
+- **`state`**: `KeelStore.logState(why:)`: `connection`, `account`, `position`, `order`, `price` (every symbol on the screen, `age` in seconds since its last message), `alert`.
+- **`alert`**: `measured`, `not-measured` (when the reason changes), `sounded`, `crossed-in-silence`, `armed-again`, `ended`, `told` (which ways it took, and `leftOut` with the reason of each other). Made and changed is `keep-alert` (`do`, with the condition, its `level` and `values`), deleted `delete-alert`.
+- **`data`**: `read`, `written`, `not-read`, `not-written`, `absent`, `damaged`, `left-alone`, `imported`, `not-imported`, `not-loaded`, `refused`, `candles-thrown-away`, `candles-corrected`, `history-silent`.
+- **`fault`**: `positions-differ` (after an outage), `fills-differ` (an order that Keel sent in this run), `no-start`.
+
+**The first connection (G04).** Each try is one line `broker` `connect`, with `took` and the `error` of a refusal. What Keel made of it is `app` `started` or `not-started` with `part` `broker`. A connection that was lost is `broker` `connection` with `state` `reconnecting`.
+
+**Another account (A49).** `change-account` (`do`, from `KeelStore.logAccountChange`) has `from`, `to`, `by` (`person` or `gateway`) and `result`: `asked` (a question is open), `waits` (an order has no answer yet), `done`, `refused` (`why`). `late-answer-dropped` (`broker`, from `logLateAnswer`) is a message or an answer that belongs to an account that is not on show. With the account go its drafts (`discarded`) and its review (`review-closed`). `no-answer` comes from `logOrderWithoutAnswer(id:isChange:)`.
 
 `form` is 1. It changes when a reader of today could no longer read the file.
 
@@ -114,6 +141,7 @@ What it cannot see: a note or a headline handed over under a key that does not s
 cd ~/Library/Application\ Support/Keel/logs
 jq -c 'select(.kind == "fault")' keel-2026-12-23.jsonl                                  # what went wrong
 jq -c 'select(.fields.order == 17 or .fields.orderId == "41")' keel-2026-12-23.jsonl    # one order
+jq -c 'select(.kind == "press" or .kind == "do" or .kind == "view")' keel-2026-12-23.jsonl   # what the person did
 jq -c 'select(.fields.symbol == "NVDA" and .kind != "broker")' keel-2026-12-23.jsonl    # one symbol
 jq -c 'select(.time > "2026-12-23T10:31" and .time < "2026-12-23T10:33")' keel-2026-12-23.jsonl
 ```

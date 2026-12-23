@@ -361,7 +361,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     /// Synchronizes asynchronously with `WatchlistStore` actor and `store.watchlistViewModel(containerWidth:)`.
     public func refreshAsyncState() async {
         guard !Task.isCancelled else { return }
-        let snap = try? await store.watchlistStore.snapshot()
+        let snap = await store.log.attempt("read the lists") { try await store.watchlistStore.snapshot() }
         guard !Task.isCancelled else { return }
         if let snap {
             cachedSnapshot = snap
@@ -517,7 +517,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             } else {
                 nextStoreSort = WatchlistSortState(field: .myOrder)
             }
-            try? await store.watchlistStore.setSort(nextStoreSort, forListId: listId)
+            await store.log.attempt("set sort") { try await store.watchlistStore.setSort(nextStoreSort, forListId: listId) }
             store.watchlistUIState.heldSymbolOrderByListId.removeValue(forKey: listId)
             if nextStoreSort.field == .myOrder, store.watchlistUIState.sortedDragRefusal?.listId == listId {
                 store.watchlistUIState.sortedDragRefusal = nil

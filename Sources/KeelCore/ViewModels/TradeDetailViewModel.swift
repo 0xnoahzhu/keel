@@ -368,6 +368,7 @@ extension KeelStore {
     // MARK: - Detail Tab, Order-Book Click, & Time-and-Sales Hover-Pause Actions
 
     public func selectTradeDetailTab(_ tab: TradeDetailTabId) {
+        let act = LoggedAct(log, "select-trade-detail-tab", ["tab": String(describing: tab)]); defer { act.end() }
         tradeDetailState.activeTab = tab
         notifyT16StateChanged()
     }
@@ -379,16 +380,19 @@ extension KeelStore {
         price: Double,
         symbol explicitSymbol: String? = nil
     ) -> Bool {
+        let act = LoggedAct(log, "click-order-book-level",
+            ["side": String(describing: side), "price": price, "explicitSymbol": explicitSymbol]
+        ); defer { act.end() }
         let sym = explicitSymbol.flatMap { try? Contract.normalizeUSSymbol($0) } ?? navigation.activeSymbol
         let gate = currentTradeGate(forSymbol: sym)
         guard gate.isAllowed else {
             raiseT16GateAlert(gate.reason)
-            return false
+            return act.no()
         }
         guard price.isFinite, price > 0.0,
               let contract = brokerContract(forSymbol: sym) ?? (try? Contract.stock(sym)),
               contract.isTradable else {
-            return false
+            return act.no("price.isFinite, price > 0.0, let contract = brokerContract(forSymbol: sym) ?? (try? Con...")
         }
         registerT16Contract(contract)
 
@@ -453,6 +457,7 @@ extension KeelStore {
     // MARK: - News Provider Filter, Article Reader, & Activity Actions
 
     public func setTradeNewsProviderFilter(_ providerCode: String?) {
+        let act = LoggedAct(log, "set-trade-news-provider-filter", ["providerCode": providerCode]); defer { act.end() }
         let cleaned = providerCode?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         tradeDetailState.selectedNewsProviderCode = (cleaned?.isEmpty == false) ? cleaned : nil
         notifyT16StateChanged()
@@ -461,8 +466,9 @@ extension KeelStore {
     /// Opens a news headline into the full article reader and marks it read (`detail.js` `dtOpen`).
     @discardableResult
     public func openNewsArticle(id articleId: String) async -> Bool {
+        let act = LoggedAct(log, "open-news-article", ["articleId": articleId]); defer { act.end() }
         let trimmed = articleId.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
+        guard !trimmed.isEmpty else { return act.no("!trimmed.isEmpty") }
         let matchedHeadline = mergedHeadlines(forSymbol: navigation.activeSymbol).first(where: {
             $0.id == trimmed || $0.articleId == trimmed
         })
@@ -474,7 +480,7 @@ extension KeelStore {
             loaded = try await broker.newsArticle(providerCode: providerCode, articleId: resolvedArticleId)
         } catch {
             // The reader opens all the same and says in one sentence why IB gives no text.
-            guard let matchedHeadline else { return false }
+            guard let matchedHeadline else { return act.no() }
             loaded = Self.articleWithoutText(of: matchedHeadline, sentence: refusalText(for: error))
         }
 
@@ -489,13 +495,15 @@ extension KeelStore {
     }
 
     public func closeNewsArticle() {
-        guard tradeDetailState.openArticleId != nil || tradeDetailState.loadedArticle != nil else { return }
+        let act = LoggedAct(log, "close-news-article"); defer { act.end() }
+        guard tradeDetailState.openArticleId != nil || tradeDetailState.loadedArticle != nil else { act.no("tradeDetailState.openArticleId != nil || tradeDetailState.loadedArticle != nil"); return }
         tradeDetailState.openArticleId = nil
         tradeDetailState.loadedArticle = nil
         notifyT16StateChanged()
     }
 
     public func setNewsArticleRead(id: String, isRead: Bool) {
+        let act = LoggedAct(log, "set-news-article-read", ["id": id, "isRead": isRead]); defer { act.end() }
         if isRead {
             tradeDetailState.readArticleIds.insert(id)
         } else {
@@ -505,6 +513,7 @@ extension KeelStore {
     }
 
     public func markOpenNewsArticleUnreadAndClose() {
+        let act = LoggedAct(log, "mark-open-news-article-unread-and-close"); defer { act.end() }
         if let openId = tradeDetailState.openArticleId {
             tradeDetailState.readArticleIds.remove(openId)
         }
@@ -518,13 +527,14 @@ extension KeelStore {
 
     @discardableResult
     public func replayNewsArticleMoment(id articleId: String) -> Bool {
+        let act = LoggedAct(log, "replay-news-article-moment", ["articleId": articleId]); defer { act.end() }
         if let open = tradeDetailState.loadedArticle, open.id == articleId || open.articleId == articleId {
-            return enterReplay(at: open.timestamp)
+            return act.said(enterReplay(at: open.timestamp))
         }
         if let h = mergedHeadlines(forSymbol: navigation.activeSymbol).first(where: { $0.id == articleId || $0.articleId == articleId }) {
-            return enterReplay(at: h.timestamp)
+            return act.said(enterReplay(at: h.timestamp))
         }
-        return false
+        return act.no()
     }
 
     /// Evaluates `Escape` inside the `Trade` details pane (`detail.js` `esc`: closes an open news article first).
@@ -539,7 +549,8 @@ extension KeelStore {
 
     @discardableResult
     public func replayActivityMoment(dayOffset: Int, minuteET: Int) -> Bool {
-        return enterReplay(on: calendarDate(atReplayDayIndex: dayOffset), minuteET: minuteET)
+        let act = LoggedAct(log, "replay-activity-moment", ["dayOffset": dayOffset, "minuteET": minuteET]); defer { act.end() }
+        return act.said(enterReplay(on: calendarDate(atReplayDayIndex: dayOffset), minuteET: minuteET))
     }
 
     // MARK: - Internal Builders (`Book`, `Tape`, `News`, `Facts`, `Activity`)
@@ -1915,7 +1926,8 @@ extension KeelStore {
 
     /// Marks a headline as the selected one without opening it (the arrow keys and the right-click menu).
     public func selectNewsHeadline(id: String?) {
-        guard tradeDetailState.selectedHeadlineId != id else { return }
+        let act = LoggedAct(log, "select-news-headline", ["id": id]); defer { act.end() }
+        guard tradeDetailState.selectedHeadlineId != id else { act.no("tradeDetailState.selectedHeadlineId != id"); return }
         tradeDetailState.selectedHeadlineId = id
         notifyT16StateChanged()
     }

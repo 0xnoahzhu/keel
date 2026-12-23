@@ -348,7 +348,7 @@ public final class OptionChainViewController: NSViewController {
         }
         let reviewVM = OrderReviewViewModel.combination(subject, environment: ticketEnv)
         guard let request = reviewVM.previewRequest,
-              let preview = try? await store.previewOrder(request),
+              let preview = (await store.log.attempt("preview a combination") { try await store.previewOrder(request) }),
               !Task.isCancelled,
               store.isStarted else {
             return

@@ -70,6 +70,7 @@ public final class PeekFloatingPanel: NSPanel {
     }
 
     override public func sendEvent(_ event: NSEvent) {
+        KeelPressLog.shared.saw(event, in: self)
         switch event.type {
         case .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
             onUserActivity?()

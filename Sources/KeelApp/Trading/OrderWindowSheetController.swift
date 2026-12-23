@@ -419,6 +419,11 @@ public final class OrderWindowSheetController: NSViewController {
         activeTicket = nil
     }
 
+    /// What was typed into a field, when it is taken or left.
+    private func tellLog(_ field: OrderTicketField) {
+        if let ticket = activeTicket { store.logTyped(in: field, of: ticket) }
+    }
+
     private func mutateTicket(_ mutation: (inout OrderTicketViewModel) -> Void) {
         guard var vm = activeTicket else { return }
         mutation(&vm)
@@ -500,6 +505,7 @@ public final class OrderWindowSheetController: NSViewController {
             self?.mutateTicket { $0.type(text, in: field) }
         }
         formView.onCommitField = { [weak self] field in
+            self?.tellLog(field)
             self?.mutateTicket { vm in
                 _ = vm.commit(field)
             }
@@ -508,6 +514,7 @@ public final class OrderWindowSheetController: NSViewController {
             guard let self, var ticket = self.activeTicket else { return }
             // Return takes what was typed; the next one asks for the review. A key that is held down does the first only.
             if ticket.hasUnreadText(in: field) {
+                self.tellLog(field)
                 self.mutateTicket { _ = $0.commit(field) }
             } else if NSApp.currentEvent?.isRepeatedKey != true, ticket.commitAll(), ticket.reviewDisabledReason == nil {
                 self.overlayRootView.onOpenReview?()

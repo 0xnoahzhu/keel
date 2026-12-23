@@ -52,8 +52,9 @@ public final class TradeHistory {
     public private(set) var query = ""
 
     /// How a file is read, away from the main actor. The tests put their own in its place.
-    var readFile: @Sendable (URL) -> Data? = { try? Data(contentsOf: $0) }
+    var readFile: @Sendable (URL) -> Data?
 
+    private let log: KeelLog
     private weak var store: KeelStore?
     let database: TradeHistoryStore
     private let sampleDatabase: TradeHistoryStore?
@@ -66,10 +67,14 @@ public final class TradeHistory {
     private var shownModel: (key: HistoryViewModelKey, model: HistoryViewModel)?
 
     init(diskStore: DiskStore, clock: any KeelClock, broker: any KeelBroker) {
+        let log = diskStore.log
+        self.log = log
+        // Not the name of the file: IBKR puts the account into it.
+        readFile = { file in log.attempt("read a statement") { try Data(contentsOf: file) } }
         database = TradeHistoryStore(diskStore: diskStore, clock: clock)
         sample = broker as? any BrokerSampleHistory
         let sampleFile = diskStore.sampleDayDirectory.appendingPathComponent("history.sqlite", isDirectory: false)
-        sampleDatabase = sample == nil ? nil : TradeHistoryStore(fileURL: sampleFile, clock: clock)
+        sampleDatabase = sample == nil ? nil : TradeHistoryStore(fileURL: sampleFile, clock: clock, log: log)
     }
 
     func connect(to store: KeelStore) {
@@ -119,7 +124,12 @@ public final class TradeHistory {
                 next.statements = try await source.statements(account: account)
                 next.missingDays = try await source.missingDays(account: account)
             }
+            log.write(.data, "history", [
+                "trades": next.trades.count, "statements": next.statements.count, "missingDays": next.missingDays.count,
+                "account": next.account, "isSample": next.isSample
+            ])
         } catch {
+            log.failed("read the history", error)
             next = Content()
             next.isUnreadable = true
         }
@@ -281,10 +291,19 @@ public final class TradeHistory {
         isReading = false
         switch outcome {
         case .failure(let found):
+            log.write(.data, "not-imported", ["why": found.nameInLog])
+            log.write(.do, "import-statement", ["result": "refused", "why": found.nameInLog])
             problem = found
             store.historyChanged()
             return false
         case .success(let (statement, summary)):
+            let leftOut = Dictionary(grouping: summary.leftOut + statement.leftOut, by: \.kindInLog).mapValues(\.count)
+            log.write(.data, "imported", [
+                "account": statement.account, "from": statement.period.lowerBound, "to": statement.period.upperBound,
+                "trades": statement.trades.count, "new": summary.new, "alreadyThere": summary.alreadyThere, "changed": summary.changed,
+                "takenOut": summary.takenOut, "leftOut": leftOut
+            ])
+            log.write(.do, "import-statement", ["result": "done"])
             importedInto.insert(statement.account)
             query = ""
             await load()
@@ -309,6 +328,7 @@ public final class TradeHistory {
                 do {
                     return .success((statement, try await database.importStatement(statement)))
                 } catch {
+                    disk.log.failed("keep a statement", error)
                     return .failure(.notSaved)
                 }
             }
@@ -318,9 +338,12 @@ public final class TradeHistory {
     // MARK: - Remove, with Undo
 
     public func remove(_ statement: ImportedStatement) async {
+        let act = LoggedAct(log, "remove-statement", ["from": statement.period.lowerBound, "to": statement.period.upperBound]); defer { act.end() }
         guard let store else { return }
         let source = content.isSample ? sampleDatabase ?? database : database
-        guard let removed = try? await source.removeStatement(id: statement.id, account: statement.account) else {
+        guard let removed = (await act.attempt("remove a statement") {
+            try await source.removeStatement(id: statement.id, account: statement.account)
+        }) else {
             note = .failed
             return await load()
         }
@@ -348,5 +371,32 @@ public final class TradeHistory {
     private func reloadAfterUndo() async {
         note = nil
         await load()
+    }
+}
+
+private extension StatementProblem {
+    /// What the file says of itself, a title or an account, stays out.
+    var nameInLog: String {
+        switch self {
+        case .refused(let error):
+            switch error {
+            case .otherStatement: "another statement"
+            case .severalAccounts(let accounts): "\(accounts.count) accounts"
+            case .unknownTable(let name): "unknown words in the table \(name)"
+            default: String(describing: error)
+            }
+        case .unreadable: "the disk does not give the file"
+        case .notSaved: "the trades could not be written"
+        }
+    }
+}
+
+private extension LeftOutLine {
+    var kindInLog: String {
+        switch reason {
+        case .otherKind(let kind): kind
+        case .otherCurrency(let currency): "in \(currency)"
+        case .unreadable: "unreadable"
+        }
     }
 }

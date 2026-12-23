@@ -295,13 +295,11 @@ struct LogWriterTests {
         let bench = try LogBench()
         let writer = bench.writer()
         for _ in 0..<5 {
-            bench.clock.advance(by: .seconds(7_200))
-            bench.clock.setWallClock(to: bench.clock.now.addingTimeInterval(0.8))
+            bench.clock.setWallClock(to: bench.clock.now.addingTimeInterval(7_200.8), passed: .seconds(7_200))
             writer.log.write(.do, "step")
         }
         // A night asleep.
-        bench.clock.advance(by: .seconds(36_000))
-        bench.clock.setWallClock(to: bench.clock.now.addingTimeInterval(-3))
+        bench.clock.setWallClock(to: bench.clock.now.addingTimeInterval(36_000 - 3), passed: .seconds(36_000))
         writer.log.write(.do, "step")
         #expect(bench.reader.lines(kind: .log, event: "clock-set").isEmpty)
     }
