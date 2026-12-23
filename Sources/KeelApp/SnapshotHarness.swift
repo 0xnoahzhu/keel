@@ -38,17 +38,21 @@ public struct SnapshotCase: Sendable {
     public let size: CGSize
     /// Whether the store begins with the lists, alerts and notifications of the sample day, or as a first start does.
     public let hasDemoContent: Bool
+    /// The test market with a long expiration, instead of the sample day alone.
+    public let longExpiry: LongExpiry?
     public let prepare: @MainActor @Sendable (SnapshotContext) async throws -> Void
 
     public init(
         name: String,
         size: CGSize = KeelMetrics.windowDefaultSize,
         hasDemoContent: Bool = true,
+        longExpiry: LongExpiry? = nil,
         prepare: @escaping @MainActor @Sendable (SnapshotContext) async throws -> Void = { _ in }
     ) {
         self.name = name
         self.size = size
         self.hasDemoContent = hasDemoContent
+        self.longExpiry = longExpiry
         self.prepare = prepare
     }
 }
@@ -181,7 +185,7 @@ public enum SnapshotHarness {
         OffscreenRenderer.prepareHeadlessApplication()
 
         let clock = TestClock()
-        let broker = SimulatedBroker(clock: clock)
+        let broker = SimulatedBroker(clock: clock, longExpiry: snapshotCase.longExpiry)
         let (store, tempDir) = try await KeelStore.makeIsolated(
             broker: broker,
             simulationControl: broker,

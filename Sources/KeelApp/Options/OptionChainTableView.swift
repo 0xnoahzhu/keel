@@ -87,7 +87,7 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    public var rows: [OptionChainRowItem] {
+    public var rows: OptionChainRows {
         didSet {
             documentView.rows = rows
             updateDocumentFrame()
@@ -129,9 +129,10 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
     public var onAddStockLeg: ((OrderSide) -> Void)?
     public var onFocusChanged: ((Bool) -> Void)?
     public var onKeyInput: ((KeyInputEvent) -> Bool)?
-    /// The chain was scrolled, or its height changed: other strikes are in view.
-    public var onVisibleRowsChanged: (() -> Void)?
+    /// Other strikes are in view: the chain was scrolled by hand, and may go on, or it stands somewhere else at once.
+    public var onVisibleRowsChanged: ((_ isScrolling: Bool) -> Void)?
     private var reportedStrikes: [Double] = []
+    private var isJumping = false
 
     /// The strikes whose rows can be seen, whole or in part.
     public var visibleStrikes: [Double] {
@@ -140,16 +141,14 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
         let first = max(0, Int(((shown.minY - 2) / Self.rowHeight).rounded(.down)))
         let last = min(rows.count, Int(((shown.maxY - 2) / Self.rowHeight).rounded(.up)))
         guard first < last else { return [] }
-        return rows[first..<last].compactMap { item in
-            if case .strike(let row) = item { row.id } else { nil }
-        }
+        return (first..<last).compactMap { rows.strike(at: $0) }
     }
 
-    @objc private func visibleAreaDidChange() {
+    @objc private func visibleAreaDidChange(_ change: Notification) {
         let strikes = visibleStrikes
         guard strikes != reportedStrikes else { return }
         reportedStrikes = strikes
-        onVisibleRowsChanged?()
+        onVisibleRowsChanged?(change.name == NSView.boundsDidChangeNotification && !isJumping)
     }
 
     private let headerView: OptionChainHeaderRowView
@@ -159,7 +158,7 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
 
     public init(
         columnHeads: (calls: [OptionColumnHead], strike: String, puts: [OptionColumnHead]) = ([], Localizer.english.string("options.column.strike"), []),
-        rows: [OptionChainRowItem] = [],
+        rows: OptionChainRows = OptionChainRows(),
         theme: KeelTheme = .default
     ) {
         self.columnHeads = columnHeads
@@ -236,28 +235,19 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
         guard viewportH > 0 else { return }
         lastAutoScrolledKey = key
 
-        let targetIdx = rows.firstIndex(where: {
-            if case .spot = $0 { return true }
-            return false
-        }) ?? rows.firstIndex(where: {
-            if case .strike(let r) = $0 { return r.isAtTheMoney }
-            return false
-        }) ?? (rows.count / 2)
-
-        scrollToMiddle(rowAt: targetIdx)
+        scrollToMiddle(rowAt: rows.spotIndex ?? (rows.count / 2))
     }
 
     /// Brings the row of `strike` to the middle; false while it is not there yet.
     func centerStrike(_ strike: Double) -> Bool {
-        guard scrollView.contentView.bounds.height > 0, let index = rows.firstIndex(where: {
-            if case .strike(let row) = $0 { return abs(row.id - strike) < 1e-6 }
-            return false
-        }) else { return false }
+        guard scrollView.contentView.bounds.height > 0, let index = rows.index(ofStrike: strike) else { return false }
         scrollToMiddle(rowAt: index)
         return true
     }
 
     private func scrollToMiddle(rowAt targetIdx: Int) {
+        isJumping = true
+        defer { isJumping = false }
         let viewportH = scrollView.contentView.bounds.height
         let totalH = documentView.frame.height
         guard totalH > viewportH else {
@@ -275,10 +265,7 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
 
     /// Ensures the row for `strike` is scrolled into the visible clip view after `↑`/`↓` cursor movement.
     public func scrollStrikeIntoView(_ strike: Double) {
-        guard let idx = rows.firstIndex(where: {
-            if case .strike(let s) = $0 { return abs(s.id - strike) < 1e-6 }
-            return false
-        }) else { return }
+        guard let idx = rows.index(ofStrike: strike) else { return }
         let rowRect = documentView.rowFrame(at: idx)
         documentView.scrollToVisible(rowRect)
     }
@@ -463,10 +450,10 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
         didSet { needsDisplay = true }
     }
 
-    var rows: [OptionChainRowItem] {
+    var rows: OptionChainRows {
         didSet {
             // Another expiry has other strikes: the row under the pointer is not the one it was.
-            if !rows.elementsEqual(oldValue, by: { $0.strike == $1.strike }) { hoverTarget = nil }
+            if rows.strikes != oldValue.strikes || rows.spotIndex != oldValue.spotIndex { hoverTarget = nil }
             needsDisplay = true
         }
     }
@@ -494,7 +481,7 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
 
     init(
         columnHeads: (calls: [OptionColumnHead], strike: String, puts: [OptionColumnHead]),
-        rows: [OptionChainRowItem],
+        rows: OptionChainRows,
         theme: KeelTheme
     ) {
         self.columnHeads = columnHeads
@@ -532,10 +519,7 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
     }
 
     func cellFrame(strike: Double, right: OptionRight, column: OptionChainColumn) -> CGRect? {
-        guard let rowIdx = rows.firstIndex(where: {
-            if case .strike(let s) = $0 { return abs(s.id - strike) < 1e-6 }
-            return false
-        }) else { return nil }
+        guard let rowIdx = rows.index(ofStrike: strike) else { return nil }
         let geom = OptionChainColumnGeometry.resolve(
             calls: columnHeads.calls,
             puts: columnHeads.puts,
@@ -557,10 +541,7 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
     }
 
     func strikeCellFrame(strike: Double) -> CGRect? {
-        guard let rowIdx = rows.firstIndex(where: {
-            if case .strike(let s) = $0 { return abs(s.id - strike) < 1e-6 }
-            return false
-        }) else { return nil }
+        guard let rowIdx = rows.index(ofStrike: strike) else { return nil }
         let geom = OptionChainColumnGeometry.resolve(
             calls: columnHeads.calls,
             puts: columnHeads.puts,
@@ -611,10 +592,7 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
     }
 
     func spotBuyButtonFrame() -> CGRect? {
-        guard let idx = rows.firstIndex(where: {
-            if case .spot = $0 { return true }
-            return false
-        }), case .spot(let spot) = rows[idx] else {
+        guard let idx = rows.spotIndex, case .spot(let spot) = rows[idx] else {
             return nil
         }
         let geom = OptionChainColumnGeometry.resolve(
@@ -626,10 +604,7 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
     }
 
     func spotSellButtonFrame() -> CGRect? {
-        guard let idx = rows.firstIndex(where: {
-            if case .spot = $0 { return true }
-            return false
-        }), case .spot(let spot) = rows[idx] else {
+        guard let idx = rows.spotIndex, case .spot(let spot) = rows[idx] else {
             return nil
         }
         let geom = OptionChainColumnGeometry.resolve(
@@ -655,10 +630,21 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
         trackingAreaRef = area
     }
 
+    /// The rows that `area` touches: of a long chain only these are worked out.
+    private func rowIndices(in area: CGRect) -> Range<Int> {
+        guard !rows.isEmpty, area.height > 0 else { return 0..<0 }
+        let first = Int(((area.minY - 2) / OptionChainTableView.rowHeight).rounded(.down))
+        let last = Int(((area.maxY - 2) / OptionChainTableView.rowHeight).rounded(.up))
+        return min(max(0, first), rows.count)..<min(max(0, first, last), rows.count)
+    }
+
+    /// The rows in sight, and as many above and below, so that VoiceOver finds the next one before the chain has moved.
     override func accessibilityChildren() -> [Any]? {
         let geom = OptionChainColumnGeometry.resolve(calls: columnHeads.calls, puts: columnHeads.puts, totalWidth: bounds.width)
         var children: [PageAccessibilityElement] = []
-        for (index, item) in rows.enumerated() {
+        let sight = visibleRect
+        for index in rowIndices(in: sight.insetBy(dx: 0, dy: -sight.height)) {
+            let item = rows[index]
             let row = rowFrame(at: index)
             func element(_ label: String, _ column: CGRect, value: String? = nil, isSelected: Bool = false, press: (@MainActor () -> Void)? = nil) {
                 let rect = CGRect(x: column.minX, y: row.minY, width: column.width, height: row.height)
@@ -830,9 +816,9 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
             return isDark ? KeelTheme.srgb(0x0E, 0x16, 0x24) : KeelTheme.srgb(0xFF, 0xFF, 0xFF)
         }
 
-        for (rowIdx, item) in rows.enumerated() {
+        for rowIdx in rowIndices(in: dirtyRect.intersection(rect)) {
+            let item = rows[rowIdx]
             let rowR = rowFrame(at: rowIdx)
-            if !rowR.intersects(dirtyRect) { continue }
 
             switch item {
             case .spot(let spot):
@@ -1093,13 +1079,5 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
         path.line(to: CGPoint(x: width, y: y))
         theme.warning.setStroke()
         path.stroke()
-    }
-}
-
-private extension OptionChainRowItem {
-    /// The strike of the row; nil for the row of the stock.
-    var strike: Double? {
-        if case .strike(let row) = self { return row.id }
-        return nil
     }
 }

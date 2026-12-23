@@ -1260,6 +1260,16 @@ public enum BarGenerator: Sendable {
 
     private static let quoteCache = Mutex(QuoteCacheState())
 
+    /// Options traded today, calls and puts together, and on an average day (`optVol` in `options.js`): more on a day that moves far.
+    private static func optionVolume(averageShares: Int, changePercent: Double, tick: Int) -> (today: Int, average: Int)? {
+        guard averageShares > 0, changePercent.isFinite else { return nil }
+        let raw = Double(averageShares) * 0.000_767
+        let unit = raw >= 1_000 ? 1_000.0 : 10.0
+        let average = max(unit, KDMath.jsRound(raw / unit) * unit)
+        let today = KDMath.jsRound(average * (1 + abs(changePercent) * 0.09) / unit) * unit
+        return (Int(today + average / 15_600 * Double(tick)), Int(average))
+    }
+
     /// Live or delayed `Quote` snapshot at `tick` (`tick == 0` is canonical `1:52 PM` ET), matching `KD.quote` + `KD.SY` extras.
     public static func quote(symbol rawSymbol: String, tick rawTick: Int = 0) -> Quote? {
         let normalizedOpt: String? = Contract.isAlreadyNormalizedUSSymbol(rawSymbol)
@@ -1309,6 +1319,10 @@ public enum BarGenerator: Sendable {
             second: Int(KDMath.jsRound(Double(k) * 1.5))
         )
 
+        // IB sends the option volume with live data only, and an index has none.
+        let optionVolume = S.kind == .index || spec.feedKind.isDelayed
+            ? nil
+            : optionVolume(averageShares: S.averageVolume, changePercent: (spec.last / S.prevClose - 1) * 100, tick: k)
         let builtQuote = Quote(
             symbol: normalized,
             last: last,
@@ -1337,7 +1351,9 @@ public enum BarGenerator: Sendable {
             isHalted: false,
             tickDirection: dir,
             feedKind: spec.feedKind,
-            lastTradeTimestamp: timestamp
+            lastTradeTimestamp: timestamp,
+            optionVolumeToday: optionVolume?.today,
+            optionVolumeAverage: optionVolume?.average
         )
         return quoteCache.withLock { state in
             if k == 0 {

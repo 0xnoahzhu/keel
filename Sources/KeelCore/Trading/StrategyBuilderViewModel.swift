@@ -400,6 +400,7 @@ extension StrategyBuilderViewModel {
             currentMinuteET: minuteNow,
             expiryId: expiryId,
             strikeStep: chain.strikeStep,
+            strikes: strikes,
             heldShares: usableShares(for: template),
             schedule: environment.schedule
         ).first { $0.id == template }

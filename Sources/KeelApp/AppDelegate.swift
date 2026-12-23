@@ -62,7 +62,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The one place that chooses the broker: today the simulated one on its sample day (Friday, Dec 4, 2026, from 1:52 PM ET).
     private func chooseMarket() -> Market {
         let clock = customClock ?? (isHeadless ? TestClock() : SampleDayClock(startDate: TestClock.canonicalNow))
-        let broker = SimulatedBroker(clock: clock)
+        // The hidden hand may ask for a test market; without its word it is the sample day.
+        let testMarket = LongExpiry.named(ProcessInfo.processInfo.environment["KEEL_TEST_MARKET"])
+        let broker = SimulatedBroker(clock: clock, longExpiry: testMarket)
         return Market(broker: broker, simulationControl: broker, clock: clock, firstStart: DemoContent.sampleDay)
     }
 

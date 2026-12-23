@@ -438,7 +438,7 @@ struct OptionChainAndStrategyTests {
         defer { try? FileManager.default.removeItem(at: outDir) }
 
         let names = Set(OptionsSnapshots.cases.map(\.name))
-        #expect(names.count == 9)
+        #expect(names.count == 10)
         let records = try await SnapshotHarness.runAll(outputDirectory: outDir, filterNames: names)
         #expect(records.count == OptionsSnapshots.cases.count)
         for rec in records {

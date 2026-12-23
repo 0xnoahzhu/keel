@@ -26,6 +26,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     public var port: Int { book.port }
     public let serverVersion: Int
     public let gatewayVersionLabel: String
+    private let longExpiry: LongExpiry?
 
     // MARK: - Mutable Actor State
 
@@ -130,9 +131,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         accountId: AccountNumber = CanonicalMarket.accountId,
         serverVersion: Int = GatewayInfoSnapshot.defaultMockServerVersion,
         gatewayVersionLabel: String? = nil,
-        heldQuantities: [String: Decimal] = [:]
+        heldQuantities: [String: Decimal] = [:],
+        longExpiry: LongExpiry? = nil
     ) {
         self.heldQuantities = heldQuantities
+        self.longExpiry = longExpiry
         let startNow = clock.now
         let startWall = EasternWallTime(date: startNow)
         self.clock = clock
@@ -153,12 +156,12 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let isLive = accountId == CanonicalMarket.liveAccountId
         let resolvedAccountId = isLive ? CanonicalMarket.liveAccountId : CanonicalMarket.accountId
         let resolvedAccountMode = resolvedAccountId.mode
-        let initialBook = SimulatedAccountBook(of: resolvedAccountId, host: host, port: port, holding: heldQuantities, at: startNow)
+        let initialBook = SimulatedAccountBook(of: resolvedAccountId, host: host, port: port, holding: heldQuantities, longExpiry: longExpiry, at: startNow)
         self.book = initialBook
         self.openingAccountId = resolvedAccountId
         self.otherBook = SimulatedAccountBook(
             of: isLive ? CanonicalMarket.accountId : CanonicalMarket.liveAccountId,
-            host: host, port: port == 4_001 ? 4_002 : 4_001, holding: heldQuantities, at: startNow
+            host: host, port: port == 4_001 ? 4_002 : 4_001, holding: heldQuantities, longExpiry: longExpiry, at: startNow
         )
         self.serverVersion = serverVersion
         self.gatewayVersionLabel = gatewayVersionLabel
@@ -782,7 +785,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             throw BrokerError.unknownSymbol(underlying)
         }
         guard spec.kind != .index else { return [] }
-        return ChainAndBookGenerator.expirations(underlying: spec.symbol, tick: effectiveQuoteTick)
+        let listed = ChainAndBookGenerator.expirations(underlying: spec.symbol, tick: effectiveQuoteTick)
+        return longExpiry?.listing(listed, of: spec.symbol) ?? listed
     }
 
     public func optionChain(underlying: String, expiryId: String) async throws -> OptionChainSnapshot {
@@ -800,6 +804,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             tick: effectiveQuoteTick
         ) else {
             throw BrokerError.unknownSymbol(underlying)
+        }
+        if let longExpiry, longExpiry.isListed(spec.symbol, expiryId) {
+            let own = Set(holdingKeyOrder.compactMap { holdingsByKey[$0]?.contract.id } + workingEntries.map(\.order.contract.id))
+            return longExpiry.chain(from: chain, own: own) { resolveQuote(for: $0, atTick: effectiveQuoteTick) }
         }
         return chain
     }
@@ -1985,7 +1993,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
         // The invented day begins in its first account.
         let hosts = [book, otherBook].map { ($0.accountId, $0.host, $0.port) }
-        let books = hosts.map { SimulatedAccountBook(of: $0.0, host: $0.1, port: $0.2, holding: heldQuantities, at: resetNow) }
+        let books = hosts.map { SimulatedAccountBook(of: $0.0, host: $0.1, port: $0.2, holding: heldQuantities, longExpiry: longExpiry, at: resetNow) }
         let first = books[0].accountId == openingAccountId ? 0 : 1
         (book, otherBook) = (books[first], books[1 - first])
         (isOtherAccountNext, isAwayFromGateway) = (false, false)
@@ -3542,7 +3550,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     isHalted: base.isHalted,
                     tickDirection: 0,
                     feedKind: base.feedKind,
-                    lastTradeTimestamp: base.lastTradeTimestamp
+                    lastTradeTimestamp: base.lastTradeTimestamp,
+                    optionVolumeToday: base.optionVolumeToday,
+                    optionVolumeAverage: base.optionVolumeAverage
                 )
             }
         }
@@ -3582,7 +3592,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             isHalted: base.isHalted,
             tickDirection: overridePx > (base.last ?? overridePx) ? 1 : (overridePx < (base.last ?? overridePx) ? -1 : 0),
             feedKind: base.feedKind,
-            lastTradeTimestamp: base.lastTradeTimestamp
+            lastTradeTimestamp: base.lastTradeTimestamp,
+            optionVolumeToday: base.optionVolumeToday,
+            optionVolumeAverage: base.optionVolumeAverage
         )
     }
 

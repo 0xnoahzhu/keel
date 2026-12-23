@@ -60,6 +60,12 @@ public enum OptionsSnapshots {
         },
         SnapshotCase(name: "options-index") { ctx in
             await openOptionsChain(for: "SPX", in: ctx)
+        },
+        // An expiry of 165 strikes, opened at the held contract 46 strikes above the price.
+        SnapshotCase(name: "options-chain-far-strike", longExpiry: .nvidia) { ctx in
+            let held = ctx.store.effectivePositions.first { $0.contract.option?.strike == LongExpiry.nvidia.heldStrike }?.contract
+            await ctx.store.openOptionChain(of: "NVDA", at: held)
+            await openOptionsChain(for: "NVDA", in: ctx)
         }
     ]
 

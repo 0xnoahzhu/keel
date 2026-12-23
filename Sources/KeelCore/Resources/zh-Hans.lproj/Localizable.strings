@@ -3965,3 +3965,10 @@
 "history.note.goThere" = "显示该账户";
 "menu.item.account" = "账户";
 "menu.item.simulateGateway" = "IB Gateway 登录另一个账户";
+/* G02 */
+"options.help.iv" = "平值期权的隐含波动率（IB 模型）";
+"options.help.rank" = "IV 排名：今天的 IV 在过去 52 周区间中的位置（0 到 100），由 Keel 根据 IB 的每日 IV 历史计算";
+"options.help.expectedMove" = "到 %@ 的预期波动：由 IV 得出的 ±1 个标准差（IB 模型）";
+"options.help.volume" = "%@ 今日的期权成交量和平均值，来自 IB";
+"options.help.volumeToday" = "%@ 今日的期权成交量，来自 IB";
+"options.help.greeks" = "希腊值和隐含波动率来自 IB 的期权模型";

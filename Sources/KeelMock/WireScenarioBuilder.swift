@@ -419,6 +419,12 @@ extension WireScenario {
         instruments[id] = option
     }
 
+    /// Lists one expiration in steps of a dollar, as IB lists the busy ones: a hundred strikes and more.
+    public mutating func listEveryDollar(of symbol: String, on expiry: String, _ strikes: ClosedRange<Int>) {
+        guard let underlying = instrument(symbol), let place = chains.firstIndex(where: { $0.underlying == underlying.id }) else { return }
+        chains[place].strikes[expiry] = strikes.map(Double.init)
+    }
+
     // MARK: - Orders and fills of the day
 
     /// Books a working order, or with `cancelledAt` one that a person cancelled.

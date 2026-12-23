@@ -925,7 +925,8 @@ extension KeelStore {
             if let snapshot = reading.value { chains[expiry.id] = snapshot }
             if let error = reading.error, chains[expiry.id] == nil { refusals[expiry.id] = refusalText(for: error) }
         }
-        let spot = liveQuote(for: contract)?.last
+        let live = liveQuote(for: contract)
+        let spot = live?.last
         let history = market.volatility(contract, kind: .implied).value?.map(\.value) ?? []
         chains = chains.mapValues { snapshot in
             snapshot.atThisMoment(
@@ -945,6 +946,8 @@ extension KeelStore {
             gate: currentTradeGate(forSymbol: contract.symbol),
             isReplaying: replayEngine.isReplaying,
             frozenSince: frozenMoment,
+            optionVolumeToday: live?.optionVolumeToday,
+            optionVolumeAverage: live?.optionVolumeAverage,
             serverVersion: gatewayInfo?.serverVersion,
             schedule: sample?.sessionSchedule() ?? .usOptions,
             now: clock.now,

@@ -277,11 +277,15 @@ extension IBBroker {
         try await dailyPoints(IBContractMapper.wire(contract), show: show, days: days)
     }
 
-    /// How many strikes on each side of the price get a quote. Every one costs two requests.
-    private static let strikesEachSide = 15
+    /// How many strikes on each side of the price get a one-time quote. Every one costs two requests.
+    private static let quotedStrikesEachSide = 15
+    /// How many one-time quotes are asked for at the same moment. The Gateway has about a hundred lines, and others need theirs.
+    private static let quotesAtOnce = 62
 
-    /// One expiration with its real strikes, from the contract details: the strikes of the option parameters are those of all
-    /// expirations together (`GATEWAY-FACTS.md`). The quotes are one-time ones and take no market data line for long.
+    /// One expiration with every strike it is listed at, from the contract details: the strikes of the option parameters are those of
+    /// all expirations together (`GATEWAY-FACTS.md`). One-time quotes, which take no market data line for long, are asked for the
+    /// strikes around the price and for what is held or ordered, wherever it lies. The others stay without figures until somebody
+    /// looks at them: then the app follows them like any other price.
     public func optionChain(underlying: String, expiryId: String) async throws -> OptionChainSnapshot {
         try requireConnected()
         let listing = try await resolved(listing: underlying)
@@ -299,19 +303,15 @@ extension IBBroker {
         }
         let strikes = pairs.keys.sorted()
         let center = strikes.indices.min { abs(strikes[$0] - market.spot) < abs(strikes[$1] - market.spot) } ?? 0
-        let near = Array(strikes[max(0, center - Self.strikesEachSide)...min(strikes.count - 1, center + Self.strikesEachSide)])
+        let near = strikes[max(0, center - Self.quotedStrikesEachSide)...min(strikes.count - 1, center + Self.quotedStrikesEachSide)]
+        let own = ownContractIds()
         let wanted = near.flatMap { [pairs[$0]?.call, pairs[$0]?.put].compactMap { $0 } }
-        let quotes = await withTaskGroup(of: (String, OptionSnapshot).self) { group in
-            for contract in wanted { group.addTask { (contract.id, await self.snapshot(of: contract)) } }
-            var quotes: [String: OptionSnapshot] = [:]
-            for await (id, quote) in group { quotes[id] = quote }
-            return quotes
-        }
+            + contracts.filter { own.contains($0.id) && !near.contains($0.option?.strike ?? 0) }
+        let quotes = await oneTimeQuotes(of: wanted)
 
         let schedule = await self.schedule(for: listing)
         let now = clock.now
-        let atm = near.min { abs($0 - market.spot) < abs($1 - market.spot) }
-        let atmQuote = atm.flatMap { pairs[$0]?.call }.flatMap { quotes[$0.id] }
+        let atmQuote = pairs[strikes[center]]?.call.flatMap { quotes[$0.id] }
         let volatility = atmQuote?.greeks?.impliedVolatility ?? market.volatility
         let summary = summary(
             of: day, today: schedule.tradeDate(at: now), now: now, market: (market.spot, volatility), schedule: schedule
@@ -329,12 +329,13 @@ extension IBBroker {
                 isAdjustedNonStandard: contract.map { Self.isAdjusted($0) } ?? false
             )
         }
-        let rows = near.map { strike in
+        let rows = strikes.map { strike in
             OptionChainRow(
                 strike: strike, call: side(pairs[strike]?.call), put: side(pairs[strike]?.put), spot: market.spot,
                 expectedMove: summary.expectedMove, isAdjustedNonStandard: pairs[strike]?.call.map(Self.isAdjusted) ?? false
             )
         }
+        // Far from the price an expiration has wider steps: those around it are the ones people speak of.
         let step = zip(near.dropFirst(), near).map { $0 - $1 }.min() ?? 1
         let past = (try? await volatilityHistory(for: listing, kind: .implied, lastDays: 252)) ?? []
         return OptionChainSnapshot(
@@ -346,6 +347,42 @@ extension IBBroker {
             ),
             historicalVolatility: quoteLines.values.first { $0.target?.contractId == listing.id }?.historicalVolatility,
             feedKind: atmQuote?.feedKind ?? .live, asOfTimestamp: now
+        )
+    }
+
+    /// What the account holds or has an order for.
+    private func ownContractIds() -> Set<String> {
+        Set(currentPositions().filter { $0.quantity != 0 }.map(\.contract.id) + registry.open.flatMap { order in
+            [order.contract.id] + order.comboLegs.compactMap { $0.contract?.id }
+        })
+    }
+
+    /// One quote of each contract. An open line has it already; the others are asked for, never more than `quotesAtOnce` together.
+    private func oneTimeQuotes(of contracts: [Contract]) async -> [String: OptionSnapshot] {
+        var quotes: [String: OptionSnapshot] = [:]
+        for contract in contracts { quotes[contract.id] = quoteOfOpenLine(contract.id) }
+        var waiting = contracts.filter { quotes[$0.id] == nil }[...]
+        return await withTaskGroup(of: (String, OptionSnapshot).self) { group in
+            func askNext() {
+                guard let contract = waiting.popFirst() else { return }
+                group.addTask { (contract.id, await self.snapshot(of: contract)) }
+            }
+            for _ in 0..<Self.quotesAtOnce { askNext() }
+            for await (id, quote) in group {
+                quotes[id] = quote
+                askNext()
+            }
+            return quotes
+        }
+    }
+
+    /// The quote of an option that somebody follows at this moment, once it is complete.
+    private func quoteOfOpenLine(_ id: String) -> OptionSnapshot? {
+        guard let line = quoteLines[id], line.isCurrent, line.hasLine, let greeks = line.greeks,
+              let bid = line.snapshot.bid, let ask = line.snapshot.ask else { return nil }
+        return OptionSnapshot(
+            bid: bid, ask: ask, last: line.snapshot.last, close: line.snapshot.close, volume: IBOrderMapper.whole(line.snapshot.volume),
+            greeks: greeks, feedKind: MarketDataFeedKind(ibMarketDataType: Int(line.snapshot.marketDataType.rawValue)) ?? .live
         )
     }
 

@@ -480,7 +480,7 @@ struct UsingTradeTests {
     func lastDayOfOption() async throws {
         try await AppUser.opensKeel { user in
             try await user.chooses("Trade", "Option Chain")
-            try await user.click(.at(366, 158))  // Dec 4, today
+            try await user.click(.at(366, 176))  // Dec 4, today
             #expect(await user.waits { user.builder != nil })
             try await user.click(.at(1147, 128))  // Long Call
             #expect(await user.waits { user.builder?.legRows.count == 1 })

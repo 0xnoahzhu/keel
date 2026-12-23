@@ -2082,6 +2082,7 @@ public final class MarketHub {
                     let now = self.clock.now
                     self.registerOptionChainContracts(from: snap, asOf: now)
                     self.chainReadings[key] = .ready(snap, asOf: now)
+                    self.fillChainFromOpenLines(key, asOf: now)
                     self.notifyChanged()
                 } catch {
                     guard let self, isCurrent() else { return }
@@ -2684,6 +2685,19 @@ public final class MarketHub {
         }
     }
 
+    /// A chain comes with figures around the price only. What the app follows further out keeps the figures it has.
+    private func fillChainFromOpenLines(_ key: OptionChainKey, asOf: Date) {
+        var followed: Set<Contract> = []
+        for case .quote(let contract) in needsBySurface.values.joined()
+        where contract.symbol == key.symbol && contract.option?.expiry == key.expiry {
+            followed.insert(contract)
+        }
+        for contract in followed {
+            guard case .ready(let quote, _)? = quotesByContractId[contract.id] else { continue }
+            updateCachedChainWithOptionQuote(contractId: contract.id, quote: quote, asOf: asOf)
+        }
+    }
+
     private func updateCachedChainWithOptionQuote(contractId: String, quote: Quote, asOf: Date) {
         guard let optContract = symbolDirectory.knownContract(id: contractId),
               let spec = optContract.option,
@@ -2692,33 +2706,20 @@ public final class MarketHub {
         }
         let key = OptionChainKey(symbol: optContract.symbol, expiry: spec.expiry)
         guard case .ready(let snap, _) = chainReadings[key] else { return }
-        let updatedRows = snap.rows.map { row -> OptionChainRow in
-            guard !row.isAdjustedNonStandard, abs(row.strike - spec.strike) < 1e-6 else {
-                return row
-            }
-            if spec.right == .call {
-                let updatedCall = Self.mergingQuote(quote, into: row.call)
-                return OptionChainRow(
-                    strike: row.strike,
-                    call: updatedCall,
-                    put: row.put,
-                    spot: snap.spot,
-                    expectedMove: snap.expectedMove,
-                    isAdjustedNonStandard: row.isAdjustedNonStandard
-                )
-            } else {
-                let updatedPut = Self.mergingQuote(quote, into: row.put)
-                return OptionChainRow(
-                    strike: row.strike,
-                    call: row.call,
-                    put: updatedPut,
-                    spot: snap.spot,
-                    expectedMove: snap.expectedMove,
-                    isAdjustedNonStandard: row.isAdjustedNonStandard
-                )
-            }
-        }
-        guard updatedRows != snap.rows else { return }
+        // One row changes. The chain of a busy expiry has hundreds of them.
+        guard let place = snap.rows.firstIndex(where: { !$0.isAdjustedNonStandard && abs($0.strike - spec.strike) < 1e-6 }) else { return }
+        let row = snap.rows[place]
+        let updated = OptionChainRow(
+            strike: row.strike,
+            call: spec.right == .call ? Self.mergingQuote(quote, into: row.call) : row.call,
+            put: spec.right == .put ? Self.mergingQuote(quote, into: row.put) : row.put,
+            spot: snap.spot,
+            expectedMove: snap.expectedMove,
+            isAdjustedNonStandard: row.isAdjustedNonStandard
+        )
+        guard updated != row else { return }
+        var updatedRows = snap.rows
+        updatedRows[place] = updated
         let rebuiltChain = OptionChain(
             symbol: snap.symbol,
             expiryId: snap.expiryId,
@@ -2748,33 +2749,20 @@ public final class MarketHub {
         guard let spec = contract.option, spec.multiplier == 100 else { return }
         let key = OptionChainKey(symbol: contract.symbol, expiry: spec.expiry)
         guard case .ready(let snap, _) = chainReadings[key] else { return }
-        let updatedRows = snap.rows.map { row -> OptionChainRow in
-            guard !row.isAdjustedNonStandard, abs(row.strike - spec.strike) < 1e-6 else {
-                return row
-            }
-            if spec.right == .call {
-                let updatedCall = Self.mergingGreeks(greeks, into: row.call)
-                return OptionChainRow(
-                    strike: row.strike,
-                    call: updatedCall,
-                    put: row.put,
-                    spot: snap.spot,
-                    expectedMove: snap.expectedMove,
-                    isAdjustedNonStandard: row.isAdjustedNonStandard
-                )
-            } else {
-                let updatedPut = Self.mergingGreeks(greeks, into: row.put)
-                return OptionChainRow(
-                    strike: row.strike,
-                    call: row.call,
-                    put: updatedPut,
-                    spot: snap.spot,
-                    expectedMove: snap.expectedMove,
-                    isAdjustedNonStandard: row.isAdjustedNonStandard
-                )
-            }
-        }
-        guard updatedRows != snap.rows else { return }
+        // One row changes. The chain of a busy expiry has hundreds of them.
+        guard let place = snap.rows.firstIndex(where: { !$0.isAdjustedNonStandard && abs($0.strike - spec.strike) < 1e-6 }) else { return }
+        let row = snap.rows[place]
+        let updated = OptionChainRow(
+            strike: row.strike,
+            call: spec.right == .call ? Self.mergingGreeks(greeks, into: row.call) : row.call,
+            put: spec.right == .put ? Self.mergingGreeks(greeks, into: row.put) : row.put,
+            spot: snap.spot,
+            expectedMove: snap.expectedMove,
+            isAdjustedNonStandard: row.isAdjustedNonStandard
+        )
+        guard updated != row else { return }
+        var updatedRows = snap.rows
+        updatedRows[place] = updated
         let rebuiltChain = OptionChain(
             symbol: snap.symbol,
             expiryId: snap.expiryId,
@@ -2871,7 +2859,9 @@ public final class MarketHub {
             isHalted: quote.isHalted,
             tickDirection: quote.tickDirection,
             feedKind: quote.feedKind,
-            lastTradeTimestamp: quote.lastTradeTimestamp
+            lastTradeTimestamp: quote.lastTradeTimestamp,
+            optionVolumeToday: quote.optionVolumeToday,
+            optionVolumeAverage: quote.optionVolumeAverage
         )
     }
 

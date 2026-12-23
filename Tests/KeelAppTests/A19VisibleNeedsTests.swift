@@ -77,7 +77,7 @@ struct A19VisibleNeedsTests {
         }
     }
 
-    @Test("The chain quotes the rows in view, other rows after scrolling, and none on another page")
+    @Test("The chain quotes the rows in view, other rows when the scrolling rests, and none on another page")
     func chainQuotesRowsInView() async throws {
         try await withWindow { store, window, settle in
             // Low enough that the chain has more rows than fit.
@@ -103,7 +103,13 @@ struct A19VisibleNeedsTests {
             scroll.reflectScrolledClipView(scroll.contentView)
             let after = Set(page.chainTableView.visibleStrikes)
             #expect(after != shown)
-            #expect(optionQuotes(store) == after)
+            #expect(optionQuotes(store) == shown, "While the chain moves nothing is asked.")
+            let clock = try #require(store.clock as? TestClock)
+            for _ in 0..<200 where optionQuotes(store) != after {
+                clock.advance(by: .milliseconds(50))
+                try await Task.sleep(for: .milliseconds(1))
+            }
+            #expect(optionQuotes(store) == after, "It rests: the rows in view, and no others.")
 
             _ = await store.dispatchCommand(.charts)
             await settle()

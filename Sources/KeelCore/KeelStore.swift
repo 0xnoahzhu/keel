@@ -3765,7 +3765,9 @@ public final class KeelStore {
             isHalted: quote.isHalted,
             tickDirection: 0,
             feedKind: frozenFeed,
-            lastTradeTimestamp: quote.lastTradeTimestamp
+            lastTradeTimestamp: quote.lastTradeTimestamp,
+            optionVolumeToday: quote.optionVolumeToday,
+            optionVolumeAverage: quote.optionVolumeAverage
         )
     }
 

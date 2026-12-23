@@ -519,3 +519,37 @@ struct IndicatorAndOptionTests {
         #expect(StrategyTemplateId.recognized(in: []) == nil)
     }
 }
+
+@Suite("G02: templates stand on the strikes an expiry has")
+struct TemplateStrikeTests {
+    private func strikes(_ id: StrategyTemplateId, spot: Double, iv: Double, listed: [Double]) -> [Double] {
+        StrategyCalculator.templates(
+            symbol: "NVDA", spot: spot, iv: iv, dte: 42, currentMinuteET: 832, expiryId: "20270115", strikeStep: 1, strikes: listed
+        ).first { $0.id == id }?.legs.compactMap(\.strike) ?? []
+    }
+
+    @Test("With dollar strikes the short legs reach the expected move, not eight dollars from the price")
+    func reachesTheMove() {
+        // The expected move is about 30 dollars.
+        let listed = (100...264).map(Double.init)
+        let condor = strikes(.ironCondor, spot: 184.35, iv: 0.48, listed: listed)
+        #expect(condor == [152, 154, 214, 216])
+        #expect(strikes(.straddle, spot: 184.35, iv: 0.48, listed: listed) == [184, 184])
+        #expect(strikes(.bullCallSpread, spot: 184.35, iv: 0.48, listed: listed) == [184, 186])
+    }
+
+    @Test("Where the steps grow wider a wing is two listed strikes further out")
+    func unevenSteps() {
+        let listed = (170...200).map(Double.init) + [160, 165, 205, 210, 220, 230, 240, 150, 140, 130]
+        let condor = strikes(.ironCondor, spot: 184.35, iv: 0.48, listed: listed.sorted())
+        #expect(condor == [130, 150, 210, 230])
+        #expect(condor.allSatisfy(listed.contains))
+    }
+
+    @Test("Too few strikes leave two legs on one of them")
+    func tooFew() {
+        let condor = strikes(.ironCondor, spot: 184.35, iv: 0.48, listed: [180, 185, 190])
+        #expect(Set(condor).count < 4)
+        #expect(strikes(.ironCondor, spot: 184.35, iv: 0.48, listed: [185]).allSatisfy { $0 == 185 })
+    }
+}

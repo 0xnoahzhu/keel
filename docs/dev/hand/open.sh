@@ -1,12 +1,14 @@
 #!/bin/zsh
-# open.sh NAME [new] [chinese]: opens a hidden copy of the app with a data folder of its own; "new" begins with an empty one.
+# open.sh NAME [new] [chinese] [long]: opens a hidden copy of the app with a data folder of its own; "new" begins with an empty one,
+# "long" opens the test market whose NVDA expiry of Jan 15 has 165 strikes.
 H=${0:A:h:h:h:h}/.build/hand; n=$1; F=$H/run/$n; shift
 D=$H; [[ -L $H/run ]] && { D=$(readlink $H/run)/_app; F=$(readlink $H/run)/$n }   # all of it lies on the inner disk (prepare.sh)
 [[ -x $D/Keel.app/Contents/MacOS/KeelApp ]] || { print "no app yet: run prepare.sh"; exit 1 }
 [[ -f $F/pid ]] && kill -0 $(<$F/pid) 2>/dev/null && { print "$n is already open"; exit 0 }
 [[ " $* " == *" new "* ]] && rm -rf $F/home; mkdir -p $F/home; rm -f $F/ask $F/answer $F/pid
 A=(); [[ " $* " == *" chinese "* ]] && A=(--args -AppleLanguages '(zh-Hans)')
-open -g -n --env DYLD_INSERT_LIBRARIES=$D/hand.dylib --env KEEL_HAND=$F --env CFFIXED_USER_HOME=$F/home --stdout $F/out.log --stderr $F/err.log $D/Keel.app $A
+M=(); [[ " $* " == *" long "* ]] && M=(--env KEEL_TEST_MARKET=long-expiry)
+open -g -n $M --env DYLD_INSERT_LIBRARIES=$D/hand.dylib --env KEEL_HAND=$F --env CFFIXED_USER_HOME=$F/home --stdout $F/out.log --stderr $F/err.log $D/Keel.app $A
 for i in {1..80}; do
   sleep 0.25
   for p in $(pgrep -f "$D/Keel.app/Contents/MacOS/KeelApp"); do

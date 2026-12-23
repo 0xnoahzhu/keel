@@ -53,6 +53,11 @@ public final class OptionChainViewController: NSViewController {
     private var activePreviewKey: String?
     /// The row of the contract the page was opened at still has to be brought into view.
     private var bringsCursorIntoView = false
+    /// While the chain is scrolled the prices stay with the rows it stood on. Those that come to rest in view are asked for then:
+    /// a quick pull across a hundred strikes asks for none of them.
+    private static let restAfterScrolling: Duration = .milliseconds(250)
+    private var scrollRest: Task<Void, Never>?
+    private var restingStrikes: (chain: String, strikes: [Double]) = ("", [])
 
     private var laidOutChainWidth: CGFloat = 0
     /// The contract that the chain and the preview panel both stand on.
@@ -193,7 +198,7 @@ public final class OptionChainViewController: NSViewController {
             return
         }
         let legs = viewModel.builder.legs
-        let strikes = viewModel.phase == .chain ? chainTableView.visibleStrikes : []
+        let strikes = viewModel.phase == .chain ? strikesAtRest() : []
         var visible = strikes.flatMap { strike in
             [OptionRight.call, .put].compactMap { viewModel.contract(strike: strike, right: $0) }
         }
@@ -203,6 +208,35 @@ public final class OptionChainViewController: NSViewController {
             expiryIds: Set(legs.compactMap(\.expiryId) + [viewModel.expiryId].compactMap { $0 }),
             visibleContracts: visible
         )
+    }
+
+    /// The strikes to follow: those in view, and during a scroll those that were in view before it.
+    private func strikesAtRest() -> [Double] {
+        let chain = "\(store.navigation.activeSymbol):\(viewModel.expiryId ?? "")"
+        if scrollRest == nil || restingStrikes.chain != chain {
+            scrollRest?.cancel()
+            scrollRest = nil
+            restingStrikes = (chain, chainTableView.visibleStrikes)
+        }
+        return restingStrikes.strikes
+    }
+
+    private func visibleRowsChanged(isScrolling: Bool) {
+        scrollRest?.cancel()
+        scrollRest = nil
+        guard isScrolling else {
+            syncNeeds()
+            return
+        }
+        let clock = store.clock
+        scrollRest = Task { [weak self] in
+            try? await clock.sleep(for: Self.restAfterScrolling)
+            guard !Task.isCancelled, let self else { return }
+            scrollRest = nil
+            syncNeeds()
+            // VoiceOver reads the rows around those in view.
+            NSAccessibility.post(element: chainTableView, notification: .layoutChanged)
+        }
     }
 
     public func syncFromStore() {
@@ -262,9 +296,10 @@ public final class OptionChainViewController: NSViewController {
     private func scrollChain() {
         guard let expiryId = viewModel.expiryId else { return }
         chainTableView.autoScrollToSpotIfNeeded(key: "\(viewModel.environment.underlying.symbol):\(expiryId)")
-        if bringsCursorIntoView, let strike = viewModel.cursor?.strike, chainTableView.centerStrike(strike) {
-            bringsCursorIntoView = false
-        }
+        guard bringsCursorIntoView, viewModel.phase == .chain, chainTableView.bounds.height > 0 else { return }
+        // The chain is here: it has the strike, or, of an adjusted contract, it never will.
+        if let strike = viewModel.cursor?.strike { _ = chainTableView.centerStrike(strike) }
+        bringsCursorIntoView = false
     }
 
     /// Waits until the expiries and the chains of the chosen expiry and of the legs have arrived, or were refused.
@@ -582,7 +617,7 @@ public final class OptionChainViewController: NSViewController {
         chainTableView.onRightClickHeader = { [weak self] _ in
             self?.toggleColumnChooserPopover()
         }
-        chainTableView.onVisibleRowsChanged = { [weak self] in self?.syncNeeds() }
+        chainTableView.onVisibleRowsChanged = { [weak self] in self?.visibleRowsChanged(isScrolling: $0) }
         chainTableView.onAddStockLeg = { [weak self] side in
             self?.addStockLeg(side)
         }
@@ -1181,32 +1216,74 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
     private struct MetricSegment {
         let text: String
         let rankBarValue: Int?
+        let help: String?
     }
 
     private func buildMetricSegments() -> [MetricSegment] {
         var list: [MetricSegment] = []
         if let iv = header.impliedVolatilityText {
-            list.append(MetricSegment(text: iv, rankBarValue: nil))
+            list.append(MetricSegment(text: iv, rankBarValue: nil, help: header.impliedVolatilityHelp))
         }
         if let hv = header.historicalVolatilityText {
-            list.append(MetricSegment(text: hv, rankBarValue: nil))
+            list.append(MetricSegment(text: hv, rankBarValue: nil, help: nil))
         }
         if let rank = header.rankText {
-            list.append(MetricSegment(text: rank, rankBarValue: header.impliedVolatilityRank))
+            list.append(MetricSegment(text: rank, rankBarValue: header.impliedVolatilityRank, help: header.rankHelp))
         }
         if let em = header.expectedMoveText {
-            list.append(MetricSegment(text: em, rankBarValue: nil))
+            list.append(MetricSegment(text: em, rankBarValue: nil, help: header.expectedMoveHelp))
         }
         if let vol = header.volumeText {
-            list.append(MetricSegment(text: vol, rankBarValue: nil))
+            list.append(MetricSegment(text: vol, rankBarValue: nil, help: header.volumeHelp))
         }
         return list
     }
 
     override func accessibilityChildren() -> [Any]? {
-        let words = [header.symbol, header.name, header.lastText, header.changeText] + buildMetricSegments().map(\.text)
-        let label = words.filter { !$0.isEmpty }.joined(separator: ", ")
-        return [PageAccessibilityElement.make(label: label, rect: bounds, in: self)] + (super.accessibilityChildren() ?? [])
+        let label = [header.symbol, header.name, header.lastText, header.changeText].filter { !$0.isEmpty }.joined(separator: ", ")
+        let price = PageAccessibilityElement.make(label: label, rect: CGRect(x: 0, y: 7, width: bounds.width, height: 28), in: self)
+        let figures = figurePlaces().map { place in
+            let element = PageAccessibilityElement.make(label: place.text, rect: place.rect, in: self)
+            element.setAccessibilityHelp(place.help)
+            return element
+        }
+        return [price] + figures + (super.accessibilityChildren() ?? [])
+    }
+
+    /// The figures of the second line and where they stand, with what they mean.
+    private func figurePlaces() -> [(rect: CGRect, text: String, help: String?)] {
+        guard isLiveChain else { return [] }
+        let font = KeelTypography.systemFont(ofSize: 12.5, weight: .regular, tabularDigits: true)
+        let layout = metricLayout(forWidth: bounds.width)
+        let top = 37 + buttonLineHeight(forWidth: bounds.width)
+        let figures = zip(buildMetricSegments(), layout.origins).map { segment, origin in
+            let width = KeelTypography.measureSingleLine(segment.text, font: font).width + (segment.rankBarValue == nil ? 0 : 62)
+            return (CGRect(x: origin.x, y: top + origin.y, width: width, height: 20), segment.text, segment.help)
+        }
+        let greeksWidth = KeelTypography.measureSingleLine(header.greeksText, font: KeelTypography.font(.subheadline)).width + 2
+        let greeks = CGRect(x: max(12, bounds.width - 12 - greeksWidth), y: top + layout.greeksY, width: greeksWidth, height: 20)
+        return figures + [(greeks, header.greeksText, header.greeksHelp)]
+    }
+
+    private var figureTracking: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let figureTracking { removeTrackingArea(figureTracking) }
+        let area = KeelTrackingArea(
+            rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil
+        )
+        addTrackingArea(area)
+        figureTracking = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        toolTip = figurePlaces().first { $0.rect.contains(point) }?.help
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        toolTip = nil
     }
 
     override func draw(_ dirtyRect: NSRect) {

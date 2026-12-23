@@ -717,6 +717,9 @@ public enum StrategyCalculator: Sendable {
     }
 
     /// Generates the 6 canonical Strategy Builder templates (`Long call`, `Covered call`, `Protective put`, `Bull call spread`, `Iron condor`, `Straddle`), automatically utilizing round lots of `heldShares` (`>= 100`) when present (`KD.templates`).
+    ///
+    /// With `strikes`, those the expiry really has, every leg stands on one of them and a wing two strikes further out; without them the
+    /// strikes are worked out from `strikeStep`, a few steps from the price at most.
     public static func templates(
         symbol: String,
         spot: Double,
@@ -725,6 +728,7 @@ public enum StrategyCalculator: Sendable {
         currentMinuteET: Int,
         expiryId: String,
         strikeStep: Double? = nil,
+        strikes: [Double] = [],
         heldShares: Int = 0,
         schedule: SessionSchedule = .usEquities,
         riskFreeRate: Double = BlackScholes.defaultRiskFreeRate
@@ -740,16 +744,24 @@ public enum StrategyCalculator: Sendable {
         let em = spot * iv * T.squareRoot()
 
         func nearestStrike(_ x: Double) -> Double {
-            round2((x / step).rounded() * step)
+            if let listed = strikes.min(by: { (abs($0 - x), -$0) < (abs($1 - x), -$1) }) { return listed }
+            return round2((x / step).rounded() * step)
+        }
+        /// The strike a number of places above or below another one, at the end of the listed ones the last.
+        func strike(_ places: Int, from strike: Double) -> Double {
+            guard let place = strikes.firstIndex(of: strike) else { return round2(max(step, strike + Double(places) * step)) }
+            return strikes[min(max(0, place + places), strikes.count - 1)]
         }
 
         let k0 = nearestStrike(spot)
         let farOffset = Double(min(8, max(5, Int(ceil(em / step))))) * step
         func clampAbove(_ x: Double) -> Double {
-            round2(min(max(nearestStrike(x), k0 + step), k0 + farOffset))
+            if !strikes.isEmpty { return max(nearestStrike(x), strike(1, from: k0)) }
+            return round2(min(max(nearestStrike(x), k0 + step), k0 + farOffset))
         }
         func clampBelow(_ x: Double) -> Double {
-            round2(min(max(nearestStrike(x), max(step, k0 - farOffset)), max(step, k0 - step)))
+            if !strikes.isEmpty { return min(nearestStrike(x), strike(-1, from: k0)) }
+            return round2(min(max(nearestStrike(x), max(step, k0 - farOffset)), max(step, k0 - step)))
         }
 
         let callWingShort = clampAbove(spot + em)
@@ -804,15 +816,15 @@ public enum StrategyCalculator: Sendable {
             ),
             StrategyTemplate(
                 id: .bullCallSpread,
-                legs: [makeOption(.call, k0, 1), makeOption(.call, round2(k0 + 2.0 * step), -1)]
+                legs: [makeOption(.call, k0, 1), makeOption(.call, strike(2, from: k0), -1)]
             ),
             StrategyTemplate(
                 id: .ironCondor,
                 legs: [
-                    makeOption(.put, round2(max(step, putWingShort - 2.0 * step)), 1),
+                    makeOption(.put, strike(-2, from: putWingShort), 1),
                     makeOption(.put, putWingShort, -1),
                     makeOption(.call, callWingShort, -1),
-                    makeOption(.call, round2(callWingShort + 2.0 * step), 1)
+                    makeOption(.call, strike(2, from: callWingShort), 1)
                 ]
             ),
             StrategyTemplate(

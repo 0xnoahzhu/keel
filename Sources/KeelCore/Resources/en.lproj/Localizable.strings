@@ -3965,3 +3965,10 @@
 "history.note.goThere" = "Show That Account";
 "menu.item.account" = "Account";
 "menu.item.simulateGateway" = "IB Gateway Signs In to the Other Account";
+/* G02 */
+"options.help.iv" = "Implied volatility of the at-the-money options (IB model)";
+"options.help.rank" = "IV rank: where today's IV sits in its 52-week range (0 to 100), computed by Keel from IB's daily IV history";
+"options.help.expectedMove" = "Expected move by %@: ±1 standard deviation from the IV (IB model)";
+"options.help.volume" = "Option volume of %@ today and its average, from IB";
+"options.help.volumeToday" = "Option volume of %@ today, from IB";
+"options.help.greeks" = "Greeks and implied volatility come from IB's option model";

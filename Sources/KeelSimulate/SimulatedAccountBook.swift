@@ -43,14 +43,18 @@ struct SimulatedAccountBook: Sendable {
     /// The figures as IB sent them last, and how many fills there had been then.
     var accountStanding: (figures: AccountFigures, fillCount: Int)?
 
-    /// The account at its first moment. A test market can hold other quantities in the first account than the canonical day.
-    init(of accountId: AccountNumber, host: String, port: Int, holding held: [String: Decimal] = [:], at now: Date) {
+    /// The account at its first moment. A test market can hold other quantities in the first account than the canonical day, and
+    /// more contracts (`LongExpiry`).
+    init(
+        of accountId: AccountNumber, host: String, port: Int, holding held: [String: Decimal] = [:], longExpiry: LongExpiry? = nil,
+        at now: Date
+    ) {
         self.accountId = accountId
         self.host = host
         self.port = port
         let isLive = accountId == CanonicalMarket.liveAccountId
         openingExecutions = isLive ? [] : CanonicalMarket.executions
-        workingEntries = isLive ? [] : CanonicalMarket.openOrders.map {
+        workingEntries = isLive ? [] : (CanonicalMarket.openOrders + [longExpiry?.order].compactMap(\.self)).map {
             SimulatedWorkingOrderEntry(order: $0, placedTick: -1, placedAt: now)
         }
         completedOrderRecords = isLive ? [] : CanonicalMarket.completedOrdersToday
@@ -78,6 +82,16 @@ struct SimulatedAccountBook: Sendable {
             holdingKeyOrder.append(key)
         }
         bookSeedMargins()
+        guard !isLive, let bought = longExpiry?.held else { return }
+        // Paid in full: the margin of the account is the one of the canonical day.
+        let key = SimulatedSubscriptionTracker.subscriptionKey(for: bought)
+        holdingsByKey[key] = SessionPositionEntry(
+            id: bought.id, contract: bought, seedCanonicalDayPnL: nil, seedCanonicalMark: nil, seedPreviousClose: nil,
+            seedInitialRealized: nil, isCanonicalHeldTSLAPut: false, quantity: LongExpiry.heldQuantity,
+            averagePrice: LongExpiry.heldPrice, deltaUnitsToday: 0, deltaCostToday: 0, sessionRealizedPnL: 0,
+            wasTouchedThisSession: false
+        )
+        holdingKeyOrder.append(key)
     }
 
     /// The margin of the account at the start, divided among what it began the day with: the opening figures say what the

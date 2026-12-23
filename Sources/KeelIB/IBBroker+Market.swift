@@ -27,6 +27,10 @@ extension IBBroker {
         var week52Low: Double?
         var historicalVolatility: Double?
         var impliedVolatility: Double?
+        /// Options of this stock traded today, which IB counts by side, and on an average day.
+        var callOptionVolume: Int?
+        var putOptionVolume: Int?
+        var averageOptionVolume: Int?
         var shortableShares: Int?
         var shortableLevel: Double?
         var dividend: DividendInfo?
@@ -35,6 +39,12 @@ extension IBBroker {
         var published: Quote?
 
         var isWanted: Bool { readers.values.contains { $0 > 0 } }
+
+        /// Calls and puts together. One side alone would be a number that is too small.
+        var optionVolumeToday: Int? {
+            guard let callOptionVolume, let putOptionVolume else { return nil }
+            return callOptionVolume + putOptionVolume
+        }
     }
 
     struct DepthLine {
@@ -65,9 +75,9 @@ extension IBBroker {
         case quote(String), book(String), tape(String)
     }
 
-    /// Average volume and 52 weeks (165), mark price (221), volume and VWAP (233), shortable shares (236), last regular price (318),
+    /// Option volume by side (100) and on an average day (105), average volume and 52 weeks (165), mark price (221), volume and VWAP (233), shortable shares (236), last regular price (318),
     /// real-time historical volatility (411), dividends (456), implied volatility (106), news (292).
-    private static let stockTicks = "106,165,221,233,236,292,318,411,456"
+    private static let stockTicks = "100,105,106,165,221,233,236,292,318,411,456"
     /// Option volume (100), open interest (101), implied volatility (106), mark price (221).
     private static let optionTicks = "100,101,106,221"
 
@@ -166,6 +176,9 @@ extension IBBroker {
                 quoteLines[id]?.isCurrent = twin.isCurrent
                 quoteLines[id]?.before = twin.before
                 quoteLines[id]?.greeks = twin.greeks
+                quoteLines[id]?.callOptionVolume = twin.callOptionVolume
+                quoteLines[id]?.putOptionVolume = twin.putOptionVolume
+                quoteLines[id]?.averageOptionVolume = twin.averageOptionVolume
                 quoteLines[id]?.hasLine = twin.hasLine
                 quoteLines[id]?.target = target
                 if twin.published != nil { publishQuote(id) }
@@ -305,7 +318,8 @@ extension IBBroker {
             optionImpliedVolatility: line.impliedVolatility ?? line.greeks?.impliedVolatility, shortableShares: line.shortableShares,
             shortableLevel: line.shortableLevel, greeks: line.greeks, isHalted: now.isHalted, tickDirection: line.direction,
             feedKind: MarketDataFeedKind(ibMarketDataType: Int(now.marketDataType.rawValue)) ?? .live,
-            lastTradeTimestamp: now.lastTradeTimestamp.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+            lastTradeTimestamp: now.lastTradeTimestamp.map { Date(timeIntervalSince1970: TimeInterval($0)) },
+            optionVolumeToday: line.optionVolumeToday, optionVolumeAverage: line.averageOptionVolume
         )
     }
 
@@ -365,6 +379,10 @@ extension IBBroker {
             // IB sends the figures of calls and puts together: on an option only its own side counts.
             case .optionCallOpenInterest where line.contract.option?.right == .call: line.openInterest = size
             case .optionPutOpenInterest where line.contract.option?.right == .put: line.openInterest = size
+            // On the line of an option they would be the volume of that contract, which comes as its volume.
+            case .optionCallVolume where line.contract.kind != .option: line.callOptionVolume = size
+            case .optionPutVolume where line.contract.kind != .option: line.putOptionVolume = size
+            case .avgOptVolume where line.contract.kind != .option: line.averageOptionVolume = size
             default: return false
             }
         case .tickGeneric(let tick):
@@ -671,7 +689,9 @@ private extension Quote {
             historicalVolatility: historicalVolatility ?? before.historicalVolatility,
             optionImpliedVolatility: optionImpliedVolatility ?? before.optionImpliedVolatility, shortableShares: shortableShares,
             shortableLevel: shortableLevel, borrowFeeRate: borrowFeeRate, indicativeNAV: indicativeNAV, greeks: greeks, isHalted: isHalted,
-            tickDirection: tickDirection, feedKind: feedKind, lastTradeTimestamp: lastTradeTimestamp
+            tickDirection: tickDirection, feedKind: feedKind, lastTradeTimestamp: lastTradeTimestamp,
+            optionVolumeToday: optionVolumeToday ?? before.optionVolumeToday,
+            optionVolumeAverage: optionVolumeAverage ?? before.optionVolumeAverage
         )
     }
 }

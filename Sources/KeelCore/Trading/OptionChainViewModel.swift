@@ -123,6 +123,12 @@ public struct OptionChainHeader: Sendable, Hashable {
     public let buyTitle: String
     public let sellTitle: String
     public let tradeDisabledReason: String?
+    /// What the figures mean, for the pointer and for VoiceOver.
+    public let impliedVolatilityHelp: String
+    public let rankHelp: String
+    public let expectedMoveHelp: String?
+    public let volumeHelp: String?
+    public let greeksHelp: String
 }
 
 public struct OptionExpiryChip: Sendable, Hashable, Identifiable {
@@ -555,7 +561,14 @@ extension OptionChainViewModel {
             sellTitle: t("options.sellShares"),
             tradeDisabledReason: isTradable
                 ? (environment.gate.isAllowed ? nil : environment.gate.reason)
-                : t("phrase.indexNotTradable")
+                : t("phrase.indexNotTradable"),
+            impliedVolatilityHelp: t("options.help.iv"),
+            rankHelp: t("options.help.rank"),
+            expectedMoveHelp: expiry.map { t("options.help.expectedMove", phrases.day($0.tradeDate)) },
+            volumeHelp: volumeText.map { _ in
+                t(environment.optionVolumeAverage == nil ? "options.help.volumeToday" : "options.help.volume", underlying.symbol)
+            },
+            greeksHelp: t("options.help.greeks")
         )
     }
 
@@ -583,77 +596,95 @@ extension OptionChainViewModel {
         )
     }
 
-    /// The strikes and, among them, the line of the current price.
-    public func rows(width: Double) -> [OptionChainRowItem] {
-        guard let chain, let expiry else { return [] }
-        let columns = visibleColumns(width: width)
-        let phrases = phrases
-        let legs = Dictionary(builder.legs.map { ($0.mergeKey, $0.quantity) }, uniquingKeysWith: +)
-        let held = Dictionary(environment.positions.map { ($0.contract.id, $0.quantity.wholeShares) }, uniquingKeysWith: +)
-        let working = Set(environment.workingOrders.filter { $0.status.isWorking }.flatMap { order in
-            [order.contract.id] + order.comboLegs.compactMap { $0.contract?.id }
-        })
-        let inside = chain.rows.map(\.isInsideExpectedMove)
-        let decimals = Self.strikeDecimals(step: chain.strikeStep)
-        let cursor = isFocused ? currentCursor : nil
-        let day = phrases.shortDay(expiry.tradeDate)
+    /// The strikes and, among them, the line of the current price. A row is worked out when it is read.
+    public func rows(width: Double) -> OptionChainRows {
+        guard let chain, let expiry else { return OptionChainRows() }
+        let context = RowContext(
+            chain: chain,
+            expiry: expiry,
+            columns: visibleColumns(width: width),
+            legs: Dictionary(builder.legs.map { ($0.mergeKey, $0.quantity) }, uniquingKeysWith: +),
+            held: Dictionary(environment.positions.map { ($0.contract.id, $0.quantity.wholeShares) }, uniquingKeysWith: +),
+            working: Set(environment.workingOrders.filter { $0.status.isWorking }.flatMap { order in
+                [order.contract.id] + order.comboLegs.compactMap { $0.contract?.id }
+            }),
+            firstInside: chain.rows.firstIndex(where: \.isInsideExpectedMove),
+            lastInside: chain.rows.lastIndex(where: \.isInsideExpectedMove),
+            // Around the price an expiry has finer steps than far from it: the finest one says how a strike is written.
+            decimals: chain.rows.map { Self.strikeDecimals(step: $0.strike) }.max() ?? 0,
+            cursor: isFocused ? currentCursor : nil,
+            day: phrases.shortDay(expiry.tradeDate)
+        )
+        return OptionChainRows(
+            strikes: chain.rows.map(\.strike),
+            spotPlace: chain.rows.firstIndex { $0.strike > chain.spot } ?? chain.rows.count,
+            spot: spotRow(chain)
+        ) { strikeRow($0, context) }
+    }
 
-        var items: [OptionChainRowItem] = []
-        var hasSpot = false
-        for (index, row) in chain.rows.enumerated() {
-            if !hasSpot, row.strike > chain.spot {
-                items.append(.spot(spotRow(chain)))
-                hasSpot = true
+    /// What all rows of a chain share.
+    private struct RowContext: Sendable {
+        let chain: OptionChain
+        let expiry: OptionExpirationSpec
+        let columns: [OptionChainColumn]
+        let legs: [String: Int]
+        let held: [String: Int]
+        let working: Set<String>
+        let firstInside: Int?
+        let lastInside: Int?
+        let decimals: Int
+        let cursor: OptionChainCursor?
+        let day: String
+    }
+
+    private func strikeRow(_ index: Int, _ context: RowContext) -> OptionStrikeRow {
+        let row = context.chain.rows[index]
+        func side(_ right: OptionRight) -> (cells: [OptionCell], contractId: String, name: String) {
+            let quote = right == .call ? row.call : row.put
+            let contract = contract(strike: row.strike, right: right)
+            let name = contract.map { phrases.contractName($0) } ?? ""
+            let leg = StrategyLeg.option(right: right, strike: row.strike, quantity: 1, expiryId: context.expiry.id)
+            let inStrategy = context.legs[leg.mergeKey] ?? 0
+            let cells = (right == .call ? Self.callOrder(context.columns) : context.columns).map { column in
+                cell(
+                    column,
+                    quote: quote,
+                    name: name,
+                    legQuantity: inStrategy,
+                    isInTheMoney: right == .call ? row.isCallInTheMoney : row.isPutInTheMoney,
+                    isCursor: context.cursor.map { $0.strike == row.strike && $0.cell.right == right && ($0.cell.side == .buy ? .ask : .bid) == column } ?? false
+                )
             }
-            func side(_ right: OptionRight) -> (cells: [OptionCell], contractId: String, name: String) {
-                let quote = right == .call ? row.call : row.put
-                let contract = contract(strike: row.strike, right: right)
-                let name = contract.map { phrases.contractName($0) } ?? ""
-                let leg = StrategyLeg.option(right: right, strike: row.strike, quantity: 1, expiryId: expiry.id)
-                let inStrategy = legs[leg.mergeKey] ?? 0
-                let cells = (right == .call ? Self.callOrder(columns) : columns).map { column in
-                    cell(
-                        column,
-                        quote: quote,
-                        name: name,
-                        legQuantity: inStrategy,
-                        isInTheMoney: right == .call ? row.isCallInTheMoney : row.isPutInTheMoney,
-                        isCursor: cursor.map { $0.strike == row.strike && $0.cell.right == right && ($0.cell.side == .buy ? .ask : .bid) == column } ?? false
-                    )
-                }
-                return (cells, contract?.id ?? "", name)
-            }
-            let call = side(.call), put = side(.put)
-            var tags: [OptionStrikeTag] = []
-            for (kind, side, letter) in [(OptionStrikeTag.Kind.heldCall, call, "C"), (.heldPut, put, "P")] {
-                guard let quantity = held[side.contractId], quantity != 0 else { continue }
-                tags.append(OptionStrikeTag(
-                    id: kind,
-                    text: "\(quantity > 0 ? "+" : KeelFormat.minusSign)\(KeelFormat.integer(abs(quantity)))\(letter)",
-                    help: t(quantity > 0 ? "options.tag.held" : "options.tag.short", KeelFormat.integer(abs(quantity)), side.name)
-                ))
-            }
-            if working.contains(call.contractId) || working.contains(put.contractId) {
-                tags.append(OptionStrikeTag(id: .working, text: "W", help: t("options.tag.working")))
-            }
-            if row.isAdjustedNonStandard || row.call.isAdjustedNonStandard || row.put.isAdjustedNonStandard {
-                tags.append(OptionStrikeTag(id: .adjusted, text: t("options.tag.adjusted"), help: t("options.tag.adjustedHelp")))
-            }
-            items.append(.strike(OptionStrikeRow(
-                id: row.strike,
-                strikeText: KeelFormat.decimal(row.strike, decimals: decimals),
-                tags: tags,
-                isAtTheMoney: index == chain.atmIndex,
-                isInsideExpectedMove: inside[index],
-                isFirstInside: index == inside.firstIndex(of: true),
-                isLastInside: index == inside.lastIndex(of: true),
-                help: inside[index] ? t("options.insideMove", day) : nil,
-                calls: call.cells,
-                puts: put.cells
-            )))
+            return (cells, contract?.id ?? "", name)
         }
-        if !hasSpot { items.append(.spot(spotRow(chain))) }
-        return items
+        let call = side(.call), put = side(.put)
+        var tags: [OptionStrikeTag] = []
+        for (kind, side, letter) in [(OptionStrikeTag.Kind.heldCall, call, "C"), (.heldPut, put, "P")] {
+            guard let quantity = context.held[side.contractId], quantity != 0 else { continue }
+            tags.append(OptionStrikeTag(
+                id: kind,
+                text: "\(quantity > 0 ? "+" : KeelFormat.minusSign)\(KeelFormat.integer(abs(quantity)))\(letter)",
+                help: t(quantity > 0 ? "options.tag.held" : "options.tag.short", KeelFormat.integer(abs(quantity)), side.name)
+            ))
+        }
+        if context.working.contains(call.contractId) || context.working.contains(put.contractId) {
+            tags.append(OptionStrikeTag(id: .working, text: "W", help: t("options.tag.working")))
+        }
+        if row.isAdjustedNonStandard || row.call.isAdjustedNonStandard || row.put.isAdjustedNonStandard {
+            tags.append(OptionStrikeTag(id: .adjusted, text: t("options.tag.adjusted"), help: t("options.tag.adjustedHelp")))
+        }
+        return OptionStrikeRow(
+            id: row.strike,
+            strikeText: KeelFormat.decimal(row.strike, decimals: context.decimals),
+            tags: tags,
+            isAtTheMoney: index == context.chain.atmIndex,
+            isInsideExpectedMove: row.isInsideExpectedMove,
+            isFirstInside: index == context.firstInside,
+            isLastInside: index == context.lastInside,
+            help: row.isInsideExpectedMove ? t("options.insideMove", context.day) : nil,
+            calls: call.cells,
+            puts: put.cells
+        )
     }
 
     /// Strikes in whole dollars, halves or quarters.

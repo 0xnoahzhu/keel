@@ -95,6 +95,9 @@ public struct Quote: Sendable, Hashable, Codable {
     public private(set) var week52Low: Double?
     public let historicalVolatility: Double?
     public let optionImpliedVolatility: Double?
+    /// Options of this stock traded today, calls and puts together, and on an average day.
+    public let optionVolumeToday: Int?
+    public let optionVolumeAverage: Int?
     public let shortableShares: Int?
     public let shortableLevel: Double?
     public let borrowFeeRate: Double?
@@ -135,7 +138,9 @@ public struct Quote: Sendable, Hashable, Codable {
         isHalted: Bool = false,
         tickDirection: Int = 0,
         feedKind: MarketDataFeedKind = .live,
-        lastTradeTimestamp: Date? = nil
+        lastTradeTimestamp: Date? = nil,
+        optionVolumeToday: Int? = nil,
+        optionVolumeAverage: Int? = nil
     ) {
         self.symbol = Contract.isAlreadyNormalizedUSSymbol(symbol)
             ? symbol
@@ -169,6 +174,8 @@ public struct Quote: Sendable, Hashable, Codable {
         self.tickDirection = tickDirection < 0 ? -1 : (tickDirection > 0 ? 1 : 0)
         self.feedKind = feedKind
         self.lastTradeTimestamp = lastTradeTimestamp
+        self.optionVolumeToday = optionVolumeToday
+        self.optionVolumeAverage = optionVolumeAverage
     }
 
     /// The same quote, its high and low of the day and of 52 weeks reaching at least as far as `range`.
@@ -213,7 +220,9 @@ public struct Quote: Sendable, Hashable, Codable {
             isHalted: try container.decodeIfPresent(Bool.self, forKey: .isHalted) ?? false,
             tickDirection: try container.decodeIfPresent(Int.self, forKey: .tickDirection) ?? 0,
             feedKind: try container.decodeIfPresent(MarketDataFeedKind.self, forKey: .feedKind) ?? .live,
-            lastTradeTimestamp: try container.decodeIfPresent(Date.self, forKey: .lastTradeTimestamp)
+            lastTradeTimestamp: try container.decodeIfPresent(Date.self, forKey: .lastTradeTimestamp),
+            optionVolumeToday: try container.decodeIfPresent(Int.self, forKey: .optionVolumeToday),
+            optionVolumeAverage: try container.decodeIfPresent(Int.self, forKey: .optionVolumeAverage)
         )
     }
 
@@ -520,7 +529,8 @@ extension Quote {
             averageVolume: averageVolume, openInterest: openInterest, week52High: week52High, week52Low: week52Low,
             historicalVolatility: historicalVolatility, optionImpliedVolatility: optionImpliedVolatility, shortableShares: shortableShares,
             shortableLevel: shortableLevel, borrowFeeRate: borrowFeeRate, indicativeNAV: indicativeNAV, greeks: greeks, isHalted: isHalted,
-            tickDirection: tickDirection, feedKind: feedKind.isDelayed ? .delayedFrozen : .frozen, lastTradeTimestamp: lastTradeTimestamp
+            tickDirection: tickDirection, feedKind: feedKind.isDelayed ? .delayedFrozen : .frozen, lastTradeTimestamp: lastTradeTimestamp,
+            optionVolumeToday: optionVolumeToday, optionVolumeAverage: optionVolumeAverage
         )
     }
 }
