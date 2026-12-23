@@ -273,10 +273,10 @@ struct LiveEffectsAndLifecycleTests {
     func noBiometricSensorOrFailedCheckHidesButtonAndNeverUnlocks() async throws {
         OffscreenRenderer.prepareHeadlessApplication()
 
-        // Keychain service name matches the app bundle identifier (`com.keel.trading`).
-        #expect(LiveEffectDecisions.resolvedKeychainService(bundleIdentifier: nil) == "com.keel.trading")
-        #expect(LiveEffectDecisions.resolvedKeychainService(bundleIdentifier: "  ") == "com.keel.trading")
-        #expect(LiveEffectDecisions.resolvedKeychainService(bundleIdentifier: "com.keel.trading") == "com.keel.trading")
+        // Keychain service name matches the app bundle identifier (`app.nevorix.keel`).
+        #expect(LiveEffectDecisions.resolvedKeychainService(bundleIdentifier: nil) == "app.nevorix.keel")
+        #expect(LiveEffectDecisions.resolvedKeychainService(bundleIdentifier: "  ") == "app.nevorix.keel")
+        #expect(LiveEffectDecisions.resolvedKeychainService(bundleIdentifier: "app.nevorix.keel") == "app.nevorix.keel")
 
         // 1. No Touch ID sensor (`isAvailable: false`): button is not offered even with `touchIDOrPIN`, and unlock never succeeds without PIN.
         let noSensor = MockBiometricAuth(isAvailable: false, defaultResult: .authenticated)

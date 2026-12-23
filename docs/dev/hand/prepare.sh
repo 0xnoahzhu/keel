@@ -16,7 +16,7 @@ if (( $# )); then rm -rf $H/Keel.app; ditto $1 $H/Keel.app
 else zsh $R/scripts/make-app.sh --output $H/Keel.app --bin-dir ${KEEL_BIN_DIR:-$R/.build/debug} > $H/make-app.log 2>&1 || { tail -5 $H/make-app.log >&2; exit 1 }; fi
 P=$H/Keel.app/Contents/Info.plist
 /usr/libexec/PlistBuddy -c "Add :LSUIElement bool true" $P 2>/dev/null || true
-/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.keel.trading.probe" $P
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier app.nevorix.keel.probe" $P
 codesign --force --deep --sign - $H/Keel.app 2>/dev/null
 [[ $H/hand.dylib -nt ${0:A:h}/hand.m ]] || xcrun clang -fobjc-arc -Wno-deprecated-declarations -dynamiclib -o $H/hand.dylib ${0:A:h}/hand.m \
   -framework AppKit -framework LocalAuthentication -framework Security -framework UserNotifications

@@ -191,9 +191,9 @@ public enum NotificationPermissionPolicy {
 
 /// Pure decision helpers for bundle Keychain service naming and Dock unread badge formatting.
 public enum LiveEffectDecisions {
-    public static let fallbackBundleIdentifier = "com.keel.trading"
+    public static let fallbackBundleIdentifier = "app.nevorix.keel"
 
-    /// Resolves the Keychain `kSecAttrService` identifier to the bundle's `CFBundleIdentifier` (`com.keel.trading`).
+    /// Resolves the Keychain `kSecAttrService` identifier to the bundle's `CFBundleIdentifier` (`app.nevorix.keel`).
     public static func resolvedKeychainService(bundleIdentifier: String?) -> String {
         let trimmed = bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? fallbackBundleIdentifier : trimmed

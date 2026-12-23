@@ -257,7 +257,7 @@ struct BundlePackagingCheckTests {
         let rawPlist = try PropertyListSerialization.propertyList(from: plistData, options: [], format: nil)
         let plist = try #require(rawPlist as? [String: Any])
 
-        #expect(plist["CFBundleIdentifier"] as? String == "com.keel.trading")
+        #expect(plist["CFBundleIdentifier"] as? String == "app.nevorix.keel")
         #expect(plist["CFBundleName"] as? String == "Keel")
         #expect(plist["CFBundleDisplayName"] as? String == "Keel")
         #expect(plist["CFBundleExecutable"] as? String == "KeelApp")
