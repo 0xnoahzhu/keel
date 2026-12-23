@@ -264,7 +264,7 @@ final class HistoryCurveView: KeelFlippedView, KeelThemeable {
         context.strokePath()
         for dot in figure.dots {
             let circle = CGRect(x: dot.point.x - 3, y: dot.point.y - 3, width: 6, height: 6)
-            context.setFillColor((dot.isLoss ? theme.fall : theme.rise).cgColor)
+            context.setFillColor((dot.isLoss ? theme.fallFill : theme.riseFill).cgColor)
             context.setStrokeColor(theme.panel.cgColor)
             context.setLineWidth(1.5)
             context.addEllipse(in: circle)
@@ -282,8 +282,8 @@ final class HistoryCurveView: KeelFlippedView, KeelThemeable {
         }
         drawPointer(model, foot: foot)
         context.restoreGState()
-        KeelDrawing.strokeRoundedRect(frame, radius: 9, lineWidth: 1, color: theme.line)
-        if window?.firstResponder === self, !isClicked { KeelDrawing.drawFocusRing(bounds.insetBy(dx: 2, dy: 2), radius: 8, color: theme.focusRing) }
+        KeelDrawing.strokeRoundedRect(frame, radius: 9, lineWidth: 0.5, color: theme.line)
+        if window?.firstResponder === self, !isClicked { KeelDrawing.drawInnerFocusRing(bounds, radius: 9, color: theme.focusRing) }
     }
 
     private func drawPointer(_ model: HistoryViewModel, foot: CGFloat) {
@@ -374,7 +374,7 @@ final class HistoryTilesView: KeelFlippedView, KeelThemeable {
         let size = arrangement(in: bounds.width).size
         for (tile, frame) in zip(tiles, frames()) {
             KeelDrawing.fillRoundedRect(frame, radius: 9, color: theme.panel)
-            KeelDrawing.strokeRoundedRect(frame.insetBy(dx: 0.5, dy: 0.5), radius: 9, lineWidth: 1, color: theme.line)
+            KeelDrawing.strokeRoundedRect(frame, radius: 9, lineWidth: 0.5, color: theme.line)
             let inner = frame.insetBy(dx: Self.padding, dy: 7), titleHeight = KeelTypography.lineHeight(17)
             KeelTypography.drawSingleLine(
                 tile.title, in: CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: titleHeight), font: titleFont, color: theme.muted, alignment: .left

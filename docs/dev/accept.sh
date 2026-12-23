@@ -71,6 +71,24 @@ for f in filter(None, sys.stdin.read().split("\0")):
 if [ -n "$n" ]; then echo "FAIL no real account number and no address (rule 11): $(print -r -- "$n" | wc -l | tr -d ' ')"; print -r -- "$n" | head -5; fail=1; else echo "ok   no real account number and no address (rule 11)"; fi
 n=$(cd Sources/KeelCore/Resources && ls -d *.lproj | tr '\n' ' ')
 if [ "$n" != "en.lproj zh-Hans.lproj " ]; then echo "FAIL only English and Simplified Chinese (rule 16): $n"; fail=1; else echo "ok   English and Simplified Chinese only (rule 16)"; fi
+n=$(python3 - <<'PY'
+import glob, re
+entry = re.compile(r'^\s*"((?:[^"\\]|\\.)*)"\s*=\s*"', re.M)
+keys = {}
+for f in sorted(glob.glob("Sources/KeelCore/Resources/*.lproj/Localizable.strings")):
+    found = entry.findall(open(f, encoding="utf8").read())
+    keys[f] = set(found)
+    for k in sorted({k for k in found if found.count(k) > 1}): print(f"{f}: {k} stands twice")
+every = set.intersection(*keys.values())
+for f, own in keys.items():
+    for k in sorted(own - every): print(f"{f}: {k} is missing in another language")
+used = re.compile(r'(?:localizer|loc|self\.localizer)\??\.(?:string|slotted|plural)\(\s*"([A-Za-z][A-Za-z0-9_.-]*\.[A-Za-z0-9_.-]+)"')
+for f in sorted(glob.glob("Sources/**/*.swift", recursive=True)):
+    for k in used.findall(open(f, encoding="utf8").read()):
+        if k not in every: print(f"{f}: {k} is in no language file")
+PY
+)
+if [ -n "$n" ]; then echo "FAIL every text once, in both languages (rule 16): $(print -r -- "$n" | wc -l | tr -d ' ')"; print -r -- "$n" | head -8; fail=1; else echo "ok   every text once, in both languages (rule 16)"; fi
 chk "none of the languages that are gone (rule 16)" '\.(hindi|spanish|french|arabic|bengali)\b' Sources Tests
 [ -f docs/dev/reports/A23.md ] && chk "no mirrored layout (rule 16)" 'rightToLeft|RightToLeft|isRTL|isMirrored|[lL]ayoutDirection' Sources Tests
 [ -f docs/dev/reports/A23.md ] && chk "no known issue is left (rule 19)" 'withKnownIssue' Tests

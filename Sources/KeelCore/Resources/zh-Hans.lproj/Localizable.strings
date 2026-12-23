@@ -39,8 +39,6 @@
 
 /* Menu Items — File */
 "menu.item.search" = "搜索…";
-"menu.item.addSymbol" = "添加代码到列表…";
-"menu.item.search" = "搜索或输入订单…";
 "menu.item.addSymbol" = "添加代码…";
 "menu.item.newList" = "新建列表…";
 "menu.item.manageLists" = "管理列表…";
@@ -2540,6 +2538,7 @@
 "tradeDetail.tip.workingOrder" = "挂单，来自 IB Gateway。";
 "tradeDetail.activity.alertOffSuffix" = " · 已关闭";
 "tradeDetail.tip.keelNotification" = "Keel 的通知。";
+"command.newOrder" = "新建订单…";
 "tradeDetail.activity.empty" = "%@ 暂无动态。它的订单、成交和提醒会显示在这里。";
 "charts.renameTip" = "双击重命名";
 "charts.intervalTip" = "所有图表切换为 %@ K 线";
@@ -3546,8 +3545,6 @@
 "review.fact.dollarsOnly" = "Keel 只支持以美元计价的账户。";
 
 /* A34: market data lines */
-"common.frozenHelp" = "价格暂不更新：IB Gateway 目前没有为该代码发送新的价格。";
-"tradeDetail.refused.pdf" = "这篇文章是 PDF，Keel 不显示。";
 
 /* A32: sentences, steps and sums */
 "options.net.noQuote" = "%@ 没有报价。";

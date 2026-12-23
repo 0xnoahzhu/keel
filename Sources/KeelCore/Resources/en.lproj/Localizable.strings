@@ -39,8 +39,6 @@
 
 /* Menu Items — File */
 "menu.item.search" = "Search…";
-"menu.item.addSymbol" = "Add Symbol to List…";
-"menu.item.search" = "Search or Type an Order…";
 "menu.item.addSymbol" = "Add Symbol…";
 "menu.item.newList" = "New List…";
 "menu.item.manageLists" = "Manage Lists…";
@@ -2540,6 +2538,7 @@
 "tradeDetail.tip.workingOrder" = "Working order, from IB Gateway.";
 "tradeDetail.activity.alertOffSuffix" = " · off";
 "tradeDetail.tip.keelNotification" = "A Keel notification.";
+"command.newOrder" = "New Order…";
 "tradeDetail.activity.empty" = "Nothing has happened in %@ yet. Its orders, fills and alerts show here.";
 "charts.renameTip" = "Double-click to rename";
 "charts.intervalTip" = "Show every tile in %@ bars";
@@ -3546,8 +3545,6 @@
 "review.fact.dollarsOnly" = "Keel works with accounts in US dollars only.";
 
 /* A34: market data lines */
-"common.frozenHelp" = "The price stands still: IB Gateway sends no new one for this symbol at the moment.";
-"tradeDetail.refused.pdf" = "This article is a PDF, which Keel does not show.";
 
 /* A32: sentences, steps and sums */
 "options.net.noQuote" = "No quote for %@.";

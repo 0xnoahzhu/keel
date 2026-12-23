@@ -451,8 +451,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
             if !firstDay.isHidden {
                 for field in [firstDay, lastDay] {
                     let area = field.frame.insetBy(dx: -1, dy: -1)
-                    KeelDrawing.fillRoundedRect(area, radius: 5, color: theme.controlFill)
-                    KeelDrawing.strokeRoundedRect(area, radius: 5, lineWidth: 1, color: theme.line)
+                    KeelDrawing.drawField(area, radius: 5, hasError: false, theme: theme)
                 }
                 KeelTypography.drawSingleLine(localizer.string("history.per.between"), in: toRect, font: small, color: theme.muted, alignment: .center)
             }
