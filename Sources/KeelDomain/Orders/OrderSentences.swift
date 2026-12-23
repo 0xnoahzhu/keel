@@ -371,7 +371,7 @@ public enum OrderDescriber: Sendable {
         context: OrderDescriptionContext
     ) -> OrderDescription {
         buildDescription(
-            descriptorInput(from: order, quote: context.quote, comboName: context.comboName),
+            descriptorInput(from: order, quote: context.quote, comboName: context.comboName ?? order.strategyName),
             context: context
         )
     }
@@ -407,7 +407,7 @@ public enum OrderDescriber: Sendable {
         rule: PriceIncrementRule? = nil
     ) -> [ReviewDetailRow] {
         buildReviewRows(
-            descriptorInput(from: order, quote: context.quote, comboName: context.comboName),
+            descriptorInput(from: order, quote: context.quote, comboName: context.comboName ?? order.strategyName),
             context: context,
             rule: rule
         )
@@ -688,7 +688,9 @@ public enum OrderDescriber: Sendable {
             )
             let title = title(of: input)
             let detail = "\(legWords) \u{00B7} \(priceWords)"
-            let sentence = "\(title), \(legWords), \(priceWords), \(hoursClause)"
+            // Only a day order ends where the hours end; every other time in force is named.
+            let lifetime = input.tif == .day ? "" : "\(tifWords(for: input.tif, until: input.goodTillDate)), "
+            let sentence = "\(title), \(legWords), \(priceWords), \(lifetime)\(hoursClause)"
             return OrderDescription(
                 title: title,
                 detail: detail,
@@ -1455,6 +1457,11 @@ public enum OrderDescriber: Sendable {
         case .limit, .limitOnOpen, .limitOnClose:
             return input.limitPrice
         }
+    }
+
+    private static func tifWords(for tif: TimeInForce, until date: String?) -> String {
+        guard tif == .gtd, let date, !date.isEmpty else { return tifWords(for: tif) }
+        return "good till \(date)"
     }
 
     private static func tifWords(for tif: TimeInForce) -> String {

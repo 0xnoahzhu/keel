@@ -70,6 +70,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private var lastObservedClockNow: Date
     private var lastSimulationTimestamp: Date
     private var tickTimestamps: [Int: Date] = [:]
+    private var liveTape: SimulatedLiveTape
+    /// The time of the newest bars that were sent: the next tick sends every bar that ran since.
+    private var lastBarsStreamedAt: Date?
     private var lastEvaluatedTimestamp: Date?
     private var lastEvaluatedDayOffset: Int = CanonicalMarket.canonicalDayOffset
     private var lastEvaluatedMinuteET: Int = CanonicalMarket.canonicalMinuteET
@@ -116,6 +119,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         self.lastObservedClockNow = startNow
         self.lastSimulationTimestamp = startNow
         self.tickTimestamps = [0: startNow]
+        self.liveTape = SimulatedLiveTape(tick: 0, at: startNow)
         self.lastEvaluatedTimestamp = startNow
         self.lastEvaluatedDayOffset = startWall.calendarDate.mockDayOffset
         self.lastEvaluatedMinuteET = startWall.minuteOfDay
@@ -274,12 +278,14 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         } else {
             priceOverrides.removeValue(forKey: key)
         }
+        liveTape.setOverrides(priceOverrides, from: currentTick)
         syncEventHubValuationSnapshot()
     }
 
     /// Clears all explicit test price overrides.
     public func clearPriceOverrides() {
         priceOverrides.removeAll()
+        liveTape.setOverrides([:], from: currentTick)
         syncEventHubValuationSnapshot()
     }
 
@@ -541,23 +547,99 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         }
         emitBudgetSnapshot(asOf: now)
 
-        var series = BarGenerator.bars(
+        let series = BarGenerator.bars(
             contract: contract,
             interval: interval,
             query: query,
             extendedHours: extendedHours
         )
-        if keepUpToDate,
-           supportsLiveBars,
-           isLiveBarSessionActive(contract: contract, extendedHours: extendedHours, at: now),
-           query.tradeDate == nil,
-           query.untilMinuteET == nil,
-           query.endTimestamp == nil,
-           let lastBar = series.last,
-           let updatedLast = adjustLatestBar(lastBar, for: contract, atTick: effectiveQuoteTick) {
-            series[series.count - 1] = updatedLast
+        return continued(
+            series, of: contract, interval: interval, query: query, extendedHours: extendedHours,
+            followsQuote: keepUpToDate && supportsLiveBars, at: now
+        )
+    }
+
+    /// `series`, which ends at 1:52 PM at the latest, with what the market traded since.
+    private func continued(
+        _ series: [Bar],
+        of contract: Contract,
+        interval: BarInterval,
+        query: BarQuery,
+        extendedHours: Bool,
+        followsQuote: Bool,
+        at now: Date
+    ) -> [Bar] {
+        let isOpenEnded = query.tradeDate == nil && query.untilMinuteET == nil && query.endTimestamp == nil
+        guard now > Self.lastGeneratedMoment else {
+            guard followsQuote, isOpenEnded, isLiveBarSessionActive(contract: contract, extendedHours: extendedHours, at: now),
+                  let lastBar = series.last,
+                  let updatedLast = adjustLatestBar(lastBar, for: contract, atTick: effectiveQuoteTick) else {
+                return series
+            }
+            return series.dropLast() + [updatedLast]
         }
-        return series
+        guard (query.tradeDate?.mockDayOffset ?? 0) >= 0, contract.kind != .option || interval.isIntraday else { return series }
+        var end = query.endTimestamp ?? .distantFuture
+        if let minute = query.untilMinuteET {
+            end = min(end, BarGenerator.easternTimestamp(dayOffset: query.tradeDate?.mockDayOffset ?? 0, minuteET: minute))
+        }
+        guard end > Self.lastGeneratedMoment else { return series }
+        var later = liveBars(of: contract, interval: interval, extendedHours: extendedHours, since: nil, now: now, until: end)
+        if let day = query.tradeDate?.mockDayOffset {
+            later.removeAll { $0.tradeDayOffset != day }
+        }
+        let whole = Self.joined(series, later)
+        return query.maxCount.map { Array(whole.suffix(max(1, $0))) } ?? whole
+    }
+
+    /// The first moment that `BarGenerator` knows nothing about.
+    private static let lastGeneratedMoment = BarGenerator.easternTimestamp(
+        dayOffset: BarGenerator.canonicalNowDayOffset, minuteET: BarGenerator.canonicalNowMinuteET
+    )
+
+    private static func joined(_ earlier: [Bar], _ later: [Bar]) -> [Bar] {
+        guard let last = earlier.last, let first = later.first, first.timestamp <= last.timestamp else { return earlier + later }
+        guard first.timestamp == last.timestamp else {
+            return earlier + later.drop { $0.timestamp <= last.timestamp }
+        }
+        return earlier.dropLast() + [last.continued(by: first)] + later.dropFirst()
+    }
+
+    /// The bars of what was traded since 1:52 PM, those that ran at `since` and later; the newest ends with the quote of now.
+    private func liveBars(
+        of contract: Contract,
+        interval: BarInterval,
+        extendedHours: Bool,
+        since: Date?,
+        now: Date,
+        until end: Date = .distantFuture
+    ) -> [Bar] {
+        let tick = effectiveQuoteTick
+        let trades = liveTape.trades(of: contract, through: tick) { tick, time, overrides in
+            if overrides.isEmpty, contract.kind != .option {
+                return BarGenerator.lastPrice(symbol: contract.symbol, tick: tick)
+            }
+            let quote = Self.resolveQuoteStatic(for: contract, atTick: tick, overrides: overrides, timestamp: time)
+            return quote.flatMap { $0.last ?? $0.markPrice }
+        }
+        var from = trades.startIndex
+        if let since, interval.isIntraday {
+            let start = SimulatedLiveTape.barStart(at: since, contract: contract, interval: interval, extendedHours: extendedHours) ?? since
+            from = trades.lastIndex { $0.time < start }.map { $0 + 1 } ?? from
+        }
+        var recent = trades[from...]
+        if end < .distantFuture {
+            recent = recent.prefix { $0.time < end }
+        } else if let quote = resolveQuote(for: contract, atTick: tick), let price = quote.last ?? quote.markPrice {
+            recent.append(SimulatedLiveTape.Trade(time: now, price: price, volume: 0))
+        }
+        return SimulatedLiveTape.bars(
+            of: recent,
+            openingAt: from > trades.startIndex ? trades[from - 1].price : nil,
+            contract: contract,
+            interval: interval,
+            extendedHours: extendedHours
+        )
     }
 
     public func stopLiveBars(
@@ -1809,6 +1891,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         lastObservedClockNow = resetNow
         lastSimulationTimestamp = resetNow
         tickTimestamps = [0: resetNow]
+        liveTape = SimulatedLiveTape(tick: 0, at: resetNow)
+        lastBarsStreamedAt = nil
         lastEvaluatedTimestamp = resetNow
         lastEvaluatedDayOffset = resetWall.calendarDate.mockDayOffset
         lastEvaluatedMinuteET = resetWall.minuteOfDay
@@ -1928,6 +2012,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             lastSimulationTimestamp = now
             clockBaselineTimestamp = now.addingTimeInterval(-KDMath.jsRound(Double(max(0, currentTick)) * tickIntervalSeconds))
             tickTimestamps[currentTick] = now
+            liveTape = SimulatedLiveTape(tick: currentTick, at: now)
+            lastBarsStreamedAt = nil
             lastEvaluatedTimestamp = now
             lastEvaluatedDayOffset = wall.calendarDate.mockDayOffset
             lastEvaluatedMinuteET = wall.minuteOfDay
@@ -1986,6 +2072,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private func recordTickTimestamp(_ timestamp: Date, forTick tick: Int) {
         lastSimulationTimestamp = timestamp
         tickTimestamps[tick] = timestamp
+        liveTape.record(tick: tick, at: timestamp)
         if tickTimestamps.count > 4_096 {
             let cutoff = tick - 2_048
             tickTimestamps = tickTimestamps.filter { $0.key >= cutoff }
@@ -2045,7 +2132,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 }
             }
             for barSub in subscriptions.liveBarSubscriptions {
-                if let liveBar = latestLiveBar(for: barSub, atTick: currentTick, now: tickTime) {
+                for liveBar in runningBars(for: barSub, atTick: currentTick, now: tickTime) {
                     tickEvents.append(
                         .liveBarUpdated(
                             contract: barSub.contract,
@@ -2056,6 +2143,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     )
                 }
             }
+            lastBarsStreamedAt = tickTime
         }
 
         // 2. Evaluate working orders on `currentTick`.
@@ -2157,10 +2245,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             events.append(.tradePrint(contractId: contract.id, print: print))
         }
         for series in subscriptions.liveBarSubscriptions {
-            guard let bar = latestLiveBar(for: series, atTick: tick, now: now) else { continue }
-            events.append(.liveBarUpdated(
-                contract: series.contract, interval: series.interval, extendedHours: series.extendedHours, bar: bar
-            ))
+            for bar in runningBars(for: series, atTick: tick, now: now) {
+                events.append(.liveBarUpdated(
+                    contract: series.contract, interval: series.interval, extendedHours: series.extendedHours, bar: bar
+                ))
+            }
         }
         return events
     }
@@ -3699,9 +3788,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         return extendedHours || session == .regular
     }
 
-    private func latestLiveBar(for sub: SimulatedLiveBarSubscription, atTick tick: Int, now: Date) -> Bar? {
+    /// The bars of a running series that changed since the last tick that was sent: the running one, and what ended in between.
+    private func runningBars(for sub: SimulatedLiveBarSubscription, atTick tick: Int, now: Date) -> [Bar] {
         guard isLiveBarSessionActive(contract: sub.contract, extendedHours: sub.extendedHours, at: now) else {
-            return nil
+            return []
         }
         let recent = BarGenerator.bars(
             contract: sub.contract,
@@ -3709,8 +3799,14 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             query: .latest(count: 2),
             extendedHours: sub.extendedHours
         )
-        guard let lastBar = recent.last else { return nil }
-        return adjustLatestBar(lastBar, for: sub.contract, atTick: tick) ?? lastBar
+        guard now > Self.lastGeneratedMoment else {
+            return recent.last.map { [adjustLatestBar($0, for: sub.contract, atTick: tick) ?? $0] } ?? []
+        }
+        let later = liveBars(
+            of: sub.contract, interval: sub.interval, extendedHours: sub.extendedHours, since: lastBarsStreamedAt ?? now, now: now
+        )
+        guard let first = later.first else { return [] }
+        return Self.joined(recent, later).filter { $0.timestamp >= first.timestamp }
     }
 
     private func syncEventHubValuationSnapshot() {
@@ -3734,7 +3830,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             high: max(bar.high, livePx),
             low: min(bar.low, livePx),
             close: livePx,
-            volume: bar.volume + max(0, tick) * 100,
+            volume: contract.kind == .index ? 0 : bar.volume + max(0, tick) * 100,
             vwap: bar.vwap,
             tradeCount: bar.tradeCount,
             interval: bar.interval,

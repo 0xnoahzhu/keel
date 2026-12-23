@@ -530,6 +530,11 @@ public struct BarReadout: Sendable, Hashable, Codable {
         self.volume = volume
         self.direction = direction
     }
+
+    /// `−0.59 (−0.32%)`; a dash for a bar whose predecessor is not known.
+    public var changeSummary: String {
+        change == KeelFormat.emDash ? change : "\(change) (\(changePercent))"
+    }
 }
 
 /// Input price/size bin for Volume Profile (`reqHistogramData` or local intraday aggregation).
@@ -903,11 +908,12 @@ public enum ChartGeometry: Sendable {
         return KeelFormat.timeOfDay(minute: wall.minuteOfDay, second: wall.second)
     }
 
-    /// Formats a single bar's OHLCV and change against the previous bar's close (or `previousClose` on bar `0`) using `U+2212` (`KC.readout`).
+    /// Formats a single bar's OHLCV and change against the previous bar's close using `U+2212` (`KC.readout`). `closeBefore` is
+    /// the close of the bar that came before the first one; without it the first bar has no change.
     public static func readout(
         bars: [Bar],
         at index: Int,
-        previousClose: Double? = nil,
+        closeBefore: Double? = nil,
         decimals: Int = 2
     ) -> BarReadout {
         let dp = max(0, min(8, decimals))
@@ -926,15 +932,8 @@ public enum ChartGeometry: Sendable {
         }
 
         let bar = bars[index]
-        let ref: Double
-        if index > 0 {
-            ref = bars[index - 1].close
-        } else if let previousClose, previousClose.isFinite {
-            ref = previousClose
-        } else {
-            ref = bar.open
-        }
-
+        let reference = index > 0 ? bars[index - 1].close : closeBefore.flatMap { $0.isFinite ? $0 : nil }
+        let ref = reference ?? bar.close
         let delta = bar.close - ref
         let roundingScale = pow(10.0, Double(dp))
         let roundedDelta = (delta * roundingScale).rounded() / roundingScale
@@ -962,8 +961,10 @@ public enum ChartGeometry: Sendable {
             high: KeelFormat.decimal(bar.high, decimals: dp),
             low: KeelFormat.decimal(bar.low, decimals: dp),
             close: KeelFormat.decimal(bar.close, decimals: dp),
-            change: isFlat ? KeelFormat.decimal(0.0, decimals: dp) : KeelFormat.signed(delta, decimals: dp),
-            changePercent: isFlat ? KeelFormat.percent(0.0, decimals: 2, signed: false) : KeelFormat.percent(pct, decimals: 2, signed: true),
+            change: reference == nil ? KeelFormat.emDash
+                : isFlat ? KeelFormat.decimal(0.0, decimals: dp) : KeelFormat.signed(delta, decimals: dp),
+            changePercent: reference == nil ? KeelFormat.emDash
+                : isFlat ? KeelFormat.percent(0.0, decimals: 2, signed: false) : KeelFormat.percent(pct, decimals: 2, signed: true),
             volume: KeelFormat.volume(bar.volume),
             direction: direction
         )

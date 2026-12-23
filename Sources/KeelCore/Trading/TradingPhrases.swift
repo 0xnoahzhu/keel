@@ -235,7 +235,9 @@ public struct TradingPhrases: Sendable, Hashable {
         let isBuying = draft.side == .buy
         let hours = hoursClause(draft.isCombo ? .regular : draft.tradingHours, tif: draft.tif, schedule: schedule, now: now)
         guard !draft.isCombo else {
-            return joined([title(of: draft), legCount(draft.comboLegs.count), comboPrice(draft), hours])
+            // Only a day order ends where the hours end; every other time in force is named.
+            let lifetime = draft.tif == .day ? [] : [timeInForce(draft)]
+            return joined([title(of: draft), legCount(draft.comboLegs.count), comboPrice(draft)] + lifetime + [hours])
         }
         let head: String
         if draft.isOption {
@@ -256,12 +258,7 @@ public struct TradingPhrases: Sendable, Hashable {
             case (.closing, false): parts.append(t("ticket.sentence.closingAuction", auction.timeLabel, day(auction.tradeDate)))
             }
         } else {
-            if draft.tif == .gtd, let date = draft.goodTillDate, !date.isEmpty {
-                parts.append(t("ticket.tif.words.untilDate", dayText(date)))
-            } else {
-                parts.append(t("ticket.tif.words.\(draft.tif.rawValue)"))
-            }
-            parts.append(hours)
+            parts += [timeInForce(draft), hours]
         }
         if let time = draft.goodAfterTime, !time.isEmpty { parts.append(t("ticket.sentence.goodAfter", time)) }
         if let shown = draft.displaySize, shown > 0 { parts.append(t("ticket.sentence.showsOnly", KeelFormat.integer(shown))) }
@@ -364,6 +361,12 @@ public struct TradingPhrases: Sendable, Hashable {
         )
     }
 
+    /// `"day order"`, `"good till cancelled"`, `"good till Dec 18"`.
+    private func timeInForce(_ draft: OrderDraft) -> String {
+        if draft.tif == .gtd, let date = draft.goodTillDate, !date.isEmpty { return t("ticket.tif.words.untilDate", dayText(date)) }
+        return t("ticket.tif.words.\(draft.tif.rawValue)")
+    }
+
     public func joined(_ clauses: [String]) -> String {
         clauses.joined(separator: t("ticket.sentence.separator"))
     }
@@ -376,6 +379,12 @@ public struct TradingPhrases: Sendable, Hashable {
     public func comboPrice(_ draft: OrderDraft) -> String {
         guard draft.orderType != "MKT" else { return t("ticket.what.market") }
         return t(draft.side == .buy ? "ticket.combo.netDebit" : "ticket.combo.netCredit", price(abs(draft.limitPrice ?? 0)))
+    }
+
+    /// The second line of an order in a list: the contract, or the legs and the net price of a combination.
+    public func listDetail(of order: Order) -> String {
+        guard order.isCombo else { return contractName(order.contract) }
+        return "\(legCount(order.comboLegs.count)) \u{00B7} \(comboPrice(OrderTicketViewModel.draft(for: order)))"
     }
 
     /// `"SPY is above 615.00"`, or `"SPY rises above 615.00"` for a cancel condition.
@@ -513,8 +522,13 @@ public struct TradingPhrases: Sendable, Hashable {
         let separator = " \u{00B7} "
         let parts = english.components(separatedBy: separator)
         let shown = parts.map { part in
-            let explained = text(part)
-            return explained == part ? term(part) : explained
+            // The sentence of an order is a list of clauses and ends with its hours; the full stop belongs to none of them.
+            let isOrder = part.hasSuffix(" ET).")
+            let clauses = isOrder ? String(part.dropLast()) : part
+            let explained = text(clauses)
+            let shown = explained == clauses ? term(clauses) : explained
+            guard isOrder else { return shown }
+            return shown == clauses ? part : shown + (localizer.language == .simplifiedChinese ? "\u{3002}" : ".")
         }
         return parts.count > 1 && shown == parts ? text(english) : shown.joined(separator: separator)
     }

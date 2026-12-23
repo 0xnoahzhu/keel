@@ -50,7 +50,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
     private let optionQuoteView: OptionQuoteListView
 
     private var currentBars: [Bar] = []
-    private var currentPreviousClose: Double?
+    private var closeBeforeFirstBar: Double?
     private var currentDecimals: Int = 2
     private var currentInterval: BarInterval = .minute5
     private var hoveredBarIndex: Int?
@@ -169,7 +169,6 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         self.currentDecimals = dp
 
         let stockQuote = store.quote(for: stockContract)
-        self.currentPreviousClose = stockQuote?.previousClose
 
         // 1. The bars that IB has sent so far; the frame stands and says so while there are none.
         let isReplaying = store.replayEngine.isReplaying
@@ -202,6 +201,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             }
         }
         self.currentBars = bars
+        self.closeBeforeFirstBar = store.orderChartCloseBefore(bars, of: stockContract)
         if let pin = pinnedBarIndex, !bars.indices.contains(pin) {
             pinnedBarIndex = nil
         }
@@ -514,14 +514,14 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         let ro = ChartGeometry.readout(
             bars: currentBars,
             at: idx,
-            previousClose: currentPreviousClose,
+            closeBefore: closeBeforeFirstBar,
             decimals: currentDecimals
         )
         let wall = EasternWallTime(date: bar.timestamp)
         let timeStr = currentInterval.isIntraday
             ? KeelFormat.timeOfDay(minute: wall.minuteOfDay)
             : wall.calendarDate.shortLabel
-        let chgStr = (ro.open == KeelFormat.emDash) ? "" : "\(ro.change) (\(ro.changePercent))"
+        let chgStr = (ro.open == KeelFormat.emDash) ? "" : ro.changeSummary
         let tone: TradingTone = ro.direction > 0 ? .up : (ro.direction < 0 ? .down : .neutral)
 
         chartHeaderView.configureReadout(

@@ -2003,7 +2003,7 @@ extension KeelStore {
         let barReadout = ChartGeometry.readout(
             bars: computed.bars,
             at: readoutIndex,
-            previousClose: quote?.previousClose,
+            closeBefore: computed.series.closeBefore,
             decimals: dp
         )
         let readoutTime = computed.bars.indices.contains(readoutIndex)
@@ -2030,9 +2030,7 @@ extension KeelStore {
             highText: barReadout.high,
             lowText: barReadout.low,
             closeText: barReadout.close,
-            changeSummaryText: barReadout.open == KeelFormat.emDash
-                ? KeelFormat.emDash
-                : "\(barReadout.change) (\(barReadout.changePercent))",
+            changeSummaryText: barReadout.changeSummary,
             volumeText: barReadout.volume,
             direction: barReadout.direction,
             tone: readoutTone,
@@ -2050,7 +2048,7 @@ extension KeelStore {
             let pinnedBarReadout = ChartGeometry.readout(
                 bars: computed.bars,
                 at: pinnedIndex,
-                previousClose: quote?.previousClose,
+                closeBefore: computed.series.closeBefore,
                 decimals: dp
             )
             pinnedVolumeVM = PinnedVolumeColumnViewModel(
@@ -2324,12 +2322,13 @@ extension KeelStore {
             ? phraseBook.sessionName(activeSession)
             : nil
 
+        let lastTradeWall = EasternWallTime(date: quote?.lastTradeTimestamp ?? clock.now)
         let lastTimeText: String
         if !replayEngine.isReplaying && boxWidth >= 1320.0 {
             let wallNow = EasternWallTime(date: clock.now)
             lastTimeText = (activeSession == .closed)
                 ? localizer.format("trade.marketClosedLine", explained(KeelFormat.timeOfDay(minute: schedule.lastRegularCloseMinute(before: wallNow))))
-                : localizer.format("trade.lastTradeAtET", wallNow.timeLabel)
+                : localizer.format("trade.lastTradeAtET", lastTradeWall.timeLabel)
         } else {
             lastTimeText = ""
         }
@@ -2339,7 +2338,7 @@ extension KeelStore {
             let dayLbl = refMoment.tradeDate.label
             lastTradeTip = localizer.format("trade.lastTradeReplayedTip", dayLbl, KeelFormat.timeOfDay(minute: refMoment.calendarMinuteET))
         } else {
-            lastTradeTip = localizer.format("trade.lastTradeTip", "\(EasternWallTime(date: clock.now).timeLabel)")
+            lastTradeTip = localizer.format("trade.lastTradeTip", lastTradeWall.timeLabel)
         }
 
         let bidAsk: String?

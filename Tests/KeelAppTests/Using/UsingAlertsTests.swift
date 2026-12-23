@@ -61,6 +61,21 @@ struct UsingAlertsTests {
         }
     }
 
+    @Test("N22: under 'comes within 1.0% of the strike' stands how far the stock is from the strike")
+    func distanceToTheStrike() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            try await user.click("Options")
+            try await user.rightClick(.named("Buy one NVDA Dec 11 180 Call"))
+            try await user.click(.row("Add Alert\u{2026}"))
+            let nvidia = try #require(user.store.market.knownContract("NVDA"))
+            let last = try #require(user.store.quote(for: nvidia)?.last)
+            let distance = "now \(KeelFormat.decimal(last, decimals: 2)), \(KeelFormat.decimal((last / 180 - 1) * 100, decimals: 1))% away"
+            let sentence = try #require(try await user.finds(.kind(AlertSentenceRowView.self)).view as? AlertSentenceRowView)
+            #expect(await user.waits { sentence.nowLabel.text == distance }, "\(sentence.nowLabel.text) is not \(distance)")
+        }
+    }
+
     @Test("A2: the menu of a notification opens at the pointer")
     func menuOfNotification() async throws {
         try await AppUser.opensKeel { user in

@@ -43,6 +43,8 @@ public final class MarketHub {
         var contract: Contract
         var subscribedRole: MarketQuoteRole?
         var graceTask: Task<Void, Never>?
+        /// When the line is given back, while nobody needs it any more.
+        var releaseAt: Date?
     }
 
     private struct BookSlot {
@@ -106,6 +108,12 @@ public final class MarketHub {
     // MARK: - Subscriptions & Query Leases
 
     private var quoteSlotsByContractId: [String: QuoteSlot] = [:]
+    /// Market data lines of this IB login, as the broker counts them.
+    private var marketDataLinesLimit = BrokerDataBudget.defaultMarketDataLinesLimit
+    /// Lines of the running bars that the alerts watch; the store asks for those itself.
+    var linesOfAlertBars = 0
+    /// Lines that were given back to make room; whoever needs one of them waits until the broker has them.
+    private var linesOnTheirWayBack: [Task<Void, Never>] = []
     private var bookSlotsByContractId: [String: BookSlot] = [:]
     private var tradesSlotsByContractId: [String: TradesSlot] = [:]
     private var barLeasesByKey: [MarketBarSeriesKey: BarLease] = [:]
@@ -396,6 +404,9 @@ public final class MarketHub {
         case .headlineReceived(let headline):
             prependLiveHeadline(headline, asOf: now)
             notifyChanged()
+
+        case .dataBudgetUpdated(let budget):
+            marketDataLinesLimit = budget.marketDataLinesLimit
 
         case .brokerNotice(let code, let message, _):
             if code == 2_152 {
@@ -1162,6 +1173,10 @@ public final class MarketHub {
             }
         }
 
+        // The broker must have the lines back before it is asked for new ones: else it takes the oldest price's line for them.
+        giveBackLinesNobodyReads(toMakeRoomFor: Set(desiredByContractId.keys))
+        let room = linesOnTheirWayBack
+
         for (cid, desired) in desiredByContractId {
             var slot = quoteSlotsByContractId[cid] ?? QuoteSlot(
                 contract: desired.contract,
@@ -1171,6 +1186,7 @@ public final class MarketHub {
             slot.contract = desired.contract
             slot.graceTask?.cancel()
             slot.graceTask = nil
+            slot.releaseAt = nil
 
             let needsSubscribe: Bool
             // The role that is given back when another one takes its place, so that a broker that counts readers loses none.
@@ -1195,6 +1211,7 @@ public final class MarketHub {
                 let targetContract = desired.contract
                 let role = desired.role
                 launchLineOperation(.quote, of: cid) { [broker, replacedRole] in
+                    for line in room { await line.value }
                     if let ext = broker as? any MarketExtendedBroker {
                         await ext.subscribeQuotes([targetContract], forRole: role)
                     } else {
@@ -1222,23 +1239,44 @@ public final class MarketHub {
                     return
                 }
                 guard !Task.isCancelled, let self, self.isStarted else { return }
-                guard !self.isQuoteNeededNow(contractId: cid),
-                      let expiring = self.quoteSlotsByContractId.removeValue(forKey: cid) else {
-                    return
-                }
-                self.quoteWasReleased?(cid)
-                guard let role = expiring.subscribedRole else { return }
-                let contractToUnsub = expiring.contract
-                self.contractIdsWithoutLine[.quote]?.remove(cid)
-                self.launchLineOperation(.quote, of: cid) { [broker = self.broker] in
-                    if let ext = broker as? any MarketExtendedBroker {
-                        await ext.unsubscribeQuotes([contractToUnsub], forRole: role)
-                    } else {
-                        await broker.unsubscribeQuotes([contractToUnsub], for: role.readerRole)
-                    }
-                }
+                guard !self.isQuoteNeededNow(contractId: cid) else { return }
+                self.giveBackLine(of: cid)
             }
+            slot.releaseAt = deadline
             quoteSlotsByContractId[cid] = slot
+        }
+    }
+
+    private func giveBackLine(of cid: String) {
+        guard let expiring = quoteSlotsByContractId.removeValue(forKey: cid) else { return }
+        quoteWasReleased?(cid)
+        guard let role = expiring.subscribedRole else { return }
+        contractIdsWithoutLine[.quote]?.remove(cid)
+        launchLineOperation(.quote, of: cid) { [broker] in
+            if let ext = broker as? any MarketExtendedBroker {
+                await ext.unsubscribeQuotes([expiring.contract], forRole: role)
+            } else {
+                await broker.unsubscribeQuotes([expiring.contract], for: role.readerRole)
+            }
+        }
+    }
+
+    /// A line is kept for a moment after its last reader has left, because he often comes back. Where the lines run out, one that
+    /// nobody reads must not cost a price on the screen its own: the oldest of them go at once.
+    private func giveBackLinesNobodyReads(toMakeRoomFor needed: Set<String>) {
+        linesOnTheirWayBack = []
+        let held = Set(quoteSlotsByContractId.keys)
+        var runningBars = Set(barLeasesByKey.values.filter(\.isLiveSubscribed).map(\.key))
+        for case .bars(let key, _) in needsBySurface.values.joined() where key.isLive { runningBars.insert(key) }
+        let surplus = held.union(needed).count + runningBars.count + linesOfAlertBars - marketDataLinesLimit
+        guard surplus > 0 else { return }
+        let unread = held.subtracting(needed).sorted {
+            (quoteSlotsByContractId[$0]?.releaseAt ?? .distantFuture, $0) < (quoteSlotsByContractId[$1]?.releaseAt ?? .distantFuture, $1)
+        }
+        linesOnTheirWayBack = unread.prefix(surplus).compactMap { cid in
+            quoteSlotsByContractId[cid]?.graceTask?.cancel()
+            giveBackLine(of: cid)
+            return lineOperation(.quote, of: cid)
         }
     }
 
@@ -1732,10 +1770,10 @@ public final class MarketHub {
                       let expiring = self.barLeasesByKey.removeValue(forKey: existingKey) else {
                     return
                 }
-                self.cancelGenerationTask(for: Self.barsGenKey(for: existingKey))
                 if expiring.isLiveSubscribed {
                     self.stopLiveBars(expiring.key)
                 }
+                self.cancelGenerationTask(for: Self.barsGenKey(for: existingKey))
             }
             barLeasesByKey[existingKey] = lease
         }
@@ -1746,8 +1784,12 @@ public final class MarketHub {
         activeTaskByGenerationKey[Self.barsGenKey(for: key)] != nil
     }
 
+    /// Ends the running series that was asked for last. The request may still be on its way: a stop that overtakes it ends nothing,
+    /// and the series would keep its line for good.
     private func stopLiveBars(_ key: MarketBarSeriesKey) {
+        let request = activeTaskByGenerationKey[Self.barsGenKey(for: key)]?.task
         launchTrackedOperation { [broker] in
+            await request?.value
             await broker.stopLiveBars(contract: key.contract, interval: key.interval, extendedHours: key.extendedHours)
         }
     }
@@ -1761,7 +1803,9 @@ public final class MarketHub {
             query = .latest(count: count)
         }
 
+        let room = key.isLive ? linesOnTheirWayBack : []
         launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
+            for line in room { await line.value }
             do {
                 let bars = try await broker.bars(
                     contract: key.contract,

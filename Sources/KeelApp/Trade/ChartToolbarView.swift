@@ -1111,6 +1111,15 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
 
     private var separatorX: CGFloat = 0
 
+    /// `Replaying Thu, Dec 3`, where the buttons leave room for all of it. The replay bar below the chart says the day in any case.
+    private var replayBadge: (tag: KeelTagModel, size: CGSize)? {
+        guard let vm = displayModel, vm.isReplaying, let text = vm.replayBadgeText, !text.isEmpty else { return nil }
+        let tag = KeelTagModel(text: text, tone: .info, isCompact: false)
+        let size = KeelTagView.measuredSize(for: tag)
+        let clear = clearToolButton.isHidden ? 0 : clearToolButton.intrinsicContentSize.width + 8
+        return extendedHoursButton.frame.maxX + 8 + clear + size.width <= bounds.width - 10 ? (tag, size) : nil
+    }
+
     override public func layout() {
         super.layout()
         let cy = bounds.height * 0.5
@@ -1137,10 +1146,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         extendedHoursButton.frame = CGRect(x: x, y: cy - extSize.height * 0.5, width: extSize.width, height: extSize.height)
 
         var rightX = bounds.width - 10
-        if let vm = displayModel, vm.isReplaying, let rpText = vm.replayBadgeText, !rpText.isEmpty {
-            let tag = KeelTagModel(text: rpText, tone: .info, isCompact: false)
-            rightX -= KeelTagView.measuredSize(for: tag).width + 8
-        }
+        if let badge = replayBadge { rightX -= badge.size.width + 8 }
         if !clearToolButton.isHidden {
             let cs = clearToolButton.intrinsicContentSize
             rightX -= cs.width
@@ -1163,12 +1169,10 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         guard let vm = displayModel else { return }
         var rightCursor = bounds.width - 10
 
-        if vm.isReplaying, let rpText = vm.replayBadgeText, !rpText.isEmpty {
-            let tag = KeelTagModel(text: rpText, tone: .info, isCompact: false)
-            let ts = KeelTagView.measuredSize(for: tag)
-            rightCursor -= ts.width
-            let tRect = CGRect(x: rightCursor, y: cy - ts.height * 0.5, width: ts.width, height: ts.height)
-            KeelTagView.draw(model: tag, in: tRect, theme: theme)
+        if let badge = replayBadge {
+            rightCursor -= badge.size.width
+            let tRect = CGRect(x: rightCursor, y: cy - badge.size.height * 0.5, width: badge.size.width, height: badge.size.height)
+            KeelTagView.draw(model: badge.tag, in: tRect, theme: theme)
             rightCursor -= 8
         }
 

@@ -329,6 +329,8 @@ public struct ChartsGridTileViewModel: Sendable, Hashable, Codable, Identifiable
     public let syncedCrosshair: ChartsTileSyncedCrosshairViewModel?
     /// Why the tile has no candles: they are on their way, or IB refused them.
     public let messageText: String?
+    /// The close of the bar before the first one of `bars`, when it is known.
+    public let closeBefore: Double?
 }
 
 /// Search candidate row in the `+ Add symbol` popover (`grid.js` `addVals`).
@@ -1471,7 +1473,7 @@ extension KeelStore {
             )
             readout = bars.isEmpty
                 ? nil
-                : ChartGeometry.readout(bars: bars, at: bars.count - 1, previousClose: quote?.previousClose, decimals: dp)
+                : ChartGeometry.readout(bars: bars, at: bars.count - 1, closeBefore: series.closeBefore, decimals: dp)
 
             if replayEngine.isReplaying {
                 countdownText = nil
@@ -1626,7 +1628,8 @@ extension KeelStore {
             countdownOrStatusText: countdownText,
             horizontalLevels: tileLevels,
             syncedCrosshair: syncedCrosshair,
-            messageText: chartSeriesMessage(series)
+            messageText: chartSeriesMessage(series),
+            closeBefore: series.closeBefore
         )
     }
 
@@ -1691,12 +1694,14 @@ extension KeelStore {
             )
         }
 
-        let footer = localizer.format(
-            "charts.addFooter",
-            activeSet?.localizedDisplayName(using: localizer) ?? localizer.string("charts.setWord"),
-            KeelFormat.integer(currentTileCount),
-            KeelFormat.integer(ChartsGridViewModel.maxTiles)
-        )
+        let footer = currentTileCount < ChartsGridViewModel.maxTiles
+            ? localizer.format(
+                "charts.addFooter",
+                activeSet?.localizedDisplayName(using: localizer) ?? localizer.string("charts.setWord"),
+                KeelFormat.integer(currentTileCount),
+                KeelFormat.integer(ChartsGridViewModel.maxTiles)
+            )
+            : localizer.string("charts.setFull")
         return ChartsAddSymbolPopoverViewModel(
             isOpen: isOpen,
             query: chartsGridState.addQuery,

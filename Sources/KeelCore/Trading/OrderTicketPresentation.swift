@@ -726,25 +726,7 @@ extension OrderTicketViewModel {
 
     /// The left pane of an option ticket, in place of the order book.
     public var optionQuote: TicketOptionQuoteSection? {
-        guard isOption else { return nil }
-        let quote = environment.quote
-        func row(_ id: String, _ value: String?) -> TicketImpactCell {
-            TicketImpactCell(id: id, title: t("ticket.optionQuote.\(id)"), value: value ?? KeelFormat.emDash, detail: "", tone: .neutral)
-        }
-        let volatility = quote?.greeks?.impliedVolatility ?? quote?.optionImpliedVolatility
-        return TicketOptionQuoteSection(
-            rows: [
-                row("bid", quote?.bid.map(phrases.price)),
-                row("ask", quote?.ask.map(phrases.price)),
-                row("mid", quote?.midpoint.map { KeelFormat.decimal($0, decimals: 3) }),
-                row("last", quote?.last.map(phrases.price)),
-                row("volume", quote?.volume.map { KeelFormat.integer($0) }),
-                row("openInterest", quote?.openInterest.map { KeelFormat.integer($0) }),
-                row("volatility", volatility.map { KeelFormat.percent($0 * 100, decimals: 1, signed: false) }),
-                row("delta", quote?.greeks?.delta.map { KeelFormat.decimal($0) })
-            ],
-            note: t("ticket.optionQuote.note")
-        )
+        isOption ? TicketOptionQuoteSection(of: environment.quote, phrases: phrases, localizer: localizer) : nil
     }
 
     // MARK: - Chart
@@ -828,5 +810,29 @@ extension OrderTicketViewModel {
         }
         let isAuctionPriced = draft.menuEntryId == .marketOnOpen || draft.menuEntryId == .marketOnClose
         return TicketChartSection(lines: lines, zones: zones, cornerNote: isAuctionPriced ? t("ticket.chart.auctionNote") : nil)
+    }
+}
+
+extension TicketOptionQuoteSection {
+    init(of quote: Quote?, phrases: TradingPhrases, localizer: Localizer) {
+        func row(_ id: String, _ value: String?) -> TicketImpactCell {
+            TicketImpactCell(
+                id: id, title: localizer.string("ticket.optionQuote.\(id)"), value: value ?? KeelFormat.emDash, detail: "", tone: .neutral
+            )
+        }
+        let volatility = quote?.greeks?.impliedVolatility ?? quote?.optionImpliedVolatility
+        self.init(
+            rows: [
+                row("bid", quote?.bid.map(phrases.price)),
+                row("ask", quote?.ask.map(phrases.price)),
+                row("mid", quote?.midpoint.map { KeelFormat.decimal($0, decimals: 3) }),
+                row("last", quote?.last.map(phrases.price)),
+                row("volume", quote?.volume.map { KeelFormat.integer($0) }),
+                row("openInterest", quote?.openInterest.map { KeelFormat.integer($0) }),
+                row("volatility", volatility.map { KeelFormat.percent($0 * 100, decimals: 1, signed: false) }),
+                row("delta", quote?.greeks?.delta.map { KeelFormat.decimal($0) })
+            ],
+            note: localizer.string("ticket.optionQuote.note")
+        )
     }
 }

@@ -653,10 +653,17 @@ extension StrategyBuilderViewModel {
 // MARK: - What the Builder Shows
 
 extension StrategyBuilderViewModel {
-    /// A template's name, `Custom` after any change, nothing without legs.
+    /// The strategy of these legs, as the review, the note and the lists of orders name it.
+    private var strategy: StrategyTemplateId? {
+        if let template = draft.templateId { return template }
+        let legs = orderLegs
+        return legs.count == tradedLegs.count ? StrategyTemplateId.recognized(in: legs) : nil
+    }
+
+    /// A strategy's name, `Custom` for legs that are none, nothing without legs.
     public var name: String {
         guard hasLegs else { return "" }
-        return draft.templateId.map { t("options.template.\($0.rawValue)") } ?? t("options.custom")
+        return strategy.map { t("options.template.\($0.rawValue)") } ?? t("options.custom")
     }
 
     public var countText: String { hasLegs ? phrases.legCount(draft.legs.count) : "" }
@@ -751,7 +758,11 @@ extension StrategyBuilderViewModel {
     }
 
     /// `"Regular hours, until 4:00 PM ET"`: a combination trades in regular hours only.
+    /// `"Good till cancelled, regular hours"`: such an order does not end with the day.
     public var hoursText: String {
+        guard draft.tif == .day else {
+            return phrases.joined([t("settings.tif.\(draft.tif.rawValue.lowercased())"), t("ticket.sentence.hours.regular")])
+        }
         let schedule = environment.schedule
         var day = schedule.tradeDate(at: environment.now)
         if !schedule.isTradingDay(day) { day = schedule.nextTradingDay(after: day) }
@@ -838,13 +849,27 @@ extension StrategyBuilderViewModel {
         return subject(at: netPrice)
     }
 
+    /// What the user trades, as the legs of one order.
+    private var orderLegs: [ComboOrderLeg] {
+        let count = units
+        return tradedLegs.compactMap { leg in
+            guard let contract = contract(of: leg) else { return nil }
+            return try? ComboOrderLeg(
+                conId: contract.conId ?? 0,
+                ratio: abs(leg.quantity) / count,
+                side: leg.side,
+                contract: contract
+            )
+        }
+    }
+
     private func subject(at price: Double) -> ComboReviewSubject? {
         let traded = tradedLegs
         let count = units
         guard let first = traded.first, let target = contract(of: first) else { return nil }
         var order = OrderDraft(
             contract: environment.underlying,
-            comboName: draft.templateId?.name,
+            comboName: strategy?.name,
             side: isCredit ? .sell : .buy,
             orderType: "LMT",
             quantity: count,
@@ -858,15 +883,7 @@ extension StrategyBuilderViewModel {
             order.side = first.side
             order.quantity = abs(first.quantity)
         } else {
-            order.comboLegs = traded.compactMap { leg -> ComboOrderLeg? in
-                guard let contract = contract(of: leg) else { return nil }
-                return try? ComboOrderLeg(
-                    conId: contract.conId ?? 0,
-                    ratio: abs(leg.quantity) / count,
-                    side: leg.side,
-                    contract: contract
-                )
-            }
+            order.comboLegs = orderLegs
             guard order.comboLegs.count == traded.count else { return nil }
         }
         guard let summary = summary(at: price) else { return nil }

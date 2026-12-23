@@ -1406,6 +1406,7 @@ extension OrderDraft {
         self.init(
             contract: order.contract,
             comboLegs: order.comboLegs,
+            comboName: order.strategyName,
             side: order.side,
             orderType: order.orderType,
             sizeMode: .shares,

@@ -1110,6 +1110,13 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             return "now \(KeelFormat.decimal(last, decimals: dp)), \(KeelFormat.decimal(pct, decimals: 1))% away"
         }
 
+        // "Comes within 1.0% of" a price: how far it is from that price itself, not from the edge of the band around it.
+        func bandText(around price: Double) -> String {
+            guard let last, last > 0, price > 0 else { return "" }
+            let pct = abs(last / price - 1.0) * 100.0
+            return "now \(KeelFormat.decimal(last, decimals: dp)), \(KeelFormat.decimal(pct, decimals: 1))% away"
+        }
+
         switch kind {
         case .risesAbove, .fallsBelow:
             return nearText(v.number(for: .value))
@@ -1206,11 +1213,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             let atPx = pos.averagePrice + target / scale
             return "now \(Self.formatUSD(pnl, signed: true)), at \(KeelFormat.decimal(atPx, decimals: dp))"
         case .nearMyStop:
-            guard let stop = context.workingStopPrice else { return "" }
-            let pct = v.number(for: .value) ?? 1.0
-            let isShort = (context.position?.quantity ?? 1) < 0
-            let triggerPx = isShort ? stop * (1.0 - pct / 100.0) : stop * (1.0 + pct / 100.0)
-            return nearText(triggerPx)
+            return context.workingStopPrice.map(bandText) ?? ""
         case .losesMoreThanToday:
             guard let pos = context.position,
                   pos.quantity != 0,
@@ -1222,10 +1225,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             let atPx = prev - loss / scale
             return "today now \(Self.formatUSD(todayPnL, signed: true)), at \(KeelFormat.decimal(atPx, decimals: dp))"
         case .stockNearStrike:
-            guard let strike = context.subject.contract?.option?.strike, let last else { return "" }
-            let sign = last >= strike ? 1.0 : -1.0
-            let pct = v.number(for: .value) ?? 1.0
-            return nearText(strike * (1.0 + sign * pct / 100.0))
+            return (context.subject.contract?.option?.strike).map(bandText) ?? ""
         case .stockCrossesBreakeven:
             return nearText(context.optionBreakevenPrice)
         case .deltaBeyond:

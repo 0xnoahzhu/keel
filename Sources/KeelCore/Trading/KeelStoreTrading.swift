@@ -718,7 +718,8 @@ extension KeelStore {
         let phrases = TradingPhrases(localizer: .english, now: clock.now)
         let quote = quote(for: order.contract)
         let title = phrases.title(of: OrderTicketViewModel.draft(for: order), quote: quote)
-        let label = order.contract.displayLabel
+        // The title of a combination names the underlying already.
+        let label = order.isCombo ? "" : " \(order.contract.displayLabel)"
         await deliverCategoryNotification(
             preferenceKind: .order,
             soundCue: .order,
@@ -727,7 +728,7 @@ extension KeelStore {
                 timestamp: clock.now,
                 kind: .order,
                 symbol: order.contract.symbol,
-                title: "\(title) \u{00D7} \(KeelFormat.integer(order.totalQuantity)) \(label) \(news.rawValue)",
+                title: "\(title) \u{00D7} \(KeelFormat.integer(order.totalQuantity))\(label) \(news.rawValue)",
                 body: body ?? phrases.sentence(
                     for: order, quote: quote, schedule: order.contract.sessionSchedule(), now: clock.now
                 ) + ".",

@@ -136,6 +136,8 @@ struct LocalizationTests {
             for session in SessionKind.allCases {
                 #expect(!pb.sessionName(session).isEmpty)
             }
+            // N24: the chart calls the Early session what the head of the page calls it.
+            #expect(loc.string("trade.session.early") == pb.sessionName(.early))
             for choice in TradingHoursChoice.allCases {
                 #expect(!pb.tradingHoursLabel(choice).isEmpty)
             }
@@ -145,6 +147,25 @@ struct LocalizationTests {
             #expect(bellLabel.contains("3"))
             let chipLabel = a11y.marketStripChipLabel(symbol: "SPX", zeroBasedIndex: 0, totalCount: 4)
             #expect(chipLabel.contains("SPX"))
+        }
+    }
+
+    @Test("N20, N21: what is kept in English about a strategy, a notification and its sentence, is read in Chinese")
+    func strategiesInNotifications() {
+        let phrases = TradingPhrases(localizer: Localizer(language: .simplifiedChinese), now: TestClock.canonicalNow)
+        let straddle = "\u{4E70}\u{5165} NVDA \u{8DE8}\u{5F0F}"
+        #expect(phrases.line("Buy NVDA Straddle \u{00D7} 1 placed") == "\(straddle) \u{00D7} 1 \u{5DF2}\u{4E0B}\u{5355}")
+        #expect(phrases.line("Buy NVDA Straddle \u{00D7} 1 cancelled") == "\(straddle) \u{00D7} 1 \u{5DF2}\u{64A4}\u{5355}")
+        let sentence = phrases.line("Buy NVDA Straddle, 2 legs, net debit 19.20, good till cancelled, regular hours (until 4:00 PM ET).")
+        #expect(sentence.hasPrefix(straddle) && sentence.contains("2 \u{817F}") && sentence.contains("\u{64A4}\u{9500}\u{524D}\u{6709}\u{6548}"), "\(sentence)")
+        #expect(sentence.firstMatch(of: #/[a-z]{3,}/#) == nil, "\(sentence)")
+        let single = phrases.line("Buy 10 NVDA, limit 170.00, good till cancelled, regular hours (until 4:00 PM ET).")
+        #expect(single.firstMatch(of: #/[a-z]{3,}/#) == nil, "\(single)")
+        for name in ["Covered Call", "Protective Put", "Bull Call Spread", "Iron Condor", "combination"] {
+            for news in ["placed", "changed", "cancelled", "expired", "not changed"] {
+                let title = phrases.line("Sell AAPL \(name) \u{00D7} 2 \(news)")
+                #expect(title.firstMatch(of: #/[A-Za-z]{3,}/#)?.output == "AAPL" && title.matches(of: #/[A-Za-z]{3,}/#).count == 1, "\(title)")
+            }
         }
     }
 }

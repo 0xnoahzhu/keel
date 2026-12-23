@@ -21,6 +21,8 @@ public struct OrderReviewRow: Sendable, Hashable, Codable, Identifiable {
 public struct OrderReviewLeg: Sendable, Hashable, Codable, Identifiable {
     public let id: Int
     public let side: OrderSide
+    /// Shares the account holds already: they are not traded and have no side.
+    public let isHeld: Bool
     public let sideText: String
     public let quantityText: String
     public let instrumentText: String
@@ -146,6 +148,8 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     public let combo: ComboReviewSubject?
     public let exercise: OptionExerciseRequest?
     public private(set) var arming: ReviewArmingState
+    /// The quote of now, for the list beside the chart. The order and its figures keep the one of the moment the sheet opened.
+    private var liveQuote: Quote?
     private(set) var answer: PreviewAnswer = .asking
     /// The order left Keel and the connection broke before IBKR said a word: it may work already, so it is not offered again
     /// before the lists of the next connection were read.
@@ -184,6 +188,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         self.combo = combo
         self.exercise = exercise
         self.quoteAtReview = environment.quote
+        self.liveQuote = environment.quote
         self.heldAtReview = environment.heldQuantity
         self.cancelledOrders = cancelledOrders
         self.otherOrders = otherOrders
@@ -192,6 +197,12 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         self.hasAttachedOrders = hasAttachedOrders
         self.arming = ReviewArmingState(warnings: [], previewPhase: .asking)
         restart()
+    }
+
+    /// Bid, ask and the rest below the chart of an option, as live as the head of the sheet.
+    public var optionQuote: TicketOptionQuoteSection? {
+        guard environment.contract.kind == .option else { return nil }
+        return TicketOptionQuoteSection(of: liveQuote, phrases: phrases, localizer: environment.localizer)
     }
 
     // MARK: - Opening
@@ -405,6 +416,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         guard newEnvironment.contract.id == environment.contract.id else { return }
         environment.gate = newEnvironment.gate
         environment.now = newEnvironment.now
+        liveQuote = newEnvironment.quote
         environment.localizer = newEnvironment.localizer
         arming.tradingBlockedReason = environment.gate.isAllowed ? nil : environment.gate.reason
         arming.problems = staleReason(held: newEnvironment.heldQuantity, workingOrders: workingOrders).map { [$0] } ?? []
@@ -848,6 +860,7 @@ extension OrderReviewViewModel {
             OrderReviewLeg(
                 id: index,
                 side: leg.side,
+                isHeld: leg.isHeld,
                 sideText: t(leg.isHeld ? "options.leg.held" : leg.side == .buy ? "ticket.side.buy" : "ticket.side.sell"),
                 quantityText: KeelFormat.integer(abs(leg.quantity)),
                 instrumentText: phrases.legName(leg),

@@ -3192,7 +3192,7 @@ extension KeelStore {
             } else {
                 detailLine = sentenceMode
                     ? orderSentence(ord, quote: q, now: nowRef)
-                    : phrases.contractName(ord.contract)
+                    : phrases.listDetail(of: ord)
             }
 
             return PortfolioWorkingOrderRowViewModel(
@@ -3479,7 +3479,8 @@ extension KeelStore {
 
     private func formatOrderDistanceCell(_ order: Order, quote: Quote?) -> String {
         let dash = KeelFormat.emDash
-        guard order.contract.kind != .option else { return dash }
+        // The price of an option or of a combination has nothing to do with the last price of the stock.
+        guard order.contract.kind != .option, !order.isCombo else { return dash }
         let upper = order.orderType.uppercased()
         if ["MKT", "MTL", "MIDPRICE", "REL", "SNAP MID", "SNAP MKT", "MOC"].contains(upper) || (upper == "MKT" && order.tif == .opg) {
             return dash
@@ -3732,7 +3733,7 @@ extension KeelStore {
             : phrases.title(of: OrderTicketViewModel.draft(for: order), quote: q)
         let modDetail = localizer.language == .english
             ? desc.detail
-            : phrases.contractName(order.contract)
+            : phrases.listDetail(of: order)
 
         return PortfolioModifyPopoverViewModel(
             isOpen: true,
@@ -3934,7 +3935,7 @@ extension KeelStore {
                 )
                 let dist = formatOrderDistanceCell(ord, quote: q)
                 let sideBadge = localizer.string(ord.side == .buy ? "trade.buy" : "trade.sell")
-                let subDetail = localizer.language == .english ? desc.detail : phrases.contractName(ord.contract)
+                let subDetail = localizer.language == .english ? desc.detail : phrases.listDetail(of: ord)
                 let stateTxt = phrases.text(desc.state)
                 let sentTip = orderSentence(ord, quote: q, now: nowRef)
                 let levelWord = (localizer.language == .english && !desc.tileFootLabel.isEmpty)

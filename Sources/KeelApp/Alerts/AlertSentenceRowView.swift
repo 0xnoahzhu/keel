@@ -26,7 +26,7 @@ final class AlertSentenceRowView: AlertsSurfaceView {
     private(set) var parts: [AlertSentencePart] = []
     private var fields: [AlertFieldKey: AlertNumberTokenView] = [:]
     private var pickers: [AlertFieldKey: KeelPullDownButton] = [:]
-    private let nowLabel: AlertsTextView
+    let nowLabel: AlertsTextView
     private var words: [(text: String, frame: CGRect)] = []
 
     private static var wordFont: NSFont { KeelTypography.systemFont(ofSize: 15, weight: .semibold) }

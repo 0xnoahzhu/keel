@@ -16,32 +16,12 @@ public enum ChartUpdateMode: Sendable, Hashable {
 
 // MARK: - Static Layer Cache Key
 
+/// What the stored picture was drawn for: everything `ChartDrawing` drew it from, and how it was put on the screen.
 private struct StaticHistoricalCacheKey: Equatable {
-    let style: ChartStyle
-    let width: Int
-    let height: Int
+    let content: ChartStaticLayerContent
     let scaleTimes100: Int
     let appearanceName: String
     let theme: KeelTheme
-    let seriesMode: ChartSeriesMode
-    let candleFillStyle: ChartCandleFillStyle
-    let isFrozen: Bool
-    let isCompactTile: Bool
-    let showsSessionBands: Bool
-    let previousClose: Double?
-    let fromIndex: Int
-    let toIndex: Int
-    let minPriceBits: UInt64
-    let maxPriceBits: UInt64
-    let historicalBars: ArraySlice<Bar>
-    let averages: [ChartAverageSpec]
-    let bollinger: ChartBollingerSpec?
-    let shadedZones: [ChartShadedZone]
-    let volumeProfile: ChartVolumeProfileSpec?
-    let subPaneTitle: String?
-    let subPaneIndicator: ChartSubPaneIndicator?
-    let comparisonSeries: [ChartComparisonSeries]
-    let customPayoff: ChartCustomPayoffSpec?
 }
 
 // MARK: - ChartCanvasView
@@ -592,6 +572,16 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         }
     }
 
+    private func withoutTick(_ model: ChartCanvasModel) -> ChartCanvasModel {
+        var rest = model
+        rest.bars = []
+        rest.lastPrice = nil
+        rest.lastPriceIsUp = nil
+        rest.countdownText = nil
+        rest.accessibilitySummary = nil
+        return rest
+    }
+
     private func computeIncrementalTickDirtyRects(
         oldModel: ChartCanvasModel,
         oldLayout: ChartResolvedLayout,
@@ -600,33 +590,17 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         newLayout: ChartResolvedLayout,
         newPlan: ChartOverlayPlan
     ) -> [CGRect]? {
+        // A tick may change the last bar and what is said of the last price, and nothing that another part of the chart is drawn from.
+        // A last bar that becomes the largest, for one, gives every volume bar another height.
         guard !newModel.bars.isEmpty,
               oldModel.bars.count == newModel.bars.count,
-              oldLayout.style == newLayout.style,
-              oldLayout.isCompactSparkTile == newLayout.isCompactSparkTile,
-              oldLayout.frame.fromIndex == newLayout.frame.fromIndex,
-              oldLayout.frame.toIndex == newLayout.frame.toIndex,
-              abs(oldLayout.frame.minPrice - newLayout.frame.minPrice) < 1e-9,
-              abs(oldLayout.frame.maxPrice - newLayout.frame.maxPrice) < 1e-9,
-              oldModel.seriesMode == newModel.seriesMode,
-              oldModel.candleFillStyle == newModel.candleFillStyle,
-              oldModel.isFrozen == newModel.isFrozen,
-              oldModel.showsSessionBands == newModel.showsSessionBands,
-              oldModel.previousClose == newModel.previousClose,
-              oldModel.averages == newModel.averages,
-              oldModel.bollinger == newModel.bollinger,
-              oldModel.shadedZones == newModel.shadedZones,
-              oldModel.volumeProfile == newModel.volumeProfile,
-              oldModel.subPane == newModel.subPane,
-              oldModel.lines == newModel.lines,
-              oldModel.marks == newModel.marks,
-              oldModel.pinnedBar == newModel.pinnedBar,
-              oldModel.toolOverlay == newModel.toolOverlay,
-              oldModel.comparisonSeries == newModel.comparisonSeries,
-              oldModel.customPayoff == newModel.customPayoff,
-              oldModel.bars.dropLast() == newModel.bars.dropLast() else {
-            return nil
-        }
+              withoutTick(oldModel) == withoutTick(newModel),
+              oldModel.bars.dropLast() == newModel.bars.dropLast(),
+              oldLayout.priceAxisRect == newLayout.priceAxisRect,
+              oldLayout.timeAxisRect == newLayout.timeAxisRect,
+              oldLayout.frame.xTicks == newLayout.frame.xTicks,
+              ChartStaticLayerContent(model: oldModel, layout: oldLayout) == ChartStaticLayerContent(model: newModel, layout: newLayout)
+        else { return nil }
 
         let frame = newLayout.frame
         let toIdx = frame.toIndex
@@ -713,41 +687,14 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         scale: CGFloat,
         appearanceSignature: String
     ) -> CGImage? {
-        let w = max(1, Int(layout.viewSize.width.rounded()))
-        let h = max(1, Int(layout.viewSize.height.rounded()))
         let pixelW = max(1, Int((layout.viewSize.width * scale).rounded()))
         let pixelH = max(1, Int((layout.viewSize.height * scale).rounded()))
 
-        let histSlice: ArraySlice<Bar> = effectiveModel.bars.count > 1
-            ? effectiveModel.bars.dropLast()
-            : effectiveModel.bars[...]
-
         let key = StaticHistoricalCacheKey(
-            style: layout.style,
-            width: w,
-            height: h,
+            content: ChartStaticLayerContent(model: effectiveModel, layout: layout),
             scaleTimes100: Int((scale * 100.0).rounded()),
             appearanceName: appearanceSignature,
-            theme: theme,
-            seriesMode: effectiveModel.seriesMode,
-            candleFillStyle: effectiveModel.candleFillStyle,
-            isFrozen: effectiveModel.isFrozen,
-            isCompactTile: layout.isCompactSparkTile,
-            showsSessionBands: effectiveModel.showsSessionBands,
-            previousClose: effectiveModel.previousClose,
-            fromIndex: layout.frame.fromIndex,
-            toIndex: layout.frame.toIndex,
-            minPriceBits: layout.frame.minPrice.bitPattern,
-            maxPriceBits: layout.frame.maxPrice.bitPattern,
-            historicalBars: histSlice,
-            averages: effectiveModel.averages,
-            bollinger: effectiveModel.bollinger,
-            shadedZones: effectiveModel.shadedZones,
-            volumeProfile: effectiveModel.volumeProfile,
-            subPaneTitle: effectiveModel.subPane?.title,
-            subPaneIndicator: effectiveModel.subPane?.indicator,
-            comparisonSeries: effectiveModel.comparisonSeries,
-            customPayoff: effectiveModel.customPayoff
+            theme: theme
         )
 
         if key == staticCacheKey, let cached = staticCacheImage {

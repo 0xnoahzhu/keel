@@ -3886,7 +3886,9 @@ public final class KeelStore {
     // MARK: Bars for Alerts on Averages, Indicators, and Usual Volume
 
     /// The series that are kept up to date for alerts, with the contract each was asked for.
-    private var alertBarFeeds: [AlertBarSeriesKey: Contract] = [:]
+    private var alertBarFeeds: [AlertBarSeriesKey: Contract] = [:] {
+        didSet { market.linesOfAlertBars = alertBarFeeds.count }
+    }
     /// By symbol and minute of the day: the mean volume of that 5-minute bar on the earlier days of the series.
     private var usualSlotVolumes: [String: [Int: Double]] = [:]
     /// The contracts without a market data line, as the alerts know them.

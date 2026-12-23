@@ -65,6 +65,12 @@ struct ChartSeriesRequest: Sendable, Hashable {
     /// The size the broker is asked for: the bars themselves, or those they are built from.
     var askedInterval: BarInterval { interval.composition?.part ?? interval }
 
+    /// Whether the broker keeps the bars up to date. IB does so from five seconds on; those of one second are built from the
+    /// tape, which only shares have (`A34`).
+    var runsLive: Bool {
+        askedInterval.durationSecondsOrMinute >= 5 || contract.kind == .stock || contract.kind == .etf
+    }
+
     /// Bars of `askedInterval` that `count` candles take; the first candle is seldom whole, so one more.
     func askedCount(_ count: Int) -> Int {
         interval.composition.map { (count + 1) * $0.count } ?? count
@@ -115,6 +121,8 @@ struct ChartSeries: Sendable, Hashable {
 
     var bars: [Bar]
     var status: Status
+    /// The close of the bar before the first one shown, when it is known.
+    var closeBefore: Double?
 
     static let waiting = ChartSeries(bars: [], status: .waiting)
 }
@@ -129,7 +137,7 @@ extension KeelStore {
             contract: request.contract,
             interval: request.askedInterval,
             extendedHours: isIntraday && request.extendedHours,
-            isLive: replayedChartDate == nil && request.askedInterval.durationSecondsOrMinute >= 5,
+            isLive: replayedChartDate == nil && request.runsLive,
             tradeDate: replayedChartDate
         )
     }
@@ -147,7 +155,7 @@ extension KeelStore {
         return MarketBarSeriesKey(contract: contract, interval: .minute1, extendedHours: true, isLive: day == nil, tradeDate: day)
     }
 
-    private func replayDailyKey(_ contract: Contract) -> MarketBarSeriesKey {
+    func replayDailyKey(_ contract: Contract) -> MarketBarSeriesKey {
         MarketBarSeriesKey(contract: contract, interval: .day1)
     }
 
@@ -207,7 +215,8 @@ extension KeelStore {
         if !replayEngine.isReplaying, let last = quote?.last, last.isFinite, let tail = shown.last, abs(tail.close - last) > 1e-9 {
             shown[shown.count - 1] = tail.following(last)
         }
-        return ChartSeries(bars: shown, status: .ready)
+        let before = shown.first.flatMap { first in usable.last { $0.timestamp < first.timestamp } }
+        return ChartSeries(bars: shown, status: .ready, closeBefore: before?.close)
     }
 
     /// More candles on the left. The broker is asked only for those that are not there yet.

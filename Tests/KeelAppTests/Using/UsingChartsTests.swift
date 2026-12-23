@@ -348,6 +348,26 @@ struct UsingChartsTests {
 
     // MARK: - Charts
 
+    @Test("N28: at 16 of 16 the Add Symbol popover says that the set is full")
+    func fullSet() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Charts")
+            for symbol in ["IWM", "DIA", "GOOGL", "AVGO", "JPM", "NFLX"] {
+                #expect(await user.store.commitChartsAddSymbol(symbol))
+            }
+            try await user.click(.named("Add Symbol"))
+            let popover = Spot.kind(ChartsAddSymbolPopover.self)
+            #expect(await user.nowSees(popover))
+            let footer = try #require(try await user.finds(popover).view as? ChartsAddSymbolPopover).footerLabel
+            #expect(await user.waits { footer.text.contains("15 of 16. Return adds") }, "\(footer.text)")
+            await user.type("TSM")
+            #expect(await user.nowSees(.named("Taiwan Semi", in: ChartsAddSymbolPopover.self)))
+            await user.press(.return)
+            #expect(await user.waits { footer.text == "A set holds up to 16 symbols. Remove one first." }, "\(footer.text)")
+            #expect(!drawnTexts(of: footer).contains { $0.isCutOff })
+        }
+    }
+
     @Test("C23: VoiceOver calls the sets, the arrangement and the buttons of a chart window by the names they show")
     func namesOnCharts() async throws {
         try await AppUser.opensKeel { user in

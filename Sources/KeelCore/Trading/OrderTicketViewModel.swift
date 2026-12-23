@@ -1056,6 +1056,7 @@ extension OrderTicketViewModel {
             id: "modify-\(order.id)",
             contract: order.contract,
             comboLegs: order.comboLegs,
+            comboName: order.strategyName,
             side: order.side,
             orderType: order.orderType,
             quantity: order.totalQuantity,

@@ -1472,7 +1472,7 @@ struct AlertEngineTests {
         )
         let shortStopCond = catalog.makeDefaultCondition(for: .nearMyStop, context: shortCtx)
         #expect(catalog.chartLevelPrice(for: .nearMyStop, parameters: shortStopCond.parameters, context: shortCtx) == 186.12)
-        #expect(catalog.nowText(for: .nearMyStop, parameters: shortStopCond.parameters, context: shortCtx) == "now 184.35, 1.0% away")
+        #expect(catalog.nowText(for: .nearMyStop, parameters: shortStopCond.parameters, context: shortCtx) == "now 184.35, 1.9% away")
 
         // Bare `AlertRule.init` without explicit `summaryText` or `chartLevelPrice` preserves captured stop price `188.00` & level `186.12`:
         let shortStopRule = try AlertRule(id: "short-stop", subject: shortSubj, condition: shortStopCond)

@@ -372,6 +372,10 @@ extension KeelStore {
         }
         let bars = orderChartSeries(of: underlying)
         needs.insert(.bars(bars.key, count: bars.count))
+        if replayEngine.isReplaying {
+            needs.insert(.bars(replayMinutesKey(underlying), count: 1_560))
+            if !bars.key.interval.isIntraday { needs.insert(.bars(replayDailyKey(underlying), count: 300)) }
+        }
         market.setNeeds(needs, for: .orderWindow)
     }
 
@@ -407,8 +411,16 @@ extension KeelStore {
         let series = orderChartSeries(of: underlying)
         guard case .ready(var bars, let asOf) = market.bars(series.key) else { return market.bars(series.key) }
         if replayEngine.isReplaying {
-            let moment = replayEngine.moment.timestamp
-            bars = bars.filter { $0.timestamp <= moment }
+            let minutes = market.bars(replayMinutesKey(underlying))
+            guard case .ready(let minutes, _) = minutes else { return minutes }
+            bars = ReplayBars.cut(
+                bars,
+                at: replayEngine.moment.timestamp,
+                minutes: minutes,
+                dailyBars: market.bars(replayDailyKey(underlying)).value ?? [],
+                regularHoursOnly: !series.key.extendedHours && series.key.interval.isIntraday,
+                schedule: market.facts(underlying).value?.schedule ?? .usEquities
+            )
         }
         if series.isOneDay, let newest = bars.last {
             let schedule = market.facts(underlying).value?.schedule ?? .usEquities
@@ -416,5 +428,11 @@ extension KeelStore {
             bars = Array(bars.drop { schedule.tradeDate(at: $0.timestamp) != day })
         }
         return .ready(Array(bars.suffix(series.count)), asOf: asOf)
+    }
+
+    /// The close of the bar before the first one the small chart shows, when it is known.
+    public func orderChartCloseBefore(_ shown: [Bar], of underlying: Contract) -> Double? {
+        guard let first = shown.first else { return nil }
+        return market.bars(orderChartSeries(of: underlying).key).value?.last { $0.timestamp < first.timestamp }?.close
     }
 }

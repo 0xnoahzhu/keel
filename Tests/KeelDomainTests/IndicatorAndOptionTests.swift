@@ -488,4 +488,34 @@ struct IndicatorAndOptionTests {
         let bollWithNaN = Indicators.bollinger([100.0, .nan, 102.0, 104.0], period: 2)
         #expect(bollWithNaN[1] == nil && bollWithNaN[2] == nil && bollWithNaN[3] != nil)
     }
+
+    // MARK: - Names of Strategies (N20)
+
+    private static func leg(_ side: OrderSide, _ strike: Double, _ right: OptionRight, ratio: Int = 1, expiry: String = "20261211") throws -> ComboOrderLeg {
+        try ComboOrderLeg(conId: 1, ratio: ratio, side: side, contract: .option(underlying: "NVDA", expiry: expiry, strike: strike, right: right))
+    }
+
+    @Test("N20: the legs of an order say which strategy it is, in any order and size; anything else has no name")
+    func strategiesByTheirLegs() throws {
+        let shares = try ComboOrderLeg(conId: 2, ratio: 100, side: .buy, contract: .stock("NVDA"))
+        func name(_ legs: ComboOrderLeg...) -> StrategyTemplateId? {
+            let there = StrategyTemplateId.recognized(in: legs), back = StrategyTemplateId.recognized(in: legs.reversed())
+            #expect(there == back)
+            return there
+        }
+        #expect(try name(Self.leg(.buy, 185, .call), Self.leg(.buy, 185, .put)) == .straddle)
+        #expect(try name(Self.leg(.buy, 185, .call), Self.leg(.sell, 190, .call)) == .bullCallSpread)
+        #expect(try name(
+            Self.leg(.buy, 170, .put), Self.leg(.sell, 175, .put), Self.leg(.sell, 195, .call), Self.leg(.buy, 200, .call)
+        ) == .ironCondor)
+        #expect(try name(shares, Self.leg(.sell, 195, .call)) == .coveredCall)
+        #expect(try name(shares, Self.leg(.buy, 175, .put)) == .protectivePut)
+
+        #expect(try name(Self.leg(.sell, 185, .call), Self.leg(.sell, 185, .put)) == nil, "A sold straddle is no Straddle.")
+        #expect(try name(Self.leg(.buy, 185, .call), Self.leg(.buy, 180, .put)) == nil)
+        #expect(try name(Self.leg(.sell, 185, .call), Self.leg(.buy, 190, .call)) == nil)
+        #expect(try name(Self.leg(.buy, 185, .call, ratio: 2), Self.leg(.sell, 190, .call)) == nil)
+        #expect(try name(Self.leg(.buy, 185, .call), Self.leg(.sell, 190, .call, expiry: "20261218")) == nil)
+        #expect(StrategyTemplateId.recognized(in: []) == nil)
+    }
 }

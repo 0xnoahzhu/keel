@@ -3796,3 +3796,23 @@
 "watchlist.a11y.delayed" = "delayed";
 "watchlist.a11y.renameList" = "Rename %@";
 "watchlist.a11y.deleteList" = "Delete %@";
+/* A39: A Strategy Has One Name */
+"options.fact.named.covered-call" = "%@ Covered Call";
+"options.fact.news.covered-call" = "%@ Covered Call × %@ %@";
+"options.fact.named.protective-put" = "%@ Protective Put";
+"options.fact.news.protective-put" = "%@ Protective Put × %@ %@";
+"options.fact.named.bull-call-spread" = "%@ Bull Call Spread";
+"options.fact.news.bull-call-spread" = "%@ Bull Call Spread × %@ %@";
+"options.fact.named.iron-condor" = "%@ Iron Condor";
+"options.fact.news.iron-condor" = "%@ Iron Condor × %@ %@";
+"options.fact.named.straddle" = "%@ Straddle";
+"options.fact.news.straddle" = "%@ Straddle × %@ %@";
+"options.fact.named.none" = "%@ combination";
+"options.fact.news.none" = "%@ combination × %@ %@";
+"options.fact.combo.legs" = "%@ legs";
+"options.fact.combo.netDebit" = "net debit %@";
+"options.fact.combo.netCredit" = "net credit %@";
+"notifications.term.placed" = "placed";
+"notifications.term.changed" = "changed";
+"notifications.term.expired" = "expired";
+"notifications.term.changeRefused" = "not changed";

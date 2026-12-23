@@ -2227,7 +2227,7 @@
 "trade.pinIntervalTip" = "将 %@ 固定到图表栏";
 "trade.unpinIntervalTip" = "从图表栏取消固定 %@";
 "trade.moreIntervalTip" = "选择任意周期；点亮星标可固定到工具栏";
-"trade.session.early" = "早盘";
+"trade.session.early" = "早夜盘";
 "trade.session.overnight" = "夜盘";
 "trade.session.preMarket" = "盘前";
 "trade.session.afterHours" = "盘后";
@@ -3796,3 +3796,23 @@
 "watchlist.a11y.delayed" = "延迟";
 "watchlist.a11y.renameList" = "重命名“%@”";
 "watchlist.a11y.deleteList" = "删除“%@”";
+/* A39: A Strategy Has One Name */
+"options.fact.named.covered-call" = "%@ 备兑看涨期权";
+"options.fact.news.covered-call" = "%@ 备兑看涨期权 × %@ %@";
+"options.fact.named.protective-put" = "%@ 保护性看跌期权";
+"options.fact.news.protective-put" = "%@ 保护性看跌期权 × %@ %@";
+"options.fact.named.bull-call-spread" = "%@ 牛市看涨价差";
+"options.fact.news.bull-call-spread" = "%@ 牛市看涨价差 × %@ %@";
+"options.fact.named.iron-condor" = "%@ 铁鹰";
+"options.fact.news.iron-condor" = "%@ 铁鹰 × %@ %@";
+"options.fact.named.straddle" = "%@ 跨式";
+"options.fact.news.straddle" = "%@ 跨式 × %@ %@";
+"options.fact.named.none" = "%@ 组合";
+"options.fact.news.none" = "%@ 组合 × %@ %@";
+"options.fact.combo.legs" = "%@ 腿";
+"options.fact.combo.netDebit" = "净支出 %@";
+"options.fact.combo.netCredit" = "净收入 %@";
+"notifications.term.placed" = "已下单";
+"notifications.term.changed" = "已改单";
+"notifications.term.expired" = "已过期";
+"notifications.term.changeRefused" = "未改单";

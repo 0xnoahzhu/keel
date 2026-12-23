@@ -698,6 +698,89 @@ public struct ChartResolvedLayout: Sendable, Hashable {
 
 // MARK: - Core Graphics Static & Live-Tail Drawing Engine
 
+/// Everything `drawStaticHistoricalLayer` draws from, as it is drawn: the bars before the last one and the geometry they stand in.
+/// The stored picture is good for as long as this stays the same. Whoever draws something new there adds it here.
+///
+/// The last bar is not in it, but what it moves is: the scale of the volume bars, of an indicator and of the prices.
+internal struct ChartStaticLayerContent: Hashable {
+    private let style: ChartStyle
+    private let viewSize: CGSize
+    private let isCompactSparkTile: Bool
+    private let rects: [CGRect]
+    private let boxes: [ChartBox?]
+    private let scale: [Double]
+    private let bars: ArraySlice<Bar>
+    private let volumeBars: [[BarColumnRect]]
+    private let yTicks: [PriceTick]
+    private let bands: [ChartSessionBand]
+    private let separators: [ChartDaySeparator]
+    private let seriesMode: ChartSeriesMode
+    private let candleFillStyle: ChartCandleFillStyle
+    private let isFrozen: Bool
+    private let previousClose: Double?
+    private let isUpLine: Bool?
+    private let shadedZones: [ChartShadedZone]
+    private let averages: [ComputedAverageCurve]
+    private let bollinger: ComputedBollingerCurves?
+    private let comparisonSeries: [ChartComparisonSeries]
+    private let volumeProfile: VolumeProfileGeometry?
+    private let volumeProfileCaption: String?
+    private let payoff: PayoffChartGeometry?
+    private let payoffSpec: ChartCustomPayoffSpec?
+    private let subPane: SubPane?
+
+    private struct SubPane: Hashable {
+        let title: String
+        let rects: [CGRect]
+        let scale: [Double]
+        let lines: [ChartSubPaneLayout.LinePath]
+        let histogramBars: [ChartSubPaneLayout.HistogramBar]
+        let referenceLines: [ChartSubPaneLayout.ReferenceLine]
+    }
+
+    init(model: ChartCanvasModel, layout: ChartResolvedLayout) {
+        let frame = layout.frame
+        // The bars before the last visible one. With a single bar everything belongs to the live layer.
+        let history = frame.visibleCount > 1 ? max(0, frame.fromIndex)..<max(0, frame.toIndex) : 0..<0
+        func past<Value>(_ values: [Value]) -> [Value] { Array(values[history.clamped(to: values.indices)]) }
+
+        style = layout.style
+        viewSize = layout.viewSize
+        isCompactSparkTile = layout.isCompactSparkTile
+        rects = [layout.stageWellRect ?? .null, layout.priceAxisRect]
+        boxes = [frame.plot, frame.volumeBox]
+        scale = [Double(frame.fromIndex), Double(frame.toIndex), frame.step, frame.barWidth, frame.minPrice, frame.maxPrice, frame.baseY]
+        bars = model.bars[history.clamped(to: model.bars.indices)]
+        volumeBars = [frame.paths.volumeUpBars, frame.paths.volumeDownBars].map { $0.filter { history.contains($0.index) } }
+        yTicks = frame.yTicks
+        bands = model.showsSessionBands ? frame.bands : []
+        separators = frame.separators
+        seriesMode = model.seriesMode
+        candleFillStyle = model.candleFillStyle
+        isFrozen = model.isFrozen
+        previousClose = layout.isCompactSparkTile ? model.previousClose : nil
+        isUpLine = layout.isCompactSparkTile && model.seriesMode == .line ? model.lastPriceIsUp ?? frame.lastMark.isUp : nil
+        shadedZones = model.shadedZones
+        averages = layout.averages.map { ComputedAverageCurve(spec: $0.spec, values: past($0.values)) }
+        bollinger = layout.bollinger.map { ComputedBollingerCurves(spec: $0.spec, points: past($0.points)) }
+        comparisonSeries = model.comparisonSeries
+        volumeProfile = layout.volumeProfile
+        volumeProfileCaption = model.volumeProfile?.caption
+        payoff = layout.customPayoff
+        payoffSpec = model.customPayoff
+        subPane = layout.subPane.map { pane in
+            SubPane(
+                title: pane.title,
+                rects: [pane.containerRect, pane.titleRect, pane.plotRect],
+                scale: [pane.minValue, pane.maxValue, pane.zeroY],
+                lines: pane.lines.map { ChartSubPaneLayout.LinePath(role: $0.role, values: past($0.values)) },
+                histogramBars: pane.histogramBars.filter { history.contains($0.barIndex) },
+                referenceLines: pane.referenceLines
+            )
+        }
+    }
+}
+
 /// Core Graphics renderer splitting static historical bars (`fromIndex ..< toIndex`) from the live forming bar (`toIndex`)
 /// so a market tick never redraws historical candles, grid lines, session bands, or moving-average history (`PLAN.md` A12).
 internal enum ChartDrawing {

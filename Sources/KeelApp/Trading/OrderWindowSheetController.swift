@@ -297,22 +297,12 @@ public final class OrderWindowSheetController: NSViewController {
             let review = session.review
             let contract = review.environment.contract
             let reviewTicket = review.ticket
-            let standaloneRows = (reviewTicket == nil && contract.kind == .option)
-                ? Self.makeStandaloneOptionRows(
-                    for: contract,
-                    quote: review.environment.quote,
-                    phrases: review.environment.phrases,
-                    localizer: localizer
-                )
-                : nil
             leftColumnView.configure(
                 store: store,
                 contract: contract,
                 ticketChart: reviewTicket?.chart,
                 fallbackCornerNote: contract.kind == .option ? localizer.string("ticket.chart.optionNote") : nil,
-                optionQuote: reviewTicket?.optionQuote,
-                standaloneOptionRows: standaloneRows,
-                standaloneOptionNote: standaloneRows != nil ? localizer.string("ticket.optionQuote.note") : nil,
+                optionQuote: review.optionQuote,
                 optionDisplayTitle: contractLabel(contract),
                 excludedOrderId: reviewTicket?.modifiedOrder?.id,
                 allowsInteraction: false
@@ -748,32 +738,6 @@ public final class OrderWindowSheetController: NSViewController {
             isCancel ? "ticket.condition.cancelIfText" : "ticket.condition.sendOnlyWhen",
             condWords
         )
-    }
-
-    private static func makeStandaloneOptionRows(
-        for contract: Contract,
-        quote: Quote?,
-        phrases: TradingPhrases,
-        localizer: Localizer
-    ) -> [OrderLeftChartAndBookView.OptionQuoteRow]? {
-        guard contract.kind == .option else { return nil }
-        func row(_ id: String, _ value: String?) -> OrderLeftChartAndBookView.OptionQuoteRow {
-            OrderLeftChartAndBookView.OptionQuoteRow(
-                title: localizer.string("ticket.optionQuote.\(id)"),
-                value: value ?? KeelFormat.emDash
-            )
-        }
-        let vol = quote?.greeks?.impliedVolatility ?? quote?.optionImpliedVolatility
-        return [
-            row("bid", quote?.bid.map(phrases.price)),
-            row("ask", quote?.ask.map(phrases.price)),
-            row("mid", quote?.midpoint.map { KeelFormat.decimal($0, decimals: 3) }),
-            row("last", quote?.last.map(phrases.price)),
-            row("volume", quote?.volume.map { KeelFormat.integer($0) }),
-            row("openInterest", quote?.openInterest.map { KeelFormat.integer($0) }),
-            row("volatility", vol.map { KeelFormat.percent($0 * 100, decimals: 1, signed: false) }),
-            row("delta", quote?.greeks?.delta.map { KeelFormat.decimal($0) })
-        ]
     }
 }
 

@@ -4,6 +4,7 @@ import Testing
 @testable import KeelCore
 @testable import KeelDomain
 @testable import KeelSimulate
+@testable import KeelStorage
 @testable import KeelUI
 
 /// The Trade page: chart, options, exercising. T1 to T4 are findings of `docs/dev/reviews/WALK-1.md`; whoever repairs one takes its
@@ -521,6 +522,196 @@ struct UsingTradeTests {
         }
     }
 
+    // MARK: - WALK-2, A39
+
+    @Test("N15: whoever goes quickly through twenty expiries and four symbols costs no price on the screen its line")
+    func manyExpiries() async throws {
+        try await AppUser.opensKeel { user in
+            let store = user.store
+            try await user.chooses("View", "Trade")
+            try await user.click("Options")
+            try await user.click(.named("Buy one NVDA Dec 11 185 Call"))
+            let watched = try ["NVDA", "AAPL", "SPY", "TSLA", "SPX"].map { try #require(store.market.knownContract($0)) }
+            @MainActor func frozen() -> [String] { watched.filter { store.quote(for: $0)?.feedKind != .live }.map(\.symbol) }
+            for key in Array(repeating: Key.right, count: 12) + Array(repeating: Key.left, count: 8) {
+                await user.press(key)
+                #expect(frozen().isEmpty, "\(user.optionChain.viewModel.expiryId ?? ""): \(frozen())")
+            }
+            for symbol in ["AAPL", "META", "TSLA", "NVDA"] {
+                try await user.click(.row(symbol))
+                #expect(frozen().isEmpty, "\(symbol)")
+            }
+            let budget = await user.broker.gatewayInfo().budget
+            #expect(budget.marketDataLinesUsed <= budget.marketDataLinesLimit)
+            // Prices go on: the chain in front and the list beside it.
+            let nvidia = try #require(store.quote(for: watched[0])?.last)
+            let head = try #require(user.optionChain.viewModel.snapshot?.rows.first?.call.bid)
+            for _ in 0..<3 { await user.marketMovesOnce() }
+            #expect(store.quote(for: watched[0])?.last != nvidia)
+            #expect(user.optionChain.viewModel.snapshot?.rows.first?.call.bid != head)
+        }
+    }
+
+    @Test("N16: without volume every candle stands at its price")
+    func volumeOff() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            let chart = user.controller.tradePageViewController.chartCanvasView
+            try await user.click(.named("Indicators", in: ChartToolbarView.self))
+            try await user.click(.row("Volume"))
+            #expect(await user.waits { chart.currentLayout.frame.volumeBox == nil })
+            let shown = try OffscreenRenderer.renderBitmap(view: chart, size: chart.bounds.size, appearance: .darkAqua, scale: 1)
+            let fresh = ChartCanvasView(frame: chart.bounds, model: chart.model, style: chart.style, theme: chart.theme)
+            let expected = try OffscreenRenderer.renderBitmap(view: fresh, size: chart.bounds.size, appearance: .darkAqua, scale: 1)
+            // The pointer and its lines are only in the chart of the user.
+            let plot = chart.currentLayout.frame.plot
+            var wrong = 0
+            for x in stride(from: 4, to: Int(plot.maxX) / 6, by: 1) {
+                for y in stride(from: 4, to: Int(plot.maxY), by: 1) where shown.colorAt(x: x, y: y) != expected.colorAt(x: x, y: y) { wrong += 1 }
+            }
+            #expect(wrong < 400, "\(wrong) points are of another picture")
+        }
+    }
+
+    @Test("N17: when the countdown ends, the chart begins a new candle")
+    func newCandle() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            try await user.click(.named("More", in: ChartToolbarView.self))
+            try await user.click(.named("1 minute", in: ChartIntervalPopover.self))
+            let chart = user.controller.tradePageViewController.chartCanvasView
+            #expect(await user.waits { chart.model.interval == .minute1 && !chart.model.bars.isEmpty })
+            await user.marketMovesOnce()
+            let first = try #require(chart.model.bars.last)
+            for _ in 0..<3 {
+                user.clock.advance(by: .seconds(20))
+                await user.marketMovesOnce()
+            }
+            #expect(await user.waits { chart.model.bars.last?.timestamp == first.timestamp.addingTimeInterval(60) })
+            #expect(chart.model.bars.dropLast().last?.timestamp == first.timestamp)
+        }
+    }
+
+    @Test("N18: in the review of an option order the quote under the chart is the one in the head")
+    func quoteInTheReview() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            try await user.click("Options")
+            try await user.rightClick(.named("Buy one NVDA Dec 11 185 Call"))
+            try await user.click(.row("Buy NVDA Dec 11 185 Call\u{2026}"))
+            try await user.click("Review\u{2026}")
+            #expect(await user.nowSees(.kind(OrderReviewView.self)))
+            let option = try #require(user.draft?.contract)
+            let left = try await user.finds(.kind(OrderLeftChartAndBookView.self)).view
+            var bids: Set<String> = []
+            for _ in 0..<4 {
+                await user.marketMovesOnce()
+                let quote = try #require(user.store.quote(for: option))
+                let bid = KeelFormat.decimal(quote.bid, decimals: 2), ask = KeelFormat.decimal(quote.ask, decimals: 2)
+                let texts = Set(drawnTexts(of: left).map(\.text))
+                #expect(texts.contains(bid) && texts.contains(ask), "\(bid) and \(ask) are not in \(texts.sorted())")
+                bids.insert(bid)
+            }
+            #expect(bids.count > 1, "The price did not move.")
+        }
+    }
+
+    @Test("N19: the first candle of a chart has no candle before it, so no change")
+    func firstCandle() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            try await user.click(.named("More", in: ChartToolbarView.self))
+            try await user.click(.named("Month", in: ChartIntervalPopover.self))
+            let chart = user.controller.tradePageViewController.chartCanvasView
+            #expect(await user.waits { chart.model.interval == .month1 && chart.model.bars.count > 3 })
+            let frame = chart.currentLayout.frame
+            try await user.hover(over: .view(chart).part(frame.x(forBarAt: 0) / chart.bounds.width, 0.4))
+            let first = KeelFormat.decimal(try #require(chart.model.bars.first).close, decimals: 2)
+            #expect(await user.waits { user.describesWindow("C \(first)").contains("C \(first) \u{2014} Vol") }, "\(user.describesWindow("Vol"))")
+            try await user.hover(over: .view(chart).part(frame.x(forBarAt: 1) / chart.bounds.width, 0.4))
+            let bars = chart.model.bars
+            let change = KeelFormat.signed(bars[1].close - bars[0].close, decimals: 2)
+            #expect(await user.waits { user.describesWindow("Vol").contains(change) }, "\(user.describesWindow("Vol"))")
+        }
+    }
+
+    @Test("N20, N21: builder, review, note, list and notification call a strategy by one name and say that it is good till cancelled")
+    func oneNameForAStrategy() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("View", "Trade")
+            try await user.click(.row("AAPL"))
+            try await user.click("Options")
+            try await user.click(.at(1359, 158))  // Straddle
+            #expect(user.builder?.name == "Straddle")
+            #expect(user.builder?.hoursText == "Regular hours, until 4:00 PM ET")
+            try await user.click("GTC")
+            #expect(await user.waits { user.builder?.hoursText == "Good till cancelled, regular hours" })
+            // Below the market, so that the order stays in the list.
+            try await user.click(.at(1250, 665))  // The net price.
+            await user.press("a", .command)
+            await user.type("6.33")
+            await user.press(.tab)
+            try await user.click(.named("Review\u{2026}", in: StrategyBuilderView.self))
+            let sentence = "Buy AAPL Straddle, 2 legs, net debit 6.33"
+            #expect(await user.nowSees(.kind(OrderReviewView.self)))
+            let review = try #require(user.store.openedReview()).review
+            #expect(review.sentence.hasPrefix(sentence) && review.sentence.hasSuffix("good till cancelled, regular hours (until 4:00 PM ET)"), "\(review.sentence)")
+            #expect(await user.waits { !user.isReviewYoung })
+            await user.press(.return)
+            #expect(await user.waits { user.describesWindow("Sent to IBKR: \(sentence)").contains("good till cancelled, regular hours") })
+            let order = try #require(user.store.liveOpenOrders.first { $0.isCombo })
+            try await user.chooses("View", "Notifications")
+            try await user.click(.named("Orders, ", in: NotificationCategoriesView.self))
+            #expect(await user.nowSees(.named("Buy AAPL Straddle \u{00D7} 1 placed", in: NotificationListView.self)))
+            try await user.chooses("View", "Portfolio")
+            try await user.click("Orders 5")
+            let table = user.controller.portfolioPageViewController.tableView
+            let row = try #require(table.portfolioViewModel.ordersTab.workingRows.first { $0.orderId == order.id })
+            #expect(row.titleText == "Buy AAPL Straddle")
+            #expect(row.distanceText == KeelFormat.emDash)
+        }
+    }
+
+    @Test("N23: in the review of a combination every Buy is green and every Sell red, in both languages", arguments: [SupportedLanguage.english, .simplifiedChinese])
+    func coloursOfTheLegs(language: SupportedLanguage) async throws {
+        let words = Localizer(language: language)
+        try await AppUser.opensKeel(settings: KeelSettings(language: language == .english ? .english : .simplifiedChinese)) { user in
+            await user.press("2", .command)
+            try await user.click(.named(words.string("trade.options")))
+            try await user.click(.named(words.string("options.template.iron-condor"), in: StrategyBuilderView.self))
+            try await user.click(.named(words.string("options.ui.review"), in: StrategyBuilderView.self))
+            let well = try #require(try await user.finds(.kind(ReviewComboLegsWellView.self)).view as? ReviewComboLegsWellView)
+            #expect(well.legs.count == 4)
+            let picture = try OffscreenRenderer.renderBitmap(view: well, size: well.bounds.size, appearance: .darkAqua, scale: 1)
+            for (index, leg) in well.legs.enumerated() {
+                var green = 0, red = 0
+                for x in 10..<40 {
+                    for y in (6 + index * 24)..<(28 + index * 24) {
+                        guard let color = picture.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                        if color.greenComponent > color.redComponent + 0.2 { green += 1 }
+                        if color.redComponent > color.greenComponent + 0.2 { red += 1 }
+                    }
+                }
+                #expect(leg.side == .buy ? green > 5 && red == 0 : red > 5 && green == 0, "\(leg.sideText): \(green) green, \(red) red")
+            }
+        }
+    }
+
+    @Test("N27: the replayed day stands whole beside the buttons of the chart, or it is left out", arguments: [960.0, 1040, 1440])
+    func replayBadge(width: Double) async throws {
+        try await AppUser.opensKeel(width: width) { user in
+            try await user.chooses("View", "Trade")
+            try await user.chooses("Trade", "Previous Trading Day")
+            #expect(await user.waits { user.store.replayEngine.isReplaying })
+            await user.settle()
+            let toolbar = try await user.finds(.kind(ChartToolbarView.self)).view
+            let badge = drawnTexts(of: toolbar).first { $0.text.hasPrefix("Replaying") }
+            let lastButton = try #require(toolbar.subviews.filter { !$0.isHidden }.map(\.frame.maxX).max())
+            #expect((badge != nil) == (lastButton + 8 + (badge?.neededSize.width ?? 150) + 10 <= toolbar.bounds.width), "\(lastButton) of \(toolbar.bounds.width)")
+            #expect(badge?.isCutOff != true)
+        }
+    }
+
     @Test("T22: Replay This Moment in a selected row of Activity stands beside where the row comes from")
     func activityBesideScrollBar() async throws {
         try await AppUser.opensKeel { user in
@@ -564,4 +755,12 @@ private extension AppUser {
         }
         return window.contentView.flatMap(search)?.accessibilityPerformPress() ?? false
     }
+}
+
+/// The texts `view` draws, with the room each of them has.
+@MainActor
+private func drawnTexts(of view: NSView) -> Set<DrawnText> {
+    DrawnTextRecorder.start()
+    if let picture = view.bitmapImageRepForCachingDisplay(in: view.bounds) { view.cacheDisplay(in: view.bounds, to: picture) }
+    return DrawnTextRecorder.stop()
 }

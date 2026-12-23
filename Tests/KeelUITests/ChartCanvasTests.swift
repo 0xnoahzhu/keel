@@ -860,6 +860,99 @@ struct ChartCanvasTests {
         return diff
     }
 
+    // MARK: - The Stored Picture (N16)
+
+    /// What changes in a chart that is on the screen, and what of it no key of the picture knew before A39.
+    enum ChartChange: String, CaseIterable, CustomTestStringConvertible {
+        case volumeOff, volumeOn, indicatorAdded, indicatorHigher, indicatorScale, largestVolume, macdOfLastBar, widerAxis, roomAtTheRight
+        case averages, profileCaption, hollow, frozen, bands, range, tickInside
+
+        var testDescription: String { rawValue }
+
+        func change(_ model: inout ChartCanvasModel) {
+            func withLastBar(close: Double? = nil, high: Double? = nil, volume: Int? = nil) {
+                guard let bar = model.bars.last else { return }
+                let end = close ?? bar.close
+                model.bars[model.bars.count - 1] = Bar(
+                    timestamp: bar.timestamp, open: bar.open, high: max(bar.high, high ?? end), low: min(bar.low, end), close: end,
+                    volume: volume ?? bar.volume, tradeDayOffset: bar.tradeDayOffset
+                )
+                model.lastPrice = end
+            }
+            func line(_ scale: Double) -> ChartSubPaneIndicator {
+                let values = model.bars.indices.map { Optional(sin(Double($0) / 5) * scale) }
+                return .custom(lines: [ChartSubPaneSeries(id: "line", values: values)])
+            }
+            switch self {
+            case .volumeOff: model.showsVolume = false
+            case .volumeOn: model.showsVolume = true
+            case .indicatorAdded: model.subPane = ChartSubPaneSpec(title: "RSI 14", indicator: .rsi())
+            case .indicatorHigher: model.subPane?.height = 120
+            case .indicatorScale: model.subPane = ChartSubPaneSpec(title: model.subPane?.title ?? "", indicator: line(9))
+            case .largestVolume: withLastBar(volume: 9_000_000)
+            case .macdOfLastBar: withLastBar(close: (model.bars.last?.close ?? 0) * 1.004)
+            case .widerAxis: model.decimals = 4
+            case .roomAtTheRight: model.gapRightBars = 14
+            case .averages: model.averages = []
+            case .profileCaption: model.volumeProfile = nil
+            case .hollow: model.candleFillStyle = model.candleFillStyle == .hollow ? .filled : .hollow
+            case .frozen: model.isFrozen.toggle()
+            case .bands: model.showsSessionBands.toggle()
+            case .range: model.visibleRange = 20...50
+            case .tickInside: withLastBar(close: (model.bars.last?.close ?? 0) + 0.02)
+            }
+        }
+    }
+
+    private func chartOfOneHour(_ change: ChartChange) -> ChartCanvasModel {
+        let end = Date(timeIntervalSince1970: 1_796_410_200)
+        let bars = (0..<60).map { index in
+            let middle = 184 + sin(Double(index) / 6) * 2
+            return Bar(
+                timestamp: end.addingTimeInterval(Double(index - 59) * 300), open: middle, high: middle + 0.4, low: middle - 0.4,
+                close: middle + 0.1, volume: 100_000 + index * 1_000, tradeDayOffset: 0
+            )
+        }
+        var model = ChartCanvasModel(bars: bars, interval: .minute5, decimals: 2, priceStep: 0.01, showsSessionBands: true, lastPrice: bars.last?.close)
+        model.averages = [ChartAverageSpec(period: 20)]
+        model.showsVolume = change != .volumeOn
+        switch change {
+        case .indicatorHigher, .indicatorScale, .macdOfLastBar:
+            model.subPane = ChartSubPaneSpec(title: "MACD 12, 26, 9", indicator: .macd())
+        case .profileCaption:
+            model.volumeProfile = ChartVolumeProfileSpec(caption: "Volume at price")
+        default: break
+        }
+        return model
+    }
+
+    @Test("N16: after any change the chart looks like a new chart of the same things", arguments: ChartChange.allCases, [ChartStyle.full, .tile])
+    func pictureIsDrawnAgain(change: ChartChange, style: ChartStyle) throws {
+        let size = CGSize(width: 520, height: 300)
+        func picture(_ canvas: ChartCanvasView) throws -> NSBitmapImageRep {
+            try OffscreenRenderer.renderBitmap(view: canvas, size: size, appearance: .darkAqua, scale: 1)
+        }
+        var model = chartOfOneHour(change)
+        let canvas = ChartCanvasView(frame: CGRect(origin: .zero, size: size), model: model, style: style)
+        let before = try picture(canvas)
+        change.change(&model)
+        canvas.model = model
+        let mode = canvas.lastUpdateMode
+        let after = try picture(canvas)
+        let fresh = try picture(ChartCanvasView(frame: CGRect(origin: .zero, size: size), model: model, style: style))
+        var wrong = 0, missed = 0
+        for y in 0..<fresh.pixelsHigh {
+            for x in 0..<fresh.pixelsWide {
+                if !pixelsEqual(after, fresh, x: x, y: y) { wrong += 1 }
+                // What a tick changes has to lie in the parts of the view that it asks to draw again.
+                if case .incrementalTick(let rects) = mode, !pixelsEqual(before, fresh, x: x, y: y),
+                   !rects.contains(where: { $0.insetBy(dx: -1, dy: -1).contains(CGPoint(x: x, y: y)) }) { missed += 1 }
+            }
+        }
+        #expect(wrong == 0, "\(wrong) points of the old picture are left")
+        #expect(missed == 0, "\(missed) points change outside of what is drawn again")
+    }
+
     @Test("A14: the price axis is as wide as its widest label; four digits need more than three", arguments: [ChartStyle.full, .tile, .order])
     func axisFitsFourDigitPrices(style: ChartStyle) {
         func layout(scale: Double) -> (axis: CGFloat, needed: CGFloat) {

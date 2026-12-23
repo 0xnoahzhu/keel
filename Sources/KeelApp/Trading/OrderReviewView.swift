@@ -575,7 +575,7 @@ private final class ReviewChangesWellView: KeelFlippedView, KeelThemeable {
 }
 
 @MainActor
-private final class ReviewComboLegsWellView: KeelFlippedView, KeelThemeable {
+final class ReviewComboLegsWellView: KeelFlippedView, KeelThemeable {
     let legs: [OrderReviewLeg]
     let figures: [OrderReviewRow]
     var theme: KeelTheme { didSet { needsDisplay = true } }
@@ -605,12 +605,7 @@ private final class ReviewComboLegsWellView: KeelFlippedView, KeelThemeable {
         let bodyFont = KeelTypography.font(.body)
 
         for leg in legs {
-            let sideColor: NSColor
-            if leg.sideText != OrderSide.buy.label && leg.sideText != OrderSide.sell.label && leg.id == 0 {
-                sideColor = theme.muted
-            } else {
-                sideColor = (leg.side == .buy) ? theme.rise : theme.fall
-            }
+            let sideColor = leg.isHeld ? theme.muted : (leg.side == .buy) ? theme.rise : theme.fall
             KeelTypography.drawSingleLine(
                 leg.sideText,
                 in: CGRect(x: inner.minX, y: y, width: 42, height: 24),

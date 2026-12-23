@@ -1686,7 +1686,7 @@ extension KeelStore {
             let ordTitle = localizer.language == .english
                 ? described.title
                 : phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: equityOrIndexQuote(forSymbol: ord.contract.symbol))
-            let ordDetail = localizer.language == .english ? described.detail : phrases.contractName(ord.contract)
+            let ordDetail = localizer.language == .english ? described.detail : phrases.listDetail(of: ord)
             let ordState = phrases.text(described.state)
             entries.append(
                 RawActivityEntry(

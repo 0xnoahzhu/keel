@@ -1288,8 +1288,7 @@ public enum BarGenerator: Sendable {
         let askSize = ChainAndBookGenerator.topOfBookSize(symbol: normalized, tick: k, isAsk: true)
         let volume: Int
         if S.averageVolume > 0 {
-            let dk = Double(k)
-            let tickVol = (Double(S.averageVolume) / 15_600.0) * (dk + 0.5 * (sin(dk * 0.7 + 1.0) - sin(1.0)))
+            let tickVol = volumeSinceNow(averageVolume: S.averageVolume, tick: k)
             volume = Int(KDMath.jsRound(Double(reg.bar.volume) + preOpenTradeDateVolume(S) + tickVol))
         } else {
             volume = 0

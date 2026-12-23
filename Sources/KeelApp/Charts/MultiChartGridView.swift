@@ -409,7 +409,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         return ChartGeometry.readout(
             bars: tile.bars,
             at: hoveredBar,
-            previousClose: content.context.previousClose,
+            closeBefore: tile.closeBefore,
             decimals: tile.frame.decimals
         )
     }
@@ -845,7 +845,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             [(localizer.string("chart.letter.high"), theme.muted), (readout.high, theme.text)],
             [(localizer.string("chart.letter.low"), theme.muted), (readout.low, theme.text)],
             [(localizer.string("chart.letter.close"), theme.muted), (readout.close, theme.text)],
-            [("\(readout.change) (\(readout.changePercent))", toneColor)],
+            [(readout.changeSummary, toneColor)],
             [(localizer.string("trade.volLabel"), theme.muted), (readout.volume, theme.text)]
         ]
         for part in parts {
