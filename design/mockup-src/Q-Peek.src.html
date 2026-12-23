@@ -831,7 +831,7 @@ const PK = {
       // beside the docked panel the grid's tools row wraps (board CSS): the tiles get the height that is left (fix 1, review P1)
       grid: L.page === 'charts' && { box: { w: L.UW, h: L.H - (L.dock ? (L.tight ? PK.GRID2 : PK.GRID1) : 0) } },
       notifications: L.page === 'notifications' ? { page: { box: { w: L.UW, h: L.H } } } : true,
-      settings: true, move: true,
+      settings: true, move: true, problem: true,
       review: true,
       // the New Alert window (part alertwin): a sheet over the page, like the order window
       alertwin: !!st.ui.sheet && st.ui.sheet.id === 'alertwin',

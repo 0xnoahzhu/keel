@@ -161,7 +161,10 @@ const budget = A => {
     M('bTicks', 'Time & sales · ' + val(A, 'bTicks') + ' of ' + B.ticks + ' streams max (shared with TWS)', B.ticks, 'A new stream replaces the oldest one you are not looking at.'),
     M('bScanners', 'Scanners ' + val(A, 'bScanners') + ' of ' + B.scanners, B.scanners, 'Keel pauses the scanners that are not on screen.'),
     M('bHistory', 'History requests in the last 10 minutes: ' + val(A, 'bHistory') + ' of ' + B.historyPer10Min, B.historyPer10Min, 'Past the limit IB answers slowly: Keel queues chart loads and says so on the chart.')]),
-  G('Subscriptions', [R(A, 'depthSyms', 'Depth books held for', 'info'), R(A, 'delayedMark', 'Data without a subscription', 'info')])];
+  G('Subscriptions', [R(A, 'depthSyms', 'Depth books held for', 'info'), R(A, 'delayedMark', 'Data without a subscription', 'info')]),
+  // what Keel keeps: finished candles (they never change, so IB is asked once) and the log (a file a day, 30 days)
+  G('On This Mac', [R(A, null, 'Finished candles', 'btn', {text: A.st.settings.noBars ? 'None' : '96 MB of 200 MB', btn: 'Clear', off: A.st.settings.noBars, why: A.st.settings.noBars ? 'There is nothing to clear.' : 'Keel asks IB for them again when a chart needs them.', run: () => {if (!A.st.settings.noBars) A.put('settings', {noBars: true});}}),
+    R(A, null, 'Log', 'btn', {text: '38 MB, last 30 days', btn: 'Show in Finder', help: 'What Keel did, day by day. It stays on this Mac.', run: () => A.do.note({where: 'settings', text: 'Finder shows the folder with one file for each day.'})})])];
 };
 // a focused group (the strip's Edit button) comes first, so it is in view without scrolling
 const order = (bl, f) => (f === 'strip' ? bl.filter(b => /strip|Strip/.test(b.k)).concat(bl.filter(b => !/strip|Strip/.test(b.k))) : bl);
@@ -179,7 +182,7 @@ const keysVals = A => {
   return {on: true, q: A.st.settings.q, type: e => A.put('settings', {q: e.target.value}), groups, none: !groups.length, close: () => A.do.close('aux')};
 };
 KA.part('settings', {
-  init: () => ({q: '', add: '', drag: null, cf: ''}),
+  init: () => ({q: '', add: '', drag: null, cf: '', noBars: false}),
   vals: A => {
     const x = A.st.ui.aux, id = x && x.id;
     return {win: id === 'settings' ? setVals(A) : {on: false}, keys: id === 'settings.shortcuts' ? keysVals(A) : {on: false},

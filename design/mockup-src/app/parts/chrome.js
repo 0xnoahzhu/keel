@@ -22,6 +22,7 @@ return KG.menus(menuState(A), {...ex, Simulate: [{id: 'viewOnly', label: 'Read-O
 .map(m => (m.id === 'trade' ? {...m, items: m.items.map(i => (i.id === 'alert' ? {...i, label: 'Add Alert…', key: '⌥⌘A'} : i))} : m)) // the New Alert window (part alertwin) for any kind of alert, not only a price
 .map(m => (m.id === 'keel' && KA.parts.move ? {...m, items: m.items.flatMap(i => (i.id === 'settings' ? [i, {id: 'accounts', label: 'Account', sub: KA.parts.move.accounts.map(a => ({id: 'move.to.' + a[0], label: a[1] + ' ' + a[2], chk: st.acct === a[0]}))}] : [i]))} : m)) // the account at the title, for the keyboard and VoiceOver
 .map(m => (m.id === 'file' ? {...m, items: m.items.flatMap(i => (i.id === 'export' ? [{...i, label: 'Export for Another Mac…', off: false}, {id: 'move.import', label: 'Import from Another Mac…'}] : [i]))} : m))
+.map(m => (m.id === 'help' && KA.parts.problem ? {...m, items: m.items.concat([{id: 'noteProblem', label: 'Note a Problem…'}])} : m)) // one sentence into the log, with the last minutes complete
 .map(m => (m.id === 'view' ? {...m, items: m.items.filter(i => i.id !== 'timeline')} : m)) // the kit's Collapse Replay Timeline: Peek has no collapsed timeline (the bar's chevron hides the lower half: Hide Details)
 .map(m => (lk && m.id !== 'keel' ? {...m, items: [], off: true} : {...m, items: (lk ? m.items.filter(i => i.id === 'lock' || i.id === 'quit') : m.items).map(i => dim(lab(i)))})); // locked: Keel keeps Lock Keel and Quit, the other titles are dimmed
 };

@@ -207,3 +207,9 @@ Export for Another Mac… makes one file, `Keel, <date>.keel`; Import from Anoth
 - In the file: lists, alerts, lock screen stocks, settings and layouts, imported trades. Not in it: the PIN and the settings of the lock, the address of IB Gateway, notices, orders, positions, candles.
 - An import adds what is new. Lists are joined symbol by symbol; of two versions of one alert or setting the newer one stays; trades are not added twice; what was deleted later stays deleted.
 - The import window says from which Mac the file is and when it was saved, and what is new for lists, alerts, trade history, settings and layouts; when nothing is new it says so. Afterwards one line says what came, with Undo.
+
+### 9.10 The log (owner, 2026-12-23)
+Keel writes down what happened, so that a fault can be explained afterwards: a file for each day in its folder on this Mac, kept for 30 days and at most 500 MB. What the person did, every order from the window to the fill, what IB Gateway was asked and answered, alerts that sounded or stayed silent and why, and every error. Prices are counted, not written; the last minutes are kept completely.
+- Not in it: the PIN, account numbers (an invented one stands for each), typed text other than orders, the address of IB Gateway. Orders, positions and amounts are in it. Keel sends nothing.
+- Settings › Data Budget › On This Mac shows its size and opens the folder in the Finder.
+- Help › Note a Problem… takes one sentence ("What was wrong? If it was earlier, say when.") and, if wanted, a picture of Keel's windows, and puts the last minutes aside. Save and Export… makes one file of it for somebody else.

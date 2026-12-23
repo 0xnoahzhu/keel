@@ -17,7 +17,7 @@ Keel is a native macOS client for IB Gateway, for US stocks, ETFs and their list
 In the order of `docs/dev/needs.tsv`; each has its section in `docs/dev/PLAN.md`:
 
 - **At work:** `A42` (a tab with the history of trades from imported statements, while Filled shows today only), `A44` (lists of the portfolio), `A46` (alerts). `A44` to `A47` repair what the second half of the second walk found; the repairs of the first half (`A38`, `A39`, `A40`) are in.
-- **Next:** `A43` (finished candles in a database, and a faster chart), `A45` (order window), `A47` (menus, keyboard, VoiceOver, settings, lock).
+- **Next:** `A52`, `A53` (a log that explains a fault afterwards; until they are in, Keel writes none), `A43` (finished candles in a database, and a faster chart), `A45` (order window), `A47` (menus, keyboard, VoiceOver, settings, lock).
 - **Then the rest of what was decided on 2026-12-22 and is in the prototype already:** `A48` fractions of a share; `A49` the data of each account apart; `A50` one file that takes Keel to another Mac; `A51` trading day and night and at weekends, as IBKR has it since 2026-12-17.
 - **Last** `A23` (code that only the languages needed that are gone) and an audit that compares the whole with the specifications.
 

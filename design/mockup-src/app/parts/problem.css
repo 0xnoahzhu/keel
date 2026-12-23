@@ -1,0 +1,5 @@
+/* part problem: the sheet of Help > Note a Problem… */
+.keel .pb-sheet{width:460px}
+.keel .pb-text{display:block;width:100%;height:auto;min-height:74px;padding:8px 10px;line-height:18px;resize:none;font:inherit;color:inherit;box-sizing:border-box}
+.keel .pb-row{display:flex;align-items:center;gap:10px;margin-top:12px}
+.keel .pb-note{margin-top:10px}

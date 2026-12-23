@@ -1,0 +1,12 @@
+<!-- problem: Help > Note a Problem… (sheet problem) -->
+<!-- @@FRAG:overlay -->
+<sc-if value="{{problem.on}}" hint-placeholder-val="{{ false }}"><div class="scrim" data-k="pb-scrim"><div class="sheet a-sheet pb-sheet" data-k="pb" role="dialog" aria-label="Note a Problem">
+<div class="sheet-title">Note a Problem</div>
+<div class="sheet-body">
+  <textarea class="field pb-text" aria-label="What was wrong" data-k="pb-text" rows="3" placeholder="What was wrong? If it was earlier, say when." value="{{problem.text}}" onChange="{{problem.type}}"></textarea>
+  <div class="pb-row"><span class="grow">Add a picture of Keel's windows</span><div class="{{problem.pics}}" role="switch" data-k="pb-pics" onClick="{{problem.flip}}"></div></div>
+  <div class="muted t-callout pb-note">It goes into Keel's log, with the last minutes complete. Nothing is sent.</div>
+</div>
+<div class="sheet-foot"><div class="btn" data-k="pb-file" onClick="{{problem.file}}">Save and Export…</div><span class="grow"></span><div class="btn" data-k="pb-cancel" onClick="{{problem.cancel}}">Cancel</div><div class="btn pri" data-k="pb-save" onClick="{{problem.save}}">Save</div></div>
+</div></div></sc-if>
+<!-- @@/FRAG -->
