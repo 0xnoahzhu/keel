@@ -222,13 +222,20 @@ def parts_of(suites, costs, goal=GOAL):
     return parts
 
 
+def room(workers, running):
+    """Up to three parts more at once as long as nobody else uses the computer; never more parts than it has cores."""
+    others = os.getloadavg()[0] - running
+    return max(workers, min(workers + 3, int(os.cpu_count() - max(0, others))))
+
+
 def run(parts, folder, workers, extra=None):
     waiting = sorted(parts, key=lambda p: (-p.weight, -p.cost))
     running = []
     try:
         while waiting or running:
             for part in list(waiting):
-                if sum(p.weight for p in running) + part.weight <= workers or not running:
+                busy = sum(p.weight for p in running)
+                if busy + part.weight <= room(workers, busy) or not running:
                     waiting.remove(part)
                     part.start(folder, extra)
                     running.append(part)

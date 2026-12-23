@@ -13,7 +13,8 @@ STEP="${1:-A01}"; O="$PWD/.build/check"; mkdir -p "$O/pictures"; rm -rf "$O"/*(.
 plain() { sed 's/\x1b\[[0-9;]*m//g' "$1" }
 finish() { print -r -- "$1: $(date '+%H:%M:%S'), $(( $(date +%s) - begin )) s in all" | tee "$O/result.txt" }
 
-B=(nice -n 5 swift build --disable-sandbox --jobs ${KEEL_JOBS:-4} -Xswiftc -warnings-as-errors)
+# Copies that are still being worked on build behind the check that is running; a finished step on its way into main does not.
+B=(nice -n $(( ${#KEEL_CHECK_FIRST} ? 0 : 8 )) swift build --disable-sandbox --jobs ${KEEL_JOBS:-4} -Xswiftc -warnings-as-errors)
 "${B[@]}" > "$O/build.log" 2>&1 && "${B[@]}" --build-tests >> "$O/build.log" 2>&1; r=$?; print $r > "$O/build.rc"
 if (( r )); then
   print "build: FAILED"; plain "$O/build.log" | grep -E '(error|warning): ' | sort -u | head -40 | cut -c1-260

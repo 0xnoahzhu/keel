@@ -313,11 +313,16 @@ struct TradeHistoryTests {
             #expect(await importing.value && wasLetGo.withLock { $0 })
             #expect(!history.isReading)
             #expect(history.content.trades.count == 10_000)
-            let clock = ContinuousClock()
-            let built = clock.measure { _ = history.viewModel(localizer: store.localizer) }
+            // The time this thread worked: a busy machine must not decide the result.
+            func work(_ body: () -> Void) -> Duration {
+                let begin = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+                body()
+                return .nanoseconds(Int64(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - begin))
+            }
+            let built = work { _ = history.viewModel(localizer: store.localizer) }
             let model = history.viewModel(localizer: store.localizer)
-            let again = clock.measure { for _ in 0..<1_000 { _ = history.viewModel(localizer: store.localizer) } }
-            let scrolled = clock.measure { for place in stride(from: 0, to: 10_000, by: 40) { _ = model.row(place) } }
+            let again = work { for _ in 0..<1_000 { _ = history.viewModel(localizer: store.localizer) } }
+            let scrolled = work { for place in stride(from: 0, to: 10_000, by: 40) { _ = model.row(place) } }
             #expect(built < .seconds(2) && again < .milliseconds(200) && scrolled < .seconds(1), "\(built) \(again) \(scrolled)")
         }
     }

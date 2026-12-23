@@ -53,15 +53,17 @@ write_stack() {  # what each thread of a stuck process is doing: Keel's own fram
 }
 
 while kill -0 "$RUN" 2>/dev/null; do
-  now=$(date +%s); table=$(ps -axo pid=,ppid=,time=,command=); seen=()
+  now=$(date +%s); table=$(ps -axo pid=,ppid=,time=,command=); seen=(); hands=()
+  for d in "${FOLDERS[@]}"; do hands+=("$(readlink "$d/.build/hand/run" 2>/dev/null)"); done  # once a look, not once a process
   print -r -- "$table" | while read -r pid ppid used cmd; do
     kind=""; f=""
     case ${${cmd%% *}:t} in
       swift-test|swift-build) kind=tool ;;
       swiftpm-testing-helper|xctest) kind=test ;;
       *) [[ $cmd == .build/* || $cmd == ./.build/* ]] && kind=program
-         for d in "${FOLDERS[@]}"; do   # the copies of the hidden hand run from the inner disk (docs/dev/hand/prepare.sh)
-           h=$(readlink "$d/.build/hand/run" 2>/dev/null); [[ $cmd == $d/.build/* || ( -n $h && $cmd == *$h/* ) ]] && { kind=program; f=$d }
+         [[ -n $kind || $cmd == *(/.build/|/keel-hand-)* ]] || continue
+         for i in {1..$#FOLDERS}; do   # the copies of the hidden hand run from the inner disk (docs/dev/hand/prepare.sh)
+           d=$FOLDERS[i]; h=$hands[i]; [[ $cmd == $d/.build/* || ( -n $h && $cmd == *$h/* ) ]] && { kind=program; f=$d }
          done ;;
     esac
     [[ -n $kind ]] || continue
