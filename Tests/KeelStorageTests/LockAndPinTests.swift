@@ -587,7 +587,12 @@ struct LockAndPinTests {
             bars: [Bar(timestamp: clock.now, open: 185.0, high: 185.2, low: 184.3, close: 184.35, volume: 12_000, interval: .minute15)],
             at: clock.now
         )
-        try await diskStore.appendLogLine("Pre-reset diagnostic entry", at: clock.now)
+        // The log of a run that is over; a running one is in `StorageAndUndoTests` and `LogWriterTests`.
+        let logReader = LogReader(rootDirectory: diskStore.rootDirectory)
+        let logWriter = LogWriter(rootDirectory: diskStore.rootDirectory)
+        logWriter.log.write(.do, "step", ["said": "Pre-reset diagnostic entry"])
+        logWriter.end(why: "test")
+        #expect(logReader.lines(kind: .do).count == 1)
 
         // Relaunch with PIN present -> launch auto-lock + trigger 5-attempt lockout, then open Forgot PIN? -> Reset Keel.
         let launchedLocked = try await lockManager.load()
@@ -629,7 +634,7 @@ struct LockAndPinTests {
         #expect(!FileManager.default.fileExists(atPath: diskStore.logsDirectory.path(percentEncoded: false)))
         #expect(try await diskStore.cachedLockBars(symbol: "NVDA") == nil)
         #expect(try await diskStore.allCachedContracts().isEmpty)
-        #expect(try await diskStore.readLog().isEmpty)
+        #expect(logReader.lines().isEmpty)
         #expect(try await settingsStore.current().theme == .auto)
         #expect(try await settingsStore.current().launchPage == .portfolio)
         #expect(try await settingsStore.current().autoLockTimeout == .minutes15)

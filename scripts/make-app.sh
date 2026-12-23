@@ -107,6 +107,13 @@ cp "$INFO_PLIST_SRC" "$CONTENTS_DIR/Info.plist"
 
 printf 'APPL????' > "$CONTENTS_DIR/PkgInfo"
 
+# The head of the log names the commit (docs/dev/LOG.md); a "+" says that the sources had changes of their own.
+commit="$(GIT_OPTIONAL_LOCKS=0 git rev-parse --short HEAD 2>/dev/null || true)"
+if [ -n "$commit" ]; then
+  GIT_OPTIONAL_LOCKS=0 git diff --quiet HEAD -- Sources 2>/dev/null || commit="$commit+"
+  printf '%s' "$commit" > "$RES_DIR/commit.txt"
+fi
+
 /usr/bin/xattr -cr "$APP_DIR" 2>/dev/null || true
 /usr/bin/codesign --force --deep --sign - "$APP_DIR"
 /usr/bin/codesign --verify --deep --strict "$APP_DIR"

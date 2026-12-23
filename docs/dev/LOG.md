@@ -1,0 +1,132 @@
+# The log
+
+Keel writes down what happened, so that a fault can be explained afterwards. Rule 20 of `RULES.md`: nothing fails in silence, and a new command, field of an order or message of IB Gateway gets its line together with it. The interface is `Sources/KeelDomain/Log/`, the writer and the reader are `Sources/KeelStorage/Log/`.
+
+## 1. The files
+
+- `logs/keel-2026-12-23.jsonl` in Keel's root folder: one JSON object in each line, one file for each calendar day of New York. Only the person can open the folder. The sample day has no log of its own.
+- `logs/run-<run>.running`: a copy of Keel runs, or ended without saying so.
+- `data/log-accounts.json`: which invented number stands for which account. It is outside `logs/`, survives Reset Keel, **and must stay out of every export**.
+- Kept: 30 days, and at most 500 MB for everything in `logs/`, what others put aside there too. The oldest day goes first. What a running copy holds open is never deleted, by age, size or Reset Keel.
+
+A line:
+
+```json
+{"time":"2026-12-23T10:00:01.250-05:00","run":"9f3a01c7","n":2,"up":1.25,"broker":"paper","kind":"do","event":"close","fields":{"what":"sheet"}}
+```
+
+| Key | |
+|---|---|
+| `time` | The clock of the Mac, in New York time with its offset. |
+| `run` | A random number for each start of Keel. |
+| `n` | Counts the lines of a run. A gap is a missing line. The head of a file has 0. |
+| `up` | Seconds since the start; nobody can set this clock. |
+| `broker` | `none`, `simulated`, `paper`, `live`. |
+| `kind`, `event`, `fields` | See section 3. `fields` is missing when there are none. |
+| `keel` | Keel's own time, only when it differs from `time` by more than a second (the sample day). |
+
+A file can end in half a line, after an end by force or on a full disk. Readers skip it; the next line begins on a new one.
+
+## 2. Writing a line
+
+```swift
+let writer = LogWriter(rootDirectory: root)     // main.swift, before anything else
+let log = writer.log                            // a KeelLog; hand it on. The default everywhere is .silent
+let disk = try DiskStore(rootDirectory: root, logWriter: writer)   // so that Reset Keel goes through the writer
+log.setBroker(.simulated)
+log.setKeelClock(clock)                         // must not use the log itself
+writer.whenItCannotBeWritten { trouble in … }   // once in a run, on the writer's thread: the one notice
+writer.end(why: "quit")                         // the last thing Keel does
+```
+
+| Call | For |
+|---|---|
+| `write(kind, event, fields)` | A line. `press`, `do`, `order`, `fault` and `mark` are in the file when the call returns; the others a moment later. `atOnce: true` for the message of an order before its bytes leave. |
+| `write(…, atMostPerMinute: 10, per: name)` | Something that could come without end. Without it 1,000 a minute for each kind and event; `order`, `in`, `out`, `mark` and `log` have no limit. |
+| `count(kind, event, of: contract.id, fields)` | Prices, books, prints, profit and loss. One line for each subject and minute: `of`, `count`, `from`, `to`, `first`, `last`. |
+| `writeWhenChanged(kind, event, of: name, fields)` | Repeated values, or why an alert is not measured. Written when `fields` differ from the last ones; `unchanged` says how often they did not. |
+| `attempt("save the lists") { try … }` | Instead of `try?`, with `await` too. A cancelled task has no line. |
+| `failed("what", error)`, `missed("what", fields)` | A `catch`; a `guard … else { return }` or `default: break` that should not happen. |
+| `nextNumber()` | The number of an order's thread (`order`) or of a question (`question`). |
+| `learn(.account(x))`, `learn(.gateway(host))` | As soon as they are known, before anything is written about them. |
+| `cleaned(text)` | For whoever keeps a file of its own. |
+
+Fields are a literal: `["order": 17, "symbol": contract.symbol, "limit": order.limitPrice, "side": order.side]`. A `nil` is left out. `LogFields(contract:)` gives `symbol`, and `contract` for an option. An enum with texts needs `extension X: LogWritable {}`. Values of several types inside another value need `as LogFields`. Bytes that nobody can read are `LogValue.bytes`.
+
+A call costs the caller about 1 microsecond when it counts and about 10 when it writes at once (optimized; three times as much in a debug build). When a caller had to wait longer than 5 milliseconds, all callers only hand over for the rest of the run (`log` `hand-over`); the thread writes the lines within moments.
+
+`writer.whenWritten([.fault]) { line in … }` tells of a line after it is written, on the writer's thread; do not wait for the log there. `writer.beforeReset { … }` is for whoever holds a file open in `logs/`. `writer.unfinishedRuns` names the runs that did not end in order. `writer.usage()` has size and days for Settings.
+
+## 3. Kinds
+
+Keys that mean the same everywhere, because the reader looks for them:
+
+- `order` (number of Keel's own thread), `orderId`, `permId`, `parentId`, `group`: an order. `question`: a question to IBKR.
+- `symbol`, `contract`, `symbols`, `of`: what it is about. `account`: an account number, as it is.
+- `tradeDate`: in every line about an order, a fill, candles or an alert (`TradeDate` can stand in a field).
+- `result` (`done`, `refused`, `opened`), `why`, `took` (a `Duration`), `error` (`LogFields(error:)`).
+
+| Kind | One example call |
+|---|---|
+| `app` | `log.write(.app, "started", ["part": "window", "took": time])` |
+| `press` | `log.write(.press, "click", ["window": "main", "in": "sheet", "control": name, "x": 10, "y": 20])` |
+| `do` | `log.write(.do, "close-position", ["symbol": "NVDA", "result": "refused", "why": "locked"])` |
+| `view` | `log.write(.view, "interval", ["from": BarInterval.minute5, "to": BarInterval.day1, "by": "person"])` |
+| `broker` | `log.write(.broker, "historicalBars", ["symbol": "NVDA", "for": "chart", "took": time, "bars": 390])`; prices: `log.count(.broker, "quote", of: contract.id, ["last": 184.35])` |
+| `order` | `log.write(.order, "sent", ["order": n, "orderId": id, "symbol": "NVDA", "tradeDate": day])` |
+| `state` | `log.writeWhenChanged(.state, "position", of: contract.id, ["quantity": 100, "price": 184.35, "age": 2.5])` |
+| `alert` | `log.writeWhenChanged(.alert, "not-measured", of: alert.id, ["symbol": "NVDA", "why": "outside its hours"])` |
+| `data` | `log.write(.data, "read", ["file": "watchlists", "lists": 3])` |
+| `fault` | `log.write(.fault, "positions-differ", ["symbol": "NVDA", "before": 100, "after": 90])` |
+| `in` | `log.write(.in, "orderStatus", ["connection": 1, "orderId": 41, "status": "Filled"])` |
+| `out` | `log.write(.out, "placeOrder", ["connection": 1, "orderId": 41], atOnce: true)` |
+| `question` | `log.write(.question, "asked", ["question": n, "request": 9001, "for": "chart", "symbol": "NVDA"])` |
+| `line` | `log.write(.line, "opened", ["symbol": "NVDA", "for": "list", "used": 41, "budget": 100])` |
+| `gateway` | `log.write(.gateway, "connecting", ["attempt": 1, "port": port, "isThisMac": true])` |
+| `error` | `log.write(.error, "2106", ["code": 2106, "text": text, "request": 9001, "madeOfIt": "note"])` |
+| `mark` | `log.write(.mark, "problem", ["sentence": sentence])` |
+
+`fault` lines that Keel writes by itself: `error` and `missed` (`what`, `at` = file and line, `error`), `too-much` (a day above 15 MB, with the bytes of each kind).
+
+`log` is the log about itself: `head` (first line of each file: `form`, `why` = `start`, `day`, `reset`, `missing` or `again`, `version`, `commit`, `macOS`, `language`, `timeZone`, `began`, `unfinished`), `end` (the run ended in order: `why`, `ran`), `clock-set` (`by`, `before`), `time-zone` (`from`, `to`), `left-out` and `dropped` (lines that are missing, and how many), `hand-over` (`waited`), `again` (it can be written again: `lost`, `error`).
+
+`form` is 1. It changes when a reader of today could no longer read the file.
+
+## 4. What does not stand in it
+
+`LogCleaner` decides it for every key, event and text, whoever hands it over. Keys are read as words: `orderNote` and `order-note` are `order` and `note`. A yes or no may stand in every field (`hasPin`).
+
+| A key with the word | Is written as |
+|---|---|
+| `pin`, `pincode`, `passcode`, `password`, `secret`, `salt`, `verifier`, `token`, `credential`, also `derivedKey`, `checkValue` | `(hidden)`, a number too |
+| `note`, `headline`, `article`, `bulletin`, `typed`, `characters`, `pattern`, `query`, `search`, `comment`, `memo`, and `text` of a `press` | `(hidden)`; a whole number under `…Id`, `…Count`, `…Length` stays. `typed` of an `order` stays. |
+| `host`, `hostname`, `address`, `ip`, `gatewayName`, and `name` of a `gateway` | `gateway` |
+| `account` | an invented number for each word with four digits or more |
+| `customer`, `submitter`, `model`, `modelCode`, `accountName`, `accountAlias` | the same, and `(hidden)` when there is no number in it |
+
+In every text, wherever it stands: account numbers (the forms of IBKR, and all that were learned) become an invented one with the same letters in front, `DU0000000` for the first on paper; addresses of the internet, names in `.local` and learned names become `gateway`; the home folder becomes `~`. A number that already looks invented stays, so the account of the simulated market keeps its own. Orders, positions and amounts do stand in the log.
+
+What it cannot see: a note or a headline handed over under a key that does not say so, for example `text`. **Name the key for what it holds.**
+
+## 5. Asking it
+
+```sh
+cd ~/Library/Application\ Support/Keel/logs
+jq -c 'select(.kind == "fault")' keel-2026-12-23.jsonl                                  # what went wrong
+jq -c 'select(.fields.order == 17 or .fields.orderId == "41")' keel-2026-12-23.jsonl    # one order
+jq -c 'select(.fields.symbol == "NVDA" and .kind != "broker")' keel-2026-12-23.jsonl    # one symbol
+jq -c 'select(.time > "2026-12-23T10:31" and .time < "2026-12-23T10:33")' keel-2026-12-23.jsonl
+```
+
+`jq` stops at half a line; `jq -cR 'fromjson? | select(…)'` goes on behind it.
+
+In a test:
+
+```swift
+let reader = LogReader(rootDirectory: root)
+reader.lines(run: writer.run, order: 17).map(\.event)
+reader.lines(kind: .alert, event: "not-measured").last?["why"]?.text
+reader.lines(symbol: "NVDA")
+```
+
+`writer.writeWhatWaits()` first, when a line is not written at once. A test on a busy computer gives the writer `LogLimits(longestWait: .seconds(60))`, or it may hand over.

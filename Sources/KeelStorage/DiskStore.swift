@@ -175,7 +175,7 @@ private struct LockBarsCacheEnvelope: Sendable, Codable {
 ///
 /// - `data/` (`watchlists.json`, `alerts.json`, `notifications.json`, `lock-symbols.json`,
 ///   `ledger/held-option-bars/`) survives **Forgot PIN? -> Reset Keel**.
-/// - `config/settings.json`, `caches/{contracts,market-rules,lock-bars}.json`, and `logs/keel.log` are wiped by `resetConfigurationAndCaches()`.
+/// - `config/settings.json`, `caches/{contracts,market-rules,lock-bars}.json`, and `logs/` are wiped by `resetConfigurationAndCaches()`.
 /// - Every write stages a temporary file inside the target folder and atomically replaces the destination without touching paths outside `rootDirectory`.
 public actor DiskStore {
     /// Opaque token identifying one tracked in-flight disk write scope (`PLAN.md` A16 graceful quit).
@@ -194,6 +194,8 @@ public actor DiskStore {
     public nonisolated let rootDirectory: URL
     /// The date in the name of a file that is put aside.
     let clock: any KeelClock
+    /// Who writes `logs/` of this root folder; Reset Keel goes through it.
+    private let logWriter: LogWriter?
     /// Files that Keel reads and does not write (`DamagedFile.swift`).
     var filesLeftAlone: Set<String> = []
     var keptFileNotices: [KeptFileNotice] = []
@@ -201,8 +203,11 @@ public actor DiskStore {
 
     /// Creates a `DiskStore` rooted strictly inside `rootDirectory`.
     /// Tests and snapshot runs pass a temporary folder so `~/Library` is never accessed (Rule 15).
-    public init(rootDirectory: URL, clock: any KeelClock = SystemClock()) throws(StorageError) {
+    public init(
+        rootDirectory: URL, clock: any KeelClock = SystemClock(), logWriter: LogWriter? = nil
+    ) throws(StorageError) {
         self.clock = clock
+        self.logWriter = logWriter
         let standardized = rootDirectory.standardizedFileURL
         let rawPath = standardized.path(percentEncoded: false)
         guard !rawPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, rawPath != "/" else {
@@ -245,7 +250,7 @@ public actor DiskStore {
         rootDirectory.appendingPathComponent("caches", isDirectory: true)
     }
 
-    /// Resettable diagnostic logs folder (`logs/`), wiped on **Reset Keel**.
+    /// The log (`docs/dev/LOG.md`), wiped on **Reset Keel**. `LogWriter` writes it.
     public nonisolated var logsDirectory: URL {
         rootDirectory.appendingPathComponent("logs", isDirectory: true)
     }
@@ -311,16 +316,12 @@ public actor DiskStore {
         cachesDirectory.appendingPathComponent("lock-bars.json", isDirectory: false)
     }
 
-    public nonisolated var logFileURL: URL {
-        logsDirectory.appendingPathComponent("keel.log", isDirectory: false)
-    }
-
     // MARK: - Reset Keel Wipe (`LOCK-SPEC.md` §5)
 
     /// Wipes `config/`, `caches/`, and `logs/` while keeping `data/` (`watchlists.json`, `alerts.json`,
     /// `notifications.json`, `lock-symbols.json`, `ledger/`) intact (`LOCK-SPEC.md` §5). The history of trades goes too (`PLAN.md` `A41`).
     public func resetConfigurationAndCaches() throws(StorageError) {
-        let targets = [configDirectory, cachesDirectory, logsDirectory]
+        let targets = [configDirectory, cachesDirectory]
         let fm = FileManager.default
         var failure: StorageError?
         for directory in targets {
@@ -334,6 +335,11 @@ public actor DiskStore {
                     failure = .ioFailure(path: path, detail: error.localizedDescription)
                 }
             }
+        }
+        do throws(StorageError) {
+            if let logWriter { try logWriter.beginAgain() } else { try LogFolder.removeAll(in: logsDirectory) }
+        } catch {
+            failure = error
         }
         try assertInsideRoot(historyDatabaseURL)
         do {
@@ -689,45 +695,6 @@ public actor DiskStore {
                 let fileURL = try heldOptionBarsFileURL(contract: contract, interval: candidate)
                 try removeFileIfExists(at: fileURL)
             }
-        }
-    }
-
-    // MARK: - Diagnostic Log (`logs/keel.log`)
-
-    /// Appends a single diagnostic line to `logs/keel.log` (wiped on `Reset Keel`).
-    public func appendLogLine(_ message: String, at timestamp: Date) throws(StorageError) {
-        try assertInsideRoot(logFileURL)
-        let sanitized = message.replacingOccurrences(of: "\n", with: " ")
-        let formattedDate = Self.formatISO8601Milliseconds(timestamp)
-        let existing: String
-        let logPath = logFileURL.path(percentEncoded: false)
-        if FileManager.default.fileExists(atPath: logPath) {
-            do {
-                existing = try String(contentsOf: logFileURL, encoding: .utf8)
-            } catch {
-                throw .ioFailure(path: logPath, detail: error.localizedDescription)
-            }
-        } else {
-            existing = ""
-        }
-        let updated = existing + "[\(formattedDate)] \(sanitized)\n"
-        guard let data = updated.data(using: .utf8) else {
-            throw .ioFailure(path: logPath, detail: "UTF-8 encoding failed.")
-        }
-        try writeDataAtomically(data, to: logFileURL)
-    }
-
-    /// Reads `logs/keel.log`, returning `""` when absent.
-    public func readLog() throws(StorageError) -> String {
-        try assertInsideRoot(logFileURL)
-        let logPath = logFileURL.path(percentEncoded: false)
-        guard FileManager.default.fileExists(atPath: logPath) else {
-            return ""
-        }
-        do {
-            return try String(contentsOf: logFileURL, encoding: .utf8)
-        } catch {
-            throw .ioFailure(path: logPath, detail: error.localizedDescription)
         }
     }
 

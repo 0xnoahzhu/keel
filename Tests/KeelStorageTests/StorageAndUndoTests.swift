@@ -485,8 +485,11 @@ struct StorageAndUndoTests {
 
     @Test("Atomic temp-dir writes leave zero temp files, isolate away from ~/Library, cache contracts/option bars, and honor Reset Keel split")
     func atomicTempWritesCachesAndResetKeelSplit() async throws {
-        let (diskStore, rootURL) = try makeIsolatedDiskStore()
+        let (_, rootURL) = try makeIsolatedDiskStore()
         defer { cleanupTempRoot(rootURL) }
+        let logWriter = LogWriter(rootDirectory: rootURL)
+        let logReader = LogReader(rootDirectory: rootURL)
+        let diskStore = try DiskStore(rootDirectory: rootURL, logWriter: logWriter)
 
         // Rule 15: Verify root is strictly inside temporary storage and never touches Application Support / Library.
         let rootPath = rootURL.path(percentEncoded: false)
@@ -566,12 +569,12 @@ struct StorageAndUndoTests {
         )
         try await diskStore.cacheMarketRule(rule26, at: refNow)
         try await diskStore.cacheLockBars(symbol: "NVDA", bars: [bar1, bar2], at: refNow)
-        try await diskStore.appendLogLine("Session started for DU•••••••", at: refNow)
+        logWriter.log.write(.do, "session", ["said": "Session started"])
 
         #expect(try await diskStore.cachedContract(conId: 481_574)?.contract.symbol == "NVDA")
         #expect(try await diskStore.cachedMarketRule(ruleId: 26)?.increment(forPrice: 184.0) == 0.01)
         #expect(try await diskStore.cachedLockBars(symbol: "nvda")?.bars.count == 2)
-        #expect(try await diskStore.readLog().contains("Session started"))
+        #expect(logReader.lines(run: logWriter.run, kind: .do).first?["said"]?.text == "Session started")
 
         // Verify zero leftover `.tmp` files anywhere under `rootURL`.
         let enumerator = FileManager.default.enumerator(at: rootURL, includingPropertiesForKeys: nil)
@@ -589,7 +592,9 @@ struct StorageAndUndoTests {
         #expect(try await diskStore.cachedContract(conId: 481_574) == nil)
         #expect(try await diskStore.cachedMarketRule(ruleId: 26) == nil)
         #expect(try await diskStore.cachedLockBars(symbol: "NVDA") == nil)
-        #expect(try await diskStore.readLog().isEmpty)
+        logWriter.writeWhatWaits()
+        #expect(logReader.lines(kind: .do).isEmpty)
+        #expect(logReader.lines(kind: .log).allSatisfy { $0["why"]?.text == "reset" })
         #expect(try await SettingsStore(diskStore: diskStore).load().theme == .auto)
 
         // Every `data/` store survived `Reset Keel` unscathed!

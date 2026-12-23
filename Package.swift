@@ -113,7 +113,7 @@ let package = Package(
         ),
         .testTarget(
             name: "KeelStorageTests",
-            dependencies: ["KeelDomain", "KeelStorage", "KeelTestSupport"],
+            dependencies: ["KeelDomain", "KeelStorage", "KeelTestSupport", "KeelLogProbe"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]
@@ -179,6 +179,15 @@ let package = Package(
         .testTarget(
             name: "KeelIBTests",
             dependencies: ["KeelDomain", "KeelStorage", "KeelCore", "KeelWire", "KeelIB", "KeelMock", "KeelSimulate"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        // A55 — a program that the tests of the log start and end by force; it is no part of the app
+        .executableTarget(
+            name: "KeelLogProbe",
+            dependencies: ["KeelDomain", "KeelStorage"],
+            path: "Tests/KeelLogProbe",
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]
