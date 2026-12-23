@@ -65,6 +65,7 @@ The owner brought the paper Gateway from build j (of Dec 4) to build l (of Dec 1
 - `BRK.B` and `BRK/B` do not find Berkshire (they find ETFs with BRKB in the name); `BRK B`, `BRK` and `berkshire` do. Turn `.`, `/` and `-` before a share class into a space before asking. The answers mix in other kinds and foreign listings: keep US stocks and ETFs in USD.
 - Of three searches sent at the same moment the second was never answered: one search a second.
 - Headlines begin with a block of metadata, `{A:800015:L:en}!China Renaissance upgraded Apple (AAPL) to Buy with target $425`: remove the braces with their content and an exclamation mark right after them.
+- An index has no headlines: SPX, NDX, RUT and VIX each ended with none from the free providers (BRFG, BRFUPDN, DJNL; asked on 2026-12-23), SPY had two, from BRFG. So there is no alert New Headline for an index, and its News says that there is none.
 - A scanner without a match answers with error 165 ("no items retrieved"): that is an empty list, not an error. TOP_PERC_GAIN, TOP_PERC_LOSE, MOST_ACTIVE, HOT_BY_VOLUME and HIGH_OPT_IMP_VOLAT gave rows at night on `STK.US.MAJOR`.
 
 ## Previews (what-if) at server version 228
