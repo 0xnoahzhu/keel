@@ -94,6 +94,14 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
         viewModel?.type(text)
         refreshBodyAndPlacement()
         scheduleSymbolSearchIfNeeded()
+        askForMissingPrice()
+    }
+
+    /// A typed order that waits for a price asks for it; the line is read again when it comes.
+    private func askForMissingPrice() {
+        guard store.isStarted, let contract = viewModel?.contractWithoutPrice else { return }
+        let store = self.store
+        Task { @MainActor in await store.askForPrice(ofTyped: contract) }
     }
 
     /// Places the `640 pt` Command Palette Liquid Glass popover relative to `anchor` within `windowBounds`.

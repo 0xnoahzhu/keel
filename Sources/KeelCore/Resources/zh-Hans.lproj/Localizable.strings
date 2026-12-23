@@ -1944,22 +1944,19 @@
 "palette.fact.trailAmount" = "请输入跟踪金额或百分比。";
 "palette.fact.tooMany" = "数量超过订单上限。";
 "palette.fact.lessThanOne" = "只能是整股：%@ 不足一股。";
-"palette.fact.wholeShares" = "只能是整股：取 %@，而不是 %@。";
+"palette.fact.wholeShares" = "只能是整股：%@，而不是 %@。";
 "palette.fact.datePassed" = "GTD 需要未来的日期：%@已过。";
 "palette.fact.dateNeeded" = "GTD 需要未来的日期，例如 gtd fri 或 gtd dec 18。";
-"palette.fact.ignoredPrice" = "已忽略价格 %@：%@不需要限价。";
-"palette.fact.ignoredOrderPrice" = "已忽略价格 %@：%@订单不需要限价。";
-"palette.fact.ignoredOffset" = "已忽略“offset”：需要金额，例如 offset 0.10。";
 "palette.fact.noTradingDay" = "%@不是交易日：订单的最后交易日将是%@。";
 "palette.fact.holiday" = "%@不是交易日（%@）：订单的最后交易日将是%@。";
 "palette.fact.daysAway" = "距离%@还有 %@ 天。";
-"palette.fact.ignoredTif" = "已忽略 %@：%@在开盘时发送（OPG）。";
-"palette.fact.twoTypes" = "输入了两种订单类型（%@）：采用最后一种 %@。";
-"palette.fact.twoTifs" = "输入了两种有效期（%@）：采用最后一种 %@。";
-"palette.fact.twoHours" = "输入了两种交易时段（%@）：采用最后一种%@。";
-"palette.fact.extraNumbers" = "已忽略“%@”：只能有一个数量和一个价格。";
-"palette.fact.oneCondition" = "只能有一个条件：已忽略“%@”。";
-"palette.fact.notUnderstood" = "已忽略“%@”：无法识别。";
+"palette.fact.ignoredTif" = "%@ 不适用：%@在开盘时发送（OPG）。";
+"palette.fact.twoTypes" = "输入了两种订单类型（%@）：只输入一种。";
+"palette.fact.twoTifs" = "输入了两种有效期（%@）：只输入一种。";
+"palette.fact.twoHours" = "输入了两种交易时段（%@）：只输入一种。";
+"palette.fact.extraNumbers" = "多出了“%@”：只能有一个数量和一个价格。";
+"palette.fact.oneCondition" = "只能有一个条件：多出了“%@”。";
+"palette.fact.notUnderstood" = "无法识别“%@”。订单的写法例如 buy nvda 100 @ 184 stop 180。";
 "palette.fact.conditional" = "条件单：IBKR 会保留订单，直到条件满足。";
 "options.iv" = "IV %@";
 "options.hv" = "HV %@";
@@ -3725,3 +3722,32 @@
 
 /* A37: What Alerts Missed */
 "notifications.missed.reminder" = "{sym} 在 {t} 的提醒已到时间";
+
+/* A35: A Typed Order Is Never Another Order */
+"palette.fact.needOffset" = "offset 需要金额，例如 sell 100 nvda trail 2 offset 0.10。";
+"palette.fact.needLimit" = "lmt 需要限价，例如 buy 100 nvda lmt 184。";
+"palette.fact.needPrice" = "@ 需要价格，例如 buy 100 nvda @ 184。";
+"palette.fact.noLimitPrice" = "“%@” 不适用：%@不需要限价。";
+"palette.fact.noStopPrice" = "“%@” 不适用：%@不需要止损价。";
+"palette.fact.noCap" = "“%@” 不适用：只有 midprice 和 rel 可以设价格上限，例如 buy 100 nvda rel 0.02 cap 185。";
+"palette.fact.noOffset" = "“%@” 不适用：只有 trail 可以设偏移量，例如 sell 100 nvda trail 2 offset 0.10。";
+"palette.fact.stopProtectsNothing" = "“%@” 无法保护这个市价单。如果要下止损单，请去掉“%@”。";
+"palette.fact.closeWithStop" = "“%@” 不适用：平仓单不能附带止损和止盈。";
+"palette.fact.twoSizes" = "输入了两种数量（%@）：只输入一种。价格的写法例如 @ 184。";
+"palette.fact.twoLimits" = "输入了两个限价（%@）：只输入一个。";
+"palette.fact.twoStops" = "输入了两个止损价（%@）：只输入一个。";
+"palette.fact.twoCaps" = "输入了两个价格上限（%@）：只输入一个。";
+"palette.fact.twoOffsets" = "输入了两个偏移量（%@）：只输入一个。";
+"palette.fact.twoPriorities" = "输入了两种优先级（%@）：只输入一种。";
+"palette.fact.noPriceForStop" = "%@ 还没有报价：没有报价，Keel 无法判断“%@” 的用途。";
+"palette.fact.noPriceForLimit" = "%@ 还没有报价：请输入价格，例如 @ 184。";
+"palette.fact.noPriceForSize" = "%@ 还没有报价：无法把 %@ 换算成股数。";
+"palette.fact.noDate" = "“%@” 不是日期。日期的写法例如 gtd fri 或 gtd dec 18。";
+"palette.fact.noCondition" = "“%@” 不是完整的条件。条件的写法例如 if spy < 600。";
+"palette.fact.conditionSymbol" = "“%@”：未知代码 %@。条件的写法例如 if spy < 600。";
+"ticket.fact.closeChanged" = "%@ 持仓已发生变化：此订单不会平掉它。";
+"ticket.fact.closeMoreThanHeld" = "你持有 %@ %@：平仓单不能超过这个数量。";
+"ticket.fact.closeMoreThanShort" = "你持有 %@ %@ 空仓：平仓单不能超过这个数量。";
+"ticket.fact.closeWithBracket" = "平仓单不能附带止损和止盈。";
+"review.warning.elsewhere" = "平仓后 %@ 仍会继续挂单。它由其他程序提交，成交时可能会开出新仓位。请在下单的程序中撤销，例如 TWS 或 IBKR 手机版。";
+"review.warning.elsewhereMany" = "平仓后这些订单仍会继续挂单：%@。它们由其他程序提交，成交时可能会开出新仓位。请在下单的程序中撤销，例如 TWS 或 IBKR 手机版。";

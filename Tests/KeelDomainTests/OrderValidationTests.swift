@@ -987,8 +987,8 @@ struct OrderValidationTests {
         #expect(midCap.isValid && midCap.menuEntryId == .midPrice && midCap.priceCap == 185.0)
 
         let mooGtc = parse("buy 100 nvda moo gtc")
-        #expect(mooGtc.isValid && mooGtc.menuEntryId == .marketOnOpen && mooGtc.tif == .opg)
-        #expect(mooGtc.diagnostics.contains(ParsedCommandDiagnostic(level: .warning, text: "Ignored GTC: market on open is sent at the open (OPG).")))
+        #expect(!mooGtc.isValid && mooGtc.menuEntryId == .marketOnOpen && mooGtc.tif == .opg)
+        #expect(mooGtc.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "\u{201C}gtc\u{201D} does not fit: market on open is sent at the open (OPG).")))
 
         let loo = parse("buy 100 nvda loo 183")
         #expect(loo.isValid && loo.menuEntryId == .limitOnOpen && loo.tif == .opg && loo.limitPrice == 183.0)
@@ -1038,8 +1038,8 @@ struct OrderValidationTests {
         #expect(nextYearGtd.isValid && nextYearGtd.goodTillDate == "Fri, Jan 15 2027")
 
         let twoTypes = parse("buy 100 nvda mit 180 moc")
-        #expect(twoTypes.isValid && twoTypes.menuEntryId == .marketOnClose)
-        #expect(twoTypes.diagnostics.contains(ParsedCommandDiagnostic(level: .warning, text: "Two order types typed (mit, moc): the last one, moc, is used.")))
+        #expect(!twoTypes.isValid && twoTypes.menuEntryId == .marketOnClose)
+        #expect(twoTypes.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "Two order types typed (\u{201C}mit 180\u{201D}, \u{201C}moc\u{201D}): type only one.")))
 
         let spxBlock = parse("buy 1 spx")
         #expect(!spxBlock.isValid && spxBlock.summary == "Buy 1 SPX")
@@ -1159,24 +1159,24 @@ struct OrderValidationTests {
 
         // Command parser edge cases: fractional shares, duplicate TIF/hours, second condition, unused price
         let fracWarn = OrderCommandParser.parse("buy 10.5 nvda 184", universe: universe, quotes: quotes, account: account)
-        #expect(fracWarn.isValid && fracWarn.quantity == 10)
-        #expect(fracWarn.diagnostics.contains(ParsedCommandDiagnostic(level: .warning, text: "Whole shares only: 10, not 10.5.")))
+        #expect(!fracWarn.isValid && fracWarn.quantity == 10)
+        #expect(fracWarn.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "Whole shares only: 10, not 10.5.")))
 
         let fracBlock = OrderCommandParser.parse("buy 0.5 nvda 184", universe: universe, quotes: quotes, account: account)
         #expect(!fracBlock.isValid && fracBlock.quantity == 0)
         #expect(fracBlock.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "Whole shares only: 0.5 is less than one share.")))
 
         let dupTif = OrderCommandParser.parse("buy 100 nvda 184 gtd fri gtc", universe: universe, quotes: quotes, account: account)
-        #expect(dupTif.isValid && dupTif.tif == .gtc && dupTif.goodTillDate == nil)
-        #expect(dupTif.diagnostics.contains(ParsedCommandDiagnostic(level: .warning, text: "Two times in force typed (GTD, GTC): the last one, GTC, is used.")))
+        #expect(!dupTif.isValid && dupTif.tif == .gtc && dupTif.goodTillDate == nil)
+        #expect(dupTif.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "Two times in force typed (\u{201C}gtd fri\u{201D}, \u{201C}gtc\u{201D}): type only one.")))
 
         let dupCond = OrderCommandParser.parse("buy 100 nvda 184 if spy < 600 if qqq > 500", universe: universe, quotes: quotes, account: account)
-        #expect(dupCond.isValid && dupCond.conditions.count == 1)
-        #expect(dupCond.diagnostics.contains(ParsedCommandDiagnostic(level: .warning, text: "One condition only: ignored \u{201C}if qqq > 500\u{201D}.")))
+        #expect(!dupCond.isValid && dupCond.conditions.count == 1)
+        #expect(dupCond.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "One condition only: \u{201C}if qqq > 500\u{201D} is too much.")))
 
         let unusedPx = OrderCommandParser.parse("buy 100 nvda 184 mtl", universe: universe, quotes: quotes, account: account)
-        #expect(unusedPx.isValid)
-        #expect(unusedPx.diagnostics.contains(ParsedCommandDiagnostic(level: .warning, text: "Ignored the price 184.00: a market-to-limit order takes no limit price.")))
+        #expect(!unusedPx.isValid)
+        #expect(unusedPx.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "\u{201C}184\u{201D} does not fit: a market-to-limit order takes no limit price.")))
 
         // JSON Codable round-trips for T03 models
         let encoder = JSONEncoder()

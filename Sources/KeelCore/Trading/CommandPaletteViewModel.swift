@@ -181,6 +181,14 @@ public struct CommandPaletteViewModel: Sendable {
         rebuild()
     }
 
+    /// The contract of a typed order whose price Keel does not know yet.
+    public var contractWithoutPrice: Contract? {
+        guard let contract = typedOrder(trimmedQuery)?.contract, contract.isTradable, (environment.quotes[contract.id]?.last ?? 0) <= 0 else {
+            return nil
+        }
+        return contract
+    }
+
     /// The text IB is asked about: a symbol or a company name. Nil for an order, a time and an empty field.
     public var searchText: String? {
         let text = trimmedQuery

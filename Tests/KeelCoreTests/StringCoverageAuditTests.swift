@@ -24,7 +24,7 @@ struct StringCoverageAuditTests {
     /// What the user types into a price field or into the palette; it is understood in English only.
     private static let typedWords: Set<String> = [
         "bid", "ask", "mid", "last", "buy", "sell", "stop", "nvda", "aapl", "lit", "loc", "loo", "mit", "rel", "risk", "stp",
-        "trail", "offset", "gtd", "fri", "dec"
+        "trail", "offset", "gtd", "fri", "dec", "lmt", "cap", "midprice", "spy"
     ]
 
     private static func hasChinese(_ text: String) -> Bool {

@@ -234,7 +234,11 @@ public struct OrderTicketViewModel: Sendable, Hashable {
     public mutating func chooseSide(_ side: OrderSide) {
         guard !isModifying, side != draft.side else { return }
         guard !draft.isTouched else {
-            edit { $0.side = side }
+            edit {
+                $0.side = side
+                // The other side does not close the position: it is an order like any other, with its warnings.
+                $0.isClosingPosition = false
+            }
             return
         }
         draft = Self.freshDraft(

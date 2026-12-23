@@ -511,6 +511,101 @@ struct UsingOrdersTests {
             #expect(footer == "Est. $1.00 \u{2013} $1.10" && review == footer, "\(footer) \(review ?? "none")")
         }
     }
+
+    // MARK: - A35: a typed order is never another order
+
+    @Test("orders-2, 3, 5, 9, 10: a line that Keel does not understand in full says so, and Return opens nothing")
+    func unclearLinesAreRefused() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.typesInPalette("")
+            for (line, reason) in [
+                ("sell 50 aapl stp 215 mkt", "\u{201C}stp 215\u{201D} cannot protect this market order"),
+                ("sell 100 nvda moc stp 170", "\u{201C}stp 170\u{201D} does not fit"),
+                ("sell 100 nvda if nvda is below 180", "\u{201C}if nvda is below 180\u{201D} is not a condition"),
+                ("close nvda 1000", "You hold 600 NVDA: a closing order cannot be larger."),
+                ("buy 100 amd $500", "Two sizes typed (\u{201C}$500\u{201D}, \u{201C}100\u{201D})"),
+                ("buy 5 nvda 185c", "Options are not typed here"),
+                ("sell all nvda", "\u{201C}all\u{201D} is not understood")
+            ] {
+                await user.press("a", .command)
+                await user.type(line)
+                #expect(await user.waits { user.seesText(reason) }, "\(line)")
+                await user.press(.return)
+                await user.marketMovesOnce()
+                #expect(!user.sees(.kind(OrderFormView.self)) && user.draft == nil, "\(line)")
+            }
+        }
+    }
+
+    @Test("orders-2, 3: the window holds exactly the order that was typed", arguments: [
+        ("sell 50 nvda stp 170", "STP", nil, 170, nil, nil), ("sell 50 nvda stp 170 @ 169.5", "STP LMT", 169.5, 170, nil, nil),
+        ("buy 10 nvda mkt stop 175", "MKT", nil, nil, 175, nil), ("sell 50 nvda @ 190 if nvda <= 180", "LMT", 190, nil, nil, 180)
+    ] as [(String, String, Double?, Double?, Double?, Double?)])
+    func windowHoldsTheTypedOrder(line: String, type: String, limit: Double?, stop: Double?, bracket: Double?, condition: Double?) async throws {
+        try await AppUser.opensKeel { user in
+            try await user.typesOrder(line)
+            #expect(await user.nowSees(.kind(OrderFormView.self)))
+            await user.marketMovesOnce()
+            let draft = try #require(user.draft)
+            #expect(draft.orderType == type && draft.quantity == (line.hasPrefix("buy") ? 10 : 50))
+            if type != "MKT" { #expect(draft.limitPrice == limit) }
+            #expect(draft.stopPrice == stop)
+            #expect((draft.hasBracket ? draft.bracketStopPrice : nil) == bracket)
+            #expect(draft.conditions.first?.threshold == condition)
+        }
+    }
+
+    @Test("orders-4: a line that needs a price which Keel does not have asks for it, and is read again when it comes")
+    func missingPriceIsAskedFor() async throws {
+        try await AppUser.opensKeel { user in
+            // A stock that a search has just found: Keel knows it, its price nobody has asked for.
+            let contract = try #require(try await user.broker.searchSymbols(query: "PLD").first { $0.contract.symbol == "PLD" }?.contract)
+            user.store.addKnownContract(contract)
+            #expect(user.store.quote(for: contract) == nil)
+            // Far under any price: a stop limit for a sale once the price is known.
+            try await user.typesInPalette("sell 1 \(contract.symbol) stp 1.10 @ 1.05")
+            #expect(await user.waits { user.store.quote(for: contract)?.last != nil })
+            await user.press(.return)
+            #expect(await user.waits { user.draft?.orderType == "STP LMT" })
+            #expect(user.draft?.stopPrice == 1.10 && user.draft?.limitPrice == 1.05)
+        }
+    }
+
+    @Test("orders-5: a close that is made larger in the window is refused there")
+    func closeStaysAClose() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.typesOrder("close nvda")
+            #expect(await user.nowSees("Sell NVDA"))
+            #expect(await user.waits { user.button("Review\u{2026}").isEnabled })
+            for (size, isEnabled) in [("1000", false), ("600", true)] {
+                try await user.click(.named("Quantity", in: OrderFormView.self))
+                await user.press("a", .command)
+                await user.type(size)
+                await user.press(.tab)
+                #expect(await user.waits { user.button("Review\u{2026}").isEnabled == isEnabled }, "\(size)")
+                #expect(user.seesText("a closing order cannot be larger") != isEnabled)
+            }
+        }
+    }
+
+    @Test("orders-8: Close Position names a stop of another program that goes on working")
+    func closeNamesForeignOrders() async throws {
+        try await AppUser.opensKeel { user in
+            let nvda = try #require(user.store.equityOrIndexContract(forSymbol: "NVDA"))
+            let stop = try Order(
+                orderId: 77, clientId: 7, contract: nvda, side: .sell, orderType: "STP", totalQuantity: 600, auxPrice: 165, status: .submitted
+            )
+            await user.broker.say([.orderUpdated(stop)])
+            #expect(await user.waits { user.store.liveOpenOrders.contains { $0.clientId == 7 } })
+            try await user.click(.row("NVDA", in: PortfolioTableView.self))
+            try await user.chooses("Trade", "Close Position…")
+            #expect(await user.nowSees("Close Position"))
+            #expect(await user.waits { user.seesText("Closing leaves Sell stop 165.00 \u{00D7} 600 working. It was placed in another app") })
+            #expect(user.seesText("Closing cancels your"))
+            #expect(!user.button("Confirm").isEnabled)
+            try await user.ticksAllWarnings()
+        }
+    }
 }
 
 extension AppUser {

@@ -160,6 +160,10 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     let cancelledOrders: [Order]
     /// The user's other working orders on this contract.
     let otherOrders: [Order]
+    /// Orders of another program on the contract of a closing order: Keel cannot cancel them, so they go on working.
+    let ordersElsewhere: [Order]
+    /// A closing order for the same position is at work already.
+    let hasClosingOrder: Bool
     let hasAttachedOrders: Bool
 
     private init(
@@ -170,6 +174,8 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         exercise: OptionExerciseRequest? = nil,
         cancelledOrders: [Order] = [],
         otherOrders: [Order] = [],
+        ordersElsewhere: [Order] = [],
+        hasClosingOrder: Bool = false,
         hasAttachedOrders: Bool = false
     ) {
         self.kind = kind
@@ -181,6 +187,8 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         self.heldAtReview = environment.heldQuantity
         self.cancelledOrders = cancelledOrders
         self.otherOrders = otherOrders
+        self.ordersElsewhere = ordersElsewhere
+        self.hasClosingOrder = hasClosingOrder
         self.hasAttachedOrders = hasAttachedOrders
         self.arming = ReviewArmingState(warnings: [], previewPhase: .asking)
         restart()
@@ -229,8 +237,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         guard (1...abs(held)).contains(size) else {
             return .failure(OrderReviewRefusal(localizer.format("review.quantityRange", KeelFormat.integer(abs(held)))))
         }
-        let live = workingOrders.filter { $0.contract.id == environment.contract.id && isLive($0) }
-        guard !live.contains(where: { $0.orderRef == closingReference }) else {
+        guard !isClosing(environment.contract, in: workingOrders) else {
             return .failure(OrderReviewRefusal(localizer.format("review.close.working", name)))
         }
         var settled = environment
@@ -258,15 +265,28 @@ public struct OrderReviewViewModel: Sendable, Hashable {
             ticket.receive(draft: marked)
         }
         let isFull = ticket.metrics.shares >= abs(ticket.environment.heldQuantity)
-        let own = workingOrders.filter {
-            $0.contract.id == ticket.draft.contract.id && $0.clientId == clientId && isLive($0)
-        }
+        let live = workingOrders.filter { $0.contract.id == ticket.draft.contract.id && isLive($0) }
+        let own = live.filter { isOfKeel($0, clientId: clientId) }
+        let cancelled = isFull ? own : []
         return OrderReviewViewModel(
             kind: .close,
             environment: ticket.environment,
             ticket: ticket,
-            cancelledOrders: isFull ? own : []
+            cancelledOrders: cancelled,
+            otherOrders: competing(live.filter { !cancelled.contains($0) }, contractId: ticket.draft.contract.id, reviewed: nil),
+            ordersElsewhere: live.filter { !isOfKeel($0, clientId: clientId) },
+            hasClosingOrder: isClosing(ticket.draft.contract, in: workingOrders)
         )
+    }
+
+    /// Whether Keel can cancel the order by itself. One of TWS or IBKR Mobile has no number of its own, also when it comes with
+    /// Keel's client number.
+    private static func isOfKeel(_ order: Order, clientId: Int) -> Bool {
+        order.clientId == clientId && order.orderId != 0
+    }
+
+    private static func isClosing(_ contract: Contract, in workingOrders: [Order]) -> Bool {
+        workingOrders.contains { $0.contract.id == contract.id && isLive($0) && $0.orderRef == closingReference }
     }
 
     /// The reference a closing order carries, so that a second one is not offered while it works.
@@ -623,13 +643,36 @@ extension OrderReviewViewModel {
             if let working = workingOrdersWarning(draft, hasShortWarning: warnings.contains { $0.id == "short" }) {
                 warnings.append(working)
             }
-            return warnings
+            return kind == .close ? closingBlocks(draft) + warnings + ordersElsewhereWarning : warnings
         case .combo:
             return comboWarnings
         case .exercise:
             guard environment.account.mode == .live else { return [] }
             return [ReviewWarning(id: "live", text: phrases.text(OrderDescriber.liveAccountWarning), mustTick: true)]
         }
+    }
+
+    /// What makes a closing order more than one: it is not sent.
+    private func closingBlocks(_ draft: OrderDraft) -> [ReviewWarning] {
+        var texts = [TicketCalculator.closingProblem(of: draft, units: draft.quantity, held: heldAtReview).map(phrases.text)]
+        if hasClosingOrder { texts.append(t("review.close.working", phrases.contractLabel(environment.contract))) }
+        return texts.compactMap(\.self).enumerated().map { index, text in
+            ReviewWarning(id: "closing-\(index)", text: text, mustTick: false, isBlocking: true)
+        }
+    }
+
+    /// The orders of other programs that go on after the position is closed, and where they can be cancelled.
+    private var ordersElsewhereWarning: [ReviewWarning] {
+        guard !ordersElsewhere.isEmpty else { return [] }
+        return [ReviewWarning(
+            id: "elsewhere",
+            text: t(ordersElsewhere.count == 1 ? "review.warning.elsewhere" : "review.warning.elsewhereMany", names(of: ordersElsewhere)),
+            mustTick: true
+        )]
+    }
+
+    private func names(of orders: [Order]) -> String {
+        orders.map { "\(title(of: $0)) \u{00D7} \(KeelFormat.integer($0.remainingQuantity))" }.joined(separator: ", ")
     }
 
     /// The same warning in the user's words. A cancelled order is named from the order itself.
@@ -652,18 +695,19 @@ extension OrderReviewViewModel {
 
     /// Each order fits the position, but together with the working ones it does not.
     private func workingOrdersWarning(_ draft: OrderDraft, hasShortWarning: Bool) -> ReviewWarning? {
-        guard !hasShortWarning, !draft.isClosingPosition else { return nil }
+        guard !hasShortWarning else { return nil }
         let same = otherOrders.filter { $0.side == draft.side }
+        // Beside a closing order the orders of other programs have a line of their own.
+        guard kind != .close || !same.allSatisfy(ordersElsewhere.contains) else { return nil }
         let working = same.reduce(0) { $0 + $1.remainingQuantity }
         let held = environment.heldQuantity
         guard working > 0, draft.side == .sell ? held > 0 : held < 0 else { return nil }
         let excess = draft.quantity + working - abs(held)
         guard excess > 0 else { return nil }
-        let list = same.map { "\(title(of: $0)) \u{00D7} \(KeelFormat.integer($0.remainingQuantity))" }.joined(separator: ", ")
         let key = draft.side == .buy ? "workingLong" : draft.isOption ? "workingShortOption" : "workingShort"
         return ReviewWarning(
             id: "working",
-            text: localizer.format("review.warning.\(key)", arguments: [list, KeelFormat.integer(excess)]),
+            text: localizer.format("review.warning.\(key)", arguments: [names(of: same), KeelFormat.integer(excess)]),
             mustTick: true
         )
     }

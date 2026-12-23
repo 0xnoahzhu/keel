@@ -1947,19 +1947,16 @@
 "palette.fact.wholeShares" = "Whole shares only: %@, not %@.";
 "palette.fact.datePassed" = "GTD needs a date in the future: %@ has passed.";
 "palette.fact.dateNeeded" = "GTD needs a date in the future, for example gtd fri or gtd dec 18.";
-"palette.fact.ignoredPrice" = "Ignored the price %@: %@ takes no limit price.";
-"palette.fact.ignoredOrderPrice" = "Ignored the price %@: a %@ order takes no limit price.";
-"palette.fact.ignoredOffset" = "Ignored “offset”: it needs an amount, for example offset 0.10.";
 "palette.fact.noTradingDay" = "%@ is not a trading day: the order’s last trading day would be %@.";
 "palette.fact.holiday" = "%@ is not a trading day (%@): the order’s last trading day would be %@.";
 "palette.fact.daysAway" = "%@ is %@ days away.";
-"palette.fact.ignoredTif" = "Ignored %@: %@ is sent at the open (OPG).";
-"palette.fact.twoTypes" = "Two order types typed (%@): the last one, %@, is used.";
-"palette.fact.twoTifs" = "Two times in force typed (%@): the last one, %@, is used.";
-"palette.fact.twoHours" = "Two trading hours typed (%@): the last one, %@, is used.";
-"palette.fact.extraNumbers" = "Ignored “%@”: one quantity and one price only.";
-"palette.fact.oneCondition" = "One condition only: ignored “%@”.";
-"palette.fact.notUnderstood" = "Ignored “%@”: not understood.";
+"palette.fact.ignoredTif" = "%@ does not fit: %@ is sent at the open (OPG).";
+"palette.fact.twoTypes" = "Two order types typed (%@): type only one.";
+"palette.fact.twoTifs" = "Two times in force typed (%@): type only one.";
+"palette.fact.twoHours" = "Two trading hours typed (%@): type only one.";
+"palette.fact.extraNumbers" = "“%@” is too much: one quantity and one price only.";
+"palette.fact.oneCondition" = "One condition only: “%@” is too much.";
+"palette.fact.notUnderstood" = "“%@” is not understood. An order is typed like buy nvda 100 @ 184 stop 180.";
 "palette.fact.conditional" = "Conditional: IBKR holds the order until its condition is met.";
 "options.iv" = "IV %@";
 "options.hv" = "HV %@";
@@ -3725,3 +3722,32 @@
 
 /* A37: What Alerts Missed */
 "notifications.missed.reminder" = "the {sym} reminder of {t} was due";
+
+/* A35: A Typed Order Is Never Another Order */
+"palette.fact.needOffset" = "offset needs an amount, for example sell 100 nvda trail 2 offset 0.10.";
+"palette.fact.needLimit" = "lmt needs a limit price, for example buy 100 nvda lmt 184.";
+"palette.fact.needPrice" = "@ needs a price, for example buy 100 nvda @ 184.";
+"palette.fact.noLimitPrice" = "“%@” does not fit: %@ takes no limit price.";
+"palette.fact.noStopPrice" = "“%@” does not fit: %@ takes no stop price.";
+"palette.fact.noCap" = "“%@” does not fit: only midprice and rel take a cap, for example buy 100 nvda rel 0.02 cap 185.";
+"palette.fact.noOffset" = "“%@” does not fit: only trail takes an offset, for example sell 100 nvda trail 2 offset 0.10.";
+"palette.fact.stopProtectsNothing" = "“%@” cannot protect this market order. For a stop order leave out “%@”.";
+"palette.fact.closeWithStop" = "“%@” does not fit: a closing order takes no stop and target.";
+"palette.fact.twoSizes" = "Two sizes typed (%@): type only one. A price is typed like @ 184.";
+"palette.fact.twoLimits" = "Two limit prices typed (%@): type only one.";
+"palette.fact.twoStops" = "Two stop prices typed (%@): type only one.";
+"palette.fact.twoCaps" = "Two caps typed (%@): type only one.";
+"palette.fact.twoOffsets" = "Two offsets typed (%@): type only one.";
+"palette.fact.twoPriorities" = "Two priorities typed (%@): type only one.";
+"palette.fact.noPriceForStop" = "No price for %@ yet: without it Keel cannot tell what “%@” is for.";
+"palette.fact.noPriceForLimit" = "No price for %@ yet: type one, for example @ 184.";
+"palette.fact.noPriceForSize" = "No price for %@ yet: %@ cannot be turned into shares.";
+"palette.fact.noDate" = "“%@” is not a date. One is typed like gtd fri or gtd dec 18.";
+"palette.fact.noCondition" = "“%@” is not a condition. One is typed like if spy < 600.";
+"palette.fact.conditionSymbol" = "“%@”: unknown symbol %@. A condition is typed like if spy < 600.";
+"ticket.fact.closeChanged" = "The %@ position has changed: this order would not close it.";
+"ticket.fact.closeMoreThanHeld" = "You hold %@ %@: a closing order cannot be larger.";
+"ticket.fact.closeMoreThanShort" = "You are short %@ %@: a closing order cannot be larger.";
+"ticket.fact.closeWithBracket" = "A closing order takes no stop and target.";
+"review.warning.elsewhere" = "Closing leaves %@ working. It was placed in another app and could open a new position when it fills. Cancel it there, for example in TWS or IBKR Mobile.";
+"review.warning.elsewhereMany" = "Closing leaves these orders working: %@. They were placed in other apps and could open a new position when they fill. Cancel them there, for example in TWS or IBKR Mobile.";

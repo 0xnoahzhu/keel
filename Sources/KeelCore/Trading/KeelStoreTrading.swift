@@ -810,6 +810,11 @@ extension KeelStore {
         paletteEnvironment().map { CommandPaletteViewModel(environment: $0, recents: trading.paletteRecents) }
     }
 
+    /// Asks for the price of a typed order whose symbol has none yet: what the line means can depend on it.
+    public func askForPrice(ofTyped contract: Contract) async {
+        await askForQuote(of: contract)
+    }
+
     /// IBKR's symbol search, for symbols the app does not know yet.
     public func searchSymbols(_ query: String) async -> [SymbolSearchMatch] {
         (try? await broker.searchSymbols(query: query)) ?? []

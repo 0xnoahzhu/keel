@@ -546,7 +546,11 @@ public struct TradingPhrases: Sendable, Hashable {
             guard let captures = template.captures(in: english) else { continue }
             // Inside a value a list is read item by item: `"Dec 3, trading day"` is no number of days.
             if depth > 0, template.pieces[0].isEmpty, captures[0].contains(", ") { continue }
-            let values = captures.map { word(String($0), depth: depth + 1) }
+            // What the palette puts in quotation marks is the line of the user: it stays as it was typed.
+            let quotesTheLine = template.key.hasPrefix("palette.")
+            let values = captures.enumerated().map { index, value in
+                quotesTheLine && template.pieces[index].hasSuffix("\u{201C}") ? String(value) : word(String(value), depth: depth + 1)
+            }
             // A short template around words nobody translated is an accident: IB's own sentences stay as IB wrote them.
             if template.literalLength < 12, zip(captures, values).contains(where: { $0 == $1 && Self.isProse($0) }) { continue }
             return localizer.format(template.key, arguments: values)
@@ -557,6 +561,7 @@ public struct TradingPhrases: Sendable, Hashable {
     /// A value inside an explanation: a figure stays, a word, a day, a time or an order type is written anew.
     private func word(_ english: String, depth: Int) -> String {
         guard english.contains(where: \.isLowercase) || english.contains("ET") else { return english }
+        if english.wholeMatch(of: #/\u{201C}[^\u{201D}]*\u{201D}/#) != nil { return english }
         if let key = Self.book.terms[english] { return localizer.string(key) }
         if let type = Self.book.types[english] { return typeLabel(type) }
         if let choice = TradingHoursChoice.allCases.first(where: { $0.label == english }) { return hoursLabel(choice) }

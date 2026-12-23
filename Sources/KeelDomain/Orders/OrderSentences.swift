@@ -1414,11 +1414,16 @@ public enum OrderDescriber: Sendable {
     /// What selling more of something that is sold short already does.
     static func addsToShortText(held: Int, contract: Contract) -> String {
         let count = KeelFormat.integer(abs(held))
-        guard let option = contract.option else {
+        guard contract.option != nil else {
             return "You are short \(count) \(contract.symbol) already: this adds to the short position."
         }
-        let label = "\(contract.symbol) \(option.shortExpiryLabel) \(option.strikeLabel) \(option.right.label)"
-        return "You are short \(count) \(label) already: this adds to it, and IBKR may assign you."
+        return "You are short \(count) \(shortName(of: contract)) already: this adds to it, and IBKR may assign you."
+    }
+
+    /// `NVDA`, or `NVDA Dec 11 185 Call`.
+    static func shortName(of contract: Contract) -> String {
+        guard let option = contract.option else { return contract.symbol }
+        return "\(contract.symbol) \(option.shortExpiryLabel) \(option.strikeLabel) \(option.right.label)"
     }
 
     /// Whether a time of day (`"3:45 PM"`) lies behind `now` in the trade date that runs. The evening belongs to the day after it.

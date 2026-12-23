@@ -109,17 +109,20 @@ public enum OrderCommandParser: Sendable {
         "risk": "risk needs a dollar amount, for example buy nvda @ 184 stop 180 risk 500.",
         "trail": "trail needs an amount or a percentage, for example sell 100 nvda trail 2%.",
         "trail mit": "trail mit needs an amount or a percentage, for example buy 100 nvda trail mit 1.5.",
-        "rel": "rel needs an offset, for example buy 100 nvda rel 0.02."
+        "rel": "rel needs an offset, for example buy 100 nvda rel 0.02.",
+        "offset": "offset needs an amount, for example sell 100 nvda trail 2 offset 0.10.",
+        "lmt": "lmt needs a limit price, for example buy 100 nvda lmt 184.",
+        "@": "@ needs a price, for example buy 100 nvda @ 184."
     ]
 
-    private static let weekdayLookup: [String: TradeDate.Weekday] = [
-        "sun": .sunday, "mon": .monday, "tue": .tuesday, "wed": .wednesday,
-        "thu": .thursday, "fri": .friday, "sat": .saturday
+    private static let weekdays: [(name: String, day: TradeDate.Weekday)] = [
+        ("sunday", .sunday), ("monday", .monday), ("tuesday", .tuesday), ("wednesday", .wednesday),
+        ("thursday", .thursday), ("friday", .friday), ("saturday", .saturday)
     ]
 
-    private static let monthLookup: [String: Int] = [
-        "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
-        "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12
+    private static let monthNames = [
+        "january", "february", "march", "april", "may", "june",
+        "july", "august", "september", "october", "november", "december"
     ]
 
     private static let hoursWordLookup: [String: TradingHoursChoice] = [
@@ -133,11 +136,20 @@ public enum OrderCommandParser: Sendable {
     ]
 
     private static let conditionOperatorLookup: [String: OrderConditionOperator] = [
-        "<": .below, "below": .below, "under": .below,
-        ">": .above, "above": .above, "over": .above
+        "<": .below, "\u{2264}": .below, "below": .below, "under": .below,
+        ">": .above, "\u{2265}": .above, "above": .above, "over": .above
     ]
 
-    private static let noiseWords: Set<String> = ["sh", "shs", "share", "shares", "of"]
+    private static let shareWords: Set<String> = ["sh", "shs", "share", "shares"]
+    /// Words without a meaning of their own. Every other word is used or refuses the line.
+    private static let noiseWords: Set<String> = shareWords.union(["of", "for", "at"])
+    /// Order types that need no number, so that `@` may stand before them: `@ market`.
+    private static let typesWithoutPrice: Set<String> = ["mkt", "market", "mtl", "midprice", "moo", "moc", "loo", "loc", "lmt", "limit"]
+    /// Where the text of a condition that Keel cannot read ends.
+    private static let phraseStarts: Set<String> = typesWithoutPrice.union(hoursWordLookup.keys).union([
+        "@", "at", "stp", "stop", "mit", "lit", "rel", "cap", "snap", "trail", "offset", "risk", "day", "gtc", "ioc", "opg", "fok", "gtd",
+        "adaptive", "if"
+    ])
     private static let optionRightTokens: Set<String> = ["c", "p", "call", "calls", "put", "puts"]
 
     /// Reads a command of an account without positions at `now` (`PLAN.md` T03).
@@ -172,6 +184,8 @@ public enum OrderCommandParser: Sendable {
         let prepared = KeelFormat.normalizeMinus(text)
             .lowercased()
             .replacingOccurrences(of: "@", with: " @ ")
+            .replacingOccurrences(of: "<=", with: " \u{2264} ")
+            .replacingOccurrences(of: ">=", with: " \u{2265} ")
             .replacingOccurrences(of: "<", with: " < ")
             .replacingOccurrences(of: ">", with: " > ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -221,15 +235,32 @@ public enum OrderCommandParser: Sendable {
         var condition: OrderConditionSpec?
 
         var hasNegativeNumber = false
-        var offsetMissingNumber = false
 
+        /// Numbers that belong to no word: the size, then the limit.
         var bareNumbers: [String] = []
+        /// Words that nothing in the order stands for.
         var skippedTokens: [String] = []
-        var typedTifs: [TimeInForce] = []
-        var typedHours: [TradingHoursChoice] = []
+        var typedTifs: [TypedPart<TimeInForce>] = []
+        var typedHours: [TypedPart<TradingHoursChoice>] = []
         var extraConditions: [String] = []
-        var typedKinds: [String] = []
+        var brokenConditions: [(words: String, unknownSymbol: String?)] = []
+        var typedKinds: [TypedPart<String>] = []
+        var typedSizes: [TypedPart<Double>] = []
+        var typedLimits: [TypedPart<Double>] = []
+        var typedStops: [TypedPart<Double>] = []
+        var typedCaps: [TypedPart<Double>] = []
+        var typedOffsets: [TypedPart<Double>] = []
+        var typedPriorities: [TypedPart<AdaptivePriority?>] = []
+        var sharesTyped: Double?
+        var hasLimitWordOnly = false
         var missingArgs: [String] = []
+
+        /// The words from `start` to `end` as they were typed.
+        func words(_ start: Int, _ end: Int) -> String {
+            tokens[start...end].joined(separator: " ")
+                .replacingOccurrences(of: "\u{2264}", with: "<=")
+                .replacingOccurrences(of: "\u{2265}", with: ">=")
+        }
 
         func parseAmountOrPercent(at index: Int) -> (value: Double, isPercent: Bool, consumed: Int)? {
             guard index < tokens.count else { return nil }
@@ -248,43 +279,46 @@ public enum OrderCommandParser: Sendable {
         var i = 1
         while i < tokens.count {
             let w = tokens[i]
+            let start = i
             let nextToken = (i + 1 < tokens.count) ? tokens[i + 1] : ""
             let nextNumber = parseUnsignedTokenNumber(nextToken)
 
-            if w == "mtl" {
-                kind = "MTL"
-                typedKinds.append("mtl")
+            if w == "mtl" || w == "moo" || w == "moc" {
+                kind = w.uppercased()
+                typedKinds.append(TypedPart(w, w))
+            } else if w == "mkt" || w == "market" {
+                kind = "MKT"
+                typedKinds.append(TypedPart("mkt", w))
             } else if w == "midprice" {
                 kind = "MIDPRICE"
-                typedKinds.append("midprice")
-                if let nextNumber {
+                // The number may be left out here and behind `snap`, so `$5000` is the size.
+                if let nextNumber, !nextToken.contains("$") {
                     priceCap = nextNumber
                     i += 1
+                    typedCaps.append(TypedPart(nextNumber, words(start, i)))
                 }
+                typedKinds.append(TypedPart(w, w))
             } else if w == "mit" || w == "lit" {
                 kind = w.uppercased()
-                typedKinds.append(w)
                 if let nextNumber {
                     trg = nextNumber
                     i += 1
                 } else {
                     missingArgs.append(w)
                 }
-            } else if w == "moo" {
-                kind = "MOO"
-                typedKinds.append("moo")
-            } else if w == "loo" {
-                typedKinds.append("loo")
+                typedKinds.append(TypedPart(words(start, i), words(start, i)))
+            } else if w == "loo" || w == "loc" {
+                typedKinds.append(TypedPart(w, w))
                 if let nextNumber {
-                    kind = "LOO"
+                    kind = w.uppercased()
                     lmt = nextNumber
                     i += 1
+                    typedLimits.append(TypedPart(nextNumber, words(start, i)))
                 } else {
-                    missingArgs.append("loo")
+                    missingArgs.append(w)
                 }
             } else if w == "rel" {
                 kind = "REL"
-                typedKinds.append("rel")
                 if let ap = parseAmountOrPercent(at: i + 1) {
                     offsetValue = ap.value
                     offsetIsPercent = ap.isPercent
@@ -292,47 +326,63 @@ public enum OrderCommandParser: Sendable {
                 } else {
                     missingArgs.append("rel")
                 }
+                typedKinds.append(TypedPart(words(start, i), words(start, i)))
             } else if w == "cap", let nextNumber {
                 priceCap = nextNumber
                 i += 1
+                typedCaps.append(TypedPart(nextNumber, words(start, i)))
             } else if w == "snap", (nextToken == "mid" || nextToken == "mkt") {
                 i += 1
-                let sub = tokens[i]
-                kind = (sub == "mid") ? "SNAP MID" : "SNAP MKT"
-                typedKinds.append("snap \(sub)")
-                if i + 1 < tokens.count, let offNum = parseUnsignedTokenNumber(tokens[i + 1]) {
+                kind = (nextToken == "mid") ? "SNAP MID" : "SNAP MKT"
+                if i + 1 < tokens.count, !tokens[i + 1].contains("$"), let offNum = parseUnsignedTokenNumber(tokens[i + 1]) {
                     offsetValue = offNum
+                    offsetIsPercent = false
                     i += 1
                 }
-            } else if w == "trail", nextToken == "mit" {
-                i += 1
-                typedKinds.append("trail mit")
+                typedKinds.append(TypedPart(words(start, i), words(start, i)))
+            } else if w == "trail" {
+                let isTouched = nextToken == "mit"
+                if isTouched { i += 1 }
                 if let ap = parseAmountOrPercent(at: i + 1) {
-                    kind = "TRAIL MIT"
+                    kind = isTouched ? "TRAIL MIT" : "TRAIL"
                     trail = ap.isPercent ? .percent(ap.value) : .amount(ap.value)
                     i += ap.consumed
                 } else {
-                    missingArgs.append("trail mit")
+                    missingArgs.append(isTouched ? "trail mit" : "trail")
                 }
+                typedKinds.append(TypedPart(words(start, i), words(start, i)))
             } else if w == "offset" {
                 if let nextNumber {
                     trailLimitOffset = nextNumber
                     i += 1
+                    typedOffsets.append(TypedPart(nextNumber, words(start, i)))
                 } else {
-                    offsetMissingNumber = true
+                    missingArgs.append("offset")
                 }
-            } else if w == "@" || w == "at" || w == "lmt" || w == "limit" {
+            } else if ["@", "at", "lmt", "limit"].contains(w) {
                 if let nextNumber {
-                    if let prevLmt = lmt {
-                        bareNumbers.append(String(prevLmt))
-                    }
                     lmt = nextNumber
                     i += 1
+                    typedLimits.append(TypedPart(nextNumber, words(start, i)))
+                } else if w == "lmt" || w == "limit" {
+                    hasLimitWordOnly = true
+                } else if nextToken.isEmpty || (w == "@" && !typesWithoutPrice.contains(nextToken)) {
+                    missingArgs.append("@")
+                }
+            } else if w == "for", let nextNumber, !nextToken.contains("$") {
+                // `100 nvda for 184` is a price; `nvda for 5000` can be shares, dollars or a price.
+                i += 1
+                if bareNumbers.isEmpty && typedSizes.isEmpty {
+                    skippedTokens.append(words(start, i))
+                } else {
+                    lmt = nextNumber
+                    typedLimits.append(TypedPart(nextNumber, words(start, i)))
                 }
             } else if w == "stp" || w == "stop" {
                 if let nextNumber {
                     stp = nextNumber
                     i += 1
+                    typedStops.append(TypedPart(nextNumber, words(start, i)))
                 } else {
                     missingArgs.append("stp")
                 }
@@ -340,61 +390,35 @@ public enum OrderCommandParser: Sendable {
                 if let nextNumber {
                     riskAmount = nextNumber
                     i += 1
+                    typedSizes.append(TypedPart(nextNumber, words(start, i)))
                 } else {
                     missingArgs.append("risk")
                 }
-            } else if w == "mkt" || w == "market" {
-                kind = "MKT"
-                typedKinds.append("mkt")
-            } else if w == "moc" {
-                kind = "MOC"
-                typedKinds.append("moc")
-            } else if w == "loc" {
-                typedKinds.append("loc")
-                if let nextNumber {
-                    kind = "LOC"
-                    lmt = nextNumber
-                    i += 1
-                } else {
-                    missingArgs.append("loc")
-                }
-            } else if w == "trail" {
-                if let ap = parseAmountOrPercent(at: i + 1) {
-                    trail = ap.isPercent ? .percent(ap.value) : .amount(ap.value)
-                    kind = "TRAIL"
-                    typedKinds.append("trail")
-                    i += ap.consumed
-                } else {
-                    typedKinds.append("trail")
-                    missingArgs.append("trail")
-                }
             } else if let tifTok = parseDirectTif(w) {
-                typedTifs.append(tifTok)
+                typedTifs.append(TypedPart(tifTok, w))
             } else if w == "gtd" {
-                let arg1 = (i + 1 < tokens.count) ? tokens[i + 1] : ""
-                let arg2 = (i + 2 < tokens.count) ? tokens[i + 2] : ""
-                let parsedGtd = parseGtdDate(arg1: arg1, arg2: arg2, today: currentCalendarDate)
-                typedTifs.append(.gtd)
+                let parsedGtd = parseGtdDate(Array(tokens[(i + 1)...]), today: currentCalendarDate)
                 gtdDate = parsedGtd.date
                 gtdOffset = parsedGtd.dayOffset
                 i += parsedGtd.wordsConsumed
+                typedTifs.append(TypedPart(.gtd, words(start, i)))
             } else if w == "adaptive" {
                 algo = "Adaptive"
                 if let prio = parsePriority(nextToken) {
                     priority = prio
                     i += 1
                 }
+                typedPriorities.append(TypedPart(priority, words(start, i)))
             } else if w == "if" {
-                let end = min(tokens.count, i + 4)
-                let clause = Array(tokens[(i + 1)..<end])
-                let rawClauseText = (["if"] + clause).joined(separator: " ")
-                if clause.count == 3,
-                   let condSym = try? Contract.normalizeUSSymbol(clause[0]),
-                   contractsBySymbol[condSym] != nil,
-                   let op = conditionOperatorLookup[clause[1]],
-                   let threshold = parseUnsignedTokenNumber(clause[2]) {
-                    if condition != nil {
-                        extraConditions.append(rawClauseText)
+                if i + 3 < tokens.count,
+                   let condSym = try? Contract.normalizeUSSymbol(tokens[i + 1]),
+                   let op = conditionOperatorLookup[tokens[i + 2]],
+                   let threshold = parseUnsignedTokenNumber(tokens[i + 3]) {
+                    i += 3
+                    if contractsBySymbol[condSym] == nil {
+                        brokenConditions.append((words(start, i), condSym))
+                    } else if condition != nil {
+                        extraConditions.append(words(start, i))
                     } else {
                         condition = OrderConditionSpec(
                             kind: .price,
@@ -406,21 +430,29 @@ public enum OrderCommandParser: Sendable {
                         )
                     }
                 } else {
-                    skippedTokens.append(rawClauseText)
+                    // What follows belongs to the condition: none of its numbers is a size or a price of the order.
+                    while i + 1 < tokens.count, !phraseStarts.contains(tokens[i + 1]) { i += 1 }
+                    brokenConditions.append((words(start, i), nil))
                 }
-                i += clause.count
             } else if w == "early", i + 2 < tokens.count, tokens[i + 1] == "+", tokens[i + 2] == "day" {
-                typedHours.append(.earlyDay)
                 i += 2
+                typedHours.append(TypedPart(.earlyDay, words(start, i)))
             } else if let hw = hoursWordLookup[w] {
-                typedHours.append(hw)
+                typedHours.append(TypedPart(hw, w))
             } else if w.hasPrefix("-"), w.count > 1, parseUnsignedTokenNumber(String(w.dropFirst())) != nil {
                 hasNegativeNumber = true
                 bareNumbers.append(String(w.dropFirst()))
-            } else if w.hasPrefix("$"), let dollarVal = parseUnsignedTokenNumber(w) {
+            } else if w.contains("$"), let dollarVal = parseUnsignedTokenNumber(w) {
                 usdAmount = dollarVal
-            } else if parseUnsignedTokenNumber(w) != nil {
-                bareNumbers.append(w)
+                typedSizes.append(TypedPart(dollarVal, w))
+            } else if let number = parseUnsignedTokenNumber(w) {
+                if shareWords.contains(nextToken) {
+                    sharesTyped = number
+                    i += 1
+                    typedSizes.append(TypedPart(number, words(start, i)))
+                } else {
+                    bareNumbers.append(w)
+                }
             } else if matchedContract == nil,
                       i + 1 < tokens.count,
                       let twoPartSym = try? Contract.normalizeUSSymbol("\(w) \(nextToken)"),
@@ -451,24 +483,21 @@ public enum OrderCommandParser: Sendable {
         }
 
         // Bare numbers: 1st = quantity, 2nd = limit price (a lone number ending in `.digits` without `k` is a price).
-        var extraNumbers: [String] = []
-        if bareNumbers.count > 1 {
-            rawQuantity = parseUnsignedTokenNumber(bareNumbers[0])
-            if lmt == nil {
-                lmt = parseUnsignedTokenNumber(bareNumbers[1])
-            } else {
-                extraNumbers.append(bareNumbers[1])
-            }
-            if bareNumbers.count > 2 {
-                extraNumbers.append(contentsOf: bareNumbers.dropFirst(2))
-            }
-        } else if let sole = bareNumbers.first {
-            if isBareDecimalPriceToken(sole) && lmt == nil && usdAmount == nil && !hasNegativeNumber {
-                lmt = parseUnsignedTokenNumber(sole)
-            } else {
-                rawQuantity = parseUnsignedTokenNumber(sole)
-            }
+        var spareNumbers = bareNumbers[...]
+        let isLonePrice = bareNumbers.count == 1 && isBareDecimalPriceToken(bareNumbers[0])
+            && lmt == nil && usdAmount == nil && !hasNegativeNumber
+        if sharesTyped != nil {
+            rawQuantity = sharesTyped
+        } else if !isLonePrice, let size = spareNumbers.popFirst(), let value = parseUnsignedTokenNumber(size) {
+            rawQuantity = value
+            typedSizes.append(TypedPart(value, size))
         }
+        if lmt == nil, let price = spareNumbers.popFirst(), let value = parseUnsignedTokenNumber(price) {
+            lmt = value
+            typedLimits.append(TypedPart(value, price))
+        }
+        let extraNumbers = Array(spareNumbers)
+        if hasLimitWordOnly, lmt == nil { missingArgs.append("lmt") }
 
         if kind == "TRAIL" && trailLimitOffset != nil {
             kind = "TRAIL LIMIT"
@@ -481,8 +510,8 @@ public enum OrderCommandParser: Sendable {
         let isNewMenuKind = kind.map { newMenuKinds.contains($0) } ?? false
         let isExplicitOpgKind = (kind == "MOO" || kind == "LOO")
 
-        let resolvedTif: TimeInForce = isExplicitOpgKind ? .opg : (typedTifs.last ?? .day)
-        let resolvedHours: TradingHoursChoice = typedHours.last ?? .regular
+        let resolvedTif: TimeInForce = isExplicitOpgKind ? .opg : (typedTifs.last?.value ?? .day)
+        let resolvedHours: TradingHoursChoice = typedHours.last?.value ?? .regular
         let isFractionalQty = (rawQuantity != nil) && (rawQuantity?.truncatingRemainder(dividingBy: 1.0) != 0)
         if resolvedTif != .gtd {
             gtdDate = nil
@@ -609,9 +638,9 @@ public enum OrderCommandParser: Sendable {
             addDiagnostic(.block, negativeQuantityBlock)
         }
 
-        let hasOptionWord = skippedTokens.contains { optionRightTokens.contains($0) }
-        let hasMonthAndStrikeShape = skippedTokens.contains { monthLookup[String($0.prefix(3))] != nil } && bareNumbers.count > 2
-        if hasOptionWord || hasMonthAndStrikeShape {
+        if skippedTokens.contains(where: isOptionWord)
+            || (!typedTifs.contains { $0.value == .gtd } && skippedTokens.contains(where: isDayOfAMonth))
+            || (skippedTokens.contains { month(named: $0) != nil } && bareNumbers.count > 2) {
             addDiagnostic(.block, typedOptionBlock)
         }
 
@@ -628,11 +657,11 @@ public enum OrderCommandParser: Sendable {
         let resolvedOffsetMode: OrderOffsetMode = offsetIsPercent ? .percent : .amount
         var resolvedCap: Double?
         var resolvedReferencePrice: Double?
+        /// What a message of its own has named already.
+        var explained: Set<TypedSlot> = []
 
         if isNewMenuKind, let activeKind = kind {
             resolvedOrderType = (activeKind == "MOO") ? "MKT" : ((activeKind == "LOO") ? "LMT" : activeKind)
-            let entry = OrderMenu.entry(orderType: resolvedOrderType, tif: resolvedTif)
-
             if activeKind == "MIT" || activeKind == "LIT" {
                 resolvedTriggerPrice = trg
                 if activeKind == "LIT" {
@@ -681,11 +710,21 @@ public enum OrderCommandParser: Sendable {
                     addDiagnostic(.block, fp.text)
                 }
             }
-            if let lmt, let entry, !entry.fields.contains(.limitPrice) {
-                addDiagnostic(.warning, "Ignored the price \(KeelFormat.decimal(lmt)): \(entry.phrase) takes no limit price.")
-            }
         } else if let activeKind = kind, (activeKind == "MKT" || activeKind == "MOC") {
             resolvedOrderType = activeKind
+            // Beside a market order a stop can only be the protective stop of a position that this order opens.
+            if activeKind == "MKT", resolvedTif != .opg, let stopWords = typedStops.last?.words, let stp {
+                let opens = !isClose && (buy ? heldShares >= 0 : heldShares <= 0)
+                if nearPrice <= 0 {
+                    addDiagnostic(.block, noPriceForStop(sym, typedStops.last?.words ?? "stp"))
+                    explained.insert(.stop)
+                } else if opens, buy ? stp < min(nearPrice, lastPrice) : stp > max(nearPrice, lastPrice) {
+                    resolvedBracketStop = stp
+                } else {
+                    addDiagnostic(.block, "\u{201C}\(stopWords)\u{201D} cannot protect this market order. For a stop order leave out \u{201C}\(typedKinds.last?.words ?? "mkt")\u{201D}.")
+                    explained.insert(.stop)
+                }
+            }
         } else if kind == "TRAIL" {
             resolvedOrderType = "TRAIL"
             let trailAmt: Double = {
@@ -697,6 +736,8 @@ public enum OrderCommandParser: Sendable {
             }()
             if let trail, trail.mode == .amount, lastPrice > 0, trail.value >= lastPrice {
                 addDiagnostic(.block, "The trail must be smaller than the last price (\(KeelFormat.decimal(lastPrice))).")
+            } else if let trail, trail.value > 0, lastPrice <= 0, !(trail.mode == .percent && trail.value >= 100.0) {
+                // Complete as it is: IBKR starts it at the price of the moment, which Keel does not know.
             } else if let trail, trailAmt > 0, !(trail.mode == .percent && trail.value >= 100.0) {
                 let start = OrderPriceGrid.snap(buy ? (lastPrice + trailAmt) : (lastPrice - trailAmt), contract: contract)
                 resolvedStopPrice = start
@@ -710,8 +751,12 @@ public enum OrderCommandParser: Sendable {
         } else if kind == "LOC" {
             resolvedOrderType = "LOC"
             resolvedLimitPrice = lmt
+        } else if stp != nil, lmt != nil, lastPrice <= 0 {
+            // The same words are a stop limit on one side of the market and a limit with a protective stop on the other.
+            resolvedLimitPrice = lmt
+            addDiagnostic(.block, noPriceForStop(sym, typedStops.last?.words ?? "stp"))
+            explained.insert(.stop)
         } else if let stpVal = stp, let lmtVal = lmt,
-                  lastPrice > 0,
                   (buy ? (stpVal > lastPrice && lmtVal >= stpVal) : (stpVal < lastPrice && lmtVal <= stpVal)) {
             resolvedOrderType = "STP LMT"
             resolvedLimitPrice = lmtVal
@@ -726,8 +771,18 @@ public enum OrderCommandParser: Sendable {
             } else if nearPrice > 0 {
                 resolvedLimitPrice = nearPrice
                 defaults.append("No price given: limit at the \(buy ? "ask" : "bid") \(KeelFormat.decimal(nearPrice))")
+            } else {
+                addDiagnostic(.block, "No price for \(sym) yet: type one, for example @ 184.")
             }
-            resolvedBracketStop = stp
+            if isClose, let words = typedStops.last?.words {
+                addDiagnostic(.block, "\u{201C}\(words)\u{201D} does not fit: a closing order takes no stop and target.")
+                explained.insert(.stop)
+            } else if let stp, stp == lastPrice {
+                addDiagnostic(.block, stopSideMessage(isBuy: buy, lastPrice: lastPrice))
+                explained.insert(.stop)
+            } else {
+                resolvedBracketStop = stp
+            }
         }
 
         if !isNewMenuKind && missingArgs.isEmpty {
@@ -770,8 +825,12 @@ public enum OrderCommandParser: Sendable {
         var computedQty = rawQuantity
         if let usd = usdAmount {
             computedQty = referencePrice > 0 ? floor((usd / referencePrice) + 1e-9) : 0
+            if referencePrice <= 0, !diagnostics.contains(where: { $0.level == .block }) {
+                addDiagnostic(.block, "No price for \(sym) yet: \(KeelFormat.usd(usd)) cannot be turned into shares.")
+            }
         } else if let risk = riskAmount {
-            let stopForRisk = resolvedBracketStop ?? stp
+            // Only the protective stop limits the loss; the stop price of a stop order is its entry.
+            let stopForRisk = resolvedBracketStop
             let stopGap = stopForRisk.map { OrderPriceGrid.cleanDecimal(abs(referencePrice - $0), decimals: 6) } ?? 0.0
             if let stopForRisk, stopForRisk > 0, stopGap >= 0.005 {
                 computedQty = floor((risk / stopGap) + 1e-9)
@@ -797,13 +856,16 @@ public enum OrderCommandParser: Sendable {
         if isFractionalQty, usdAmount == nil, riskAmount == nil, let rq = rawQuantity {
             let rawText = OrderDescriber.cleanCompactNumber(rq)
             if finalQty > 0 {
-                addDiagnostic(.warning, "Whole shares only: \(KeelFormat.integer(finalQty)), not \(rawText).")
+                addDiagnostic(.block, "Whole shares only: \(KeelFormat.integer(finalQty)), not \(rawText).")
             } else {
                 addDiagnostic(.block, "Whole shares only: \(rawText) is less than one share.")
             }
         }
-        if finalQty == 0 && diagnostics.isEmpty {
+        if finalQty == 0, !diagnostics.contains(where: { $0.level == .block }) {
             addDiagnostic(.block, TicketCalculator.zeroQuantityMessage)
+        }
+        if typedSizes.count > 1 {
+            addDiagnostic(.block, "Two sizes typed (\(list(typedSizes))): type only one. A price is typed like @ 184.")
         }
 
         let isOpeningAuctionPair = isExplicitOpgKind || (resolvedTif == .opg && (resolvedOrderType == "MKT" || resolvedOrderType == "LMT"))
@@ -818,10 +880,7 @@ public enum OrderCommandParser: Sendable {
 
         if resolvedOrderType == "STP" || resolvedOrderType == "STP LMT" {
             if let stpCheck = resolvedStopPrice, lastPrice > 0, (buy ? stpCheck <= lastPrice : stpCheck >= lastPrice) {
-                addDiagnostic(
-                    .block,
-                    "A \(buy ? "buy" : "sell") stop must sit \(buy ? "above" : "below") the market (\(KeelFormat.decimal(lastPrice))), or IBKR rejects it."
-                )
+                addDiagnostic(.block, stopSideMessage(isBuy: buy, lastPrice: lastPrice))
             }
         } else if !isNewMenuKind, let bStp = resolvedBracketStop, let lim = resolvedLimitPrice {
             if buy ? (bStp >= lim) : (bStp <= lim) {
@@ -914,9 +973,6 @@ public enum OrderCommandParser: Sendable {
                 addDiagnostic(.block, msg)
             }
         }
-        if offsetMissingNumber {
-            addDiagnostic(.warning, "Ignored \u{201C}offset\u{201D}: it needs an amount, for example offset 0.10.")
-        }
         if algo != nil && (resolvedHours != .regular || (checkDraft.menuEntryId != .limit && checkDraft.menuEntryId != .market)) {
             addDiagnostic(.block, OrderValidator.adaptiveInertReason)
         }
@@ -939,58 +995,100 @@ public enum OrderCommandParser: Sendable {
                         addDiagnostic(.warning, "\(gtdLabel) is \(offset) days away.")
                     }
                 }
+            } else if let words = typedTifs.last(where: { $0.value == .gtd })?.words, words != "gtd" {
+                addDiagnostic(.block, "\u{201C}\(words)\u{201D} is not a date. One is typed like gtd fri or gtd dec 18.")
             } else {
                 addDiagnostic(.block, "GTD needs a date in the future, for example gtd fri or gtd dec 18.")
             }
         }
 
-        let distinctTifs = uniquePreservingOrder(typedTifs)
-        if isExplicitOpgKind && distinctTifs.contains(where: { $0 != .opg }) {
-            let ignored = distinctTifs.filter { $0 != .opg }.map(\.rawValue).joined(separator: ", ")
+        if isExplicitOpgKind, typedTifs.contains(where: { $0.value != .opg }) {
             let kindWords = (kind == "MOO") ? "market on open" : "limit on open"
-            addDiagnostic(.warning, "Ignored \(ignored): \(kindWords) is sent at the open (OPG).")
+            addDiagnostic(.block, "\(list(typedTifs.filter { $0.value != .opg })) does not fit: \(kindWords) is sent at the open (OPG).")
         }
         if condition != nil {
             addDiagnostic(.info, "Conditional: IBKR holds the order until its condition is met.")
         }
 
-        // Duplicate type / TIF / hours & unused price / unknown token warnings.
-        let distinctKinds = uniquePreservingOrder(typedKinds)
-        if distinctKinds.count > 1, let lastKind = distinctKinds.last {
-            addDiagnostic(
-                .warning,
-                "Two order types typed (\(distinctKinds.joined(separator: ", "))): the last one, \(lastKind), is used."
-            )
+        // Two of a kind: Keel does not choose for the user.
+        if hasTwo(typedKinds) { addDiagnostic(.block, "Two order types typed (\(list(typedKinds))): type only one.") }
+        if hasTwo(typedLimits) { addDiagnostic(.block, "Two limit prices typed (\(list(typedLimits))): type only one.") }
+        if hasTwo(typedStops) { addDiagnostic(.block, "Two stop prices typed (\(list(typedStops))): type only one.") }
+        if hasTwo(typedCaps) { addDiagnostic(.block, "Two caps typed (\(list(typedCaps))): type only one.") }
+        if hasTwo(typedOffsets) { addDiagnostic(.block, "Two offsets typed (\(list(typedOffsets))): type only one.") }
+        if !isExplicitOpgKind, Set(typedTifs.map(\.words)).count > 1 {
+            addDiagnostic(.block, "Two times in force typed (\(list(typedTifs))): type only one.")
         }
-        if !isExplicitOpgKind && distinctTifs.count > 1, let lastTif = distinctTifs.last {
-            let list = distinctTifs.map(\.rawValue).joined(separator: ", ")
-            addDiagnostic(.warning, "Two times in force typed (\(list)): the last one, \(lastTif.rawValue), is used.")
-        }
-        let distinctHours = uniquePreservingOrder(typedHours)
-        if distinctHours.count > 1, let lastHours = distinctHours.last {
-            let list = distinctHours.map(\.label).joined(separator: ", ")
-            addDiagnostic(.warning, "Two trading hours typed (\(list)): the last one, \(lastHours.label), is used.")
-        }
-        if !isNewMenuKind, let lmt, (resolvedOrderType == "MKT" || resolvedOrderType == "MOC" || resolvedOrderType == "TRAIL") {
-            let word: String
-            switch resolvedOrderType {
-            case "MKT": word = "market"
-            case "MOC": word = "market on close"
-            default: word = "trailing stop"
-            }
-            addDiagnostic(.warning, "Ignored the price \(KeelFormat.decimal(lmt)): a \(word) order takes no limit price.")
-        }
-        if !extraNumbers.isEmpty {
-            addDiagnostic(.warning, "Ignored \u{201C}\(extraNumbers.joined(separator: " "))\u{201D}: one quantity and one price only.")
-        }
-        if !extraConditions.isEmpty {
-            addDiagnostic(.warning, "One condition only: ignored \u{201C}\(extraConditions.joined(separator: " "))\u{201D}.")
-        }
-        if !skippedTokens.isEmpty {
-            addDiagnostic(.warning, "Ignored \u{201C}\(skippedTokens.joined(separator: " "))\u{201D}: not understood.")
-        }
+        if hasTwo(typedHours) { addDiagnostic(.block, "Two trading hours typed (\(list(typedHours))): type only one.") }
+        if hasTwo(typedPriorities) { addDiagnostic(.block, "Two priorities typed (\(list(typedPriorities))): type only one.") }
 
         let menuEntryId = OrderMenuEntryId.derive(orderType: resolvedOrderType, tif: resolvedTif)
+
+        // Build clean draft with proper field separation (`STP` stop -> `stopPrice`, never `bracketStopPrice`).
+        let outputDraft = OrderDraft(
+            contract: contract,
+            side: resolvedSide,
+            orderType: resolvedOrderType,
+            sizeMode: resolvedSizeMode,
+            quantity: finalQty,
+            dollarAmount: usdAmount,
+            riskDollars: riskAmount,
+            limitPrice: (resolvedOrderType == "MIDPRICE" || resolvedOrderType == "REL") ? nil : resolvedLimitPrice,
+            stopPrice: (resolvedOrderType == "STP" || resolvedOrderType == "STP LMT") ? resolvedStopPrice : nil,
+            triggerPrice: (resolvedOrderType == "MIT" || resolvedOrderType == "LIT") ? resolvedTriggerPrice : nil,
+            trailing: resolvedOrderType.hasPrefix("TRAIL") ? trail : nil,
+            initialStop: nil,
+            limitOffset: resolvedOrderType == "TRAIL LIMIT" ? trailLimitOffset : nil,
+            offsetValue: (resolvedOrderType == "REL" || resolvedOrderType.hasPrefix("SNAP")) ? resolvedOffset : nil,
+            offsetMode: resolvedOffsetMode,
+            priceCap: (resolvedOrderType == "MIDPRICE" || resolvedOrderType == "REL") ? resolvedCap : nil,
+            hasBracket: hasAttachedBracket,
+            bracketStopPrice: hasAttachedBracket ? resolvedBracketStop : nil,
+            tif: resolvedTif,
+            tifBeforeOpeningAuction: resolvedTif == .opg ? .day : nil,
+            goodTillDate: gtdLabel,
+            tradingHours: resolvedHours,
+            algoStrategy: algo,
+            adaptivePriority: resolvedPriority,
+            conditions: resolvedConditions,
+            isClosingPosition: isClose,
+            isTouched: true,
+            proposedPrices: resolvedOrderType == "LMT" && lmt == nil ? [.limit] : []
+        )
+        // Whatever was typed stands in the draft, or it stops the line.
+        let phrase = menuEntryId?.entry.phrase ?? "a limit order"
+        if let typed = typedLimits.last, outputDraft.limitPrice != typed.value {
+            addDiagnostic(.block, "\u{201C}\(typed.words)\u{201D} does not fit: \(phrase) takes no limit price.")
+        }
+        if let typed = typedStops.last, !explained.contains(.stop), outputDraft.stopPrice != typed.value, outputDraft.bracketStopPrice != typed.value {
+            addDiagnostic(.block, "\u{201C}\(typed.words)\u{201D} does not fit: \(phrase) takes no stop price.")
+        }
+        if let typed = typedCaps.last, outputDraft.priceCap != typed.value {
+            addDiagnostic(.block, "\u{201C}\(typed.words)\u{201D} does not fit: only midprice and rel take a cap, for example buy 100 nvda rel 0.02 cap 185.")
+        }
+        if let typed = typedOffsets.last, outputDraft.limitOffset != typed.value {
+            addDiagnostic(.block, "\u{201C}\(typed.words)\u{201D} does not fit: only trail takes an offset, for example sell 100 nvda trail 2 offset 0.10.")
+        }
+        if let problem = TicketCalculator.closingProblem(of: outputDraft, units: finalQty, held: heldShares) {
+            addDiagnostic(.block, problem)
+        }
+        if !extraNumbers.isEmpty {
+            addDiagnostic(.block, "\u{201C}\(extraNumbers.joined(separator: " "))\u{201D} is too much: one quantity and one price only.")
+        }
+        if !extraConditions.isEmpty {
+            addDiagnostic(.block, "One condition only: \u{201C}\(extraConditions.joined(separator: " "))\u{201D} is too much.")
+        }
+        for broken in brokenConditions {
+            if let symbol = broken.unknownSymbol {
+                addDiagnostic(.block, "\u{201C}\(broken.words)\u{201D}: unknown symbol \(symbol). A condition is typed like if spy < 600.")
+            } else {
+                addDiagnostic(.block, "\u{201C}\(broken.words)\u{201D} is not a condition. One is typed like if spy < 600.")
+            }
+        }
+        if !skippedTokens.isEmpty {
+            addDiagnostic(.block, "\u{201C}\(skippedTokens.joined(separator: " "))\u{201D} is not understood. An order is typed like buy nvda 100 @ 184 stop 180.")
+        }
+
         let summary = buildSummary(
             side: resolvedSide,
             quantity: finalQty,
@@ -1028,38 +1126,6 @@ public enum OrderCommandParser: Sendable {
         )
 
         let isValid = !diagnostics.contains(where: { $0.level == .block })
-
-        // Build clean draft with proper field separation (`STP` stop -> `stopPrice`, never `bracketStopPrice`).
-        let outputDraft = OrderDraft(
-            contract: contract,
-            side: resolvedSide,
-            orderType: resolvedOrderType,
-            sizeMode: resolvedSizeMode,
-            quantity: finalQty,
-            dollarAmount: usdAmount,
-            riskDollars: riskAmount,
-            limitPrice: (resolvedOrderType == "MIDPRICE" || resolvedOrderType == "REL") ? nil : resolvedLimitPrice,
-            stopPrice: (resolvedOrderType == "STP" || resolvedOrderType == "STP LMT") ? resolvedStopPrice : nil,
-            triggerPrice: (resolvedOrderType == "MIT" || resolvedOrderType == "LIT") ? resolvedTriggerPrice : nil,
-            trailing: resolvedOrderType.hasPrefix("TRAIL") ? trail : nil,
-            initialStop: nil,
-            limitOffset: resolvedOrderType == "TRAIL LIMIT" ? trailLimitOffset : nil,
-            offsetValue: (resolvedOrderType == "REL" || resolvedOrderType.hasPrefix("SNAP")) ? resolvedOffset : nil,
-            offsetMode: resolvedOffsetMode,
-            priceCap: (resolvedOrderType == "MIDPRICE" || resolvedOrderType == "REL") ? resolvedCap : nil,
-            hasBracket: hasAttachedBracket,
-            bracketStopPrice: hasAttachedBracket ? resolvedBracketStop : nil,
-            tif: resolvedTif,
-            tifBeforeOpeningAuction: resolvedTif == .opg ? .day : nil,
-            goodTillDate: gtdLabel,
-            tradingHours: resolvedHours,
-            algoStrategy: algo,
-            adaptivePriority: resolvedPriority,
-            conditions: resolvedConditions,
-            isClosingPosition: isClose,
-            isTouched: true,
-            proposedPrices: resolvedOrderType == "LMT" && lmt == nil ? [.limit] : []
-        )
 
         return ParsedCommand(
             isOrderCommand: true,
@@ -1135,15 +1201,65 @@ public enum OrderCommandParser: Sendable {
         }
     }
 
+    /// What was typed for one field, with its words as they were typed.
+    private struct TypedPart<Value: Hashable>: Hashable {
+        let value: Value
+        let words: String
+
+        init(_ value: Value, _ words: String) {
+            self.value = value
+            self.words = words
+        }
+    }
+
+    private enum TypedSlot: Hashable {
+        case stop
+    }
+
+    private static func hasTwo<Value>(_ parts: [TypedPart<Value>]) -> Bool {
+        Set(parts.map(\.value)).count > 1
+    }
+
+    private static func list<Value>(_ parts: [TypedPart<Value>]) -> String {
+        uniquePreservingOrder(parts.map { "\u{201C}\($0.words)\u{201D}" }).joined(separator: ", ")
+    }
+
+    private static func noPriceForStop(_ symbol: String, _ words: String) -> String {
+        "No price for \(symbol) yet: without it Keel cannot tell what \u{201C}\(words)\u{201D} is for."
+    }
+
+    private static func stopSideMessage(isBuy: Bool, lastPrice: Double) -> String {
+        "A \(isBuy ? "buy" : "sell") stop must sit \(isBuy ? "above" : "below") the market (\(KeelFormat.decimal(lastPrice))), or IBKR rejects it."
+    }
+
+    // MARK: Options and dates
+
+    /// `c`, `put`, or a strike with its right: `185c`, `$2.50p`; also `0dte`.
+    private static func isOptionWord(_ token: String) -> Bool {
+        optionRightTokens.contains(token)
+            || token.wholeMatch(of: #/\$?[\d.,]+(?:c|p|calls?|puts?|dte)/#) != nil
+    }
+
+    /// `dec18` or `12/18`: outside `gtd` only an option has a day.
+    private static func isDayOfAMonth(_ token: String) -> Bool {
+        if token.wholeMatch(of: #/\d{1,2}/\d{1,2}(?:/\d{2,4})?/#) != nil { return true }
+        guard let match = token.wholeMatch(of: #/([a-z]+)\d{1,4}/#) else { return false }
+        return month(named: String(match.1)) != nil
+    }
+
+    /// 1 for `jan`, `janu` … `january`.
+    private static func month(named word: String) -> Int? {
+        guard word.count >= 3 else { return nil }
+        return monthNames.firstIndex { $0.hasPrefix(word) }.map { $0 + 1 }
+    }
+
+    /// Reads the date behind `gtd`: `fri`, `dec 18`, `dec18`, `dec 18 2027`.
     private static func parseGtdDate(
-        arg1: String,
-        arg2: String,
+        _ words: [String],
         today: TradeDate
     ) -> (date: TradeDate?, dayOffset: Int?, wordsConsumed: Int) {
-        if arg1.count >= 3,
-           arg1.count <= 9,
-           arg1.allSatisfy(\.isLetter),
-           let targetWeekday = weekdayLookup[String(arg1.prefix(3))] {
+        guard let first = words.first else { return (nil, nil, 0) }
+        if first.count >= 3, let targetWeekday = weekdays.first(where: { $0.name.hasPrefix(first) })?.day {
             var offset = 1
             while today.addingCalendarDays(offset).weekday != targetWeekday {
                 offset += 1
@@ -1151,28 +1267,27 @@ public enum OrderCommandParser: Sendable {
             return (today.addingCalendarDays(offset), offset, 1)
         }
 
-        if arg1.count >= 3,
-           let month = monthLookup[String(arg1.prefix(3))],
-           !arg2.isEmpty,
-           arg2.count <= 2,
-           arg2.allSatisfy(\.isNumber),
-           let dayNum = Int(arg2) {
-            let candidateThisYear = TradeDate(validatingYear: today.year, month: month, day: dayNum)
-            if let candidateThisYear {
-                let delta = candidateThisYear.calendarDays(from: today)
-                if delta >= 0 || month == today.month {
-                    return (candidateThisYear, delta, 2)
-                }
-            }
-            if let candidateNextYear = TradeDate(validatingYear: today.year + 1, month: month, day: dayNum),
-               month < today.month {
-                let delta = candidateNextYear.calendarDays(from: today)
-                return (candidateNextYear, delta, 2)
-            }
-            return (nil, nil, 2)
+        let joined = first.wholeMatch(of: #/([a-z]+)(\d{1,2})/#)
+        let monthWord = joined.map { String($0.1) } ?? first
+        let dayWord = joined.map { String($0.2) } ?? words.dropFirst().first ?? ""
+        guard let month = month(named: monthWord), dayWord.wholeMatch(of: #/\d{1,2}/#) != nil, let dayNum = Int(dayWord) else {
+            return (nil, nil, 0)
         }
-
-        return (nil, nil, 0)
+        let used = joined == nil ? 2 : 1
+        if let yearWord = words.dropFirst(used).first, yearWord.wholeMatch(of: #/20\d\d/#) != nil, let year = Int(yearWord) {
+            let date = TradeDate(validatingYear: year, month: month, day: dayNum)
+            return (date, date.map { $0.calendarDays(from: today) }, used + 1)
+        }
+        if let candidateThisYear = TradeDate(validatingYear: today.year, month: month, day: dayNum) {
+            let delta = candidateThisYear.calendarDays(from: today)
+            if delta >= 0 || month == today.month {
+                return (candidateThisYear, delta, used)
+            }
+        }
+        if let candidateNextYear = TradeDate(validatingYear: today.year + 1, month: month, day: dayNum), month < today.month {
+            return (candidateNextYear, candidateNextYear.calendarDays(from: today), used)
+        }
+        return (nil, nil, used)
     }
 
     private static func parseUnsignedTokenNumber(_ raw: String) -> Double? {
@@ -1182,6 +1297,8 @@ public enum OrderCommandParser: Sendable {
         if s.hasSuffix("$") { s.removeLast() }
         let hasKSuffix = s.hasSuffix("k")
         if hasKSuffix { s.removeLast() }
+        // A comma separates thousands and nothing else: `184,50` is no number.
+        guard !s.contains(",") || s.wholeMatch(of: #/\d{1,3}(?:,\d{3})+(?:\.\d*)?/#) != nil else { return nil }
         let cleaned = s.replacingOccurrences(of: ",", with: "")
         guard isPlainDecimalDigits(cleaned), let val = Double(cleaned) else {
             return nil

@@ -260,6 +260,20 @@ public enum TicketCalculator: Sendable {
         )
     }
 
+    /// Why a closing order would do more than close: it is larger than the position, on its other side, or opens a new one with an
+    /// attached stop or target. Nil for every other order.
+    public static func closingProblem(of draft: OrderDraft, units: Int, held: Int) -> String? {
+        guard draft.isClosingPosition, !draft.isCombo else { return nil }
+        let name = OrderDescriber.shortName(of: draft.contract)
+        guard held != 0, (draft.side == .sell) == (held > 0) else {
+            return "The \(name) position has changed: this order would not close it."
+        }
+        if units > abs(held) {
+            return "You \(held > 0 ? "hold" : "are short") \(KeelFormat.integer(abs(held))) \(name): a closing order cannot be larger."
+        }
+        return draft.hasBracket ? "A closing order takes no stop and target." : nil
+    }
+
     /// Extended evaluation entry point accepting current held `position`, `OrderValidationContext`, `now`, and custom `SessionSchedule`.
     public static func evaluate(
         _ draft: OrderDraft,
@@ -442,6 +456,11 @@ public enum TicketCalculator: Sendable {
             )
             buyingPowerAfter = round2(account.buyingPower - 4.0 * mgnDelta)
             estCommission = (units > 0 && refPrice > 0) ? stockTieredCommission(shares: units, price: refPrice) : 0.0
+        }
+
+        if let problem = closingProblem(of: draft, units: units, held: held) {
+            if units > abs(held) { fieldProblems.append(OrderFieldProblem(field: "qty", text: problem)) }
+            appendProblem(problem)
         }
 
         // Combination & bracket direction checks.
