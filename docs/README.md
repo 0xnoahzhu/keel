@@ -13,6 +13,7 @@ Two folders hold documents.
 | Document | What it answers | Standing |
 |---|---|---|
 | [STATUS.md](STATUS.md) | Where does the work stand, what is running, what comes next, what is open or untested? | current (dated at the top) |
+| [STATUS-2026-12-21.md](STATUS-2026-12-21.md) | How did the prototype of Peek come about, what was on the canvas, what did the first day of development bring? | snapshot |
 | [STATUS-2026-12-20.md](STATUS-2026-12-20.md) | Where did the work stand when all seven Liquid Glass designs were on the canvas, before the owner chose Peek? The review results of the seven, and the open points known then. | snapshot |
 | [DECISIONS.md](DECISIONS.md) | What has the owner decided? Which rules does every design keep? Which assumptions are only the assistant's? | current |
 | [HISTORY.md](HISTORY.md) | What was tried, round by round? What was rejected, and why? What went wrong? | record |
@@ -27,7 +28,7 @@ Two folders hold documents.
 | Document | Content | Standing |
 |---|---|---|
 | `design/docs/FEATURE-SPEC.md` | The approved feature set: top bar, Portfolio, Trade, order ticket, Charts, Options, Notifications, shared rules. Sections 1 to 8 are the text approved for r6 and still describe r6 behaviour in places (for example the notice that hides after 5 seconds). Section 9 (an addendum headed 2026-12-13, last changed on 2026-12-14) adds the scope limit, the new trading hours, the fills question, the lock redesign, the top bar of the Liquid Glass round and the other changes that follow Apple's style, and wins where it differs from sections 1 to 8. | current |
-| `design/docs/HOURS-SPEC.md` | The trading day after the 23-hour change, the order's four Trading hours choices, what combines with what, the sentences shown, the mock model. The single source for hours. | current |
+| `design/docs/HOURS-SPEC.md` | The trading day after the 23-hour change, the order's three Trading hours choices, nights and weekends, what combines with what, the sentences shown, the mock model. The single source for hours. | current |
 | `design/docs/LOCK-SPEC.md` | The lock screen: what must hold, what is open to design. `design/ref/old-lock-r8.png` is the earlier screen it was written against. | current |
 | `design/docs/PALETTES.md` | The fifteen colour palettes of r1 to r3 with every value, light and dark. All boards from r6 on use Graphite. | generated |
 | `design/docs/FRIENDLY.md` | The checklist of friendly operation that every design must pass. | current |
