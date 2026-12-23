@@ -4000,3 +4000,9 @@
 "portfolio.offline.title" = "Keel 未连接";
 "portfolio.offline.text" = "未连接 IB Gateway 时，Keel 不知道你的持仓、订单和成交。";
 "portfolio.offline.connect" = "连接";
+/* G03: a risk of an option is told, and a notice can be answered. */
+"notifications.otherAccount.title" = "这条通知属于 %@。";
+"notifications.otherAccount.text" = "Keel 现在显示的是另一个账户，没有做任何更改。要处理它，请在窗口顶部选择这个账户。";
+"notifications.text.riskOutside" = "你的 {sym} 期权持仓有风险";
+"notifications.text.riskOutsideBody" = "打开 Keel 查看。";
+"notifications.text.riskGuide" = "在期权链中查看这个持仓：平仓、展期，或者在风险符合你的计划时继续持有。";

@@ -305,7 +305,7 @@ public struct AlertTexts: Sendable, Hashable {
             guard let slots = EngineText.englishTemplate(key).slots(in: line) else { continue }
             return SlotTemplate(localizer.string(key)).pieces.map { piece in
                 guard case .slot(let name) = piece, let value = slots[name], value != fieldMark else { return piece }
-                return .literal(value)
+                return .literal(engine.withDays(ofContractsIn: value))
             }
         }
         return english

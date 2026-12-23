@@ -291,7 +291,7 @@ public final class NotificationsViewModel {
     // MARK: Bell
 
     public var bell: NotificationBell {
-        let badge = store.notificationBadge
+        let badge = store.shownNotificationBadge
         let key: String
         switch (badge.unreadCount, badge.isUrgent ? badge.needsActionCount : 0) {
         case (0, _): key = "notifications.bell.tip"
@@ -871,13 +871,33 @@ public final class NotificationsViewModel {
         return price ?? alertRule(of: item).flatMap { $0.summaryText == sentence ? $0.chartLevelPrice : nil }
     }
 
-    /// The alert behind `alert-<id>-<yyyymmdd>`, when it still exists.
     private func alertRule(of item: NotificationItem) -> AlertRule? {
-        guard item.kind == .priceAlert, item.id.hasPrefix("alert-") else { return nil }
-        return store.alertEngineState.rules.first { rule in
+        item.kind == .priceAlert ? alertRule(ofNotice: item.id) : nil
+    }
+
+    /// The alert behind `alert-<id>-<yyyymmdd>`, when it still exists.
+    private func alertRule(ofNotice id: String) -> AlertRule? {
+        store.alertEngineState.rules.first { rule in
             let prefix = "alert-\(rule.id)-"
-            return item.id.hasPrefix(prefix) && item.id.count == prefix.count + 8
+            return id.hasPrefix(prefix) && id.count == prefix.count + 8
         }
+    }
+
+    /// Whether the alert that a notice of macOS tells of still exists.
+    public func hasAlert(ofNotice id: String) -> Bool { alertRule(ofNotice: id) != nil }
+
+    /// A button in a notice of macOS. It does what the same button in the bell does; the notice may stand in no list, when the
+    /// person has switched off that Keel keeps it. The field for the new level opens in the bell, over the chart of the symbol.
+    public func press(_ action: AlertPostFireAction, inNotice id: String) async {
+        guard !store.isLocked, let rule = alertRule(ofNotice: id) else { return }
+        if action == .moveLevel {
+            guard rule.chartLevelPrice != nil else { return }
+            if let symbol = rule.subject.underlyingSymbol {
+                await store.selectSymbol(symbol, page: .trade, tradeSubView: .chart)
+            }
+            showAlerts(on: nil)
+        }
+        await perform(action, onAlert: rule.id)
     }
 
     // MARK: Buttons

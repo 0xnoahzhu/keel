@@ -80,6 +80,22 @@ struct AccountFilesTests {
         }
     }
 
+    @Test("What a notice warned of is over: that is kept in the file, with the owner, and only for the account it was said of")
+    func isOver() async throws {
+        try await withDisk { disk in
+            let store = NotificationStore(diskStore: disk)
+            for account in [Self.first, Self.second] { try await store.append(notice("risk", .optionRisk), of: .account(account), asOf: clock.now) }
+            try await store.setOver(["risk": true], in: Self.first)
+            let again = NotificationStore(diskStore: disk)
+            for (account, isOver) in [(Self.first, true), (Self.second, false)] {
+                let entries = try await again.load(for: account, asOf: clock.now)
+                #expect(entries.map(\.isOver) == [isOver] && entries.map(\.owner) == [.account(account)])
+            }
+            try await again.setOver(["risk": false], in: Self.first)
+            #expect(try await again.allEntries(for: Self.first).map(\.isOver) == [false])
+        }
+    }
+
     // MARK: - Alerts
 
     @Test("Alerts of an older file: those on a position go to the first account, those on a symbol are watched in every one")

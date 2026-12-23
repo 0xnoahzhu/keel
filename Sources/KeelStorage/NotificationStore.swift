@@ -141,15 +141,19 @@ public struct StoredNotificationEntry: Sendable, Hashable, Codable, Identifiable
     /// Whom it belongs to; `nil` in files of before `A49` for what belongs to an account whose number nobody wrote down
     /// (`NotificationStore.claim`).
     public let owner: DataOwner?
+    /// What it warned of is over (`G03`): nothing is left to do, and nobody had to say so.
+    public let isOver: Bool
 
     public init(
         item: NotificationItem,
         owner: DataOwner?,
         isHandled: Bool = false,
-        originallyNeededAction: Bool? = nil
+        originallyNeededAction: Bool? = nil,
+        isOver: Bool = false
     ) {
         let baseNeedsAction = originallyNeededAction ?? (item.needsAction || isHandled)
-        let activeNeedsAction = baseNeedsAction && !isHandled
+        let activeNeedsAction = baseNeedsAction && !isHandled && !isOver
+        self.isOver = isOver
         self.originallyNeededAction = baseNeedsAction
         self.owner = owner
         self.isHandled = isHandled
@@ -183,14 +187,15 @@ public struct StoredNotificationEntry: Sendable, Hashable, Codable, Identifiable
             owner: decodedOwner == Self.everyone ? .everyone
                 : try decodedOwner.map { .account(try AccountNumber($0)) } ?? Self.ownerWithoutNumber(of: decodedItem.kind),
             isHandled: decodedHandled,
-            originallyNeededAction: decodedOrig
+            originallyNeededAction: decodedOrig,
+            isOver: try container.decodeIfPresent(Bool.self, forKey: .isOver) ?? false
         )
     }
 
     private static let everyone = "everyone"
 
     private enum CodingKeys: String, CodingKey {
-        case item, isHandled, originallyNeededAction, owner
+        case item, isHandled, originallyNeededAction, owner, isOver
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -199,6 +204,7 @@ public struct StoredNotificationEntry: Sendable, Hashable, Codable, Identifiable
         try container.encode(isHandled, forKey: .isHandled)
         try container.encode(originallyNeededAction, forKey: .originallyNeededAction)
         try container.encodeIfPresent(owner.map { $0.account?.text ?? Self.everyone }, forKey: .owner)
+        try container.encode(isOver, forKey: .isOver)
     }
 
     /// What is known of the owner when nothing says it: notices about orders are of some account, the others of nobody.
@@ -207,14 +213,15 @@ public struct StoredNotificationEntry: Sendable, Hashable, Codable, Identifiable
     }
 
     public var id: String { item.id }
-    public var activeNeedsAction: Bool { originallyNeededAction && !isHandled }
+    public var activeNeedsAction: Bool { originallyNeededAction && !isHandled && !isOver }
 
     public func redactedForLockedScreen() -> StoredNotificationEntry {
         StoredNotificationEntry(
             item: item.redactedForLockedScreen(),
             owner: owner,
             isHandled: isHandled,
-            originallyNeededAction: originallyNeededAction
+            originallyNeededAction: originallyNeededAction,
+            isOver: isOver
         )
     }
 }
@@ -269,7 +276,7 @@ public actor NotificationStore {
             guard entry.owner == nil else { return entry }
             return StoredNotificationEntry(
                 item: entry.item, owner: .account(account), isHandled: entry.isHandled,
-                originallyNeededAction: entry.originallyNeededAction
+                originallyNeededAction: entry.originallyNeededAction, isOver: entry.isOver
             )
         }
         try await persist()
@@ -456,7 +463,8 @@ public actor NotificationStore {
             item: updatedItem,
             owner: previous.owner,
             isHandled: isHandled,
-            originallyNeededAction: previous.originallyNeededAction
+            originallyNeededAction: previous.originallyNeededAction,
+            isOver: previous.isOver
         )
         entries[index] = updated
         try await persist()
@@ -499,13 +507,32 @@ public actor NotificationStore {
         return removed
     }
 
+    /// Says for some notifications of an account whether what they warned of is over (`G03`). No undo step: it is Keel that saw it.
+    public func setOver(_ isOver: [String: Bool], in shown: AccountNumber?) async throws(StorageError) {
+        try await ensureLoaded(asOf: nil)
+        var hasChanged = false
+        for (index, entry) in entries.enumerated() {
+            guard let now = isOver[entry.id], now != entry.isOver, Self.isVisible(entry, in: shown) else { continue }
+            entries[index] = StoredNotificationEntry(
+                item: entry.item, owner: entry.owner, isHandled: entry.isHandled, originallyNeededAction: entry.originallyNeededAction,
+                isOver: now
+            )
+            hasChanged = true
+        }
+        if hasChanged { try await persist() }
+    }
+
     // MARK: - Views, Grouping & Badge Summary
 
     /// Computes toolbar Bell badge counts and red urgency (`isDisconnected` or unread `Needs Action` item, `notifications.js` `bellVals`).
     public func badgeSummary(
         for shown: AccountNumber?, isConnectionUp: Bool = true
     ) async throws(StorageError) -> NotificationBadgeSummary {
-        let entries = try await allEntries(for: shown)
+        Self.badgeSummary(of: try await allEntries(for: shown), isConnectionUp: isConnectionUp)
+    }
+
+    /// The same count for some of the entries, such as those of a replayed moment.
+    public static func badgeSummary(of entries: [StoredNotificationEntry], isConnectionUp: Bool) -> NotificationBadgeSummary {
         let unreadCount = entries.filter { $0.item.isUnread }.count
         let needsActionCount = entries.filter(\.activeNeedsAction).count
         let hasUrgentItem = entries.contains { $0.activeNeedsAction && $0.item.isUnread }
@@ -597,7 +624,8 @@ public actor NotificationStore {
             ),
             owner: entry.owner,
             isHandled: entry.isHandled,
-            originallyNeededAction: entry.originallyNeededAction
+            originallyNeededAction: entry.originallyNeededAction,
+            isOver: entry.isOver
         )
     }
 

@@ -4000,3 +4000,9 @@
 "portfolio.offline.title" = "Keel is not connected";
 "portfolio.offline.text" = "Without IB Gateway Keel does not know your positions, orders and fills.";
 "portfolio.offline.connect" = "Connect";
+/* G03: a risk of an option is told, and a notice can be answered. */
+"notifications.otherAccount.title" = "This notice belongs to %@.";
+"notifications.otherAccount.text" = "Keel shows another account now, and nothing was changed. Choose this one at the top of the window to act on it.";
+"notifications.text.riskOutside" = "Option Risk on Your {sym} Position";
+"notifications.text.riskOutsideBody" = "Open Keel to see it.";
+"notifications.text.riskGuide" = "Review the position in the option chain: close, roll, or hold if the risk fits your plan.";

@@ -76,6 +76,23 @@ public final class AlertsCoordinator {
         }
     }
 
+    /// What the person did with a notice of macOS: a click leads to what it tells of, a button does what the same button in the
+    /// bell does. While Keel is locked nothing is changed, and Keel comes forward with its lock screen (`LOCK-SPEC.md` 6). A notice
+    /// of an account that is not on show changes nothing either: Keel comes forward and says whose it is.
+    public func take(_ answer: NoticeAnswer, comeForward: () -> Void) async {
+        if store.turnsAwayNotice(of: answer.account) { return comeForward() }
+        switch answer {
+        case .open(let id, _):
+            comeForward()
+            await openSystemNotification(id)
+        case .press(let action, let id, _):
+            guard !store.isLocked else { return comeForward() }
+            guard notifications.hasAlert(ofNotice: id) else { return }
+            if action == .moveLevel { comeForward() }
+            await notifications.press(action, inNotice: id)
+        }
+    }
+
     func perform(_ command: NotificationCommand, on id: String) async {
         follow(await notifications.perform(command, on: id))
     }

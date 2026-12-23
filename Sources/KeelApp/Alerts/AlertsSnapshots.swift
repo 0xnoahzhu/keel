@@ -110,6 +110,25 @@ public enum AlertsSnapshots {
         await ctx.store.stepSimulatedTick()
     }
 
+    /// A short call of NVDA, and the stock comes within 3% of its strike.
+    @MainActor
+    private static func holdShortCall(_ ctx: SnapshotContext) async {
+        guard let broker = ctx.store.simulationControl as? SimulatedBroker,
+              let account = ctx.store.liveAccount?.accountId,
+              let stock = ctx.store.equityOrIndexContract(forSymbol: "NVDA"),
+              let contract = try? CanonicalMarket.optionContract(underlying: "NVDA", expiry: "20270115", strike: 190, right: .call),
+              let call = try? Position(
+                  id: "NVDA-C190", accountId: account, contract: contract, quantity: -2,
+                  averagePrice: 6, marketPrice: 6, previousClose: 6, dayPnL: 0, unrealizedPnL: 0, realizedPnL: 0
+              ) else { return }
+        await broker.say([.positionsUpdated(accountId: account, positions: ctx.store.livePositions + [call])])
+        await broker.setPriceOverride(186.4, for: stock)
+        await ctx.store.stepSimulatedTick()
+        // The risks are looked at once in a second.
+        ctx.clock.advance(by: .seconds(1))
+        await ctx.store.stepSimulatedTick()
+    }
+
     private static let popoverCases: [SnapshotCase] = [
         SnapshotCase(name: "bell-popover") { ctx in
             openBell(ctx)
@@ -136,6 +155,10 @@ public enum AlertsSnapshots {
         SnapshotCase(name: "bell-popover-sounded") { ctx in
             await soundAlert(ctx)
             openBell(ctx, tab: .alerts)
+        },
+        SnapshotCase(name: "bell-popover-option-risk") { ctx in
+            await holdShortCall(ctx)
+            openBell(ctx)
         },
         SnapshotCase(name: "bell-popover-move-level") { ctx in
             openBell(ctx, tab: .alerts)

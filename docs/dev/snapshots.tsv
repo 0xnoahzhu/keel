@@ -225,3 +225,5 @@ G02	options-chain-far-strike
 G01	orders-cancel-refused
 A57	-
 G05	portfolio-not-connected
+G03	bell-popover-option-risk
+G03	trade-replay

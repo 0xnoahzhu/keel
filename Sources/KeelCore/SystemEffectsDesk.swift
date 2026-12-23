@@ -9,6 +9,7 @@ final class SystemEffectsDesk {
     private let effects: SystemEffects
     private var messages: [@MainActor () async -> Void] = []
     private var isSendingMessages = false
+    private var offeredButtons: [NoticeButtonSet] = []
 
     init(effects: SystemEffects) {
         self.effects = effects
@@ -22,6 +23,13 @@ final class SystemEffectsDesk {
     /// The number in the Dock does not wait for the question of macOS.
     func setBadgeCount(_ count: Int) {
         Task.immediate { [effects] in await effects.notifier.setBadgeCount(count) }
+    }
+
+    /// The buttons are there before the first notice that has them. They change with the language only.
+    func offerButtons(_ sets: [NoticeButtonSet]) {
+        guard sets != offeredButtons else { return }
+        offeredButtons = sets
+        notify { await $0.offerButtons(sets) }
     }
 
     /// Notifications go out, and are taken back, in the order in which this was called.

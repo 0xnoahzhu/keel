@@ -36,6 +36,8 @@ Wait about 4 s after opening. At the end quit every copy you opened.
 | `sweep X1 Y1 X2 Y2 S` | moves the pointer there and back twice for S seconds, sixty moves a second, and says what one move costs with everything that is drawn for it, in processor time and in instructions |
 | `cpu` | the processor time and the instructions of the app since the last `cpu`. The time depends on the core and on what else runs; the instructions repeat within a few percent |
 | `repeat N S COMMAND` | the command N times, S seconds apart (0.05 at least), for example `repeat 50 0.2 menu Simulate > Next Price Tick` |
+| `notice`, `notice TITLE` | clicks the last notification of macOS, or presses its button TITLE (the buttons stand behind the line `NOTIFICATION`) |
+| `background yes\|no` | the app is behind another one, as macOS would tell it: only then it sends notifications |
 | `wait S` | seconds |
 
 ## Traps

@@ -347,7 +347,7 @@ public final class KeelStore {
     public let keyAnswers = KeyAnswers()
     public let effects: SystemEffects
     /// Starts sounds and notifications without waiting for them (A27).
-    private let effectsDesk: SystemEffectsDesk
+    let effectsDesk: SystemEffectsDesk
     public let replayEngine: ReplayEngine
     public private(set) var market: MarketHub
 
@@ -462,6 +462,8 @@ public final class KeelStore {
     public private(set) var alertEngineState: AlertEngineState = AlertEngineState()
     /// Which numbers alerts may be measured on, and since when nothing was watched (`KeelStore+AlertWatch.swift`).
     internal var alertWatch = AlertWatching()
+    /// Which risks of held options were told (`KeelStore+OptionRisk.swift`).
+    internal let optionRiskWatch = OptionRiskWatch()
     public private(set) var notificationEntries: [StoredNotificationEntry] = []
     /// The category that the Notifications page lists.
     public internal(set) var notificationsCategory: NotificationPageCategory = .needsAction
@@ -1170,7 +1172,7 @@ public final class KeelStore {
             displayMode: navigation.activeDisplayMode,
             isQuickLookOpen: overlays.isPeekOpen,
             isQuickLookPossible: isPreviewPossible,
-            notificationBadge: notificationBadge
+            notificationBadge: shownNotificationBadge
         )
         cachedToolbarStatusEntry = (stateVersion, now, replayEngine.isReplaying, m, built)
         return built
@@ -2778,12 +2780,7 @@ public final class KeelStore {
         // The bell and its page. What macOS still shows of the account goes too.
         let gone = notificationEntries.filter { $0.owner?.isVisible(in: next) != true }
         notificationEntries.removeAll { $0.owner?.isVisible(in: next) != true }
-        let unread = notificationEntries.filter(\.item.isUnread)
-        notificationBadge = NotificationBadgeSummary(
-            unreadCount: unread.count,
-            needsActionCount: notificationEntries.filter(\.item.needsAction).count,
-            isUrgent: unread.contains(where: \.item.needsAction)
-        )
+        notificationBadge = NotificationStore.badgeSummary(of: notificationEntries, isConnectionUp: true)
         if !gone.isEmpty {
             takeBackNotifications(ids: gone.map(\.id).flatMap(SystemNotificationIds.deliveredIdentifiers(forInAppId:)))
         }
@@ -3035,7 +3032,8 @@ public final class KeelStore {
             }
             updateMarketNeeds()
             let sounded = await runLiveAlertEvaluation()
-            if !sounded {
+            let toldRisk = await optionRisksMayHaveChanged()
+            if !sounded, !toldRisk {
                 recordCollectedNumberChange()
                 return
             }
@@ -3184,7 +3182,8 @@ public final class KeelStore {
                 changedContractId: contractId,
                 changedQuote: quote
             )
-            if !sounded {
+            let toldRisk = await optionRisksMayHaveChanged(byQuoteOf: contractId)
+            if !sounded, !toldRisk {
                 recordCollectedNumberChange()
                 return
             }
@@ -3467,10 +3466,9 @@ public final class KeelStore {
         let channels = settings.channels(for: .priceAlert)
 
         for delivery in stepResult.deliveries {
+            let owner = owner(of: delivery, among: stepResult.state.rules, in: account)
             if channels.inKeel {
-                _ = try? await notificationStore.append(
-                    delivery.inAppNotification, of: owner(of: delivery, among: stepResult.state.rules, in: account), asOf: clock.now
-                )
+                _ = try? await notificationStore.append(delivery.inAppNotification, of: owner, asOf: clock.now)
             }
             if delivery.shouldPlaySound && channels.sound {
                 effectsDesk.play(.priceAlert)
@@ -3486,8 +3484,9 @@ public final class KeelStore {
                         title: engineText.title(of: sysNotif),
                         body: engineText.body(of: sysNotif),
                         kind: sysNotif.kind,
+                        account: owner.account,
                         isTimeSensitive: delivery.isTimeSensitive,
-                        actions: delivery.actions,
+                        actions: noticeActions(after: delivery),
                         timestamp: sysNotif.timestamp
                     )
                 )
@@ -3534,7 +3533,7 @@ public final class KeelStore {
             effectsDesk.play(soundCue)
         }
         if !isAppInForeground && settings.enableMacOSNotifications && channels.macOS {
-            let outbound = isLocked ? item.redactedForLockedScreen() : item
+            let outbound = isLocked ? item.redactedForLockedScreen() : withoutPosition(item)
             postToMacOS(
                 SystemNotificationRequest(
                     id: outbound.id,
@@ -3542,6 +3541,7 @@ public final class KeelStore {
                     title: engineText.title(of: outbound),
                     body: engineText.body(of: outbound),
                     kind: outbound.kind,
+                    account: owner.account,
                     isTimeSensitive: item.needsAction || item.kind == .connection,
                     actions: [],
                     timestamp: outbound.timestamp
@@ -3596,6 +3596,7 @@ public final class KeelStore {
     internal func applyLoadedSettings(_ newSettings: KeelSettings) {
         settings = newSettings
         localizer = Localizer(choice: newSettings.language)
+        offerNoticeButtons()
         replayEngine.setCollapsed(!newSettings.showReplayBar)
         alertEngineState.configuration = newSettings.alertConfiguration
         portfolioState.columnLayout = newSettings.portfolioColumnLayout
@@ -3652,15 +3653,20 @@ public final class KeelStore {
     }
 
     func raiseTradeGateDeniedAlert(reason: String) {
+        raiseAlert(.tradeGateDenied, title: localizer.string("review.blocked.title"), message: reason)
+    }
+
+    /// Something to read, with one button.
+    func raiseAlert(_ kind: ConfirmationAlertKind, title: String, message: String) {
         guard !isLocked else { return }
         overlays.openMenuId = nil
         overlays.contextMenu = nil
         overlays.popover = nil
         overlays.tooltip = nil
         overlays.confirmationAlert = ConfirmationAlertOverlay(
-            kind: .tradeGateDenied,
-            title: localizer.string("review.blocked.title"),
-            message: reason,
+            kind: kind,
+            title: title,
+            message: message,
             buttons: [
                 AlertButtonSpec(id: "ok", title: localizer.string("review.blocked.ok"), role: .default)
             ]

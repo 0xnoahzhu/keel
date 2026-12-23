@@ -120,20 +120,19 @@ public struct MacOSNotificationPayload: Sendable, Hashable {
     public let actionIdentifiers: [String]
     public let userInfo: [String: String]
 
-    public static func categoryIdentifier(for kind: NotificationKind, hasAlertActions: Bool) -> String {
-        if hasAlertActions {
-            return "keel.category.alert.postfire"
-        }
-        return "keel.category.\(kind.rawValue)"
+    /// The category names the buttons of a notice; one without buttons has the category of its kind, which offers none.
+    public static func categoryIdentifier(for kind: NotificationKind, actions: [AlertPostFireAction]) -> String {
+        actions.isEmpty ? "keel.category.\(kind.rawValue)" : NoticeButtonSet.id(for: actions)
     }
 
     public static func make(from request: SystemNotificationRequest) -> MacOSNotificationPayload {
         let actions = request.actions.map(\.rawValue)
-        let category = categoryIdentifier(for: request.kind, hasAlertActions: !actions.isEmpty)
-        let info: [String: String] = [
+        let category = categoryIdentifier(for: request.kind, actions: request.actions)
+        var info: [String: String] = [
             SystemNotificationIds.inAppNotificationIdUserInfoKey: request.inAppNotificationId,
             SystemNotificationIds.notificationKindUserInfoKey: request.kind.rawValue
         ]
+        info[SystemNotificationIds.accountUserInfoKey] = request.account?.text
         return MacOSNotificationPayload(
             identifier: request.id,
             inAppNotificationId: request.inAppNotificationId,
@@ -301,11 +300,11 @@ public final class LiveSoundOutput: NSObject, SoundOutput, NSSoundDelegate {
 /// Never requests macOS permission at launch; asks only on the first `post(_:)` or when the user enables `Send to macOS`.
 @MainActor
 public final class LiveUserNotifier: NSObject, UserNotifier, UNUserNotificationCenterDelegate {
-    private let onActivateNotification: (@MainActor @Sendable (String) -> Void)?
+    private let onAnswer: (@MainActor @Sendable (NoticeAnswer) -> Void)?
     private var hasConfiguredCenter = false
 
-    public init(onActivateNotification: (@MainActor @Sendable (String) -> Void)? = nil) {
-        self.onActivateNotification = onActivateNotification
+    public init(onAnswer: (@MainActor @Sendable (NoticeAnswer) -> Void)? = nil) {
+        self.onAnswer = onAnswer
         super.init()
         configureCenterDelegateIfAvailable()
     }
@@ -398,6 +397,26 @@ public final class LiveUserNotifier: NSObject, UserNotifier, UNUserNotificationC
         center.removePendingNotificationRequests(withIdentifiers: ids)
     }
 
+    /// The buttons of 3.6 as macOS wants them. `Move Level…` brings Keel forward, where its field is; the others work behind.
+    public static func categories(of sets: [NoticeButtonSet]) -> Set<UNNotificationCategory> {
+        Set(sets.map { set in
+            UNNotificationCategory(
+                identifier: set.id,
+                actions: set.buttons.map {
+                    UNNotificationAction(
+                        identifier: $0.action.rawValue, title: $0.title, options: $0.action == .moveLevel ? [.foreground] : []
+                    )
+                },
+                intentIdentifiers: []
+            )
+        })
+    }
+
+    @MainActor public func offerButtons(_ sets: [NoticeButtonSet]) async {
+        configureCenterDelegateIfAvailable()
+        notificationCenterIfBundled?.setNotificationCategories(Self.categories(of: sets))
+    }
+
     @MainActor public func setBadgeCount(_ unreadCount: Int) async {
         let label = LiveEffectDecisions.dockBadgeLabel(forUnreadCount: unreadCount)
         if NSApplication.shared.activationPolicy() == .regular {
@@ -431,16 +450,16 @@ public final class LiveUserNotifier: NSObject, UserNotifier, UNUserNotificationC
                 stringInfo[k] = v
             }
         }
-        let inAppId = SystemNotificationIds.inAppIdentifier(
-            fromNotificationIdentifier: identifier,
+        let answer = NoticeAnswer(
+            actionIdentifier: actionIdentifier,
+            isClick: actionIdentifier == UNNotificationDefaultActionIdentifier,
+            notificationIdentifier: identifier,
             userInfo: stringInfo
         )
         completionHandler()
-        guard actionIdentifier == UNNotificationDefaultActionIdentifier else {
-            return
-        }
+        guard let answer else { return }
         Task { @MainActor [weak self] in
-            self?.onActivateNotification?(inAppId)
+            self?.onAnswer?(answer)
         }
     }
 }
@@ -472,11 +491,11 @@ extension SystemEffects {
     @MainActor
     public static func live(
         lockFolder: URL,
-        onActivateNotification: (@MainActor @Sendable (String) -> Void)? = nil
+        onAnswer: (@MainActor @Sendable (NoticeAnswer) -> Void)? = nil
     ) -> SystemEffects {
         SystemEffects(
             sound: LiveSoundOutput(),
-            notifier: LiveUserNotifier(onActivateNotification: onActivateNotification),
+            notifier: LiveUserNotifier(onAnswer: onAnswer),
             pasteboard: LivePasteboardOutput(),
             secretStore: FileSecretStore(folder: lockFolder),
             biometricAuth: LocalAuthenticationBiometricAuth()

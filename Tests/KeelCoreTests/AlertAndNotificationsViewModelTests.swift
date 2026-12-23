@@ -477,7 +477,9 @@ struct AlertAndNotificationsViewModelTests {
 
                     #expect(Self.fieldTexts(window.sentence) == fields, "\(kind) \(language): the same fields")
                     Support.expectTranslated(window.sentenceText, from: plain, language)
-                    #expect(Self.numbers(in: said) == numbers, "\(kind) \(language): \(said)")
+                    // "Dec 18" is the 18th day of the 12th month: Chinese writes the month as a number (G03).
+                    let month = rule.summaryText.contains("Dec 18") ? ["12"] : []
+                    #expect(Self.numbers(in: said) == (numbers + month).sorted(), "\(kind) \(language): \(said)")
                     if now.first?.isLowercase == true {
                         Support.expectTranslated(window.nowText, from: now, language)
                     }

@@ -65,6 +65,13 @@ final class AlertsTabView: AlertsSurfaceView {
         setAccessibilityRole(.group)
     }
 
+    /// Brings the open field of `Move Level…` into sight and gives it the keyboard. `false` when there is none.
+    func giveKeysToLevelField() -> Bool {
+        guard let row = alertRows.first(where: \.isMovingLevel) else { return false }
+        row.scrollToVisible(row.bounds)
+        return row.giveKeysToLevelField()
+    }
+
     /// Returns `true` when the tab needs a new layout.
     func refresh() -> Bool {
         note.show([.alerts], in: .popover, from: coordinator)
@@ -370,7 +377,7 @@ final class AlertListRowView: AlertsTabRowView {
     let levelField: KeelTextField
     let saveLevelButton: KeelButton
     let cancelLevelButton: KeelButton
-    private var isMovingLevel = false
+    fileprivate var isMovingLevel = false
 
     override init(theme: KeelTheme) {
         sentenceLabel = AlertsTextView(size: 13, lineHeight: 16, ink: .onGlass, wraps: true, theme: theme)
@@ -446,11 +453,14 @@ final class AlertListRowView: AlertsTabRowView {
             saveLevelButton.title = saveTitle
             saveLevelButton.isEnabled = levelEditor.isValid
             cancelLevelButton.title = cancelTitle
-            if !wasMovingLevel, let input = levelField.subviews.first(where: { $0 is NSTextField }) {
-                giveKeys(to: input)
-            }
+            if !wasMovingLevel { giveKeysToLevelField() }
         }
         layoutIfChanged([next, levelEditor != nil, saveTitle, cancelTitle])
+    }
+
+    @discardableResult
+    func giveKeysToLevelField() -> Bool {
+        levelField.subviews.first { $0 is NSTextField }.map(giveKeys) ?? false
     }
 
     // MARK: Layout

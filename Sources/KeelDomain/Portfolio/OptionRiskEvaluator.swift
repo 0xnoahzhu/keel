@@ -110,9 +110,9 @@ public struct RiskAlert: Sendable, Hashable, Codable, Identifiable {
     }
 
     /// Converts this risk alert into a `NotificationItem` for the `⇧⌘N` Notifications reading page when escalated (`FEATURE-SPEC.md` §7).
-    public func toNotificationItem(timestamp: Date) -> NotificationItem {
+    public func toNotificationItem(timestamp: Date, id noticeId: String? = nil, facts: [NotificationFact]? = nil) -> NotificationItem {
         NotificationItem(
-            id: "risk-\(id)",
+            id: noticeId ?? "risk-\(id)",
             timestamp: timestamp,
             kind: .optionRisk,
             symbol: underlyingSymbol,
@@ -124,7 +124,7 @@ public struct RiskAlert: Sendable, Hashable, Codable, Identifiable {
                 : "Review position sizing in Portfolio or hedge on the chart.",
             destination: opensOptionChain ? "chain" : "chart",
             actionLabel: opensOptionChain ? "Open the option chain" : "Show \(underlyingSymbol) chart",
-            facts: [
+            facts: facts ?? [
                 NotificationFact(label: "Position", value: contractLabel),
                 NotificationFact(label: "Symbol", value: underlyingSymbol)
             ],

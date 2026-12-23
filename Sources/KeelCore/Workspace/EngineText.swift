@@ -296,7 +296,9 @@ public struct EngineText: Sendable, Hashable {
         case .connection, .system:
             let keys = ["lostFor", "lost", "restarted", "noLine", "files"].map { "notifications.text.\($0)" }
             return translated(item.title, from: keys) ?? lockedTitle(item)
-        case .order, .optionRisk:
+        case .optionRisk:
+            return translated(item.title, from: Self.riskTitleKeys + ["notifications.text.riskOutside"]) ?? lockedTitle(item)
+        case .order:
             return lockedTitle(item)
         }
     }
@@ -330,7 +332,9 @@ public struct EngineText: Sendable, Hashable {
             let ofFiles = ["filesDamaged", "filesNewer", "filesUnreadable"].map { "notifications.text.\($0)" }
             return translated(item.body, from: keys)
                 ?? item.body.components(separatedBy: "\n").map { translated($0, from: ofFiles) ?? $0 }.joined(separator: "\n")
-        case .order, .reject, .optionRisk:
+        case .optionRisk:
+            return translated(item.body, from: Self.riskTextKeys + ["notifications.text.riskOutsideBody"]) ?? item.body
+        case .order, .reject:
             return item.body
         }
     }
@@ -343,7 +347,7 @@ public struct EngineText: Sendable, Hashable {
     }
 
     public func guidance(of item: NotificationItem) -> String {
-        translated(item.actionGuidance, from: ["notifications.text.retrying", "notifications.text.resend"]) ?? explained(item.actionGuidance, in: item)
+        translated(item.actionGuidance, from: ["notifications.text.retrying", "notifications.text.resend", "notifications.text.riskGuide"]) ?? explained(item.actionGuidance, in: item)
     }
 
     /// One line of `Details`.
@@ -480,9 +484,16 @@ public struct EngineText: Sendable, Hashable {
             return Self.wordKeysByEnglish[value].map { localizer.string($0) } ?? value
         case "v":
             return self.value(value)
+        case "opt", "label":
+            return withDays(ofContractsIn: value)
         default:
             return value
         }
+    }
+
+    /// `"TSLA Dec 18 340 P"` in a line of the engine, with the day in the user's language.
+    public func withDays(ofContractsIn text: String) -> String {
+        TradingPhrases(localizer: localizer, today: today).withDays(ofContractsIn: text)
     }
 
     /// The slots for a word of an alert sentence take only the words that the catalog of alert kinds uses.

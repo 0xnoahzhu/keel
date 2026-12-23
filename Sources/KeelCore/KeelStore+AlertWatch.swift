@@ -131,7 +131,7 @@ extension KeelStore {
         alertWatch.clockTask = nil
     }
 
-    private func alertClockTicked() async {
+    func alertClockTicked() async {
         guard isStarted, connectionState.isConnected else { return }
         let now = clock.now
         let day = SessionSchedule.usEquities.tradeDate(at: now)
@@ -141,6 +141,7 @@ extension KeelStore {
            await runLiveAlertEvaluation() {
             tradingDidChange()
         }
+        if isNewDay || optionRiskWatch.isDue, await lookAtOptionRisks() { tradingDidChange() }
         if alertWatch.lastSaved.map({ now.timeIntervalSince($0) >= 60 }) ?? true {
             await saveWatchedUntil()
         }

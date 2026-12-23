@@ -95,6 +95,12 @@ extension KeelStore {
         return notificationEntries.filter { $0.item.timestamp <= moment }
     }
 
+    /// The number at the bell and in the sidebar: of what had arrived by the moment shown. The Dock keeps that of now.
+    public var shownNotificationBadge: NotificationBadgeSummary {
+        guard replayEngine.isReplaying else { return notificationBadge }
+        return NotificationStore.badgeSummary(of: effectiveNotificationEntries, isConnectionUp: connectionState.isConnected)
+    }
+
     /// What the Notifications page lists: the chosen category.
     var listedNotificationEntries: [StoredNotificationEntry] {
         effectiveNotificationEntries.filter { notificationsCategory.matches($0) }

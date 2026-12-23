@@ -82,7 +82,8 @@ public final class BellPopoverController: NSViewController {
                 // The keys belong to the list as soon as the window has shown the popover.
                 Task { @MainActor [weak self] in
                     guard let self, self.coordinator.notifications.isPopoverOpen else { return }
-                    self.bodyView.reclaimKeys()
+                    // `Move Level…` in a notice of macOS opens the bell with the field in it: then they belong to the field.
+                    if !self.bodyView.alertsTab.giveKeysToLevelField() { self.bodyView.reclaimKeys() }
                 }
             }
         }

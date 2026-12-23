@@ -120,7 +120,10 @@ struct KeptFilesTests {
                 let lockSymbols = try await store.lockSymbolList.load()
                 #expect(lockSymbols.userSymbols.contains { $0.symbol == "BRK B" })
                 // One is damaged, and one more says so.
-                #expect(store.notificationEntries.count == entries)
+                #expect(store.notificationEntries.count { !$0.id.hasPrefix("risk-") } == entries)
+                // The damaged one told the risk of the TSLA put: nobody knows it any more, so its two risks are told again (G03).
+                #expect(!store.notificationEntries.contains { $0.id == "n2" })
+                #expect(Set(store.notificationEntries.filter { $0.id.hasPrefix("risk-") }.map(\.item.symbol)) == ["TSLA"])
                 let body = try #require(notices(store).first).body
                 for name in ["settings.json", "watchlists.json", "layout.json", "lock-symbols.json", "notifications.json"] {
                     #expect(body.contains(name))

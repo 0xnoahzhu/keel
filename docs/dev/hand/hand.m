@@ -115,9 +115,44 @@ static void n_auth(id s, SEL c, NSUInteger o, void (^done)(BOOL, NSError *)) {
     say(@"asked for permission to notify: granted by the stand-in");
     done(YES, nil);
 }
+static NSSet<UNNotificationCategory *> *offered; // the buttons that the app registered, by category
+static UNNotificationRequest *lastNotice;
+static NSArray<UNNotificationAction *> *noticeButtons(void) {
+    for (UNNotificationCategory *k in offered)
+        if ([k.identifier isEqualToString:lastNotice.content.categoryIdentifier]) return k.actions;
+    return @[];
+}
+static void n_offer(id s, SEL c, NSSet<UNNotificationCategory *> *k) { offered = k; }
 static void n_add(id s, SEL c, UNNotificationRequest *r, void (^done)(NSError *)) {
-    say(@"NOTIFICATION \"%@\" — \"%@\"", r.content.title, r.content.body);
+    lastNotice = r;
+    NSString *with = [[noticeButtons() valueForKey:@"title"] componentsJoinedByString:@"] ["];
+    say(@"NOTIFICATION \"%@\" — \"%@\"%@", r.content.title, r.content.body, with.length ? [NSString stringWithFormat:@" [%@]", with] : @"");
     if (done) done(nil);
+}
+// What macOS hands to the app when somebody answers a notice: macOS lets nobody make one, so these two only look like it.
+@interface HandNotice : NSObject
+@property UNNotificationRequest *request;
+@end
+@implementation HandNotice
+@end
+@interface HandAnswer : NSObject
+@property HandNotice *notification;
+@property NSString *actionIdentifier;
+@end
+@implementation HandAnswer
+@end
+static void answerNotice(NSString *title) {
+    if (!lastNotice) return say(@"no notice came yet");
+    NSString *action = title.length ? nil : UNNotificationDefaultActionIdentifier;
+    for (UNNotificationAction *b in noticeButtons())
+        if ([b.title isEqualToString:title]) action = b.identifier;
+    if (!action) return say(@"the last notice has no button \"%@\"", title);
+    HandAnswer *a = HandAnswer.new;
+    a.notification = HandNotice.new;
+    a.notification.request = lastNotice;
+    a.actionIdentifier = action;
+    UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
+    [center.delegate userNotificationCenter:center didReceiveNotificationResponse:(id)a withCompletionHandler:^{}];
 }
 static BOOL n_can(id s, SEL c, NSInteger p, NSError **e) {
     if (touchID == 0 && e) *e = [NSError errorWithDomain:LAErrorDomain code:LAErrorBiometryNotAvailable userInfo:nil];
@@ -814,7 +849,13 @@ static void run(NSString *line) {
         }
     } else if ([c isEqualToString:@"touchid"])
         touchID = [r isEqualToString:@"yes"] ? 1 : [r isEqualToString:@"no"] ? 2 : 0;
-    else if ([c isEqualToString:@"file"])
+    else if ([c isEqualToString:@"notice"])
+        answerNotice(r);
+    else if ([c isEqualToString:@"background"]) {
+        NSNotification *n = [NSNotification notificationWithName:@"hand" object:NSApp];
+        if ([r isEqualToString:@"no"]) [NSApp.delegate applicationDidBecomeActive:n];
+        else [NSApp.delegate applicationDidResignActive:n];
+    } else if ([c isEqualToString:@"file"])
         fileToOpen = r.length ? [NSURL fileURLWithPath:r] : nil;
     else if ([c isEqualToString:@"clipboard"])
         say(@"  \"%@\"", [n_general(nil, nil) stringForType:NSPasteboardTypeString]);
@@ -891,6 +932,7 @@ __attribute__((constructor)) static void start(void) {
         put(NSWorkspace.class, @selector(openURL:), (IMP)n_open, &o_open);
         put(UNUserNotificationCenter.class, @selector(requestAuthorizationWithOptions:completionHandler:), (IMP)n_auth, &o_auth);
         put(UNUserNotificationCenter.class, @selector(addNotificationRequest:withCompletionHandler:), (IMP)n_add, &o_add);
+        put(UNUserNotificationCenter.class, @selector(setNotificationCategories:), (IMP)n_offer, &x);
         put(LAContext.class, @selector(canEvaluatePolicy:error:), (IMP)n_can, &o_can);
         put(LAContext.class, @selector(evaluatePolicy:localizedReason:reply:), (IMP)n_eval, &o_eval);
         put(object_getClass(NSEvent.class), @selector(mouseLocation), (IMP)n_pointer, &x);

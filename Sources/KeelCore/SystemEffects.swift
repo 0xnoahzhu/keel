@@ -36,6 +36,7 @@ public enum NotificationPermissionState: String, Sendable, Hashable, Codable, Ca
 public enum SystemNotificationIds {
     public static let inAppNotificationIdUserInfoKey = "keelInAppNotificationId"
     public static let notificationKindUserInfoKey = "keelNotificationKind"
+    public static let accountUserInfoKey = "keelAccount"
 
     /// Returns all macOS Notification Center identifiers that could hold a delivered banner for `inAppId`
     /// (both `inAppId` itself and, for `"alert-<ruleId>-<yyyymmdd>"`, the replacement key `"<ruleId>:<yyyymmdd>"`).
@@ -90,6 +91,8 @@ public struct SystemNotificationRequest: Sendable, Hashable, Codable, Identifiab
     public let title: String
     public let body: String
     public let kind: NotificationKind
+    /// Whose it is; `nil` for what belongs to no account. A press on the notice acts in no other one (`KeelStore.turnsAwayNotice`).
+    public let account: AccountNumber?
     public let isTimeSensitive: Bool
     public let actions: [AlertPostFireAction]
     public let timestamp: Date
@@ -100,6 +103,7 @@ public struct SystemNotificationRequest: Sendable, Hashable, Codable, Identifiab
         title: String,
         body: String,
         kind: NotificationKind,
+        account: AccountNumber? = nil,
         isTimeSensitive: Bool = false,
         actions: [AlertPostFireAction] = [],
         timestamp: Date
@@ -109,6 +113,7 @@ public struct SystemNotificationRequest: Sendable, Hashable, Codable, Identifiab
         self.title = title
         self.body = body
         self.kind = kind
+        self.account = account
         self.isTimeSensitive = isTimeSensitive
         self.actions = actions
         self.timestamp = timestamp
@@ -125,6 +130,8 @@ public protocol UserNotifier: Sendable {
     nonisolated(nonsending) func permissionState() async -> NotificationPermissionState
     /// Asks macOS for notification permission only when `.notDetermined` (called on first post or when turning `Send to macOS` on, never at launch).
     nonisolated(nonsending) func requestPermissionIfNeeded() async -> NotificationPermissionState
+    /// The buttons that notices of alerts can have, in the language of now (`NoticeButtons.swift`). They replace the earlier ones.
+    nonisolated(nonsending) func offerButtons(_ sets: [NoticeButtonSet]) async
 }
 
 extension UserNotifier {
@@ -135,6 +142,8 @@ extension UserNotifier {
     public nonisolated(nonsending) func requestPermissionIfNeeded() async -> NotificationPermissionState {
         await permissionState()
     }
+
+    public nonisolated(nonsending) func offerButtons(_ sets: [NoticeButtonSet]) async {}
 }
 
 /// Abstract clipboard sink isolating tests and headless snapshots from the host macOS `NSPasteboard`.
@@ -218,6 +227,7 @@ public final class SilentUserNotifier: UserNotifier, Sendable {
         var permission: NotificationPermissionState = .authorized
         var promptOutcome: NotificationPermissionState = .authorized
         var permissionRequestCount: Int = 0
+        var buttonSets: [NoticeButtonSet] = []
     }
 
     private let state: Mutex<State>
@@ -248,6 +258,14 @@ public final class SilentUserNotifier: UserNotifier, Sendable {
 
     public var currentBadgeCount: Int {
         state.withLock { $0.badgeCount }
+    }
+
+    public var offeredButtonSets: [NoticeButtonSet] {
+        state.withLock { $0.buttonSets }
+    }
+
+    public nonisolated(nonsending) func offerButtons(_ sets: [NoticeButtonSet]) async {
+        state.withLock { $0.buttonSets = sets }
     }
 
     public var permissionRequestCount: Int {

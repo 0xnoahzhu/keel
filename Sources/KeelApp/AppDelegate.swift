@@ -96,8 +96,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             } else if isHeadless {
                 effects = .silent()
             } else {
-                effects = .live(lockFolder: disk.lockDirectory) { [weak self] notificationId in
-                    self?.handleActivatedSystemNotification(id: notificationId)
+                effects = .live(lockFolder: disk.lockDirectory) { [weak self] answer in
+                    self?.handle(answer)
                 }
             }
             let market = chooseMarket()
@@ -239,8 +239,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Notification Click & System Sleep Handling
 
-    private func handleActivatedSystemNotification(id: String) {
-        guard !isHeadless else { return }
+    private func handle(_ answer: NoticeAnswer) {
+        guard !isHeadless, let coordinator = mainWindowController?.alertsCoordinator else { return }
+        Task { @MainActor in
+            await coordinator.take(answer) { [weak self] in self?.comeForward() }
+        }
+    }
+
+    private func comeForward() {
         NSApplication.shared.activate()
         if let win = mainWindowController?.window {
             if win.isMiniaturized {
@@ -251,10 +257,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             mainWindowController?.showWindow(nil)
         }
         store?.isAppInForeground = true
-        guard let coordinator = mainWindowController?.alertsCoordinator else { return }
-        Task { @MainActor in
-            await coordinator.openSystemNotification(id)
-        }
     }
 
     private func installSystemSleepObserver() {
