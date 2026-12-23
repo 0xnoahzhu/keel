@@ -63,13 +63,16 @@ A43	perf(charts): keep finished candles in a database and redraw only what chang
 A44	fix(app): let the lists of the portfolio say everything they know	ui
 A45	fix(app): let the order window send what it shows and show what it sends	ui
 A46	fix(alerts): write an alert without a trap	ui
+A55	feat(storage): write a log that loses nothing and keeps secrets out	logic
 A52	feat(app): keep a log that explains a fault afterwards	ui
 A47	fix(app): repair menus, keyboard, VoiceOver, settings and the lock	ui
 A53	feat(app): log what passes between Keel and IB Gateway and let a person note a problem	ui
 A54	fix(app): let Return take the symbol that was typed, also before IBKR has answered	ui
 A48	feat(app): show fractions of a share	ui
 A49	feat(app): keep the data of each account apart	ui
+A56	feat(domain): join the data of two Macs by rules that come to the same on both	logic
 A50	feat(app): take Keel to another Mac in one file	ui
+A57	feat(app): know the weekend as a session and send orders for 24/7	ui
 A51	feat(app): trade day and night and at weekends in three choices of hours	ui
 A22	refactor(core): shut the boundary between the interface and the simulated market	ui
 A23	refactor(app): take out the mirrored layout of the languages that are gone	ui
