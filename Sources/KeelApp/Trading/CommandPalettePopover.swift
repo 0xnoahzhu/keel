@@ -380,6 +380,7 @@ private final class CommandPaletteContentBodyView: KeelFlippedView, NSTextFieldD
     private let inputField = PaletteInputTextField()
     private let resultsScrollView = PaletteOverlayScrollView()
     private let resultsDocumentView = KeelFlippedView()
+    private lazy var resultRows = KeptViews(in: resultsDocumentView)
 
     init(localizer: Localizer, theme: KeelTheme) {
         self.localizer = localizer
@@ -447,57 +448,59 @@ private final class CommandPaletteContentBodyView: KeelFlippedView, NSTextFieldD
         }
         updateInputFieldStyling()
 
-        for sub in resultsDocumentView.subviews { sub.removeFromSuperview() }
-
         let totalW: CGFloat = bounds.width > 40 ? bounds.width : CommandPalettePopover.preferredBodySize.width
         let rowX: CGFloat = 6
         let rowW = max(240, totalW - 12)
         let highlightedId = viewModel.highlightedRow?.id
 
-        var y: CGFloat = 4
-        if let emptyText = viewModel.emptyText, !emptyText.isEmpty {
-            let emptyView = PaletteEmptyResultView(text: emptyText, theme: theme)
-            emptyView.frame = CGRect(x: rowX, y: y, width: rowW, height: 48)
-            resultsDocumentView.addSubview(emptyView)
-            y += 52
-        } else {
-            for group in viewModel.groups {
-                let capView = PaletteGroupCaptionView(title: group.title, theme: theme)
-                capView.frame = CGRect(x: rowX, y: y, width: rowW, height: 24)
-                resultsDocumentView.addSubview(capView)
-                y += 24
+        // The palette comes here at every quote too. A row stays as long as it shows the same, so that no click is lost.
+        let y = resultRows.refill {
+            var y: CGFloat = 4
+            if let emptyText = viewModel.emptyText, !emptyText.isEmpty {
+                let emptyView = resultRows.view("empty \(emptyText)") { PaletteEmptyResultView(text: emptyText, theme: theme) }
+                emptyView.frame = CGRect(x: rowX, y: y, width: rowW, height: 48)
+                y += 52
+            } else {
+                for group in viewModel.groups {
+                    let capView = resultRows.view("caption \(group.title)") { PaletteGroupCaptionView(title: group.title, theme: theme) }
+                    capView.frame = CGRect(x: rowX, y: y, width: rowW, height: 24)
+                    y += 24
 
-                for row in group.rows {
-                    let isHighlighted = (row.id == highlightedId)
-                    if let orderCard = row.order {
-                        let cardView = PaletteOrderCardRowView(
-                            row: row,
-                            card: orderCard,
-                            isHighlighted: isHighlighted,
-                            theme: theme,
-                            onHover: { [weak self] id in self?.onHoverRow?(id) },
-                            onSelectCard: { [weak self] chosen in self?.onSelectRow?(chosen) },
-                            onSelectButton: { [weak self] btn in self?.onSelectButton?(btn) }
-                        )
-                        let cardH = cardView.measuredHeight(forWidth: rowW)
-                        cardView.frame = CGRect(x: rowX, y: y, width: rowW, height: cardH)
-                        resultsDocumentView.addSubview(cardView)
-                        y += cardH + 2
-                    } else {
-                        let itemView = PaletteStandardRowView(
-                            row: row,
-                            isHighlighted: isHighlighted,
-                            theme: theme,
-                            onHover: { [weak self] id in self?.onHoverRow?(id) },
-                            onSelectRow: { [weak self] chosen in self?.onSelectRow?(chosen) },
-                            onSelectButton: { [weak self] btn in self?.onSelectButton?(btn) }
-                        )
-                        itemView.frame = CGRect(x: rowX, y: y, width: rowW, height: 28)
-                        resultsDocumentView.addSubview(itemView)
-                        y += 29
+                    for row in group.rows {
+                        let isHighlighted = (row.id == highlightedId)
+                        if let orderCard = row.order {
+                            let cardView = resultRows.view("order \(isHighlighted) \(orderCard.summary) \(orderCard.facts) \(orderCard.lines) \(orderCard.buttons.map(\.disabledReason))") {
+                                PaletteOrderCardRowView(
+                                    row: row,
+                                    card: orderCard,
+                                    isHighlighted: isHighlighted,
+                                    theme: theme,
+                                    onHover: { [weak self] id in self?.onHoverRow?(id) },
+                                    onSelectCard: { [weak self] chosen in self?.onSelectRow?(chosen) },
+                                    onSelectButton: { [weak self] btn in self?.onSelectButton?(btn) }
+                                )
+                            }
+                            let cardH = cardView.measuredHeight(forWidth: rowW)
+                            cardView.frame = CGRect(x: rowX, y: y, width: rowW, height: cardH)
+                            y += cardH + 2
+                        } else {
+                            let itemView = resultRows.view("row \(isHighlighted) \(row.hashValue)") {
+                                PaletteStandardRowView(
+                                    row: row,
+                                    isHighlighted: isHighlighted,
+                                    theme: theme,
+                                    onHover: { [weak self] id in self?.onHoverRow?(id) },
+                                    onSelectRow: { [weak self] chosen in self?.onSelectRow?(chosen) },
+                                    onSelectButton: { [weak self] btn in self?.onSelectButton?(btn) }
+                                )
+                            }
+                            itemView.frame = CGRect(x: rowX, y: y, width: rowW, height: 28)
+                            y += 29
+                        }
                     }
                 }
             }
+            return y
         }
 
         let contentH = y + 6
@@ -836,7 +839,7 @@ private final class PaletteOrderCardRowView: KeelFlippedView, KeelThemeable {
         // 1. `Buy` / `Sell` tag + bold order summary
         let tagModel = KeelTagModel(
             text: card.sideText,
-            tone: card.side == .buy ? .rise : .fall,
+            tone: card.side.map { $0 == .buy ? .rise : .fall } ?? .neutral,
             isCompact: false
         )
         let tagSize = KeelTagView.measuredSize(for: tagModel)

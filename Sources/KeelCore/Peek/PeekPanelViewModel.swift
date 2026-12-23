@@ -2028,17 +2028,7 @@ extension KeelStore {
             )
 
         case .modifyOrder(let orderId):
-            guard effectiveOpenOrders.contains(where: { $0.id == orderId && $0.status.isWorking }) else {
-                return false
-            }
-            let gate = tradeGate
-            guard gate.isAllowed else {
-                raiseT16GateAlert(gate.reason)
-                return false
-            }
-            setSelection(.order(id: orderId))
-            openT16ReviewForOrderModification(orderId: orderId)
-            return true
+            return openModifyOrderReview(orderId: orderId)
 
         case .cancelOrder(let orderId):
             return askCancelOrder(id: orderId)
@@ -2146,6 +2136,11 @@ extension KeelStore {
             return true
 
         case .placeCancelledAgain(let symbol, let side, let orderType, let quantity, let limitPrice, let stopPrice, let tif):
+            // Everything the old order had, its hours, conditions and trail too, and its own contract.
+            if case .cancelledOrder(let id)? = selection,
+               let order = liveCompletedOrders.first(where: { $0.order.id == id })?.order, order.contract.symbol == symbol {
+                return openOrderTicket(correcting: order)
+            }
             return openCustomPeekOrderDraft(
                 contract: market.knownContract(symbol),
                 rawSymbol: symbol,
@@ -2774,7 +2769,8 @@ extension KeelStore {
             stopPrice: resolvedStop,
             tif: tif,
             tradingHours: settings.defaultTradingHours,
-            isTouched: true
+            isTouched: true,
+            proposedPrices: Set([limitPrice == nil ? .limit : nil, stopPrice == nil ? .stop : nil].compactMap(\.self))
         )
         activateT16OrderDraft(draft, removeParkedKey: resolvedContract.id)
         return true
@@ -2792,7 +2788,7 @@ extension KeelStore {
         // 1. Rejected stop notification (`n1`, `Q-Peek.src.html` `PK.ntGo`): opens the Order Window pre-filled with that stop!
         if n.kind == .reject,
            let sym = n.symbol,
-           let parsed = Self.parseRejectedStopFromNotificationTitle(n.title) {
+           let parsed = RejectedStop(notificationTitle: n.title) {
             _ = try? await notificationStore.markRead(id: n.id, isRead: true)
             await refreshT17NotificationsAndUndo()
             return openCustomPeekOrderDraft(
@@ -2869,34 +2865,6 @@ extension KeelStore {
             setSelection(.notification(id: n.id))
             return true
         }
-    }
-
-    private static func parseRejectedStopFromNotificationTitle(
-        _ title: String
-    ) -> (side: OrderSide, quantity: Int, symbol: String, stopPrice: Double)? {
-        let tokens = title.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
-        guard tokens.count >= 5 else { return nil }
-        for idx in 0...(tokens.count - 5) {
-            let sideToken = tokens[idx]
-            let resolvedSide: OrderSide?
-            if sideToken.caseInsensitiveCompare("Buy") == .orderedSame {
-                resolvedSide = .buy
-            } else if sideToken.caseInsensitiveCompare("Sell") == .orderedSame {
-                resolvedSide = .sell
-            } else {
-                resolvedSide = nil
-            }
-            guard let side = resolvedSide,
-                  let qty = Int(tokens[idx + 1]),
-                  tokens[idx + 3].caseInsensitiveCompare("stop") == .orderedSame else {
-                continue
-            }
-            let cleanedPx = tokens[idx + 4].replacingOccurrences(of: ",", with: "")
-            if let stopPx = Double(cleanedPx), stopPx > 0 {
-                return (side: side, quantity: qty, symbol: tokens[idx + 2].uppercased(), stopPrice: stopPx)
-            }
-        }
-        return nil
     }
 
     private func openSelectedPositionsAsChartsSet(symbols rawSymbols: [String]) async -> Bool {

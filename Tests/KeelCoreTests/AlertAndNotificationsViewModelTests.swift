@@ -1030,7 +1030,7 @@ struct AlertAndNotificationsViewModelTests {
     func primaryActions() async throws {
         try await Support.withStore { store in
             let model = NotificationsViewModel(store: store)
-            // The stop that never went live: a new stop 2% under the bid for the shares held. Nothing is sent.
+            // The stop that never went live: a new stop 2% under the bid for the 50 shares of the rejected one. Nothing is sent.
             let orders = store.liveOpenOrders.count
             #expect(await model.perform(.primary, on: "n1") == .stopTicket)
             let draft = try #require(store.activeOrderDraft)
@@ -1038,7 +1038,7 @@ struct AlertAndNotificationsViewModelTests {
             #expect(draft.contract.symbol == "AAPL")
             #expect(draft.side == .sell)
             #expect(draft.orderType == "STP")
-            #expect(draft.quantity == abs(store.livePositions.first { $0.contract.id == draft.contract.id }?.quantity ?? 0))
+            #expect(draft.quantity == 50)
             #expect(abs((draft.stopPrice ?? 0) - bid * 0.98) < 0.01)
             #expect(store.liveOpenOrders.count == orders)
             store.closeSheet("orderWindow")

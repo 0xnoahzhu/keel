@@ -911,6 +911,9 @@ public final class NotificationsViewModel {
     /// The order that IB turned down, as long as IB still lists it today.
     private func rejectedOrder(for item: NotificationItem) -> Order? {
         guard item.kind == .reject else { return nil }
+        if let id = item.facts.first(where: { $0.label == KeelStore.orderIdFact })?.value {
+            return store.liveCompletedOrders.first { $0.outcome == .rejected && String($0.order.orderId) == id }?.order
+        }
         return store.liveCompletedOrders.first { completed in
             completed.outcome == .rejected
                 && (item.symbol == nil || completed.order.contract.symbol == item.symbol)
@@ -1006,7 +1009,7 @@ public final class NotificationsViewModel {
             guard let symbol = item.symbol else { return .none }
             await store.selectSymbol(symbol, page: .trade, tradeSubView: destination == .optionChain ? .optionChain : .chart)
             if destination == .stopTicket {
-                store.openReplacementStopTicket(symbol: symbol)
+                store.openReplacementStopTicket(symbol: symbol, rejected: RejectedStop(notificationTitle: item.title))
             }
         case .filled, .orders:
             await store.navigate(to: .portfolio)
@@ -1357,6 +1360,22 @@ public struct InlineNoteText: Sendable, Hashable {
         text = EngineText(localizer: localizer).note(note.text)
         undoTitle = note.canUndo ? localizer.string("phrase.undo") : nil
         undoEntryId = note.undoEntryId
+    }
+}
+
+/// The stop that the title of its rejection names: `Order rejected · Sell 50 AAPL stop 220.00`.
+public struct RejectedStop: Sendable, Hashable {
+    public let side: OrderSide
+    public let quantity: Int
+    public let stopPrice: Double
+
+    public init?(notificationTitle title: String) {
+        guard let match = title.firstMatch(of: #/(?i)\b(Buy|Sell)\s+([\d,]+)\s+\S+\s+stop\s+([\d,.]+)/#),
+              let quantity = Int(match.2.replacing(",", with: "")), quantity > 0,
+              let price = Double(match.3.replacing(",", with: "")), price > 0 else { return nil }
+        side = match.1.lowercased() == "buy" ? .buy : .sell
+        self.quantity = quantity
+        stopPrice = price
     }
 }
 

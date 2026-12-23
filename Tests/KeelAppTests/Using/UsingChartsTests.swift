@@ -29,9 +29,7 @@ struct UsingChartsTests {
             try await user.click(.row("AMD", in: PortfolioTableView.self).part(0.1, 0.5))
             await user.press(.space)
             try await user.click(.named("Modify…", in: PeekCommandBarView.self))
-            await withKnownIssue("C2", isIntermittent: true) {
-                #expect(await user.nowSees(.named("134.00", in: OrderFormView.self)))
-            }
+            #expect(await user.nowSees(.named("134.00", in: OrderFormView.self)))
         }
     }
 
@@ -42,9 +40,7 @@ struct UsingChartsTests {
             await user.press(.space)
             try await user.click(.named("More", in: PeekCommandBarView.self))
             try await user.click(.row("Modify Stop…"))
-            await withKnownIssue("C2", isIntermittent: true) {
-                #expect(await user.nowSees(.named("172.00", in: OrderFormView.self)))
-            }
+            #expect(await user.nowSees(.named("172.00", in: OrderFormView.self)))
         }
     }
 

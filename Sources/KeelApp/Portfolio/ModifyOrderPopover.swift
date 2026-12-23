@@ -208,7 +208,7 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
             self?.showsInitialPriceHighlight = false
             self?.onPriceTextChanged?(text)
         }
-        priceField.onCommit = { [weak self] _ in
+        priceField.onReturn = { [weak self] in
             if self?.viewModel.canReviewChange == true {
                 self?.onReview?()
             }
@@ -219,7 +219,7 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
             self?.showsInitialPriceHighlight = false
             self?.onQuantityTextChanged?(text)
         }
-        quantityField.onCommit = { [weak self] _ in
+        quantityField.onReturn = { [weak self] in
             if self?.viewModel.canReviewChange == true {
                 self?.onReview?()
             }
@@ -238,9 +238,29 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
     }
 
     var preferredHeight: CGFloat {
-        // Title (18) + gap(4) + Detail(16) + gap(10) + Price/Note(24..32) + gap(8) + Qty(22) + gap(8) + Footer(28) + gap(10) + Buttons(22)
+        // Title (18) + gap(4) + Detail(16) + gap(10) + Price/Note(24..32) + gap(8) + Qty(22) + gap(8) + Texts(28..) + gap(10) + Buttons(22)
         let priceRowH: CGFloat = viewModel.showsPriceField ? 22 : 30
-        return 18 + 4 + 16 + 10 + priceRowH + 8 + 22 + 8 + 28 + 10 + 22
+        return 18 + 4 + 16 + 10 + priceRowH + 8 + 22 + 8 + max(28, textsHeight) + 10 + 22
+    }
+
+    /// What is wrong with the typed value, or how it was read, above the sentence that nothing is sent yet.
+    private var texts: [(text: String, isRefusal: Bool)] {
+        let note = viewModel.fieldNote.map { [(text: $0.text, isRefusal: $0.isRefusal)] } ?? []
+        return note + [(text: viewModel.footerLine, isRefusal: false)]
+    }
+
+    private var textsHeight: CGFloat {
+        texts.reduce(CGFloat(texts.count - 1) * 4) { $0 + height(of: $1.text) }
+    }
+
+    private func height(of text: String) -> CGFloat {
+        let width = bounds.width > 40 ? bounds.width : ModifyOrderPopover.bodyWidth - 28
+        let box = (text as NSString).boundingRect(
+            with: CGSize(width: width, height: 200),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: KeelTypography.attributes(style: .subheadline, color: theme.glassInk, lineBreakMode: .byWordWrapping)
+        )
+        return ceil(box.height)
     }
 
     private func syncFromViewModel() {
@@ -334,12 +354,16 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
         )
         y += 30
 
-        KeelTypography.drawWrapped(
-            viewModel.footerLine,
-            in: CGRect(x: 0, y: y, width: w, height: 32),
-            style: .subheadline,
-            color: theme.glassSecondaryInk,
-            alignment: .left
-        )
+        for (text, isRefusal) in texts {
+            let height = height(of: text)
+            KeelTypography.drawWrapped(
+                text,
+                in: CGRect(x: 0, y: y, width: w, height: height + 2),
+                style: .subheadline,
+                color: isRefusal ? theme.danger : theme.glassSecondaryInk,
+                alignment: .left
+            )
+            y += height + 4
+        }
     }
 }

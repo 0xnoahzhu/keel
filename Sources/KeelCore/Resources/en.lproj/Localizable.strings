@@ -2031,10 +2031,9 @@
 "options.usesHeld" = "Uses the %@ %@ shares you hold.";
 "options.note.oneLeg" = "%@: 1 leg.";
 "options.note.legs" = "%@: %@ legs.";
-"options.note.undo" = "Undo %@";
 "options.note.clearedOne" = "Cleared 1 leg.";
 "options.note.cleared" = "Cleared %@ legs.";
-"options.note.undoClear" = "Undo Clear";
+"options.note.undoClear" = "Clear";
 "options.nothingToClear" = "There is nothing to clear.";
 "options.leg.call" = "%@ %@ Call";
 "options.leg.put" = "%@ %@ Put";
@@ -3630,3 +3629,10 @@
 "review.sent.expired" = "Expired: %@.";
 "review.sent.rejected" = "Rejected by IBKR: %@.";
 "review.sent.rejectedBecause" = "Rejected by IBKR: %@. IBKR says: %@.";
+
+/* A24: orders */
+"palette.order.closeWord" = "Close";
+"palette.order.closeSymbol" = "Close %@";
+"notifications.fact.sample.changed" = "%@ changed";
+"notifications.fact.sample.cancelled" = "%@ cancelled";
+"notifications.fact.sample.expired" = "%@ expired";

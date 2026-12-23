@@ -18,10 +18,8 @@ struct UsingTradeTests {
             try await user.click("Day")
             try await user.drag(.named("Sell stop 172", in: ChartCanvasView.self), by: CGVector(dx: 0, dy: 20))
             try await user.click(.named("→", in: ChartCanvasView.self))
-            await withKnownIssue("T1", isIntermittent: true) {
-                #expect(await user.nowSees(.kind(OrderReviewView.self)))
-                #expect(user.sees("Review Change"))
-            }
+            #expect(await user.nowSees(.kind(OrderReviewView.self)))
+            #expect(user.sees("Review Change"))
         }
     }
 
@@ -69,6 +67,17 @@ struct UsingTradeTests {
             await withKnownIssue("T4", isIntermittent: true) {
                 #expect(await user.nowSees("Sell NVDA"))
             }
+        }
+    }
+
+    @Test("T25: Undo names a strategy once")
+    func undoNamesStrategy() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("Trade", "Option Chain")
+            #expect(await user.nowSees(.kind(StrategyBuilderView.self)))
+            try await user.click(.at(1359, 158))
+            await user.waits(.seconds(1))
+            try await user.chooses("Edit", "Undo Straddle")
         }
     }
 }

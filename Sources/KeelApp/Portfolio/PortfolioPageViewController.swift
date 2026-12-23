@@ -733,9 +733,11 @@ public final class PortfolioPageViewController: NSViewController {
                     _ = self.store.enterReplay(dayOffset: 0, relativeMinuteET: nil)
                     Task { @MainActor in _ = await self.store.dispatchCommand(.trade) }
                 }
-            } else if spec.id.hasPrefix("again-"), !sym.isEmpty {
+            } else if spec.id.hasPrefix("again-"), case .cancelledOrder(let oid) = tile.selectionTarget {
                 handler = { [weak self] in
-                    _ = self?.store.openOrderTicket(symbol: sym, side: .buy)
+                    guard let store = self?.store,
+                          let order = store.liveCompletedOrders.first(where: { $0.order.id == oid })?.order else { return }
+                    store.openOrderTicket(correcting: order)
                 }
             } else {
                 handler = nil

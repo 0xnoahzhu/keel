@@ -29,6 +29,9 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
 
     private let scrollView = ReviewOverlayScrollView()
     private let documentView = KeelFlippedView()
+    private lazy var rows = KeptViews(in: documentView)
+    private var fill: ((OrderReviewView) -> Void)?
+    private var filledWidth: CGFloat = 0
     private var warningCardsById: [String: ReviewWarningCardView] = [:]
     private var hoursFixButtonsByChoice: [TradingHoursChoice: KeelButton] = [:]
 
@@ -78,7 +81,20 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
     // MARK: - Configuration From `OrderReviewViewModel`
 
     public func configure(review: OrderReviewViewModel, localizer: Localizer) {
-        for sub in documentView.subviews { sub.removeFromSuperview() }
+        fill = { view in
+            view.rows.refill { view.fillDocument(review: review, localizer: localizer) }
+        }
+        refill()
+    }
+
+    /// Every tick of the arming and every quote comes here. A view stays as long as it shows the same, so that a click on a
+    /// button in it is not lost between press and release.
+    private func refill() {
+        filledWidth = bounds.width
+        fill?(self)
+    }
+
+    private func fillDocument(review: OrderReviewViewModel, localizer: Localizer) {
         warningCardsById.removeAll()
         hoursFixButtonsByChoice.removeAll()
 
@@ -89,76 +105,78 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
         var y: CGFloat = 14
 
         // 1. Plain-language order sentence (`15 pt` bold)
-        let sentenceView = ReviewWrappedTextView(
-            text: review.sentence,
-            style: .title3,
-            emphasized: true,
-            color: theme.text,
-            theme: theme
-        )
+        let sentenceView = rows.view("sentence \(review.sentence)") {
+            ReviewWrappedTextView(
+                text: review.sentence,
+                style: .title3,
+                emphasized: true,
+                color: theme.text,
+                theme: theme
+            )
+        }
         let sentH = sentenceView.measuredHeight(forWidth: contentW)
         sentenceView.frame = CGRect(x: padX, y: y, width: contentW, height: sentH)
-        documentView.addSubview(sentenceView)
         y += sentH + 10
 
         // 2. Order type detail rows well (`ORDER-WINDOW-TYPES.md` §4.2)
         if !review.details.isEmpty {
-            let detailsWell = ReviewTypeDetailsWellView(rows: review.details, theme: theme)
+            let detailsWell = rows.view("details \(review.details)") { ReviewTypeDetailsWellView(rows: review.details, theme: theme) }
             let wellH = detailsWell.measuredHeight(forWidth: contentW)
             detailsWell.frame = CGRect(x: padX, y: y, width: contentW, height: wellH)
-            documentView.addSubview(detailsWell)
             y += wellH + 10
         }
 
         // 3. Modify `Before` / `After` changes well
         if review.kind == .modify && !review.changes.isEmpty {
-            let changesWell = ReviewChangesWellView(
-                beforeTitle: localizer.string("review.preview.before"),
-                afterTitle: localizer.string("review.preview.after"),
-                rows: review.changes,
-                theme: theme
-            )
+            let changesWell = rows.view("changes \(review.changes)") {
+                ReviewChangesWellView(
+                    beforeTitle: localizer.string("review.preview.before"),
+                    afterTitle: localizer.string("review.preview.after"),
+                    rows: review.changes,
+                    theme: theme
+                )
+            }
             let wellH = changesWell.preferredHeight
             changesWell.frame = CGRect(x: padX, y: y, width: contentW, height: wellH)
-            documentView.addSubview(changesWell)
             y += wellH + 10
         }
 
         // 4. Attached bracket / cancelled orders / realized P&L notes
         for (nIdx, note) in review.notes.enumerated() where !note.isEmpty {
             let isPrimaryNote = (nIdx == 0 && (review.kind == .place || review.kind == .close))
-            let noteView = ReviewWrappedTextView(
-                text: note,
-                style: .callout,
-                emphasized: false,
-                color: isPrimaryNote ? theme.text : theme.muted,
-                theme: theme
-            )
+            let noteView = rows.view("note \(note)") {
+                ReviewWrappedTextView(
+                    text: note,
+                    style: .callout,
+                    emphasized: false,
+                    color: isPrimaryNote ? theme.text : theme.muted,
+                    theme: theme
+                )
+            }
             let nh = noteView.measuredHeight(forWidth: contentW)
             noteView.frame = CGRect(x: padX, y: y, width: contentW, height: nh)
-            documentView.addSubview(noteView)
             y += nh + 6
         }
 
         // 5. Multi-leg combination well (`legs` + `comboFigures`)
         if review.kind == .combo && !review.legs.isEmpty {
-            let comboWell = ReviewComboLegsWellView(
-                legs: review.legs,
-                figures: review.comboFigures,
-                theme: theme
-            )
+            let comboWell = rows.view("combo \(review.legs) \(review.comboFigures)") {
+                ReviewComboLegsWellView(
+                    legs: review.legs,
+                    figures: review.comboFigures,
+                    theme: theme
+                )
+            }
             let ch = comboWell.preferredHeight
             comboWell.frame = CGRect(x: padX, y: y, width: contentW, height: ch)
-            documentView.addSubview(comboWell)
             y += ch + 10
         }
 
         // 6. Option Exercise / Lapse well
         if review.kind == .exercise && !review.exerciseRows.isEmpty {
-            let exWell = ReviewExerciseWellView(rows: review.exerciseRows, theme: theme)
+            let exWell = rows.view("exercise \(review.exerciseRows)") { ReviewExerciseWellView(rows: review.exerciseRows, theme: theme) }
             let eh = exWell.measuredHeight(forWidth: contentW)
             exWell.frame = CGRect(x: padX, y: y, width: contentW, height: eh)
-            documentView.addSubview(exWell)
             y += eh + 10
         }
 
@@ -166,38 +184,39 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
         if let hours = review.hours {
             if let bar = hours.bar {
                 y += 2
-                let barView = ReviewCoverageBarView(bar: bar, theme: theme)
+                let barView = rows.view("hours \(bar)") { ReviewCoverageBarView(bar: bar, theme: theme) }
                 barView.frame = CGRect(x: padX, y: y, width: contentW, height: OrderCoverageBarRenderer.largeBarTotalHeight)
-                documentView.addSubview(barView)
                 y += OrderCoverageBarRenderer.largeBarTotalHeight + 5
             }
 
             if !hours.status.isEmpty {
-                let stView = ReviewWrappedTextView(
-                    text: hours.status,
-                    style: .callout,
-                    emphasized: false,
-                    color: theme.text,
-                    theme: theme
-                )
+                let stView = rows.view("status \(hours.status)") {
+                    ReviewWrappedTextView(
+                        text: hours.status,
+                        style: .callout,
+                        emphasized: false,
+                        color: theme.text,
+                        theme: theme
+                    )
+                }
                 let sh = stView.measuredHeight(forWidth: contentW)
                 stView.frame = CGRect(x: padX, y: y, width: contentW, height: sh)
-                documentView.addSubview(stView)
                 y += sh + 4
             }
 
             if review.ticket?.draft.tradingHours == .earlyDay {
                 let historyText = review.environment.phrases.text(HoursSentences.earlyDayPreviewHistoryNote)
-                let histView = ReviewWrappedTextView(
-                    text: historyText,
-                    style: .subheadline,
-                    emphasized: false,
-                    color: theme.muted,
-                    theme: theme
-                )
+                let histView = rows.view("history") {
+                    ReviewWrappedTextView(
+                        text: historyText,
+                        style: .subheadline,
+                        emphasized: false,
+                        color: theme.muted,
+                        theme: theme
+                    )
+                }
                 let hh = histView.measuredHeight(forWidth: contentW)
                 histView.frame = CGRect(x: padX, y: y, width: contentW, height: hh)
-                documentView.addSubview(histView)
                 y += hh + 4
             }
             y += 6
@@ -205,72 +224,74 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
 
         // 8. `IB preview` Margin Table, Commission, & `10378` Refusal Card
         let pv = review.preview
-        let tagView = KeelTagView(text: pv.caption, tone: .info, theme: theme)
+        let tagView = rows.view("tag \(pv.caption)") { KeelTagView(text: pv.caption, tone: .info, theme: theme) }
         let tagSize = tagView.intrinsicContentSize
         let tagX = isRTL ? (padX + contentW - tagSize.width) : padX
         tagView.frame = CGRect(x: tagX, y: y, width: tagSize.width, height: tagSize.height)
-        documentView.addSubview(tagView)
         y += tagSize.height + 8
 
         if let asking = pv.askingText, !asking.isEmpty {
-            let askView = ReviewWrappedTextView(
-                text: asking,
-                style: .callout,
-                emphasized: false,
-                color: theme.muted,
-                theme: theme
-            )
+            let askView = rows.view("asking \(asking)") {
+                ReviewWrappedTextView(
+                    text: asking,
+                    style: .callout,
+                    emphasized: false,
+                    color: theme.muted,
+                    theme: theme
+                )
+            }
             askView.frame = CGRect(x: padX, y: y, width: contentW, height: 20)
-            documentView.addSubview(askView)
             y += 24
         }
 
         if !pv.marginRows.isEmpty {
-            let marginTbl = ReviewMarginTableView(
-                headers: pv.marginHeads,
-                rows: pv.marginRows,
-                theme: theme
-            )
+            let marginTbl = rows.view("margin \(pv.marginHeads) \(pv.marginRows)") {
+                ReviewMarginTableView(
+                    headers: pv.marginHeads,
+                    rows: pv.marginRows,
+                    theme: theme
+                )
+            }
             let mh = marginTbl.preferredHeight
             marginTbl.frame = CGRect(x: padX, y: y, width: contentW, height: mh)
-            documentView.addSubview(marginTbl)
             y += mh + 4
         }
 
         for line in pv.lines {
-            let kvRow = ReviewKeyValueRowView(label: line.label, value: line.value, theme: theme)
+            let kvRow = rows.view("line \(line)") { ReviewKeyValueRowView(label: line.label, value: line.value, theme: theme) }
             kvRow.frame = CGRect(x: padX, y: y, width: contentW, height: 22)
-            documentView.addSubview(kvRow)
             y += 22
         }
 
         if let extText = pv.outsideHoursText, !extText.isEmpty {
-            let extView = ReviewWrappedTextView(
-                text: extText,
-                style: .callout,
-                emphasized: false,
-                color: theme.muted,
-                theme: theme
-            )
+            let extView = rows.view("outside \(extText)") {
+                ReviewWrappedTextView(
+                    text: extText,
+                    style: .callout,
+                    emphasized: false,
+                    color: theme.muted,
+                    theme: theme
+                )
+            }
             let eh = extView.measuredHeight(forWidth: contentW)
             extView.frame = CGRect(x: padX, y: y + 2, width: contentW, height: eh)
-            documentView.addSubview(extView)
             y += eh + 6
         }
 
         if let refusal = pv.refusalText, !refusal.isEmpty {
-            let refCard = ReviewRefusalCardView(
-                refusalText: refusal,
-                fixes: pv.fixes,
-                cannotSendText: pv.cannotSendText,
-                theme: theme,
-                onSelectFix: { [weak self] choice in
-                    self?.onSelectHoursFix?(choice)
-                }
-            )
+            let refCard = rows.view("refusal \(refusal) \(pv.fixes) \(pv.cannotSendText ?? "")") {
+                ReviewRefusalCardView(
+                    refusalText: refusal,
+                    fixes: pv.fixes,
+                    cannotSendText: pv.cannotSendText,
+                    theme: theme,
+                    onSelectFix: { [weak self] choice in
+                        self?.onSelectHoursFix?(choice)
+                    }
+                )
+            }
             let rh = refCard.measuredHeight(forWidth: contentW)
             refCard.frame = CGRect(x: padX, y: y + 2, width: contentW, height: rh)
-            documentView.addSubview(refCard)
             for (choice, btn) in refCard.fixButtonsByChoice {
                 hoursFixButtonsByChoice[choice] = btn
             }
@@ -279,16 +300,17 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
 
         // 9. Suggested size card
         if let sugText = pv.suggestionText, !sugText.isEmpty {
-            let sugCard = ReviewSuggestedSizeView(
-                text: sugText,
-                buttonTitle: pv.useSuggestionTitle,
-                theme: theme,
-                onUseSize: { [weak self] in
-                    self?.onUseSuggestedSize?()
-                }
-            )
+            let sugCard = rows.view("size \(sugText)") {
+                ReviewSuggestedSizeView(
+                    text: sugText,
+                    buttonTitle: pv.useSuggestionTitle,
+                    theme: theme,
+                    onUseSize: { [weak self] in
+                        self?.onUseSuggestedSize?()
+                    }
+                )
+            }
             sugCard.frame = CGRect(x: padX, y: y + 4, width: contentW, height: 32)
-            documentView.addSubview(sugCard)
             y += 40
         }
 
@@ -296,16 +318,18 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
         if !review.warnings.isEmpty {
             y += 6
             for warn in review.warnings {
-                let card = ReviewWarningCardView(
-                    row: warn,
-                    theme: theme,
-                    onToggle: { [weak self] wid in
-                        self?.onToggleWarning?(wid)
-                    }
-                )
+                let card = rows.view("warning \(warn.id)") {
+                    ReviewWarningCardView(
+                        row: warn,
+                        theme: theme,
+                        onToggle: { [weak self] wid in
+                            self?.onToggleWarning?(wid)
+                        }
+                    )
+                }
+                card.set(\.row, warn)
                 let wh = card.measuredHeight(forWidth: contentW)
                 card.frame = CGRect(x: padX, y: y, width: contentW, height: wh)
-                documentView.addSubview(card)
                 warningCardsById[warn.id] = card
                 y += wh + 5
             }
@@ -319,6 +343,7 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
 
     override public func layout() {
         super.layout()
+        if bounds.width != filledWidth { refill() }
         scrollView.frame = bounds
     }
 }
@@ -863,17 +888,25 @@ private final class ReviewRefusalCardView: KeelFlippedView, KeelThemeable {
         if !fixButtons.isEmpty {
             h += 24 + 6
         }
-        if let cannotSendText, !cannotSendText.isEmpty {
-            h += 18
-        }
-        return h
+        return h + cannotSendHeight(forWidth: width)
+    }
+
+    /// The sentence under the buttons, on as many lines as it needs.
+    private func cannotSendHeight(forWidth width: CGFloat) -> CGFloat {
+        guard let cannotSendText, !cannotSendText.isEmpty else { return 0 }
+        let box = (cannotSendText as NSString).boundingRect(
+            with: CGSize(width: max(60, width - 24), height: 240),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: KeelTypography.attributes(style: .callout, color: theme.muted, lineBreakMode: .byWordWrapping)
+        )
+        return max(16, ceil(box.height)) + 2
     }
 
     override func layout() {
         super.layout()
         guard !fixButtons.isEmpty else { return }
         let isRTL = (theme.layoutDirection == .rightToLeft)
-        let btnY = bounds.height - 10 - 24 - ((cannotSendText?.isEmpty == false) ? 18 : 0)
+        let btnY = bounds.height - 10 - 24 - cannotSendHeight(forWidth: bounds.width)
         var cursorX: CGFloat = isRTL ? (bounds.width - 12) : 12
         for btn in fixButtons {
             let bw = btn.intrinsicContentSize.width
@@ -902,10 +935,11 @@ private final class ReviewRefusalCardView: KeelFlippedView, KeelThemeable {
         )
 
         if let cannotSendText, !cannotSendText.isEmpty {
-            KeelTypography.drawSingleLine(
+            let height = cannotSendHeight(forWidth: bounds.width)
+            KeelTypography.drawWrapped(
                 cannotSendText,
-                in: CGRect(x: 12, y: bounds.height - 24, width: innerW, height: 16),
-                font: KeelTypography.font(.callout),
+                in: CGRect(x: 12, y: bounds.height - 6 - height, width: innerW, height: height),
+                style: .callout,
                 color: theme.muted,
                 alignment: align
             )
@@ -979,7 +1013,7 @@ private final class ReviewSuggestedSizeView: KeelFlippedView, KeelThemeable {
 
 @MainActor
 private final class ReviewWarningCardView: KeelFlippedView, KeelThemeable {
-    let row: OrderReviewWarningRow
+    var row: OrderReviewWarningRow { didSet { showRow() } }
     var theme: KeelTheme { didSet { needsDisplay = true } }
     let onToggle: (String) -> Void
 
@@ -993,6 +1027,11 @@ private final class ReviewWarningCardView: KeelFlippedView, KeelThemeable {
         self.onToggle = onToggle
         super.init(frame: .zero)
         setAccessibilityElement(true)
+        showRow()
+    }
+
+    private func showRow() {
+        needsDisplay = true
         setAccessibilityRole(row.mustTick ? .checkBox : .staticText)
         setAccessibilityLabel(row.text)
         if row.mustTick {

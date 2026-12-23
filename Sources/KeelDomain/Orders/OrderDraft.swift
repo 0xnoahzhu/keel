@@ -437,6 +437,11 @@ public enum OrderPriceGrid: Sendable {
     }
 }
 
+/// A price of a draft that Keel can propose.
+public enum ProposedPrice: String, Sendable, Hashable, Codable, CaseIterable {
+    case limit, stop, trigger, bracketStop, bracketTarget
+}
+
 /// Immutable order-window draft supporting all 18 stock/ETF types, 10 option types, `BAG` combos, quote-following defaults, and type-switch price isolation (`D10`, `D11`, `D12`, `S2`).
 public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
     public var id: String
@@ -511,6 +516,10 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
     public var rememberedStopPrice: Double?
     public var rememberedTriggerPrice: Double?
 
+    /// The prices that Keel proposed and nobody has touched since: they go on following the market in a draft that was
+    /// edited elsewhere. An untouched draft follows it with all of them.
+    public var proposedPrices: Set<ProposedPrice>
+
     public init(
         id: String = "draft-1",
         contract: Contract,
@@ -552,7 +561,8 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
         isTouched: Bool = false,
         rememberedLimitPrice: Double? = nil,
         rememberedStopPrice: Double? = nil,
-        rememberedTriggerPrice: Double? = nil
+        rememberedTriggerPrice: Double? = nil,
+        proposedPrices: Set<ProposedPrice> = []
     ) {
         let isOption = contract.kind == .option
         let isOptionOrCombo = isOption || !comboLegs.isEmpty
@@ -597,6 +607,7 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
         self.rememberedLimitPrice = rememberedLimitPrice
         self.rememberedStopPrice = rememberedStopPrice
         self.rememberedTriggerPrice = rememberedTriggerPrice
+        self.proposedPrices = proposedPrices
     }
 
     public init(from decoder: any Decoder) throws {
@@ -642,7 +653,8 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
             isTouched: try container.decodeIfPresent(Bool.self, forKey: .isTouched) ?? false,
             rememberedLimitPrice: try container.decodeIfPresent(Double.self, forKey: .rememberedLimitPrice),
             rememberedStopPrice: try container.decodeIfPresent(Double.self, forKey: .rememberedStopPrice),
-            rememberedTriggerPrice: try container.decodeIfPresent(Double.self, forKey: .rememberedTriggerPrice)
+            rememberedTriggerPrice: try container.decodeIfPresent(Double.self, forKey: .rememberedTriggerPrice),
+            proposedPrices: try container.decodeIfPresent(Set<ProposedPrice>.self, forKey: .proposedPrices) ?? []
         )
     }
 
@@ -736,34 +748,39 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
         return switched
     }
 
-    /// Updates untouched quote-derived fields when a new live `quote` arrives (`isTouched == false`).
-    ///
-    /// Once `isTouched == true`, returns `self` unchanged so incoming ticks never overwrite user-edited inputs.
+    /// Whether a price is still the one Keel proposed, so that it follows the market.
+    public func follows(_ price: ProposedPrice) -> Bool {
+        !isTouched || proposedPrices.contains(price)
+    }
+
+    /// Takes a new live `quote` into the prices that Keel proposed. A price that the user typed, dragged or chose stays, and
+    /// so do the distances of an edited draft.
     public func followingQuote(
         _ quote: Quote,
         rule: PriceIncrementRule? = nil
     ) -> OrderDraft {
-        guard !isTouched, !isCombo else { return self }
+        guard !isTouched || !proposedPrices.isEmpty, !isCombo else { return self }
         var updated = self
         guard let entryId = menuEntryId else { return self }
         let entry = entryId.entry
 
-        if entry.fields.contains(.stopPrice) {
-            updated.stopPrice = Self.defaultStopPrice(side: side, quote: quote, contract: contract, rule: rule)
+        if entry.fields.contains(.stopPrice), follows(.stop) {
+            updated.stopPrice = Self.defaultStopPrice(side: side, quote: quote, contract: contract, rule: rule) ?? stopPrice
         }
-        if entry.fields.contains(.triggerPrice) {
-            updated.triggerPrice = Self.defaultTriggerPrice(side: side, quote: quote, contract: contract, rule: rule)
+        if entry.fields.contains(.triggerPrice), follows(.trigger) {
+            updated.triggerPrice = Self.defaultTriggerPrice(side: side, quote: quote, contract: contract, rule: rule) ?? triggerPrice
         }
-        if entry.fields.contains(.limitPrice) {
+        if entry.fields.contains(.limitPrice), follows(.limit) {
             switch entryId {
             case .stopLimit:
                 updated.limitPrice = updated.stopPrice
             case .limitIfTouched:
                 updated.limitPrice = updated.triggerPrice
             default:
-                updated.limitPrice = Self.defaultLimitPrice(side: side, quote: quote, contract: contract, rule: rule)
+                updated.limitPrice = Self.defaultLimitPrice(side: side, quote: quote, contract: contract, rule: rule) ?? limitPrice
             }
         }
+        guard !isTouched else { return updated }
         if entry.fields.contains(.trailing), let last = quote.last, last > 0 {
             let tick = OrderPriceGrid.increment(forPrice: last, contract: contract, rule: rule)
             if updated.trailing?.mode == .percent {
@@ -779,12 +796,47 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
         return updated
     }
 
-    /// Marks the draft as user-edited (`isTouched = true`), applying `mutate` to a copy.
+    /// Marks the draft as user-edited (`isTouched = true`), applying `mutate` to a copy. A price that changes with it is the
+    /// user's from now on; the others stay proposals.
     public func editing(_ mutate: (inout OrderDraft) -> Void) -> OrderDraft {
         var copy = self
+        copy.proposedPrices = pricesThatFollow
         mutate(&copy)
+        copy.proposedPrices = copy.proposedPrices.filter { copy[$0] == self[$0] }
         copy.isTouched = true
         return copy
+    }
+
+    /// Whether nothing but the market has moved between the two: every value is the same, apart from prices that both only propose.
+    public func isSameOrder(as other: OrderDraft) -> Bool {
+        var copy = other
+        for price in pricesThatFollow.intersection(other.pricesThatFollow) { copy[price] = self[price] }
+        return copy == self
+    }
+
+    private var pricesThatFollow: Set<ProposedPrice> {
+        isTouched ? proposedPrices : Set(ProposedPrice.allCases)
+    }
+
+    private subscript(price: ProposedPrice) -> Double? {
+        get {
+            switch price {
+            case .limit: limitPrice
+            case .stop: stopPrice
+            case .trigger: triggerPrice
+            case .bracketStop: bracketStopPrice
+            case .bracketTarget: bracketTargetPrice
+            }
+        }
+        set {
+            switch price {
+            case .limit: limitPrice = newValue
+            case .stop: stopPrice = newValue
+            case .trigger: triggerPrice = newValue
+            case .bracketStop: bracketStopPrice = newValue
+            case .bracketTarget: bracketTargetPrice = newValue
+            }
+        }
     }
 
     /// Switches to `target` menu entry enforcing `D10` price isolation, `S2` far-side limit clamping, and `OPG` time-in-force memory (`ORDER-WINDOW-TYPES.md` §2.3 & §7).
@@ -800,6 +852,7 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
         }
 
         var next = self
+        next.proposedPrices = pricesThatFollow
         next.isTouched = true
 
         // 1. Save active prices by semantic role only (limit -> limit, stop -> stop, trigger -> trigger; never cross-contaminating).
@@ -826,12 +879,14 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
 
         // 2. Populate target fields from matching semantic role or quote-based defaults (`D10`, `D11`).
         if targetEntry.fields.contains(.stopPrice) {
+            if savedStop == nil { next.proposedPrices.insert(.stop) }
             next.stopPrice = savedStop ?? Self.defaultStopPrice(side: side, quote: quote, contract: contract, rule: rule)
         } else {
             next.stopPrice = nil
         }
 
         if targetEntry.fields.contains(.triggerPrice) {
+            if savedTrigger == nil { next.proposedPrices.insert(.trigger) }
             next.triggerPrice = savedTrigger ?? Self.defaultTriggerPrice(side: side, quote: quote, contract: contract, rule: rule)
         } else {
             next.triggerPrice = nil
@@ -850,12 +905,15 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
                         "Limit set to the \(anchorName) \(KeelFormat.decimal(anchor)): your limit \(KeelFormat.decimal(carried)) was \(directionWord) it and would fill only if the price came back."
                     )
                     next.limitPrice = anchor
+                    next.proposedPrices.insert(.limit)
                 } else {
                     next.limitPrice = carried
                 }
             } else if let anchor {
                 next.limitPrice = anchor
+                next.proposedPrices.insert(.limit)
             } else {
+                next.proposedPrices.insert(.limit)
                 next.limitPrice = Self.defaultLimitPrice(side: side, quote: quote, contract: contract, rule: rule)
             }
         } else {

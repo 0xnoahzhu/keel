@@ -26,6 +26,8 @@ public struct OrderTicketViewModel: Sendable, Hashable {
     private(set) var typedText: [OrderTicketField: String] = [:]
     private(set) var fieldErrors: [OrderTicketField: String] = [:]
     private(set) var fieldNotes: [OrderTicketField: String] = [:]
+    /// `Starts at` goes on with the quote until it is set, but not under the cursor.
+    private(set) var textAtFocus: String?
 
     // MARK: - Opening
 
@@ -154,25 +156,36 @@ public struct OrderTicketViewModel: Sendable, Hashable {
 
     // MARK: - Updates From Outside
 
-    /// Takes new prices, figures and time. An untouched draft follows the quote; one under review keeps its prices.
+    /// The draft with the prices that Keel proposed at the market of this moment; what the user set stays.
+    static func following(_ draft: OrderDraft, in environment: OrderTicketEnvironment) -> OrderDraft {
+        guard let quote = environment.quote else { return draft }
+        var next = draft.followingQuote(quote, rule: environment.priceIncrementRule)
+        guard next.hasBracket, draft.follows(.bracketStop) || draft.follows(.bracketTarget) else { return next }
+        attachDefaultBracket(to: &next, environment: environment)
+        if !draft.follows(.bracketStop) { next.bracketStopPrice = draft.bracketStopPrice }
+        if !draft.follows(.bracketTarget) { next.bracketTargetPrice = draft.bracketTargetPrice }
+        return next
+    }
+
+    /// Takes new prices, figures and time. What Keel proposed follows the quote; a draft under review keeps its prices.
     public mutating func receive(_ newEnvironment: OrderTicketEnvironment, isUnderReview: Bool = false) {
         guard newEnvironment.contract.id == draft.contract.id else { return }
         environment = newEnvironment
-        if !isModifying, !draft.isTouched, !isUnderReview, let quote = environment.quote {
-            draft = draft.followingQuote(quote, rule: environment.priceIncrementRule)
-            if draft.hasBracket {
-                Self.attachDefaultBracket(to: &draft, environment: environment)
-            }
+        if !isModifying, !isUnderReview {
+            draft = Self.following(draft, in: environment)
         }
         refresh()
     }
 
-    /// Takes a draft that changed elsewhere: undo, a parked draft, or a fix chosen in the review.
+    /// Takes a draft that changed elsewhere: undo, a parked draft, or a fix chosen in the review. What is being typed stays
+    /// in the fields whose value did not change.
     public mutating func receive(draft newDraft: OrderDraft) {
         guard newDraft != draft, newDraft.contract.id == draft.contract.id else { return }
+        let before = OrderTicketField.allCases.map(storedText)
         draft = newDraft
         goodTillDate = newDraft.goodTillDate.flatMap { environment.phrases.parsedDay($0) }
-        forgetTypedText()
+        let after = OrderTicketField.allCases.map(storedText)
+        forgetTypedText(zip(OrderTicketField.allCases, zip(before, after)).filter { $1.0 != $1.1 }.map(\.0))
         message = nil
         refresh()
     }
@@ -181,6 +194,7 @@ public struct OrderTicketViewModel: Sendable, Hashable {
 
     private mutating func edit(_ change: (inout OrderDraft) -> Void) {
         draft = draft.editing(change)
+        if !isModifying { draft = Self.following(draft, in: environment) }
         message = nil
         refresh()
     }
@@ -312,15 +326,15 @@ public struct OrderTicketViewModel: Sendable, Hashable {
 
     // MARK: - Typed Fields
 
-    /// Moves the focus. The field that loses it is read; an untouched draft whose price gets it stops following the quote.
+    /// Moves the focus. The field that loses it is read; a price that Keel proposed stops following the quote when it gets it.
     public mutating func focus(_ field: OrderTicketField?) {
         if let current = focusedField, current != field {
             commit(current)
         }
         focusedField = field
-        if let field, field.holdsPrice, !isModifying, !draft.isTouched {
-            edit { _ in }
-        }
+        textAtFocus = field == .initialStop ? storedText(for: .initialStop) : nil
+        guard let price = field?.proposedPrice, !isModifying, draft.follows(price) else { return }
+        edit { $0.proposedPrices.remove(price) }
     }
 
     /// Takes typed text. A plain number or `bid`, `ask`, `mid`, `last` counts at once; anything else waits for `commit`.
@@ -493,7 +507,13 @@ public struct OrderTicketViewModel: Sendable, Hashable {
             }
         }
         next.hasBracket = true
-        edit { $0 = next }
+        let isProposal = draft.bracketStopPrice == nil && draft.bracketTargetPrice == nil
+        edit { draft in
+            draft.hasBracket = true
+            draft.bracketStopPrice = next.bracketStopPrice
+            draft.bracketTargetPrice = next.bracketTargetPrice
+        }
+        if isProposal { draft.proposedPrices.formUnion([.bracketStop, .bracketTarget]) }
     }
 
     var bracketReason: String? {
@@ -765,11 +785,15 @@ public struct OrderTicketViewModel: Sendable, Hashable {
 // MARK: - Reading Fields
 
 extension OrderTicketField {
-    /// Fields whose value is a price.
-    var holdsPrice: Bool {
+    /// The price in this field that Keel can propose.
+    var proposedPrice: ProposedPrice? {
         switch self {
-        case .size, .trailing, .limitOffset, .offset, .goodAfterTime, .displaySize: return false
-        default: return true
+        case .limitPrice: return .limit
+        case .stopPrice: return .stop
+        case .triggerPrice: return .trigger
+        case .bracketStop: return .bracketStop
+        case .bracketTarget: return .bracketTarget
+        default: return nil
         }
     }
 }
@@ -1052,6 +1076,26 @@ extension OrderTicketViewModel {
             displaySize: order.displaySize,
             isTouched: true
         )
+    }
+
+    /// Takes a change that was written elsewhere, so that `patch` is that change again.
+    mutating func take(_ patch: BrokerOrderPatch) {
+        guard isModifying else { return }
+        edit { draft in
+            draft.quantity = patch.quantity ?? draft.quantity
+            draft.limitPrice = patch.limitPrice ?? draft.limitPrice
+            draft.stopPrice = patch.stopPrice ?? draft.stopPrice
+            draft.triggerPrice = patch.triggerPrice ?? draft.triggerPrice
+            draft.trailing = patch.trailing ?? draft.trailing
+            draft.initialStop = patch.initialStop ?? draft.initialStop
+            draft.limitOffset = patch.limitPriceOffset ?? draft.limitOffset
+            draft.offsetValue = patch.offsetValue ?? draft.offsetValue
+            draft.offsetMode = patch.offsetMode ?? draft.offsetMode
+            draft.priceCap = patch.priceCap ?? draft.priceCap
+            draft.tif = patch.tif ?? draft.tif
+            draft.goodTillDate = patch.goodTillDate ?? draft.goodTillDate
+        }
+        goodTillDate = draft.goodTillDate.flatMap { environment.phrases.parsedDay($0) }
     }
 
     /// The fields that differ from the working order. Empty when nothing was changed.

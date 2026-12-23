@@ -30,6 +30,8 @@ public struct TradingWorkspace: Sendable {
     /// The order that the review sent last, and the note that says so (A21).
     var sentOrderId: String?
     var sentNote: SentOrderNote?
+    /// The contract that the note about a draft is about, with the text of that note.
+    var draftNoteOwner: (text: String, contractId: String)?
 }
 
 // MARK: - Order Window
@@ -94,20 +96,50 @@ extension KeelStore {
         )
     }
 
+    /// The id of the working order that the open window or the open review changes, whether it still works or not.
+    private var idOfOrderInChange: String? {
+        guard let sheet = overlays.sheet, sheet.id == Self.orderWindowSheetId || sheet.id == Self.reviewSheetId,
+              let argument = sheet.argument, argument.hasPrefix(Self.changePrefix) else { return nil }
+        return String(argument.dropFirst(Self.changePrefix.count))
+    }
+
     /// The working order the open window changes.
     public var orderInChange: Order? {
-        guard let sheet = overlays.sheet, sheet.id == Self.orderWindowSheetId,
-              let argument = sheet.argument, argument.hasPrefix(Self.changePrefix) else { return nil }
-        return liveOpenOrders.first { $0.id == argument.dropFirst(Self.changePrefix.count) }
+        idOfOrderInChange.flatMap { id in liveOpenOrders.first { $0.id == id } }
+    }
+
+    /// The change of a working order as it stands: with what a row, a dragged line or this window left on it.
+    public func changeTicket(for order: Order) -> OrderTicketViewModel? {
+        guard let environment = orderTicketEnvironment(for: order.contract) else { return nil }
+        var ticket = OrderTicketViewModel(modifying: order, environment: environment)
+        if let pending = portfolioState.pendingModificationsByOrderId[order.id] { ticket.take(pending.patch) }
+        return ticket
+    }
+
+    /// The working orders of the account, as the questions before Cancel All count them.
+    var workingOrderCount: Int { liveOpenOrders.filter(\.status.isWorking).count }
+
+    /// Leaves the change that is being written on its order, where its row and its line on the chart show it. Nothing is sent.
+    public func keepChange(of ticket: OrderTicketViewModel) {
+        guard let id = ticket.modifiedOrder?.id else { return }
+        let change = PortfolioPendingOrderModification.make(orderId: id, patch: ticket.patch, localizer: localizer)
+        guard change?.patch != portfolioState.pendingModificationsByOrderId[id]?.patch else { return }
+        portfolioState.pendingModificationsByOrderId[id] = change
+        tradingDidChange()
+    }
+
+    /// The open draft with the prices that Keel proposed at the market of this moment.
+    func openDraftAtTheMarket() -> OrderDraft? {
+        guard let draft = activeOrderDraft, !draft.isTouched || !draft.proposedPrices.isEmpty,
+              let environment = orderTicketEnvironment(for: draft.contract) else { return activeOrderDraft }
+        return OrderTicketViewModel.following(draft, in: environment)
     }
 
     /// The open order window: a new order or the change of a working one. Nil while it is closed.
     public func orderTicket() -> OrderTicketViewModel? {
-        guard overlays.sheet?.id == Self.orderWindowSheetId else { return nil }
         viewModelBuildCount &+= 1
-        if let order = orderInChange {
-            return orderTicketEnvironment(for: order.contract).map { OrderTicketViewModel(modifying: order, environment: $0) }
-        }
+        if let order = orderInChange { return changeTicket(for: order) }
+        guard overlays.sheet?.id == Self.orderWindowSheetId else { return nil }
         guard let draft = activeOrderDraft, let environment = orderTicketEnvironment(for: draft.contract) else { return nil }
         return OrderTicketViewModel(draft: draft, environment: environment)
     }
@@ -161,30 +193,50 @@ extension KeelStore {
         if let replaced, replaced != draft { await recordDiscard(of: replaced, redo: draft) }
         await loadFacts(for: draft.contract)
         // The user may have gone on, or left, while IBKR answered.
-        if reviews, activeOrderDraft == draft, let ticket = orderTicket() { openReview(of: ticket) }
+        if reviews, activeOrderDraft?.isSameOrder(as: draft) == true, let ticket = orderTicket() { openReview(of: ticket) }
         return true
     }
 
-    /// Opens the order window on a working order of Keel (`Modify…`). An order from another program cannot be changed.
+    /// Every `Modify…` of a working order of Keel leads here. A change that stands on the order already, written in its row or
+    /// dragged on the chart, goes to the review; without one, or with one that cannot be sent as it is, the order window opens
+    /// on the order. Nothing is sent, and no new order comes of it. An order from another program cannot be changed.
     @discardableResult
     public func openOrderChange(id: String) async -> Bool {
-        guard let order = liveOpenOrders.first(where: { $0.id == id && $0.status.isWorking }), !order.isCombo,
-              passesGate(for: order.contract) else { return false }
-        guard order.clientId == (gatewayInfo?.clientId ?? 0) else {
-            showTradeGateAlert(reason: phraseBook.outsideKeel)
-            return false
-        }
-        closeOrderWindowParkingDraft()
-        openSheet(Self.orderWindowSheetId, argument: Self.changePrefix + id)
-        watchTrading()
-        await loadFacts(for: order.contract)
+        guard let contract = showOrderChange(id: id) else { return false }
+        await loadFacts(for: contract)
         return true
+    }
+
+    /// The same for a button or a line on a chart, which do not wait for what IBKR says about the contract.
+    @discardableResult
+    public func openModifyOrderReview(orderId: String) -> Bool {
+        guard let contract = showOrderChange(id: orderId) else { return false }
+        Task { [weak self] in await self?.loadFacts(for: contract) }
+        return true
+    }
+
+    private func showOrderChange(id: String) -> Contract? {
+        guard let order = liveOpenOrders.first(where: { $0.id == id && $0.status.isWorking }),
+              passesGate(for: order.contract), let ticket = changeTicket(for: order) else { return nil }
+        let check = canOrderBeModified(order)
+        guard check.allowed else {
+            showTradeGateAlert(reason: check.reason)
+            return nil
+        }
+        if !ticket.patch.isEmpty, ticket.reviewDisabledReason == nil {
+            showReview(argument: Self.changePrefix + id)
+            start(.order(in: ticket, workingOrders: liveOpenOrders, clientId: order.clientId))
+        } else {
+            closeOrderWindowParkingDraft()
+            openSheet(Self.orderWindowSheetId, argument: Self.changePrefix + id)
+            watchTrading()
+        }
+        return order.contract
     }
 
     /// The changed order filled or was cancelled meanwhile: there is nothing left to change.
     private func closeChangeWithoutOrder() {
-        guard let sheet = overlays.sheet, sheet.id == Self.orderWindowSheetId, orderInChange == nil,
-              sheet.argument?.hasPrefix(Self.changePrefix) == true,
+        guard idOfOrderInChange != nil, orderInChange == nil,
               trading.review?.review.arming.isSending != true else { return }
         endReview()
         closeOrderWindowParkingDraft()
@@ -199,8 +251,28 @@ extension KeelStore {
         let closesReview = isOrderReviewOpen
         setOrderDraft(draft, isReviewOpen: false)
         if closesReview {
-            Task { [weak self] in await self?.postTradingNote(self?.localizer.string("review.stale.draft"), in: Self.draftNotes) }
+            let text = localizer.string("review.stale.draft")
+            trading.draftNoteOwner = (text, draft.contract.id)
+            Task { [weak self] in await self?.postTradingNote(text, in: Self.draftNotes) }
         }
+    }
+
+    /// The note about a draft for the order window of its contract. The window of another one does not show it.
+    public func draftNote(forContractId id: String) -> InlineNote? {
+        guard let note = undoSnapshot.note(for: Self.draftNotes), let owner = trading.draftNoteOwner,
+              owner.contractId == id, owner.text == note.text else { return nil }
+        return note
+    }
+
+    /// Undo in the note about a draft. The note goes.
+    public func undoDraftNote() async {
+        _ = try? await undoStack.undoNote(in: Self.draftNotes)
+        await dismissDraftNote()
+    }
+
+    public func dismissDraftNote() async {
+        await undoStack.dismissNote(in: Self.draftNotes)
+        await refreshTradingNotes()
     }
 
     /// Closes the window. A draft the user worked on stays and can be resumed.
@@ -216,10 +288,12 @@ extension KeelStore {
         let old = ticket.clear()
         updateOrderDraft(ticket.draft)
         guard old.isTouched else { return }
+        let text = localizer.format("ticket.draft.cleared", tradingPhrases.contractLabel(old.contract))
+        trading.draftNoteOwner = (text, old.contract.id)
         await undoStack.record(
             label: localizer.string("ticket.draft.undoClear"),
             area: Self.draftNotes,
-            noteText: localizer.format("ticket.draft.cleared", tradingPhrases.contractLabel(old.contract)),
+            noteText: text,
             undo: { [weak self] in await self?.restoreOrderDraft(old) }
         )
         await refreshTradingNotes()
@@ -240,10 +314,12 @@ extension KeelStore {
     private func recordDiscard(of draft: OrderDraft, redo next: OrderDraft? = nil) async {
         guard draft.isTouched else { return }
         let contractId = draft.contract.id
+        let text = localizer.format("ticket.draft.discarded", tradingPhrases.contractLabel(draft.contract))
+        trading.draftNoteOwner = (text, contractId)
         await undoStack.record(
             label: localizer.string("ticket.draft.undoDiscard"),
             area: Self.draftNotes,
-            noteText: localizer.format("ticket.draft.discarded", tradingPhrases.contractLabel(draft.contract)),
+            noteText: text,
             undo: { [weak self] in await self?.restoreOrderDraft(draft) },
             redo: { [weak self] in
                 if let next { await self?.restoreOrderDraft(next) } else { await self?.dropOrderDraft(contractId: contractId) }
@@ -274,29 +350,10 @@ extension KeelStore {
 // MARK: - Review
 
 extension KeelStore {
-    /// The review on screen. The first call after the sheet opened asks IBKR for the preview and starts the arming delay.
-    /// Nil while no review is open, or when there is nothing to review: then the sheet closes and a note says why.
+    /// The review on screen, until its sheet closes: also while its order is on the way to IBKR. Whatever opens a review
+    /// starts it; asking for it starts nothing.
     public func openedReview() -> OrderReviewSession? {
-        guard isOrderReviewOpen else { return nil }
-        if let session = trading.review, session.outcome == nil, isReviewOnScreen { return session }
-        let clientId = gatewayInfo?.clientId ?? 0
-        if let ticket = orderTicket() {
-            return start(.order(in: ticket, workingOrders: liveOpenOrders, clientId: clientId))
-        }
-        guard overlays.sheet?.id == Self.reviewSheetId, let wanted = overlays.sheet?.argument else { return nil }
-        let held = effectivePositions.filter { $0.quantity != 0 }
-        guard let position = held.first(where: { $0.contract.id == wanted })
-                ?? held.first(where: { $0.contract.symbol == wanted && $0.contract.kind != .option })
-                ?? held.first(where: { $0.contract.symbol == wanted }),
-              let environment = orderTicketEnvironment(for: position.contract) else { return nil }
-        switch OrderReviewViewModel.close(environment: environment, workingOrders: liveOpenOrders, clientId: clientId) {
-        case .success(let review):
-            return start(review)
-        case .failure(let refusal):
-            closeOrderWindowParkingDraft()
-            Task { [weak self] in await self?.postTradingNote(refusal.text, in: Self.orderNotes, kind: .warning) }
-            return nil
-        }
+        isReviewOnScreen ? trading.review : nil
     }
 
     /// Review in the order window: a new order, or the change of a working one. False while something stands against it.
@@ -304,12 +361,68 @@ extension KeelStore {
     public func openReview(of ticket: OrderTicketViewModel) -> Bool {
         guard passesGate(for: ticket.draft.contract), ticket.reviewDisabledReason == nil else { return false }
         if ticket.isModifying {
+            keepChange(of: ticket)
             setOrderDraft(activeOrderDraft, isReviewOpen: true)
         } else {
             setOrderDraft(ticket.draft, isReviewOpen: true)
         }
         start(.order(in: ticket, workingOrders: liveOpenOrders, clientId: gatewayInfo?.clientId ?? 0))
         return true
+    }
+
+    /// The position that `Close Position…` and `Attach Stop and Target…` act on: the one whose row is selected, else that of
+    /// the symbol which the menu names. Nil: the menu dims both.
+    public var positionForTradeMenu: Position? {
+        let held = effectivePositions.filter { $0.quantity != 0 }
+        if case .position(let id)? = selection, let selected = held.first(where: { $0.id == id }) { return selected }
+        return heldPosition(ofSymbol: effectiveTradeSymbol, in: held)
+    }
+
+    /// The shares held of a symbol, else the first option on it.
+    private func heldPosition(ofSymbol symbol: String, in held: [Position]) -> Position? {
+        held.first { $0.contract.symbol == symbol && $0.contract.kind != .option } ?? held.first { $0.contract.symbol == symbol }
+    }
+
+    /// `Attach Stop and Target…`: a stop 3 % beyond the market that stays until it is cancelled, for all that is held
+    /// (`chrome.js`, `stopTarget`). It takes the place of a draft of the same contract, which undo brings back.
+    func openProtectiveStopTicket() async -> Bool {
+        guard let position = positionForTradeMenu, let environment = orderTicketEnvironment(for: position.contract) else { return false }
+        let isLong = position.quantity > 0
+        let last = environment.quote?.last.flatMap { $0 > 0 ? $0 : nil }
+        return await openOrderTicket(draft: OrderDraft(
+            contract: position.contract,
+            side: isLong ? .sell : .buy,
+            orderType: "STP",
+            quantity: abs(position.quantity),
+            riskDollars: settings.defaultRiskPerTradeUSD,
+            stopPrice: last.map {
+                OrderPriceGrid.snap($0 * (isLong ? 0.97 : 1.03), contract: position.contract, rule: environment.priceIncrementRule)
+            },
+            tif: .gtc,
+            isTouched: true
+        ), reviews: false)
+    }
+
+    /// Reviews the closing of the position in a symbol. True when the review opened, or when a note says why it cannot.
+    @discardableResult
+    public func openClosePositionReview(symbol: String) -> Bool {
+        guard let position = heldPosition(ofSymbol: symbol, in: effectivePositions.filter { $0.quantity != 0 }),
+              passesGate(for: position.contract) else { return false }
+        reviewClosing(of: position)
+        return true
+    }
+
+    private func reviewClosing(of position: Position) {
+        guard let environment = orderTicketEnvironment(for: position.contract) else { return }
+        switch OrderReviewViewModel.close(
+            environment: environment, workingOrders: liveOpenOrders, clientId: gatewayInfo?.clientId ?? 0
+        ) {
+        case .success(let review):
+            showReview(argument: position.contract.id)
+            start(review)
+        case .failure(let refusal):
+            Task { [weak self] in await self?.postTradingNote(refusal.text, in: Self.orderNotes, kind: .warning) }
+        }
     }
 
     /// Reviews the closing of a position, shares or one option contract.
@@ -322,7 +435,7 @@ extension KeelStore {
             market.setNeeds([.quote(position.contract)], for: .orderWindow)
             await loadFacts(for: position.contract)
         }
-        showReview(argument: contractId)
+        reviewClosing(of: position)
         await loadFacts(for: position.contract)
         return true
     }
@@ -367,8 +480,15 @@ extension KeelStore {
             send: { [weak self] submission in
                 guard let self else { throw CancellationError() }
                 switch submission {
-                case .place(let request): self.trading.sentOrderId = try await self.placeOrder(request).id
-                case .modify(let id, let patch): self.trading.sentOrderId = try await self.modifyOrder(id: id, patch: patch).id
+                case .place(let request):
+                    let order = try await self.placeOrder(request)
+                    self.trading.sentOrderId = order.id
+                    await self.notify(.placed, order)
+                case .modify(let id, let patch):
+                    let order = try await self.modifyOrder(id: id, patch: patch)
+                    self.trading.sentOrderId = order.id
+                    self.dropPendingOrderModification(orderId: id)
+                    await self.notify(.changed, order)
                 case .exercise(let request):
                     self.trading.sentOrderId = nil
                     try await self.exerciseOption(request)
@@ -414,6 +534,12 @@ extension KeelStore {
         trading.review = nil
         trading.reviewSheet = nil
         session?.cancel()
+    }
+
+    /// The review of the ticket in the open window, whatever stands against the order; the sheet says it.
+    func startReviewOfOpenTicket() {
+        guard let ticket = orderTicket() else { return }
+        start(.order(in: ticket, workingOrders: liveOpenOrders, clientId: gatewayInfo?.clientId ?? 0))
     }
 
     func abortActiveReviewForShutdown() {
@@ -483,6 +609,60 @@ extension KeelStore {
             if overlays.sheet == SheetOverlay(id: Self.orderWindowSheetId) { closeOrderWindowParkingDraft() }
         }
         if parkedOrderDraftsByKey[id] == sent { parkOrderDraft(nil, key: id) }
+    }
+}
+
+// MARK: - Notifications About Orders
+
+extension KeelStore {
+    /// What Settings calls `Orders placed or changed`. The words are the key of the notification's title.
+    enum OrderNews: String {
+        case placed, changed, cancelled, expired
+    }
+
+    /// Tells of an order that Keel sent or changed, or that ended without a fill. The text is stored in English and is shown in
+    /// the user's language, like every notification.
+    func notify(_ news: OrderNews, _ order: Order, id: String? = nil, isUnread: Bool = false) async {
+        let phrases = TradingPhrases(localizer: .english, now: clock.now)
+        let quote = quote(for: order.contract)
+        let title = phrases.title(of: OrderTicketViewModel.draft(for: order), quote: quote)
+        let label = order.contract.displayLabel
+        await deliverCategoryNotification(
+            preferenceKind: .order,
+            soundCue: .order,
+            item: NotificationItem(
+                id: id ?? nextGeneratedNotificationId(prefix: "ord"),
+                timestamp: clock.now,
+                kind: .order,
+                symbol: order.contract.symbol,
+                title: "\(title) \u{00D7} \(KeelFormat.integer(order.totalQuantity)) \(label) \(news.rawValue)",
+                body: phrases.sentence(
+                    for: order, quote: quote, schedule: order.contract.sessionSchedule(), now: clock.now
+                ) + ".",
+                destination: news == .cancelled || news == .expired ? "none" : "orders",
+                actionLabel: news == .cancelled || news == .expired ? "" : "Show in Orders",
+                facts: Self.orderIdFacts(order),
+                isUnread: isUnread
+            )
+        )
+    }
+
+    static let orderIdFact = "IB order id"
+
+    static func orderIdFacts(_ order: Order?) -> [NotificationFact] {
+        guard let order, order.orderId != 0 else { return [] }
+        return [NotificationFact(label: orderIdFact, value: String(order.orderId))]
+    }
+
+    /// An order that IBKR took off the list without a fill. IBKR may say it more than once; the entry has the order's own id.
+    func notifyEndOfOrder(id: String) async {
+        guard let ended = liveCompletedOrders.first(where: { $0.order.id == id }),
+              ended.outcome == .cancelled || ended.outcome == .expired else { return }
+        // Order ids can start again on another day.
+        let day = Int((ended.completedAt ?? clock.now).timeIntervalSince1970 / 86_400)
+        let entryId = "ord-end-\(id)-\(day)"
+        guard !notificationEntries.contains(where: { $0.id == entryId }) else { return }
+        await notify(ended.outcome == .expired ? .expired : .cancelled, ended.order, id: entryId)
     }
 }
 

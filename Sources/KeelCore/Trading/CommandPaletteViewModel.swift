@@ -54,7 +54,8 @@ public struct PaletteLine: Sendable, Hashable, Identifiable {
 
 /// A typed order as Keel understood it.
 public struct PaletteOrderCard: Sendable, Hashable {
-    public let side: OrderSide
+    /// Nil for a close with nothing held.
+    public let side: OrderSide?
     public let sideText: String
     public let summary: String
     public let facts: [PaletteFact]
@@ -383,10 +384,12 @@ extension CommandPaletteViewModel {
             + command.defaults.map { (OrderDiagnosticLevel.info, $0) }
         let draft = command.isValid && blocks.isEmpty ? command.draft : nil
         let ticket = draft.map { PaletteAction.openTicket($0) }
+        // Without a position there is no side: nothing would be bought or sold.
+        let closesNothing = command.isClosingPosition && command.draft == nil
         var row = PaletteRow(id: "order", title: summary(command))
         row.order = PaletteOrderCard(
-            side: command.side,
-            sideText: t(command.side == .buy ? "ticket.side.buy" : "ticket.side.sell"),
+            side: closesNothing ? nil : command.side,
+            sideText: closesNothing ? t("palette.order.closeWord") : t(command.side == .buy ? "ticket.side.buy" : "ticket.side.sell"),
             summary: summary(command),
             facts: command.draft == nil ? [] : facts(command),
             lines: texts.enumerated().map { PaletteLine(id: $0.offset, level: $0.element.0, text: phrases.text($0.element.1)) },
@@ -411,6 +414,7 @@ extension CommandPaletteViewModel {
     /// `"Buy 100 NVDA, limit 184.00 · stop 180.00 · good till cancelled"`: only what differs from a plain day order.
     private func summary(_ command: ParsedCommand) -> String {
         guard let draft = command.draft else {
+            if command.isClosingPosition { return t("palette.order.closeSymbol", command.symbol) }
             return t(command.side == .buy ? "ticket.title.buy" : "ticket.title.sell", command.symbol)
         }
         let phrases = phrases

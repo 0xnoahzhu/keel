@@ -325,8 +325,13 @@ public struct TradingPhrases: Sendable, Hashable {
     func what(_ draft: OrderDraft, quote: Quote?, rule: PriceIncrementRule? = nil) -> String {
         let isBuying = draft.side == .buy
         let levels = TicketCalculator.levels(for: draft, quote: quote, rule: rule)
+        // A price that is still missing is left out; 0.00 would be a price nobody typed.
         func key(_ name: String, _ values: Double?...) -> String {
-            localizer.format("ticket.what.\(name)", arguments: values.map { price($0 ?? 0) })
+            localizer.format("ticket.what.\(name)", arguments: values.map { $0.map(price) ?? "" })
+                .trimmingCharacters(in: .whitespaces)
+        }
+        func then(_ limit: Double?) -> [String] {
+            limit.map { [key("thenLimit", $0)] } ?? []
         }
         guard let type = draft.menuEntryId else {
             let name = draft.orderType.lowercased()
@@ -341,7 +346,7 @@ public struct TradingPhrases: Sendable, Hashable {
         case .marketToLimit: return key("marketToLimit")
         case .midPrice: return joined([key("midpoint")] + (cap.map { [$0] } ?? []))
         case .stop: return key("stop", draft.stopPrice ?? levels.referencePrice)
-        case .stopLimit: return joined([key("stop", draft.stopPrice), key("thenLimit", draft.limitPrice)])
+        case .stopLimit: return joined([key("stop", draft.stopPrice)] + then(draft.limitPrice))
         case .trailingStop, .trailingStopLimit:
             let trail = start.map { t("ticket.what.trailingStopNow", distance(draft.trailing), price($0)) }
                 ?? t("ticket.what.trailingStop", distance(draft.trailing))
@@ -350,7 +355,7 @@ public struct TradingPhrases: Sendable, Hashable {
             return start.map { t("ticket.what.trailingTouchedNow", distance(draft.trailing), price($0)) }
                 ?? t("ticket.what.trailingTouched", distance(draft.trailing))
         case .marketIfTouched: return key("marketIfTouched", draft.triggerPrice)
-        case .limitIfTouched: return joined([key("limitIfTouched", draft.triggerPrice), key("thenLimit", draft.limitPrice)])
+        case .limitIfTouched: return joined([key("limitIfTouched", draft.triggerPrice)] + then(draft.limitPrice))
         case .marketOnOpen: return key("marketOnOpen")
         case .limitOnOpen: return key("limitOnOpen", draft.limitPrice)
         case .marketOnClose: return key("marketOnClose")

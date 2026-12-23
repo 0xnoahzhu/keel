@@ -98,6 +98,8 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable {
 
     public var onTextChanged: ((String) -> Void)?
     public var onCommit: ((String) -> Void)?
+    /// Return alone. Without it, Return commits the text as leaving the field does.
+    public var onReturn: (() -> Void)?
     public var onCancel: (() -> Void)?
 
     private let inputField = EmbeddedTextInputField()
@@ -236,7 +238,11 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable {
             return true
         }
         if commandSelector == #selector(NSResponder.insertNewline(_:)) {
-            onCommit?(inputField.stringValue)
+            if let onReturn {
+                onReturn()
+            } else {
+                onCommit?(inputField.stringValue)
+            }
             return true
         }
         return false

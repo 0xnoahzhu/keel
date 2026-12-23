@@ -340,7 +340,7 @@ extension StrategyBuilderViewModel {
         let name = t("options.template.\(template.rawValue)")
         return StrategyNote(
             text: legs.count == 1 ? t("options.note.oneLeg", name) : t("options.note.legs", name, String(legs.count)),
-            undoLabel: t("options.note.undo", name),
+            undoLabel: name,
             before: before
         )
     }

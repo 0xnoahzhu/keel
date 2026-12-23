@@ -1053,7 +1053,8 @@ public enum OrderCommandParser: Sendable {
             adaptivePriority: resolvedPriority,
             conditions: resolvedConditions,
             isClosingPosition: isClose,
-            isTouched: true
+            isTouched: true,
+            proposedPrices: resolvedOrderType == "LMT" && lmt == nil ? [.limit] : []
         )
 
         return ParsedCommand(

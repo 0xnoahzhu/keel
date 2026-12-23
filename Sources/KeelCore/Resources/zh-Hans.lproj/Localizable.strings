@@ -2031,10 +2031,9 @@
 "options.usesHeld" = "使用你持有的 %@ 股 %@。";
 "options.note.oneLeg" = "%@：1 腿。";
 "options.note.legs" = "%@：%@ 腿。";
-"options.note.undo" = "撤消 %@";
 "options.note.clearedOne" = "已清除 1 腿。";
 "options.note.cleared" = "已清除 %@ 腿。";
-"options.note.undoClear" = "撤消清除";
+"options.note.undoClear" = "清除";
 "options.nothingToClear" = "没有可清除的内容。";
 "options.leg.call" = "%@ %@ 看涨";
 "options.leg.put" = "%@ %@ 看跌";
@@ -3630,3 +3629,10 @@
 "review.sent.expired" = "已过期：%@。";
 "review.sent.rejected" = "IBKR 拒绝了订单：%@。";
 "review.sent.rejectedBecause" = "IBKR 拒绝了订单：%@。IBKR 的说明：%@。";
+
+/* A24: orders */
+"palette.order.closeWord" = "平仓";
+"palette.order.closeSymbol" = "平仓 %@";
+"notifications.fact.sample.changed" = "已改单：%@";
+"notifications.fact.sample.cancelled" = "已撤单：%@";
+"notifications.fact.sample.expired" = "已过期：%@";

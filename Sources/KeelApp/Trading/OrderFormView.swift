@@ -201,6 +201,12 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
     private let col1DocumentView = KeelFlippedView()
     private let col2DocumentView = KeelFlippedView()
 
+    private lazy var col1Rows = KeptViews(in: col1DocumentView)
+    private lazy var col2Rows = KeptViews(in: col2DocumentView)
+    /// Fills the columns with what `configure` showed last, for another width.
+    private var fill: ((OrderFormView) -> Void)?
+    private var filledWidth: CGFloat = 0
+
     private var activeOrderTypeButton: OrderTypePopUpTriggerView?
     private var activeGtdButton: KeelPopUpButton?
     private var activeConditionEditButton: KeelButton?
@@ -267,18 +273,24 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         undoLabel: String?,
         localizer: Localizer
     ) {
-        // Avoid rebuilding while a text editor inside this form is actively first responder with the exact same text
-        rebuildColumns(ticket: ticket, draftNote: draftNote, undoLabel: undoLabel, localizer: localizer)
+        fill = { form in
+            form.fillColumns(ticket: ticket, draftNote: draftNote, undoLabel: undoLabel, localizer: localizer)
+        }
+        refill()
     }
 
-    private func rebuildColumns(
+    /// The rows stay as long as the ticket has them. A quote or a click changes their texts, states and places only.
+    private func refill() {
+        filledWidth = bounds.width
+        fill?(self)
+    }
+
+    private func fillColumns(
         ticket: OrderTicketViewModel,
         draftNote: InlineNote?,
         undoLabel: String?,
         localizer: Localizer
     ) {
-        for sub in col1DocumentView.subviews { sub.removeFromSuperview() }
-        for sub in col2DocumentView.subviews { sub.removeFromSuperview() }
         fieldInputById.removeAll()
         activeOrderTypeButton = nil
         activeGtdButton = nil
@@ -290,24 +302,28 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         let colContentW = max(180, halfW - padX * 2)
         let isRTL = (theme.layoutDirection == .rightToLeft)
 
-        let col1Height = populateColumn1(
-            in: col1DocumentView,
-            ticket: ticket,
-            localizer: localizer,
-            padX: padX,
-            width: colContentW,
-            isRTL: isRTL
-        )
-        let col2Height = populateColumn2(
-            in: col2DocumentView,
-            ticket: ticket,
-            draftNote: draftNote,
-            undoLabel: undoLabel,
-            localizer: localizer,
-            padX: padX,
-            width: colContentW,
-            isRTL: isRTL
-        )
+        let col1Height = col1Rows.refill {
+            populateColumn1(
+                in: col1Rows,
+                ticket: ticket,
+                localizer: localizer,
+                padX: padX,
+                width: colContentW,
+                isRTL: isRTL
+            )
+        }
+        let col2Height = col2Rows.refill {
+            populateColumn2(
+                in: col2Rows,
+                ticket: ticket,
+                draftNote: draftNote,
+                undoLabel: undoLabel,
+                localizer: localizer,
+                padX: padX,
+                width: colContentW,
+                isRTL: isRTL
+            )
+        }
 
         let minH = max(100, bounds.height)
         col1DocumentView.frame = CGRect(x: 0, y: 0, width: halfW, height: max(minH, col1Height))
@@ -319,7 +335,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
     // MARK: - Column 1 (`Side`, `Size`, `Order type`, `Prices`, `Stop and target`)
 
     private func populateColumn1(
-        in container: NSView,
+        in rows: KeptViews,
         ticket: OrderTicketViewModel,
         localizer: Localizer,
         padX: CGFloat,
@@ -330,7 +346,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
 
         // 1. Side
         let sideSec = ticket.side
-        let sideSeg = KeelSegmentedControl(
+        let sideSeg = rows.segmented(
+            "side",
             segments: sideSec.options.map { opt in
                 KeelSegmentItem(
                     id: opt.id,
@@ -352,11 +369,10 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         let sideSegW = min(108, max(80, sideSeg.intrinsicContentSize.width))
         let sideSegX = isRTL ? padX : (padX + width - sideSegW)
         sideSeg.frame = CGRect(x: sideSegX, y: y, width: sideSegW, height: 22)
-        container.addSubview(sideSeg)
 
         let activeSideTitle = sideSec.options.first(where: \.isSelected)?.title ?? ""
         let sideWordColor = (ticket.draft.side == .buy) ? theme.rise : theme.fall
-        let sideRowLabel = FormInlineRowLabelView(
+        let sideRowLabel = rows.inlineLabel(
             leadingText: localizer.string("ticket.ui.side"),
             trailingAccentText: activeSideTitle,
             trailingAccentColor: sideWordColor,
@@ -365,24 +381,24 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         let sideLabelX = isRTL ? (sideSeg.frame.maxX + 8) : padX
         let sideLabelW = max(0, width - sideSegW - 8)
         sideRowLabel.frame = CGRect(x: sideLabelX, y: y, width: sideLabelW, height: 22)
-        container.addSubview(sideRowLabel)
         y += 26
 
         y = addWrappedNote(
             sideSec.positionLine,
-            in: container,
+            in: rows,
             x: padX,
             y: y,
             width: width,
             style: .subheadline,
             color: theme.muted
         )
-        y = addGroupDivider(in: container, x: padX, y: y + 7, width: width)
+        y = addGroupDivider(in: rows, x: padX, y: y + 7, width: width)
 
         // 2. Size
         let sizeSec = ticket.size
         if !sizeSec.modes.isEmpty {
-            let modeSeg = KeelSegmentedControl(
+            let modeSeg = rows.segmented(
+                "sizeMode",
                 segments: sizeSec.modes.map { opt in
                     KeelSegmentItem(
                         id: opt.id,
@@ -404,9 +420,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             let modeW = min(168, max(124, modeSeg.intrinsicContentSize.width))
             let modeX = isRTL ? padX : (padX + width - modeW)
             modeSeg.frame = CGRect(x: modeX, y: y, width: modeW, height: 22)
-            container.addSubview(modeSeg)
 
-            let sizeInLabel = FormStaticTextView(
+            let sizeInLabel = rows.staticText(
                 text: localizer.string("ticket.ui.sizeIn"),
                 style: .body,
                 color: theme.text,
@@ -414,14 +429,13 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             )
             let lblX = isRTL ? (modeSeg.frame.maxX + 6) : padX
             sizeInLabel.frame = CGRect(x: lblX, y: y, width: max(0, width - modeW - 6), height: 22)
-            container.addSubview(sizeInLabel)
             y += 28
         }
 
         y = addFieldRow(
             sizeSec.field,
             labelOverride: nil,
-            in: container,
+            in: rows,
             x: padX,
             y: y,
             width: width,
@@ -432,7 +446,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         if let line = sizeSec.line, !line.text.isEmpty {
             y = addWrappedNote(
                 line.text,
-                in: container,
+                in: rows,
                 x: padX,
                 y: y + 1,
                 width: width,
@@ -442,7 +456,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         }
 
         if let addStopTitle = sizeSec.addStopTitle, !addStopTitle.isEmpty {
-            let btn = KeelButton(
+            let btn = rows.button(
+                "size.addStop",
                 title: addStopTitle,
                 role: .standard,
                 size: .small,
@@ -452,7 +467,6 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             let bs = btn.intrinsicContentSize
             let bx = isRTL ? (padX + width - bs.width) : padX
             btn.frame = CGRect(x: bx, y: y + 4, width: bs.width, height: 22)
-            container.addSubview(btn)
             y += 28
         }
 
@@ -460,25 +474,25 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             y = addQuickPicksRow(
                 sizeSec.field.quickPicks,
                 for: .size,
-                in: container,
+                in: rows,
                 x: padX,
                 y: y + 4,
                 width: width,
                 isRTL: isRTL
             )
         }
-        y = addGroupDivider(in: container, x: padX, y: y + 7, width: width)
+        y = addGroupDivider(in: rows, x: padX, y: y + 7, width: width)
 
         // 3. Order type
         let typeSec = ticket.type
         let popW: CGFloat = min(192, max(156, width - 82))
         let popX = isRTL ? padX : (padX + width - popW)
-        let popBtn = OrderTypePopUpTriggerView(
+        let popBtn = rows.view("type") { OrderTypePopUpTriggerView(theme: theme) }
+        popBtn.show(
             title: typeSec.title,
             accessibilityLabel: "\(localizer.string("ticket.ui.orderType")): \(typeSec.title)",
             isEnabled: !ticket.isModifying,
-            disabledReason: ticket.isModifying ? localizer.string("ticket.fact.workingKeepsType") : nil,
-            theme: theme
+            disabledReason: ticket.isModifying ? localizer.string("ticket.fact.workingKeepsType") : nil
         )
         popBtn.frame = CGRect(x: popX, y: y, width: popW, height: 24)
         popBtn.onOpenMenu = { [weak self, weak popBtn] in
@@ -492,10 +506,9 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         popBtn.onStepType = { [weak self] delta in
             self?.onStepOrderType?(delta)
         }
-        container.addSubview(popBtn)
         activeOrderTypeButton = popBtn
 
-        let typeLabel = FormStaticTextView(
+        let typeLabel = rows.staticText(
             text: localizer.string("ticket.ui.orderType"),
             style: .body,
             color: theme.text,
@@ -503,13 +516,12 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         )
         let typeLblX = isRTL ? (popBtn.frame.maxX + 6) : padX
         typeLabel.frame = CGRect(x: typeLblX, y: y, width: max(0, width - popW - 6), height: 24)
-        container.addSubview(typeLabel)
         y += 28
 
         for note in typeSec.notes where !note.isEmpty {
             y = addWrappedNote(
                 note,
-                in: container,
+                in: rows,
                 x: padX,
                 y: y,
                 width: width,
@@ -522,7 +534,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         if let msg = typeSec.message, !msg.text.isEmpty {
             y = addWrappedNote(
                 msg.text,
-                in: container,
+                in: rows,
                 x: padX,
                 y: y + 1,
                 width: width,
@@ -530,7 +542,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 color: msg.isRefusal ? theme.danger : theme.muted
             )
         }
-        y = addGroupDivider(in: container, x: padX, y: y + 6, width: width)
+        y = addGroupDivider(in: rows, x: padX, y: y + 6, width: width)
 
         // 4. Prices
         let priceSec = ticket.prices
@@ -538,7 +550,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             if fIdx > 0 { y += 6 }
             if !field.units.isEmpty {
                 let unitTitleKey = (field.id == .trailing) ? "ticket.ui.trailBy" : "ticket.ui.offsetIn"
-                let unitSeg = KeelSegmentedControl(
+                let unitSeg = rows.segmented(
+                    "units.\(field.id.rawValue)",
                     segments: field.units.map { opt in
                         KeelSegmentItem(id: opt.id, title: opt.title, isEnabled: opt.isEnabled)
                     },
@@ -558,9 +571,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 let uw = min(84, max(64, unitSeg.intrinsicContentSize.width))
                 let ux = isRTL ? padX : (padX + width - uw)
                 unitSeg.frame = CGRect(x: ux, y: y, width: uw, height: 22)
-                container.addSubview(unitSeg)
 
-                let unitLbl = FormStaticTextView(
+                let unitLbl = rows.staticText(
                     text: localizer.string(unitTitleKey),
                     style: .body,
                     color: theme.text,
@@ -568,7 +580,6 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 )
                 let ulx = isRTL ? (unitSeg.frame.maxX + 6) : padX
                 unitLbl.frame = CGRect(x: ulx, y: y, width: max(0, width - uw - 6), height: 22)
-                container.addSubview(unitLbl)
                 y += 28
             }
 
@@ -585,7 +596,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 field,
                 labelOverride: primaryOverride,
                 suppressHelpLine: quickBeforeHelp,
-                in: container,
+                in: rows,
                 x: padX,
                 y: y,
                 width: width,
@@ -597,7 +608,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 y = addQuickPicksRow(
                     field.quickPicks,
                     for: field.id,
-                    in: container,
+                    in: rows,
                     x: padX,
                     y: y + 3,
                     width: width,
@@ -606,7 +617,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 if !field.help.isEmpty {
                     y = addWrappedNote(
                         field.help,
-                        in: container,
+                        in: rows,
                         x: padX,
                         y: y + 4,
                         width: width,
@@ -620,7 +631,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         if !priceSec.summary.isEmpty {
             y = addWrappedNote(
                 priceSec.summary,
-                in: container,
+                in: rows,
                 x: padX,
                 y: y + 3,
                 width: width,
@@ -632,7 +643,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         if !priceSec.priceStepText.isEmpty {
             y = addWrappedNote(
                 priceSec.priceStepText,
-                in: container,
+                in: rows,
                 x: padX,
                 y: y + 3,
                 width: width,
@@ -643,10 +654,11 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
 
         // 5. Stop and target (shown on fresh stock/ETF orders per `ticket.html` `ticket.fresh` & `ticket-option-dark.png`)
         if !ticket.isModifying && !ticket.isOption {
-            y = addGroupDivider(in: container, x: padX, y: y + 7, width: width)
+            y = addGroupDivider(in: rows, x: padX, y: y + 7, width: width)
             let brk = ticket.bracket
             let isSwitchEnabled = (brk.disabledReason == nil)
-            let sw = KeelSwitch(
+            let sw = rows.switchControl(
+                "bracket",
                 isOn: brk.isOn,
                 accessibilityLabel: brk.title,
                 isEnabled: isSwitchEnabled,
@@ -655,28 +667,26 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                     self?.onToggleBracket?(next)
                 }
             )
-            sw.toolTip = brk.disabledReason
+            sw.set(\.toolTip, brk.disabledReason)
             let swW = KeelMetrics.switchSize.width
             let swX = isRTL ? padX : (padX + width - swW)
             sw.frame = CGRect(x: swX, y: y + 2, width: swW, height: 20)
-            container.addSubview(sw)
 
-            let brkLbl = FormStaticTextView(
+            let brkLbl = rows.staticText(
                 text: brk.title,
                 style: .body,
                 color: isSwitchEnabled ? theme.text : theme.muted.withAlphaComponent(0.55),
-                theme: theme
+                theme: theme,
+                toolTip: brk.disabledReason
             )
-            brkLbl.toolTip = brk.disabledReason
             let blx = isRTL ? (sw.frame.maxX + 6) : padX
             brkLbl.frame = CGRect(x: blx, y: y, width: max(0, width - swW - 6), height: 24)
-            container.addSubview(brkLbl)
             y += 27
 
             if let why = brk.disabledReason, !why.isEmpty {
                 y = addWrappedNote(
                     why,
-                    in: container,
+                    in: rows,
                     x: padX,
                     y: y,
                     width: width,
@@ -691,7 +701,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                     y = addFieldRow(
                         bf,
                         labelOverride: nil,
-                        in: container,
+                        in: rows,
                         x: padX,
                         y: y + 2,
                         width: width,
@@ -702,7 +712,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 if !brk.outcomeText.isEmpty {
                     y = addWrappedNote(
                         brk.outcomeText,
-                        in: container,
+                        in: rows,
                         x: padX,
                         y: y + 4,
                         width: width,
@@ -714,7 +724,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 if !brk.linkText.isEmpty {
                     y = addWrappedNote(
                         brk.linkText,
-                        in: container,
+                        in: rows,
                         x: padX,
                         y: y + 3,
                         width: width,
@@ -731,7 +741,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
     // MARK: - Column 2 (`Time in force`, `Trading hours`, `More from IB`, Warnings, Note Bar)
 
     private func populateColumn2(
-        in container: NSView,
+        in rows: KeptViews,
         ticket: OrderTicketViewModel,
         draftNote: InlineNote?,
         undoLabel: String?,
@@ -744,23 +754,22 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
 
         // 1. Time in force
         let tifSec = ticket.timeInForce
-        let tifTitle = FormStaticTextView(
+        let tifTitle = rows.staticText(
             text: localizer.string("ticket.change.tif"),
             style: .body,
             color: theme.text,
             theme: theme
         )
         tifTitle.frame = CGRect(x: padX, y: y, width: width, height: 20)
-        container.addSubview(tifTitle)
         y += 23
 
         if ticket.draft.tif == .opg {
-            let roPill = FormReadOnlyPillView(text: tifSec.note, theme: theme)
+            let roPill = rows.pill(text: tifSec.note, theme: theme)
             roPill.frame = CGRect(x: padX, y: y, width: width, height: 24)
-            container.addSubview(roPill)
             y += 26
         } else {
-            let tifSeg = KeelSegmentedControl(
+            let tifSeg = rows.segmented(
+                "tif",
                 segments: tifSec.options.map { opt in
                     KeelSegmentItem(
                         id: opt.id,
@@ -780,7 +789,6 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 }
             )
             tifSeg.frame = CGRect(x: padX, y: y, width: width, height: 22)
-            container.addSubview(tifSeg)
             y += 26
 
             if ticket.draft.tif == .gtd && !tifSec.dates.isEmpty {
@@ -788,13 +796,17 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                     KeelMenuChoiceOption(id: d.id, title: d.title, isEnabled: true)
                 }
                 let selectedGtdId = tifSec.dates.first(where: \.isSelected)?.id ?? tifSec.dates.first?.id
-                let gtdPop = KeelPopUpButton(
-                    options: gtdChoices,
-                    selectedId: selectedGtdId,
-                    size: .small,
-                    accessibilityLabel: localizer.string("ticket.change.goodTillDate"),
-                    theme: theme
-                )
+                let gtdPop = rows.view("goodTillDate") {
+                    KeelPopUpButton(
+                        options: gtdChoices,
+                        selectedId: selectedGtdId,
+                        size: .small,
+                        accessibilityLabel: localizer.string("ticket.change.goodTillDate"),
+                        theme: theme
+                    )
+                }
+                gtdPop.set(\.options, gtdChoices)
+                gtdPop.set(\.selectedId, selectedGtdId)
                 gtdPop.onOpenCustomMenu = { [weak self, weak gtdPop] _ in
                     guard let self, let gtdPop else { return }
                     let anchor = gtdPop.convert(gtdPop.bounds, to: self)
@@ -803,10 +815,9 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 let gtdW = min(148, max(108, gtdPop.intrinsicContentSize.width))
                 let gtdX = isRTL ? padX : (padX + width - gtdW)
                 gtdPop.frame = CGRect(x: gtdX, y: y, width: gtdW, height: 22)
-                container.addSubview(gtdPop)
                 activeGtdButton = gtdPop
 
-                let gtdLbl = FormStaticTextView(
+                let gtdLbl = rows.staticText(
                     text: localizer.string("ticket.change.goodTillDate"),
                     style: .body,
                     color: theme.text,
@@ -814,14 +825,13 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 )
                 let glx = isRTL ? (gtdPop.frame.maxX + 6) : padX
                 gtdLbl.frame = CGRect(x: glx, y: y, width: max(0, width - gtdW - 6), height: 22)
-                container.addSubview(gtdLbl)
                 y += 26
             }
 
             if !tifSec.note.isEmpty {
                 y = addWrappedNote(
                     tifSec.note,
-                    in: container,
+                    in: rows,
                     x: padX,
                     y: y,
                     width: width,
@@ -830,38 +840,40 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 )
             }
         }
-        y = addGroupDivider(in: container, x: padX, y: y + 7, width: width)
+        y = addGroupDivider(in: rows, x: padX, y: y + 7, width: width)
 
         // 2. Trading hours
         let hoursSec = ticket.hours
-        let hoursHeader = FormHoursHeaderView(
+        let hoursHeader = rows.hoursHeader(
             titleText: hoursSec.title,
             tradeDateText: hoursSec.tradeDateText,
             theme: theme
         )
         hoursHeader.frame = CGRect(x: padX, y: y, width: width, height: 16)
-        container.addSubview(hoursHeader)
         y += 19
 
         let showsMiniBars = (hoursSec.bar != nil)
         for row in hoursSec.rows {
-            let rowView = FormHoursRadioRowView(
-                row: row,
-                showsMiniBar: showsMiniBars,
-                theme: theme,
-                onSelect: { [weak self] choice in
-                    self?.onChooseHours?(choice)
-                }
-            )
+            let rowView = rows.view("hours.\(row.id.rawValue)") {
+                FormHoursRadioRowView(
+                    row: row,
+                    showsMiniBar: showsMiniBars,
+                    theme: theme,
+                    onSelect: { [weak self] choice in
+                        self?.onChooseHours?(choice)
+                    }
+                )
+            }
+            rowView.set(\.row, row)
+            rowView.set(\.showsMiniBar, showsMiniBars)
             rowView.frame = CGRect(x: padX - 4, y: y, width: width + 8, height: 24)
-            container.addSubview(rowView)
             y += 24
 
             if !row.isEnabled && !row.detail.isEmpty {
                 let indent: CGFloat = 20
                 y = addWrappedNote(
                     row.detail,
-                    in: container,
+                    in: rows,
                     x: isRTL ? padX : (padX + indent),
                     y: y,
                     width: max(60, width - indent),
@@ -874,9 +886,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
 
         if let largeBar = hoursSec.bar {
             y += 6
-            let barView = FormLargeCoverageBarView(bar: largeBar, theme: theme)
+            let barView = rows.coverageBar(bar: largeBar, theme: theme)
             barView.frame = CGRect(x: padX, y: y, width: width, height: OrderCoverageBarRenderer.largeBarTotalHeight)
-            container.addSubview(barView)
             y += OrderCoverageBarRenderer.largeBarTotalHeight + 4
         } else {
             y += 3
@@ -885,7 +896,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         if !hoursSec.status.isEmpty {
             y = addWrappedNote(
                 hoursSec.status,
-                in: container,
+                in: rows,
                 x: padX,
                 y: y,
                 width: width,
@@ -897,7 +908,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         for notice in hoursSec.notices where !notice.text.isEmpty {
             y = addWrappedNote(
                 notice.text,
-                in: container,
+                in: rows,
                 x: padX,
                 y: y + 3,
                 width: width,
@@ -905,20 +916,23 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 color: notice.isRefusal ? theme.danger : theme.muted
             )
         }
-        y = addGroupDivider(in: container, x: padX, y: y + 8, width: width)
+        y = addGroupDivider(in: rows, x: padX, y: y + 8, width: width)
 
         // 3. More from IB
         let moreSec = ticket.more
-        let disclosureRow = FormDisclosureHeaderView(
-            title: moreSec.header,
-            isOpen: moreSec.isOpen,
-            theme: theme,
-            onToggle: { [weak self] in
-                self?.onToggleMoreFromIB?()
-            }
-        )
+        let disclosureRow = rows.view("more") {
+            FormDisclosureHeaderView(
+                title: moreSec.header,
+                isOpen: moreSec.isOpen,
+                theme: theme,
+                onToggle: { [weak self] in
+                    self?.onToggleMoreFromIB?()
+                }
+            )
+        }
+        disclosureRow.set(\.title, moreSec.header)
+        disclosureRow.set(\.isOpen, moreSec.isOpen)
         disclosureRow.frame = CGRect(x: padX - 4, y: y, width: width + 8, height: 24)
-        container.addSubview(disclosureRow)
         y += 26
 
         if !moreSec.isOpen {
@@ -933,7 +947,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             for misfit in misfits {
                 y = addWrappedNote(
                     misfit,
-                    in: container,
+                    in: rows,
                     x: padX,
                     y: y + 2,
                     width: width,
@@ -945,7 +959,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             if ticket.isModifying {
                 y = addWrappedNote(
                     localizer.string("ticket.more.lockedWhileWorking"),
-                    in: container,
+                    in: rows,
                     x: padX,
                     y: y + 2,
                     width: width,
@@ -957,7 +971,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             // 3a. IB Adaptive + Priority
             let adaptiveInvalid = moreSec.adaptiveIsOn && moreSec.adaptiveReason != nil
             let adaptiveEnabled = !ticket.isModifying && (moreSec.adaptiveIsOn || moreSec.adaptiveReason == nil)
-            let adaptiveSw = KeelSwitch(
+            let adaptiveSw = rows.switchControl(
+                "adaptive",
                 isOn: moreSec.adaptiveIsOn,
                 accessibilityLabel: localizer.string("ticket.ui.ibAdaptive"),
                 isInvalidWhenOn: adaptiveInvalid,
@@ -967,13 +982,12 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                     self?.onToggleAdaptive?(next)
                 }
             )
-            adaptiveSw.toolTip = moreSec.adaptiveReason
+            adaptiveSw.set(\.toolTip, moreSec.adaptiveReason)
             let swW = KeelMetrics.switchSize.width
             let swX = isRTL ? padX : (padX + width - swW)
             adaptiveSw.frame = CGRect(x: swX, y: y + 4, width: swW, height: 20)
-            container.addSubview(adaptiveSw)
 
-            let adaptiveLbl = FormStaticTextView(
+            let adaptiveLbl = rows.staticText(
                 text: localizer.string("ticket.ui.ibAdaptive"),
                 style: .body,
                 color: adaptiveEnabled ? theme.text : theme.muted.withAlphaComponent(0.55),
@@ -981,11 +995,11 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             )
             let alx = isRTL ? (adaptiveSw.frame.maxX + 6) : padX
             adaptiveLbl.frame = CGRect(x: alx, y: y + 2, width: max(0, width - swW - 6), height: 24)
-            container.addSubview(adaptiveLbl)
             y += 28
 
             if !moreSec.priorities.isEmpty {
-                let prioSeg = KeelSegmentedControl(
+                let prioSeg = rows.segmented(
+                    "priority",
                     segments: moreSec.priorities.map { opt in
                         KeelSegmentItem(id: opt.id, title: opt.title, isEnabled: opt.isEnabled)
                     },
@@ -1002,9 +1016,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 let pw = min(176, max(132, prioSeg.intrinsicContentSize.width))
                 let px = isRTL ? padX : (padX + width - pw)
                 prioSeg.frame = CGRect(x: px, y: y, width: pw, height: 22)
-                container.addSubview(prioSeg)
 
-                let prioLbl = FormStaticTextView(
+                let prioLbl = rows.staticText(
                     text: localizer.string("ticket.ui.priority"),
                     style: .subheadline,
                     color: theme.muted,
@@ -1012,14 +1025,13 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 )
                 let plx = isRTL ? (prioSeg.frame.maxX + 6) : padX
                 prioLbl.frame = CGRect(x: plx, y: y, width: max(0, width - pw - 6), height: 22)
-                container.addSubview(prioLbl)
                 y += 26
             }
 
             if let reason = moreSec.adaptiveReason, !reason.isEmpty {
                 y = addWrappedNote(
                     reason,
-                    in: container,
+                    in: rows,
                     x: padX,
                     y: y,
                     width: width,
@@ -1029,14 +1041,15 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             }
 
             // 3b. Condition
-            y = addSubtleDivider(in: container, x: padX, y: y + 6, width: width)
+            y = addSubtleDivider(in: rows, x: padX, y: y + 6, width: width)
             let canEditCondition = !ticket.isModifying
                 && (moreSec.hasCondition || ticket.metrics.validation.inert.sendCondition == nil)
             let editDisabledReason: String? = ticket.isModifying
                 ? localizer.string("ticket.more.lockedWhileWorking")
                 : ticket.metrics.validation.inert.sendCondition.map { ticket.environment.phrases.text($0) }
 
-            let editBtn = KeelButton(
+            let editBtn = rows.button(
+                "condition.edit",
                 title: localizer.string("ticket.ui.edit"),
                 role: .standard,
                 size: .small,
@@ -1053,11 +1066,11 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             var trailingUsed = editW
             let editX = isRTL ? padX : (padX + width - editW)
             editBtn.frame = CGRect(x: editX, y: y, width: editW, height: 22)
-            container.addSubview(editBtn)
             activeConditionEditButton = editBtn
 
             if moreSec.hasCondition && !ticket.isModifying {
-                let remBtn = KeelButton(
+                let remBtn = rows.button(
+                    "condition.remove",
                     title: localizer.string("ticket.ui.remove"),
                     role: .standard,
                     size: .small,
@@ -1069,11 +1082,10 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 let remW = max(58, remBtn.intrinsicContentSize.width)
                 let remX = isRTL ? (editBtn.frame.maxX + 6) : (editBtn.frame.minX - 6 - remW)
                 remBtn.frame = CGRect(x: remX, y: y, width: remW, height: 22)
-                container.addSubview(remBtn)
                 trailingUsed += 6 + remW
             }
 
-            let condLbl = FormStaticTextView(
+            let condLbl = rows.staticText(
                 text: localizer.string("ticket.ui.condition"),
                 style: .body,
                 color: theme.text,
@@ -1081,12 +1093,11 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             )
             let clx = isRTL ? (padX + trailingUsed + 6) : padX
             condLbl.frame = CGRect(x: clx, y: y, width: max(0, width - trailingUsed - 6), height: 22)
-            container.addSubview(condLbl)
             y += 26
 
             y = addWrappedNote(
                 moreSec.conditionText,
-                in: container,
+                in: rows,
                 x: padX,
                 y: y,
                 width: width,
@@ -1098,7 +1109,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             if !moreSec.conditionNote.isEmpty {
                 y = addWrappedNote(
                     moreSec.conditionNote,
-                    in: container,
+                    in: rows,
                     x: padX,
                     y: y + 2,
                     width: width,
@@ -1109,7 +1120,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             if let condErr = moreSec.conditionReason, !condErr.isEmpty {
                 y = addWrappedNote(
                     condErr,
-                    in: container,
+                    in: rows,
                     x: padX,
                     y: y + 2,
                     width: width,
@@ -1119,7 +1130,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             } else if !canEditCondition, let editWhy = editDisabledReason, !editWhy.isEmpty {
                 y = addWrappedNote(
                     editWhy,
-                    in: container,
+                    in: rows,
                     x: padX,
                     y: y + 2,
                     width: width,
@@ -1129,11 +1140,11 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             }
 
             // 3c. Good after
-            y = addSubtleDivider(in: container, x: padX, y: y + 6, width: width)
+            y = addSubtleDivider(in: rows, x: padX, y: y + 6, width: width)
             y = addFieldRow(
                 moreSec.goodAfter,
                 labelOverride: nil,
-                in: container,
+                in: rows,
                 x: padX,
                 y: y,
                 width: width,
@@ -1143,7 +1154,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             if let locked = moreSec.goodAfter.lockedReason, moreSec.goodAfter.text.isEmpty {
                 y = addWrappedNote(
                     locked,
-                    in: container,
+                    in: rows,
                     x: padX,
                     y: y + 2,
                     width: width,
@@ -1153,11 +1164,11 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             }
 
             // 3d. Show only (Iceberg)
-            y = addSubtleDivider(in: container, x: padX, y: y + 6, width: width)
+            y = addSubtleDivider(in: rows, x: padX, y: y + 6, width: width)
             y = addFieldRow(
                 moreSec.displaySize,
                 labelOverride: nil,
-                in: container,
+                in: rows,
                 x: padX,
                 y: y,
                 width: width,
@@ -1167,7 +1178,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             if let locked = moreSec.displaySize.lockedReason, moreSec.displaySize.text.isEmpty {
                 y = addWrappedNote(
                     locked,
-                    in: container,
+                    in: rows,
                     x: padX,
                     y: y + 2,
                     width: width,
@@ -1177,14 +1188,14 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             }
 
             // 3e. One-time adjustable stop
-            y = addSubtleDivider(in: container, x: padX, y: y + 6, width: width)
+            y = addSubtleDivider(in: rows, x: padX, y: y + 6, width: width)
             let firstAdj = moreSec.adjustment.first
             let adjLockedAndEmpty = (firstAdj?.lockedReason != nil)
                 && moreSec.adjustment.allSatisfy { $0.text.isEmpty }
             if adjLockedAndEmpty, let adjWhy = firstAdj?.lockedReason {
                 y = addWrappedNote(
                     adjWhy,
-                    in: container,
+                    in: rows,
                     x: padX,
                     y: y,
                     width: width,
@@ -1197,7 +1208,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                     y = addFieldRow(
                         adjField,
                         labelOverride: nil,
-                        in: container,
+                        in: rows,
                         x: padX,
                         y: y,
                         width: width,
@@ -1208,7 +1219,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 if !moreSec.adjustmentNote.isEmpty {
                     y = addWrappedNote(
                         moreSec.adjustmentNote,
-                        in: container,
+                        in: rows,
                         x: padX,
                         y: y + 3,
                         width: width,
@@ -1220,10 +1231,10 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
 
             // 3f. Trigger method note
             if let trig = moreSec.triggerText, !trig.isEmpty {
-                y = addSubtleDivider(in: container, x: padX, y: y + 6, width: width)
+                y = addSubtleDivider(in: rows, x: padX, y: y + 6, width: width)
                 y = addWrappedNote(
                     trig,
-                    in: container,
+                    in: rows,
                     x: padX,
                     y: y,
                     width: width,
@@ -1238,10 +1249,9 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         if !nonRefusalNotices.isEmpty {
             y += 8
             for warn in nonRefusalNotices {
-                let pill = FormWarningBannerView(text: warn.text, theme: theme)
+                let pill = rows.banner(text: warn.text, theme: theme)
                 let h = pill.measuredHeight(forWidth: width)
                 pill.frame = CGRect(x: padX, y: y, width: width, height: h)
-                container.addSubview(pill)
                 y += h + 4
             }
         }
@@ -1258,14 +1268,14 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 dismissAccessibilityLabel: localizer.string("phrase.dismiss"),
                 showsDismissButton: true
             )
-            let noteView = KeelNoteBarView(
+            let noteView = rows.noteBar(
+                "draftNote",
                 model: noteModel,
                 theme: theme,
                 onUndo: { [weak self] in self?.onUndoDraftNote?() },
                 onDismiss: { [weak self] in self?.onDismissDraftNote?() }
             )
             noteView.frame = CGRect(x: padX, y: y, width: width, height: 28)
-            container.addSubview(noteView)
             y += 30
         }
 
@@ -1278,7 +1288,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         _ field: TicketFieldState,
         labelOverride: String?,
         suppressHelpLine: Bool = false,
-        in container: NSView,
+        in rows: KeptViews,
         x: CGFloat,
         y: CGFloat,
         width: CGFloat,
@@ -1290,17 +1300,14 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         let ctlW: CGFloat = 140
         let ctlX = isRTL ? x : (x + width - ctlW)
 
-        let fieldCtl = OrderStepperFieldControl(
-            fieldId: field.id,
+        let fieldCtl = rows.view("field.\(field.id.rawValue)") { OrderStepperFieldControl(fieldId: field.id, theme: theme) }
+        fieldCtl.show(
             text: field.text,
             placeholder: field.placeholder,
             hasError: field.error != nil,
             isEnabled: isEnabled,
             accessibilityLabel: displayLabel,
-            decreaseTooltip: localizer.format("ticket.ui.stepDown", displayLabel),
-            increaseTooltip: localizer.format("ticket.ui.stepUp", displayLabel),
-            disabledTooltip: field.lockedReason,
-            theme: theme
+            disabledTooltip: field.lockedReason
         )
         fieldCtl.frame = CGRect(x: ctlX, y: y, width: ctlW, height: 24)
         fieldCtl.onFocus = { [weak self] fid in
@@ -1315,25 +1322,23 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         fieldCtl.onStep = { [weak self] fid, dir, isLarge in
             self?.onStepField?(fid, dir, isLarge)
         }
-        container.addSubview(fieldCtl)
         fieldInputById[field.id] = fieldCtl
 
-        let lbl = FormStaticTextView(
+        let lbl = rows.staticText(
             text: displayLabel,
             style: .body,
             color: isEnabled ? theme.text : theme.muted.withAlphaComponent(0.55),
-            theme: theme
+            theme: theme,
+            toolTip: field.lockedReason
         )
-        lbl.toolTip = field.lockedReason
         let lx = isRTL ? (fieldCtl.frame.maxX + 6) : x
         lbl.frame = CGRect(x: lx, y: y, width: max(0, width - ctlW - 6), height: 24)
-        container.addSubview(lbl)
 
         var nextY = y + 26
         if let err = field.error, !err.isEmpty {
             nextY = addWrappedNote(
                 err,
-                in: container,
+                in: rows,
                 x: x,
                 y: nextY,
                 width: width,
@@ -1344,7 +1349,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         if !suppressHelpLine && !field.help.isEmpty {
             nextY = addWrappedNote(
                 field.help,
-                in: container,
+                in: rows,
                 x: x,
                 y: nextY + 1,
                 width: width,
@@ -1358,7 +1363,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
     private func addQuickPicksRow(
         _ options: [TicketOption],
         for field: OrderTicketField,
-        in container: NSView,
+        in rows: KeptViews,
         x: CGFloat,
         y: CGFloat,
         width: CGFloat,
@@ -1368,7 +1373,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         let iter = isRTL ? options : Array(options.reversed())
         for opt in iter {
             let optId = opt.id
-            let btn = KeelButton(
+            let btn = rows.button(
+                "pick.\(field.rawValue).\(optId)",
                 title: opt.title,
                 role: .standard,
                 size: .small,
@@ -1388,14 +1394,13 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 btn.frame = CGRect(x: cursorX, y: y, width: bw, height: 22)
                 cursorX -= 4
             }
-            container.addSubview(btn)
         }
         return y + 24
     }
 
     private func addWrappedNote(
         _ text: String,
-        in container: NSView,
+        in rows: KeptViews,
         x: CGFloat,
         y: CGFloat,
         width: CGFloat,
@@ -1404,7 +1409,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         color: NSColor
     ) -> CGFloat {
         guard !text.isEmpty else { return y }
-        let view = FormWrappedTextView(
+        let view = rows.wrappedText(
             text: text,
             style: style,
             emphasized: emphasized,
@@ -1413,21 +1418,18 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         )
         let h = view.measuredHeight(forWidth: width)
         view.frame = CGRect(x: x, y: y, width: width, height: h)
-        container.addSubview(view)
         return y + h
     }
 
-    private func addGroupDivider(in container: NSView, x: CGFloat, y: CGFloat, width: CGFloat) -> CGFloat {
-        let sep = FormHairlineView(theme: theme)
+    private func addGroupDivider(in rows: KeptViews, x: CGFloat, y: CGFloat, width: CGFloat) -> CGFloat {
+        let sep = rows.hairline(theme: theme)
         sep.frame = CGRect(x: x, y: y, width: width, height: 1)
-        container.addSubview(sep)
         return y + 9
     }
 
-    private func addSubtleDivider(in container: NSView, x: CGFloat, y: CGFloat, width: CGFloat) -> CGFloat {
-        let sep = FormHairlineView(theme: theme)
+    private func addSubtleDivider(in rows: KeptViews, x: CGFloat, y: CGFloat, width: CGFloat) -> CGFloat {
+        let sep = rows.hairline(theme: theme)
         sep.frame = CGRect(x: x, y: y, width: width, height: 1)
-        container.addSubview(sep)
         return y + 7
     }
 
@@ -1437,6 +1439,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         super.layout()
         let w = bounds.width
         let h = bounds.height
+        if w != filledWidth { refill() }
         let halfW = floor(w * 0.5)
         if theme.layoutDirection == .rightToLeft {
             col1ScrollView.frame = CGRect(x: w - halfW, y: 0, width: halfW, height: h)
@@ -1472,33 +1475,47 @@ private final class OrderOverlayScrollView: NSScrollView {
 @MainActor
 private final class OrderFieldEmbeddedInput: NSTextField {
     var onFocusIn: (() -> Void)?
-    var onVerticalStep: ((Int, Bool) -> Void)?
+
+    private var startsEditing = false
+
+    override func textDidChange(_ notification: Notification) {
+        startsEditing = false
+        super.textDidChange(notification)
+    }
 
     override func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()
-        if ok { onFocusIn?() }
+        if ok {
+            startsEditing = true
+            onFocusIn?()
+        }
         return ok
     }
 
-    override func keyDown(with event: NSEvent) {
-        if event.keyCode == 126 {
-            onVerticalStep?(1, event.modifierFlags.contains(.shift))
-            return
-        }
-        if event.keyCode == 125 {
-            onVerticalStep?(-1, event.modifierFlags.contains(.shift))
-            return
-        }
-        super.keyDown(with: event)
+    /// The click that starts the editing selects the value, so that typing replaces it. A drag selects what it covers, and
+    /// another click sets the cursor.
+    override func mouseDown(with event: NSEvent) {
+        // The window has given the field the keyboard before the click arrives here.
+        let isFirstClick = startsEditing
+        startsEditing = false
+        super.mouseDown(with: event)
+        if isFirstClick, let editor = currentEditor(), editor.selectedRange.length == 0 { editor.selectAll(nil) }
     }
 }
 
 /// Right-aligned `96 pt` tabular text field + adjacent `20 × 24` `−` and `+` steppers bound directly to `OrderTicketField`.
 @MainActor
-private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelegate, KeelThemeable {
+private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelegate, KeelThemeable, LeavingView {
     let fieldId: OrderTicketField
-    var hasError: Bool
-    var isEnabled: Bool
+    private var hasError = false { didSet { needsDisplay = true } }
+    private var isEnabled = true {
+        didSet {
+            input.isEnabled = isEnabled
+            input.isEditable = isEnabled
+            updateInputStyle()
+            needsDisplay = true
+        }
+    }
 
     var theme: KeelTheme {
         didSet {
@@ -1508,7 +1525,7 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
         }
     }
 
-    var onFocus: ((OrderTicketField) -> Void)?
+    var onFocus: ((OrderTicketField?) -> Void)?
     var onTextChanged: ((String, OrderTicketField) -> Void)?
     var onCommit: ((OrderTicketField) -> Void)?
     var onStep: ((OrderTicketField, Int, Bool) -> Void)?
@@ -1516,50 +1533,58 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
     private let input = OrderFieldEmbeddedInput()
 
     var text: String {
-        input.stringValue
+        input.currentEditor()?.string ?? input.stringValue
     }
 
-    init(
-        fieldId: OrderTicketField,
-        text: String,
-        placeholder: String,
-        hasError: Bool,
-        isEnabled: Bool,
-        accessibilityLabel: String,
-        decreaseTooltip: String,
-        increaseTooltip: String,
-        disabledTooltip: String?,
-        theme: KeelTheme
-    ) {
+    init(fieldId: OrderTicketField, theme: KeelTheme) {
         self.fieldId = fieldId
-        self.hasError = hasError
-        self.isEnabled = isEnabled
         self.theme = theme
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
-        toolTip = disabledTooltip
 
         input.isBordered = false
         input.drawsBackground = false
         input.focusRingType = .none
         input.usesSingleLineMode = true
         input.alignment = .right
-        input.stringValue = text
-        input.placeholderString = placeholder
-        input.isEnabled = isEnabled
-        input.isEditable = isEnabled
         input.delegate = self
-        input.setAccessibilityLabel(accessibilityLabel)
         input.onFocusIn = { [weak self] in
             guard let self else { return }
             self.onFocus?(self.fieldId)
-        }
-        input.onVerticalStep = { [weak self] dir, isLarge in
-            guard let self, self.isEnabled else { return }
-            self.onStep?(self.fieldId, dir, isLarge)
+            self.needsDisplay = true
         }
         addSubview(input)
         updateInputStyle()
+    }
+
+    /// Takes what the ticket says about the field. While it is being edited its text is what was typed: it is replaced only
+    /// when the ticket itself wrote another one, by a step or a pick.
+    func show(
+        text: String,
+        placeholder: String,
+        hasError: Bool,
+        isEnabled: Bool,
+        accessibilityLabel: String,
+        disabledTooltip: String?
+    ) {
+        set(\.hasError, hasError)
+        set(\.isEnabled, isEnabled)
+        set(\.toolTip, disabledTooltip)
+        input.set(\.placeholderString, placeholder)
+        input.setAccessibilityLabel(accessibilityLabel)
+        input.cell?.setAccessibilityLabel(accessibilityLabel)
+        guard text != self.text else { return }
+        if let editor = input.currentEditor() {
+            editor.string = text
+            editor.selectAll(nil)
+        } else {
+            input.stringValue = text
+        }
+    }
+
+    func leave() {
+        input.delegate = nil
+        input.onFocusIn = nil
     }
 
     @available(*, unavailable)
@@ -1607,15 +1632,20 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
 
     func controlTextDidEndEditing(_ obj: Notification) {
         onCommit?(fieldId)
+        onFocus?(nil)
         needsDisplay = true
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-        if commandSelector == #selector(NSResponder.insertNewline(_:)) {
-            onCommit?(fieldId)
-            return true
+        switch commandSelector {
+        case #selector(NSResponder.insertNewline(_:)): onCommit?(fieldId)
+        case #selector(NSResponder.moveUp(_:)): onStep?(fieldId, 1, false)
+        case #selector(NSResponder.moveDown(_:)): onStep?(fieldId, -1, false)
+        case #selector(NSResponder.moveUpAndModifySelection(_:)): onStep?(fieldId, 1, true)
+        case #selector(NSResponder.moveDownAndModifySelection(_:)): onStep?(fieldId, -1, true)
+        default: return false
         }
-        return false
+        return true
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -1640,8 +1670,8 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
 
 @MainActor
 private final class OrderTypePopUpTriggerView: KeelFlippedView, KeelThemeable {
-    let title: String
-    let isEnabled: Bool
+    private var title = "" { didSet { needsDisplay = true } }
+    private var isEnabled = true { didSet { needsDisplay = true } }
 
     var theme: KeelTheme {
         didSet { needsDisplay = true }
@@ -1654,20 +1684,17 @@ private final class OrderTypePopUpTriggerView: KeelFlippedView, KeelThemeable {
     private var isHovered = false
     private var trackingAreaRef: NSTrackingArea?
 
-    init(
-        title: String,
-        accessibilityLabel: String,
-        isEnabled: Bool,
-        disabledReason: String?,
-        theme: KeelTheme
-    ) {
-        self.title = title
-        self.isEnabled = isEnabled
+    init(theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
-        toolTip = disabledReason
         setAccessibilityElement(true)
         setAccessibilityRole(.popUpButton)
+    }
+
+    func show(title: String, accessibilityLabel: String, isEnabled: Bool, disabledReason: String?) {
+        set(\.title, title)
+        set(\.isEnabled, isEnabled)
+        set(\.toolTip, disabledReason)
         setAccessibilityLabel(accessibilityLabel)
     }
 
@@ -1768,8 +1795,8 @@ private final class OrderTypePopUpTriggerView: KeelFlippedView, KeelThemeable {
 
 @MainActor
 private final class FormHoursRadioRowView: KeelFlippedView, KeelThemeable {
-    let row: TicketHoursRow
-    let showsMiniBar: Bool
+    var row: TicketHoursRow { didSet { showRow() } }
+    var showsMiniBar: Bool { didSet { needsDisplay = true } }
     var theme: KeelTheme { didSet { needsDisplay = true } }
     let onSelect: (TradingHoursChoice) -> Void
 
@@ -1787,11 +1814,17 @@ private final class FormHoursRadioRowView: KeelFlippedView, KeelThemeable {
         self.theme = theme
         self.onSelect = onSelect
         super.init(frame: .zero)
-        toolTip = row.help
         setAccessibilityElement(true)
         setAccessibilityRole(.radioButton)
+        showRow()
+    }
+
+    private func showRow() {
+        set(\.toolTip, row.help)
         setAccessibilityLabel(row.title)
         setAccessibilityValue(row.isSelected ? 1 : 0)
+        if !row.isEnabled { isHovered = false }
+        needsDisplay = true
     }
 
     @available(*, unavailable)
@@ -1902,7 +1935,7 @@ private final class FormHoursRadioRowView: KeelFlippedView, KeelThemeable {
 
 @MainActor
 private final class FormLargeCoverageBarView: KeelFlippedView, KeelThemeable {
-    let bar: TicketCoverageBar
+    var bar: TicketCoverageBar { didSet { needsDisplay = true } }
     var theme: KeelTheme { didSet { needsDisplay = true } }
 
     init(bar: TicketCoverageBar, theme: KeelTheme) {
@@ -1923,8 +1956,8 @@ private final class FormLargeCoverageBarView: KeelFlippedView, KeelThemeable {
 
 @MainActor
 private final class FormHoursHeaderView: KeelFlippedView, KeelThemeable {
-    let titleText: String
-    let tradeDateText: String
+    var titleText: String { didSet { needsDisplay = true } }
+    var tradeDateText: String { didSet { needsDisplay = true } }
     var theme: KeelTheme { didSet { needsDisplay = true } }
 
     init(titleText: String, tradeDateText: String, theme: KeelTheme) {
@@ -1960,8 +1993,13 @@ private final class FormHoursHeaderView: KeelFlippedView, KeelThemeable {
 
 @MainActor
 private final class FormDisclosureHeaderView: KeelFlippedView, KeelThemeable {
-    let title: String
-    let isOpen: Bool
+    var title: String {
+        didSet {
+            setAccessibilityLabel(title)
+            needsDisplay = true
+        }
+    }
+    var isOpen: Bool { didSet { needsDisplay = true } }
     var theme: KeelTheme { didSet { needsDisplay = true } }
     let onToggle: () -> Void
 
@@ -2013,9 +2051,9 @@ private final class FormDisclosureHeaderView: KeelFlippedView, KeelThemeable {
 
 @MainActor
 private final class FormInlineRowLabelView: KeelFlippedView, KeelThemeable {
-    let leadingText: String
-    let trailingAccentText: String
-    let trailingAccentColor: NSColor
+    var leadingText: String { didSet { needsDisplay = true } }
+    var trailingAccentText: String { didSet { needsDisplay = true } }
+    var trailingAccentColor: NSColor { didSet { needsDisplay = true } }
     var theme: KeelTheme { didSet { needsDisplay = true } }
 
     init(leadingText: String, trailingAccentText: String, trailingAccentColor: NSColor, theme: KeelTheme) {
@@ -2054,9 +2092,9 @@ private final class FormInlineRowLabelView: KeelFlippedView, KeelThemeable {
 
 @MainActor
 private final class FormStaticTextView: KeelFlippedView, KeelThemeable {
-    let text: String
-    let style: KeelTextStyle
-    let color: NSColor
+    var text: String { didSet { needsDisplay = true } }
+    var style: KeelTextStyle { didSet { needsDisplay = true } }
+    var color: NSColor { didSet { needsDisplay = true } }
     var theme: KeelTheme { didSet { needsDisplay = true } }
 
     init(text: String, style: KeelTextStyle, color: NSColor, theme: KeelTheme) {
@@ -2086,10 +2124,10 @@ private final class FormStaticTextView: KeelFlippedView, KeelThemeable {
 
 @MainActor
 private final class FormWrappedTextView: KeelFlippedView, KeelThemeable {
-    let text: String
-    let style: KeelTextStyle
-    let emphasized: Bool
-    let color: NSColor
+    var text: String { didSet { needsDisplay = true } }
+    var style: KeelTextStyle { didSet { needsDisplay = true } }
+    var emphasized: Bool { didSet { needsDisplay = true } }
+    var color: NSColor { didSet { needsDisplay = true } }
     var theme: KeelTheme { didSet { needsDisplay = true } }
 
     init(text: String, style: KeelTextStyle, emphasized: Bool = false, color: NSColor, theme: KeelTheme) {
@@ -2136,7 +2174,7 @@ private final class FormWrappedTextView: KeelFlippedView, KeelThemeable {
 
 @MainActor
 private final class FormReadOnlyPillView: KeelFlippedView, KeelThemeable {
-    let text: String
+    var text: String { didSet { needsDisplay = true } }
     var theme: KeelTheme { didSet { needsDisplay = true } }
 
     init(text: String, theme: KeelTheme) {
@@ -2165,7 +2203,7 @@ private final class FormReadOnlyPillView: KeelFlippedView, KeelThemeable {
 
 @MainActor
 private final class FormWarningBannerView: KeelFlippedView, KeelThemeable {
-    let text: String
+    var text: String { didSet { needsDisplay = true } }
     var theme: KeelTheme { didSet { needsDisplay = true } }
 
     init(text: String, theme: KeelTheme) {
@@ -2223,5 +2261,70 @@ private final class FormHairlineView: KeelFlippedView, KeelThemeable {
     override func draw(_ dirtyRect: NSRect) {
         theme.separator.setFill()
         bounds.fill()
+    }
+}
+
+// MARK: - Rows That Only Draw
+
+private extension KeptViews {
+    func staticText(text: String, style: KeelTextStyle, color: NSColor, theme: KeelTheme, toolTip: String? = nil) -> FormStaticTextView {
+        let label = view { FormStaticTextView(text: text, style: style, color: color, theme: theme) }
+        label.set(\.text, text)
+        label.set(\.style, style)
+        label.set(\.color, color)
+        label.set(\.toolTip, toolTip)
+        return label
+    }
+
+    func wrappedText(text: String, style: KeelTextStyle, emphasized: Bool, color: NSColor, theme: KeelTheme) -> FormWrappedTextView {
+        let label = view { FormWrappedTextView(text: text, style: style, emphasized: emphasized, color: color, theme: theme) }
+        label.set(\.text, text)
+        label.set(\.style, style)
+        label.set(\.emphasized, emphasized)
+        label.set(\.color, color)
+        return label
+    }
+
+    func inlineLabel(
+        leadingText: String, trailingAccentText: String, trailingAccentColor: NSColor, theme: KeelTheme
+    ) -> FormInlineRowLabelView {
+        let label = view {
+            FormInlineRowLabelView(
+                leadingText: leadingText, trailingAccentText: trailingAccentText, trailingAccentColor: trailingAccentColor, theme: theme
+            )
+        }
+        label.set(\.leadingText, leadingText)
+        label.set(\.trailingAccentText, trailingAccentText)
+        label.set(\.trailingAccentColor, trailingAccentColor)
+        return label
+    }
+
+    func hoursHeader(titleText: String, tradeDateText: String, theme: KeelTheme) -> FormHoursHeaderView {
+        let header = view { FormHoursHeaderView(titleText: titleText, tradeDateText: tradeDateText, theme: theme) }
+        header.set(\.titleText, titleText)
+        header.set(\.tradeDateText, tradeDateText)
+        return header
+    }
+
+    func coverageBar(bar: TicketCoverageBar, theme: KeelTheme) -> FormLargeCoverageBarView {
+        let coverage = view { FormLargeCoverageBarView(bar: bar, theme: theme) }
+        coverage.set(\.bar, bar)
+        return coverage
+    }
+
+    func pill(text: String, theme: KeelTheme) -> FormReadOnlyPillView {
+        let pill = view { FormReadOnlyPillView(text: text, theme: theme) }
+        pill.set(\.text, text)
+        return pill
+    }
+
+    func banner(text: String, theme: KeelTheme) -> FormWarningBannerView {
+        let banner = view { FormWarningBannerView(text: text, theme: theme) }
+        banner.set(\.text, text)
+        return banner
+    }
+
+    func hairline(theme: KeelTheme) -> FormHairlineView {
+        view { FormHairlineView(theme: theme) }
     }
 }

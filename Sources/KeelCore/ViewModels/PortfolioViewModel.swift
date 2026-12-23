@@ -203,6 +203,17 @@ public enum PortfolioModifyFieldKey: String, Sendable, Hashable, Codable, CaseIt
     case trailingAmount
     case trailingPercent
 
+    /// The field of the order window that reads the same value.
+    var ticketField: OrderTicketField {
+        switch self {
+        case .limitPrice: .limitPrice
+        case .stopPrice: .stopPrice
+        case .triggerPrice: .triggerPrice
+        case .priceCap: .priceCap
+        case .trailingAmount, .trailingPercent: .trailing
+        }
+    }
+
     public func localizedLabel(using localizer: Localizer) -> String {
         switch self {
         case .limitPrice: return localizer.string("portfolio.modifyField.limitPrice")
@@ -649,6 +660,8 @@ public struct PortfolioModifyPopoverViewModel: Sendable, Hashable, Codable {
     public let canReviewChange: Bool
     public let disabledReason: String?
     public let proposedPatch: BrokerOrderPatch?
+    /// What is wrong with the typed price or quantity, or how it was read.
+    public let fieldNote: TicketNotice?
     public let footerLine: String
 }
 
@@ -1347,7 +1360,8 @@ extension KeelStore {
                 limitPrice: defaultLimit,
                 tif: settings.defaultTimeInForce,
                 tradingHours: settings.defaultTradingHours,
-                isTouched: true
+                isTouched: true,
+                proposedPrices: [.limit]
             )
             parkOrderDraftDirectly(draft)
             await undoStack.postNote(
@@ -1501,7 +1515,9 @@ extension KeelStore {
         let spec = PortfolioModifyFieldSpec.spec(for: order)
         let initialPx: String
         if let cur = spec.currentValue, spec.field != nil {
-            initialPx = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), cur)
+            // A price below a dollar, and a trail in percent, can have more than two places.
+            let places = cur == (cur * 100).rounded() / 100 ? 2 : 4
+            initialPx = String(format: "%.\(places)f", locale: Locale(identifier: "en_US_POSIX"), cur)
         } else {
             initialPx = ""
         }
@@ -1528,14 +1544,10 @@ extension KeelStore {
               let order = effectiveOpenOrders.first(where: { $0.id == orderId }) else {
             return
         }
-        let spec = PortfolioModifyFieldSpec.spec(for: order)
-        guard spec.field != nil else { return }
-        let step = Double((direction > 0 ? 1 : -1) * (isShift ? 10 : 1)) * (spec.isPercentage ? 0.1 : 0.01)
-        let current = Double(portfolioState.modifyPriceText.replacingOccurrences(of: ",", with: ""))
-            ?? spec.currentValue
-            ?? 0.0
-        let next = max(0.01, ChartGeometry.snap(current + step, to: 0.01))
-        portfolioState.modifyPriceText = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), next)
+        guard let field = PortfolioModifyFieldSpec.spec(for: order).field?.ticketField,
+              var ticket = readModifyPopover(for: order)?.ticket else { return }
+        ticket.step(field, direction: direction, isLarge: isShift)
+        portfolioState.modifyPriceText = ticket.storedText(for: field)
         notifyT16StateChanged()
     }
 
@@ -1565,39 +1577,13 @@ extension KeelStore {
         }
         guard canOrderBeModified(order).allowed else { return false }
 
-        let spec = PortfolioModifyFieldSpec.spec(for: order, localizer: localizer)
-        let parsedPx = Double(
-            KeelFormat.normalizeMinus(portfolioState.modifyPriceText)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .replacingOccurrences(of: ",", with: "")
-        )
-        let parsedQty = Int(
-            portfolioState.modifyQuantityText
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .replacingOccurrences(of: ",", with: "")
-        )
-        let patch = spec.buildPatch(for: order, parsedPrice: parsedPx, parsedQuantity: parsedQty)
-        guard let pending = PortfolioPendingOrderModification.make(orderId: orderId, patch: patch, localizer: localizer) else {
+        guard let typed = readModifyPopover(for: order), typed.note?.isRefusal != true,
+              let pending = PortfolioPendingOrderModification.make(orderId: orderId, patch: typed.ticket.patch, localizer: localizer) else {
             return false
         }
         portfolioState.pendingModificationsByOrderId[orderId] = pending
         closeT16PopoverIfMatching(PortfolioModifyPopoverViewModel.popoverId)
         return openModifyOrderReview(orderId: orderId)
-    }
-
-    @discardableResult
-    public func openModifyOrderReview(orderId: String) -> Bool {
-        let gate = tradeGate
-        guard gate.isAllowed else {
-            raiseT16GateAlert(gate.reason)
-            return false
-        }
-        guard let order = effectiveOpenOrders.first(where: { $0.id == orderId && $0.status.isWorking }),
-              canOrderBeModified(order).allowed else {
-            return false
-        }
-        openT16ReviewForOrderModification(orderId: orderId)
-        return true
     }
 
     /// Step 1 of two-step `Cancel All` on the `Orders` tab (`portfolio.js` `cancelAll`).
@@ -1793,7 +1779,7 @@ extension KeelStore {
         return String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), px)
     }
 
-    private func canOrderBeModified(_ order: Order) -> (allowed: Bool, reason: String) {
+    func canOrderBeModified(_ order: Order) -> (allowed: Bool, reason: String) {
         if !tradeGate.isAllowed {
             return (false, tradeGate.reason)
         }
@@ -1927,6 +1913,7 @@ extension KeelStore {
         canReviewChange: false,
         disabledReason: nil,
         proposedPatch: nil,
+        fieldNote: nil,
         footerLine: ""
     )
 
@@ -3337,6 +3324,9 @@ extension KeelStore {
 
         let sortedDone = doneItems.sorted { $0.sortKey > $1.sortKey }.map(\.vm)
         let cancellableCount = filteredWorking.filter { canOrderBeCancelled($0).allowed }.count
+        // Cancel All is IB's cancel for the whole account, attached orders and those of other programs included. Both questions
+        // name that number, whatever symbol the list is filtered by.
+        let allWorkingCount = workingOrderCount
         let canCancelAll = tradeGate.isAllowed && cancellableCount > 0
         let cancelAllReason: String?
         if !tradeGate.isAllowed {
@@ -3346,9 +3336,9 @@ extension KeelStore {
         } else {
             cancelAllReason = nil
         }
-        let armedPrompt = cancellableCount == 1
+        let armedPrompt = allWorkingCount == 1
             ? localizer.string("portfolio.cancelAllArmOne")
-            : localizer.format("portfolio.cancelAllArmMany", cancellableCount)
+            : localizer.format("portfolio.cancelAllArmMany", allWorkingCount)
 
         let emptyOrdersText: String
         if let filterSym {
@@ -3669,6 +3659,7 @@ extension KeelStore {
                 canReviewChange: false,
                 disabledReason: nil,
                 proposedPatch: nil,
+                fieldNote: nil,
                 footerLine: localizer.string("portfolio.modifyReviewFooter")
             )
         }
@@ -3678,17 +3669,8 @@ extension KeelStore {
         let phrases = TradingPhrases(localizer: localizer, now: nowRef)
         let desc = OrderDescriber.describe(order, context: OrderDescriptionContext(quote: q, now: nowRef))
         let spec = PortfolioModifyFieldSpec.spec(for: order, localizer: localizer)
-        let parsedPx = Double(
-            KeelFormat.normalizeMinus(portfolioState.modifyPriceText)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .replacingOccurrences(of: ",", with: "")
-        )
-        let parsedQty = Int(
-            portfolioState.modifyQuantityText
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .replacingOccurrences(of: ",", with: "")
-        )
-        let patch = spec.buildPatch(for: order, parsedPrice: parsedPx, parsedQuantity: parsedQty)
+        let typed = readModifyPopover(for: order)
+        let patch = typed?.ticket.patch ?? BrokerOrderPatch()
         let modCheck = canOrderBeModified(order)
 
         let why: String?
@@ -3696,6 +3678,8 @@ extension KeelStore {
             why = tradeGate.reason
         } else if !modCheck.allowed {
             why = modCheck.reason
+        } else if let note = typed?.note, note.isRefusal {
+            why = note.text
         } else if patch.isEmpty {
             if spec.field != nil {
                 why = localizer.format(
@@ -3730,8 +3714,29 @@ extension KeelStore {
             canReviewChange: why == nil,
             disabledReason: why,
             proposedPatch: patch.isEmpty ? nil : patch,
+            fieldNote: typed?.note,
             footerLine: localizer.string("portfolio.modifyReviewFooter")
         )
+    }
+
+    /// Reads the popover the way the order window reads its fields: the same words for prices, the same price steps and the same
+    /// checks. The note is the first thing that stands against the change, else what was made of the typed price and how far it
+    /// is from the market.
+    private func readModifyPopover(for order: Order) -> (ticket: OrderTicketViewModel, note: TicketNotice?)? {
+        guard let environment = orderTicketEnvironment(for: order.contract) else { return nil }
+        var ticket = OrderTicketViewModel(modifying: order, environment: environment)
+        let priceField = PortfolioModifyFieldSpec.spec(for: order).field?.ticketField
+        if let priceField { ticket.type(portfolioState.modifyPriceText, in: priceField) }
+        ticket.type(portfolioState.modifyQuantityText, in: .size)
+        let isReadable = ticket.commitAll()
+        if !isReadable || !ticket.patch.isEmpty, let reason = ticket.reviewDisabledReason {
+            return (ticket, TicketNotice(reason, isRefusal: true))
+        }
+        let read = [priceField, .size].compactMap { $0 }.compactMap { ticket.fieldNotes[$0] }
+        let distance = ticket.patch.isEmpty ? "" : priceField.map { ticket.help(for: $0) } ?? ""
+        let words = (read + [distance]).filter { !$0.isEmpty }
+        if !words.isEmpty { return (ticket, TicketNotice(words.joined(separator: " \u{00B7} "))) }
+        return (ticket, ticket.patch.isEmpty ? nil : ticket.footer.notices.first.map { TicketNotice($0.text) })
     }
 
     /// The next trading days after today, for the day trades IB counts ahead.
@@ -4218,7 +4223,8 @@ extension KeelStore {
             stopPrice: orderType == "STP" ? defaultPx : nil,
             tif: settings.defaultTimeInForce,
             tradingHours: settings.defaultTradingHours,
-            isTouched: true
+            isTouched: true,
+            proposedPrices: [.limit, .stop]
         )
         activateT16OrderDraft(draft, removeParkedKey: contract.id)
         return true

@@ -274,13 +274,18 @@ extension OrderTicketViewModel {
         TicketFieldState(
             id: field,
             label: label(for: field),
-            text: typedText[field] ?? storedText(for: field),
+            text: typedText[field] ?? shownText(for: field),
             help: fieldNotes[field] ?? help(for: field),
             error: error(for: field),
             units: units(for: field),
             quickPicks: field == .limitPrice && !isModifying ? limitPicks : [],
             lockedReason: lockedReason(for: field)
         )
+    }
+
+    private func shownText(for field: OrderTicketField) -> String {
+        if field == .initialStop, field == focusedField, draft.initialStop == nil, let textAtFocus { return textAtFocus }
+        return storedText(for: field)
     }
 
     func label(for field: OrderTicketField) -> String {
@@ -294,8 +299,9 @@ extension OrderTicketViewModel {
         }
     }
 
-    private func storedText(for field: OrderTicketField) -> String {
+    func storedText(for field: OrderTicketField) -> String {
         switch field {
+        case .size: return sizeText
         case .trailing: return draft.trailing.map { KeelFormat.decimal($0.value) } ?? ""
         case .limitOffset: return phrases.price(draft.limitOffset ?? 0)
         case .offset: return KeelFormat.decimal(draft.offsetValue ?? 0)
@@ -326,7 +332,7 @@ extension OrderTicketViewModel {
         }
     }
 
-    private func help(for field: OrderTicketField) -> String {
+    func help(for field: OrderTicketField) -> String {
         switch field {
         case .limitPrice, .stopPrice, .triggerPrice:
             guard let price = price(in: field), let last = lastPrice, !isOption else { return "" }

@@ -1025,7 +1025,7 @@ public final class KeelStore {
         let sym = effectiveTradeSymbol
         let isTradable = !sym.isEmpty && knownContract(forSymbol: sym)?.kind != .index
         let canAlert = isTradable || settings.alertConfiguration.allowIndexAlerts
-        let hasPos = effectivePositions.contains { $0.contract.symbol == sym && $0.quantity != 0 }
+        let hasPos = positionForTradeMenu != nil
         let hasWorking = liveOpenOrders.contains { ord in
             ord.status.isWorking
         }
@@ -1205,14 +1205,10 @@ public final class KeelStore {
         case .sell:
             return openOrderTicket(symbol: effectiveTradeSymbol, side: .sell)
         case .stopTarget:
-            let sym = navigation.activeSymbol
-            guard let pos = effectivePositions.first(where: { $0.contract.symbol == sym && $0.quantity != 0 }) else {
-                return false
-            }
-            let side: OrderSide = pos.quantity > 0 ? .sell : .buy
-            return openOrderTicket(symbol: sym, side: side, menuOrderType: .stop, quantity: abs(pos.quantity))
+            return await openProtectiveStopTicket()
         case .closePos:
-            return openClosePositionReview(symbol: navigation.activeSymbol)
+            guard let position = positionForTradeMenu else { return false }
+            return await openClosingReview(contractId: position.contract.id)
         case .cancelAll:
             return askCancelAllOrders()
         case .chain:
@@ -2059,6 +2055,8 @@ public final class KeelStore {
                 draft.quantity = max(1, quantity)
             }
             draft.isTouched = touched
+            // Keel's own prices, so they follow the market until the user sets one.
+            if touched { draft.proposedPrices = Set(ProposedPrice.allCases) }
             activeOrderDraft = draft
             isActiveOrderDraftTouched = touched
         }
@@ -2094,22 +2092,7 @@ public final class KeelStore {
         guard activeOrderDraft != nil else { return false }
         isOrderReviewOpen = true
         overlays.sheet = SheetOverlay(id: "orderWindow")
-        bumpVersion()
-        return true
-    }
-
-    @discardableResult
-    public func openClosePositionReview(symbol rawSymbol: String) -> Bool {
-        let gate = currentTradeGate(forSymbol: rawSymbol)
-        guard gate.isAllowed else {
-            raiseTradeGateDeniedAlert(reason: gate.reason)
-            return false
-        }
-        guard effectivePositions.contains(where: { $0.contract.symbol == rawSymbol && $0.quantity != 0 }) else {
-            return false
-        }
-        isOrderReviewOpen = true
-        overlays.sheet = SheetOverlay(id: "review", argument: rawSymbol)
+        startReviewOfOpenTicket()
         bumpVersion()
         return true
     }
@@ -2152,7 +2135,7 @@ public final class KeelStore {
             raiseTradeGateDeniedAlert(reason: gate.reason)
             return false
         }
-        let workingCount = liveOpenOrders.filter { $0.status.isWorking }.count
+        let workingCount = workingOrderCount
         guard workingCount > 0 else { return false }
         overlays.confirmationAlert = CancelOrderAlerts.all(count: workingCount, localizer: localizer)
         bumpVersion()
@@ -2624,7 +2607,9 @@ public final class KeelStore {
 
         case .orderRejected(let orderId, _, let reason):
             await followSentOrder(rejection: (orderId, reason))
-            let matchedSym = liveOpenOrders.first(where: { $0.id == orderId })?.contract.symbol
+            let rejected = liveOpenOrders.first(where: { $0.id == orderId })
+                ?? liveCompletedOrders.first(where: { $0.order.id == orderId })?.order
+            let matchedSym = rejected?.contract.symbol
             await deliverCategoryNotification(
                 preferenceKind: .reject,
                 soundCue: .reject,
@@ -2638,6 +2623,7 @@ public final class KeelStore {
                     actionGuidance: "Reduce the size or free up margin, then send it again.",
                     destination: "orders",
                     actionLabel: "Show in Orders",
+                    facts: Self.orderIdFacts(rejected),
                     needsAction: true,
                     isUnread: true
                 )
@@ -2667,18 +2653,16 @@ public final class KeelStore {
                 )
             )
 
-        case .orderCancelled:
+        case .orderCancelled(let orderId, _, _):
             liveCompletedOrders = await broker.completedOrders()
             liveOpenOrders = await broker.openOrders()
             await followSentOrder()
+            await notifyEndOfOrder(id: orderId)
 
         case .quoteUpdated(let contractId, let quote):
             liveQuotesByContractId[contractId] = quote
-            if let draft = activeOrderDraft,
-               !isActiveOrderDraftTouched,
-               !isOrderReviewOpen,
-               draft.contract.id == contractId {
-                activeOrderDraft = draft.followingQuote(quote)
+            if activeOrderDraft?.contract.id == contractId, !isOrderReviewOpen {
+                activeOrderDraft = openDraftAtTheMarket()
             }
             // Live AlertEvaluator keeps running even while Day Replay is active (`PLAN.md` T15, `FEATURE-SPEC.md` §3, §8).
             let sounded = await runLiveAlertEvaluation(
@@ -3004,7 +2988,7 @@ public final class KeelStore {
         )
     }
 
-    private func deliverCategoryNotification(
+    func deliverCategoryNotification(
         preferenceKind: NotificationPreferenceKind,
         soundCue: KeelSoundCue,
         item: NotificationItem
@@ -3148,7 +3132,7 @@ public final class KeelStore {
         bumpVersion()
     }
 
-    private func nextGeneratedNotificationId(prefix: String) -> String {
+    func nextGeneratedNotificationId(prefix: String) -> String {
         // The count starts again at every launch, and an entry with a used id would replace the older one.
         let id = "\(prefix)-\(Int(clock.now.timeIntervalSince1970))-\(nextNotificationSequence)"
         nextNotificationSequence += 1
@@ -3399,13 +3383,6 @@ public final class KeelStore {
     internal func closeT16PopoverIfMatching(_ id: String) {
         guard overlays.popover?.id == id else { return }
         overlays.popover = nil
-        bumpVersion()
-    }
-
-    internal func openT16ReviewForOrderModification(orderId: String) {
-        guard !isLocked else { return }
-        isOrderReviewOpen = true
-        overlays.sheet = SheetOverlay(id: "review", argument: orderId)
         bumpVersion()
     }
 
@@ -3877,12 +3854,13 @@ public final class KeelStore {
         openTicket(with: OrderDraft(correcting: order))
     }
 
-    /// `Fix and Send Again…` on a stop that never went live: a stop 2% beyond the market for the shares held.
+    /// `Fix and Send Again…` on a stop that never went live: a stop 2% beyond the market, for as many shares as the rejected
+    /// order had. Without one that Keel can name, for the shares held.
     @discardableResult
-    public func openReplacementStopTicket(symbol: String) -> Bool {
+    public func openReplacementStopTicket(symbol: String, rejected: RejectedStop? = nil) -> Bool {
         guard let contract = equityOrIndexContract(forSymbol: symbol) else { return false }
         let held = livePositions.first { $0.contract.id == contract.id }?.quantity ?? 0
-        let side: OrderSide = held < 0 ? .buy : .sell
+        let side: OrderSide = rejected?.side ?? (held < 0 ? .buy : .sell)
         let market = quote(for: contract)
         let price = side == .sell ? (market?.bid ?? market?.last).map { $0 * 0.98 } : (market?.ask ?? market?.last).map { $0 * 1.02 }
         return openTicket(with: OrderDraft(
@@ -3890,7 +3868,7 @@ public final class KeelStore {
             side: side,
             orderType: "STP",
             sizeMode: .shares,
-            quantity: held == 0 ? 100 : abs(held),
+            quantity: rejected?.quantity ?? (held == 0 ? 100 : abs(held)),
             stopPrice: price.map { AlertKindCatalog.snapToTick($0, minTick: 0.01) },
             tif: .gtc,
             isTouched: true

@@ -329,7 +329,7 @@ public final class OrderWindowSheetController: NSViewController {
                 allowsInteraction: true
             )
 
-            let draftNote = store.undoSnapshot.note(for: KeelStore.draftNotes)
+            let draftNote = store.draftNote(forContractId: ticket.draft.contract.id)
             let undoLabel = (draftNote?.canUndo == true) ? localizer.string("phrase.undo") : nil
             formView.configure(
                 ticket: ticket,
@@ -391,11 +391,14 @@ public final class OrderWindowSheetController: NSViewController {
     private func syncActiveTicketFromStore() {
         if let modOrder = store.orderInChange,
            let env = store.orderTicketEnvironment(for: modOrder.contract) {
-            if var existing = activeTicket, existing.modifiedOrder?.id == modOrder.id {
+            if store.overlays.sheet?.id == "review" {
+                // The review of a change that was written elsewhere has no window behind it.
+                activeTicket = nil
+            } else if var existing = activeTicket, existing.modifiedOrder?.id == modOrder.id {
                 existing.receive(env, isUnderReview: store.isOrderReviewOpen)
                 activeTicket = existing
             } else {
-                activeTicket = OrderTicketViewModel(modifying: modOrder, environment: env)
+                activeTicket = store.changeTicket(for: modOrder)
             }
             return
         }
@@ -427,7 +430,9 @@ public final class OrderWindowSheetController: NSViewController {
 
     private func commitTicketMutation(_ vm: OrderTicketViewModel) {
         activeTicket = vm
-        if !vm.isModifying && store.activeOrderDraft != vm.draft {
+        if vm.isModifying {
+            store.keepChange(of: vm)
+        } else if store.activeOrderDraft != vm.draft {
             store.updateOrderDraft(vm.draft)
         }
         reloadFromStore()
@@ -499,24 +504,8 @@ public final class OrderWindowSheetController: NSViewController {
             }
         }
         formView.onTypeField = { [weak self] text, field in
-            guard let self, var vm = self.activeTicket else { return }
-            let prevDraft = vm.draft
-            vm.type(text, in: field)
-            self.activeTicket = vm
-            if !vm.isModifying && vm.draft != prevDraft {
-                self.store.updateOrderDraft(vm.draft)
-            }
-            // Refresh chart lines & footer sentence live while keeping focus intact
-            self.leftColumnView.configure(
-                store: self.store,
-                contract: vm.draft.contract,
-                ticketChart: vm.chart,
-                optionQuote: vm.optionQuote,
-                optionDisplayTitle: self.contractLabel(vm.draft.contract),
-                excludedOrderId: vm.modifiedOrder?.id,
-                allowsInteraction: true
-            )
-            self.overlayRootView.configureForTicket(ticket: vm, localizer: self.store.localizer)
+            // The chart, the sentence and the sums count with it at once. The field keeps what was typed.
+            self?.mutateTicket { $0.type(text, in: field) }
         }
         formView.onCommitField = { [weak self] field in
             self?.mutateTicket { vm in
@@ -574,14 +563,14 @@ public final class OrderWindowSheetController: NSViewController {
         formView.onUndoDraftNote = { [weak self] in
             guard let self else { return }
             Task { @MainActor in
-                _ = try? await self.store.undoStack.undoNote(in: KeelStore.draftNotes)
+                await self.store.undoDraftNote()
                 self.reloadFromStore()
             }
         }
         formView.onDismissDraftNote = { [weak self] in
             guard let self else { return }
             Task { @MainActor in
-                await self.store.undoStack.dismissNote(in: KeelStore.draftNotes)
+                await self.store.dismissDraftNote()
                 self.reloadFromStore()
             }
         }
@@ -985,6 +974,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable {
         reviewCancelButton.isHidden = true
         confirmButton.isHidden = true
         showsConfirmArmingBar = false
+        speakHead(and: footerSentenceText)
 
         needsLayout = true
         needsDisplay = true
@@ -1004,7 +994,8 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable {
         headerTitleTone = .neutral
         headerSubtitle = stockName.isEmpty ? contract.symbol : "\(contract.symbol) \u{00B7} \(stockName)"
 
-        let quote = env.quote
+        // The order was reviewed at the prices of its opening; the head shows the market of now.
+        let quote = store.quote(for: contract) ?? env.quote
         lastPriceText = quote?.last.map(phrases.price) ?? KeelFormat.emDash
         if contract.kind == .option {
             let sym = contract.symbol
@@ -1068,18 +1059,32 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable {
 
         showsConfirmArmingBar = (review.arming.elapsedSeconds < ReviewArmingState.requiredArmingDelaySeconds)
             && review.arming.previewPhase != .refused
+        speakHead(and: reviewStatusText)
 
         needsLayout = true
         needsDisplay = true
     }
 
+    /// The head and the sentence at the foot are drawn, so VoiceOver reads them as the value of the window.
+    private func speakHead(and foot: String) {
+        let head = [headerSubtitle, lastPriceText, changeOrSpotText, "\(bidTimesAskLabel) \(bidAskValueText)", modeTagText, accountText]
+        setAccessibilityValue((head + [foot]).filter { !$0.isEmpty }.joined(separator: ", "))
+    }
+
     // MARK: - Layout & Event Interception
+
+    private static let impactTitleWidth: CGFloat = 62
+    private static let footerHeight: CGFloat = 112
+    private var impactLayout = ImpactLayout(cells: [], width: 0)
 
     override func layout() {
         super.layout()
         let card = sheetCardFrame
         let headerH: CGFloat = 56
-        let footerH: CGFloat = 112
+        impactLayout = ImpactLayout(
+            cells: showsImpactRow ? impactCells : [], width: max(0, card.width - 40 - Self.impactTitleWidth)
+        )
+        let footerH = Self.footerHeight + impactLayout.extraHeight
         let bodyY = card.minY + headerH
         let bodyH = max(0, card.height - headerH - footerH)
         let leftW = min(OrderLeftChartAndBookView.columnWidth, floor(card.width * 0.44))
@@ -1155,7 +1160,8 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable {
         KeelDrawing.strokeRoundedRect(card, radius: r, lineWidth: 1.0, color: theme.line)
 
         drawHeader(in: CGRect(x: card.minX, y: card.minY, width: card.width, height: 56))
-        drawFooter(in: CGRect(x: card.minX, y: card.maxY - 112, width: card.width, height: 112))
+        let footerH = Self.footerHeight + impactLayout.extraHeight
+        drawFooter(in: CGRect(x: card.minX, y: card.maxY - footerH, width: card.width, height: footerH))
     }
 
     private func drawHeader(in rect: CGRect) {
@@ -1330,7 +1336,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable {
         // 1. Upper `56 pt`: `"If it fills"` / `"Change"` impact strip
         if showsImpactRow {
             let impY = rect.minY + 10
-            let capW: CGFloat = 62
+            let capW = Self.impactTitleWidth
             let capX = isRTL ? (rect.maxX - padX - capW) : (rect.minX + padX)
             KeelTypography.drawSingleLine(
                 impactTitle,
@@ -1344,17 +1350,15 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable {
             let cellsTotalW = max(0, rect.width - padX * 2 - capW)
 
             if !impactCells.isEmpty {
-                let colW = floor(cellsTotalW / CGFloat(impactCells.count))
-                let lblFont = KeelTypography.font(.subheadline, emphasized: false, tabularDigits: true)
-                let valFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
-
-                for (idx, cell) in impactCells.enumerated() {
-                    let visualIdx = isRTL ? (impactCells.count - 1 - idx) : idx
-                    let cx = cellsStartX + CGFloat(visualIdx) * colW
+                let columns = impactLayout.columns
+                for (idx, cell) in impactCells.enumerated() where columns.indices.contains(idx) {
+                    let column = columns[idx]
+                    let colW = column.width
+                    let cx = cellsStartX + (isRTL ? cellsTotalW - column.x - colW : column.x)
                     let div = NSBezierPath()
                     div.lineWidth = 1.0
                     div.move(to: CGPoint(x: cx, y: impY))
-                    div.line(to: CGPoint(x: cx, y: impY + 44))
+                    div.line(to: CGPoint(x: cx, y: impY + 44 + impactLayout.extraHeight))
                     theme.separator.setStroke()
                     div.stroke()
 
@@ -1366,10 +1370,18 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable {
                     case .neutral: valColor = theme.text
                     }
                     let align: NSTextAlignment = isRTL ? .right : .left
-                    KeelTypography.drawSingleLine(cell.title, in: CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: 14), font: lblFont, color: theme.muted, alignment: align)
-                    KeelTypography.drawSingleLine(cell.value, in: CGRect(x: inner.minX, y: inner.minY + 14, width: inner.width, height: 17), font: valFont, color: valColor, alignment: align)
-                    if !cell.detail.isEmpty {
-                        KeelTypography.drawSingleLine(cell.detail, in: CGRect(x: inner.minX, y: inner.minY + 31, width: inner.width, height: 13), font: lblFont, color: theme.muted, alignment: align)
+                    func draw(_ line: String, y: CGFloat, height: CGFloat, font: NSFont, color: NSColor) {
+                        let box = CGRect(x: inner.minX, y: inner.minY + y, width: inner.width, height: height)
+                        KeelTypography.drawSingleLine(line, in: box, font: font, color: color, alignment: align)
+                    }
+                    let small = ImpactLayout.smallFont
+                    for (row, line) in column.title.enumerated() {
+                        draw(line, y: CGFloat(row) * ImpactLayout.lineHeight, height: 14, font: small, color: theme.muted)
+                    }
+                    let valueY = 14 + impactLayout.extraTitleHeight
+                    draw(cell.value, y: valueY, height: 17, font: ImpactLayout.valueFont, color: valColor)
+                    for (row, line) in column.detail.enumerated() {
+                        draw(line, y: valueY + 17 + CGFloat(row) * ImpactLayout.lineHeight, height: 13, font: small, color: theme.muted)
                     }
                 }
             } else if !impactChanges.isEmpty {
@@ -1471,5 +1483,73 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable {
                 KeelDrawing.fillRoundedRect(barRect, radius: 1, color: theme.accent.withAlphaComponent(0.75))
             }
         }
+    }
+}
+
+// MARK: - Columns of the Footer
+
+/// The columns of `If it fills`: as wide as their texts need when they all fit, else the long ones share what is left and
+/// continue on a second line. No text is cut that has room somewhere in the row.
+@MainActor
+struct ImpactLayout {
+    struct Column {
+        var x: CGFloat = 0
+        var width: CGFloat = 0
+        var title: [String] = []
+        var detail: [String] = []
+    }
+
+    static let lineHeight: CGFloat = 13
+    static let smallFont = KeelTypography.font(.subheadline, emphasized: false, tabularDigits: true)
+    static let valueFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+    private static let padding: CGFloat = 16
+
+    private(set) var columns: [Column] = []
+    private(set) var extraTitleHeight: CGFloat = 0
+    private(set) var extraHeight: CGFloat = 0
+
+    init(cells: [TicketImpactCell], width: CGFloat) {
+        guard !cells.isEmpty, width > 0 else { return }
+        let needed = cells.map { cell in
+            max(
+                KeelTypography.measureSingleLine(cell.title, font: Self.smallFont).width,
+                KeelTypography.measureSingleLine(cell.value, font: Self.valueFont).width,
+                KeelTypography.measureSingleLine(cell.detail, font: Self.smallFont).width
+            ).rounded(.up) + Self.padding
+        }
+        let equal = floor(width / CGFloat(cells.count))
+        let widths = needed.allSatisfy { $0 <= equal } ? needed.map { _ in equal } : Self.shared(width, among: needed)
+        var x: CGFloat = 0
+        for (cell, columnWidth) in zip(cells, widths) {
+            let inner = columnWidth - 14
+            columns.append(Column(
+                x: x,
+                width: columnWidth,
+                title: KeelTypography.inTwoLines(cell.title, font: Self.smallFont, width: inner),
+                detail: cell.detail.isEmpty ? [] : KeelTypography.inTwoLines(cell.detail, font: Self.smallFont, width: inner)
+            ))
+            x += columnWidth
+        }
+        extraTitleHeight = columns.contains { $0.title.count > 1 } ? Self.lineHeight : 0
+        extraHeight = extraTitleHeight + (columns.contains { $0.detail.count > 1 } ? Self.lineHeight : 0)
+    }
+
+    /// Short columns get what they need, the others an equal part of the rest.
+    private static func shared(_ width: CGFloat, among needed: [CGFloat]) -> [CGFloat] {
+        var result = needed
+        var rest = width
+        var open = Array(needed.indices)
+        while !open.isEmpty {
+            let part = rest / CGFloat(open.count)
+            let fitting = open.filter { needed[$0] <= part }
+            guard !fitting.isEmpty else {
+                for index in open { result[index] = floor(part) }
+                return result
+            }
+            for index in fitting { rest -= needed[index] }
+            open.removeAll { fitting.contains($0) }
+        }
+        // Everything fits: what is left goes to all of them.
+        return result.map { floor($0 + rest / CGFloat(result.count)) }
     }
 }
