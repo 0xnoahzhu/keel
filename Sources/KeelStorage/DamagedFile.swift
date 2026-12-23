@@ -149,7 +149,7 @@ extension DiskStore {
         return nil
     }
 
-    private static func dateInName(_ date: Date) -> String {
+    static func dateInName(_ date: Date) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
         let c = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)

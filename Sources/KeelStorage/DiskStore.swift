@@ -266,6 +266,11 @@ public actor DiskStore {
         dataDirectory.appendingPathComponent("lock-symbols.json", isDirectory: false)
     }
 
+    /// The history of trades (`PLAN.md` `A41`). Unlike the other files of `data/` it goes with **Reset Keel**: it is account data.
+    public nonisolated var historyDatabaseURL: URL {
+        dataDirectory.appendingPathComponent("history.sqlite", isDirectory: false)
+    }
+
     public nonisolated var ledgerRootDirectory: URL {
         dataDirectory.appendingPathComponent("ledger", isDirectory: true)
     }
@@ -327,7 +332,7 @@ public actor DiskStore {
     // MARK: - Reset Keel Wipe (`LOCK-SPEC.md` §5)
 
     /// Wipes `config/`, `caches/`, and `logs/` while keeping `data/` (`watchlists.json`, `alerts.json`,
-    /// `notifications.json`, `lock-symbols.json`, `ledger/`) intact (`LOCK-SPEC.md` §5).
+    /// `notifications.json`, `lock-symbols.json`, `ledger/`) intact (`LOCK-SPEC.md` §5). The history of trades goes too (`PLAN.md` `A41`).
     public func resetConfigurationAndCaches() throws(StorageError) {
         let targets = [configDirectory, cachesDirectory, logsDirectory]
         let fm = FileManager.default
@@ -343,6 +348,12 @@ public actor DiskStore {
                     failure = .ioFailure(path: path, detail: error.localizedDescription)
                 }
             }
+        }
+        try assertInsideRoot(historyDatabaseURL)
+        do {
+            try SQLiteDatabase.removeFiles(at: historyDatabaseURL)
+        } catch {
+            failure = .ioFailure(path: historyDatabaseURL.path(percentEncoded: false), detail: error.localizedDescription)
         }
         if let failure { throw failure }
     }

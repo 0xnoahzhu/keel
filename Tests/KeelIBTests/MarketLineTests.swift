@@ -147,6 +147,8 @@ struct MarketLineTests {
         let request = try #require(await rig.gateway.requests(named: "MarketDepthRequest").first?.integer("reqId"))
         let start = await rig.log.count
         await rig.gateway.notify(316, "Market depth data has been HALTED. Please re-subscribe.", id: request)
+        // Rows of the first answer can still come in after `start`: they are not what is waited for.
+        try await rig.until("Apple is asked for again") { await rig.gateway.requests(named: "MarketDepthRequest").count > 1 }
         try await rig.until("Apple has rows again") { await Self.lastBook(rig, Self.apple, since: start)?.bids.isEmpty == false }
         #expect(await rig.gateway.requests(named: "MarketDepthRequest").count == 2)
         await rig.end()
