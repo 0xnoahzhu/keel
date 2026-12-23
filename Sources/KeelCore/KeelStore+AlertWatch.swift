@@ -39,16 +39,14 @@ extension KeelStore {
         let date: Date
     }
 
-    var watchedFileURL: URL {
-        diskStore.dataDirectory.appendingPathComponent("alerts-watched.json", isDirectory: false)
-    }
+    var watchedFileURL: URL { marketDisk.alerts.alertsWatchedFileURL }
 
     // MARK: - Gaps
 
     /// The alerts of the last run have no side: nobody watched since.
     func resumeAlertWatch() async {
         changeAlertEngine { $0 = $0.forgettingSides() }
-        let watched = await log.attempt("read a file") { try await diskStore.readJSON(WatchedUntil.self, at: watchedFileURL) }
+        let watched = await log.attempt("read a file") { try await marketDisk.alerts.readJSON(WatchedUntil.self, at: watchedFileURL) }
         if let date = watched?.date, date < clock.now {
             alertWatch.gap = AlertWatching.Gap(start: date, isOutage: false)
         }
@@ -101,7 +99,9 @@ extension KeelStore {
     func saveWatchedUntil() async {
         guard !alertEngineState.rules.isEmpty else { return }
         alertWatch.lastSaved = clock.now
-        await log.attempt("write a file") { try await diskStore.writeJSON(WatchedUntil(date: alertWatch.gap?.start ?? clock.now), to: watchedFileURL) }
+        await log.attempt("write a file") {
+            try await marketDisk.alerts.writeJSON(WatchedUntil(date: alertWatch.gap?.start ?? clock.now), to: watchedFileURL)
+        }
     }
 
     func stopAlertWatch() async {

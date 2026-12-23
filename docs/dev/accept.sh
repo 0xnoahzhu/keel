@@ -48,6 +48,27 @@ PY
 if [ -n "$n" ]; then echo "FAIL the interface names the invented market (rule 12, sample-exceptions.tsv): $(print -r -- "$n" | wc -l | tr -d ' ')"; print -r -- "$n" | head -5; fail=1; else echo "ok   the interface asks only the broker (rule 12)"; fi
 chk "no default value names the sample day (rule 12)" '= *(TestClock\.canonicalNow|\.canonicalMockToday|TradeDate\.canonicalMockToday)' --exclude=Clock.swift Sources/KeelDomain Sources/KeelStorage Sources/KeelCore Sources/KeelUI Sources/KeelApp
 chk "the time comes from KeelClock (rule 12)" '(^|[^a-zA-Z.`])Date\(\)|Date\.now' --exclude=Clock.swift Sources
+# H03: nothing of a real account or a real network stands in the repository, which is public, and the app has no way to a Gateway of its own.
+chk "no networking and no code of IB in the store and the app (rules 12, 13)" 'import +([a-z]+ +)?(KeelIB|KeelWire|KeelMock|Network)([^A-Za-z]|$)' Sources/KeelCore Sources/KeelUI Sources/KeelApp
+n=$(git ls-files -z --cached --others --exclude-standard | python3 -c '
+import re, sys
+# The invented account numbers. Another one of a test takes one of these, or zeros with at most two other digits at the end.
+invented = set("""U0001234 U1117306 U1234567 U1234821 U7651234 U7654321 U7654322 DU0000100 DU0000101 DU1234567 DU555000 DU5550001 DU5550002
+    DU7000000 DU7000001 DU7654321 DU7654322 DU7654323 DU7659876 DU7744110 DF1234567 DF7654322 F1234567 I1234567""".split())
+account = re.compile(r"(?<![A-Za-z0-9#])(?:D[UFI]?|[UFI])[0-9]{5,9}(?![A-Za-z0-9])")
+zeros = re.compile(r"[A-Z]+0{4,}[0-9]{0,2}")
+# Addresses of private networks. A new one of a test or a document comes from the range for examples, 192.0.2.0 to 192.0.2.255.
+examples = {"10.0.0.7", "10.11.12.13", "192.168.1.23"}
+private = re.compile(r"(?<![0-9.])(?:10\.[0-9]{1,3}|192\.168|172\.(?:1[6-9]|2[0-9]|3[01])|169\.254|100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7]))\.[0-9]{1,3}\.[0-9]{1,3}(?![0-9.])")
+for f in filter(None, sys.stdin.read().split("\0")):
+    try: lines = open(f, encoding="utf8").read().split("\n")
+    except (OSError, UnicodeDecodeError): continue
+    for i, l in enumerate(lines, 1):
+        # The place and not the number: this output is read by many.
+        if any(a not in invented and not zeros.fullmatch(a) for a in account.findall(l)): print(f"{f}:{i}: an account number")
+        if any(a not in examples for a in private.findall(l)): print(f"{f}:{i}: an address of a private network")
+')
+if [ -n "$n" ]; then echo "FAIL no real account number and no address (rule 11): $(print -r -- "$n" | wc -l | tr -d ' ')"; print -r -- "$n" | head -5; fail=1; else echo "ok   no real account number and no address (rule 11)"; fi
 n=$(cd Sources/KeelCore/Resources && ls -d *.lproj | tr '\n' ' ')
 if [ "$n" != "en.lproj zh-Hans.lproj " ]; then echo "FAIL only English and Simplified Chinese (rule 16): $n"; fail=1; else echo "ok   English and Simplified Chinese only (rule 16)"; fi
 chk "none of the languages that are gone (rule 16)" '\.(hindi|spanish|french|arabic|bengali)\b' Sources Tests

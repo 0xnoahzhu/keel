@@ -28,6 +28,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         didSet {
             for part in [tabBar, search, importButton, periodButton, emptyButton] as [any KeelThemeable] { part.theme = theme }
             noteBar?.theme = theme
+            lookedAtBar?.theme = theme
             table.theme = theme
             gallery.theme = theme
             listScroll.applyKeelTheme(theme)
@@ -45,6 +46,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
     var onUndoNote: ((Int) -> Void)?
     /// The button of a note about trades of another account.
     var onShowAccount: ((AccountNumber) -> Void)?
+    var onStopLooking: (() -> Void)?
     var onDrop: ((URL) -> Void)?
     /// A trade of the list or of a tile, with its point in this view.
     var onMenu: ((RecordedTrade.ID, CGPoint) -> Void)?
@@ -61,10 +63,12 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
     let listScroll = NSScrollView()
     let galleryScroll = NSScrollView()
     private(set) var noteBar: KeelNoteBarView?
+    private(set) var lookedAtBar: KeelNoteBarView?
     private(set) var content = Content.nothingYet
     private(set) var model: HistoryViewModel?
     private var localizer: Localizer
     private var note: HistoryNoteViewModel?
+    private var lookedAt: LookedAtAccountViewModel?
     private var isReading = false
     private var revision = -1
     private var shownKey: (Int, String, SupportedLanguage)?
@@ -162,12 +166,14 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
 
         guard portfolio.activeTab == .history else {
             note = nil
+            lookedAt = nil
             isReading = false
             return finish(portfolio.isNotConnectedYet ? .notConnected : .pastDay)
         }
         let model = history.viewModel(localizer: localizer)
         self.model = model
         note = history.noteViewModel(localizer: localizer)
+        lookedAt = history.lookedAtViewModel(localizer: localizer)
         isReading = history.isReading
         search.placeholder = localizer.string("history.search")
         search.setAccessibilityLabel(localizer.string("history.search.label"))
@@ -189,7 +195,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         gallery.show(model, isNew: isNew, selected: selected, currentYear: EasternWallTime(date: store.clock.now).calendarDate.year)
         table.needsDisplay = true
 
-        if history.content.isUnreadable {
+        if history.shown.isUnreadable {
             finish(.unreadable)
         } else if history.revision == 0 {
             finish(.nothingYet)
@@ -210,9 +216,30 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         periodButton.isHidden = next != .trades || model?.statements.isEmpty != false
         listScroll.hide(next != .trades || model?.trades.isEmpty != false)
         galleryScroll.hide(next != .gallery || model?.trades.isEmpty != false)
+        syncLookedAtBar()
         syncNoteBar()
         needsLayout = true
         needsDisplay = true
+    }
+
+    /// Whose statements these are, as long as they are not those of the account on show.
+    private func syncLookedAtBar() {
+        guard let lookedAt else {
+            lookedAtBar?.removeFromSuperview()
+            lookedAtBar = nil
+            return
+        }
+        let model = KeelNoteBarModel(
+            text: lookedAt.text, leadingSymbolName: "eye", actionTitle: lookedAt.backTitle,
+            dismissAccessibilityLabel: lookedAt.backTitle, showsDismissButton: false
+        )
+        if let lookedAtBar {
+            lookedAtBar.model = model
+        } else {
+            let bar = KeelNoteBarView(model: model, theme: theme, onAction: { [weak self] in self?.onStopLooking?() })
+            addSubview(bar)
+            lookedAtBar = bar
+        }
     }
 
     private func syncNoteBar() {
@@ -275,9 +302,9 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         }
         y += barHeight
 
-        if let noteBar {
-            let width = bounds.width - (edge + 6) * 2, height = noteBar.preferredHeight(forWidth: width)
-            noteBar.frame = CGRect(x: edge + 6, y: y + 4, width: width, height: height)
+        for bar in [lookedAtBar, noteBar].compactMap(\.self) {
+            let width = bounds.width - (edge + 6) * 2, height = bar.preferredHeight(forWidth: width)
+            bar.frame = CGRect(x: edge + 6, y: y + 4, width: width, height: height)
             y += height + 10
         }
         let period = periodButton.intrinsicContentSize

@@ -21,7 +21,8 @@ extension KeelStore {
             )
             await saveWorkspaceLayout()
         }
-        try? await diskStore.giveAlertsRandomIds()
+        try? await marketDisk.alerts.giveAlertsRandomIds()
+        if hasAlertsOfItsOwn { try? await diskStore.giveAlertsRandomIds() }
     }
 
     /// Compares what the stores hold with what they held when they were written last.
@@ -29,12 +30,12 @@ extension KeelStore {
         let brought = WatchlistWorkspaceSnapshot(lists: watchlistStore.firstLists)
         let first = PersonData(
             lists: brought.personData.lists,
-            alerts: firstStart.alerts.filter { !$0.belongsToAccount }.map { PersonAlert($0, account: nil) },
+            alerts: hasAlertsOfItsOwn ? [] : firstStart.alerts.filter { !$0.belongsToAccount }.map { PersonAlert($0, account: nil) },
             lockStocks: lockSymbolList.defaultUserSymbols.map(\.lockStock),
             settings: KeelSettings().personSettings.merging(brought.personData.settings) { $1 }.merging(Self.firstLayoutSettings) { $1 }
         )
         guard let held = try? await personDataInStores() else { return }
-        await diskStore.beginChangeBook(first: first, held: held, clock: clock)
+        await diskStore.beginChangeBook(first: first, held: held, clock: diskStore.clock)
         anotherMac.removeSharedFile()
     }
 
@@ -114,7 +115,7 @@ extension KeelStore {
         let filesNow = try await ownFiles()
         let hereNow = await diskStore.personDataHere
         let target = receipt.hereBefore.changed(as: receipt.hereAfter, hereNow)
-        let state = receipt.stateBefore.changed(from: receipt.hereBefore, to: target, at: clock.now, on: now.mac)
+        let state = receipt.stateBefore.changed(from: receipt.hereBefore, to: target, at: diskStore.clock.now, on: now.mac)
         var marks = receipt.marksBefore
         for (key, mark) in now.statements where mark != receipt.marksAfter[key] { marks[key] = mark }
 
@@ -192,7 +193,7 @@ extension KeelStore {
             case .lockStocks: _ = try? await lockSymbolList.load()
             case .layout: await readLayoutAgain()
             case .alerts:
-                if let rules = try? await keptAlerts(of: shownAccount) { changeAlertEngine { $0.rules = rules } }
+                if !hasAlertsOfItsOwn, let rules = try? await keptAlerts(of: shownAccount) { changeAlertEngine { $0.rules = rules } }
             }
         }
     }
@@ -209,27 +210,32 @@ extension KeelStore {
 
     // MARK: - Alerts
 
+    /// Those for IB Gateway, in both markets: a file for another Mac neither takes nor brings an alert of the simulated market. While that one
+    /// is open, what comes goes only into the file, and is watched from the next start with the Gateway on (`PLAN.md` `H03`).
+    private var realAlertsOnShow: [AlertRule] { hasAlertsOfItsOwn ? [] : alertEngineState.rules }
+
     /// The alerts of all accounts as this Mac can watch them. One on a position that is not here waits in the change book. One that
     /// says the same as before keeps what it has seen; any other begins now, so nothing that happened before makes a sound.
     private func alertsHere(_ alerts: [PersonAlert]) async -> [(account: AccountNumber?, rule: AlertRule)] {
         var known: [String: AlertRule] = [:]
         for alert in (try? await diskStore.alertsOfEveryone()) ?? [] { known[alert.rule.id] = alert.rule }
-        for rule in alertEngineState.rules { known[rule.id] = rule }
-        let order = Dictionary(alertEngineState.rules.enumerated().map { ($1.id, $0) }) { first, _ in first }
+        for rule in realAlertsOnShow { known[rule.id] = rule }
+        let order = Dictionary(realAlertsOnShow.enumerated().map { ($1.id, $0) }) { first, _ in first }
         return alerts.compactMap { alert -> (account: AccountNumber?, rule: AlertRule)? in
             let old = known[alert.id]
-            guard let rule = try? alert.rule(replacing: old, position: position(for: alert) ?? old?.subject.position, now: clock.now) else { return nil }
+            guard let rule = try? alert.rule(replacing: old, position: position(for: alert) ?? old?.subject.position, now: diskStore.clock.now) else { return nil }
             return (alert.account, rule)
         }.sorted { (order[$0.rule.id] ?? .max, $0.rule.id) < (order[$1.rule.id] ?? .max, $1.rule.id) }
     }
 
     private func position(for alert: PersonAlert) -> Position? {
-        guard alert.needsPosition, let account = alert.account, account == shownAccount, let instrument = alert.instrument else { return nil }
+        guard !hasAlertsOfItsOwn, alert.needsPosition, let account = alert.account, account == shownAccount, let instrument = alert.instrument else { return nil }
         return livePositions.first { PersonAlert.Instrument($0.contract).isSame(as: instrument) }
     }
 
     /// The alerts of the account on show go to the engine. Those that were not watched a moment ago take their side by the prices of now.
     private func showAlerts(_ alerts: [(account: AccountNumber?, rule: AlertRule)]) async {
+        guard !hasAlertsOfItsOwn else { return }
         let watched = Dictionary(alertEngineState.rules.map { ($0.id, $0) }) { first, _ in first }
         let rules = alerts.filter { $0.account == nil || $0.account == shownAccount }.map(\.rule)
         changeAlertEngine { $0.rules = rules }
@@ -246,7 +252,7 @@ extension KeelStore {
 
     /// Positions have come: the alerts of another Mac that waited for them are watched from now on.
     func bringWaitingAlerts() async {
-        guard shownAccount != nil else { return }
+        guard !hasAlertsOfItsOwn, shownAccount != nil else { return }
         let known = await diskStore.alertsOnPositions
         let here = Set(alertEngineState.rules.map(\.id))
         let waiting = known.filter { $0.account == shownAccount && !here.contains($0.id) }

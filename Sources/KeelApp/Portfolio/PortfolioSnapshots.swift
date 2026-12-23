@@ -193,6 +193,23 @@ public enum PortfolioSnapshots {
             await lock.typeResetText("RESET")
             _ = await lock.confirmReset()
         },
+        // H03: the statements of an account that IB Gateway is not signed in to.
+        SnapshotCase(name: "history-other-account", isLikeGateway: true) { ctx in
+            let invented = SampleTradeHistory.statement(through: TradeDate(year: 2026, month: 11, day: 30))
+            guard let other = try? AccountNumber("U0000000") else { return }
+            await ctx.store.tradeHistory.importStatement(ActivityStatement(
+                account: other, period: invented.period, generatedAt: invented.generatedAt,
+                trades: invented.trades.map {
+                    RecordedTrade(
+                        account: other, contract: $0.contract, time: $0.time, tradeDate: $0.tradeDate, signedQuantity: $0.signedQuantity,
+                        price: $0.price, amount: $0.amount, commission: $0.commission, realizedProfit: $0.realizedProfit, codes: $0.codes, number: $0.number
+                    )
+                }
+            ))
+            ctx.store.tradeHistory.closeNote()
+            await ctx.store.lookAtHistory(of: other)
+            await showHistory(ctx)
+        },
         // A18: a first start without demo content. The list `Mine` is empty, and there is no alert.
         SnapshotCase(name: "first-start", hasDemoContent: false) { ctx in
             ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false

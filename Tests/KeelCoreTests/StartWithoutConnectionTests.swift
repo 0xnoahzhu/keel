@@ -218,6 +218,8 @@ struct StartWithoutConnectionTests {
             try? FileManager.default.removeItem(at: root)
             try? FileManager.default.removeItem(at: elsewhere)
         }
+        // The files are those of the Gateway already (H03): one of before the two markets would go to the simulated one.
+        try await DiskStore(rootDirectory: root, clock: clock).noteMarketsAreApart()
         let url = root.appendingPathComponent(path)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         switch harm {

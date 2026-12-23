@@ -37,6 +37,40 @@ static void say(NSString *f, ...) {
     }
 }
 
+// ---- a copy on a real IB Gateway (KEEL_HAND_REAL): no address and no account number leaves it, and nothing that sends is pressed
+static BOOL isReal;
+static NSString *place; // where the Gateway is, from the file of this copy
+static NSRegularExpression *accountNumbers(void) {
+    static NSRegularExpression *x;
+    if (!x)
+        x = [NSRegularExpression regularExpressionWithPattern:@"(?<![A-Za-z0-9])[A-Z]{1,3}[0-9]{5,10}(?![A-Za-z0-9])" options:0 error:nil];
+    return x;
+}
+static NSString *clean(NSString *s) {
+    if (!isReal || !s) return s;
+    if (place.length)
+        s = [s stringByReplacingOccurrencesOfString:place withString:@"(gateway)" options:NSCaseInsensitiveSearch range:NSMakeRange(0, s.length)];
+    return [accountNumbers() stringByReplacingMatchesInString:s options:0 range:NSMakeRange(0, s.length) withTemplate:@"(account)"];
+}
+static BOOL isPrivate(NSString *s) { return s.length && ![clean(s) isEqualToString:s]; }
+/// Whether a button or a menu item of this name sends, changes, cancels or exercises. Keel's own lock is what counts; this is one more.
+static BOOL sends(NSString *title) {
+    if (!isReal) return NO;
+    for (NSString *x in @[
+             @"confirm", @"cancel order", @"cancel all", @"exercise", @"lapse",
+             // The same in Simplified Chinese: confirm, cancel the order, cancel all, exercise, lapse.
+             @"\u786e\u8ba4", @"\u5728\u5b9e\u76d8\u786e\u8ba4", @"\u64a4\u5355", @"\u64a4\u9500\u8ba2\u5355",
+             @"\u64a4\u9500\u5168\u90e8", @"\u5168\u90e8\u64a4\u5355", @"\u884c\u6743", @"\u4e0d\u884c\u6743"
+         ])
+        if ([title.lowercaseString hasPrefix:x]) return YES;
+    // The armed Cancel All: "Cancel 2 Orders?".
+    return [title rangeOfString:@"^(Cancel|\u64a4\u9500) ?[0-9]" options:NSRegularExpressionSearch].location != NSNotFound;
+}
+static BOOL refuses(NSString *title) {
+    if (title) say(@"  REFUSED: \"%@\" is not pressed in a copy on a real IB Gateway", title);
+    return title != nil;
+}
+
 // ---- windows
 static NSArray<NSWindow *> *windows(void) {
     NSMutableArray *a = [NSMutableArray new];
@@ -147,6 +181,7 @@ static void answerNotice(NSString *title) {
     for (UNNotificationAction *b in noticeButtons())
         if ([b.title isEqualToString:title]) action = b.identifier;
     if (!action) return say(@"the last notice has no button \"%@\"", title);
+    if (sends(title) && refuses(title)) return;
     HandAnswer *a = HandAnswer.new;
     a.notification = HandNotice.new;
     a.notification.request = lastNotice;
@@ -290,7 +325,22 @@ static NSMutableSet *snapshot(void) {
 }
 
 // ---- hands
+/// The button at a point, or anywhere in the window, that a real copy does not press.
+static NSString *forbidden(NSWindow *w, const NSPoint *p) {
+    if (!isReal || !w) return nil;
+    __block NSString *found = nil;
+    elements(w, ^(id e, NSString *role, NSString *name, NSString *value, NSRect r, BOOL on, int d) {
+        if (found || !on || [role isEqualToString:@"StaticText"]) return;
+        if (p && !NSPointInRect(NSMakePoint(p->x, w.frame.size.height - p->y), r)) return;
+        if (sends(name)) found = name;
+        else if (sends(value)) found = value;
+    });
+    return found;
+}
 static void mouse(NSWindow *w, NSPoint p, NSEventType t, int clicks, NSUInteger flags) {
+    static BOOL isRefused; // and so is the release that follows
+    if (t == NSEventTypeLeftMouseDown) isRefused = refuses(forbidden(w, &p));
+    if (isRefused && (t == NSEventTypeLeftMouseDown || t == NSEventTypeLeftMouseUp || t == NSEventTypeLeftMouseDragged)) return;
     NSEvent *e = [NSEvent mouseEventWithType:t
                                     location:p
                                modifierFlags:flags
@@ -464,6 +514,7 @@ static void press(NSMenuItem *it) {
         say(@"  \"%@\" is dimmed", it.title);
         return;
     }
+    if (sends(it.title) && refuses(it.title)) return;
     id t = it.target ?: [NSApp targetForAction:it.action to:nil from:it];
     say(@"  \"%@\" -> %@ %@", it.title, NSStringFromSelector(it.action) ?: @"no action",
         t ? NSStringFromClass([t class]) : @"NOBODY");
@@ -533,6 +584,8 @@ static void key(NSString *spec) {
         shown = c = k.uppercaseString;
     if (n && code >= 115) f |= NSEventModifierFlagFunction | (code >= 123 ? NSEventModifierFlagNumericPad : 0);
     NSWindow *w = front();
+    // They press the button that waits for them.
+    if (([c isEqualToString:@"\r"] || [c isEqualToString:@"\3"] || [c isEqualToString:@" "]) && refuses(forbidden(w, NULL))) return;
     NSEvent * (^make)(NSEventType) = ^(NSEventType t) {
         return [NSEvent keyEventWithType:t
                                 location:NSZeroPoint
@@ -624,7 +677,21 @@ static NSString *save(NSBitmapImageRep *r, NSString *name) {
     [[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:p atomically:YES];
     return p;
 }
+/// Pictures cannot be cleaned: there is none while an address or an account number stands in a window.
+static BOOL showsPrivate(void) {
+    if (!isReal) return NO;
+    __block BOOL found = NO;
+    for (NSWindow *w in windows()) {
+        found = found || isPrivate(w.title) || isPrivate(w.subtitle);
+        elements(w, ^(id e, NSString *role, NSString *name, NSString *value, NSRect r, BOOL on, int d) {
+            found = found || isPrivate(name) || isPrivate(value) || isPrivate(str(e, @selector(accessibilityHelp)));
+        });
+    }
+    if (found) say(@"  NO PICTURE: the address or an account number can be read in a window");
+    return found;
+}
 static void shot(NSString *name) {
+    if (showsPrivate()) return;
     int n = 0;
     for (NSWindow *w in windows()) {
         NSBitmapImageRep *r = drawn(w);
@@ -841,7 +908,7 @@ static void run(NSString *line) {
     else if ([c isEqualToString:@"zoom"]) {
         if (a.count < 5)
             say(@"  zoom NAME X Y WIDTH HEIGHT");
-        else {
+        else if (!showsPrivate()) {
             NSBitmapImageRep *r = drawn(w);
             NSRect q = NSMakeRect(n(1), w.frame.size.height - n(2) - n(4), n(3), n(4));
             say(@"  picture %@ (two pixels are one point, begins at %.0f,%.0f)",
@@ -888,7 +955,7 @@ static void tick(void) {
     NSString *ask = [folder stringByAppendingPathComponent:@"ask"], *back = [folder stringByAppendingPathComponent:@"answer"];
     if (working) {
         @synchronized(folder) {
-            [answer writeToFile:back atomically:YES encoding:NSUTF8StringEncoding error:nil];
+            [clean(answer) writeToFile:back atomically:YES encoding:NSUTF8StringEncoding error:nil];
             [answer setString:@""];
         }
         working = NO;
@@ -905,6 +972,16 @@ __attribute__((constructor)) static void start(void) {
     @autoreleasepool {
         folder = @(getenv("KEEL_HAND") ?: "/tmp");
         answer = [NSMutableString new];
+        isReal = getenv("KEEL_HAND_REAL") != NULL;
+        if (isReal) {
+            NSData *d = [NSData dataWithContentsOfFile:[folder stringByAppendingPathComponent:@"home/Library/Application Support/Keel/config/gateway.json"]];
+            NSDictionary *j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+            if ([j isKindOfClass:NSDictionary.class] && [j[@"host"] isKindOfClass:NSString.class]) place = [j[@"host"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if (!place.length) {
+                fprintf(stderr, "hand: a real copy without an address to keep to itself\n");
+                exit(3);
+            }
+        }
         todo = [NSMutableArray new];
         hovered = [NSHashTable hashTableWithOptions:NSHashTableObjectPointerPersonality | NSHashTableStrongMemory];
         put(NSApplication.class, @selector(setActivationPolicy:), (IMP)n_policy, &o_policy);

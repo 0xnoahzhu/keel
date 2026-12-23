@@ -83,6 +83,10 @@ extension KeelStore {
 
     private func attemptConnection(_ number: Int) async {
         let (start, why) = (ContinuousClock.now, firstConnectionDesk.whyInLog)
+        if let problem = await whatKeepsFromGateway() {
+            guard number == firstConnectionDesk.number, isAwaitingFirstConnection else { return }
+            return connectionWasRefused(.gatewayError(code: 0, message: problem.description), after: start.duration(to: .now))
+        }
         firstConnectionDesk.isAsking = true
         do {
             try await broker.connect()
@@ -147,6 +151,7 @@ extension KeelStore {
     var firstConnectionBanner: ConnectionBannerState? {
         guard let state = firstConnectionDesk.state else { return nil }
         if state == .afterReset { return nil }
+        if let banner = marketsBanner { return banner }
         let isTryingOn = if case .refused(let error) = state { Self.isWorthAnotherAttempt(error) } else { false }
         return .lost(
             sinceTimeText: "",

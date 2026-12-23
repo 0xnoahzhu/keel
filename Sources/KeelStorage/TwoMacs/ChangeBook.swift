@@ -165,6 +165,17 @@ extension DiskStore {
         saveChangeBook()
     }
 
+    /// The book of the time before the two markets (`MarketFolders.swift`): its alerts are those of the simulated market, and so are the
+    /// numbers of its stocks. A book that cannot be read is dealt with at the start.
+    func forgetSimulatedInChangeBook() throws(StorageError) {
+        guard let read = try? readJSON(ChangeBookFile.self, at: changeBookURL), read.schemaVersion <= ChangeBookFile.version else { return }
+        var file = read
+        file.state = read.state.withoutAlerts().withoutContractNumbers()
+        file.here = read.here.withoutAlerts().withoutContractNumbers()
+        guard file.state != read.state || file.here != read.here else { return }
+        try writeJSON(file, to: changeBookURL)
+    }
+
     /// A book that cannot be written now is written with the next change; until then it is complete in memory.
     private func saveChangeBook() {
         guard let book = changeBook else { return }
@@ -185,6 +196,8 @@ extension DiskStore {
         for part in PersonPart.allCases where isLeftAlone(fileURL(of: part)) {
             throw PersonFileProblem(fileName: fileURL(of: part).lastPathComponent)
         }
+        // Alerts of both markets would stand in one file, and the next start would take the real ones for simulated ones.
+        if marketsTogether != nil { throw PersonFileProblem(fileName: alertsFileURL.lastPathComponent) }
         guard let book = changeBook else { throw PersonFileProblem(fileName: changeBookURL.lastPathComponent) }
         return (book.mac, book.state, book.statements)
     }

@@ -338,6 +338,10 @@ public actor LockSymbolList {
 
     private let diskStore: DiskStore
     private let undoStack: UndoStack?
+    /// The simulated market makes its contract numbers up: they never go into the file, which both markets read (`PLAN.md` `H03`).
+    private let hasInventedNumbers: Bool
+    /// Those that stood in the file, or came from another Mac: they are IBKR's, and stay.
+    private var realNumbers: [String: Int] = [:]
     public nonisolated let defaultUserSymbols: [LockSymbolEntry]
 
     private var userSymbols: [LockSymbolEntry]
@@ -350,10 +354,12 @@ public actor LockSymbolList {
     public init(
         diskStore: DiskStore,
         undoStack: UndoStack? = nil,
-        defaultUserSymbols: [LockSymbolEntry] = LockSymbolList.canonicalDefaultUserSymbols
+        defaultUserSymbols: [LockSymbolEntry] = LockSymbolList.canonicalDefaultUserSymbols,
+        hasInventedNumbers: Bool = false
     ) {
         self.diskStore = diskStore
         self.undoStack = undoStack
+        self.hasInventedNumbers = hasInventedNumbers
         let sanitizedDefaults = Self.sanitizeUserEntries(defaultUserSymbols)
         self.defaultUserSymbols = sanitizedDefaults
         self.userSymbols = sanitizedDefaults
@@ -371,6 +377,7 @@ public actor LockSymbolList {
             PersistedLockSymbolsEnvelope.self, at: diskStore.lockSymbolsFileURL, defaults: first, newestVersion: first.schemaVersion
         ) {
             userSymbols = Self.sanitizeUserEntries(persisted.userSymbols)
+            realNumbers = Self.numbers(of: userSymbols)
             let normalizedActive = (try? Contract.normalizeUSSymbol(persisted.activeSymbol)) ?? Self.fallbackSymbol
             if Self.builtInSymbolSet.contains(normalizedActive)
                 || userSymbols.contains(where: { $0.symbol == normalizedActive }) {
@@ -693,7 +700,7 @@ public actor LockSymbolList {
     private func persist() async throws(StorageError) {
         let envelope = PersistedLockSymbolsEnvelope(
             activeSymbol: activeSymbol,
-            userSymbols: userSymbols
+            userSymbols: hasInventedNumbers ? userSymbols.map { $0.withContractNumber(realNumbers[$0.symbol]) } : userSymbols
         )
         try await diskStore.writeJSON(envelope, to: diskStore.lockSymbolsFileURL)
         await diskStore.note(.lockStocks, PersonData(lockStocks: envelope.userSymbols.map(\.lockStock)))
@@ -703,12 +710,17 @@ public actor LockSymbolList {
     public func take(_ stocks: [LockStock]) async throws(StorageError) -> PersonData {
         try await ensureLoaded()
         userSymbols = Self.sanitizeUserEntries(stocks.compactMap { try? LockSymbolEntry($0) })
+        realNumbers.merge(Self.numbers(of: userSymbols)) { $1 }
         let known = Self.builtInSymbolSet.union(userSymbols.map(\.symbol))
         if !known.contains(activeSymbol) { activeSymbol = Self.fallbackSymbol }
         if let selectedSettingsSymbol, !userSymbols.contains(where: { $0.symbol == selectedSettingsSymbol }) { self.selectedSettingsSymbol = nil }
         let taken = PersonData(lockStocks: userSymbols.map(\.lockStock))
         try await persist()
         return taken
+    }
+
+    private static func numbers(of stocks: [LockSymbolEntry]) -> [String: Int] {
+        Dictionary(stocks.compactMap { stock in stock.conId.map { (stock.symbol, $0) } }) { first, _ in first }
     }
 
     private func makeSnapshot() -> LockSymbolListSnapshot {
@@ -843,5 +855,15 @@ public actor LockSymbolList {
         } catch {
             preconditionFailure("Invalid static LockSymbolEntry '\(symbol)': \(error)")
         }
+    }
+}
+
+private extension LockSymbolEntry {
+    func withContractNumber(_ number: Int?) -> LockSymbolEntry {
+        guard number != conId else { return self }
+        let entry = try? LockSymbolEntry(
+            symbol: symbol, name: name, primaryExchange: primaryExchange, kind: kind, conId: number, isBuiltIn: isBuiltIn
+        )
+        return entry ?? self
     }
 }

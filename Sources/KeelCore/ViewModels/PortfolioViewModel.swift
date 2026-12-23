@@ -2036,7 +2036,7 @@ extension KeelStore {
             .orders: workingOrders.count,
             .filled: fillGroups.reduce(0) { $0 + $1.rows.count },
             .cancelled: cancelledCompleted.count,
-            .history: tradeHistory.content.trades.count
+            .history: tradeHistory.shown.trades.count
         ]
         let tabs: [PortfolioTabButtonViewModel] = PortfolioTabId.allCases.map { tab in
             let c = counts[tab] ?? 0

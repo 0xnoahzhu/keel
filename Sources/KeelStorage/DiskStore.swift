@@ -192,8 +192,9 @@ public actor DiskStore {
     }
 
     public nonisolated let rootDirectory: URL
-    /// The date in the name of a file that is put aside.
-    let clock: any KeelClock
+    /// The clock of this Mac, also while the simulated market plays its day: the date in the name of a file that is put aside, and the
+    /// stamps for another Mac.
+    public nonisolated let clock: any KeelClock
     /// Who writes `logs/` of this root folder; Reset Keel goes through it.
     private nonisolated let logWriter: LogWriter?
     /// The log of the app. Whoever has this store writes into it too; silent where nobody handed one in.
@@ -210,6 +211,8 @@ public actor DiskStore {
     var notedMeanwhile: [PersonPart: PersonData] = [:]
     /// Files that were damaged when they were read in this run: what is missing in them was not deleted by the person.
     var filesReadInPart: Set<String> = []
+    /// Why what the simulated market kept could not be moved to its own place (`MarketFolders.swift`).
+    var marketsTogether: StorageError?
     private nonisolated let writeTracker = Mutex(WriteTrackerState())
 
     /// Creates a `DiskStore` rooted strictly inside `rootDirectory`.
@@ -378,6 +381,7 @@ public actor DiskStore {
 
     func readData(at url: URL) throws(StorageError) -> Data? {
         try assertInsideRoot(url)
+        guard refusal(of: url) == nil else { return nil }
         let path = url.path(percentEncoded: false)
         guard FileManager.default.fileExists(atPath: path) else {
             log.write(.data, "absent", ["file": nameInLog(url)])
@@ -853,7 +857,7 @@ public actor DiskStore {
         return output
     }
 
-    private nonisolated func assertInsideRoot(_ url: URL) throws(StorageError) {
+    nonisolated func assertInsideRoot(_ url: URL) throws(StorageError) {
         let candidatePath = url.standardizedFileURL.path(percentEncoded: false)
         let rootPath = rootDirectory.path(percentEncoded: false)
         let rootPrefix = rootPath.hasSuffix("/") ? rootPath : (rootPath + "/")
@@ -924,6 +928,7 @@ public actor DiskStore {
         defer { endWriteScope(writeToken) }
 
         try assertInsideRoot(destinationURL)
+        if let refusal = refusal(of: destinationURL) { throw refusal }
         guard !isLeftAlone(destinationURL) else {
             log.write(.data, "not-written", ["file": nameInLog(destinationURL), "why": "it is left alone"])
             return

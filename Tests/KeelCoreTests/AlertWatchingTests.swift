@@ -61,6 +61,8 @@ struct AlertWatchingTests {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("keel-a37-\(UUID().uuidString)", isDirectory: true)
         let disk = try DiskStore(rootDirectory: root)
         if let settings { try await disk.writeJSON(settings, to: disk.settingsFileURL) }
+        // The alerts are those of the Gateway already (H03).
+        try await disk.noteMarketsAreApart()
         try await disk.saveAlerts(rules, for: OtherMarketBroker.accountId)
         let broker = OtherMarketBroker(clock: clock, mode: .silent)
         await broker.setBars(bars, for: "ZZTA", interval: .minute1)

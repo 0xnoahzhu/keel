@@ -416,7 +416,22 @@ public struct ImportStatementViewModel: Sendable, Hashable {
     public let markedStep: Int?
 }
 
+/// The line above the statements of an account that is only looked at (`PLAN.md` `H03`).
+public struct LookedAtAccountViewModel: Sendable, Hashable {
+    public let text: String
+    public let backTitle: String
+}
+
 extension TradeHistory {
+    public func lookedAtViewModel(localizer: Localizer) -> LookedAtAccountViewModel? {
+        guard let lookedAt else { return nil }
+        let words = PhraseBook(localizer: localizer)
+        return LookedAtAccountViewModel(
+            text: localizer.format("markets.history.text", words.accountName(lookedAt)),
+            backTitle: content.account.map { localizer.format("markets.history.back", words.accountName($0)) } ?? localizer.string("markets.history.close")
+        )
+    }
+
     public func noteViewModel(localizer: Localizer) -> HistoryNoteViewModel? {
         let words = HistoryWords(localizer: localizer)
         switch note {

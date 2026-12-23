@@ -19,6 +19,8 @@ public struct AccountDesk: Sendable {
     var offered: [BrokerAccount] = []
     /// What to say after a change that IB Gateway made.
     public internal(set) var note: AccountChangeNote?
+    /// The first run with IB Gateway, and the simulated market has alerts (`KeelStore+Markets.swift`).
+    var tellsOfSimulatedAlerts = false
     /// Picked by the person; Keel is not there yet.
     var picked: AccountNumber?
     /// The person comes from the note of an import and wants to see the trades.
@@ -80,7 +82,7 @@ extension KeelStore {
     }
 
     /// An invented day keeps its accounts in its own folder, which every start empties.
-    var accountsDisk: DiskStore { sampleDayDiskStore ?? diskStore }
+    var accountsDisk: DiskStore { marketDisk.passing }
 
     func seenAccounts() async -> [BrokerAccount] {
         (await log.attempt("read the accounts") { try await accountsDisk.loadAccounts() }) ?? []
@@ -99,15 +101,10 @@ extension KeelStore {
 
     // MARK: - What Is Stored
 
-    func keptAlerts(of account: AccountNumber?) async throws(StorageError) -> [AlertRule] {
-        try await diskStore.loadAlerts(for: account)
-            ?? firstStart.alerts.filter { !$0.belongsToAccount || account != nil }
-    }
-
     /// What Keel stored before it knew the number of an account belongs to the first one that connects.
     private func claimStored(for account: AccountNumber) async {
         await log.attempt("claim the notifications") { try await notificationStore.claim(for: account) }
-        await log.attempt("claim the alerts") { try await diskStore.claimAlerts(for: account) }
+        await log.attempt("claim the alerts") { try await marketDisk.alerts.claimAlerts(for: account) }
         await log.attempt("claim the risk per trade") { try await settingsStore.claimRiskPerTrade(for: account) }
         if let settings = (await log.attempt("read the settings") { try await settingsStore.current() }) { adoptSettings(settings) }
     }
@@ -128,6 +125,7 @@ extension KeelStore {
                 await log.attempt("keep the notifications") { try await notificationStore.appendAll(firstStart.notifications, for: named, asOf: clock.now) }
             }
         }
+        await tellOfSimulatedAlerts()
         await readAccount()
         await rememberAccounts()
         market.track { [weak self] in await self?.tradeHistory.load() }
@@ -147,6 +145,11 @@ extension KeelStore {
             return logAccountChange(
                 from: shownAccount, to: number, by: "person", step: "refused", why: isLocked ? "Keel is locked" : "Keel was reset"
             )
+        }
+        if canOnlyLook(at: number) || (number == shownAccount && tradeHistory.lookedAt != nil) {
+            closePopover()
+            Task { [weak self] in await self?.lookAtHistory(of: number == self?.shownAccount ? nil : number) }
+            return
         }
         guard number != shownAccount || accountDesk.picked != nil else {
             logAccountChange(from: shownAccount, to: number, by: "person", step: "refused", why: "it is on show")
@@ -348,6 +351,7 @@ extension KeelStore {
                 dismissButtonTitle: phraseBook.dismiss
             )
         }
+        if let banner = simulatedAlertsBanner { return banner }
         guard !connectionState.isConnected, let account = accountDesk.unreachable else { return nil }
         return .lost(
             sinceTimeText: "",

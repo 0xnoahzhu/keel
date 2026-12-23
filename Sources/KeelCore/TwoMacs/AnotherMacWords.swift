@@ -27,6 +27,8 @@ public struct ExportForMacViewModel: Sendable, Hashable {
     public let fileName: String
     /// `6 lists · 3 alerts · 92 imported trades · settings and layouts`
     public let contents: String
+    /// That the alerts of the simulated market stay here.
+    public let remark: String?
     public let problem: String?
     public let isWorking: Bool
 }
@@ -37,6 +39,7 @@ extension AnotherMac {
         return ExportForMacViewModel(
             fileName: fileName,
             contents: contents.map(words.contents) ?? (problem == nil ? store.localizer.string("mac.export.counting") : ""),
+            remark: store.hasAlertsOfItsOwn && !store.alertEngineState.rules.isEmpty ? store.localizer.string("markets.export.alerts") : nil,
             problem: problem.map(words.problem), isWorking: isWorking
         )
     }
@@ -57,6 +60,8 @@ struct AnotherMacWords {
     private let now: Date
     private let shownPositions: [Position]
     private let shownAccount: AccountNumber?
+    /// The simulated market is open: the alerts of the file are for IB Gateway.
+    private let bringsAlertsForLater: Bool
 
     init(store: KeelStore) {
         localizer = store.localizer
@@ -65,6 +70,7 @@ struct AnotherMacWords {
         now = store.clock.now
         shownPositions = store.livePositions
         shownAccount = store.shownAccount
+        bringsAlertsForLater = store.hasAlertsOfItsOwn
     }
 
     private func count(_ number: Int, _ key: String) -> String {
@@ -244,7 +250,9 @@ struct AnotherMacWords {
         }, key: "mac.count.alert", deletedKey: "mac.count.alert")
         let numbers = [new, changed, deleted].map(KeelFormat.integer)
         let sum = changed + deleted == 0 ? nil : localizer.format("mac.alert.sum", numbers[0], numbers[1], numbers[2])
-        return row("alerts", status(new: new, changes: changed + deleted), sentences((told.count <= Self.namedAtMost ? told : [sum]) + [staying]))
+        return row("alerts", status(new: new, changes: changed + deleted), sentences(
+            (told.count <= Self.namedAtMost ? told : [sum]) + [bringsAlertsForLater && new + changed > 0 ? localizer.string("markets.import.alerts") : nil, staying]
+        ))
     }
 
     private func sentence(_ alert: PersonAlert) -> String {
@@ -254,7 +262,7 @@ struct AnotherMacWords {
 
     private func waits(_ alert: PersonAlert) -> Bool {
         guard alert.needsPosition, let instrument = alert.instrument else { return false }
-        return alert.account != shownAccount || !shownPositions.contains { PersonAlert.Instrument($0.contract).isSame(as: instrument) }
+        return bringsAlertsForLater || alert.account != shownAccount || !shownPositions.contains { PersonAlert.Instrument($0.contract).isSame(as: instrument) }
     }
 
     private func trades(_ news: JoinNews) -> ImportFromMacViewModel.Row {

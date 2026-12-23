@@ -26,6 +26,10 @@ public enum AnotherMacSnapshots {
         SnapshotCase(name: "mac-import") { ctx in
             try await openInventedFile(in: ctx)
         },
+        // H03: the alerts of the file are for IB Gateway.
+        SnapshotCase(name: "import-alerts-simulated", keepsMarketsApart: true) { ctx in
+            try await openInventedFile(in: ctx)
+        },
         SnapshotCase(name: "mac-import-done") { ctx in
             try await openInventedFile(in: ctx)
             await ctx.store.anotherMac.confirmImport()

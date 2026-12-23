@@ -21,6 +21,7 @@ public enum TradeHistoryNote: Sendable, Hashable {
 }
 
 /// The trades out of imported statements, as the tab History shows them (`PLAN.md` A42): always those of the account on show (A49).
+/// The tab alone can look at the statements of another one (H03).
 ///
 /// A simulated broker brings invented trades along. They are shown until the person imports a statement of the same account, and lie
 /// in a file of their own, so that the person's database never holds them.
@@ -39,7 +40,15 @@ public final class TradeHistory {
         fileprivate(set) var placeById: [RecordedTrade.ID: Int] = [:]
     }
 
+    /// The trades of the account on show, for everything that counts with them.
     public private(set) var content = Content()
+    /// The statements of an account that IB Gateway does not name, while somebody looks at them.
+    private var looked: Content?
+    public var lookedAt: AccountNumber? { looked?.account }
+    /// What was asked for last: another reading that begins meanwhile, after an import or a connection, does not forget it.
+    private var wantsToLookAt: AccountNumber?
+    /// What the tab shows.
+    public var shown: Content { looked ?? content }
     /// The accounts whose statements the person has imported.
     public private(set) var accounts: [AccountNumber] = []
     /// Changes with the content.
@@ -71,7 +80,7 @@ public final class TradeHistory {
         self.log = log
         // Not the name of the file: IBKR puts the account into it.
         readFile = { file in log.attempt("read a statement") { try Data(contentsOf: file) } }
-        database = TradeHistoryStore(diskStore: diskStore, clock: clock)
+        database = TradeHistoryStore(diskStore: diskStore, clock: diskStore.clock)
         sample = broker as? any BrokerSampleHistory
         let sampleFile = diskStore.sampleDayDirectory.appendingPathComponent("history.sqlite", isDirectory: false)
         sampleDatabase = sample == nil ? nil : TradeHistoryStore(fileURL: sampleFile, clock: clock, log: log)
@@ -87,30 +96,42 @@ public final class TradeHistory {
     func leaveAccount() {
         loadNumber += 1
         content = Content()
+        (looked, wantsToLookAt) = (nil, nil)
         (note, problem, query) = (nil, nil, "")
         revision += 1
     }
 
-    /// Reads the shown account again.
-    func load() async {
+    /// Reads the shown account again, and the one that is looked at.
+    func load() async { await load(lookingAt: wantsToLookAt) }
+
+    /// The tab shows the statements of `account`, and nothing else changes. `nil`: those of the account on show again.
+    func look(at account: AccountNumber?) async {
+        (note, query, wantsToLookAt) = (nil, "", account)
+        await load(lookingAt: account)
+    }
+
+    private func load(lookingAt other: AccountNumber?) async {
         loadNumber += 1
         let number = loadNumber
-        let (next, accounts) = await read()
+        let (next, accounts) = await read(nil)
+        let looked: Content? = if let other, other != next.account { await read(other).0 } else { nil }
         guard number == loadNumber else { return }
         content = next
+        self.looked = looked
         if let accounts { self.accounts = accounts }
         revision += 1
         store?.historyChanged()
     }
 
-    private func read() async -> (Content, accounts: [AccountNumber]?) {
+    /// `other`: an account that is only looked at.
+    private func read(_ other: AccountNumber?) async -> (Content, accounts: [AccountNumber]?) {
         var next = Content()
         var accounts: [AccountNumber]?
         do {
             let own = try await database.accounts()
             accounts = own
             // Before the first connection there is no account: then the last imported one.
-            next.account = store?.shownAccount ?? own.first
+            next.account = other ?? store?.shownAccount ?? own.first
             var source = database
             if let sampleDatabase, let account = next.account, !own.contains(account), !importedInto.contains(account) {
                 try await fillSample(sampleDatabase)
@@ -131,6 +152,7 @@ public final class TradeHistory {
         } catch {
             log.failed("read the history", error)
             next = Content()
+            next.account = other
             next.isUnreadable = true
         }
         if accounts != nil, let keys = try? await database.recordedStatementKeys() { await store?.diskStore.noteStatements(keys) }
@@ -171,6 +193,7 @@ public final class TradeHistory {
         importedInto = []
         accounts = []
         content = Content()
+        (looked, wantsToLookAt) = (nil, nil)
         (note, problem, query) = (nil, nil, "")
         revision += 1
     }
@@ -181,7 +204,7 @@ public final class TradeHistory {
     }
 
     public func trade(_ id: RecordedTrade.ID) -> RecordedTrade? {
-        content.placeById[id].map { content.trades[$0] }
+        looked?.placeById[id].flatMap { looked?.trades[$0] } ?? content.placeById[id].map { content.trades[$0] }
     }
 
     /// Newest first.
@@ -197,7 +220,7 @@ public final class TradeHistory {
     public func viewModel(localizer: Localizer) -> HistoryViewModel {
         let key = HistoryViewModelKey(revision: revision, query: query, language: localizer.language)
         if let shownModel, shownModel.key == key { return shownModel.model }
-        let model = HistoryViewModel(content: content, key: key, localizer: localizer)
+        let model = HistoryViewModel(content: shown, key: key, localizer: localizer)
         shownModel = (key, model)
         return model
     }
@@ -310,7 +333,7 @@ public final class TradeHistory {
             note = .imported(
                 summary,
                 count: statement.trades.count,
-                other: content.account == statement.account ? nil : statement.account
+                other: shown.account == statement.account ? nil : statement.account
             )
             store.historyChanged()
             return true
@@ -340,14 +363,14 @@ public final class TradeHistory {
     public func remove(_ statement: ImportedStatement) async {
         let act = LoggedAct(log, "remove-statement", ["from": statement.period.lowerBound, "to": statement.period.upperBound]); defer { act.end() }
         guard let store else { return }
-        let source = content.isSample ? sampleDatabase ?? database : database
+        let source = shown.isSample ? sampleDatabase ?? database : database
         guard let removed = (await act.attempt("remove a statement") {
             try await source.removeStatement(id: statement.id, account: statement.account)
         }) else {
             note = .failed
             return await load()
         }
-        let isOwn = !content.isSample, keys = removed.keys
+        let isOwn = !shown.isSample, keys = removed.keys
         if isOwn { await store.diskStore.noteRemovedStatements(keys) }
         let entry = await store.undoStack.record(
             label: "Remove Statement",

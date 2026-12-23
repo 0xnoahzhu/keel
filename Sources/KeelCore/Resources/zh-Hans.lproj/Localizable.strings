@@ -4170,3 +4170,13 @@
 "log.stopped" = "Keel 无法写入日志";
 "log.stopped.full" = "这台 Mac 已没有可用空间。Keel 会继续工作，但之后的操作不会记入日志。";
 "log.stopped.other" = "Keel 会继续工作，但之后的操作不会记入日志。";
+
+/* H03 */
+"markets.alerts.title" = "模拟市场的提醒留在模拟市场。";
+"markets.alerts.text" = "连接 IB Gateway 后，提醒从零开始。你的列表、设置和导入的成交都在。";
+"markets.disk.text" = "Keel 无法整理自己的文件，因此没有连接 IB Gateway。没有丢失任何内容。%@";
+"markets.history.text" = "这些是 %@ 的成交。IB Gateway 没有登录这个账户，所以这里只有它的报表。";
+"markets.history.back" = "回到 %@";
+"markets.history.close" = "返回";
+"markets.import.alerts" = "此文件中的提醒从下次以 IB Gateway 打开时开始监控，不在模拟市场中监控。";
+"markets.export.alerts" = "模拟市场的提醒也不在其中。";

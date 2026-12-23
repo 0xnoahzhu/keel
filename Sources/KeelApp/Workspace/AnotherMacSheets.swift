@@ -67,7 +67,7 @@ final class AnotherMacSheet: KeelFlippedView, KeelThemeable {
             let model = store.anotherMac.exportViewModel(in: store)
             return AnotherMacSheetContent(
                 title: localizer.string("mac.export.title"), file: .init(name: model.fileName, contents: model.contents),
-                paragraphs: [localizer.string("mac.export.what"), localizer.string("mac.export.care")], problem: model.problem,
+                paragraphs: [localizer.string("mac.export.what"), model.remark, localizer.string("mac.export.care")].compactMap(\.self), problem: model.problem,
                 cancelTitle: localizer.string("mac.export.cancel"), secondTitle: localizer.string("mac.export.share"),
                 mainTitle: localizer.string("mac.export.save"), isBusy: model.isWorking
             )

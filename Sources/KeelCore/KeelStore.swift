@@ -337,6 +337,9 @@ public final class KeelStore {
     /// Help › Note a Problem… was chosen (`KeelStore+Problem.swift`).
     public var willNoteProblem: (() -> Void)?
     public let diskStore: DiskStore
+    /// Where what belongs to this market alone is kept (`KeelStore+Markets.swift`).
+    let marketDisk: MarketDisk
+    var marketsProblem: StorageError?
     public let settingsStore: SettingsStore
     public let watchlistStore: WatchlistStore
     public let notificationStore: NotificationStore
@@ -593,6 +596,11 @@ public final class KeelStore {
             : nil
         self.sampleDayDiskStore = isolatedSampleDisk
         let transientAccountDisk = isolatedSampleDisk ?? diskStore
+        self.marketDisk = MarketDisk(
+            alerts: useIsolatedSampleDayFolder
+                ? try DiskStore(rootDirectory: diskStore.simulatedDirectory, clock: clock, log: diskStore.log) : diskStore,
+            passing: transientAccountDisk
+        )
         self.refreshInterval = refreshInterval
         let resolvedSettingsStore = settingsStore ?? SettingsStore(diskStore: diskStore, undoStack: undoStack)
         let resolvedWatchlistStore = watchlistStore ?? WatchlistStore(
@@ -601,7 +609,9 @@ public final class KeelStore {
             firstLists: WatchlistSet.firstStart(with: firstStart.lists)
         )
         let resolvedNotificationStore = notificationStore ?? NotificationStore(diskStore: transientAccountDisk, undoStack: undoStack)
-        let resolvedLockSymbols = lockSymbolList ?? LockSymbolList(diskStore: diskStore, undoStack: undoStack)
+        let resolvedLockSymbols = lockSymbolList ?? LockSymbolList(
+            diskStore: diskStore, undoStack: undoStack, hasInventedNumbers: simulationControl != nil
+        )
         let resolvedLockManager = lockManager ?? LockManager(
             diskStore: diskStore,
             secretStore: effects.secretStore,
@@ -646,6 +656,7 @@ public final class KeelStore {
         lockState = await readLockState()
         // The app does not wait for a long history, and shows it without a connection too.
         market.track { [weak self] in await self?.tradeHistory.load() }
+        if let problem = await whatKeepsFromGateway() { throw problem }
         try await logged("broker") {
             try await broker.connect()
             await takeOverConnection()
@@ -694,6 +705,7 @@ public final class KeelStore {
         }
         replayEngine.updateLiveClock(date: clock.now)
 
+        await keepMarketsApart()
         await log.attempt("cleanup interrupted writes") { try await diskStore.cleanupInterruptedWrites() }
         if useIsolatedSampleDayFolder {
             _ = await reading(diskStore.sampleDayDirectory) { try await diskStore.resetSampleDayDirectory() }
@@ -722,7 +734,7 @@ public final class KeelStore {
         for account in accountDesk.seen { log.learn(.account(account.number.text)) }
         shownAccount = accountDesk.seen.first?.number
         alertEngineState = AlertEngineState(
-            rules: await reading(diskStore.alertsFileURL) { try await keptAlerts(of: shownAccount) } ?? [],
+            rules: await reading(marketDisk.alerts.alertsFileURL) { try await keptAlerts(of: shownAccount) } ?? [],
             configuration: loadedSettings.alertConfiguration
         )
 
@@ -801,6 +813,7 @@ public final class KeelStore {
     func tellAboutKeptFiles(also others: [KeptFileNotice] = []) async {
         var notices = others + (await diskStore.takeKeptFileNotices())
         if let sampleDayDiskStore { notices += await sampleDayDiskStore.takeKeptFileNotices() }
+        if hasAlertsOfItsOwn { notices += await marketDisk.alerts.takeKeptFileNotices() }
         guard !notices.isEmpty else { return }
         var damaged: [String] = [], newer: [String] = [], unreadable: [String] = [], copies: [String] = []
         for notice in notices {
@@ -2108,6 +2121,7 @@ public final class KeelStore {
         let act = LoggedAct(log, "dismiss-connection-banner"); defer { act.end() }
         guard anotherMac.banner == nil else { return anotherMac.dismissDone() }
         accountDesk.note = nil
+        accountDesk.tellsOfSimulatedAlerts = false
         lastOutageRecovery = nil
         bumpVersion()
     }
@@ -3165,7 +3179,7 @@ public final class KeelStore {
 
     /// What belongs to an account is written with the number of the account.
     func saveAlertRules() async throws(StorageError) {
-        try await diskStore.saveAlerts(alertEngineState.rules, for: shownAccount)
+        try await marketDisk.alerts.saveAlerts(alertEngineState.rules, for: shownAccount)
     }
 
     func adoptSettings(_ loaded: KeelSettings) {
@@ -5370,6 +5384,7 @@ public final class KeelStore {
     public func waitForPendingWrites(maxWait: Duration = .seconds(2)) async -> Bool {
         let primaryDisk = diskStore
         let sampleDisk = sampleDayDiskStore
+        let alertsDisk = hasAlertsOfItsOwn ? marketDisk.alerts : nil
         let activeClock = clock
         return await withTaskGroup(of: Bool.self) { group in
             group.addTask {
@@ -5377,6 +5392,7 @@ public final class KeelStore {
                 if let sampleDisk {
                     await sampleDisk.waitForPendingWrites()
                 }
+                await alertsDisk?.waitForPendingWrites()
                 return true
             }
             group.addTask {

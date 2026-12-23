@@ -17,10 +17,22 @@ It opens a copy of the app built in this folder: the real app with its real even
     zsh docs/dev/hand/do.sh NAME <<'EOF'    does the commands below, one per line, and prints what happened
     ...
     zsh docs/dev/hand/quit.sh NAME          ends this one copy (never end a process in another way)
+    zsh docs/dev/hand/quit.sh NAME forget   the same, and deletes its data, its pictures and its output
 
 Wait about 4 s after opening. At the end quit every copy you opened.
 
 After a start with `away`, `silent`, `servers` or `euro` the item for the connection in the menu Simulate opens the IB Gateway of the simulated market (it takes every connection from then on) and connects; `Connect` in the banner tries again as things are. Without it Keel stays without a connection, and what it keeps can be used: lists, settings, the import of a statement, the lock, quitting.
+
+## A copy on a real IB Gateway
+For the coordinator alone and for the trial of `docs/dev/HOOKUP.md`; the sessions that build the steps never open one.
+
+    zsh docs/dev/hand/open.sh real-1 gateway        also with chinese; with no other word, and under no other kind of name
+
+- It connects where the person at this Mac has set it in Settings › Connection. `open.sh` takes `config/gateway.json` out of their Keel, reads nothing else there, and writes it into the home of the copy with client number 42 and reading only. The address is no argument, is never printed, and stands in no document. Without one, or with a file whose keys it does not know, no copy is opened.
+- The copy gets `KEEL_READ_ONLY=1`: it may only read, whatever is pressed in it. That is the lock. In addition the hand refuses to press an enabled Confirm, Cancel Order, Cancel All, Exercise or Lapse, in both languages, by click, menu, Return or notice (`REFUSED`).
+- In everything the hand prints the address is `(gateway)` and an account number `(account)`. `shot` and `zoom` make no picture while one of them can be read in a window (`NO PICTURE`). The hand reads what VoiceOver reads: a text that Keel draws and tells nobody is not found, so look at the first picture of a page yourself before it goes anywhere.
+- A name that a simulated copy has used is refused, and `real-` names are for this alone. At the end `quit.sh real-1 forget`.
+- To try the scripts without a Gateway, `KEEL_HAND_PERSON=FOLDER` stands for the home of an invented person with a made-up `gateway.json`.
 
 ## Commands
 | Command | What it does |

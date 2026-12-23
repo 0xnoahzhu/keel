@@ -451,7 +451,7 @@ public final class LockScreenViewModel {
         }
         if series?.symbol != wanted {
             // Until IB answers, and at launch before there is a connection: what the disk has.
-            let kept = await store.log.attempt("cached lock bars") { try await store.diskStore.cachedLockBars(symbol: wanted) }
+            let kept = await store.log.attempt("cached lock bars") { try await store.marketDisk.passing.cachedLockBars(symbol: wanted) }
             guard store.isLocked, state?.activeSymbol == wanted else { return needsSeriesUpdate = true }
             series = Series(symbol: wanted, contract: store.lockStockContract(forSymbol: wanted), keptBars: kept?.bars ?? [])
             needSeries()
@@ -496,7 +496,7 @@ public final class LockScreenViewModel {
     private func keepBars() async {
         guard hasBarsToKeep, let symbol = series?.symbol, let bars = fetchedBars, let newest = bars.last?.timestamp else { return }
         series?.newestKept = newest
-        await store.log.attempt("cache lock bars") { try await store.diskStore.cacheLockBars(symbol: symbol, bars: bars, at: store.clock.now) }
+        await store.log.attempt("cache lock bars") { try await store.marketDisk.passing.cacheLockBars(symbol: symbol, bars: bars, at: store.clock.now) }
         onChange?()
     }
 }

@@ -180,6 +180,30 @@ struct UsingTheHistoryTests {
         }
     }
 
+    @Test("The statements of an account that is only looked at: a trade has its preview, and the button above the list leads back")
+    func lookedAtAccount() async throws {
+        try await AppUser.opensKeel { user in
+            let other = AccountNumber("U0000000")
+            let file = try Self.statement(Self.twoTrades, account: other.text)
+            #expect(await user.store.tradeHistory.importStatement(try Data(contentsOf: file)))
+            user.store.tradeHistory.closeNote()
+            await user.store.lookAtHistory(of: other)
+            #expect(await user.nowSees("History 2"))
+            try await user.click(.row("NVDA", in: HistoryTableView.self).part(0.3, 0.5))
+            await user.press(.space)
+            #expect(await user.nowSees("Sold 10 @ 182.00"))
+            await user.press(.escape)
+            #expect(await user.waits { !user.store.overlays.isPeekOpen })
+
+            let connected = try #require(user.store.shownAccount)
+            try await user.click(.named("Back to \(user.store.fullName(of: connected))", in: HistoryView.self))
+            #expect(await user.nowSees("History 92"))
+            #expect(user.store.tradeHistory.lookedAt == nil && user.store.shownAccount == connected)
+            let view = try #require(user.sight.views(of: HistoryView.self).first as? HistoryView)
+            #expect(view.lookedAtBar == nil)
+        }
+    }
+
     @Test("Remove in the list of statements takes the trades away, Undo brings them back")
     func removeAndUndo() async throws {
         try await AppUser.opensKeel { user in

@@ -42,6 +42,10 @@ public struct SnapshotCase: Sendable {
     public let longExpiry: LongExpiry?
     /// How IB Gateway takes the start: the window is drawn as it stands before the first connection.
     public let gateway: SimulatedBroker.GatewayMishap?
+    /// The store has no knobs of a simulated market, as with IB Gateway: what it shows belongs to the folder of Keel.
+    public let isLikeGateway: Bool
+    /// The simulated market keeps its alerts apart, as in the app.
+    public let keepsMarketsApart: Bool
     public let prepare: @MainActor @Sendable (SnapshotContext) async throws -> Void
 
     public init(
@@ -50,6 +54,8 @@ public struct SnapshotCase: Sendable {
         hasDemoContent: Bool = true,
         longExpiry: LongExpiry? = nil,
         gateway: SimulatedBroker.GatewayMishap? = nil,
+        isLikeGateway: Bool = false,
+        keepsMarketsApart: Bool = false,
         prepare: @escaping @MainActor @Sendable (SnapshotContext) async throws -> Void = { _ in }
     ) {
         self.name = name
@@ -57,6 +63,8 @@ public struct SnapshotCase: Sendable {
         self.hasDemoContent = hasDemoContent
         self.longExpiry = longExpiry
         self.gateway = gateway
+        self.isLikeGateway = isLikeGateway
+        self.keepsMarketsApart = keepsMarketsApart
         self.prepare = prepare
     }
 }
@@ -194,11 +202,12 @@ public enum SnapshotHarness {
         let broker = SimulatedBroker(clock: clock, longExpiry: snapshotCase.longExpiry)
         let (store, tempDir) = try await KeelStore.makeIsolated(
             broker: broker,
-            simulationControl: broker,
+            simulationControl: snapshotCase.isLikeGateway ? nil : broker,
             clock: clock,
             initialSettings: KeelSettings(language: language, textSize: textSize),
             firstStart: snapshotCase.hasDemoContent ? DemoContent.sampleDay : .empty,
-            waitsForFirstAnswers: true
+            waitsForFirstAnswers: true,
+            keepsMarketsApart: snapshotCase.keepsMarketsApart
         )
         defer {
             try? FileManager.default.removeItem(at: tempDir)

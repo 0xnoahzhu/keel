@@ -108,7 +108,7 @@ public final class AnotherMac {
     /// `Keel, Dec 4, 2026.keel`.
     public var fileName: String {
         guard let store else { return "Keel.keel" }
-        return AnotherMacWords(store: store).fileName(at: store.clock.now)
+        return AnotherMacWords(store: store).fileName(at: store.diskStore.clock.now)
     }
 
     func makeFile() async throws(AnotherMacProblem) -> MacFile {
@@ -130,7 +130,7 @@ public final class AnotherMac {
         for (key, mark) in person.statements where !mark.value { entries[key] = Stamped(nil, mark.stamp) }
         for statement in recorded { entries[statement.key] = Stamped(statement, person.statements[statement.key]?.stamp) }
         return MacFile(
-            keelVersion: keelVersion, macName: macName(), mac: person.mac, savedAt: store.clock.now, state: person.state,
+            keelVersion: keelVersion, macName: macName(), mac: person.mac, savedAt: store.diskStore.clock.now, state: person.state,
             history: StampedTable(entries: entries)
         )
     }

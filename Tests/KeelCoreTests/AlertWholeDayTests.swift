@@ -225,6 +225,8 @@ struct AlertWholeDayTests {
         let disk = try DiskStore(rootDirectory: root)
         let broker = OtherMarketBroker(clock: clock, mode: .silent)
         var market = Market()
+        // The alerts are those of the Gateway already (H03).
+        try await disk.noteMarketsAreApart()
         try await disk.saveAlerts(try rules(held: try held(market), option: try heldOption(market)), for: OtherMarketBroker.accountId)
         let history = Self.fiveMinuteBars(before: begin)
         await broker.setBars(history, for: "ZZTA", interval: .minute5)
