@@ -688,6 +688,39 @@ On 2026-12-22 five sessions read the parts of the code line by line that will ha
   8. A test plays a whole day, from 8:00 PM to 8:00 PM, with an outage, a night, a day roll and a quiet stock, with one alert of every kind, and compares every sound with a list written by hand.
 - **Yours:** `Sources/KeelDomain/Alerts/`, the places in `KeelStore` that run the alerts. `A31` works at the same time on the alert window and its texts, `A34` on the line of an alert.
 
+### What the Second Walk Showed: `A38` to `A40` (`ui`)
+In the evening of 2026-12-22 three sessions used the app again after the first repairs (`docs/dev/reviews/WALK-2.md`, `N1` to `N40`). The rules of the first walk hold for these steps as well: repeat a finding first, because `A28`, `A32`, `A34` or `A37`, which came in later, may have repaired it already; repair the class of the fault, not the one place; test it through the real window (rule 19); try it with the hidden hand at the end. The design does not change. New sentences come in both languages.
+
+### A38 — Only the Window in Front Answers (`ui`)
+- **Goal:** what is typed, undone, clicked or chosen reaches the thing in front and nothing else, and the sidebar says what it shows.
+- **Findings:** N1 N2 N3 N4 N5 N6 N7 N8 N9 N10 N11 N12 N13 N14
+- **How:**
+  1. *Undo while typing* (`N1`, the app hangs for good). A field that is being edited is not touched while a change of it is told: neither its text, its look and placeholder nor its selection is set again from `controlTextDidChange`. One rule for `KeelTextField`, the search panel and the notes, with a test that types, undoes and redoes in every field of the app, with a limit of time.
+  2. *One layer that takes the whole pointer* (`N2`, `N3`). Sheets, questions and the dimming behind them take every kind of press, the scroll wheel and the menu of the right button; a right click on a sheet opens nothing of the page. One place for all of them, also for those that come later.
+  3. *A command brings what it opens in front* (`N4`): the rule that `A30` made for chart windows holds for Settings, Keyboard Shortcuts, About and a main window in the Dock.
+  4. `Reset Columns`, Undo and Redo of columns are seen at once; Delete removes only a row that is marked and has the keyboard; `What-If…` is dimmed in a replay with its reason; the sidebar's lists, the rows of the list popover and those of Manage Lists speak (name, price, change, selected or not).
+- **Yours:** `Sources/KeelUI/Controls/KeelInputControls.swift`, `Sources/KeelUI/Layers/`, `Sources/KeelApp/Trade/ListPaneView.swift`, `ManageListsSheet`, `CommandPalettePopover`, the frame of `Sources/KeelApp/Portfolio/`, `MainWindowController`. **Not yours:** the inside of the order window and of the preview panel.
+
+### A39 — The Chart and the Options Page Show What Is True Now (`ui`)
+- **Goal:** prices never stand still without saying so, candles stand where the axis says, and every order of a strategy is described as it is sent.
+- **Findings:** N15 N16 N17 N18 N19 N20 N21 N22 N23 N24 N25 N26 N27 N28
+- **How:**
+  1. *Lines* (`N15`). `A34` changed how a lost line is told and asked for again: repeat first. What must hold: chain rows that nobody sees any more cost no line that a visible price needs, going through twenty expiries included, and a price that did lose its line says so and comes back by itself.
+  2. *The chart's stored picture* (`N16`) is keyed by everything it was drawn from. Look through all of `ChartCanvasView` for other inputs that are missing in its keys.
+  3. *The simulated market gets new candles* (`N17`), at every interval, also over the turn of an hour and at the change of the trading hours; an index has no volume (`N25`, `N26`). The canonical pictures at 1:52 PM stay as they are.
+  4. *Strategies* (`N20`, `N21`): name, distance and time in force of a combination come from one place, for the builder, the review, the note, the list of orders and the notification. `A32` made the sentences of single orders.
+- **Yours:** `Sources/KeelUI/Chart/`, `Sources/KeelDomain/Charts/`, `Sources/KeelCore/Market/`, `Sources/KeelSimulate/`, the chain and the strategy builder, `ChartsGridViewModel`, and in `Sources/KeelApp/Trading/` only what the findings name.
+
+### A40 — The Preview Shows the Selected Thing, and Nothing over the Lock (`ui`)
+- **Goal:** the panel shows what is selected on the page in front, as it is at this moment, and never when the account is covered.
+- **Findings:** N29 N30 N31 N32 N33 N34 N35 N36 N37 N38 N39 N40
+- **How:**
+  1. *Out of its place it is still the panel of this window* (`N29`, `N30`, `N33`): hidden with the account at the lock and while a sheet or a question is open, back afterwards at its place, in the appearance that was chosen (chart windows as well).
+  2. *One rule for what is shown* (`N34`, `N35`, `N36`, `N39`): the page in front and its tab decide, a selection of another page or tab does not count, and the first Up or Down goes on from what is shown. A table of tests over all pages, tabs and kinds.
+  3. *One figure for one day* (`N37`): the closes of a past day come from one source for preview, replay bar and calendar.
+  4. `Add to Strategy` adds the leg (`N31`); frozen prices say so (`N32`); no English is left in the Chinese panel (`N38`).
+- **Yours:** `Sources/KeelCore/Peek/`, `Sources/KeelApp/Peek/`, `PeekFloatingPanel`, `ChartsWindow` (its appearance only). **Not yours:** the sheets themselves (`A38`).
+
 ### A22 — The Boundary Is Shut (`ui`, after `A17` to `A21`)
 - **Goal:** The compiler and the tests keep the invented market below the broker.
 - **Points:**

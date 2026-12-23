@@ -7,6 +7,8 @@ For an interface milestone, open the pictures of your screens before you write c
 Do exactly that milestone: its files, its public interface, its tests. Keep everything that exists building and passing; change earlier code only where your milestone needs it, and say so in the report. Other sessions build other milestones at this moment, each in its own copy: "Working at the same time" in section 2 of `docs/dev/PLAN.md` says how to stay out of each other's way; it is binding for every milestone. Write only under `Package.swift`, `Sources/`, `Tests/`, `scripts/` and `docs/dev/`.
 
 You are finished when the coordinator's check passes. It runs:
+`zsh docs/dev/check.sh <milestone>` does all of this at once, in about four minutes, and prints one line for each part; run it at the end, and while you work only the tests you need:
+
 `swift build --disable-sandbox --jobs 4 -Xswiftc -warnings-as-errors`
 `swift test --disable-sandbox --jobs 4 -Xswiftc -warnings-as-errors`
 `zsh docs/dev/accept.sh`
