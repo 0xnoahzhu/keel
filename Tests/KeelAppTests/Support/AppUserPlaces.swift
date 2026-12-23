@@ -77,6 +77,15 @@ extension AppUser {
         #expect(CGRect(origin: .zero, size: window.frame.size).contains(frame), comment, sourceLocation: sourceLocation)
     }
 
+    /// A place in the list of the side bar, `y` below its upper edge: it moves with the number of pages above it.
+    func placeInList(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+        let list = sight.views(of: ListPaneView.self).first.flatMap(sight.visibleFrame)
+        return CGPoint(x: x, y: (list?.minY ?? 0) + y)
+    }
+
+    /// Where the name of the list stands, and the heads of its columns.
+    static let nameOfList: CGFloat = 19, headsOfList: CGFloat = 48
+
     /// Presses and releases at a point from the top left, so fast that the app gets no turn in between.
     func tapsWithoutATurn(_ point: CGPoint) {
         let place = CGPoint(x: point.x, y: window.frame.height - point.y)

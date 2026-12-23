@@ -26,7 +26,7 @@ public final class PortfolioPageViewController: NSViewController {
             whatIfStressView.theme = theme
             tableView.theme = theme
             galleryView.theme = theme
-            history.theme = theme
+            messageView.theme = theme
             marginOutlookPopover.theme = theme
             columnChooserPopover.theme = theme
             modifyOrderPopover.theme = theme
@@ -53,13 +53,13 @@ public final class PortfolioPageViewController: NSViewController {
     public let whatIfStressView: WhatIfStressView
     public let tableView: PortfolioTableView
     public let galleryView: PortfolioGalleryView
-    var mainView: NSView { !history.view.isHidden ? history.view.mainView : galleryView.isHidden ? tableView.activeNSTableView : galleryView }
+    var mainView: NSView { !messageView.isHidden ? messageView.tabBar : galleryView.isHidden ? tableView.activeNSTableView : galleryView }
     public let marginOutlookPopover: MarginOutlookPopover
     public let columnChooserPopover: ColumnChooserPopover
     public let modifyOrderPopover: ModifyOrderPopover
 
-    /// The tab History, and the sentence of the other tabs on an earlier day (A42).
-    let history: HistoryPart
+    /// The sentence of the tabs on an earlier day (A42), and before a connection (G05).
+    let messageView: PortfolioMessageView
 
     private let surfaceView: PortfolioSurfaceView
     private var observerToken: UUID?
@@ -111,7 +111,7 @@ public final class PortfolioPageViewController: NSViewController {
             localizer: loc,
             theme: theme
         )
-        self.history = HistoryPart(store: store, theme: theme)
+        self.messageView = PortfolioMessageView(theme: theme)
         self.surfaceView = PortfolioSurfaceView(accessibilityTitle: loc.string("page.portfolio"), theme: theme)
 
         super.init(nibName: nil, bundle: nil)
@@ -120,7 +120,8 @@ public final class PortfolioPageViewController: NSViewController {
         surfaceView.addSubview(whatIfStressView)
         surfaceView.addSubview(tableView)
         surfaceView.addSubview(galleryView)
-        surfaceView.addSubview(history.view)
+        surfaceView.addSubview(messageView)
+        messageView.onSelectTab = { [store] in store.selectPortfolioTab($0) }
         surfaceView.onLayout = { [weak self] in
             self?.layoutPortfolioSurface()
         }
@@ -169,11 +170,11 @@ public final class PortfolioPageViewController: NSViewController {
             whatIfStressView.viewModel = nextVM.accountHeader.whatIf
         }
 
-        let isHistory = history.sync(nextVM)
+        let hasMessage = messageView.sync(nextVM, localizer: loc)
         accountSummaryView.isHidden = !nextVM.isAccountKnown
-        tableView.hide(isHistory || nextVM.displayMode == .gallery)
-        galleryView.hide(isHistory || nextVM.displayMode != .gallery)
-        if isHistory {
+        tableView.hide(hasMessage || nextVM.displayMode == .gallery)
+        galleryView.hide(hasMessage || nextVM.displayMode != .gallery)
+        if hasMessage {
             // The other two keep what they showed last, but never what an account had that is gone after Reset Keel.
             if nextVM.isNotConnectedYet {
                 galleryView.portfolioViewModel = nextVM
@@ -207,7 +208,6 @@ public final class PortfolioPageViewController: NSViewController {
 
     /// Unregisters the store observer on teardown.
     public func stop() {
-        history.stop()
         if let token = observerToken {
             store.removeObserver(token)
             observerToken = nil
@@ -834,7 +834,7 @@ public final class PortfolioPageViewController: NSViewController {
         }
         tableView.frame = contentRect
         galleryView.frame = contentRect
-        history.view.frame = contentRect
+        messageView.frame = contentRect
         tableView.layoutSubtreeIfNeeded()
         galleryView.layoutSubtreeIfNeeded()
         accountSummaryView.layoutSubtreeIfNeeded()
@@ -866,7 +866,6 @@ public final class PortfolioPageViewController: NSViewController {
 
     private func syncPopoverAndMenuOverlays() {
         let host = resolveOverlayHostView()
-        history.syncPopover(in: host)
         let pop = (store.isLocked || store.navigation.page != .portfolio) ? nil : store.overlays.popover
         let popId = pop?.id
 

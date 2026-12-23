@@ -30,6 +30,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     public let portfolioPageViewController: PortfolioPageViewController
     public let tradePageViewController: TradePageViewController
     public let chartsPageViewController: ChartsPageViewController
+    let historyPageViewController: HistoryPageViewController
     public let notificationsPageViewController: NotificationsPageViewController
 
     // Docked / Floating Peek, Sheets, Popovers, Auxiliary Windows, & Lock Cover
@@ -143,6 +144,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         // A08: the alerts' view model watches the market from the start of the app, not from the first look at the bell.
         let alerts = AlertsCoordinator(store: store)
         self.alertsCoordinator = alerts
+        self.historyPageViewController = HistoryPageViewController(store: store, theme: initialTheme)
         self.notificationsPageViewController = NotificationsPageViewController(store: store, theme: initialTheme, coordinator: alerts)
 
         self.peekContainerController = PeekContainerController(store: store, theme: initialTheme)
@@ -276,6 +278,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         chartsWindowKeys?.stop()
         alertsCoordinator.stop()
         bellPopoverController.stop()
+        historyPageViewController.stop()
         notificationsPageViewController.stop()
         commandPalettePopover.stop()
         sidebarViewController.listPaneView.stop()
@@ -356,6 +359,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         case .portfolio: portfolioPageViewController.mainView
         case .trade: tradePageViewController.mainView
         case .charts: chartsPageViewController.gridView
+        case .history: historyPageViewController.mainView
         case .notifications: notificationsPageViewController.view
         }
     }
@@ -397,6 +401,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         pageContainerView.addSubview(portfolioPageViewController.view)
         pageContainerView.addSubview(tradePageViewController.view)
         pageContainerView.addSubview(chartsPageViewController.view)
+        pageContainerView.addSubview(historyPageViewController.view)
         pageContainerView.addSubview(notificationsPageViewController.view)
 
         unlockedWorkspaceLayer.addSubview(sidebarViewController.view)
@@ -463,6 +468,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             portfolioPageViewController.theme = nextTheme
             tradePageViewController.theme = nextTheme
             chartsPageViewController.theme = nextTheme
+            historyPageViewController.theme = nextTheme
             notificationsPageViewController.theme = nextTheme
             peekContainerController.theme = nextTheme
             orderWindowSheetController.theme = nextTheme
@@ -487,6 +493,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         portfolioPageViewController.view.hide(activePage != .portfolio)
         tradePageViewController.view.hide(activePage != .trade)
         chartsPageViewController.view.hide(activePage != .charts)
+        historyPageViewController.view.hide(activePage != .history)
         notificationsPageViewController.view.hide(activePage != .notifications)
 
         // Sidebar, Toolbar, & Peek visibility
@@ -1204,6 +1211,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         portfolioPageViewController.view.frame = pageLocalBounds
         tradePageViewController.view.frame = pageLocalBounds
         chartsPageViewController.view.frame = pageLocalBounds
+        historyPageViewController.view.frame = pageLocalBounds
         notificationsPageViewController.view.frame = pageLocalBounds
 
         if store.overlays.isPeekOpen {
@@ -1463,6 +1471,8 @@ extension MainWindowController: KeyRouterOwner {
             return store.settings.showSidebar || store.isSidebarCrowdedOut ? sidebarViewController.listPaneView : tradePageViewController.listPaneView
         case .charts:
             return chartsPageViewController.gridView
+        case .history:
+            return historyPageViewController.mainView
         case .notifications:
             return nil
         }

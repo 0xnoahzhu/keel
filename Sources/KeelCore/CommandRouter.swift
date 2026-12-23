@@ -58,6 +58,7 @@ public enum CommandId: String, Sendable, Hashable, Codable, CaseIterable {
     case portfolio
     case trade
     case charts
+    case history
     case notifications
     case asList = "pkList"
     case asGallery = "pkGallery"
@@ -138,7 +139,7 @@ public enum CommandId: String, Sendable, Hashable, Codable, CaseIterable {
     /// What it opens or changes can be seen in the main window only.
     public var showsInMainWindow: Bool {
         switch self {
-        case .search, .addSymbol, .newList, .manageLists, .find, .portfolio, .trade, .charts, .notifications, .asList, .asGallery, .quickLook,
+        case .search, .addSymbol, .newList, .manageLists, .find, .portfolio, .trade, .charts, .history, .notifications, .asList, .asGallery, .quickLook,
              .sidebar, .inspector, .strip, .vap, .ma, .hollow, .details, .timeline, .toolbar, .buy, .sell, .stopTarget, .closePos, .cancelAll,
              .chain, .book, .whatIf, .alert, .replayDay, .prevDay, .nextDay, .today:
             return true
@@ -953,6 +954,7 @@ public enum CommandRouter: Sendable {
         ]
 
         let hasListGalleryModes = (state.displayMode != nil)
+        let noGallery = state.page == .history ? L.string("history.noGallery") : nil
         let viewSection = MenuSection(
             id: .view,
             title: L.string("menu.view"),
@@ -976,6 +978,12 @@ public enum CommandRouter: Sendable {
                     isChecked: state.page == .charts
                 )),
                 .item(MenuCommandItem(
+                    id: .history,
+                    title: L.string("page.history"),
+                    shortcut: KeyShortcut(key: .digit(4), modifiers: [.command]),
+                    isChecked: state.page == .history
+                )),
+                .item(MenuCommandItem(
                     id: .notifications,
                     title: L.string("page.notifications"),
                     shortcut: KeyShortcut(key: .letter("N"), modifiers: [.shift, .command]),
@@ -987,14 +995,16 @@ public enum CommandRouter: Sendable {
                     title: L.string("menu.item.asList"),
                     shortcut: KeyShortcut(key: .digit(1), modifiers: [.option, .command]),
                     isChecked: state.displayMode == .list,
-                    isEnabled: hasListGalleryModes
+                    isEnabled: hasListGalleryModes,
+                    disabledReason: noGallery
                 )),
                 .item(MenuCommandItem(
                     id: .asGallery,
                     title: L.string("menu.item.asGallery"),
                     shortcut: KeyShortcut(key: .digit(2), modifiers: [.option, .command]),
                     isChecked: state.displayMode == .gallery,
-                    isEnabled: hasListGalleryModes
+                    isEnabled: hasListGalleryModes,
+                    disabledReason: noGallery
                 )),
                 .item(MenuCommandItem(
                     id: .quickLook,

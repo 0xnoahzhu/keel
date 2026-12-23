@@ -96,6 +96,7 @@ public enum SnapshotHarness {
     public static var allCases: [SnapshotCase] {
         ShellSnapshots.cases
             + PortfolioSnapshots.cases
+            + HistorySnapshots.cases
             + TradeSnapshots.cases
             + ChartsSnapshots.cases
             + PeekSnapshots.cases

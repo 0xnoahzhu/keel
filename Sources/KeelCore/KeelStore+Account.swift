@@ -240,8 +240,7 @@ extension KeelStore {
         }
         await arrive()
         if showsHistory {
-            await navigate(to: .portfolio)
-            selectPortfolioTab(.history)
+            await navigate(to: .history)
         }
     }
 

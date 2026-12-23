@@ -55,7 +55,7 @@ extension KeelStore {
                 return isMadeHere && symbolOfSelection(selection) == navigation.activeSymbol
             case .position, .timelineEvent: return false
             }
-        case .portfolio:
+        case .portfolio, .history:
             guard isMadeHere else { return isRowInFront(selection) }
             return isOnRecord(selection) || departedSelection?.selection == selection
         }
@@ -67,7 +67,7 @@ extension KeelStore {
         case .notifications: shownNotificationEntry.map { .notification(id: $0.id) }
         case .trade: selection(ofSymbol: navigation.activeSymbol)
         case .charts: selection(ofSymbol: chartsGridState.selectedTileSymbol ?? navigation.activeSymbol)
-        case .portfolio: rowInFront(like: selection)
+        case .portfolio, .history: rowInFront(like: selection)
         }
     }
 
@@ -81,30 +81,31 @@ extension KeelStore {
         guard overlays.isPeekOpen || isOpening else { return }
         guard isPreviewPossible else { return closePeek() }
         var shown = previewSelection
-        if navigation.page == .portfolio, let selection, shown == selection, isHiddenRow(selection) {
+        let hasRows = navigation.page == .portfolio || navigation.page == .history
+        if hasRows, let selection, shown == selection, isHiddenRow(selection) {
             shown = rowInFront(like: selection)
         }
         if shown == selection {
-            if navigation.page == .portfolio { rememberSelectionPlace() }
+            if hasRows { rememberSelectionPlace() }
         } else {
             setT17SelectionAndMulti(selection: shown, multiIds: [])
         }
     }
 
-    // MARK: Rows of Portfolio
+    // MARK: Rows of Portfolio and of History
 
     /// The rows of the tab, or its tiles, in their order.
     private var rowsInFront: [WorkspaceSelection] {
+        navigation.page == .history ? tradeHistory.rowSelections(localizer: localizer) :
         navigation.portfolioDisplayMode == .gallery ? currentGalleryTileEntries().map(\.selection) : currentPortfolioRowsForPeek()
     }
 
     private func isRowInFront(_ selection: WorkspaceSelection) -> Bool {
+        if navigation.page == .history { return tradeHistory.viewModel(localizer: localizer).row(of: selection) != nil }
         switch (selection, portfolioState.activeTab) {
         case (.position, .positions), (.order, .orders), (.fill, .orders), (.cancelledOrder, .orders), (.fill, .filled),
              (.tradeDay, .filled), (.cancelledOrder, .cancelled):
             break
-        case (.trade(let id), .history):
-            return tradeHistory.viewModel(localizer: localizer).place(of: id) != nil
         default:
             return false
         }
@@ -131,7 +132,7 @@ extension KeelStore {
             if let row = fills.lazy.map({ WorkspaceSelection.fill(id: $0.id) }).first(where: rows.contains) { return row }
         }
         let symbols = [selection.flatMap(symbolOfSelection), navigation.activeSymbol].compactMap(\.self)
-        if navigation.portfolioDisplayMode == .gallery {
+        if navigation.page == .portfolio, navigation.portfolioDisplayMode == .gallery {
             let tiles = currentGalleryTileEntries()
             return (symbols.lazy.compactMap { symbol in tiles.first { $0.symbols.contains(symbol) } }.first ?? tiles.first)?.selection
         }

@@ -430,8 +430,10 @@ struct PortfolioPageTests {
 
         await store.shutdown()
 
-        // 4. All 14 A02 PortfolioSnapshots, the one of A14, the one of A18, the nine of A42, the one of G01, the one of G05 the one of H03 and the four of A58 are registered and sample A02 cases render valid Light & Dark PNGs
-        #expect(PortfolioSnapshots.cases.count == 32)
+        // 4. All 14 A02 PortfolioSnapshots, the one of A14, the one of A18, the three of A42 that are not of the page History, the one of G01, the one of G05 and the four of A58 are registered and sample A02 cases render valid Light & Dark PNGs
+        #expect(PortfolioSnapshots.cases.count == 25)
+        // A59: the pictures of the old tab went, the page has its own, with the one of H03.
+        #expect(HistorySnapshots.cases.count == 10 && HistorySnapshots.cases.contains { $0.name == "history-other-account" })
         #expect(PortfolioSnapshots.cases.contains { $0.name == "portfolio-peek-narrow" })
         let outDir = tempDir.appendingPathComponent("a02-snaps", isDirectory: true)
         let sampleRecords = try await SnapshotHarness.runAll(

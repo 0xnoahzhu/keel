@@ -1,0 +1,69 @@
+import AppKit
+import KeelCore
+import KeelUI
+
+/// Portfolio when there is nothing to list: positions, orders and fills of an earlier day, which IB does not keep (A42), or the time
+/// before Keel is connected (G05). The tabs stay.
+@MainActor
+final class PortfolioMessageView: KeelFlippedView, KeelThemeable {
+    var theme: KeelTheme {
+        didSet {
+            tabBar.theme = theme
+            needsDisplay = true
+        }
+    }
+    var onSelectTab: ((PortfolioTabId) -> Void)?
+    let tabBar: KeelTabBar
+    private var title = "", text = ""
+
+    init(theme: KeelTheme) {
+        self.theme = theme
+        tabBar = KeelTabBar(tabs: [], theme: theme)
+        super.init(frame: .zero)
+        clipsToBounds = true
+        isHidden = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        addSubview(tabBar)
+        tabBar.onSelectTab = { [weak self] id in PortfolioTabId(rawValue: id).map { self?.onSelectTab?($0) } }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    /// True when it stands in the place of the lists and tiles of the account.
+    func sync(_ portfolio: PortfolioViewModel, localizer: Localizer) -> Bool {
+        let isShown = !portfolio.isAccountKnown || portfolio.isNotConnectedYet
+        hide(!isShown)
+        guard isShown else { return false }
+        setAccessibilityLabel(localizer.string("page.portfolio"))
+        tabBar.setAccessibilityLabel(localizer.string("page.portfolio"))
+        tabBar.tabs = portfolio.tabs.map { KeelTabItem(id: $0.id.rawValue, title: $0.title, countText: $0.countText) }
+        tabBar.selectedTabId = portfolio.activeTab.rawValue
+        let words = portfolio.isNotConnectedYet ? "start.portfolio" : "portfolio.past"
+        (title, text) = (localizer.string("\(words).title"), localizer.string("\(words).text"))
+        needsLayout = true
+        needsDisplay = true
+        return true
+    }
+
+    private var messageRect: CGRect { CGRect(x: 0, y: 36, width: bounds.width, height: max(0, bounds.height - 36)) }
+
+    override func layout() {
+        super.layout()
+        let size = tabBar.intrinsicContentSize
+        tabBar.frame = CGRect(x: 18, y: (36 - size.height) / 2, width: min(size.width, max(0, bounds.width - 36)), height: size.height)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        theme.background.setFill()
+        bounds.fill()
+        PageMessage.draw(title: title, text: text, in: messageRect, hasButton: false, theme: theme)
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        [PageAccessibilityElement.make(label: "\(title). \(text)", rect: messageRect, in: self)] + (super.accessibilityChildren() ?? [])
+    }
+}

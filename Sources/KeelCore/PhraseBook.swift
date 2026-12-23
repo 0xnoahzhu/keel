@@ -319,6 +319,7 @@ public struct PhraseBook: Sendable, Hashable {
         case .portfolio: return localizer.string("page.portfolio")
         case .trade: return localizer.string("page.trade")
         case .charts: return localizer.string("page.charts")
+        case .history: return localizer.string("page.history")
         case .notifications: return localizer.string("page.notifications")
         }
     }

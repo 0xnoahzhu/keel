@@ -70,6 +70,7 @@ public enum WorkspacePageId: String, Sendable, Hashable, Codable, CaseIterable {
     case portfolio
     case trade
     case charts
+    case history
     case notifications
 }
 

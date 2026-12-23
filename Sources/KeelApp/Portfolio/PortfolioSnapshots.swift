@@ -156,40 +156,13 @@ public enum PortfolioSnapshots {
                 _ = pvc.presentContextMenuForPosition(id: optionPosId, atRootPoint: CGPoint(x: 852, y: 364))
             }
         },
-        // A42: the history of trades, the import of a statement, and an earlier day.
-        SnapshotCase(name: "portfolio-history") { ctx in await showHistory(ctx) },
-        SnapshotCase(name: "portfolio-history-result") { ctx in
-            await showHistory(ctx)
-            await importInvented(through: TradeDate(year: 2026, month: 11, day: 30), in: ctx)
-            await importInvented(through: TradeDate(year: 2026, month: 12, day: 3), in: ctx)
-        },
-        SnapshotCase(name: "portfolio-history-statements") { ctx in
-            await showHistory(ctx)
-            await ctx.settle()
-            _ = ctx.windowController.portfolioPageViewController.history.view.periodButton.accessibilityPerformPress()
-        },
-        SnapshotCase(name: "portfolio-history-gallery") { ctx in
-            await showHistory(ctx)
-            ctx.store.setDisplayMode(.gallery, for: .portfolio)
-        },
-        SnapshotCase(name: "portfolio-history-preview") { ctx in
-            await showHistory(ctx)
-            ctx.store.setSelection(ctx.store.tradeHistory.content.trades.first.map { .trade($0.id) })
-            ctx.store.openPeek()
-        },
-        // The last statement has been taken out.
-        SnapshotCase(name: "portfolio-history-empty") { ctx in
-            await showHistory(ctx)
-            await importInvented(through: TradeDate(year: 2026, month: 11, day: 30), in: ctx)
-            for statement in ctx.store.tradeHistory.content.statements { await ctx.store.tradeHistory.remove(statement) }
-            ctx.store.tradeHistory.closeNote()
-        },
+        // A42: the import of a statement, and an earlier day. The page History has its own pictures (`HistorySnapshots`).
         SnapshotCase(name: "portfolio-import") { ctx in
-            await showHistory(ctx)
+            await HistorySnapshots.show(ctx)
             ctx.store.openSheet(ImportStatementSheet.sheetId)
         },
         SnapshotCase(name: "portfolio-import-wrong-file") { ctx in
-            await showHistory(ctx)
+            await HistorySnapshots.show(ctx)
             ctx.store.openSheet(ImportStatementSheet.sheetId)
             await ctx.store.tradeHistory.importStatement(Data(transactionHistoryExport.utf8))
         },
@@ -206,44 +179,11 @@ public enum PortfolioSnapshots {
             await lock.typeResetText("RESET")
             _ = await lock.confirmReset()
         },
-        // H03: the statements of an account that IB Gateway is not signed in to.
-        SnapshotCase(name: "history-other-account", isLikeGateway: true) { ctx in
-            let invented = SampleTradeHistory.statement(through: TradeDate(year: 2026, month: 11, day: 30))
-            guard let other = try? AccountNumber("U0000000") else { return }
-            await ctx.store.tradeHistory.importStatement(ActivityStatement(
-                account: other, period: invented.period, generatedAt: invented.generatedAt,
-                trades: invented.trades.map {
-                    RecordedTrade(
-                        account: other, contract: $0.contract, time: $0.time, tradeDate: $0.tradeDate, signedQuantity: $0.signedQuantity,
-                        price: $0.price, amount: $0.amount, commission: $0.commission, realizedProfit: $0.realizedProfit, codes: $0.codes, number: $0.number
-                    )
-                }
-            ))
-            ctx.store.tradeHistory.closeNote()
-            await ctx.store.lookAtHistory(of: other)
-            await showHistory(ctx)
-        },
         // A18: a first start without demo content. The list `Mine` is empty, and there is no alert.
         SnapshotCase(name: "first-start", hasDemoContent: false) { ctx in
             ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
         }
     ]
-
-    @MainActor
-    private static func showHistory(_ ctx: SnapshotContext) async {
-        ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
-        ctx.store.setSelection(nil)
-        ctx.store.selectPortfolioTab(.history)
-        await ctx.store.market.settled()
-    }
-
-    @MainActor
-    private static func importInvented(through day: TradeDate, in ctx: SnapshotContext) async {
-        let invented = SampleTradeHistory.statement(through: day)
-        await ctx.store.tradeHistory.importStatement(ActivityStatement(
-            account: invented.account, period: invented.period, generatedAt: invented.generatedAt, trades: invented.trades
-        ))
-    }
 
     /// What Client Portal gives under Transaction History: the wrong file.
     private static let transactionHistoryExport = """

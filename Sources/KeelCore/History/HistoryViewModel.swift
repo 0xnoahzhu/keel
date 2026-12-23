@@ -2,224 +2,6 @@ import Foundation
 import KeelDomain
 import KeelStorage
 
-/// What the list was made for: with the same key it is the same list.
-struct HistoryViewModelKey: Sendable, Hashable {
-    let revision: Int
-    let query: String
-    let language: SupportedLanguage
-}
-
-/// Trades counted together: all that are shown, a month, a day. Exact sums, shown to the cent.
-public struct HistorySum: Sendable, Hashable {
-    public private(set) var count = 0
-    public private(set) var realized: Decimal?
-    /// Above zero for a cost.
-    public private(set) var commission = Decimal.zero
-
-    init(_ trades: some Sequence<RecordedTrade> = []) {
-        for trade in trades { add(trade) }
-    }
-
-    mutating func add(_ trade: RecordedTrade) {
-        count += 1
-        commission -= trade.commission
-        if let profit = trade.realizedProfit { realized = (realized ?? 0) + profit }
-    }
-}
-
-/// The tab History: months with their trades, or a tile for each trade date (`PLAN.md` A42).
-///
-/// A history can hold many thousand trades. The words of a row are made when the row comes into sight.
-public struct HistoryViewModel: Sendable {
-    public struct Heading: Sendable, Hashable {
-        public let countText: String
-        /// `nil` when nothing was closed.
-        public let realizedText: String?
-        public let realizedTone: SemanticValueTone
-        public let commissionText: String
-    }
-
-    public struct Month: Sendable, Hashable {
-        public let title: String
-        public let heading: Heading
-    }
-
-    public enum Entry: Sendable, Hashable {
-        case month(Int)
-        /// A place in `trades`.
-        case trade(Int)
-    }
-
-    public struct Row: Sendable, Hashable, Identifiable {
-        public let id: RecordedTrade.ID
-        public let symbol: String
-        public let time: String
-        public let instrument: String
-        public let side: String
-        public let sideTone: SemanticValueTone
-        public let quantity: String
-        public let price: String
-        public let amount: String
-        public let commission: String
-        public let realized: String
-        public let realizedTone: SemanticValueTone
-        /// Why `Replay This Moment` cannot be chosen.
-        public let noReplayReason: String?
-
-        /// For VoiceOver, and for Copy.
-        public var spoken: String {
-            [time, side, quantity, instrument, price, amount, commission, realized].filter { !$0.isEmpty }.joined(separator: ", ")
-        }
-    }
-
-    /// The trades of one trade date.
-    public struct Day: Sendable, Hashable, Identifiable {
-        public let tradeDate: TradeDate
-        /// Places in `trades`, newest first.
-        public let trades: [Int]
-        public let sum: HistorySum
-        public var id: TradeDate { tradeDate }
-    }
-
-    public struct Line: Sendable, Hashable, Identifiable {
-        public let id: RecordedTrade.ID
-        public let time: String
-        public let text: String
-        public let value: String
-        public let tone: SemanticValueTone
-        /// Where it stands in the trade date, from 0 to 1.
-        public let place: Double
-        public let isEnd: Bool
-        public let side: OrderSide
-    }
-
-    public struct Tile: Sendable, Hashable, Identifiable {
-        public let id: TradeDate
-        public let title: String
-        public let heading: Heading
-        public let noProfitText: String
-        /// All of them, for the strip. The tile writes the first `linesShown`.
-        public let lines: [Line]
-        public let moreText: String?
-        /// The regular session within the trade date, from 0 to 1.
-        public let regularHours: ClosedRange<Double>?
-        public let stripHelp: String
-
-        public static let linesShown = 5
-    }
-
-    public struct Statement: Sendable, Hashable, Identifiable {
-        public let id: Int
-        public let period: String
-        public let countText: String
-        public let help: String
-        public let statement: ImportedStatement
-    }
-
-    let key: HistoryViewModelKey
-    public let localizer: Localizer
-    /// Those that the search finds, newest first.
-    public let trades: [RecordedTrade]
-    public let entries: [Entry]
-    public let months: [Month]
-    public let days: [Day]
-    public let total: Heading
-    /// From the first imported day to the last.
-    public let periodText: String
-    public let statements: [Statement]
-    /// `nil` when all days are there, and while one symbol is searched.
-    public let missingText: String?
-    /// Nothing is imported: the page tells where trades come from.
-    public let hasNothing: Bool
-    /// `"No trades in XYZ."`
-    public let noMatchText: String?
-    private let entryByTrade: [RecordedTrade.ID: Int]
-    private let dayByTrade: [RecordedTrade.ID: Int]
-    private let words: HistoryWords
-
-    init(content: TradeHistory.Content, key: HistoryViewModelKey, localizer: Localizer) {
-        let words = HistoryWords(localizer: localizer)
-        let search = key.query.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let found = search.isEmpty
-            ? content.trades
-            : content.trades.filter { trade in trade.contract.names.contains { $0.hasPrefix(search) } }
-
-        var entries: [Entry] = [], months: [Month] = [], entryByTrade: [RecordedTrade.ID: Int] = [:]
-        var openMonth: (year: Int, month: Int, sum: HistorySum)?
-        func closeMonth() {
-            guard let openMonth else { return }
-            months.append(Month(
-                title: words.days.monthAndYear(year: openMonth.year, month: openMonth.month),
-                heading: words.heading(openMonth.sum)
-            ))
-        }
-        var tradesByDay: [TradeDate: [Int]] = [:]
-        var sum = HistorySum()
-        entries.reserveCapacity(found.count + 64)
-        entryByTrade.reserveCapacity(found.count)
-        for (place, trade) in found.enumerated() {
-            let day = EasternWallTime(date: trade.time).calendarDate
-            if openMonth?.year != day.year || openMonth?.month != day.month {
-                closeMonth()
-                openMonth = (day.year, day.month, HistorySum())
-                entries.append(.month(months.count))
-            }
-            openMonth?.sum.add(trade)
-            sum.add(trade)
-            entryByTrade[trade.id] = entries.count
-            entries.append(.trade(place))
-            tradesByDay[trade.tradeDate, default: []].append(place)
-        }
-        closeMonth()
-        let days = tradesByDay.keys.sorted(by: >).map { date in
-            let places = tradesByDay[date] ?? []
-            return Day(tradeDate: date, trades: places, sum: HistorySum(places.map { found[$0] }))
-        }
-        var dayByTrade: [RecordedTrade.ID: Int] = [:]
-        for (place, day) in days.enumerated() { for trade in day.trades { dayByTrade[found[trade].id] = place } }
-
-        self.key = key
-        self.localizer = localizer
-        self.words = words
-        self.trades = found
-        self.entries = entries
-        self.months = months
-        self.days = days
-        self.entryByTrade = entryByTrade
-        self.dayByTrade = dayByTrade
-        total = words.heading(sum)
-        let periods = content.statements.map(\.period)
-        if let first = periods.map(\.lowerBound).min(), let last = periods.map(\.upperBound).max() {
-            periodText = words.period(first...last)
-        } else {
-            periodText = ""
-        }
-        statements = content.statements.sorted { $0.period.upperBound > $1.period.upperBound }.map { words.statement($0) }
-        missingText = search.isEmpty ? words.missing(content.missingDays) : nil
-        hasNothing = content.trades.isEmpty && content.statements.isEmpty
-        noMatchText = found.isEmpty && !content.trades.isEmpty ? localizer.format("history.noMatch", search) : nil
-    }
-
-    public func place(of id: RecordedTrade.ID) -> Int? { entryByTrade[id] }
-
-    public func dayPlace(of id: RecordedTrade.ID) -> Int? { dayByTrade[id] }
-
-    public func row(_ place: Int) -> Row { words.row(trades[place]) }
-
-    public func row(of id: RecordedTrade.ID) -> Row? {
-        guard let entry = entryByTrade[id], case .trade(let place) = entries[entry] else { return nil }
-        return row(place)
-    }
-
-    public func tile(_ place: Int, currentYear: Int) -> Tile {
-        let day = days[place]
-        return words.tile(day, trades: day.trades.map { trades[$0] }, currentYear: currentYear)
-    }
-
-    /// The heights of tiles are known without their words.
-    public static func lineCount(of day: Day) -> Int { min(day.trades.count, Tile.linesShown) + (day.trades.count > Tile.linesShown ? 1 : 0) }
-}
-
 /// The words of the history, in the language on show.
 public struct HistoryWords: Sendable {
     let localizer: Localizer
@@ -235,17 +17,9 @@ public struct HistoryWords: Sendable {
         number == 1 ? localizer.string("history.tradesOne") : localizer.format("history.trades", KeelFormat.integer(number))
     }
 
-    func heading(_ sum: HistorySum) -> HistoryViewModel.Heading {
-        HistoryViewModel.Heading(
-            countText: count(sum.count),
-            realizedText: sum.realized.map { localizer.format("portfolio.realizedSum", KeelFormat.money($0, signed: true)) },
-            realizedTone: tone(sum.realized),
-            commissionText: localizer.format("portfolio.commissionSum", KeelFormat.money(sum.commission))
-        )
-    }
-
     func tone(_ value: Decimal?) -> SemanticValueTone {
-        value.map { $0 < 0 ? .negative : .positive } ?? .neutral
+        // Less than half a cent is shown as zero.
+        value.map { abs($0) < Decimal(sign: .plus, exponent: -3, significand: 5) ? .neutral : $0 < 0 ? .negative : .positive } ?? .neutral
     }
 
     func dayAndTime(_ date: Date) -> String {
@@ -281,20 +55,26 @@ public struct HistoryWords: Sendable {
 
     func price(_ trade: RecordedTrade) -> String { KeelFormat.price(Double(trade.price), isOption: trade.contract.option != nil) }
 
-    func row(_ trade: RecordedTrade) -> HistoryViewModel.Row {
-        let isEnd = trade.optionEnd != nil
+    /// `today`: the day in New York of the moment that is.
+    func row(_ trade: RecordedTrade, stock: String, on day: TradeDate, today: TradeDate) -> HistoryViewModel.Row {
+        let isEnd = trade.optionEnd != nil, none = KeelFormat.emDash
+        let whole = dayAndTime(trade.time), time = KeelFormat.timeOfDay(minute: EasternWallTime(date: trade.time).minuteOfDay)
+        let date = day == today
+            ? localizer.slotted("history.dayAndTime", ["day": localizer.string("history.today"), "time": time])
+            : day.year == today.year ? whole : period(day...day)
         return HistoryViewModel.Row(
             id: trade.id,
-            symbol: trade.contract.symbol,
-            time: dayAndTime(trade.time),
+            stock: stock,
+            time: date,
+            wholeTime: day.year == today.year ? nil : "\(period(day...day)), \(time) ET",
             instrument: instrument(trade),
             side: side(trade),
             sideTone: isEnd ? .neutral : trade.side == .buy ? .positive : .negative,
             quantity: quantity(trade),
-            price: isEnd ? Self.nothing : price(trade),
-            amount: isEnd ? Self.nothing : KeelFormat.money(abs(trade.amount)),
-            commission: isEnd && trade.commission == 0 ? Self.nothing : KeelFormat.money(-trade.commission),
-            realized: trade.realizedProfit.map { KeelFormat.money($0, signed: true) } ?? "",
+            price: isEnd ? none : price(trade),
+            amount: isEnd ? none : KeelFormat.money(abs(trade.amount)),
+            commission: isEnd && trade.commission == 0 ? none : KeelFormat.money(-trade.commission),
+            realized: trade.realizedProfit.map { KeelFormat.money($0, signed: true) } ?? none,
             realizedTone: tone(trade.realizedProfit),
             noReplayReason: noReplayReason(trade)
         )
@@ -303,60 +83,6 @@ public struct HistoryWords: Sendable {
     /// An option on an index, or a name that is none, cannot be looked up at IB.
     func noReplayReason(_ trade: RecordedTrade) -> String? {
         trade.contract.contract == nil ? localizer.format("history.noPrices", instrument(trade)) : nil
-    }
-
-    func tile(_ day: HistoryViewModel.Day, trades: [RecordedTrade], currentYear: Int) -> HistoryViewModel.Tile {
-        let schedule = SessionSchedule.usEquities
-        // Fills of a weekend stand at the beginning of Monday.
-        let evening = day.tradeDate.addingCalendarDays(-1)
-        let start = evening.easternDate(minuteOfDay: TradeDate.rollMinuteET)
-        let length = day.tradeDate.easternDate(minuteOfDay: TradeDate.rollMinuteET).timeIntervalSince(start)
-        func place(_ date: Date) -> Double { min(1, max(0, date.timeIntervalSince(start) / length)) }
-        let open = schedule.regularOpenMinute(on: day.tradeDate), close = schedule.regularCloseMinute(on: day.tradeDate)
-        let roll = KeelFormat.timeOfDay(minute: TradeDate.rollMinuteET)
-        var regular: ClosedRange<Double>?
-        var help = localizer.slotted("history.strip", ["start": "\(days.weekday(evening)) \(roll)", "end": roll])
-        if let open, let close, open < close {
-            regular = place(day.tradeDate.easternDate(minuteOfDay: open))...place(day.tradeDate.easternDate(minuteOfDay: close))
-            help = localizer.slotted("history.stripOpen", [
-                "start": "\(days.weekday(evening)) \(roll)", "end": roll,
-                "open": KeelFormat.timeOfDay(minute: open), "close": KeelFormat.timeOfDay(minute: close)
-            ])
-        }
-        let more = day.trades.count - HistoryViewModel.Tile.linesShown
-        let title = days.weekdayAndDate(day.tradeDate)
-        return HistoryViewModel.Tile(
-            id: day.tradeDate,
-            title: day.tradeDate.year == currentYear ? title : localizer.slotted(
-                "history.dayOfYear", ["day": title, "year": String(day.tradeDate.year)]
-            ),
-            heading: heading(day.sum),
-            noProfitText: localizer.string("portfolio.noRealizedPnL"),
-            lines: trades.map { line($0, in: day.tradeDate, place: place($0.time)) },
-            moreText: more > 0 ? localizer.format(more == 1 ? "history.moreOne" : "history.more", KeelFormat.integer(more)) : nil,
-            regularHours: regular,
-            stripHelp: help
-        )
-    }
-
-    private func line(_ trade: RecordedTrade, in tradeDate: TradeDate, place: Double) -> HistoryViewModel.Line {
-        let wall = EasternWallTime(date: trade.time)
-        let time = KeelFormat.timeOfDay(minute: wall.minuteOfDay)
-        let isEnd = trade.optionEnd != nil
-        var text = "\(trade.side == .buy ? KeelFormat.plusSign : KeelFormat.minusSign)\(quantity(trade)) \(trade.contract.symbol)"
-        if let option = trade.contract.option {
-            text += " \(KeelFormat.exact(option.strike, digits: 0...4)) \(option.right.rawValue)"
-        }
-        return HistoryViewModel.Line(
-            id: trade.id,
-            time: wall.calendarDate == tradeDate ? time : "\(days.weekday(wall.calendarDate)) \(time)",
-            text: text,
-            value: isEnd ? side(trade).lowercased() : price(trade),
-            tone: isEnd ? .neutral : trade.side == .buy ? .positive : .negative,
-            place: place,
-            isEnd: isEnd,
-            side: trade.side
-        )
     }
 
     // MARK: Statements

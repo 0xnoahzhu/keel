@@ -1,0 +1,393 @@
+import AppKit
+import KeelCore
+import KeelDomain
+import KeelUI
+
+/// What had been earned in all: a step for each trade that closed something, with a dot in the colour of its result. The pointer says the
+/// day and the sum; dragging marks days, a click takes the mark away. With the keyboard Left and Right go from day to day with trades,
+/// Shift marks, Esc takes the mark away.
+@MainActor
+final class HistoryCurveView: KeelFlippedView, KeelThemeable {
+    var theme: KeelTheme { didSet { needsDisplay = true } }
+    /// `isMoving`: the pointer is still down.
+    var onMark: ((ClosedRange<TradeDate>?, _ isMoving: Bool) -> Void)?
+
+    private(set) var model: HistoryViewModel?
+    /// Where the pointer or the keyboard stands, from 0 to 1.
+    private(set) var pointer: Double?
+    /// The day the keyboard stands on, and the other end of what Shift marks.
+    private var keyDay: TradeDate?
+    private var anchorDay: TradeDate?
+    /// What was marked last with the keyboard: another mark begins anew.
+    private var markedByKeys: ClosedRange<TradeDate>?
+
+    private struct Drag {
+        let start: Double
+        let before: ClosedRange<TradeDate>?
+        var isMoved = false
+        var marked: ClosedRange<TradeDate>?
+    }
+
+    /// While the button of the mouse is down.
+    private var drag: Drag?
+    /// The keyboard came with a click: no ring then, until a key is pressed.
+    private var isClicked = false
+    private var figure: Figure?
+
+    /// The curve in points, for one model and one size.
+    private struct Figure {
+        let size: CGSize
+        let line: CGPath
+        let area: CGPath
+        let dots: [(point: CGPoint, isLoss: Bool)]
+        let grid: [(y: CGFloat, text: String)]
+        let ticks: [(x: Double, text: String)]
+    }
+
+    init(theme: KeelTheme) {
+        self.theme = theme
+        super.init(frame: .zero)
+        clipsToBounds = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(.slider)
+        addTrackingArea(KeelTrackingArea(
+            rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil
+        ))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    func show(_ next: HistoryViewModel, isNew: Bool) {
+        setAccessibilityLabel(next.localizer.string("history.curve.label"))
+        setAccessibilityHelp(next.localizer.string("history.curve.help"))
+        toolTip = nil
+        guard isNew || model == nil else { return }
+        let hasOtherDays = model?.days != next.days
+        model = next
+        figure = nil
+        if hasOtherDays { (pointer, keyDay, anchorDay, markedByKeys) = (nil, nil, nil, nil) }
+        needsDisplay = true
+    }
+
+    // MARK: The Pointer
+
+    private func part(of event: NSEvent) -> Double {
+        min(1, max(0, Double(convert(event.locationInWindow, from: nil).x / max(1, bounds.width))))
+    }
+
+    private func point(at x: Double?) {
+        guard pointer != x else { return }
+        pointer = x
+        needsDisplay = true
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        keyDay = nil
+        point(at: part(of: event))
+    }
+
+    override func mouseExited(with event: NSEvent) { if keyDay == nil { point(at: nil) } }
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
+
+    override func mouseDown(with event: NSEvent) {
+        isClicked = true
+        takeKeyboard()
+        guard let model else { return }
+        drag = Drag(start: part(of: event), before: model.marked)
+        (keyDay, anchorDay, markedByKeys) = (nil, nil, nil)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard var drag, let model else { return }
+        let end = part(of: event)
+        // Less than four points are a click.
+        drag.isMoved = drag.isMoved || abs(end - drag.start) * Double(bounds.width) >= 4
+        self.drag = drag
+        guard drag.isMoved else { return }
+        point(at: end)
+        drag.marked = model.day(at: min(drag.start, end))...model.day(at: max(drag.start, end))
+        guard drag.marked != self.drag?.marked else { return }
+        self.drag = drag
+        onMark?(drag.marked, true)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let drag else { return }
+        self.drag = nil
+        // A click takes the mark away.
+        onMark?(drag.isMoved ? drag.marked : nil, false)
+    }
+
+    // MARK: The Keyboard
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func becomeFirstResponder() -> Bool {
+        needsDisplay = true
+        return super.becomeFirstResponder()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        if keyDay != nil { (keyDay, pointer) = (nil, nil) }
+        isClicked = false
+        needsDisplay = true
+        return super.resignFirstResponder()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let hasOther = !event.modifierFlags.isDisjoint(with: [.command, .control, .option]), isShift = event.modifierFlags.contains(.shift)
+        switch event.keyCode {
+        case 123 where !hasOther: go(-1, isMarking: isShift)
+        case 124 where !hasOther: go(1, isMarking: isShift)
+        case 53 where drag != nil:
+            // As it was before the button went down.
+            onMark?(drag?.before, false)
+            drag = nil
+        case 53 where model?.marked != nil:
+            (anchorDay, markedByKeys) = (nil, nil)
+            onMark?(nil, false)
+        default: nextResponder?.keyDown(with: event)
+        }
+    }
+
+    /// To the next day with trades. The first press begins at the pointer, at the mark, or at the last such day.
+    private func go(_ step: Int, isMarking: Bool) {
+        guard let model, !model.tradeDays.isEmpty else { return }
+        isClicked = false
+        let days = model.tradeDays, from = keyDay ?? pointer.map { model.day(at: $0) }
+        let next: TradeDate = if let from {
+            (step > 0 ? days.first { $0 > from } : days.last { $0 < from }) ?? (days.contains(from) ? from : step > 0 ? days[days.count - 1] : days[0])
+        } else {
+            step > 0 ? days[0] : days[days.count - 1]
+        }
+        if isMarking {
+            if anchorDay == nil || markedByKeys != model.marked { anchorDay = from ?? next }
+            if let anchorDay {
+                let marked = min(anchorDay, next)...max(anchorDay, next)
+                markedByKeys = marked
+                onMark?(marked, false)
+            }
+        } else {
+            anchorDay = nil
+        }
+        keyDay = next
+        let place = model.place(of: next)
+        point(at: (place.lowerBound + place.upperBound) / 2)
+        setAccessibilityValue(accessibilityValue())
+        NSAccessibility.post(element: self, notification: .valueChanged)
+    }
+
+    override func accessibilityValue() -> Any? { model?.reading(at: pointer ?? 1).text }
+
+    override func accessibilityPerformIncrement() -> Bool {
+        go(1, isMarking: false)
+        return true
+    }
+
+    override func accessibilityPerformDecrement() -> Bool {
+        go(-1, isMarking: false)
+        return true
+    }
+
+    // MARK: Drawing
+
+    /// The strip with the names of the months.
+    private var footHeight: CGFloat { KeelTypography.lineHeight(24) }
+
+    private func makeFigure(_ model: HistoryViewModel) -> Figure {
+        let size = bounds.size, height = max(20, size.height - footHeight), small = KeelTypography.lineHeight(20)
+        let highest = max(model.steps.map(\.total).max() ?? 0, 100), lowest = min(model.steps.map(\.total).min() ?? 0, 0), range = highest - lowest
+        func y(_ value: Double) -> CGFloat { height - 12 - CGFloat((value - lowest) / range) * (height - 12 - small) }
+
+        // Round sums, four lines at most.
+        let rough = range / 4, power = pow(10, floor(log10(rough)))
+        let step = ([1, 2, 5, 10].first { $0 * power >= rough } ?? 10) * power
+        var grid: [(CGFloat, String)] = [], value = (lowest / step).rounded(.up) * step
+        while value <= highest {
+            grid.append((y(value), KeelFormat.integer(Int(value.rounded()))))
+            value += step
+        }
+
+        let line = CGMutablePath()
+        line.move(to: CGPoint(x: 0, y: y(0)))
+        var dots: [(CGPoint, Bool)] = [], taken = Set<[Int]>(), last = y(0), column = -1.0
+        for step in model.steps {
+            let point = CGPoint(x: step.x * Double(size.width), y: y(step.total))
+            // Trades that fall on the same half point share their way to the side.
+            if (point.x * 2).rounded() != column {
+                line.addLine(to: CGPoint(x: point.x, y: last))
+                column = (point.x * 2).rounded()
+            }
+            line.addLine(to: CGPoint(x: line.currentPoint.x, y: point.y))
+            last = point.y
+            if taken.insert([Int(point.x), Int(point.y), step.isLoss ? 1 : 0]).inserted { dots.append((point, step.isLoss)) }
+        }
+        line.addLine(to: CGPoint(x: size.width, y: last))
+        let area = CGMutablePath()
+        area.addPath(line)
+        area.addLine(to: CGPoint(x: size.width, y: y(0)))
+        area.addLine(to: CGPoint(x: 0, y: y(0)))
+        area.closeSubpath()
+        return Figure(
+            size: size, line: line, area: area, dots: dots, grid: grid,
+            ticks: model.ticks(width: Double(size.width), spacing: Double(KeelTypography.columnWidth(52)))
+        )
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let frame = bounds.insetBy(dx: 0.5, dy: 0.5)
+        KeelDrawing.fillRoundedRect(bounds, radius: 9, color: theme.panel)
+        guard let model, bounds.width > 20, bounds.height > 40, let context = NSGraphicsContext.current?.cgContext else { return }
+        let figure = figure.flatMap { $0.size == bounds.size ? $0 : nil } ?? makeFigure(model)
+        self.figure = figure
+        let foot = bounds.height - footHeight, small = KeelTypography.font(.subheadline, tabularDigits: true)
+
+        context.saveGState()
+        NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).addClip()
+        if let marked = model.marked {
+            let start = model.place(of: marked.lowerBound).lowerBound, end = model.place(of: marked.upperBound).upperBound
+            theme.accent.withAlphaComponent(0.18).setFill()
+            CGRect(x: start * bounds.width, y: 0, width: max(2, (end - start) * bounds.width), height: foot).fill()
+        }
+        theme.line.setFill()
+        for line in figure.grid { CGRect(x: 0, y: line.y.rounded(), width: bounds.width, height: 1).fill() }
+        context.addPath(figure.area)
+        context.setFillColor(theme.accent.withAlphaComponent(0.12).cgColor)
+        context.fillPath()
+        context.addPath(figure.line)
+        context.setStrokeColor(theme.accent.cgColor)
+        context.setLineWidth(2)
+        context.strokePath()
+        for dot in figure.dots {
+            let circle = CGRect(x: dot.point.x - 3, y: dot.point.y - 3, width: 6, height: 6)
+            context.setFillColor((dot.isLoss ? theme.fall : theme.rise).cgColor)
+            context.setStrokeColor(theme.panel.cgColor)
+            context.setLineWidth(1.5)
+            context.addEllipse(in: circle)
+            context.drawPath(using: .fillStroke)
+        }
+        for line in figure.grid {
+            KeelTypography.drawSingleLine(
+                line.text, in: CGRect(x: 8, y: line.y - 16, width: 120, height: 14), font: small, color: theme.muted, alignment: .left
+            )
+        }
+        for tick in figure.ticks {
+            KeelTypography.drawSingleLine(
+                tick.text, in: CGRect(x: tick.x + 6, y: foot + 2, width: 100, height: footHeight - 6), font: small, color: theme.muted, alignment: .left
+            )
+        }
+        drawPointer(model, foot: foot)
+        context.restoreGState()
+        KeelDrawing.strokeRoundedRect(frame, radius: 9, lineWidth: 1, color: theme.line)
+        if window?.firstResponder === self, !isClicked { KeelDrawing.drawFocusRing(bounds.insetBy(dx: 2, dy: 2), radius: 8, color: theme.focusRing) }
+    }
+
+    private func drawPointer(_ model: HistoryViewModel, foot: CGFloat) {
+        guard let pointer else { return }
+        let x = CGFloat(pointer) * bounds.width, reading = model.reading(at: pointer)
+        theme.muted.withAlphaComponent(0.7).setFill()
+        CGRect(x: x.rounded() - 0.5, y: 0, width: 1, height: foot).fill()
+        let font = KeelTypography.font(.callout, tabularDigits: true), size = KeelTypography.measureSingleLine(reading.text, font: font)
+        let width = ceil(size.width) + 15, height = KeelTypography.lineHeight(20)
+        let left = pointer > 0.6 ? x - 8 - width : x + 8
+        let tag = CGRect(x: min(max(4, left), bounds.width - width - 4), y: 6, width: width, height: height)
+        KeelDrawing.fillRoundedRect(tag, radius: 5, color: theme.sunk)
+        KeelDrawing.strokeRoundedRect(tag, radius: 5, lineWidth: 1, color: theme.line)
+        KeelTypography.drawSingleLine(reading.text, in: tag, font: font, color: theme.text, alignment: .center)
+    }
+}
+
+/// The five figures above the curve.
+@MainActor
+final class HistoryTilesView: KeelFlippedView, KeelThemeable {
+    var theme: KeelTheme { didSet { needsDisplay = true } }
+    private(set) var tiles: [HistoryViewModel.Tile] = []
+    private static let gap: CGFloat = 8, padding: CGFloat = 10
+
+    init(theme: KeelTheme) {
+        self.theme = theme
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        addTrackingArea(KeelTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    func show(_ next: [HistoryViewModel.Tile]) {
+        guard next != tiles else { return }
+        tiles = next
+        needsDisplay = true
+    }
+
+    /// Smaller figures first, then a second row: nothing is cut.
+    private func arrangement(in width: CGFloat) -> (columns: Int, size: CGFloat) {
+        guard !tiles.isEmpty else { return (1, 18) }
+        func widest(_ size: CGFloat) -> CGFloat {
+            tiles.map { max(Self.measure($0.value, valueFont(size)), Self.measure($0.title, titleFont)) }.max() ?? 0
+        }
+        func columns(_ needed: CGFloat) -> Int { max(1, Int((width + Self.gap) / (needed + Self.padding * 2 + Self.gap))) }
+        for size in [18, 16, 15, 14, 13] as [CGFloat] where columns(widest(size)) >= tiles.count { return (tiles.count, size) }
+        return (min(tiles.count, columns(widest(16))), 16)
+    }
+
+    private static func measure(_ text: String, _ font: NSFont) -> CGFloat { ceil(KeelTypography.measureSingleLine(text, font: font).width) }
+    private var titleFont: NSFont { KeelTypography.font(.callout, tabularDigits: false) }
+    private func valueFont(_ size: CGFloat) -> NSFont { KeelTypography.systemFont(ofSize: size, weight: .semibold, tabularDigits: true) }
+    private var tileHeight: CGFloat { KeelTypography.lineHeight(17) + KeelTypography.lineHeight(24) + 14 }
+
+    func height(forWidth width: CGFloat) -> CGFloat {
+        let rows = CGFloat((tiles.count + arrangement(in: width).columns - 1) / arrangement(in: width).columns)
+        return rows * tileHeight + max(0, rows - 1) * Self.gap
+    }
+
+    private func frames() -> [CGRect] {
+        let columns = arrangement(in: bounds.width).columns, width = (bounds.width - CGFloat(columns - 1) * Self.gap) / CGFloat(columns)
+        return tiles.indices.map { place in
+            CGRect(
+                x: CGFloat(place % columns) * (width + Self.gap), y: CGFloat(place / columns) * (tileHeight + Self.gap), width: width, height: tileHeight
+            )
+        }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        toolTip = zip(tiles, frames()).first { $0.1.contains(point) }?.0.help
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        zip(tiles, frames()).map { tile, frame in
+            let element = PageAccessibilityElement.make(label: "\(tile.title), \(tile.value)", rect: frame, in: self)
+            element.setAccessibilityHelp(tile.help)
+            return element
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let size = arrangement(in: bounds.width).size
+        for (tile, frame) in zip(tiles, frames()) {
+            KeelDrawing.fillRoundedRect(frame, radius: 9, color: theme.panel)
+            KeelDrawing.strokeRoundedRect(frame.insetBy(dx: 0.5, dy: 0.5), radius: 9, lineWidth: 1, color: theme.line)
+            let inner = frame.insetBy(dx: Self.padding, dy: 7), titleHeight = KeelTypography.lineHeight(17)
+            KeelTypography.drawSingleLine(
+                tile.title, in: CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: titleHeight), font: titleFont, color: theme.muted, alignment: .left
+            )
+            let ink: NSColor = switch tile.tone {
+            case .positive: theme.rise
+            case .negative: theme.fall
+            default: theme.text
+            }
+            KeelTypography.drawSingleLine(
+                tile.value, in: CGRect(x: inner.minX, y: inner.minY + titleHeight, width: inner.width, height: inner.height - titleHeight),
+                font: valueFont(size), color: ink, alignment: .left
+            )
+        }
+    }
+}

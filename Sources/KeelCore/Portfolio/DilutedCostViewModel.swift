@@ -75,7 +75,7 @@ public struct DilutedCostViewModel: Sendable, Hashable, Codable {
     }
 }
 
-private struct DilutedCostWords {
+struct DilutedCostWords {
     let localizer: Localizer
     let today: TradeDate
     let history: HistoryWords

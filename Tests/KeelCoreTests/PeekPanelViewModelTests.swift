@@ -210,7 +210,7 @@ struct PeekPanelViewModelTests {
         assertRailInvariants(fillVM.stage, label: "QK5 Today Fill")
 
         await store.market.settled()
-        store.selectPortfolioTab(.history)
+        await store.navigate(to: .history)
         store.setSelection(.trade(try #require(store.tradeHistory.content.trades.first).id))
         let pastFillVM = await store.settledPeekPanel()
         #expect(pastFillVM.kind == .fill)

@@ -3749,7 +3749,6 @@
 "alerts.status.noPosition" = "Not watching: the {sym} position is closed";
 "tradeDetail.refused.offline" = "Not connected to IB Gateway. This comes when the connection is back.";
 /* A42: Today's fills, and the history of trades */
-"portfolio.tab.history" = "History";
 "portfolio.filledTip" = "IB Gateway gives the fills of the current day only, from midnight ET on.";
 "portfolio.noFillsToday" = "No fills today.";
 "portfolio.past.title" = "IB keeps no portfolio of past days";
@@ -3761,7 +3760,6 @@
 "history.assigned" = "Assigned";
 "history.exercised" = "Exercised";
 "history.dayAndTime" = "{day}, {time}";
-"history.dayOfYear" = "{day}, {year}";
 "history.days" = "{first} – {last}";
 "history.period.day" = "{first}, {year}";
 "history.period.year" = "{first} – {last}, {year}";
@@ -3788,10 +3786,6 @@
 "history.missing" = "%@ are not imported yet.";
 "history.moreGapsOne" = "1 earlier gap";
 "history.moreGaps" = "%d earlier gaps";
-"history.moreOne" = "+%@ more trade";
-"history.more" = "+%@ more trades";
-"history.strip" = "The trade date from {start} to {end} ET. Each triangle is a trade: pointing up bought, pointing down sold.";
-"history.stripOpen" = "The trade date from {start} to {end} ET; the darker part is the regular session, {open} – {close}. Each triangle is a trade: pointing up bought, pointing down sold.";
 "history.empty.title" = "No Trades Imported";
 "history.empty.text" = "Filled shows today only. Earlier trades come from an IBKR statement.";
 "history.unreadable.title" = "The History Cannot Be Read";
@@ -4499,3 +4493,42 @@
 "dilutedCost.spoken.current" = "{days}: {trades}, {amount}.";
 "dilutedCost.spoken.sum" = "{name} {amount}: {calculation}.";
 "dilutedCost.open.tip" = "Show how the diluted cost came about";
+
+/* A59: History is a page of its own */
+"page.history" = "History";
+"history.today" = "Today";
+"history.per.label" = "Period";
+"history.per.all" = "All Time";
+"history.per.today" = "Today";
+"history.per.month" = "This Month";
+"history.per.threeMonths" = "Last 3 Months";
+"history.per.year" = "%@";
+"history.per.choose" = "Choose Dates…";
+"history.per.chosen" = "Chosen Dates";
+"history.per.from" = "From";
+"history.per.between" = "to";
+"history.per.to" = "To";
+"history.mark.off" = "Show the whole period again";
+"history.stocks.label" = "Stocks";
+"history.stocks.realized" = "Realized";
+"history.allStocks" = "All %@";
+"history.whatCounts" = "After commissions. Dividends do not count.";
+"history.tile.realized" = "Realized P&L";
+"history.tile.realized.tip" = "Commissions are already taken off. Dividends are not in it.";
+"history.tile.amount" = "Bought and sold";
+"history.tile.trades" = "Trades";
+"history.tile.held" = "Still held";
+"history.tile.held.shares" = "The shares you hold now";
+"history.tile.held.stocks" = "The stocks you hold now";
+"history.tile.diluted" = "Diluted cost of %@";
+"history.tile.diluted.tip" = "All you paid minus all you received, for each share you hold now";
+"history.card.tip" = "Make a picture of what is chosen here (⇧⌘K)";
+"history.tile.held.pastDay" = "Not known while a past day is replayed";
+"history.tile.held.notConnected" = "Not known without a connection to this account";
+"history.noTrades" = "No trades here in this period.";
+"history.curve.label" = "Realized P&L over time";
+"history.curve.help" = "Drag to mark days. With the keyboard, Left and Right move by a day with trades, Shift marks, and Esc takes the mark away.";
+"history.curve.at" = "{day}: {sum}";
+"history.sorted.up" = "ascending";
+"history.sorted.down" = "descending";
+"history.noGallery" = "History has no gallery.";

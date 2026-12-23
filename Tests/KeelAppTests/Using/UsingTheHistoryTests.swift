@@ -4,9 +4,10 @@ import Testing
 @testable import KeelApp
 @testable import KeelCore
 @testable import KeelDomain
+import KeelStorage
 @testable import KeelUI
 
-/// Portfolio, tab History, with mouse and keyboard (`PLAN.md` A42). Every statement is an invented file that the test writes itself.
+/// The page History with mouse and keyboard (`PLAN.md` A42, A59). Every statement is an invented file that the test writes itself.
 @Suite("Using the app: the history of trades")
 @MainActor
 struct UsingTheHistoryTests {
@@ -29,8 +30,27 @@ struct UsingTheHistoryTests {
         try file(StatementWriter(account: account, period: "December 1, 2026 - December 3, 2026", generated: "2026-12-04, 06:00:00 EST", rows: rows).data)
     }
 
+    private static func page(_ user: AppUser) throws -> HistoryView {
+        try #require(user.sight.views(of: HistoryView.self).first as? HistoryView)
+    }
+
+    /// The trades of the page: the 99 invented ones or those of a statement, and the three fills of today.
+    private static func count(_ user: AppUser) -> Int { ((try? page(user))?.table.count) ?? -1 }
+
+    /// A place in the head of a list.
+    private static func head(_ head: HistoryHeadView, _ column: String) throws -> Spot {
+        let rect = try #require(head.rect(ofColumn: column))
+        return Spot.view(head).part(rect.midX / head.bounds.width, 0.5)
+    }
+
+    /// A place in the curve above a day.
+    private static func place(_ user: AppUser, _ month: Int, _ day: Int) throws -> Spot {
+        let page = try page(user), range = try #require(page.model).place(of: TradeDate(year: 2026, month: month, day: day))
+        return Spot.view(page.curve).part((range.lowerBound + range.upperBound) / 2, 0.5)
+    }
+
     private func opensImport(_ user: AppUser) async throws -> ImportStatementSheet {
-        try await user.click("History 99")
+        try await user.click("History")
         try await user.click(.named("Import Statement…", in: HistoryView.self))
         #expect(await user.nowSees(.kind(ImportStatementSheet.self)))
         return try #require(user.sight.views(of: ImportStatementSheet.self).first as? ImportStatementSheet)
@@ -41,9 +61,9 @@ struct UsingTheHistoryTests {
     @Test("Click, arrow keys, Space and Escape: the preview shows each trade that the keys reach")
     func listAndPreview() async throws {
         try await AppUser.opensKeel { user in
-            try await user.click("History 99")
+            try await user.click("History")
             #expect(await user.nowSees(.row("AMD", in: HistoryTableView.self)))
-            try await user.click(.row("AMD", in: HistoryTableView.self).part(0.3, 0.5))
+            try await user.click(.row("AMD", number: 2, in: HistoryTableView.self).part(0.3, 0.5))
             await user.press(.space)
             #expect(await user.waits { user.store.overlays.isPeekOpen })
             #expect(await user.nowSees("Sold 100 @ 131.20"))
@@ -55,29 +75,31 @@ struct UsingTheHistoryTests {
         }
     }
 
-    @Test("Replay This Moment at the end of the row: the replay stands at the trade, and Portfolio says one sentence")
-    func replayFromTheRow() async throws {
+    @Test("Replay This Moment in the menu of a trade: the replay stands at it, Portfolio says one sentence, and Still held is a dash with its reason")
+    func replayFromTheMenu() async throws {
         try await AppUser.opensKeel { user in
-            try await user.click("History 99")
-            let row = Spot.row("AMD", in: HistoryTableView.self)
+            try await user.click("History")
+            // The first one is of today.
+            let row = Spot.row("AMD", number: 2, in: HistoryTableView.self)
             try await user.click(row.part(0.3, 0.5))
-            let table = try #require(user.sight.views(of: HistoryTableView.self).first as? HistoryTableView)
-            let id = try #require(table.selectedId)
-            #expect(await user.waits { user.store.replayRefusal(of: id) == nil })
-            let place = try #require((0..<table.numberOfRows).compactMap { table.replayRect(ofRow: $0) }.first)
-            let point = table.convert(CGPoint(x: place.midX, y: place.midY), to: nil)
-            try await user.click(.at(point.x, point.y))
-            #expect(await user.waits { user.store.replayEngine.isReplaying })
+            let selection = try #require(user.store.selection)
+            #expect(await user.waits { user.store.replayRefusal(of: selection) == nil })
+            try await user.rightClick(row)
+            try await user.click(.row("Replay This Moment"))
+            #expect(await user.waits { user.store.replayEngine.isReplaying && user.store.navigation.page == .trade })
             #expect(await user.nowSees("Back to Today"))
             try await user.click("Portfolio")
             #expect(await user.waits { !user.store.isPortfolioKnown })
+            try await user.click("History")
+            #expect(await user.waits { (try? Self.page(user))?.tiles.tiles.last?.value == KeelFormat.emDash })
+            #expect(try Self.page(user).tiles.tiles.last?.help == "Not known while a past day is replayed")
         }
     }
 
     @Test("The search field shows one symbol; Escape shows all of them again")
     func search() async throws {
         try await AppUser.opensKeel { user in
-            try await user.click("History 99")
+            try await user.click("History")
             try await user.click(.kind(NSTextField.self, in: HistoryView.self))
             await user.type("tsla")
             #expect(await user.nowMisses(.row("AMD", in: HistoryTableView.self)))
@@ -90,7 +112,7 @@ struct UsingTheHistoryTests {
     @Test("The right-click menu of a trade: only its symbol, and all of them again")
     func menu() async throws {
         try await AppUser.opensKeel { user in
-            try await user.click("History 99")
+            try await user.click("History")
             try await user.rightClick(.row("AMD", in: HistoryTableView.self))
             #expect(await user.nowSees(.row("Replay This Moment")))
             try await user.click(.row("Show Only AMD"))
@@ -101,17 +123,174 @@ struct UsingTheHistoryTests {
         }
     }
 
-    @Test("The gallery has one tile per trade date; Right goes to the trades of the next one")
-    func gallery() async throws {
+    // MARK: - The Page
+
+    @Test("Command-4, the side bar and the View menu open the page; List and Gallery say there why they are dimmed")
+    func opensThePage() async throws {
         try await AppUser.opensKeel { user in
-            try await user.click("History 99")
-            try await user.click("Show as a gallery of tiles")
-            #expect(await user.nowSees(.kind(HistoryGalleryView.self)))
-            let gallery = try #require(user.sight.views(of: HistoryGalleryView.self).first as? HistoryGalleryView)
-            try await user.click(Spot.view(gallery).part(0.05, 0.02))
-            let first = try #require(gallery.selectedId)
-            await user.press(.right)
-            #expect(await user.waits { gallery.selectedId != nil && gallery.selectedId != first })
+            await user.press("4", .command)
+            #expect(await user.nowSees(.kind(HistoryView.self)))
+            try await user.click("Portfolio")
+            #expect(await user.nowMisses(.kind(HistoryView.self)))
+            #expect(user.sees(.named("Cancelled 2")) && !user.sees("History 99"))
+            try await user.click("History")
+            #expect(await user.nowSees(.kind(HistoryView.self)))
+            try await user.click("Trade")
+            try await user.chooses("View", "History")
+            #expect(await user.nowSees(.kind(HistoryView.self)))
+            for command in [CommandId.asList, .asGallery] {
+                let item = CommandRouter.find(command, in: user.store.menus())
+                #expect(item?.isEnabled == false && item?.disabledReason == "History has no gallery.", "\(command)")
+            }
+        }
+    }
+
+    @Test("A click on a stock shows it on the right, All shows all of them, a double click opens it on Trade")
+    func stocks() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click("History")
+            try await user.click(.row("AMD", in: HistoryStocksTableView.self))
+            #expect(await user.nowMisses(.row("SPY", in: HistoryTableView.self)))
+            let page = try Self.page(user), model = try #require(page.model)
+            let stock = try #require(model.stocks.first { $0.symbol == "AMD" })
+            #expect(page.tiles.tiles[0].value == stock.realized && "\(page.table.count)" == stock.trades)
+            // The arrow keys go through the stocks.
+            await user.press(.up)
+            #expect(await user.waits { user.store.tradeHistory.page.stock != "AMD" })
+            try await user.click(.row("All 23", in: HistoryStocksTableView.self))
+            #expect(await user.waits { Self.count(user) == 102 })
+            try await user.doubleClick(.row("AMD", in: HistoryStocksTableView.self))
+            #expect(await user.waits { user.store.navigation.page == .trade && user.store.navigation.activeSymbol == "AMD" })
+        }
+    }
+
+    @Test("A click on a head sorts, another one turns it round")
+    func sorting() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click("History")
+            let page = try Self.page(user)
+            @MainActor func names() -> [String] { page.model?.stocks.dropFirst().map(\.name) ?? [] }
+            let byResult = names()
+            try await user.click(try Self.head(page.stockHead, "symbol"))
+            #expect(await user.waits { names() == byResult.sorted() })
+            try await user.click(try Self.head(page.stockHead, "symbol"))
+            #expect(await user.waits { names() == byResult.sorted().reversed() })
+            try await user.click(try Self.head(page.tradeHead, "date"))
+            #expect(await user.waits { page.model?.row(0).time.hasPrefix("Dec 4") == false })
+            #expect(user.store.tradeHistory.page.tradeOrder.isAscending)
+        }
+    }
+
+    @Test("The menu with the periods: Today, a year, and Choose Dates\u{2026} with its two dates")
+    func periods() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click("History")
+            let page = try Self.page(user)
+            try await user.click(.view(page.periodButton))
+            #expect(await user.nowSees(.row("Last 3 Months")))
+            try await user.click(.row("Today"))
+            #expect(await user.waits { Self.count(user) == 3 })
+            try await user.click(.view(page.periodButton))
+            try await user.click(.row("2026"))
+            #expect(await user.waits { Self.count(user) == 102 && page.periodButton.isHidden == false })
+            #expect(page.firstDay.isHidden)
+            try await user.click(.view(page.periodButton))
+            try await user.click(.row("Choose Dates\u{2026}"))
+            #expect(await user.waits { !page.firstDay.isHidden && !page.lastDay.isHidden })
+            page.firstDay.dateValue = TradeDate(year: 2026, month: 12, day: 4).easternDate(minuteOfDay: 720)
+            _ = page.firstDay.sendAction(page.firstDay.action, to: page.firstDay.target)
+            #expect(await user.waits { Self.count(user) == 3 })
+        }
+    }
+
+    @Test("Dragging over the curve marks days, and the figures follow; the cross and a click take the mark away; the pointer says the day")
+    func markByMouse() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click("History")
+            let page = try Self.page(user), whole = page.tiles.tiles
+            try await user.hover(over: try Self.place(user, 10, 14))
+            #expect(page.curve.pointer != nil)
+            #expect((page.curve.accessibilityValue() as? String)?.hasPrefix("Oct 14:") == true, "\(page.curve.accessibilityValue() ?? "")")
+            try await user.drag(try Self.place(user, 10, 1), to: try Self.place(user, 10, 30))
+            #expect(await user.waits { page.model?.markedText == "Oct 1 \u{2013} Oct 30, 2026" }, "\(page.model?.markedText ?? "")")
+            #expect(Self.count(user) < 102 && page.tiles.tiles != whole && page.tiles.tiles[3].value == "\(Self.count(user))")
+            try await user.click(.view(page.markChip.button))
+            #expect(await user.waits { page.model?.marked == nil && Self.count(user) == 102 })
+            try await user.drag(try Self.place(user, 11, 20), to: try Self.place(user, 11, 2))
+            #expect(await user.waits { page.model?.markedText == "Nov 2 \u{2013} Nov 20, 2026" }, "\(page.model?.markedText ?? "")")
+            try await user.click(try Self.place(user, 9, 1))
+            #expect(await user.waits { page.model?.marked == nil && Self.count(user) == 102 })
+        }
+    }
+
+    @Test("The curve with the keyboard: Left and Right go by a day with trades, Shift marks, Escape takes the mark away")
+    func markByKeyboard() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click("History")
+            let page = try Self.page(user), days = try #require(page.model).tradeDays
+            #expect(user.window.makeFirstResponder(page.curve))
+            await user.press(.left)
+            #expect(await user.waits { page.curve.pointer.flatMap { page.model?.day(at: $0) } == days.last })
+            await user.press(.left)
+            #expect(page.curve.pointer.flatMap { page.model?.day(at: $0) } == days[days.count - 2])
+            await user.press(.left, .shift)
+            await user.press(.left, .shift)
+            #expect(await user.waits { page.model?.marked == days[days.count - 4]...days[days.count - 2] })
+            await user.press(.right, .shift)
+            #expect(await user.waits { page.model?.marked == days[days.count - 3]...days[days.count - 2] })
+            #expect(user.keyboardOwner.responder === page.curve)
+            await user.press(.escape)
+            #expect(await user.waits { page.model?.marked == nil && Self.count(user) == 102 })
+        }
+    }
+
+    @Test("Beside the docked preview, in the smallest window and with the largest text the stocks and the amounts give way, and no figure is cut", arguments: [
+        (width: 1440.0, height: 900.0, text: TextSizeChoice.default), (width: 960.0, height: 600.0, text: .default), (width: 960.0, height: 600.0, text: .large)
+    ])
+    func narrow(_ window: (width: Double, height: Double, text: TextSizeChoice)) async throws {
+        try await AppUser.opensKeel(width: window.width, height: window.height, settings: KeelSettings(textSize: window.text)) { user in
+            try await user.click("History")
+            let page = try Self.page(user)
+            #expect(await user.waits { page.table.count == 102 })
+            @MainActor func check(_ words: String) {
+                let columns = page.table.columns
+                for row in 0..<page.table.count {
+                    for (cell, column) in zip(page.table.cells(row), columns) where column.isNumber {
+                        let font = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+                        let width = KeelTypography.measureSingleLine(cell.text, font: font).width
+                        #expect(width <= column.width - 9, "\(words): \(column.id) \(cell.text)")
+                    }
+                }
+                let last = columns.last.map { $0.x + $0.width } ?? 0
+                #expect(last <= page.table.frame.width + 1 && page.importButton.frame.maxX <= page.bounds.width, "\(words)")
+                // The last figure ends inside what can be seen: nothing has to be scrolled to the side.
+                #expect(last <= page.tradeScroll.contentSize.width + 1, "\(words): \(last) of \(page.tradeScroll.contentSize.width)")
+                #expect(page.tradeScroll.frame.height > 40, "\(words): \(page.tradeScroll.frame)")
+            }
+            check("without the preview")
+            if window.width > 1400 { #expect(page.showsStocks && page.table.columns.count == 8) }
+            try await user.click(.row("AMD", in: HistoryTableView.self).part(0.2, 0.5))
+            await user.press(.space)
+            #expect(await user.waits { user.store.overlays.isPeekOpen })
+            await user.settle()
+            check("with the preview")
+        }
+    }
+
+    @Test("Keel opens again on this page; a restart from Portfolio opens Positions")
+    func restart() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("keel-history-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await AppUser.opensKeel(settings: KeelSettings(launchPage: .lastPage), folder: folder) { user in
+            await user.press("4", .command)
+            #expect(await user.nowSees(.kind(HistoryView.self)))
+        }
+        try await AppUser.opensKeel(folder: folder) { user in
+            #expect(await user.nowSees(.kind(HistoryView.self)))
+            try await user.click("Portfolio")
+        }
+        try await AppUser.opensKeel(folder: folder) { user in
+            #expect(user.store.navigation.page == .portfolio && user.store.portfolioState.activeTab == .positions)
         }
     }
 
@@ -125,10 +304,10 @@ struct UsingTheHistoryTests {
             sheet.chooseFile = { _ in file }
             try await user.click("Choose File…")
             #expect(await user.nowMisses(.kind(ImportStatementSheet.self)))
-            #expect(await user.nowSees("History 2"))
+            #expect(await user.waits { Self.count(user) == 5 })
             #expect(!user.notes("2 new trades.").isEmpty)
             #expect(await user.nowSees(.row("NVDA", in: HistoryTableView.self)))
-            #expect(!user.sees(.row("AMD", in: HistoryTableView.self)))
+            #expect(user.store.tradeHistory.content.trades.count == 2)
         }
     }
 
@@ -144,14 +323,14 @@ struct UsingTheHistoryTests {
             #expect(user.store.tradeHistory.importViewModel(localizer: user.store.localizer).markedStep == 2)
             await user.press(.escape)
             #expect(await user.nowMisses(.kind(ImportStatementSheet.self)))
-            #expect(user.sees("History 99"))
+            #expect(Self.count(user) == 102)
         }
     }
 
     @Test("A file dropped on the list is imported; two files at once and a folder are not taken")
     func dropOnTheList() async throws {
         try await AppUser.opensKeel { user in
-            try await user.click("History 99")
+            try await user.click("History")
             let view = try #require(user.sight.views(of: HistoryView.self).first as? HistoryView)
             let file = try Self.statement(Self.twoTrades), other = try Self.statement([])
             #expect(view.draggingEntered(FileDrag([file, other])) == [])
@@ -159,19 +338,19 @@ struct UsingTheHistoryTests {
             let drag = FileDrag([file])
             #expect(view.draggingEntered(drag) == .copy)
             #expect(view.performDragOperation(drag))
-            #expect(await user.nowSees("History 2"))
+            #expect(await user.waits { Self.count(user) == 5 })
         }
     }
 
     @Test("The statement of another account goes into that account, and the line above the list says so")
     func otherAccount() async throws {
         try await AppUser.opensKeel { user in
-            try await user.click("History 99")
+            try await user.click("History")
             let view = try #require(user.sight.views(of: HistoryView.self).first as? HistoryView)
             let own = FileDrag([try Self.statement(Self.twoTrades)])
             _ = view.draggingEntered(own)
             #expect(view.performDragOperation(own))
-            #expect(await user.nowSees("History 2"))
+            #expect(await user.waits { Self.count(user) == 5 })
             let other = FileDrag([try Self.statement(Self.twoTrades, account: "U0001234")])
             _ = view.draggingEntered(other)
             #expect(view.performDragOperation(other))
@@ -188,7 +367,7 @@ struct UsingTheHistoryTests {
             #expect(await user.store.tradeHistory.importStatement(try Data(contentsOf: file)))
             user.store.tradeHistory.closeNote()
             await user.store.lookAtHistory(of: other)
-            #expect(await user.nowSees("History 2"))
+            #expect(await user.waits { Self.count(user) == 2 }, "nothing of today: the fills are those of the connected account")
             try await user.click(.row("NVDA", in: HistoryTableView.self).part(0.3, 0.5))
             await user.press(.space)
             #expect(await user.nowSees("Sold 10 @ 182.00"))
@@ -197,7 +376,7 @@ struct UsingTheHistoryTests {
 
             let connected = try #require(user.store.shownAccount)
             try await user.click(.named("Back to \(user.store.fullName(of: connected))", in: HistoryView.self))
-            #expect(await user.nowSees("History 92"))
+            #expect(await user.waits { Self.count(user) == 102 })
             #expect(user.store.tradeHistory.lookedAt == nil && user.store.shownAccount == connected)
             let view = try #require(user.sight.views(of: HistoryView.self).first as? HistoryView)
             #expect(view.lookedAtBar == nil)
@@ -211,14 +390,14 @@ struct UsingTheHistoryTests {
             let file = try Self.statement(Self.twoTrades)
             sheet.chooseFile = { _ in file }
             try await user.click("Choose File…")
-            #expect(await user.nowSees("History 2"))
+            #expect(await user.waits { Self.count(user) == 5 })
             let view = try #require(user.sight.views(of: HistoryView.self).first as? HistoryView)
-            try await user.click(.view(view.periodButton))
+            try await user.click(.view(view.statementsButton))
             #expect(await user.nowSees("Imported Statements"))
             try await user.click(.kind(KeelButton.self, in: HistoryStatementsPopover.self))
-            #expect(await user.nowSees("No Trades Imported"))
+            #expect(await user.waits { Self.count(user) == 3 }, "the fills of today stay")
             await user.press("z", .command)
-            #expect(await user.nowSees("History 2"))
+            #expect(await user.waits { Self.count(user) == 5 })
         }
     }
 
@@ -231,13 +410,14 @@ struct UsingTheHistoryTests {
         try await AppUser.opensKeel { user in
             #expect(user.store.enterReplay(dayOffset: -1, relativeMinuteET: 800))
             #expect(await user.nowSees("Back to Today"))
-            try await user.click(.named(tab, in: HistoryView.self))
+            try await user.click(.named(tab, in: PortfolioMessageView.self))
             #expect(await user.nowSees("IB keeps no portfolio of past days"))
             #expect(!user.sees(.kind(AccountSummaryView.self)))
             await user.press(.space)
             #expect(!user.store.overlays.isPeekOpen)
-            try await user.click("History 99")
+            try await user.click("History")
             #expect(await user.nowSees(.row("AMD", in: HistoryTableView.self)))
+            try await user.click("Portfolio")
             try await user.click("Back to Today")
             #expect(await user.nowSees(.kind(AccountSummaryView.self)))
         }

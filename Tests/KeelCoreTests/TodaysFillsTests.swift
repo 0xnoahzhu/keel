@@ -97,16 +97,16 @@ struct TodaysFillsTests {
             .init(symbol: "ZZGONE", time: "2026-06-01, 10:15:00", quantity: "1", price: "3"),
             .init(symbol: "AAPL", time: "2019-06-03, 10:15:00", quantity: "1", price: "3")
         ], stocks: []).data)
-        store.selectPortfolioTab(.history)
+        await store.navigate(to: .history)
         let trades = store.tradeHistory.content.trades
         #expect(trades.map(\.contract.symbol) == ["NVDA", "AMD", "ZZGONE", "AAPL"])
         func menu(_ trade: RecordedTrade) async -> [ContextMenuItemSpec] {
             store.setSelection(.trade(trade.id))
             for _ in 0..<2 {
-                store.setHistoryRowsLookedAt(hovered: nil, selected: trade.id)
+                store.setHistoryRowsLookedAt(hovered: nil, selected: .trade(trade.id))
                 await store.market.settled()
             }
-            return store.historyMenu(for: trade.id)
+            return store.historyMenu(for: .trade(trade.id))
         }
         let titles = await menu(trades[0]).map(\.title)
         #expect(titles == ["Quick Look", "-", "Replay This Moment", "Show on Chart", "-", "Show Only NVDA"])
@@ -114,7 +114,7 @@ struct TodaysFillsTests {
         for (trade, why) in [(trades[2], "IBKR does not know ZZGONE any more, so it has no prices."), (trades[3], "IBKR has no prices for AAPL on that day.")] {
             let replay = try #require(await menu(trade).first { $0.id == "replay-history" })
             #expect(!replay.isEnabled && replay.disabledReason == why, "\(replay.disabledReason ?? "")")
-            await store.replayTrade(trade.id)
+            await store.replayTrade(.trade(trade.id))
             #expect(!store.replayEngine.isReplaying)
             store.openPeek()
             let panel = await store.settledPeekPanel()
@@ -122,7 +122,7 @@ struct TodaysFillsTests {
             #expect(panel.commandBar.buttons.first { $0.id == "cmd-replay" }?.isEnabled == false)
             store.closePeek()
         }
-        await store.replayTrade(trades[1].id)
+        await store.replayTrade(.trade(trades[1].id))
         #expect(store.navigation.page == .trade && store.navigation.activeSymbol == "AMD")
         #expect(store.replayEngine.moment.timestamp == trades[1].time.addingTimeInterval(0))
         #expect(store.replayEngine.moment.tradeDate == TradeDate(year: 2026, month: 11, day: 24))

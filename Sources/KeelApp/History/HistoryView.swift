@@ -1,0 +1,567 @@
+import AppKit
+import KeelCore
+import KeelDomain
+import KeelUI
+
+/// The page `History`: every stock ever traded, what it earned and what its commissions came to, the curve of it, and every single trade
+/// (`PLAN.md` `A59`, `page-history` in `design/mockup-src/Q-Peek.src.html`).
+@MainActor
+final class HistoryView: KeelFlippedView, KeelThemeable {
+    enum Content: Equatable {
+        case trades
+        /// Nothing is imported, and nothing was traded today.
+        case empty
+        case unreadable
+        /// The database is being read for the first time.
+        case nothingYet
+    }
+
+    static let statementsPopoverId = "history.statements"
+    static let periodPopoverId = "history.period"
+
+    var theme: KeelTheme {
+        didSet {
+            for part in [search, importButton, cardButton, periodButton, statementsButton, emptyButton, markChip, stockHead, tradeHead, tiles, curve] as [any KeelThemeable] {
+                part.theme = theme
+            }
+            noteBar?.theme = theme
+            lookedAtBar?.theme = theme
+            stocks.theme = theme
+            table.theme = theme
+            stockScroll.applyKeelTheme(theme)
+            tradeScroll.applyKeelTheme(theme)
+            for field in [firstDay, lastDay] { field.textColor = theme.text }
+            needsDisplay = true
+        }
+    }
+
+    var onImport: (() -> Void)?
+    var onMakeCard: (() -> Void)?
+    /// A period was chosen with the keys of the pop-up button.
+    var onPeriod: ((String) -> Void)?
+    var onPeriodMenu: ((CGRect) -> Void)?
+    var onFirstDay: ((TradeDate) -> Void)?
+    var onLastDay: ((TradeDate) -> Void)?
+    var onStatements: ((CGRect) -> Void)?
+    var onQuery: ((String) -> Void)?
+    var onCloseNote: (() -> Void)?
+    var onUndoNote: ((Int) -> Void)?
+    /// The button of a note about trades of another account.
+    var onShowAccount: ((AccountNumber) -> Void)?
+    var onStopLooking: (() -> Void)?
+    var onDrop: ((URL) -> Void)?
+
+    let search: KeelSearchField
+    let periodButton: KeelPopUpButton
+    let firstDay = NSDatePicker(), lastDay = NSDatePicker()
+    /// The days marked in the curve, with the cross that takes the mark away.
+    let markChip: HistoryMarkChip
+    let statementsButton: KeelPullDownButton
+    let importButton: KeelButton
+    let cardButton: KeelButton
+    let emptyButton: KeelButton
+    let stockHead: HistoryHeadView, tradeHead: HistoryHeadView
+    let stocks = HistoryStocksTableView()
+    let table = HistoryTableView()
+    let stockScroll = NSScrollView(), tradeScroll = NSScrollView()
+    let tiles: HistoryTilesView
+    let curve: HistoryCurveView
+    private(set) var noteBar: KeelNoteBarView?
+    private(set) var lookedAtBar: KeelNoteBarView?
+    private(set) var content = Content.nothingYet
+    private(set) var model: HistoryViewModel?
+    private var localizer: Localizer
+    private var note: HistoryNoteViewModel?
+    private var lookedAt: LookedAtAccountViewModel?
+    private var isReading = false
+    private var isFileOver = false { didSet { needsDisplay = true } }
+    private var toRect = CGRect.zero, footRect = CGRect.zero
+    private var bodyTop: CGFloat = 0
+    private(set) var showsStocks = true
+
+    init(localizer: Localizer, theme: KeelTheme) {
+        self.localizer = localizer
+        self.theme = theme
+        search = KeelSearchField(theme: theme)
+        periodButton = KeelPopUpButton(options: [], size: .small, theme: theme)
+        markChip = HistoryMarkChip(theme: theme)
+        statementsButton = KeelPullDownButton(title: "", style: .plain, size: .small, theme: theme)
+        importButton = KeelButton(title: "", size: .small, theme: theme)
+        cardButton = KeelButton(title: "", size: .small, theme: theme)
+        emptyButton = KeelButton(title: "", role: .primary, size: .medium, theme: theme)
+        stockHead = HistoryHeadView(theme: theme)
+        tradeHead = HistoryHeadView(theme: theme)
+        tiles = HistoryTilesView(theme: theme)
+        curve = HistoryCurveView(theme: theme)
+        super.init(frame: .zero)
+        clipsToBounds = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        // From left to right and from top to bottom, as Tab goes.
+        for part in [search, periodButton, firstDay, lastDay, markChip, statementsButton, cardButton, importButton, emptyButton, stockHead] as [NSView] { addSubview(part) }
+        prepare(stockScroll, stocks)
+        for part in [tiles, curve, tradeHead] as [NSView] { addSubview(part) }
+        prepare(tradeScroll, table)
+        tradeScroll.hasHorizontalScroller = true
+        stocks.theme = theme
+        table.theme = theme
+        for field in [firstDay, lastDay] {
+            field.datePickerStyle = .textField
+            field.datePickerElements = .yearMonthDay
+            field.calendar = Calendar(identifier: .gregorian)
+            field.timeZone = TradeDate.easternTimeZone
+            field.isBordered = false
+            field.drawsBackground = false
+            field.textColor = theme.text
+            field.target = self
+            field.action = #selector(didChooseDay)
+        }
+        connect()
+        StatementDrop.register(self)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    private func prepare(_ scroll: NSScrollView, _ rows: HistoryRowsTableView) {
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
+        scroll.documentView = rows
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(didScroll), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        addSubview(scroll)
+    }
+
+    private func connect() {
+        search.onTextChanged = { [weak self] in self?.onQuery?($0) }
+        search.onCancel = { [weak self] in self?.clearSearch() }
+        search.onSubmit = { [weak self] _ in self?.takeKeyboardFromSearch() }
+        search.onMoveInResults = { [weak self] step in
+            guard step > 0 else { return false }
+            self?.takeKeyboardFromSearch()
+            return true
+        }
+        periodButton.onSelect = { [weak self] in self?.onPeriod?($0) }
+        periodButton.onOpenCustomMenu = { [weak self] _ in
+            guard let self else { return }
+            self.onPeriodMenu?(self.periodButton.frame)
+        }
+        statementsButton.onPress = { [weak self] _ in
+            guard let self else { return }
+            self.onStatements?(self.statementsButton.frame)
+        }
+        importButton.onAction = { [weak self] in self?.onImport?() }
+        cardButton.onAction = { [weak self] in self?.onMakeCard?() }
+        emptyButton.onAction = { [weak self] in self?.onImport?() }
+        stocks.makeCells = { [weak self] row in self?.model.map { HistoryStocksTableView.cells(of: $0.stocks[row]) } ?? [] }
+        table.makeCells = { [weak self] row in
+            guard let self, let model = self.model else { return [] }
+            return self.table.cells(of: model.row(row))
+        }
+        table.help = { [weak self] row, column in
+            guard let self, let row = self.model?.row(row) else { return nil }
+            return switch HistoryPageState.TradeColumn(rawValue: column) {
+            case .date: row.wholeTime
+            case .symbol: row.instrument
+            case .realized: row.realized == KeelFormat.emDash ? nil : self.localizer.string("history.realizedTip")
+            default: nil
+            }
+        }
+    }
+
+    /// The heads go along with the columns.
+    @objc private func didScroll() {
+        stockHead.offset = stockScroll.contentView.bounds.minX
+        tradeHead.offset = tradeScroll.contentView.bounds.minX
+        table.needsDisplay = true
+    }
+
+    @objc private func didChooseDay(_ field: NSDatePicker) {
+        let day = TradeDate(easternCalendarDateOf: field.dateValue)
+        if field === firstDay { onFirstDay?(day) } else { onLastDay?(day) }
+    }
+
+    private func takeKeyboardFromSearch() { (showsStocks ? stocks : table).takeKeyboard() }
+
+    /// Esc in the field: first the text goes, then the keyboard goes to the trades.
+    private func clearSearch() {
+        if !search.text.isEmpty {
+            search.text = ""
+            onQuery?("")
+        } else {
+            table.takeKeyboard()
+        }
+    }
+
+    // MARK: Contents
+
+    func show(_ store: KeelStore) {
+        let history = store.tradeHistory
+        localizer = store.localizer
+        setAccessibilityLabel(localizer.string("page.history"))
+        let next = history.viewModel(localizer: localizer), isNew = model?.isSame(as: next) != true
+        model = next
+        note = history.noteViewModel(localizer: localizer)
+        lookedAt = history.lookedAtViewModel(localizer: localizer)
+        isReading = history.isReading
+
+        search.placeholder = localizer.string("history.search")
+        search.setAccessibilityLabel(localizer.string("history.search.label"))
+        if search.text != history.query { search.text = history.query }
+        importButton.title = localizer.string("import.button")
+        cardButton.title = localizer.string("cards.menu")
+        cardButton.toolTip = localizer.string("history.card.tip")
+        emptyButton.title = localizer.string("import.button")
+        showPeriod(next)
+        markChip.show(next.markedText, help: localizer.string("history.mark.off"))
+        statementsButton.title = next.periodText
+        statementsButton.toolTip = localizer.string("history.statements.tip")
+        statementsButton.setAccessibilityLabel("\(localizer.string("history.statements.tip")), \(next.periodText)")
+        statementsButton.setAccessibilityExpanded(store.overlays.popover?.id == Self.statementsPopoverId)
+
+        stocks.setAccessibilityLabel(localizer.string("history.stocks.label"))
+        table.setAccessibilityLabel(localizer.string("history.tile.trades"))
+        tiles.setAccessibilityLabel(localizer.string("history.col.realized"))
+        tiles.show(next.tiles)
+        curve.show(next, isNew: isNew)
+        let stock = history.page.stock
+        stocks.show(count: next.stocks.count, note: nil, isNew: isNew, chosen: next.stocks.firstIndex { $0.symbol == stock })
+        table.show(count: next.rowCount, note: next.missingText, isNew: isNew, chosen: store.selection.flatMap(next.row))
+        // What IB has said about a symbol meanwhile.
+        for list in [stocks, table] as [NSView] { list.needsDisplay = true }
+
+        content = history.shown.isUnreadable ? .unreadable : history.revision == 0 ? .nothingYet : next.hasNothing ? .empty : .trades
+        let hasTrades = content == .trades
+        for part in [search, periodButton, importButton, cardButton, tiles, curve, stockHead, tradeHead, stockScroll, tradeScroll] as [NSView] { part.hide(!hasTrades) }
+        for field in [firstDay, lastDay] { field.hide(!hasTrades || next.dates == nil) }
+        markChip.hide(!hasTrades || next.marked == nil)
+        emptyButton.isHidden = content != .empty
+        syncLookedAtBar()
+        syncNoteBar()
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    private func showPeriod(_ model: HistoryViewModel) {
+        let options = model.choices.map { KeelMenuChoiceOption(id: $0.id, title: $0.isChosen ? model.periodTitle : $0.title) }
+        if periodButton.options != options { periodButton.options = options }
+        let chosen = model.choices.first(where: \.isChosen)?.id
+        if periodButton.selectedId != chosen { periodButton.selectedId = chosen }
+        periodButton.setAccessibilityLabel(localizer.string("history.per.label"))
+        guard let dates = model.dates else { return }
+        let locale = Locale(identifier: localizer.language == .english ? "en_US" : "zh_Hans_CN")
+        for (field, day, label) in [(firstDay, dates.lowerBound, "history.per.from"), (lastDay, dates.upperBound, "history.per.to")] {
+            if field.locale != locale { field.locale = locale }
+            field.font = KeelTypography.font(.callout, tabularDigits: true)
+            field.minDate = min(model.allDays.lowerBound, day).easternDate(minuteOfDay: 0)
+            field.maxDate = max(model.allDays.upperBound, day).easternDate(minuteOfDay: 1_439)
+            // The day somebody is typing is not taken away.
+            if TradeDate(easternCalendarDateOf: field.dateValue) != day { field.dateValue = day.easternDate(minuteOfDay: 720) }
+            field.setAccessibilityLabel(localizer.string(label))
+        }
+    }
+
+    /// Whose statements these are, as long as they are not those of the account on show.
+    private func syncLookedAtBar() {
+        guard let lookedAt else {
+            lookedAtBar?.removeFromSuperview()
+            lookedAtBar = nil
+            return
+        }
+        let model = KeelNoteBarModel(
+            text: lookedAt.text, leadingSymbolName: "eye", actionTitle: lookedAt.backTitle,
+            dismissAccessibilityLabel: lookedAt.backTitle, showsDismissButton: false
+        )
+        if let lookedAtBar {
+            lookedAtBar.model = model
+        } else {
+            let bar = KeelNoteBarView(model: model, theme: theme, onAction: { [weak self] in self?.onStopLooking?() })
+            addSubview(bar)
+            lookedAtBar = bar
+        }
+    }
+
+    private func syncNoteBar() {
+        let model: KeelNoteBarModel? = if isReading {
+            KeelNoteBarModel(
+                text: localizer.string("import.reading"), dismissAccessibilityLabel: localizer.string("history.note.hide"), showsDismissButton: false
+            )
+        } else {
+            note.map { note in
+                KeelNoteBarModel(
+                    text: note.text, tone: note.isProblem ? .error : .neutral, leadingSymbolName: note.isProblem ? nil : "checkmark",
+                    undoTitle: note.undo == nil ? nil : localizer.string("phrase.undo"),
+                    actionTitle: note.account == nil ? nil : localizer.string("history.note.goThere"),
+                    dismissAccessibilityLabel: localizer.string("history.note.hide"), showsDismissButton: true
+                )
+            }
+        }
+        guard let model else {
+            noteBar?.removeFromSuperview()
+            noteBar = nil
+            return
+        }
+        if let noteBar {
+            noteBar.model = model
+        } else {
+            let bar = KeelNoteBarView(
+                model: model, theme: theme,
+                onUndo: { [weak self] in self?.note?.undo.map { self?.onUndoNote?($0) } },
+                onAction: { [weak self] in self?.note?.account.map { self?.onShowAccount?($0) } },
+                onDismiss: { [weak self] in self?.onCloseNote?() }
+            )
+            addSubview(bar)
+            noteBar = bar
+        }
+    }
+
+    // MARK: Layout
+
+    override func layout() {
+        super.layout()
+        let edge: CGFloat = 14, barHeight = KeelTypography.lineHeight(44), end = bounds.width - edge
+        var y: CGFloat = 0
+        if content == .trades { y = layBar(edge: edge, end: end, barHeight: barHeight) } else { statementsButton.isHidden = true }
+
+        for bar in [lookedAtBar, noteBar].compactMap(\.self) {
+            let width = bounds.width - edge * 2, height = bar.preferredHeight(forWidth: width)
+            bar.frame = CGRect(x: edge, y: y + (content == .trades ? 0 : 8), width: width, height: height)
+            y = bar.frame.maxY + 8
+        }
+        bodyTop = y
+        let button = emptyButton.intrinsicContentSize
+        emptyButton.frame = CGRect(
+            x: (messageRect.midX - button.width / 2).rounded(), y: PageMessage.top(in: messageRect, hasButton: true) + 62,
+            width: button.width, height: button.height
+        )
+        if content == .trades { layBody(CGRect(x: edge, y: y, width: max(0, bounds.width - edge * 2), height: max(0, bounds.height - y))) }
+    }
+
+    /// The bar above the page. What does not fit beside the docked preview goes into the next row; first the statements give way.
+    private func layBar(edge: CGFloat, end: CGFloat, barHeight: CGFloat) -> CGFloat {
+        var x = edge, y: CGFloat = 0
+        func place(_ part: NSView, width: CGFloat, height: CGFloat, gap: CGFloat = 8) {
+            if x + width > end, x > edge {
+                x = edge
+                y += barHeight - 10
+            }
+            part.frame = CGRect(x: x, y: y + (barHeight - height) / 2, width: width, height: height)
+            x += width + gap
+        }
+        place(search, width: KeelTypography.columnWidth(112), height: 22)
+        let period = periodButton.intrinsicContentSize
+        place(periodButton, width: period.width, height: period.height)
+        if !firstDay.isHidden {
+            let field = CGSize(width: KeelTypography.columnWidth(localizer.language == .english ? 92 : 100), height: KeelTypography.lineHeight(20))
+            let word = ceil(KeelTypography.measureSingleLine(localizer.string("history.per.between"), font: KeelTypography.font(.callout)).width) + 12
+            // Both dates stay in one row.
+            if x + field.width * 2 + word > end, x > edge {
+                x = edge
+                y += barHeight - 10
+            }
+            place(firstDay, width: field.width, height: field.height, gap: 0)
+            toRect = CGRect(x: x, y: y, width: word, height: barHeight)
+            x += word
+            place(lastDay, width: field.width, height: field.height)
+        }
+        if !markChip.isHidden { place(markChip, width: markChip.intrinsicContentSize.width, height: markChip.intrinsicContentSize.height) }
+
+        // From the right edge: Import Statement…, Make Card…, then what the statements cover.
+        let buttons = [importButton, cardButton]
+        if x + buttons.reduce(8, { $0 + $1.intrinsicContentSize.width }) > end, x > edge {
+            x = edge
+            y += barHeight - 10
+        }
+        var right = end
+        for button in buttons {
+            let size = button.intrinsicContentSize
+            button.frame = CGRect(x: right - size.width, y: y + (barHeight - size.height) / 2, width: size.width, height: size.height)
+            right -= size.width + 8
+        }
+        let cover = statementsButton.intrinsicContentSize
+        statementsButton.isHidden = model?.statements.isEmpty != false || right - cover.width < x
+        statementsButton.frame = CGRect(x: right - cover.width, y: y + (barHeight - cover.height) / 2, width: cover.width, height: cover.height)
+        return y + barHeight
+    }
+
+    private func layBody(_ body: CGRect) {
+        // The stocks and the column Amount give way first when it gets narrow; the figures stay whole.
+        let gap: CGFloat = 14, least = HistoryTableView.smallestWidth(withAmount: false) + 2, usual = KeelTypography.columnWidth(338)
+        let left = min(usual, body.width - gap * 2 - least)
+        showsStocks = left >= HistoryStocksTableView.smallestWidth
+        for part in [stockHead, stockScroll] as [NSView] { part.hide(!showsStocks) }
+        var right = body
+        let headHeight = KeelTypography.lineHeight(26)
+        if showsStocks {
+            let footHeight = KeelTypography.lineHeight(26)
+            stockHead.frame = CGRect(x: body.minX, y: body.minY, width: left, height: headHeight)
+            stockScroll.frame = CGRect(x: body.minX, y: stockHead.frame.maxY, width: left, height: max(0, body.height - headHeight - footHeight))
+            footRect = CGRect(x: body.minX, y: stockScroll.frame.maxY, width: left, height: footHeight)
+            fit(stockScroll) { self.stocks.fit(width: $0, localizer: self.localizer) }
+            right = CGRect(x: body.minX + left + gap * 2, y: body.minY, width: body.width - left - gap * 2, height: body.height)
+        }
+        tiles.frame = CGRect(x: right.minX, y: right.minY, width: right.width, height: tiles.height(forWidth: right.width))
+        // A low window keeps rows of trades in sight.
+        let curveHeight = min(176, max(104, (right.height * 0.28).rounded()))
+        curve.frame = CGRect(x: right.minX, y: tiles.frame.maxY + 10, width: right.width, height: curveHeight)
+        tradeHead.frame = CGRect(x: right.minX, y: curve.frame.maxY + 10, width: right.width, height: headHeight)
+        tradeScroll.frame = CGRect(x: right.minX, y: tradeHead.frame.maxY, width: right.width, height: max(0, right.maxY - tradeHead.frame.maxY))
+        fit(tradeScroll) { width in
+            self.table.fit(width: width, localizer: self.localizer)
+        }
+        let page = model?.state ?? HistoryPageState()
+        stockHead.show(stocks.columns, sortedBy: page.stockOrder.column.rawValue, isAscending: page.stockOrder.isAscending, localizer: localizer)
+        tradeHead.show(table.columns, sortedBy: page.tradeOrder.column.rawValue, isAscending: page.tradeOrder.isAscending, localizer: localizer)
+    }
+
+    /// Whether a scroll bar takes room is known only when the rows are there.
+    private func fit(_ scroll: NSScrollView, _ lay: (CGFloat) -> Void) {
+        for _ in 0..<3 {
+            let free = scroll.contentSize.width
+            lay(free)
+            scroll.reflectScrolledClipView(scroll.contentView)
+            scroll.tile()
+            if scroll.contentSize.width == free { break }
+        }
+    }
+
+    private var messageRect: CGRect { CGRect(x: 0, y: bodyTop, width: bounds.width, height: max(0, bounds.height - bodyTop)) }
+
+    // MARK: Drawing
+
+    private var emptyRect: CGRect {
+        let note = model?.missingText == nil ? 0 : KeelTypography.lineHeight(HistoryTableView.height)
+        return CGRect(x: tradeScroll.frame.minX + 9, y: tradeScroll.frame.minY + note + 10, width: tradeScroll.frame.width - 18, height: KeelTypography.lineHeight(20))
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        theme.background.setFill()
+        bounds.fill()
+        switch content {
+        case .nothingYet: break
+        case .unreadable: message("history.unreadable.title", "history.unreadable.text", hasButton: false)
+        case .empty: message("history.empty.title", "history.empty.text", hasButton: true)
+        case .trades:
+            let small = KeelTypography.font(.callout, tabularDigits: false)
+            if !firstDay.isHidden {
+                for field in [firstDay, lastDay] {
+                    let area = field.frame.insetBy(dx: -1, dy: -1)
+                    KeelDrawing.fillRoundedRect(area, radius: 5, color: theme.controlFill)
+                    KeelDrawing.strokeRoundedRect(area, radius: 5, lineWidth: 1, color: theme.line)
+                }
+                KeelTypography.drawSingleLine(localizer.string("history.per.between"), in: toRect, font: small, color: theme.muted, alignment: .center)
+            }
+            if showsStocks {
+                theme.line.setFill()
+                CGRect(x: stockScroll.frame.maxX + 14, y: bodyTop, width: 1, height: bounds.height - bodyTop - 10).fill()
+                KeelTypography.drawSingleLine(
+                    localizer.string("history.whatCounts"), in: footRect.insetBy(dx: 9, dy: 0), font: KeelTypography.font(.subheadline, tabularDigits: false),
+                    color: theme.muted, alignment: .left
+                )
+            }
+            if let text = model?.emptyText {
+                KeelTypography.drawSingleLine(text, in: emptyRect, font: KeelTypography.font(.body, tabularDigits: false), color: theme.muted, alignment: .left)
+            }
+        }
+        if isFileOver {
+            let area = CGRect(x: 8, y: 4, width: bounds.width - 16, height: max(0, bounds.height - 12))
+            KeelDrawing.strokeRoundedRect(area, radius: 10, lineWidth: 2, color: theme.tint)
+        }
+    }
+
+    /// What is only drawn: the message of an empty page, what counts, and that there is no trade.
+    override func accessibilityChildren() -> [Any]? {
+        func words(_ title: String, _ text: String) -> (String, CGRect) { ("\(localizer.string(title)). \(localizer.string(text))", messageRect) }
+        let texts: [(String, CGRect)] = switch content {
+        case .nothingYet: []
+        case .unreadable: [words("history.unreadable.title", "history.unreadable.text")]
+        case .empty: [words("history.empty.title", "history.empty.text")]
+        case .trades: (showsStocks ? [(localizer.string("history.whatCounts"), footRect)] : []) + (model?.emptyText.map { [($0, emptyRect)] } ?? [])
+        }
+        return texts.map { PageAccessibilityElement.make(label: $0.0, rect: $0.1, in: self) } + (super.accessibilityChildren() ?? [])
+    }
+
+    private func message(_ title: String, _ text: String, hasButton: Bool) {
+        PageMessage.draw(title: localizer.string(title), text: localizer.string(text), in: messageRect, hasButton: hasButton, theme: theme)
+    }
+
+    // MARK: A File from Finder
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        isFileOver = content != .unreadable && !isReading && StatementDrop.file(of: sender) != nil
+        return isFileOver ? .copy : []
+    }
+
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { isFileOver ? .copy : [] }
+
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) { isFileOver = false }
+
+    override func draggingEnded(_ sender: any NSDraggingInfo) { isFileOver = false }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        guard isFileOver, let file = StatementDrop.file(of: sender) else { return false }
+        isFileOver = false
+        onDrop?(file)
+        return true
+    }
+}
+
+/// `"Jul 7 – Aug 4, 2026"` with a cross: the days marked in the curve.
+@MainActor
+final class HistoryMarkChip: KeelFlippedView, KeelThemeable {
+    var theme: KeelTheme {
+        didSet {
+            button.theme = theme
+            needsDisplay = true
+        }
+    }
+    var onRemove: (() -> Void)?
+    let button: KeelIconButton
+    private(set) var text = ""
+
+    init(theme: KeelTheme) {
+        self.theme = theme
+        button = KeelIconButton(symbolName: "xmark", accessibilityTitle: "", sizeStyle: .compact20, theme: theme)
+        super.init(frame: .zero)
+        addSubview(button)
+        button.onAction = { [weak self] in self?.onRemove?() }
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    func show(_ next: String?, help: String) {
+        text = next ?? ""
+        setAccessibilityLabel(text)
+        button.accessibilityTitle = help
+        button.toolTip = help
+        needsDisplay = true
+    }
+
+    private var font: NSFont { KeelTypography.font(.callout, tabularDigits: true) }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: ceil(KeelTypography.measureSingleLine(text, font: font).width) + 34, height: KeelTypography.lineHeight(20))
+    }
+
+    override func layout() {
+        super.layout()
+        button.frame = CGRect(x: bounds.maxX - 21, y: (bounds.height - 18) / 2, width: 18, height: 18)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        KeelDrawing.fillRoundedRect(bounds, radius: bounds.height / 2, color: theme.controlFill)
+        KeelTypography.drawSingleLine(
+            text, in: CGRect(x: 10, y: 0, width: bounds.width - 32, height: bounds.height), font: font, color: theme.text, alignment: .left
+        )
+    }
+}

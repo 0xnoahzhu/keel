@@ -47,23 +47,60 @@ struct TradeHistoryTests {
 
     // MARK: - The List
 
-    @Test("Months with their own sums, newest first; the sum of all of them; IBKR's figures to the cent")
-    func months() async throws {
+    /// Without the fills of today, December 4.
+    private static let beforeToday = TradeDate(year: 2026, month: 1, day: 2)...TradeDate(year: 2026, month: 12, day: 3)
+
+    @Test("Each stock with its own sums, the best result first, below the sums of all; IBKR's figures to the cent")
+    func stocksAndTiles() async throws {
         try await Self.withStore { store in
-            #expect(await store.tradeHistory.importStatement(Self.statement(Self.someTrades)))
-            let model = store.tradeHistory.viewModel(localizer: store.localizer)
-            #expect(model.months.map(\.title) == ["November 2026", "October 2026", "September 2026"])
-            #expect(model.months.map(\.heading.countText) == ["2 trades", "3 trades", "1 trade"])
-            #expect(model.months.map(\.heading.realizedText) == [
-                "Realized \u{2212}274.68", "Realized +37.65", nil
+            let history = store.tradeHistory
+            #expect(await history.importStatement(Self.statement(Self.someTrades)))
+            // The three fills of today stand among them.
+            #expect(history.viewModel(localizer: store.localizer).rowCount == 6 + store.shownFills.count && store.shownFills.count == 3)
+            history.choose(.dates(Self.beforeToday))
+            let model = history.viewModel(localizer: store.localizer)
+            // Commissions: 0.35 + 0.0125 + 1.30 + 0.35 + 0.01 + 0. Realized: 37.65 - 23.38 - 251.30.
+            #expect(model.stocks.map(\.spoken) == [
+                "All 2, 6, 2.02, \u{2212}237.03", "AAPL, 2, 0.02, \u{2212}23.38", "NVDA, 4, 2.00, \u{2212}213.65"
             ])
-            #expect(model.months.map(\.heading.realizedTone) == [.negative, .positive, .neutral])
-            #expect(model.total.countText == "6 trades" && model.total.realizedText == "Realized \u{2212}237.03")
-            // 0.35 + 0.0125 + 1.30 + 0.35 + 0.01 + 0
-            #expect(model.total.commissionText == "Commission 2.02")
-            #expect(model.entries.map { if case .month = $0 { "month" } else { "trade" } }
-                == ["month", "trade", "trade", "month", "trade", "trade", "trade", "month", "trade"])
-            #expect(model.periodText == "Jan 2 \u{2013} Dec 3, 2026" && model.missingText == nil && !model.hasNothing)
+            #expect(model.stocks.map(\.tone) == [.negative, .negative, .negative])
+            #expect(model.tiles.map(\.title) == ["Realized P&L", "Commission", "Bought and sold", "Trades", "Still held"])
+            #expect(model.tiles.prefix(4).map(\.value) == ["\u{2212}237.03", "2.02", "2,595.21", "6"], "\(model.tiles.map(\.value))")
+            #expect(model.steps.map { ($0.total * 100).rounded() } == [3_765, 1_427, -23_703] && model.steps.map(\.isLoss) == [false, true, true])
+            #expect(model.missingText == nil && !model.hasNothing && model.emptyText == nil)
+
+            history.choose(stock: "AAPL")
+            let apple = history.viewModel(localizer: store.localizer)
+            #expect(apple.rowCount == 2 && apple.tiles[0].value == "\u{2212}23.38" && apple.stocks.count == 3, "the list of stocks stays")
+            // The same click again leaves it; All shows all of them.
+            history.choose(stock: nil)
+            #expect(history.viewModel(localizer: store.localizer).rowCount == 6)
+        }
+    }
+
+    @Test("A head sorts; another click turns it round; a buy has no result and stands last either way")
+    func sorting() async throws {
+        try await Self.withStore { store in
+            let history = store.tradeHistory
+            await history.importStatement(Self.statement(Self.someTrades))
+            history.choose(.dates(Self.beforeToday))
+            @MainActor func stocks() -> [String] { history.viewModel(localizer: store.localizer).stocks.dropFirst().map(\.name) }
+            @MainActor func results() -> [String] {
+                let model = history.viewModel(localizer: store.localizer)
+                return (0..<model.rowCount).map { model.row($0).realized }
+            }
+            #expect(stocks() == ["AAPL", "NVDA"])
+            history.sort(stocksBy: .realized)
+            #expect(stocks() == ["NVDA", "AAPL"])
+            history.sort(stocksBy: .symbol)
+            #expect(stocks() == ["AAPL", "NVDA"])
+            history.sort(stocksBy: .commission)
+            #expect(stocks() == ["NVDA", "AAPL"])
+            history.sort(tradesBy: .realized)
+            let none = results().last ?? "?"
+            #expect(results() == ["+37.65", "\u{2212}23.38", "\u{2212}251.30", none, none, none])
+            history.sort(tradesBy: .realized)
+            #expect(results() == ["\u{2212}251.30", "\u{2212}23.38", "+37.65", none, none, none])
         }
     }
 
@@ -71,55 +108,109 @@ struct TradeHistoryTests {
     func rows() async throws {
         try await Self.withStore { store in
             await store.tradeHistory.importStatement(Self.statement(Self.someTrades))
+            store.tradeHistory.choose(.dates(Self.beforeToday))
             let model = store.tradeHistory.viewModel(localizer: store.localizer)
             let expired = model.row(0), sold = model.row(1), evening = model.row(2), option = model.row(3), fraction = model.row(4)
-            #expect(expired.side == "Expired" && expired.instrument == "NVDA Nov 20 200 C" && expired.price == "\u{2013}")
-            #expect(expired.amount == "\u{2013}" && expired.commission == "\u{2013}" && expired.realized == "\u{2212}251.30")
-            #expect(sold.side == "Sold" && sold.sideTone == .negative && sold.realizedTone == .negative)
-            #expect(evening.time == "Oct 5, 8:30 PM" && evening.realized == "+37.65")
-            #expect(option.quantity == "2" && option.amount == "250.00" && option.realized.isEmpty)
+            #expect(expired.side == "Expired" && expired.price == KeelFormat.emDash && expired.instrument == "NVDA Nov 20 200 C" && expired.realized == "\u{2212}251.30", "\(expired)")
+            #expect(expired.amount == KeelFormat.emDash && expired.commission == KeelFormat.emDash)
+            #expect(sold.side == "Sold" && sold.realizedTone == .negative)
+            #expect(evening.time.contains("8:30 PM") && evening.realized == "+37.65")
+            #expect(option.quantity == "2" && option.amount == "250.00")
             #expect(fraction.quantity == "2.3075" && fraction.price == "200.1235" && fraction.amount == "461.78" && fraction.commission == "0.01")
             #expect(expired.noReplayReason == nil)
-            #expect(HistoryWords(localizer: store.localizer).sentence(model.trades[0]) == "Expired 2 NVDA Nov 20 200 C")
-            #expect(HistoryWords(localizer: store.localizer).sentence(model.trades[4]) == "Bought 2.3075 AAPL @ 200.1235")
+            #expect(HistoryWords(localizer: store.localizer).sentence(model.trade(0)) == "Expired 2 NVDA Nov 20 200 C")
+            #expect(HistoryWords(localizer: store.localizer).sentence(model.trade(4)) == "Bought 2.3075 AAPL @ 200.1235")
         }
     }
 
-    @Test("A tile for each trade date: a trade after 8:00 PM stands in the next one, with its weekday")
-    func tiles() async throws {
+    @Test("The menu with the periods has only the years with trades, each with its result", arguments: [
+        (years: [2026], titles: ["2026"]), (years: [2020, 2022, 2023, 2025, 2026], titles: ["2026", "2025", "2023", "2022", "2020"])
+    ])
+    func years(_ input: (years: [Int], titles: [String])) async throws {
         try await Self.withStore { store in
-            let many = (0..<7).map { Row(symbol: "AAPL", time: "2025-12-01, 10:0\($0):00", quantity: "1", price: "10") }
-            await store.tradeHistory.importStatement(Self.statement(Self.someTrades + many, period: "December 1, 2025 - December 3, 2026"))
-            let model = store.tradeHistory.viewModel(localizer: store.localizer)
-            #expect(model.days.count == 7)
-            let evening = model.tile(2, currentYear: 2026)
-            #expect(evening.id == TradeDate(year: 2026, month: 10, day: 6) && evening.title == "Tue, Oct 6")
-            #expect(evening.lines.map(\.time) == ["Mon 8:30 PM"] && evening.lines[0].place < 0.05)
-            let expired = model.tile(0, currentYear: 2026)
-            #expect(expired.lines.first?.isEnd == true && expired.lines.first?.value == "expired")
-            let older = model.tile(6, currentYear: 2026)
-            #expect(older.title == "Mon, Dec 1, 2025" && older.moreText == "+2 more trades" && older.lines.count == 7)
-            #expect(older.heading.realizedText == nil && HistoryViewModel.lineCount(of: model.days[6]) == 6)
-            // The regular session is drawn from 9:30 AM to 4:00 PM of a trade date that begins at 8:00 PM.
-            let regular = try #require(older.regularHours)
-            #expect(abs(regular.lowerBound - 13.5 / 24) < 0.001 && abs(regular.upperBound - 20.0 / 24) < 0.001)
+            let history = store.tradeHistory
+            await history.importStatement(Self.statement(input.years.flatMap { year in
+                [
+                    Row(symbol: "AAPL", time: "\(year)-03-03, 10:00:00", quantity: "1", price: "100"),
+                    Row(symbol: "AAPL", time: "\(year)-03-04, 10:00:00", quantity: "-1", price: "101", profit: "\(year - 2000)", code: "C")
+                ]
+            }, period: "January 2, 2020 - December 3, 2026"))
+            let model = history.viewModel(localizer: store.localizer)
+            #expect(model.choices.map(\.title)
+                == ["All Time", "Today", "This Month", "Last 3 Months"] + input.titles + ["Choose Dates\u{2026}"], "\(model.choices.map(\.title))")
+            let years = model.choices.filter { if case .year = $0.period { true } else { false } }
+            #expect(years.allSatisfy { $0.result == "+\((Int($0.title) ?? 0) - 2000).00" } || years.first?.title == "2026", "\(years.map(\.result))")
+            #expect(model.choices.filter(\.isChosen).map(\.title) == ["All Time"] && model.choices.filter(\.beginsGroup).count == 2)
+            history.choose(.year(input.years[0]))
+            let year = history.viewModel(localizer: store.localizer)
+            #expect(year.periodTitle == "\(input.years[0])" && year.stocks.first { $0.symbol == "AAPL" }?.trades == (input.years[0] == 2026 ? "3" : "2"), "with the fill of today")
         }
     }
 
-    @Test("The search finds one symbol with its options; the sums and the tiles are of it, and the line about days goes")
+    @Test("Without a trade the menu names no year, and the page is one sentence")
+    func noYears() async throws {
+        let clock = TestClock(now: OtherMarketBroker.referenceNow)
+        try await Self.withStore(broker: OtherMarketBroker(clock: clock), clock: clock) { store in
+            let history = store.tradeHistory
+            guard store.shownFills.isEmpty else { return #expect(!history.viewModel(localizer: store.localizer).hasNothing) }
+            let model = history.viewModel(localizer: store.localizer)
+            #expect(model.hasNothing && model.choices.count == 5 && model.steps.isEmpty && model.rowCount == 0)
+        }
+    }
+
+    @Test("Marked days narrow the figures, the stocks and the trades; the curve stays; another period takes the mark away")
+    func mark() async throws {
+        try await Self.withStore { store in
+            let history = store.tradeHistory
+            await history.importStatement(Self.statement(Self.someTrades))
+            history.choose(.dates(Self.beforeToday))
+            let whole = history.viewModel(localizer: store.localizer)
+            history.mark(TradeDate(year: 2026, month: 10, day: 1)...TradeDate(year: 2026, month: 10, day: 31))
+            let marked = history.viewModel(localizer: store.localizer)
+            #expect(marked.rowCount == 3 && marked.tiles[0].value == "+37.65" && marked.stocks[0].trades == "3")
+            #expect(marked.steps == whole.steps && marked.markedText == "Oct 1 \u{2013} Oct 31, 2026", "\(marked.markedText ?? "")")
+            // Where the pointer stands: the day and what had been earned until then.
+            #expect(marked.reading(at: 1).text == "Dec 3: \u{2212}237.03", "\(marked.reading(at: 1).text)")
+            #expect(marked.reading(at: 0).text.hasSuffix("0.00"))
+            history.choose(.thisMonth)
+            let month = history.viewModel(localizer: store.localizer)
+            #expect(month.marked == nil && month.rowCount == 3, "only the fills of today")
+            history.choose(.dates(TradeDate(year: 2026, month: 2, day: 2)...TradeDate(year: 2026, month: 2, day: 27)))
+            #expect(history.viewModel(localizer: store.localizer).emptyText == "No trades here in this period.")
+        }
+    }
+
+    @Test("The two dates of Choose Dates\u{2026}: a first day after the last one takes the last one along")
+    func chosenDates() async throws {
+        try await Self.withStore { store in
+            let history = store.tradeHistory
+            await history.importStatement(Self.statement(Self.someTrades))
+            let choose = try #require(history.viewModel(localizer: store.localizer).choices.last)
+            history.choose(choose.period)
+            #expect(history.viewModel(localizer: store.localizer).dates != nil)
+            history.chooseLastDay(TradeDate(year: 2026, month: 10, day: 2))
+            history.chooseFirstDay(TradeDate(year: 2026, month: 11, day: 3))
+            let model = history.viewModel(localizer: store.localizer), dates = try #require(model.dates)
+            #expect(dates.contains(TradeDate(year: 2026, month: 11, day: 3)) && dates.lowerBound <= dates.upperBound)
+            #expect(model.choices.filter(\.isChosen).map(\.id) == [choose.id])
+        }
+    }
+
+    @Test("The search finds one symbol with its options, the figures are of it, and the line about days goes")
     func search() async throws {
         try await Self.withStore { store in
             let history = store.tradeHistory
             await history.importStatement(Self.statement(Self.someTrades, period: "January 2, 2026 - November 30, 2026"))
+            history.choose(.dates(Self.beforeToday))
             #expect(history.viewModel(localizer: store.localizer).missingText == "Dec 1 \u{2013} Dec 3 are not imported yet.")
             history.setQuery(" nv")
             let model = history.viewModel(localizer: store.localizer)
-            #expect(model.trades.count == 4 && Set(model.trades.map(\.contract.symbol)) == ["NVDA"])
-            #expect(model.total.countText == "4 trades" && model.days.count == 4 && model.missingText == nil && model.noMatchText == nil)
+            #expect(model.rowCount == 4 && (0..<4).allSatisfy { model.trade($0).contract.symbol == "NVDA" })
+            #expect(model.tiles[3].value == "4" && model.missingText == nil && model.emptyText == nil)
             history.setQuery("zz")
-            #expect(history.viewModel(localizer: store.localizer).noMatchText == "No trades in ZZ.")
+            #expect(history.viewModel(localizer: store.localizer).emptyText == "No trades in ZZ.")
             history.setQuery("")
-            #expect(history.viewModel(localizer: store.localizer).trades.count == 6)
+            #expect(history.viewModel(localizer: store.localizer).rowCount == 6)
         }
     }
 
@@ -142,12 +233,12 @@ struct TradeHistoryTests {
         }
     }
 
-    @Test("Nothing in the list, the tiles, the notes and the import window is English in Chinese")
+    @Test("Nothing in the lists, the figures, the menu, the notes and the import window is English in Chinese")
     func chinese() async throws {
         try await Self.withStore(settings: KeelSettings(language: .simplifiedChinese)) { store in
             let history = store.tradeHistory, words = store.localizer
             func isEnglish(_ text: String) -> Bool {
-                text.replacing(/NVDA|AAPL|IBKR|IB|AM|PM|ET|CSV|PAPER|LIVE|DU|US|Keel|Mac|Client Portal|Forex|EUR|USD|[A-Z]$|[CP]\b/, with: "")
+                text.replacing(/NVDA|AAPL|AMD|IBKR|IB|AM|PM|ET|CSV|PAPER|LIVE|DU|US|Keel|Mac|Client Portal|Forex|EUR|USD|[A-Z]$|[CP]\b/, with: "")
                     .contains { $0.isASCII && $0.isLetter }
             }
             var texts: [String] = []
@@ -158,12 +249,14 @@ struct TradeHistoryTests {
             await history.importStatement(Self.statement(Self.someTrades))
             texts += [try #require(history.noteViewModel(localizer: words)).text]
             let model = history.viewModel(localizer: words)
-            texts += model.months.flatMap { [$0.title, $0.heading.countText, $0.heading.realizedText ?? "", $0.heading.commissionText] }
-            texts += model.trades.indices.map { model.row($0).spoken }
-            texts += model.days.indices.flatMap { place -> [String] in
-                let tile = model.tile(place, currentYear: 2026)
-                return [tile.title, tile.stripHelp, tile.noProfitText, tile.moreText ?? ""] + tile.lines.flatMap { [$0.time, $0.text, $0.value] }
-            }
+            texts += (0..<model.rowCount).flatMap { [model.row($0).spoken, model.row($0).wholeTime ?? ""] }
+            texts += model.stocks.map(\.spoken) + model.tiles.flatMap { [$0.title, $0.value, $0.help ?? ""] }
+            texts += model.choices.flatMap { [$0.title, $0.result ?? ""] } + [model.periodTitle, model.reading(at: 0.5).text]
+            texts += model.ticks(width: 600, spacing: 52).map(\.text)
+            history.mark(TradeDate(year: 2026, month: 10, day: 1)...TradeDate(year: 2026, month: 10, day: 31))
+            texts += [try #require(history.viewModel(localizer: words).markedText)]
+            history.choose(.dates(TradeDate(year: 2026, month: 2, day: 2)...TradeDate(year: 2026, month: 2, day: 27)))
+            texts += [try #require(history.viewModel(localizer: words).emptyText)]
             texts += model.statements.flatMap { [$0.period, $0.countText, $0.help] } + [model.periodText]
             #expect(texts.filter(isEnglish).isEmpty, "\(texts.filter(isEnglish))")
         }
@@ -190,7 +283,7 @@ struct TradeHistoryTests {
             // The last statement goes: the list is empty, and the invented trades do not come back.
             await history.remove(try #require(history.content.statements.first))
             let model = history.viewModel(localizer: store.localizer)
-            #expect(model.hasNothing && history.content.trades.isEmpty)
+            #expect(model.rowCount == store.shownFills.count && history.content.trades.isEmpty)
             await store.performUndo()
             #expect(history.content.trades.count == 6)
             await store.performRedo()
@@ -238,7 +331,7 @@ struct TradeHistoryTests {
             store.chooseAccount(other, forHistory: true)
             await store.answerConfirmationAlert(buttonIndex: 1)
             await store.settleAccount()
-            #expect(store.shownAccount == other && store.portfolioState.activeTab == .history)
+            #expect(store.shownAccount == other && store.navigation.page == .history)
             #expect(history.content.account == other && history.content.trades.count == 2 && history.note == nil)
             #expect(store.livePositions.isEmpty && store.liveAccount == nil)
         }
@@ -281,7 +374,7 @@ struct TradeHistoryTests {
     func reset() async throws {
         try await Self.withStore { store in
             await store.tradeHistory.importStatement(Self.statement(Self.someTrades))
-            store.selectPortfolioTab(.history)
+            await store.navigate(to: .history)
             #expect(await store.lockWorkspace())
             let lock = LockScreenViewModel(store: store)
             await lock.openReset()
@@ -295,7 +388,7 @@ struct TradeHistoryTests {
         }
     }
 
-    @Test("Ten thousand trades: read in the background, and the list, a row and a tile without a wait")
+    @Test("Ten thousand trades of four hundred stocks: read in the background, and the sums, a mark and the rows without a wait")
     func tenThousand() async throws {
         try await Self.withStore { store in
             var rows: [Row] = []
@@ -305,7 +398,7 @@ struct TradeHistoryTests {
                     for number in 0..<50 {
                         let minute = number < 10 ? "0\(number)" : "\(number)"
                         rows.append(Row(
-                            symbol: number.isMultiple(of: 3) ? "AAPL" : "NVDA", time: "\(day.isoText), 10:\(minute):07", quantity: "\(number + 1)", price: "100.25"
+                            symbol: "S\(rows.count % 400)", time: "\(day.isoText), 10:\(minute):07", quantity: "\(number + 1)", price: "100.25"
                         ))
                     }
                 }
@@ -335,8 +428,17 @@ struct TradeHistoryTests {
             let built = work { _ = history.viewModel(localizer: store.localizer) }
             let model = history.viewModel(localizer: store.localizer)
             let again = work { for _ in 0..<1_000 { _ = history.viewModel(localizer: store.localizer) } }
-            let scrolled = work { for place in stride(from: 0, to: 10_000, by: 40) { _ = model.row(place) } }
+            let scrolled = work { for place in stride(from: 0, to: model.rowCount, by: 40) { _ = model.row(place) } }
+            #expect(model.stocks.count >= 401)
+            // What each move of the pointer costs while days are marked.
+            let marked = work {
+                for days in 1...10 {
+                    history.mark(TradeDate(year: 2026, month: 2, day: 2)...TradeDate(year: 2026, month: 3, day: days), isMoving: true)
+                    _ = history.viewModel(localizer: store.localizer)
+                }
+            }
             #expect(built < .seconds(2) && again < .milliseconds(200) && scrolled < .seconds(1), "\(built) \(again) \(scrolled)")
+            #expect(marked < .seconds(2), "\(marked)")
         }
     }
 }

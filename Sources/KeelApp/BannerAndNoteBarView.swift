@@ -208,6 +208,8 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
             candidateAreas = [.orders, .alerts, .columns]
         case .charts:
             candidateAreas = [.alerts]
+        case .history:
+            candidateAreas = []
         case .notifications:
             // A08: the page shows its notes in its own list column.
             candidateAreas = []

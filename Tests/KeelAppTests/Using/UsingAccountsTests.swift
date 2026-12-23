@@ -189,7 +189,7 @@ struct UsingAccountsTests {
                     #expect(await user.nowSees(.kind(OrderReviewView.self)))
                 }
             case .sheet:
-                try await user.click("History 99")
+                try await user.click("History")
                 try await user.click(.named("Import Statement…", in: HistoryView.self))
                 #expect(await user.nowSees(.kind(ImportStatementSheet.self)))
             case .popover: try await user.click(.named("Notifications", in: nil))
@@ -295,10 +295,10 @@ struct UsingAccountsTests {
             let text = StatementWriter(
                 account: other.text, rows: [.init(symbol: "NVDA", time: "2026-07-07, 13:38:05", quantity: "10", price: "180.5")]
             )
-            try await user.click("History 99")
+            try await user.click("History")
             #expect(await user.store.tradeHistory.importStatement(text.data))
             await user.settle()
-            #expect(user.sees("History 99"), "The list stays where it is.")
+            #expect(user.store.navigation.page == .history, "The page stays where it is.")
             try await user.click(.named("Show That Account", in: HistoryView.self))
             #expect(await user.nowSees("Switch to the Live Account?"))
             try await user.click("Switch to LIVE")
@@ -360,7 +360,7 @@ extension AppUser {
         await settle()
         found.append(words)
         store.setDisplayMode(.list, for: .portfolio)
-        store.selectPortfolioTab(.history)
+        await store.navigate(to: .history)
         await settle()
         found.append(words)
         try await chooses("View", "Trade")

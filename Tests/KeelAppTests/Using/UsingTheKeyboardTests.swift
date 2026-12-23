@@ -344,7 +344,8 @@ extension UsingTheKeyboardTests.Opening {
             try await $0.chooses("File", "Manage Lists…")
         },
         .init(name: "Lists", surface: WatchlistPickerPopover.self, hasField: false, owner: { .row("AAPL", in: ListPaneView.self) }) {
-            try await $0.click(.at(60, 205))
+            let place = $0.placeInList(60, AppUser.nameOfList)
+            try await $0.click(.at(place.x, place.y))
         },
         .init(name: "Columns", surface: ColumnChooserPopover.self, hasField: false, owner: positions) { try await $0.click("Columns…") },
         .init(name: "Order window", surface: OrderFormView.self, hasField: false, owner: positions) { await $0.press("b") },

@@ -112,17 +112,34 @@ struct UsingTheCardsTests {
         }
     }
 
-    @Test("The row of History has no entry of its own; the command makes the card of the sale that is selected", .timeLimit(.minutes(3)))
+    @Test("The button on History, and the command there: the card of the sale, the stock, the marked days or the period that is chosen", .timeLimit(.minutes(3)))
     func fromHistory() async throws {
         try await AppUser.opensKeel { user in
-            try await user.click("History 92")
-            #expect(await user.nowSees(.row("AMD", in: HistoryTableView.self)))
-            let sold = try #require(user.store.tradeHistory.content.trades.first { user.store.cards.hasCard($0.id) })
-            #expect(!user.store.historyMenu(for: sold.id).contains { $0.title.contains("Card") })
-            try await user.click(.row("AMD", in: HistoryTableView.self).part(0.3, 0.5))
+            try await user.click("History")
+            #expect(await user.nowSees(.kind(HistoryView.self)))
+            let history = user.store.tradeHistory, page = try #require(user.sight.views(of: HistoryView.self).first as? HistoryView)
+            #expect(await user.waits { page.table.count > 0 })
+            @MainActor func makes(_ subject: CardSubject, _ words: String) async throws {
+                try await user.click(.view(page.cardButton))
+                let sheet = try await sheet(user)
+                #expect(sheet.body.model?.subject == subject, "\(words)")
+                await user.press(.escape)
+                #expect(await user.nowMisses(.kind(MakeCardSheet.self)))
+            }
+            try await makes(.allTime, "Nothing is chosen.")
+            history.choose(.lastThreeMonths)
+            let days = try #require(page.model).days
+            #expect(await user.waits { page.model?.days != history.viewModel(localizer: user.store.localizer).allDays })
+            try await makes(.days(history.viewModel(localizer: user.store.localizer).days), "\(days)")
+            history.choose(.allTime)
+            history.choose(stock: "AMD")
+            try await makes(.stock("AMD"), "A stock is picked.")
+            // The sale of today is above it. The row itself has no such command: the button stands on the page.
+            let sold = try #require(history.content.trades.first { $0.contract.symbol == "AMD" && user.store.cards.hasCard($0.id) })
+            #expect(!user.store.historyMenu(for: .trade(sold.id)).contains { $0.title.contains("Card") })
+            user.store.setSelection(.trade(sold.id))
             await user.press("k", [.command, .shift])
-            let sheet = try await sheet(user)
-            #expect(sheet.body.model?.page.card.title == "AMD")
+            #expect(try await sheet(user).body.model?.subject == .trade(sold.id))
         }
     }
 

@@ -309,7 +309,7 @@ struct TwoMarketsTests {
         try await eventually { store.tradeHistory.lookedAt == Self.elsewhere }
         #expect(store.overlays.confirmationAlert == nil && store.shownAccount == connected && store.connectionState.accountId == connected)
         #expect(store.accountDesk.unreachable == nil && store.livePositions == positions)
-        #expect(store.portfolioState.activeTab == .history && store.navigation.page == .portfolio)
+        #expect(store.navigation.page == .history)
         #expect(store.tradeHistory.shown.trades.count == 1 && store.tradeHistory.content.trades.isEmpty)
         let trade = try #require(store.tradeHistory.shown.trades.first)
         #expect(store.tradeHistory.trade(trade.id) != nil && store.tradeHistory.trades(on: trade.tradeDate).isEmpty)

@@ -300,7 +300,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         case .positions: return positionsTableView
         case .orders: return ordersTableView
         case .filled: return filledTableView
-        case .cancelled, .history: return cancelledTableView
+        case .cancelled: return cancelledTableView
         }
     }
 
@@ -873,7 +873,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             syncNSTableColumns(ordersTableView, tracks: ordersTracks)
         case .filled:
             syncNSTableColumns(filledTableView, tracks: filledTracks)
-        case .cancelled, .history:
+        case .cancelled:
             syncNSTableColumns(cancelledTableView, tracks: cancelledTracks)
         }
     }
@@ -1036,7 +1036,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         case .positions: tv = positionsTableView
         case .orders: tv = ordersTableView
         case .filled: tv = filledTableView
-        case .cancelled, .history: tv = cancelledTableView
+        case .cancelled: tv = cancelledTableView
         }
         isSyncingTableSelection = true
         defer { isSyncingTableSelection = false }
@@ -1206,7 +1206,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         case .positions: return positionsScrollView
         case .orders: return ordersScrollView
         case .filled: return filledScrollView
-        case .cancelled, .history: return cancelledScrollView
+        case .cancelled: return cancelledScrollView
         }
     }
 
@@ -1347,7 +1347,7 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
         case .positions: return owner.positionsTracks
         case .orders: return owner.ordersTracks
         case .filled: return owner.filledTracks
-        case .cancelled, .history: return owner.cancelledTracks
+        case .cancelled: return owner.cancelledTracks
         }
     }
 
@@ -1810,7 +1810,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             guard owner.ordersFlatEntries.indices.contains(row), case .working(let order) = owner.ordersFlatEntries[row],
                   order.actions.count >= 2, order.actions[1].isEnabled else { return nil }
             return order.orderId
-        case .filled, .cancelled, .history:
+        case .filled, .cancelled:
             return nil
         }
     }
@@ -1844,7 +1844,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         case .filled:
             guard owner.filledFlatEntries.indices.contains(row), case .fill(let fill) = owner.filledFlatEntries[row] else { return false }
             owner.onOpenSymbolOnTrade?(fill.underlyingSymbol, false)
-        case .cancelled, .history:
+        case .cancelled:
             let rows = owner.portfolioViewModel.cancelledTab.rows
             guard rows.indices.contains(row) else { return false }
             owner.onOpenSymbolOnTrade?(rows[row].underlyingSymbol, false)
@@ -1871,7 +1871,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             return max(1, owner.ordersFlatEntries.count)
         case .filled:
             return max(1, owner.filledFlatEntries.count)
-        case .cancelled, .history:
+        case .cancelled:
             return max(1, owner.portfolioViewModel.cancelledTab.rows.count)
         }
     }
@@ -1952,7 +1952,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 }
             }
 
-        case .cancelled, .history:
+        case .cancelled:
             let rows = owner.portfolioViewModel.cancelledTab.rows
             guard rows.indices.contains(row) else { return nil }
             let r = rows[row]
@@ -2013,7 +2013,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 return nil
             }
             return .fill(id: r.executionId)
-        case .cancelled, .history:
+        case .cancelled:
             let rows = owner.portfolioViewModel.cancelledTab.rows
             guard rows.indices.contains(row) else { return nil }
             return .cancelledOrder(id: rows[row].orderId)
@@ -2044,7 +2044,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             }) {
                 return IndexSet(integer: idx)
             }
-        case .cancelled, .history:
+        case .cancelled:
             if let idx = owner.portfolioViewModel.cancelledTab.rows.firstIndex(where: \.isSelected) {
                 return IndexSet(integer: idx)
             }
@@ -2132,7 +2132,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             handleOrdersClick(rowIndex: rIdx, point: pt, clickCount: event.clickCount, owner: owner)
         case .filled:
             handleFilledClick(rowIndex: rIdx, point: pt, clickCount: event.clickCount, owner: owner)
-        case .cancelled, .history:
+        case .cancelled:
             handleCancelledClick(rowIndex: rIdx, point: pt, clickCount: event.clickCount, owner: owner)
         }
     }
@@ -2166,7 +2166,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         case .filled:
             guard owner.filledFlatEntries.indices.contains(row), case .fill(let r) = owner.filledFlatEntries[row] else { return nil }
             return PortfolioItemMenu(items: r.contextMenuItems, symbol: r.underlyingSymbol, happenedAt: r.happenedAt)
-        case .cancelled, .history:
+        case .cancelled:
             let rows = owner.portfolioViewModel.cancelledTab.rows
             guard rows.indices.contains(row) else { return nil }
             return PortfolioItemMenu(items: rows[row].contextMenuItems, symbol: rows[row].underlyingSymbol, happenedAt: rows[row].happenedAt)
@@ -2423,7 +2423,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             drawOrdersRow(index: row, in: rowRect, owner: owner)
         case .filled:
             drawFilledRow(index: row, in: rowRect, owner: owner)
-        case .cancelled, .history:
+        case .cancelled:
             drawCancelledRow(index: row, in: rowRect, owner: owner)
         }
     }

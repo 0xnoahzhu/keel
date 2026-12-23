@@ -51,6 +51,7 @@ public final class SidebarViewController: NSViewController {
             case .portfolio: cmd = .portfolio
             case .trade: cmd = .trade
             case .charts: cmd = .charts
+            case .history: cmd = .history
             case .notifications: cmd = .notifications
             }
             Task { @MainActor in
@@ -114,6 +115,10 @@ public final class SidebarViewController: NSViewController {
                 badgeTip = nil
             case .charts:
                 symbolName = "square.grid.2x2"
+                badgeCount = 0
+                badgeTip = nil
+            case .history:
+                symbolName = "clock"
                 badgeCount = 0
                 badgeTip = nil
             case .notifications:

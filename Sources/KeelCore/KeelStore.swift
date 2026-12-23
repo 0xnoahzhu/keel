@@ -60,7 +60,7 @@ public struct NavigationState: Sendable, Hashable, Codable {
             return portfolioDisplayMode
         case .trade:
             return tradeSubView == .chart ? tradeDisplayMode : nil
-        case .charts, .notifications:
+        case .charts, .history, .notifications:
             return nil
         }
     }
@@ -1488,6 +1488,8 @@ public final class KeelStore {
             await selectSymbol(navigation.activeSymbol, page: .trade, tradeSubView: .chart)
         case .charts:
             await navigate(to: .charts)
+        case .history:
+            await navigate(to: .history)
         case .notifications:
             await navigate(to: .notifications)
         case .asList:
@@ -1946,7 +1948,7 @@ public final class KeelStore {
             navigation.portfolioDisplayMode = mode
         case .trade:
             navigation.tradeDisplayMode = mode
-        case .charts, .notifications:
+        case .charts, .history, .notifications:
             break
         }
         settlePreviewSelection()

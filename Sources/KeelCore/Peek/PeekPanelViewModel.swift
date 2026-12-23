@@ -2023,11 +2023,11 @@ extension KeelStore {
         if !event.isTimelineFocused {
             switch event.key {
             case .arrowUp:
-                if overlays.isPeekOpen || navigation.activeDisplayMode == .gallery || navigation.page == .portfolio {
+                if overlays.isPeekOpen || navigation.activeDisplayMode == .gallery || navigation.page == .portfolio || navigation.page == .history {
                     return walkPeekSelection(key: .up, isShift: isShift, windowWidth: windowWidth)
                 }
             case .arrowDown:
-                if overlays.isPeekOpen || navigation.activeDisplayMode == .gallery || navigation.page == .portfolio {
+                if overlays.isPeekOpen || navigation.activeDisplayMode == .gallery || navigation.page == .portfolio || navigation.page == .history {
                     return walkPeekSelection(key: .down, isShift: isShift, windowWidth: windowWidth)
                 }
             case .arrowLeft:
@@ -2550,8 +2550,6 @@ extension KeelStore {
                             memberSelections: [sel, .cancelledOrder(id: comp.order.id)]
                         )
                     }
-            case .history:
-                return tradeHistory.tileEntries(localizer: localizer)
             }
         }
         return currentActiveWatchlistSymbols().map { sym in
@@ -2690,6 +2688,7 @@ extension KeelStore {
             }
         }
 
+        if navigation.page == .history { return tradeHistory.rowSelections(localizer: localizer) }
         guard navigation.page == .portfolio, navigation.portfolioDisplayMode == .list else {
             return []
         }
@@ -2719,8 +2718,6 @@ extension KeelStore {
             return working + (doneFills + doneCancelled).sorted { $0.at > $1.at }.map(\.item)
         case .filled:
             return resolvedAllExecutionsForPeek().map { .fill(id: $0.id) }
-        case .history:
-            return tradeHistory.rowSelections(localizer: localizer)
         case .cancelled:
             return effectiveCompletedOrders
                 .filter { $0.outcome == .cancelled || $0.outcome == .expired }

@@ -191,12 +191,6 @@ A41	-
 A38	-
 A39	-
 A46	-
-A42	portfolio-history
-A42	portfolio-history-result
-A42	portfolio-history-statements
-A42	portfolio-history-gallery
-A42	portfolio-history-preview
-A42	portfolio-history-empty
 A42	portfolio-import
 A42	portfolio-import-wrong-file
 A42	portfolio-past-day
@@ -274,3 +268,12 @@ A58	peek-position-true-cost-chinese
 A58	peek-position-true-cost-missing-chinese
 A58	peek-position-true-cost-rounds
 A58	peek-position-true-cost-rounds-chinese
+A59	history-page
+A59	history-page-stock
+A59	history-page-marked
+A59	history-page-narrow
+A59	history-page-empty
+A59	history-page-periods
+A59	history-page-dates
+A59	history-page-result
+A59	history-page-statements

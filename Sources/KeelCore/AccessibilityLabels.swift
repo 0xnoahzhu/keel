@@ -86,7 +86,7 @@ public struct AccessibilityLabels: Sendable, Hashable {
         case .notifications:
             let key = badgeCount == 1 ? "toolbar.unreadNotificationsOne" : "toolbar.unreadNotificationsMany"
             return "\(title), \(localizer.format(key, badgeCount))"
-        case .trade, .charts:
+        case .trade, .charts, .history:
             return "\(title), \(badgeCount)"
         }
     }

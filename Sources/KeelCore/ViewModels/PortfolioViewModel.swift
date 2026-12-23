@@ -10,8 +10,6 @@ public enum PortfolioTabId: String, Sendable, Hashable, Codable, CaseIterable, I
     case orders
     case filled
     case cancelled
-    /// The trades of imported statements (`HistoryViewModel`).
-    case history
 
     public var id: String { rawValue }
 
@@ -21,7 +19,6 @@ public enum PortfolioTabId: String, Sendable, Hashable, Codable, CaseIterable, I
         case .orders: return localizer.string("portfolio.tab.orders")
         case .filled: return localizer.string("portfolio.tab.filled")
         case .cancelled: return localizer.string("portfolio.tab.cancelled")
-        case .history: return localizer.string("portfolio.tab.history")
         }
     }
 }
@@ -1719,16 +1716,8 @@ extension KeelStore {
     @discardableResult
     public func walkPortfolioGallery(direction: GridNavigationDirection, columnsCount: Int = 4) async -> Bool {
         let act = LoggedAct(log, "walk-portfolio-gallery", ["columnsCount": columnsCount]); defer { act.end() }
-        let targets: [WorkspaceSelection], currentIndex: Int?
-        if portfolioState.activeTab == .history {
-            let tiles = tradeHistory.tileEntries(localizer: localizer)
-            targets = tiles.map(\.selection)
-            currentIndex = selection.flatMap { shown in tiles.firstIndex { $0.memberSelections.contains(shown) } }
-        } else {
-            let tiles = await portfolioViewModel().gallery.tiles
-            targets = tiles.map(\.selectionTarget)
-            currentIndex = tiles.firstIndex(where: \.isSelected)
-        }
+        let tiles = await portfolioViewModel().gallery.tiles
+        let targets = tiles.map(\.selectionTarget), currentIndex = tiles.firstIndex(where: \.isSelected)
         guard !targets.isEmpty else { return act.no("!targets.isEmpty") }
         let cols = max(1, columnsCount)
         let n = targets.count
@@ -2057,8 +2046,7 @@ extension KeelStore {
             .positions: posRows.count,
             .orders: workingOrders.count,
             .filled: fillGroups.reduce(0) { $0 + $1.rows.count },
-            .cancelled: cancelledCompleted.count,
-            .history: tradeHistory.shown.trades.count
+            .cancelled: cancelledCompleted.count
         ]
         let tabs: [PortfolioTabButtonViewModel] = PortfolioTabId.allCases.map { tab in
             let c = counts[tab] ?? 0
@@ -2066,7 +2054,7 @@ extension KeelStore {
                 id: tab,
                 title: tab.localizedTitle(using: localizer),
                 count: c,
-                countText: tab == .history ? (c == 0 ? "" : KeelFormat.integer(c)) : isAccountUnknownWithoutConnection ? KeelFormat.emDash : isPortfolioKnown ? String(c) : "",
+                countText: isAccountUnknownWithoutConnection ? KeelFormat.emDash : isPortfolioKnown ? String(c) : "",
                 isSelected: portfolioState.activeTab == tab
             )
         }
@@ -4191,16 +4179,13 @@ extension KeelStore {
                 )
             }
 
-        case .history:
-            // It draws its own tiles (`HistoryViewModel.tile`).
-            break
         }
 
         let note: String
         switch tab {
         case .positions: note = localizer.string("portfolio.galleryHintPositions")
         case .orders, .cancelled: note = localizer.string("portfolio.galleryHintOrders")
-        case .filled, .history: note = localizer.string("portfolio.galleryHintFilled")
+        case .filled: note = localizer.string("portfolio.galleryHintFilled")
         }
 
         let emptyText: String
@@ -4217,8 +4202,6 @@ extension KeelStore {
             emptyText = ordersHiddenText ?? localizer.string("portfolio.emptyOrdersShort")
         case .filled:
             emptyText = ordersHiddenText ?? localizer.string("portfolio.noFillsToday")
-        case .history:
-            emptyText = ""
         case .cancelled:
             emptyText = ordersHiddenText ?? localizer.string("portfolio.emptyCancelled")
         }

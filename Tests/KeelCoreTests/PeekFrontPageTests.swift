@@ -23,7 +23,6 @@ struct PeekFrontPageTests {
         case .orders: [.workingOrder, .fill, .cancelledOrder]
         case .filled: [.fill, .tradingDay]
         case .cancelled: [.cancelledOrder]
-        case .history: [.fill]
         }
     }
 
@@ -35,7 +34,7 @@ struct PeekFrontPageTests {
         let made: [(page: WorkspacePageId, tab: PortfolioTabId?, selection: WorkspaceSelection)] = [
             (.portfolio, .positions, .position(id: "AAPL")), (.portfolio, .orders, .order(id: "o2")),
             (.portfolio, .filled, .fill(id: "f2")), (.portfolio, .filled, .tradeDay(id: "d-0")),
-            (.portfolio, .history, .trade(try #require(store.tradeHistory.content.trades.dropFirst(3).first).id)),
+            (.history, nil, .trade(try #require(store.tradeHistory.content.trades.dropFirst(3).first).id)),
             (.portfolio, .cancelled, .cancelledOrder(id: "c1")), (.notifications, nil, .notification(id: "n1")),
             (.trade, nil, .symbol("AMZN")), (.trade, nil, .index("SPX")), (.charts, nil, .symbol("NVDA"))
         ]
@@ -60,6 +59,8 @@ struct PeekFrontPageTests {
                             guard let tab else { continue }
                             #expect(Self.kinds(of: tab).contains(kind), "\(place): \(kind)")
                             #expect(store.selection.map(store.currentPortfolioRowsForPeek().contains) == true, "\(place)")
+                        case .history:
+                            #expect(kind == .fill && store.previewSelection.map(store.tradeHistory.rowSelections(localizer: store.localizer).contains) == true, "\(place): \(kind)")
                         case .notifications:
                             #expect(kind == .notification, "\(place): \(kind)")
                             #expect(store.previewSelection == store.shownNotificationEntry.map { .notification(id: $0.id) }, "\(place)")
@@ -100,16 +101,17 @@ struct PeekFrontPageTests {
         store.openPeek()
         #expect(store.enterReplay(dayOffset: -1, relativeMinuteET: 800))
         #expect(!store.overlays.isPeekOpen)
-        for tab in PortfolioTabId.allCases where tab != .history {
+        for tab in PortfolioTabId.allCases {
             store.selectPortfolioTab(tab)
             #expect(!store.toolbarStatus.isQuickLookPossible, "\(tab)")
             store.toggleQuickLook()
             #expect(!store.overlays.isPeekOpen, "\(tab)")
         }
-        store.selectPortfolioTab(.history)
+        await store.navigate(to: .history)
         #expect(store.toolbarStatus.isQuickLookPossible)
         store.toggleQuickLook()
         #expect(store.overlays.isPeekOpen && store.peekPanelViewModel().kind == .fill)
+        await store.navigate(to: .portfolio)
         store.selectPortfolioTab(.positions)
         #expect(!store.overlays.isPeekOpen)
         _ = store.returnToLive()
@@ -138,12 +140,13 @@ struct PeekFrontPageTests {
             await look("notification \(note.id)")
         }
         await store.navigate(to: .portfolio)
-        for tab in PortfolioTabId.allCases {
-            store.selectPortfolioTab(tab)
+        for tab in PortfolioTabId.allCases.map(Optional.some) + [nil] {
+            // The page History comes last.
+            if let tab { store.selectPortfolioTab(tab) } else { await store.navigate(to: .history) }
             // One trade of each kind stands for the ninety others.
             let ends = store.tradeHistory.content.trades.filter { $0.contract.option != nil || $0.optionEnd != nil }.prefix(3).map { WorkspaceSelection.trade($0.id) }
-            let rows = store.currentPortfolioRowsForPeek()
-            for row in tab == .history ? Array(rows.prefix(2)) + ends : rows {
+            let rows = tab == nil ? store.tradeHistory.rowSelections(localizer: store.localizer) : store.currentPortfolioRowsForPeek()
+            for row in tab == nil ? Array(rows.prefix(2)) + ends : rows {
                 store.setSelection(row)
                 await look("\(row)")
             }

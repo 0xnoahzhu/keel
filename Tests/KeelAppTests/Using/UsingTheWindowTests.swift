@@ -218,7 +218,8 @@ struct UsingTheWindowTests {
             try await user.rightClick(.named("Last", in: ListPaneView.self))
             try await user.expectsMenuAtPointer("the head Last")
             await user.press(.escape)
-            try await user.rightClick(.at(40, 205))
+            let name = user.placeInList(40, AppUser.nameOfList)
+            try await user.rightClick(.at(name.x, name.y))
             try await user.expectsMenuAtPointer("the name of the list")
         }
     }
@@ -226,8 +227,9 @@ struct UsingTheWindowTests {
     @Test("S8: the lists and the results of a search open under what was pressed")
     func popoversOfListOpenBelowIt() async throws {
         try await AppUser.opensKeel(width: 960, height: 600) { user in
-            try await user.click(.at(40, 205))
-            let name = CGRect(x: 8, y: 193, width: 100, height: 24)
+            let place = user.placeInList(40, AppUser.nameOfList)
+            try await user.click(.at(place.x, place.y))
+            let name = CGRect(x: 8, y: place.y - 12, width: 100, height: 24)
             #expect(try await user.distance(from: .kind(WatchlistPickerPopover.self), to: name) <= 12)
             await user.press(.escape)
             let bell = try await user.frame(of: "Notifications, 3 unread, needs attention")
@@ -301,7 +303,8 @@ struct UsingTheWindowTests {
             try await user.click(.named("Change %", in: ListPaneView.self))
             #expect(user.listSort == .init(column: .changePercent, order: .descending))
             #expect(user.listFigures(2) == user.listFigures(2).sorted(by: >))
-            try await user.click(.at(224, 234))
+            let head = user.placeInList(224, AppUser.headsOfList)
+            try await user.click(.at(head.x, head.y))
             #expect(user.listSort == .init(column: .changePercent, order: .ascending))
             #expect(user.listFigures(2) == user.listFigures(2).sorted(by: <))
         }
@@ -339,7 +342,7 @@ struct UsingTheWindowTests {
     func shortPressSortsByThisHead() async throws {
         try await AppUser.opensKeel { user in
             for (column, x) in [(ListPaneView.SortColumn.last, CGFloat(120)), (.change, 172), (.changePercent, 224), (.last, 120)] {
-                user.tapsWithoutATurn(CGPoint(x: x, y: 234))
+                user.tapsWithoutATurn(user.placeInList(x, AppUser.headsOfList))
                 #expect(user.listSort?.column == column, "\(column), before the disk has answered")
                 await user.settle()
                 #expect(user.listSort?.column == column, "\(column)")

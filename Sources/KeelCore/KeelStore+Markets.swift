@@ -82,12 +82,11 @@ extension KeelStore {
         return connectionState.isConnected || !accountDesk.seen.contains { $0.number == number }
     }
 
-    /// The tab History with the statements of `number`; everything else stays with the account on show. `nil` goes back.
+    /// The page History with the statements of `number`; everything else stays with the account on show. `nil` goes back.
     public func lookAtHistory(of number: AccountNumber?) async {
         let act = LoggedAct(log, "look-at-history", ["account": number]); defer { act.end() }
         await tradeHistory.look(at: number)
         guard number != nil else { return }
-        await navigate(to: .portfolio)
-        selectPortfolioTab(.history)
+        await navigate(to: .history)
     }
 }

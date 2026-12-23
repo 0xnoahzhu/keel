@@ -77,7 +77,7 @@ public enum ShellSnapshots {
         },
         SnapshotCase(name: "account-live-history") { ctx in
             await ctx.store.changeAccount(to: CanonicalMarket.liveAccountId)
-            ctx.store.selectPortfolioTab(.history)
+            await ctx.store.navigate(to: .history)
         },
         SnapshotCase(name: "account-gateway-changed") { ctx in
             await ctx.settle()

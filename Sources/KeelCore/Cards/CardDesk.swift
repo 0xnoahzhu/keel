@@ -148,9 +148,10 @@ public final class CardDesk {
         }.min { abs($0.time.timeIntervalSince(trade.time)) < abs($1.time.timeIntervalSince(trade.time)) }?.id
     }
 
-    /// File › Make Card…: about what is selected, or about today.
+    /// File › Make Card…, and the button on History: about what is selected or chosen on the page, or about today.
     func open() {
         var wanted: CardSubject?
+        if store.navigation.page == .history { return openForHistory() }
         switch store.navigation.page == .portfolio ? store.selection : nil {
         case .trade(let id): wanted = .trade(id)
         case .fill(let id): wanted = trade(ofFill: id).map(CardSubject.trade)
@@ -160,11 +161,33 @@ public final class CardDesk {
         open(about: wanted, symbol: store.navigation.page == .trade ? store.activeSymbol : nil)
     }
 
+    /// The trade that is selected, else the stock that is picked, else the days on show.
+    private func openForHistory() {
+        let history = store.tradeHistory, page = history.page, shown = history.viewModel(localizer: store.localizer)
+        let trade: RecordedTrade.ID? = switch store.selection {
+        case .trade(let id): id
+        case .fill(let id): trade(ofFill: id)
+        default: nil
+        }
+        let days: CardSubject = if let marked = shown.marked { .days(marked) } else {
+            switch page.period {
+            case .allTime: .allTime
+            case .today: .today
+            case .thisMonth: .month
+            case .year(let year): .year(year)
+            case .lastThreeMonths, .dates: .days(shown.days)
+            }
+        }
+        let wanted = [trade.map(CardSubject.trade), page.stock.map(CardSubject.stock), days].compactMap(\.self)
+        let account = account
+        open(about: wanted.first { facts($0, account) != nil }, symbol: page.stock, also: wanted)
+    }
+
     public func openForFill(_ id: String) { open(about: trade(ofFill: id).map(CardSubject.trade), symbol: nil) }
 
     public func open(about wanted: CardSubject?) { open(about: wanted, symbol: nil) }
 
-    private func open(about wanted: CardSubject?, symbol: String?) {
+    private func open(about wanted: CardSubject?, symbol: String?, also: [CardSubject] = []) {
         guard !store.isLocked else { return }
         let account = account
         context = wanted.map { [$0] } ?? []
@@ -178,6 +201,7 @@ public final class CardDesk {
             context.append(.stock(symbol))
             if let held = account.positions.first(where: { $0.contract.symbol == symbol && $0.contract.option == nil }) { context.append(.position(held.id)) }
         }
+        context += also
         let all = subjects(account).joined()
         guard let first = wanted.flatMap({ all.contains($0) ? $0 : nil }) ?? all.first(where: { $0 == .today }) ?? all.first else {
             store.presentT16ConfirmationAlert(ConfirmationAlertOverlay(
@@ -205,8 +229,8 @@ public final class CardDesk {
     /// What a card can be made of here, each once.
     private func subjects(_ account: CardAccount) -> [[CardSubject]] {
         var seen = Set<CardSubject>()
-        let years = book.years
-        return [context, [.today, .month], years.map { .year($0) } + (years.isEmpty ? [] : [.allTime])].map { group in
+        let years = book.years, always: [[CardSubject]] = [[.today, .month], years.map { .year($0) } + (years.isEmpty ? [] : [.allTime])]
+        return ([context.filter { !always.joined().contains($0) }] + always).map { group in
             group.filter { seen.insert($0).inserted && facts($0, account) != nil }
         }.filter { !$0.isEmpty }
     }

@@ -257,11 +257,11 @@ struct MacCommandsTests {
         Opening(id: "grid.add", page: .charts),
         Opening(id: "account", page: .portfolio),
         Opening(id: "account.margin", page: .portfolio),
-        Opening(id: "history.statements", page: .portfolio, prepare: { f in
+        Opening(id: "history.statements", page: .history, prepare: { f in
             await f.store.market.settled()
-            f.store.selectPortfolioTab(.history)
             await f.settle()
         }),
+        Opening(id: "history.period", page: .history),
         Opening(id: "portfolio.columns", page: .portfolio),
         Opening(id: "portfolio.modify", page: .portfolio, open: { store, anchor in
             for order in store.liveOpenOrders where store.openModifyOrderPopover(orderId: order.id, anchor: anchor) { return }

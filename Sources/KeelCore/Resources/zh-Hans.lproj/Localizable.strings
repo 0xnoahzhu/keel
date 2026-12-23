@@ -3749,7 +3749,6 @@
 "alerts.status.noPosition" = "未监控：{sym} 已平仓";
 "tradeDetail.refused.offline" = "未连接 IB Gateway。恢复连接后会在这里显示。";
 /* A42: Today's fills, and the history of trades */
-"portfolio.tab.history" = "历史";
 "portfolio.filledTip" = "IB Gateway 只提供当天的成交，从美东时间午夜开始。";
 "portfolio.noFillsToday" = "今天没有成交。";
 "portfolio.past.title" = "IB 不保存过去日期的投资组合";
@@ -3761,7 +3760,6 @@
 "history.assigned" = "被指派";
 "history.exercised" = "行权";
 "history.dayAndTime" = "{day} {time}";
-"history.dayOfYear" = "{year}年{day}";
 "history.days" = "{first}至{last}";
 "history.period.day" = "{year}年{first}";
 "history.period.year" = "{year}年{first}至{last}";
@@ -3788,10 +3786,6 @@
 "history.missing" = "%@尚未导入。";
 "history.moreGapsOne" = "更早的 1 段";
 "history.moreGaps" = "更早的 %d 段";
-"history.moreOne" = "还有 %@ 笔";
-"history.more" = "还有 %@ 笔";
-"history.strip" = "交易日从{start}到 {end}（美东时间）。每个三角是一笔交易：朝上为买入，朝下为卖出。";
-"history.stripOpen" = "交易日从{start}到 {end}（美东时间）；较深的一段是常规时段，{open} – {close}。每个三角是一笔交易：朝上为买入，朝下为卖出。";
 "history.empty.title" = "尚未导入交易";
 "history.empty.text" = "“已成交”只显示当天。更早的交易来自 IBKR 报表。";
 "history.unreadable.title" = "无法读取历史";
@@ -4499,3 +4493,42 @@
 "dilutedCost.spoken.current" = "{days}：{trades}，{amount}。";
 "dilutedCost.spoken.sum" = "{name} {amount}：{calculation}。";
 "dilutedCost.open.tip" = "查看摊薄成本是怎么来的";
+
+/* A59: History is a page of its own */
+"page.history" = "历史";
+"history.today" = "今天";
+"history.per.label" = "时间范围";
+"history.per.all" = "全部时间";
+"history.per.today" = "今天";
+"history.per.month" = "本月";
+"history.per.threeMonths" = "最近 3 个月";
+"history.per.year" = "%@年";
+"history.per.choose" = "选取日期…";
+"history.per.chosen" = "选取的日期";
+"history.per.from" = "开始日期";
+"history.per.between" = "至";
+"history.per.to" = "结束日期";
+"history.mark.off" = "重新显示整个时间范围";
+"history.stocks.label" = "股票";
+"history.stocks.realized" = "已实现";
+"history.allStocks" = "全部 %@";
+"history.whatCounts" = "已扣佣金，不含股息。";
+"history.tile.realized" = "已实现盈亏";
+"history.tile.realized.tip" = "已扣佣金，不含股息。";
+"history.tile.amount" = "买卖总额";
+"history.tile.trades" = "笔数";
+"history.tile.held" = "仍持有";
+"history.tile.held.shares" = "你现在持有的股数";
+"history.tile.held.stocks" = "你现在持有的股票数";
+"history.tile.diluted" = "%@ 股的摊薄成本";
+"history.tile.diluted.tip" = "付出的总额减去收回的总额，再平摊到现在持有的每一股";
+"history.card.tip" = "把这里选中的内容做成一张图片（⇧⌘K）";
+"history.tile.held.pastDay" = "回放过去的日子时无法得知";
+"history.tile.held.notConnected" = "没有连接这个账户时无法得知";
+"history.noTrades" = "这段时间没有交易。";
+"history.curve.label" = "已实现盈亏走势";
+"history.curve.help" = "拖动可标记日期。用键盘时，左右方向键按有交易的日子移动，按住 Shift 标记，按 Esc 取消标记。";
+"history.curve.at" = "{day}：{sum}";
+"history.sorted.up" = "升序";
+"history.sorted.down" = "降序";
+"history.noGallery" = "历史没有画廊视图。";

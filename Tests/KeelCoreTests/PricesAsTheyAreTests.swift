@@ -220,12 +220,14 @@ struct PricesAsTheyAreTests {
                 store.selectPortfolioTab(tab)
                 let page = await store.portfolioViewModel()
                 #expect(page.isNotConnectedYet && !page.isAccountKnown, "no header of an account that is not known")
-                #expect(page.tabs.filter { $0.id != .history }.allSatisfy { $0.countText == KeelFormat.emDash }, "\(page.tabs.map(\.countText))")
+                #expect(page.tabs.allSatisfy { $0.countText == KeelFormat.emDash }, "\(page.tabs.map(\.countText))")
                 #expect(page.accountHeader.tiles.allSatisfy { $0.formattedValue == KeelFormat.emDash }, "\(page.accountHeader.tiles.map(\.formattedValue))")
                 #expect(!store.isPreviewPossible)
             }
-            store.selectPortfolioTab(.history)
-            #expect(store.isPreviewPossible)
+            // The page History stays; what it cannot show has no preview.
+            await store.navigate(to: .history)
+            #expect(store.isPreviewPossible == !store.tradeHistory.rowSelections(localizer: store.localizer).isEmpty)
+            await store.navigate(to: .portfolio)
             await store.reconnectNow()
             let page = await store.portfolioViewModel()
             #expect(!page.isNotConnectedYet && page.positionsTab.rows.isEmpty == false)

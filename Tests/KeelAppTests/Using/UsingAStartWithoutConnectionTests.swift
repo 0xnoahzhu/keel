@@ -76,7 +76,7 @@ struct UsingAStartWithoutConnectionTests {
             rows: [StatementWriter.Row(symbol: "NVDA", time: "2026-12-01, 10:15:00", quantity: "10", price: "180.5", commission: "-0.35")]
         ).data.write(to: file)
         try await AppUser.opensKeel(gateway: .silent) { user in
-            try await user.click(.named("History", in: KeelTabBar.self))
+            try await user.click("History")
             try await user.click(.named("Import Statement\u{2026}", in: HistoryView.self))
             #expect(await user.nowSees(.kind(ImportStatementSheet.self)))
             let sheet = try #require(user.sight.views(of: ImportStatementSheet.self).first as? ImportStatementSheet)

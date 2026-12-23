@@ -3,21 +3,39 @@ import KeelDomain
 
 extension MarketSurface {
     /// The rows of History that somebody looks at: whether IB still knows their symbols.
-    static let history = MarketSurface("portfolio.history")
+    static let history = MarketSurface("history")
 }
 
-/// What can be done with a trade of the history: in its row, in its tile and in its menu.
+/// What can be done with a trade of the history: in its row and in its menu.
 extension KeelStore {
-    /// Asks IB about the symbols of the row under the pointer and of the selected one, and of no others. For the selected one also
+    /// A trade of the page: one of a statement, or a fill of today.
+    func historyTrade(_ selection: WorkspaceSelection) -> RecordedTrade? {
+        switch selection {
+        case .trade(let id): tradeHistory.trade(id)
+        case .fill(let id): shownFills.first { $0.id == id }.map { RecordedTrade(fill: $0) }
+        default: nil
+        }
+    }
+
+    /// Asks IB about the symbols of the rows under the pointer and of the selected ones, and of no others. For the selected trade also
     /// about the prices of its day, as its preview does.
-    public func setHistoryRowsLookedAt(hovered: RecordedTrade.ID?, selected: RecordedTrade.ID?) {
-        let trades = [hovered, selected].compactMap { $0.flatMap(tradeHistory.trade) }
+    public func setHistoryRowsLookedAt(hovered: WorkspaceSelection?, selected: WorkspaceSelection?, stocks: [String] = []) {
+        let trades = [hovered, selected].compactMap { $0.flatMap(historyTrade) }
         var needs = Set(trades.filter { $0.contract.contract != nil }.map { MarketNeed.facts($0.contract.symbol) })
-        if let trade = selected.flatMap(tradeHistory.trade), let day = dayBars(of: trade) {
+        for stock in stocks where RecordedContract(symbol: stock).contract != nil { needs.insert(.facts(stock)) }
+        if let trade = selected.flatMap(historyTrade), let day = dayBars(of: trade) {
             needs.insert(.bars(day.key, count: day.count))
         }
         guard needs != market.needs(for: .history) else { return }
         if needs.isEmpty { market.release(.history) } else { market.setNeeds(needs, for: .history) }
+    }
+
+    /// Why a stock cannot be opened on Trade: IBKR does not know it any more. `nil` also as long as nobody has asked.
+    public func refusal(ofStock symbol: String) -> String? {
+        guard RecordedContract(symbol: symbol).contract != nil else { return localizer.format("history.noSymbol", symbol) }
+        let facts = market.facts(symbol)
+        guard facts.value == nil, case .unknownSymbol? = facts.error else { return nil }
+        return localizer.format("history.noSymbol", symbol)
     }
 
     /// The bars of the day of a trade that is over, once the symbol is known.
@@ -29,8 +47,8 @@ extension KeelStore {
     }
 
     /// Why the moment of a trade cannot be replayed: its symbol is gone, or was never one that has prices.
-    public func replayRefusal(of id: RecordedTrade.ID) -> String? {
-        guard let trade = tradeHistory.trade(id) else { return nil }
+    public func replayRefusal(of selection: WorkspaceSelection) -> String? {
+        guard let trade = historyTrade(selection) else { return nil }
         let words = HistoryWords(localizer: localizer)
         if let reason = words.noReplayReason(trade) { return reason }
         let facts = market.facts(trade.contract.symbol)
@@ -44,14 +62,20 @@ extension KeelStore {
     }
 
     /// `Replay This Moment`: its own symbol on Trade, at its own minute.
-    public func replayTrade(_ id: RecordedTrade.ID) async {
-        guard let trade = tradeHistory.trade(id), replayRefusal(of: id) == nil else { return }
+    public func replayTrade(_ selection: WorkspaceSelection) async {
+        guard let trade = historyTrade(selection), replayRefusal(of: selection) == nil else { return }
         await replayMoment(of: trade.contract.symbol, at: trade.time)
     }
 
-    public func historyMenu(for id: RecordedTrade.ID) -> [ContextMenuItemSpec] {
-        guard let trade = tradeHistory.trade(id) else { return [] }
-        let refusal = replayRefusal(of: id), symbol = trade.contract.symbol
+    /// The stock that a trade of the page counts for.
+    public func historyStock(of selection: WorkspaceSelection) -> String? {
+        let model = tradeHistory.viewModel(localizer: localizer)
+        return model.row(of: selection).map { model.row($0).stock }
+    }
+
+    public func historyMenu(for selection: WorkspaceSelection) -> [ContextMenuItemSpec] {
+        guard let trade = historyTrade(selection) else { return [] }
+        let refusal = replayRefusal(of: selection), symbol = trade.contract.symbol
         func item(_ action: String, _ title: String, unless reason: String? = nil) -> ContextMenuItemSpec {
             ContextMenuItemSpec(id: "\(action)-history", title: title, isEnabled: reason == nil, disabledReason: reason)
         }
@@ -61,9 +85,9 @@ extension KeelStore {
             item("replay", localizer.string("portfolio.action.replayThisMoment"), unless: refusal),
             item("chart", localizer.string("portfolio.action.showOnChart"), unless: refusal),
             ContextMenuItemSpec(id: "sep-2", title: "-"),
-            tradeHistory.query.uppercased() == symbol
+            tradeHistory.page.stock != nil
                 ? item("all", localizer.string("history.showAll"))
-                : item("only", localizer.format("history.showOnly", symbol))
+                : item("only", localizer.format("history.showOnly", historyStock(of: selection) ?? symbol))
         ]
     }
 }

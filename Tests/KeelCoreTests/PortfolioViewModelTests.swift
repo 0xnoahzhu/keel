@@ -123,7 +123,7 @@ struct PortfolioViewModelTests {
         try await store.start()
 
         let initialVM = await store.portfolioViewModel()
-        #expect(initialVM.tabs.map(\.id) == [.positions, .orders, .filled, .cancelled, .history])
+        #expect(initialVM.tabs.map(\.id) == [.positions, .orders, .filled, .cancelled])
         #expect(initialVM.tabs.first(where: { $0.id == .positions })?.count == 8)
         #expect(initialVM.tabs.first(where: { $0.id == .orders })?.count == 4)
 

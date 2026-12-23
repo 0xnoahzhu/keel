@@ -20,8 +20,8 @@ public enum TradeHistoryNote: Sendable, Hashable {
     case failed
 }
 
-/// The trades out of imported statements, as the tab History shows them (`PLAN.md` A42): always those of the account on show (A49).
-/// The tab alone can look at the statements of another one (H03).
+/// The trades out of imported statements, as the page History shows them (`PLAN.md` A42, `A59`): always those of the account on show (A49).
+/// The page alone can look at the statements of another one (H03).
 ///
 /// A simulated broker brings invented trades along. They are shown until the person imports a statement of the same account, and lie
 /// in a file of their own, so that the person's database never holds them.
@@ -49,7 +49,7 @@ public final class TradeHistory {
     public var lookedAt: AccountNumber? { looked?.account }
     /// What was asked for last: another reading that begins meanwhile, after an import or a connection, does not forget it.
     private var wantsToLookAt: AccountNumber?
-    /// What the tab shows.
+    /// What the page shows.
     public var shown: Content { looked ?? content }
     /// The accounts whose statements the person has imported.
     public private(set) var accounts: [AccountNumber] = []
@@ -61,11 +61,14 @@ public final class TradeHistory {
     public private(set) var isReading = false
     /// What the search field holds.
     public private(set) var query = ""
+    /// The period, the marked days, the stock and the order of both lists.
+    public private(set) var page = HistoryPageState()
 
     /// How a file is read, away from the main actor. The tests put their own in its place.
     var readFile: @Sendable (URL) -> Data?
 
     private let log: KeelLog
+    private let clock: any KeelClock
     private weak var store: KeelStore?
     let database: TradeHistoryStore
     private let sampleDatabase: TradeHistoryStore?
@@ -74,12 +77,14 @@ public final class TradeHistory {
     /// The person has imported into these in this run: without any statement left, the list stays empty.
     private var importedInto: Set<AccountNumber> = []
     private var loadNumber = 0
-    private var shownWalk: (key: HistoryViewModelKey, rows: [WorkspaceSelection], tiles: [KeelStore.GalleryTileWalkEntry])?
+    private var shownTrades: HistoryTrades?
+    private var shownRows: (key: HistoryViewModelKey, rows: [WorkspaceSelection])?
     private var shownModel: (key: HistoryViewModelKey, model: HistoryViewModel)?
 
     init(diskStore: DiskStore, clock: any KeelClock, broker: any KeelBroker) {
         let log = diskStore.log
         self.log = log
+        self.clock = clock
         // Not the name of the file: IBKR puts the account into it.
         readFile = { file in log.attempt("read a statement") { try Data(contentsOf: file) } }
         database = TradeHistoryStore(diskStore: diskStore, clock: diskStore.clock)
@@ -99,7 +104,8 @@ public final class TradeHistory {
         loadNumber += 1
         content = Content()
         (looked, wantsToLookAt) = (nil, nil)
-        (note, problem, query) = (nil, nil, "")
+        (note, problem) = (nil, nil)
+        showEverything()
         revision += 1
     }
 
@@ -108,7 +114,8 @@ public final class TradeHistory {
 
     /// The tab shows the statements of `account`, and nothing else changes. `nil`: those of the account on show again.
     func look(at account: AccountNumber?) async {
-        (note, query, wantsToLookAt) = (nil, "", account)
+        (note, wantsToLookAt) = (nil, account)
+        showEverything()
         await load(lookingAt: account)
     }
 
@@ -197,7 +204,8 @@ public final class TradeHistory {
         accounts = []
         content = Content()
         (looked, wantsToLookAt) = (nil, nil)
-        (note, problem, query) = (nil, nil, "")
+        (note, problem) = (nil, nil)
+        showEverything()
         revision += 1
     }
 
@@ -217,49 +225,107 @@ public final class TradeHistory {
 
     func tradeCount(on tradeDate: TradeDate) -> Int { content.placesByTradeDate[tradeDate]?.count ?? 0 }
 
-    // MARK: - What the Tab Shows
+    // MARK: - What the Page Shows
 
-    /// The list for the search and the language on show. Worked out once for each change, not with every price.
+    /// The page for what is chosen and the language on show. Worked out once for each change, not with every price.
     public func viewModel(localizer: Localizer) -> HistoryViewModel {
-        let key = HistoryViewModelKey(revision: revision, query: query, language: localizer.language)
+        let key = HistoryViewModelKey(
+            trades: HistoryTradesKey(revision: revision, fills: todaysFills), query: query, state: page,
+            today: store?.newYorkDay ?? TradeDate(easternCalendarDateOf: clock.now), holdings: holdings, cost: dilutedCost,
+            language: localizer.language
+        )
         if let shownModel, shownModel.key == key { return shownModel.model }
-        let model = HistoryViewModel(content: shown, key: key, localizer: localizer)
+        let trades = shownTrades.flatMap { $0.key == key.trades ? $0 : nil } ?? HistoryTrades(content: shown, key: key.trades)
+        shownTrades = trades
+        let model = HistoryViewModel(content: shown, trades: trades, key: key, localizer: localizer)
         shownModel = (key, model)
         return model
     }
 
-    /// The rows of the list in their order, for the preview and its arrow keys.
+    /// Those of the account whose statements are shown, at the moment on show.
+    private var todaysFills: [OrderExecution] {
+        guard let account = shown.account, account == store?.shownAccount else { return [] }
+        return store?.shownFills.filter { $0.accountId == account } ?? []
+    }
+
+    /// The shares, not the options.
+    private var holdings: HistoryHoldings {
+        guard let store, let account = shown.account, account == store.shownAccount, !store.isAccountUnknownWithoutConnection,
+              !store.isAwaitingFirstConnection else { return .notConnected }
+        guard store.isPortfolioKnown else { return .pastDay }
+        let shares = store.effectivePositions.filter { $0.contract.kind != .option && $0.quantity != 0 }
+        return .known(Dictionary(shares.map { ($0.contract.symbol, $0.quantity) }, uniquingKeysWith: +))
+    }
+
+    private var dilutedCost: DilutedCost? {
+        guard let store, let stock = page.stock, case .known = holdings else { return nil }
+        return store.effectivePositions.first { $0.contract.symbol == stock && $0.contract.kind != .option && $0.quantity != 0 }
+            .flatMap(store.dilutedCost)
+    }
+
+    /// The rows of the trades in their order, for the preview and its arrow keys.
     func rowSelections(localizer: Localizer) -> [WorkspaceSelection] {
-        walk(localizer: localizer).rows
-    }
-
-    /// The tiles: each stands for its newest trade and holds all of its day.
-    func tileEntries(localizer: Localizer) -> [KeelStore.GalleryTileWalkEntry] {
-        walk(localizer: localizer).tiles
-    }
-
-    private func walk(localizer: Localizer) -> (rows: [WorkspaceSelection], tiles: [KeelStore.GalleryTileWalkEntry]) {
         let model = viewModel(localizer: localizer)
-        if let shownWalk, shownWalk.key == model.key { return (shownWalk.rows, shownWalk.tiles) }
-        let rows = model.trades.map { WorkspaceSelection.trade($0.id) }
-        let tiles = model.days.compactMap { day -> KeelStore.GalleryTileWalkEntry? in
-            guard let newest = day.trades.first else { return nil }
-            var symbols: [String] = []
-            for place in day.trades where !symbols.contains(model.trades[place].contract.symbol) {
-                symbols.append(model.trades[place].contract.symbol)
-            }
-            return KeelStore.GalleryTileWalkEntry(
-                selection: rows[newest], symbols: symbols, memberSelections: Set(day.trades.map { rows[$0] })
-            )
-        }
-        shownWalk = (model.key, rows, tiles)
-        return (rows, tiles)
+        if let shownRows, shownRows.key == model.key { return shownRows.rows }
+        let rows = (0..<model.rowCount).map(model.selection)
+        shownRows = (model.key, rows)
+        return rows
+    }
+
+    /// Another account, or new trades: what was picked among the old ones would hide them. The order of the lists stays.
+    private func showEverything() {
+        query = ""
+        (page.period, page.marked, page.stock) = (.allTime, nil, nil)
     }
 
     public func setQuery(_ text: String) {
         guard text != query else { return }
         query = text
+        page.stock = nil
         store?.historyChanged()
+    }
+
+    /// A page that is the same afterwards tells nobody.
+    private func change(_ what: String, _ to: String?, isLogged: Bool = true, _ body: (inout HistoryPageState) -> Void) {
+        var next = page
+        body(&next)
+        guard next != page else { return }
+        page = next
+        if isLogged { log.write(.do, "show-history", ["what": what, "to": to, "result": "done"]) }
+        store?.historyChanged()
+    }
+
+    public func choose(_ period: TradePeriod) {
+        change("period", String(describing: period)) { ($0.period, $0.marked) = (period, nil) }
+    }
+
+    /// The date fields. The other one goes along when the two would cross.
+    public func chooseFirstDay(_ day: TradeDate) {
+        guard case .dates(let days) = page.period else { return }
+        choose(.dates(day...max(day, days.upperBound)))
+    }
+
+    public func chooseLastDay(_ day: TradeDate) {
+        guard case .dates(let days) = page.period else { return }
+        choose(.dates(min(day, days.lowerBound)...day))
+    }
+
+    /// The days marked in the curve. `isMoving`: the pointer is still down, and only where it lets go stands in the log.
+    public func mark(_ days: ClosedRange<TradeDate>?, isMoving: Bool = false) {
+        change("days", days.map(String.init(describing:)), isLogged: !isMoving) { $0.marked = days }
+    }
+
+    /// `nil`: all of them.
+    public func choose(stock: String?) {
+        change("stock", stock) { $0.stock = stock }
+    }
+
+    public func sort(stocksBy column: HistoryPageState.StockColumn) {
+        change("order of the stocks", column.rawValue) { $0.stockOrder.choose(column, startsAscending: column == .symbol) }
+    }
+
+    public func sort(tradesBy column: HistoryPageState.TradeColumn) {
+        change("order of the trades", column.rawValue) { $0.tradeOrder.choose(column, startsAscending: column == .symbol) }
     }
 
     public func closeNote() {
@@ -331,7 +397,7 @@ public final class TradeHistory {
             ])
             log.write(.do, "import-statement", ["result": "done"])
             importedInto.insert(statement.account)
-            query = ""
+            showEverything()
             await load()
             note = .imported(
                 summary,
