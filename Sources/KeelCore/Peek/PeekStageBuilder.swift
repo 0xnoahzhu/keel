@@ -732,10 +732,10 @@ public enum PeekStageBuilder: Sendable {
     public static func svgNumber(_ value: Double) -> String {
         guard value.isFinite else { return "0" }
         let rounded = round1(value)
-        if abs(rounded.rounded() - rounded) < 1e-9 {
-            return String(Int(rounded.rounded()))
-        }
-        return String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), rounded)
+        guard abs(rounded) < 1e12 else { return String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), rounded) }
+        let tenths = Int((abs(rounded) * 10).rounded())
+        let text = tenths % 10 == 0 ? String(tenths / 10) : "\(tenths / 10).\(tenths % 10)"
+        return rounded < 0 && tenths > 0 ? "-" + text : text
     }
 
     /// Formats relative distance from `referencePrice` (`QP.away(190.00, 184.35)` -> `"3.1% above"`).

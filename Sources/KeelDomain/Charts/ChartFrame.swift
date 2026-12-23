@@ -1608,10 +1608,11 @@ public enum ChartGeometry: Sendable {
 
     internal static func svgNumber(_ value: Double) -> String {
         let r = round1(value)
-        if r.rounded() == r && abs(r) < 1e12 {
-            return String(Int(r))
-        }
-        return String(format: "%.1f", r)
+        guard abs(r) < 1e12 else { return String(format: "%.1f", r) }
+        // Whole numbers instead of a format: a chart writes thousands of these for each frame.
+        let tenths = Int((abs(r) * 10).rounded())
+        let text = tenths % 10 == 0 ? String(tenths / 10) : "\(tenths / 10).\(tenths % 10)"
+        return r < 0 && tenths > 0 ? "-" + text : text
     }
 
     internal static func stepDecimals(_ step: Double) -> Int {

@@ -332,8 +332,20 @@ public struct EasternWallTime: Sendable, Hashable, Comparable, Codable {
         self.second = remainder % 60
     }
 
-    /// Converts an absolute `Date` into its `America/New_York` wall-clock components.
+    /// Converts an absolute `Date` into its `America/New_York` wall-clock components, with plain arithmetic: every candle of a chart
+    /// and every price asks for this, and a calendar of Foundation takes more than a hundred times as long.
     public init(date: Date) {
+        guard let offset = EasternOffsets.shared.offset(at: date) else {
+            self.init(byCalendar: date)
+            return
+        }
+        // The general initializer carries whole days into the date, backwards too.
+        let seconds = Int(date.timeIntervalSince1970.rounded(.down)) + offset
+        self.init(calendarDate: TradeDate(epochDay: 0), minuteOfDay: 0, second: seconds)
+    }
+
+    /// The same by a calendar of Foundation: for moments that the table of offsets does not hold, and for the tests.
+    internal init(byCalendar date: Date) {
         let calendar = TradeDate.makeEasternCalendar()
         let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
         let cDate = TradeDate(
@@ -367,6 +379,15 @@ public struct EasternWallTime: Sendable, Hashable, Comparable, Codable {
 
     /// Converts these Eastern wall-clock components back into an absolute `Date` in `America/New_York`.
     public func toDate() -> Date {
+        let local = Double(linearSecond)
+        if let offset = EasternOffsets.shared.offset(aroundLocalSecond: local) {
+            return Date(timeIntervalSince1970: local - Double(offset))
+        }
+        // The clocks change within a day: Foundation decides about the hour that is missing or there twice.
+        return toDateByCalendar()
+    }
+
+    internal func toDateByCalendar() -> Date {
         let calendar = TradeDate.makeEasternCalendar()
         var components = DateComponents()
         components.timeZone = TradeDate.easternTimeZone
@@ -386,5 +407,52 @@ public struct EasternWallTime: Sendable, Hashable, Comparable, Codable {
 
     public static func < (lhs: EasternWallTime, rhs: EasternWallTime) -> Bool {
         lhs.linearSecond < rhs.linearSecond
+    }
+}
+
+/// How far New York is from UTC at any moment: the changes between summer and winter time as Foundation knows them, asked once.
+internal struct EasternOffsets: Sendable {
+    static let shared = EasternOffsets()
+
+    /// Unix time of each change, and the offset in seconds that holds from there on; the first entry is the beginning of the table.
+    private let changes: [Double]
+    private let offsets: [Int]
+    /// From here on the table says nothing.
+    private let end: Double
+
+    init(zone: TimeZone = TradeDate.easternTimeZone, from start: Date = Date(timeIntervalSince1970: 0), years: Int = 100) {
+        let last = start.addingTimeInterval(Double(years) * 365.25 * 86_400)
+        var changes = [start.timeIntervalSince1970]
+        var offsets = [zone.secondsFromGMT(for: start)]
+        var moment = start
+        while let next = zone.nextDaylightSavingTimeTransition(after: moment), next > moment, next < last {
+            changes.append(next.timeIntervalSince1970)
+            offsets.append(zone.secondsFromGMT(for: next))
+            moment = next
+        }
+        self.changes = changes
+        self.offsets = offsets
+        self.end = last.timeIntervalSince1970
+    }
+
+    /// nil for a moment that the table does not hold (before 1970, and from 2070 on).
+    func offset(at date: Date) -> Int? {
+        place(of: date.timeIntervalSince1970).map { offsets[$0] }
+    }
+
+    /// The offset for a time on a clock in New York; nil within a day of a change, where the hour can be missing or there twice.
+    func offset(aroundLocalSecond local: Double) -> Int? {
+        guard let before = place(of: local - 86_400), let after = place(of: local + 2 * 86_400), before == after else { return nil }
+        return offsets[before]
+    }
+
+    private func place(of seconds: Double) -> Int? {
+        guard seconds >= changes[0], seconds < end else { return nil }
+        var low = 0, high = changes.count - 1
+        while low < high {
+            let middle = (low + high + 1) / 2
+            if changes[middle] <= seconds { low = middle } else { high = middle - 1 }
+        }
+        return low
     }
 }

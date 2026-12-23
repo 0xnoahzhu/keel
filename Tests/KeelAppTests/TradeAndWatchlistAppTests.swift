@@ -99,6 +99,10 @@ struct TradeAndWatchlistAppTests {
         let tradeVC = winCtrl.tradePageViewController
         let canvas = tradeVC.chartCanvasView
 
+        // The candles are looked for on the disk before the broker is asked.
+        await store.market.settled()
+        await tradeVC.refreshAsyncState()
+
         // 1. Click-to-pin bar readout -> shows `Pinned` tag, then `Esc` unpins back to `Latest`.
         #expect(tradeVC.chartReadoutView.displayModel?.tagText == "Latest")
         let clickPt = CGPoint(x: canvas.bounds.width * 0.65, y: 80)
