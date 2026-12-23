@@ -4368,6 +4368,7 @@
 "dilutedCost.today" = "今天";
 "dilutedCost.today.within" = "今天";
 "dilutedCost.sinceDay" = "{day}起";
+"dilutedCost.dayOfYear" = "{year}年{day}";
 "dilutedCost.days" = "{first}至{last}";
 "dilutedCost.paid" = "共付 {amount}";
 "dilutedCost.received" = "共收 {amount}";

@@ -182,7 +182,7 @@ struct DilutedCostWords {
 
     private func day(_ day: TradeDate) -> String {
         let date = history.days.date(day)
-        return day.year == today.year ? date : localizer.slotted("history.dayOfYear", ["day": date, "year": String(day.year)])
+        return day.year == today.year ? date : localizer.slotted("dilutedCost.dayOfYear", ["day": date, "year": String(day.year)])
     }
 
     private func days(_ first: TradeDate, _ last: TradeDate) -> String {

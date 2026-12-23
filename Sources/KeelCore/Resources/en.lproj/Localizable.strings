@@ -4368,6 +4368,7 @@
 "dilutedCost.today" = "Today";
 "dilutedCost.today.within" = "today";
 "dilutedCost.sinceDay" = "Since {day}";
+"dilutedCost.dayOfYear" = "{day}, {year}";
 "dilutedCost.days" = "{first} – {last}";
 "dilutedCost.paid" = "{amount} paid";
 "dilutedCost.received" = "{amount} received";
