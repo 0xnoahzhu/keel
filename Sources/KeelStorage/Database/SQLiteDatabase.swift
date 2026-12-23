@@ -204,7 +204,7 @@ public final class SQLiteDatabase {
         guard version <= migrations.count else { throw .newerVersion(version) }
     }
 
-    /// The damaged file and its log get a name with the date in it and stay beside the new one.
+    /// The damaged file and its log get a name with the real date in it and stay beside the new one.
     private func putAside(because error: DatabaseError) throws {
         if isCache {
             let path = url.path(percentEncoded: false)
@@ -212,7 +212,7 @@ public final class SQLiteDatabase {
             log.write(.data, "thrown-away", ["file": url.lastPathComponent, "why": "damaged"])
             return
         }
-        let stamp = DiskStore.dateInName(clock.now)
+        let stamp = DiskStore.dateInName(SystemClock().now)
         let folder = url.deletingLastPathComponent()
         for attempt in 1...99 {
             let name = "\(url.lastPathComponent).damaged-\(stamp)" + (attempt == 1 ? "" : "-\(attempt)")

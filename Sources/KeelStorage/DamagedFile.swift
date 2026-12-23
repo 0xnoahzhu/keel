@@ -137,9 +137,9 @@ extension DiskStore {
         }
     }
 
-    /// Gives the file a second name with the date in it, beside the first; its path from the folder of Keel comes back.
+    /// Gives the file a second name with the real date in it, whatever day Keel simulates, beside the first; its path from the folder of Keel comes back.
     private func setAside(_ url: URL) -> String? {
-        let stamp = Self.dateInName(clock.now)
+        let stamp = Self.dateInName(SystemClock().now)
         let fm = FileManager.default
         for attempt in 1...99 {
             let name = "\(url.lastPathComponent).damaged-\(stamp)" + (attempt == 1 ? "" : "-\(attempt)")

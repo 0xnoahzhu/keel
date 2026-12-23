@@ -1183,6 +1183,8 @@ public enum PeekStageBuilder: Sendable {
         let printsNote: String?
         if let error = printsReading.error {
             printsNote = context.localizer.refusalSentence(error, now: context.present.now)
+        } else if context.market.isWaitingToAskForTrades(norm) {
+            printsNote = context.localizer.string("detail.tapeWaits")
         } else {
             printsNote = rawPrints.isEmpty ? context.localizer.string("peek.book.noTrades") : nil
         }

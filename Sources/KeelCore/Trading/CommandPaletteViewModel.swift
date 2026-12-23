@@ -157,7 +157,15 @@ public struct CommandPaletteViewModel: Sendable {
     public private(set) var recents: [PaletteRecent]
     public private(set) var highlighted = 0
     /// The row to which an arrow key or the pointer has moved the highlight since the last letter.
-    private var pointedAt: String?
+    private var pointedAt: String? {
+        didSet {
+            let symbols = rows.filter { $0.id.hasPrefix(Self.symbolRowPrefix) }
+            pointedSymbol = symbols.firstIndex { $0.id == pointedAt }.flatMap { place in symbols[place].symbol.map { .init(symbol: $0, place: place) } }
+        }
+    }
+    /// The same row among the symbols.
+    private var pointedSymbol: ReturnInField.PointedRow?
+    private static let symbolRowPrefix = "symbol-"
     public private(set) var groups: [PaletteGroup] = []
     /// What IB found for the typed text, beside the symbols Keel knows.
     private var matches: [SymbolSearchMatch] = []
@@ -607,21 +615,16 @@ extension CommandPaletteViewModel {
     private func symbolRows(_ text: String) -> [PaletteRow] {
         let query = Self.symbolPart(of: text).lowercased()
         guard !query.isEmpty else { return [] }
-        /// Exact ticker, start of a ticker, start of a word of the name, anywhere in the name.
-        func rank(_ contract: Contract) -> Int? {
-            let symbol = contract.symbol.lowercased(), name = (contract.name ?? "").lowercased()
-            if symbol == query { return 0 }
-            if symbol.hasPrefix(query) { return 1 }
-            if name.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).contains(where: { $0.hasPrefix(query) }) || name.hasPrefix(query) { return 2 }
-            return query.count > 2 && name.contains(query) ? 3 : nil
+        func ranked(_ contracts: [Contract], keepsUnmatched: Bool) -> [Contract] {
+            SymbolRanking.ranked(contracts, typed: query, keepsUnmatched: keepsUnmatched, symbol: \.symbol, name: { $0.name ?? "" })
         }
         let known = environment.contracts.filter { $0.kind != .option }
         let ids = Set(known.map(\.id))
-        let ranked = known.enumerated().compactMap { index, contract in rank(contract).map { (contract, $0, index) } }
-            .sorted { ($0.1, $0.2) < ($1.1, $1.2) }
-            .map(\.0)
         let found = matches.map(\.contract).filter { $0.kind != .option && !ids.contains($0.id) }
-        return ReturnInField.firstRows(ranked + found, Self.maximumMatches, typed: query, symbol: \.symbol).map { symbolRow($0) }
+        return ReturnInField.firstRows(
+            ranked(ranked(known, keepsUnmatched: false) + found, keepsUnmatched: true),
+            Self.maximumMatches, typed: query, pointedAt: pointedSymbol, symbol: \.symbol
+        ).map { symbolRow($0) }
     }
 
     private func symbolRow(_ contract: Contract) -> PaletteRow {
@@ -631,7 +634,7 @@ extension CommandPaletteViewModel {
         func button(_ id: String, _ action: PaletteAction, _ reason: String?) -> PaletteButton {
             PaletteButton(id: id, title: t("palette.symbol.\(id)"), action: action, disabledReason: reason)
         }
-        var row = PaletteRow(id: "symbol-\(contract.id)", title: contract.name ?? contract.symbol)
+        var row = PaletteRow(id: "\(Self.symbolRowPrefix)\(contract.id)", title: contract.name ?? contract.symbol)
         row.symbol = contract.symbol
         row.kindText = t("palette.kind.\(contract.kind)")
         row.heldText = environment.positions.contains { $0.contract.symbol == contract.symbol && $0.quantity != 0 }

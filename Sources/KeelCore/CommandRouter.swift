@@ -134,6 +134,18 @@ public enum CommandId: String, Sendable, Hashable, Codable, CaseIterable {
         }
     }
 
+    /// What it opens or changes can be seen in the main window only.
+    public var showsInMainWindow: Bool {
+        switch self {
+        case .search, .addSymbol, .newList, .manageLists, .find, .portfolio, .trade, .charts, .notifications, .asList, .asGallery, .quickLook,
+             .sidebar, .inspector, .strip, .vap, .ma, .hollow, .details, .timeline, .toolbar, .buy, .sell, .stopTarget, .closePos, .cancelAll,
+             .chain, .book, .whatIf, .alert, .replayDay, .prevDay, .nextDay, .today:
+            return true
+        default:
+            return false
+        }
+    }
+
     /// Commands that remain available while a modal sheet or confirmation alert is open (`chrome.js` `FREE`).
     public var isAllowedDuringModalSheetOrAlert: Bool {
         switch self {
@@ -1033,7 +1045,8 @@ public enum CommandRouter: Sendable {
                 .separator,
                 .item(MenuCommandItem(
                     id: .toolbar,
-                    title: L.string(state.isToolbarVisible ? "menu.item.hideToolbar" : "menu.item.showToolbar")
+                    title: L.string(state.isToolbarVisible ? "menu.item.hideToolbar" : "menu.item.showToolbar"),
+                    shortcut: KeyShortcut(key: .letter("T"), modifiers: [.option, .command])
                 )),
                 .item(MenuCommandItem(id: .customize, title: L.string("menu.item.customizeToolbar"), isEnabled: false)),
                 .item(MenuCommandItem(
@@ -1408,6 +1421,24 @@ public enum CommandRouter: Sendable {
                     ShortcutCheatSheetRow(keys: "\u{21E7}\u{2190} / \u{21E7}\u{2192}", actionDescription: localizer.string("shortcuts.preview.stepReplayHour")),
                     ShortcutCheatSheetRow(keys: "\u{21A9}", actionDescription: localizer.string("shortcuts.preview.open")),
                     ShortcutCheatSheetRow(keys: "Esc", actionDescription: localizer.string("shortcuts.preview.close"))
+                ]
+            )
+        )
+        groups.append(
+            ShortcutCheatSheetGroup(
+                title: localizer.string("shortcuts.group.pointer"),
+                rows: [
+                    ShortcutCheatSheetRow(
+                        keys: localizer.string("shortcuts.key.doubleClick"), actionDescription: localizer.string("shortcuts.pointer.doubleClick")
+                    ),
+                    ShortcutCheatSheetRow(
+                        keys: localizer.string("shortcuts.key.rightClick"), actionDescription: localizer.string("shortcuts.pointer.rightClick")
+                    ),
+                    ShortcutCheatSheetRow(keys: localizer.string("shortcuts.key.drag"), actionDescription: localizer.string("shortcuts.pointer.drag")),
+                    ShortcutCheatSheetRow(keys: "Space", actionDescription: localizer.string("shortcuts.pointer.space")),
+                    ShortcutCheatSheetRow(
+                        keys: "\u{2325}\u{2191} / \u{2325}\u{2193}", actionDescription: localizer.string("shortcuts.pointer.reorder")
+                    )
                 ]
             )
         )

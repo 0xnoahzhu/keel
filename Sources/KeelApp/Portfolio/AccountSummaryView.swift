@@ -183,7 +183,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
     public func preferredHeight(forWidth width: CGFloat) -> CGFloat {
         let innerW = max(240, width - 28)
         let isCompactWrap = innerW < 760
-        let tilesH: CGFloat = isCompactWrap ? 136 : 76
+        let tilesH: CGFloat = isCompactWrap ? 136 + roomForScenarioOverMeter : 76
 
         let detailH: CGFloat
         if viewModel.isDetailsExpanded {
@@ -195,6 +195,23 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
 
         let hintH: CGFloat = isQuickLookHintVisible ? 36 : 0
         return tilesH + detailH + hintH
+    }
+
+    private func hasMeter(_ tile: AccountHeroTileViewModel) -> Bool { tile.id == .excessLiquidity && !cushionMeterView.isHidden }
+
+    /// Three lines and the bar need more than a row of the two holds.
+    private var roomForScenarioOverMeter: CGFloat {
+        viewModel.tiles.contains { hasMeter($0) && $0.scenarioProjectionText != nil } ? 15 : 0
+    }
+
+    private static func figureHeight(of tile: AccountHeroTileViewModel) -> CGFloat { tile.isHero ? 26 : 22 }
+
+    /// Where the lines of a tile begin; the bar of `Excess liquidity` hangs on them.
+    private func contentTop(of tile: AccountHeroTileViewModel, in rect: CGRect) -> CGFloat {
+        var height: CGFloat = 14 + 2 + Self.figureHeight(of: tile)
+        if tile.scenarioProjectionText != nil { height += 15 }
+        if hasMeter(tile) { height += 15 }
+        return rect.minY + max(hasMeter(tile) ? 0 : 4, floor((rect.height - height) * 0.5))
     }
 
     private func measureDetailRows(availableWidth: CGFloat) -> (
@@ -241,22 +258,23 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             let colW = floor(innerW / CGFloat(cols))
             let rowH: CGFloat = 54
             let topPad: CGFloat = 6
+            let meterRow = roomForScenarioOverMeter > 0 ? tiles.firstIndex(where: hasMeter).map { $0 / cols } : nil
             for (idx, tile) in tiles.enumerated() {
                 let r = idx / cols
                 let c = idx % cols
                 let w = (c == cols - 1) ? (innerW - colW * CGFloat(cols - 1)) : colW
                 let rect = CGRect(
                     x: padX + CGFloat(c) * colW,
-                    y: topPad + CGFloat(r) * (rowH + 4),
+                    y: topPad + CGFloat(r) * (rowH + 4) + (meterRow.map { r > $0 } == true ? roomForScenarioOverMeter : 0),
                     width: w,
-                    height: rowH
+                    height: rowH + (r == meterRow ? roomForScenarioOverMeter : 0)
                 )
                 computedTileRects[tile.id] = rect
             }
             let rowsUsed = max(1, (tiles.count + cols - 1) / cols)
-            let stampY = topPad + CGFloat(rowsUsed) * (rowH + 4)
+            let stampY = topPad + CGFloat(rowsUsed) * (rowH + 4) + roomForScenarioOverMeter
             computedStampRect = CGRect(x: padX + 4, y: stampY, width: innerW - 8, height: 18)
-            yCursor = 136
+            yCursor = 136 + roomForScenarioOverMeter
         } else {
             let stampW: CGFloat = 128
             let tilesAvailW = max(180, innerW - stampW)
@@ -278,11 +296,11 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             yCursor = 76
         }
 
-        if !cushionMeterView.isHidden, let exRect = computedTileRects[.excessLiquidity] {
-            let hasScen = (viewModel.tiles.first(where: { $0.id == .excessLiquidity })?.scenarioProjectionText != nil)
-            let meterY = hasScen ? (exRect.maxY - 16) : (exRect.minY + exRect.height * 0.5 + 12)
+        if let tile = tiles.first(where: hasMeter), let exRect = computedTileRects[.excessLiquidity] {
+            let meterY = contentTop(of: tile, in: exRect) + 16 + Self.figureHeight(of: tile)
+                + (tile.scenarioProjectionText == nil ? 1 : 16)
             let meterW = min(max(60, exRect.width - 24), 144)
-            cushionMeterView.frame = CGRect(x: exRect.minX + 12, y: min(exRect.maxY - 16, meterY), width: meterW, height: 14)
+            cushionMeterView.frame = CGRect(x: exRect.minX + 12, y: meterY, width: meterW, height: 14)
         }
 
         // Detail figures row(s)
@@ -413,16 +431,9 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             let innerX = rect.minX + leadPad
             let innerW = max(0, rect.width - leadPad - 8)
 
-            let hasMeter = (tile.id == .excessLiquidity && !cushionMeterView.isHidden)
-            let hasScen = (tile.scenarioProjectionText != nil)
             let figFont = Self.figureFont(isHero: tile.isHero)
-            let figLineH: CGFloat = tile.isHero ? 26 : 22
-
-            var blockH: CGFloat = 14 + 2 + figLineH
-            if hasScen { blockH += 15 }
-            if hasMeter { blockH += 15 }
-
-            var y = rect.minY + max(4, floor((rect.height - blockH) * 0.5))
+            let figLineH = Self.figureHeight(of: tile)
+            var y = contentTop(of: tile, in: rect)
             KeelTypography.drawSingleLine(
                 tile.caption,
                 in: CGRect(x: innerX, y: y, width: innerW, height: 14),

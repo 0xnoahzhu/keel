@@ -335,6 +335,13 @@ public final class LiveUserNotifier: NSObject, UserNotifier, UNUserNotificationC
         return NotificationPermissionPolicy.mapAuthorizationStatus(status)
     }
 
+    /// macOS answers `notSupported` for an app that is signed without `com.apple.developer.usernotifications.time-sensitive`.
+    @MainActor public func canBeTimeSensitive() async -> Bool {
+        configureCenterDelegateIfAvailable()
+        guard let center = notificationCenterIfBundled else { return false }
+        return await center.notificationSettings().timeSensitiveSetting != .notSupported
+    }
+
     @MainActor public func requestPermissionIfNeeded() async -> NotificationPermissionState {
         configureCenterDelegateIfAvailable()
         guard let center = notificationCenterIfBundled else {

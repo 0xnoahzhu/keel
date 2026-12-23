@@ -61,7 +61,10 @@ struct SettingsAndLockViewModelTests {
 
     @Test("Every choice and switch of the six panes writes at once, shows as chosen, and is taken back by the Undo of its note")
     func everySettingWithUndo() async throws {
-        try await Support.withStore { store in
+        // An app that is signed for it, so that `Let alerts through Focus` can be chosen as well.
+        let notifier = SilentUserNotifier()
+        notifier.setCanBeTimeSensitive(true)
+        try await Support.withStore(effects: .silent(notifier: notifier)) { store in
             let model = SettingsViewModel(store: store)
             #expect(model.panes.map(\.title) == ["General", "Trading", "Notifications", "Privacy and Security", "Connection", "Data Budget"])
             var tried: [SettingsPane: Int] = [:]
@@ -499,13 +502,13 @@ struct SettingsAndLockViewModelTests {
             try? await Task.sleep(for: .milliseconds(20))
             #expect(list.searchState == .searching("Searching\u{2026}"), "the second key started the wait again")
             clock.advance(by: .milliseconds(1))
-            await waitUntil { symbols(list.searchState) == ["AMD", "MSFT", "MU", "SMCI"] }
+            await waitUntil { symbols(list.searchState) == ["MSFT", "MU", "AMD", "SMCI"] }
             guard case .results(let rows) = list.searchState else { return }
-            #expect(rows[1].trailingText == "In the list")
-            #expect(rows[1].tooltip == "MSFT is in the list already.")
-            #expect(rows[2].trailingText == "NASDAQ")
-            #expect(rows.map(\.canAdd) == [false, false, true, true])
-            #expect(rows.map(\.isHighlighted) == [false, false, true, false], "the highlight passes over what the list has")
+            #expect(rows[0].trailingText == "In the list")
+            #expect(rows[0].tooltip == "MSFT is in the list already.")
+            #expect(rows[1].trailingText == "NASDAQ")
+            #expect(rows.map(\.canAdd) == [false, true, false, true])
+            #expect(rows.map(\.isHighlighted) == [false, true, false, false], "the highlight passes over what the list has")
             #expect(await !list.add("MSFT"))
             #expect(await list.handleSearchKey(key(.arrowDown, editing: true)))
             guard case .results(let moved) = list.searchState else { return }
@@ -1000,7 +1003,11 @@ struct SettingsAndLockViewModelTests {
                 try await store.changeSetting(.language(language))
                 #expect(model.groups.map(\.rows.count) == all.map(\.rows.count))
                 for (group, english) in zip(model.groups, all) {
-                    #expect(group.rows.map(\.keys) == english.rows.map(\.keys))
+                    // A key is a sign in every language; what the pointer does is a word.
+                    let words = english.rows.filter { ["Double-click", "Right-click", "Drag"].contains($0.keys) }.count
+                    #expect(words == (english.title == "Pointer and Keys" ? 3 : 0))
+                    #expect(group.rows.dropFirst(words).map(\.keys) == english.rows.dropFirst(words).map(\.keys))
+                    #expect(zip(group.rows, english.rows).prefix(words).allSatisfy { $0.keys != $1.keys })
                     for (row, before) in zip(group.rows, english.rows) {
                         #expect(Support.isReadable(row.actionDescription))
                         #expect(row.actionDescription != before.actionDescription)

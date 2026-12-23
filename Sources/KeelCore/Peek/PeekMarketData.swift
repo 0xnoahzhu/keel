@@ -119,6 +119,7 @@ internal struct PeekMarketData: Sendable {
     private var keptBarsByKey: [MarketBarSeriesKey: [Bar]] = [:]
     private var booksBySymbol: [String: MarketReading<OrderBookSnapshot>] = [:]
     private var tradesBySymbol: [String: MarketReading<[TradePrint]>] = [:]
+    private var symbolsWaitingForTrades: Set<String> = []
     private var chainsByKey: [String: MarketReading<OptionChainSnapshot>] = [:]
     private var headlinesBySymbol: [String: MarketReading<[NewsHeadline]>] = [:]
     /// The trade date that is replayed, `nil` while live.
@@ -165,6 +166,7 @@ internal struct PeekMarketData: Sendable {
             case .trades(let contract):
                 // A quiet contract has no trades for a long time: they are not waited for.
                 tradesBySymbol[contract.symbol] = hub.trades(contract)
+                if hub.isWaitingToAskForTrades(contract) { symbolsWaitingForTrades.insert(contract.symbol) }
             case .chain(let symbol, let expiry):
                 let reading = current(hub.chain(symbol, expiry: expiry), of: need)
                 chainsByKey[Self.chainKey(symbol, expiry)] = reading
@@ -241,6 +243,8 @@ internal struct PeekMarketData: Sendable {
     func book(_ symbol: String) -> MarketReading<OrderBookSnapshot> { booksBySymbol[symbol] ?? .waiting }
 
     func trades(_ symbol: String) -> MarketReading<[TradePrint]> { tradesBySymbol[symbol] ?? .waiting }
+    /// IBKR may be asked for the trades only in a moment.
+    func isWaitingToAskForTrades(_ symbol: String) -> Bool { symbolsWaitingForTrades.contains(symbol) }
 
     func chain(_ symbol: String, expiry: String) -> MarketReading<OptionChainSnapshot> {
         chainsByKey[Self.chainKey(symbol, expiry)] ?? .waiting

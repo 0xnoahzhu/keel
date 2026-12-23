@@ -4231,3 +4231,17 @@
 "ticket.impact.stopLimit" = "Stop %@, limit %@. May not fill.";
 "review.bracket.unfilledBelow" = "Once reached, the stop sells at %@ or higher only. If the price falls through it, the order may stay unfilled.";
 "review.bracket.unfilledAbove" = "Once reached, the stop buys at %@ or lower only. If the price rises through it, the order may stay unfilled.";
+
+/* G08: lists that stay true, and small things */
+"notifications.text.historyDamaged" = "Damaged: {files}. The imported trades are not shown: import your statements again. The file as it was is kept beside the new one.";
+"detail.tapeWaits" = "IBKR gives the trades of a stock once in 15 seconds. They come in a moment.";
+"shortcuts.group.pointer" = "Pointer and Keys";
+"shortcuts.key.doubleClick" = "Double-click";
+"shortcuts.key.rightClick" = "Right-click";
+"shortcuts.key.drag" = "Drag";
+"shortcuts.pointer.doubleClick" = "Rename a tab; reset a column width";
+"shortcuts.pointer.rightClick" = "Commands for that row or tab";
+"shortcuts.pointer.drag" = "Move a column or an order line";
+"shortcuts.pointer.space" = "Play or pause the replay";
+"shortcuts.pointer.reorder" = "Move the selected symbol or list";
+"settings.alerts.focus.unsigned" = "macOS lets only apps through Focus that are signed with its permission for it. This copy of Keel is not.";

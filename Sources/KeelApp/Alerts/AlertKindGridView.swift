@@ -108,7 +108,18 @@ final class AlertKindGridView: AlertsSurfaceView {
                     x = left
                     top += Self.buttonHeight + Self.cellGap.height
                 }
+                // A pair that is wider than the whole line: its two buttons stand under one another.
+                guard members.count == 1 || left + cellWidth <= width else {
+                    for (index, member) in members.enumerated() {
+                        if index > 0 { top += Self.buttonHeight + 1 }
+                        member.stacks = true
+                        place(member, CGRect(x: left, y: top, width: min(widths[index], width - left), height: Self.buttonHeight))
+                    }
+                    x = width
+                    continue
+                }
                 for (member, memberWidth) in zip(members, widths) {
+                    member.stacks = false
                     place(member, CGRect(x: x, y: top, width: memberWidth, height: Self.buttonHeight))
                     x += memberWidth + 1
                 }
@@ -137,6 +148,8 @@ final class AlertKindButtonView: AlertsSurfaceView {
 
     var joinsPrevious = false { didSet { needsDisplay = true } }
     var joinsNext = false { didSet { needsDisplay = true } }
+    /// It stands above or below its twin and not beside it: then no corner is square.
+    var stacks = false { didSet { if stacks != oldValue { needsDisplay = true } } }
     var onPress: (() -> Void)?
 
     private var isHovered = false { didSet { needsDisplay = true } }
@@ -180,8 +193,8 @@ final class AlertKindButtonView: AlertsSurfaceView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let item, let context = NSGraphicsContext.current?.cgContext else { return }
-        let joinsLeft = isRightToLeft ? joinsNext : joinsPrevious
-        let joinsRight = isRightToLeft ? joinsPrevious : joinsNext
+        let joinsLeft = !stacks && (isRightToLeft ? joinsNext : joinsPrevious)
+        let joinsRight = !stacks && (isRightToLeft ? joinsPrevious : joinsNext)
         let shape = Self.shape(bounds, radius: 6, squareLeft: joinsLeft, squareRight: joinsRight)
 
         context.saveGState()

@@ -74,6 +74,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             noteBarView?.theme = theme
             scrollView.applyKeelTheme(theme)
             rowsView.theme = theme
+            heldOrderPill.theme = theme
             for btn in headerButtons { btn.theme = theme }
             needsLayout = true
             needsDisplay = true
@@ -115,7 +116,8 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     /// pressed sorts at once.
     private struct HeldOrder {
         let listId: String
-        let sort: ListSortState
+        /// Nil in IBKR's own ranks.
+        let sort: ListSortState?
         let symbols: [String]
     }
     private var heldOrderWhilePointing: HeldOrder?
@@ -123,6 +125,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     /// for before the last press was written knows nothing of it: it must not take the sorting back.
     private var sortPresses = 0
     private var sortsNotWritten = 0
+    let heldOrderPill = HeldOrderPill()
     private let gestures = OrderedWork()
     private var trackingAreaRef: NSTrackingArea?
     private var lastRenderedPricesBySymbol: [String: Double] = [:]
@@ -176,6 +179,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         scrollView.borderType = .noBorder
         scrollView.documentView = rowsView
         addSubview(scrollView)
+        addSubview(heldOrderPill)
         scrollView.contentView.postsBoundsChangedNotifications = true
         scrollObserver = NotificationCenter.default.addObserver(
             forName: NSView.boundsDidChangeNotification, object: scrollView.contentView, queue: nil
@@ -433,9 +437,6 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         return free > 1 && free < bounds.width ? free : bounds.width
     }
 
-    /// The least width of the symbols: beside a scroll bar they give way before a column is left out.
-    private var leastSymbolWidth: CGFloat { rowsWidth < bounds.width ? 52 : 72 }
-
     /// Resolved column layout for the current width (`ANSWERS.md`: `< 248 pt` omits `Chg`, or omits `Chg %` when `Chg`/scanner figure sorts).
     public var resolvedColumnLayout: WatchlistResolvedColumnLayout {
         if let resize = store.watchlistUIState.columnResize {
@@ -445,14 +446,20 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     }
 
     private func resolved(_ layout: WatchlistColumnLayout) -> WatchlistResolvedColumnLayout {
+        let (widths, symbolRoom) = rowsView.neededRoom()
+        let fixed = Set(layout.customWidths.keys)
         func fitted(_ width: Int) -> WatchlistResolvedColumnLayout {
             layout.resolved(forContainerWidth: width, activeSortField: activeWatchlistSortField)
-                .fitting(rowsView.neededColumnWidths, fixed: Set(layout.customWidths.keys))
+                .fitting(widths, fixed: fixed)
+                .giving(
+                    symbol: symbolRoom, within: Int(rowsWidth) - WatchlistColumnLayout.horizontalPadding,
+                    needed: widths, fixed: fixed
+                )
         }
         let all = fitted(containerWidthInt)
         let numbers = all.widthsByColumn.filter { $0.key != .symbol }.values.reduce(0, +)
-        let needed = CGFloat(numbers + WatchlistColumnLayout.horizontalPadding) + leastSymbolWidth
-        guard rowsWidth < bounds.width, needed > rowsWidth else { return all }
+        let needed = CGFloat(numbers + WatchlistColumnLayout.horizontalPadding + symbolRoom)
+        guard bounds.width > 0, needed > rowsWidth else { return all }
         return fitted(min(containerWidthInt, WatchlistColumnLayout.narrowOmitThreshold - 1))
     }
 
@@ -1185,22 +1192,22 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             )
         }
 
-        if let sortState = sortStateByListId[list.id] {
-            let storeHeld = store.watchlistUIState.heldSymbolOrderByListId[list.id]
-            let ownHeld = heldOrderWhilePointing.flatMap { $0.listId == list.id && $0.sort == sortState ? $0.symbols : nil }
-            let activeHeldOrder = ownHeld ?? storeHeld
-            if (isPointerInsideList || store.watchlistUIState.isPointerOverRows),
-               sortState.column != .symbol,
-               let frozenOrder = activeHeldOrder,
-               !frozenOrder.isEmpty {
-                let bySym = Dictionary(uniqueKeysWithValues: items.map { ($0.symbol, $0) })
-                var ordered: [ListRowDisplayItem] = frozenOrder.compactMap { bySym[$0] }
-                let included = Set(ordered.map(\.symbol))
-                for extra in items where !included.contains(extra.symbol) {
-                    ordered.append(extra)
-                }
-                items = ordered
-            } else {
+        let sortState = sortStateByListId[list.id]
+        let storeHeld = store.watchlistUIState.heldSymbolOrderByListId[list.id]
+        let ownHeld = heldOrderWhilePointing.flatMap { $0.listId == list.id && $0.sort == sortState ? $0.symbols : nil }
+        if isPointerInsideList || store.watchlistUIState.isPointerOverRows,
+           movesByItself(list),
+           let frozenOrder = ownHeld ?? storeHeld,
+           !frozenOrder.isEmpty {
+            let bySym = Dictionary(uniqueKeysWithValues: items.map { ($0.symbol, $0) })
+            var ordered: [ListRowDisplayItem] = frozenOrder.compactMap { bySym[$0] }
+            let included = Set(ordered.map(\.symbol))
+            for extra in items where !included.contains(extra.symbol) {
+                ordered.append(extra)
+            }
+            items = ordered
+        } else {
+            if let sortState {
                 items.sort { lhs, rhs in
                     let asc = sortState.order == .ascending
                     let values: (Double?, Double?)
@@ -1218,9 +1225,9 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
                     default: return lhs.originalIndex < rhs.originalIndex
                     }
                 }
-                if isPointerInsideList && sortState.column != .symbol {
-                    heldOrderWhilePointing = HeldOrder(listId: list.id, sort: sortState, symbols: items.map(\.symbol))
-                }
+            }
+            if isPointerInsideList, movesByItself(list) {
+                heldOrderWhilePointing = HeldOrder(listId: list.id, sort: sortState, symbols: items.map(\.symbol))
             }
         }
 
@@ -1334,10 +1341,12 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
 
     private var isHoldingOrderOverlayVisible: Bool {
         let hovering = isPointerInsideList || store.watchlistUIState.isPointerOverRows
-        guard hovering, let sort = sortStateByListId[activeList.id] else {
-            return false
-        }
-        return sort.column != .symbol
+        return hovering && movesByItself(activeList)
+    }
+
+    /// An order that changes with the market: a live number, or IBKR's ranks, which are asked for every minute.
+    private func movesByItself(_ list: WatchlistSet) -> Bool {
+        sortStateByListId[list.id].map { $0.column != .symbol } ?? list.isScanner
     }
 
     fileprivate func columnFrames(in headerInnerWidth: CGFloat) -> [(column: SortColumn, rect: CGRect)] {
@@ -1348,7 +1357,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         for colId in resolved.visibleColumns where colId != .symbol {
             fixedSum += CGFloat(resolved.widthsByColumn[colId] ?? colId.defaultWidth)
         }
-        let symW = max(min(leastSymbolWidth, CGFloat(resolved.symbolWidth)), usable - fixedSum)
+        let symW = max(CGFloat(min(rowsView.neededRoom().symbol, resolved.symbolWidth)), usable - fixedSum)
         var x = innerPad
         var out: [(SortColumn, CGRect)] = []
         for colId in resolved.visibleColumns {
@@ -1374,6 +1383,9 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             width: plusSize.width,
             height: plusSize.height
         )
+        heldOrderPill.isHidden = !isHoldingOrderOverlayVisible
+        heldOrderPill.text = store.localizer.string("watchlist.orderHeldOverlay")
+        heldOrderPill.frame = CGRect(x: 10, y: max(60, bounds.height - 28), width: max(0, bounds.width - 20), height: 22)
 
         let fieldMaxX = max(48, plusButton.frame.minX - 6)
         if let titleRenameField {
@@ -1418,7 +1430,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     }
 
     /// The symbols whose rows can be seen, whole or in part: a replay asks for their past prices only.
-    private var symbolsInSight: [String] {
+    var symbolsInSight: [String] {
         let shown = scrollView.contentView.bounds
         let first = max(0, Int((shown.minY / 28).rounded(.down)))
         let last = min(rowsView.rows.count, Int((shown.maxY / 28).rounded(.up)))
@@ -1448,12 +1460,12 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
 
     override public func mouseEntered(with event: NSEvent) {
         isPointerInsideList = true
-        if let sort = sortStateByListId[activeList.id], sort.column != .symbol {
-            heldOrderWhilePointing = HeldOrder(listId: activeList.id, sort: sort, symbols: rowsView.rows.map(\.symbol))
+        if movesByItself(activeList) {
+            heldOrderWhilePointing = HeldOrder(listId: activeList.id, sort: sortStateByListId[activeList.id], symbols: rowsView.rows.map(\.symbol))
             Task { @MainActor in
                 await store.setWatchlistRowsPointerHovered(true)
             }
-            needsDisplay = true
+            needsLayout = true
         }
     }
 
@@ -1635,20 +1647,24 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
                 alignment: .left
             )
         }
+    }
+}
 
-        // 4. "Order held while you point" floating bottom pill (`ANSWERS.md`, `watchlist.css` `.wl-heldl`)
-        if isHoldingOrderOverlayVisible {
-            let heldRect = CGRect(x: 10, y: max(60, bounds.height - 28), width: max(0, bounds.width - 20), height: 22)
-            KeelDrawing.fillRoundedRect(heldRect, radius: 6, color: theme.liftedSurface)
-            KeelDrawing.strokeRoundedRect(heldRect, radius: 6, lineWidth: 0.75, color: theme.line)
-            KeelTypography.drawSingleLine(
-                loc.string("watchlist.orderHeldOverlay"),
-                in: heldRect.insetBy(dx: 8, dy: 0),
-                font: KeelTypography.font(.callout),
-                color: theme.text,
-                alignment: .center
-            )
-        }
+/// "Order held while you point" over the last row (`ANSWERS.md`, `watchlist.css` `.wl-heldl`). The mouse goes through it.
+@MainActor
+final class HeldOrderPill: KeelFlippedView {
+    var text = "" { didSet { if text != oldValue { needsDisplay = true } } }
+    var theme: KeelTheme = .default { didSet { needsDisplay = true } }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let shape = bounds.insetBy(dx: 0.5, dy: 0.5)
+        KeelDrawing.fillRoundedRect(shape, radius: 6, color: theme.liftedSurface)
+        KeelDrawing.strokeRoundedRect(shape, radius: 6, lineWidth: 0.75, color: theme.line)
+        KeelTypography.drawSingleLine(
+            text, in: bounds.insetBy(dx: 8, dy: 0), font: KeelTypography.font(.callout), color: theme.text, alignment: .center
+        )
     }
 }
 
@@ -1950,12 +1966,15 @@ private final class ListRowsContentView: NSView, KeelThemeable {
 
     private var measuredTexts: ColumnTexts?
     private var measuredWidths: [WatchlistColumnId: Int] = [:]
+    private var measuredSymbolRoom = 72
 
-    /// What the texts of the rows need, with 4 points of air. Measured again only when a text or the size of the texts changed.
-    var neededColumnWidths: [WatchlistColumnId: Int] {
+    /// What the texts of the rows need, with 4 points of air, and the width in which a symbol of up to five letters stands whole, and a
+    /// bell beside one of up to four. Measured again only when a text or the size of the texts changed.
+    func neededRoom() -> (columns: [WatchlistColumnId: Int], symbol: Int) {
         let texts = ColumnTexts(
             texts: [
-                rows.map(\.symbol), rows.map(\.formattedLast), rows.map(\.formattedThird), rows.map(\.formattedChangePercent)
+                rows.map(\.symbol), rows.map(\.formattedLast), rows.map(\.formattedThird), rows.map(\.formattedChangePercent),
+                rows.filter { $0.hasActiveAlert && $0.symbol.count <= 4 }.map(\.symbol) + ["AAPL"]
             ],
             textStep: KeelTypography.textStep
         )
@@ -1968,8 +1987,12 @@ private final class ListRowsContentView: NSView, KeelThemeable {
             for ((column, font, air), texts) in zip(columns, texts.texts) {
                 measuredWidths[column] = texts.map { Int(KeelTypography.measureSingleLine($0, font: font).width + air) }.max()
             }
+            func width(_ symbol: String) -> CGFloat { ceil(KeelTypography.measureSingleLine(symbol, font: Self.symbolFont).width) + 2 }
+            let whole = (texts.texts[0].filter { $0.count <= 5 } + ["GOOGL"]).map { 10 + width($0) + 4 }
+            let withBell = texts.texts[4].map { 10 + width($0) + 3 + 12 }
+            measuredSymbolRoom = Int(ceil((whole + withBell).max() ?? 72))
         }
-        return measuredWidths
+        return (measuredWidths, measuredSymbolRoom)
     }
 
     /// The preview panel shows the selected symbol: its row is marked although the list has no keyboard.

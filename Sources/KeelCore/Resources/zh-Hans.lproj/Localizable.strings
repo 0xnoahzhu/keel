@@ -4231,3 +4231,17 @@
 "ticket.impact.stopLimit" = "止损 %@，限价 %@。可能无法成交。";
 "review.bracket.unfilledBelow" = "触发后只会以 %@ 或更高的价格卖出。价格若直接跌破，订单可能一直无法成交。";
 "review.bracket.unfilledAbove" = "触发后只会以 %@ 或更低的价格买入。价格若直接涨破，订单可能一直无法成交。";
+
+/* G08: lists that stay true, and small things */
+"notifications.text.historyDamaged" = "已损坏：{files}。已导入的交易不再显示，请重新导入结单。原文件保留在新文件旁边。";
+"detail.tapeWaits" = "IBKR 每 15 秒只提供一次同一股票的逐笔成交，稍后显示。";
+"shortcuts.group.pointer" = "指针与按键";
+"shortcuts.key.doubleClick" = "双击";
+"shortcuts.key.rightClick" = "右键点按";
+"shortcuts.key.drag" = "拖移";
+"shortcuts.pointer.doubleClick" = "重新命名标签页；还原列宽";
+"shortcuts.pointer.rightClick" = "该行或标签页的命令";
+"shortcuts.pointer.drag" = "移动列或订单线";
+"shortcuts.pointer.space" = "播放或暂停回放";
+"shortcuts.pointer.reorder" = "移动所选股票或列表";
+"settings.alerts.focus.unsigned" = "macOS 只让签名时获得相应权限的应用穿透专注模式，这份 Keel 没有该权限。";

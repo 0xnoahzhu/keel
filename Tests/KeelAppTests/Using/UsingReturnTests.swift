@@ -318,10 +318,10 @@ struct UsingReturnTests {
 }
 
 extension AppUser {
-    fileprivate var panel: CommandPalettePopover { controller.commandPalettePopover }
+    var panel: CommandPalettePopover { controller.commandPalettePopover }
 
     /// Strikes the keys of a text and then `last` without giving the app a turn in between.
-    fileprivate func strikes(_ text: String, _ last: Key? = nil) async {
+    func strikes(_ text: String, _ last: Key? = nil) async {
         let keys = text.map { Key($0) } + [last].compactMap(\.self)
         await pressQuickly(keys.map { ($0, []) })
     }

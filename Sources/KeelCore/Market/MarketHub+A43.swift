@@ -36,13 +36,13 @@ extension MarketHub {
 
     /// The bars of `key`: those that are kept, joined with the answer for the missing end. `nil` when nobody waits any more.
     func askForBars(
-        _ key: MarketBarSeriesKey, count: Int, isTrial: Bool, isCurrent: @MainActor () -> Bool
+        _ key: MarketBarSeriesKey, count: Int, isTrial: Bool, line: LiveBarLine, isCurrent: @MainActor () -> Bool
     ) async throws -> AnsweredBars? {
         if let shared = await barsOfRunningSeries(key, count: count) { return shared }
         guard isCurrent() else { return nil }
         guard let candles, KeptCandles.keeps(key.interval) else {
             if historySilence != nil, !isTrial { throw Self.silence }
-            let answer = try await ask(key, key.tradeDate.map { .tradeDay($0, count: count) } ?? .latest(count: count))
+            let answer = try await ask(key, on: line, key.tradeDate.map { .tradeDay($0, count: count) } ?? .latest(count: count))
             return AnsweredBars(bars: answer.bars, answeredAt: clock.now)
         }
 
@@ -60,7 +60,7 @@ extension MarketHub {
             }
             if seriesStore.storeKept(keptBars, for: key) { notifyChanged() }
             if historySilence != nil, !isTrial { throw Self.silence }
-            let answer = try await ask(key, .tradeDay(day, count: count))
+            let answer = try await ask(key, on: line, .tradeDay(day, count: count))
             let now = clock.now
             keep(answer, answeredAt: now, startsWhole: answer.bars.count < count, of: series, schedule: schedule)
             return AnsweredBars(bars: Array(KeptCandles.joined(keptBars, answer.bars).suffix(count)), answeredAt: now)
@@ -78,7 +78,7 @@ extension MarketHub {
                 ? keptBars.count >= wanted || kept.count + reach >= days
                 : keptBars.count + reach - KeptCandles.overlap > wanted
             if isLongEnough, isIntraday ? reach < days : reach < wanted {
-                let answer = try await ask(key, isIntraday ? BarQuery(durationTradingDays: reach) : .latest(count: reach))
+                let answer = try await ask(key, on: line, isIntraday ? BarQuery(durationTradingDays: reach) : .latest(count: reach))
                 isRunning = true
                 guard isCurrent() else { return nil }
                 let now = clock.now
@@ -98,7 +98,7 @@ extension MarketHub {
 
         // The whole of it. A series that runs since the first question is not opened a second time.
         let answer = try await ask(
-            key, key.interval.isIntraday ? BarQuery(durationTradingDays: days) : .latest(count: wanted), keepsUpToDate: !isRunning
+            key, on: line, key.interval.isIntraday ? BarQuery(durationTradingDays: days) : .latest(count: wanted), keepsUpToDate: !isRunning
         )
         guard isCurrent() else { return nil }
         let now = clock.now
@@ -125,7 +125,10 @@ extension MarketHub {
         return AnsweredBars(bars: bars, answeredAt: answeredAt)
     }
 
-    private func ask(_ key: MarketBarSeriesKey, _ query: BarQuery, keepsUpToDate: Bool = true) async throws -> BarAnswer {
+    private func ask(
+        _ key: MarketBarSeriesKey, on line: LiveBarLine, _ query: BarQuery, keepsUpToDate: Bool = true
+    ) async throws -> BarAnswer {
+        if key.isLive, keepsUpToDate { line.isAsked = true }
         let answer = try await broker.barAnswer(
             contract: key.contract, interval: key.interval, query: query, extendedHours: key.extendedHours,
             keepUpToDate: key.isLive && keepsUpToDate
@@ -139,7 +142,8 @@ extension MarketHub {
         let isIntraday = key.interval.isIntraday
         // One day more: a Monday begins on Sunday, two hours early, and after a short day as many candles reach farther back.
         let count = isIntraday ? (days + 1) * candlesPerDay(key) : days
-        guard let bars = try await askForBars(key, count: count, isTrial: false, isCurrent: { true })?.bars else { return nil }
+        // The reader ends the running series itself, so nobody has to remember here that it was asked for.
+        guard let bars = try await askForBars(key, count: count, isTrial: false, line: LiveBarLine(), isCurrent: { true })?.bars else { return nil }
         guard isIntraday else { return bars }
         let schedule = schedule(for: key.contract)
         let dates = bars.map { schedule.tradeDate(at: $0.timestamp) }
@@ -242,7 +246,7 @@ extension MarketHub {
             ? BarQuery.ending(at: edge.timestamp, durationTradingDays: daysHolding(missing, of: key, schedule: schedule))
             : BarQuery.ending(at: edge.timestamp, count: missing + 1)
         let older = MarketBarSeriesKey(contract: contract, interval: key.interval, extendedHours: key.extendedHours)
-        guard let answer = (await log.attempt("ask") { try await ask(older, query) }), isCurrent() else { return }
+        guard let answer = (await log.attempt("ask") { try await ask(older, on: LiveBarLine(), query) }), isCurrent() else { return }
         let before = answer.bars.filter { $0.timestamp < edge.timestamp }
         if isKept, let answeredAt = seriesStore.answeredAt(for: key) {
             // The trade date that was cut off here is whole now.

@@ -984,6 +984,8 @@ extension KeelStore {
             )
         }
 
+        let isWaitingToAsk = contract.map(market.isWaitingToAskForTrades) ?? false
+        let bannerNotes = bannerNotes + (isWaitingToAsk ? [localizer.string("detail.tapeWaits")] : [])
         let reading = contract.map(market.trades) ?? .waiting
         let arrived = reading.value ?? []
         let sourcePrints: [TradePrint]
@@ -1003,8 +1005,9 @@ extension KeelStore {
                 isHalted: isHalted,
                 isDelayed: isDelayed,
                 isUnavailable: true,
-                unavailableMessage: (reading.error ?? facts.error).map { refusalText(for: $0) } ?? KeelFormat.emDash,
-                bannerNotes: bannerNotes,
+                unavailableMessage: (reading.error ?? facts.error).map { refusalText(for: $0) }
+                    ?? (isWaitingToAsk ? localizer.string("detail.tapeWaits") : KeelFormat.emDash),
+                bannerNotes: isWaitingToAsk ? Array(bannerNotes.dropLast()) : bannerNotes,
                 rows: []
             )
         }

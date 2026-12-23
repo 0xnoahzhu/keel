@@ -380,6 +380,35 @@ public struct WatchlistResolvedColumnLayout: Sendable, Hashable, Codable {
             availableResizeRoom: max(0, symbol - WatchlistColumnId.symbol.minWidth)
         )
     }
+
+    /// The same columns in a list that has only `room` for them, because a scroll bar takes a part of its width: the air in the columns of
+    /// figures goes to `Symbol` until it has what it needs. A width that the user has set (`fixed`) stays.
+    public func giving(
+        symbol least: Int, within room: Int, needed: [WatchlistColumnId: Int], fixed: Set<WatchlistColumnId>
+    ) -> WatchlistResolvedColumnLayout {
+        var widths = widthsByColumn
+        func left() -> Int { room - visibleColumns.reduce(0) { $1 == .symbol ? $0 : $0 + (widths[$1] ?? 0) } }
+        let giving = visibleColumns.filter { $0 != .symbol && !fixed.contains($0) }
+        // A point from each in turn, so that no column is tight while its neighbor has air.
+        while left() < least {
+            let before = left()
+            for column in giving where left() < least {
+                guard let width = widths[column], let need = needed[column], width > need else { continue }
+                widths[column] = width - 1
+            }
+            if left() == before { break }
+        }
+        guard widths != widthsByColumn else { return self }
+        widths[.symbol] = max(least, left())
+        return WatchlistResolvedColumnLayout(
+            containerWidth: containerWidth,
+            visibleColumns: visibleColumns,
+            omittedColumn: omittedColumn,
+            symbolWidth: widths[.symbol] ?? symbolWidth,
+            widthsByColumn: widths,
+            availableResizeRoom: availableResizeRoom
+        )
+    }
 }
 
 /// Persisted Watchlist table column order and custom widths (`Symbol` pinned first).

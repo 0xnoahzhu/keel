@@ -458,6 +458,10 @@ extension MarketNeed: Hashable {
 public struct MarketHubConfiguration: Sendable, Equatable {
     /// Grace duration (`3.0 s`) before releasing a subscription or query lease that no surface needs anymore.
     public var releaseGraceSeconds: Double
+    /// How long the trades of a contract that was left are kept as long as there is a free place (`15 s`).
+    public var tradesGraceSeconds: Double
+    /// IBKR takes one question for the trades of a contract in this time (`15 s`).
+    public var tradesSpacingSeconds: Double
     /// Maximum concurrent order books at IB (`3`).
     public var maxActiveBooks: Int
     /// Maximum concurrent tick-by-tick trade streams at IB (`5`).
@@ -468,24 +472,32 @@ public struct MarketHubConfiguration: Sendable, Equatable {
     public var maxTradesPerContract: Int
     /// Minimum spacing between symbol search queries (`1.0 s`).
     public var searchSpacingSeconds: Double
+    /// How often the ranking of a scanner list in sight is asked for again (`60 s`).
+    public var scanRepeatSeconds: Double
     /// Default bar count requested when a bar series specifies no explicit count (`120`).
     public var defaultBarCount: Int
 
     public init(
         releaseGraceSeconds: Double = 3.0,
+        tradesGraceSeconds: Double = 15.0,
+        tradesSpacingSeconds: Double = 15.0,
         maxActiveBooks: Int = BrokerDataBudget.defaultDepthLinesLimit,
         maxActiveTradeStreams: Int = BrokerDataBudget.defaultTickByTickStreamsLimit,
         maxUnneededSeries: Int = 60,
         maxTradesPerContract: Int = 500,
         searchSpacingSeconds: Double = 1.0,
+        scanRepeatSeconds: Double = 60.0,
         defaultBarCount: Int = 120
     ) {
         self.releaseGraceSeconds = max(0, releaseGraceSeconds)
+        self.tradesGraceSeconds = max(0, tradesGraceSeconds)
+        self.tradesSpacingSeconds = max(0, tradesSpacingSeconds)
         self.maxActiveBooks = max(1, maxActiveBooks)
         self.maxActiveTradeStreams = max(1, maxActiveTradeStreams)
         self.maxUnneededSeries = max(0, maxUnneededSeries)
         self.maxTradesPerContract = max(1, maxTradesPerContract)
         self.searchSpacingSeconds = max(0, searchSpacingSeconds)
+        self.scanRepeatSeconds = max(1, scanRepeatSeconds)
         self.defaultBarCount = max(1, defaultBarCount)
     }
 }

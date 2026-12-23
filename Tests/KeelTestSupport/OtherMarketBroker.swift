@@ -288,6 +288,9 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         }
     }
 
+    /// What every scan answers from now on; nil for all stocks in their own order.
+    public func setScanRanking(_ symbols: [String]?) { scanRanking = symbols }
+
     public func setSuppressInitialDepthSnapshot(_ suppress: Bool) {
         suppressInitialDepthSnapshot = suppress
     }
@@ -1073,6 +1076,8 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         return ScannerPresetCode.allCases.map { ScannerDescriptor(code: $0.rawValue, preset: $0) }
     }
 
+    private var scanRanking: [String]?
+
     public func runScanner(code: String, limit: Int) async throws -> [ScannerRow] {
         questionCounts.runScanner += 1
         try await applyQueryGate(for: .runScanner)
@@ -1080,7 +1085,8 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         guard let preset = ScannerPresetCode(rawValue: clean) else {
             throw BrokerError.scannerNotFound(code: code)
         }
-        let equities = Self.seeds.filter { $0.contract.kind != .index }
+        let all = Self.seeds.filter { $0.contract.kind != .index }
+        let equities = scanRanking.map { $0.compactMap { symbol in all.first { $0.contract.symbol == symbol } } } ?? all
         return Array(equities.prefix(max(1, limit))).enumerated().map { idx, seed in
             let last = currentPrice(for: seed.contract)
             let chg = last - seed.previousClose

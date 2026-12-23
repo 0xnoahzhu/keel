@@ -124,7 +124,12 @@ public final class MarketHub {
     private var linesOnTheirWayBack: [Task<Void, Never>] = []
     private var bookSlotsByContractId: [String: BookSlot] = [:]
     private var tradesSlotsByContractId: [String: TradesSlot] = [:]
+    private var tradesAskedAt: [String: Date] = [:]
+    private var tradesWaits: [String: Task<Void, Never>] = [:]
     var barLeasesByKey: [MarketBarSeriesKey: BarLease] = [:]
+    /// Whether the last question for a running series has reached the broker.
+    final class LiveBarLine { var isAsked = false }
+    private var liveBarLines: [MarketBarSeriesKey: LiveBarLine] = [:]
 
     /// What the broker has no line for at the moment. It opens each of them again by itself as soon as one is free.
     public private(set) var contractIdsWithoutLine: [MarketLineKind: Set<String>] = [:]
@@ -142,6 +147,10 @@ public final class MarketHub {
     private var chainLeases: [OptionChainKey: QueryLease<OptionChainKey>] = [:]
     private var headlinesLeases: [String?: QueryLease<String?>] = [:]
     private var scanLeases: [String: QueryLease<String>] = [:]
+    private var scanAskedAt: [String: Date] = [:]
+    private var scanLoop: Task<Void, Never>?
+    /// Whether a person can see what this surface shows; its scanner lists rest as long as nobody can.
+    var isScanInSight: @MainActor (MarketSurface) -> Bool = { _ in true }
     private var scannerDescriptorsLeaseGraceTask: Task<Void, Never>?
     private var isScannerDescriptorsLeased: Bool = false
     private var newsProvidersLeaseGraceTask: Task<Void, Never>?
@@ -268,6 +277,8 @@ public final class MarketHub {
         quoteSlotsByContractId.removeAll()
         bookSlotsByContractId.removeAll()
         tradesSlotsByContractId.removeAll()
+        tradesWaits.values.forEach { $0.cancel() }
+        tradesWaits.removeAll()
         barLeasesByKey.removeAll()
         volumeByPriceLeases.removeAll()
         pastSessionsLeases.removeAll()
@@ -276,6 +287,9 @@ public final class MarketHub {
         chainLeases.removeAll()
         headlinesLeases.removeAll()
         scanLeases.removeAll()
+        scanAskedAt.removeAll()
+        scanLoop?.cancel()
+        scanLoop = nil
         isScannerDescriptorsLeased = false
         isNewsProvidersLeased = false
         inFlightFactsKeys.removeAll()
@@ -1608,7 +1622,7 @@ public final class MarketHub {
                 }
             } else if slot.isSubscribedOnWire && !slot.isInGracePeriod {
                 slot.isInGracePeriod = true
-                let grace = configuration.releaseGraceSeconds
+                let grace = configuration.tradesGraceSeconds
                 let clock = self.clock
                 let deadline = clock.now.addingTimeInterval(grace)
                 slot.graceTask = Task { @MainActor [weak self] in
@@ -1655,7 +1669,13 @@ public final class MarketHub {
             }
 
             if !slot.isSubscribedOnWire {
+                // IBKR takes one question for the trades of a contract in 15 seconds.
+                if let asked = tradesAskedAt[cid], waitForTrades(cid, until: asked.addingTimeInterval(configuration.tradesSpacingSeconds)) {
+                    didMutateReadings = true
+                    continue
+                }
                 slot.isSubscribedOnWire = true
+                tradesAskedAt[cid] = clock.now
                 tradesSlotsByContractId[cid] = slot
                 let targetContract = slot.contract
                 launchLineOperation(.trades, of: cid) { [broker] in
@@ -1669,6 +1689,27 @@ public final class MarketHub {
         if didMutateReadings {
             notifyChanged()
         }
+    }
+
+    /// False when the time has come. Otherwise the stream is asked for at `date`, if somebody still wants it then.
+    private func waitForTrades(_ contractId: String, until date: Date) -> Bool {
+        guard clock.now < date else { return false }
+        guard tradesWaits[contractId] == nil else { return true }
+        let clock = self.clock
+        tradesWaits[contractId] = Task { @MainActor [weak self] in
+            do { try await clock.sleep(until: date) } catch { return }
+            guard !Task.isCancelled, let self else { return }
+            self.tradesWaits[contractId] = nil
+            guard self.isStarted, self.connectionState.isConnected else { return }
+            self.reconcileTrades()
+            self.notifyChanged()
+        }
+        return true
+    }
+
+    /// The trades of `contract` are wanted, and IBKR may be asked for them only in a moment.
+    public func isWaitingToAskForTrades(_ contract: Contract) -> Bool {
+        tradesWaits[contract.id] != nil && tradesSlotsByContractId[contract.id] == nil && isTradesNeededNow(contractId: contract.id)
     }
 
     private func isTradesNeededNow(contractId: String) -> Bool {
@@ -1794,8 +1835,11 @@ public final class MarketHub {
     /// and the series would keep its line for good.
     func stopLiveBars(_ key: MarketBarSeriesKey) {
         let request = activeTaskByGenerationKey[Self.barsGenKey(for: key)]?.task
+        let line = liveBarLines.removeValue(forKey: key)
         launchTrackedOperation { [broker] in
             await request?.value
+            // Replaced before it had asked: there is nothing to end, and the broker would take the line from another reader, an alert.
+            guard line?.isAsked != false else { return }
             await broker.stopLiveBars(contract: key.contract, interval: key.interval, extendedHours: key.extendedHours)
         }
     }
@@ -1803,10 +1847,12 @@ public final class MarketHub {
     func fetchBarSeries(key: MarketBarSeriesKey, count: Int, isTrial: Bool = false) {
         let genKey = Self.barsGenKey(for: key)
         let room = key.isLive ? linesOnTheirWayBack : []
+        let line = LiveBarLine()
+        if key.isLive { liveBarLines[key] = line }
         launchGenerationGuardedOperation(key: genKey) { [weak self] isCurrent in
             for line in room { await line.value }
             do {
-                guard let answer = try await self?.askForBars(key, count: count, isTrial: isTrial, isCurrent: isCurrent),
+                guard let answer = try await self?.askForBars(key, count: count, isTrial: isTrial, line: line, isCurrent: isCurrent),
                       let self, isCurrent() else { return }
                 self.seriesStore.storeInitialBars(answer.bars, for: key, asOf: self.clock.now, answeredAt: answer.answeredAt)
                 // Whoever is told now finds that nothing more is on its way.
@@ -2177,7 +2223,6 @@ public final class MarketHub {
         }
 
         for (code, limit) in desired {
-            let genKey = "scan|\(code)"
             if var lease = scanLeases[code] {
                 lease.graceTask?.cancel()
                 lease.graceTask = nil
@@ -2192,22 +2237,7 @@ public final class MarketHub {
                 }
             }
 
-            let targetLimit = scanLeases[code]?.parameter ?? limit
-            launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
-                do {
-                    let rows = try await broker.runScanner(code: code, limit: targetLimit)
-                    guard let self, isCurrent() else { return }
-                    let now = self.clock.now
-                    for row in rows {
-                        self.symbolDirectory.registerContract(row.contract, asOf: now)
-                    }
-                    self.scanReadings[code] = .ready(rows, asOf: now)
-                    self.notifyChanged()
-                } catch {
-                    guard let self, isCurrent() else { return }
-                    self.storeQueryFailure(error, into: \.scanReadings, key: code)
-                }
-            }
+            askScan(code, limit: scanLeases[code]?.parameter ?? limit)
         }
 
         scheduleQueryLeaseGraces(
@@ -2215,6 +2245,71 @@ public final class MarketHub {
             desiredKeys: Set(desired.keys),
             genKeyPrefix: { "scan|\($0)" }
         )
+        repeatScans()
+    }
+
+    /// One scan. An empty or a refused answer leaves the last ranking where it is.
+    @discardableResult
+    private func askScan(_ code: String, limit: Int) -> Task<Void, Never>? {
+        scanAskedAt[code] = clock.now
+        let genKey = "scan|\(code)"
+        launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
+            do {
+                let rows = try await broker.runScanner(code: code, limit: limit)
+                guard let self, isCurrent() else { return }
+                self.takeScan(rows, for: code)
+            } catch {
+                guard let self, isCurrent() else { return }
+                guard self.scanReadings[code]?.value?.isEmpty != false else { return self.didNotCome(error) }
+                self.storeQueryFailure(error, into: \.scanReadings, key: code)
+            }
+        }
+        return activeTaskByGenerationKey[genKey]?.task
+    }
+
+    func takeScan(_ rows: [ScannerRow], for code: String) {
+        guard !rows.isEmpty || scanReadings[code]?.value?.isEmpty != false else {
+            log.write(.data, "scan-empty", ["of": code])
+            return
+        }
+        let now = clock.now
+        for row in rows {
+            symbolDirectory.registerContract(row.contract, asOf: now)
+        }
+        scanReadings[code] = .ready(rows, asOf: now)
+        notifyChanged()
+    }
+
+    /// The scan that is to be asked for next, and when: every ranking in sight once in `scanRepeatSeconds`.
+    private func nextScan() -> (code: String, limit: Int, due: Date)? {
+        guard isStarted, connectionState.isConnected else { return nil }
+        let codes = Set(needsBySurface.filter { isScanInSight($0.key) }.values.joined().compactMap { need -> String? in
+            if case .scan(let code, _) = need { MarketNeed.cleanCode(code) } else { nil }
+        })
+        return codes.compactMap { code in
+            guard let lease = scanLeases[code], let asked = scanAskedAt[code] else { return nil }
+            return (code, lease.parameter, asked.addingTimeInterval(configuration.scanRepeatSeconds))
+        }.min { ($0.due, $0.code) < ($1.due, $1.code) }
+    }
+
+    /// Asks for the rankings in sight again, one after the other; called whenever another one comes into sight or a list goes out of it.
+    func repeatScans() {
+        scanLoop?.cancel()
+        scanLoop = nil
+        guard nextScan() != nil else { return }
+        let clock = self.clock
+        scanLoop = Task { @MainActor [weak self] in
+            while let due = self?.nextScan()?.due {
+                do { try await clock.sleep(until: due) } catch { return }
+                guard !Task.isCancelled else { return }
+                if let running = self?.activeTaskByGenerationKey.first(where: { $0.key.hasPrefix("scan|") })?.value.task {
+                    await running.value
+                } else if let self, let next = self.nextScan(), next.due <= clock.now {
+                    await self.askScan(next.code, limit: next.limit)?.value
+                }
+                guard !Task.isCancelled else { return }
+            }
+        }
     }
 
     private func reconcileScannerDescriptors(forceAfterReconnect: Bool) {
@@ -2586,6 +2681,8 @@ public final class MarketHub {
         for slot in quoteSlotsByContractId.values { slot.graceTask?.cancel() }
         for slot in bookSlotsByContractId.values { slot.graceTask?.cancel() }
         for slot in tradesSlotsByContractId.values { slot.graceTask?.cancel() }
+        tradesWaits.values.forEach { $0.cancel() }
+        tradesWaits.removeAll()
         for lease in barLeasesByKey.values { lease.graceTask?.cancel() }
         for lease in volumeByPriceLeases.values { lease.graceTask?.cancel() }
         for lease in pastSessionsLeases.values { lease.graceTask?.cancel() }
@@ -2594,6 +2691,8 @@ public final class MarketHub {
         for lease in chainLeases.values { lease.graceTask?.cancel() }
         for lease in headlinesLeases.values { lease.graceTask?.cancel() }
         for lease in scanLeases.values { lease.graceTask?.cancel() }
+        scanLoop?.cancel()
+        scanLoop = nil
         scannerDescriptorsLeaseGraceTask?.cancel()
         scannerDescriptorsLeaseGraceTask = nil
         newsProvidersLeaseGraceTask?.cancel()

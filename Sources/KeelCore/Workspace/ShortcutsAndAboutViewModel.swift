@@ -40,22 +40,9 @@ public final class ShortcutsViewModel {
         }
     }
 
-    /// The router writes the group for lists and previews in English; the menus are in the user's language already.
     private var translatedGroups: [ShortcutCheatSheetGroup] {
-        CommandRouter.shortcutCheatSheet(from: store.menus()).map { group in
-            guard group.title == Localizer.english.string("shortcuts.group.preview") else { return group }
-            return ShortcutCheatSheetGroup(title: localizer.string("shortcuts.group.preview"), rows: group.rows.map { row in
-                let key = Self.previewKeys.first { Localizer.english.string($0) == row.actionDescription }
-                return ShortcutCheatSheetRow(
-                    keys: row.keys,
-                    actionDescription: key.map { localizer.string($0) } ?? row.actionDescription
-                )
-            })
-        }
+        CommandRouter.shortcutCheatSheet(from: store.menus(), localizer: localizer)
     }
-
-    static let previewKeys = ["quickLook", "walkRows", "stepReplay", "stepReplayHour", "open", "close"]
-        .map { "shortcuts.preview.\($0)" }
 
     /// The groups in columns of about the same height. Their order runs down the columns, and no group is broken.
     public func columns(_ count: Int = ShortcutsViewModel.columnCount) -> [[ShortcutCheatSheetGroup]] {

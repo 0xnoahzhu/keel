@@ -794,6 +794,7 @@ extension KeelStore {
 
     public func updateWatchlistAddQuery(_ query: String, anchor: OverlayAnchorRect? = nil) {
         watchlistUIState.addQuery = query
+        addFieldPointedRow = nil
         heldReturn.end()
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         _ = market.search(trimmed)
@@ -813,6 +814,11 @@ extension KeelStore {
         watchlistUIState.addQuery = ""
         closeT16PopoverIfMatching(WatchlistAddResultsPopoverViewModel.popoverId)
         setTextInputFocused(false)
+    }
+
+    /// An arrow key or the pointer has chosen a row: it keeps its place when IBKR finds more for the same text.
+    public func pointInAddField(at symbol: String, place: Int) {
+        addFieldPointedRow = .init(symbol: symbol, place: place)
     }
 
     /// Return in the add field. What it takes is decided now: an answer or a refusal that comes a moment later changes nothing.
@@ -948,7 +954,7 @@ extension KeelStore {
         watchlistUIState.isPointerOverRows = hovered
         if hovered {
             let vm = await watchlistViewModel()
-            if let listId = vm.listId, vm.activeSort.field.isLiveNumeric {
+            if let listId = vm.listId, movesByItself(vm.activeSort.field, isScanner: vm.isScannerList) {
                 watchlistUIState.heldSymbolOrderByListId[listId] = vm.rows.map(\.symbol)
             }
         } else {
@@ -1482,7 +1488,8 @@ extension KeelStore {
         return result
     }
 
-    /// Symbols for `rawQuery`: those of the lists, the positions and the orders at once and first, then what IB found.
+    /// Symbols for `rawQuery` in the order of `SymbolRanking`: those of the lists, the positions and the orders at once, and what IBKR
+    /// finds among them as soon as it has answered.
     public func searchWatchlistCandidates(query rawQuery: String, limit: Int = 8) -> [SymbolSearchMatch] {
         let query = SymbolSearchMatch.normalizeQuery(rawQuery).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !query.isEmpty else { return [] }
@@ -1493,17 +1500,14 @@ extension KeelStore {
         for symbol in Set(watchlists.flatMap(\.symbols)) where bySymbol[symbol] == nil {
             bySymbol[symbol] = market.knownContract(symbol)
         }
-        func rank(_ symbol: String) -> Int {
-            let lowered = symbol.lowercased()
-            return lowered == query ? 0 : lowered.hasPrefix(query) ? 1 : 2
-        }
-        var matches = bySymbol.values
-            .filter { rank($0.symbol) < 2 || ($0.name ?? "").lowercased().contains(query) }
-            .map { SymbolSearchMatch(contract: $0) }
-            .sorted { (rank($0.symbol), $0.symbol) < (rank($1.symbol), $1.symbol) }
-        let known = Set(matches.map(\.symbol))
-        matches += (market.searchReading(rawQuery).value ?? []).filter { !known.contains($0.symbol) }
-        return ReturnInField.firstRows(matches, max(1, limit), typed: rawQuery, symbol: \.symbol)
+        let known = SymbolRanking.ranked(
+            bySymbol.values.map { SymbolSearchMatch(contract: $0) }.sorted { $0.symbol < $1.symbol },
+            typed: query, keepsUnmatched: false, symbol: \.symbol, name: \.name
+        )
+        let symbols = Set(known.map(\.symbol))
+        let found = (market.searchReading(rawQuery).value ?? []).filter { !symbols.contains($0.symbol) }
+        let ranked = SymbolRanking.ranked(known + found, typed: query, keepsUnmatched: true, symbol: \.symbol, name: \.name)
+        return ReturnInField.firstRows(ranked, max(1, limit), typed: rawQuery, pointedAt: addFieldPointedRow, symbol: \.symbol)
     }
 
     /// What a list says while it has no row: how to fill it, or that the scan is on its way or refused.
@@ -1674,6 +1678,7 @@ extension KeelStore {
         let orderedSymbols = arrangeDisplaySymbols(
             baseSymbols: list.symbols,
             listId: list.id,
+            isScanner: list.isScanner,
             sortState: sortState,
             scannerRowBySymbol: scannerRowBySym
         )
@@ -1802,7 +1807,7 @@ extension KeelStore {
         let isRenaming = (watchlistUIState.renamingTitleListId == list.id)
         let isAdding = !isRenaming && watchlistUIState.isAddFieldActive && list.canEditSymbols
         let isFixed = !list.canEditSymbols
-        let isHoldingOrder = sortState.field.isLiveNumeric
+        let isHoldingOrder = movesByItself(sortState.field, isScanner: list.isScanner)
             && watchlistUIState.isPointerOverRows
             && (watchlistUIState.heldSymbolOrderByListId[list.id] != nil)
         let refusal = (watchlistUIState.sortedDragRefusal?.listId == list.id && sortState.isSorted)
@@ -1860,13 +1865,19 @@ extension KeelStore {
         )
     }
 
+    /// An order that changes with the market: a live number, or IBKR's ranks, which are asked for every minute.
+    private func movesByItself(_ field: WatchlistSortField, isScanner: Bool) -> Bool {
+        field.isLiveNumeric || (field == .myOrder && isScanner)
+    }
+
     private func arrangeDisplaySymbols(
         baseSymbols: [String],
         listId: String,
+        isScanner: Bool,
         sortState: WatchlistSortState,
         scannerRowBySymbol: [String: ScannerRow]
     ) -> [String] {
-        if sortState.field.isLiveNumeric,
+        if movesByItself(sortState.field, isScanner: isScanner),
            watchlistUIState.isPointerOverRows,
            let held = watchlistUIState.heldSymbolOrderByListId[listId],
            !held.isEmpty {

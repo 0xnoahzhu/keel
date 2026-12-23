@@ -170,6 +170,20 @@ public struct ChartsGridWorkspaceState: Sendable, Hashable, Codable {
     public var popOutScreenFrames: [String: OverlayAnchorRect] = [:]
     /// The candles that joined on the left of a tile because the user scrolled there, by tile and interval, as long as it can be seen.
     var olderBars: [ChartsTileSeriesId: ChartsTileOlderBars] = [:]
+    /// The windows that went with their set: Undo brings the set back, and its window with it.
+    private var windowsOfDeletedSets: [ChartPopOutWindowState] = []
+
+    /// A window stands only as long as its set is there.
+    mutating func keepWindows(of sets: [WatchlistSet]) {
+        let ids = Set(sets.map(\.id))
+        let back = windowsOfDeletedSets.filter { window in
+            ids.contains(window.setId) && !poppedOutWindows.contains { $0.setId == window.setId }
+        }
+        let gone = poppedOutWindows.filter { !ids.contains($0.setId) }
+        guard !back.isEmpty || !gone.isEmpty else { return }
+        poppedOutWindows = poppedOutWindows.filter { ids.contains($0.setId) } + back
+        windowsOfDeletedSets = windowsOfDeletedSets.filter { !ids.contains($0.setId) } + gone
+    }
 
     public init(
         activeSetId: String = WatchlistSet.defaultSelectedId,
@@ -677,7 +691,6 @@ extension KeelStore {
         guard let id = chartsGridState.pendingDeleteSetId else { return act.no("let id = chartsGridState.pendingDeleteSetId") }
         chartsGridState.pendingDeleteSetId = nil
         dismissT16ConfirmationAlert()
-        chartsGridState.poppedOutWindows.removeAll(where: { $0.setId == id })
         guard (await act.attempt("delete list") { try await watchlistStore.deleteList(id: id) }) != nil else { return act.no("(await act.attempt('delete list') { try await watchlistStore.deleteList(id: id) }) != nil") }
         if chartsGridState.activeSetId == id,
            let snap = (await act.attempt("read the lists") { try await watchlistStore.snapshot() }) {
@@ -1702,12 +1715,10 @@ extension KeelStore {
         let existingSymbols = Set(activeSet?.symbols ?? [])
 
         let answer = trimmed.isEmpty ? .ready([], asOf: clock.now) : market.searchReading(trimmed)
-        let upper = trimmed.uppercased()
-        func rank(_ symbol: String) -> Int { symbol == upper ? 0 : (symbol.hasPrefix(upper) ? 1 : 2) }
-        let matches = (answer.value ?? [])
-            .filter { $0.kind != .option }
-            .sorted { (rank($0.symbol), $0.symbol) < (rank($1.symbol), $1.symbol) }
-            .prefix(7)
+        let matches = SymbolRanking.ranked(
+            (answer.value ?? []).filter { $0.kind != .option }.sorted { $0.symbol < $1.symbol },
+            typed: trimmed, keepsUnmatched: true, symbol: \.symbol, name: \.name
+        ).prefix(7)
         let statusText: String?
         switch answer {
         case .ready: statusText = nil

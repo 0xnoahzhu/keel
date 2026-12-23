@@ -315,6 +315,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         store?.isAppInForeground = false
     }
 
+    public func applicationDidHide(_ notification: Notification) {
+        store?.setAppHidden(true)
+    }
+
+    public func applicationDidUnhide(_ notification: Notification) {
+        store?.setAppHidden(false)
+    }
+
     /// Waits up to 2 seconds for any in-flight `DiskStore` writes to finish and disconnects `broker` before quitting (`PLAN.md` A16 Quit).
     /// Runs `work` as macOS runs the click on a menu. `terminate` waits in a loop of its own until the last writes are done; called inside a
     /// task of the main actor it would wait for tasks that cannot begin before it returns, and Keel would hang.
@@ -395,9 +403,19 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Keel watches the alerts as long as it runs: only Quit ends it, never the closing of a window.
     public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         _ = sender
-        return !isHeadless
+        return false
+    }
+
+    /// The icon in the Dock opens the main window again, also while Settings or a charts window is open.
+    public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        _ = sender
+        guard let window = mainWindowController?.window, !window.isVisible, !window.isMiniaturized else { return true }
+        appLog?.log.write(.app, "main-window-opened-again")
+        comeForward()
+        return false
     }
 
     // MARK: - Notification Click & System Sleep Handling

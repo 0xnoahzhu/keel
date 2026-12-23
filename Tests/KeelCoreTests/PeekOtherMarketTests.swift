@@ -304,6 +304,10 @@ struct PeekOtherMarketTests {
         await store.market.settled()
         for _ in 0..<40 { await Task.yield() }
         #expect(await desk.broker.activeDepthContractIds().isEmpty)
+        // The trades have a time of their own: IBKR takes the question for them once in 15 seconds (G08).
+        desk.clock.advance(by: .seconds(store.market.configuration.tradesGraceSeconds))
+        await store.market.settled()
+        for _ in 0..<40 { await Task.yield() }
         #expect(await desk.broker.activeTimeAndSalesContractIds().isEmpty)
 
         store.openPeek()

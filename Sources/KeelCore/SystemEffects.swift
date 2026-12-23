@@ -130,6 +130,8 @@ public protocol UserNotifier: Sendable {
     nonisolated(nonsending) func permissionState() async -> NotificationPermissionState
     /// Asks macOS for notification permission only when `.notDetermined` (called on first post or when turning `Send to macOS` on, never at launch).
     nonisolated(nonsending) func requestPermissionIfNeeded() async -> NotificationPermissionState
+    /// Whether macOS lets notices of this app be Time Sensitive: only when the app is signed with the permission for it.
+    nonisolated(nonsending) func canBeTimeSensitive() async -> Bool
     /// The buttons that notices of alerts can have, in the language of now (`NoticeButtons.swift`). They replace the earlier ones.
     nonisolated(nonsending) func offerButtons(_ sets: [NoticeButtonSet]) async
 }
@@ -142,6 +144,8 @@ extension UserNotifier {
     public nonisolated(nonsending) func requestPermissionIfNeeded() async -> NotificationPermissionState {
         await permissionState()
     }
+
+    public nonisolated(nonsending) func canBeTimeSensitive() async -> Bool { false }
 
     public nonisolated(nonsending) func offerButtons(_ sets: [NoticeButtonSet]) async {}
 }
@@ -228,6 +232,7 @@ public final class SilentUserNotifier: UserNotifier, Sendable {
         var promptOutcome: NotificationPermissionState = .authorized
         var permissionRequestCount: Int = 0
         var buttonSets: [NoticeButtonSet] = []
+        var canBeTimeSensitive = false
     }
 
     private let state: Mutex<State>
@@ -266,6 +271,14 @@ public final class SilentUserNotifier: UserNotifier, Sendable {
 
     public nonisolated(nonsending) func offerButtons(_ sets: [NoticeButtonSet]) async {
         state.withLock { $0.buttonSets = sets }
+    }
+
+    public func setCanBeTimeSensitive(_ can: Bool) {
+        state.withLock { $0.canBeTimeSensitive = can }
+    }
+
+    public nonisolated(nonsending) func canBeTimeSensitive() async -> Bool {
+        state.withLock { $0.canBeTimeSensitive }
     }
 
     public var permissionRequestCount: Int {

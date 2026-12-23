@@ -436,8 +436,11 @@ public final class KeelStore {
     public private(set) var frontPopOutSetId: String?
     /// Puts the main window in front of the others, in the opened app.
     public var bringMainWindowForward: (@MainActor () -> Void)?
+    /// A closed main window opens again: Keel goes on without it, and what a command of the menu bar shows stands in it.
+    public var openMainWindowIfClosed: (@MainActor () -> Void)?
     /// False while the main window is minimized or fully covered: its surfaces rest until it is seen again.
     public private(set) var isMainWindowSeen: Bool = true
+    public private(set) var isAppHidden = false
     public private(set) var holdPrices: Bool = false
     public var isAppInForeground: Bool = true
 
@@ -497,6 +500,8 @@ public final class KeelStore {
         isUrgent: false
     )
     public private(set) var notificationPermissionState: NotificationPermissionState = .authorized
+    /// macOS lets Keel send Time Sensitive notices, which a Focus can let through.
+    public private(set) var canAlertsPassFocus = false
     public private(set) var suppressCancelOrderAlertToday: Bool = false
     public let sampleDayDiskStore: DiskStore?
 
@@ -525,6 +530,8 @@ public final class KeelStore {
     internal var isUpdatingMarketNeeds: Bool = false
     /// The symbol in Add Symbol of the Charts page to which the arrow keys or the pointer have moved the highlight.
     internal var chartsAddPointedSymbol: String?
+    /// The row of the add field of a list that an arrow key or the pointer has chosen.
+    internal var addFieldPointedRow: ReturnInField.PointedRow?
     internal var pastQuotes: [String: (version: UInt64, moment: ReplayMoment, quote: Quote?)] = [:]
     /// Tests and snapshots with an answering broker read what `start()` asked for as soon as it returns.
     internal var waitsForFirstAnswers: Bool = false
@@ -720,6 +727,7 @@ public final class KeelStore {
 
         // Passively read macOS notification authorization state at launch without ever prompting (`PLAN.md` A16).
         notificationPermissionState = await effects.notifier.permissionState()
+        canAlertsPassFocus = await effects.notifier.canBeTimeSensitive()
 
         let loadedSettings = await reading(diskStore.settingsFileURL) { try await settingsStore.load() } ?? KeelSettings()
         applyLoadedSettings(loadedSettings)
@@ -732,6 +740,7 @@ public final class KeelStore {
         watchlists = wlSnapshot.lists
         selectedWatchlistId = wlSnapshot.selectedListId
         watchlistArrangement = WatchlistArrangement(wlSnapshot)
+        chartsGridState.keepWindows(of: wlSnapshot.lists)
 
         // A disk that takes nothing does not keep Keel from starting: what is not saved still counts while Keel runs.
         _ = await reading(diskStore.notificationsFileURL) { try await notificationStore.load(for: nil) }
@@ -822,22 +831,27 @@ public final class KeelStore {
         if let sampleDayDiskStore { notices += await sampleDayDiskStore.takeKeptFileNotices() }
         if hasAlertsOfItsOwn { notices += await marketDisk.alerts.takeKeptFileNotices() }
         guard !notices.isEmpty else { return }
-        var damaged: [String] = [], newer: [String] = [], unreadable: [String] = [], copies: [String] = []
+        var damaged: [String] = [], history: [String] = [], newer: [String] = [], unreadable: [String] = [], copies: [String] = []
         for notice in notices {
             switch notice.finding {
             case .damaged(let copyPath):
-                damaged.append(notice.fileName)
+                // The imported trades begin empty again: nothing of them is in use.
+                if notice.fileName == diskStore.historyDatabaseURL.lastPathComponent {
+                    if !history.contains(notice.fileName) { history.append(notice.fileName) }
+                } else {
+                    damaged.append(notice.fileName)
+                }
                 copies.append(copyPath)
             case .newerVersion: newer.append(notice.fileName)
             case .unreadable: unreadable.append(notice.fileName)
             }
         }
-        let sentences = [("filesDamaged", damaged), ("filesNewer", newer), ("filesUnreadable", unreadable)].compactMap { key, names in
+        let sentences = [("filesDamaged", damaged), ("historyDamaged", history), ("filesNewer", newer), ("filesUnreadable", unreadable)].compactMap { key, names in
             names.isEmpty ? nil : Localizer.english.slotted("notifications.text.\(key)", ["files": names.joined(separator: ", ")])
         }
         let item = NotificationItem(
             // Files that are left alone are found again at every start: that is one entry, not one more each time.
-            id: damaged.isEmpty ? "kept-files" : nextGeneratedNotificationId(prefix: "kept-files"),
+            id: copies.isEmpty ? "kept-files" : nextGeneratedNotificationId(prefix: "kept-files"),
             timestamp: clock.now,
             kind: .system,
             title: Localizer.english.string("notifications.text.files"),
@@ -1398,7 +1412,9 @@ public final class KeelStore {
         if isLocked && id != .lock && !id.isSystemCommand {
             return act.no("Keel is locked")
         }
-        return act.said(await carryOut(id))
+        let isDone = await carryOut(id)
+        if isDone, id.showsInMainWindow { openMainWindowIfClosed?() }
+        return act.said(isDone)
     }
 
     private func carryOut(_ id: CommandId) async -> Bool {
@@ -3975,6 +3991,7 @@ public final class KeelStore {
             watchlists = wl.lists
             selectedWatchlistId = wl.selectedListId
             watchlistArrangement = WatchlistArrangement(wl)
+            chartsGridState.keepWindows(of: wl.lists)
         }
         await refreshLockSymbols()
         await refreshNotificationsAndUndoState()
@@ -4130,7 +4147,15 @@ public final class KeelStore {
     public func setMainWindowSeen(_ isSeen: Bool) {
         guard isSeen != isMainWindowSeen else { return }
         isMainWindowSeen = isSeen
+        market.repeatScans()
         if isSeen { refreshNewlyVisibleObservers() }
+    }
+
+    /// Keel was hidden with all its windows, or shown again.
+    public func setAppHidden(_ isHidden: Bool) {
+        guard isHidden != isAppHidden else { return }
+        isAppHidden = isHidden
+        market.repeatScans()
     }
 
     private func deliver(_ version: UInt64, to id: UUID, isVisible: Bool) {
@@ -4227,6 +4252,7 @@ public final class KeelStore {
             watchlists = wl.lists
             selectedWatchlistId = wl.selectedListId
             watchlistArrangement = WatchlistArrangement(wl)
+            chartsGridState.keepWindows(of: wl.lists)
         }
         await refreshUndoSnapshot()
         bumpVersion()
@@ -4964,6 +4990,11 @@ public final class KeelStore {
                 throw .validationFailed("The new PIN entries do not match.")
             }
             lockState = try await lockManager.setInitialPIN(new, lockImmediately: false)
+            // Whatever language the note was written in: it asks for what is done now.
+            let asked = SupportedLanguage.allCases.map { Localizer(language: $0).string("settings.pin.needed") }
+            if let note = await undoStack.note(for: .settings), asked.contains(note.text) {
+                await undoStack.dismissNote(in: .settings)
+            }
         }
         await refreshUndoSnapshot()
         bumpVersion()
@@ -5031,6 +5062,10 @@ public final class KeelStore {
             self.marketHubDidChange()
             guard !self.isProcessingBrokerEvent else { return }
             self.recordCollectedNumberChange()
+        }
+        market.isScanInSight = { [weak self] surface in
+            guard let self, !self.isAppHidden else { return false }
+            return self.isMainWindowSeen || surface.rawValue.hasPrefix("charts.window.")
         }
         market.quoteWasReleased = { [weak self] in self?.quoteWasReleased($0) }
         wireHeldReturn()

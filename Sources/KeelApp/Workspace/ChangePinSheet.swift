@@ -100,7 +100,14 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
         let current = currentPinField.stringValue
         let next = newPinField.stringValue
         let confirm = repeatPinField.stringValue
-        return await viewModel.submitPIN(current: current, new: next, confirmation: confirm)
+        let isDone = await viewModel.submitPIN(current: current, new: next, confirmation: confirm)
+        // What is typed next is the current PIN again, not more of the new one.
+        if !isDone, viewModel.pinForm?.isCurrentPINWrong == true {
+            currentPinField.stringValue = ""
+            window?.makeFirstResponder(currentPinField)
+            needsDisplay = true
+        }
+        return isDone
     }
 
     private func syncFromForm() {

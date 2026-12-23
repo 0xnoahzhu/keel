@@ -68,8 +68,21 @@ public enum ReturnInField {
         return !typed.isEmpty && plain(symbol) == typed
     }
 
-    /// The first rows of a list that is cut off, and among them always the one that was typed.
-    static func firstRows<Item>(_ items: [Item], _ count: Int, typed: String, symbol: (Item) -> String) -> [Item] {
+    /// A row that was highlighted by hand, and its place among the symbols: what IBKR adds later does not move it.
+    struct PointedRow: Sendable, Hashable {
+        let symbol: String
+        let place: Int
+    }
+
+    /// The first rows of a list that is cut off, and among them always the one that was typed and the one that was pointed at.
+    static func firstRows<Item>(
+        _ items: [Item], _ count: Int, typed: String, pointedAt: PointedRow? = nil, symbol: (Item) -> String
+    ) -> [Item] {
+        if let pointedAt, count > 0, let row = items.first(where: { symbol($0) == pointedAt.symbol }) {
+            var others = firstRows(items.filter { symbol($0) != pointedAt.symbol }, count - 1, typed: typed, symbol: symbol)
+            others.insert(row, at: min(max(0, pointedAt.place), others.count))
+            return others
+        }
         let first = Array(items.prefix(count))
         guard items.count > count, count > 0, !first.contains(where: { isSame(symbol($0), typed) }),
               let exact = items.first(where: { isSame(symbol($0), typed) }) else { return first }

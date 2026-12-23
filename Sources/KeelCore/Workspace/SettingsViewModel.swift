@@ -197,6 +197,8 @@ public struct PINChangeForm: Sendable, Hashable {
     public let submitTitle: String
     public let cancelTitle: String
     public var message: String?
+    /// The last try had the wrong current PIN: the keyboard goes back to it.
+    public internal(set) var isCurrentPINWrong = false
 }
 
 /// Where the keyboard goes after a key in the market strip's symbols.
@@ -928,9 +930,11 @@ public final class SettingsViewModel {
                 changing { $0.redactLockedNotifications = !shows }
             }),
             row("alerts.index", toggle(current.allowIndexAlerts) { allows in changing { $0.allowIndexAlerts = allows } }),
-            row("alerts.focus", toggle(current.letAlertsThroughFocus) { passes in
-                changing { $0.letAlertsThroughFocus = passes }
-            }, help: text("alerts.focus.help")),
+            row("alerts.focus", .toggle(SettingsToggle(
+                isOn: current.letAlertsThroughFocus,
+                change: store.canAlertsPassFocus ? changing { $0.letAlertsThroughFocus = !current.letAlertsThroughFocus } : nil,
+                offReason: store.canAlertsPassFocus ? nil : text("alerts.focus.unsigned")
+            )), help: text(store.canAlertsPassFocus ? "alerts.focus.help" : "alerts.focus.unsigned")),
             row("alerts.missed", toggle(current.scanMissedWhileClosed) { scans in
                 changing { $0.scanMissedWhileClosed = scans }
             })
@@ -999,6 +1003,7 @@ public final class SettingsViewModel {
     public func submitPIN(current: String, new: String, confirmation: String) async -> Bool {
         let act = LoggedAct(store.log, "submit-pin"); defer { act.end() }
         guard pinForm != nil else { return act.no("the form is closed") }
+        pinForm?.isCurrentPINWrong = false
         if new.count != LockManager.pinLength || new.contains(where: \.isWhitespace) {
             pinForm?.message = text("pin.format")
             act.no("not six characters")
@@ -1011,6 +1016,7 @@ public final class SettingsViewModel {
                 pinForm = nil
             } catch {
                 let isWrongPIN = error == .validationFailed("Incorrect PIN")
+                pinForm?.isCurrentPINWrong = isWrongPIN
                 pinForm?.message = isWrongPIN ? localizer.string("lock.message.incorrect") : text("pin.format")
                 act.no(isWrongPIN ? "the current one is wrong" : "it could not be kept")
             }

@@ -235,6 +235,7 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
 
     private func highlight(_ index: Int) {
         pointedSymbol = rows[index].symbol
+        store.pointInAddField(at: rows[index].symbol, place: index)
         highlightedRowIndex = index
         cardView.highlightedRowIndex = index
     }

@@ -329,7 +329,7 @@ public struct EngineText: Sendable, Hashable {
             return translated(item.body, from: ["notifications.text.filledOn"]) ?? item.body
         case .connection, .system:
             let keys = ["frozenSince", "backSince", "reconnectedAfter", "noLineBody"].map { "notifications.text.\($0)" }
-            let ofFiles = ["filesDamaged", "filesNewer", "filesUnreadable"].map { "notifications.text.\($0)" }
+            let ofFiles = ["filesDamaged", "historyDamaged", "filesNewer", "filesUnreadable"].map { "notifications.text.\($0)" }
             return translated(item.body, from: keys)
                 ?? item.body.components(separatedBy: "\n").map { translated($0, from: ofFiles) ?? $0 }.joined(separator: "\n")
         case .optionRisk:

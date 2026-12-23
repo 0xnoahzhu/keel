@@ -629,7 +629,7 @@ public actor LockSymbolList {
         return "No US stock or ETF matches \u{201C}\(trimmed)\u{201D}"
     }
 
-    /// Searches a catalog of US stocks/ETFs using `locklist.js` matching rules (exact ticker first, ticker prefixes, then 2+-letter company-name word prefixes, max 16 rows).
+    /// Searches a catalog of US stocks/ETFs in the order of every field for a symbol (`SymbolRanking`), max 16 rows.
     public func search(
         _ rawQuery: String,
         catalog: [LockSymbolEntry] = LockSymbolList.canonicalSearchCatalog
@@ -637,44 +637,17 @@ public actor LockSymbolList {
         try await ensureLoaded()
         let query = Self.normalizeSearchQuery(rawQuery)
         guard !query.isEmpty else { return [] }
-        let wordQuery = Self.normalizeCompanyWords(query)
 
         var seenCatalog = Set<String>()
-        var uniqueCatalog: [LockSymbolEntry] = []
-        for item in catalog where (item.kind == .stock || item.kind == .etf) && seenCatalog.insert(item.symbol).inserted {
-            uniqueCatalog.append(item)
-        }
-
-        var byTicker: [LockSymbolEntry] = []
-        var byName: [LockSymbolEntry] = []
-        let rawNeedleWithLeadingSpace = " " + query
-        let wordNeedleWithLeadingSpace = " " + wordQuery
-
-        for item in uniqueCatalog {
-            if item.symbol.hasPrefix(query) {
-                byTicker.append(item)
-            } else if query.count >= 2 {
-                let normalizedName = " " + Self.normalizeCompanyWords(item.name)
-                let rawCollapsedName = " " + item.name.uppercased()
-                    .split(whereSeparator: \.isWhitespace)
-                    .joined(separator: " ")
-                if (wordQuery.count >= 2 && normalizedName.contains(wordNeedleWithLeadingSpace))
-                    || rawCollapsedName.contains(rawNeedleWithLeadingSpace) {
-                    byName.append(item)
-                }
-            }
-        }
-
-        let comparator: (LockSymbolEntry, LockSymbolEntry) -> Bool = { lhs, rhs in
-            if lhs.symbol == query && rhs.symbol != query { return true }
-            if rhs.symbol == query && lhs.symbol != query { return false }
-            return lhs.symbol < rhs.symbol
-        }
-        byTicker.sort(by: comparator)
-        byName.sort(by: comparator)
+        let unique = catalog.filter { ($0.kind == .stock || $0.kind == .etf) && seenCatalog.insert($0.symbol).inserted }
+        let ranked = SymbolRanking.ranked(
+            unique.sorted { $0.symbol < $1.symbol }, typed: query, keepsUnmatched: false, symbol: \.symbol,
+            // One letter begins a word of nearly every name.
+            name: { query.count > 1 ? $0.name : "" }
+        )
 
         let existingSet = Self.builtInSymbolSet.union(userSymbols.map(\.symbol))
-        return (byTicker + byName)
+        return ranked
             .prefix(Self.maxSearchResults)
             .map { entry in
                 LockSymbolSearchMatch(
@@ -818,21 +791,6 @@ public actor LockSymbolList {
             }
         }
         return output
-    }
-
-    private static func normalizeCompanyWords(_ name: String) -> String {
-        var buffer = ""
-        buffer.reserveCapacity(name.count)
-        for ch in name.uppercased() {
-            if ch == "." || ch == "," || ch == "&" || ch == "/" || ch == "-" || ch.isWhitespace {
-                buffer.append(" ")
-            } else {
-                buffer.append(ch)
-            }
-        }
-        return buffer
-            .split(whereSeparator: \.isWhitespace)
-            .joined(separator: " ")
     }
 
     private static func makeStaticEntry(

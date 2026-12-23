@@ -680,6 +680,10 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             if main.isMiniaturized { main.deminiaturize(nil) }
             main.makeKeyAndOrderFront(nil)
         }
+        store.openMainWindowIfClosed = { [weak store, weak main] in
+            guard let main, !main.isVisible, !main.isMiniaturized else { return }
+            store?.bringMainWindowForward?()
+        }
         (main as? KeyRoutingWindow)?.closeInnermost = { [weak self] in self?.closeInnermostSurface() ?? false }
 
         func follow(_ name: Notification.Name, _ act: @escaping @MainActor (KeelStore, NSWindow) -> Void) {
