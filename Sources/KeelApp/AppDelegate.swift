@@ -19,6 +19,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private let customClock: (any KeelClock)?
     private let customEffects: SystemEffects?
     private let isolateSampleDayOverride: Bool?
+    private let logWriter: LogWriter?
+    private var problemRecords: ProblemRecords?
 
     private var sleepNotificationToken: (any NSObjectProtocol)?
     private var wakeNotificationToken: (any NSObjectProtocol)?
@@ -32,8 +34,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         customRootDirectory: URL? = nil,
         customClock: (any KeelClock)? = nil,
         customEffects: SystemEffects? = nil,
-        isolateSampleDay: Bool? = nil
+        isolateSampleDay: Bool? = nil,
+        logWriter: LogWriter? = nil
     ) {
+        self.logWriter = logWriter
         self.isHeadless = isHeadless
         self.customRootDirectory = customRootDirectory
         self.customClock = customClock
@@ -91,7 +95,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 rootURL = base.appendingPathComponent("Keel", isDirectory: true)
             }
 
-            let disk = try DiskStore(rootDirectory: rootURL)
+            let disk = try DiskStore(rootDirectory: rootURL, logWriter: logWriter)
             let effects: SystemEffects
             if let customEffects {
                 effects = customEffects
@@ -104,6 +108,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             let market = chooseMarket()
             let isolateSampleDay = isolateSampleDayOverride ?? (!isHeadless && market.simulationControl != nil)
+            // Before the store connects, so that nothing of the first moments is missing.
+            if let logWriter {
+                let records = ProblemRecords(writer: logWriter)
+                records.follow(market.broker)
+                problemRecords = records
+            }
             let builtStore = try KeelStore(
                 broker: market.broker,
                 simulationControl: market.simulationControl,
@@ -131,6 +141,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 store: builtStore,
                 createLiveWindow: !isHeadless
             )
+
+            winCtrl.problemDesk.records = problemRecords
 
             // The windows open and close after the menu bar has heard of a change.
             menuCtrl.otherWindows = { [weak winCtrl] in winCtrl?.otherOpenWindows ?? [] }
@@ -228,6 +240,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         isTerminating = false
         hasCompletedTermination = true
+        problemRecords?.end()
+        logWriter?.end(why: "quit")
         return outcome
     }
 

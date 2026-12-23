@@ -206,6 +206,9 @@ public struct IBPacingMetrics: Sendable, Equatable {
 ///    `15 s` identical-request cooldown, and `2 s` same-`(Contract, Exchange, whatToShow)` burst cap.
 /// 3. `1 s` minimum spacing between `reqMatchingSymbols` symbol searches (`GATEWAY-FACTS.md` §Search).
 public actor PacingScheduler {
+    /// Told when a request has to wait, and for which limit (`A53`). The one who asks sets it around `acquire`.
+    @TaskLocal static var whenItWaits: (@Sendable (_ limit: String, _ ahead: Int) -> Void)?
+
     /// Tolerance (`10 µs`) absorbing IEEE-754 `Date` epoch ULP rounding (`~0.12 µs` in 2026) so exact `TestClock.advance` steps never under-shoot by 1 ULP.
     private static let timeComparisonEpsilon: TimeInterval = 1e-5
 
@@ -313,6 +316,7 @@ public actor PacingScheduler {
         }
 
         let waiterId = allocateWaiterId()
+        Self.whenItWaits?("messages a second", criticalGeneralWaiters.count + standardGeneralWaiters.count)
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
                 if cancelledBeforePark.remove(waiterId) != nil || Task.isCancelled {
@@ -389,6 +393,7 @@ public actor PacingScheduler {
         }
 
         let waiterId = allocateWaiterId()
+        Self.whenItWaits?(historicalLimit(for: normalized, at: now), historicalWaiters.count)
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
                 if cancelledBeforePark.remove(waiterId) != nil || Task.isCancelled {
@@ -433,6 +438,7 @@ public actor PacingScheduler {
         }
 
         let waiterId = allocateWaiterId()
+        Self.whenItWaits?("one search a second", symbolSearchWaiters.count)
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
                 if cancelledBeforePark.remove(waiterId) != nil || Task.isCancelled {
@@ -719,6 +725,18 @@ public actor PacingScheduler {
         }
 
         return readyAt
+    }
+
+    /// Which of the limits holds a request up, for the log.
+    private func historicalLimit(for descriptor: IBHistoricalPacingDescriptor, at now: Date) -> String {
+        if let historicalBackoffUntil, historicalBackoffUntil > now { return "a pause after IBKR refused history" }
+        if let last = lastIdenticalHistoryAt[descriptor.identicalKey],
+           now.timeIntervalSince(last) < configuration.identicalHistoryCooldownSeconds { return "the same history again" }
+        if historyStamps.reduce(0, { $0 + $1.weight }) + descriptor.weight > configuration.maxHistoryWeightPer10Min {
+            return "history in ten minutes"
+        }
+        if sameTargetHistoryTimestamps[descriptor.sameTargetKey]?.isEmpty == false { return "history of one contract" }
+        return "others are waiting"
     }
 
     private func isHistoricalReadyNow(_ descriptor: IBHistoricalPacingDescriptor, at now: Date) -> Bool {

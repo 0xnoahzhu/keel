@@ -203,8 +203,22 @@ struct LogWriterTests {
         writer.log.count(.broker, "quote", of: "NVDA", ["last": 184.0])
         bench.clock.advance(by: .seconds(61))
         #expect(await LogBench.until { bench.reader.lines(kind: .broker).count == 1 })
-        #expect(bench.reader.lines(kind: .broker).first?["last"] == nil)
+        #expect(bench.reader.lines(kind: .broker).first?["last"] == nil && bench.reader.lines(kind: .broker).first?["to"] == nil)
         withExtendedLifetime(writer) {}
+    }
+
+    @Test("What is counted and stays the same is said once, with how often and until when")
+    func countedWithoutChange() throws {
+        let bench = try LogBench()
+        let writer = bench.writer()
+        for _ in 0..<5 {
+            writer.log.count(.broker, "quote", of: "NVDA", ["last": 184.0])
+            bench.clock.advance(by: .seconds(1))
+        }
+        writer.writeWhatWaits()
+        let line = try #require(bench.reader.lines(kind: .broker).first)
+        #expect(line["count"]?.integer == 5 && line["to"]?.text == "2026-12-23T10:00:04.000-05:00")
+        #expect(line["first"]?.fields?["last"]?.number == 184 && line["last"] == nil)
     }
 
     @Test("A repeated value is written when it changes, and the line says how often it did not")

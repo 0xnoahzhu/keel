@@ -93,6 +93,7 @@ public enum SnapshotHarness {
             + WorkspaceSnapshots.cases
             + AnotherMacSnapshots.cases
             + SupportSnapshots.cases
+            + ProblemSnapshots.cases
     }
 
     /// Renders every registered `SnapshotCase` (or those matching `filterNames`) in `.aqua` (`<name>-light.png`)

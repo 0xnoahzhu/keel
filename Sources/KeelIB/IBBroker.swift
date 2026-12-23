@@ -218,7 +218,16 @@ public actor IBBroker: KeelBroker {
     public func showAccount(_ number: AccountNumber) async throws {
         guard number != account?.accountId || !connection.isConnected else { return }
         wantedAccount = number
-        if connection.isConnected, let session, session.managedAccounts.contains(number.text) {
+        let isHere = connection.isConnected && session?.managedAccounts.contains(number.text) == true
+        noteWanted(number, isHere: isHere)
+        do { try await go(to: number, isHere: isHere) } catch {
+            noteNotReached(number, error)
+            throw error
+        }
+    }
+
+    private func go(to number: AccountNumber, isHere: Bool) async throws {
+        if isHere, let session {
             // The same Gateway has it: the market data goes on, only the account changes.
             let load = beginLoad()
             do {
@@ -249,6 +258,7 @@ public actor IBBroker: KeelBroker {
         reconnector?.cancel()
         reconnector = nil
         let isRecovery = outage != nil
+        noteOpening(isRecovery: isRecovery)
         let hasNoLines = outage?.hasNoLines ?? true
         if listener == nil {
             let events = await client.events()
@@ -336,12 +346,13 @@ public actor IBBroker: KeelBroker {
                 try requireLatest(number)
             }
             account = IBAccountAggregator(accountId: accountId)
+            noteShown(accountId, after: former)
             positionBook = IBPositionBook(accountId: accountId)
-            registry = IBOrderRegistry(accountId: accountId)
+            registry = IBOrderRegistry(accountId: accountId, log: log, clock: clock)
             lostAnswers = []
             (fills, fillOrder, positionLines, lastFigures, lastPositions) = ([:], [], [:], nil, [])
         }
-        let config = try? await client.fetchConfig()
+        let config = await log.attempt("read the settings of IB Gateway") { try await client.fetchConfig() }
         try requireLatest(number)
         if let config {
             isReadOnly = isReadOnly || config.api?.settings?.readOnlyApi == true
@@ -519,6 +530,7 @@ public actor IBBroker: KeelBroker {
         else { return false }
         let hasNoLines = outage?.hasNoLines == true
         outage?.attempts = attempt + 1
+        log.write(.gateway, "coming-back", ["attempt": attempt + 1, "lostAt": lostAt, "pause": attempt < pauses.count ? pauses[attempt] : last])
         connection = .reconnecting(lostAt: lostAt, attempt: attempt + 1)
         hub.publish(.connectionChanged(connection))
         let number = beginLoad()
@@ -526,6 +538,7 @@ public actor IBBroker: KeelBroker {
             let snapshot = try await client.reconnect()
             try await load(snapshot, isRecovery: true, number: number)
         } catch {
+            log.write(.gateway, "still-away", ["attempt": attempt + 1, "why": String(describing: error)])
             guard number == loadNumber, !Task.isCancelled, outage != nil else { return false }
             guard !Self.isFinal(error) else {
                 await disconnect()
@@ -595,6 +608,7 @@ public actor IBBroker: KeelBroker {
         if ended.isTransport, isNightlyRestart(ended.lostAt) {
             events.append(.nightlyRestart(restartedAt: ended.lostAt, reconnectedAt: now))
         }
+        if case .outageRecovered(let summary)? = events.first { noteRecovered(summary) }
         hub.publish(events)
     }
 
@@ -905,11 +919,12 @@ public actor IBBroker: KeelBroker {
     /// An answer to a request, with the errors the app knows.
     func ask(
         _ request: IBRequest, reqId: Int32? = nil, failsWhenReadOnly: Bool = false,
-        step: @escaping @Sendable (IBEvent) -> IBAnswerStep
+        askedBy place: String = #function, step: @escaping @Sendable (IBEvent) -> IBAnswerStep
     ) async throws -> [IBEvent] {
         do {
             return try await client.answer(
-                to: request, reqId: reqId, failsWhenReadOnly: failsWhenReadOnly, timeoutSeconds: configuration.answerSeconds, step: step
+                to: request, reqId: reqId, failsWhenReadOnly: failsWhenReadOnly, timeoutSeconds: configuration.answerSeconds,
+                askedBy: place, step: step
             )
         } catch {
             throw Self.brokerError(error)

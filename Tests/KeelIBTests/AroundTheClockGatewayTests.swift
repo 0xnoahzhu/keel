@@ -9,7 +9,7 @@ import KeelWire
 @Suite("KeelIB A57: 24/7 and weekends over IB Gateway", .timeLimit(.minutes(2)))
 struct AroundTheClockGatewayTests {
     private static let apple = BrokerRig.apple
-    private static let overTheCounter = Result { try Contract.stock("OTCEX") }
+    static let overTheCounter = Result { try Contract.stock("OTCEX") }
 
     /// The Saturday after the evening of the upgrade.
     private static func weekend(_ day: Int = 26, _ minute: Int = 720) -> WireScenario {

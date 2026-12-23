@@ -16,16 +16,21 @@ extension IBBroker {
         let hours: AroundTheClockHours
         do {
             let details = try await client.fetchContractDetails(IBContractMapper.wire(known, exchange: Self.earlyVenue)).first?.contractDetails
-            guard let details, let text = IBContractMapper.text(details.tradingHours) else { return .unnamed }
+            guard let details, let text = IBContractMapper.text(details.tradingHours) else {
+                log.missed("a contract on EARLY without its hours", ["symbol": known.symbol])
+                return .unnamed
+            }
             hours = try AroundTheClockHours(tradingHours: text, timeZoneId: details.timeZoneId)
         } catch IBClientError.classifiedGatewayError(let error) where error.category == .unknownContract {
             hours = .notTraded
-        } catch is HoursParseError {
+        } catch let error as HoursParseError {
+            log.failed("read the hours on EARLY", error, ["symbol": known.symbol])
             return .unnamed
         } catch {
             throw Self.brokerError(error)
         }
         aroundTheClock[known.id] = (today, hours)
+        noteHours(hours, of: known)
         return hours
     }
 
@@ -58,6 +63,7 @@ extension IBBroker {
 
     /// IB does not know this stock on `EARLY`: its quote stays on SMART.
     func earlyQuoteRefused(_ target: IBSubscriptionTarget, ids: [String]) {
+        log.write(.line, "stays-on-smart", ["symbol": target.symbol, "why": "IBKR does not know it on EARLY"])
         aroundTheClock[book.listing(target.symbol)?.id ?? target.contractId ?? target.symbol] =
             (SessionSchedule.usEquities.tradeDate(at: clock.now), .notTraded)
         Task { await self.settle(ids.map { .quote($0) }) }

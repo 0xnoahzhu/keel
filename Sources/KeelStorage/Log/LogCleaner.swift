@@ -143,8 +143,12 @@ final class LogCleaner: Sendable {
     private func account(_ value: LogValue, isPerson: Bool) -> LogValue {
         switch value {
         case .text(let text):
+            // A date among the figures of an account: learned as its number, the year would vanish from every line.
+            if text.prefixMatch(of: /\d{4}-\d\d-\d\d/) != nil { return value }
             let (cleaned, found) = state.withLock { state in
-                Self.replaceAccounts(in: text, isAccount: true, &state.accounts)
+                let whole = Self.withoutMasked(text, state.accounts)
+                let result = Self.replaceAccounts(in: whole, isAccount: true, &state.accounts)
+                return (result.text, result.found || whole != text)
             }
             return .text(found || !isPerson ? cleaned : Self.hiddenText)
         case .integer(let number):
@@ -184,7 +188,18 @@ final class LogCleaner: Sendable {
             }
             isChanged = Self.replaceAddresses(in: &bytes) || isChanged
             let whole = isChanged ? String(decoding: bytes, as: UTF8.self) : text
-            return Self.replaceAccounts(in: whole, isAccount: false, &state.accounts).text
+            return Self.replaceAccounts(in: Self.withoutMasked(whole, state.accounts), isAccount: false, &state.accounts).text
+        }
+    }
+
+    /// `U•••7306`, as `AccountNumber` writes itself into a sentence, still has four digits of the real number: the invented one takes its
+    /// place, or the dots alone when more than one account or none is meant. IBKR's own way, with asterisks, counts too.
+    private static func withoutMasked(_ text: String, _ accounts: LogAccounts) -> String {
+        guard text.contains("\u{2022}\u{2022}") || text.contains("**") else { return text }
+        return text.replacing(/\b([A-Za-z]{1,3})[\u{2022}*]{2,}([0-9]{1,5})\b/) { match in
+            let letters = match.1.uppercased(), digits = match.2
+            let meant = accounts.numbers.filter { $0.prefix { $0.isLetter } == letters && $0.hasSuffix(digits) }
+            return meant.count == 1 ? accounts[meant[0]] ?? "\(letters)\u{2022}\u{2022}\u{2022}" : "\(letters)\u{2022}\u{2022}\u{2022}"
         }
     }
 

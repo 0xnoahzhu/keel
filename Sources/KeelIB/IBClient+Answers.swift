@@ -29,6 +29,8 @@ struct IBAnswerWaiter {
     /// Requests without a number are refused with the number -1. In Read-Only mode that is how the finished orders are refused.
     let failsWhenReadOnly: Bool
     let step: @Sendable (IBEvent) -> IBAnswerStep
+    /// Its number in the log.
+    var question: IBQuestion.ID?
     var events: [IBEvent] = []
     let continuation: CheckedContinuation<[IBEvent], any Error>
     var timeout: Task<Void, Never>?
@@ -39,7 +41,7 @@ extension IBClient {
     /// the connection ends or IB's servers are lost before the answer is whole, and after `timeoutSeconds` without an end.
     public func answer(
         to request: IBRequest, reqId: Int32? = nil, failsWhenReadOnly: Bool = false, timeoutSeconds: TimeInterval = 60,
-        step: @escaping @Sendable (IBEvent) -> IBAnswerStep
+        askedBy place: String = #function, step: @escaping @Sendable (IBEvent) -> IBAnswerStep
     ) async throws -> [IBEvent] {
         guard state.isConnectedToGateway else { throw IBClientError.notConnected }
         let id = UUID()
@@ -52,9 +54,11 @@ extension IBClient {
                 answerWaiters[id] = IBAnswerWaiter(
                     reqId: reqId, failsWhenReadOnly: failsWhenReadOnly, step: step, continuation: continuation
                 )
+                let question = self.ask(request, by: place)
+                answerWaiters[id]?.question = question
                 Task {
                     do {
-                        try await self.send(request)
+                        try await self.send(request, question: question)
                         self.startAnswerTimeout(id, seconds: timeoutSeconds)
                     } catch {
                         self.failAnswer(id, with: error)
@@ -78,6 +82,11 @@ extension IBClient {
     func failAnswer(_ id: UUID, with error: any Error) {
         guard let waiter = answerWaiters.removeValue(forKey: id) else { return }
         waiter.timeout?.cancel()
+        let isLate: Bool = if case IBClientError.answerTimedOut = error { true } else { false }
+        logbook.giveUp(
+            waiter.question, why: isLate ? "no answer in time" : error is CancellationError ? "nobody waits for it any more" : String(describing: error),
+            now: clock.now
+        )
         waiter.continuation.resume(throwing: error)
     }
 

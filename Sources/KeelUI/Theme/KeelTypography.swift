@@ -272,6 +272,17 @@ public enum KeelTypography {
 
     private static let tightest: CGFloat = 0.45
 
+    /// Dots stand in their place while a picture is taken that somebody else may see: the numbers of the accounts, however they are
+    /// written. The longest first.
+    @MainActor public static var hiddenTexts: [String] = []
+
+    private static func withoutHidden(_ text: String) -> String {
+        guard Thread.isMainThread else { return text }
+        return MainActor.assumeIsolated { hiddenTexts }.reduce(text) { text, hidden in
+            text.contains(hidden) ? text.replacing(hidden, with: String(repeating: "\u{2022}", count: hidden.count)) : text
+        }
+    }
+
     /// Draws `text` vertically centered inside `rect` with horizontal `alignment` and tail truncation. A place has a fixed width:
     /// a large text that does not fit is drawn at the usual size, so what is whole there is never cut off at the large one.
     public static func drawSingleLine(
@@ -283,6 +294,7 @@ public enum KeelTypography {
         lineBreakMode: NSLineBreakMode = .byTruncatingTail
     ) {
         guard !text.isEmpty, rect.width > 0, rect.height > 0 else { return }
+        let text = withoutHidden(text)
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = alignment
         paragraph.lineBreakMode = lineBreakMode
@@ -331,6 +343,7 @@ public enum KeelTypography {
         alignment: NSTextAlignment = .left
     ) -> CGFloat {
         guard !text.isEmpty, rect.width > 0, rect.height > 0 else { return 0 }
+        let text = withoutHidden(text)
         let attrs = attributes(
             style: style,
             color: color,

@@ -380,8 +380,9 @@ extension MockGateway {
         switch past.bars(for: request, of: instrument) {
         case .failure(let refusal):
             refuse(id, reqId, refusal.code, refusal.text)
-        case .success(let bars):
+        case .success(let all):
             guard let size = WireHistory.Size(request.text("barSizeSetting")) else { return }
+            let bars = lostCandles.map { lost in all.filter { !lost.contains($0.start) } } ?? all
             let formatDate = request.integer("formatDate") ?? 1
             let zone = instrument.hours.zone
             send(WireMessage("HistoricalData", ["reqId": reqId, "historicalDataBars": bars.map {

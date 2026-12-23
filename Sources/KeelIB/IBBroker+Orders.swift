@@ -75,9 +75,17 @@ extension IBBroker {
     func fillCame(_ event: IBExecutionDetailsEvent) {
         let wire = event.execution
         // IB reports the fill of a combination once as a whole and once for every leg: the legs are the fills.
-        guard event.contract.secType.uppercased() != "BAG", let accountId = account?.accountId, wire.acctNumber == accountId.text,
-              let contract = try? book.resolve(event.contract), let moment = IBTimeText.moment(wire.time),
-              let quantity = IBOrderMapper.quantity(wire.shares) else { return }
+        guard event.contract.secType.uppercased() != "BAG" else { return }
+        guard let accountId = account?.accountId, wire.acctNumber == accountId.text else {
+            // A Gateway of several accounts tells the fills of all of them.
+            log.writeWhenChanged(.order, "fill-of-another-account", of: wire.execId, ["execId": wire.execId, "orderId": wire.orderId])
+            return
+        }
+        guard let contract = try? book.resolve(event.contract), let moment = IBTimeText.moment(wire.time),
+              let quantity = IBOrderMapper.quantity(wire.shares) else {
+            log.missed("a fill that Keel does not take", ["execId": wire.execId, "orderId": wire.orderId, "symbol": event.contract.symbol])
+            return
+        }
         registry.learn(permId: wire.permId, clientId: wire.clientId, orderId: wire.orderId)
         let (key, correction) = Self.fillKey(wire.execId)
         let old = fills[key]
@@ -91,7 +99,10 @@ extension IBBroker {
             tradeDayOffset: schedule.tradeDate(at: moment).calendarDays(from: schedule.tradeDate(at: clock.now)),
             commission: isSame ? old?.execution.commission : nil, realizedPnL: isSame ? old?.execution.realizedPnL : nil,
             isLiquidation: wire.isLiquidation, pendingPriceRevision: wire.isPriceRevisionPending
-        ) else { return }
+        ) else {
+            log.missed("a fill that Keel does not take", ["execId": wire.execId, "orderId": wire.orderId, "symbol": event.contract.symbol])
+            return
+        }
         if old == nil { fillOrder.append(key) }
         // A fill from before the connection opened is no news, and neither is the correction of one the app has. IB counts in seconds.
         let isNews = moment.addingTimeInterval(1) > firstLoad && (isLoaded || outage != nil)
@@ -115,7 +126,10 @@ extension IBBroker {
                 timestamp: fill.execution.timestamp, session: fill.execution.session, tradeDayOffset: fill.execution.tradeDayOffset,
                 commission: report.commissionAndFees, realizedPnL: report.realizedPNL, isLiquidation: fill.execution.isLiquidation,
                 pendingPriceRevision: fill.execution.pendingPriceRevision
-              ) else { return }
+              ) else {
+            log.write(.order, "commission-not-taken", ["execId": report.execId, "knowsTheFill": fills[key] != nil, "currency": report.currency])
+            return
+        }
         fills[key]?.execution = execution
         publishFill(key)
         later(.positions)
@@ -237,12 +251,23 @@ extension IBBroker {
             cancelsAsked.remove(finished.id)
             arrive(.cancellation(finished.id))
         }
-        guard isLoaded else { return }
+        guard isLoaded else {
+            // The whole list is told when everything is loaded.
+            switch change {
+            case .none: break
+            case .updated(let order): log.write(.order, "held-back", ["id": order.id, "status": order.status, "why": "not loaded yet"])
+            case .finished(let done): log.write(.order, "held-back", ["id": done.id, "status": done.order.status, "why": "not loaded yet"])
+            }
+            return
+        }
         switch change {
         case .none: break
         case .updated(let order): hub.publish(.orderUpdated(order))
         case .finished(let finished):
-            guard registry[finished.id]?.isEndPublished == false else { return }
+            guard registry[finished.id]?.isEndPublished == false else {
+                log.write(.order, "held-back", ["id": finished.id, "status": finished.order.status, "why": "its end was told already"])
+                return
+            }
             // The order leaves the list at once; why it ended is told when the finished orders have been read.
             hub.publish(.orderUpdated(finished.order))
             later(.completedOrders)
@@ -271,6 +296,7 @@ extension IBBroker {
     func loseOrderAnswers() {
         for (orderId, waiters) in orderWaiters {
             for (id, waiter) in waiters {
+                noteNoAnswer(orderId: orderId, isChange: waiter.change != nil, why: "the connection was lost \(waiter.isSent ? "before the answer" : "while it was leaving")")
                 if waiter.isSent {
                     stopWaiting(for: orderId, id, error: Self.unknown(orderId, waiter))
                 } else {
@@ -292,6 +318,7 @@ extension IBBroker {
         let seconds = configuration.orderAnswerSeconds
         let timer = Task { [weak self] in
             guard (try? await clock.sleep(seconds: seconds)) != nil else { return }
+            await self?.noteNoAnswer(orderId: orderId, isChange: change != nil, why: "no word in \(seconds) seconds")
             await self?.stopWaiting(for: orderId, id)
         }
         defer { timer.cancel() }
@@ -365,6 +392,7 @@ extension IBBroker {
 
     func handle(_ error: IBClassifiedError) {
         if exercises.contains(error.id), !error.isNonFailingNotice, let waiters = orderWaiters[error.id] {
+            made("the exercise is refused", of: error)
             for id in waiters.keys { stopWaiting(for: error.id, id, error: Self.refusal(error)) }
             return
         }
@@ -373,6 +401,7 @@ extension IBBroker {
             return
         }
         if error.category == .orderCancelledNotice {
+            made("the reason of a cancellation", of: error, order: entry.id)
             let reason = Self.bare(error.message)
             registry.note(cancellation: reason.isEmpty || reason == error.message ? nil : reason, on: entry.id)
             return
@@ -387,7 +416,9 @@ extension IBBroker {
         }
         if error.category == .orderCancelRejected || isRefusalOfCancel(error, entry) {
             // It works on, or it ended by itself: the lists tell which.
+            made("not cancelled", of: error, order: entry.id)
             let reason = Self.bare(error.message)
+            noteCancelRefused(entry.id, code: error.code, reason: reason)
             cancelRefusals[entry.id] = reason
             cancelsAsked.remove(entry.id)
             if isAwaited(.cancellation(entry.id)) {
@@ -401,6 +432,8 @@ extension IBBroker {
         }
         let reason = Self.words(Self.refusal(error))
         if let waiters = orderWaiters[error.id] {
+            made("the answer to what was just sent", of: error, order: entry.id)
+            noteRefused(entry.id, code: error.code, reason: reason)
             if waiters.values.contains(where: { $0.change != nil }) {
                 registry.forgetChange(entry.id)
                 later(.openOrders)
@@ -417,8 +450,10 @@ extension IBBroker {
         switch error.category {
         case .orderRejected, .priceIncrementViolation, .orderConditionRejected, .notTradedAroundTheClock, .earlyConditionUnsupported,
              .unknownContract, .readOnlyAPI, .orderModifyRejected:
-            guard entry.finished == nil else { return }
+            guard entry.finished == nil else { return made("nothing: the order has ended", of: error, order: entry.id) }
             if entry.change != nil {
+                made("the change is refused", of: error, order: entry.id)
+                noteRefused(entry.id, code: error.code, reason: reason)
                 // The change is refused, although IB had shown it already. The order works on as it was.
                 registry.forgetChange(entry.id)
                 if let accountId = account?.accountId {
@@ -427,9 +462,12 @@ extension IBBroker {
                 later(.openOrders)
             } else if entry.wasChanged || error.category == .orderModifyRejected {
                 // About the order or about a change of it: only the lists tell.
+                made("the lists will tell", of: error, order: entry.id)
                 registry.note(rejection: reason, on: entry.id)
                 later(.openOrders)
             } else {
+                made("the order is refused", of: error, order: entry.id)
+                noteRefused(entry.id, code: error.code, reason: reason)
                 endRejected(entry.id, code: error.code, reason: reason)
             }
         default:
@@ -490,6 +528,7 @@ extension IBBroker {
     /// A message about an order of the account on show: the registry knows no others.
     private func tellNotice(_ error: IBClassifiedError, about orderId: String) {
         guard let number = account?.accountId else { return }
+        made("a notice", of: error, order: orderId)
         hub.publish(.orderNotice(
             accountId: number, orderId: orderId, code: error.code, message: error.message, timestamp: clock.now
         ))
@@ -499,23 +538,33 @@ extension IBBroker {
     private func tellNotice(_ error: IBClassifiedError) {
         // A warning about the margin of the account counts at any time and with whatever number it comes.
         if error.category == .marginWarningNotice, let number = account?.accountId {
+            made("a warning about the margin", of: error)
             hub.publish(.marginWarning(accountId: number, message: error.message, timestamp: clock.now))
             return
         }
-        guard error.id == IBWireSentinels.noValidId, isLoaded else { return }
+        guard error.id == IBWireSentinels.noValidId, isLoaded else {
+            return made(error.id == IBWireSentinels.noValidId ? "not told: nothing is loaded yet" : "not told here: it names no order that Keel knows", of: error)
+        }
         switch error.category {
         case .dataFarmStatus, .dataFarmConnecting, .connectivityLost, .connectivityRestoredDataLost, .connectivityRestoredDataMaintained,
-             .connectivityBrokenOnConnect, .readOnlyAPI, .competingLiveSession, .depthUnsubscribedExchangesNote: break
-        default: hub.publish(.brokerNotice(code: error.code, message: error.message, timestamp: clock.now))
+             .connectivityBrokenOnConnect, .readOnlyAPI, .competingLiveSession, .depthUnsubscribedExchangesNote: made("told by the state of the connection", of: error)
+        default:
+            made("a notice", of: error)
+            hub.publish(.brokerNotice(code: error.code, message: error.message, timestamp: clock.now))
         }
     }
 
     // MARK: - Placing, previewing, changing and cancelling
 
+    private func ofAnotherAccount(_ number: AccountNumber) -> BrokerError {
+        log.write(.order, "not-sent", ["account": number, "why": "another account is connected"])
+        return .anotherAccount(number)
+    }
+
     /// An order goes out for the account it was made for, or not at all.
     private func requireTrading(in number: AccountNumber) throws {
         try requireConnected()
-        guard number == account?.accountId else { throw BrokerError.anotherAccount(number) }
+        guard number == account?.accountId else { throw ofAnotherAccount(number) }
         guard !isReadOnly else { throw BrokerError.readOnlyAPI() }
     }
 
@@ -638,7 +687,7 @@ extension IBBroker {
 
             let cancelled = try await cancelSuperseded(request.cancelsWorkingOrderIds)
             // The account may have changed while IB answered.
-            guard account?.accountId == request.accountId else { throw BrokerError.anotherAccount(request.accountId) }
+            guard account?.accountId == request.accountId else { throw ofAnotherAccount(request.accountId) }
             // The registry knows them before the first byte leaves, so no answer can come too early.
             _ = try registry.register(orderId: ids[0], clientId: clientId, contract: contract, wire: parent, book: book)
             for (place, child) in children.enumerated() {

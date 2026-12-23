@@ -58,6 +58,10 @@ struct IBOrderRegistry {
 
     /// `nil` before the Gateway has named an account.
     let accountId: AccountNumber?
+    private let log: KeelLog
+    private let clock: any KeelClock
+    /// The message or the decision that changes something at the moment, for the log.
+    private var cause = ""
     private(set) var entries: [String: Entry] = [:]
     private var arrival: [String] = []
     private var idByPermId: [Int64: String] = [:]
@@ -68,7 +72,11 @@ struct IBOrderRegistry {
         let orderId: Int32
     }
 
-    init(accountId: AccountNumber?) { self.accountId = accountId }
+    init(accountId: AccountNumber?, log: KeelLog = .silent, clock: any KeelClock = SystemClock()) {
+        self.accountId = accountId
+        self.log = log
+        self.clock = clock
+    }
 
     /// A Gateway of several accounts lists the orders of all of them. Only those of this account come in here.
     private func isOfThisAccount(_ order: IBWireOrder) -> Bool {
@@ -114,6 +122,8 @@ struct IBOrderRegistry {
         entry.isAcknowledged = false
         let order = try mapped(entry, book: book)
         entry.order = order
+        cause = "sending"
+        say(entry, "sending")
         entries[id] = entry
         arrival.append(id)
         idByClientOrder[ClientOrder(clientId: clientId, orderId: orderId)] = id
@@ -123,6 +133,8 @@ struct IBOrderRegistry {
     /// Takes an order back that never left.
     mutating func forget(_ id: String) {
         guard let entry = entries.removeValue(forKey: id) else { return }
+        cause = "it never left"
+        say(entry, "forgotten")
         arrival.removeAll { $0 == id }
         if let orderId = entry.orderId, let clientId = entry.clientId {
             idByClientOrder[ClientOrder(clientId: clientId, orderId: orderId)] = nil
@@ -134,6 +146,7 @@ struct IBOrderRegistry {
     mutating func markCancelRequested(_ id: String, book: IBContractBook) -> Change {
         guard var entry = entries[id], entry.status.isWorking else { return .none }
         if entry.status != .pendingCancel { entry.statusBeforeCancel = entry.status }
+        cause = "cancel requested"
         entry.status = .pendingCancel
         return store(&entry, book: book, now: .distantPast)
     }
@@ -142,6 +155,7 @@ struct IBOrderRegistry {
     mutating func takeCancelBack(_ id: String, book: IBContractBook) -> Change {
         guard var entry = entries[id], entry.finished == nil, entry.status == .pendingCancel, let before = entry.statusBeforeCancel
         else { return .none }
+        cause = "cancel refused"
         entry.status = before
         entry.statusBeforeCancel = nil
         return store(&entry, book: book, now: .distantPast)
@@ -156,6 +170,8 @@ struct IBOrderRegistry {
     /// Orders without an answer count from now on as missing when the lists do not have them.
     mutating func doubtUnanswered() {
         for (id, entry) in entries where !entry.isAcknowledged {
+            cause = "no answer"
+            say(entry, "doubted")
             entries[id]?.isAcknowledged = true
             entries[id]?.cancelReason = "IBKR does not know this order. It may never have arrived."
         }
@@ -174,6 +190,7 @@ struct IBOrderRegistry {
     mutating func reject(_ id: String, reason: String, at now: Date, book: IBContractBook) -> Change {
         guard var entry = entries[id], !entry.isEndPublished, entry.finished == nil || entry.finished?.outcome == .rejected
         else { return .none }
+        cause = "refused"
         entry.status = .inactive
         entry.rejectReason = reason
         // It may have come back inactive already, without the reason.
@@ -205,11 +222,19 @@ struct IBOrderRegistry {
 
     mutating func apply(_ event: IBOpenOrderEvent, ownClientId: Int32, at now: Date, book: IBContractBook) -> Change {
         // The answer to a preview looks like an order. It is none.
-        guard event.order.whatIf != true, isOfThisAccount(event.order) else { return .none }
+        guard event.order.whatIf != true else { return .none }
+        cause = "openOrder"
+        guard isOfThisAccount(event.order) else {
+            sayOfAnotherAccount(orderId: event.orderId, clientId: event.order.clientId ?? ownClientId, permId: event.order.permId)
+            return .none
+        }
         let clientId = event.order.clientId ?? ownClientId
         let permId = event.order.permId.flatMap { $0 != 0 ? $0 : nil }
         let known = find(permId: permId, clientId: clientId, orderId: event.orderId)
-        guard known != nil || permId != nil else { return .none }
+        guard known != nil || permId != nil else {
+            sayUnknown(orderId: event.orderId, clientId: clientId, permId: permId, status: event.orderState.status)
+            return .none
+        }
         var entry = known ?? Entry(
             id: permId.map { "perm-\($0)" } ?? "order-\(event.orderId)", contract: event.contract, wire: event.order, status: .submitted
         )
@@ -239,7 +264,11 @@ struct IBOrderRegistry {
 
     mutating func apply(_ event: IBOrderStatusEvent, ownClientId: Int32, at now: Date, book: IBContractBook) -> Change {
         let permId = event.permId.flatMap { $0 != 0 ? $0 : nil }
-        guard var entry = find(permId: permId, clientId: event.clientId ?? ownClientId, orderId: event.orderId) else { return .none }
+        cause = "orderStatus"
+        guard var entry = find(permId: permId, clientId: event.clientId ?? ownClientId, orderId: event.orderId) else {
+            sayUnknown(orderId: event.orderId, clientId: event.clientId ?? ownClientId, permId: permId, status: event.status)
+            return .none
+        }
         if let status = IBOrderStatus(rawValue: event.status) { entry.status = status }
         entry.permId = permId ?? entry.permId
         if let filled = event.filled { entry.filled = filled }
@@ -253,7 +282,15 @@ struct IBOrderRegistry {
     /// A finished order. It may lack its size, its client and its order id; what Keel knew of it before fills the gaps.
     mutating func apply(_ event: IBCompletedOrderEvent, at now: Date, book: IBContractBook) -> Change {
         let permId = event.order.permId.flatMap { $0 != 0 ? $0 : nil }
-        guard let permId, isOfThisAccount(event.order) else { return .none }
+        cause = "completedOrder"
+        guard isOfThisAccount(event.order) else {
+            sayOfAnotherAccount(orderId: event.order.orderId ?? 0, clientId: event.order.clientId ?? 0, permId: permId)
+            return .none
+        }
+        guard let permId else {
+            sayUnknown(orderId: event.order.orderId ?? 0, clientId: event.order.clientId ?? 0, permId: nil, status: event.orderState.status)
+            return .none
+        }
         let known = find(permId: permId, clientId: event.order.clientId, orderId: event.order.orderId)
         var entry = known ?? Entry(id: "perm-\(permId)", contract: event.contract, wire: event.order, status: .cancelled)
         let size = entry.wire.totalQuantity
@@ -269,7 +306,7 @@ struct IBOrderRegistry {
         entry.isAcknowledged = true
         entry.isKnownToIB = true
         if let reason = event.orderState.rejectReason, !reason.isEmpty { entry.rejectReason = reason }
-        guard let order = try? mapped(entry, book: book) else { return .none }
+        guard let order = understood(entry, book: book) else { return .none }
         let words = IBContractMapper.text(event.orderState.completedStatus).map { Self.plainWords($0, of: order) }
         let ended = event.orderState.completedTime.flatMap(IBTimeText.moment) ?? entry.finished?.completedAt
         entry.order = order
@@ -280,6 +317,7 @@ struct IBOrderRegistry {
         let finished = CompletedOrder(order: order, completedAt: ended, statusText: words ?? entry.finished?.statusText ?? "")
         entry.brokerWords = words
         entry.finished = finished
+        say(entry, "ended")
         keep(entry)
         return .finished(finished)
     }
@@ -326,6 +364,8 @@ struct IBOrderRegistry {
             guard var entry = entries[id], entry.finished == nil, entry.isAcknowledged, !present.contains(id) else { continue }
             isMissing = true
             entry.timesMissing += 1
+            cause = "missing from the list"
+            say(entry, "missing")
             if entry.timesMissing >= 2 {
                 if entry.status.isWorking { entry.status = .cancelled }
                 if case .finished(let order) = store(&entry, book: book, now: now) { gone.append(order) }
@@ -361,15 +401,17 @@ struct IBOrderRegistry {
     }
 
     private mutating func store(_ entry: inout Entry, book: IBContractBook, now: Date) -> Change {
-        guard let order = try? mapped(entry, book: book) else { return .none }
+        guard let order = understood(entry, book: book) else { return .none }
         let isNews = order != entry.order
         entry.order = order
         if entry.status.isTerminal, entry.finished == nil {
             let finished = CompletedOrder(order: order, completedAt: now, statusText: endWords(of: entry))
             entry.finished = finished
+            say(entry, "ended")
             keep(entry)
             return .finished(finished)
         }
+        if isNews || entries[entry.id]?.status != entry.status { say(entry, isNews ? "changed" : "same") }
         keep(entry)
         return isNews ? .updated(order) : .none
     }
@@ -380,6 +422,44 @@ struct IBOrderRegistry {
         case .inactive: return entry.rejectReason ?? "Rejected"
         default: return entry.cancelReason ?? "Cancelled"
         }
+    }
+
+    // MARK: - The log (`A53`)
+
+    /// The order as Keel has it, or nothing, with a line, when its fields make no order.
+    private func understood(_ entry: Entry, book: IBContractBook) -> Order? {
+        do { return try mapped(entry, book: book) } catch {
+            log.writeWhenChanged(.order, "not-understood", of: entry.id, about(entry).with(["by": cause, "error": String(describing: error)]))
+            return nil
+        }
+    }
+
+    /// The old and the new status and what caused it. `entries` still has the order as it was.
+    private func say(_ entry: Entry, _ result: String) {
+        guard !log.isSilent else { return }
+        log.write(.order, "status", about(entry).with([
+            "from": entries[entry.id]?.status, "to": entry.status, "by": cause, "result": result, "filled": entry.filled,
+            "price": entry.averageFillPrice, "held": entry.whyHeld, "why": entry.rejectReason ?? entry.cancelReason,
+            "timesMissing": entry.timesMissing > 0 ? entry.timesMissing : nil
+        ]))
+    }
+
+    private func about(_ entry: Entry) -> LogFields {
+        (["id": entry.id, "orderId": entry.orderId, "permId": entry.permId, "parentId": entry.wire.parentId, "group": entry.wire.ocaGroup] as LogFields)
+            .with(IBLogbook.fields(of: entry.contract)).with(["tradeDate": SessionSchedule.usEquities.tradeDate(at: clock.now)])
+    }
+
+    private func sayUnknown(orderId: Int32, clientId: Int32, permId: Int64?, status: String?) {
+        log.writeWhenChanged(.order, "unknown", of: "\(clientId) \(orderId) \(permId ?? 0)", [
+            "orderId": orderId, "clientId": clientId, "permId": permId, "status": status, "by": cause
+        ])
+    }
+
+    /// The lists of a Gateway with several accounts name such an order again and again: one line for each.
+    private func sayOfAnotherAccount(orderId: Int32, clientId: Int32, permId: Int64?) {
+        log.writeWhenChanged(.order, "of-another-account", of: "\(clientId) \(orderId) \(permId ?? 0)", [
+            "orderId": orderId, "clientId": clientId, "permId": permId, "by": cause
+        ])
     }
 
     private mutating func keep(_ entry: Entry) {

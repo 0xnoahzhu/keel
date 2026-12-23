@@ -177,6 +177,23 @@ public final class LogWriter: Sendable, LogSink {
     public func setKeelClock(_ clock: (any KeelClock)?) { core.setKeelClock(clock) }
     public func nextNumber() -> Int { core.nextNumber() }
 
+    /// For a file beside the log whose fields are cleaned by the same rules (`LastMinutes`).
+    func makeEncoder() -> LogEncoder { LogEncoder(run: core.run, cleaner: core.cleaner) }
+
+    /// Fields as lines that a person can read, `key: value`, cleaned like a line of the log.
+    public func page(_ sections: [(title: String, fields: LogFields)]) -> String {
+        var encoder = makeEncoder()
+        return sections.map { section in
+            let lines = section.fields.map { field -> String in
+                var bytes: [UInt8] = []
+                encoder.append([field.key: field.value] as LogFields, in: .state, to: &bytes)
+                // `{"key":value}`
+                return "\(field.key): " + String(decoding: bytes.dropFirst(field.key.utf8.count + 4).dropLast(), as: UTF8.self)
+            }
+            return ([section.title] + lines).joined(separator: "\n") + "\n"
+        }.joined(separator: "\n")
+    }
+
     /// Processor time that the writer's own thread has used, for the test of what the log costs.
     var threadSeconds: Double { core.threadSeconds }
 

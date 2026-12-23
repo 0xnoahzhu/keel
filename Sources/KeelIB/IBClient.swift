@@ -692,6 +692,13 @@ public actor IBClient {
     public let configuration: IBClientConfiguration
     public let pacing: PacingScheduler
     let clock: any KeelClock
+    /// What is written into the log, and kept for the last minutes (`A53`).
+    let logbook: IBLogbook
+    nonisolated let log: KeelLog
+    nonisolated let lastMinutes: (any LastMinutesKeeper)?
+    private var slowQuestionsTask: Task<Void, Never>?
+    /// Waits that ended because no answer came in time.
+    private var timedOut: Set<Wait> = []
 
     private var currentTransport: (any IBTransport)?
     private let transportFactory: (@Sendable () async throws -> any IBTransport)?
@@ -774,10 +781,15 @@ public actor IBClient {
     public init(
         transport: any IBTransport,
         configuration: IBClientConfiguration = IBClientConfiguration(),
-        clock: any KeelClock = SystemClock()
+        clock: any KeelClock = SystemClock(),
+        log: KeelLog = .silent,
+        lastMinutes: (any LastMinutesKeeper)? = nil
     ) {
         self.configuration = configuration
         self.clock = clock
+        self.log = log
+        self.lastMinutes = log.isSilent ? nil : lastMinutes
+        self.logbook = IBLogbook(log: log, keeper: lastMinutes)
         self.currentTransport = transport
         self.transportFactory = nil
         self.pacing = PacingScheduler(configuration: configuration.pacing, clock: clock)
@@ -788,10 +800,15 @@ public actor IBClient {
     public init(
         transportFactory: @escaping @Sendable () async throws -> any IBTransport,
         configuration: IBClientConfiguration = IBClientConfiguration(),
-        clock: any KeelClock = SystemClock()
+        clock: any KeelClock = SystemClock(),
+        log: KeelLog = .silent,
+        lastMinutes: (any LastMinutesKeeper)? = nil
     ) {
         self.configuration = configuration
         self.clock = clock
+        self.log = log
+        self.lastMinutes = log.isSilent ? nil : lastMinutes
+        self.logbook = IBLogbook(log: log, keeper: lastMinutes)
         self.currentTransport = nil
         self.transportFactory = transportFactory
         self.pacing = PacingScheduler(configuration: configuration.pacing, clock: clock)
@@ -802,6 +819,7 @@ public actor IBClient {
     deinit {
         inboundTask?.cancel()
         heartbeatTask?.cancel()
+        slowQuestionsTask?.cancel()
         activeHandshake?.fallbackTask?.cancel()
         for (_, preview) in orderPreviewWaiters {
             preview.marginTimeoutTask?.cancel()
@@ -948,6 +966,9 @@ public actor IBClient {
 
         state = .connecting
         emit(.sessionStateChanged(state))
+        let versions = configuration.minServerVersion ... configuration.maxServerVersion
+        let beganAt = clock.now
+        logbook.connecting(attempt: max(1, outageRetryAttempts), clientId: configuration.clientId, versions: versions)
 
         await pacing.resetMessageRate()
         await pacing.resetSessionDuplicateCooldowns()
@@ -963,8 +984,10 @@ public actor IBClient {
             let connection = IBFrameConnection(transport: transport)
             self.frameConnection = connection
 
+            logbook.handshakeLeaves(versions: versions)
             try await wrapSendHandshake(on: connection)
             let banner = try await readBannerWithTimeout(on: connection)
+            logbook.bannerCame(banner)
 
             let supportedRange = configuration.minServerVersion ... configuration.maxServerVersion
             guard supportedRange.contains(banner.serverVersion) else {
@@ -1042,6 +1065,7 @@ public actor IBClient {
             if let previousOutageStart = outageLostAt, replaySubscriptions {
                 state = opened()
                 emit(.sessionStateChanged(state))
+                logbook.connected(snapshot, state: state, isReplay: replaySubscriptions, took: clock.now.timeIntervalSince(beganAt))
                 startHeartbeatLoop(generation: generation)
 
                 let replayed = try await replayAllActiveSubscriptions()
@@ -1066,6 +1090,7 @@ public actor IBClient {
             } else {
                 state = opened()
                 emit(.sessionStateChanged(state))
+                logbook.connected(snapshot, state: state, isReplay: replaySubscriptions, took: clock.now.timeIntervalSince(beganAt))
                 startHeartbeatLoop(generation: generation)
 
                 if replaySubscriptions {
@@ -1187,6 +1212,7 @@ public actor IBClient {
         // Request `REQ_MANAGED_ACCTS` (`OUT 17`) so Gateway delivers the account list if it omitted the initial push.
         if let connection = frameConnection {
             let sv = state.session?.serverVersion ?? configuration.minServerVersion
+            log.write(.gateway, "accounts-asked-again", ["connection": logbook.connection, "waited": configuration.managedAccountsFallbackDelaySeconds])
             try? await sendRawWithoutSessionGate(.reqManagedAccts, on: connection, serverVersion: sv)
         }
 
@@ -1235,8 +1261,14 @@ public actor IBClient {
             return false
         }
 
+        logbook.writeTrafficNowAndThen(await frameConnection?.traffic, now: clock.now)
+        guard generation == connectionGeneration, state.isConnectedToGateway else { return false }
         if awaitingHeartbeatReply {
             missedHeartbeatCount += 1
+            log.write(.gateway, "heartbeat-missed", [
+                "connection": logbook.connection, "missed": missedHeartbeatCount, "limit": configuration.maxMissedHeartbeats,
+                "lastAnswer": lastHeartbeatAckAt
+            ])
             if missedHeartbeatCount >= configuration.maxMissedHeartbeats {
                 let missed = missedHeartbeatCount
                 let timeoutInstant = clock.now
@@ -1263,32 +1295,75 @@ public actor IBClient {
     // MARK: - Outbound Request Sending
 
     /// Paces `request` through `PacingScheduler` and writes its encoded wire frame onto the active connection.
-    public func send(_ request: IBRequest) async throws {
-        try await send(request, asLine: nil)
+    public func send(_ request: IBRequest, askedBy place: String = #function) async throws {
+        try await send(request, asLine: nil, question: ask(request, by: place))
+    }
+
+    /// Opens the question a request asks, for the log. The number is the same in every line up to the answer.
+    func ask(_ request: IBRequest, by place: String) -> IBQuestion.ID? {
+        guard !log.isSilent, let question = logbook.ask(request, by: place, now: clock.now) else { return nil }
+        if slowQuestionsTask == nil {
+            let clock = self.clock
+            slowQuestionsTask = Task { [weak self] in
+                while (try? await clock.sleep(seconds: IBQuestionBook.slowSeconds)) != nil {
+                    guard let self, await self.nameSlowQuestions() else { return }
+                }
+            }
+        }
+        return question
+    }
+
+    /// Returns whether any question is open.
+    private func nameSlowQuestions() -> Bool {
+        logbook.questions.nameSlow(now: clock.now, log: log)
+        guard logbook.questions.allOpen.isEmpty else { return true }
+        slowQuestionsTask = nil
+        return false
+    }
+
+    /// Waits for the turn of a request, and says which limit it waits for.
+    private func acquireTurn(for request: IBRequest, question: IBQuestion.ID?) async throws {
+        guard let question else { return try await pacing.acquire(for: request) }
+        let log = self.log
+        try await PacingScheduler.$whenItWaits.withValue({ limit, ahead in
+            log.write(.question, "waiting", ["question": question, "limit": limit, "ahead": ahead])
+        }) {
+            do { try await pacing.acquire(for: request) } catch {
+                logbook.drop(question, why: error is CancellationError ? "nobody waits for it any more" : String(describing: error), now: clock.now)
+                throw error
+            }
+        }
     }
 
     /// With the number of a line of the budget, the request is dropped when nobody wants that line any more once its turn has come.
-    private func send(_ request: IBRequest, asLine lineNumber: Int32?) async throws {
+    func send(_ request: IBRequest, asLine lineNumber: Int32? = nil, question: IBQuestion.ID?) async throws {
         guard let connection = frameConnection,
               let serverVersion = activeServerVersion()
         else {
+            logbook.drop(question, why: "there is no connection", now: clock.now)
             throw IBClientError.notConnected
         }
         let generation = connectionGeneration
-        try await pacing.acquire(for: request)
+        try await acquireTurn(for: request, question: question)
         guard generation == connectionGeneration,
               let liveConnection = frameConnection
         else {
+            logbook.drop(question, why: "the connection was lost before its turn", now: clock.now)
             throw IBClientError.notConnected
         }
         _ = connection
         if let lineNumber {
-            guard isStillWanted(request) else { return }
+            guard isStillWanted(request) else {
+                logbook.drop(question, why: "nobody wants the line any more", now: clock.now)
+                return
+            }
             writtenLines.insert(lineNumber)
         }
+        logbook.leaves(request, question: question, now: clock.now)
         do {
             try await liveConnection.sendRequest(request, serverVersion: serverVersion)
         } catch {
+            logbook.didNotLeave(request, question: question, error, now: clock.now)
             throw mapToClientError(error)
         }
     }
@@ -1310,7 +1385,7 @@ public actor IBClient {
             try await send(request)
         } else if let number = Self.lineOpened(by: request) {
             guard isStillWanted(request) else { return }
-            let sending = Task { try await self.send(request, asLine: number) }
+            let sending = Task { try await self.send(request, asLine: number, question: self.ask(request, by: "line")) }
             waitingLineRequests[number] = sending
             defer { waitingLineRequests[number] = nil }
             do { try await sending.value } catch { if isStillWanted(request) { throw error } }
@@ -1346,6 +1421,7 @@ public actor IBClient {
         let numbers = marketDataBudget.lineNumbers
         let before = announcedLines
         announcedLines = numbers
+        logbook.linesChanged(from: before, to: numbers, budget: marketDataBudget)
         for (owner, number) in numbers {
             if let known = before[owner], known == number { continue }
             if number != nil, case .quote(let target) = owner { quoteSnapshotsByTargetKey[target.key] = nil }
@@ -1383,10 +1459,13 @@ public actor IBClient {
         on connection: IBFrameConnection,
         serverVersion: IBServerVersion
     ) async throws {
-        try await pacing.acquire(for: request)
+        let question = ask(request, by: "connecting")
+        try await acquireTurn(for: request, question: question)
+        logbook.leaves(request, question: question, now: clock.now)
         do {
             try await connection.sendRequest(request, serverVersion: serverVersion)
         } catch {
+            logbook.didNotLeave(request, question: question, error, now: clock.now)
             throw mapToClientError(error)
         }
     }
@@ -2133,9 +2212,11 @@ public actor IBClient {
                     )
                 } catch {
                     skippedMessageCount += 1
+                    logbook.couldNotRead(frame, error, now: clock.now)
                     emit(.messageSkipped(count: skippedMessageCount, reason: String(describing: error)))
                     continue
                 }
+                logbook.received(event, frame: frame, now: clock.now)
                 await handleInboundWireEvent(event, generation: generation)
             }
         } catch is CancellationError {
@@ -2167,12 +2248,14 @@ public actor IBClient {
             missedHeartbeatCount = 0
             lastServerTimeEpochSeconds = timeEvent.currentTime
             lastHeartbeatAckAt = clock.now
+            noteClocks(server: Double(timeEvent.currentTime), precision: 1)
 
         case .currentTimeInMillis(let millisEvent):
             awaitingHeartbeatReply = false
             missedHeartbeatCount = 0
             lastServerTimeEpochSeconds = millisEvent.currentTimeInMillis / 1_000
             lastHeartbeatAckAt = clock.now
+            noteClocks(server: Double(millisEvent.currentTimeInMillis) / 1_000, precision: 0.001)
 
         case .configResponse(let configEvent):
             if let readOnly = configEvent.api?.settings?.readOnlyApi {
@@ -2242,6 +2325,13 @@ public actor IBClient {
         default:
             break
         }
+    }
+
+    /// The distance of the clock of this Mac from the one of the Gateway, once a minute.
+    private func noteClocks(server: TimeInterval, precision: Double) {
+        log.count(.gateway, "heartbeat", of: "connection \(logbook.connection)", [
+            "macIsAheadBy": clock.now.timeIntervalSince1970 - server, "precision": precision
+        ])
     }
 
     private func handleNextValidId(_ event: IBNextValidIdEvent, generation: UInt64) {
@@ -2477,6 +2567,13 @@ public actor IBClient {
 
     private func handleErrorMessage(_ event: IBErrorMessageEvent, generation: UInt64) async {
         let classified = IBErrorClassifier.classify(event)
+        log.write(.error, String(classified.code), ([
+            "code": classified.code, "text": classified.message, "about": event.id == IBWireSentinels.noValidId ? nil : event.id,
+            "question": logbook.questions.open(.request(event.id)) ?? logbook.questions.open(.order(event.id)),
+            "madeOfIt": String(describing: classified.category), "severity": String(describing: classified.severity),
+            "isNotice": classified.isNonFailingNotice, "reject": classified.advancedOrderRejectJson, "connection": logbook.connection
+        ] as LogFields).with(logbook.questions.subject(of: event.id)), atMostPerMinute: 60, per: "\(classified.code)")
+        logbook.refused(classified, now: clock.now)
         emit(.classifiedError(classified))
         await noteEndedLine(event.id, classified)
 
@@ -2486,6 +2583,7 @@ public actor IBClient {
             failPendingRequestWaiters(forReqId: event.id, classified: classified)
             let rate = await pacing.currentMaxMessagesPerSecond
             let newRate = await pacing.noteMaxRateExceeded()
+            log.write(.question, "slower", ["before": rate, "after": newRate, "limit": "messages a second"])
             if newRate < rate { emit(.messageRateHalved(newMaxPerSecond: newRate)) }
 
         case .maxMarketDataLinesReached:
@@ -2499,6 +2597,9 @@ public actor IBClient {
                 allocateReqId: { self.allocateRequestId() }
             )
             for shed in resolution.shedLines {
+                log.write(.line, "given-back", [
+                    "symbol": shed.target.symbol, "request": shed.cancelledReqId, "why": String(describing: shed.reason), "onlyAlerts": shed.wasAlertOnly
+                ])
                 emit(.quoteLineShed(shed))
             }
             carryOutBeside(resolution.wireRequests)
@@ -2557,6 +2658,9 @@ public actor IBClient {
                 state = .upstreamOutage(session: snap, lostAt: lostInstant, code: classified.code)
                 emit(.sessionStateChanged(state))
             }
+            log.write(.gateway, "ibkr-lost", ["connection": logbook.connection, "code": classified.code, "lostAt": lostInstant])
+            logbook.loseAnswers(now: clock.now)
+            logbook.keeper?.putAside(why: "connection-lost", ["code": classified.code])
             emit(.connectivityLost(code: classified.code, lostAt: lostInstant, message: classified.message))
             // What was asked before the loss gets no answer any more (`GATEWAY-FACTS.md`): nobody waits for it.
             failAllOneShotWaiters(with: IBClientError.classifiedGatewayError(classified))
@@ -2656,6 +2760,9 @@ public actor IBClient {
         outageLostAt = nil
         upstreamLoss = nil
         outageRetryAttempts = 0
+        log.write(.gateway, "ibkr-back", [
+            "connection": logbook.connection, "lostAt": lostAt, "away": restoredAt.timeIntervalSince(lostAt), "keptTheLines": subscriptionsPreservedByGateway
+        ])
 
         if var snap = state.session {
             snap.isPausedByCompetingSession = false
@@ -2788,6 +2895,9 @@ public actor IBClient {
     // MARK: - Session Metadata & Teardown Helpers
 
     private func recordFarmStatus(_ status: BrokerDataFarmStatus) {
+        log.writeWhenChanged(.gateway, "farm", of: status.name, [
+            "farm": status.name, "state": String(describing: status.connectivity), "code": status.statusCode
+        ])
         if farmStatusesByName[status.name] == nil {
             farmOrder.append(status.name)
         }
@@ -2919,8 +3029,12 @@ public actor IBClient {
 
         await pacing.cancelAll()
 
+        let traffic = await frameConnection?.traffic
         if let transport = currentTransport {
             await transport.close()
+        }
+        if frameConnection != nil || state != .disconnected(reason: reason) {
+            logbook.disconnected(reason, traffic: traffic, now: clock.now)
         }
         frameConnection = nil
         writtenLines.removeAll()
@@ -3007,12 +3121,20 @@ public actor IBClient {
         let clock = self.clock
         waitLimits[wait] = Task { [weak self] in
             guard (try? await clock.sleep(seconds: seconds)) != nil, let self else { return }
+            await self.noteTimedOut(wait)
             await giveUp(self, .answerTimedOut)
         }
     }
 
+    private func noteTimedOut(_ wait: Wait) { timedOut.insert(wait) }
+
     private func endWait(_ wait: Wait) {
         waits.remove(wait)
+        let why = timedOut.remove(wait) != nil ? "no answer in time" : "nobody waits for it any more"
+        switch wait {
+        case .request(let number): logbook.giveUp(request: number, why: why, now: clock.now)
+        case .preview(let orderId): logbook.giveUp(logbook.questions.open(.order(orderId)), why: why, now: clock.now)
+        }
         waitLimits.removeValue(forKey: wait)?.cancel()
     }
 

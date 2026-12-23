@@ -581,9 +581,10 @@ final class LogCore: Sendable {
             }
             for (subject, counted) in minute.counts.sorted(by: { $0.key < $1.key }) {
                 add(subject.kind, subject.event, [
-                    "of": subject.name, "count": counted.count, "from": counted.from, "to": counted.to,
+                    "of": subject.name, "count": counted.count, "from": counted.from, "to": counted.count == 1 ? nil : counted.to,
                     "first": counted.first.isEmpty ? nil : counted.first,
-                    "last": counted.count == 1 || counted.last.isEmpty ? nil : counted.last
+                    // What did not change is said once: at night that is nearly everything.
+                    "last": counted.last == counted.first || counted.last.isEmpty ? nil : counted.last
                 ])
             }
             for (subject, count) in minute.leftOut.sorted(by: { $0.key < $1.key }) {

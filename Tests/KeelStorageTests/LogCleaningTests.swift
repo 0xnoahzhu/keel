@@ -137,6 +137,27 @@ struct LogCleaningTests {
         #expect(cleaner.cleaned("U7654321") == "U0000000")
     }
 
+    @Test("A masked number has four digits of the real one: the invented one takes its place, in a text and under a key")
+    func maskedNumbers() throws {
+        let bench = try LogBench()
+        let writer = bench.writer()
+        let paper: AccountNumber = "DU7654321"
+        let live: AccountNumber = "U7654321"
+        writer.log.write(.gateway, "account-shown", ["account": paper, "formerAccount": live])
+        writer.log.write(.error, "said", [
+            "text": "The order is for \(paper), not \(live). IBKR writes DU***4321, and U\u{2022}\u{2022}\u{2022}9876 is not known.",
+            "why": String(describing: BrokerError.accountNotReachable(paper)), "account": paper.masked
+        ])
+        writer.writeWhatWaits()
+        #expect(!bench.everything().contains("4321") && !bench.everything().contains("9876"))
+        let shown = try #require(bench.reader.lines(kind: .gateway).first)
+        #expect(shown["account"]?.text == "DU0000000" && shown["formerAccount"]?.text == "U0000000")
+        let said = try #require(bench.reader.lines(kind: .error).first)
+        #expect(said["text"]?.text == "The order is for DU0000000, not U0000000. IBKR writes DU0000000, and U\u{2022}\u{2022}\u{2022} is not known.")
+        #expect(said["why"]?.text?.contains("DU0000000") == true && said["account"]?.text == "DU0000000")
+        #expect(cleaner(bench).cleaned("2 ** 1234 and \u{2022}\u{2022}\u{2022}") == "2 ** 1234 and \u{2022}\u{2022}\u{2022}")
+    }
+
     @Test("An account has the same number in every run, and in two copies at once")
     func table() throws {
         let bench = try LogBench()

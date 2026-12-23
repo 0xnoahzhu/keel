@@ -43,7 +43,7 @@ writer.end(why: "quit")                         // the last thing Keel does
 |---|---|
 | `write(kind, event, fields)` | A line. `press`, `do`, `order`, `fault` and `mark` are in the file when the call returns; the others a moment later. `atOnce: true` for the message of an order before its bytes leave. |
 | `write(…, atMostPerMinute: 10, per: name)` | Something that could come without end. Without it 1,000 a minute for each kind and event; `order`, `in`, `out`, `mark` and `log` have no limit. |
-| `count(kind, event, of: contract.id, fields)` | Prices, books, prints, profit and loss. One line for each subject and minute: `of`, `count`, `from`, `to`, `first`, `last`. |
+| `count(kind, event, of: contract.id, fields)` | Prices, books, prints, profit and loss. One line for each subject and minute: `of`, `count`, `from`, `to`, `first`, `last`. Without `to` it came once; without `last` the last one was the same as the first. |
 | `writeWhenChanged(kind, event, of: name, fields)` | Repeated values, or why an alert is not measured. Written when `fields` differ from the last ones; `unchanged` says how often they did not. |
 | `attempt("save the lists") { try … }` | Instead of `try?`, with `await` too. A cancelled task has no line. |
 | `failed("what", error)`, `missed("what", fields)` | A `catch`; a `guard … else { return }` or `default: break` that should not happen. |
@@ -104,7 +104,7 @@ Keys that mean the same everywhere, because the reader looks for them:
 | `account` | an invented number for each word with four digits or more |
 | `customer`, `submitter`, `model`, `modelCode`, `accountName`, `accountAlias` | the same, and `(hidden)` when there is no number in it |
 
-In every text, wherever it stands: account numbers (the forms of IBKR, and all that were learned) become an invented one with the same letters in front, `DU0000000` for the first on paper; addresses of the internet, names in `.local` and learned names become `gateway`; the home folder becomes `~`. A number that already looks invented stays, so the account of the simulated market keeps its own. Orders, positions and amounts do stand in the log.
+In every text, wherever it stands: account numbers (the forms of IBKR, and all that were learned) become an invented one with the same letters in front, `DU0000000` for the first on paper; a masked number (`U•••1234`, which still has four digits of the real one) the invented one too; addresses of the internet, names in `.local` and learned names become `gateway`; the home folder becomes `~`. A number that already looks invented stays, so the account of the simulated market keeps its own. Orders, positions and amounts do stand in the log.
 
 What it cannot see: a note or a headline handed over under a key that does not say so, for example `text`. **Name the key for what it holds.**
 
@@ -130,3 +130,45 @@ reader.lines(symbol: "NVDA")
 ```
 
 `writer.writeWhatWaits()` first, when a line is not written at once. A test on a busy computer gives the writer `LogLimits(longestWait: .seconds(60))`, or it may hand over.
+
+## 6. IB Gateway (A53)
+
+`IBClient` writes what goes over the wire after it was decoded; the frames below it are only counted. The line `gateway` `traffic`, every ten minutes and at the end of a connection, has both numbers: `framesIn` equals `messagesIn`, and `framesOut` equals `messagesOut`, when no message is missing. `skipped` are those that could not be read.
+
+| Kind and events | What they say |
+|---|---|
+| `out` name of the message | In full, with `connection`, `question` and the fields that are set. The line of an order is in the file before its bytes leave. If it cannot be written, the order leaves all the same. What Keel repeats by itself (open orders every few seconds, the time) is counted. |
+| `in` name of the message | In full: session, settings, orders, statuses, fills, commissions, errors. A repetition with the same content is not written again (`unchanged`). Everything else is counted for each request and minute, with the first and the last. |
+| `in` `accountValue`, `accountSummary` | One line for each round and `account`: `values`, and `changed` with those that changed. |
+| `in` `historicalData`, contracts, option parameters | One line for each answer: number, first, last. |
+| `in` `unknown`, `unreadable` | A message Keel does not know, at most ten a minute; one that cannot be read, with its number, its length and its first 64 bytes. |
+| `question` `asked` `waiting` `sent` `answered` `refused` `given-up` `too-late` `dropped` `open` `slower` | One number, `question`, from the asker (`for`) to the answer. `waiting` names the `limit`. What has been open for more than ten seconds is named every ten seconds; a market data line that has sent nothing yet, after a minute, every ten minutes. The list of the open orders is no answer to a cancellation. |
+| `line` `opened` `waits` `got-one` `renewed` `taken-away` `closed` `stands-still` | The market data lines and who needs them, with `used` and `budget`. |
+| `gateway` `account-wanted` `account-shown` `account-not-reached` | The change of the account (A49): from `account-shown` on every line is about that one. |
+| `gateway` `opening` `connecting` `connected` `lost` `coming-back` `still-away` `recovered` `ibkr-lost` `ibkr-back` `farm` `heartbeat-missed` | The connection. `isThisMac` and the port, never the address. |
+| `error` its number, `taken` | The number, the text, what it belonged to, what the classifier made of it; `taken` says which branch for orders took it. |
+| `order` `status` `not-understood` `unknown` `held-back` `refused` `cancel-refused` `not-sent` `of-another-account` `fill-of-another-account` `no-answer` | What `IBOrderRegistry` made of a message: `from`, `to`, `by` (the message), and `result`: told to the app or not. |
+| `data` `early-hours`, `line` `changes-exchange` `stays-on-smart` | The Early hour and weekends (A57). A question about the exchange `EARLY` names it as `exchange`. |
+| `data` `candles` | A chart's answer: `came`, `used`, `first`, `last`, `holes`, `firstHole`. |
+
+`LoggedOrders` in `Tests/KeelIBTests` gives the order messages of a log to `IBOrderRegistry` once more and shows each order after each message. **A whole session is not played back into `IBClient`**: the numbers of the requests, the turns they wait for and the streams that are only counted are not the same a second time.
+
+## 7. The last minutes, a hang, a problem (A53)
+
+`logs/last-<run>-0.bin` and `-1.bin` take turns at 32 MB: every message, cleaned and encoded again (`IBMessageCleaner`), and for the simulated broker its events. They are written a moment after a message came. `LastMinutes` copies them to `logs/aside/<time>-<reason>/` when the person notes a problem (`noted`), an order or a cancel is refused (`order-refused`, `cancel-refused`) or gets no answer (`order-without-answer`), a `fault` is written (`fault`), the connection is lost (`connection-lost`), Keel hangs (`hang`), and at a start after a run without an end (`unfinished`). The same reason counts once in ten minutes, but for `noted` and `hang`. At most five folders and 200 MB stay: the oldest goes first, what the person noted last.
+
+A file begins with `KEELMIN1`. Each message, all numbers little-endian: length of the rest (4 bytes), microseconds since 1970 (8), direction (1: 1 in, 2 out, 3 event), form (1: 0 the bytes of the frame without its length, 1 JSON), connection (2), server version (2), content.
+
+`HangWatch` asks the main thread once a second. `app` `hangs` after 0.5 s, with the last `press` or `do` before it; after 3 s the last minutes and a `sample.txt` of macOS, at most three a day; `hung` with `took` when Keel answers again. `mac-report` names a report in `~/Library/Logs/DiagnosticReports` that is new after a run without an end, without the name of the Mac that macOS puts into some of them.
+
+Help › Note a Problem… writes `mark` `problem` with the `sentence`, and `state` `problem`, and puts the last minutes aside with pictures of the windows, in which dots stand for the numbers of all accounts, also where the window masks them. Save and Export… makes one zip in Downloads: seven days, `aside`, the reports, `About.txt`. Nothing is sent.
+
+## 8. The script
+
+```sh
+python3 docs/dev/log.py ~/Library/Application\ Support/Keel runs
+python3 docs/dev/log.py "Keel Log Dec 4.zip" order 41 --run 1a2b3c4d
+python3 docs/dev/log.py "Keel Log Dec 4.zip" symbol NVDA --kind order,data
+python3 docs/dev/log.py "Keel Log Dec 4.zip" minute 2026-12-04T13:40 2
+python3 docs/dev/log.py "Keel Log Dec 4.zip" last noted AAPL      # the last minutes, decoded
+```

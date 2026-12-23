@@ -53,6 +53,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     public private(set) var manageListsSheetView: ManageListsSheet?
     private(set) var importStatementSheet: ImportStatementSheet?
     private(set) var anotherMacSheet: AnotherMacSheet?
+    private(set) var problemSheet: ProblemSheet?
+    let problemDesk: ProblemDesk
     public private(set) var watchlistPickerPopoverView: WatchlistPickerPopover?
     public private(set) var addSymbolPopoverView: AddSymbolPopover?
     public private(set) var chartIntervalPopoverView: ChartIntervalPopover?
@@ -144,6 +146,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 
         self.peekContainerController = PeekContainerController(store: store, theme: initialTheme)
         self.orderWindowSheetController = OrderWindowSheetController(store: store, theme: initialTheme)
+        self.problemDesk = ProblemDesk(store: store)
+        store.willNoteProblem = { [problemDesk] in problemDesk.begin() }
         self.commandPalettePopover = CommandPalettePopover(store: store, theme: initialTheme)
         self.alertWindowSheetController = AlertWindowSheetController(store: store, theme: initialTheme, menus: alerts.menus)
         alerts.alertWindow = alertWindowSheetController
@@ -521,6 +525,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         syncManageListsSheetOverlay(isVisible: showManageLists)
         syncImportStatementSheet(isVisible: !locked && !showOrderWindow && effectiveSheetId == ImportStatementSheet.sheetId)
         syncAnotherMacSheet(id: !locked && !showOrderWindow ? effectiveSheetId : nil)
+        syncProblemSheet(isOpen: effectiveSheetId == ProblemDesk.sheetId, isVisible: !locked && !showOrderWindow)
 
         // Auxiliary windows (`Settings`, `Keyboard Shortcuts`, `About Keel`): real ones, or cards in pictures and tests
         auxiliaryWindows?.sync(appearance: window?.appearance)
@@ -759,7 +764,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         if let confirmationAlertView {
             modal = confirmationAlertView
         } else {
-            modal = [importStatementSheet, anotherMacSheet, manageListsSheetView, alertWindowSheetController.view, orderWindowSheetController.view]
+            modal = [problemSheet, importStatementSheet, anotherMacSheet, manageListsSheetView, alertWindowSheetController.view, orderWindowSheetController.view]
                 .compactMap(\.self).last { !$0.isHidden }
         }
         guard let modal, let index = rootView.subviews.firstIndex(of: modal) else { return nil }
@@ -843,6 +848,25 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             let sheet = ImportStatementSheet(store: store, theme: theme)
             rootView.addSubview(sheet, positioned: .below, relativeTo: auxiliaryScrimView)
             importStatementSheet = sheet
+        }
+    }
+
+    /// Behind the lock the sheet goes, and what was typed stays on the desk.
+    private func syncProblemSheet(isOpen: Bool, isVisible: Bool) {
+        guard isOpen, isVisible else {
+            guard let sheet = problemSheet else { return }
+            sheet.removeFromSuperview()
+            problemSheet = nil
+            if !isOpen, !store.isLocked { problemDesk.forget() }
+            return
+        }
+        if let existing = problemSheet {
+            existing.theme = theme
+            existing.reload()
+        } else {
+            let sheet = ProblemSheet(store: store, desk: problemDesk, theme: theme)
+            rootView.addSubview(sheet, positioned: .below, relativeTo: auxiliaryScrimView)
+            problemSheet = sheet
         }
     }
 
@@ -1175,6 +1199,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         manageListsSheetView?.frame = bounds
         importStatementSheet?.frame = bounds
         anotherMacSheet?.frame = bounds
+        problemSheet?.frame = bounds
         confirmationAlertView?.frame = bounds
 
         // Auxiliary Window Cards (`Settings`, `Shortcuts`, `About`)

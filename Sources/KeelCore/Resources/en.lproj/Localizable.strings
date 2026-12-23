@@ -4000,6 +4000,23 @@
 "portfolio.offline.title" = "Keel is not connected";
 "portfolio.offline.text" = "Without IB Gateway Keel does not know your positions, orders and fills.";
 "portfolio.offline.connect" = "Connect";
+/* A53 */
+"menu.item.noteProblem" = "Note a Problem…";
+"problem.title" = "Note a Problem";
+"problem.text" = "What was wrong";
+"problem.placeholder" = "What was wrong? If it was earlier, say when.";
+"problem.pictures" = "Add a picture of Keel's windows";
+"problem.note" = "It goes into Keel's log, with the last minutes complete. Nothing is sent.";
+"problem.export" = "Save and Export…";
+"problem.cancel" = "Cancel";
+"problem.save" = "Save";
+"problem.ok" = "OK";
+"problem.noted" = "Noted.";
+"problem.noted.text" = "It is in the log, with the last minutes before it.";
+"problem.exported" = "Noted and exported.";
+"problem.exported.text" = "%@ is in Downloads. It has your orders and amounts, no PIN and no account number.";
+"problem.notNoted" = "It could not be written into the log. Check the free space on this Mac and try again.";
+"problem.notExported" = "It is in the log, but the file could not be written to Downloads. Check the free space on this Mac and that Keel may use the folder.";
 /* G03: a risk of an option is told, and a notice can be answered. */
 "notifications.otherAccount.title" = "This notice belongs to %@.";
 "notifications.otherAccount.text" = "Keel shows another account now, and nothing was changed. Choose this one at the top of the window to act on it.";

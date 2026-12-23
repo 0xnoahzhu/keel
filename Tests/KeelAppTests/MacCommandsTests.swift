@@ -101,7 +101,8 @@ struct MacCommandsTests {
             #expect(item.target === controller.undoTarget)
         }
         let help = try #require(f.store.menus().first { $0.id == .help })
-        #expect(help.entries.count == 1)
+        let ids = help.entries.compactMap { entry -> CommandId? in if case .item(let item) = entry { item.id } else { nil } }
+        #expect(ids == [.shortcuts, .noteProblem] && help.entries.count == 2)
         await f.close()
     }
 
@@ -284,7 +285,7 @@ struct MacCommandsTests {
             for match in text.matches(of: /openAuxiliaryWindow\("([^"]+)"/) { windows.insert(String(match.1)) }
         }
         #expect(popovers.subtracting(["popover"]) == Set(Self.openings.map(\.id)))
-        #expect(sheets == ["orderWindow", "review", "alertwin", "watchlist.lists", "history.import", "mac.export", "mac.import"])
+        #expect(sheets == ["orderWindow", "review", "alertwin", "watchlist.lists", "history.import", "mac.export", "mac.import", "problem"])
         #expect(windows == ["settings", "settings.shortcuts", "settings.about"])
     }
 

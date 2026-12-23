@@ -1533,6 +1533,7 @@ extension IBFrameConnection {
             encodingOverride: encodingOverride
         )
         try await transport.send(frame)
+        noteSent(frame.count)
     }
 
     /// Reads and decodes the next typed `IBRequest` frame, or returns `nil` on clean EOF.
@@ -1555,6 +1556,7 @@ extension IBFrameConnection {
             encodingOverride: encodingOverride
         )
         try await transport.send(frame)
+        noteSent(frame.count)
     }
 
     /// Reads and decodes the next typed `IBEvent` frame, or returns `nil` on clean EOF.

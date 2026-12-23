@@ -214,6 +214,7 @@ public actor MockGateway {
     public var slicing = Slicing.whole
     /// Whether the exchange EARLY has a history; 162 when not.
     var answersEarlyHistory = true
+    var lostCandles: DateInterval?
     public var welcome = Welcome.usual
 
     /// The market and the account as they are now.
@@ -708,6 +709,8 @@ public actor MockGateway {
     public func setSlicing(_ slicing: Slicing) { self.slicing = slicing }
     public func setWelcome(_ welcome: Welcome) { self.welcome = welcome }
     public func setEarlyHistory(isAnswering: Bool) { answersEarlyHistory = isAnswering }
+    /// History without the candles that begin in this time, as IB sends it now and then.
+    public func loseCandles(_ time: DateInterval?) { lostCandles = time }
     /// Client numbers other programs use at this Gateway: connecting with one gives 326.
     public func setTakenClientIds(_ ids: Set<Int>) { takenClientIds = ids }
 }

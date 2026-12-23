@@ -506,6 +506,8 @@ struct MockGatewaySessionTests {
         limits.tickByTickLines = 3
         let rig = await MockGatewayRig(limits: limits)
         try await rig.client.connect()
+        // The notices about the farms are still under way.
+        _ = try await rig.heard()
         let symbols: [(Int32, String)] = [(265_598, "AAPL"), (272_093, "MSFT"), (756_733, "SPY"), (4_391, "AMD")]
         let heard = try await rig.heard {
             for (index, symbol) in symbols.enumerated() {

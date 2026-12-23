@@ -8,12 +8,15 @@ import KeelStorage
 //   half            is ended by force after half of a line has reached the file
 //   many <word>     writes 2,000 lines as fast as it can and ends in order
 //   cost            measures what the caller pays (by hand, with an optimized build)
+//   minutes         keeps 200 messages of the last minutes and is ended by force
+//   hang            blocks its main thread for eight seconds while it is watched, and ends in order
+//   hang-force      the same, and is ended by force after 3.5 seconds
 //   hold            writes one line, says "ready" and goes on running until its input ends
 
 setvbuf(stdout, nil, _IOLBF, 0)
 let arguments = CommandLine.arguments
 guard arguments.count >= 3 else {
-    print("usage: KeelLogProbe <root folder> force|half|many|hold|cost")
+    print("usage: KeelLogProbe <root folder> force|half|many|hold|cost|minutes|hang|hang-force")
     exit(2)
 }
 let root = URL(filePath: arguments[1], directoryHint: .isDirectory)
@@ -64,6 +67,42 @@ case "hold":
     print("ready \(writer.run)")
     while readLine() != nil {}
     writer.end(why: "done")
+
+case "minutes":
+    let writer = LogWriter(rootDirectory: root, about: about, limits: patient)
+    let minutes = LastMinutes(writer: writer)
+    for index in 0..<200 {
+        minutes.keep(LastMinutesMessage(direction: .in, connection: 1, content: .frame(Data([UInt8(index)]), serverVersion: 228)))
+    }
+    minutes.writeWhatWaits()
+    print("ready \(writer.run)")
+    endByForce()
+
+case "hang", "hang-force":
+    let writer = LogWriter(rootDirectory: root, about: about, limits: patient)
+    let minutes = LastMinutes(writer: writer)
+    let watch = HangWatch(writer: writer, minutes: minutes)
+    minutes.keep(LastMinutesMessage(direction: .in, connection: 1, content: .frame(Data([1]), serverVersion: 228)))
+    writer.log.write(.do, "open-chain")
+    writer.writeWhatWaits()
+    @inline(never) @Sendable func theLongWait() { usleep(8_000_000) }
+    print("ready \(writer.run)")
+    if arguments[2] == "hang-force" { DispatchQueue.global().asyncAfter(deadline: .now() + 5.5) { endByForce() } }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+        if arguments[2] == "hang-force" { while true { theLongWait() } }
+        theLongWait()
+    }
+    writer.whenWritten([.app]) { line in
+        guard line.event == "hung" else { return }
+        DispatchQueue.main.async {
+            watch.end()
+            minutes.end()
+            writer.end(why: "done")
+            exit(0)
+        }
+    }
+    watch.start()
+    dispatchMain()
 
 case "cost":
     let writer = LogWriter(rootDirectory: root, about: about, limits: patient)

@@ -190,6 +190,12 @@ extension Dictionary: LogWritable where Key == String, Value: LogWritable {
     }
 }
 
+/// As it is, so that the writer knows which account it is and gives it its invented number. `masked` would stay in the file with four
+/// digits of the real one.
+extension AccountNumber: LogWritable {
+    public var logValue: LogValue { .text(text) }
+}
+
 extension Contract: LogWritable {
     public var logValue: LogValue { .text(id) }
 }

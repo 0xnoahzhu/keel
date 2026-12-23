@@ -241,10 +241,14 @@ extension IBBroker {
         switch event {
         case .historicalData(let data):
             let bars = data.bars.compactMap { Self.bar($0, interval: line.interval, schedule: line.schedule, now: now) }
+            noteCandles(key.target.wireContract, interval: line.interval, came: data.bars.count, bars: bars, until: nil)
             if line.isComplete { barsCameAgain(bars, key: key) } else { barLines[key]?.history += bars }
         case .historicalDataEnd: if !line.isComplete { finishBarHistory(key) }
         case .historicalDataUpdate(let update):
-            guard let bar = Self.bar(update.bar, interval: line.interval, schedule: line.schedule, now: now) else { return }
+            guard let bar = Self.bar(update.bar, interval: line.interval, schedule: line.schedule, now: now) else {
+                log.missed("a running candle that Keel cannot use", ["symbol": line.contract.symbol, "date": update.bar.date])
+                return
+            }
             hub.publish(.liveBarUpdated(contract: line.contract, interval: line.interval, extendedHours: line.extendedHours, bar: bar))
         case .errorMessage(let message):
             let error = IBErrorClassifier.classify(message)
@@ -284,6 +288,7 @@ extension IBBroker {
         } else {
             if line.stoodStillAt == nil { barLines[key]?.stoodStillAt = clock.now }
             // Nobody waits for its history as long as it has no line.
+            log.write(.line, "stands-still", LogFields(contract: line.contract).with(["for": "candles", "interval": line.interval]))
             barLines[key]?.isReplaying = false
             if !barLines.values.contains(where: \.isReplaying) { arrive(.bars) }
             tellNoLine(101, "No market data line is left for the chart of \(line.contract.symbol).")
@@ -315,7 +320,9 @@ extension IBBroker {
             wire, end: plan.end, duration: plan.duration, size: size, show: "TRADES", useRTH: !extendedHours
         )
         let now = clock.now
-        return raw.compactMap { Self.bar($0, interval: interval, schedule: schedule, now: now) }
+        let bars = raw.compactMap { Self.bar($0, interval: interval, schedule: schedule, now: now) }
+        noteCandles(wire, interval: interval, came: raw.count, bars: bars, until: plan.end)
+        return bars
     }
 
     /// One history request. No data is an empty list.

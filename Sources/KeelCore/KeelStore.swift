@@ -334,6 +334,8 @@ public final class KeelStore {
     /// The knobs of a broker that plays a market; `nil` for a real one, which then has no menu Simulate either.
     public let simulationControl: (any BrokerSimulationControl)?
     public let clock: any KeelClock
+    /// Help › Note a Problem… was chosen (`KeelStore+Problem.swift`).
+    public var willNoteProblem: (() -> Void)?
     public let diskStore: DiskStore
     public let settingsStore: SettingsStore
     public let watchlistStore: WatchlistStore
@@ -1440,6 +1442,8 @@ public final class KeelStore {
             overlays.auxiliaryWindow = nil
         case .shortcuts:
             openAuxiliaryWindow("settings.shortcuts")
+        case .noteProblem:
+            openProblemSheet()
 
         // Simulate
         case .gClear:

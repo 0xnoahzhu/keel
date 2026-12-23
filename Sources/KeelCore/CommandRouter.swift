@@ -104,6 +104,7 @@ public enum CommandId: String, Sendable, Hashable, Codable, CaseIterable {
 
     // Help
     case shortcuts
+    case noteProblem
 
     // Simulate
     case gClear
@@ -1175,7 +1176,8 @@ public enum CommandRouter: Sendable {
                     id: .shortcuts,
                     title: L.string("menu.item.keyboardShortcuts"),
                     shortcut: KeyShortcut(key: .questionMark)
-                ))
+                )),
+                .item(MenuCommandItem(id: .noteProblem, title: L.string("menu.item.noteProblem")))
             ])
         )
 

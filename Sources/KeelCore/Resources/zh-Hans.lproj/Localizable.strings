@@ -4000,6 +4000,23 @@
 "portfolio.offline.title" = "Keel 未连接";
 "portfolio.offline.text" = "未连接 IB Gateway 时，Keel 不知道你的持仓、订单和成交。";
 "portfolio.offline.connect" = "连接";
+/* A53 */
+"menu.item.noteProblem" = "记录问题…";
+"problem.title" = "记录问题";
+"problem.text" = "哪里不对";
+"problem.placeholder" = "哪里不对？如果是之前发生的，请写明时间。";
+"problem.pictures" = "附上 Keel 窗口的图片";
+"problem.note" = "内容写入 Keel 的日志，并完整保留最近几分钟的记录。不会发送任何内容。";
+"problem.export" = "保存并导出…";
+"problem.cancel" = "取消";
+"problem.save" = "保存";
+"problem.ok" = "好";
+"problem.noted" = "已记录。";
+"problem.noted.text" = "问题和之前几分钟的记录都已写入日志。";
+"problem.exported" = "已记录并导出。";
+"problem.exported.text" = "%@ 已存到“下载”文件夹。其中有你的订单和金额，没有 PIN，也没有账户号码。";
+"problem.notNoted" = "没能写入日志。请检查这台 Mac 的剩余空间，然后重试。";
+"problem.notExported" = "问题已写入日志，但文件没能存到“下载”文件夹。请检查这台 Mac 的剩余空间，以及 Keel 能否使用该文件夹。";
 /* G03: a risk of an option is told, and a notice can be answered. */
 "notifications.otherAccount.title" = "这条通知属于 %@。";
 "notifications.otherAccount.text" = "Keel 现在显示的是另一个账户，没有做任何更改。要处理它，请在窗口顶部选择这个账户。";

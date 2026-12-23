@@ -124,7 +124,7 @@ struct LogEncoder {
         buffer += "}\n".utf8
     }
 
-    private mutating func append(_ fields: LogFields, in kind: LogKind, to buffer: inout [UInt8]) {
+    mutating func append(_ fields: LogFields, in kind: LogKind, to buffer: inout [UInt8]) {
         buffer.append(0x7B)
         var isFirst = true
         for field in fields {

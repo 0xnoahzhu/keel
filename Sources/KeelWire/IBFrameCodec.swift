@@ -520,12 +520,22 @@ public struct IBFrameStreamDecoder: Sendable {
     }
 }
 
+/// Frames and bytes of one connection, each frame with the four bytes of its length.
+public struct IBFrameTraffic: Sendable, Equatable {
+    public internal(set) var framesIn = 0
+    public internal(set) var bytesIn = 0
+    public internal(set) var framesOut = 0
+    public internal(set) var bytesOut = 0
+}
+
 /// Stateful async `v100+` frame reader/writer driving an `IBTransport` byte stream.
 ///
 /// Reassembles fragmented transport reads and splits coalesced multi-frame reads cleanly, throwing
 /// `IBWireError.unexpectedEOF` if the underlying stream closes mid-header or mid-frame.
 public actor IBFrameConnection {
     public let transport: any IBTransport
+    /// What went through since the connection was made (`A53`): the log proves with it that no message is missing.
+    public private(set) var traffic = IBFrameTraffic()
     private var decoder: IBFrameStreamDecoder
     private var reachedEOF: Bool = false
 
@@ -550,6 +560,7 @@ public actor IBFrameConnection {
             connectOptions: connectOptions
         )
         try await transport.send(packet)
+        noteSent(packet.count)
     }
 
     public func sendServerHandshakeBanner(
@@ -561,11 +572,13 @@ public actor IBFrameConnection {
             connectionTime: connectionTime
         )
         try await transport.send(packet)
+        noteSent(packet.count)
     }
 
     public func sendFrame(payload: Data) async throws {
         let frame = try IBFrameCodec.encodeFrame(payload: payload)
         try await transport.send(frame)
+        noteSent(frame.count)
     }
 
     public func sendMessage(
@@ -581,6 +594,12 @@ public actor IBFrameConnection {
             serverVersion: serverVersion
         )
         try await transport.send(frame)
+        noteSent(frame.count)
+    }
+
+    func noteSent(_ bytes: Int) {
+        traffic.framesOut += 1
+        traffic.bytesOut += bytes
     }
 
     // MARK: - Inbound Helpers
@@ -611,6 +630,8 @@ public actor IBFrameConnection {
     public func readFrame() async throws -> Data? {
         while true {
             if let frame = try decoder.nextFrame() {
+                traffic.framesIn += 1
+                traffic.bytesIn += frame.count + 4
                 return frame
             }
             if reachedEOF {

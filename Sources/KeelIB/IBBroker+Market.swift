@@ -159,6 +159,7 @@ extension IBBroker {
     private func leaveOldVenue(_ id: String) async {
         guard let line = quoteLines[id], let target = line.target,
               (target.wireContract.exchange == Self.earlyVenue) != (quoteVenue(for: line.contract) == Self.earlyVenue) else { return }
+        log.write(.line, "changes-exchange", LogFields(contract: line.contract).with(["to": quoteVenue(for: line.contract) ?? "SMART"]))
         standStill(id)
         quoteLines[id]?.snapshot = IBLiveQuoteSnapshot()
         quoteLines[id]?.target = nil
