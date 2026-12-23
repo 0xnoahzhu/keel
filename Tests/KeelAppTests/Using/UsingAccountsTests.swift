@@ -303,7 +303,7 @@ struct UsingAccountsTests {
             #expect(await user.nowSees("Switch to the Live Account?"))
             try await user.click("Switch to LIVE")
             #expect(await user.waits { user.store.shownAccount == other })
-            #expect(await user.nowSees("History 1"))
+            #expect(await user.waits { (user.sight.views(of: HistoryView.self).first as? HistoryView)?.table.count == 1 })
             #expect(user.sees(.row("NVDA", in: HistoryTableView.self)))
             #expect(user.words.contains("No IB Gateway") || user.words.contains("not connected"), "\(user.describesWindow("onnect"))")
             try await user.click(.kind(AccountTitleButton.self))

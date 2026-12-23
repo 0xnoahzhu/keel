@@ -13,6 +13,9 @@ enum AppUserStage {
     /// The user in front of the app now. There is one at a time: see `AppUserTurn`.
     static weak var user: AppUser?
 
+    /// How often AppKit wanted to begin a drag of selected text.
+    static var refusedDrags = 0
+
     /// The clipboard of the test process.
     static let clipboard = NSPasteboard.withUniqueName()
 
@@ -25,11 +28,21 @@ enum AppUserStage {
         let general: @convention(block) (AnyObject) -> NSPasteboard = { [clipboard] _ in clipboard }
         replace(object_getClass(NSPasteboard.self), #selector(getter: NSPasteboard.general), with: general)
 
+        // Scrolling glides in step with the display, which stands still while the screen is asleep: here it is there at once.
+        UserDefaults.standard.register(defaults: ["NSScrollAnimationEnabled": false])
+
         let silence: @convention(block) (NSSound) -> Bool = { _ in true }
         replace(NSSound.self, #selector(NSSound.play), with: silence)
         // The speaker of Keel's own sounds: no test makes one, and if one did, nothing would be heard (A63).
         let noSpeaker: @convention(block) (NSObject, NSString) -> OSStatus = { _, _ in noErr }
         replace(OutputUnitSpeaker.self, #selector(OutputUnitSpeaker.begin(_:)), with: noSpeaker)
+
+        // Selected text that is dragged begins a drag of the system, which waits for the button of the real mouse and never ends here.
+        let noDrag: @convention(block) @MainActor (NSTextView, NSEvent, NSSize, Bool) -> Bool = { _, _, _, _ in
+            refusedDrags += 1
+            return false
+        }
+        replace(NSTextView.self, #selector(NSTextView.dragSelection(with:offset:slideBack:)), with: noDrag)
 
         // A menu of AppKit would open on the screen and wait there. The user sees its items and chooses one.
         let popUp: @convention(block) @MainActor (NSMenu, NSMenuItem?, NSPoint, NSView?) -> Bool = { menu, _, _, _ in

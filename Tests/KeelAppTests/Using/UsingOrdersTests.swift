@@ -49,7 +49,7 @@ struct UsingOrdersTests {
             // Only drawn: on a selected row Modify… stands near the right end.
             let row = Spot.row("AMD", in: PortfolioTableView.self)
             try await user.click(row)
-            try await user.click(row.part(0.871, 0.5))
+            try await user.click(row.part(0.886, 0.5))
             try await user.click(.kind(NSTextField.self, in: ModifyOrderPopover.self))
             await user.press("a", .command)
             await user.type("135")
@@ -280,7 +280,7 @@ struct UsingOrdersTests {
             // Only drawn: on a selected row Add… is the first of four buttons.
             let row = Spot.row("TSLA Dec 18 340 Put", in: PortfolioTableView.self)
             try await user.click(row)
-            try await user.click(row.part(0.813, 0.5))
+            try await user.click(row.part(0.831, 0.5))
             #expect(await user.nowSees(.kind(OrderFormView.self)))
             #expect(user.draft?.contract.kind == .option)
             for (button, side) in [("Buy", OrderSide.buy), ("Sell", .sell), ("Buy", .buy)] {
@@ -1170,7 +1170,7 @@ extension AppUser {
         // Only drawn: on a selected row Modify… stands near the right end.
         let row = Spot.row(title, in: PortfolioTableView.self)
         try await click(row)
-        try await click(row.part(0.871, 0.5))
+        try await click(row.part(0.886, 0.5))
         #expect(await nowSees(.kind(ModifyOrderPopover.self)))
         try await click(.kind(NSTextField.self, in: ModifyOrderPopover.self))
     }

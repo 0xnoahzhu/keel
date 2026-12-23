@@ -16,7 +16,7 @@ struct UsingUncertainOrdersTests {
             try await user.click("Orders 4")
             let row = Spot.row("AMD", in: PortfolioTableView.self)
             try await user.click(row)
-            try await user.click(row.part(0.871, 0.5))
+            try await user.click(row.part(0.886, 0.5))
             try await user.click(.kind(NSTextField.self, in: ModifyOrderPopover.self))
             await user.press("a", .command)
             await user.type("135")

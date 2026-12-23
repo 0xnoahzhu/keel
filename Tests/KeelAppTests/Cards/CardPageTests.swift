@@ -79,27 +79,28 @@ struct CardPageTests {
         try #require(try await page.web.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page) as? T)
     }
 
-    @Test("Every style, in both languages, with every kind of number: no text is cut", .timeLimit(.minutes(4)))
-    func nothingIsCut() async throws {
+    @Test(
+        "Every style, in both languages, with every kind of number: no text is cut", .timeLimit(.minutes(4)),
+        arguments: [SupportedLanguage.english, .simplifiedChinese], [1...10, 11...20, 21...30]
+    )
+    func nothingIsCut(language: SupportedLanguage, numbers: ClosedRange<Int>) async throws {
         try await withPage { page in
             var faults: [String] = []
-            for style in CardStyle.all {
-                for language in [SupportedLanguage.english, .simplifiedChinese] {
-                    for sample in SampleCard.allCases {
-                        page.show(try sample.page(style, language, isPaper: sample == .gain))
-                        try await page.whenDrawn()
-                        let text: String = try await say(page, "return keel.text()")
-                        if sample == .longNumbers || sample == .amountOnly, text.contains("\u{2026}") { faults.append("\(style.number) \(language) \(sample): a strike or a date is shortened") }
-                        // The amount alone says as well as a percentage that it was a loss.
-                        if sample == .amountOnly, style.isQuiet {
-                            let isLoss: Bool = try await say(page, "return !!document.querySelector('.qc\(style.number)-loss')")
-                            if !isLoss { faults.append("\(style.number) \(language): a loss looks like a gain") }
-                        }
-                        let cut: [String] = try await say(page, "return keel.cut()")
-                        faults += cut.map { "\(style.number) \(language) \(sample): \($0)" }
-                        let whole: String = try await say(page, "return document.getElementById('stage').outerHTML")
-                        if whole.contains("undefined") || whole.contains("NaN") || text.contains("cards.") { faults.append("\(style.number) \(language) \(sample): a hole in the page") }
+            for style in CardStyle.all where numbers.contains(style.number) {
+                for sample in SampleCard.allCases {
+                    page.show(try sample.page(style, language, isPaper: sample == .gain))
+                    try await page.whenDrawn()
+                    let text: String = try await say(page, "return keel.text()")
+                    if sample == .longNumbers || sample == .amountOnly, text.contains("\u{2026}") { faults.append("\(style.number) \(language) \(sample): a strike or a date is shortened") }
+                    // The amount alone says as well as a percentage that it was a loss.
+                    if sample == .amountOnly, style.isQuiet {
+                        let isLoss: Bool = try await say(page, "return !!document.querySelector('.qc\(style.number)-loss')")
+                        if !isLoss { faults.append("\(style.number) \(language): a loss looks like a gain") }
                     }
+                    let cut: [String] = try await say(page, "return keel.cut()")
+                    faults += cut.map { "\(style.number) \(language) \(sample): \($0)" }
+                    let whole: String = try await say(page, "return document.getElementById('stage').outerHTML")
+                    if whole.contains("undefined") || whole.contains("NaN") || text.contains("cards.") { faults.append("\(style.number) \(language) \(sample): a hole in the page") }
                 }
             }
             #expect(faults.isEmpty, "\(faults.count) faults:\n\(faults.joined(separator: "\n"))")
