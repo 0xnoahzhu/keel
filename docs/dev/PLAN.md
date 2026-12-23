@@ -1390,6 +1390,29 @@ What the owner asked for on 2026-12-23 (`docs/DECISIONS.md`). All four stand in 
 - **Pictures:** most pictures change. Each is looked at beside the prototype, in dark and in light.
 - **Not yours:** the toolbar and the search field (`A60`), History (`A59`), the account (`A62`), the sounds (`A63`), `design/`.
 
+### A72 An Order Is Sent as It Was Said
+From the reading review before the first real Gateway (`docs/dev/reviews/READ-1.md`), all findings `OUT` except `OUT-3`, `OUT-8`, `OUT-X4`, and all findings `ORD`.
+
+- **Rule:** what the window and the review say is what goes to IBKR, and what IBKR answers is what Keel says. Where both could be changed, the words follow the order that is sent; a new field on the wire comes only where the finding asks for it.
+- **First the heaviest:** `ORD-1`: stops and touch orders on options leave the trigger method to IBKR (double bid and ask); the number 2 goes, also from the simulated broker and the tests that expect it.
+- **Decided for the open choices:** `ORD-2`: when IBKR refuses the stop or the target of an entry, Keel says it loudly (kind "a rejected order"), names the entry and what the position is missing, and offers what the notice of a rejected order offers; it never cancels the entry by itself. `ORD-3`: only the words change. `ORD-4`: a refusal of the preview of a change is a warning beside Confirm, other faults still block. `ORD-6`: the words say what to look at, and the next list of open orders is compared. `OUT-10`: the review of Cancel All names what stays.
+- **Also here:** Keel knows the parts of a bracket it has just sent as held from the first moment, not only after IBKR's echo; the unclear `OUT-4` is judged against the mock and closed or repaired. Found in `A63`: Lock Keel runs through twice within a millisecond (`adoptLockState` while `lockWorkspace` waits), so a confirmation that was open when Keel was locked can be lost: it runs once, and the confirmation comes back.
+- **Tests:** each finding gets one that fails without the repair, over the mock gateway where a message is at stake, with the real window where a word or a button is. The list of all order kinds: the encoded fields of each, stock and option, against a table.
+
+### A73 What Comes From the Gateway Is Shown as What It Is
+From `docs/dev/reviews/READ-1.md`: all findings `IN` except `IN-1`, `IN-12`, `IN-X3`, and `OUT-3`, `OUT-8`, `OUT-X4`.
+
+- **Rule:** a price that nothing keeps up to date does not look live, a figure IBKR did not send is a dash and not 0.00, and whatever was refused says so where the person waits for it. What was open before an outage is open once afterwards, not twice and not never.
+- **Decided for the open choices:** the two unclear ones (`IN-19`, `IN-20`) are repaired when the careful way costs a few lines, else they become lines in `HOOKUP.md`, "The First Trial". The mock learns each new answer of the Gateway that a test needs, with the words of `GATEWAY-FACTS.md` or `IB-INTERFACES.md`.
+- **Tests:** each finding gets one over the mock gateway that fails without the repair. One long one: connect, open quotes, book, tape, chain and charts, lose the line in each of the known ways (1100 and 1102, 1100 and 1101, the socket, 2103), and compare what is subscribed and what is shown before and after.
+
+### A74 Dates of Candles, Alerts That Were Missed, and Files
+From `docs/dev/reviews/READ-1.md`: `IN-1`, `IN-12`, `IN-X3` and all findings `DISK`.
+
+- **First the heaviest:** `IN-1`: the date under a candle comes from its time stamp, never from a day counted from the sample day. Nothing outside `KeelSimulate`, `KeelMock` and the tests may count days from the simulated market's day (`ChartFrame`, `PortfolioCalculator`, `BarStatistics`, the alert window): look for every caller of `mockDayOffset` and `canonicalMockToday`.
+- **Decided for the open choices:** `DISK-2` and `DISK-3`: an alert that could not be looked up waits and is looked up again when the history answers; until then it says so in the list of alerts, and nothing sounds from a guess. `DISK-4`: the way back to an older app is not supported; Keel writes the version that must not be opened any more into the file that the older app reads first, when that is possible without harm, else the report says why not. `DISK-6` stays as it is when the second reader's doubt holds.
+- **Tests:** each finding gets one that fails without the repair. Charts: bars as the gateway sends them on 2026-12-23, on both sides of 8 PM New York time, over the change of the year and of the clock, with the Mac in Pacific time.
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 
 ### 3.1 `design/docs/FEATURE-SPEC.md` and Core Design Specifications

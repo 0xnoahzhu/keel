@@ -100,6 +100,9 @@ A67	fix(app): bring the option pages in line with the prototype	ui
 A68	fix(app): bring Charts, notifications and alerts in line with the prototype	ui
 A69	fix(app): bring Settings, menus and the lock screen in line with the prototype	ui
 A71	fix(app): bring Portfolio and the preview in line with the prototype	ui
+A72	fix(orders): send an order as it was said, and say what IBKR answers	logic
+A73	fix(ib): show what comes from the gateway as what it is	logic
+A74	fix(app): date candles by their time stamps, look missed alerts up again and write files less often	logic
 A23	refactor(app): take out the mirrored layout of the languages that are gone	ui
 A10	feat(app): complete both languages, accessibility, and the consistency pass	ui
 A11	feat(app): finalize Keel.app packaging, layered icon pipeline, and bundle checks	ui
