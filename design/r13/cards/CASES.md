@@ -1,6 +1,6 @@
 # Result cards: what each case shows
 
-The window Make Card (in the prototype `Q-Peek`: History, a trade, Make Card…, or ⇧⌘K). Board with one card for each case: `Q-C-Cases`; one board for each style: `Q-C-1` to `Q-C-28`. Every trade and every candle on the boards is invented.
+The window Make Card (in the prototype `Q-Peek`: History, a trade, Make Card…, or ⇧⌘K). Board with one card for each case: `Q-C-Cases`; one board for each style: `Q-C-1` to `Q-C-30`. Every trade and every candle on the boards is invented.
 
 **Rules for all cards**
 - The language is the one of the app, which follows macOS. Nothing on a card can be edited; the amount and the shares can be left out. What is left out stands nowhere on the card, also not on an axis or a tag.
@@ -30,7 +30,7 @@ The window Make Card (in the prototype `Q-Peek`: History, a trade, Make Card…,
 
 ## The styles
 
-28, in two groups in the window: the quiet ones first, then the ones with Wick, the blue candle in a boat with a keel. The person picks one each time.
+30, in two groups in the window: the twelve quiet ones first, then the ones with Wick, the blue candle in a boat with a keel. The person picks one each time.
 
 | Style | What it draws | Needs candles |
 |---|---|---|
@@ -44,10 +44,12 @@ The window Make Card (in the prototype `Q-Peek`: History, a trade, Make Card…,
 | Bauhaus | A yacht of simple shapes; a calm sea or a rough one | no |
 | Flow | A ribbon of light that goes up or down | no |
 | Depths | A sea chart in layers: an island for a gain, the deep for a loss | no |
+| Sand | A raked garden from above: the furrows follow the trade, one stone where it began, one where it ended; moss on them for a gain, a red maple leaf beside them for a loss | uses them |
+| Linen | The cover of a cloth-bound book: the symbol pressed into the cloth, the path and the number in gold foil; green cloth for a gain, dark red for a loss | uses them |
 | 18 with Wick | Night, Stickers, Boat ticket, Sea chart, Pixels, Woodblock, Paper, Front page, To the moon, Terminal, Clay, Collector card, Ship in a bottle, Embroidery, Postage stamp, Travel journal, Comic page, River lanterns | no |
 
 - **Where the candles come from:** Keel's own store or IBKR, from the first purchase to the last sale. A card of a period or of a stock draws the realized result added up trade by trade and needs no candles.
-- **No candles** (IBKR has none for an expired option): the styles that need them are dimmed, and the reason stands beside them. Nothing is invented.
+- **No candles** (IBKR has none for an expired option): the styles that need them are dimmed, and the reason stands beside them. Sand and Linen use them where they are there; without them their path goes straight from the first price to the last, the two that are known, so they are never dimmed. Nothing is invented.
 - **Under the pointer** the preview behaves like a card in the hand: it tilts, the light moves, and only then its edge is seen, as thick as a sheet of paper.
 - **Contrast:** every text at least 4.5 : 1 (large numbers 3 : 1), measured on the pictures, for the quiet styles. The styles with Wick have a few words a little under it; to be raised when they are built.
 - The Dial, an instrument with a hand, was refused by the owner, and so was the oval of guilloche on Engraved: a scene tells the result, not an instrument or an ornament.

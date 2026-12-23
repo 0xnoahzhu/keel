@@ -89,7 +89,7 @@ A22	refactor(core): shut the boundary between the interface and the simulated ma
 A58	feat(app): show what a stock really cost over all of its trades	ui
 A59	feat(app): make History a page with every stock, its result and its commissions	ui
 A60	feat(app): put search in the middle, for symbols only, and lock and unlock in one place	ui
-A61	feat(app): make a card of a result, in 28 styles	ui
+A61	feat(app): make a card of a result, in 30 styles	ui
 A23	refactor(app): take out the mirrored layout of the languages that are gone	ui
 A10	feat(app): complete both languages, accessibility, and the consistency pass	ui
 A11	feat(app): finalize Keel.app packaging, layered icon pipeline, and bundle checks	ui
