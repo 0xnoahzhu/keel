@@ -342,6 +342,36 @@ open class KeelFlippedView: NSView {
     override open var isFlipped: Bool { true }
 }
 
+/// What lies below other layers of a window: the page below its toolbar and its preview panel, and all of them below the sheets,
+/// questions and popovers.
+///
+/// AppKit offers a right click, another button and the wheel that a layer has no use for to the view that lies below it at that
+/// place, and that view would open its menu through a sheet. Where something lies above this layer it answers itself, and does
+/// nothing. So whatever is added above it later is covered too.
+public final class KeelCoveredLayer: KeelFlippedView {
+    /// Popovers lie above this layer: a right click beside one closes it, like every other click.
+    public var closesPopovers = false
+
+    private func layerAbove(at point: NSPoint) -> NSView? {
+        guard let superview, let place = superview.subviews.firstIndex(of: self) else { return nil }
+        return superview.subviews[(place + 1)...].last { !$0.isHidden && $0.hitTest(point) != nil }
+    }
+
+    override public func hitTest(_ point: NSPoint) -> NSView? {
+        layerAbove(at: point) == nil ? super.hitTest(point) : self
+    }
+
+    override public func rightMouseDown(with event: NSEvent) {
+        guard closesPopovers, let superview else { return }
+        let point = superview.convert(event.locationInWindow, from: nil)
+        // Beside the card of a popover the layer itself is hit, and closes; on a sheet it does nothing.
+        if let above = layerAbove(at: point), !(above is KeelMenuView), above.hitTest(point) === above { above.mouseDown(with: event) }
+    }
+
+    override public func otherMouseDown(with event: NSEvent) {}
+    override public func scrollWheel(with event: NSEvent) {}
+}
+
 // MARK: - Tooltip View (`tip` / `TooltipOverlay`)
 
 /// Compact wrapping tooltip / help tag (`chrome.css` `.cr-tip`, `TooltipOverlay`, `A13` item 5).

@@ -2175,3 +2175,14 @@ extension KeelStore {
         )
     }
 }
+
+/// How the lists are sorted and which columns they show. A view that draws them compares it to see that something changed.
+public struct WatchlistArrangement: Sendable, Hashable {
+    public let columnLayout: WatchlistColumnLayout
+    public let sortByListId: [String: WatchlistSortState]
+
+    public init(_ snapshot: WatchlistWorkspaceSnapshot = WatchlistWorkspaceSnapshot()) {
+        columnLayout = snapshot.columnLayout
+        sortByListId = snapshot.sortByListId
+    }
+}

@@ -18,7 +18,6 @@ public final class ChartsPageViewController: NSViewController {
     static let tabDragToolId = "charts.tabDrag"
 
     static let toolsHeight: CGFloat = 44
-    static let noteHeight: CGFloat = 28
     private static let margin: CGFloat = 8
 
     public let store: KeelStore
@@ -438,19 +437,25 @@ public final class ChartsPageViewController: NSViewController {
         let size = surfaceView.bounds.width > 0 ? surfaceView.bounds.size : CGSize(width: 1178, height: 796)
         builtSize = size
         applyTexts()
-        // The tools take the room they need (`Unpin`, the replay tag, a longer word): then the tabs are counted again.
+        // The tools take the room they need (`Unpin`, the replay tag, a longer word), and a note its lines: then it is counted again.
         for _ in 0..<2 {
-            let countedWith = toolsWidth
+            let countedWith = (toolsWidth, moreLines(inPageOfWidth: size.width))
             viewModel = store.chartsGridViewModelImmediate(
-                box: ChartBox(x: 0, y: 0, width: Double(size.width), height: Double(size.height)),
+                box: ChartBox(x: 0, y: 0, width: Double(size.width), height: Double(size.height - countedWith.1)),
                 availableTabsWidth: tabsWidth(inPageOfWidth: size.width)
             )
             applyTools()
             layoutTools()
-            if toolsWidth == countedWith { break }
+            applyNote(viewModel.listsUndoBanner)
+            if countedWith == (toolsWidth, moreLines(inPageOfWidth: size.width)) { break }
         }
         holdsLensMark = viewModel.isLensPinned && store.overlays.activeTransientToolId == Self.lensToolId
         applyGrid()
+    }
+
+    /// The view model counts one line for a note; what a long one needs more is taken from the tiles.
+    private func moreLines(inPageOfWidth width: CGFloat) -> CGFloat {
+        noteBar.map { $0.preferredHeight(forWidth: max(0, width - 2 * Self.margin)) - $0.intrinsicContentSize.height } ?? 0
     }
 
     /// The view model counts seven points for a letter; names in other scripts are wider, so the drawn widths decide.
@@ -517,7 +522,6 @@ public final class ChartsPageViewController: NSViewController {
     private func applyGrid() {
         let vm = viewModel
         addPopover.viewModel = vm.addPopover
-        applyNote(vm.listsUndoBanner)
         gridView.show(vm.tiles.map(content), linkedBar: store.chartsLinkedBarIndex)
         gridView.showEmptyState(
             title: store.localizer.string("chartsPage.noCharts"),
@@ -682,9 +686,10 @@ public final class ChartsPageViewController: NSViewController {
             isSyncing = false
         }
         layoutTools()
-        let top = Self.toolsHeight + (noteBar == nil ? 0 : Self.noteHeight + Self.margin)
         let width = surfaceView.bounds.width - 2 * Self.margin
-        noteBar?.frame = CGRect(x: Self.margin, y: Self.toolsHeight, width: max(0, width), height: Self.noteHeight)
+        let noteHeight = noteBar?.preferredHeight(forWidth: max(0, width)) ?? 0
+        let top = Self.toolsHeight + (noteBar == nil ? 0 : noteHeight + Self.margin)
+        noteBar?.frame = CGRect(x: Self.margin, y: Self.toolsHeight, width: max(0, width), height: noteHeight)
         let area = CGRect(
             x: Self.margin,
             y: top,

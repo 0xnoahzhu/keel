@@ -410,6 +410,11 @@ public final class KeelConfirmationAlertView: NSView, KeelThemeable {
         // Intercepts scrim clicks.
     }
 
+    // The sheet below a question has fields and lists of its own.
+    override public func rightMouseDown(with event: NSEvent) {}
+    override public func otherMouseDown(with event: NSEvent) {}
+    override public func scrollWheel(with event: NSEvent) {}
+
     override public func keyDown(with event: NSEvent) {
         if handleKeyEvent(keyCode: event.keyCode, modifiers: event.modifierFlags, characters: event.charactersIgnoringModifiers) {
             return

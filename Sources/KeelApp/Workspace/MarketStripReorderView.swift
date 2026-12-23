@@ -135,7 +135,8 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
         let next = viewModel.marketStrip
         currentEditor = next
 
-        if symbolField.text != next.fieldText {
+        // The model has the symbol in capitals. What is being typed stays as it was typed, or Undo could not take it back.
+        if symbolField.text.uppercased() != next.fieldText {
             symbolField.text = next.fieldText
         }
         symbolField.placeholder = next.fieldPlaceholder

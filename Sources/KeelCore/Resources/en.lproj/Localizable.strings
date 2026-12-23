@@ -3787,3 +3787,12 @@
 "peek.fact.x.cancelledSellStop" = "Sell %@ %@, stop %@, %@.";
 "peek.fact.x.cancelledSellOther" = "Sell %@ %@, %@, %@.";
 "peek.time.span" = "%@ to %@";
+/* A38: Only the Window in Front Answers */
+"watchlist.a11y.symbol" = "%@ symbol";
+"watchlist.a11y.symbols" = "%@ symbols";
+"watchlist.a11y.held" = "held";
+"watchlist.a11y.alert" = "alert set";
+"watchlist.a11y.draft" = "draft waiting";
+"watchlist.a11y.delayed" = "delayed";
+"watchlist.a11y.renameList" = "Rename %@";
+"watchlist.a11y.deleteList" = "Delete %@";

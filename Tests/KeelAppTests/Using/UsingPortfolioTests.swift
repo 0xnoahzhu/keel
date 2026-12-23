@@ -572,6 +572,78 @@ struct UsingPortfolioTests {
             }
         }
     }
+
+    // MARK: - docs/dev/reviews/WALK-2.md
+
+    @Test("N6: in a replay the tag of the positions lies over no control", arguments: [(960.0, 600.0), (1100, 700), (1440, 900)])
+    func replayTagHasRoom(width: Double, height: Double) async throws {
+        try await AppUser.opensKeel(width: width, height: height) { user in
+            await user.press("2", .command)
+            try await user.chooses("Trade", "Previous Trading Day")
+            await user.press("1", .command)
+            for isPreviewOpen in [false, true] {
+                if isPreviewOpen {
+                    try await user.click(.row("NVDA", in: PortfolioTableView.self))
+                    await user.press(.space)
+                    #expect(await user.waits { user.store.overlays.isPeekOpen })
+                }
+                let table = user.portfolio.tableView
+                let tag = table.replayTagView
+                #expect(!tag.isHidden)
+                // Beside the preview a window of 960 points leaves the page less room than the tag alone needs.
+                if table.bounds.width >= tag.frame.width + 36 { #expect(tag.frame.minX >= 0 && tag.frame.maxX <= table.bounds.width) }
+                for other in table.subviews where other !== tag && !other.isHidden {
+                    #expect(!other.frame.intersects(tag.frame), "\(type(of: other)), preview open: \(isPreviewOpen)")
+                }
+            }
+        }
+    }
+
+    @Test("N8: What-If is dimmed in a replay, says why, and opens again today")
+    func whatIfInAReplay() async throws {
+        try await AppUser.opensKeel { user in
+            await user.press("2", .command)
+            try await user.chooses("Trade", "Previous Trading Day")
+            let item = try #require(CommandRouter.find(.whatIf, in: user.store.menus()))
+            #expect(!item.isEnabled)
+            #expect(item.disabledReason == "What If works on today’s positions: go back to today first.")
+            #expect(await user.store.dispatchCommand(.whatIf) == false)
+            #expect(user.store.navigation.page == .trade)
+            #expect(!user.store.isWhatIfOpen)
+
+            try await user.chooses("Trade", "Back to Today")
+            try await user.chooses("Trade", "What-If…")
+            #expect(user.store.navigation.page == .portfolio)
+            #expect(user.store.isWhatIfOpen)
+            // From another page the command shows it; it does not close what nobody sees.
+            await user.press("2", .command)
+            try await user.chooses("Trade", "What-If…")
+            #expect(user.store.navigation.page == .portfolio)
+            #expect(user.store.isWhatIfOpen)
+            try await user.chooses("Trade", "What-If…")
+            #expect(!user.store.isWhatIfOpen)
+        }
+    }
+
+    @Test("N9: the arrow keys keep the selected tile of the gallery in sight")
+    func galleryFollowsTheSelection() async throws {
+        try await AppUser.opensKeel(width: 1200, height: 760) { user in
+            try await user.chooses("View", "as Gallery")
+            try await user.click(.row("NVDA", in: PortfolioGalleryView.self))
+            await user.press(.space)
+            #expect(await user.waits { user.store.overlays.isPeekOpen })
+            let gallery = user.portfolio.galleryView
+            let count = gallery.portfolioViewModel.gallery.tiles.count
+            for step in 0..<(count * 2) {
+                await user.press(step < count ? .right : .left)
+                let scroll = try #require(gallery.subviews.compactMap { $0 as? NSScrollView }.first)
+                #expect(await user.waits {
+                    guard let index = gallery.portfolioViewModel.gallery.tiles.firstIndex(where: { $0.isSelected }) else { return false }
+                    return scroll.documentVisibleRect.contains(gallery.tileFrames()[index])
+                }, "step \(step)")
+            }
+        }
+    }
 }
 
 extension AppUser {

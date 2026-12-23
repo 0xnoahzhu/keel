@@ -1069,15 +1069,10 @@ extension KeelStore {
     // MARK: - Internal Multi-Chart Grid Assembly
 
     private func resolveResolvedSets(from snapshot: WatchlistWorkspaceSnapshot) -> [WatchlistSet] {
-        let heldStockSymbols = effectivePositions
-            .filter { $0.contract.kind != .option && $0.quantity != 0 }
-            .map(\.contract.symbol)
-        let alertedSymbols = alertEngineState.rules
-            .filter(\.isEnabled)
-            .compactMap(\.subject.underlyingSymbol)
+        // The same symbols as in the sidebar: also those that are held through an option only.
         let baseResolved = snapshot.resolvedLists(
-            heldSymbols: heldStockSymbols,
-            activeAlertSymbols: alertedSymbols
+            heldSymbols: currentHeldUnderlyingSymbols(),
+            activeAlertSymbols: currentActiveAlertSymbols()
         )
         return baseResolved.map { list in
             guard list.isScanner, let preset = list.scannerPreset else { return list }

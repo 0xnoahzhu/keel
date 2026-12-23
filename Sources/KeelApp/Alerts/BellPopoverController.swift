@@ -320,8 +320,9 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         }
         place(markAllButton, x: markLeft, midY: top + 11)
         top += 22 + 6
-        place(note, x: 0, y: top, width: width, height: note.height)
-        top += note.height
+        let noteHeight = note.height(forWidth: width)
+        place(note, x: 0, y: top, width: width, height: noteHeight)
+        top += noteHeight
         place(listScroll, x: 0, y: top, width: width, height: bottom - top)
         listScroll.fit { list.height(forWidth: $0) }
         // The arrow keys may lead below the end of the visible list.

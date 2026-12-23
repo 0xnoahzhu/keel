@@ -57,8 +57,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     public private(set) var theme: KeelTheme
 
     private let rootView: WorkspaceRootContainerView
-    private let unlockedWorkspaceLayer = KeelFlippedView()
-    private let contentColumnView = KeelFlippedView()
+    private let unlockedWorkspaceLayer = KeelCoveredLayer()
+    private let contentColumnView = KeelCoveredLayer()
     private let pageContainerView = KeelFlippedView()
     private let sidebarResizeHandleView = SidebarResizeDividerView()
     private let offscreenWindowControlsView: OffscreenTrafficLightsView
@@ -76,6 +76,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     private var confirmationAlertView: KeelConfirmationAlertView?
     private var auxiliaryScrimView = KeelFlippedView()
     private(set) var openMenuOverlayView: KeelMenuView?
+    private var menuCover: MenuCoverView?
     private var shownMenu: ShownMenu?
     private var shownTooltip: TooltipOverlay?
     private weak var ownerBehindMenu: NSView?
@@ -362,6 +363,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 
         // Layer 1: Unlocked workspace (hidden from VoiceOver accessibility tree while locked per `LOCK-SPEC.md` & `A09`)
         rootView.addSubview(unlockedWorkspaceLayer)
+        unlockedWorkspaceLayer.closesPopovers = true
 
         unlockedWorkspaceLayer.addSubview(contentColumnView)
         contentColumnView.addSubview(bannerAndNoteBarView)
@@ -909,7 +911,19 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             openMenuOverlayView?.removeFromSuperview()
             openMenuOverlayView = makeOpenMenu(theme: activeTheme)
             shownMenu = wanted
-            if let menu = openMenuOverlayView { rootView.addSubview(menu) }
+            menuCover?.removeFromSuperview()
+            menuCover = nil
+            if let menu = openMenuOverlayView {
+                let cover = MenuCoverView { [weak self] in
+                    guard let store = self?.store else { return }
+                    if store.overlays.openMenuId != nil { store.setOpenMenu(nil) } else { store.presentContextMenu(nil) }
+                }
+                cover.frame = rootView.bounds
+                cover.autoresizingMask = [.width, .height]
+                rootView.addSubview(cover)
+                rootView.addSubview(menu)
+                menuCover = cover
+            }
         } else if let menu = openMenuOverlayView {
             if menu.theme != activeTheme { menu.theme = activeTheme }
             // The commands of the menu bar are dimmed and ticked while it is open; the lines of a right-click menu stay.
@@ -1466,4 +1480,24 @@ private final class OffscreenTrafficLightsView: KeelFlippedView, KeelThemeable {
             KeelDrawing.fillRoundedRect(circle, radius: 7, color: colors[idx])
         }
     }
+}
+
+/// Lies between an open menu and the window. A click beside a menu closes it and does nothing else, as macOS does it.
+private final class MenuCoverView: KeelFlippedView {
+    private let onClick: () -> Void
+
+    init(onClick: @escaping () -> Void) {
+        self.onClick = onClick
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override func mouseDown(with event: NSEvent) { onClick() }
+    override func rightMouseDown(with event: NSEvent) { onClick() }
+    override func otherMouseDown(with event: NSEvent) { onClick() }
+    override func scrollWheel(with event: NSEvent) {}
 }

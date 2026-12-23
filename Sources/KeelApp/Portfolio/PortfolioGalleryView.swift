@@ -162,6 +162,13 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
 
     override public var acceptsFirstResponder: Bool { true }
 
+    private struct Revealed: Equatable {
+        let tile: WorkspaceSelection
+        let frame: CGRect
+        let pageHeight: CGFloat
+    }
+    private var revealed: Revealed?
+
     public var currentColumnsCount: Int {
         gridDocumentView.columnsCount
     }
@@ -260,6 +267,21 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
         let scrollH = max(0, bounds.height - scrollY)
         scrollView.frame = CGRect(x: padX, y: scrollY, width: scrollW, height: scrollH)
         scrollView.fitDocument { self.gridDocumentView.recomputeLayout(availableWidth: $0) }
+        revealSelectedTile()
+    }
+
+    /// The arrow keys walk past the edge of the page, and the docked preview or a new line in a tile moves the tiles: the selected one
+    /// stays in sight. Whoever scrolls away from it is left alone.
+    private func revealSelectedTile() {
+        let frames = gridDocumentView.tileFrames
+        guard scrollView.frame.height > 0 else { return }
+        let index = portfolioViewModel.gallery.tiles.firstIndex(where: \.isSelected).flatMap { frames.indices.contains($0) ? $0 : nil }
+        let now = index.map {
+            Revealed(tile: portfolioViewModel.gallery.tiles[$0].selectionTarget, frame: frames[$0], pageHeight: scrollView.frame.height)
+        }
+        guard now != revealed else { return }
+        revealed = now
+        if let now { gridDocumentView.scrollToVisible(now.frame.insetBy(dx: 0, dy: -8)) }
     }
 
     override public func keyDown(with event: NSEvent) {

@@ -566,15 +566,52 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
     private static var candlePriceFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true) }
     private static var changeFont: NSFont { KeelTypography.systemFont(ofSize: 12, tabularDigits: true) }
 
-    /// Width of the symbol, the price and the change before the interval in the head of a tile with candles.
-    private var candleHeadTextWidth: CGFloat {
-        let parts = [
-            (tile.symbol, Self.candleSymbolFont),
-            (tile.lastText, Self.candlePriceFont),
-            (tile.changePercentText, Self.changeFont)
-        ]
-        return parts.reduce(0) { $0 + ceil(KeelTypography.measureSingleLine($1.0, font: $1.1).width) + 6 }
+    /// The symbol, the price and the change at the head of a tile, whole: smaller where the tile has no room for them, and without
+    /// the change where even that is too wide. Half a figure is a wrong figure.
+    private struct HeadTexts {
+        private(set) var symbolFont: NSFont
+        private(set) var priceFont: NSFont
+        private(set) var changeFont: NSFont
+        private(set) var showsChange = true
+        private(set) var width: CGFloat = 0
+
+        @MainActor
+        init(tile: ChartsGridTileViewModel, fonts: (symbol: NSFont, price: NSFont, change: NSFont), room: CGFloat) {
+            (symbolFont, priceFont, changeFont) = fonts
+            for size in [13, 12, 11, 10] as [CGFloat] {
+                symbolFont = symbolFont.withSize(size)
+                priceFont = priceFont.withSize(size)
+                changeFont = changeFont.withSize(min(size, 12))
+                width = Self.width([(tile.symbol, symbolFont), (tile.lastText, priceFont), (tile.changePercentText, changeFont)])
+                if width <= room { return }
+            }
+            showsChange = false
+            width = Self.width([(tile.symbol, symbolFont), (tile.lastText, priceFont)])
+        }
+
+        @MainActor
+        private static func width(_ parts: [(String, NSFont)]) -> CGFloat {
+            parts.reduce(0) { $0 + ceil(KeelTypography.measureSingleLine($1.0, font: $1.1).width) + 6 }
+        }
     }
+
+    private var lineHeadBox: CGRect {
+        CGRect(x: tileRect.minX + 9, y: tileRect.minY, width: tileRect.width - 15, height: Self.lineHeadHeight)
+    }
+
+    private var lineHead: HeadTexts {
+        let taken = intervalButton.isHidden ? 0 : intervalButton.frame.width + 6
+        return HeadTexts(tile: tile, fonts: (Self.symbolFont, Self.priceFont, Self.changeFont), room: lineHeadBox.width - taken)
+    }
+
+    /// Before the interval; the button that removes the tile stands at the end.
+    private var candleHead: HeadTexts {
+        let taken = max(28, intervalButton.intrinsicContentSize.width) + 26 + 14
+        return HeadTexts(tile: tile, fonts: (Self.candleSymbolFont, Self.candlePriceFont, Self.changeFont), room: tileRect.width - taken)
+    }
+
+    /// The change is written out at the head of the tile.
+    var showsChange: Bool { (showsCandles ? candleHead : lineHead).showsChange }
 
     override func layout() {
         super.layout()
@@ -583,7 +620,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         let intervalWidth = max(28, intervalButton.intrinsicContentSize.width)
         if showsCandles {
             intervalButton.frame = placed(
-                x: min(8 + candleHeadTextWidth, max(8, tileRect.width - 6 - 26 - intervalWidth)),
+                x: min(8 + candleHead.width, max(8, tileRect.width - 6 - 26 - intervalWidth)),
                 y: (Self.candleHeadHeight - 18) * 0.5,
                 width: intervalWidth,
                 height: 18
@@ -689,7 +726,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             if tile.isFrozen { texts.append((localizer.string("phrase.frozen"), .warning, tile.frozenTooltip)) }
         }
         let gap: CGFloat = showsCandles ? 6 : 4
-        var x: CGFloat = showsCandles ? 8 + candleHeadTextWidth + max(28, intervalButton.intrinsicContentSize.width) + gap : 8
+        var x: CGFloat = showsCandles ? 8 + candleHead.width + max(28, intervalButton.intrinsicContentSize.width) + gap : 8
         return texts.map { text, tone, toolTip in
             let model = KeelTagModel(text: text, tone: tone, isCompact: true)
             let size = KeelTagView.measuredSize(for: model)
@@ -745,20 +782,20 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         }
         NSGraphicsContext.restoreGraphicsState()
 
-        let head = CGRect(x: tileRect.minX + 9, y: tileRect.minY, width: tileRect.width - 15, height: Self.lineHeadHeight)
-        var row = TileRow(box: head, theme: theme)
+        let head = lineHead
+        var row = TileRow(box: lineHeadBox, theme: theme)
         if !intervalButton.isHidden {
             row.skipTrailing(intervalButton.frame.width + 6)
         } else if tile.cell.width >= 260 {
             row.trailing(tile.interval.localizedLabel(using: localizer), font: KeelTypography.systemFont(ofSize: 11), color: theme.muted, inset: 5)
         }
-        row.leading(tile.symbol, font: Self.symbolFont, color: theme.text)
+        row.leading(tile.symbol, font: head.symbolFont, color: theme.text)
         row.leading(
             tile.lastText,
-            font: Self.priceFont,
+            font: head.priceFont,
             color: theme.text.withAlphaComponent(tile.isFrozen ? 0.55 : 1)
         )
-        row.leading(tile.changePercentText, font: Self.changeFont, color: changeColor)
+        if head.showsChange { row.leading(tile.changePercentText, font: head.changeFont, color: changeColor) }
         if !isOnPage, tile.isFrozen {
             row.tag(KeelTagModel(text: localizer.string("phrase.frozen"), tone: .warning, isCompact: true))
         }
@@ -770,15 +807,16 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
     }
 
     private func drawCandleHead() {
-        let head = CGRect(x: tileRect.minX + 8, y: tileRect.minY, width: tileRect.width - 14, height: Self.candleHeadHeight)
-        var row = TileRow(box: head, theme: theme)
-        row.leading(tile.symbol, font: Self.candleSymbolFont, color: theme.text)
+        let head = candleHead
+        let box = CGRect(x: tileRect.minX + 8, y: tileRect.minY, width: tileRect.width - 14, height: Self.candleHeadHeight)
+        var row = TileRow(box: box, theme: theme)
+        row.leading(tile.symbol, font: head.symbolFont, color: theme.text)
         row.leading(
             tile.lastText,
-            font: Self.candlePriceFont,
+            font: head.priceFont,
             color: theme.text.withAlphaComponent(tile.isFrozen ? 0.55 : 1)
         )
-        row.leading(tile.changePercentText, font: Self.changeFont, color: changeColor)
+        if head.showsChange { row.leading(tile.changePercentText, font: head.changeFont, color: changeColor) }
         row.skipLeading(intervalButton.frame.width + 6)
         for mark in marks where mark.rect.maxX < tileRect.maxX - 26 && mark.rect.minX > tileRect.minX {
             KeelTagView.draw(model: mark.model, in: mark.rect, theme: theme)

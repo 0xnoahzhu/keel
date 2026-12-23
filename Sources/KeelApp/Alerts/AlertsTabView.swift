@@ -217,8 +217,9 @@ final class AlertsTabView: AlertsSurfaceView {
 
     private func arrange(width: CGFloat, place: (NSView, CGRect) -> Void) -> CGFloat {
         var top: CGFloat = 0
-        place(note, CGRect(x: 0, y: top, width: width, height: note.height))
-        top += note.height
+        let noteHeight = note.height(forWidth: width)
+        place(note, CGRect(x: 0, y: top, width: width, height: noteHeight))
+        top += noteHeight
 
         func text(_ label: AlertsTextView, above: CGFloat, below: CGFloat) {
             let height = label.height(forWidth: width - 32)

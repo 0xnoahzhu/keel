@@ -328,6 +328,15 @@ public final class KeelKeyboard {
 
 /// A window whose Tab goes through its controls as `KeelKeyboard` says, and where a click beside a field leaves it.
 open class KeelWindow: NSWindow {
+    private var textEditor: KeelFieldEditor?
+
+    /// The editor that the text fields of the window share; a field for secrets brings its own.
+    override open func fieldEditor(_ createFlag: Bool, for object: Any?) -> NSText? {
+        guard !(object is NSSecureTextField) else { return super.fieldEditor(createFlag, for: object) }
+        if textEditor == nil, createFlag { textEditor = KeelFieldEditor.make() }
+        return textEditor
+    }
+
     override open func makeFirstResponder(_ responder: NSResponder?) -> Bool {
         let keyboard = KeelKeyboard.of(self)
         defer { keyboard.handedBack = nil }
@@ -361,6 +370,35 @@ open class KeelWindow: NSWindow {
     override open func selectPreviousKeyView(_ sender: Any?) { KeelKeyboard.of(self).move(forward: false) }
     override open func selectKeyView(following view: NSView) { KeelKeyboard.of(self).move(from: view, forward: true) }
     override open func selectKeyView(preceding view: NSView) { KeelKeyboard.of(self).move(from: view, forward: false) }
+}
+
+/// Edits the text of the fields of a window. Undo is done before anybody hears of it: who hears of a text in the middle of it and
+/// sets something in the field gives the undo that is still running more to take back, and it never ends.
+final class KeelFieldEditor: NSTextView {
+    private var isChangeUntold = false
+
+    static func make() -> KeelFieldEditor {
+        let editor = KeelFieldEditor(frame: .zero)
+        editor.isFieldEditor = true
+        for name in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+            NotificationCenter.default.addObserver(editor, selector: #selector(undoIsDone), name: name, object: nil)
+        }
+        return editor
+    }
+
+    override func didChangeText() {
+        if let undoManager, undoManager.isUndoing || undoManager.isRedoing {
+            isChangeUntold = true
+        } else {
+            super.didChangeText()
+        }
+    }
+
+    @objc private func undoIsDone() {
+        guard isChangeUntold else { return }
+        isChangeUntold = false
+        super.didChangeText()
+    }
 }
 
 // MARK: - Saying So

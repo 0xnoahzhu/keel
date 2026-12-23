@@ -219,6 +219,10 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
         doneButton.title = loc.string("watchlist.done")
         setAccessibilityLabel(loc.string("watchlist.manageTitle"))
         rowsContainerView.rows = rows
+        rowsContainerView.spokenValue = { row in
+            let count = loc.format(row.symbolCountText == "1" ? "watchlist.a11y.symbol" : "watchlist.a11y.symbols", row.symbolCountText)
+            return row.isAutomatic ? "\(count), \(loc.string(row.isHidden ? "watchlist.hidden" : "watchlist.shown"))" : count
+        }
         rowsContainerView.shownLabel = loc.string("watchlist.shown")
         rowsContainerView.hiddenLabel = loc.string("watchlist.hidden")
 
@@ -310,6 +314,9 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
                     rowsContainerView.addSubview(dBtn)
                     deleteButtonsByListId[listId] = dBtn
                 }
+                // VoiceOver reads the buttons one by one: each says which list it is for.
+                renameButtonsByListId[listId]?.accessibilityTitle = loc.format("watchlist.a11y.renameList", row.displayName)
+                deleteButtonsByListId[listId]?.accessibilityTitle = loc.format("watchlist.a11y.deleteList", row.displayName)
             }
         }
 
@@ -573,12 +580,28 @@ private final class ManageListsRowsCanvasView: KeelFlippedView, KeelThemeable {
     var onPressDrag: ((CGFloat) -> Void)?
     var onPressEnd: ((Bool) -> Void)?
     var onDoubleClickRow: ((String) -> Void)?
+    /// `4 symbols`, and `4 symbols, Hidden` for an automatic list.
+    var spokenValue: ((ManageListsRowDisplayItem) -> String)?
 
     private var isPressing = false
 
     init(theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
+    }
+
+    /// The rows are drawn; their buttons and switches are views of their own.
+    override func accessibilityChildren() -> [Any]? {
+        let drawn = rows.enumerated().filter { !$0.element.isRenaming }.map { index, row in
+            PageAccessibilityElement.make(
+                label: row.displayName,
+                value: spokenValue?(row),
+                rect: CGRect(x: 0, y: CGFloat(index) * ManageListsSheet.rowHeight, width: bounds.width, height: ManageListsSheet.rowHeight),
+                in: self,
+                isSelected: row.isFocused
+            )
+        }
+        return drawn + (super.accessibilityChildren() ?? [])
     }
 
     @available(*, unavailable)

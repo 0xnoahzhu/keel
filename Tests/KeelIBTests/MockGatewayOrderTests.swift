@@ -145,6 +145,8 @@ struct MockGatewayOrderTests {
         }
         #expect(reason.code == refusal.code)
 
+        // The refusal of the preview reaches the caller first and the log a little later: wait until it is written down.
+        _ = try await rig.heard()
         let heard = try await rig.heard { try await rig.client.send(Self.place(6_000, contract, refusal.order)) }
         #expect(heard.errors.map(\.errorCode) == [Int32(refusal.code)] && heard.openOrders.isEmpty)
         #expect(await rig.gateway.book.working.isEmpty)

@@ -3787,3 +3787,12 @@
 "peek.fact.x.cancelledSellStop" = "卖出 %@ %@，止损 %@，%@。";
 "peek.fact.x.cancelledSellOther" = "卖出 %@ %@，%@，%@。";
 "peek.time.span" = "%@ 至 %@";
+/* A38: Only the Window in Front Answers */
+"watchlist.a11y.symbol" = "%@ 个代码";
+"watchlist.a11y.symbols" = "%@ 个代码";
+"watchlist.a11y.held" = "持有";
+"watchlist.a11y.alert" = "已设提醒";
+"watchlist.a11y.draft" = "有草稿";
+"watchlist.a11y.delayed" = "延迟";
+"watchlist.a11y.renameList" = "重命名“%@”";
+"watchlist.a11y.deleteList" = "删除“%@”";

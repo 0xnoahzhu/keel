@@ -30,7 +30,7 @@ struct UsingTheWindowTests {
     func deleteList() async throws {
         try await AppUser.opensKeel { user in
             try await user.chooses("File", "Manage Lists…")
-            try await user.click("Delete this list")
+            try await user.click("Delete Mine")
             #expect(await user.nowSees(.named("Delete List", in: KeelConfirmationAlertView.self)))
             let before = user.store.watchlists.count
             try await user.click(.named("Delete List", in: KeelConfirmationAlertView.self))

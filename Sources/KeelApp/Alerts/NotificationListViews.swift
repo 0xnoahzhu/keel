@@ -503,7 +503,6 @@ final class NotificationListView: AlertsSurfaceView {
 /// The note that a change left where it happened, with Undo and a way to put it away. It takes no room without a note.
 @MainActor
 final class AlertsNoteStripView: AlertsSurfaceView {
-    private static let noteHeight: CGFloat = 26
     private let insets: NSEdgeInsets
     private(set) var bar: KeelNoteBarView?
     private(set) var note: InlineNoteText?
@@ -513,7 +512,11 @@ final class AlertsNoteStripView: AlertsSurfaceView {
         super.init(theme: theme)
     }
 
-    var height: CGFloat { bar == nil ? 0 : insets.top + Self.noteHeight + insets.bottom }
+    /// The height in which the whole note can be read.
+    func height(forWidth width: CGFloat) -> CGFloat {
+        guard let bar else { return 0 }
+        return insets.top + bar.preferredHeight(forWidth: max(0, width - insets.left - insets.right)) + insets.bottom
+    }
 
     /// Shows the first of `areas` that has a note which stands in `place`.
     func show(_ areas: [UndoArea], in place: InlineNotePlace, from coordinator: AlertsCoordinator) {
@@ -548,7 +551,7 @@ final class AlertsNoteStripView: AlertsSurfaceView {
     override func layout() {
         super.layout()
         guard let bar else { return }
-        place(bar, x: insets.left, y: insets.top, width: bounds.width - insets.left - insets.right, height: Self.noteHeight)
+        place(bar, x: insets.left, y: insets.top, width: bounds.width - insets.left - insets.right, height: max(0, bounds.height - insets.top - insets.bottom))
     }
 }
 

@@ -272,8 +272,9 @@ final class NotificationsPageView: AlertsSurfaceView {
             place(replayBox, x: listLeft + 12, y: top, width: width, height: boxHeight)
             top += boxHeight + 6
         }
-        place(note, x: listLeft, y: top, width: listColumnWidth, height: note.height)
-        top += note.height
+        let noteHeight = note.height(forWidth: listColumnWidth)
+        place(note, x: listLeft, y: top, width: listColumnWidth, height: noteHeight)
+        top += noteHeight
         // The line between the columns stays free.
         place(listScroll, x: listLeft, y: top, width: listColumnWidth - 1, height: height - top)
         listScroll.fit { list.height(forWidth: $0) }

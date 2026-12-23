@@ -1059,7 +1059,12 @@ public enum CommandRouter: Sendable {
                     disabledReason: indexWhy
                 )),
                 .item(MenuCommandItem(id: .book, title: L.string("menu.item.depthAndTimeAndSales"))),
-                .item(MenuCommandItem(id: .whatIf, title: L.string("menu.item.whatIf"))),
+                .item(MenuCommandItem(
+                    id: .whatIf,
+                    title: L.string("menu.item.whatIf"),
+                    isEnabled: !state.isReplaying,
+                    disabledReason: state.isReplaying ? L.string("account.whatIfReplayBlocked") : nil
+                )),
                 .item(MenuCommandItem(
                     id: .alert,
                     title: L.string("menu.item.addAlert"),

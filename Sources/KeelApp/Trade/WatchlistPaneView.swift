@@ -209,6 +209,10 @@ public final class WatchlistPickerPopover: KeelFlippedView, KeelThemeable {
                 await self.store.endWatchlistReorderDrag(cancelled: cancelled)
             }
         }
+        cardView.onChooseRow = { [weak self] listId in
+            guard let self else { return }
+            self.gestures.add { _ = await self.store.selectWatchlist(id: listId) }
+        }
         cardView.onContextMenuRow = { [weak self] row, ptInCard in
             guard let self else { return }
             let winPt = self.cardView.convert(ptInCard, to: self)
@@ -277,6 +281,7 @@ public final class WatchlistPickerPopover: KeelFlippedView, KeelThemeable {
             viewportHeight: listViewportHeightPoints,
             scrollsVertically: scrolls,
             initialScrollTargetId: activeId,
+            spokenCount: { loc.format($0 == "1" ? "watchlist.a11y.symbol" : "watchlist.a11y.symbols", $0) },
             footerTitles: [
                 loc.string("watchlist.newList"),
                 loc.string("watchlist.newScannerList"),
@@ -321,6 +326,7 @@ public final class WatchlistPickerPopover: KeelFlippedView, KeelThemeable {
             viewportHeight: listViewportHeightPoints,
             scrollsVertically: scrollsVertically,
             initialScrollTargetId: initialScrollTargetListId,
+            spokenCount: { loc.format($0 == "1" ? "watchlist.a11y.symbol" : "watchlist.a11y.symbols", $0) },
             footerTitles: [vm.newListTitle, vm.newScannerListTitle, vm.manageListsTitle]
         )
         needsLayout = true
@@ -417,6 +423,7 @@ private final class WatchlistPickerCardView: KeelFlippedView, KeelThemeable {
     var onPressRowStart: ((Int, CGFloat) -> Void)?
     var onPressRowDrag: ((CGFloat) -> Void)?
     var onPressRowEnd: ((Bool) -> Void)?
+    var onChooseRow: ((String) -> Void)?
     var onContextMenuRow: ((WatchlistPickerRowDisplayItem, CGPoint) -> Void)?
     var onNewList: (() -> Void)?
     var onOpenScannerSubmenu: ((CGRect) -> Void)?
@@ -445,6 +452,7 @@ private final class WatchlistPickerCardView: KeelFlippedView, KeelThemeable {
         rowsCanvas.onPressStart = { [weak self] idx, y in self?.onPressRowStart?(idx, y) }
         rowsCanvas.onPressDrag = { [weak self] y in self?.onPressRowDrag?(y) }
         rowsCanvas.onPressEnd = { [weak self] cancelled in self?.onPressRowEnd?(cancelled) }
+        rowsCanvas.onChoose = { [weak self] listId in self?.onChooseRow?(listId) }
         rowsCanvas.onRightClick = { [weak self] row, ptInRows in
             guard let self else { return }
             let ptInCard = self.rowsCanvas.convert(ptInRows, to: self)
@@ -457,6 +465,7 @@ private final class WatchlistPickerCardView: KeelFlippedView, KeelThemeable {
         viewportHeight: CGFloat,
         scrollsVertically: Bool,
         initialScrollTargetId: String?,
+        spokenCount: @escaping (String) -> String,
         footerTitles: [String]
     ) {
         self.rows = rows
@@ -464,6 +473,7 @@ private final class WatchlistPickerCardView: KeelFlippedView, KeelThemeable {
         self.scrollsVertically = scrollsVertically
         self.initialScrollTargetId = initialScrollTargetId
         self.footerTitles = footerTitles
+        rowsCanvas.spokenCount = spokenCount
         rowsCanvas.rows = rows
         needsLayout = true
         needsDisplay = true
@@ -552,18 +562,23 @@ private final class WatchlistPickerCardView: KeelFlippedView, KeelThemeable {
 
     override func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        if footerRowRect(at: 0).contains(pt) {
-            onNewList?()
-            return
+        if let index = (0..<3).first(where: { footerRowRect(at: $0).contains(pt) }) { pressFooter(index) }
+    }
+
+    private func pressFooter(_ index: Int) {
+        switch index {
+        case 0: onNewList?()
+        case 1: onOpenScannerSubmenu?(footerRowRect(at: 1))
+        default: onManageLists?()
         }
-        let scanRect = footerRowRect(at: 1)
-        if scanRect.contains(pt) {
-            onOpenScannerSubmenu?(scanRect)
-            return
-        }
-        if footerRowRect(at: 2).contains(pt) {
-            onManageLists?()
-            return
+    }
+
+    /// The three commands at the foot are drawn.
+    override func accessibilityChildren() -> [Any]? {
+        (super.accessibilityChildren() ?? []) + footerTitles.enumerated().map { index, title in
+            PageAccessibilityElement.make(label: title, rect: footerRowRect(at: index), in: self) { [weak self] in
+                self?.pressFooter(index)
+            }
         }
     }
 
@@ -620,6 +635,8 @@ private final class WatchlistPickerRowsCanvasView: KeelFlippedView, KeelThemeabl
     var onPressDrag: ((CGFloat) -> Void)?
     var onPressEnd: ((Bool) -> Void)?
     var onRightClick: ((WatchlistPickerRowDisplayItem, CGPoint) -> Void)?
+    var onChoose: ((String) -> Void)?
+    var spokenCount: ((String) -> String)?
 
     private var isPressing = false
 
@@ -627,6 +644,21 @@ private final class WatchlistPickerRowsCanvasView: KeelFlippedView, KeelThemeabl
         self.rows = rows
         self.theme = theme
         super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.list)
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        rows.enumerated().map { index, row in
+            PageAccessibilityElement.make(
+                label: row.name,
+                value: spokenCount?(row.symbolCountText),
+                rect: CGRect(x: 6, y: CGFloat(index) * WatchlistPickerPopover.rowHeight, width: max(0, bounds.width - 12), height: WatchlistPickerPopover.rowHeight),
+                in: self,
+                isSelected: row.isCurrent,
+                onPress: { [weak self] in self?.onChoose?(row.id) }
+            )
+        }
     }
 
     @available(*, unavailable)

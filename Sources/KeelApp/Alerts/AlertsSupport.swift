@@ -344,7 +344,6 @@ public final class AlertsMenuPresenter {
     /// Gets the keyboard back once the menu is closed.
     private weak var keySurface: NSView?
     private weak var shownMenu: KeelMenuView?
-    private var outsideClickView: AlertsOutsideClickView?
 
     init(store: KeelStore) {
         self.store = store
@@ -413,10 +412,8 @@ public final class AlertsMenuPresenter {
     /// Fills in the view of the open menu, or puts everything away once no menu of the alert surfaces is open.
     func adopt(_ menuView: KeelMenuView?) {
         if isOpen, let menuView, menuView === shownMenu { return }
-        outsideClickView?.removeFromSuperview()
         guard isOpen, let menuView else {
             shownMenu = nil
-            outsideClickView = nil
             if !isOpen, !lines.isEmpty {
                 lines = []
                 keySurface.map { _ = keyboard.give(to: $0) }
@@ -431,15 +428,6 @@ public final class AlertsMenuPresenter {
         // The store closes the menu on Escape. Closing it here as well would leave the same key for the window behind.
         menuView.onDismiss = nil
         shownMenu = menuView
-        if let parent = menuView.superview {
-            let catcher = AlertsOutsideClickView { [weak self] in
-                self?.store.presentContextMenu(nil)
-            }
-            catcher.frame = parent.bounds
-            catcher.autoresizingMask = [.width, .height]
-            parent.addSubview(catcher, positioned: .below, relativeTo: menuView)
-            outsideClickView = catcher
-        }
         keyboard.give(to: menuView)
     }
 
@@ -494,23 +482,4 @@ public final class AlertsMenuPresenter {
             }
         }
     }
-}
-
-/// Covers the window under an open menu: a click beside the menu closes it and does nothing else.
-@MainActor
-private final class AlertsOutsideClickView: KeelFlippedView {
-    private let onClick: () -> Void
-
-    init(onClick: @escaping () -> Void) {
-        self.onClick = onClick
-        super.init(frame: .zero)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("Programmatic AppKit only")
-    }
-
-    override func mouseDown(with event: NSEvent) { onClick() }
-    override func rightMouseDown(with event: NSEvent) { onClick() }
 }

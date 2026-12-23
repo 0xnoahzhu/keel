@@ -446,6 +446,8 @@ public final class KeelStore {
     // Watchlists, Alerts & Notifications
     public private(set) var watchlists: [WatchlistSet] = []
     public private(set) var selectedWatchlistId: String = WatchlistSet.defaultSelectedId
+    /// How the lists are sorted and which columns they show, with their widths.
+    public private(set) var watchlistArrangement = WatchlistArrangement()
     public private(set) var alertEngineState: AlertEngineState = AlertEngineState()
     /// Which numbers alerts may be measured on, and since when nothing was watched (`KeelStore+AlertWatch.swift`).
     internal var alertWatch = AlertWatching()
@@ -613,6 +615,7 @@ public final class KeelStore {
         let wlSnapshot = try await watchlistStore.load()
         watchlists = wlSnapshot.lists
         selectedWatchlistId = wlSnapshot.selectedListId
+        watchlistArrangement = WatchlistArrangement(wlSnapshot)
 
         // A disk that takes nothing does not keep Keel from starting: what is not saved still counts while Keel runs.
         _ = try await notificationStore.load()
@@ -1381,9 +1384,11 @@ public final class KeelStore {
             }
             selectTradeDetailTab(.book)
         case .whatIf:
+            // Where it can be seen the command closes it again; from anywhere else it opens it.
+            let isShown = isWhatIfOpen && navigation.page == .portfolio && navigation.portfolioDisplayMode == .list
             await navigate(to: .portfolio)
             setDisplayMode(.list, for: .portfolio)
-            isWhatIfOpen.toggle()
+            isWhatIfOpen = !isShown
         case .alert:
             openSheet("alertwin", argument: effectiveTradeSymbol)
         case .replayDay:
@@ -1521,11 +1526,13 @@ public final class KeelStore {
 
         // 6. `Escape` priority ladder.
         if event.key == .escape {
-            let wasEditing = event.isEditingText || overlays.isTextInputFocused
-            if wasEditing {
+            let wasMarked = overlays.isTextInputFocused
+            if event.isEditingText {
                 overlays.isTextInputFocused = true
             }
             let esc = await handleEscape()
+            // The mark was for this key only: what closed first may have taken the field with it.
+            if !wasMarked { overlays.isTextInputFocused = false }
             return .handledEscape(esc)
         }
 
@@ -3303,6 +3310,7 @@ public final class KeelStore {
         if let wl = try? await watchlistStore.snapshot() {
             watchlists = wl.lists
             selectedWatchlistId = wl.selectedListId
+            watchlistArrangement = WatchlistArrangement(wl)
         }
         await refreshLockSymbols()
         await refreshNotificationsAndUndoState()
@@ -3542,6 +3550,7 @@ public final class KeelStore {
         if let wl = try? await watchlistStore.snapshot() {
             watchlists = wl.lists
             selectedWatchlistId = wl.selectedListId
+            watchlistArrangement = WatchlistArrangement(wl)
         }
         await refreshUndoSnapshot()
         bumpVersion()

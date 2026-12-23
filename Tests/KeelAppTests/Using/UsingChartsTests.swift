@@ -466,6 +466,46 @@ struct UsingChartsTests {
             #expect(user.controller.chartsPageViewController.popOutWindows.count == 1)
         }
     }
+
+    // MARK: - docs/dev/reviews/WALK-2.md
+
+    @Test("N13: a chart window at its first size cuts no figure, with eleven tiles too")
+    func figuresOfAChartWindow() async throws {
+        try await AppUser.opensKeel { user in
+            await user.press("2", .command)
+            for symbol in ["IWM", "SMH"] {
+                await user.press("a")
+                #expect(await user.waits { user.keyboardOwner.isEditingText })
+                await user.type(symbol)
+                await user.press(.return)
+                #expect(await user.waits { user.store.watchlists.contains { $0.symbols.contains(symbol) && $0.name == "Mine" } })
+                await user.press(.escape)
+                await user.press(.escape)
+            }
+            await user.press("3", .command)
+            try await user.opensChartWindow()
+            #expect(user.window.contentLayoutRect.size == CGSize(width: 620, height: 420) || user.window.frame.width == 620)
+            let tiles = user.sight.views(of: ChartTileView.self, in: user.window.contentView).compactMap { $0 as? ChartTileView }
+            #expect(tiles.count == 11)
+            for tile in tiles {
+                #expect(tile.showsChange)
+                #expect(drawnTexts(of: tile).filter(\.isCutOff).isEmpty)
+                #expect(drawnTexts(of: tile).contains { $0.text.contains("%") })
+            }
+        }
+    }
+
+    @Test("N14: Held has the same symbols on Charts and in the sidebar")
+    func heldOnCharts() async throws {
+        try await AppUser.opensKeel { user in
+            await user.press("3", .command)
+            try await user.click(.named("Held", in: ChartsSetTabsView.self))
+            let tiles = user.controller.chartsPageViewController.gridView
+            #expect(await user.waits { tiles.tileViews.count == 8 })
+            let onCharts = Set(user.store.effectivePositions.filter { $0.quantity != 0 }.map(\.contract.symbol))
+            #expect(Set(tiles.tileViews.map(\.content.tile.symbol)) == onCharts)
+        }
+    }
 }
 
 // MARK: - What these tests look at

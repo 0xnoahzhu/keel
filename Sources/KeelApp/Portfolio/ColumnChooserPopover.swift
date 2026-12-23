@@ -242,9 +242,14 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
+    /// The note at the foot with the gap above it; as high as its whole text needs.
+    private func noteHeight(forWidth width: CGFloat) -> CGFloat {
+        noteBarView.map { $0.preferredHeight(forWidth: width) + 6 } ?? 0
+    }
+
     var preferredHeight: CGFloat {
         let columnsH = min(334, max(230, max(shownListView.totalHeight + 20, addableListView.totalHeight)))
-        let noteH: CGFloat = (viewModel.inlineNote != nil) ? 34 : 0
+        let noteH = noteHeight(forWidth: ColumnChooserPopover.bodyWidth - 24)
         return 24 + 8 + columnsH + 8 + 16 + noteH
     }
 
@@ -299,7 +304,7 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
 
         let gap: CGFloat = 12
         let colW = floor((w - gap * 2) * 0.5)
-        let noteH: CGFloat = (noteBarView != nil) ? 34 : 0
+        let noteH = noteHeight(forWidth: w)
         let footerY = bounds.height - 15 - noteH
         let colsTop: CGFloat = 32
         let colsH = max(80, footerY - 8 - colsTop)
@@ -313,7 +318,7 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
         addableScrollView.fitDocument { _ in addableListView.totalHeight }
 
         if let noteBarView {
-            noteBarView.frame = CGRect(x: 0, y: bounds.height - 28, width: w, height: 28)
+            noteBarView.frame = CGRect(x: 0, y: bounds.height - noteH + 6, width: w, height: noteH - 6)
         }
     }
 
@@ -347,7 +352,7 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
         theme.line.setStroke()
         sep.stroke()
 
-        let noteH: CGFloat = (noteBarView != nil) ? 34 : 0
+        let noteH = noteHeight(forWidth: w)
         let footerY = bounds.height - 15 - noteH
         KeelTypography.drawSingleLine(
             localizer.string("portfolio.chooser.footerHint"),

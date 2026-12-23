@@ -134,6 +134,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         let containerWidth: Int
         let language: SupportedLanguage
         let undoListNote: InlineNote?
+        let arrangement: WatchlistArrangement
     }
 
     public var onArrowInAddField: ((Int) -> Bool)?
@@ -208,12 +209,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
                 let sym = self.rowsView.rows[rowIndex].symbol
                 self.gestures.add {
                     await self.store.endWatchlistReorderDrag(cancelled: true)
-                    if self.store.navigation.page == .trade && !self.store.overlays.isPeekOpen {
-                        await self.store.selectSymbol(sym, page: .trade, tradeSubView: nil)
-                    } else {
-                        self.store.setSelection(.symbol(sym))
-                    }
-                    await self.refreshAsyncState()
+                    await self.choose(sym)
                 }
                 return
             }
@@ -228,6 +224,13 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             let ptInSelf = self.rowsView.convert(ptInRows, to: self)
             self.presentSymbolRowContextMenu(symbol: sym, atPointInSelf: ptInSelf)
         }
+
+        rowsView.onChoose = { [weak self] symbol in
+            guard let self else { return }
+            self.takeKeyboard()
+            self.gestures.add { await self.choose(symbol) }
+        }
+        rowsView.spokenValue = { [weak self] row in self?.spokenValue(of: row) ?? "" }
 
         observerToken = store.addObserver(isVisible: { [weak store, isEmbeddedInSidebar] in
             guard let store, !store.isLocked else { return false }
@@ -256,6 +259,67 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     override public var isFlipped: Bool { true }
     override public var acceptsFirstResponder: Bool { true }
 
+    /// The marked row is blue while the list has the keyboard, and grey while it does not.
+    override public func becomeFirstResponder() -> Bool {
+        rowsView.isListFocused = true
+        return super.becomeFirstResponder()
+    }
+
+    override public func resignFirstResponder() -> Bool {
+        rowsView.isListFocused = contextMenuHighlightedSymbol != nil
+        return super.resignFirstResponder()
+    }
+
+    /// What a click on a row does: Trade shows the symbol, the other pages mark it.
+    private func choose(_ symbol: String) async {
+        if store.navigation.page == .trade && !store.overlays.isPeekOpen {
+            await store.selectSymbol(symbol, page: .trade, tradeSubView: nil)
+        } else {
+            store.setSelection(.symbol(symbol))
+        }
+        await refreshAsyncState()
+    }
+
+    // MARK: - VoiceOver
+
+    /// The name of the list is drawn, and opens the lists.
+    override public func accessibilityChildren() -> [Any]? {
+        let children = super.accessibilityChildren() ?? []
+        guard titleRenameField == nil, addSymbolField == nil else { return children }
+        let title = PageAccessibilityElement.make(
+            label: activeList.localizedDisplayName(using: store.localizer),
+            rect: titleButtonRect,
+            in: self,
+            onPress: { [weak self] in self?.togglePicker() }
+        )
+        title.setAccessibilityRole(.popUpButton)
+        return [title] + children
+    }
+
+    /// `184.44, +6.05, +3.39%, held`: what the row shows beside its symbol.
+    private func spokenValue(of row: ListRowDisplayItem) -> String {
+        var parts = [row.formattedLast]
+        for column in visibleColumns {
+            if column == .change { parts.append(row.formattedThird) }
+            if column == .changePercent { parts.append(row.formattedChangePercent) }
+        }
+        let marks: [(Bool, String)] = [
+            (row.isHeld, "watchlist.a11y.held"), (row.hasActiveAlert, "watchlist.a11y.alert"),
+            (row.hasParkedDraft, "watchlist.a11y.draft"), (row.isDelayed, "watchlist.a11y.delayed")
+        ]
+        parts += marks.filter(\.0).map { store.localizer.string($0.1) }
+        if let refusal = row.refusal { parts.append(refusal) }
+        return parts.joined(separator: ", ")
+    }
+
+    private func togglePicker() {
+        let anchor = anchorRectInRoot(for: titleButtonRect)
+        Task { @MainActor in
+            await store.toggleWatchlistPickerPopover(anchor: anchor)
+            await refreshAsyncState()
+        }
+    }
+
     /// Cancels any pending watchlist refresh task and unregisters the store observer on teardown.
     public func stop() {
         asyncRefreshTask?.cancel()
@@ -277,7 +341,8 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             heldSymbols: store.livePositions.map(\.contract.symbol),
             containerWidth: containerWidthInt,
             language: store.localizer.language,
-            undoListNote: store.undoSnapshot.note(for: .lists)
+            undoListNote: store.undoSnapshot.note(for: .lists),
+            arrangement: store.watchlistArrangement
         )
         guard cachedSnapshot == nil || key != lastAsyncStructureKey else { return }
         lastAsyncStructureKey = key
@@ -569,6 +634,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         rowsView.emptyText = store.emptyText(of: list)
 
         setAccessibilityLabel(listDisplayName)
+        rowsView.setAccessibilityLabel(listDisplayName)
         needsLayout = true
         needsDisplay = true
     }
@@ -1035,10 +1101,9 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         baseSymbols = resolvedList?.symbols ?? list.symbols
 
         let selectedSym: String?
-        if case .symbol(let s) = store.selection {
-            selectedSym = s
-        } else {
-            selectedSym = nil
+        switch store.selection {
+        case .symbol(let s), .index(let s): selectedSym = s
+        default: selectedSym = nil
         }
 
         let scannerRows: [String: ScannerRow]
@@ -1405,11 +1470,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             if event.modifierFlags.contains(.control) {
                 presentTitleContextMenu(atPointInSelf: pt)
             } else {
-                let anchor = anchorRectInRoot(for: titleButtonRect)
-                Task { @MainActor in
-                    await store.toggleWatchlistPickerPopover(anchor: anchor)
-                    await refreshAsyncState()
-                }
+                togglePicker()
             }
             return
         }
@@ -1433,7 +1494,8 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     override public func keyDown(with event: NSEvent) {
         // Return opens what the panel shows and closes the panel; that is the panel's to do (`PANEL.md` R4).
         guard let keyInput = MainWindowController.convertKeyEvent(event, in: window),
-              !(keyInput.key == .return && store.overlays.isPeekOpen) else {
+              !(keyInput.key == .return && store.overlays.isPeekOpen),
+              !changesMarkedRow(keyInput) || window == nil || window?.firstResponder === self else {
             super.keyDown(with: event)
             return
         }
@@ -1444,6 +1506,16 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
                 self.rowsView.scrollToVisible(CGRect(x: 0, y: CGFloat(row) * 28, width: 1, height: 28))
             }
             return true
+        }
+    }
+
+    /// Delete, and Option with Up or Down. A head or a button of the list passes on what it has no use for; these keys are meant for
+    /// the marked row, and only while the rows have the keyboard.
+    private func changesMarkedRow(_ key: KeyInputEvent) -> Bool {
+        switch key.key {
+        case .delete, .forwardDelete: true
+        case .arrowUp, .arrowDown: key.modifiers.contains(.option)
+        default: false
         }
     }
 
@@ -1578,7 +1650,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
 // MARK: - Accessible Column Header Button With Left-Edge Resize & Horizontal Move
 
 @MainActor
-private final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemeable {
+final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemeable {
     var model: ListPaneView.ColumnHeaderItem {
         didSet {
             setAccessibilityLabel(model.accessibilityLabel)
@@ -1901,6 +1973,8 @@ private final class ListRowsContentView: NSView, KeelThemeable {
     var onPressDrag: ((CGFloat) -> Void)?
     var onPressEnd: ((_ rowIndex: Int, _ didMove: Bool, _ doubleClick: Bool, _ cancelled: Bool) -> Void)?
     var onContextMenu: ((Int, CGPoint) -> Void)?
+    var onChoose: ((String) -> Void)?
+    var spokenValue: ((ListRowDisplayItem) -> String)?
 
     private var pressedIndex: Int?
     private var pressStartY: CGFloat = 0
@@ -1909,6 +1983,8 @@ private final class ListRowsContentView: NSView, KeelThemeable {
     init(theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.list)
     }
 
     @available(*, unavailable)
@@ -1917,6 +1993,19 @@ private final class ListRowsContentView: NSView, KeelThemeable {
     }
 
     override var isFlipped: Bool { true }
+
+    override func accessibilityChildren() -> [Any]? {
+        rows.enumerated().map { index, row in
+            PageAccessibilityElement.make(
+                label: row.symbol,
+                value: spokenValue?(row),
+                rect: CGRect(x: 0, y: CGFloat(index) * 28, width: bounds.width, height: 28),
+                in: self,
+                isSelected: row.isSelected,
+                onPress: { [weak self] in self?.onChoose?(row.symbol) }
+            )
+        }
+    }
 
     override func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
@@ -2023,7 +2112,7 @@ private final class ListRowsContentView: NSView, KeelThemeable {
                     KeelDrawing.strokeRoundedRect(rowBox, radius: 7.5, lineWidth: 1.0, color: theme.line)
                 } else if showStrongSelection {
                     KeelDrawing.fillRoundedRect(rowBox, radius: 7.5, color: theme.selectedRowFocused)
-                } else if row.isSelected && isSelectionPreviewed {
+                } else if row.isSelected {
                     KeelDrawing.fillRoundedRect(rowBox, radius: 7.5, color: theme.selectedRowOverlay)
                 }
 

@@ -264,14 +264,17 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
 
     override var theme: KeelTheme {
         didSet {
-            input.textColor = theme.text
-            input.font = Self.font
+            updateLook()
         }
+    }
+
+    private func updateLook() {
+        input.applyLook(font: Self.font, color: theme.text, alignment: .right, placeholder: "", placeholderColor: theme.muted)
     }
 
     func show(_ next: AlertNumberToken) {
         token = next
-        input.textColor = theme.text
+        updateLook()
         input.toolTip = next.tooltip
         input.setSpokenName(next.text + next.suffix)
         input.setAccessibilityHelp(next.tooltip)

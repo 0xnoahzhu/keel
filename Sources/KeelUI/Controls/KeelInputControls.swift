@@ -8,7 +8,7 @@ extension NSTextField {
     /// that the editing has ended. Only what is really different is set.
     public func applyLook(font: NSFont, color: NSColor, alignment: NSTextAlignment, placeholder: String, placeholderColor: NSColor) {
         if self.font != font { self.font = font }
-        if textColor != color { textColor = color }
+        if textColor?.looksLike(color) != true { textColor = color }
         if self.alignment != alignment { self.alignment = alignment }
         let hint = placeholder.isEmpty ? nil : NSAttributedString(
             string: placeholder,
@@ -18,13 +18,38 @@ extension NSTextField {
                 .paragraphStyle: KeelTypography.placeholderParagraph(alignment)
             ]
         )
-        if placeholderAttributedString != hint { placeholderAttributedString = hint }
+        if !Self.isSameHint(placeholderAttributedString, hint) { placeholderAttributedString = hint }
+    }
+
+    private static func isSameHint(_ one: NSAttributedString?, _ other: NSAttributedString?) -> Bool {
+        guard let one, let other, one.length > 0, other.length > 0 else { return (one?.length ?? 0) == (other?.length ?? 0) }
+        let (left, right) = (one.attributes(at: 0, effectiveRange: nil), other.attributes(at: 0, effectiveRange: nil))
+        guard one.string == other.string,
+              left[.font] as? NSFont == right[.font] as? NSFont,
+              left[.paragraphStyle] as? NSParagraphStyle == right[.paragraphStyle] as? NSParagraphStyle,
+              let ink = left[.foregroundColor] as? NSColor, let otherInk = right[.foregroundColor] as? NSColor else { return false }
+        return ink.looksLike(otherInk)
     }
 
     /// VoiceOver asks the cell of a field, and the cell does not know what the field is called.
     public func setSpokenName(_ name: String?) {
         setAccessibilityLabel(name)
         cell?.setAccessibilityLabel(name)
+    }
+}
+
+extension NSColor {
+    /// Whether both draw the same in light, in dark and with more contrast. The colours of the theme are made anew every time they
+    /// are asked for, and AppKit calls two of them different although they are the same.
+    func looksLike(_ other: NSColor) -> Bool {
+        if self == other { return true }
+        return [NSAppearance.Name.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua].allSatisfy { name in
+            var colors: [NSColor?] = []
+            NSAppearance(named: name)?.performAsCurrentDrawingAppearance {
+                colors = [self, other].map { $0.usingColorSpace(.sRGB) }
+            }
+            return colors.count == 2 && colors[0] != nil && colors[0] == colors[1]
+        }
     }
 }
 

@@ -170,7 +170,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     private let assetFilterSegment: KeelSegmentedControl
     private let fillRangeSegment: KeelSegmentedControl
     private let symbolFilterChip: KeelChip
-    private let replayTagView: KeelTagView
+    let replayTagView: KeelTagView
     private let columnsButton: KeelButton
     private let cancelAllButton: KeelButton
     private let keepOrdersButton: KeelButton
@@ -931,15 +931,21 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             leftX += s.width + gap
         }
 
-        var rightX = bounds.width - padX - 4
+        let barEnd = bounds.width - padX - 4
         if !replayTagView.isHidden {
+            // At the end of the row, and in the next one when the controls leave no room for it.
             let s = replayTagView.intrinsicContentSize
-            rightX -= s.width
-            replayTagView.frame = CGRect(x: rightX, y: (barH - s.height) * 0.5, width: s.width, height: s.height)
-            rightX -= 8
+            let x = barEnd - s.width
+            if leftX > x {
+                rowY += barH - 6
+                controlEnds.append(padX - 8)
+            }
+            replayTagView.frame = CGRect(x: max(padX + 4, x), y: rowY + (barH - s.height) * 0.5, width: s.width, height: s.height)
         }
+        // The tag stands at the end of the last row and takes from what that row leaves free.
         freeBarSpans = controlEnds.enumerated().map { row, end in
-            let last = row == 0 ? rightX : bounds.width - padX - 4
+            let tagged = !replayTagView.isHidden && row == controlEnds.count - 1
+            let last = tagged ? replayTagView.frame.minX - 8 : barEnd
             return CGRect(x: end + 12, y: CGFloat(row) * (barH - 6), width: max(0, last - end - 12), height: barH)
         }
         if isDockedCompact, portfolioViewModel.isFrozen, frozenMark == nil {

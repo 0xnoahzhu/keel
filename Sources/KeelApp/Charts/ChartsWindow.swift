@@ -45,23 +45,34 @@ final class ChartsWindow: KeelWindow {
     }
 }
 
-/// What a person opens from a chart window, with a key or from the menu bar, may stand in the main window: an order, a
-/// question, a popover, another page, the preview. Then the main window comes forward, so that it is seen.
+/// What a person opens while another window is in front, with a key or from the menu bar, may stand in the main window: an order,
+/// a question, a popover, another page, the preview. Then the main window comes forward, so that it is seen. It is so for the
+/// chart windows, for Settings, Keyboard Shortcuts and About, and for a main window that lies in the Dock.
 @MainActor
 final class ChartsWindowKeys {
+    /// What stands in front of the main window.
+    private enum Front: Equatable {
+        case chart(setId: String)
+        case auxiliary(id: String)
+        case dock
+    }
+
     private struct Shown: Equatable {
         var page: WorkspacePageId
+        var subView: TradeSubView
         var symbol: String
         var sheet: String?
         var popover: String?
         var question: ConfirmationAlertOverlay?
         var isPreviewOpen: Bool
+        var isWhatIfOpen: Bool
+        var isReplaying: Bool
     }
 
     private let store: KeelStore
     private weak var mainWindow: NSWindow?
     private weak var page: ChartsPageViewController?
-    private var frontSetId: String?
+    private var front: Front?
     private var last: Shown?
     private var observer: UUID?
 
@@ -70,7 +81,7 @@ final class ChartsWindowKeys {
         self.mainWindow = mainWindow
         self.page = page
         // Also while the main window is covered and draws nothing.
-        observer = store.addObserver(isVisible: { [weak store] in store?.frontPopOutSetId != nil }, restsWithMainWindow: false) { [weak self] in
+        observer = store.addObserver(isVisible: { true }, restsWithMainWindow: false) { [weak self] in
             self?.follow()
         }
     }
@@ -80,30 +91,46 @@ final class ChartsWindowKeys {
         observer = nil
     }
 
+    private var frontNow: Front? {
+        if let setId = store.frontPopOutSetId { return .chart(setId: setId) }
+        if store.hasSeparateAuxiliaryWindows, let window = store.overlays.auxiliaryWindow { return .auxiliary(id: window.id) }
+        return mainWindow?.isMiniaturized == true ? .dock : nil
+    }
+
     private func follow() {
         let overlays = store.overlays
         let now = Shown(
             page: store.navigation.page,
+            subView: store.navigation.tradeSubView,
             symbol: store.navigation.activeSymbol,
             sheet: overlays.sheet?.id,
             popover: overlays.popover?.id,
             question: overlays.confirmationAlert,
-            isPreviewOpen: overlays.isPeekOpen
+            isPreviewOpen: overlays.isPeekOpen,
+            isWhatIfOpen: store.isWhatIfOpen,
+            isReplaying: store.replayEngine.isReplaying
         )
+        let frontNow = frontNow
         defer {
             last = now
-            frontSetId = store.frontPopOutSetId
+            front = frontNow
         }
-        guard let setId = store.frontPopOutSetId, setId == frontSetId, let last, !store.isLocked else { return }
-        if now.page != last.page || now.symbol != last.symbol
+        // Going into the Dock says nothing to the store; another window that comes in front does.
+        guard let frontNow, frontNow == front || frontNow == .dock, let last, !store.isLocked else { return }
+        if now.page != last.page || now.symbol != last.symbol || now.subView != last.subView
+            || (now.isWhatIfOpen && !last.isWhatIfOpen)
             || (now.sheet != nil && now.sheet != last.sheet)
             || (now.popover != nil && now.popover != last.popover)
             || (now.question != nil && last.question == nil) {
             store.bringMainWindowForward?()
-        } else if now.isPreviewOpen, !last.isPreviewOpen, AuxiliaryWindowHost.canPresentWindows(),
-                  let window = page?.popOutWindows[setId]?.window {
+        } else if case .chart(let setId) = frontNow {
+            // A chart window replays the day itself, and the arrow keys of its page walk on through the preview.
+            guard now.isPreviewOpen, !last.isPreviewOpen, AuxiliaryWindowHost.canPresentWindows(),
+                  let window = page?.popOutWindows[setId]?.window else { return }
             // Behind the chart window, which keeps the keyboard: its arrow keys walk on and the preview follows.
             mainWindow?.order(.below, relativeTo: window.windowNumber)
+        } else if (now.isPreviewOpen && !last.isPreviewOpen) || now.isReplaying != last.isReplaying {
+            store.bringMainWindowForward?()
         }
     }
 }
