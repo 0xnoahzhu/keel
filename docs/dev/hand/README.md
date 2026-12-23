@@ -34,6 +34,7 @@ Wait about 4 s after opening. At the end quit every copy you opened.
 | `wait S` | seconds |
 
 ## Traps
+- The data, the output and the pictures of the copies lie in the temporary folder of the Mac, which a restart empties; `.build/hand/run` is a link to it. On an external drive an app that was opened may touch no file without a question of macOS to the person at the Mac.
 - It shows what is there at one moment: no animation (moves happen at once), no blur of glass (glass looks like a plain see-through or opaque plate; that is not a fault), no pointer shape.
 - Something that does not react may be the tool's fault. Before you call it a fault of the app, read the code that should react and say which line is the cause.
 - Prices move by themselves. The time of the simulated day runs on from 1:52 PM ET, Friday, December 4, 2026.
