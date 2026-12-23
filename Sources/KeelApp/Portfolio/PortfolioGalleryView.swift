@@ -54,6 +54,11 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
     var onItemMenu: ((_ menu: PortfolioItemMenu, _ pointInGallery: CGPoint) -> Void)?
     public var onWalkDirection: ((_ direction: GridNavigationDirection, _ columnsCount: Int) -> Void)?
 
+    /// What the page's own buttons take at the end of the header (A60).
+    var roomForTools: CGFloat = 0 {
+        didSet { if roomForTools != oldValue { needsLayout = true; needsDisplay = true } }
+    }
+
     private let tabBar: KeelTabBar
     private let assetFilterSegment: KeelSegmentedControl
     private let symbolFilterChip: KeelChip
@@ -207,7 +212,7 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
     var hintRect: CGRect? {
         let width = ceil(KeelTypography.measureSingleLine(portfolioViewModel.gallery.footerGuidanceNote, font: Self.hintFont).width)
         let headerEnd = headerControls.filter { !$0.isHidden }.map(\.frame.maxX).max() ?? 0
-        let start = bounds.width - 18 - width
+        let start = bounds.width - 18 - roomForTools - width
         return start >= headerEnd + 12 ? CGRect(x: start, y: 0, width: width, height: 36) : nil
     }
 
@@ -220,7 +225,8 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
 
         var cursorX = padX + 4
         var tabSize = tabBar.intrinsicContentSize
-        tabSize.width = min(tabSize.width, max(0, bounds.width - 2 * cursorX))
+        let filters = [assetFilterSegment, symbolFilterChip].filter { !$0.isHidden }.map { $0.intrinsicContentSize.width + 8 }.reduce(0, +)
+        tabSize.width = min(tabSize.width, max(160, bounds.width - 2 * cursorX - roomForTools - (roomForTools > 0 ? filters : 0)))
         tabBar.frame = CGRect(x: cursorX, y: (headerH - tabSize.height) * 0.5, width: tabSize.width, height: tabSize.height)
         cursorX += tabSize.width + 8
 

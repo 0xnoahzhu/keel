@@ -353,6 +353,27 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         )
     }
 
+    /// The flat ground of the toolbar's controls (`--tb-well`): a quiet fill without a rim or a shadow, in light too (A60).
+    public var toolbarWell: NSColor {
+        dynamicColor(
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.10),
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.06),
+            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.18),
+            highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.12)
+        )
+    }
+
+    /// The opaque ground and the edge of the panel that opens on the search field (`--pal-fill`, `--pal-edge`, A60).
+    public var searchPanelFill: NSColor { dynamicColor(dark: srgb(0x2B, 0x2B, 0x2E), light: srgb(0xFF, 0xFF, 0xFF)) }
+    public var searchPanelEdge: NSColor {
+        dynamicColor(
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.20),
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.16),
+            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.6),
+            highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.6)
+        )
+    }
+
     /// Hover overlay (`--hov`).
     public var hoverOverlay: NSColor {
         dynamicColor(

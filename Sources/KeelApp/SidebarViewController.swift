@@ -4,7 +4,7 @@ import KeelStorage
 import KeelUI
 
 /// Edge-to-edge `264 pt` (`212...340 pt` resizable) Liquid Glass sidebar hosting the 4 top-level workspace destinations
-/// (`Portfolio`, `Trade`, `Charts`, `Notifications` with live working-order & unread badges) above `ListPaneView`
+/// (`Portfolio`, `Trade`, `Charts` with the live count of working orders) above `ListPaneView`
 /// (`PLAN.md` A01, `LIQUID-GLASS-RULES.md` §4, `MACOS27-MEASURED.md` §3, `ANSWERS.md`).
 @MainActor
 public final class SidebarViewController: NSViewController {
@@ -36,6 +36,9 @@ public final class SidebarViewController: NSViewController {
         let unreadNotifs: Int
         let language: SupportedLanguage
     }
+
+    /// The notifications have the bell of the toolbar, whose list opens their page, and a command in View (A60).
+    static let places = WorkspacePageId.allCases.filter { $0 != .notifications }
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
@@ -98,7 +101,7 @@ public final class SidebarViewController: NSViewController {
         let pb = store.phraseBook
         let a11y = store.accessibilityLabels
 
-        let items: [SidebarDestinationItem] = WorkspacePageId.allCases.map { page in
+        let items: [SidebarDestinationItem] = Self.places.map { page in
             let symbolName: String
             let badgeCount: Int
             let badgeTip: String?

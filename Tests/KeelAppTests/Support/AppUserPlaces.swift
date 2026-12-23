@@ -21,6 +21,12 @@ extension AppUser {
         return CGRect(x: frame.minX, y: window.frame.height - frame.maxY, width: frame.width, height: frame.height)
     }
 
+    /// Where the list of the sidebar begins, below the rows of the pages.
+    var topOfListPane: CGFloat { sight.views(of: ListPaneView.self).first.map { place(of: $0).minY } ?? 0 }
+
+    /// A place in the list of the sidebar, measured from its top.
+    func inListPane(_ x: CGFloat, _ y: CGFloat) -> Spot { .at(x, topOfListPane + y) }
+
     /// `Show scroll bars: Always`, or a mouse: every bar takes a strip of its pane.
     func showsScrollBarsAlways() async {
         func search(_ view: NSView) {

@@ -50,17 +50,18 @@ struct UsingAStartWithoutConnectionTests {
         }
     }
 
-    @Test("Without a connection the search panel goes to pages and symbols, and says why it takes no order")
+    @Test("Without a connection the search says that Keel is not connected, and the pages open from the menu")
     func searchPanel() async throws {
         try await AppUser.opensKeel(gateway: .refuses(.notConnected)) { user in
             await user.press("k", .command)
-            await user.type("buy 100 nvda")
-            #expect(await user.waits { user.drawnTexts().contains { $0.text == "IB Gateway is not connected." } })
-            await user.press(.escape)
-            await user.press("k", .command)
-            await user.type("charts")
-            #expect(await user.waits { !user.drawnTexts().contains { $0.text == "IB Gateway is not connected." } })
+            await user.type("zzqq")
+            let sentence = user.store.localizer.string("market.notConnected")
+            #expect(await user.waits { user.drawnTexts().contains { $0.text == sentence } })
+            #expect(!user.drawnTexts().contains { $0.text.contains("No symbol or company matches") })
             await user.press(.return)
+            #expect(user.sees(.kind(CommandPalettePopover.self)))
+            await user.press(.escape)
+            try await user.chooses("View", "Charts")
             #expect(await user.waits { user.store.navigation.page == .charts })
         }
     }

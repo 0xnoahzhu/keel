@@ -19,8 +19,8 @@ public struct TradingWorkspace: Sendable {
     /// Option expiries by symbol, and their chains by symbol and expiry.
     public internal(set) var expirations: [String: [OptionExpirationSpec]] = [:]
     public internal(set) var chains: [String: [String: OptionChainSnapshot]] = [:]
-    /// Newest first.
-    public internal(set) var paletteRecents: [PaletteRecent] = []
+    /// The symbols looked at last on Trade and Charts, newest first (A60).
+    public internal(set) var recentSymbols: [String] = []
     /// The review on screen, and the sheet it stands in.
     public internal(set) var review: OrderReviewSession?
     var reviewSheet: SheetOverlay?
@@ -237,7 +237,7 @@ extension KeelStore {
         return true
     }
 
-    /// Opens the order window with a finished draft, as the palette writes one. It takes the place of a draft of the same
+    /// Opens the order window with a finished draft. It takes the place of a draft of the same
     /// contract, which undo brings back. With `reviews` it goes on to the review when nothing stands against the order;
     /// otherwise the window shows what is missing.
     @discardableResult
@@ -886,81 +886,50 @@ extension KeelStore {
     }
 }
 
-// MARK: - Command Palette
+// MARK: - The Search Field of the Toolbar
 
 extension KeelStore {
-    /// What the palette searches: contracts, lists, commands and pages, with the account for typed orders.
+    /// What the search works on: every stock, ETF and index Keel knows, with its price, and the symbols looked at last.
     public func paletteEnvironment() -> PaletteEnvironment? {
         guard isStarted else { return nil }
         let known = knownContracts
         return PaletteEnvironment(
             contracts: known,
             quotes: quotes(for: known),
-            positions: effectivePositions,
-            account: liveAccount,
-            activeContract: known.first { $0.symbol == navigation.activeSymbol },
-            lists: watchlists.filter { !$0.isHidden },
-            menus: menus(),
-            gate: tradeGate,
+            heldSymbols: Set(effectivePositions.filter { $0.quantity != 0 }.map(\.contract.symbol)),
+            recentSymbols: trading.recentSymbols,
+            isAccountKnown: liveAccount != nil,
             now: clock.now,
-            localizer: localizer,
-            orderWording: settings.orderWording
+            localizer: localizer
         )
     }
 
-    /// A fresh palette with the choices of last time.
     public func commandPalette() -> CommandPaletteViewModel? {
-        paletteEnvironment().map { CommandPaletteViewModel(environment: $0, recents: trading.paletteRecents) }
+        paletteEnvironment().map { CommandPaletteViewModel(environment: $0) }
     }
 
-    /// Asks for the price of a typed order whose symbol has none yet: what the line means can depend on it.
-    public func askForPrice(ofTyped contract: Contract) async {
-        await askForQuote(of: contract)
+    /// The prices of the rows that the search shows. Without rows Keel stops asking for them.
+    public func askForPricesInSearch(of contracts: [Contract]) {
+        guard isStarted, !contracts.isEmpty else { return market.release(.commandPalette) }
+        // A contract that a search has named brings its price only when the store knows it.
+        for contract in contracts { rememberContract(contract) }
+        market.setNeeds(Set(contracts.map { .quote($0) }), for: .commandPalette)
     }
 
-    /// Does what was chosen in the palette and closes it. No choice sends an order: a typed one goes to the review.
-    @discardableResult
-    public func perform(_ action: PaletteAction, recents: [PaletteRecent]) async -> Bool {
-        if case .type = action { return true }
-        trading.paletteRecents = recents
+    /// Opens what was chosen in the search on Trade and closes the search.
+    public func openFromSearch(_ contract: Contract) async {
+        let act = LoggedAct(log, "open-from-search", ["symbol": contract.symbol]); defer { act.end() }
         if let popover = overlays.popover, popover.id == "palette" { togglePopover(popover.id, anchor: popover.anchor) }
-        switch action {
-        case .openTicket(let draft):
-            addKnownContract(draft.contract)
-            return await openOrderTicket(draft: draft, reviews: false)
-        case .reviewOrder(let draft):
-            addKnownContract(draft.contract)
-            return await openOrderTicket(draft: draft, reviews: true)
-        case .trade(let contract, let side):
-            return await openOrderTicket(for: contract, side: side)
-        case .showSymbol(let contract, let page, let view):
-            addKnownContract(contract)
-            await selectSymbol(contract.symbol, page: page, tradeSubView: view)
-            await loadFacts(for: contract)
-            return true
-        case .replay(let date, let minute):
-            return enterReplay(dayOffset: replayDayIndex(of: date), relativeMinuteET: minute)
-        case .backToToday:
-            return returnToLive()
-        case .command(let id):
-            return await dispatchCommand(id)
-        case .page(let page):
-            await navigate(to: page)
-            return true
-        case .list(let id):
-            // The lists stand in the sidebar of Trade and Charts.
-            if navigation.page != .charts { await navigate(to: .trade) }
-            return await showList(id: id)
-        case .newAlert(let contract):
-            openAlertWindow(for: contract)
-            return true
-        case .type:
-            return true
-        }
+        addKnownContract(contract)
+        await selectSymbol(contract.symbol, page: .trade, tradeSubView: .chart)
+        await loadFacts(for: contract)
+        act.done()
     }
 
-    private func openAlertWindow(for contract: Contract) {
-        openSheet("alertwin", argument: contract.kind == .option ? contract.id : contract.symbol)
+    /// Trade and Charts show this symbol now: it is the first of the symbols looked at last.
+    func noteLookedAt(_ symbol: String) {
+        guard !symbol.isEmpty, trading.recentSymbols.first != symbol else { return }
+        trading.recentSymbols = Array(([symbol] + trading.recentSymbols.filter { $0 != symbol }).prefix(CommandPaletteViewModel.maximumRecents))
     }
 }
 
@@ -1106,7 +1075,7 @@ extension KeelStore {
         case .openTicket(let contract, let side):
             await openOrderTicket(for: contract, side: side)
         case .addAlert(let contract):
-            openAlertWindow(for: contract)
+            openSheet("alertwin", argument: contract.kind == .option ? contract.id : contract.symbol)
         case .reviewExercise(let contract):
             return await openExerciseReview(contract)
         case .openChain(let symbol):

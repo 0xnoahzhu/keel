@@ -42,7 +42,7 @@ struct UsingTheLockTests {
             try picture("after-reset-filled", of: user)
             #expect(user.controller.portfolioPageViewController.tableView.portfolioViewModel.filledTab.daySections.isEmpty)
             for page in ["Trade", "Charts", "Notifications", "Portfolio"] {
-                try await user.click(.named(page))
+                try await user.chooses("View", page)
                 await user.settle()
                 try picture("after-reset-\(page)", of: user)
             }

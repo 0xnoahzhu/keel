@@ -379,28 +379,30 @@ struct WorkspaceAndLockTests {
         await store.shutdown()
     }
 
-    @Test("All 15 A09 snapshots render valid 2880×1800 Light and Dark PNGs with zero live windows")
+    @Test("All 16 A09 snapshots render valid Light and Dark PNGs with zero live windows")
     func allA09SnapshotsRenderValidLightAndDarkPNGs() async throws {
         let outDir = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a09-snap-test")
         defer { try? FileManager.default.removeItem(at: outDir) }
 
         let a09Names = Set(WorkspaceSnapshots.cases.map(\.name))
-        #expect(a09Names.count == 15)
+        #expect(a09Names.count == 16)
 
         let records = try await SnapshotHarness.runAll(
             outputDirectory: outDir,
             filterNames: a09Names
         )
-        #expect(records.count == 15)
+        #expect(records.count == 16)
         #expect(NSApplication.shared.activationPolicy() == .prohibited)
 
         for record in records {
+            // One of them shows the narrowest window.
+            let (width, height) = record.name == "lock-unlock-place" ? (1920, 1200) : (2880, 1800)
             #expect(FileManager.default.fileExists(atPath: record.lightURL.path))
             #expect(FileManager.default.fileExists(atPath: record.darkURL.path))
-            #expect(record.lightMetrics.pixelWidth == 2880)
-            #expect(record.lightMetrics.pixelHeight == 1800)
-            #expect(record.darkMetrics.pixelWidth == 2880)
-            #expect(record.darkMetrics.pixelHeight == 1800)
+            #expect(record.lightMetrics.pixelWidth == width)
+            #expect(record.lightMetrics.pixelHeight == height)
+            #expect(record.darkMetrics.pixelWidth == width)
+            #expect(record.darkMetrics.pixelHeight == height)
             #expect(!record.lightMetrics.isBlank, "\(record.name)-light is blank")
             #expect(!record.darkMetrics.isBlank, "\(record.name)-dark is blank")
             #expect(record.brightnessDelta >= 20.0, "\(record.name) light/dark delta \(record.brightnessDelta)")

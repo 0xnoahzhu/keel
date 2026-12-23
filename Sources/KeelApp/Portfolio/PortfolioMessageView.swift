@@ -13,6 +13,10 @@ final class PortfolioMessageView: KeelFlippedView, KeelThemeable {
         }
     }
     var onSelectTab: ((PortfolioTabId) -> Void)?
+    /// What the page's own buttons take at the end of the first row (A60).
+    var roomForTools: CGFloat = 0 {
+        didSet { if roomForTools != oldValue { needsLayout = true } }
+    }
     let tabBar: KeelTabBar
     private var title = "", text = ""
 
@@ -54,7 +58,7 @@ final class PortfolioMessageView: KeelFlippedView, KeelThemeable {
     override func layout() {
         super.layout()
         let size = tabBar.intrinsicContentSize
-        tabBar.frame = CGRect(x: 18, y: (36 - size.height) / 2, width: min(size.width, max(0, bounds.width - 36)), height: size.height)
+        tabBar.frame = CGRect(x: 18, y: (36 - size.height) / 2, width: min(size.width, max(0, bounds.width - 36 - roomForTools)), height: size.height)
     }
 
     override func draw(_ dirtyRect: NSRect) {

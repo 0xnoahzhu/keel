@@ -37,7 +37,7 @@ struct UsingKeysTests {
     }
     private nonisolated static let tradeGallery: @MainActor @Sendable (AppUser) async throws -> Void = {
         try await $0.chooses("View", "Trade")
-        try await $0.click("Show as a gallery of tiles")
+        try await $0.chooses("View", "as Gallery")
         try await $0.click(.at(393, 192))  // NVDA, the first tile
     }
     private nonisolated static let charts: @MainActor @Sendable (AppUser) async throws -> Void = {
@@ -156,7 +156,7 @@ struct UsingKeysTests {
         try await AppUser.opensKeel { user in
             try await user.click(.row("AAPL", in: PortfolioTableView.self))
             await user.press(.space)
-            try await user.click(.at(1130, 29))
+            try await user.click(.named("Notifications, "))
             #expect(await user.nowSees(.kind(BellPopoverBodyView.self)))
             for key in [Key.down, "b", .space] { await user.press(key) }
             #expect(user.store.selection != .position(id: "MSFT"))

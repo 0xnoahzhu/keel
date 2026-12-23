@@ -9,18 +9,14 @@ import Testing
 struct ClosingOrdersTests {
     typealias Fixture = TradingFixture
 
-    /// What `close nvda …` in the palette puts into the order window.
-    private func typed(_ line: String, held: Int) throws -> OrderTicketViewModel {
-        let environment = try Fixture.environment(held: held)
-        let command = OrderCommandParser.parse(
-            line,
-            universe: [try Fixture.nvda()],
-            quotes: ["NVDA": Fixture.quote()],
-            account: environment.account,
-            positions: [environment.position].compactMap(\.self),
-            now: Fixture.now
+    /// A closing order of `quantity` shares, all that is held without one, in the order window.
+    private func closing(_ quantity: Int? = nil, held: Int) throws -> OrderTicketViewModel {
+        let quote = Fixture.quote()
+        let draft = OrderDraft(
+            contract: try Fixture.nvda(), side: held > 0 ? .sell : .buy, orderType: "LMT", quantity: quantity ?? abs(held),
+            limitPrice: held > 0 ? quote.bid : quote.ask, isClosingPosition: true, isTouched: true, proposedPrices: [.limit]
         )
-        return OrderTicketViewModel(draft: try #require(command.draft), environment: environment)
+        return OrderTicketViewModel(draft: draft, environment: try Fixture.environment(held: held))
     }
 
     private func enterSize(_ text: String, in ticket: inout OrderTicketViewModel) {
@@ -37,8 +33,8 @@ struct ClosingOrdersTests {
     @Test("orders-5: a close that is larger than the position is refused in the window and in the review, whoever made it larger")
     func largerThanHeld() throws {
         let reason = "You hold 600 NVDA: a closing order cannot be larger."
-        #expect(try typed("close nvda 1000", held: 600).reviewDisabledReason == reason)
-        var ticket = try typed("close nvda", held: 600)
+        #expect(try closing(1000, held: 600).reviewDisabledReason == reason)
+        var ticket = try closing(held: 600)
         #expect(ticket.reviewDisabledReason == nil)
         enterSize("1000", in: &ticket)
         #expect(ticket.draft.quantity == 1_000)
@@ -54,7 +50,7 @@ struct ClosingOrdersTests {
         var fitting = Fixture.ready(OrderReviewViewModel.order(in: ticket))
         for warning in fitting.warnings where warning.mustTick { fitting.toggleWarning(warning.id) }
         #expect(fitting.footer.isConfirmEnabled)
-        #expect(try typed("close nvda 101", held: -100).reviewDisabledReason == "You are short 100 NVDA: a closing order cannot be larger.")
+        #expect(try closing(101, held: -100).reviewDisabledReason == "You are short 100 NVDA: a closing order cannot be larger.")
     }
 
     @Test("orders-5: a position that became smaller, went or turned while the window was open is not closed twice")
@@ -64,7 +60,7 @@ struct ClosingOrdersTests {
             (0, "The NVDA position has changed: this order would not close it."),
             (-600, "The NVDA position has changed: this order would not close it.")
         ] {
-            var ticket = try typed("close nvda", held: 600)
+            var ticket = try closing(held: 600)
             ticket.receive(try Fixture.environment(held: held))
             #expect(ticket.reviewDisabledReason == reason)
         }
@@ -72,7 +68,7 @@ struct ClosingOrdersTests {
 
     @Test("orders-5: on its other side, or with a stop, the order is no close and is not treated as one")
     func notAClose() throws {
-        var ticket = try typed("close nvda", held: 600)
+        var ticket = try closing(held: 600)
         ticket.chooseSide(.buy)
         #expect(!ticket.draft.isClosingPosition)
         #expect(OrderReviewViewModel.order(in: ticket).kind == .place)
@@ -81,7 +77,7 @@ struct ClosingOrdersTests {
         let short = OrderReviewViewModel.order(in: ticket)
         #expect(short.kind == .place && short.warnings.contains { $0.id == "short" && $0.mustTick })
 
-        var bracket = try typed("close nvda", held: 600)
+        var bracket = try closing(held: 600)
         bracket.setBracket(true)
         #expect(bracket.reviewDisabledReason == "A closing order takes no stop and target.")
     }
@@ -89,7 +85,7 @@ struct ClosingOrdersTests {
     @Test("orders-5: a second closing order is refused while the first one works, typed or clicked")
     func secondClose() throws {
         let first = try Fixture.workingOrder(type: "LMT", quantity: 400, aux: nil, limit: 184, reference: OrderReviewViewModel.closingReference)
-        let review = OrderReviewViewModel.order(in: try typed("close nvda 400", held: 600), workingOrders: [first])
+        let review = OrderReviewViewModel.order(in: try closing(400, held: 600), workingOrders: [first])
         #expect(block(review) == ["A closing order for NVDA is already working."])
         #expect(!Fixture.ready(review).footer.isConfirmEnabled)
     }
@@ -103,7 +99,7 @@ struct ClosingOrdersTests {
         let environment = try Fixture.environment(held: 600)
         for review in [
             try OrderReviewViewModel.close(environment: environment, workingOrders: [foreign, own]).get(),
-            OrderReviewViewModel.order(in: try typed("close nvda", held: 600), workingOrders: [foreign, own])
+            OrderReviewViewModel.order(in: try closing(held: 600), workingOrders: [foreign, own])
         ] {
             let warning = try #require(review.warnings.first { $0.id == "elsewhere" })
             #expect(warning.mustTick && !warning.isBlocking)
@@ -130,42 +126,4 @@ struct ClosingOrdersTests {
         #expect(!review.warnings.contains { $0.id == "elsewhere" })
     }
 
-    @Test("orders-4: the palette asks for the price of a typed order that has none, and only then")
-    func missingPrice() throws {
-        let environment = PaletteEnvironment(
-            contracts: [try Fixture.nvda(), try Contract.stock("AMD")],
-            quotes: [try Fixture.nvda().id: Fixture.quote()],
-            account: try Fixture.account(),
-            now: Fixture.now
-        )
-        func palette(_ text: String) -> CommandPaletteViewModel { CommandPaletteViewModel(environment: environment, query: text) }
-        #expect(palette("sell 100 amd stp 150 @ 149").contractWithoutPrice?.symbol == "AMD")
-        #expect(palette("sell 100 nvda stp 150 @ 149").contractWithoutPrice == nil)
-        #expect(palette("amd").contractWithoutPrice == nil)
-        let row = try #require(palette("sell 100 amd stp 150 @ 149").highlightedRow)
-        #expect(!row.isEnabled && row.order?.buttons.isEmpty == true)
-        #expect(row.order?.lines.first?.text == "No price for AMD yet: without it Keel cannot tell what \u{201C}stp 150\u{201D} is for.")
-    }
-
-    @Test("orders-2: what the user typed is quoted as it was typed, also in Chinese", arguments: [
-        ("sell 100 nvda moc stop 170", ["stop 170"]), ("close nvda @ 190 stop 195", ["stop 195"]), ("sell 100 nvda stop 170 stop 171", ["stop 170", "stop 171"]),
-        ("buy 100 nvda moo day", ["day"]), ("buy 100 nvda gtc day", ["gtc", "day"]), ("buy 100 nvda market stop 190", ["stop 190", "market"])
-    ])
-    func quotedWords(line: String, words: [String]) throws {
-        for language in [SupportedLanguage.english, .simplifiedChinese] {
-            let environment = PaletteEnvironment(
-                contracts: [try Fixture.nvda()],
-                quotes: [try Fixture.nvda().id: Fixture.quote()],
-                positions: [try Position(contract: Fixture.nvda(), quantity: 600, averagePrice: 100)],
-                account: try Fixture.account(),
-                now: Fixture.now,
-                localizer: Localizer(language: language)
-            )
-            let card = try #require(CommandPaletteViewModel(environment: environment, query: line).highlightedRow?.order)
-            let blocks = card.lines.filter { $0.level == .block }.map(\.text)
-            for word in words {
-                #expect(blocks.contains { $0.contains("\u{201C}\(word)\u{201D}") }, "\(line): \(word) in \(blocks)")
-            }
-        }
-    }
 }

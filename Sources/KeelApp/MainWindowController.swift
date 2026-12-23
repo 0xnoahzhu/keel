@@ -157,6 +157,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         self.bellPopoverController = BellPopoverController(store: store, theme: initialTheme, coordinator: alerts)
         self.settingsWindowController = SettingsWindowController(store: store, theme: initialTheme)
         self.lockScreenCoverView = LockScreenCoverView(store: store, theme: initialTheme)
+        lockScreenCoverView.isHidden = !store.isLocked
         self.shortcutsWindowController = ShortcutsWindowController(store: store, theme: initialTheme)
         self.aboutWindowController = AboutWindowController(store: store, theme: initialTheme)
         self.offscreenWindowControlsView = OffscreenTrafficLightsView(theme: initialTheme)
@@ -508,6 +509,12 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 
         // Lock screen cover & accessibility tree redaction (`LOCK-SPEC.md` §2–4, `A09`)
         let locked = store.isLocked
+        if lockScreenCoverView.isHidden == locked {
+            // Lock and unlock stand on one spot: the second click of a double click is not meant for the button that appears there.
+            let from = ProcessInfo.processInfo.systemUptime + Self.secondsUntilSameSpotTakesClicks
+            lockScreenCoverView.refusesUnlockClicksBefore = from
+            toolbarController.toolbarView.refusesLockClicksBefore = from
+        }
         lockScreenCoverView.isHidden = !locked
         unlockedWorkspaceLayer.setAccessibilityHidden(locked)
 
@@ -1148,6 +1155,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         return nil
     }
 
+    static let secondsUntilSameSpotTakesClicks: TimeInterval = 0.6
+
     /// The upper edge of the window that belongs to its three buttons when the toolbar is hidden.
     private static let windowButtonsHeight: CGFloat = 40
 
@@ -1244,9 +1253,9 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 
         // Popovers
         if !commandPalettePopover.isHidden {
-            let anchor = store.overlays.popover?.anchor.map {
-                CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-            } ?? toolbarController.searchFieldAnchor(in: rootView)
+            // With the toolbar hidden too: where its field would be.
+            toolbarController.toolbarView.layoutSubtreeIfNeeded()
+            let anchor = toolbarController.searchFieldAnchor(in: rootView)
             commandPalettePopover.place(at: anchor, within: bounds)
         }
 

@@ -3,7 +3,7 @@ import KeelCore
 import KeelDomain
 import KeelSimulate
 
-/// 24/7 and the weekend (`HOURS-SPEC.md`, A51): the order window, its review, the palette, Orders, the toolbar and the replay bar.
+/// 24/7 and the weekend (`HOURS-SPEC.md`, A51): the order window, its review, Orders, the toolbar and the replay bar.
 public enum HoursSnapshots {
     public static let cases: [SnapshotCase] = [
         SnapshotCase(name: "ticket-stock-247") { ctx in
@@ -23,12 +23,6 @@ public enum HoursSnapshots {
             await openTicket(ctx, tif: .gtc)
             _ = ctx.windowController.orderWindowSheetController.triggerReviewButton()
             await TradingSnapshots.settleReviewPreviewAndArming(clock: ctx.clock, controller: ctx.windowController.orderWindowSheetController)
-        },
-        SnapshotCase(name: "palette-247") { ctx in
-            await type("buy 100 nvda at 184 24/7 gtc", in: ctx)
-        },
-        SnapshotCase(name: "palette-early-refused") { ctx in
-            await type("buy 100 nvda at 184 early", in: ctx)
         },
         SnapshotCase(name: "orders-247") { ctx in
             ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
@@ -63,13 +57,6 @@ public enum HoursSnapshots {
             vm.chooseTimeInForce(tif)
             vm.chooseHours(.always)
         }
-    }
-
-    @MainActor
-    private static func type(_ line: String, in ctx: SnapshotContext) async {
-        _ = await ctx.store.dispatchCommand(.search)
-        ctx.windowController.syncFromStore()
-        ctx.windowController.commandPalettePopover.setQuery(line)
     }
 
     @MainActor

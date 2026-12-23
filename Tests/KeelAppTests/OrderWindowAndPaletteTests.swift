@@ -8,7 +8,7 @@ import Testing
 @testable import KeelUI
 @testable import KeelApp
 
-@Suite("KeelApp A06 — 1040 × 680 Order Window, In-Window Review, Order Type Menu, and ⌘K Command Palette")
+@Suite("KeelApp A06 — 1040 × 680 Order Window, In-Window Review, and Order Type Menu")
 @MainActor
 struct OrderWindowAndPaletteTests {
 
@@ -257,64 +257,6 @@ struct OrderWindowAndPaletteTests {
         await store.shutdown()
     }
 
-    @Test("⌘K CommandPalettePopover parses typed orders, hands off to Ticket or Review without 1-step execution, and jumps to Replay time")
-    func commandPaletteTypedOrderAndReplayRouting() async throws {
-        OffscreenRenderer.prepareHeadlessApplication()
-        let clock = TestClock()
-        let (store, tempDir) = try await KeelStore.makeInMemoryTestStore(clock: clock)
-        defer { try? FileManager.default.removeItem(at: tempDir) }
-        try await store.start()
-
-        let winCtrl = MainWindowController(store: store, createLiveWindow: false)
-        winCtrl.workspaceRootView.frame = CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize)
-        let palette = winCtrl.commandPalettePopover
-        let initialOrders = store.liveOpenOrders.count
-
-        // 1. Open `⌘K` and type `"buy 100 nvda at 184 stop 180"` -> pressing Return opens Order Form, never sends.
-        _ = await store.dispatchCommand(.search)
-        winCtrl.syncFromStore()
-        #expect(!palette.isHidden)
-
-        palette.setQuery("buy 100 nvda at 184 stop 180")
-        let card = try #require(palette.viewModel?.rows.compactMap(\.order).first)
-        #expect(card.side == .buy)
-        #expect(card.buttons.map(\.id) == ["ticket", "review"])
-
-        _ = await palette.handlePaletteKey(KeyInputEvent(key: .return))
-        winCtrl.syncFromStore()
-        #expect(palette.isHidden)
-        #expect(!winCtrl.orderWindowSheetController.view.isHidden)
-        #expect(!store.isOrderReviewOpen)
-        #expect(store.activeOrderDraft?.contract.symbol == "NVDA")
-        #expect(store.activeOrderDraft?.limitPrice == 184.0)
-        #expect(store.activeOrderDraft?.bracketStopPrice == 180.0)
-        #expect(store.liveOpenOrders.count == initialOrders)
-
-        // Close Order Window, reopen `⌘K`, and click `[Review…]` on a typed order -> opens In-Window Review directly.
-        await store.closeOrderWindow()
-        _ = await store.dispatchCommand(.search)
-        winCtrl.syncFromStore()
-        palette.setQuery("buy 50 aapl at 220")
-        let openedReview = await palette.triggerOrderReview()
-        winCtrl.syncFromStore()
-        #expect(openedReview)
-        #expect(store.isOrderReviewOpen)
-        #expect(store.activeOrderDraft?.contract.symbol == "AAPL")
-        #expect(store.liveOpenOrders.count == initialOrders)
-        store.cancelReview()
-        await store.closeOrderWindow()
-
-        // 2. Typing `"replay 10:15"` in `⌘K` jumps into Day Replay at 10:15 AM ET.
-        _ = await store.dispatchCommand(.search)
-        winCtrl.syncFromStore()
-        palette.setQuery("replay 10:15")
-        _ = await palette.handlePaletteKey(KeyInputEvent(key: .return))
-        winCtrl.syncFromStore()
-        #expect(store.replayEngine.isReplaying)
-
-        await store.shutdown()
-    }
-
     @Test("Simplified Chinese keeps the digits 0 to 9, and the pictures of the order window render in Light and Dark")
     func chineseDigitsAndHeadlessLightDarkSnapshots() async throws {
         OffscreenRenderer.prepareHeadlessApplication()
@@ -344,9 +286,9 @@ struct OrderWindowAndPaletteTests {
         let outDir = tempDir.appendingPathComponent("a06-test-shots", isDirectory: true)
         let records = try await SnapshotHarness.runAll(
             outputDirectory: outDir,
-            filterNames: ["ticket-stock-limit-bracket", "ticket-order-type-menu", "ticket-review-10378", "palette-typed-order"]
+            filterNames: ["ticket-stock-limit-bracket", "ticket-order-type-menu", "ticket-review-10378"]
         )
-        #expect(records.count == 4)
+        #expect(records.count == 3)
         for rec in records {
             #expect(rec.lightMetrics.pixelWidth == 2880)
             #expect(rec.lightMetrics.pixelHeight == 1800)

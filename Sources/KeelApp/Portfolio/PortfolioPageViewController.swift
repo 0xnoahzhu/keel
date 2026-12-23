@@ -27,6 +27,7 @@ public final class PortfolioPageViewController: NSViewController {
             tableView.theme = theme
             galleryView.theme = theme
             messageView.theme = theme
+            tools.theme = theme
             marginOutlookPopover.theme = theme
             columnChooserPopover.theme = theme
             modifyOrderPopover.theme = theme
@@ -53,6 +54,8 @@ public final class PortfolioPageViewController: NSViewController {
     public let whatIfStressView: WhatIfStressView
     public let tableView: PortfolioTableView
     public let galleryView: PortfolioGalleryView
+    /// List or gallery, and the eye (A60).
+    let tools: PortfolioPageTools
     var mainView: NSView { !messageView.isHidden ? messageView.tabBar : galleryView.isHidden ? tableView.activeNSTableView : galleryView }
     public let marginOutlookPopover: MarginOutlookPopover
     public let columnChooserPopover: ColumnChooserPopover
@@ -112,6 +115,7 @@ public final class PortfolioPageViewController: NSViewController {
             theme: theme
         )
         self.messageView = PortfolioMessageView(theme: theme)
+        self.tools = PortfolioPageTools(store: store, theme: theme)
         self.surfaceView = PortfolioSurfaceView(accessibilityTitle: loc.string("page.portfolio"), theme: theme)
 
         super.init(nibName: nil, bundle: nil)
@@ -122,6 +126,7 @@ public final class PortfolioPageViewController: NSViewController {
         surfaceView.addSubview(galleryView)
         surfaceView.addSubview(messageView)
         messageView.onSelectTab = { [store] in store.selectPortfolioTab($0) }
+        surfaceView.addSubview(tools)
         surfaceView.onLayout = { [weak self] in
             self?.layoutPortfolioSurface()
         }
@@ -172,6 +177,7 @@ public final class PortfolioPageViewController: NSViewController {
 
         let hasMessage = messageView.sync(nextVM, localizer: loc)
         accountSummaryView.isHidden = !nextVM.isAccountKnown
+        tools.syncFromStore(isAccountKnown: nextVM.isAccountKnown)
         tableView.hide(hasMessage || nextVM.displayMode == .gallery)
         galleryView.hide(hasMessage || nextVM.displayMode != .gallery)
         if hasMessage {
@@ -832,6 +838,10 @@ public final class PortfolioPageViewController: NSViewController {
         if tableView.showsStoreInlineNotes == hasShellNoteBanner {
             tableView.showsStoreInlineNotes = !hasShellNoteBanner
         }
+        tools.place(endingAt: bounds.width - 18, y: yCursor)
+        tableView.roomForTools = tools.room
+        galleryView.roomForTools = tools.room
+        messageView.roomForTools = tools.room
         tableView.frame = contentRect
         galleryView.frame = contentRect
         messageView.frame = contentRect

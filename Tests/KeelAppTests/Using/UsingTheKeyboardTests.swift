@@ -50,27 +50,29 @@ struct UsingTheKeyboardTests {
         }
     }
 
-    @Test("O6, O7: a click in the search field of the toolbar opens the panel, empty every time; Return opens the order")
+    @Test("O6, O7: a click in the search field of the toolbar opens the panel, empty every time; Return opens the symbol")
     func toolbarSearch() async throws {
         try await AppUser.opensKeel { user in
             for _ in 0..<2 {
                 try await user.click(.kind(KeelSearchField.self))
                 #expect(await user.nowSees(.kind(CommandPalettePopover.self)))
                 #expect(user.keyboardOwner.text == "")
-                await user.type("buy 10 aapl")
-                #expect(user.keyboardOwner.text == "buy 10 aapl")
+                await user.type("aapl")
+                #expect(user.keyboardOwner.text == "aapl")
                 await user.press(.escape)
                 #expect(await user.nowMisses(.kind(CommandPalettePopover.self)))
             }
-            // The table had the keyboard before: the panel gives it back, and the order window that opens at once takes it.
+            // The table had the keyboard before, and the panel gives it back; a key of the page that opens then works at once.
             try await user.click(Opening.positions())
             try await user.click(.kind(KeelSearchField.self))
-            await user.type("buy 10 aapl")
+            await user.type("aapl")
             await user.press(.return)
-            #expect(await user.waits { user.draft?.contract.symbol == "AAPL" && user.draft?.quantity == 10 })
+            #expect(await user.waits { user.store.navigation.page == .trade && user.store.navigation.activeSymbol == "AAPL" })
+            #expect(await user.nowMisses(.kind(CommandPalettePopover.self)))
+            await user.press("b")
+            #expect(await user.waits { user.draft?.contract.symbol == "AAPL" })
             #expect(await user.nowSees(.kind(OrderFormView.self)))
             #expect(user.isKeyboardInOrderWindow)
-            #expect(user.keyboardOwner.text == "10")
         }
     }
 
@@ -344,8 +346,7 @@ extension UsingTheKeyboardTests.Opening {
             try await $0.chooses("File", "Manage Lists…")
         },
         .init(name: "Lists", surface: WatchlistPickerPopover.self, hasField: false, owner: { .row("AAPL", in: ListPaneView.self) }) {
-            let place = $0.placeInList(60, AppUser.nameOfList)
-            try await $0.click(.at(place.x, place.y))
+            try await $0.click($0.inListPane(60, 18))
         },
         .init(name: "Columns", surface: ColumnChooserPopover.self, hasField: false, owner: positions) { try await $0.click("Columns…") },
         .init(name: "Order window", surface: OrderFormView.self, hasField: false, owner: positions) { await $0.press("b") },

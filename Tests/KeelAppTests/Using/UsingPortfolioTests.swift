@@ -177,10 +177,7 @@ struct UsingPortfolioTests {
     @Test("O22: the question of Cancel All names every order that it cancels, attached ones too")
     func cancelAllCounts() async throws {
         try await AppUser.opensKeel { user in
-            await user.press("k", .command)
-            try await user.click(.kind(NSTextField.self, in: CommandPalettePopover.self))
-            await user.type("buy 10 nvda @ 170 stp 165")
-            await user.press(.return)
+            try await user.opensOrder(.init(.buy, 10, "NVDA", limit: 170, attachedStop: 165))
             #expect(await user.nowSees("Buy NVDA"))
             try await user.click(user.button("Review…"))
             #expect(await user.nowSees("Review Order"))

@@ -38,7 +38,7 @@
 "menu.item.quit" = "退出 Keel";
 
 /* Menu Items — File */
-"menu.item.search" = "搜索或输入订单…";
+"menu.item.search" = "搜索…";
 "menu.item.addSymbol" = "添加代码到列表…";
 "menu.item.newList" = "新建列表…";
 "menu.item.manageLists" = "管理列表…";
@@ -130,7 +130,7 @@
 
 /* Toolbar & Shell Chrome */
 "toolbar.backToToday" = "回到今天";
-"toolbar.searchPlaceholder" = "搜索或输入订单";
+"toolbar.searchPlaceholder" = "搜索代码或公司";
 "toolbar.orderTicket" = "下单面板";
 "toolbar.strategyBuilder" = "策略组合器";
 "toolbar.paper" = "模拟盘";
@@ -255,7 +255,7 @@
 "a11y.notificationsBellUrgent" = "通知，需要处理";
 "a11y.notificationsBellUnreadUrgent" = "通知，%d 条未读，需要处理";
 "a11y.lockKeel" = "锁定 Keel";
-"a11y.searchField" = "搜索或输入订单";
+"a11y.searchField" = "搜索代码或公司";
 "a11y.marketStrip" = "大盘行情条";
 "a11y.marketStripEdit" = "编辑大盘行情条";
 "a11y.marketStripChip" = "%@，第 %d / %d 个。拖动或按 ⌘左/右方向键移动，按 Delete 移除。";
@@ -682,7 +682,7 @@
 "notifications.empty.kind" = "最近 {n} 天没有此类通知。";
 "notifications.markAll" = "全部标为已读";
 "notifications.settings.tip" = "打开通知设置";
-"notifications.seeAll" = "查看全部";
+"notifications.seeAll" = "打开通知";
 "notifications.seeAll.tip" = "打开通知页面（⇧⌘N）";
 "notifications.count.one" = "{n} 条通知";
 "notifications.count.many" = "{n} 条通知";
@@ -1804,53 +1804,16 @@
 "review.cancelAlert.allMessage" = "将请求 IBKR 撤销此账户的所有挂单，包括在其他应用中下的订单。在 IBKR 确认前，每张仍可能成交。";
 "review.cancelAlert.cancelAll" = "撤销全部订单";
 "palette.group.recent" = "最近使用";
-"palette.group.examples" = "试着输入订单";
-"palette.group.alert" = "提醒";
-"palette.group.order" = "订单";
-"palette.group.symbols" = "代码";
-"palette.group.time" = "时间";
-"palette.group.commands" = "命令";
-"palette.group.pages" = "页面";
-"palette.example" = "直接输入，或在此按回车";
-"palette.empty" = "没有与“%@”匹配的结果。试试代码、公司名，或像 buy nvda 100 @ 184 这样的订单。";
-"palette.alert.title" = "为 %@ 新建提醒…";
-"palette.alert.subtitle" = "价格、涨跌、成交量、指标或事件";
-"palette.order.close" = "平仓 %@ 股 %@";
-"palette.order.openTicket" = "打开下单窗口";
-"palette.order.review" = "复核…";
-"palette.order.nothingSent" = "这里不会发送任何订单。";
-"palette.order.amount" = "%@ · 占净值 %@";
+"palette.empty" = "没有与“%@”匹配的代码或公司。";
 "palette.fact.label.order" = "订单";
 "palette.fact.label.tif" = "有效期";
 "palette.fact.label.hours" = "交易时段";
 "palette.fact.label.amount" = "金额";
-"palette.fact.label.loss" = "止损时亏损";
 "palette.symbol.held" = "持有";
-"palette.symbol.chart" = "图表";
-"palette.symbol.options" = "期权";
-"palette.symbol.buy" = "买入";
-"palette.symbol.sell" = "卖出";
 "palette.symbol.noOptions" = "IBKR 没有列出 %@ 的期权。";
 "palette.kind.stock" = "股票";
 "palette.kind.etf" = "ETF";
 "palette.kind.index" = "指数";
-"palette.command.themeDark" = "深色外观";
-"palette.command.themeLight" = "浅色外观";
-"palette.command.themeAuto" = "自动外观";
-"palette.page" = "页面";
-"palette.optionChain" = "期权链";
-"palette.list" = "列表 · %@ 个代码";
-"palette.listOne" = "列表 · 1 个代码";
-"palette.autoList.all" = "全部";
-"palette.autoList.held" = "持有";
-"palette.autoList.alerts" = "有提醒";
-"palette.time.live" = "实时价格";
-"palette.time.replay" = "回放 %@ 美东 %@";
-"palette.time.future" = "那一天还没有到";
-"palette.time.onlyBack" = "回放只能回到过去";
-"palette.time.noTrading" = "%@不是交易日";
-"palette.time.holiday" = "%@不是交易日（%@）";
-"palette.time.later" = "晚于当前时间";
 "palette.term.newYear" = "元旦";
 "palette.term.king" = "马丁·路德·金纪念日";
 "palette.term.presidents" = "总统日";
@@ -1862,46 +1825,7 @@
 "palette.term.thanksgiving" = "感恩节";
 "palette.term.christmas" = "圣诞节";
 "palette.term.holiday" = "休市日";
-"palette.fact.trailStarts" = "跟踪止损从 %@ 开始，随价格移动";
-"palette.fact.triggerStarts" = "触发价从 %@ 开始，随价格移动";
-"palette.fact.limitIsTrigger" = "未填限价：限价等于触发价 %@";
-"palette.fact.trailAbove" = "跟踪止损从 %@ 开始，比最新价高 %@（最新价 %@）";
-"palette.fact.trailUnder" = "跟踪止损从 %@ 开始，比最新价低 %@（最新价 %@）";
-"palette.fact.priceAsk" = "未填价格：按卖价 %@ 挂限价单";
-"palette.fact.priceBid" = "未填价格：按买价 %@ 挂限价单";
-"palette.fact.adaptiveNormal" = "IB 自适应优先级：普通";
-"palette.fact.quantity" = "未填数量：100 股";
-"palette.fact.needMit" = "mit 需要触发价，例如 buy 100 nvda mit 180。";
-"palette.fact.needLit" = "lit 需要触发价，例如 buy 100 nvda lit 180 @ 180.5。";
-"palette.fact.needLoc" = "loc 需要限价，例如 sell 100 nvda loc 186。";
-"palette.fact.needLoo" = "loo 需要限价，例如 buy 100 nvda loo 183。";
-"palette.fact.needStp" = "stp 需要止损价，例如 sell 50 aapl stp 215。";
-"palette.fact.needRisk" = "risk 需要美元金额，例如 buy nvda @ 184 stop 180 risk 500。";
-"palette.fact.needTrail" = "trail 需要金额或百分比，例如 sell 100 nvda trail %@。";
-"palette.fact.needTrailMit" = "trail mit 需要金额或百分比，例如 buy 100 nvda trail mit 1.5。";
-"palette.fact.needRel" = "rel 需要偏移量，例如 buy 100 nvda rel 0.02。";
-"palette.fact.negative" = "数量不能为负：方向由 buy 或 sell 决定。";
-"palette.fact.typedOption" = "这里不能输入期权：请在期权链中选择合约。";
 "palette.fact.unknownSymbol" = "未知代码 %@。";
-"palette.fact.nothingToClose" = "你没有可平仓的 %@ 股票。";
-"palette.fact.closeInChain" = "你没有可平仓的 %@ 股票：请在期权链中平掉期权。";
-"palette.fact.trailAmount" = "请输入跟踪金额或百分比。";
-"palette.fact.tooMany" = "数量超过订单上限。";
-"palette.fact.lessThanOne" = "只能是整股：%@ 不足一股。";
-"palette.fact.wholeShares" = "只能是整股：%@，而不是 %@。";
-"palette.fact.datePassed" = "GTD 需要未来的日期：%@已过。";
-"palette.fact.dateNeeded" = "GTD 需要未来的日期，例如 gtd fri 或 gtd dec 18。";
-"palette.fact.noTradingDay" = "%@不是交易日：订单的最后交易日将是%@。";
-"palette.fact.holiday" = "%@不是交易日（%@）：订单的最后交易日将是%@。";
-"palette.fact.daysAway" = "距离%@还有 %@ 天。";
-"palette.fact.ignoredTif" = "%@ 不适用：%@在开盘时发送（OPG）。";
-"palette.fact.twoTypes" = "输入了两种订单类型（%@）：只输入一种。";
-"palette.fact.twoTifs" = "输入了两种有效期（%@）：只输入一种。";
-"palette.fact.twoHours" = "输入了两种交易时段（%@）：只输入一种。";
-"palette.fact.extraNumbers" = "多出了“%@”：只能有一个数量和一个价格。";
-"palette.fact.oneCondition" = "只能有一个条件：多出了“%@”。";
-"palette.fact.notUnderstood" = "无法识别“%@”。订单的写法例如 buy nvda 100 @ 184 stop 180。";
-"palette.fact.conditional" = "条件单：IBKR 会保留订单，直到条件满足。";
 "options.iv" = "IV %@";
 "options.hv" = "HV %@";
 "options.rank.low" = "IV 排名 %@，低";
@@ -2217,9 +2141,6 @@
 "ticket.ui.stepDown" = "减小 %@";
 "ticket.ui.stepUp" = "增大 %@";
 "ticket.ui.comboBuiltInBuilder" = "在期权链旁的策略构建器中生成。";
-"ticket.ui.paletteToMove" = "移动";
-"ticket.ui.paletteToOpen" = "打开";
-"ticket.ui.paletteEscToClose" = "Esc 关闭";
 "ticket.ui.noneWord" = "无";
 /* A07 */
 "options.ui.calls" = "看涨";
@@ -3561,8 +3482,6 @@
 "review.sent.rejectedBecause" = "IBKR 拒绝了订单：%@。IBKR 的说明：%@。";
 
 /* A24: orders */
-"palette.order.closeWord" = "平仓";
-"palette.order.closeSymbol" = "平仓 %@";
 "notifications.fact.sample.changed" = "已改单：%@";
 "notifications.fact.sample.cancelled" = "已撤单：%@";
 "notifications.fact.sample.expired" = "已过期：%@";
@@ -3654,27 +3573,6 @@
 "notifications.missed.reminder" = "{sym} 在 {t} 的提醒已到时间";
 
 /* A35: A Typed Order Is Never Another Order */
-"palette.fact.needOffset" = "offset 需要金额，例如 sell 100 nvda trail 2 offset 0.10。";
-"palette.fact.needLimit" = "lmt 需要限价，例如 buy 100 nvda lmt 184。";
-"palette.fact.needPrice" = "@ 需要价格，例如 buy 100 nvda @ 184。";
-"palette.fact.noLimitPrice" = "“%@” 不适用：%@不需要限价。";
-"palette.fact.noStopPrice" = "“%@” 不适用：%@不需要止损价。";
-"palette.fact.noCap" = "“%@” 不适用：只有 midprice 和 rel 可以设价格上限，例如 buy 100 nvda rel 0.02 cap 185。";
-"palette.fact.noOffset" = "“%@” 不适用：只有 trail 可以设偏移量，例如 sell 100 nvda trail 2 offset 0.10。";
-"palette.fact.stopProtectsNothing" = "“%@” 无法保护这个市价单。如果要下止损单，请去掉“%@”。";
-"palette.fact.closeWithStop" = "“%@” 不适用：平仓单不能附带止损和止盈。";
-"palette.fact.twoSizes" = "输入了两种数量（%@）：只输入一种。价格的写法例如 @ 184。";
-"palette.fact.twoLimits" = "输入了两个限价（%@）：只输入一个。";
-"palette.fact.twoStops" = "输入了两个止损价（%@）：只输入一个。";
-"palette.fact.twoCaps" = "输入了两个价格上限（%@）：只输入一个。";
-"palette.fact.twoOffsets" = "输入了两个偏移量（%@）：只输入一个。";
-"palette.fact.twoPriorities" = "输入了两种优先级（%@）：只输入一种。";
-"palette.fact.noPriceForStop" = "%@ 还没有报价：没有报价，Keel 无法判断“%@” 的用途。";
-"palette.fact.noPriceForLimit" = "%@ 还没有报价：请输入价格，例如 @ 184。";
-"palette.fact.noPriceForSize" = "%@ 还没有报价：无法把 %@ 换算成股数。";
-"palette.fact.noDate" = "“%@” 不是日期。日期的写法例如 gtd fri 或 gtd dec 18。";
-"palette.fact.noCondition" = "“%@” 不是完整的条件。条件的写法例如 if spy < 600。";
-"palette.fact.conditionSymbol" = "“%@”：未知代码 %@。条件的写法例如 if spy < 600。";
 "ticket.fact.closeChanged" = "%@ 持仓已发生变化：此订单不会平掉它。";
 "ticket.fact.closeMoreThanHeld" = "你持有 %@ %@：平仓单不能超过这个数量。";
 "ticket.fact.closeMoreThanShort" = "你持有 %@ %@ 空仓：平仓单不能超过这个数量。";
@@ -3986,8 +3884,6 @@
 "ticket.fact.earlyVenueNow" = "现在有效，只在早夜盘与周末盘，直到成交或撤单。";
 "ticket.fact.earlyVenueStarts" = "%@ 开始生效，之后只在早夜盘与周末盘有效，直到成交或撤单。";
 "review.fact.anyHour" = "任何时间都可能成交，周末也是，那时交易的人少、价差宽。";
-"palette.fact.goneHours" = "IBKR 已不再有“%@”这种订单时段。";
-"palette.fact.goneHoursUse" = "输入 24/7 表示昼夜不停、周末也交易，输入 ext 表示延长时段。";
 "portfolio.fact.priorWeekend" = "此笔成交于美东%@，属于交易日 %@：从周五 8:00 PM 开始的周末计入该交易日";
 /* G05: prices as they are, and Portfolio before a connection */
 "portfolio.priceCell.rel" = "相对";

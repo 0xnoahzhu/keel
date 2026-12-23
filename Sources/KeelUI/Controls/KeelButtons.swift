@@ -471,8 +471,11 @@ public final class KeelIconButton: NSView, KeelThemeable {
         needsDisplay = true
     }
 
+    /// Clicks that were made before this moment (uptime of the Mac) belong to something else and do nothing (A60).
+    public var refusesClicksBefore: TimeInterval = 0
+
     override public func mouseDown(with event: NSEvent) {
-        guard isEnabled else { return }
+        guard isEnabled, event.timestamp >= refusesClicksBefore else { return }
         isPressed = true
         needsDisplay = true
     }
@@ -624,6 +627,19 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
 
     public var onSelect: ((String) -> Void)?
 
+    /// The flat ground of the toolbar in place of glass (`--tb-well`, A60). A tinted group keeps its color.
+    public var isFlat = false {
+        didSet {
+            glassView.isHidden = isFlat
+            needsDisplay = true
+        }
+    }
+
+    /// Clicks that were made before this moment (uptime of the Mac) belong to something else and do nothing (A60).
+    public var refusesClicksBefore: TimeInterval = 0 {
+        didSet { for case let button as KeelIconButton in itemViews { button.refusesClicksBefore = refusesClicksBefore } }
+    }
+
     private let glassView: KeelGlassSurfaceView
     private var itemViews: [NSView] = []
 
@@ -713,6 +729,11 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
         }
     }
 
+    override public func draw(_ dirtyRect: NSRect) {
+        guard isFlat else { return }
+        KeelDrawing.drawFlatWell(bounds, theme: theme)
+    }
+
     private func rebuildButtons() {
         for v in itemViews { v.removeFromSuperview() }
         itemViews.removeAll()
@@ -759,6 +780,7 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
                         self?.onSelect?(itemId)
                     }
                 )
+                iconBtn.refusesClicksBefore = refusesClicksBefore
                 addSubview(iconBtn)
                 itemViews.append(iconBtn)
             }

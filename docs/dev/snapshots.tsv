@@ -74,8 +74,6 @@ A06	ticket-review-must-tick
 A06	ticket-review-10378
 A06	ticket-option
 A06	ticket-option-review
-A06	palette-default
-A06	palette-typed-order
 A07	options-chain
 A07	options-strategy-iron-condor
 A07	options-strategy-covered-call
@@ -246,8 +244,6 @@ A51	ticket-stock-247
 A51	ticket-stock-247-gtc
 A51	ticket-247-types-menu
 A51	ticket-review-247
-A51	palette-247
-A51	palette-early-refused
 A51	orders-247
 A51	toolbar-weekend
 A51	timeline-weekend
@@ -277,3 +273,6 @@ A59	history-page-periods
 A59	history-page-dates
 A59	history-page-result
 A59	history-page-statements
+A60	toolbar-search
+A60	toolbar-search-empty
+A60	lock-unlock-place

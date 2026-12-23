@@ -146,6 +146,16 @@ public enum KeelDrawing {
         path.fill()
     }
 
+    /// The flat ground of a control in the toolbar and in the top row of the lock screen: one quiet fill, no rim, no shadow (A60).
+    public static func drawFlatWell(_ rect: CGRect, theme: KeelTheme, isHovered: Bool = false) {
+        fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.toolbarWell)
+        if isHovered { fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.hoverOverlay) }
+        // Whoever asks for more contrast, or for borders, gets the edge back.
+        if theme.increaseContrast || theme.showBorders {
+            strokeRoundedRect(rect, radius: rect.height * 0.5, lineWidth: 1.0, color: theme.line)
+        }
+    }
+
     /// Strokes an inset hairline rounded rectangle border so strokes never clip outside `rect`.
     public static func strokeRoundedRect(
         _ rect: CGRect,

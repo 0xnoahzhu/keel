@@ -347,24 +347,6 @@ struct BrokerBoundaryReviewTests {
         #expect(putRow.underlyingLastPrice == 342.00)
     }
 
-    @Test("A typed order finds the quote kept under Contract.id")
-    func commandParserFindsQuotesByContractId() throws {
-        let nvda = try Self.nvda()
-        let put = try Contract.option(underlying: "NVDA", expiry: "20261218", strike: 180.0, right: .put)
-        let command = OrderCommandParser.parse(
-            "buy $5000 nvda",
-            universe: [nvda],
-            quotes: [
-                nvda.id: Quote(symbol: "NVDA", last: 200.00, bid: 199.99, ask: 200.01),
-                put.id: Quote(symbol: "NVDA", last: 4.20, bid: 4.10, ask: 4.30)
-            ],
-            account: try Self.account()
-        )
-        #expect(command.isValid)
-        #expect(command.limitPrice == 200.01)
-        #expect(command.quantity == 24)
-    }
-
     @Test("Alerts work from quotes and bars that are kept under Contract.id alone, and a fast move is measured on the last price")
     func alertsWorkFromContractIds() throws {
         let nvda = try Self.nvda()

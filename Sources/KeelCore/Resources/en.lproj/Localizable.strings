@@ -38,7 +38,7 @@
 "menu.item.quit" = "Quit Keel";
 
 /* Menu Items — File */
-"menu.item.search" = "Search or Type an Order…";
+"menu.item.search" = "Search…";
 "menu.item.addSymbol" = "Add Symbol to List…";
 "menu.item.newList" = "New List…";
 "menu.item.manageLists" = "Manage Lists…";
@@ -130,7 +130,7 @@
 
 /* Toolbar & Shell Chrome */
 "toolbar.backToToday" = "Back to Today";
-"toolbar.searchPlaceholder" = "Search or type an order";
+"toolbar.searchPlaceholder" = "Search symbol or company";
 "toolbar.orderTicket" = "Order Ticket";
 "toolbar.strategyBuilder" = "Strategy Builder";
 "toolbar.paper" = "PAPER";
@@ -255,7 +255,7 @@
 "a11y.notificationsBellUrgent" = "Notifications, needs attention";
 "a11y.notificationsBellUnreadUrgent" = "Notifications, %d unread, needs attention";
 "a11y.lockKeel" = "Lock Keel";
-"a11y.searchField" = "Search or type an order";
+"a11y.searchField" = "Search symbol or company";
 "a11y.marketStrip" = "Market strip";
 "a11y.marketStripEdit" = "Edit market strip";
 "a11y.marketStripChip" = "%@, %d of %d. Drag, or press Command-Left or Command-Right, to move it. Delete removes it.";
@@ -682,7 +682,7 @@
 "notifications.empty.kind" = "No notifications of this kind in the last {n} days.";
 "notifications.markAll" = "Mark All Read";
 "notifications.settings.tip" = "Open notification settings";
-"notifications.seeAll" = "See All";
+"notifications.seeAll" = "Open Notifications";
 "notifications.seeAll.tip" = "Open the Notifications page (⇧⌘N)";
 "notifications.count.one" = "{n} notification";
 "notifications.count.many" = "{n} notifications";
@@ -1804,53 +1804,16 @@
 "review.cancelAlert.allMessage" = "IBKR is asked to cancel every working order in this account, including orders placed in other apps. Each may still fill until IBKR confirms.";
 "review.cancelAlert.cancelAll" = "Cancel All Orders";
 "palette.group.recent" = "Recent";
-"palette.group.examples" = "Try an order";
-"palette.group.alert" = "Alert";
-"palette.group.order" = "Order";
-"palette.group.symbols" = "Symbols";
-"palette.group.time" = "Time";
-"palette.group.commands" = "Commands";
-"palette.group.pages" = "Pages";
-"palette.example" = "Type it, or press Return here";
-"palette.empty" = "Nothing matches “%@”. Try a symbol, a company name, or an order like buy nvda 100 @ 184.";
-"palette.alert.title" = "New Alert for %@…";
-"palette.alert.subtitle" = "A price, a move, volume, an indicator or an event";
-"palette.order.close" = "Close %@ %@";
-"palette.order.openTicket" = "Open Ticket";
-"palette.order.review" = "Review…";
-"palette.order.nothingSent" = "Nothing is sent from here.";
-"palette.order.amount" = "%@ · %@ of net liquidation";
+"palette.empty" = "No symbol or company matches “%@”.";
 "palette.fact.label.order" = "Order";
 "palette.fact.label.tif" = "Time in force";
 "palette.fact.label.hours" = "Trading hours";
 "palette.fact.label.amount" = "Amount";
-"palette.fact.label.loss" = "Loss at the stop";
 "palette.symbol.held" = "Held";
-"palette.symbol.chart" = "Chart";
-"palette.symbol.options" = "Options";
-"palette.symbol.buy" = "Buy";
-"palette.symbol.sell" = "Sell";
 "palette.symbol.noOptions" = "IBKR lists no options for %@.";
 "palette.kind.stock" = "Stock";
 "palette.kind.etf" = "ETF";
 "palette.kind.index" = "Index";
-"palette.command.themeDark" = "Dark Appearance";
-"palette.command.themeLight" = "Light Appearance";
-"palette.command.themeAuto" = "Automatic Appearance";
-"palette.page" = "Page";
-"palette.optionChain" = "Option Chain";
-"palette.list" = "List · %@ symbols";
-"palette.listOne" = "List · 1 symbol";
-"palette.autoList.all" = "All";
-"palette.autoList.held" = "Held";
-"palette.autoList.alerts" = "With alerts";
-"palette.time.live" = "Live prices";
-"palette.time.replay" = "Replay %@ at %@ ET";
-"palette.time.future" = "That day has not come yet";
-"palette.time.onlyBack" = "Replay goes back in time only";
-"palette.time.noTrading" = "%@ is not a trading day";
-"palette.time.holiday" = "%@ is not a trading day (%@)";
-"palette.time.later" = "Later than now";
 "palette.term.newYear" = "New Year’s Day";
 "palette.term.king" = "Martin Luther King Jr. Day";
 "palette.term.presidents" = "Presidents’ Day";
@@ -1862,46 +1825,7 @@
 "palette.term.thanksgiving" = "Thanksgiving";
 "palette.term.christmas" = "Christmas";
 "palette.term.holiday" = "Market Holiday";
-"palette.fact.trailStarts" = "The trailing stop starts at %@ and follows the price";
-"palette.fact.triggerStarts" = "The trigger starts at %@ and follows the price";
-"palette.fact.limitIsTrigger" = "No limit given: the limit is the trigger %@";
-"palette.fact.trailAbove" = "The trailing stop starts at %@, %@ above the last price %@";
-"palette.fact.trailUnder" = "The trailing stop starts at %@, %@ under the last price %@";
-"palette.fact.priceAsk" = "No price given: limit at the ask %@";
-"palette.fact.priceBid" = "No price given: limit at the bid %@";
-"palette.fact.adaptiveNormal" = "IB Adaptive priority: Normal";
-"palette.fact.quantity" = "No quantity given: 100 shares";
-"palette.fact.needMit" = "mit needs a trigger price, for example buy 100 nvda mit 180.";
-"palette.fact.needLit" = "lit needs a trigger price, for example buy 100 nvda lit 180 @ 180.5.";
-"palette.fact.needLoc" = "loc needs a limit price, for example sell 100 nvda loc 186.";
-"palette.fact.needLoo" = "loo needs a limit price, for example buy 100 nvda loo 183.";
-"palette.fact.needStp" = "stp needs a stop price, for example sell 50 aapl stp 215.";
-"palette.fact.needRisk" = "risk needs a dollar amount, for example buy nvda @ 184 stop 180 risk 500.";
-"palette.fact.needTrail" = "trail needs an amount or a percentage, for example sell 100 nvda trail %@.";
-"palette.fact.needTrailMit" = "trail mit needs an amount or a percentage, for example buy 100 nvda trail mit 1.5.";
-"palette.fact.needRel" = "rel needs an offset, for example buy 100 nvda rel 0.02.";
-"palette.fact.negative" = "A quantity cannot be negative: buy or sell gives the direction.";
-"palette.fact.typedOption" = "Options are not typed here: pick the contract in the option chain.";
 "palette.fact.unknownSymbol" = "Unknown symbol %@.";
-"palette.fact.nothingToClose" = "You hold no %@ shares to close.";
-"palette.fact.closeInChain" = "You hold no %@ shares to close: close the option from the chain.";
-"palette.fact.trailAmount" = "Enter a trailing amount or percentage.";
-"palette.fact.tooMany" = "Quantity exceeds the maximum order size.";
-"palette.fact.lessThanOne" = "Whole shares only: %@ is less than one share.";
-"palette.fact.wholeShares" = "Whole shares only: %@, not %@.";
-"palette.fact.datePassed" = "GTD needs a date in the future: %@ has passed.";
-"palette.fact.dateNeeded" = "GTD needs a date in the future, for example gtd fri or gtd dec 18.";
-"palette.fact.noTradingDay" = "%@ is not a trading day: the order’s last trading day would be %@.";
-"palette.fact.holiday" = "%@ is not a trading day (%@): the order’s last trading day would be %@.";
-"palette.fact.daysAway" = "%@ is %@ days away.";
-"palette.fact.ignoredTif" = "%@ does not fit: %@ is sent at the open (OPG).";
-"palette.fact.twoTypes" = "Two order types typed (%@): type only one.";
-"palette.fact.twoTifs" = "Two times in force typed (%@): type only one.";
-"palette.fact.twoHours" = "Two trading hours typed (%@): type only one.";
-"palette.fact.extraNumbers" = "“%@” is too much: one quantity and one price only.";
-"palette.fact.oneCondition" = "One condition only: “%@” is too much.";
-"palette.fact.notUnderstood" = "“%@” is not understood. An order is typed like buy nvda 100 @ 184 stop 180.";
-"palette.fact.conditional" = "Conditional: IBKR holds the order until its condition is met.";
 "options.iv" = "IV %@";
 "options.hv" = "HV %@";
 "options.rank.low" = "IV rank %@, low";
@@ -2217,9 +2141,6 @@
 "ticket.ui.stepDown" = "Decrease %@";
 "ticket.ui.stepUp" = "Increase %@";
 "ticket.ui.comboBuiltInBuilder" = "Built in the strategy builder beside the option chain.";
-"ticket.ui.paletteToMove" = "to move";
-"ticket.ui.paletteToOpen" = "to open";
-"ticket.ui.paletteEscToClose" = "Esc to close";
 "ticket.ui.noneWord" = "none";
 /* A07 */
 "options.ui.calls" = "Calls";
@@ -3561,8 +3482,6 @@
 "review.sent.rejectedBecause" = "Rejected by IBKR: %@. IBKR says: %@.";
 
 /* A24: orders */
-"palette.order.closeWord" = "Close";
-"palette.order.closeSymbol" = "Close %@";
 "notifications.fact.sample.changed" = "%@ changed";
 "notifications.fact.sample.cancelled" = "%@ cancelled";
 "notifications.fact.sample.expired" = "%@ expired";
@@ -3654,27 +3573,6 @@
 "notifications.missed.reminder" = "the {sym} reminder of {t} was due";
 
 /* A35: A Typed Order Is Never Another Order */
-"palette.fact.needOffset" = "offset needs an amount, for example sell 100 nvda trail 2 offset 0.10.";
-"palette.fact.needLimit" = "lmt needs a limit price, for example buy 100 nvda lmt 184.";
-"palette.fact.needPrice" = "@ needs a price, for example buy 100 nvda @ 184.";
-"palette.fact.noLimitPrice" = "“%@” does not fit: %@ takes no limit price.";
-"palette.fact.noStopPrice" = "“%@” does not fit: %@ takes no stop price.";
-"palette.fact.noCap" = "“%@” does not fit: only midprice and rel take a cap, for example buy 100 nvda rel 0.02 cap 185.";
-"palette.fact.noOffset" = "“%@” does not fit: only trail takes an offset, for example sell 100 nvda trail 2 offset 0.10.";
-"palette.fact.stopProtectsNothing" = "“%@” cannot protect this market order. For a stop order leave out “%@”.";
-"palette.fact.closeWithStop" = "“%@” does not fit: a closing order takes no stop and target.";
-"palette.fact.twoSizes" = "Two sizes typed (%@): type only one. A price is typed like @ 184.";
-"palette.fact.twoLimits" = "Two limit prices typed (%@): type only one.";
-"palette.fact.twoStops" = "Two stop prices typed (%@): type only one.";
-"palette.fact.twoCaps" = "Two caps typed (%@): type only one.";
-"palette.fact.twoOffsets" = "Two offsets typed (%@): type only one.";
-"palette.fact.twoPriorities" = "Two priorities typed (%@): type only one.";
-"palette.fact.noPriceForStop" = "No price for %@ yet: without it Keel cannot tell what “%@” is for.";
-"palette.fact.noPriceForLimit" = "No price for %@ yet: type one, for example @ 184.";
-"palette.fact.noPriceForSize" = "No price for %@ yet: %@ cannot be turned into shares.";
-"palette.fact.noDate" = "“%@” is not a date. One is typed like gtd fri or gtd dec 18.";
-"palette.fact.noCondition" = "“%@” is not a condition. One is typed like if spy < 600.";
-"palette.fact.conditionSymbol" = "“%@”: unknown symbol %@. A condition is typed like if spy < 600.";
 "ticket.fact.closeChanged" = "The %@ position has changed: this order would not close it.";
 "ticket.fact.closeMoreThanHeld" = "You hold %@ %@: a closing order cannot be larger.";
 "ticket.fact.closeMoreThanShort" = "You are short %@ %@: a closing order cannot be larger.";
@@ -3986,8 +3884,6 @@
 "ticket.fact.earlyVenueNow" = "Working now, in the Early hour and at weekends, until it fills or you cancel it.";
 "ticket.fact.earlyVenueStarts" = "Starts %@, then in the Early hour and at weekends, until it fills or you cancel it.";
 "review.fact.anyHour" = "Can fill at any hour, weekends too, when few trade and spreads are wide.";
-"palette.fact.goneHours" = "“%@” is no order choice at IBKR any more.";
-"palette.fact.goneHoursUse" = "Type 24/7 for day and night, weekends too, or ext for extended hours.";
 "portfolio.fact.priorWeekend" = "This fill at %@ ET belongs to the trade date %@: the weekend from 8:00 PM on Friday counts to it";
 /* G05: prices as they are, and Portfolio before a connection */
 "portfolio.priceCell.rel" = "Rel";

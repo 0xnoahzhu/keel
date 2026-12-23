@@ -40,10 +40,7 @@ struct UsingAlertsTests {
     @Test("P14: a sent, a changed and a cancelled order stand in Notifications")
     func ordersAreInNotifications() async throws {
         try await AppUser.opensKeel { user in
-            await user.press("k", .command)
-            try await user.click(.kind(NSTextField.self, in: CommandPalettePopover.self))
-            await user.type("buy 10 nvda @ 170")
-            await user.press(.return)
+            try await user.opensOrder(.init(.buy, 10, "NVDA", limit: 170))
             #expect(await user.nowSees("Buy NVDA"))
             try await user.click(user.button("Review…"))
             #expect(await user.nowSees("Review Order"))

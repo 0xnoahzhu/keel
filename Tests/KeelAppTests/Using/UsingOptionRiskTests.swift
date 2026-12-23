@@ -153,7 +153,7 @@ struct UsingOptionRiskTests {
         }
     }
 
-    @Test("A replay of the morning: the bell and the sidebar count what had arrived by then")
+    @Test("A replay of the morning: the bell counts what had arrived by then")
     func badgesOfTheMorning() async throws {
         try await AppUser.opensKeel { user in
             #expect(user.sees("Notifications, 3 unread, needs attention"))
@@ -161,10 +161,8 @@ struct UsingOptionRiskTests {
             await user.settle()
             #expect(user.store.shownNotificationBadge.unreadCount == 1)
             #expect(await user.nowSees("Notifications, 1 unread, needs attention"))
-            #expect(await user.nowSees("Notifications, 1 unread notification"))
             #expect(user.store.returnToLive())
             #expect(await user.nowSees("Notifications, 3 unread, needs attention"))
-            #expect(await user.nowSees("Notifications, 3 unread notifications"))
         }
     }
 

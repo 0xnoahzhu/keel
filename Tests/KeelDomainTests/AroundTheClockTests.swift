@@ -301,28 +301,6 @@ struct AroundTheClockTests {
 
     // MARK: - Words
 
-    @Test("Typed: 24/7 is taken, with GTC too; the two words of before stop the line and name what to type")
-    func typed() throws {
-        func parse(_ line: String) throws -> ParsedCommand {
-            let quote = Quote(symbol: "NVDA", last: 184.12, bid: 184.10, ask: 184.14)
-            let account = try AccountFigures(
-                accountId: "DU0000000", netLiquidation: 5_000_000, dayPnL: 0, unrealizedPnL: 0, realizedPnL: 0,
-                excessLiquidity: 4_000_000, buyingPower: 9_000_000, initialMargin: 0, maintenanceMargin: 0, cash: 4_000_000,
-                stockMarketValue: 0, optionMarketValue: 0, equityWithLoan: 5_000_000, availableFunds: 4_000_000, leverage: 1,
-                dayTradesRemaining: 3
-            )
-            return OrderCommandParser.parse(line, universe: [try Self.nvda.get()], quotes: ["NVDA": quote], account: account, now: Self.eastern(12, 4, 832))
-        }
-        let always = try parse("buy 100 nvda 184 24/7 gtc")
-        #expect(always.isValid && always.tradingHours == .always && always.draft?.tif == .gtc && always.quantity == 100)
-        #expect(try parse("buy 100 nvda 24/7").draft?.limitPrice == 184.14, "24/7 is no price and no quantity.")
-        for word in ["early", "overnight", "early + day", "early+day", "overnight + day"] {
-            let refused = try parse("buy 100 nvda 184 \(word)")
-            #expect(!refused.isValid, "\(word)")
-            #expect(refused.diagnostics.contains { $0.level == .block && $0.text.contains("is no order choice at IBKR any more. Type 24/7 for day and night") }, "\(word): \(refused.diagnostics)")
-        }
-    }
-
     @Test("A stored draft with a word of before opens in Regular hours and says so")
     func storedWords() throws {
         let draft = OrderDraft(contract: try Self.nvda.get(), side: .buy, orderType: "LMT", quantity: 10, limitPrice: 184, tradingHours: .extended)

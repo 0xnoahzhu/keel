@@ -95,14 +95,12 @@ struct UsingHoursTests {
         }
     }
 
-    @Test("A typed 24/7 order for a stock that IBKR does not trade around the clock says so once under the bar and cannot be reviewed",
+    @Test("A 24/7 order for a stock that IBKR does not trade around the clock says so once under the bar and cannot be reviewed",
           arguments: [AppLanguageChoice.english, .simplifiedChinese])
     func notTradedAroundTheClock(_ language: AppLanguageChoice) async throws {
         try await AppUser.opensKeel(settings: Self.settings(language)) { user in
             let words = user.store.localizer
-            await user.press("k", .command)
-            await user.type("buy 10 pld at 100 24/7 gtc")
-            await user.press(.return)
+            try await user.opensOrder(.init(.buy, 10, "PLD", limit: 100, tif: .gtc, hours: .always))
             #expect(await user.nowSees(.kind(OrderFormView.self)))
             let sentence = words.string("ticket.fact.notAlways")
             #expect(await user.waits { user.store.orderTicket()?.hours.notices.map(\.text) == [sentence] })

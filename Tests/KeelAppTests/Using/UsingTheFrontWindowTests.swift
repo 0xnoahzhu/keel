@@ -200,7 +200,7 @@ struct UsingTheFrontWindowTests {
         let does: @MainActor @Sendable (AppUser) async throws -> Void
 
         static let all: [Self] = [
-            .init(name: "Search or Type an Order") { try await $0.chooses("File", "Search or Type an Order…") },
+            .init(name: "Search") { try await $0.chooses("File", "Search") },
             .init(name: "Trade") { try await $0.chooses("View", "Trade") },
             .init(name: "Charts") { try await $0.chooses("View", "Charts") },
             .init(name: "Buy") { try await $0.chooses("Trade", "Buy NVDA…") },

@@ -83,7 +83,6 @@ struct OrderValidationTests {
         let _: (OrderDraft, Quote?, AccountFigures, PriceIncrementRule?) -> TicketMetrics = TicketCalculator.evaluate(_:quote:account:rule:)
         let _: (Order, OrderDescriptionContext) -> String = OrderDescriber.sentence(_:context:)
         let _: (Order, Quote?, Position?) -> [ReviewWarning] = OrderDescriber.warnings(_:quoteAtReview:position:)
-        let _: (String, [Contract], [String: Quote], AccountFigures) -> ParsedCommand = OrderCommandParser.parse(_:universe:quotes:account:)
 
         #expect(OrderMenu.groups.map(\.label) == [
             "Basic", "Stops", "Trailing", "If Touched", "Open and Close", "Pegged"
@@ -881,170 +880,10 @@ struct OrderValidationTests {
         #expect(waitedState.statusReason == "Nothing is sent until you confirm.")
     }
 
-    // MARK: - 6. `⌘K` `OrderCommandParser` Across All 18 Order Types and Blocking Rules
-
-    @Test("OrderCommandParser parses all 18 typed order forms, enforces blocks (moc gtc, loc ext, options, indices), and isolates STP stop fields")
-    func typedOrderCommandParser() throws {
-        let universe = try Self.makeUniverse()
-        let quotes = Self.makeQuotes()
-        let account = try Self.makeAccount()
-        let nvdaContract = try Contract.stock("NVDA")
-        let tslaPut = try Contract.option(underlying: "TSLA", expiry: "20261218", strike: 340, right: .put)
-        let positions = [
-            try Position(contract: nvdaContract, quantity: 600, averagePrice: 176.20, marketPrice: 184.35),
-            try Position(contract: tslaPut, quantity: -2, averagePrice: 9.80, marketPrice: 8.95)
-        ]
-
-        func parse(_ cmd: String) -> ParsedCommand {
-            OrderCommandParser.parse(cmd, universe: universe, quotes: quotes, account: account, positions: positions)
-        }
-
-        // Non-order strings are cleanly flagged as `isOrderCommand == false`
-        for nonOrder in ["", "   ", "hello", "buy", "nvda 100", "what is nvda", "100", "buy constructor 5", "buy 100"] {
-            let res = OrderCommandParser.parse(nonOrder, universe: universe, quotes: quotes, account: account)
-            #expect(!res.isOrderCommand, "Expected '\(nonOrder)' not to be an order command")
-            #expect(!res.isValid)
-        }
-
-        // Basic Limit, Market, `at market`, `$5000`, `1.5k`, `BRK.B`, and `close`
-        let plainLimit = parse("buy nvda 100 @ 184")
-        #expect(plainLimit.isOrderCommand && plainLimit.isValid)
-        #expect(plainLimit.menuEntryId == .limit)
-        #expect(plainLimit.quantity == 100)
-        #expect(plainLimit.limitPrice == 184.0)
-        #expect(plainLimit.notional == 18_400.0)
-        #expect(plainLimit.percentOfNetLiquidation == 7.39)
-        #expect(plainLimit.summary == "Buy 100 NVDA limit 184.00")
-
-        let atMarket = parse("buy nvda at market")
-        #expect(atMarket.isValid && atMarket.menuEntryId == .market)
-        #expect(!atMarket.diagnostics.contains(where: { $0.text.contains("Ignored") }))
-
-        let kQty = parse("buy 1.5k nvda")
-        #expect(kQty.isValid && kQty.quantity == 1_500 && kQty.limitPrice == 184.36)
-
-        let brkb = parse("buy 10 shares of brk.b @ 450")
-        #expect(brkb.isValid && brkb.symbol == "BRK B" && brkb.quantity == 10 && brkb.limitPrice == 450.0)
-
-        let closeNvda = parse("close nvda")
-        #expect(closeNvda.isValid && closeNvda.side == .sell && closeNvda.quantity == 600 && closeNvda.isClosingPosition)
-
-        let closeTsla = parse("close tsla")
-        #expect(!closeTsla.isValid)
-        #expect(closeTsla.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "You hold no TSLA shares to close: close the option from the chain.")))
-
-        // Typed STP places stop price into `draft.stopPrice`, NEVER into `draft.bracketStopPrice` (`ORDER-WINDOW-TYPES.md` §0 & §6)
-        let typedStp = parse("sell aapl 50 stp 215")
-        #expect(typedStp.isValid)
-        #expect(typedStp.menuEntryId == .stop)
-        #expect(typedStp.draft?.stopPrice == 215.0)
-        #expect(typedStp.draft?.bracketStopPrice == nil)
-        #expect(typedStp.draft?.hasBracket == false)
-
-        // MIT, LIT (with and without `@`), MTL, MIDPRICE, TRAIL LIMIT (`trail ... offset`), TRAIL MIT, MOO, LOO, REL, SNAP MID, SNAP MKT
-        let mit = parse("buy 100 nvda mit 180")
-        #expect(mit.isValid)
-        #expect(mit.menuEntryId == .marketIfTouched)
-        #expect(mit.triggerPrice == 180.0)
-        #expect(mit.orderFactText == "Market if Touched 180.00")
-        #expect(mit.draft?.triggerPrice == 180.0)
-
-        let litWithLimit = parse("buy 100 nvda lit 180 @ 180.5")
-        #expect(litWithLimit.isValid)
-        #expect(litWithLimit.menuEntryId == .limitIfTouched)
-        #expect(litWithLimit.triggerPrice == 180.0)
-        #expect(litWithLimit.limitPrice == 180.5)
-        #expect(litWithLimit.draft?.triggerPrice == 180.0)
-        #expect(litWithLimit.draft?.limitPrice == 180.5)
-
-        let litDefaultLimit = parse("buy 100 nvda lit 180")
-        #expect(litDefaultLimit.isValid)
-        #expect(litDefaultLimit.limitPrice == 180.0)
-        #expect(litDefaultLimit.defaults.contains("No limit given: the limit is the trigger 180.00"))
-
-        let trailOffset = parse("sell 100 nvda trail 2 offset 0.10")
-        #expect(trailOffset.isValid)
-        #expect(trailOffset.menuEntryId == .trailingStopLimit)
-        #expect(trailOffset.trailing == .amount(2.0))
-        #expect(trailOffset.limitOffset == 0.10)
-        #expect(trailOffset.draft?.orderType == "TRAIL LIMIT")
-        #expect(trailOffset.draft?.limitOffset == 0.10)
-        #expect(!trailOffset.diagnostics.contains(where: { $0.text.contains("Two order types") }))
-
-        let trailMit = parse("buy 100 nvda trail mit 1.5")
-        #expect(trailMit.isValid && trailMit.menuEntryId == .trailingMarketIfTouched && trailMit.trailing == .amount(1.5))
-
-        let mtl = parse("buy 100 nvda mtl")
-        #expect(mtl.isValid && mtl.menuEntryId == .marketToLimit)
-
-        let midCap = parse("buy 100 nvda midprice 185")
-        #expect(midCap.isValid && midCap.menuEntryId == .midPrice && midCap.priceCap == 185.0)
-
-        let mooGtc = parse("buy 100 nvda moo gtc")
-        #expect(!mooGtc.isValid && mooGtc.menuEntryId == .marketOnOpen && mooGtc.tif == .opg)
-        #expect(mooGtc.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "\u{201C}gtc\u{201D} does not fit: market on open is sent at the open (OPG).")))
-
-        let loo = parse("buy 100 nvda loo 183")
-        #expect(loo.isValid && loo.menuEntryId == .limitOnOpen && loo.tif == .opg && loo.limitPrice == 183.0)
-
-        let relCap = parse("buy 100 nvda rel 0.02 cap 185")
-        #expect(relCap.isValid && relCap.menuEntryId == .relative && relCap.offsetValue == 0.02 && relCap.priceCap == 185.0)
-
-        let snapMid = parse("buy 100 nvda snap mid 0.01")
-        #expect(snapMid.isValid && snapMid.menuEntryId == .snapToMidpoint && snapMid.offsetValue == 0.01)
-
-        let snapMkt = parse("buy 100 nvda snap mkt")
-        #expect(snapMkt.isValid && snapMkt.menuEntryId == .snapToMarket && snapMkt.offsetValue == 0.0)
-
-        // Blocking rules: `moc gtc`, `loc 186 ext`, missing required numbers, early bracket, options, negative qty, index, past GTD
-        let mocGtc = parse("sell 100 nvda moc gtc")
-        #expect(!mocGtc.isValid)
-        #expect(mocGtc.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "Market on Close is a DAY order only.")))
-
-        let locExt = parse("sell 100 nvda loc 186 ext")
-        #expect(!locExt.isValid)
-        #expect(locExt.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "Limit on Close works in regular hours only.")))
-
-        let mitMissing = parse("buy 100 nvda mit")
-        #expect(!mitMissing.isValid)
-        #expect(mitMissing.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "mit needs a trigger price, for example buy 100 nvda mit 180.")))
-
-        let alwaysAttachedStop = parse("buy 100 nvda 184 stop 179 24/7")
-        #expect(!alwaysAttachedStop.isValid)
-        #expect(alwaysAttachedStop.tradingHours == .always)
-        #expect(alwaysAttachedStop.diagnostics.contains(
-            ParsedCommandDiagnostic(level: .block, text: "A stop and target cannot be attached to a 24/7 order (the stop is a stop order).")
-        ))
-
-        let typedOption = parse("buy 100 tsla dec 18 340 p 9.5")
-        #expect(!typedOption.isValid)
-        #expect(typedOption.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "Options are not typed here: pick the contract in the option chain.")))
-
-        let negativeQty = parse("buy -5 nvda 184")
-        #expect(!negativeQty.isValid && negativeQty.quantity == 5 && negativeQty.limitPrice == 184.0)
-        #expect(negativeQty.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "A quantity cannot be negative: buy or sell gives the direction.")))
-
-        let pastGtd = parse("buy 100 nvda 184 gtd dec 3")
-        #expect(!pastGtd.isValid)
-        #expect(pastGtd.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "GTD needs a date in the future: Thu, Dec 3 has passed.")))
-
-        let nextYearGtd = parse("buy 100 nvda 184 gtd jan 15")
-        #expect(nextYearGtd.isValid && nextYearGtd.goodTillDate == "Fri, Jan 15 2027")
-
-        let twoTypes = parse("buy 100 nvda mit 180 moc")
-        #expect(!twoTypes.isValid && twoTypes.menuEntryId == .marketOnClose)
-        #expect(twoTypes.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "Two order types typed (\u{201C}mit 180\u{201D}, \u{201C}moc\u{201D}): type only one.")))
-
-        let spxBlock = parse("buy 1 spx")
-        #expect(!spxBlock.isValid && spxBlock.summary == "Buy 1 SPX")
-        #expect(spxBlock.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "An index cannot be traded. Trade its ETF or its options.")))
-    }
-
     // MARK: - 7. `OrderDraft.toOrder` Round-Trips, Option Increment Levels, Combos, and `Codable` Parity
 
     @Test("OrderDraft.toOrder round-trips into Order across all 18 types, option 0.05/0.01 pegs, BAG credit spreads, close warnings, and Codable")
     func orderRoundTripsOptionLevelsAndCodable() throws {
-        let universe = try Self.makeUniverse()
         let quotes = Self.makeQuotes()
         let account = try Self.makeAccount(mode: .live)
         let nvda = try Contract.stock("NVDA")
@@ -1151,27 +990,6 @@ struct OrderValidationTests {
             == "Sell NVDA iron condor, 2 legs, net credit 1.85, regular hours (until 4:00 PM ET)"
         )
 
-        // Command parser edge cases: fractional shares, duplicate TIF/hours, second condition, unused price
-        let fracWarn = OrderCommandParser.parse("buy 10.5 nvda 184", universe: universe, quotes: quotes, account: account)
-        #expect(!fracWarn.isValid && fracWarn.quantity == 10)
-        #expect(fracWarn.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "Whole shares only: 10, not 10.5.")))
-
-        let fracBlock = OrderCommandParser.parse("buy 0.5 nvda 184", universe: universe, quotes: quotes, account: account)
-        #expect(!fracBlock.isValid && fracBlock.quantity == 0)
-        #expect(fracBlock.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "Whole shares only: 0.5 is less than one share.")))
-
-        let dupTif = OrderCommandParser.parse("buy 100 nvda 184 gtd fri gtc", universe: universe, quotes: quotes, account: account)
-        #expect(!dupTif.isValid && dupTif.tif == .gtc && dupTif.goodTillDate == nil)
-        #expect(dupTif.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "Two times in force typed (\u{201C}gtd fri\u{201D}, \u{201C}gtc\u{201D}): type only one.")))
-
-        let dupCond = OrderCommandParser.parse("buy 100 nvda 184 if spy < 600 if qqq > 500", universe: universe, quotes: quotes, account: account)
-        #expect(!dupCond.isValid && dupCond.conditions.count == 1)
-        #expect(dupCond.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "One condition only: \u{201C}if qqq > 500\u{201D} is too much.")))
-
-        let unusedPx = OrderCommandParser.parse("buy 100 nvda 184 mtl", universe: universe, quotes: quotes, account: account)
-        #expect(!unusedPx.isValid)
-        #expect(unusedPx.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "\u{201C}184\u{201D} does not fit: a market-to-limit order takes no limit price.")))
-
         // JSON Codable round-trips for T03 models
         let encoder = JSONEncoder()
         let decoder = JSONDecoder()
@@ -1179,8 +997,6 @@ struct OrderValidationTests {
         #expect(try decoder.decode(OrderDraft.self, from: draftData) == creditCombo)
         let metricsData = try encoder.encode(comboMetrics)
         #expect(try decoder.decode(TicketMetrics.self, from: metricsData) == comboMetrics)
-        let parsedData = try encoder.encode(dupCond)
-        #expect(try decoder.decode(ParsedCommand.self, from: parsedData) == dupCond)
     }
 
     // MARK: - 8. Dollar & Risk-$ Sizing Parity Across Ticket, Sentences, Warnings, and `toOrder`
@@ -1461,9 +1277,7 @@ struct OrderValidationTests {
 
     @Test("Working MOC/OPG TIF locks, EARLY exchange routing, wire-hours inference, decode invariants, ReviewArmingState guards, and command parser blocks hold")
     func workingOrderTifLocksEarlyRoutingDecodeInvariantsAndCommandSafety() throws {
-        let universe = try Self.makeUniverse()
         let quotes = Self.makeQuotes()
-        let account = try Self.makeAccount()
         let nvda = try Contract.stock("NVDA")
 
         // Working MOC cannot switch TIF to GTC or IOC; working MOO cannot switch TIF to DAY/GTC/IOC/GTD
@@ -1543,43 +1357,7 @@ struct OrderValidationTests {
         #expect(!refusedArm.isArmed)
         #expect(refusedArm.statusReason == "IBKR did not accept this order.")
 
-        // Command parser safety: trail >= last, zero prices, bare stp/risk, MOO/LOO Adaptive, and huge numbers without trapping
-        func parse(_ cmd: String) -> ParsedCommand {
-            OrderCommandParser.parse(cmd, universe: universe, quotes: quotes, account: account)
-        }
-
-        let trailTooWide = parse("sell 100 nvda trail 250")
-        #expect(!trailTooWide.isValid)
-        #expect(trailTooWide.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "The trail must be smaller than the last price (184.35).")))
-
-        for zeroCmd in ["buy 100 nvda @ 0", "sell 50 aapl stp 0", "sell 100 nvda loc 0", "buy 100 nvda @ 184 stop 0", "buy 100 nvda midprice 0"] {
-            let res = parse(zeroCmd)
-            #expect(!res.isValid, "Expected '\(zeroCmd)' to be blocked")
-        }
-
-        let bareStp = parse("sell 50 aapl stp")
-        #expect(!bareStp.isValid)
-        #expect(bareStp.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "stp needs a stop price, for example sell 50 aapl stp 215.")))
-
-        let bareRisk = parse("buy 100 nvda risk")
-        #expect(!bareRisk.isValid)
-        #expect(bareRisk.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "risk needs a dollar amount, for example buy nvda @ 184 stop 180 risk 500.")))
-
-        let mooAdaptive = parse("buy 100 nvda moo adaptive")
-        #expect(!mooAdaptive.isValid)
-        #expect(mooAdaptive.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: OrderValidator.adaptiveInertReason)))
-
-        let looAdaptive = parse("buy 100 nvda loo 183 adaptive")
-        #expect(!looAdaptive.isValid)
-        #expect(looAdaptive.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: OrderValidator.adaptiveInertReason)))
-
-        let hugeQty = parse("buy 99999999999999999999 nvda")
-        #expect(hugeQty.isOrderCommand && !hugeQty.isValid)
-        #expect(hugeQty.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "Quantity exceeds the maximum order size.")))
-
         let huge310 = String(repeating: "9", count: 310)
-        let hugeOverflowQty = parse("buy \(huge310) nvda")
-        #expect(hugeOverflowQty.isOrderCommand && !hugeOverflowQty.isValid)
         #expect(OrderPriceGrid.parsePriceInput(huge310, quote: quotes["NVDA"], contract: nvda) == .failure(.invalidPrice(OrderPriceGrid.invalidPriceInputMessage)))
     }
 

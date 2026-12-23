@@ -269,10 +269,10 @@ struct ControlsTests {
 
         let searchField = KeelSearchField(
             text: "",
-            placeholder: "Search or type an order",
+            placeholder: "Search symbol or company",
             shortcutHint: "\u{2318}K",
-            accessibilityLabel: "Search or type an order",
-            surfaceStyle: .toolbarGlass
+            accessibilityLabel: "Search symbol or company",
+            surfaceStyle: .toolbar
         )
 
         var removedChip = false

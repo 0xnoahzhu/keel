@@ -4104,7 +4104,10 @@ public final class KeelStore {
         hasPendingCollectedChanges = false
         stateVersion &+= 1
         updateMarketNeeds()
-        if isStarted { scheduleWorkspaceLayoutSave() }
+        if isStarted {
+            if navigation.page == .trade || navigation.page == .charts { noteLookedAt(navigation.activeSymbol) }
+            scheduleWorkspaceLayoutSave()
+        }
         deliverToVisibleObservers()
     }
 

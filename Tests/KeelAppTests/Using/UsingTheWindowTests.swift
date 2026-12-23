@@ -218,8 +218,7 @@ struct UsingTheWindowTests {
             try await user.rightClick(.named("Last", in: ListPaneView.self))
             try await user.expectsMenuAtPointer("the head Last")
             await user.press(.escape)
-            let name = user.placeInList(40, AppUser.nameOfList)
-            try await user.rightClick(.at(name.x, name.y))
+            try await user.rightClick(user.inListPane(40, 18))
             try await user.expectsMenuAtPointer("the name of the list")
         }
     }
@@ -227,9 +226,8 @@ struct UsingTheWindowTests {
     @Test("S8: the lists and the results of a search open under what was pressed")
     func popoversOfListOpenBelowIt() async throws {
         try await AppUser.opensKeel(width: 960, height: 600) { user in
-            let place = user.placeInList(40, AppUser.nameOfList)
-            try await user.click(.at(place.x, place.y))
-            let name = CGRect(x: 8, y: place.y - 12, width: 100, height: 24)
+            try await user.click(user.inListPane(40, 18))
+            let name = CGRect(x: 8, y: user.topOfListPane + 6, width: 100, height: 24)
             #expect(try await user.distance(from: .kind(WatchlistPickerPopover.self), to: name) <= 12)
             await user.press(.escape)
             let bell = try await user.frame(of: "Notifications, 3 unread, needs attention")
@@ -303,8 +301,7 @@ struct UsingTheWindowTests {
             try await user.click(.named("Change %", in: ListPaneView.self))
             #expect(user.listSort == .init(column: .changePercent, order: .descending))
             #expect(user.listFigures(2) == user.listFigures(2).sorted(by: >))
-            let head = user.placeInList(224, AppUser.headsOfList)
-            try await user.click(.at(head.x, head.y))
+            try await user.click(user.inListPane(224, 47))
             #expect(user.listSort == .init(column: .changePercent, order: .ascending))
             #expect(user.listFigures(2) == user.listFigures(2).sorted(by: <))
         }
@@ -462,11 +459,15 @@ struct UsingTheWindowTests {
         }
     }
 
-    @Test("S21: after a click on the gallery half of the switch the arrow keys walk the tiles")
+    @Test("S21: after a click on the gallery half of the switch, and after the command of the menu, the arrow keys walk the tiles")
     func switchLeavesArrows() async throws {
         try await AppUser.opensKeel { user in
-            try await user.chooses("View", "Trade")
             try await user.click("Show as a gallery of tiles")
+            #expect(await user.nowSees(.kind(PortfolioGalleryView.self)))
+            await user.press(.right)
+            #expect(user.store.selection == .position(id: "AAPL"))
+            try await user.chooses("View", "Trade")
+            try await user.chooses("View", "as Gallery")
             await user.press(.right)
             #expect(user.store.navigation.tradeDisplayMode == .gallery)
             #expect(user.store.selection == .symbol("AAPL"))
@@ -633,6 +634,7 @@ struct UsingTheWindowTests {
             case "palette":
                 await user.press("k", .command)
                 #expect(await user.nowSees(.kind(CommandPalettePopover.self)))
+                await user.type("a")
                 #expect(user.sight.things().contains { !$0.isOnlyDrawn && $0.view.isDescendant(of: user.palette) && $0.role == "Button" })
             case "alert window":
                 try await user.chooses("View", "Trade")
@@ -753,7 +755,7 @@ extension AppUser {
     }
 
     /// What can be pressed or typed into and has no name for VoiceOver.
-    fileprivate var namelessControls: [SeenThing] {
+    var namelessControls: [SeenThing] {
         let own = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }
         return sight.things().filter { thing in
             ["Button", "RadioButton", "CheckBox", "PopUpButton", "MenuButton", "TextField", "Slider"].contains(thing.role)

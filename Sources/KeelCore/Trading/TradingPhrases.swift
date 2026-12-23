@@ -694,10 +694,8 @@ public struct TradingPhrases: Sendable, Hashable {
             guard let captures = template.captures(in: english) else { continue }
             // Inside a value a list is read item by item: `"Dec 3, trading day"` is no number of days.
             if depth > 0, template.pieces[0].isEmpty, captures[0].contains(", ") { continue }
-            // What the palette puts in quotation marks is the line of the user: it stays as it was typed.
-            let quotesTheLine = template.key.hasPrefix("palette.")
-            let values = captures.enumerated().map { index, value in
-                quotesTheLine && template.pieces[index].hasSuffix("\u{201C}") ? String(value) : word(String(value), depth: depth + 1)
+            let values = captures.map { value in
+                word(String(value), depth: depth + 1)
             }
             // A short template around words nobody translated is an accident: IB's own sentences stay as IB wrote them.
             if template.literalLength < 12, zip(captures, values).contains(where: { $0 == $1 && Self.isProse($0) }) { continue }

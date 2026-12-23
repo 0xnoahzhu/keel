@@ -268,51 +268,17 @@ struct UsingReturnTests {
         }
     }
 
-    @Test("V/options is the chain of Visa, and V/ is Visa: a path counts for a symbol that Keel does not know yet too")
-    func path() async throws {
-        for (typed, isChain) in [("v/options", true), ("v/", false)] {
-            try await inEach(Self.panel) { user, _ in
-                await user.strikes(typed, .return)
-                #expect(await user.waits { user.store.navigation.page == .trade && user.store.navigation.activeSymbol == "V" })
-                #expect((user.store.navigation.tradeSubView == .optionChain) == isChain, "\(typed)")
-            }
-        }
-    }
-
-    // MARK: - A typed order
-
-    @Test("an order for a symbol that Keel does not know opens the order window when IB has named it, and sends nothing")
-    func typedOrder() async throws {
-        try await inEach(Self.panel) { user, _ in
+    @Test("a typed order, its symbol included, finds nothing, opens no window and stays in the field", arguments: ["buy 10 mu 110", "sell 10 mu stp 1", "v/options"])
+    func typedOrder(line: String) async throws {
+        try await inEach(Self.panel) { user, before in
             let orders = user.store.liveOpenOrders.count
-            await user.strikes("buy 10 mu 110", .return)
-            #expect(user.draft == nil)
-            #expect(await user.waits { user.draft?.contract.symbol == "MU" })
-            #expect(user.draft?.quantity == 10)
-            #expect(user.draft?.limitPrice == 110)
-            #expect(user.store.liveOpenOrders.count == orders)
-        }
-    }
-
-    @Test("an order that needs the price of its new symbol waits for it too")
-    func orderWaitsForThePrice() async throws {
-        try await inEach(Self.panel) { user, _ in
-            await user.strikes("sell 10 mu stp 1 lmt 0.9", .return)
-            #expect(user.panel.viewModel?.highlightedRow?.disabledReason == "Searching IB\u{2026}")
-            #expect(await user.waits { user.draft?.contract.symbol == "MU" })
-            #expect(user.draft?.stopPrice == 1)
-            #expect(user.draft?.limitPrice == 0.9)
-        }
-    }
-
-    @Test("an order for a symbol that IB does not know stays in the panel")
-    func unknownOrder() async throws {
-        try await inEach(Self.panel) { user, _ in
-            await user.strikes("buy 10 zzqq 110", .return)
+            await user.strikes(line, .return)
             await user.waits(.seconds(4))
-            #expect(user.draft == nil)
-            #expect(Self.panel.text(user) == "buy 10 zzqq 110")
-            #expect(user.panel.viewModel?.highlightedRow?.disabledReason == "Unknown symbol ZZQQ.")
+            #expect(user.draft == nil && user.store.overlays.sheet == nil)
+            #expect(Self.panel.text(user) == line)
+            #expect(user.panel.viewModel?.rows.isEmpty == true)
+            #expect(user.panel.viewModel?.emptyText?.contains(line) == true)
+            #expect(Self.panel.taken(user) == before && user.store.liveOpenOrders.count == orders)
         }
     }
 }

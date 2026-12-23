@@ -38,7 +38,7 @@ struct AppShellAndSnapshotTests {
         #expect(tbStatus.accountModeBadgeText == "PAPER")
         #expect(tbStatus.hasAlwaysOnConnectionIndicator == false)
         #expect(tbStatus.hasToolbarSettingsButton == false)
-        #expect(!winCtrl.toolbarController.toolbarView.displayModeControl.isHidden)
+        #expect(!winCtrl.portfolioPageViewController.tools.isHidden)
         #expect(winCtrl.toolbarController.toolbarView.backToTodayGroup.isHidden)
 
         // Market Strip (`SPX`, `NDX`, `RUT`, `VIX` with inverse red VIX when rising).
@@ -52,7 +52,7 @@ struct AppShellAndSnapshotTests {
 
         // Conditional toolbar controls hide completely on Charts & Notifications (`LIQUID-GLASS-RULES.md` §3).
         _ = await store.dispatchCommand(.charts)
-        #expect(winCtrl.toolbarController.toolbarView.displayModeControl.isHidden)
+        #expect(winCtrl.portfolioPageViewController.tools.isHiddenOrHasHiddenAncestor)
         #expect(!winCtrl.chartsPageViewController.view.isHidden)
 
         // Entering Day Replay reveals the tinted `Back to Today` toolbar capsule.
@@ -285,7 +285,7 @@ struct AppShellAndSnapshotTests {
             weakOptionChain = winCtrl.tradePageViewController.optionChainViewController
             weakPalette = winCtrl.commandPalettePopover
 
-            // Trigger Option Chain background load + Order Ticket + armed Review, mirroring ticket-option-review -> palette-default.
+            // Trigger Option Chain background load + Order Ticket + armed Review, as before the search is opened.
             _ = await store.dispatchCommand(.trade)
             _ = await store.dispatchCommand(.chain)
             let optionContract = try CanonicalMarket.optionContract(
@@ -302,10 +302,14 @@ struct AppShellAndSnapshotTests {
             await store.closeOrderWindow()
             _ = await store.dispatchCommand(.search)
             winCtrl.syncFromStore()
-            let scrollViews = winCtrl.commandPalettePopover.popoverView.contentView.subviews.compactMap { $0 as? NSScrollView }
+            // A window lays the panel out on the field before anybody types.
+            winCtrl.workspaceRootView.needsLayout = true
+            winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
+            winCtrl.commandPalettePopover.setQuery("n")
+            let scrollViews = winCtrl.commandPalettePopover.panel.subviews.compactMap { $0 as? NSScrollView }
             let docView = try #require(scrollViews.first?.documentView)
             let idsBeforeLayout = docView.subviews.map(ObjectIdentifier.init)
-            #expect(!idsBeforeLayout.isEmpty)
+            #expect(docView.subviews.contains { $0 is SearchRowView })
 
             winCtrl.workspaceRootView.needsLayout = true
             winCtrl.workspaceRootView.layoutSubtreeIfNeeded()

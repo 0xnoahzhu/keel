@@ -57,29 +57,6 @@ struct FractionsOfAShareTests {
         #expect(!part.warnings.contains { $0.text.contains("stay") })
     }
 
-    private func command(_ line: String, held: String) throws -> ParsedCommand {
-        let account = try AccountFigures(
-            accountId: "DU0000000", netLiquidation: 5_000_000, dayPnL: 0, unrealizedPnL: 0, realizedPnL: 0,
-            excessLiquidity: 4_000_000, buyingPower: 9_000_000, initialMargin: 0, maintenanceMargin: 0, cash: 4_000_000,
-            stockMarketValue: 0, optionMarketValue: 0, equityWithLoan: 5_000_000, availableFunds: 4_000_000, leverage: 1,
-            dayTradesRemaining: 3
-        )
-        return OrderCommandParser.parse(
-            line, universe: [try nvda()], quotes: ["NVDA": Self.quote], account: account, positions: [try position(held)], now: Self.now
-        )
-    }
-
-    @Test("close nvda sells the whole shares; of less than one share it says why nothing can be sold")
-    func typedClose() throws {
-        let whole = try command("close nvda", held: "10.0371")
-        #expect(whole.isValid && whole.quantity == 10 && whole.side == .sell)
-        let small = try command("close nvda", held: "0.5")
-        #expect(!small.isValid)
-        #expect(small.diagnostics.contains {
-            $0.level == .block && $0.text == "You hold 0.5 NVDA. IBKR sells less than one share only in its own apps."
-        })
-    }
-
     @Test("What stays is said only where something stays")
     func sentences() throws {
         #expect(OrderDescriber.remainderText(of: held) == "0.0371 shares stay. IBKR sells them only in its own apps.")

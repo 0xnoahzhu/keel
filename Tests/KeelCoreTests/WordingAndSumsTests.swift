@@ -132,29 +132,6 @@ struct WordingAndSumsTests {
         #expect(error == "\u{6700}\u{5C0F}\u{4EF7}\u{4F4D}\u{4E3A} 0.01\u{FF1A}\u{8BF7}\u{8F93}\u{5165} 184.00 \u{6216} 184.01\u{3002}")
     }
 
-    @Test("O9: an order typed in the search panel with a price between two steps goes no further", arguments: [
-        "buy 100 nvda @ 184.005", "sell 100 nvda stop 170.005", "buy 100 nvda @ 184 stop 180.005", "buy 100 nvda mit 180.005"
-    ])
-    func offStepPalette(typed: String) throws {
-        let nvda = try Fixture.nvda()
-        let environment = PaletteEnvironment(
-            contracts: [nvda], quotes: [nvda.id: Fixture.quote()], account: try Fixture.account(), activeContract: nvda, now: Fixture.now
-        )
-        let row = try #require(CommandPaletteViewModel(environment: environment, query: typed).highlightedRow)
-        #expect(row.action == nil && row.disabledReason?.hasPrefix("The price step is 0.01") == true, "\(row)")
-    }
-
-    @Test("O10: the search panel writes the short form too")
-    func shortPalette() throws {
-        let nvda = try Fixture.nvda()
-        let environment = PaletteEnvironment(
-            contracts: [nvda], quotes: [nvda.id: Fixture.quote()], account: try Fixture.account(), activeContract: nvda, now: Fixture.now,
-            orderWording: .short
-        )
-        let card = CommandPaletteViewModel(environment: environment, query: "buy nvda 100 @ 184 stop 180").highlightedRow?.order
-        #expect(card?.summary == "Buy 100 NVDA LMT 184.00 DAY \u{00B7} STP 180.00")
-    }
-
     // MARK: Commission
 
     @Test("O20: the footer of an option order names the commission that IB's preview brings")

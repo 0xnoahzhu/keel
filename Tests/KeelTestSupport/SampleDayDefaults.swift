@@ -160,23 +160,6 @@ extension TicketCalculator {
     }
 }
 
-extension OrderCommandParser {
-    public static func parse(
-        _ text: String, universe: [Contract], quotes: [String: Quote], account: AccountFigures
-    ) -> ParsedCommand {
-        parse(text, universe: universe, quotes: quotes, account: account, now: SampleDay.now)
-    }
-
-    public static func parse(
-        _ text: String, universe: [Contract], quotes: [String: Quote], account: AccountFigures, positions: [Position],
-        schedule: SessionSchedule = .usEquities
-    ) -> ParsedCommand {
-        parse(
-            text, universe: universe, quotes: quotes, account: account, positions: positions, now: SampleDay.now, schedule: schedule
-        )
-    }
-}
-
 extension OptionExpirySummary {
     public static func make(
         tradeDate: TradeDate, spot: Double, impliedVolatility: Double, earnings: EarningsEstimate? = nil

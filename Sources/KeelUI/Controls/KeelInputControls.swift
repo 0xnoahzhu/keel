@@ -759,7 +759,10 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     public enum SurfaceStyle: Sendable, Hashable {
         case content
         case sidebar
-        case toolbarGlass
+        /// Flat, in the toolbar (A60).
+        case toolbar
+        /// The same field without a ground of its own: the first line of the panel that opens on it.
+        case panel
     }
 
     public var text: String {
@@ -833,6 +836,8 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
 
     private let inputField = EmbeddedTextInputField()
     private var hasOwnAccessibilityLabel = false
+    private var isHovered = false
+    private var hoverArea: NSTrackingArea?
 
     public init(
         text: String = "",
@@ -866,15 +871,17 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
 
     override public var isFlipped: Bool { true }
 
+    private var isInToolbar: Bool { surfaceStyle == .toolbar || surfaceStyle == .panel }
+
     private var fieldHeight: CGFloat {
         switch surfaceStyle {
-        case .toolbarGlass: return KeelMetrics.toolbarGroupHeight
+        case .toolbar, .panel: return KeelMetrics.toolbarGroupHeight
         case .sidebar, .content: return KeelMetrics.searchFieldSidebarHeight
         }
     }
 
     override public var intrinsicContentSize: NSSize {
-        NSSize(width: surfaceStyle == .toolbarGlass ? 232 : 180, height: fieldHeight)
+        NSSize(width: isInToolbar ? 440 : 180, height: fieldHeight)
     }
 
     /// VoiceOver lands in the editable field inside, so the name belongs there.
@@ -920,16 +927,47 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     }
 
     private func updateStyling() {
-        let font = KeelTypography.font(.body)
+        let font = isInToolbar ? KeelTypography.systemFont(ofSize: 13, weight: .medium) : KeelTypography.font(.body)
         inputField.keepsEditing {
             inputField.applyLook(
                 font: font,
-                color: surfaceStyle == .toolbarGlass ? theme.glassInk : theme.text,
+                color: isInToolbar ? theme.glassInk : theme.text,
                 alignment: theme.layoutDirection == .rightToLeft ? .right : .left,
                 placeholder: placeholder,
-                placeholderColor: surfaceStyle == .toolbarGlass ? theme.glassSecondaryInk : theme.muted
+                placeholderColor: isInToolbar ? theme.glassSecondaryInk : theme.muted
             )
         }
+    }
+
+    override public func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        hoverArea = nil
+        guard surfaceStyle == .toolbar else { return }
+        let area = KeelTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override public func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        needsDisplay = true
+    }
+
+    override public func mouseExited(with event: NSEvent) {
+        isHovered = false
+        needsDisplay = true
+    }
+
+    /// While its panel is open the field is hidden and hears of no pointer that leaves.
+    override public func viewDidHide() {
+        super.viewDidHide()
+        isHovered = false
     }
 
     private var clearButtonRect: CGRect {
@@ -941,15 +979,18 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     /// The mark of the key at the end of an empty field; the placeholder ends before it.
     private var shortcutHintWidth: CGFloat? {
         guard let shortcutHint, !shortcutHint.isEmpty else { return nil }
-        return KeelTypography.measureSingleLine(shortcutHint, font: Self.hintFont).width + 8
+        return KeelTypography.measureSingleLine(shortcutHint, font: hintFont).width + 8
     }
 
-    private static var hintFont: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .medium) }
+    private var hintFont: NSFont { isInToolbar ? KeelTypography.systemFont(ofSize: 12) : KeelTypography.systemFont(ofSize: 11, weight: .medium) }
+
+    /// The panel keeps its `esc` while something is typed, where other fields have the cross that empties them.
+    private var showsCross: Bool { surfaceStyle != .panel && !inputField.stringValue.isEmpty }
 
     override public func layout() {
         super.layout()
         let leadPad: CGFloat = 30
-        let trailPad: CGFloat = !inputField.stringValue.isEmpty ? 34 : shortcutHintWidth.map { $0 + 14 } ?? 12
+        let trailPad: CGFloat = showsCross ? 34 : shortcutHintWidth.map { $0 + 14 } ?? 12
         let textH: CGFloat = 18
         let x = theme.layoutDirection == .rightToLeft ? trailPad : leadPad
         inputField.frame = CGRect(
@@ -964,7 +1005,7 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     override public func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
         guard onOpenPanel == nil else { return self }
-        let isOnCross = !inputField.stringValue.isEmpty
+        let isOnCross = showsCross
             && clearButtonRect.insetBy(dx: -3, dy: -3).contains(convert(point, from: superview))
         return hit === self && isEnabled && !isOnCross ? inputField : hit
     }
@@ -994,7 +1035,7 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
             return
         }
         let pt = convert(event.locationInWindow, from: nil)
-        if !inputField.stringValue.isEmpty && clearButtonRect.insetBy(dx: -3, dy: -3).contains(pt) {
+        if showsCross && clearButtonRect.insetBy(dx: -3, dy: -3).contains(pt) {
             inputField.stringValue = ""
             onTextChanged?("")
             needsLayout = true
@@ -1030,13 +1071,10 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         let radius = rect.height * 0.5
 
         switch surfaceStyle {
-        case .toolbarGlass:
-            let fill = theme.glassFill(
-                for: .capsule,
-                isOffscreen: window == nil || OffscreenRenderer.isRenderingOffscreen || theme.reduceTransparency
-            )
-            KeelDrawing.fillRoundedRect(rect, radius: radius, color: fill)
-            KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: 1.0, color: theme.glassBorderRing)
+        case .toolbar:
+            KeelDrawing.drawFlatWell(rect, theme: theme, isHovered: isHovered)
+        case .panel:
+            break
         case .sidebar:
             KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.controlFill)
             KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: 0.75, color: theme.glassBorderRing)
@@ -1045,24 +1083,24 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
             KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: 1.0, color: theme.line)
         }
 
-        if window?.firstResponder === self || (inputField.currentEditor().map { window?.firstResponder === $0 } ?? false) {
+        if surfaceStyle != .panel, window?.firstResponder === self || (inputField.currentEditor().map { window?.firstResponder === $0 } ?? false) {
             KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
         }
 
         let iconX = theme.layoutDirection == .rightToLeft ? (rect.maxX - 24) : 10
         let iconRect = CGRect(x: iconX, y: rect.midY - 6.5, width: 13, height: 13)
-        let iconColor = surfaceStyle == .toolbarGlass ? theme.glassSecondaryInk : theme.muted
+        let iconColor = isInToolbar ? theme.glassSecondaryInk : theme.muted
         KeelDrawing.drawSymbol(named: "magnifyingglass", in: iconRect, pointSize: 12.5, color: iconColor)
 
-        if !inputField.stringValue.isEmpty {
+        if showsCross {
             let clr = clearButtonRect
             KeelDrawing.fillRoundedRect(clr.insetBy(dx: 2, dy: 2), radius: 7, color: theme.controlSubtleFill)
             KeelDrawing.drawCross(in: clr, radius: 2.8, lineWidth: 1.3, color: theme.muted)
         } else if let shortcutHint, let w = shortcutHintWidth {
-            let font = Self.hintFont
+            let font = hintFont
             let x = theme.layoutDirection == .rightToLeft ? 8 : (rect.maxX - w - 8)
             let hintRect = CGRect(x: x, y: rect.midY - 8, width: w, height: 16)
-            KeelTypography.drawSingleLine(shortcutHint, in: hintRect, font: font, color: iconColor, alignment: .center)
+            KeelTypography.drawSingleLine(shortcutHint, in: hintRect, font: font, color: isInToolbar ? theme.muted : iconColor, alignment: .center)
         }
     }
 }

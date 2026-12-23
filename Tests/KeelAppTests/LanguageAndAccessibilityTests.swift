@@ -20,7 +20,7 @@ struct LanguageAndAccessibilityTests {
         "peek-order-details-coverage",
         "ticket-stock-limit-bracket", "ticket-option", "ticket-gtd-popover", "ticket-review-armed", "ticket-conditions-popover",
         "alert-window-price", "alert-window-position", "bell-popover", "settings-general-strip", "settings-trading",
-        "settings-connection", "palette-default", "lock-screen-stock", "menu-trade", "charts-replay"
+        "settings-connection", "toolbar-search-empty", "lock-screen-stock", "menu-trade", "charts-replay"
     ]
 
     /// Names, codes, keys and typed commands that read the same in Chinese.
@@ -62,7 +62,9 @@ struct LanguageAndAccessibilityTests {
         let english = shown.filter { !Self.isForeign($0) && !Self.englishWords(in: $0).isEmpty }
         #expect(english.isEmpty, "\(name): \(Set(english).sorted().joined(separator: " | "))")
 
-        let cut = record.drawnTexts.filter(\.isCutOff).map(\.text)
+        // The search is as wide as its field: the name of a company of any length ends there, and its help tag says it in full.
+        let names = name.hasPrefix("toolbar-search") ? Set(CanonicalMarket.allInstruments.map(\.name)) : []
+        let cut = record.drawnTexts.filter(\.isCutOff).map(\.text).filter { !names.contains($0) }
         #expect(cut.isEmpty, "\(name) cuts off: \(cut.sorted().joined(separator: " | "))")
 
         #expect(record.accessibility.checkedControlCount > 0)

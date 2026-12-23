@@ -53,6 +53,9 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
     public let touchIDButton: LockTouchIDButton
     public let forgotPinButton: LockForgotPinButton
 
+    /// What the padlock in the corner does, in words, to the left of it, and the ground that both stand on.
+    let unlockWordsView = LockLabelView()
+    let unlockGroundView: LockUnlockGroundView
     private let titleView = LockLabelView()
     private let dateView = LockLabelView()
     let messageView = LockLabelView()
@@ -77,6 +80,7 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
         self.pickerButton = LockStockPickerButton(theme: activeTheme)
         self.touchIDButton = LockTouchIDButton(theme: activeTheme)
         self.forgotPinButton = LockForgotPinButton(theme: activeTheme)
+        self.unlockGroundView = LockUnlockGroundView(button: touchIDButton)
 
         super.init(frame: .zero)
         userInterfaceLayoutDirection = activeTheme.appKitLayoutDirection
@@ -109,6 +113,8 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
             }
         }
 
+        addSubview(unlockGroundView)
+        addSubview(unlockWordsView)
         addSubview(titleView)
         addSubview(dateView)
         addSubview(chartView)
@@ -215,7 +221,6 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
         pickerButton.showsFocusRing = viewModel.isFocused(.stockPicker)
 
         touchIDButton.isHidden = !viewModel.showsTouchID
-        touchIDButton.showsFingerprint = !viewModel.readsPINAgain
         touchIDButton.title = viewModel.touchIDTitle
         touchIDButton.isEnabled = viewModel.isTouchIDEnabled
         touchIDButton.showsFocusRing = viewModel.isFocused(.touchID)
@@ -282,9 +287,8 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
 
     private func layoutPickerDropdown(_ dropdown: LockPickerDropdownView) {
         let size = dropdown.preferredSize(maxHeight: min(576, max(160, bounds.height - 96)))
-        let isRTL = (resolvedTheme.layoutDirection == .rightToLeft)
-        let x: CGFloat = isRTL ? 14 : max(8, bounds.width - 14 - size.width)
-        dropdown.frame = CGRect(x: x, y: 46, width: size.width, height: size.height)
+        let width = max(pickerButton.frame.width, size.width)
+        dropdown.frame = CGRect(x: (pickerButton.frame.midX - width * 0.5).rounded(), y: pickerButton.frame.maxY + 5, width: width, height: size.height)
     }
 
     private func syncResetDialog() {
@@ -312,17 +316,23 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
 
-        let isRTL = (resolvedTheme.layoutDirection == .rightToLeft)
-        let pickerW: CGFloat = 236
-        let pickerH: CGFloat = 28
-        pickerButton.frame = isRTL
-            ? CGRect(x: 14, y: 12, width: pickerW, height: pickerH)
-            : CGRect(x: max(180, rect.width - 14 - pickerW), y: 12, width: pickerW, height: pickerH)
+        // The top row answers the toolbar of the window place by place: where the search field is, the stock; where Lock is, the way
+        // back in, in the same rectangle, so that the pointer that has just locked Keel stands on it (the owner, 2026-12-23).
+        let unlockFrame = ToolbarBarView.lockButtonFrame(inWidth: rect.width)
+        touchIDButton.frame = unlockFrame
+        let pickerW: CGFloat = 300
+        pickerButton.frame = CGRect(x: ((rect.width - pickerW) * 0.5).rounded(), y: unlockFrame.minY, width: pickerW, height: unlockFrame.height)
+        // Only whole: beside a long name in a narrow window the padlock alone says it.
+        let wordsW = ceil(KeelTypography.measureSingleLine(unlockWordsView.text, font: Self.unlockWordsFont).width) + 2
+        let wordsX = unlockFrame.minX + 1 - wordsW
+        unlockWordsView.frame = CGRect(x: wordsX, y: unlockFrame.midY - 9, width: wordsW, height: 18)
+        unlockGroundView.frame = CGRect(x: wordsX - 16, y: unlockFrame.minY, width: unlockFrame.maxX - wordsX + 16, height: unlockFrame.height)
+        unlockWordsView.isHidden = touchIDButton.isHidden || unlockGroundView.frame.minX < pickerButton.frame.maxX + 8
+        unlockGroundView.isHidden = unlockWordsView.isHidden
+        touchIDButton.hasOwnGround = unlockGroundView.isHidden
 
-        let titleX: CGFloat = isRTL ? max(260, pickerButton.frame.maxX + 16) : (markBox.maxX + 10)
-        let titleW: CGFloat = isRTL
-            ? max(0, markBox.minX - 10 - titleX)
-            : max(0, pickerButton.frame.minX - 16 - titleX)
+        let titleX = markBox.maxX + 10
+        let titleW = max(0, pickerButton.frame.minX - 16 - titleX)
         titleView.frame = CGRect(x: titleX, y: 11, width: titleW, height: 16)
         dateView.frame = CGRect(x: titleX, y: 27, width: titleW, height: 14)
 
@@ -335,7 +345,7 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
             height: max(120, stripTop - chartTop - 10)
         )
 
-        let cellsY = stripTop + 26
+        let cellsY = stripTop + 44
         let msgY = cellsY + 36 + 8
         pinCellsView.frame = CGRect(
             x: (rect.midX - LockPinCellsView.size.width * 0.5).rounded(),
@@ -344,18 +354,7 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
             height: LockPinCellsView.size.height
         )
         messageView.frame = CGRect(x: 24, y: msgY, width: max(0, rect.width - 48), height: 16)
-        var nextControlY = msgY + 16 + 12
-
-        if !touchIDButton.isHidden {
-            let tSize = touchIDButton.intrinsicContentSize
-            touchIDButton.frame = CGRect(
-                x: ((rect.width - tSize.width) * 0.5).rounded(),
-                y: nextControlY,
-                width: tSize.width,
-                height: tSize.height
-            )
-            nextControlY += tSize.height + 6
-        }
+        let nextControlY = msgY + 16 + 12
 
         let fSize = forgotPinButton.intrinsicContentSize
         forgotPinButton.frame = CGRect(
@@ -376,6 +375,12 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
 
     override public func mouseDown(with event: NSEvent) {
         // Nothing under the cover hears a click.
+    }
+
+    /// Clicks made before this moment (uptime of the Mac) do not unlock: they belong to the click that locked Keel (A60).
+    var refusesUnlockClicksBefore: TimeInterval {
+        get { touchIDButton.refusesClicksBefore }
+        set { touchIDButton.refusesClicksBefore = newValue }
     }
 
     override public func rightMouseDown(with event: NSEvent) {
@@ -423,6 +428,12 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
 
         // 3. Top header Keel candlestick mark (`26 × 26`) beside the title and the date
         drawKeelCandlestickMark(in: markBox)
+        if touchIDButton.isHidden {
+            // Without Touch ID the PIN is typed: the shut padlock is a sign and no button.
+            KeelDrawing.drawSymbol(
+                named: "lock", in: touchIDButton.frame.insetBy(dx: 7, dy: 7), pointSize: 14.5, color: resolvedTheme.glassSecondaryInk
+            )
+        }
 
         // 4. Bottom unlock strip separator above the PIN cells and the message line
         let chartTop: CGFloat = 68
@@ -454,6 +465,14 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
             color: resolvedTheme.muted,
             alignment: alignment
         )
+        unlockWordsView.show(
+            viewModel.touchIDTitle,
+            font: Self.unlockWordsFont,
+            color: viewModel.isTouchIDEnabled ? resolvedTheme.glassInk : resolvedTheme.muted,
+            alignment: .right
+        )
+        // VoiceOver hears it once, from the button.
+        unlockWordsView.setAccessibilityElement(false)
         pinCellsView.show(
             viewModel.cells,
             isInert: viewModel.areCellsInert,
@@ -477,6 +496,8 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
             alignment: .center
         )
     }
+
+    private static var unlockWordsFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false) }
 
     /// Says a new message aloud; a wait that counts down is said once, not every second.
     private func announceMessage() {
@@ -751,11 +772,7 @@ public final class LockStockPickerButton: KeelFlippedView, KeelThemeable {
         guard rect.width > 0, rect.height > 0 else { return }
         let radius = rect.height * 0.5
 
-        KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.controlFill)
-        if isHovered || isMenuOpen {
-            KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.hoverOverlay)
-        }
-        KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: 1.0, color: theme.line)
+        KeelDrawing.drawFlatWell(rect, theme: theme, isHovered: isHovered || isMenuOpen)
 
         if showsFocusRing {
             KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
@@ -774,7 +791,7 @@ public final class LockStockPickerButton: KeelFlippedView, KeelThemeable {
             let nameRect = CGRect(x: chevRect.maxX + 6, y: 0, width: max(0, symRect.minX - 7 - (chevRect.maxX + 6)), height: rect.height)
             KeelTypography.drawSingleLine(companyName, in: nameRect, font: nameFont, color: theme.glassSecondaryInk, alignment: .right)
         } else {
-            let symRect = CGRect(x: 13, y: 0, width: symW, height: rect.height)
+            let symRect = CGRect(x: 16, y: 0, width: symW, height: rect.height)
             KeelTypography.drawSingleLine(symbol, in: symRect, font: symFont, color: theme.text, alignment: .left)
             let chevRect = CGRect(x: rect.maxX - 19, y: rect.midY - 6, width: 10, height: 12)
             KeelDrawing.drawChevron(direction: .upDown, in: chevRect, lineWidth: 1.35, color: theme.glassSecondaryInk)
@@ -784,32 +801,37 @@ public final class LockStockPickerButton: KeelFlippedView, KeelThemeable {
     }
 }
 
-/// `Unlock with Touch ID` capsule button with custom vector fingerprint glyph (`lock.html` `.lk-touch` / `.lk-tid`).
+/// The way back in: the shut padlock, exactly where the toolbar has its open one (`lock.html` `.lk-unl`, A60). Its words stand beside it.
 @MainActor
 public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
     public var title: String = "" {
         didSet {
             setAccessibilityLabel(title)
-            invalidateIntrinsicContentSize()
-            needsDisplay = true
+            toolTip = title
         }
     }
 
-    /// `Try Again` stands here without the finger.
-    public var showsFingerprint: Bool = true {
-        didSet { invalidateIntrinsicContentSize() }
+    /// Clicks made before this moment (uptime of the Mac) belong to the click that locked Keel and do nothing (A60).
+    var refusesClicksBefore: TimeInterval = 0
+
+    /// Beside its words the button stands on `LockUnlockGroundView`; alone, in a narrow window, it draws a round ground itself.
+    var hasOwnGround = true {
+        didSet { if hasOwnGround != oldValue { needsDisplay = true } }
     }
 
+    /// The ground shows the ring and the state of the button.
+    var onLookChanged: (() -> Void)?
+
     public var isEnabled: Bool = true {
-        didSet { needsDisplay = true }
+        didSet { needsDisplay = true; onLookChanged?() }
     }
 
     public var showsFocusRing: Bool = false {
-        didSet { needsDisplay = true }
+        didSet { needsDisplay = true; onLookChanged?() }
     }
 
     public var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet { needsDisplay = true; onLookChanged?() }
     }
 
     public var onPress: (() -> Void)?
@@ -827,12 +849,6 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("Programmatic AppKit only")
-    }
-
-    override public var intrinsicContentSize: NSSize {
-        let font = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false)
-        let textW = KeelTypography.measureSingleLine(title, font: font).width
-        return NSSize(width: ceil(textW + (showsFingerprint ? 17 + 6 : 0) + 32), height: 30)
     }
 
     override public func updateTrackingAreas() {
@@ -859,7 +875,7 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
     }
 
     override public func mouseDown(with event: NSEvent) {
-        guard isEnabled else { return }
+        guard isEnabled, event.timestamp >= refusesClicksBefore else { return }
         onPress?()
     }
 
@@ -872,55 +888,62 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
     override public func draw(_ dirtyRect: NSRect) {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
-        let radius = rect.height * 0.5
-        let alpha: CGFloat = isEnabled ? 1.0 : 0.42
+        if hasOwnGround { drawGround(rect, isHovered: isHovered) }
+        KeelDrawing.drawSymbol(
+            named: "lock", in: rect.insetBy(dx: 7, dy: 7), pointSize: 14.5,
+            color: isEnabled ? theme.glassInk : theme.muted.withAlphaComponent(0.45)
+        )
+    }
 
-        KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.controlFill.withAlphaComponent(alpha))
-        if isHovered && isEnabled {
-            KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.hoverOverlay)
-        }
-        KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: 1.0, color: theme.line.withAlphaComponent(alpha))
-
+    func drawGround(_ rect: CGRect, isHovered: Bool) {
+        KeelDrawing.drawFlatWell(rect, theme: theme, isHovered: isHovered && isEnabled)
         if showsFocusRing && isEnabled {
-            KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
+            KeelDrawing.drawFocusRing(rect, radius: rect.height * 0.5, color: theme.focusRing)
         }
+    }
+}
 
-        let fg = (isEnabled ? theme.text : theme.muted).withAlphaComponent(alpha)
-        let iconRect = CGRect(x: 15, y: rect.midY - 8, width: 16, height: 16)
-        if showsFingerprint { drawFingerprintGlyph(in: iconRect, color: fg) }
-        let textX = showsFingerprint ? iconRect.maxX + 6 : 16
+/// The capsule under the words `Unlock with Touch ID` and their padlock (`.lk-unl`). A click on the words is a click on the button.
+@MainActor
+final class LockUnlockGroundView: KeelFlippedView {
+    private let button: LockTouchIDButton
+    private var isHovered = false
+    private var area: NSTrackingArea?
 
-        let font = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false)
-        let textRect = CGRect(x: textX, y: 0, width: max(0, rect.width - textX - 14), height: rect.height)
-        KeelTypography.drawSingleLine(title, in: textRect, font: font, color: fg, alignment: .left)
+    init(button: LockTouchIDButton) {
+        self.button = button
+        super.init(frame: .zero)
+        // VoiceOver has the button.
+        setAccessibilityElement(false)
+        button.onLookChanged = { [weak self] in self?.needsDisplay = true }
     }
 
-    private func drawFingerprintGlyph(in box: CGRect, color: NSColor) {
-        let cx = box.midX
-        let cy = box.midY
-        let path = NSBezierPath()
-        path.lineWidth = 1.3
-        path.lineCapStyle = .round
-
-        path.appendArc(withCenter: CGPoint(x: cx, y: cy + 1), radius: 6.2, startAngle: 205, endAngle: 335)
-        path.move(to: CGPoint(x: cx - 4.2, y: cy + 5.2))
-        path.curve(
-            to: CGPoint(x: cx + 4.2, y: cy + 5.2),
-            controlPoint1: CGPoint(x: cx - 4.6, y: cy - 4.2),
-            controlPoint2: CGPoint(x: cx + 4.6, y: cy - 4.2)
-        )
-        path.move(to: CGPoint(x: cx - 1.8, y: cy + 6.0))
-        path.curve(
-            to: CGPoint(x: cx + 1.8, y: cy + 4.8),
-            controlPoint1: CGPoint(x: cx - 2.0, y: cy - 1.4),
-            controlPoint2: CGPoint(x: cx + 2.0, y: cy - 1.4)
-        )
-        path.move(to: CGPoint(x: cx, y: cy + 0.5))
-        path.line(to: CGPoint(x: cx - 0.5, y: cy + 6.2))
-
-        color.setStroke()
-        path.stroke()
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
     }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let area { removeTrackingArea(area) }
+        let area = KeelTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        self.area = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) { button.mouseDown(with: event) }
+
+    override func draw(_ dirtyRect: NSRect) { button.drawGround(bounds, isHovered: isHovered) }
 }
 
 /// Quiet `Forgot PIN?` accent text button (`LOCK-SPEC.md` §5, `lock.css` `.lk-forgot`).

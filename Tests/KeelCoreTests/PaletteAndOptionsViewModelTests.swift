@@ -7,391 +7,125 @@ import Testing
 @testable import KeelCore
 import KeelTestSupport
 
-// MARK: - Command Palette
+// MARK: - The Search of the Toolbar
 
-@Suite("KeelCore T18 — command palette")
+@Suite("KeelCore A60: the search of the toolbar finds symbols and companies, and nothing else")
 struct CommandPaletteTests {
     typealias Fixture = TradingFixture
 
     private func environment(
-        held: Int = 0,
-        gate: TradeActionGate = .allowed,
-        now: Date = Fixture.now,
-        language: SupportedLanguage = .english
+        held: [String] = [], recent: [String] = [], isAccountKnown: Bool = true, language: SupportedLanguage = .english
     ) throws -> PaletteEnvironment {
         let nvda = try Contract.stock("NVDA", name: "NVIDIA Corporation")
         let aapl = try Contract.stock("AAPL", name: "Apple Inc.")
         let spy = try Contract.etf("SPY", name: "SPDR S&P 500 ETF Trust")
         let spx = try Contract.index("SPX", name: "S&P 500 Index", proxyETFSymbol: "SPY")
-        let localizer = Localizer(language: language)
+        let call = try Contract.option(underlying: "NVDA", expiry: "20261218", strike: 180, right: .call)
         return PaletteEnvironment(
-            contracts: [nvda, aapl, spy, spx],
+            contracts: [nvda, aapl, spy, spx, call],
             quotes: [
-                nvda.id: Fixture.quote(),
-                aapl.id: Quote(symbol: "AAPL", last: 226.40, bid: 226.38, ask: 226.42, previousClose: 225),
-                spy.id: Quote(symbol: "SPY", last: 612.40, bid: 612.39, ask: 612.41, previousClose: 610)
+                nvda.id: Quote(symbol: "NVDA", last: 184.35, previousClose: 178.39),
+                aapl.id: Quote(symbol: "AAPL", last: 220.50, previousClose: 225)
             ],
-            positions: held == 0 ? [] : [try Position(contract: nvda, quantity: Decimal(held), averagePrice: 176.20)],
-            account: try Fixture.account(),
-            activeContract: nvda,
-            lists: [
-                WatchlistSet(id: "all", name: "All", symbols: ["NVDA", "AAPL", "SPY"], isAutomatic: true),
-                WatchlistSet(id: "mine", name: "My List", symbols: ["NVDA", "AAPL"])
-            ],
-            menus: CommandRouter.menus(for: CommandMenuState(tradeGate: gate), localizer: localizer),
-            gate: gate,
-            now: now,
-            localizer: localizer
+            heldSymbols: Set(held),
+            recentSymbols: recent,
+            isAccountKnown: isAccountKnown,
+            now: Fixture.now,
+            localizer: Localizer(language: language)
         )
     }
 
-    private func palette(_ query: String, _ environment: PaletteEnvironment) -> CommandPaletteViewModel {
+    private func search(_ query: String, _ environment: PaletteEnvironment) -> CommandPaletteViewModel {
         CommandPaletteViewModel(environment: environment, query: query)
     }
 
-    private func rows(_ id: PaletteGroupId, _ palette: CommandPaletteViewModel) -> [PaletteRow] {
-        palette.groups.first { $0.id == id }?.rows ?? []
-    }
-
-    // MARK: Typed Orders
-
-    @Test("A typed order shows how it was understood and opens the window or its review; it is never sent from here")
-    func typedOrder() throws {
-        var palette = palette("buy nvda 100 @ 184 stop 180", try environment())
-        #expect(palette.groups.map(\.id).first == .order)
-        #expect(rows(.symbols, palette).isEmpty)
-        let row = try #require(palette.highlightedRow)
-        let card = try #require(row.order)
-        #expect(card.sideText == "Buy")
-        #expect(card.summary == "Buy 100 NVDA, limit 184.00 \u{00B7} stop 180.00")
-        #expect(card.note == "Nothing is sent from here.")
-        #expect(card.facts.map(\.label) == ["Order", "Time in force", "Trading hours", "Amount", "Loss at the stop"])
-        #expect(card.facts.map(\.value).prefix(3) == ["Limit 184.00 \u{00B7} stop 180.00", "Day", "Regular hours"])
-        #expect(card.facts.last?.value == "\u{2212}$400.00")
-        #expect(card.facts.last?.tone == .down)
-        #expect(card.buttons.map(\.title) == ["Open Ticket", "Review\u{2026}"])
-
-        // Return opens the order window with the order; the other button goes on to its review.
-        guard case .perform(.openTicket(let draft)) = palette.handleKey(KeyInputEvent(key: .return)) else {
-            Issue.record("Return opens the ticket")
-            return
-        }
-        #expect(draft.contract.symbol == "NVDA")
-        #expect(draft.limitPrice == 184)
-        #expect(draft.bracketStopPrice == 180)
-        #expect(draft.quantity == 100)
-        guard case .reviewOrder(let reviewed)? = palette.choose(card.buttons[1]) else {
-            Issue.record("Review goes on to the review")
-            return
-        }
-        #expect(reviewed == draft)
-    }
-
-    @Test("What was not typed is said: price, quantity and priority")
-    func defaults() throws {
-        let card = try #require(palette("buy nvda", try environment()).highlightedRow?.order)
-        #expect(card.lines.map(\.text) == ["No price given: limit at the ask 184.14", "No quantity given: 100 shares"])
-        let adaptive = try #require(palette("buy nvda 100 @ 184 gtc ext if spy < 610", try environment()).highlightedRow?.order)
-        #expect(adaptive.summary == "Buy 100 NVDA, limit 184.00 \u{00B7} good till cancelled \u{00B7} extended hours "
-            + "\u{00B7} only if SPY is below 610.00")
-    }
-
-    @Test("An order that cannot be sent shows its reason first and does nothing", arguments: [
-        ("buy 100 nvda mit", "mit needs a trigger price, for example buy 100 nvda mit 180."),
-        ("close aapl", "You hold no AAPL shares to close."),
-        ("buy 100 xyzq", "Unknown symbol XYZQ."),
-        ("buy 100 nvda @ 184 gtd dec 1", "GTD needs a date in the future: Tue, Dec 1 has passed.")
-    ])
-    func blockedOrder(text: String, reason: String) throws {
-        var palette = palette(text, try environment(held: 600))
-        let row = try #require(palette.highlightedRow)
-        #expect(row.order?.lines.first == PaletteLine(id: 0, level: .block, text: reason))
-        #expect(row.order?.buttons.isEmpty == true)
-        #expect(!row.isEnabled)
-        #expect(palette.handleKey(KeyInputEvent(key: .return)) == .handled)
-    }
-
-    @Test("Without a way to trade the ticket still opens, and Review says why it cannot")
-    func gatedOrder() throws {
-        let palette = palette("sell nvda 100 @ 190", try environment(held: 600, gate: Fixture.disconnected))
-        let card = try #require(palette.highlightedRow?.order)
-        #expect(card.buttons.map(\.isEnabled) == [true, false])
-        #expect(card.buttons.last?.disabledReason == Fixture.disconnected.reason)
-    }
-
-    @Test("Closing by word closes the whole position and is marked as a closing order")
-    func typedClose() throws {
-        var palette = palette("close nvda", try environment(held: 600))
-        #expect(palette.highlightedRow?.order?.summary == "Close 600 NVDA, limit 184.10")
-        guard case .perform(.openTicket(let draft)) = palette.handleKey(KeyInputEvent(key: .return)) else {
-            Issue.record("A closing order opens the ticket")
-            return
-        }
-        #expect(draft.isClosingPosition)
-        #expect(draft.side == .sell)
-        #expect(draft.quantity == 600)
-    }
-
-    // MARK: Days and Times
-
-    @Test("A typed day or time offers the replay of that moment", arguments: [
-        ("replay 10:15", "Replay Fri, Dec 4 at 10:15 AM ET", "Regular", 0, 615),
-        ("10:15", "Replay Fri, Dec 4 at 10:15 AM ET", "Regular", 0, 615),
-        ("1:15", "Replay Fri, Dec 4 at 1:15 PM ET", "Regular", 0, 795),
-        ("yesterday 3pm", "Replay Thu, Dec 3 at 3:00 PM ET", "Regular", -1, 900),
-        ("replay wed", "Replay Wed, Dec 2 at 4:00 PM ET", "After-hours", -2, 960),
-        ("last fri", "Replay Fri, Nov 27 at 1:00 PM ET", "After-hours", -7, 780),
-        ("dec 2 5:30 am", "Replay Wed, Dec 2 at 5:30 AM ET", "Pre-market", -2, 330),
-        ("yesterday 9pm", "Replay Thu, Dec 3 at 9:00 PM ET", "Overnight", 0, -180),
-        ("sun 7pm", "Replay Sun, Nov 29 at 7:00 PM ET", "Early", -4, -300),
-        ("3pm", "Replay Fri, Dec 4 at 1:51 PM ET", "Later than now \u{00B7} Regular", 0, 831)
-    ])
-    func times(text: String, title: String, subtitle: String, dayOffset: Int, minute: Int) throws {
-        var palette = palette(text, try environment())
-        #expect(palette.groups.map(\.id) == [.time])
-        let row = try #require(palette.highlightedRow)
-        #expect(row.title == title)
-        #expect(row.subtitle == subtitle)
-        let day = TradeDate(year: 2026, month: 12, day: 4).addingCalendarDays(dayOffset)
-        #expect(palette.handleKey(KeyInputEvent(key: .return)) == .perform(.replay(day, minute: minute)))
-    }
-
-    @Test("A day without trading leads to the one before it and says why; a future day does nothing")
-    func daysWithoutTrading() throws {
-        let holiday = palette("replay nov 26", try environment())
-        #expect(holiday.highlightedRow?.title == "Replay Wed, Nov 25 at 4:00 PM ET")
-        #expect(holiday.highlightedRow?.subtitle == "Thu, Nov 26 is not a trading day (Thanksgiving) \u{00B7} After-hours")
-        var future = palette("dec 18", try environment())
-        #expect(future.highlightedRow?.title == "That day has not come yet")
-        #expect(future.highlightedRow?.isEnabled == false)
-        #expect(future.handleKey(KeyInputEvent(key: .return)) == .handled)
-        var live = palette("today", try environment())
-        #expect(live.handleKey(KeyInputEvent(key: .return)) == .perform(.backToToday))
-        // A weekday alone could be a symbol: it is searched.
-        #expect(palette("fri", try environment()).groups.contains { $0.id == .time } == false)
-    }
-
-    // MARK: Symbols, Commands, Pages
-
-    @Test("Symbols are found by ticker and by company name, with what can be done with each")
+    @Test("Symbols are found by ticker and by company name, with their price and what is held")
     func symbols() throws {
-        let environment = try environment(held: 600)
-        let nvda = try #require(rows(.symbols, palette("nvda", environment)).first)
-        #expect(nvda.symbol == "NVDA")
-        #expect(nvda.title == "NVIDIA Corporation")
-        #expect(nvda.kindText == "Stock")
-        #expect(nvda.heldText == "Held")
-        #expect(nvda.buttons.map(\.title) == ["Chart", "Options", "Buy", "Sell"])
-        let allEnabled = nvda.buttons.allSatisfy { $0.isEnabled }
-        #expect(allEnabled)
-        #expect(nvda.action == .showSymbol(environment.contracts[0], page: .trade, view: .chart))
-        #expect(rows(.symbols, palette("apple", environment)).map(\.symbol) == ["AAPL"])
-        // The ticker that starts with the text comes before a name that contains it.
-        #expect(rows(.symbols, palette("sp", environment)).map(\.symbol) == ["SPY", "SPX"])
-
-        let index = try #require(rows(.symbols, palette("spx", environment)).first)
-        #expect(index.buttons.map(\.isEnabled) == [true, false, false, false])
-        #expect(index.buttons[2].disabledReason == Localizer.english.string("phrase.indexNotTradable"))
+        let environment = try environment(held: ["NVDA"])
+        let row = try #require(search("nv", environment).highlightedRow)
+        #expect(row.symbol == "NVDA" && row.name == "NVIDIA Corporation")
+        #expect(row.heldText == "Held" && row.kindText == nil)
+        #expect(row.lastText == "184.35" && row.changeText == "+3.34%" && row.changeTone == .up)
+        #expect(row.spokenText == "NVDA, NVIDIA Corporation, Held, 184.35, +3.34%")
+        let apple = try #require(search("apple", environment).highlightedRow)
+        #expect(apple.symbol == "AAPL" && apple.changeTone == .down && apple.heldText == nil)
+        #expect(search("sp", environment).rows.map(\.symbol) == ["SPX", "SPY"] || search("sp", environment).rows.map(\.symbol) == ["SPY", "SPX"])
+        #expect(search("spy", environment).rows.first { $0.symbol == "SPY" }?.kindText == "ETF")
+        #expect(search("spx", environment).rows.first { $0.symbol == "SPX" }?.kindText == "Index")
+        #expect(!search("nvda", environment).rows.contains { $0.contract.kind == .option }, "An option is found through its stock.")
     }
 
-    @Test("Without a connection Buy and Sell say why, the chart still opens")
-    func gatedSymbols() throws {
-        let row = try #require(rows(.symbols, palette("nvda", try environment(gate: Fixture.disconnected))).first)
-        #expect(row.buttons.map(\.isEnabled) == [true, true, false, false])
-        #expect(row.buttons[2].disabledReason == Fixture.disconnected.reason)
+    @Test("Orders, commands, pages, lists, times and paths are no longer understood", arguments: [
+        "buy 10 mu 110", "buy nvda 100 @ 184 stop 180", "sell nvda 50 stp 170", "close nvda", "alert nvda", "nvda alert", "dark", "lock", "settings",
+        "portfolio", "notifications", "my list", "replay 10:15", "yesterday", "today", "nvda/options", "nvda/charts"
+    ])
+    func nothingElse(text: String) throws {
+        var search = search(text, try environment())
+        #expect(search.rows.isEmpty && search.highlighted == nil, "\(search.rows.map(\.symbol))")
+        #expect(search.emptyText == "No symbol or company matches \u{201C}\(text)\u{201D}.")
+        #expect(search.handleKey(KeyInputEvent(key: .return)) == .handled)
     }
 
-    @Test("What IB finds joins the known symbols, and an answer for an older text is dropped")
-    func foundByIB() throws {
-        var palette = palette("plt", try environment())
-        #expect(palette.searchText == "plt")
-        #expect(palette.emptyText?.hasPrefix("Nothing matches \u{201C}plt\u{201D}.") == true)
-        let palantir = SymbolSearchMatch(contract: try Contract.stock("PLTR", name: "Palantir Technologies"), hasOptions: false)
-        palette.receive(matches: [palantir], for: "pl")
-        #expect(rows(.symbols, palette).isEmpty)
-        palette.receive(matches: [palantir], for: "plt")
-        let row = try #require(rows(.symbols, palette).first)
-        #expect(row.symbol == "PLTR")
-        #expect(row.buttons[1].disabledReason == "IBKR lists no options for PLTR.")
-        #expect(palette.emptyText == nil)
-        // An order, a time and an alert are nothing to ask IB about.
-        for text in ["buy nvda", "10:15", "alert nvda", ""] {
-            #expect(self.palette(text, try environment()).searchText == nil, "\(text)")
-        }
-    }
-
-    @Test("Commands match by every word, carry their menu's shortcut and are dimmed with its reason")
-    func commands() throws {
-        let environment = try environment()
-        let settings = try #require(rows(.commands, palette("settings", environment)).first)
-        #expect(settings.shortcut == "\u{2318},")
-        #expect(settings.action == .command(.settings))
-        let dark = try #require(rows(.commands, palette("dark", environment)).first)
-        #expect(dark.title == "Dark Appearance")
-        #expect(dark.action == .command(.themeDark))
-        #expect(rows(.commands, palette("back today", environment)).first?.isEnabled == false)
-        // The palette does not offer to open itself.
-        #expect(rows(.commands, palette("search", environment)).contains { $0.id == "command-search" } == false)
-        let gated = rows(.commands, palette("cancel all orders", try self.environment(gate: Fixture.disconnected))).first
-        #expect(gated?.disabledReason == Fixture.disconnected.reason)
-        #expect(gated?.action == nil)
-    }
-
-    @Test("Pages, lists and paths open where they say")
-    func pages() throws {
-        let environment = try environment()
-        #expect(rows(.pages, palette("port", environment)).map(\.action) == [.page(.portfolio)])
-        let list = try #require(rows(.pages, palette("my l", environment)).first)
-        #expect(list.subtitle == "List \u{00B7} 2 symbols")
-        #expect(list.action == .list(id: "mine"))
-        let chain = try #require(rows(.pages, palette("nvda/options", environment)).first)
-        #expect(chain.title == "NVDA \u{00B7} Option Chain")
-        #expect(chain.action == .showSymbol(environment.contracts[0], page: .trade, view: .optionChain))
-        #expect(rows(.pages, palette("spx/options", environment)).first?.isEnabled == false)
-    }
-
-    @Test("Alert and a symbol, in either order, open a new alert")
-    func alert() throws {
-        let environment = try environment()
-        for text in ["alert aapl", "aapl alert", "Alerts AAPL"] {
-            let row = try #require(rows(.alert, palette(text, environment)).first, "\(text)")
-            #expect(row.title == "New Alert for AAPL\u{2026}")
-            #expect(row.action == .newAlert(environment.contracts[1]))
-            #expect(row.shortcut == "\u{2325}\u{2318}A")
-        }
-        // Alone it means the symbol on screen.
-        #expect(rows(.alert, palette("alert", environment)).first?.title == "New Alert for NVDA\u{2026}")
-    }
-
-    // MARK: Keys and Recents
-
-    @Test("The empty field shows examples; an example is typed, not run, and what was used comes first next time")
-    func examplesAndRecents() throws {
-        var palette = CommandPaletteViewModel(environment: try environment(held: 600))
-        #expect(palette.groups.map(\.id) == [.examples])
-        #expect(palette.placeholder == "Search or type an order")
-        #expect(palette.rows.map(\.title) == CommandPaletteViewModel.examples)
-        #expect(palette.handleKey(KeyInputEvent(key: .return)) == .handled)
-        #expect(palette.query == "buy nvda 100 @ 184")
-        #expect(palette.highlightedRow?.order != nil)
-
-        palette.type("aapl")
-        #expect(palette.handleKey(KeyInputEvent(key: .return))
-            == .perform(.showSymbol(palette.environment.contracts[1], page: .trade, view: .chart)))
-        palette.type("settings")
-        #expect(palette.handleKey(KeyInputEvent(key: .return)) == .perform(.command(.settings)))
-        palette.type("")
-        #expect(palette.groups.map(\.id) == [.recent, .examples])
-        #expect(rows(.recent, palette).map(\.id) == ["command-settings", "symbol-stock:AAPL"])
-        // Used again, it moves up instead of standing there twice; five stay.
-        for text in ["nvda", "spy", "spx", "aapl", "lock", "nvda"] {
-            palette.type(text)
-            _ = palette.handleKey(KeyInputEvent(key: .return))
-        }
-        #expect(palette.recents.count == 5)
-        #expect(palette.recents.first == .symbol(contractId: "stock:NVDA"))
-        #expect(Set(palette.recents).count == 5)
+    @Test("The empty field shows the five symbols looked at last; Return opens one only after an arrow key")
+    func recents() throws {
+        var search = search("", try environment(recent: ["SPX", "AAPL", "GONE", "NVDA", "SPY", "TSLA"]))
+        #expect(search.rows.map(\.symbol) == ["SPX", "AAPL", "NVDA", "SPY"], "One that Keel no longer knows is left out.")
+        #expect(search.caption == "Recent" && search.highlighted == nil && search.emptyText == nil)
+        #expect(search.handleKey(KeyInputEvent(key: .return)) == .handled)
+        #expect(search.handleKey(KeyInputEvent(key: .arrowDown)) == .handled)
+        #expect(search.handleKey(KeyInputEvent(key: .arrowDown)) == .handled)
+        guard case .open(let contract) = search.handleKey(KeyInputEvent(key: .return)) else { Issue.record("nothing opened"); return }
+        #expect(contract.symbol == "AAPL")
+        search.type("n")
+        #expect(search.caption == nil && search.highlightedRow?.symbol == "NVDA")
+        #expect(self.search("", try environment()).rows.isEmpty)
     }
 
     @Test("Arrows go round, Esc closes, typing starts at the first row again")
     func keys() throws {
-        var palette = CommandPaletteViewModel(environment: try environment())
-        #expect(palette.handleKey(KeyInputEvent(key: .arrowUp)) == .handled)
-        #expect(palette.highlighted == 2)
-        #expect(palette.handleKey(KeyInputEvent(key: .arrowDown)) == .handled)
-        #expect(palette.highlighted == 0)
-        palette.highlight(palette.rows[1].id)
-        #expect(palette.highlighted == 1)
-        palette.type("s")
-        #expect(palette.highlighted == 0)
-        #expect(palette.handleKey(KeyInputEvent(key: .escape)) == .close)
-        #expect(palette.handleKey(KeyInputEvent(key: .return, modifiers: [.command])) == .ignored)
-        palette.type("zzzz")
-        #expect(palette.handleKey(KeyInputEvent(key: .arrowDown)) == .handled)
-        #expect(palette.highlightedRow == nil)
+        var search = search("s", try environment())
+        let count = search.rows.count
+        try #require(count >= 2)
+        #expect(search.highlighted == 0)
+        _ = search.handleKey(KeyInputEvent(key: .arrowUp))
+        #expect(search.highlighted == count - 1)
+        _ = search.handleKey(KeyInputEvent(key: .arrowDown))
+        #expect(search.highlighted == 0)
+        _ = search.handleKey(KeyInputEvent(key: .arrowDown))
+        search.type("sp")
+        #expect(search.highlighted == 0)
+        #expect(search.handleKey(KeyInputEvent(key: .escape)) == .close)
+        #expect(search.handleKey(KeyInputEvent(key: .return, modifiers: [.command])) == .ignored)
     }
 
-    // MARK: Languages
-
-    @Test("Nothing Keel says about a typed order is left in English in the other languages")
-    func translations() throws {
-        let nvda = try Contract.stock("NVDA")
-        let universe = [nvda, try Contract.stock("AAPL"), try Contract.etf("SPY")]
-        let position = try Position(contract: nvda, quantity: 60, averagePrice: 100)
-        let option = try Position(contract: try Contract.option(underlying: "AAPL", expiry: "20261211", strike: 220, right: .call), quantity: 1, averagePrice: 2)
-        let texts = [
-            "buy nvda", "sell nvda 100", "buy nvda 100 mkt", "buy nvda 100 moo", "buy nvda 100 loo", "sell nvda 60 moc",
-            "sell nvda 60 loc", "buy nvda mit", "buy nvda lit", "buy nvda lit 180", "sell nvda stp", "sell nvda 60 stp 190",
-            "sell nvda 60 stp 170 @ 169", "buy nvda 100 mit 180 @ 181", "buy nvda 100 moo @ 180", "buy nvda 100 moc @ 180",
-            "buy nvda 100 mkt @ 180", "sell nvda 60 trail 2% @ 180", "sell nvda 60 trail", "sell nvda 60 trail 2%",
-            "buy nvda 100 trail 2%", "sell nvda 60 trail 400", "sell nvda 60 trail 2% offset", "sell nvda 60 trail 2% offset 0.10",
-            "buy nvda 100 trail mit", "buy nvda 100 trail mit 1.5", "buy nvda 100 rel", "buy nvda 100 rel 0.02 cap 185",
-            "buy nvda 100 snap mid", "buy nvda 100 snap mkt 0.02", "buy nvda 100 midprice 185", "buy nvda 100 mtl",
-            "buy nvda 100 @ 184 adaptive", "buy nvda 100 @ 184 adaptive urgent early", "buy nvda 100 @ 184 24/7", "buy nvda 100 @ 184 24/7 stop 180", "buy nvda 100 mkt 24/7",
-            "buy nvda 100 @ 184 gtd dec 18 24/7", "buy nvda 100 @ 184 overnight", "buy nvda 100 @ 184 overnight + day", "buy nvda -100", "buy nvda 185 call",
-            "buy zzzq 100", "close spy", "close aapl", "close nvda", "buy nvda 99999999999", "buy nvda $100", "buy nvda $5000",
-            "buy nvda risk", "buy nvda @ 184 stop 180 risk 500", "buy nvda @ 184 stop 180 risk 1", "buy nvda 10.5",
-            "buy nvda 100 @ 184 gtd", "buy nvda 100 @ 184 gtd dec 1", "buy nvda 100 @ 184 gtd dec 25", "buy nvda 100 @ 184 gtd dec 19",
-            "buy nvda 100 @ 184 gtd jul 1", "buy nvda 100 moo gtc", "buy nvda 100 loo 183 ioc", "buy nvda 100 mkt moc",
-            "buy nvda 100 @ 184 gtc ioc", "buy nvda 100 @ 184 ext 24/7", "buy nvda 100 @ 184 rth ext", "buy nvda 100 @ 184 7 8",
-            "buy nvda 100 @ 184 if spy < 610 if aapl > 5", "buy nvda 100 @ 184 banana split", "buy nvda 100 @ 250",
-            "sell nvda 60 @ 100", "buy nvda 9000 @ 184", "buy nvda 100 @ 184 fok", "buy nvda 100 @ 184 early+day",
-            "buy nvda 100 @ 184 stop 190", "buy nvda 100 @ 184 gtc if spy > 610",
-            // A35: what cannot be sent says why
-            "sell nvda 60 stp 170 mkt", "sell nvda 60 moc stp 170", "sell nvda 60 loc 186 stp 170", "buy nvda 100 @ 184 cap 185",
-            "buy nvda 100 mit 180 stp 170", "buy nvda 100 mtl @ 184", "buy nvda 100 snap mid @ 184", "buy nvda 100 rel 0.02 stp 180",
-            "sell nvda 60 stp 170 cap 169", "buy nvda 100 @ 184 offset 0.1", "sell nvda 60 trail mit 2 stp 170", "sell nvda 60 trail 2 offset 0.1 stp 170",
-            "buy nvda 100 midprice @ 184", "buy nvda 100 loo 183 stp 170", "buy nvda 100 moo stp 170", "buy nvda 100 snap mkt stp 170",
-            "buy nvda 100 lit 180 stp 170", "sell nvda 60 trail 2 stp 170", "buy nvda 100 @ 184 @ 185", "sell nvda 60 stp 170 stp 171",
-            "buy nvda 100 rel 0.02 cap 185 cap 186", "sell nvda 60 trail 2 offset 0.1 offset 0.2", "buy nvda 100 @ 184 adaptive patient adaptive urgent",
-            "buy nvda 100 $500", "buy nvda 100 lmt", "buy nvda 100 @", "buy nvda 100 @ 184 gtd dec 33", "buy nvda 100 if nvda is 190", "buy nvda 100 if zzz < 5",
-            "close nvda 61", "close nvda @ 190 stp 195", "sell spy 100 stp 150 @ 149", "buy spy 100", "buy spy $5000 mkt"
-        ]
-        var seen: Set<String> = []
-        var missing: Set<String> = []
-        let phrases = TradingPhrases(localizer: .english, now: Fixture.now)
-        for text in texts {
-            for moment in [Fixture.now, Fixture.eastern(2026, 12, 4, 15, 57), Fixture.eastern(2026, 12, 5, 11)] {
-                let command = OrderCommandParser.parse(
-                    text,
-                    universe: universe,
-                    quotes: ["NVDA": Fixture.quote(), "AAPL": Quote(symbol: "AAPL", last: 226.40, bid: 226.38, ask: 226.42)],
-                    account: try Fixture.account(),
-                    positions: [position, option],
-                    now: moment
-                )
-                #expect(command.isOrderCommand, "\(text)")
-                for sentence in command.diagnostics.map(\.text) + command.defaults where seen.insert(sentence).inserted {
-                    missing.formUnion(phrases.untranslated(in: sentence).map { "\($0)   <- \(text)" })
-                }
-            }
-        }
-        #expect(seen.count > 50)
-        #expect(missing.isEmpty, "\(missing.sorted().joined(separator: "\n"))")
-        // The typed words stay as they were typed.
-        let typed: Set<String> = [
-            "mit", "lit", "loc", "loo", "stp", "risk", "trail", "rel", "buy", "sell", "nvda", "aapl", "gtd", "fri", "dec",
-            "offset", "banana", "split", "stop", "limit", "market", "moc", "moo", "mkt", "if", "spy", "call", "ZZZQ", "ZZZ", "zzz", "is", "cap",
-            "midprice", "lmt", "gtc", "ioc", "ext", "early", "overnight", "day", "rth", "adaptive", "patient", "urgent"
-        ]
-        for language in EnglishLeftovers.scripts {
-            let reader = TradingPhrases(localizer: Localizer(language: language), now: Fixture.now)
-            let leftovers = seen.filter { !EnglishLeftovers.words(in: reader.text($0)).subtracting(typed).isEmpty }
-            #expect(leftovers.isEmpty, "\(language): \(leftovers.sorted().prefix(12).map { "\($0) -> \(reader.text($0))" }.joined(separator: "\n"))")
-        }
+    @Test("What IB finds joins the known symbols; Return waits for it, and an answer for an older text is dropped")
+    func foundByIB() throws {
+        var search = search("nvd", try environment())
+        #expect(search.searchText == "nvd")
+        search.receive(.waiting, for: "nvd")
+        #expect(search.handleKey(KeyInputEvent(key: .return)) == .wait)
+        let found = SymbolSearchMatch(contract: try Contract.stock("NVDL", name: "GraniteShares 2x Long NVDA"))
+        search.receive(matches: [found], for: "nv")
+        #expect(!search.rows.contains { $0.symbol == "NVDL" })
+        search.receive(matches: [found], for: "nvd")
+        #expect(search.rows.map(\.symbol).contains("NVDL"))
+        #expect(search.rows.first { $0.symbol == "NVDL" }?.lastText == KeelFormat.price(nil))
+        guard case .open(let contract) = search.handleKey(KeyInputEvent(key: .return)) else { Issue.record("nothing opened"); return }
+        #expect(contract.symbol == "NVDA")
     }
 
-    @Test("In Chinese the palette speaks Chinese, and an order is typed the same way")
-    func chinesePalette() throws {
-        let environment = try environment(held: 600, language: .simplifiedChinese)
-        let card = try #require(palette("buy nvda 100 @ 184 stop 180", environment).highlightedRow?.order)
-        #expect(card.summary == "\u{4E70}\u{5165} 100 \u{80A1} NVDA\u{FF0C}\u{9650}\u{4EF7} 184.00 \u{00B7} \u{6B62}\u{635F} 180.00")
-        #expect(card.note == "\u{8FD9}\u{91CC}\u{4E0D}\u{4F1A}\u{53D1}\u{9001}\u{4EFB}\u{4F55}\u{8BA2}\u{5355}\u{3002}")
-        let time = try #require(palette("replay nov 26", environment).highlightedRow)
-        #expect(time.subtitle?.contains("\u{611F}\u{6069}\u{8282}") == true)
-        #expect(rows(.pages, palette("\u{6301}\u{6709}", try self.environment(language: .simplifiedChinese))).isEmpty)
-        #expect(rows(.pages, palette("\u{5168}\u{90E8}", environment)).first?.action == .list(id: "all"))
-        #expect(rows(.commands, palette("dark", environment)).first?.title == "\u{6DF1}\u{8272}\u{5916}\u{89C2}")
+    @Test("Before IB Gateway has named an account the search says that Keel is not connected")
+    func notConnected() throws {
+        let text = search("zzz", try environment(isAccountKnown: false)).emptyText
+        #expect(text == Localizer.english.string("market.notConnected"))
+    }
+
+    @Test("In Chinese the search speaks Chinese")
+    func chinese() throws {
+        let search = search("zzz", try environment(language: .simplifiedChinese))
+        // "Search symbol or company"
+        #expect(search.placeholder == "\u{641C}\u{7D22}\u{4EE3}\u{7801}\u{6216}\u{516C}\u{53F8}")
+        #expect(search.emptyText?.contains("zzz") == true && search.emptyText?.contains("Try") == false)
     }
 }
 
@@ -1309,19 +1043,10 @@ struct StrategyBuilderTests {
 
 // MARK: - The Store's Side
 
-@Suite("KeelCore T18 — palette and options through the store")
+@Suite("KeelCore T18 — search and options through the store")
 @MainActor
 struct PaletteAndOptionsStoreTests {
     typealias Fixture = TradingStoreFixture
-
-    /// Opens the palette, types and presses Return.
-    private func enter(_ query: String, _ store: KeelStore) async throws -> Bool {
-        store.togglePopover("palette")
-        var palette = try #require(store.commandPalette())
-        palette.type(query)
-        guard case .perform(let action) = palette.handleKey(KeyInputEvent(key: .return)) else { return false }
-        return await store.perform(action, recents: palette.recents)
-    }
 
     private func contract(_ symbol: String) throws -> Contract {
         try #require(CanonicalMarket.contract(for: symbol))
@@ -1341,56 +1066,61 @@ struct PaletteAndOptionsStoreTests {
         return page
     }
 
-    // MARK: Palette
+    // MARK: Search
 
-    @Test("A typed order opens the window or its review, and nothing is sent on the way")
-    func typedOrders() async throws {
-        try await Fixture.run { store, clock in
-            let before = store.liveOpenOrders
-            #expect(try await enter("buy aapl 100 @ 180", store))
-            #expect(store.overlays.popover == nil)
-            #expect(store.overlays.sheet?.id == "orderWindow")
-            #expect(store.activeOrderDraft?.contract.symbol == "AAPL")
-            #expect(store.activeOrderDraft?.limitPrice == 180)
-            #expect(!store.isOrderReviewOpen)
-
+    @Test("What is chosen opens on Trade, and Trade and Charts write down what was looked at last")
+    func openFromSearch() async throws {
+        try await Fixture.run { store, _ in
+            await store.navigate(to: .notifications)
             store.togglePopover("palette")
-            var palette = try #require(store.commandPalette())
-            palette.type("sell nvda 50 @ 190")
-            let row = try #require(palette.groups.first { $0.id == .order }?.rows.first)
-            let button = try #require(row.order?.buttons.last)
-            let chosen = palette.choose(button)
-            guard case .reviewOrder? = chosen, let action = chosen else {
-                Issue.record("expected the review, got \(String(describing: chosen))")
-                return
-            }
-            #expect(await store.perform(action, recents: palette.recents))
-            #expect(store.isOrderReviewOpen)
-            let session = try #require(store.openedReview())
-            #expect(session.review.kind == .place)
-            #expect(!session.review.footer.isConfirmEnabled)
-            await Fixture.arm(session, clock)
-            await store.flushBrokerEvents()
-            #expect(store.liveOpenOrders.map(\.id) == before.map(\.id))
-            // The other typed order waits in its draft row.
-            #expect(store.parkedOrderDraftsByKey.values.map(\.contract.symbol) == ["AAPL"])
-
-            // A new one for the same shares takes its place, and undo brings it back.
-            #expect(try await enter("buy aapl 30 @ 170", store))
-            #expect(store.activeOrderDraft?.quantity == 30)
-            #expect(store.undoSnapshot.note(for: KeelStore.draftNotes)?.text == "Discarded the AAPL draft.")
-            #expect(await store.performUndo())
-            #expect(store.activeOrderDraft?.quantity == 100)
-            #expect(store.activeOrderDraft?.limitPrice == 180)
-            #expect(await store.performRedo())
-            #expect(store.activeOrderDraft?.quantity == 30)
+            await store.openFromSearch(try contract("SPY"))
+            #expect(store.overlays.popover == nil)
+            #expect(store.navigation.page == .trade && store.navigation.activeSymbol == "SPY" && store.navigation.tradeSubView == .chart)
+            for symbol in ["AAPL", "TSLA", "NVDA", "MSFT", "AMD", "TSLA"] { await store.selectSymbol(symbol, page: .trade) }
+            #expect(store.trading.recentSymbols == ["TSLA", "AMD", "MSFT", "NVDA", "AAPL"])
+            await store.selectSymbol("META", page: .portfolio)
+            #expect(store.trading.recentSymbols.first == "TSLA", "Selecting a row of Portfolio opens nothing.")
+            #expect(store.commandPalette()?.rows.map(\.symbol) == ["TSLA", "AMD", "MSFT", "NVDA", "AAPL"])
         }
     }
 
-    @Test("A typed close is a closing order: it carries the mark that keeps a second one away")
-    func typedClose() async throws {
+    @Test("A second draft for the same shares takes the place of the first, undo brings it back, and nothing is sent")
+    func draftsOfOneContract() async throws {
+        try await Fixture.run { store, _ in
+            let before = store.liveOpenOrders.map(\.id)
+            let aapl = try contract("AAPL")
+            func draft(_ quantity: Int, _ price: Double) -> OrderDraft {
+                OrderDraft(contract: aapl, side: .buy, orderType: "LMT", quantity: quantity, limitPrice: price, isTouched: true)
+            }
+            #expect(await store.openOrderTicket(draft: draft(100, 180), reviews: false))
+            #expect(store.overlays.sheet?.id == "orderWindow" && !store.isOrderReviewOpen)
+            #expect(await store.openOrderTicket(draft: draft(30, 170), reviews: false))
+            #expect(store.activeOrderDraft?.quantity == 30)
+            #expect(store.undoSnapshot.note(for: KeelStore.draftNotes)?.text == "Discarded the AAPL draft.")
+            #expect(await store.performUndo())
+            #expect(store.activeOrderDraft?.quantity == 100 && store.activeOrderDraft?.limitPrice == 180)
+            #expect(await store.performRedo())
+            #expect(store.activeOrderDraft?.quantity == 30)
+
+            // With `reviews` it goes on to the review; the other draft waits in its row.
+            let nvda = OrderDraft(contract: try contract("NVDA"), side: .sell, orderType: "LMT", quantity: 50, limitPrice: 190)
+            #expect(await store.openOrderTicket(draft: nvda, reviews: true))
+            #expect(store.isOrderReviewOpen)
+            #expect(store.parkedOrderDraftsByKey.values.map(\.contract.symbol) == ["AAPL"])
+            await store.flushBrokerEvents()
+            #expect(store.liveOpenOrders.map(\.id) == before)
+        }
+    }
+
+    @Test("A close from the order window is a closing order: it carries the mark that keeps a second one away")
+    func closeFromTheWindow() async throws {
         try await Fixture.run { store, clock in
-            #expect(try await enter("close nvda", store))
+            let nvda = try contract("NVDA")
+            let held = try #require(store.effectivePositions.first { $0.contract.id == nvda.id }?.quantity)
+            let quantity = NSDecimalNumber(decimal: held).intValue
+            let bid = try #require(store.quote(for: nvda)?.bid)
+            let draft = OrderDraft(contract: nvda, side: .sell, orderType: "LMT", quantity: quantity, limitPrice: bid, isClosingPosition: true)
+            #expect(await store.openOrderTicket(draft: draft, reviews: true))
             if !store.isOrderReviewOpen { #expect(store.openOrderReview()) }
             let session = try #require(store.openedReview())
             #expect(session.review.kind == .close)
@@ -1399,50 +1129,8 @@ struct PaletteAndOptionsStoreTests {
             await store.confirmReview()
             await store.flushBrokerEvents()
             #expect(store.liveOpenOrders.contains { $0.orderRef == OrderReviewViewModel.closingReference })
-            let nvda = try contract("NVDA")
             #expect(await store.openClosingReview(contractId: nvda.id))
             #expect(store.openedReview() == nil)
-        }
-    }
-
-    @Test("Times, lists, pages, commands and alerts go where they belong, and the palette remembers")
-    func otherChoices() async throws {
-        try await Fixture.run { store, _ in
-            #expect(try await enter("replay 10:15", store))
-            #expect(store.replayEngine.isReplaying)
-            #expect(store.replayEngine.moment.calendarMinuteET == 615)
-            #expect(store.overlays.popover == nil)
-            #expect(await store.perform(.backToToday, recents: []))
-            #expect(!store.replayEngine.isReplaying)
-
-            #expect(await store.perform(.page(.notifications), recents: []))
-            #expect(store.navigation.page == .notifications)
-
-            let list = try #require(store.watchlists.first { $0.id != store.selectedWatchlistId && !$0.isHidden })
-            #expect(await store.perform(.list(id: list.id), recents: []))
-            #expect(store.selectedWatchlistId == list.id)
-            #expect(store.navigation.page == .trade)
-            #expect(await store.perform(.list(id: "nothing"), recents: []) == false)
-
-            let spy = try contract("SPY")
-            let recents = [PaletteRecent.symbol(contractId: spy.id)]
-            #expect(await store.perform(.showSymbol(spy, page: .trade, view: .chart), recents: recents))
-            #expect(store.navigation.activeSymbol == "SPY")
-            #expect(store.commandPalette()?.recents == recents)
-
-            #expect(await store.perform(.newAlert(spy), recents: recents))
-            #expect(store.overlays.sheet == SheetOverlay(id: "alertwin", argument: "SPY"))
-        }
-    }
-
-    @Test("While the connection is down the palette opens no order window; the alert says why")
-    func paletteGate() async throws {
-        try await Fixture.run { store, _ in
-            await store.setSimulatedConnection(up: false)
-            let nvda = try contract("NVDA")
-            #expect(await store.perform(.trade(nvda, side: .buy), recents: []) == false)
-            #expect(store.overlays.sheet == nil)
-            #expect(store.overlays.confirmationAlert?.message == store.tradeGate.reason)
         }
     }
 

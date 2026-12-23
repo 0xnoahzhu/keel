@@ -84,6 +84,11 @@ public enum WorkspaceSnapshots {
             _ = await ctx.store.lockWorkspace()
             await ctx.windowController.lockScreenCoverView.refreshLockStateAndCandles()
         },
+        // In the narrowest window: the button that unlocks stands exactly where Lock stands in the toolbar of that size.
+        SnapshotCase(name: "lock-unlock-place", size: CGSize(width: 960, height: 600)) { ctx in
+            _ = await ctx.store.lockWorkspace()
+            await ctx.windowController.lockScreenCoverView.refreshLockStateAndCandles()
+        },
         SnapshotCase(name: "lock-screen-picker") { ctx in
             _ = await ctx.store.lockWorkspace()
             await ctx.windowController.lockScreenCoverView.refreshLockStateAndCandles()

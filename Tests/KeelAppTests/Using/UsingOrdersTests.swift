@@ -226,7 +226,7 @@ struct UsingOrdersTests {
     func notesOfTheDraft() async throws {
         try await AppUser.opensKeel { user in
             let note = Spot.named("Cleared the", in: OrderFormView.self)
-            try await user.typesOrder("sell aapl 50 @ 240")
+            try await user.opensOrder(.init(.sell, 50, "AAPL", limit: 240))
             #expect(await user.nowSees("Sell AAPL"))
             try await user.click(user.button("Clear"))
             #expect(await user.nowSees(note))
@@ -246,7 +246,7 @@ struct UsingOrdersTests {
             #expect(!user.sees(note))
             try await user.click(user.button("Close"))
             #expect(await user.nowMisses("Buy NVDA"))
-            try await user.typesOrder("sell aapl 50 @ 240")
+            try await user.opensOrder(.init(.sell, 50, "AAPL", limit: 240))
             #expect(await user.nowSees("Sell AAPL"))
             try await user.click(user.button("Clear"))
             #expect(await user.nowSees(note))
@@ -258,7 +258,7 @@ struct UsingOrdersTests {
     @Test("O16: the prices in the head of the review go on with the market")
     func headOfReviewIsLive() async throws {
         try await AppUser.opensKeel { user in
-            try await user.typesOrder("buy 10 nvda")
+            try await user.opensOrder(.init(.buy, 10, "NVDA"))
             #expect(await user.nowSees("Buy NVDA"))
             try await user.click(user.button("Review…"))
             #expect(await user.nowSees("Review Order"))
@@ -314,10 +314,10 @@ struct UsingOrdersTests {
         }
     }
 
-    @Test("O21: a typed order without a price follows the market, one with a price keeps it")
-    func typedOrderWithoutPrice() async throws {
+    @Test("O21: an order that proposes its price follows the market, one with a price keeps it")
+    func proposedPriceFollows() async throws {
         try await AppUser.opensKeel { user in
-            try await user.typesOrder("close nvda")
+            try await user.opensOrder(.init(closing: 600, "NVDA"))
             #expect(await user.nowSees("Sell NVDA"))
             for _ in 0..<5 {
                 await user.marketMovesOnce()
@@ -325,32 +325,17 @@ struct UsingOrdersTests {
                 #expect(draft.limitPrice == user.store.quote(for: draft.contract)?.bid)
             }
             try await user.click(user.button("Close"))
-            try await user.typesOrder("buy 10 nvda @ 180")
+            try await user.opensOrder(.init(.buy, 10, "NVDA", limit: 180))
             #expect(await user.nowSees("Buy NVDA"))
             for _ in 0..<5 { await user.marketMovesOnce() }
             #expect(user.draft?.limitPrice == 180)
         }
     }
 
-    @Test("O23, O24: the palette names an order as it was meant and invents no price")
-    func paletteNamesOrder() async throws {
-        try await AppUser.opensKeel { user in
-            try await user.typesInPalette("close amzn")
-            let nothing = try #require(user.controller.commandPalettePopover.viewModel?.groups.first?.rows.first?.order)
-            #expect(nothing.summary == "Close AMZN")
-            #expect(nothing.sideText == "Close")
-            await user.press("a", .command)
-            await user.type("buy 100 nvda mit")
-            let touched = try #require(user.controller.commandPalettePopover.viewModel?.groups.first?.rows.first?.order)
-            #expect(touched.summary == "Buy 100 NVDA, market if touched")
-            #expect(!touched.facts.contains { $0.value.contains("0.00") && !$0.value.contains("$") })
-        }
-    }
-
     @Test("O25: every figure at the foot of the window stands in full, also in the smallest window", arguments: [1440.0, 960.0])
     func footerIsComplete(width: CGFloat) async throws {
         try await AppUser.opensKeel(width: width, height: width == 960 ? 600 : 900) { user in
-            try await user.typesOrder("buy 100 nvda @ 180 ext")
+            try await user.opensOrder(.init(.buy, 100, "NVDA", limit: 180, hours: .extended))
             #expect(await user.nowSees("Buy NVDA"))
             let cells = try #require(user.store.orderTicket()).footer.cells
             #expect(cells.contains { $0.title.hasPrefix("Margin outside regular hours") })
@@ -458,8 +443,7 @@ struct UsingOrdersTests {
         var settings = KeelSettings()
         settings.orderWording = .short
         try await AppUser.opensKeel(settings: settings) { user in
-            try await user.typesInPalette("buy 100 nvda @ 170")
-            await user.press(.return)
+            try await user.opensOrder(.init(.buy, 100, "NVDA", limit: 170))
             #expect(await user.nowSees("Buy NVDA"))
             #expect(user.seesText("Buy 100 NVDA LMT 170.00 DAY"))
             try await user.click(user.button("Review…"))
@@ -469,8 +453,7 @@ struct UsingOrdersTests {
             await user.press(.escape)
             // The same setting, changed while Keel is open.
             try await user.store.changeSetting(.orderWording(.long))
-            try await user.typesInPalette("buy 100 nvda @ 170")
-            await user.press(.return)
+            try await user.opensOrder(.init(.buy, 100, "NVDA", limit: 170))
             #expect(await user.nowSees("Buy NVDA"))
             #expect(!user.seesText("LMT 170.00 DAY"))
         }
@@ -479,7 +462,7 @@ struct UsingOrdersTests {
     @Test("O10: with the short Order wording footer, review and question write the short form", arguments: [AppLanguageChoice.english, .simplifiedChinese])
     func shortWording(language: AppLanguageChoice) async throws {
         try await AppUser.opensKeel(settings: KeelSettings(language: language, orderWording: .short)) { user in
-            try await user.typesOrder("sell 100 nvda @ 195")
+            try await user.opensOrder(.init(.sell, 100, "NVDA", limit: 195))
             #expect(await user.waits { user.draft != nil })
             let sentence = (language == .english ? "Sell" : "\u{5356}\u{51FA}") + " 100 NVDA LMT 195.00 DAY"
             #expect(user.store.orderTicket()?.footer.sentence == sentence)
@@ -492,20 +475,20 @@ struct UsingOrdersTests {
 
     // MARK: A32: prices on the step, sentences, sums
 
-    @Test("O9: a price between two steps goes no further than the palette, which says what to enter")
+    @Test("O9: a price between two steps is refused at its field, which says what to enter")
     func priceBetweenSteps() async throws {
         try await AppUser.opensKeel { user in
-            try await user.typesOrder("buy 100 nvda @ 184.005")
-            let row = try #require(user.controller.commandPalettePopover.viewModel?.highlightedRow)
-            #expect(row.disabledReason == "The price step is 0.01: enter 184.00 or 184.01.")
-            #expect(user.draft == nil && !user.sees("Buy NVDA"))
+            try await user.opensOrder(.init(.buy, 100, "NVDA", limit: 184.005))
+            #expect(await user.nowSees("Buy NVDA"))
+            #expect(await user.waits { user.seesText("The price step is 0.01: enter 184.00 or 184.01.") })
+            #expect(!user.button("Review\u{2026}").isEnabled)
         }
     }
 
     @Test("O9: a price of ten digits is taken as it was typed")
     func largePrice() async throws {
         try await AppUser.opensKeel { user in
-            try await user.typesOrder("buy 100 nvda @ 184")
+            try await user.opensOrder(.init(.buy, 100, "NVDA", limit: 184))
             try await user.click(.named("Limit price", in: OrderFormView.self))
             await user.press("a", .command)
             await user.type("9999999999")
@@ -518,7 +501,7 @@ struct UsingOrdersTests {
     @Test("O10: footer and review say that the order waits, that it shows only a part, and that the time is over")
     func waitsAndShowsPart() async throws {
         try await AppUser.opensKeel { user in
-            try await user.typesOrder("buy 100 amd @ 140")
+            try await user.opensOrder(.init(.buy, 100, "AMD", limit: 140))
             #expect(await user.nowSees("Buy AMD"))
             try await user.click("More from IB")
             try await user.click(.named("Good after", in: OrderFormView.self))
@@ -573,69 +556,12 @@ struct UsingOrdersTests {
         }
     }
 
-    // MARK: - A35: a typed order is never another order
-
-    @Test("orders-2, 3, 5, 9, 10: a line that Keel does not understand in full says so, and Return opens nothing")
-    func unclearLinesAreRefused() async throws {
-        try await AppUser.opensKeel { user in
-            try await user.typesInPalette("")
-            for (line, reason) in [
-                ("sell 50 aapl stp 215 mkt", "\u{201C}stp 215\u{201D} cannot protect this market order"),
-                ("sell 100 nvda moc stp 170", "\u{201C}stp 170\u{201D} does not fit"),
-                ("sell 100 nvda if nvda is below 180", "\u{201C}if nvda is below 180\u{201D} is not a condition"),
-                ("close nvda 1000", "You hold 600 NVDA: a closing order cannot be larger."),
-                ("buy 100 amd $500", "Two sizes typed (\u{201C}$500\u{201D}, \u{201C}100\u{201D})"),
-                ("buy 5 nvda 185c", "Options are not typed here"),
-                ("sell all nvda", "\u{201C}all\u{201D} is not understood")
-            ] {
-                await user.press("a", .command)
-                await user.type(line)
-                #expect(await user.waits { user.seesText(reason) }, "\(line)")
-                await user.press(.return)
-                await user.marketMovesOnce()
-                #expect(!user.sees(.kind(OrderFormView.self)) && user.draft == nil, "\(line)")
-            }
-        }
-    }
-
-    @Test("orders-2, 3: the window holds exactly the order that was typed", arguments: [
-        ("sell 50 nvda stp 170", "STP", nil, 170, nil, nil), ("sell 50 nvda stp 170 @ 169.5", "STP LMT", 169.5, 170, nil, nil),
-        ("buy 10 nvda mkt stop 175", "MKT", nil, nil, 175, nil), ("sell 50 nvda @ 190 if nvda <= 180", "LMT", 190, nil, nil, 180)
-    ] as [(String, String, Double?, Double?, Double?, Double?)])
-    func windowHoldsTheTypedOrder(line: String, type: String, limit: Double?, stop: Double?, bracket: Double?, condition: Double?) async throws {
-        try await AppUser.opensKeel { user in
-            try await user.typesOrder(line)
-            #expect(await user.nowSees(.kind(OrderFormView.self)))
-            await user.marketMovesOnce()
-            let draft = try #require(user.draft)
-            #expect(draft.orderType == type && draft.quantity == (line.hasPrefix("buy") ? 10 : 50))
-            if type != "MKT" { #expect(draft.limitPrice == limit) }
-            #expect(draft.stopPrice == stop)
-            #expect((draft.hasBracket ? draft.bracketStopPrice : nil) == bracket)
-            #expect(draft.conditions.first?.threshold == condition)
-        }
-    }
-
-    @Test("orders-4: a line that needs a price which Keel does not have asks for it, and is read again when it comes")
-    func missingPriceIsAskedFor() async throws {
-        try await AppUser.opensKeel { user in
-            // A stock that a search has just found: Keel knows it, its price nobody has asked for.
-            let contract = try #require(try await user.broker.searchSymbols(query: "PLD").first { $0.contract.symbol == "PLD" }?.contract)
-            user.store.addKnownContract(contract)
-            #expect(user.store.quote(for: contract) == nil)
-            // Far under any price: a stop limit for a sale once the price is known.
-            try await user.typesInPalette("sell 1 \(contract.symbol) stp 1.10 @ 1.05")
-            #expect(await user.waits { user.store.quote(for: contract)?.last != nil })
-            await user.press(.return)
-            #expect(await user.waits { user.draft?.orderType == "STP LMT" })
-            #expect(user.draft?.stopPrice == 1.10 && user.draft?.limitPrice == 1.05)
-        }
-    }
+    // MARK: - A35: a close stays a close
 
     @Test("orders-5: a close that is made larger in the window is refused there")
     func closeStaysAClose() async throws {
         try await AppUser.opensKeel { user in
-            try await user.typesOrder("close nvda")
+            try await user.opensOrder(.init(closing: 600, "NVDA"))
             #expect(await user.nowSees("Sell NVDA"))
             #expect(await user.waits { user.button("Review\u{2026}").isEnabled })
             for (size, isEnabled) in [("1000", false), ("600", true)] {
@@ -674,7 +600,7 @@ struct UsingOrdersTests {
     func rejectedOrderIsListed(language: AppLanguageChoice) async throws {
         try await AppUser.opensKeel(settings: KeelSettings(language: language)) { user in
             let isEnglish = language == .english, words = user.store.localizer
-            try await user.sends("buy 1000000 aapl @ 221")
+            try await user.sends(.init(.buy, 1_000_000, "AAPL", limit: 221))
             #expect(await user.waits { user.store.liveCompletedOrders.contains { $0.outcome == .rejected } })
             try await user.clicksTab("orders")
             let row = Spot.row("1,000,000", in: PortfolioTableView.self)
@@ -704,9 +630,9 @@ struct UsingOrdersTests {
     }
 
     @Test("N42: Show in Orders in the preview of a rejection leads to the rejected order, also when it was a stop", arguments: [
-        "buy 1000000 aapl @ 221", "buy 1000000 aapl stp 230"
+        WindowOrder(.buy, 1_000_000, "AAPL", limit: 221), WindowOrder(.buy, 1_000_000, "AAPL", "STP", stop: 230)
     ])
-    func previewLeadsToRejectedOrder(line: String) async throws {
+    func previewLeadsToRejectedOrder(line: WindowOrder) async throws {
         try await AppUser.opensKeel { user in
             try await user.sends(line)
             #expect(await user.waits { user.store.liveCompletedOrders.contains { $0.outcome == .rejected } })
@@ -773,7 +699,7 @@ struct UsingOrdersTests {
             let put = try #require(store.effectivePositions.first { $0.contract.symbol == "TSLA" }?.contract)
             func places(_ request: BrokerOrderRequest) async throws { _ = try await store.placeOrder(request) }
             try await places(BrokerOrderRequest(contract: put, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 5))
-            for line in ["buy 2 amzn midprice 210", "sell 50 aapl trail 2%", "sell 100 nvda stp 170 @ 168.50", "buy 10 msft mit 440"] {
+            for line in [WindowOrder(.buy, 2, "AMZN", "MIDPRICE", cap: 210), WindowOrder(.sell, 50, "AAPL", "TRAIL", trail: 2), WindowOrder(.sell, 100, "NVDA", "STP LMT", limit: 168.50, stop: 170), WindowOrder(.buy, 10, "MSFT", "MIT", trigger: 440)] {
                 try await user.sends(line)
             }
             #expect(await user.waits { store.liveOpenOrders.filter(\.status.isWorking).count >= 8 })
@@ -795,7 +721,7 @@ struct UsingOrdersTests {
     @Test("N49, N50: notifications of orders are written in one language", arguments: [AppLanguageChoice.english, .simplifiedChinese])
     func orderNotificationsHaveOneLanguage(language: AppLanguageChoice) async throws {
         try await AppUser.opensKeel(settings: KeelSettings(language: language)) { user in
-            for line in ["sell 50 aapl trail 2%", "buy 10 msft mit 440", "buy 100 nvda stp 188 @ 188.50", "buy 2 amzn midprice 210"] { try await user.sends(line) }
+            for line in [WindowOrder(.sell, 50, "AAPL", "TRAIL", trail: 2), WindowOrder(.buy, 10, "MSFT", "MIT", trigger: 440), WindowOrder(.buy, 100, "NVDA", "STP LMT", limit: 188.50, stop: 188), WindowOrder(.buy, 2, "AMZN", "MIDPRICE", cap: 210)] { try await user.sends(line) }
             // One of them is changed too.
             try await user.clicksTab("orders")
             let row = Spot.row("AMD", in: PortfolioTableView.self)
@@ -872,10 +798,10 @@ struct UsingOrdersTests {
         }
     }
 
-    @Test("N57: a typed order good till a date passes its review")
-    func typedGoodTillDate() async throws {
+    @Test("N57: an order good till a date passes its review")
+    func reviewOfAnOrderGoodTillADate() async throws {
         try await AppUser.opensKeel { user in
-            try await user.typesOrder("buy 13 amzn @ 215 gtd dec 18")
+            try await user.opensOrder(.init(.buy, 13, "AMZN", limit: 215, goodTill: "20261218"))
             #expect(await user.nowSees("Buy AMZN"))
             try await user.click(user.button("Review…"))
             #expect(await user.waits { user.store.openedReview()?.review.preview.marginRows.isEmpty == false })
@@ -886,7 +812,7 @@ struct UsingOrdersTests {
     @Test("N58: the one-time move of a stop stands in the sentence, and prices that cannot be are refused at their field")
     func oneTimeStopMove() async throws {
         try await AppUser.opensKeel { user in
-            try await user.typesOrder("sell 100 qqq stop 520")
+            try await user.opensOrder(.init(.sell, 100, "QQQ", "STP", stop: 520))
             #expect(await user.nowSees("Sell QQQ"))
             try await user.click("More from IB")
             try await user.scroll(over: .named("Good after", in: OrderFormView.self), down: 400)
@@ -909,7 +835,7 @@ struct UsingOrdersTests {
     @Test("N60: an attached stop on the wrong side of the market is refused at its field, whatever the limit is")
     func attachedStopAgainstMarket() async throws {
         try await AppUser.opensKeel { user in
-            try await user.typesOrder("buy 250 nvda @ 190.01")
+            try await user.opensOrder(.init(.buy, 250, "NVDA", limit: 190.01))
             #expect(await user.nowSees("Buy NVDA"))
             try await user.click(.named("Stop and target", in: OrderFormView.self))
             #expect(await user.waits { user.seesText("Stop: A sell stop must sit below the market (") })
@@ -922,7 +848,7 @@ struct UsingOrdersTests {
     @Test("N61: a changed trailing order announces the stop that it then has")
     func changedTrailingStop() async throws {
         try await AppUser.opensKeel { user in
-            try await user.typesOrder("sell 4 aapl trail 2%")
+            try await user.opensOrder(.init(.sell, 4, "AAPL", "TRAIL", trail: 2))
             #expect(await user.nowSees("Sell AAPL"))
             try await user.reviewsAndConfirms()
             #expect(await user.waits { user.workingOrder("AAPL", .day) != nil })
@@ -946,7 +872,7 @@ struct UsingOrdersTests {
     @Test("N62: a changed Limit on Open order goes on waiting for the opening auction")
     func changedAuctionOrder() async throws {
         try await AppUser.opensKeel { user in
-            try await user.typesOrder("buy 8 amzn loo 215")
+            try await user.opensOrder(.init(.buy, 8, "AMZN", limit: 215, tif: .opg))
             #expect(await user.nowSees("Buy AMZN"))
             try await user.reviewsAndConfirms()
             #expect(await user.waits { user.workingOrder("AMZN", .opg) != nil })
@@ -993,7 +919,7 @@ struct UsingOrdersTests {
     @Test("N65: with a start time the window and the review say until when the order waits")
     func waitsForItsTime() async throws {
         try await AppUser.opensKeel { user in
-            try await user.typesOrder("buy 100 amd @ 140")
+            try await user.opensOrder(.init(.buy, 100, "AMD", limit: 140))
             #expect(await user.nowSees("Buy AMD"))
             try await user.click("More from IB")
             try await user.fills("Good after", "2:30 PM")
@@ -1027,15 +953,15 @@ struct UsingOrdersTests {
     @Test("N67: the chart of the window names working orders in words")
     func chartNamesOrdersInWords() async throws {
         try await AppUser.opensKeel { user in
-            try await user.typesOrder("buy 8 amzn loo 215")
+            try await user.opensOrder(.init(.buy, 8, "AMZN", limit: 215, tif: .opg))
             #expect(await user.nowSees("Buy AMZN"))
             try await user.reviewsAndConfirms()
             #expect(await user.waits { user.workingOrder("AMZN", .opg) != nil })
-            try await user.typesOrder("buy 5 amzn stp 225 @ 226")
+            try await user.opensOrder(.init(.buy, 5, "AMZN", "STP LMT", limit: 226, stop: 225))
             #expect(await user.nowSees("Buy AMZN"))
             try await user.reviewsAndConfirms()
             #expect(await user.waits { user.workingOrder("AMZN", .day) != nil })
-            try await user.typesOrder("buy 1 amzn @ 212")
+            try await user.opensOrder(.init(.buy, 1, "AMZN", limit: 212))
             #expect(await user.nowSees("Buy AMZN"))
             #expect(await user.waits { user.seesText("Buy limit on open 215.00 \u{00D7} 8") })
             #expect(user.seesText("Buy stop limit"))
@@ -1046,7 +972,7 @@ struct UsingOrdersTests {
     @Test("N68: the margins of a very large order stand in full, also in the smallest window", arguments: [1440.0, 960.0])
     func marginsOfALargeOrder(width: Double) async throws {
         try await AppUser.opensKeel(width: width, height: width == 960 ? 600 : 900) { user in
-            try await user.typesOrder("buy 900000 tsla @ 340")
+            try await user.opensOrder(.init(.buy, 900_000, "TSLA", limit: 340))
             #expect(await user.nowSees("Buy TSLA"))
             try await user.click(user.button("Review…"))
             #expect(await user.waits { user.store.openedReview()?.review.preview.marginRows.isEmpty == false })
@@ -1063,8 +989,8 @@ struct UsingOrdersTests {
     @Test("N69: after IBKR has answered the footer of the review says no longer that a figure is in the review")
     func outsideMarginInFooter() async throws {
         try await AppUser.opensKeel { user in
-            for (line, figure) in [("buy 5 qqq @ 530 24/7", false), ("buy 5 qqq @ 530 ext", true)] {
-                try await user.typesOrder(line)
+            for (line, figure) in [(WindowOrder(.buy, 5, "QQQ", limit: 530, hours: .always), false), (WindowOrder(.buy, 5, "QQQ", limit: 530, hours: .extended), true)] {
+                try await user.opensOrder(line)
                 #expect(await user.nowSees("Buy QQQ"))
                 try await user.click(user.button("Review…"))
                 #expect(await user.waits { user.store.openedReview()?.review.preview.marginRows.isEmpty == false })
@@ -1081,14 +1007,14 @@ struct UsingOrdersTests {
     @Test("N70: the note about a replaced draft goes with its window")
     func noteGoesWithItsWindow() async throws {
         try await AppUser.opensKeel { user in
-            try await user.typesOrder("sell 5 msft @ 470")
+            try await user.opensOrder(.init(.sell, 5, "MSFT", limit: 470))
             #expect(await user.nowSees("Sell MSFT"))
             await user.press(.escape)
-            try await user.typesOrder("buy 10 msft @ 440")
+            try await user.opensOrder(.init(.buy, 10, "MSFT", limit: 440))
             #expect(await user.nowSees("Discarded the MSFT draft."))
             try await user.reviewsAndConfirms()
             #expect(await user.nowMisses(.kind(OrderReviewView.self)))
-            try await user.typesOrder("sell 5 msft @ 470")
+            try await user.opensOrder(.init(.sell, 5, "MSFT", limit: 470))
             #expect(await user.nowSees("Sell MSFT"))
             #expect(!user.sees("Discarded the MSFT draft."))
         }
@@ -1097,7 +1023,7 @@ struct UsingOrdersTests {
     @Test("N71: an empty price is asked for by its name, and letters are named as no price")
     func emptyAndWrongPrices() async throws {
         try await AppUser.opensKeel { user in
-            try await user.typesOrder("buy 100 nvda @ 184")
+            try await user.opensOrder(.init(.buy, 100, "NVDA", limit: 184))
             #expect(await user.nowSees("Buy NVDA"))
             try await user.fills("Limit price", "")
             #expect(user.seesText("Enter a limit price."))
@@ -1119,8 +1045,8 @@ struct UsingOrdersTests {
     func answerToUnknownLine(width: Double) async throws {
         try await AppUser.opensKeel(width: width, height: width == 960 ? 600 : 900) { user in
             try await user.typesInPalette("buy 100 nvda, limit 184")
-            #expect(await user.waits { user.seesText("Nothing matches") })
-            let answer = try #require(user.drawnTexts().first { $0.text.contains("Nothing matches") })
+            #expect(await user.waits { user.seesText("No symbol or company matches") })
+            let answer = try #require(user.drawnTexts().first { $0.text.contains("No symbol or company matches") })
             #expect(!answer.isCutOff, "\(answer)")
         }
     }
@@ -1128,7 +1054,7 @@ struct UsingOrdersTests {
     @Test("N73: a second click at the same place meets the + of Good after again, and the time lies ahead")
     func goodAfterStaysUnderPointer() async throws {
         try await AppUser.opensKeel { user in
-            try await user.typesOrder("buy 100 msft @ 440")
+            try await user.opensOrder(.init(.buy, 100, "MSFT", limit: 440))
             #expect(await user.nowSees("Buy MSFT"))
             try await user.click("More from IB")
             let field = try await user.frame(of: .named("Good after", in: OrderFormView.self))
@@ -1183,9 +1109,9 @@ private func foreignWords(in text: String) -> [String] {
 }
 
 extension AppUser {
-    /// Types an order in the palette, reviews it and confirms.
-    fileprivate func sends(_ line: String) async throws {
-        try await typesOrder(line)
+    /// Opens the window with an order, reviews it and confirms.
+    fileprivate func sends(_ line: WindowOrder) async throws {
+        try await opensOrder(line)
         #expect(await waits { self.draft != nil }, "\(line)")
         try await click(button(store.localizer.string("ticket.action.review")))
         try await confirmsReview()
@@ -1282,9 +1208,28 @@ extension AppUser {
         await type(text)
     }
 
-    fileprivate func typesOrder(_ text: String) async throws {
-        try await typesInPalette(text)
-        await press(.return)
+    /// The order window with this order in it, as every place of the app that has a whole order opens it.
+    func opensOrder(_ order: WindowOrder) async throws {
+        var known = store.equityOrIndexContract(forSymbol: order.symbol)
+        if known == nil, let found = try await broker.searchSymbols(query: order.symbol).first(where: { $0.contract.symbol == order.symbol })?.contract {
+            store.addKnownContract(found)
+            known = found
+        }
+        let contract = try #require(known)
+        var limit = order.limit, proposed: Set<ProposedPrice> = []
+        if order.type == "LMT", limit == nil {
+            let quote = try #require(store.quote(for: contract))
+            limit = order.side == .buy ? quote.ask : quote.bid
+            proposed = [.limit]
+        }
+        let draft = OrderDraft(
+            contract: contract, side: order.side, orderType: order.type, quantity: order.quantity, limitPrice: limit, stopPrice: order.stop,
+            triggerPrice: order.trigger, trailing: order.trail.map(TrailingDistance.percent), priceCap: order.cap,
+            hasBracket: order.attachedStop != nil, bracketStopPrice: order.attachedStop, tif: order.tif,
+            goodTillDate: order.goodTill, tradingHours: order.hours, isClosingPosition: order.isClosing, isTouched: true, proposedPrices: proposed
+        )
+        #expect(await store.openOrderTicket(draft: draft, reviews: false), "\(order)")
+        await settle()
     }
 
     fileprivate func picksOrderType(_ title: String) async throws {
@@ -1320,4 +1265,36 @@ extension AppUser {
     fileprivate func seesText(_ part: String) -> Bool {
         sight.things().contains { $0.name.contains(part) || $0.value.contains(part) } || drawnTexts().contains { $0.text.contains(part) }
     }
+}
+
+/// An order that the window is opened with.
+struct WindowOrder: Sendable, CustomStringConvertible {
+    let side: OrderSide, quantity: Int, symbol: String, type: String
+    var limit: Double?, stop: Double?, trigger: Double?, cap: Double?
+    /// In percent.
+    var trail: Double?
+    var attachedStop: Double?
+    var tif: TimeInForce = .day
+    var goodTill: String?
+    var hours: TradingHoursChoice = .regular
+    var isClosing = false
+
+    init(
+        _ side: OrderSide, _ quantity: Int, _ symbol: String, _ type: String = "LMT", limit: Double? = nil, stop: Double? = nil,
+        trigger: Double? = nil, cap: Double? = nil, trail: Double? = nil, attachedStop: Double? = nil, tif: TimeInForce = .day,
+        goodTill: String? = nil, hours: TradingHoursChoice = .regular
+    ) {
+        (self.side, self.quantity, self.symbol, self.type) = (side, quantity, symbol, type)
+        (self.limit, self.stop, self.trigger, self.cap, self.trail) = (limit, stop, trigger, cap, trail)
+        self.attachedStop = attachedStop
+        (self.tif, self.goodTill, self.hours) = (goodTill == nil ? tif : .gtd, goodTill, hours)
+    }
+
+    /// The sale of a whole position.
+    init(closing quantity: Int, _ symbol: String) {
+        self.init(.sell, quantity, symbol)
+        isClosing = true
+    }
+
+    var description: String { "\(side) \(quantity) \(symbol) \(type)" }
 }

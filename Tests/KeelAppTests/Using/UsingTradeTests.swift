@@ -394,7 +394,7 @@ struct UsingTradeTests {
     func arrowInTradeGallery() async throws {
         try await AppUser.opensKeel { user in
             try await user.chooses("View", "Trade")
-            try await user.click("Show as a gallery of tiles")
+            try await user.chooses("View", "as Gallery")
             let list = user.symbolsOfList
             try await user.click(.at(393, 192))  // the first tile
             #expect(user.store.selection == .symbol(list[0]))
@@ -522,7 +522,8 @@ struct UsingTradeTests {
             await user.press("k", .command)
             await user.type("n")
             #expect(await user.nowSees(.kind(CommandPalettePopover.self)))
-            try await look("palette", atLeast: 1)
+            // Its eight rows have room in the large window.
+            try await look("palette", atLeast: isLarge ? 0 : 1)
             await user.press(.escape)
         }
     }
