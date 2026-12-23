@@ -31,40 +31,45 @@ public struct OptionChainColumnGeometry: Sendable, Hashable {
         let wanted = (calls + puts).reduce(0) { $0 + CGFloat($1.id.minimumWidth) }
         let shrink = min(1, max(0, totalWidth - narrowestStrikeWidth) / max(1, wanted))
         let strikeBaseWidth = min(strikeBaseWidth, max(narrowestStrikeWidth, totalWidth - wanted))
-        let callMinWidths = calls.map { CGFloat($0.id.minimumWidth) * shrink }
-        let putMinWidths = puts.map { CGFloat($0.id.minimumWidth) * shrink }
-        let totalMin = callMinWidths.reduce(0, +) + strikeBaseWidth + putMinWidths.reduce(0, +)
-        let totalWeight = CGFloat(calls.count + puts.count) + 1.2
-        let extra = max(0, totalWidth - totalMin)
-        let perShare = totalWeight > 0 ? (extra / totalWeight) : 0
-
-        var cursorX: CGFloat = 0
-        var callRects: [CGRect] = []
-        callRects.reserveCapacity(calls.count)
-        for minW in callMinWidths {
-            let w = (minW + perShare).rounded()
-            callRects.append(CGRect(x: cursorX, y: 0, width: w, height: 1))
-            cursorX += w
+        // Every column gets the same share of the width, the strikes 1.2 of it; one that needs more keeps what it needs
+        // and the others share the rest (`minmax(60px, 1fr)` in `options.js`).
+        let minimums = calls.map { CGFloat($0.id.minimumWidth) * shrink } + [strikeBaseWidth]
+            + puts.map { CGFloat($0.id.minimumWidth) * shrink }
+        let shares = calls.map { _ in CGFloat(1) } + [1.2] + puts.map { _ in CGFloat(1) }
+        var widths: [CGFloat?] = minimums.map { _ in nil }
+        while true {
+            let open = widths.indices.filter { widths[$0] == nil }
+            let share = (totalWidth - widths.compactMap(\.self).reduce(0, +)) / max(1, open.reduce(0) { $0 + shares[$1] })
+            let tooNarrow = open.filter { shares[$0] * share < minimums[$0] }
+            for index in tooNarrow.isEmpty ? open : tooNarrow {
+                widths[index] = tooNarrow.isEmpty ? shares[index] * share : minimums[index]
+            }
+            if tooNarrow.isEmpty { break }
         }
-
-        let putWidths = putMinWidths.map { ($0 + perShare).rounded() }
-        let putTotal = putWidths.reduce(0, +)
-        let strikeW = max(narrowestStrikeWidth, totalWidth - cursorX - putTotal)
-        let strikeRect = CGRect(x: cursorX, y: 0, width: strikeW, height: 1)
-        cursorX += strikeW
-
-        var putRects: [CGRect] = []
-        putRects.reserveCapacity(puts.count)
-        for (idx, w) in putWidths.enumerated() {
-            let actualW = (idx == putWidths.count - 1) ? max(0, totalWidth - cursorX) : w
-            putRects.append(CGRect(x: cursorX, y: 0, width: actualW, height: 1))
-            cursorX += actualW
+        // Whole points: two shaded cells side by side show no seam between them.
+        var edge: CGFloat = 0
+        var rects: [CGRect] = []
+        for width in widths.compactMap(\.self) {
+            rects.append(CGRect(x: edge.rounded(), y: 0, width: (edge + width).rounded() - edge.rounded(), height: 1))
+            edge += width
         }
-
         return OptionChainColumnGeometry(
-            callRects: callRects,
-            strikeRect: strikeRect,
-            putRects: putRects
+            callRects: Array(rects.prefix(calls.count)),
+            strikeRect: rects[calls.count],
+            putRects: Array(rects.suffix(puts.count))
+        )
+    }
+
+    /// The columns inside the margins of a table that is `width` wide. The heads begin one point before the rows.
+    static func resolve(
+        heads: (calls: [OptionColumnHead], strike: String, puts: [OptionColumnHead]),
+        tableWidth width: CGFloat,
+        inset: CGFloat = OptionChainTableView.sideInset
+    ) -> OptionChainColumnGeometry {
+        let columns = resolve(calls: heads.calls, puts: heads.puts, totalWidth: width - 2 * inset)
+        func moved(_ rect: CGRect) -> CGRect { rect.offsetBy(dx: inset, dy: 0) }
+        return OptionChainColumnGeometry(
+            callRects: columns.callRects.map(moved), strikeRect: moved(columns.strikeRect), putRects: columns.putRects.map(moved)
         )
     }
 }
@@ -74,9 +79,11 @@ public struct OptionChainColumnGeometry: Sendable, Hashable {
 /// Ask/Bid strategy leg badges, right-click contract menu, and keyboard cursor (`PLAN.md` A07, `options.html` `.op-tbl`).
 @MainActor
 public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
-    public static let headerHeight: CGFloat = 26
+    public static let headerHeight: CGFloat = 28
     public static let rowHeight: CGFloat = 26
     public static let strikeBaseWidth: CGFloat = 96
+    /// The rows keep this distance from both edges of the table.
+    static let sideInset: CGFloat = 10
 
     public var columnHeads: (calls: [OptionColumnHead], strike: String, puts: [OptionColumnHead]) {
         didSet {
@@ -99,6 +106,10 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
         didSet {
             documentView.isFrozen = isFrozen
         }
+    }
+
+    public var strikeHelpText: String = "" {
+        didSet { headerView.strikeHelp = strikeHelpText }
     }
 
     public var spotHelpText: String = "" {
@@ -343,6 +354,7 @@ private final class OptionChainHeaderRowView: KeelFlippedView, KeelThemeable {
         didSet { if columnsWidth != oldValue { needsDisplay = true } }
     }
 
+    var strikeHelp = ""
     var onRightClick: ((CGPoint) -> Void)?
 
     init(
@@ -357,6 +369,56 @@ private final class OptionChainHeaderRowView: KeelFlippedView, KeelThemeable {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("Programmatic AppKit only")
+    }
+
+    private struct HeadCell {
+        let title: String
+        let help: String
+        let rect: CGRect
+        let isStrike: Bool
+    }
+
+    /// The titles from left to right and where they stand: one point to the left of the figures below them.
+    private var headCells: [HeadCell] {
+        let width = columnsWidth > 0 ? columnsWidth : bounds.width
+        let geometry = OptionChainColumnGeometry.resolve(heads: columnHeads, tableWidth: width, inset: OptionChainTableView.sideInset - 1)
+        let calls = zip(columnHeads.calls, geometry.callRects).map { HeadCell(title: $0.title, help: $0.help, rect: $1, isStrike: false) }
+        let puts = zip(columnHeads.puts, geometry.putRects).map { HeadCell(title: $0.title, help: $0.help, rect: $1, isStrike: false) }
+        return calls + [HeadCell(title: columnHeads.strike, help: strikeHelp, rect: geometry.strikeRect, isStrike: true)] + puts
+    }
+
+    /// What the title at `point` stands for.
+    private func help(at point: CGPoint) -> String? {
+        headCells.first { $0.rect.minX <= point.x && point.x < $0.rect.maxX }.flatMap { $0.help.isEmpty ? nil : $0.help }
+    }
+
+    private var trackingAreaRef: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = KeelTrackingArea(
+            rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        toolTip = help(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        toolTip = nil
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        headCells.map { cell in
+            let rect = CGRect(x: cell.rect.minX, y: 0, width: cell.rect.width, height: bounds.height)
+            let element = PageAccessibilityElement.make(label: cell.title, rect: rect, in: self)
+            element.setAccessibilityHelp(cell.help)
+            return element
+        }
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -377,62 +439,24 @@ private final class OptionChainHeaderRowView: KeelFlippedView, KeelThemeable {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
 
-        theme.background.setFill()
+        theme.edgeBand.setFill()
         rect.fill()
 
-        let geom = OptionChainColumnGeometry.resolve(
-            calls: columnHeads.calls,
-            puts: columnHeads.puts,
-            totalWidth: columnsWidth > 0 ? columnsWidth : rect.width
-        )
-        let font = KeelTypography.systemFont(ofSize: 11.5, weight: .semibold, tabularDigits: false)
-
-        func drawSeparator(at x: CGFloat) {
-            let path = NSBezierPath()
-            path.lineWidth = 1.0
-            path.move(to: CGPoint(x: x + 0.5, y: 7))
-            path.line(to: CGPoint(x: x + 0.5, y: rect.height - 7))
-            theme.tableHeaderSeparator.setStroke()
-            path.stroke()
+        let font = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
+        for cell in headCells {
+            theme.tableHeaderSeparator.setFill()
+            CGRect(x: cell.rect.minX, y: 6, width: 1, height: 16).fill()
+            KeelTypography.drawSingleLine(
+                cell.title,
+                in: CGRect(x: cell.rect.minX + 1, y: 0, width: max(0, cell.rect.width - (cell.isStrike ? 1 : 7)), height: rect.height),
+                font: font,
+                color: theme.glassInk,
+                alignment: cell.isStrike ? .center : .right
+            )
         }
 
-        for (idx, head) in columnHeads.calls.enumerated() where idx < geom.callRects.count {
-            let c = geom.callRects[idx]
-            let cellRect = CGRect(x: c.minX + 6, y: 0, width: max(0, c.width - 12), height: rect.height)
-            KeelTypography.drawSingleLine(head.title, in: cellRect, font: font, color: theme.muted, alignment: .right)
-            drawSeparator(at: c.maxX)
-        }
-
-        let strikeCell = CGRect(
-            x: geom.strikeRect.minX + 6,
-            y: 0,
-            width: max(0, geom.strikeRect.width - 12),
-            height: rect.height
-        )
-        KeelTypography.drawSingleLine(
-            columnHeads.strike,
-            in: strikeCell,
-            font: font,
-            color: theme.muted,
-            alignment: .center
-        )
-        drawSeparator(at: geom.strikeRect.maxX)
-
-        for (idx, head) in columnHeads.puts.enumerated() where idx < geom.putRects.count {
-            let c = geom.putRects[idx]
-            let cellRect = CGRect(x: c.minX + 6, y: 0, width: max(0, c.width - 12), height: rect.height)
-            KeelTypography.drawSingleLine(head.title, in: cellRect, font: font, color: theme.muted, alignment: .right)
-            if idx < columnHeads.puts.count - 1 {
-                drawSeparator(at: c.maxX)
-            }
-        }
-
-        let bottom = NSBezierPath()
-        bottom.lineWidth = 1.0
-        bottom.move(to: CGPoint(x: 0, y: rect.maxY - 0.5))
-        bottom.line(to: CGPoint(x: rect.maxX, y: rect.maxY - 0.5))
-        theme.line.setStroke()
-        bottom.stroke()
+        theme.tableHeaderLine.setFill()
+        CGRect(x: 0, y: rect.maxY - 1, width: rect.width, height: 1).fill()
     }
 }
 
@@ -476,6 +500,8 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
     var onFocusChanged: ((Bool) -> Void)?
     var onKeyInput: ((KeyInputEvent) -> Bool)?
 
+    private static var cellFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true) }
+
     private var hoverTarget: HoverTarget?
     private var trackingAreaRef: NSTrackingArea?
 
@@ -511,20 +537,16 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
 
     func rowFrame(at index: Int) -> CGRect {
         CGRect(
-            x: 0,
+            x: OptionChainTableView.sideInset,
             y: 2 + CGFloat(index) * OptionChainTableView.rowHeight,
-            width: bounds.width,
+            width: max(0, bounds.width - 2 * OptionChainTableView.sideInset),
             height: OptionChainTableView.rowHeight
         )
     }
 
     func cellFrame(strike: Double, right: OptionRight, column: OptionChainColumn) -> CGRect? {
         guard let rowIdx = rows.index(ofStrike: strike) else { return nil }
-        let geom = OptionChainColumnGeometry.resolve(
-            calls: columnHeads.calls,
-            puts: columnHeads.puts,
-            totalWidth: bounds.width
-        )
+        let geom = OptionChainColumnGeometry.resolve(heads: columnHeads, tableWidth: bounds.width)
         let rowR = rowFrame(at: rowIdx)
         switch right {
         case .call:
@@ -542,11 +564,7 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
 
     func strikeCellFrame(strike: Double) -> CGRect? {
         guard let rowIdx = rows.index(ofStrike: strike) else { return nil }
-        let geom = OptionChainColumnGeometry.resolve(
-            calls: columnHeads.calls,
-            puts: columnHeads.puts,
-            totalWidth: bounds.width
-        )
+        let geom = OptionChainColumnGeometry.resolve(heads: columnHeads, tableWidth: bounds.width)
         let rowR = rowFrame(at: rowIdx)
         return CGRect(
             x: geom.strikeRect.minX,
@@ -562,25 +580,19 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
         sellButton: CGRect,
         legRect: CGRect?
     ) {
-        let btnFont = KeelTypography.systemFont(ofSize: 11.5, weight: .medium, tabularDigits: true)
-        let btnH: CGFloat = 20
+        let gap: CGFloat = 6
+        let btnH = OptionsLook.buttonHeight
         let btnY = rowRect.midY - btnH * 0.5
+        let buyW = OptionsLook.buttonWidth(spot.buyTitle)
+        let sellW = OptionsLook.buttonWidth(spot.sellTitle)
 
-        let buyW = ceil(KeelTypography.measureSingleLine(spot.buyTitle, font: btnFont).width + 18)
-        let sellW = ceil(KeelTypography.measureSingleLine(spot.sellTitle, font: btnFont).width + 18)
-
-        let buyRect = CGRect(x: max(4, strikeRect.minX - 8 - buyW), y: btnY, width: buyW, height: btnH)
-        let sellRect = CGRect(x: strikeRect.maxX + 8, y: btnY, width: sellW, height: btnH)
-        let pillRect = CGRect(
-            x: strikeRect.minX + 5,
-            y: rowRect.midY - 11,
-            width: max(44, strikeRect.width - 10),
-            height: 22
-        )
+        let buyRect = CGRect(x: max(4, strikeRect.minX - gap - buyW), y: btnY, width: buyW, height: btnH)
+        let sellRect = CGRect(x: strikeRect.maxX + gap, y: btnY, width: sellW, height: btnH)
+        let pillRect = CGRect(x: strikeRect.minX, y: rowRect.midY - 11, width: strikeRect.width, height: 22)
 
         var legRect: CGRect?
         if let legText = spot.legText, !legText.isEmpty {
-            let legW = ceil(KeelTypography.measureSingleLine(legText, font: btnFont).width + 4)
+            let legW = ceil(KeelTypography.measureSingleLine(legText, font: Self.cellFont).width + 1)
             legRect = CGRect(
                 x: max(4, buyRect.minX - 8 - legW),
                 y: rowRect.minY,
@@ -595,11 +607,7 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
         guard let idx = rows.spotIndex, case .spot(let spot) = rows[idx] else {
             return nil
         }
-        let geom = OptionChainColumnGeometry.resolve(
-            calls: columnHeads.calls,
-            puts: columnHeads.puts,
-            totalWidth: bounds.width
-        )
+        let geom = OptionChainColumnGeometry.resolve(heads: columnHeads, tableWidth: bounds.width)
         return spotLayout(in: rowFrame(at: idx), strikeRect: geom.strikeRect, spot: spot).buyButton
     }
 
@@ -607,11 +615,7 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
         guard let idx = rows.spotIndex, case .spot(let spot) = rows[idx] else {
             return nil
         }
-        let geom = OptionChainColumnGeometry.resolve(
-            calls: columnHeads.calls,
-            puts: columnHeads.puts,
-            totalWidth: bounds.width
-        )
+        let geom = OptionChainColumnGeometry.resolve(heads: columnHeads, tableWidth: bounds.width)
         return spotLayout(in: rowFrame(at: idx), strikeRect: geom.strikeRect, spot: spot).sellButton
     }
 
@@ -640,7 +644,7 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
 
     /// The rows in sight, and as many above and below, so that VoiceOver finds the next one before the chain has moved.
     override func accessibilityChildren() -> [Any]? {
-        let geom = OptionChainColumnGeometry.resolve(calls: columnHeads.calls, puts: columnHeads.puts, totalWidth: bounds.width)
+        let geom = OptionChainColumnGeometry.resolve(heads: columnHeads, tableWidth: bounds.width)
         var children: [PageAccessibilityElement] = []
         let sight = visibleRect
         for index in rowIndices(in: sight.insetBy(dx: 0, dy: -sight.height)) {
@@ -685,11 +689,7 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
         let rowIdx = Int(floor((pt.y - 2) / OptionChainTableView.rowHeight))
         guard rows.indices.contains(rowIdx) else { return (nil, nil, nil, nil) }
 
-        let geom = OptionChainColumnGeometry.resolve(
-            calls: columnHeads.calls,
-            puts: columnHeads.puts,
-            totalWidth: bounds.width
-        )
+        let geom = OptionChainColumnGeometry.resolve(heads: columnHeads, tableWidth: bounds.width)
         let rowR = rowFrame(at: rowIdx)
 
         switch rows[rowIdx] {
@@ -797,24 +797,11 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
         theme.background.setFill()
         rect.fill()
 
-        let geom = OptionChainColumnGeometry.resolve(
-            calls: columnHeads.calls,
-            puts: columnHeads.puts,
-            totalWidth: rect.width
-        )
+        let geom = OptionChainColumnGeometry.resolve(heads: columnHeads, tableWidth: rect.width)
 
-        let cellFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        let cellFont = Self.cellFont
         let strikeFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
-        let badgeFont = KeelTypography.systemFont(ofSize: 10.5, weight: .semibold, tabularDigits: true)
-        let btnFont = KeelTypography.systemFont(ofSize: 11.5, weight: .medium, tabularDigits: true)
-
-        let cellAlpha: CGFloat = isFrozen ? 0.55 : 1.0
-        let itmFill = theme.text.withAlphaComponent(0.055)
-        let onAccentInk = NSColor(name: nil) { appearance in
-            let match = appearance.bestMatch(from: [.darkAqua, .accessibilityHighContrastDarkAqua, .aqua])
-            let isDark = (match == .darkAqua || match == .accessibilityHighContrastDarkAqua)
-            return isDark ? KeelTheme.srgb(0x0E, 0x16, 0x24) : KeelTheme.srgb(0xFF, 0xFF, 0xFF)
-        }
+        let badgeFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: true)
 
         for rowIdx in rowIndices(in: dirtyRect.intersection(rect)) {
             let item = rows[rowIdx]
@@ -823,8 +810,8 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
             switch item {
             case .spot(let spot):
                 // Top and bottom 1 pt accent rules (`.op-spot`)
-                let topRule = CGRect(x: 0, y: rowR.minY, width: rect.width, height: 1)
-                let botRule = CGRect(x: 0, y: rowR.maxY - 1, width: rect.width, height: 1)
+                let topRule = CGRect(x: rowR.minX, y: rowR.minY, width: rowR.width, height: 1)
+                let botRule = CGRect(x: rowR.minX, y: rowR.maxY - 1, width: rowR.width, height: 1)
                 theme.accent.setFill()
                 topRule.fill()
                 botRule.fill()
@@ -835,23 +822,14 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
                     KeelTypography.drawSingleLine(
                         legText,
                         in: legR,
-                        font: btnFont,
+                        font: cellFont,
                         color: theme.muted,
                         alignment: .right
                     )
                 }
 
                 // Buy 100 sh button
-                let buyFill = (hoverTarget == .spotBuy) ? theme.controlFill : theme.controlSubtleFill
-                KeelDrawing.fillRoundedRect(layout.buyButton, radius: 5, color: buyFill)
-                KeelDrawing.strokeRoundedRect(layout.buyButton, radius: 5, lineWidth: 1.0, color: theme.line)
-                KeelTypography.drawSingleLine(
-                    spot.buyTitle,
-                    in: layout.buyButton,
-                    font: btnFont,
-                    color: theme.text,
-                    alignment: .center
-                )
+                OptionsLook.drawButton(spot.buyTitle, in: layout.buyButton, isHovered: hoverTarget == .spotBuy, theme: theme)
 
                 // Center spot price capsule
                 KeelDrawing.fillRoundedRect(layout.pillRect, radius: 11, color: theme.accent)
@@ -859,23 +837,22 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
                     spot.priceText,
                     in: layout.pillRect,
                     font: strikeFont,
-                    color: onAccentInk,
+                    color: theme.onAccent,
                     alignment: .center
                 )
 
                 // Sell 100 sh button
-                let sellFill = (hoverTarget == .spotSell) ? theme.controlFill : theme.controlSubtleFill
-                KeelDrawing.fillRoundedRect(layout.sellButton, radius: 5, color: sellFill)
-                KeelDrawing.strokeRoundedRect(layout.sellButton, radius: 5, lineWidth: 1.0, color: theme.line)
-                KeelTypography.drawSingleLine(
-                    spot.sellTitle,
-                    in: layout.sellButton,
-                    font: btnFont,
-                    color: theme.text,
-                    alignment: .center
-                )
+                OptionsLook.drawButton(spot.sellTitle, in: layout.sellButton, isHovered: hoverTarget == .spotSell, theme: theme)
 
             case .strike(let strikeRow):
+                // A chain that stands still is dimmed as a whole: figures, strikes, tags and bars.
+                let context = NSGraphicsContext.current?.cgContext
+                if isFrozen {
+                    context?.saveGState()
+                    context?.setAlpha(OptionsLook.frozenAlpha)
+                    context?.beginTransparencyLayer(auxiliaryInfo: nil)
+                }
+
                 // 1. Call cells
                 for (cIdx, cell) in strikeRow.calls.enumerated() where cIdx < geom.callRects.count {
                     let colR = geom.callRects[cIdx]
@@ -885,9 +862,7 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
                         in: cellR,
                         isHovered: hoverTarget == .optionCell(rowIndex: rowIdx, right: .call, colIndex: cIdx),
                         cellFont: cellFont,
-                        badgeFont: badgeFont,
-                        itmFill: itmFill,
-                        alpha: cellAlpha
+                        badgeFont: badgeFont
                     )
                 }
 
@@ -907,7 +882,7 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
                     CGRect(x: strikeR.maxX - 3, y: strikeR.minY, width: 3, height: strikeR.height).fill()
                 }
 
-                drawStrikeContent(strikeRow, in: strikeR, strikeFont: strikeFont, tagFont: badgeFont)
+                drawStrikeContent(strikeRow, in: strikeR, strikeFont: strikeFont)
 
                 // 3. Put cells
                 for (cIdx, cell) in strikeRow.puts.enumerated() where cIdx < geom.putRects.count {
@@ -918,18 +893,21 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
                         in: cellR,
                         isHovered: hoverTarget == .optionCell(rowIndex: rowIdx, right: .put, colIndex: cIdx),
                         cellFont: cellFont,
-                        badgeFont: badgeFont,
-                        itmFill: itmFill,
-                        alpha: cellAlpha
+                        badgeFont: badgeFont
                     )
+                }
+
+                if isFrozen {
+                    context?.endTransparencyLayer()
+                    context?.restoreGState()
                 }
 
                 // 4. Dashed ±1σ expected-move boundaries (`.op-emt`, `.op-emb`)
                 if strikeRow.isFirstInside {
-                    drawDashedExpectedMoveRule(atY: rowR.minY + 0.75, width: rect.width)
+                    drawDashedExpectedMoveRule(atY: rowR.minY + 0.5, in: rowR)
                 }
                 if strikeRow.isLastInside {
-                    drawDashedExpectedMoveRule(atY: rowR.maxY - 0.75, width: rect.width)
+                    drawDashedExpectedMoveRule(atY: rowR.maxY - 0.5, in: rowR)
                 }
             }
         }
@@ -940,33 +918,30 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
         in cellR: CGRect,
         isHovered: Bool,
         cellFont: NSFont,
-        badgeFont: NSFont,
-        itmFill: NSColor,
-        alpha: CGFloat
+        badgeFont: NSFont
     ) {
         if cell.isInTheMoney {
-            itmFill.setFill()
+            OptionsLook.inTheMoney.setFill()
             cellR.fill()
         }
 
         if isHovered && cell.legSide != nil {
-            let hi = cellR.insetBy(dx: 1, dy: 1)
-            KeelDrawing.fillRoundedRect(hi, radius: 5, color: theme.hoverOverlay)
-            KeelDrawing.strokeRoundedRect(hi, radius: 5, lineWidth: 1.0, color: theme.tint)
+            KeelDrawing.fillRoundedRect(cellR, radius: 5, color: theme.hoverOverlay)
+            KeelDrawing.strokeRoundedRect(cellR, radius: 5, lineWidth: 1.0, color: theme.tint)
         }
 
         if cell.isCursor {
-            KeelDrawing.strokeRoundedRect(cellR.insetBy(dx: 1, dy: 1), radius: 5, lineWidth: 2.0, color: theme.focusRing)
+            KeelDrawing.strokeRoundedRect(cellR, radius: 5, lineWidth: 2.0, color: theme.focusRing)
         }
 
         var leftReserved: CGFloat = 6
         if let legText = cell.legText, !legText.isEmpty {
             // In a narrow column the badge gives up its margins, so that the price stays whole.
             let legW = ceil(KeelTypography.measureSingleLine(legText, font: badgeFont).width)
-            let room = cellR.width - ceil(KeelTypography.measureSingleLine(cell.text, font: cellFont).width) - 13
-            let bw = max(legW + 1, min(room, max(18, legW + 8)))
+            let room = cellR.width - ceil(KeelTypography.measureSingleLine(cell.text, font: cellFont).width) - 9
+            let bw = max(legW + 1, min(room, legW + 8))
             let bh: CGFloat = 16
-            let badgeR = CGRect(x: cellR.minX + 3, y: cellR.midY - bh * 0.5, width: bw, height: bh)
+            let badgeR = CGRect(x: cellR.minX + 2, y: cellR.midY - bh * 0.5, width: bw, height: bh)
             KeelDrawing.fillRoundedRect(badgeR, radius: 4, color: theme.tint)
             KeelTypography.drawSingleLine(
                 legText,
@@ -975,11 +950,9 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
                 color: theme.onTint,
                 alignment: .center
             )
-            leftReserved = 3 + bw + 2
+            leftReserved = 2 + bw
         }
 
-        let isDash = (cell.text == KeelFormat.emDash)
-        let textColor = (isDash ? theme.muted : theme.text).withAlphaComponent(alpha)
         let textR = CGRect(
             x: cellR.minX + leftReserved,
             y: cellR.minY,
@@ -990,7 +963,7 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
             cell.text,
             in: textR,
             font: cellFont,
-            color: textColor,
+            color: theme.text,
             alignment: .right
         )
     }
@@ -998,13 +971,12 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
     private func drawStrikeContent(
         _ row: OptionStrikeRow,
         in strikeR: CGRect,
-        strikeFont: NSFont,
-        tagFont: NSFont
+        strikeFont: NSFont
     ) {
         let strikeTextW = KeelTypography.measureSingleLine(row.strikeText, font: strikeFont).width
-        let tagTextWidths = row.tags.map { KeelTypography.measureSingleLine($0.text, font: tagFont).width }
+        let tagTextWidths = row.tags.map { KeelTypography.measureSingleLine($0.text, font: OptionsLook.tagFont).width }
         // The strike stays whole: in a narrow column the tags give up their margins, then their place.
-        var tagWidths = tagTextWidths.map { max(16, $0 + 8) }
+        var tagWidths = row.tags.map { OptionsLook.tagWidth($0.text) }
         var gap: CGFloat = 4
         func tagsWidth() -> CGFloat { tagWidths.reduce(0, +) + CGFloat(tagWidths.count) * gap }
         let tagRoom = strikeR.width - 9 - strikeTextW
@@ -1018,12 +990,11 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
         var cursorX = max(strikeR.minX + 5, strikeR.midX - totalW * 0.5)
 
         for (tag, tw) in zip(row.tags, tagWidths) {
-            let th: CGFloat = 15
+            let th = OptionsLook.tagHeight
             let tagR = CGRect(x: cursorX, y: strikeR.midY - th * 0.5, width: tw, height: th)
 
             let fill: NSColor
             let fg: NSColor
-            var border: NSColor?
             switch tag.id {
             case .heldCall, .heldPut:
                 fill = theme.accentSoft
@@ -1031,17 +1002,12 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
             case .working:
                 fill = theme.controlFill
                 fg = theme.text
-                border = theme.line
             case .adjusted:
                 fill = theme.warningSoft
                 fg = theme.warning
             }
 
-            KeelDrawing.fillRoundedRect(tagR, radius: 3.8, color: fill)
-            if let border {
-                KeelDrawing.strokeRoundedRect(tagR, radius: 3.8, lineWidth: 0.75, color: border)
-            }
-            KeelTypography.drawSingleLine(tag.text, in: tagR, font: tagFont, color: fg, alignment: .center)
+            OptionsLook.drawTag(tag.text, in: tagR, fill: fill, ink: fg)
             cursorX += tw + gap
         }
 
@@ -1058,25 +1024,15 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
             color: theme.text,
             alignment: .left
         )
-
-        if row.isAtTheMoney {
-            let underY = (strikeR.midY + 7.5).rounded() + 0.5
-            let path = NSBezierPath()
-            path.lineWidth = 1.0
-            path.move(to: CGPoint(x: cursorX, y: underY))
-            path.line(to: CGPoint(x: min(strikeR.maxX - 5, cursorX + strikeTextW), y: underY))
-            theme.text.setStroke()
-            path.stroke()
-        }
     }
 
-    private func drawDashedExpectedMoveRule(atY y: CGFloat, width: CGFloat) {
+    private func drawDashedExpectedMoveRule(atY y: CGFloat, in row: CGRect) {
         let path = NSBezierPath()
-        path.lineWidth = 1.5
-        let pattern: [CGFloat] = [4.0, 3.0]
+        path.lineWidth = 1
+        let pattern: [CGFloat] = [3, 2]
         path.setLineDash(pattern, count: pattern.count, phase: 0)
-        path.move(to: CGPoint(x: 0, y: y))
-        path.line(to: CGPoint(x: width, y: y))
+        path.move(to: CGPoint(x: row.minX, y: y))
+        path.line(to: CGPoint(x: row.maxX, y: y))
         theme.warningFill.setStroke()
         path.stroke()
     }

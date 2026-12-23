@@ -53,9 +53,20 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
         let showsDays: Bool
     }
 
-    private var chipForm = ChipForm(padding: 8, gap: 5, showsDays: true)
+    private var chipForm = ChipForm(padding: 6, gap: 4, showsDays: true)
     private var chipFrames: [(id: String, frame: CGRect, chip: OptionExpiryChip)] = []
     private var hoveredChipId: String?
+    private static let titleFont = KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: true)
+    private static let subFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
+    private var badgeWidth: CGFloat { max(OptionsLook.tagHeight, OptionsLook.tagWidth(earningsBadgeText)) }
+
+    /// The tag of the earnings stands at the right end of its chip.
+    private func badgeRect(in chip: CGRect) -> CGRect {
+        CGRect(
+            x: chip.maxX - chipForm.padding - badgeWidth, y: chip.midY - OptionsLook.tagHeight * 0.5,
+            width: badgeWidth, height: OptionsLook.tagHeight
+        )
+    }
     private var trackingAreaRef: NSTrackingArea?
 
     public init(
@@ -183,9 +194,7 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
             return
         }
 
-        let titleFont = KeelTypography.systemFont(ofSize: 12, weight: .bold, tabularDigits: true)
-        let subFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
-        let badgeFont = KeelTypography.systemFont(ofSize: 10.5, weight: .semibold, tabularDigits: false)
+        let titleFont = Self.titleFont, subFont = Self.subFont
 
         /// The words of a chip without its padding and gaps, with or without the days that are left.
         func wordsWidth(_ chip: OptionExpiryChip, withDays: Bool) -> CGFloat {
@@ -193,17 +202,17 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
             let daysW = withDays ? KeelTypography.measureSingleLine(chip.daysText, font: subFont).width : 0
             let moveW = KeelTypography.measureSingleLine(chip.moveText, font: subFont).width
             let earnW: CGFloat = chip.hasEarnings
-                ? (max(15, KeelTypography.measureSingleLine(earningsBadgeText, font: badgeFont).width + 8) + 5)
+                ? (badgeWidth + 5)
                 : 0
             return titleW + daysW + moveW + earnW
         }
 
         // Names in other languages are longer: first the gaps get smaller, then the days go to the help text.
         let room = availableW - Self.chipSpacing * CGFloat(max(0, count - 1))
-        let forms = [ChipForm(padding: 8, gap: 5, showsDays: true), ChipForm(padding: 5, gap: 4, showsDays: true)]
+        let forms = [ChipForm(padding: 6, gap: 4, showsDays: true), ChipForm(padding: 5, gap: 3, showsDays: true)]
         chipForm = forms.first { form in
             strip.chips.map { wordsWidth($0, withDays: true) + 2 * form.padding + 2 * form.gap }.reduce(0, +) <= room
-        } ?? ChipForm(padding: 8, gap: 5, showsDays: false)
+        } ?? ChipForm(padding: 6, gap: 4, showsDays: false)
         let neededWidths = strip.chips.map {
             ceil(wordsWidth($0, withDays: chipForm.showsDays) + 2 * chipForm.padding + (chipForm.showsDays ? 2 : 1) * chipForm.gap)
         }
@@ -259,7 +268,7 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
 
     override public func accessibilityChildren() -> [Any]? {
         let chips = chipFrames.map { id, frame, chip in
-            let words = [chip.title, chip.daysText, chip.moveText, chip.kindText, chip.help].filter { !$0.isEmpty }
+            let words = [chip.title, chip.daysText, chip.moveText, chip.kindText, chip.help, chip.earningsHelp ?? ""].filter { !$0.isEmpty }
             return PageAccessibilityElement.make(
                 label: words.joined(separator: ", "), rect: frame, in: self, isSelected: chip.isSelected
             ) { [weak self] in self?.onSelectExpiry?(id) }
@@ -272,12 +281,14 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
         let hit = chipFrames.first(where: { $0.frame.contains(pt) })
         if hit?.id != hoveredChipId {
             hoveredChipId = hit?.id
-            if let chip = hit?.chip {
-                toolTip = chip.kindText.isEmpty ? chip.help : "\(chip.kindText) \u{00B7} \(chip.help)"
-            } else {
-                toolTip = nil
-            }
             needsDisplay = true
+        }
+        guard let hit else { return toolTip = nil }
+        let chip = hit.chip
+        if let earnings = chip.earningsHelp, chip.hasEarnings, badgeRect(in: hit.frame).contains(pt) {
+            toolTip = earnings
+        } else {
+            toolTip = chip.kindText.isEmpty ? chip.help : "\(chip.kindText) \u{00B7} \(chip.help)"
         }
     }
 
@@ -299,46 +310,28 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
     }
 
     override public func draw(_ dirtyRect: NSRect) {
-        let titleFont = KeelTypography.systemFont(ofSize: 12, weight: .bold, tabularDigits: true)
-        let subFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
-        let badgeFont = KeelTypography.systemFont(ofSize: 10.5, weight: .semibold, tabularDigits: false)
+        let titleFont = Self.titleFont, subFont = Self.subFont
 
         for entry in chipFrames {
             let chip = entry.chip
             let r = entry.frame
             let radius = r.height * 0.5
 
-            let fill: NSColor
-            let border: NSColor
-            if chip.isSelected {
-                fill = theme.selectionSoft
-                border = theme.accent.withAlphaComponent(0.55)
-            } else if hoveredChipId == chip.id {
-                fill = theme.controlFill
-                border = theme.line
-            } else {
-                fill = theme.controlSubtleFill
-                border = theme.line
-            }
-
+            let fill = chip.isSelected ? theme.selectionSoft
+                : hoveredChipId == chip.id ? theme.controlFill : theme.controlSubtleFill
             KeelDrawing.fillRoundedRect(r, radius: radius, color: fill)
-            KeelDrawing.strokeRoundedRect(r, radius: radius, lineWidth: 1.0, color: border)
+            if chip.isSelected {
+                KeelDrawing.strokeRoundedRect(r, radius: radius, lineWidth: 1, color: theme.accent.withAlphaComponent(0.55))
+            } else {
+                OptionsLook.drawEdge(of: r, radius: radius, theme: theme)
+            }
 
             var leftX = r.minX + chipForm.padding
             var rightX = r.maxX - chipForm.padding
 
             if chip.hasEarnings {
-                let bw = max(15, KeelTypography.measureSingleLine(earningsBadgeText, font: badgeFont).width + 8)
-                let bh: CGFloat = 15
-                let badgeRect = CGRect(x: rightX - bw, y: r.midY - bh * 0.5, width: bw, height: bh)
-                KeelDrawing.fillRoundedRect(badgeRect, radius: 4, color: theme.warningSoft)
-                KeelTypography.drawSingleLine(
-                    earningsBadgeText,
-                    in: badgeRect,
-                    font: badgeFont,
-                    color: theme.warning,
-                    alignment: .center
-                )
+                let badgeRect = badgeRect(in: r)
+                OptionsLook.drawTag(earningsBadgeText, in: badgeRect, fill: theme.warningSoft, ink: theme.warning)
                 rightX = badgeRect.minX - 5
             }
 

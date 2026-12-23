@@ -281,7 +281,7 @@ private final class ChooserBodyView: KeelFlippedView, KeelThemeable {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
 
-        let titleRect = CGRect(x: 8, y: 0, width: max(0, rect.width - 16), height: headerHeight - 4)
+        let titleRect = CGRect(x: 8, y: 0, width: max(0, rect.width - 16), height: headerHeight - 6)
         KeelTypography.drawSingleLine(
             title,
             in: titleRect,
@@ -298,19 +298,19 @@ private final class ChooserBodyView: KeelFlippedView, KeelThemeable {
                 KeelDrawing.fillRoundedRect(r, radius: 5, color: theme.hoverOverlay)
             }
 
-            let boxSize: CGFloat = 15
+            let boxSize: CGFloat = 16
             let boxRect = CGRect(x: r.minX + 8, y: r.midY - boxSize * 0.5, width: boxSize, height: boxSize)
             if choice.isChosen {
-                let fill = theme.tint.withAlphaComponent(isLocked ? 0.45 : 1.0)
-                KeelDrawing.fillRoundedRect(boxRect, radius: 3.8, color: fill)
+                let fill = theme.tint.withAlphaComponent(isLocked ? 0.4 : 1.0)
+                KeelDrawing.fillRoundedRect(boxRect, radius: 5, color: fill)
                 KeelDrawing.drawCheckmark(
                     in: boxRect.insetBy(dx: 2.5, dy: 2.5),
                     lineWidth: 1.6,
-                    color: theme.onTint.withAlphaComponent(isLocked ? 0.80 : 1.0)
+                    color: theme.onTint.withAlphaComponent(isLocked ? 0.4 : 1.0)
                 )
             } else {
-                KeelDrawing.fillRoundedRect(boxRect, radius: 3.8, color: theme.sunk)
-                KeelDrawing.strokeRoundedRect(boxRect, radius: 3.8, lineWidth: 1.0, color: theme.line)
+                KeelDrawing.fillRoundedRect(boxRect, radius: 5, color: theme.controlFill)
+                KeelDrawing.strokeRoundedRect(boxRect, radius: 5, lineWidth: 0.5, color: theme.text.withAlphaComponent(0.2))
             }
 
             let labelX = boxRect.maxX + 8
@@ -319,7 +319,7 @@ private final class ChooserBodyView: KeelFlippedView, KeelThemeable {
                 choice.title,
                 in: labelRect,
                 font: rowFont,
-                color: isLocked ? theme.glassSecondaryInk.withAlphaComponent(0.65) : theme.glassInk,
+                color: isLocked ? theme.glassSecondaryInk : theme.glassInk,
                 alignment: .left
             )
         }

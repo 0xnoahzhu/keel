@@ -709,20 +709,25 @@ private final class ReviewExerciseWellView: ReviewSpokenView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
+    /// The first line says that it is an instruction, small and grey; the next what it does.
+    private func texts(_ row: OrderReviewRow) -> [(text: String, style: KeelTextStyle, color: NSColor)] {
+        row.value.split(separator: "\n").enumerated().map { index, line in
+            (String(line), index == 0 ? .callout : .body, index == 0 ? theme.muted : theme.text)
+        }
+    }
+
+    private func height(of text: String, style: KeelTextStyle, width: CGFloat) -> CGFloat {
+        let attributes = KeelTypography.attributes(style: style, color: theme.text, lineBreakMode: .byWordWrapping)
+        return ceil((text as NSString).boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes
+        ).height)
+    }
+
     func measuredHeight(forWidth width: CGFloat) -> CGFloat {
         let innerW = max(60, width - 20)
-        let attrs = KeelTypography.attributes(style: .body, color: theme.text, lineBreakMode: .byWordWrapping)
-        var h: CGFloat = 16
-        for row in rows {
-            h += 18
-            let box = (row.value as NSString).boundingRect(
-                with: CGSize(width: innerW, height: 200),
-                options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: attrs
-            )
-            h += max(18, ceil(box.height)) + 4
+        return 16 + rows.reduce(0) { sum, row in
+            sum + 16 + texts(row).reduce(0) { $0 + 3 + height(of: $1.text, style: $1.style, width: innerW) }
         }
-        return h
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -733,20 +738,20 @@ private final class ReviewExerciseWellView: ReviewSpokenView, KeelThemeable {
         for row in rows {
             KeelTypography.drawSingleLine(
                 row.label,
-                in: CGRect(x: inner.minX, y: y, width: inner.width, height: 18),
+                in: CGRect(x: inner.minX, y: y, width: inner.width, height: 16),
                 font: KeelTypography.font(.body, emphasized: true),
                 color: theme.text,
                 alignment: align
             )
-            y += 18
-            let used = KeelTypography.drawWrapped(
-                row.value,
-                in: CGRect(x: inner.minX, y: y, width: inner.width, height: 140),
-                style: .body,
-                color: theme.muted,
-                alignment: align
-            )
-            y += max(18, used) + 4
+            y += 16
+            for line in texts(row) {
+                let h = height(of: line.text, style: line.style, width: inner.width)
+                KeelTypography.drawWrapped(
+                    line.text, in: CGRect(x: inner.minX, y: y + 3, width: inner.width, height: h),
+                    style: line.style, color: line.color, alignment: align
+                )
+                y += 3 + h
+            }
         }
     }
 }

@@ -270,14 +270,14 @@ struct OptionChainTests {
         #expect(model.header.impliedVolatilityText == "IV 48.8%")
         #expect(model.header.historicalVolatilityText == "HV 42.1%")
         #expect(model.header.impliedVolatilityRank == 62)
-        #expect(model.header.rankText == "IV rank 62, high")
+        #expect(model.header.rankText == "IV rank 62 high")
         #expect(model.header.expectedMoveText == "Expected move \u{00B1}$12.33 by Dec 11")
         #expect(model.header.volumeText == nil)
         #expect(model.header.notices.isEmpty)
-        #expect(model.expiryLine == "Fri, Dec 11 \u{00B7} 7 days left \u{00B7} Last trade 4:00 PM ET")
+        #expect(model.expiryLine == "Dec 11 2026 \u{00B7} 7 days \u{00B7} Last trade 4:00 PM ET")
         environment.optionVolumeToday = 182_000
         environment.optionVolumeAverage = 140_000
-        #expect(try self.model(environment).header.volumeText == "Options volume today 182.0K, average 140.0K")
+        #expect(try self.model(environment).header.volumeText == "Options volume today 182K \u{00B7} avg 140K")
     }
 
     @Test("Shares are traded in the order window, and only while the gate is open")
@@ -319,8 +319,8 @@ struct OptionChainTests {
         #expect(all.chips.map(\.kindText) == ["Weekly", "Weekly", "Weekly", "Monthly", "Monthly"])
         #expect(all.chips.filter(\.hasEarnings).map(\.id) == ["20270115"])
         #expect(all.chips[2].help
-            == "Fri, Dec 11: 7 days left. Expected move \u{00B1}$12.33 (\u{00B1}6.7%). Last trade 4:00 PM ET.")
-        #expect(all.chips[4].help.hasSuffix("The company reports earnings before this expiry."))
+            == "Dec 11 2026: 7 days left, expected move \u{00B1}$12.33 (\u{00B1}6.7%). Last trade 4:00 PM ET.")
+        #expect(all.chips.map(\.earningsHelp) == [nil, nil, nil, nil, "Earnings (est.) fall before this expiry"])
         #expect(!all.canGoBack && !all.canGoOn)
 
         #expect(model.expiryStrip(width: 500).chips.count == 3)
@@ -345,11 +345,15 @@ struct OptionChainTests {
         #expect(model.columnChoices.filter { $0.lockedReason == nil }.count == 9)
         #expect(model.columnChoices.filter(\.isChosen).map(\.id) == [.bid, .ask, .last, .iv, .delta, .openInterest, .volume])
         #expect(model.toggleColumn(.bid) == false)
-        #expect(model.columnChoices.first?.lockedReason == "Bid and Ask are always shown")
+        #expect(model.columnChoices.first?.lockedReason == "Bid and Ask are always shown.")
         let heads = model.columnHeads(width: 2_000)
-        #expect(heads.puts.map(\.title) == ["Bid", "Ask", "Last", "IV", "Delta", "OI", "Volume"])
-        #expect(heads.calls.map(\.title) == ["Volume", "OI", "Delta", "IV", "Last", "Bid", "Ask"])
+        #expect(heads.puts.map(\.title) == ["Bid", "Ask", "Last", "IV", "Delta", "Open int.", "Volume"])
+        #expect(heads.calls.map(\.title) == ["Volume", "Open int.", "Delta", "IV", "Last", "Bid", "Ask"])
         #expect(heads.strike == "Strike")
+        #expect(heads.puts.map(\.help) == [
+            "Click to sell one of this contract", "Click to buy one of this contract", "Last trade price",
+            "Implied volatility (IB model)", "Delta (IB model)", "Open interest (yesterday, from IB)", "Volume today"
+        ])
         #expect(model.toggleColumn(.gamma) == true)
         #expect(model.toggleColumn(.openInterest) == true)
         // A column keeps its place, however late it was chosen.
@@ -493,7 +497,7 @@ struct OptionChainTests {
         let items = model.menu(strike: 185, right: .call)
         #expect(items.map(\.title) == [
             "Buy NVDA Dec 11 185 Call\u{2026}", "Sell NVDA Dec 11 185 Call\u{2026}",
-            "Buy 1 NVDA Dec 11 185 Call in the Strategy", "Sell 1 NVDA Dec 11 185 Call in the Strategy", "Remove From Strategy",
+            "Buy 1 NVDA Dec 11 185 Call", "Sell 1 NVDA Dec 11 185 Call", "Remove From Strategy",
             "Add Alert\u{2026}", "Exercise\u{2026}"
         ])
         #expect(items.filter(\.startsSection).map(\.id) == ["addLong", "alert"])
@@ -619,11 +623,11 @@ struct StrategyBuilderTests {
     // MARK: Templates
 
     @Test("Six templates pick listed strikes around the price", arguments: [
-        (StrategyTemplateId.longCall, "Long Call", ["Buy 1 Dec 11 185 Call"]),
-        (.coveredCall, "Covered Call", ["Buy 100 shares", "Sell 1 Dec 11 195 Call"]),
-        (.protectivePut, "Protective Put", ["Buy 100 shares", "Buy 1 Dec 11 175 Put"]),
-        (.bullCallSpread, "Bull Call Spread", ["Buy 1 Dec 11 185 Call", "Sell 1 Dec 11 195 Call"]),
-        (.ironCondor, "Iron Condor", [
+        (StrategyTemplateId.longCall, "Long call", ["Buy 1 Dec 11 185 Call"]),
+        (.coveredCall, "Covered call", ["Buy 100 shares", "Sell 1 Dec 11 195 Call"]),
+        (.protectivePut, "Protective put", ["Buy 100 shares", "Buy 1 Dec 11 175 Put"]),
+        (.bullCallSpread, "Bull call spread", ["Buy 1 Dec 11 185 Call", "Sell 1 Dec 11 195 Call"]),
+        (.ironCondor, "Iron condor", [
             "Buy 1 Dec 11 160 Put", "Sell 1 Dec 11 170 Put", "Sell 1 Dec 11 195 Call", "Buy 1 Dec 11 205 Call"
         ]),
         (.straddle, "Straddle", ["Buy 1 Dec 11 185 Call", "Buy 1 Dec 11 185 Put"])
@@ -644,7 +648,7 @@ struct StrategyBuilderTests {
             #expect(builder.legRows.map(\.quantityText) == ["600", "6"])
             #expect(builder.legRows.first?.sideTitle == "Held")
             #expect(builder.heldSharesText == "Uses the 600 NVDA shares you hold.")
-            #expect(builder.templates.first { $0.id == id }?.help.hasSuffix("It uses the shares you hold.") == true)
+            #expect(builder.templates.first { $0.id == id }?.help.hasSuffix("that uses the shares you hold") == true)
             let subject = try #require(builder.reviewSubject)
             // Only the options are traded: one contract, so an order of its own and no combination.
             #expect(subject.draft.comboLegs.isEmpty)
@@ -671,11 +675,11 @@ struct StrategyBuilderTests {
         builder.typeNet("3.60")
         let applied = builder.apply(.ironCondor)
         let note = try #require(applied)
-        #expect(note.text == "Iron Condor: 4 legs.")
-        #expect(note.undoLabel == "Iron Condor")
+        #expect(note.text == "Iron condor: 4 legs.")
+        #expect(note.undoLabel == "Iron condor")
         #expect(builder.draft.netText.isEmpty)
         builder.restore(note.before)
-        #expect(builder.name == "Bull Call Spread")
+        #expect(builder.name == "Bull call spread")
         #expect(builder.netPrice == 3.6)
         let result = builder.clear()
         let cleared = try #require(result)
@@ -687,7 +691,7 @@ struct StrategyBuilderTests {
         #expect(builder.figures.isEmpty && builder.name.isEmpty && builder.warnings.isEmpty)
         builder.restore(cleared.before)
         #expect(builder.countText == "2 legs")
-        #expect(builder.apply(.longCall)?.text == "Long Call: 1 leg.")
+        #expect(builder.apply(.longCall)?.text == "Long call: 1 leg.")
     }
 
     @Test("Without a chain, or with too few strikes, a template cannot be chosen")
@@ -777,6 +781,16 @@ struct StrategyBuilderTests {
             #expect(builder.reviewDisabledReason == "Type a valid net price first.")
             #expect(builder.handleNetKey(KeyInputEvent(key: .return)) == .handled)
         }
+        // A word becomes its price as soon as it stands there, and a step from that price may follow.
+        builder.typeNet("mi")
+        #expect(builder.draft.netText == "mi")
+        builder.typeNet("Mid")
+        #expect(builder.draft.netText == "3.50")
+        #expect(builder.net.buttons.filter(\.isSelected).map(\.id) == [.mid])
+        builder.typeNet("3.30+0.05")
+        #expect(builder.netPrice == 3.35)
+        builder.typeNet("3.30-4")
+        #expect(builder.netPrice == nil)
         builder.typeNet("")
         #expect(builder.netPrice == 3.5)
         #expect(builder.handleNetKey(KeyInputEvent(key: .letter("b"))) == .ignored)
@@ -855,13 +869,13 @@ struct StrategyBuilderTests {
     @Test("Margin is IBKR's figure when the Gateway previews combinations, Keel's estimate otherwise")
     func margin() throws {
         #expect(try builder(.bullCallSpread, serverVersion: 187).marginText
-            == "Margin: Keel estimate. The IB preview for combinations needs IB Gateway 10.53.")
+            == "Margin: Keel estimate. IB preview for combinations needs IB Gateway 10.53. Older versions show Keel's estimate.")
         #expect(try builder(.bullCallSpread, serverVersion: 187).previewSubject == nil)
         var builder = try builder(.bullCallSpread)
         #expect(builder.marginText == "Margin: Keel estimate")
         let asked = try #require(builder.previewSubject)
         builder.receive(preview: OrderWhatIfPreview(initMarginChange: 412), for: asked)
-        #expect(builder.marginText == "Margin: IB preview")
+        #expect(builder.marginText == "Margin: IB margin preview (IB Gateway 10.53+)")
         #expect(figure(builder, .buyingPower) == "$412")
         #expect(builder.previewSubject == nil)
         // Another leg: the old answer no longer counts, and a late one is dropped.
@@ -956,7 +970,7 @@ struct StrategyBuilderTests {
         let subject = try #require(builder.reviewSubject)
         var review = OrderReviewViewModel.combination(subject, environment: try TradingFixture.environment())
         #expect(review.title == "Review Combo")
-        #expect(review.sentence.hasPrefix("Buy NVDA Bull Call Spread, 2 legs, net debit 4.20"))
+        #expect(review.sentence.hasPrefix("Buy NVDA Bull call spread, 2 legs, net debit 4.20"))
         #expect(review.comboFigures.map(\.value) == ["$420.00", "\u{2212}$420.00", "+$580.00"])
         #expect(review.warnings.contains { $0.id == "net" && $0.mustTick })
         review = TradingFixture.ready(review)

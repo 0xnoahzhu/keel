@@ -10,8 +10,8 @@ import KeelUI
 public final class StrategyPayoffCanvasView: KeelFlippedView, KeelThemeable {
     public static let readoutHeight: CGFloat = 16
     public static let plotHeight: CGFloat = 110
-    public static let legendHeight: CGFloat = 15
-    public static let preferredHeight: CGFloat = 161
+    public static let legendHeight: CGFloat = 16
+    public static let preferredHeight: CGFloat = 162
 
     public var section: StrategyPayoffSection? {
         didSet { needsDisplay = true }
@@ -124,8 +124,7 @@ public final class StrategyPayoffCanvasView: KeelFlippedView, KeelThemeable {
         guard rect.width > 0, rect.height > 0 else { return }
 
         // Card container (`.gbox.op-pay`)
-        KeelDrawing.fillRoundedRect(rect, radius: 8, color: theme.panel)
-        KeelDrawing.strokeRoundedRect(rect, radius: 8, lineWidth: 1.0, color: theme.line)
+        OptionsLook.drawCard(rect, theme: theme)
 
         guard let sec = section else { return }
         setAccessibilityLabel(sec.readingText)
@@ -170,7 +169,7 @@ public final class StrategyPayoffCanvasView: KeelFlippedView, KeelThemeable {
                 zeroPath.lineWidth = 1.0
                 zeroPath.move(to: CGPoint(x: 0, y: zy))
                 zeroPath.line(to: CGPoint(x: plot.width, y: zy))
-                theme.muted.withAlphaComponent(0.70).setStroke()
+                theme.muted.setStroke()
                 zeroPath.stroke()
             }
 
@@ -210,12 +209,10 @@ public final class StrategyPayoffCanvasView: KeelFlippedView, KeelThemeable {
             // Breakeven markers (`.op-dot`)
             for be in sec.breakevens where be.x.isFinite && be.y.isFinite {
                 let dotRect = CGRect(x: CGFloat(be.x) - 4.5, y: CGFloat(be.y) - 4.5, width: 9, height: 9)
-                let dotPath = NSBezierPath(ovalIn: dotRect)
+                theme.background.setFill()
+                NSBezierPath(ovalIn: dotRect.insetBy(dx: -1.5, dy: -1.5)).fill()
                 theme.warningFill.setFill()
-                dotPath.fill()
-                dotPath.lineWidth = 1.5
-                theme.background.setStroke()
-                dotPath.stroke()
+                NSBezierPath(ovalIn: dotRect).fill()
             }
 
             // Hover vertical cursor line (`.op-cursor`)
@@ -231,20 +228,20 @@ public final class StrategyPayoffCanvasView: KeelFlippedView, KeelThemeable {
 
             // Y high/low labels (`.op-ytop`, `.op-ybot`)
             let axisFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
-            let axisBackdrop = theme.background.withAlphaComponent(0.80)
-            let topW = KeelTypography.measureSingleLine(sec.highText, font: axisFont).width + 6
-            let botW = KeelTypography.measureSingleLine(sec.lowText, font: axisFont).width + 6
-            let topPill = CGRect(x: max(2, plot.width - 4 - topW), y: 3, width: topW, height: 14)
-            let botPill = CGRect(x: max(2, plot.width - 4 - botW), y: plot.height - 17, width: botW, height: 14)
-            KeelDrawing.fillRoundedRect(topPill, radius: 3, color: axisBackdrop)
-            KeelDrawing.fillRoundedRect(botPill, radius: 3, color: axisBackdrop)
-            KeelTypography.drawSingleLine(sec.highText, in: topPill.insetBy(dx: 2, dy: 0), font: axisFont, color: theme.muted, alignment: .right)
-            KeelTypography.drawSingleLine(sec.lowText, in: botPill.insetBy(dx: 2, dy: 0), font: axisFont, color: theme.muted, alignment: .right)
+            let labels = CGRect(x: 5, y: 3, width: plot.width - 10, height: plot.height - 6)
+            let line = CGSize(width: labels.width, height: 16)
+            KeelTypography.drawSingleLine(
+                sec.highText, in: CGRect(origin: labels.origin, size: line), font: axisFont, color: theme.muted, alignment: .right
+            )
+            KeelTypography.drawSingleLine(
+                sec.lowText, in: CGRect(origin: CGPoint(x: labels.minX, y: labels.maxY - 16), size: line),
+                font: axisFont, color: theme.muted, alignment: .right
+            )
 
             ctx.restoreGraphicsState()
         }
 
-        KeelDrawing.strokeRoundedRect(plot, radius: 6, lineWidth: 0.75, color: theme.line)
+        KeelDrawing.strokeRoundedRect(plot, radius: 6, lineWidth: 0.5, color: theme.line)
 
         // 3. Legend row (`.op-key`: At expiry, Today, Expected move)
         drawLegend(
@@ -289,8 +286,8 @@ public final class StrategyPayoffCanvasView: KeelFlippedView, KeelThemeable {
 
         // Swatch 2: Dashed 1.5 pt line (`Today`)
         let p2 = NSBezierPath()
-        p2.lineWidth = 1.5
-        let dash: [CGFloat] = [4.0, 3.0]
+        p2.lineWidth = 1
+        let dash: [CGFloat] = [3, 2]
         p2.setLineDash(dash, count: dash.count, phase: 0)
         p2.move(to: CGPoint(x: cursorX, y: midY))
         p2.line(to: CGPoint(x: cursorX + swatchW, y: midY))

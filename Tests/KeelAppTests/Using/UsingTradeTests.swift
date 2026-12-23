@@ -104,7 +104,7 @@ struct UsingTradeTests {
         try await AppUser.opensKeel(width: 960, height: 600) { user in
             try await user.chooses("View", "Trade")
             try await user.click("Options")
-            #expect(await user.nowSees("Long Call"))
+            #expect(await user.nowSees("Long call"))
             try await user.click(.named("Buy one NVDA Dec 11 185 Call"))
             #expect(await user.nowSees(.named("Buy 1 Dec 11 185 Call")))
             let builder = try await user.frame(of: .kind(StrategyBuilderView.self))
@@ -297,7 +297,7 @@ struct UsingTradeTests {
         try await AppUser.opensKeel { user in
             try await user.chooses("Trade", "Option Chain")
             #expect(await user.nowSees(.kind(StrategyBuilderView.self)))
-            try await user.click(.at(1359, 158))
+            try await user.click(.named("Straddle"))
             await user.waits(.seconds(1))
             try await user.chooses("Edit", "Undo Straddle")
         }
@@ -375,7 +375,7 @@ struct UsingTradeTests {
         try await AppUser.opensKeel { user in
             try await user.chooses("View", "Trade")
             try await user.click("Options")
-            try await user.click(.at(1273, 158))  // Iron Condor
+            try await user.click(.named("Iron condor"))
             try await user.click(.named("Review…", in: StrategyBuilderView.self))
             #expect(await user.nowSees(.kind(OrderReviewView.self)))
             // On a busy Mac the first moment may have passed before the user can press.
@@ -468,7 +468,7 @@ struct UsingTradeTests {
         try await AppUser.opensKeel { user in
             try await user.chooses("Trade", "Option Chain")
             #expect(await user.nowSees(.kind(StrategyBuilderView.self)))
-            try await user.click(.at(1359, 158))  // Straddle
+            try await user.click(.named("Straddle"))
             #expect(await user.waits { user.builder?.legRows.count == 2 })
             let builder = try #require(user.builder)
             let loss = builder.figures.first { $0.id == .largestLoss }?.value
@@ -482,7 +482,7 @@ struct UsingTradeTests {
             try await user.chooses("Trade", "Option Chain")
             try await user.click(.at(366, 176))  // Dec 4, today
             #expect(await user.waits { user.builder != nil })
-            try await user.click(.at(1147, 128))  // Long Call
+            try await user.click(.named("Long call"))
             #expect(await user.waits { user.builder?.legRows.count == 1 })
             var builder = try #require(user.builder)
             let box = ChartBox(width: 300, height: 110)
@@ -647,13 +647,13 @@ struct UsingTradeTests {
             try await user.chooses("View", "Trade")
             try await user.click(.row("AAPL"))
             try await user.click("Options")
-            try await user.click(.at(1359, 158))  // Straddle
+            try await user.click(.named("Straddle"))
             #expect(user.builder?.name == "Straddle")
             #expect(user.builder?.hoursText == "Regular hours, until 4:00 PM ET")
             try await user.click("GTC")
             #expect(await user.waits { user.builder?.hoursText == "Good till cancelled, regular hours" })
             // Below the market, so that the order stays in the list.
-            try await user.click(.at(1250, 665))  // The net price.
+            try await user.click(.named("Net limit price"))
             await user.press("a", .command)
             await user.type("6.33")
             await user.press(.tab)

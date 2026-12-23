@@ -980,7 +980,7 @@ extension OrderReviewViewModel {
         )
     }
 
-    /// The instruction and what it does to shares and cash.
+    /// The instruction, and on a line of its own what it does to shares and cash.
     public var exerciseRows: [OrderReviewRow] {
         guard let exercise, let option = exercise.contract.option else { return [] }
         let isLapse = exercise.action == .lapse
@@ -995,7 +995,7 @@ extension OrderReviewViewModel {
         return [OrderReviewRow(
             id: "instruction",
             label: t(isLapse ? "review.exercise.actionLapse" : "review.exercise.actionExercise"),
-            value: "\(t("review.exercise.instruction")) \(effect)"
+            value: "\(t("review.exercise.instruction"))\n\(effect)"
         )]
     }
 

@@ -35,6 +35,8 @@ public struct StrategyFigure: Sendable, Hashable, Identifiable {
     public let label: String
     public let value: String
     public let tone: TradingTone
+    /// What the figure means.
+    public let help: String
 }
 
 public enum StrategyPricePick: String, Sendable, Hashable, CaseIterable {
@@ -46,6 +48,7 @@ public struct StrategyPriceButton: Sendable, Hashable, Identifiable {
     public let title: String
     public let priceText: String
     public let isSelected: Bool
+    public let help: String
 }
 
 /// The price of the combination and what goes with it.
@@ -500,14 +503,28 @@ extension StrategyBuilderViewModel {
         guard let market, !"+-\u{2212}\u{2013}\u{2014}".contains(draft.netText.trimmingCharacters(in: .whitespaces).prefix(1)) else {
             return nil
         }
+        if let sum = Self.sum(draft.netText) { return sum > 0 && sum.isFinite ? OrderPriceGrid.snap(sum, contract: pricedContract) : nil }
         let quote = Quote(symbol: environment.underlying.symbol, last: market.mid, bid: market.bid, ask: market.ask)
         let parsed = OrderPriceGrid.parsePriceInput(draft.netText, quote: quote, contract: pricedContract)
         guard case .success(let input) = parsed, input.value > 0 else { return nil }
         return OrderPriceGrid.snap(input.value, contract: pricedContract)
     }
 
+    /// A whole word becomes its price at once: `mid` turns into `1.13`, and `+0.05` may follow.
     public mutating func typeNet(_ text: String) {
-        draft.netText = text
+        let word = StrategyPricePick(rawValue: text.trimmingCharacters(in: .whitespaces).lowercased())
+        draft.netText = word.flatMap(price).map(phrases.offset) ?? text
+    }
+
+    /// `1.13+0.05`: a price and a step from it.
+    private static func sum(_ text: String) -> Double? {
+        let plain = KeelFormat.normalizeMinus(text).filter { $0 != " " }
+        guard let sign = plain.dropFirst().firstIndex(where: { $0 == "+" || $0 == "-" }) else { return nil }
+        func number(_ part: Substring) -> Double? {
+            part.allSatisfy { $0.isASCII && ($0.isNumber || $0 == ".") } ? Double(part) : nil
+        }
+        guard let start = number(plain[..<sign]), let step = number(plain[plain.index(after: sign)...]) else { return nil }
+        return plain[sign] == "+" ? start + step : start - step
     }
 
     /// Return or leaving the field: `bid+0.05` becomes a price. Text that is no price stays, with its reason.
@@ -563,11 +580,13 @@ extension StrategyBuilderViewModel {
             unitsText: units > 1 ? t("options.net.units", String(units)) : nil,
             buttons: StrategyPricePick.allCases.map { pick in
                 let text = price(pick).map(phrases.offset) ?? KeelFormat.emDash
+                let title = t("ticket.word.\(pick.rawValue)")
                 return StrategyPriceButton(
                     id: pick,
-                    title: t("ticket.word.\(pick.rawValue)"),
+                    title: title,
                     priceText: text,
-                    isSelected: !tradedLegs.isEmpty && shown == text
+                    isSelected: !tradedLegs.isEmpty && shown == text,
+                    help: t("options.net.pickHelp", title, text)
                 )
             },
             timesInForce: [TimeInForce.day, .gtc].map {
@@ -677,7 +696,10 @@ extension StrategyBuilderViewModel {
                 id: id,
                 title: t("options.template.\(id.rawValue)"),
                 isSelected: draft.templateId == id,
-                help: t(usesShares ? "options.template.helpHeld" : "options.template.help"),
+                help: t(
+                    usesShares ? "options.template.helpHeld" : "options.template.help",
+                    t("options.template.one.\(id.rawValue)")
+                ),
                 disabledReason: chain == nil ? t("options.loading") : legs(of: id) == nil ? t("options.template.tooShort") : nil
             )
         }
@@ -693,7 +715,7 @@ extension StrategyBuilderViewModel {
                 flipDisabledReason: leg.isHeld ? t("options.leg.heldReason") : nil,
                 quantityText: KeelFormat.integer(abs(leg.quantity)),
                 increaseDisabledReason: atLimit ? t("options.leg.noMoreShares") : nil,
-                nameText: legWords(leg),
+                nameText: leg.isHeld ? t("options.leg.sharesHeld") : legWords(leg),
                 priceText: leg.price.map { price in
                     phrases.offset(OrderPriceGrid.snap(price, contract: contract(of: leg) ?? environment.underlying))
                 } ?? KeelFormat.emDash
@@ -726,7 +748,8 @@ extension StrategyBuilderViewModel {
                     id: $0,
                     label: t($0 == .net ? "review.combo.netDebit" : "options.figure.\($0.rawValue)"),
                     value: KeelFormat.emDash,
-                    tone: .neutral
+                    tone: .neutral,
+                    help: figureHelp($0)
                 )
             } : []
         }
@@ -734,7 +757,9 @@ extension StrategyBuilderViewModel {
         let unlimited = t("review.combo.unlimited")
         let points = summary.breakevens.map { KeelFormat.decimal($0) }.joined(separator: " \u{00B7} ")
         func figure(_ id: StrategyFigureId, _ value: String, _ tone: TradingTone = .neutral, label: String? = nil) -> StrategyFigure {
-            StrategyFigure(id: id, label: label ?? t("options.figure.\(id.rawValue)"), value: value, tone: tone)
+            StrategyFigure(
+                id: id, label: label ?? t("options.figure.\(id.rawValue)"), value: value, tone: tone, help: figureHelp(id)
+            )
         }
         return [
             figure(.net, dollars(abs(summary.net)), label: t(isCredit ? "review.combo.netCredit" : "review.combo.netDebit")),
@@ -747,6 +772,24 @@ extension StrategyBuilderViewModel {
             figure(.theta, KeelFormat.signed(summary.theta)),
             figure(.vega, KeelFormat.signed(summary.vega))
         ]
+    }
+
+    private func figureHelp(_ id: StrategyFigureId) -> String {
+        switch id {
+        case .net: t(isCredit ? "options.figure.help.netCredit" : "options.figure.help.netDebit")
+        case .buyingPower:
+            t(preview?.initMarginChange != nil ? "options.figure.help.powerPreview" : "options.figure.help.powerEstimate")
+        default: t("options.figure.help.\(id.rawValue)")
+        }
+    }
+
+    /// Why the margin figure is IB's own or only Keel's estimate.
+    public var marginHelp: String { t("options.margin.help") }
+    public var modelHelp: String { t("options.net.modelHelp") }
+
+    /// What `DAY` and `GTC` mean, by the raw value of the time in force.
+    public func timeInForceHelp(_ id: String) -> String {
+        t(id == TimeInForce.gtc.rawValue ? "options.net.gtcHelp" : "options.net.dayHelp")
     }
 
     /// Naked calls, early assignment, the last days before expiry.

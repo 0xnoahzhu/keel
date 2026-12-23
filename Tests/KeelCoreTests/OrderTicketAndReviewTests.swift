@@ -1705,7 +1705,7 @@ struct OrderReviewTests {
         ]
         draft.quantity = 1
         draft.limitPrice = limit ?? 3.5
-        draft.comboName = "Bull Call Spread"
+        draft.comboName = "Bull call spread"
         return ComboReviewSubject(draft: draft, legs: legs, summary: summary)
     }
 
@@ -1760,7 +1760,7 @@ struct OrderReviewTests {
         #expect(review.title == "Exercise Option")
         #expect(review.sentence == "Exercise 1 NVDA Dec 11 170 P: sells 100 NVDA at 170.00")
         #expect(review.exerciseRows.first?.value
-            == "Sent to IB as an instruction. You sell 100 NVDA at 170.00: cash rises by $17,000.00.")
+            == "Sent to IB as an instruction.\nYou sell 100 NVDA at 170.00: cash rises by $17,000.00.")
         #expect(review.previewRequest == nil)
         #expect(!review.footer.isConfirmEnabled)
         review.advanceTime(by: 0.6)

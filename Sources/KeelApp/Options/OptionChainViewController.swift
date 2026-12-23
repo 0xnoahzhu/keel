@@ -447,6 +447,33 @@ public final class OptionChainViewController: NSViewController {
         )
     }
 
+    @discardableResult
+    private func toggleColumn(_ column: OptionChainColumn) -> Bool {
+        guard viewModel.toggleColumn(column) else { return false }
+        store.chooseOptionChainColumns(viewModel.chosenColumns)
+        syncViews()
+        return true
+    }
+
+    /// A right click on a column head: the columns with their check marks, at the pointer.
+    private func presentColumnMenu(atRootPoint point: CGPoint) {
+        let items = viewModel.columnChoices.map {
+            TradeMenuSpecCodec.checkable(
+                actionId: $0.id.rawValue, title: $0.title, isChecked: $0.isChosen,
+                isEnabled: $0.lockedReason == nil, disabledReason: $0.lockedReason
+            )
+        }
+        store.presentContextMenu(
+            ContextMenuOverlay(x: Double(point.x), y: Double(point.y), items: items),
+            onSelect: { [weak self] spec in
+                guard let self,
+                      let column = OptionChainColumn(rawValue: TradeMenuSpecCodec.actionIdentifier(from: spec.id)) else { return false }
+                self.store.presentContextMenu(nil)
+                return self.toggleColumn(column)
+            }
+        )
+    }
+
     /// Presents the contract context menu (`Buy…`, `Sell…`, `Buy 1…`, `Sell 1…`, `Remove From Strategy`, `Add Alert…`, `Exercise…`).
     @discardableResult
     public func presentContextMenuForContract(
@@ -615,8 +642,9 @@ public final class OptionChainViewController: NSViewController {
             let rootPt = host.convert(ptInTable, from: self.chainTableView)
             _ = self.presentContextMenuForContract(strike: strike, right: right, atRootPoint: rootPt)
         }
-        chainTableView.onRightClickHeader = { [weak self] _ in
-            self?.toggleColumnChooserPopover()
+        chainTableView.onRightClickHeader = { [weak self] pointInTable in
+            guard let self else { return }
+            self.presentColumnMenu(atRootPoint: self.resolveOverlayHostView().convert(pointInTable, from: self.chainTableView))
         }
         chainTableView.onVisibleRowsChanged = { [weak self] in self?.visibleRowsChanged(isScrolling: $0) }
         chainTableView.onAddStockLeg = { [weak self] side in
@@ -666,11 +694,7 @@ public final class OptionChainViewController: NSViewController {
         }
 
         columnChooserPopover.onToggleColumn = { [weak self] col in
-            guard let self else { return }
-            if self.viewModel.toggleColumn(col) {
-                self.store.chooseOptionChainColumns(self.viewModel.chosenColumns)
-                self.syncViews()
-            }
+            self?.toggleColumn(col)
         }
         columnChooserPopover.onClose = { [weak self] in
             guard let self else { return }
@@ -840,8 +864,10 @@ public final class OptionChainViewController: NSViewController {
                 columnsTitle: loc.string("options.ui.columns"),
                 columnsHelp: loc.string("options.ui.columnsHelp")
             )
+            groupBarView.expiryHelp = loc.string("options.expiry.lineHelp")
 
             chainTableView.isFrozen = (viewModel.environment.frozenSince != nil)
+            chainTableView.strikeHelpText = loc.string("options.column.help.strike")
             chainTableView.spotHelpText = loc.string("options.ui.spotHelp")
             chainTableView.addBuySharesHelpText = loc.format("options.ui.addBuySharesHelp", sym)
             chainTableView.addSellSharesHelpText = loc.format("options.ui.addSellSharesHelp", sym)
@@ -970,6 +996,7 @@ public final class OptionChainViewController: NSViewController {
             && store.navigation.tradeSubView == .optionChain
         let pop = isActiveOptionsPage ? store.overlays.popover : nil
         let isColumnsPop = (pop?.id == OptionColumnChooserPopover.popoverId)
+        groupBarView.isColumnsOpen = isColumnsPop
 
         if !isColumnsPop {
             columnChooserPopover.removeFromSuperview()
@@ -1161,41 +1188,26 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
         return last
     }
 
-    func preferredHeight(forWidth width: CGFloat) -> CGFloat {
-        var h: CGFloat = 7 + 28 + 4 + buttonLineHeight(forWidth: width)
-        if isLiveChain {
-            h += 22 + metricLayout(forWidth: width).greeksY
-        }
-        if bannerNotice != nil {
-            h += 26
-        }
-        return h
-    }
+    private static let topPadding: CGFloat = 7
+    private static let lineHeight: CGFloat = 28
+    private static let sideMargin: CGFloat = 12
+    private static let bannerHeight: CGFloat = 22
 
-    /// Where the volatility figures stand, from the top of their first line; what does not fit goes to the next line.
-    private func metricLayout(forWidth width: CGFloat) -> (origins: [CGPoint], greeksY: CGFloat) {
-        let font = KeelTypography.systemFont(ofSize: 12.5, weight: .regular, tabularDigits: true)
-        let greeksW = KeelTypography.measureSingleLine(header.greeksText, font: KeelTypography.font(.subheadline)).width
-        var at = CGPoint(x: 12, y: 0)
-        var origins: [CGPoint] = []
-        for segment in buildMetricSegments() {
-            let segmentW = KeelTypography.measureSingleLine(segment.text, font: font).width + (segment.rankBarValue != nil ? 62 : 0)
-            if at.x + segmentW > width - 12, at.x > 12 { at = CGPoint(x: 12, y: at.y + 18) }
-            origins.append(at)
-            at.x += segmentW + 14
-        }
-        return (origins, at.x + greeksW <= width - 12 ? at.y : at.y + 18)
+    func preferredHeight(forWidth width: CGFloat) -> CGFloat {
+        var h = Self.topPadding + Self.lineHeight + buttonLineHeight(forWidth: width) + 4
+        if isLiveChain { h += 2 + figureLayout(forWidth: width).height }
+        if bannerNotice != nil { h += 2 + 3 + Self.bannerHeight }
+        return h
     }
 
     /// The buttons get a line of their own when they would cover the price or its change.
     private func buttonLineHeight(forWidth width: CGFloat) -> CGFloat {
         guard isTradable else { return 0 }
-        let symbolW = KeelTypography.measureSingleLine(header.symbol, font: KeelTypography.font(.title3, emphasized: true, tabularDigits: false)).width
-        let lastW = KeelTypography.measureSingleLine(header.lastText, font: KeelTypography.systemFont(ofSize: 15, weight: .semibold, tabularDigits: true)).width
+        let symbolW = KeelTypography.measureSingleLine(header.symbol, font: symbolFont).width
+        let lastW = KeelTypography.measureSingleLine(header.lastText, font: lastFont).width
         let buttonsW = buySharesButton.intrinsicContentSize.width + 8 + sellSharesButton.intrinsicContentSize.width
-        let changeFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
-        let changeW = header.changeText.isEmpty ? 0 : KeelTypography.measureSingleLine(header.changeText, font: changeFont).width + 10
-        return 12 + symbolW + 8 + lastW + 8 + changeW + buttonsW + 12 > width ? 28 : 0
+        let changeW = header.changeText.isEmpty ? 0 : KeelTypography.measureSingleLine(header.changeText, font: figureFont).width + 10
+        return 12 + symbolW + 8 + lastW + 8 + changeW + buttonsW + 12 > width ? Self.lineHeight : 0
     }
 
     override func layout() {
@@ -1215,56 +1227,99 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    private struct MetricSegment {
+    // MARK: The Figures of the Second Line (`.op-h2`)
+
+    private var symbolFont: NSFont { KeelTypography.systemFont(ofSize: 15, weight: .semibold, tabularDigits: false) }
+    private var lastFont: NSFont { KeelTypography.systemFont(ofSize: 15, weight: .semibold, tabularDigits: true) }
+    private var figureFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true) }
+    private var captionFont: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false) }
+
+    /// A figure with the words around it. The rank has its bar between its name and the number.
+    private struct Figure {
         let text: String
-        let rankBarValue: Int?
+        /// The part in the color of the text; everything else is grey.
+        let value: String
+        let rank: Int?
         let help: String?
     }
 
-    private func buildMetricSegments() -> [MetricSegment] {
-        var list: [MetricSegment] = []
-        if let iv = header.impliedVolatilityText {
-            list.append(MetricSegment(text: iv, rankBarValue: nil, help: header.impliedVolatilityHelp))
+    private var figures: [Figure] {
+        var list: [Figure] = []
+        func add(_ text: String?, _ value: String?, rank: Int? = nil, help: String?) {
+            if let text { list.append(Figure(text: text, value: value ?? text, rank: rank, help: help)) }
         }
-        if let hv = header.historicalVolatilityText {
-            list.append(MetricSegment(text: hv, rankBarValue: nil, help: nil))
-        }
-        if let rank = header.rankText {
-            list.append(MetricSegment(text: rank, rankBarValue: header.impliedVolatilityRank, help: header.rankHelp))
-        }
-        if let em = header.expectedMoveText {
-            list.append(MetricSegment(text: em, rankBarValue: nil, help: header.expectedMoveHelp))
-        }
-        if let vol = header.volumeText {
-            list.append(MetricSegment(text: vol, rankBarValue: nil, help: header.volumeHelp))
-        }
+        add(header.impliedVolatilityText, header.impliedVolatilityValue, help: header.impliedVolatilityHelp)
+        add(header.historicalVolatilityText, header.historicalVolatilityValue, help: nil)
+        add(header.rankText, header.impliedVolatilityRank.map { String($0) }, rank: header.impliedVolatilityRank, help: header.rankHelp)
+        add(header.expectedMoveText, header.expectedMoveValue, help: header.expectedMoveHelp)
+        add(header.volumeText, nil, help: header.volumeHelp)
         return list
+    }
+
+    private static let rankBarSize = CGSize(width: 56, height: 6)
+    private static let rankGap: CGFloat = 6
+
+    /// The name of the rank, its number and its word, each a piece of its own around the bar.
+    private func rankPieces(_ figure: Figure) -> (name: String, value: String, word: String) {
+        guard let range = figure.text.range(of: figure.value, options: .backwards) else { return (figure.text, "", "") }
+        func trimmed(_ part: Substring) -> String { part.trimmingCharacters(in: .whitespaces) }
+        return (trimmed(figure.text[..<range.lowerBound]), figure.value, trimmed(figure.text[range.upperBound...]))
+    }
+
+    private func width(of text: String) -> CGFloat { KeelTypography.measureSingleLine(text, font: figureFont).width }
+
+    private func width(of figure: Figure) -> CGFloat {
+        guard figure.rank != nil else { return width(of: figure.text) }
+        let pieces = rankPieces(figure)
+        let words = [pieces.value, pieces.word].filter { !$0.isEmpty }
+        return width(of: pieces.name) + Self.rankGap + Self.rankBarSize.width + words.reduce(0) { $0 + Self.rankGap + width(of: $1) }
+    }
+
+    /// Where the figures stand, from the top of their first line. What does not fit goes to the next line, and so does the
+    /// caption about the Greeks, which stands at the right end of a line that has room for it.
+    private func figureLayout(forWidth width: CGFloat) -> (origins: [CGPoint], greeks: CGRect, height: CGFloat) {
+        let left = Self.sideMargin, right = width - Self.sideMargin
+        let gap: CGFloat = 14, line: CGFloat = 16, pitch: CGFloat = 18
+        let greeksW = ceil(KeelTypography.measureSingleLine(header.greeksText, font: captionFont).width) + 1
+        var at = CGPoint(x: left, y: 0)
+        var origins: [CGPoint] = []
+        for figure in figures {
+            let figureW = self.width(of: figure)
+            if at.x + figureW > right, at.x > left { at = CGPoint(x: left, y: at.y + pitch) }
+            origins.append(at)
+            at.x += figureW + gap
+        }
+        let isBeside = at.x + gap + greeksW <= right
+        if !isBeside, at.x > left { at = CGPoint(x: left, y: at.y + pitch) }
+        let greeks = CGRect(x: isBeside ? right - greeksW : left, y: at.y, width: greeksW, height: line)
+        // One line alone stands in the middle of the 22 points it has at least.
+        let height = max(22, at.y + line)
+        let top = (height - at.y - line) * 0.5
+        return (origins.map { CGPoint(x: $0.x, y: $0.y + top) }, greeks.offsetBy(dx: 0, dy: top), height)
+    }
+
+    private var figuresTop: CGFloat { Self.topPadding + Self.lineHeight + buttonLineHeight(forWidth: bounds.width) + 2 }
+
+    /// The figures and the caption with what they mean.
+    private func figurePlaces() -> [(rect: CGRect, text: String, help: String?)] {
+        guard isLiveChain else { return [] }
+        let layout = figureLayout(forWidth: bounds.width), top = figuresTop
+        let places = zip(figures, layout.origins).map { figure, origin in
+            (CGRect(x: origin.x, y: top + origin.y, width: width(of: figure), height: 16), figure.text, figure.help)
+        }
+        return places + [(layout.greeks.offsetBy(dx: 0, dy: top), header.greeksText, header.greeksHelp)]
     }
 
     override func accessibilityChildren() -> [Any]? {
         let label = [header.symbol, header.name, header.lastText, header.changeText].filter { !$0.isEmpty }.joined(separator: ", ")
         let price = PageAccessibilityElement.make(label: label, rect: CGRect(x: 0, y: 7, width: bounds.width, height: 28), in: self)
-        let figures = figurePlaces().map { place in
-            let element = PageAccessibilityElement.make(label: place.text, rect: place.rect, in: self)
-            element.setAccessibilityHelp(place.help)
+        let tags = headLine().tags.map { ($0.rect, $0.text, header.noticeHelps[$0.text]) }
+        let words = (tags + figurePlaces()).map { rect, text, help in
+            let element = PageAccessibilityElement.make(label: text, rect: rect, in: self)
+            element.setAccessibilityHelp(help)
             return element
         }
-        return [price] + figures + (super.accessibilityChildren() ?? [])
-    }
-
-    /// The figures of the second line and where they stand, with what they mean.
-    private func figurePlaces() -> [(rect: CGRect, text: String, help: String?)] {
-        guard isLiveChain else { return [] }
-        let font = KeelTypography.systemFont(ofSize: 12.5, weight: .regular, tabularDigits: true)
-        let layout = metricLayout(forWidth: bounds.width)
-        let top = 37 + buttonLineHeight(forWidth: bounds.width)
-        let figures = zip(buildMetricSegments(), layout.origins).map { segment, origin in
-            let width = KeelTypography.measureSingleLine(segment.text, font: font).width + (segment.rankBarValue == nil ? 0 : 62)
-            return (CGRect(x: origin.x, y: top + origin.y, width: width, height: 20), segment.text, segment.help)
-        }
-        let greeksWidth = KeelTypography.measureSingleLine(header.greeksText, font: KeelTypography.font(.subheadline)).width + 2
-        let greeks = CGRect(x: max(12, bounds.width - 12 - greeksWidth), y: top + layout.greeksY, width: greeksWidth, height: 20)
-        return figures + [(greeks, header.greeksText, header.greeksHelp)]
+        return [price] + words + (super.accessibilityChildren() ?? [])
     }
 
     private var figureTracking: NSTrackingArea?
@@ -1281,168 +1336,127 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
 
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        toolTip = figurePlaces().first { $0.rect.contains(point) }?.help
+        toolTip = headLine().tags.first { $0.rect.contains(point) }.flatMap { header.noticeHelps[$0.text] }
+            ?? figurePlaces().first { $0.rect.contains(point) }?.help
     }
 
     override func mouseExited(with event: NSEvent) {
         toolTip = nil
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let rect = bounds
-        guard rect.width > 0, rect.height > 0 else { return }
+    // MARK: Drawing
 
-        // Row 1 (`.op-h1`): Symbol, Name, Last, Change, Frozen/Delayed tags
-        let r1Y: CGFloat = 7
-        let r1H: CGFloat = 28
-        var cursorX: CGFloat = 12
-        let buttonLine = buttonLineHeight(forWidth: rect.width)
-        let rightLimit: CGFloat = isTradable && buttonLine == 0 ? max(120, buySharesButton.frame.minX - 12) : (rect.width - 12)
+    private struct Word {
+        let text: String
+        let rect: CGRect
+        let font: NSFont
+        let color: NSColor
+    }
 
-        let symFont = KeelTypography.font(.title3, emphasized: true, tabularDigits: false)
-        let nameFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
-        let lastFont = KeelTypography.systemFont(ofSize: 15, weight: .semibold, tabularDigits: true)
-        let chgFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
-        let tagFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: true)
-
-        let symW = KeelTypography.measureSingleLine(header.symbol, font: symFont).width
-        KeelTypography.drawSingleLine(
-            header.symbol,
-            in: CGRect(x: cursorX, y: r1Y, width: symW + 2, height: r1H),
-            font: symFont,
-            color: theme.text,
-            alignment: .left
-        )
-        cursorX += symW + 8
-
-        let lastW = KeelTypography.measureSingleLine(header.lastText, font: lastFont).width
-        let chgW = header.changeText.isEmpty ? 0 : (KeelTypography.measureSingleLine(header.changeText, font: chgFont).width + 8)
-        let nameW = KeelTypography.measureSingleLine(header.name, font: nameFont).width
-        let nameRoom = rightLimit - cursorX - lastW
-        let actualNameW = min(nameW, max(36, min(220, nameRoom - chgW - 16)))
-        if actualNameW > 20, actualNameW + 8 <= nameRoom - chgW {
-            KeelTypography.drawSingleLine(
-                header.name,
-                in: CGRect(x: cursorX, y: r1Y, width: actualNameW, height: r1H),
-                font: nameFont,
-                color: theme.muted,
-                alignment: .left
-            )
-            cursorX += actualNameW + 8
+    /// The first line (`.op-h1`): symbol, name, price, change, and a tag while the chain stands still or is late.
+    private func headLine() -> (words: [Word], tags: [(text: String, rect: CGRect)]) {
+        var words: [Word] = []
+        var x = Self.sideMargin
+        let limit = isTradable && buttonLineHeight(forWidth: bounds.width) == 0
+            ? max(120, buySharesButton.frame.minX - 12) : bounds.width - Self.sideMargin
+        func measured(_ text: String, _ font: NSFont) -> CGFloat { KeelTypography.measureSingleLine(text, font: font).width }
+        func add(_ text: String, _ font: NSFont, _ color: NSColor, width: CGFloat) {
+            words.append(Word(
+                text: text, rect: CGRect(x: x, y: Self.topPadding, width: width + 1, height: Self.lineHeight), font: font, color: color
+            ))
+            x += width + 8
         }
+        let alpha = isFrozen ? OptionsLook.frozenAlpha : 1
+        let nameFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
+        add(header.symbol, symbolFont, theme.text, width: measured(header.symbol, symbolFont))
 
-        let priceAlpha: CGFloat = isFrozen ? 0.55 : 1.0
-        KeelTypography.drawSingleLine(
-            header.lastText,
-            in: CGRect(x: cursorX, y: r1Y, width: lastW + 2, height: r1H),
-            font: lastFont,
-            color: theme.text.withAlphaComponent(priceAlpha),
-            alignment: .left
-        )
-        cursorX += lastW + 8
+        let lastW = measured(header.lastText, lastFont)
+        let changeW = header.changeText.isEmpty ? 0 : measured(header.changeText, figureFont) + 8
+        let nameRoom = limit - x - lastW - changeW
+        let nameW = min(measured(header.name, nameFont), max(36, min(220, nameRoom - 16)))
+        if nameW > 20, nameW + 8 <= nameRoom { add(header.name, nameFont, theme.muted, width: nameW) }
 
-        if !header.changeText.isEmpty, cursorX + 30 < rightLimit {
-            let chgColor: NSColor
-            switch header.changeTone {
-            case .up: chgColor = theme.rise
-            case .down: chgColor = theme.fall
-            case .neutral: chgColor = theme.muted
+        add(header.lastText, lastFont, theme.text.withAlphaComponent(alpha), width: lastW)
+        if !header.changeText.isEmpty, x + 30 < limit {
+            let color: NSColor = switch header.changeTone {
+            case .up: theme.rise
+            case .down: theme.fall
+            case .neutral: theme.muted
             }
-            let w = min(rightLimit - cursorX, KeelTypography.measureSingleLine(header.changeText, font: chgFont).width + 2)
-            KeelTypography.drawSingleLine(
-                header.changeText,
-                in: CGRect(x: cursorX, y: r1Y, width: w, height: r1H),
-                font: chgFont,
-                color: chgColor.withAlphaComponent(priceAlpha),
-                alignment: .left
-            )
-            cursorX += w + 8
+            add(header.changeText, figureFont, color.withAlphaComponent(alpha), width: min(limit - x, changeW - 8))
         }
 
+        var tags: [(text: String, rect: CGRect)] = []
         for notice in inlineRow1Notices {
-            let tw = KeelTypography.measureSingleLine(notice.text, font: tagFont).width + 12
-            guard cursorX + tw <= rightLimit else { break }
-            let tagR = CGRect(x: cursorX, y: r1Y + 5, width: tw, height: 18)
-            KeelDrawing.fillRoundedRect(tagR, radius: 4.5, color: theme.warningSoft)
-            KeelTypography.drawSingleLine(notice.text, in: tagR, font: tagFont, color: theme.warning, alignment: .center)
-            cursorX += tw + 6
+            let w = OptionsLook.tagWidth(notice.text)
+            guard x + w <= limit else { break }
+            let y = Self.topPadding + (Self.lineHeight - OptionsLook.tagHeight) * 0.5
+            tags.append((notice.text, CGRect(x: x, y: y, width: w, height: OptionsLook.tagHeight)))
+            x += w + 8
         }
+        return (words, tags)
+    }
 
-        // Row 2 (`.op-h2`): IV, HV, IV rank + 56×6 bar, Expected move, Options volume, Greeks: IB model
-        var nextY: CGFloat = r1Y + r1H + 2 + buttonLine
+    override func draw(_ dirtyRect: NSRect) {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let line = headLine()
+        for word in line.words {
+            KeelTypography.drawSingleLine(word.text, in: word.rect, font: word.font, color: word.color, alignment: .left)
+        }
+        for tag in line.tags { OptionsLook.drawTag(tag.text, in: tag.rect, fill: theme.warningSoft, ink: theme.warning) }
+
+        var y = figuresTop
         if isLiveChain {
-            let metricFont = KeelTypography.systemFont(ofSize: 12.5, weight: .regular, tabularDigits: true)
-            let capFont = KeelTypography.font(.subheadline)
-            let greeksW = KeelTypography.measureSingleLine(header.greeksText, font: capFont).width
-
-            let rowH: CGFloat = 20
-            let maxLineX = rect.width - 12
-            let places = metricLayout(forWidth: rect.width)
-
-            for (seg, origin) in zip(buildMetricSegments(), places.origins) {
-                let textW = KeelTypography.measureSingleLine(seg.text, font: metricFont).width
-                let mx = origin.x
-                let my = nextY + origin.y
-                if let rankVal = seg.rankBarValue {
-                    drawMetricAttributed(seg.text, at: CGPoint(x: mx, y: my), height: rowH, font: metricFont)
-                    let barX = mx + textW + 6
-                    let barR = CGRect(x: barX, y: my + (rowH - 6) * 0.5, width: 56, height: 6)
-                    KeelDrawing.fillRoundedRect(barR, radius: 3, color: theme.sunk)
-                    KeelDrawing.strokeRoundedRect(barR, radius: 3, lineWidth: 0.5, color: theme.line)
-                    let clamped = CGFloat(min(100, max(0, rankVal))) / 100.0
-                    if clamped > 0 {
-                        let fillR = CGRect(x: barR.minX, y: barR.minY, width: max(3, barR.width * clamped), height: barR.height)
-                        KeelDrawing.fillRoundedRect(fillR, radius: 3, color: theme.accent)
-                    }
-                } else {
-                    drawMetricAttributed(seg.text, at: CGPoint(x: mx, y: my), height: rowH, font: metricFont)
-                }
+            let layout = figureLayout(forWidth: bounds.width)
+            for (figure, origin) in zip(figures, layout.origins) {
+                draw(figure, at: CGPoint(x: origin.x, y: y + origin.y))
             }
-
-            let greeksY = nextY + places.greeksY
             KeelTypography.drawSingleLine(
-                header.greeksText,
-                in: CGRect(x: max(12, maxLineX - greeksW - 2), y: greeksY, width: greeksW + 2, height: rowH),
-                font: capFont,
-                color: theme.muted,
-                alignment: .right
+                header.greeksText, in: layout.greeks.offsetBy(dx: 0, dy: y), font: captionFont, color: theme.muted, alignment: .left
             )
-            nextY = greeksY + rowH + 2
+            y += layout.height + 2
         }
 
-        // Row 3 (`.op-line`): Replay notice banner
+        // The sentence about a replay (`.op-line`)
         if let banner = bannerNotice {
-            let bannerR = CGRect(x: 12, y: nextY + 2, width: max(0, rect.width - 24), height: 22)
-            KeelDrawing.fillRoundedRect(bannerR, radius: 6, color: theme.warningSoft)
+            let rect = CGRect(x: Self.sideMargin, y: y + 3, width: max(0, bounds.width - 2 * Self.sideMargin), height: Self.bannerHeight)
+            KeelDrawing.fillRoundedRect(rect, radius: 6, color: theme.warningSoft)
             KeelTypography.drawSingleLine(
-                banner.text,
-                in: bannerR.insetBy(dx: 8, dy: 0),
-                font: KeelTypography.font(.callout),
-                color: theme.warning,
-                alignment: .left
+                banner.text, in: rect.insetBy(dx: 8, dy: 0), font: figureFont, color: theme.warning, alignment: .left
             )
         }
     }
 
-    /// Colors figure tokens (`48.0%`, `±$12.33`, `38`, `182K`) in `theme.text` and surrounding label words in `theme.muted`.
-    private func drawMetricAttributed(_ text: String, at origin: CGPoint, height: CGFloat, font: NSFont) {
-        let tokens = text.split(separator: " ", omittingEmptySubsequences: false)
-        let mutable = NSMutableAttributedString()
-        for (idx, rawToken) in tokens.enumerated() {
-            if idx > 0 {
-                mutable.append(NSAttributedString(string: " ", attributes: [.font: font, .foregroundColor: theme.muted]))
-            }
-            let token = String(rawToken)
-            let isNumericFigure = token.contains("%")
-                || token.contains("$")
-                || token.contains("\u{00B1}")
-                || (token.first?.isNumber == true)
-            let fg = isNumericFigure ? theme.text : theme.muted
-            mutable.append(NSAttributedString(string: token, attributes: [.font: font, .foregroundColor: fg]))
+    private func draw(_ figure: Figure, at origin: CGPoint) {
+        var x = origin.x
+        func piece(_ text: String, _ color: NSColor, gap: CGFloat = 0) {
+            guard !text.isEmpty else { return }
+            let w = width(of: text)
+            KeelTypography.drawSingleLine(
+                text, in: CGRect(x: x, y: origin.y, width: w + 1, height: 16), font: figureFont, color: color, alignment: .left
+            )
+            x += w + gap
         }
-        let measured = mutable.size()
-        let drawY = origin.y + (height - measured.height) * 0.5
-        mutable.draw(at: CGPoint(x: origin.x, y: drawY))
+        guard let rank = figure.rank else {
+            let range = figure.text.range(of: figure.value) ?? figure.text.startIndex..<figure.text.endIndex
+            piece(String(figure.text[..<range.lowerBound]), theme.muted)
+            piece(figure.value, theme.text)
+            piece(String(figure.text[range.upperBound...]), theme.muted)
+            return
+        }
+        let pieces = rankPieces(figure)
+        piece(pieces.name, theme.muted, gap: Self.rankGap)
+        let bar = CGRect(origin: CGPoint(x: x, y: origin.y + 5), size: Self.rankBarSize)
+        KeelDrawing.fillRoundedRect(bar, radius: 3, color: theme.sunk)
+        KeelDrawing.strokeRoundedRect(bar, radius: 3, lineWidth: 0.5, color: theme.line)
+        let share = CGFloat(min(100, max(0, rank))) / 100
+        if share > 0 {
+            let filled = CGRect(x: bar.minX, y: bar.minY, width: max(3, bar.width * share), height: bar.height)
+            KeelDrawing.fillRoundedRect(filled, radius: 3, color: theme.accent)
+        }
+        x = bar.maxX + Self.rankGap
+        piece(pieces.value, theme.text, gap: Self.rankGap)
+        piece(pieces.word, theme.muted)
     }
 }
 
@@ -1455,6 +1469,12 @@ private final class OptionGroupBarView: KeelFlippedView, KeelThemeable {
     var callsTitle: String
     var expiryLine: String
     var putsTitle: String
+    /// Where the time in the middle comes from.
+    var expiryHelp = ""
+    /// The button stays filled while its popover is open.
+    var isColumnsOpen = false {
+        didSet { if isColumnsOpen != oldValue { needsDisplay = true } }
+    }
 
     var theme: KeelTheme {
         didSet {
@@ -1518,7 +1538,33 @@ private final class OptionGroupBarView: KeelFlippedView, KeelThemeable {
     }
 
     override func accessibilityChildren() -> [Any]? {
-        [PageAccessibilityElement.make(label: expiryLine, rect: bounds, in: self)] + (super.accessibilityChildren() ?? [])
+        let line = PageAccessibilityElement.make(label: expiryLine, rect: bounds, in: self)
+        line.setAccessibilityHelp(expiryHelp)
+        return [line] + (super.accessibilityChildren() ?? [])
+    }
+
+    private var lineRect = CGRect.zero
+    private var isLineCutOff = false
+    private var lineTracking: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let lineTracking { removeTrackingArea(lineTracking) }
+        let area = KeelTrackingArea(
+            rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil
+        )
+        addTrackingArea(area)
+        lineTracking = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard lineRect.contains(convert(event.locationInWindow, from: nil)) else { return toolTip = nil }
+        // Where there is no room for the whole line, the help begins with it.
+        toolTip = isLineCutOff ? "\(expiryLine)\n\(expiryHelp)" : expiryHelp
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        toolTip = nil
     }
 
     func columnsButtonAnchorRect(in targetView: NSView) -> CGRect {
@@ -1537,17 +1583,20 @@ private final class OptionGroupBarView: KeelFlippedView, KeelThemeable {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
 
+        if isColumnsOpen {
+            KeelDrawing.fillRoundedRect(columnsButton.frame, radius: OptionsLook.buttonRadius, color: theme.controlFill)
+        }
         let headFont = KeelTypography.font(.headline)
-        let subFont = KeelTypography.systemFont(ofSize: 12.5, weight: .regular, tabularDigits: true)
+        let subFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
 
         let callsW = KeelTypography.measureSingleLine(callsTitle, font: headFont).width
         let putsW = KeelTypography.measureSingleLine(putsTitle, font: headFont).width
 
-        let callsRect = CGRect(x: 18, y: 0, width: callsW + 4, height: rect.height)
+        let callsRect = CGRect(x: 18, y: 0, width: callsW + 1, height: rect.height)
         KeelTypography.drawSingleLine(callsTitle, in: callsRect, font: headFont, color: theme.text, alignment: .left)
 
         let putsMaxX = max(callsRect.maxX + 20, columnsButton.frame.minX - 10)
-        let putsRect = CGRect(x: putsMaxX - putsW - 2, y: 0, width: putsW + 2, height: rect.height)
+        let putsRect = CGRect(x: putsMaxX - putsW - 1, y: 0, width: putsW + 1, height: rect.height)
         KeelTypography.drawSingleLine(putsTitle, in: putsRect, font: headFont, color: theme.text, alignment: .right)
 
         let centerMinX = callsRect.maxX + 10
@@ -1555,6 +1604,10 @@ private final class OptionGroupBarView: KeelFlippedView, KeelThemeable {
         if centerMaxX > centerMinX {
             let centerRect = CGRect(x: centerMinX, y: 0, width: centerMaxX - centerMinX, height: rect.height)
             KeelTypography.drawSingleLine(expiryLine, in: centerRect, font: subFont, color: theme.muted, alignment: .center)
+            let wholeW = KeelTypography.measureSingleLine(expiryLine, font: subFont).width
+            let lineW = min(centerRect.width, wholeW)
+            isLineCutOff = wholeW > centerRect.width
+            lineRect = CGRect(x: centerRect.midX - lineW * 0.5, y: 0, width: lineW, height: rect.height)
         }
     }
 }

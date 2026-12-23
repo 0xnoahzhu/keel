@@ -119,10 +119,10 @@ struct LongOptionChainModelTests {
         environment.optionVolumeAverage = 140_000
         #expect(header().volumeText == nil && header().volumeHelp == nil)
         environment.optionVolumeToday = 182_000
-        #expect(header().volumeText == "Options volume today 182.0K, average 140.0K")
+        #expect(header().volumeText == "Options volume today 182K \u{00B7} avg 140K")
         #expect(header().volumeHelp == "Option volume of NVDA today and its average, from IB")
         environment.optionVolumeAverage = nil
-        #expect(header().volumeText == "Options volume today 182.0K")
+        #expect(header().volumeText == "Options volume today 182K")
         #expect(header().volumeHelp == "Option volume of NVDA today, from IB")
     }
 
@@ -132,7 +132,7 @@ struct LongOptionChainModelTests {
         #expect(header.impliedVolatilityHelp == "Implied volatility of the at-the-money options (IB model)")
         #expect(header.rankHelp
             == "IV rank: where today's IV sits in its 52-week range (0 to 100), computed by Keel from IB's daily IV history")
-        #expect(header.expectedMoveHelp == "Expected move by Fri, Dec 11: \u{00B1}1 standard deviation from the IV (IB model)")
+        #expect(header.expectedMoveHelp == "Expected move by Dec 11 2026: \u{00B1}1 standard deviation from the IV (IB model)")
         #expect(header.greeksHelp == "Greeks and implied volatility come from IB's option model")
         var environment = try OptionsFixture.environment(language: .simplifiedChinese)
         environment.optionVolumeToday = 1_000

@@ -524,7 +524,7 @@ struct UsingOrdersTests {
         try await AppUser.opensKeel { user in
             let before = await user.broker.accountFigures()
             try await user.chooses("Trade", "Option Chain")
-            try await user.click(.at(1273, 158))  // Iron Condor
+            try await user.click(.named("Iron condor"))
             try await user.click(.named("Review…", in: StrategyBuilderView.self))
             #expect(await user.nowSees(.kind(OrderReviewView.self)))
             #expect(await user.waits { user.store.openedReview()?.review.preview.marginRows.isEmpty == false })

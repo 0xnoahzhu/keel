@@ -77,6 +77,11 @@ public struct TradingPhrases: Sendable, Hashable {
         formatted(date, "MMMMyyyy")
     }
 
+    /// `"Dec 11 2026"`: the year too, without the day of the week.
+    public func longDay(_ date: TradeDate) -> String {
+        isEnglish ? "\(date.shortLabel) \(date.year)" : formatted(date, "MMMdyyyy")
+    }
+
     /// A day the domain wrote in English, in the user's words.
     public func dayText(_ label: String) -> String {
         // The day of an order, `20261204`.

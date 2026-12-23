@@ -168,7 +168,7 @@ struct LocalizationTests {
         #expect(sentence.firstMatch(of: #/[a-z]{3,}/#) == nil, "\(sentence)")
         let single = phrases.line("Buy 10 NVDA, limit 170.00, good till cancelled, regular hours (until 4:00 PM ET).")
         #expect(single.firstMatch(of: #/[a-z]{3,}/#) == nil, "\(single)")
-        for name in ["Covered Call", "Protective Put", "Bull Call Spread", "Iron Condor", "combination"] {
+        for name in ["Covered call", "Protective put", "Bull call spread", "Iron condor", "combination"] {
             for news in ["placed", "changed", "cancelled", "expired", "not changed"] {
                 let title = phrases.line("Sell AAPL \(name) \u{00D7} 2 \(news)")
                 #expect(title.firstMatch(of: #/[A-Za-z]{3,}/#)?.output == "AAPL" && title.matches(of: #/[A-Za-z]{3,}/#).count == 1, "\(title)")

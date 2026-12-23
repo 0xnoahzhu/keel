@@ -83,6 +83,8 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
     private let scrollView = NSScrollView()
     private let documentView: StrategyDocumentView
     private let netInputField: NetLimitFieldView
+    /// What the user typed last, before the model read it.
+    private var typedNetText = ""
 
     public init(
         builder: StrategyBuilderViewModel,
@@ -160,11 +162,13 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
     }
 
     public func update(builder nextBuilder: StrategyBuilderViewModel, localizer nextLocalizer: Localizer? = nil) {
+        // The strategy first: new words draw the controls at once, and they must not show the strategy of before.
+        self.builder = nextBuilder
         if let nextLocalizer {
             self.localizer = nextLocalizer
+        } else {
+            refreshAllControls()
         }
-        self.builder = nextBuilder
-        refreshAllControls()
     }
 
     // MARK: - Programmatic Test Helpers
@@ -211,6 +215,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
         }
 
         netInputField.onTextChanged = { [weak self] text in
+            self?.typedNetText = text
             self?.onNetTextChanged?(text)
         }
         netInputField.onCommit = { [weak self] in
@@ -298,7 +303,9 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
             let netSec = builder.net
             netInputField.accessibilityTitle = localizer.string("options.ui.netPriceLabel")
             netInputField.hasError = (netSec.problem != nil)
-            if !netInputField.isEditing {
+            if netInputField.isEditing {
+                if builder.draft.netText != typedNetText { netInputField.replaceTyped(with: netSec.fieldText) }
+            } else {
                 netInputField.stringValue = netSec.fieldText
             }
 
@@ -307,7 +314,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
                 KeelSegmentItem(
                     id: btn.id.rawValue,
                     title: btn.title,
-                    toolTip: "\(btn.title): \(btn.priceText)"
+                    toolTip: btn.help
                 )
             }
             pricePickControl.selectedId = netSec.buttons.first(where: \.isSelected)?.id.rawValue
@@ -317,6 +324,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
                 KeelSegmentItem(
                     id: opt.id,
                     title: opt.title,
+                    toolTip: builder.timeInForceHelp(opt.id),
                     isEnabled: opt.disabledReason == nil,
                     disabledReason: opt.disabledReason
                 )
@@ -343,31 +351,35 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
 
     /// Places everything in `width` and returns the height it needs.
     private func layOutDocument(width: CGFloat) -> CGFloat {
-        let padX: CGFloat = 12
+        // Cards stand 10 from the edges, everything else 12.
+        let padX: CGFloat = 10
         let cardW = width - padX * 2
+        let sideX: CGFloat = 12
+        let sideW = width - sideX * 2
+        let gap: CGFloat = 6
+        let cardGap: CGFloat = 16
         var y: CGFloat = 8
 
         // 1. Header (`Strategy` + name + leg count)
         let headerRect = CGRect(x: 14, y: y, width: width - 28, height: 24)
-        y += 24 + 4
+        y += 24 + gap
 
-        // 2. Inline Undo note (`options.<sym>`)
+        // 2. Inline Undo note (`options.<sym>`), as wide as the pane
         if let noteBar = noteBarView {
-            noteBar.frame = CGRect(x: padX, y: y, width: cardW, height: 28)
-            y += 28 + 6
+            noteBar.frame = CGRect(x: 0, y: y, width: width, height: 28)
+            y += 28 + gap
         }
 
         // 3. 6 Template chips (flow-wrapped)
-        let chipFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: false)
-        var chipX = padX
+        var chipX = sideX
         var chipY = y
-        let chipH: CGFloat = 24
+        let chipH: CGFloat = 22
         let chipGap: CGFloat = 6
         var templateRects: [(chip: StrategyTemplateChip, rect: CGRect)] = []
         for tpl in builder.templates {
-            let w = min(cardW, ceil(KeelTypography.measureSingleLine(tpl.title, font: chipFont).width + 20))
-            if chipX + w > width - padX && chipX > padX {
-                chipX = padX
+            let w = min(sideW, ceil(KeelTypography.measureSingleLine(tpl.title, font: StrategyDocumentView.chipFont).width + 18))
+            if chipX + w > sideX + sideW && chipX > sideX {
+                chipX = sideX
                 chipY += chipH + chipGap
             }
             let r = CGRect(x: chipX, y: chipY, width: w, height: chipH)
@@ -375,11 +387,14 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
             chipX += w + chipGap
         }
         if !templateRects.isEmpty {
-            y = chipY + chipH + 8
+            y = chipY + chipH + gap
         }
 
         guard builder.hasLegs else {
-            let emptyRect = CGRect(x: 16, y: y + 4, width: width - 32, height: 64)
+            let emptyRect = CGRect(
+                x: 16, y: y + 10, width: width - 32,
+                height: OptionsLook.height(of: builder.emptyText, .sentence, width: width - 32)
+            )
             documentView.applyLayout(
                 StrategyDocumentView.LayoutSnapshot(
                     headerRect: headerRect,
@@ -402,24 +417,23 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
         // 4. Legs Card (`.gbox.op-legs`)
         let legRows = builder.legRows
         let legRowH: CGFloat = 28
-        var legCursorY = y + 3
+        var legCursorY = y + 2
         var legLayouts: [StrategyDocumentView.LegRowLayout] = []
-        let qtyFont = KeelTypography.systemFont(ofSize: 12.5, weight: .regular, tabularDigits: true)
-        let sideFont = KeelTypography.systemFont(ofSize: 11.5, weight: .semibold, tabularDigits: false)
+        let legFont = StrategyDocumentView.legFont
 
         for leg in legRows {
             let rowR = CGRect(x: padX, y: legCursorY, width: cardW, height: legRowH)
-            let sideW = max(38, ceil(KeelTypography.measureSingleLine(leg.sideTitle, font: sideFont).width + 12))
+            let sideW = max(36, ceil(KeelTypography.measureSingleLine(leg.sideTitle, font: OptionsLook.buttonFont).width + 10))
             let sideR = CGRect(x: rowR.minX + 8, y: rowR.midY - 10, width: sideW, height: 20)
             let minusR = CGRect(x: sideR.maxX + 5, y: rowR.midY - 10, width: 20, height: 20)
-            let qtyW = max(24, ceil(KeelTypography.measureSingleLine(leg.quantityText, font: qtyFont).width + 6))
+            let qtyW = max(22, ceil(KeelTypography.measureSingleLine(leg.quantityText, font: legFont).width))
             let qtyR = CGRect(x: minusR.maxX + 2, y: rowR.minY, width: qtyW, height: rowR.height)
             let plusR = CGRect(x: qtyR.maxX + 2, y: rowR.midY - 10, width: 20, height: 20)
-            let removeR = CGRect(x: rowR.maxX - 24, y: rowR.midY - 10, width: 20, height: 20)
-            let priceW = max(30, ceil(KeelTypography.measureSingleLine(leg.priceText, font: qtyFont).width + 4))
-            let priceR = CGRect(x: removeR.minX - 4 - priceW, y: rowR.minY, width: priceW, height: rowR.height)
-            let nameX = plusR.maxX + 6
-            let nameR = CGRect(x: nameX, y: rowR.minY, width: max(20, priceR.minX - 4 - nameX), height: rowR.height)
+            let removeR = CGRect(x: rowR.maxX - 26, y: rowR.midY - 10, width: 20, height: 20)
+            let priceW = max(34, ceil(KeelTypography.measureSingleLine(leg.priceText, font: legFont).width + 1))
+            let priceR = CGRect(x: removeR.minX - 5 - priceW, y: rowR.minY, width: priceW, height: rowR.height)
+            let nameX = plusR.maxX + 5
+            let nameR = CGRect(x: nameX, y: rowR.minY, width: max(20, priceR.minX - 5 - nameX), height: rowR.height)
 
             legLayouts.append(
                 StrategyDocumentView.LegRowLayout(
@@ -439,166 +453,113 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
 
         var heldRect: CGRect?
         if let held = builder.heldSharesText, !held.isEmpty {
-            let hr = CGRect(x: padX + 10, y: legCursorY + 1, width: cardW - 20, height: 18)
+            let hr = CGRect(x: padX + 10, y: legCursorY + 2, width: cardW - 20, height: 16)
             heldRect = hr
             legCursorY = hr.maxY + 4
-        } else {
-            legCursorY += 3
         }
-        let legsCardRect = CGRect(x: padX, y: y, width: cardW, height: legCursorY - y)
-        y = legsCardRect.maxY + 6
+        let legsCardRect = CGRect(x: padX, y: y, width: cardW, height: legCursorY + 2 - y)
+        y = legsCardRect.maxY + cardGap
 
         // 5. Payoff Canvas Card (`.gbox.op-pay`)
         payoffCanvasView.frame = CGRect(x: padX, y: y, width: cardW, height: StrategyPayoffCanvasView.preferredHeight)
         payoffCanvasView.section = builder.payoff(in: payoffCanvasView.currentPlotBox)
-        y = payoffCanvasView.frame.maxY + 6
+        y = payoffCanvasView.frame.maxY + cardGap
 
         // 6. 9 Risk / Greek Figures Grid (`.gbox.op-figs`, 3 columns)
         let figs = builder.figures
         let colGap: CGFloat = 6
         let figInnerW = cardW - 20
         let colW = floor((figInnerW - colGap * 2) / 3.0)
-        let labelAttrs = KeelTypography.attributes(style: .subheadline, color: theme.muted, lineBreakMode: .byWordWrapping)
-        let valAttrs = KeelTypography.attributes(
-            style: .body,
-            color: theme.text,
-            emphasized: true,
-            tabularDigits: true,
-            lineBreakMode: .byWordWrapping
-        )
         var figY = y + 6
         var figureTiles: [(figure: StrategyFigure, labelRect: CGRect, valueRect: CGRect)] = []
 
-        var rowStart = 0
-        while rowStart < figs.count {
-            let rowEnd = min(rowStart + 3, figs.count)
-            var maxLabelH: CGFloat = 14
-            var maxValH: CGFloat = 17
-            for idx in rowStart..<rowEnd {
-                let bound = (figs[idx].label as NSString).boundingRect(
-                    with: CGSize(width: max(40, colW), height: 60),
-                    options: [.usesLineFragmentOrigin, .usesFontLeading],
-                    attributes: labelAttrs
-                )
-                maxLabelH = max(maxLabelH, ceil(bound.height))
-
-                let valBound = (figs[idx].value as NSString).boundingRect(
-                    with: CGSize(width: max(40, colW), height: 60),
-                    options: [.usesLineFragmentOrigin, .usesFontLeading],
-                    attributes: valAttrs
-                )
-                maxValH = max(maxValH, ceil(valBound.height))
-            }
-            for idx in rowStart..<rowEnd {
-                let col = idx - rowStart
+        // A row is as high as its highest figure; every value stands right under its own name.
+        for rowStart in stride(from: 0, to: figs.count, by: 3) {
+            var rowH: CGFloat = 0
+            for (col, figure) in figs[rowStart..<min(rowStart + 3, figs.count)].enumerated() {
                 let fx = padX + 10 + CGFloat(col) * (colW + colGap)
-                let lr = CGRect(x: fx, y: figY, width: colW, height: maxLabelH)
-                let vr = CGRect(x: fx, y: figY + maxLabelH + 1, width: colW, height: maxValH)
-                figureTiles.append((figs[idx], lr, vr))
+                let nameH = OptionsLook.height(of: figure.label, .name, width: colW)
+                let valueH = OptionsLook.height(of: figure.value, .value, width: colW)
+                figureTiles.append((
+                    figure, CGRect(x: fx, y: figY, width: colW, height: nameH),
+                    CGRect(x: fx, y: figY + nameH + 1, width: colW, height: valueH)
+                ))
+                rowH = max(rowH, nameH + 1 + valueH)
             }
-            figY += maxLabelH + 1 + maxValH + 6
-            rowStart = rowEnd
+            figY += rowH + 6
         }
         let figuresCardRect = CGRect(x: padX, y: y, width: cardW, height: max(36, figY - y))
-        y = figuresCardRect.maxY + 6
+        y = figuresCardRect.maxY
 
         // 7. Warnings (`.op-warns`)
         var warningBoxes: [(text: String, boxRect: CGRect, textRect: CGRect)] = []
-        let warnAttrs = KeelTypography.attributes(style: .callout, color: theme.warning, lineBreakMode: .byWordWrapping)
         for warn in builder.warnings {
-            let textW = max(60, cardW - 34)
-            let bound = (warn as NSString).boundingRect(
-                with: CGSize(width: textW, height: 120),
-                options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: warnAttrs
-            )
-            let th = max(15, ceil(bound.height))
-            let boxR = CGRect(x: padX, y: y, width: cardW, height: th + 10)
-            let txtR = CGRect(x: padX + 26, y: y + 5, width: textW, height: th)
-            warningBoxes.append((warn, boxR, txtR))
-            y = boxR.maxY + 4
+            let textW = max(60, sideW - 35)
+            let th = OptionsLook.height(of: warn, .note, width: textW)
+            let boxR = CGRect(x: sideX, y: y + (warningBoxes.isEmpty ? gap : 4), width: sideW, height: th + 10)
+            warningBoxes.append((warn, boxR, CGRect(x: sideX + 27, y: boxR.minY + 5, width: textW, height: th)))
+            y = boxR.maxY
         }
-        if !warningBoxes.isEmpty {
-            y += 2
-        }
+        y += warningBoxes.isEmpty ? cardGap : gap
 
         // 8. Net Price, Bid|Mid|Ask, Model IV, TIF, Hours, Margin (`.gbox.op-net`)
         let netSec = builder.net
         let netStartY = y
         var ny = netStartY + 6
-        let labelColW: CGFloat = 86
 
-        let netLabelRect = CGRect(x: padX + 10, y: ny, width: labelColW, height: 24)
-        netInputField.frame = CGRect(x: netLabelRect.maxX + 6, y: ny, width: 72, height: 24)
-        let picksX = netInputField.frame.maxX + 6
-        let picksW = max(84, padX + cardW - 10 - picksX)
-        pricePickControl.frame = CGRect(x: picksX, y: ny + 1, width: picksW, height: 22)
-        ny += 24 + 4
-
-        var problemRect: CGRect?
-        if let problem = netSec.problem, !problem.isEmpty {
-            let pr = CGRect(x: padX + 10, y: ny, width: cardW - 20, height: 16)
-            problemRect = pr
-            ny += 18
-        }
-
-        var unitsRect: CGRect?
-        if let units = netSec.unitsText, !units.isEmpty {
-            let ur = CGRect(x: padX + 10, y: ny, width: cardW - 20, height: 15)
-            unitsRect = ur
-            ny += 17
-        }
-
-        let modelRect = CGRect(x: padX + 10, y: ny, width: cardW - 20, height: 16)
-        ny += 18
-
-        var impliedRect: CGRect?
-        if let imp = netSec.impliedText, !imp.isEmpty {
-            let ir = CGRect(x: padX + 10, y: ny, width: cardW - 20, height: 16)
-            impliedRect = ir
-            ny += 18
-        }
-
-        let tifLabelRect = CGRect(x: padX + 10, y: ny, width: labelColW, height: 24)
-        let tifSegW = min(116, max(84, tifControl.intrinsicContentSize.width))
-        tifControl.frame = CGRect(x: tifLabelRect.maxX + 6, y: ny + 1, width: tifSegW, height: 22)
-        ny += 24 + 4
-
-        let hoursRect = CGRect(x: padX + 10, y: ny, width: cardW - 20, height: 16)
-        ny += 19
-
-        let marginAttrs = KeelTypography.attributes(style: .callout, color: theme.muted, lineBreakMode: .byWordWrapping)
-        let marginBound = (builder.marginText as NSString).boundingRect(
-            with: CGSize(width: max(80, cardW - 20), height: 120),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: marginAttrs
+        let innerX = padX + 10, innerW = cardW - 20, lineGap: CGFloat = 5
+        let picks = pricePickControl.intrinsicContentSize
+        // Longer words beside a scroller that always shows: the names of the lines give way before a price is cut off.
+        let namesW = [netSec.label, localizer.string("options.ui.timeInForce")]
+            .map { ceil(KeelTypography.measureSingleLine($0, font: StrategyDocumentView.labelFont).width) + 1 }.max() ?? 86
+        let labelColW = max(min(86, namesW), min(86, innerW - 8 - 72 - 8 - picks.width))
+        let netLabelRect = CGRect(x: innerX, y: ny, width: labelColW, height: 24)
+        netInputField.frame = CGRect(x: netLabelRect.maxX + 8, y: ny, width: 72, height: 24)
+            .insetBy(dx: -NetLimitFieldView.ringRoom, dy: -NetLimitFieldView.ringRoom)
+        let picksX = netLabelRect.maxX + 8 + 72 + 8
+        pricePickControl.frame = CGRect(
+            x: picksX, y: ny + (24 - picks.height) * 0.5, width: min(picks.width, padX + cardW - 10 - picksX), height: picks.height
         )
-        let marginH = max(15, ceil(marginBound.height))
-        let marginRect = CGRect(x: padX + 10, y: ny, width: cardW - 20, height: marginH)
-        ny += marginH + 7
+        ny += 24 + lineGap
+
+        /// The next line of the card, as high as its text needs.
+        func line(_ text: String?, height: CGFloat? = nil) -> CGRect? {
+            guard let text, !text.isEmpty else { return nil }
+            let rect = CGRect(x: innerX, y: ny, width: innerW, height: height ?? OptionsLook.height(of: text, .note, width: innerW))
+            ny = rect.maxY + lineGap
+            return rect
+        }
+        let problemRect = line(netSec.problem, height: 14)
+        let unitsRect = line(netSec.unitsText)
+        let modelRect = line(netSec.modelText) ?? .zero
+        let impliedRect = line(netSec.impliedText)
+
+        let tifLabelRect = CGRect(x: innerX, y: ny, width: labelColW, height: 24)
+        let tifs = tifControl.intrinsicContentSize
+        tifControl.frame = CGRect(x: tifLabelRect.maxX + 8, y: ny + (24 - tifs.height) * 0.5, width: tifs.width, height: tifs.height)
+        ny += 24 + lineGap
+
+        let hoursRect = line(builder.hoursText) ?? .zero
+        let marginRect = line(builder.marginText) ?? .zero
+        ny += 6 - lineGap
 
         let netCardRect = CGRect(x: padX, y: netStartY, width: cardW, height: ny - netStartY)
-        y = netCardRect.maxY + 8
+        y = netCardRect.maxY + gap
 
         // 9. Footer (`Clear` / `Review…`)
         let clearSize = clearButton.intrinsicContentSize
         let reviewSize = reviewButton.intrinsicContentSize
-        clearButton.frame = CGRect(x: padX, y: y, width: max(58, clearSize.width), height: 26)
-        let rvW = max(84, reviewSize.width)
-        reviewButton.frame = CGRect(x: padX + cardW - rvW, y: y, width: rvW, height: 26)
-        y += 30
+        clearButton.frame = CGRect(x: sideX, y: y, width: max(58, clearSize.width), height: clearSize.height)
+        let rvW = max(78, reviewSize.width)
+        reviewButton.frame = CGRect(x: sideX + sideW - rvW, y: y, width: rvW, height: reviewSize.height)
+        y += clearSize.height
 
         var blockedRect: CGRect?
         if !builder.environment.gate.isAllowed {
-            let reason = builder.environment.gate.reason
-            let bound = (reason as NSString).boundingRect(
-                with: CGSize(width: max(80, cardW - 4), height: 80),
-                options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: warnAttrs
-            )
-            let bh = max(15, ceil(bound.height))
-            blockedRect = CGRect(x: 14, y: y + 2, width: width - 28, height: bh)
-            y += bh + 6
+            let bh = OptionsLook.height(of: builder.environment.gate.reason, .note, width: sideW)
+            let rect = CGRect(x: sideX, y: y + gap, width: sideW, height: bh)
+            blockedRect = rect
+            y = rect.maxY
         }
 
         documentView.applyLayout(
@@ -643,10 +604,10 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
         theme.background.setFill()
         bounds.fill()
 
-        // Leading 1 pt vertical pane divider (`.op-side { box-shadow: inset .5px 0 0 var(--line) }`)
-        let borderX: CGFloat = (theme.layoutDirection == .rightToLeft) ? (bounds.width - 1) : 0
+        // The hairline between the chain and the pane (`.op-side { box-shadow: inset .5px 0 0 var(--line) }`)
+        let borderX: CGFloat = (theme.layoutDirection == .rightToLeft) ? (bounds.width - 0.5) : 0
         theme.line.setFill()
-        CGRect(x: borderX, y: 0, width: 1, height: bounds.height).fill()
+        CGRect(x: borderX, y: 0, width: 0.5, height: bounds.height).fill()
     }
 }
 
@@ -654,6 +615,9 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
 
 @MainActor
 private final class NetLimitFieldView: KeelFlippedView, NSTextFieldDelegate {
+    /// Room around the field of 72 x 24 for the ring that shows the keyboard.
+    static let ringRoom: CGFloat = 3
+
     var hasError: Bool = false {
         didSet { needsDisplay = true }
     }
@@ -682,7 +646,7 @@ private final class NetLimitFieldView: KeelFlippedView, NSTextFieldDelegate {
     var onSpecialKey: ((KeyInputEvent) -> Void)?
 
     private var theme: KeelTheme
-    private let textField = KeyForwardingNSTextField()
+    private let textField = FocusReportingTextField()
 
     init(theme: KeelTheme) {
         self.theme = theme
@@ -696,9 +660,7 @@ private final class NetLimitFieldView: KeelFlippedView, NSTextFieldDelegate {
         textField.delegate = self
         addSubview(textField)
 
-        textField.onSpecialKey = { [weak self] event in
-            self?.onSpecialKey?(event)
-        }
+        textField.onFocus = { [weak self] in self?.needsDisplay = true }
         applyTheme(theme)
     }
 
@@ -709,18 +671,19 @@ private final class NetLimitFieldView: KeelFlippedView, NSTextFieldDelegate {
 
     func applyTheme(_ next: KeelTheme) {
         self.theme = next
-        textField.font = KeelTypography.systemFont(ofSize: 12.5, weight: .regular, tabularDigits: true)
+        textField.font = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
         textField.textColor = next.text
         needsDisplay = true
     }
 
     override func layout() {
         super.layout()
-        guard bounds.width > 12, bounds.height > 6 else {
+        let field = bounds.insetBy(dx: Self.ringRoom, dy: Self.ringRoom)
+        guard field.width > 14, field.height > 8 else {
             textField.frame = .zero
             return
         }
-        textField.frame = bounds.insetBy(dx: 6, dy: 3)
+        textField.frame = field.insetBy(dx: 5, dy: 4)
     }
 
     func controlTextDidChange(_ obj: Notification) {
@@ -728,36 +691,58 @@ private final class NetLimitFieldView: KeelFlippedView, NSTextFieldDelegate {
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
+        needsDisplay = true
         onCommit?()
     }
 
+    /// Up and Down change the price by a cent, with Shift by ten; Return opens the review. The field asks its delegate.
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        let key: ShortcutKey
+        var modifiers: KeyModifiers = []
+        switch commandSelector {
+        case #selector(NSResponder.moveUp(_:)): key = .arrowUp
+        case #selector(NSResponder.moveDown(_:)): key = .arrowDown
+        case #selector(NSResponder.moveUpAndModifySelection(_:)): (key, modifiers) = (.arrowUp, [.shift])
+        case #selector(NSResponder.moveDownAndModifySelection(_:)): (key, modifiers) = (.arrowDown, [.shift])
+        case #selector(NSResponder.insertNewline(_:)): key = .return
+        default: return false
+        }
+        onSpecialKey?(KeyInputEvent(key: key, modifiers: modifiers, isEditingText: true))
+        return true
+    }
+
+    /// The model changed the text that is being typed: a word became its price, or a key moved it.
+    func replaceTyped(with text: String) {
+        guard textField.stringValue != text else { return }
+        textField.stringValue = text
+        textField.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        KeelDrawing.fillRoundedRect(bounds, radius: 5, color: theme.sunk)
-        let borderColor = hasError ? theme.danger : (isEditing ? theme.focusRing : theme.line)
-        KeelDrawing.strokeRoundedRect(bounds, radius: 5, lineWidth: isEditing ? 1.5 : 1.0, color: borderColor)
+        let field = bounds.insetBy(dx: Self.ringRoom, dy: Self.ringRoom)
+        if isEditing {
+            KeelDrawing.strokeRoundedRect(
+                bounds, radius: 6 + Self.ringRoom, lineWidth: Self.ringRoom, color: hasError ? theme.danger.withAlphaComponent(0.4) : theme.focusRing
+            )
+        }
+        KeelDrawing.fillRoundedRect(field, radius: 6, color: theme.controlSubtleFill)
+        if hasError {
+            KeelDrawing.strokeRoundedRect(field, radius: 6, lineWidth: 1, color: theme.danger)
+        } else {
+            OptionsLook.drawEdge(of: field, radius: 6, theme: theme)
+        }
     }
 }
 
+/// A text field that tells when the keyboard comes to it, so that its ring is drawn before the first letter.
 @MainActor
-private final class KeyForwardingNSTextField: NSTextField {
-    var onSpecialKey: ((KeyInputEvent) -> Void)?
+private final class FocusReportingTextField: NSTextField {
+    var onFocus: (() -> Void)?
 
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-        let flags = NSApp?.currentEvent?.modifierFlags ?? []
-        let shift: KeyModifiers = flags.contains(.shift) ? [.shift] : []
-        if commandSelector == #selector(NSResponder.moveUp(_:)) {
-            onSpecialKey?(KeyInputEvent(key: .arrowUp, modifiers: shift, isEditingText: true))
-            return true
-        }
-        if commandSelector == #selector(NSResponder.moveDown(_:)) {
-            onSpecialKey?(KeyInputEvent(key: .arrowDown, modifiers: shift, isEditingText: true))
-            return true
-        }
-        if commandSelector == #selector(NSResponder.insertNewline(_:)) {
-            onSpecialKey?(KeyInputEvent(key: .return, modifiers: [], isEditingText: true))
-            return true
-        }
-        return false
+    override func becomeFirstResponder() -> Bool {
+        let took = super.becomeFirstResponder()
+        if took { onFocus?() }
+        return took
     }
 }
 
@@ -829,6 +814,10 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
     var onIncreaseLeg: ((String) -> Void)?
     var onDecreaseLeg: ((String) -> Void)?
     var onRemoveLeg: ((String) -> Void)?
+
+    static let chipFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
+    static let labelFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
+    static let legFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
 
     private var builder: StrategyBuilderViewModel?
     private var localizer: Localizer = .english
@@ -922,8 +911,13 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
             }
         }
 
-        if let netL = snap.netLayout, netL.hoursRect.contains(pt) {
-            return (nil, netL.hoursHelp, nil)
+        for tile in snap.figureTiles where tile.labelRect.union(tile.valueRect).contains(pt) {
+            return (nil, tile.figure.help, nil)
+        }
+        if let netL = snap.netLayout, let builder {
+            if netL.hoursRect.contains(pt) { return (nil, netL.hoursHelp, nil) }
+            if netL.modelRect.contains(pt) { return (nil, builder.modelHelp, nil) }
+            if netL.marginRect.contains(pt) { return (nil, builder.marginHelp, nil) }
         }
         return (nil, nil, nil)
     }
@@ -931,16 +925,18 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
     override func accessibilityChildren() -> [Any]? {
         var children = super.accessibilityChildren() ?? []
         guard let builder, let snap = snapshot else { return children }
+        func help(at rect: CGRect) -> String {
+            hitTestInteractive(CGPoint(x: rect.midX, y: rect.midY)).tip ?? ""
+        }
         func element(_ label: String, _ rect: CGRect, value: String? = nil, isSelected: Bool = false) {
             guard !label.isEmpty else { return }
             var press: (@MainActor () -> Void)?
             if let action = hitTestInteractive(CGPoint(x: rect.midX, y: rect.midY)).action { press = { action() } }
-            children.append(PageAccessibilityElement.make(
+            let made = PageAccessibilityElement.make(
                 label: label, value: value, rect: rect, in: self, isSelected: isSelected, onPress: press
-            ))
-        }
-        func help(at rect: CGRect) -> String {
-            hitTestInteractive(CGPoint(x: rect.midX, y: rect.midY)).tip ?? ""
+            )
+            if press == nil { made.setAccessibilityHelp(help(at: rect)) }
+            children.append(made)
         }
         element(
             [localizer.string("options.ui.strategy"), builder.name, builder.countText].filter { !$0.isEmpty }.joined(separator: ", "),
@@ -1005,10 +1001,10 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
         theme.background.setFill()
         bounds.fill()
 
-        // Preserve the leading 1 pt separator line inside scroll document
-        let borderX: CGFloat = (theme.layoutDirection == .rightToLeft) ? (bounds.width - 1) : 0
+        // The hairline goes on inside the document, which covers it.
+        let borderX: CGFloat = (theme.layoutDirection == .rightToLeft) ? (bounds.width - 0.5) : 0
         theme.line.setFill()
-        CGRect(x: borderX, y: 0, width: 1, height: bounds.height).fill()
+        CGRect(x: borderX, y: 0, width: 0.5, height: bounds.height).fill()
 
         guard let builder, let snap = snapshot else { return }
 
@@ -1016,7 +1012,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
         let headTitle = localizer.string("options.ui.strategy")
         let headFont = KeelTypography.font(.headline)
         let nameFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false)
-        let countFont = KeelTypography.systemFont(ofSize: 12.5, weight: .regular, tabularDigits: true)
+        let countFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
 
         let headW = KeelTypography.measureSingleLine(headTitle, font: headFont).width
         KeelTypography.drawSingleLine(
@@ -1058,76 +1054,48 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
         }
 
         // 2. Template capsule chips (`.op-tpls`)
-        let chipFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: false)
         for item in snap.templateRects {
             let chip = item.chip
             let r = item.rect
-            let enabled = (chip.disabledReason == nil)
-            let fill: NSColor
-            let border: NSColor
+            let radius = r.height * 0.5
+            let fill = chip.isSelected ? theme.selectionSoft
+                : hoverTarget == .template(chip.id) ? theme.controlFill : theme.controlSubtleFill
+            KeelDrawing.fillRoundedRect(r, radius: radius, color: fill)
             if chip.isSelected {
-                fill = theme.selectionSoft
-                border = theme.accent.withAlphaComponent(0.60)
-            } else if hoverTarget == .template(chip.id) {
-                fill = theme.controlFill
-                border = theme.line
+                KeelDrawing.strokeRoundedRect(r, radius: radius, lineWidth: 1, color: theme.accent.withAlphaComponent(0.55))
             } else {
-                fill = theme.controlSubtleFill
-                border = theme.line
+                OptionsLook.drawEdge(of: r, radius: radius, theme: theme)
             }
-            KeelDrawing.fillRoundedRect(r, radius: r.height * 0.5, color: fill)
-            KeelDrawing.strokeRoundedRect(r, radius: r.height * 0.5, lineWidth: 1.0, color: border)
             KeelTypography.drawSingleLine(
                 chip.title,
                 in: r.insetBy(dx: 8, dy: 0),
-                font: chipFont,
-                color: theme.text.withAlphaComponent(enabled ? 1.0 : 0.45),
+                font: Self.chipFont,
+                color: theme.text.withAlphaComponent(chip.disabledReason == nil ? 1.0 : 0.45),
                 alignment: .center
             )
         }
 
         // 3. Empty state
         if let emptyR = snap.emptyTextRect {
-            KeelTypography.drawWrapped(
-                builder.emptyText,
-                in: emptyR,
-                style: .body,
-                color: theme.muted,
-                alignment: .left
-            )
+            OptionsLook.draw(builder.emptyText, .sentence, in: emptyR, color: theme.muted)
             return
         }
 
         // 4. Legs Card (`.gbox.op-legs`)
         if let legsCard = snap.legsCardRect {
-            KeelDrawing.fillRoundedRect(legsCard, radius: 8, color: theme.panel)
-            KeelDrawing.strokeRoundedRect(legsCard, radius: 8, lineWidth: 1.0, color: theme.line)
-
-            let sideFont = KeelTypography.systemFont(ofSize: 11.5, weight: .semibold, tabularDigits: false)
-            let legFont = KeelTypography.systemFont(ofSize: 12.5, weight: .regular, tabularDigits: true)
+            OptionsLook.drawCard(legsCard, theme: theme)
+            let legFont = Self.legFont
 
             for row in snap.legRowLayouts {
                 let leg = row.leg
                 let canFlip = (leg.flipDisabledReason == nil)
-                let sideFill = (hoverTarget == .legSide(leg.id)) ? theme.controlFill : theme.controlSubtleFill
-                KeelDrawing.fillRoundedRect(row.sideButtonRect, radius: 5, color: sideFill)
-                KeelDrawing.strokeRoundedRect(row.sideButtonRect, radius: 5, lineWidth: 1.0, color: theme.line)
-
-                let sideColor: NSColor = !canFlip
-                    ? theme.rise
-                    : (leg.side == .buy ? theme.rise : theme.fall)
-                KeelTypography.drawSingleLine(
-                    leg.sideTitle,
-                    in: row.sideButtonRect,
-                    font: sideFont,
-                    color: sideColor,
-                    alignment: .center
+                OptionsLook.drawButton(
+                    leg.sideTitle, in: row.sideButtonRect, isHovered: hoverTarget == .legSide(leg.id),
+                    ink: canFlip && leg.side == .sell ? theme.fall : theme.rise, theme: theme
                 )
 
                 // Minus stepper button
-                let minusFill = (hoverTarget == .legMinus(leg.id)) ? theme.controlFill : theme.controlSubtleFill
-                KeelDrawing.fillRoundedRect(row.minusButtonRect, radius: 4.5, color: minusFill)
-                KeelDrawing.strokeRoundedRect(row.minusButtonRect, radius: 4.5, lineWidth: 0.85, color: theme.line)
+                OptionsLook.drawButton(nil, in: row.minusButtonRect, isHovered: hoverTarget == .legMinus(leg.id), theme: theme)
                 drawMinusGlyph(in: row.minusButtonRect, color: theme.text)
 
                 // Quantity
@@ -1141,9 +1109,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
 
                 // Plus stepper button
                 let canPlus = (leg.increaseDisabledReason == nil)
-                let plusFill = (hoverTarget == .legPlus(leg.id)) ? theme.controlFill : theme.controlSubtleFill
-                KeelDrawing.fillRoundedRect(row.plusButtonRect, radius: 4.5, color: plusFill)
-                KeelDrawing.strokeRoundedRect(row.plusButtonRect, radius: 4.5, lineWidth: 0.85, color: theme.line)
+                OptionsLook.drawButton(nil, in: row.plusButtonRect, isHovered: hoverTarget == .legPlus(leg.id), theme: theme)
                 drawPlusGlyph(in: row.plusButtonRect, color: theme.text.withAlphaComponent(canPlus ? 1.0 : 0.40))
 
                 // Name & Price
@@ -1152,13 +1118,13 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
 
                 // Remove × button
                 if hoverTarget == .legRemove(leg.id) {
-                    KeelDrawing.fillRoundedRect(row.removeButtonRect, radius: 4.5, color: theme.hoverOverlay)
+                    KeelDrawing.fillRoundedRect(row.removeButtonRect, radius: OptionsLook.buttonRadius, color: theme.hoverOverlay)
                 }
                 KeelDrawing.drawCross(
                     in: row.removeButtonRect,
-                    radius: 3.1,
-                    lineWidth: 1.35,
-                    color: hoverTarget == .legRemove(leg.id) ? theme.text : theme.muted
+                    radius: 3.5,
+                    lineWidth: 1,
+                    color: theme.text
                 )
             }
 
@@ -1175,25 +1141,10 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
 
         // 5. 9 Figures Card (`.gbox.op-figs`)
         if let figsCard = snap.figuresCardRect {
-            KeelDrawing.fillRoundedRect(figsCard, radius: 8, color: theme.panel)
-            KeelDrawing.strokeRoundedRect(figsCard, radius: 8, lineWidth: 1.0, color: theme.line)
-
+            OptionsLook.drawCard(figsCard, theme: theme)
             for tile in snap.figureTiles {
-                KeelTypography.drawWrapped(
-                    tile.figure.label,
-                    in: tile.labelRect,
-                    style: .subheadline,
-                    color: theme.muted,
-                    alignment: .left
-                )
-                KeelTypography.drawWrapped(
-                    tile.figure.value,
-                    in: tile.valueRect,
-                    style: .body,
-                    color: theme.text,
-                    emphasized: true,
-                    alignment: .left
-                )
+                OptionsLook.draw(tile.figure.label, .name, in: tile.labelRect, color: theme.muted)
+                OptionsLook.draw(tile.figure.value, .value, in: tile.valueRect, color: theme.text)
             }
         }
 
@@ -1204,53 +1155,39 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
                 KeelDrawing.strokeRoundedRect(warn.boxRect, radius: 6, lineWidth: 0.75, color: theme.warning.withAlphaComponent(0.5))
             }
             let iconR = CGRect(x: warn.boxRect.minX + 8, y: warn.boxRect.minY + 6, width: 13, height: 13)
-            KeelDrawing.drawSymbol(named: "exclamationmark.triangle", in: iconR, pointSize: 12, color: theme.warning)
-            KeelTypography.drawWrapped(warn.text, in: warn.textRect, style: .callout, color: theme.warning, alignment: .left)
+            KeelDrawing.drawSymbol(named: "exclamationmark.triangle", in: iconR, pointSize: 11, color: theme.warning)
+            OptionsLook.draw(warn.text, .note, in: warn.textRect, color: theme.warning)
         }
 
         // 7. Net Price, Model IV, TIF, Hours, Margin Card (`.gbox.op-net`)
         if let netCard = snap.netCardRect, let netL = snap.netLayout {
-            KeelDrawing.fillRoundedRect(netCard, radius: 8, color: theme.panel)
-            KeelDrawing.strokeRoundedRect(netCard, radius: 8, lineWidth: 1.0, color: theme.line)
+            OptionsLook.drawCard(netCard, theme: theme)
+            KeelTypography.drawSingleLine(netL.netLabel, in: netL.netLabelRect, font: Self.labelFont, color: theme.muted, alignment: .left)
+            KeelTypography.drawSingleLine(netL.tifLabel, in: netL.tifLabelRect, font: Self.labelFont, color: theme.muted, alignment: .left)
 
-            let labelFont = KeelTypography.systemFont(ofSize: 12.5, weight: .regular, tabularDigits: false)
-            let infoFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
-
-            KeelTypography.drawSingleLine(netL.netLabel, in: netL.netLabelRect, font: labelFont, color: theme.muted, alignment: .left)
-
-            if let probR = netL.problemRect, let prob = netL.problemText {
-                KeelTypography.drawSingleLine(prob, in: probR, font: infoFont, color: theme.danger, alignment: .left)
+            if let rect = netL.problemRect, let problem = netL.problemText {
+                KeelTypography.drawSingleLine(
+                    problem, in: rect, font: KeelTypography.font(.subheadline), color: theme.danger, alignment: .left
+                )
             }
-            if let unitR = netL.unitsRect, let units = netL.unitsText {
-                KeelTypography.drawSingleLine(units, in: unitR, font: infoFont, color: theme.muted, alignment: .left)
+            if let rect = netL.unitsRect, let units = netL.unitsText { OptionsLook.draw(units, .note, in: rect, color: theme.muted) }
+            OptionsLook.draw(netL.modelText, .note, in: netL.modelRect, color: theme.muted)
+            if let rect = netL.impliedRect, let implied = netL.impliedText {
+                OptionsLook.draw(implied, .note, in: rect, color: theme.text)
             }
-
-            KeelTypography.drawSingleLine(netL.modelText, in: netL.modelRect, font: infoFont, color: theme.muted, alignment: .left)
-
-            if let impR = netL.impliedRect, let imp = netL.impliedText {
-                KeelTypography.drawSingleLine(imp, in: impR, font: infoFont, color: theme.text, alignment: .left)
-            }
-
-            KeelTypography.drawSingleLine(netL.tifLabel, in: netL.tifLabelRect, font: labelFont, color: theme.muted, alignment: .left)
-            KeelTypography.drawSingleLine(netL.hoursText, in: netL.hoursRect, font: infoFont, color: theme.text, alignment: .left)
-            KeelTypography.drawWrapped(netL.marginText, in: netL.marginRect, style: .callout, color: theme.muted, alignment: .left)
+            OptionsLook.draw(netL.hoursText, .note, in: netL.hoursRect, color: theme.text)
+            OptionsLook.draw(netL.marginText, .note, in: netL.marginRect, color: theme.muted)
         }
 
         // 8. Blocked trade-gate footer caption
         if let blockedR = snap.blockedReasonRect {
-            KeelTypography.drawWrapped(
-                builder.environment.gate.reason,
-                in: blockedR,
-                style: .callout,
-                color: theme.warning,
-                alignment: .left
-            )
+            OptionsLook.draw(builder.environment.gate.reason, .note, in: blockedR, color: theme.warning)
         }
     }
 
     private func drawMinusGlyph(in rect: CGRect, color: NSColor) {
         let p = NSBezierPath()
-        p.lineWidth = 1.4
+        p.lineWidth = 1
         p.lineCapStyle = .round
         p.move(to: CGPoint(x: rect.midX - 3.5, y: rect.midY))
         p.line(to: CGPoint(x: rect.midX + 3.5, y: rect.midY))
@@ -1260,7 +1197,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
 
     private func drawPlusGlyph(in rect: CGRect, color: NSColor) {
         let p = NSBezierPath()
-        p.lineWidth = 1.4
+        p.lineWidth = 1
         p.lineCapStyle = .round
         p.move(to: CGPoint(x: rect.midX - 3.5, y: rect.midY))
         p.line(to: CGPoint(x: rect.midX + 3.5, y: rect.midY))

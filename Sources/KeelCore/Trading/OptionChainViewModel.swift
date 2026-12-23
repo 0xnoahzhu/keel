@@ -131,6 +131,12 @@ public struct OptionChainHeader: Sendable, Hashable {
     public let expectedMoveHelp: String?
     public let volumeHelp: String?
     public let greeksHelp: String
+    /// The figure inside each text; the words around it are written in grey.
+    public let impliedVolatilityValue: String?
+    public let historicalVolatilityValue: String?
+    public let expectedMoveValue: String?
+    /// What a notice means, by its text.
+    public let noticeHelps: [String: String]
 }
 
 public struct OptionExpiryChip: Sendable, Hashable, Identifiable {
@@ -143,6 +149,7 @@ public struct OptionExpiryChip: Sendable, Hashable, Identifiable {
     public let hasEarnings: Bool
     public let isSelected: Bool
     public let help: String
+    public let earningsHelp: String?
 }
 
 /// The chips that fit the width, and whether the arrows beside them lead on.
@@ -155,6 +162,8 @@ public struct OptionExpiryStrip: Sendable, Hashable {
 public struct OptionColumnHead: Sendable, Hashable, Identifiable {
     public let id: OptionChainColumn
     public let title: String
+    /// What the figures of the column are.
+    public let help: String
 }
 
 public struct OptionColumnChoice: Sendable, Hashable, Identifiable {
@@ -170,6 +179,7 @@ public struct OptionCell: Sendable, Hashable, Identifiable {
     public let text: String
     /// `+1` or `−1` while the contract is a leg of the strategy.
     public let legText: String?
+    public let legHelp: String?
     public let isInTheMoney: Bool
     /// The keyboard is here.
     public let isCursor: Bool
@@ -440,12 +450,13 @@ extension OptionChainViewModel {
                 isSelected: spec.id == expiryId,
                 help: t(
                     "options.expiry.help",
-                    phrases.day(spec.tradeDate),
+                    phrases.longDay(spec.tradeDate),
                     phrases.daysLeft(spec.dte),
                     "\u{00B1}$\(move)",
                     "\u{00B1}\(KeelFormat.decimal(spec.expectedMovePercent, decimals: 1))%",
                     KeelFormat.timeOfDay(minute: spec.lastTradeMinuteET)
-                ) + (spec.spansEarnings ? " " + t("options.expiry.earnings") : "")
+                ),
+                earningsHelp: spec.spansEarnings ? t("options.expiry.earnings") : nil
             )
         }
         return OptionExpiryStrip(
@@ -459,8 +470,9 @@ extension OptionChainViewModel {
     public var expiryLine: String? {
         expiry.map {
             [
-                phrases.day($0.tradeDate),
-                phrases.daysLeft($0.dte),
+                phrases.longDay($0.tradeDate),
+                $0.dte <= 0 ? phrases.daysLeft(0)
+                    : $0.dte == 1 ? t("options.expiry.oneDay") : t("options.expiry.dayCount", String($0.dte)),
                 t("options.expiry.lastTrade", KeelFormat.timeOfDay(minute: $0.lastTradeMinuteET))
             ].joined(separator: " \u{00B7} ")
         }
@@ -515,7 +527,7 @@ extension OptionChainViewModel {
     public func columnHeads(width: Double) -> (calls: [OptionColumnHead], strike: String, puts: [OptionColumnHead]) {
         let columns = visibleColumns(width: width)
         func heads(_ columns: [OptionChainColumn]) -> [OptionColumnHead] {
-            columns.map { OptionColumnHead(id: $0, title: t("options.column.\($0.rawValue)")) }
+            columns.map { OptionColumnHead(id: $0, title: t("options.column.\($0.rawValue)"), help: t("options.column.help.\($0.rawValue)")) }
         }
         return (heads(Self.callOrder(columns)), t("options.column.strike"), heads(columns))
     }
@@ -529,38 +541,34 @@ extension OptionChainViewModel {
         let underlying = environment.underlying
         let change = quote?.change
         var notices: [TicketNotice] = []
+        var noticeHelps: [String: String] = [:]
         if let since = environment.frozenSince {
-            notices.append(TicketNotice(
-                t(
-                    "phrase.frozenSince",
-                    t("ticket.when.time", KeelFormat.timeOfDay(minute: EasternWallTime(date: since).minuteOfDay))
-                ),
-                isRefusal: false
-            ))
+            let time = KeelFormat.timeOfDay(minute: EasternWallTime(date: since).minuteOfDay)
+            let text = t("phrase.frozenSince", t("ticket.when.time", time))
+            notices.append(TicketNotice(text, isRefusal: false))
+            noticeHelps[text] = t("options.help.frozen", time)
         }
         if quote?.feedKind.isDelayed == true || snapshot?.feedKind.isDelayed == true {
             notices.append(TicketNotice(t("phrase.delayed"), isRefusal: false))
+            noticeHelps[t("phrase.delayed")] = t("options.help.delayed")
         }
         if environment.isReplaying { notices.append(TicketNotice(t("options.replay"), isRefusal: false)) }
         let isTradable = underlying.isTradable
         let ranked = environment.isVolatilityRanked ? chain : nil
+        let implied = chain.map { "\(KeelFormat.decimal($0.impliedVolatility * 100, decimals: 1))%" }
+        let historical = snapshot?.historicalVolatility.map { "\(KeelFormat.decimal($0 * 100, decimals: 1))%" }
+        let move = expiry.map { "\u{00B1}$\(KeelFormat.decimal($0.expectedMove))" }
         return OptionChainHeader(
             symbol: underlying.symbol,
             name: underlying.name ?? underlying.symbol,
             lastText: KeelFormat.decimal(quote?.last),
             changeText: change.map { "\(KeelFormat.signed($0)) (\(KeelFormat.percent(quote?.changePercent)))" } ?? "",
             changeTone: change.map { $0 > 0 ? .up : $0 < 0 ? .down : .neutral } ?? .neutral,
-            impliedVolatilityText: chain.map {
-                t("options.iv", "\(KeelFormat.decimal($0.impliedVolatility * 100, decimals: 1))%")
-            },
-            historicalVolatilityText: snapshot?.historicalVolatility.map {
-                t("options.hv", "\(KeelFormat.decimal($0 * 100, decimals: 1))%")
-            },
+            impliedVolatilityText: implied.map { t("options.iv", $0) },
+            historicalVolatilityText: historical.map { t("options.hv", $0) },
             impliedVolatilityRank: ranked?.ivRank,
             rankText: ranked.map { t("options.rank.\($0.ivRankBand.rawValue)", String($0.ivRank)) },
-            expectedMoveText: expiry.map {
-                t("options.expectedMove", "\u{00B1}$\(KeelFormat.decimal($0.expectedMove))", phrases.shortDay($0.tradeDate))
-            },
+            expectedMoveText: expiry.map { t("options.expectedMove", move ?? "", phrases.shortDay($0.tradeDate)) },
             volumeText: volumeText,
             greeksText: t("options.greeks"),
             notices: notices,
@@ -571,18 +579,22 @@ extension OptionChainViewModel {
                 : t("phrase.indexNotTradable"),
             impliedVolatilityHelp: t("options.help.iv"),
             rankHelp: t("options.help.rank"),
-            expectedMoveHelp: expiry.map { t("options.help.expectedMove", phrases.day($0.tradeDate)) },
+            expectedMoveHelp: expiry.map { t("options.help.expectedMove", phrases.longDay($0.tradeDate)) },
             volumeHelp: volumeText.map { _ in
                 t(environment.optionVolumeAverage == nil ? "options.help.volumeToday" : "options.help.volume", underlying.symbol)
             },
-            greeksHelp: t("options.help.greeks")
+            greeksHelp: t("options.help.greeks"),
+            impliedVolatilityValue: implied,
+            historicalVolatilityValue: historical,
+            expectedMoveValue: move,
+            noticeHelps: noticeHelps
         )
     }
 
     private var volumeText: String? {
         guard environment.underlying.isTradable, let today = environment.optionVolumeToday else { return nil }
-        guard let average = environment.optionVolumeAverage else { return t("options.volumeToday", KeelFormat.volume(today)) }
-        return t("options.volume", KeelFormat.volume(today), KeelFormat.volume(average))
+        guard let average = environment.optionVolumeAverage else { return t("options.volumeToday", Self.short(today)) }
+        return t("options.volume", Self.short(today), Self.short(average))
     }
 
     /// Buy Shares and Sell Shares open the order window.
@@ -745,10 +757,12 @@ extension OptionChainViewModel {
             help = quote.missingGreeksReason.map(phrases.text) ?? t("options.fact.notComputed")
         }
         let isLeg = side.map { ($0 == .buy) == (legQuantity > 0) && legQuantity != 0 } ?? false
+        let legCount = KeelFormat.integer(abs(legQuantity))
         return OptionCell(
             id: column,
             text: text,
-            legText: isLeg ? "\(legQuantity > 0 ? "+" : KeelFormat.minusSign)\(KeelFormat.integer(abs(legQuantity)))" : nil,
+            legText: isLeg ? "\(legQuantity > 0 ? "+" : KeelFormat.minusSign)\(legCount)" : nil,
+            legHelp: isLeg ? t(legQuantity > 0 ? "options.cell.inStrategyBuy" : "options.cell.inStrategySell", legCount) : nil,
             isInTheMoney: isInTheMoney,
             isCursor: isCursor,
             help: help,
@@ -756,11 +770,14 @@ extension OptionChainViewModel {
         )
     }
 
-    /// `8,120`, and from ten thousand on `12.4K`.
+    /// `8,120`, from ten thousand on `12.4K` and from a hundred thousand on `107K`.
     private static func count(_ value: Int?) -> String {
         guard let value else { return KeelFormat.emDash }
-        return value >= 10_000 ? KeelFormat.volume(value) : KeelFormat.integer(value)
+        return value >= 10_000 ? short(value) : KeelFormat.integer(value)
     }
+
+    /// `12.4K`, `182K`, `1.4M`.
+    private static func short(_ value: Int) -> String { KeelFormat.compact(Double(value)).uppercased() }
 }
 
 // MARK: - Clicks, Menu and Keys
