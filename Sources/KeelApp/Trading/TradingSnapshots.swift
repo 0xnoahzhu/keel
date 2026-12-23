@@ -70,7 +70,7 @@ public enum TradingSnapshots {
         SnapshotCase(name: "ticket-modify-order") { ctx in
             _ = await ctx.store.dispatchCommand(.trade)
             let clientId = ctx.store.gatewayInfo?.clientId ?? 0
-            if let working = ctx.store.liveOpenOrders.first(where: { $0.status.isWorking && !$0.isCombo && $0.clientId == clientId }) {
+            if let working = ctx.store.liveOpenOrders.first(where: { $0.status.isWorking && !$0.isCombo && $0.isPlacedByKeel(clientId: clientId) }) {
                 _ = await ctx.store.openOrderChange(id: working.id)
                 ctx.windowController.syncFromStore()
                 ctx.windowController.orderWindowSheetController.applyTicketMutation { vm in

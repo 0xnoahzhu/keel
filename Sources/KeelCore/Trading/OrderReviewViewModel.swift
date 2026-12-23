@@ -281,7 +281,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         }
         let isFull = ticket.metrics.shares >= abs(ticket.environment.heldQuantity.wholeShares)
         let live = workingOrders.filter { $0.contract.id == ticket.draft.contract.id && isLive($0) }
-        let own = live.filter { isOfKeel($0, clientId: clientId) }
+        let own = live.filter { $0.isPlacedByKeel(clientId: clientId) }
         let cancelled = isFull ? own : []
         return OrderReviewViewModel(
             kind: .close,
@@ -289,15 +289,9 @@ public struct OrderReviewViewModel: Sendable, Hashable {
             ticket: ticket,
             cancelledOrders: cancelled,
             otherOrders: competing(live.filter { !cancelled.contains($0) }, contractId: ticket.draft.contract.id, reviewed: nil),
-            ordersElsewhere: live.filter { !isOfKeel($0, clientId: clientId) },
+            ordersElsewhere: live.filter { !$0.isPlacedByKeel(clientId: clientId) },
             hasClosingOrder: isClosing(ticket.draft.contract, in: workingOrders)
         )
-    }
-
-    /// Whether Keel can cancel the order by itself. One of TWS or IBKR Mobile has no number of its own, also when it comes with
-    /// Keel's client number.
-    private static func isOfKeel(_ order: Order, clientId: Int) -> Bool {
-        order.clientId == clientId && order.orderId != 0
     }
 
     private static func isClosing(_ contract: Contract, in workingOrders: [Order]) -> Bool {
@@ -528,7 +522,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         phrases.localizer.format("review.fact.cancelledBefore", orders.map { name(of: $0, phrases: phrases) }.joined(separator: "; "))
     }
 
-    private static func name(of order: Order, phrases: TradingPhrases) -> String {
+    static func name(of order: Order, phrases: TradingPhrases) -> String {
         let title = phrases.title(of: OrderTicketViewModel.draft(for: order), quote: nil)
         return "\(title) \u{00D7} \(KeelFormat.quantity(order.totalQuantity)) \(phrases.contractLabel(order.contract))"
     }

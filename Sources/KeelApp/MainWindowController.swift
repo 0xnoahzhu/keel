@@ -1128,7 +1128,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         let contentH = max(0, bounds.height - contentY)
         contentColumnView.frame = CGRect(x: contentX, y: contentY, width: contentW, height: contentH)
 
-        let bannerH = bannerAndNoteBarView.preferredHeight
+        let bannerH = bannerAndNoteBarView.preferredHeight(forWidth: contentW)
         bannerAndNoteBarView.frame = CGRect(x: 0, y: 0, width: contentW, height: bannerH)
 
         let stripH: CGFloat = store.settings.showMarketStrip ? MarketStripView.barHeight : 0

@@ -241,6 +241,8 @@ public struct TradingPhrases: Sendable, Hashable {
         case .cancelled: key = "cancelled"
         case .expired: key = "expired"
         case .changeRefused: key = "notChanged"
+        case .cancelRefused: key = "notCancelled"
+        case .message: key = "message"
         }
         return t("notifications.fact.sample.\(key)", titleWithSize(of: draft, quantity: notice.quantity, quote: notice.quote))
     }
@@ -261,6 +263,9 @@ public struct TradingPhrases: Sendable, Hashable {
             )
             parts.append(t("notifications.order.sentence", whole))
         }
+        if let said = notice.brokerWords {
+            parts.append(t("notifications.order.ibkrSaid", notice.detail.isEmpty ? said : Self.withStop(said)))
+        }
         if !notice.detail.isEmpty {
             var words = line(notice.detail)
             if words == notice.detail, words.hasSuffix(".") {
@@ -274,7 +279,20 @@ public struct TradingPhrases: Sendable, Hashable {
             let names = notice.cancelledBefore.map { titleWithSize(of: $0, quantity: Decimal($0.quantity)) }
             parts.append(t("review.fact.cancelledBefore", names.joined(separator: "; ")))
         }
-        return parts.joined(separator: localizer.language == .simplifiedChinese ? "" : " ")
+        return together(parts, isFullWidth: localizer.language == .simplifiedChinese)
+    }
+
+    /// Sentences one after the other. A Chinese full stop brings its own room; the one of an English sentence, such as IBKR's, needs a space.
+    func together(_ sentences: [String], isFullWidth: Bool) -> String {
+        sentences.reduce(into: "") { text, next in
+            if let end = text.last, !isFullWidth || end.isASCII { text += " " }
+            text += next
+        }
+    }
+
+    /// IBKR's words before a sentence of Keel's.
+    static func withStop(_ words: String) -> String {
+        words.last.map { ".!?".contains($0) } == true ? words : words + "."
     }
 
     /// A working order on the line of a chart: `"Buy stop limit, limit 221.00 \u{00D7} 100"` (`ORDER-WINDOW-TYPES.md` §5), with the words
@@ -614,7 +632,7 @@ public struct TradingPhrases: Sendable, Hashable {
         let sentences = Self.sentences(of: english)
         guard sentences.count > 1 else { return english }
         let isFullWidth = localizer.language == .simplifiedChinese
-        return sentences.map { translation(of: $0) ?? $0 }.joined(separator: isFullWidth ? "" : " ")
+        return together(sentences.map { translation(of: $0) ?? $0 }, isFullWidth: isFullWidth)
     }
 
     /// A line that joins short parts with middle dots, each part explained on its own: `"9:35 AM · Rejected"`.

@@ -71,7 +71,10 @@ extension KeelStore {
         case .order(let id, let orderId, let clientId):
             let done = liveCompletedOrders.first { $0.order.id == id }
             if let done, done.outcome != .filled { return (.cancelledOrder(id: id), true) }
-            let last = newestFill { $0.orderId == orderId && $0.clientId == clientId }
+            // Orders of TWS share the number 0: the contract tells them apart as far as anything does.
+            let last = newestFill {
+                $0.orderId == orderId && $0.clientId == clientId && (orderId != 0 || $0.contract.id == departed.contract.id)
+            }
             return last.map { (.fill(id: $0.id), false) }
         case .position(let closing):
             let last = newestFill { $0.contract.id == departed.contract.id && $0.side == closing }

@@ -108,6 +108,19 @@ public enum PortfolioSnapshots {
             ctx.store.setSelection(.order(id: "o1"))
             _ = CancelOrderAlert.presentSingleOrderCancel(orderId: "o1", in: ctx.store)
         },
+        // G01: IBKR refuses to cancel an order that the person asked to cancel.
+        SnapshotCase(name: "orders-cancel-refused") { ctx in
+            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
+            ctx.store.selectPortfolioTab(.orders)
+            ctx.store.setSelection(.order(id: "o4"))
+            await (ctx.store.broker as? SimulatedBroker)?.meetCancel(
+                ofOrder: "o4", with: .refused(code: 161, reason: "Cancel attempted when order is not in a cancellable state.")
+            )
+            _ = ctx.store.askCancelOrder(id: "o4")
+            if let yes = ctx.store.overlays.confirmationAlert?.buttons.firstIndex(where: { $0.role != .cancel }) {
+                await ctx.store.answerConfirmationAlert(buttonIndex: yes)
+            }
+        },
         SnapshotCase(name: "portfolio-position-menu") { ctx in
             let pvc = ctx.windowController.portfolioPageViewController
             pvc.isQuickLookHintVisible = false

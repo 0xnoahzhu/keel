@@ -153,6 +153,8 @@ public actor IBBroker: KeelBroker {
     var lostAnswers: [LostAnswer] = []
     /// Why IB did not cancel an order, in its words.
     var cancelRefusals: [String: String] = [:]
+    /// The orders whose cancel left Keel and is not answered yet: an error about one of them is a refusal of the cancel.
+    var cancelsAsked: Set<String> = []
     /// The numbers of option exercises on their way.
     var exercises: Set<Int32> = []
     /// `false` when a Gateway in Read-Only mode refused to show orders.
@@ -310,6 +312,7 @@ public actor IBBroker: KeelBroker {
         let isAnother = former != nil && former != accountId
         // What was sent when the connection broke may never have arrived: the lists of orders decide.
         registry.doubtUnanswered()
+        cancelsAsked = []
         session = snapshot
         farms = snapshot.farms
         isReadOnly = snapshot.isReadOnlyAPI

@@ -8,6 +8,7 @@ It opens a copy of the app built in this folder: the real app with its real even
     zsh docs/dev/hand/open.sh NAME new      opens a hidden copy with an empty data folder (without "new" it keeps the data of its last run)
     zsh docs/dev/hand/open.sh NAME new chinese     the same, macOS set to Simplified Chinese
     zsh docs/dev/hand/open.sh NAME new long        the same on a test market: NVDA Jan 15 with 165 strikes, one held and one ordered far away
+    zsh docs/dev/hand/open.sh NAME new trouble     the same day with an order of TWS, two cancels that IBKR refuses, a notice and a margin warning
     zsh docs/dev/hand/do.sh NAME <<'EOF'    does the commands below, one per line, and prints what happened
     ...
     zsh docs/dev/hand/quit.sh NAME          ends this one copy (never end a process in another way)

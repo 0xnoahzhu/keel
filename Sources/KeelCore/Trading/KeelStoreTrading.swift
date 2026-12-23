@@ -37,6 +37,8 @@ public struct TradingWorkspace: Sendable {
     var unanswered: [String: UnansweredOrder] = [:]
     /// The orders a closing order took the place of, by the id of the closing order: a refusal that comes late names them.
     var replacedOrders: [String: [Order]] = [:]
+    /// What IBKR answered to cancels, and what it said about working orders (G01).
+    var answers = OrderAnswers()
     /// The contract that the note about a draft is about, with the text of that note.
     var draftNoteOwner: (text: String, contractId: String)?
 }
@@ -728,13 +730,14 @@ extension KeelStore {
         id: String? = nil,
         tellsOrder: Bool = true,
         detail: String = "",
+        brokerWords: String? = nil,
         isUnread: Bool = false
     ) async {
         let hasEnded = news == .cancelled || news == .expired
         await notify(
             OrderNotice(
                 news, OrderTicketViewModel.draft(for: order), quote: quote(for: order.contract), tellsOrder: tellsOrder, detail: detail,
-                orderQuantity: order.totalQuantity
+                orderQuantity: order.totalQuantity, brokerWords: brokerWords
             ),
             id: id,
             destination: hasEnded ? "none" : "orders",

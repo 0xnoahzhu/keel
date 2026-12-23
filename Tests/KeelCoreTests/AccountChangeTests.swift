@@ -143,7 +143,10 @@ struct AccountChangeTests {
                 .orderChangeRefused(accountId: Self.paper, orderId: order.id, code: 201, reason: "Late"),
                 .sentOrderResolved(accountId: Self.paper, orderId: order.id, isChange: false, hasArrived: false, order: nil),
                 .executionRecorded(fill), .executionUpdated(fill),
-                .orderCancelled(accountId: Self.paper, orderId: order.id, reason: "Late", timestamp: clock.now)
+                .orderCancelled(accountId: Self.paper, orderId: order.id, reason: "Late", timestamp: clock.now),
+                .orderCancelRefused(accountId: Self.paper, orderId: order.id, code: 161, reason: "Late"),
+                .orderNotice(accountId: Self.paper, orderId: order.id, code: 2_109, message: "Late", timestamp: clock.now),
+                .marginWarning(accountId: Self.paper, message: "Late", timestamp: clock.now)
             ]
             for event in late {
                 #expect(event.accountId == Self.paper)
@@ -365,6 +368,85 @@ struct AccountChangeTests {
             let notice = try #require(store.notificationEntries.first { $0.item.order?.news == .answerLost })
             #expect(notice.owner == .account(Self.paper) && notice.item.needsAction && notice.item.symbol == "NVDA")
             #expect(store.liveOpenOrders.contains { $0.limitPrice == 170 && $0.contract.symbol == "NVDA" })
+        }
+    }
+
+    @Test("What IBKR says about an order, and its warning about the margin, stand in the account they are about and in no other")
+    func wordsOfIBKR() async throws {
+        try await Fixture.run { store, clock in
+            let order = try #require(store.liveOpenOrders.first)
+            func say(_ events: [BrokerEvent]) async throws {
+                try await broker(store).say(events)
+                await store.flushBrokerEvents()
+            }
+            @MainActor func told() -> [String] { store.notificationEntries.map { $0.item.order?.brokerWords ?? $0.item.body } }
+            try await say([
+                .orderNotice(accountId: Self.paper, orderId: order.id, code: 2_109, message: "About an order", timestamp: clock.now),
+                .orderCancelRefused(accountId: Self.paper, orderId: order.id, code: 161, reason: "Too late"),
+                .marginWarning(accountId: Self.paper, message: "Paper is close", timestamp: clock.now)
+            ])
+            for words in ["About an order", "Too late", "Paper is close"] {
+                #expect(told().contains(words), "\(words)")
+                #expect(store.notificationEntries.first { ($0.item.order?.brokerWords ?? $0.item.body) == words }?.owner == .account(Self.paper))
+            }
+            #expect(store.trading.answers.notices[order.id] != nil)
+
+            await store.changeAccount(to: Self.live)
+            await store.flushBrokerEvents()
+            #expect(owners(store) == [Self.live] && store.trading.answers.notices.isEmpty)
+            #expect(Set(told()).isDisjoint(with: ["About an order", "Too late", "Paper is close"]))
+            try await say([.marginWarning(accountId: Self.live, message: "Live is close", timestamp: clock.now)])
+            #expect(told().contains("Live is close"))
+
+            await store.changeAccount(to: Self.paper)
+            await store.flushBrokerEvents()
+            #expect(Set(told()).isSuperset(of: ["About an order", "Too late", "Paper is close"]) && !told().contains("Live is close"))
+        }
+    }
+
+    @Test("A cancel without an answer when the account changes: its own account says that nobody knows, and its 5 seconds end nothing in the other one")
+    func openCancel() async throws {
+        try await Fixture.run { store, clock in
+            let broker = try broker(store)
+            @MainActor func note() -> String? { store.undoSnapshot.note(for: .orders)?.text }
+            func passes(_ seconds: Double) async {
+                clock.advance(seconds: seconds)
+                for _ in 0..<200 { await Task.yield() }
+                await store.flushBrokerEvents()
+            }
+            await broker.meetCancel(ofOrder: "o3", with: .ignored)
+            await store.cancelAndTell(id: "o3")
+            await store.flushBrokerEvents()
+            await Fixture.settle { clock.hasSleeper(dueIn: .seconds(OrderAnswers.patience)) }
+            await passes(3)
+            await store.changeAccount(to: Self.live)
+            await store.flushBrokerEvents()
+
+            let order = try await store.placeOrder(BrokerOrderRequest(
+                accountId: Self.live, contract: Self.nvda, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 100
+            ))
+            await broker.meetCancel(ofOrder: order.id, with: .ignored)
+            await store.cancelAndTell(id: order.id)
+            await Fixture.settle { clock.hasSleeper(dueIn: .seconds(OrderAnswers.patience)) }
+            await broker.stepTick()
+            await passes(3)
+            #expect(note() == nil, "Those were the 5 seconds of the other account.")
+            await passes(2)
+            await Fixture.settle { note() != nil }
+            #expect(note()?.contains("NVDA") == true && note()?.hasSuffix("It is still working.") == true, "\(note() ?? "")")
+            #expect(owners(store) == [Self.live])
+            #expect(!store.notificationEntries.contains { $0.item.symbol == "AAPL" && $0.item.order?.news == .answerLost })
+
+            await store.changeAccount(to: Self.paper)
+            await store.flushBrokerEvents()
+            await broker.stepTick()
+            await store.flushBrokerEvents()
+            #expect(note() == nil && store.liveOpenOrders.first { $0.id == "o3" }?.status == .submitted)
+            let told = store.notificationEntries.filter { $0.item.order?.news == .answerLost }
+            #expect(told.map(\.owner) == [.account(Self.paper)] && told.first?.item.symbol == "AAPL")
+            let body = told.first.map { store.engineText.body(of: $0.item) } ?? ""
+            #expect(body.hasSuffix("Keel went to another account before IBKR confirmed the cancel. Look in Orders whether it is still working."), "\(body)")
+            #expect(!store.notificationEntries.contains { $0.item.order?.news == .cancelRefused }, "Nobody knows it, so nobody says it.")
         }
     }
 

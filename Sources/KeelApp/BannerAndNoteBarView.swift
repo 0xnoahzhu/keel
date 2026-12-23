@@ -61,15 +61,24 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
     }
 
     /// Exact height required at the top of the content column (`0` when neither banner nor inline note is active).
-    public var preferredHeight: CGFloat {
+    public var preferredHeight: CGFloat { preferredHeight(forWidth: bounds.width) }
+
+    /// A note that is too long for one line gets as many as it needs: its last sentence can be the one that counts.
+    func preferredHeight(forWidth width: CGFloat) -> CGFloat {
         var total: CGFloat = 0
         if bannerView != nil {
             total += Self.connectionBannerHeight
         }
         if noteBarView != nil {
-            total += Self.inlineNoteRowHeight
+            total += Self.inlineNoteRowHeight - 26 + noteHeight(forWidth: width)
         }
         return total
+    }
+
+    private func noteHeight(forWidth width: CGFloat) -> CGFloat {
+        guard width > 20, let noteBarView else { return 26 }
+        let needed = noteBarView.preferredHeight(forWidth: width - 20)
+        return needed > noteBarView.intrinsicContentSize.height ? needed : 26
     }
 
     override public var intrinsicContentSize: NSSize {
@@ -199,7 +208,9 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
             // A08: the page shows its notes in its own list column.
             candidateAreas = []
         }
-        for area in candidateAreas {
+        // Cancel All stands in the menu bar on every page: that an order works on is said on every page too.
+        let warnings: [UndoArea] = notes[.orders].map { $0.kind != .info } == true && !candidateAreas.contains(.orders) ? [.orders] : []
+        for area in warnings + candidateAreas {
             if let note = notes[area], store.place(of: note) == .page {
                 return note
             }
@@ -222,7 +233,7 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
                 x: 10,
                 y: y + 4,
                 width: max(0, bounds.width - 20),
-                height: 26
+                height: noteHeight(forWidth: bounds.width)
             )
         }
     }

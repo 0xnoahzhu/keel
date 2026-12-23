@@ -233,7 +233,10 @@ extension IBBroker {
     }
 
     func publish(_ change: IBOrderRegistry.Change) {
-        if case .finished(let finished) = change { arrive(.cancellation(finished.id)) }
+        if case .finished(let finished) = change {
+            cancelsAsked.remove(finished.id)
+            arrive(.cancellation(finished.id))
+        }
         guard isLoaded else { return }
         switch change {
         case .none: break
@@ -374,18 +377,25 @@ extension IBBroker {
             registry.note(cancellation: reason.isEmpty || reason == error.message ? nil : reason, on: entry.id)
             return
         }
-        if error.isNonFailingNotice {
-            hub.publish(.brokerNotice(code: error.code, message: error.message, timestamp: clock.now))
+        if error.category == .marginWarningNotice {
+            tellNotice(error)
             return
         }
-        if error.category == .orderCancelRejected {
+        if error.isNonFailingNotice {
+            tellNotice(error, about: entry.id)
+            return
+        }
+        if error.category == .orderCancelRejected || isRefusalOfCancel(error, entry) {
             // It works on, or it ended by itself: the lists tell which.
-            cancelRefusals[entry.id] = Self.bare(error.message)
-            later(.openOrders)
+            let reason = Self.bare(error.message)
+            cancelRefusals[entry.id] = reason
+            cancelsAsked.remove(entry.id)
             if isAwaited(.cancellation(entry.id)) {
+                later(.openOrders)
                 arrive(.cancellation(entry.id))
             } else {
-                hub.publish(.brokerNotice(code: error.code, message: error.message, timestamp: clock.now))
+                // Beside the reading task: what is asked for here comes back through it.
+                Task { [weak self] in await self?.tellCancelRefused(entry.id, code: error.code, reason: reason) }
             }
             return
         }
@@ -423,8 +433,29 @@ extension IBBroker {
                 endRejected(entry.id, code: error.code, reason: reason)
             }
         default:
-            hub.publish(.brokerNotice(code: error.code, message: error.message, timestamp: clock.now))
+            tellNotice(error, about: entry.id)
         }
+    }
+
+    /// An error without a meaning of its own, about an order whose cancel is on its way.
+    private func isRefusalOfCancel(_ error: IBClassifiedError, _ entry: IBOrderRegistry.Entry) -> Bool {
+        guard cancelsAsked.contains(entry.id), entry.finished == nil, orderWaiters[error.id] == nil else { return false }
+        return switch error.category {
+        case .readOnlyAPI, .requestValidationError, .otherError: true
+        default: false
+        }
+    }
+
+    /// Reads the lists before it says that a cancel was refused: the order may have been filled a moment before.
+    private func tellCancelRefused(_ id: String, code: Int?, reason: String) async {
+        guard let number = account?.accountId else { return }
+        _ = registry.takeCancelBack(id, book: book)
+        await sweepOpenOrders()
+        // Missing once can be a list from a moment before.
+        if let entry = registry[id], entry.finished == nil, entry.timesMissing > 0 { await sweepOpenOrders() }
+        // Lost in between: the lists of the next connection tell.
+        guard connection.isConnected, account?.accountId == number else { return }
+        hub.publish(orderLists + [.orderCancelRefused(accountId: number, orderId: id, code: code, reason: reason)])
     }
 
     /// The error with IB's reason alone: the app says itself that an order was rejected.
@@ -456,8 +487,21 @@ extension IBBroker {
         ])
     }
 
+    /// A message about an order of the account on show: the registry knows no others.
+    private func tellNotice(_ error: IBClassifiedError, about orderId: String) {
+        guard let number = account?.accountId else { return }
+        hub.publish(.orderNotice(
+            accountId: number, orderId: orderId, code: error.code, message: error.message, timestamp: clock.now
+        ))
+    }
+
     /// A message that is about no request of Keel's.
     private func tellNotice(_ error: IBClassifiedError) {
+        // A warning about the margin of the account counts at any time and with whatever number it comes.
+        if error.category == .marginWarningNotice, let number = account?.accountId {
+            hub.publish(.marginWarning(accountId: number, message: error.message, timestamp: clock.now))
+            return
+        }
         guard error.id == IBWireSentinels.noValidId, isLoaded else { return }
         switch error.category {
         case .dataFarmStatus, .dataFarmConnecting, .connectivityLost, .connectivityRestoredDataLost, .connectivityRestoredDataMaintained,
@@ -756,11 +800,15 @@ extension IBBroker {
             throw BrokerError.orderNotModifiable(id: order.id, reason: Self.heldReason)
         }
         guard order.status != .pendingCancel else { return }
+        cancelsAsked.insert(entry.id)
         do {
             try await client.send(.cancelOrder(IBCancelOrderRequest(orderId: orderId)))
         } catch {
+            cancelsAsked.remove(entry.id)
             throw Self.brokerError(error)
         }
+        // The refusal can be here already.
+        guard cancelsAsked.contains(entry.id) else { return }
         if registry[entry.id]?.finished == nil { publish(registry.markCancelRequested(entry.id, book: book)) }
     }
 
@@ -768,20 +816,23 @@ extension IBBroker {
     /// accounts of the sign-in, so with several of them Keel cancels its own orders of this one, one by one.
     public func cancelAllOrders(in number: AccountNumber) async throws {
         try requireTrading(in: number)
-        guard session?.managedAccounts.count ?? 1 < 2 else {
-            for order in registry.open where registry[order.id]?.clientId == session?.clientId
+        if let session, session.managedAccounts.count > 1 {
+            for order in registry.open where order.isPlacedByKeel(clientId: Int(session.clientId))
                 && !OrderWaitingReason.hasChildHold(order.whyHeld) {
                 try requireTrading(in: number)
                 try await cancelOwnOrder(order.id)
             }
             return
         }
+        let asked = Set(registry.open.map(\.id))
+        cancelsAsked.formUnion(asked)
         do {
             try await client.send(.reqGlobalCancel(IBGlobalCancelRequest()))
         } catch {
+            cancelsAsked.subtract(asked)
             throw Self.brokerError(error)
         }
-        for order in registry.open where !OrderWaitingReason.hasChildHold(order.whyHeld) {
+        for order in registry.open where !OrderWaitingReason.hasChildHold(order.whyHeld) && cancelsAsked.contains(order.id) {
             publish(registry.markCancelRequested(order.id, book: book))
         }
     }

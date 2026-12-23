@@ -43,6 +43,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private var isReadOnly: Bool = false
 
     private var orderMishap: OrderMishap?
+    private var cancelMishaps: [String: CancelMishap] = [:]
     private var lateOrder: CheckedContinuation<Bool, Never>?
     private var lostAnswers: [(account: AccountNumber, id: String, isChange: Bool, hasArrived: Bool)] = []
     private var outageLostTick: Int?
@@ -370,7 +371,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         catchUpAutomaticClockIfDue()
         isOtherAccountNext = false
         if number == otherBook.accountId {
-            swap(&book, &otherBook)
+            changeBooks()
         } else if number != book.accountId {
             // Nobody signs in to the account of a statement here.
             isAwayFromGateway = true
@@ -390,8 +391,14 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             isOtherAccountNext.toggle()
             return
         }
-        swap(&book, &otherBook)
+        changeBooks()
         publishAccountOnShow()
+    }
+
+    private func changeBooks() {
+        // What IBKR says about an order after the change arrives nowhere.
+        book.loseRefusals()
+        swap(&book, &otherBook)
     }
 
     /// The connection stands at the account that somebody signed the Gateway in to meanwhile.
@@ -399,7 +406,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         isAwayFromGateway = false
         guard isOtherAccountNext else { return }
         isOtherAccountNext = false
-        swap(&book, &otherBook)
+        changeBooks()
     }
 
     /// The state of the connection first: it says whose the rest is. While the connection is down there is no rest.
@@ -922,6 +929,83 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
     public func meetNextOrder(with mishap: OrderMishap) { orderMishap = mishap }
 
+    /// What goes wrong with the cancel of one order, alone or in a cancel of all of them. A test sets it.
+    public enum CancelMishap: Sendable, Equatable {
+        case refused(code: Int, reason: String)
+        /// IBKR seems to take the cancel and refuses it a tick later. An order whose price is reached by then fills first.
+        case refusedLater(code: Int, reason: String)
+        /// The order works on, and nobody says why: IBKR names a refusal only to the program that placed the order.
+        case ignored
+    }
+
+    public func meetCancel(ofOrder id: String, with mishap: CancelMishap?) { cancelMishaps[id] = mishap }
+
+    /// An order that another program placed, as the lists of IBKR show it. With the numbers 0 and 0 it is one of TWS.
+    public func addOrder(ofOtherProgram order: Order) {
+        workingEntries.append(SimulatedWorkingOrderEntry(
+            order: order, placedTick: currentTick, placedAt: currentSimulationTimestamp(forTick: currentTick)
+        ))
+        eventHub.publish(.ordersSnapshot(accountId: accountId, open: currentOpenOrdersList(), completed: completedOrderRecords))
+    }
+
+    /// The sample day with an order of TWS, two orders that cannot be cancelled, a notice about an order and a margin warning.
+    public func meetTrouble() {
+        guard let qqq = CanonicalMarket.contract(for: "QQQ") else { return }
+        if let foreign = try? Order(
+            id: "tws-1", orderId: 0, permId: 900_001, clientId: 0, accountId: accountId, contract: qqq, side: .buy, orderType: "LMT",
+            totalQuantity: 10, limitPrice: 400
+        ) { addOrder(ofOtherProgram: foreign) }
+        let words = "Cancel attempted when order is not in a cancellable state."
+        meetCancel(ofOrder: "o4", with: .refused(code: 161, reason: words))
+        meetCancel(ofOrder: "o3", with: .refusedLater(code: 10_148, reason: "OrderId 4102 that needs to be cancelled cannot be cancelled."))
+        say([
+            .orderNotice(
+                accountId: accountId, orderId: "o2", code: 2_109,
+                message: "Order Event Warning: Attribute 'Outside Regular Trading Hours' is ignored based on the order type and destination.",
+                timestamp: clock.now
+            ),
+            .marginWarning(
+                accountId: accountId, message: "Your account is close to its margin requirement. Positions may be liquidated.", timestamp: clock.now
+            )
+        ])
+    }
+
+    /// Marks an order whose cancel IBKR has got. One that is going to be refused later stays in the market.
+    private func markCancelRequested(at idx: Int) -> Order {
+        let target = workingEntries[idx].order
+        let pending = SimulatedOrderMatcher.copyOrder(target, status: .pendingCancel)
+        workingEntries[idx].order = pending
+        workingEntries[idx].cancelRequestedTick = currentTick
+        workingEntries[idx].pendingMarginRejectReason = nil
+        if let mishap = cancelMishaps.removeValue(forKey: target.id) { book.refusedCancels[target.id] = (mishap, target.status) }
+        return pending
+    }
+
+    /// Orders whose cancel is refused go back to work before the tick looks at their prices.
+    private func putRefusedCancelsBackToWork() -> [String: CancelMishap] {
+        var told: [String: CancelMishap] = [:]
+        for (id, refused) in book.refusedCancels {
+            guard let idx = workingEntries.firstIndex(where: { $0.order.id == id }), let asked = workingEntries[idx].cancelRequestedTick,
+                  currentTick > asked else { continue }
+            workingEntries[idx].order = SimulatedOrderMatcher.copyOrder(workingEntries[idx].order, status: refused.before)
+            workingEntries[idx].cancelRequestedTick = nil
+            book.refusedCancels[id] = nil
+            told[id] = refused.mishap
+        }
+        return told
+    }
+
+    private func refusalEvents(_ told: [String: CancelMishap]) -> [BrokerEvent] {
+        guard !told.isEmpty else { return [] }
+        let known = workingEntries.map(\.order)
+        let back = told.keys.sorted().compactMap { id in known.first { $0.id == id && $0.status.isWorking } }
+        return back.map { .orderUpdated($0) } + [.ordersSnapshot(accountId: accountId, open: currentOpenOrdersList(), completed: completedOrderRecords)]
+            + told.sorted { $0.key < $1.key }.compactMap { id, mishap in
+                guard isConnectionUp, case .refusedLater(let code, let reason) = mishap else { return nil }
+                return .orderCancelRefused(accountId: accountId, orderId: id, code: code, reason: reason)
+            }
+    }
+
     public func placeOrder(_ request: BrokerOrderRequest) async throws -> Order {
         guard let mishap = orderMishap else { return try place(request) }
         orderMishap = nil
@@ -1243,7 +1327,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let names = Set(names)
         guard !names.isEmpty else { return [] }
         func isNamed(_ order: Order) -> Bool {
-            order.clientId == clientId && (names.contains(order.id) || names.contains("\(order.orderId)"))
+            order.isPlacedByKeel(clientId: clientId) && (names.contains(order.id) || names.contains("\(order.orderId)"))
         }
         if let filled = completedOrderRecords.first(where: { isNamed($0.order) && $0.outcome == .filled }) {
             throw .closeStopped(blocking: filled.order, reason: nil, cancelled: [])
@@ -1275,7 +1359,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         }
         let existing = workingEntries[idx].order
 
-        if existing.clientId != clientId {
+        if !existing.isPlacedByKeel(clientId: clientId) {
             throw BrokerError.foreignClientOrderCannotModifyOrSingleCancel(
                 orderId: existing.id,
                 clientId: existing.clientId
@@ -1722,7 +1806,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         }
         let target = workingEntries[idx].order
 
-        if target.clientId != clientId {
+        if !target.isPlacedByKeel(clientId: clientId) {
             throw BrokerError.foreignClientOrderCannotModifyOrSingleCancel(
                 orderId: target.id,
                 clientId: target.clientId
@@ -1738,10 +1822,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             return
         }
 
-        let pending = SimulatedOrderMatcher.copyOrder(target, status: .pendingCancel)
-        workingEntries[idx].order = pending
-        workingEntries[idx].cancelRequestedTick = currentTick
-        workingEntries[idx].pendingMarginRejectReason = nil
+        if case .refused(let code, let reason)? = cancelMishaps[target.id] {
+            cancelMishaps[target.id] = nil
+            throw BrokerError.gatewayError(code: code, message: reason)
+        }
+        let pending = markCancelRequested(at: idx)
 
         eventHub.publish([
             .orderUpdated(pending),
@@ -1760,11 +1845,13 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                   workingEntries[idx].cancelRequestedTick == nil else {
                 continue
             }
-            let pending = SimulatedOrderMatcher.copyOrder(workingEntries[idx].order, status: .pendingCancel)
-            workingEntries[idx].order = pending
-            workingEntries[idx].cancelRequestedTick = currentTick
-            workingEntries[idx].pendingMarginRejectReason = nil
-            eventsToEmit.append(.orderUpdated(pending))
+            let id = workingEntries[idx].order.id
+            if case .refused(let code, let reason)? = cancelMishaps[id] {
+                cancelMishaps[id] = nil
+                eventsToEmit.append(.orderCancelRefused(accountId: accountId, orderId: id, code: code, reason: reason))
+                continue
+            }
+            eventsToEmit.append(.orderUpdated(markCancelRequested(at: idx)))
         }
 
         if !eventsToEmit.isEmpty {
@@ -1905,6 +1992,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             endWait(isAnswered: false)
             let lostAt = currentSimulationTimestamp(forTick: currentTick)
             isConnectionUp = false
+            // What IBKR says now arrives nowhere.
+            book.loseRefusals()
             isExplicitlyDisconnected = false
             outageLostTick = currentTick
             outageLostAt = lostAt
@@ -1998,6 +2087,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         (book, otherBook) = (books[first], books[1 - first])
         (isOtherAccountNext, isAwayFromGateway) = (false, false)
         lostAnswers = []
+        cancelMishaps = [:]
         nextSequenceNumber = 1
         nextIBOrderId = 4_201
 
@@ -2405,6 +2495,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         lastEvaluatedTimestamp = timestamp
         lastEvaluatedDayOffset = dayOffset
         lastEvaluatedMinuteET = minuteET
+        let toldRefusals = putRefusedCancelsBackToWork()
         let hasActiveWorkingOrders = workingEntries.contains { $0.order.status.isWorking }
         guard hasActiveWorkingOrders else {
             return (0, [])
@@ -2574,6 +2665,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         if !outcome.updatedOrders.isEmpty {
             emitted.append(.ordersSnapshot(accountId: accountId, open: currentOpenOrdersList(), completed: completedOrderRecords))
         }
+        emitted += refusalEvents(toldRefusals)
 
         return (outcome.totalOrderFillEvents, emitted)
     }

@@ -383,6 +383,15 @@ public enum PeekOrderAndFillKinds: Sendable {
             PeekStageBuilder.textFact(id: "do-tif", label: "Time in force", value: order.tif.label, tooltip: order.tif.note),
             PeekStageBuilder.textFact(id: "do-state", label: "State", value: desc.state, tooltip: desc.stateNote)
         ]
+        let isForeign = !order.isPlacedByKeel(clientId: context.ownClientId)
+        // An order of TWS never gets a number of the interface.
+        if isForeign, order.orderId == 0 { orderDetailRows.removeAll { $0.id == "do-id" } }
+        if let notice = context.orderNotices[order.id], !notice.repeatsWhat(order, waitsForAt: context.clock.timestamp) {
+            // IBKR's words stay as they came, in every language.
+            orderDetailRows.append(PeekStageBuilder.sentenceFact(
+                id: "do-notice", text: context.localizer.format("notifications.order.ibkrSaid", notice.message)
+            ))
+        }
         if let waiting {
             orderDetailRows.append(
                 PeekStageBuilder.sentenceFact(id: "do-wait", text: waiting.text, tone: .muted)
@@ -393,11 +402,11 @@ public enum PeekOrderAndFillKinds: Sendable {
                 PeekStageBuilder.sentenceFact(id: "do-gap", text: stopGap.text, tone: .warn)
             )
         }
-        if order.clientId != 0 {
+        if isForeign {
             orderDetailRows.append(
                 PeekStageBuilder.sentenceFact(
                     id: "do-foreign",
-                    text: "Placed in another app. Keel can only cancel it with Cancel all.",
+                    text: Self.placedElsewhere,
                     tone: .muted
                 )
             )
@@ -562,12 +571,15 @@ public enum PeekOrderAndFillKinds: Sendable {
             commandBar: cmdBar,
             footer: PeekFooterViewModel(
                 isVisible: true,
-                text: "After Cancel Order\u{2026}, it may still fill until IBKR confirms.",
+                text: order.isPlacedByKeel(clientId: context.ownClientId)
+                    ? "After Cancel Order\u{2026}, it may still fill until IBKR confirms." : Self.placedElsewhere,
                 iconName: "info"
             ),
             openReturnAction: .showOrderInPortfolio(orderId: order.id, symbol: sym)
         )
     }
+
+    private static let placedElsewhere = "Placed in another app. Keel can only cancel it with Cancel all."
 
     /// Where fills and ended orders come from.
     private static let todaysSource = "IB Gateway"

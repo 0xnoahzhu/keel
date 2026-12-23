@@ -39,6 +39,8 @@ struct IBOrderRegistry {
         var change: Change?
         /// Whether Keel ever sent a change of it. An error about such an order can be about the change: the lists tell whether it ended.
         var wasChanged = false
+        /// The status before Keel asked for its cancel.
+        var statusBeforeCancel: IBOrderStatus?
 
         /// An order before and after a change.
         struct Change: Equatable {
@@ -131,7 +133,17 @@ struct IBOrderRegistry {
     /// Marks an order whose cancellation Keel asked for.
     mutating func markCancelRequested(_ id: String, book: IBContractBook) -> Change {
         guard var entry = entries[id], entry.status.isWorking else { return .none }
+        if entry.status != .pendingCancel { entry.statusBeforeCancel = entry.status }
         entry.status = .pendingCancel
+        return store(&entry, book: book, now: .distantPast)
+    }
+
+    /// The cancel was refused: the order is again what it was, until a list says better.
+    mutating func takeCancelBack(_ id: String, book: IBContractBook) -> Change {
+        guard var entry = entries[id], entry.finished == nil, entry.status == .pendingCancel, let before = entry.statusBeforeCancel
+        else { return .none }
+        entry.status = before
+        entry.statusBeforeCancel = nil
         return store(&entry, book: book, now: .distantPast)
     }
 

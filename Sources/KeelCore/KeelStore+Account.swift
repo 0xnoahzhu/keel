@@ -234,12 +234,18 @@ extension KeelStore {
     private func leave(for next: AccountNumber) async {
         let former = shownAccount
         let lost = trading.unanswered.values.map(\.order)
+        let openCancels = ordersWithOpenCancel
         let alerts = (try? await keptAlerts(of: next)) ?? []
         await undoStack.clearAll()
         leaveAccount(for: next, with: alerts)
         // Once more, for a note that was on its way there.
         await undoStack.clearAll()
         if let former { for order in lost { await tellOfLostAnswer(order, in: former) } }
+        for order in openCancels {
+            await tellOfLostAnswer(
+                OrderTicketViewModel.draft(for: order), in: order.accountId, detail: "cancel.fact.accountChanged", quantity: order.totalQuantity
+            )
+        }
     }
 
     private func arrive() async {
@@ -270,10 +276,12 @@ extension KeelStore {
     }
 
     /// Nobody waits any more for the answer about an order of an account that Keel has left: its notices say where to look.
-    func tellOfLostAnswer(_ order: OrderDraft?, in account: AccountNumber) async {
+    func tellOfLostAnswer(
+        _ order: OrderDraft?, in account: AccountNumber, detail key: String = "review.fact.accountChanged", quantity: Decimal? = nil
+    ) async {
         let english = TradingPhrases(localizer: .english, now: clock.now)
-        let detail = Localizer.english.string("review.fact.accountChanged")
-        let notice = order.map { OrderNotice(.answerLost, $0, detail: detail) }
+        let detail = Localizer.english.string(key)
+        let notice = order.map { OrderNotice(.answerLost, $0, detail: detail, orderQuantity: quantity) }
         await deliverCategoryNotification(
             preferenceKind: .order,
             soundCue: .order,
@@ -339,6 +347,7 @@ extension TradingWorkspace {
         sentOrderId = nil
         sentNote = nil
         unanswered = [:]
+        answers.forget()
         replacedOrders = [:]
         draftNoteOwner = nil
     }

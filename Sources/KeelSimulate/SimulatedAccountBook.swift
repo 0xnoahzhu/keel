@@ -40,6 +40,8 @@ struct SimulatedAccountBook: Sendable {
     var sessionRealizedTotal: Double = 0.0
     var sessionFillCount: Int = 0
     var sessionDayTradeCount: Int = 0
+    /// Late refusals of cancels that the next tick tells, with the status the order had before.
+    var refusedCancels: [String: (mishap: SimulatedBroker.CancelMishap, before: IBOrderStatus)] = [:]
     /// The figures as IB sent them last, and how many fills there had been then.
     var accountStanding: (figures: AccountFigures, fillCount: Int)?
 
@@ -92,6 +94,11 @@ struct SimulatedAccountBook: Sendable {
             wasTouchedThisSession: false
         )
         holdingKeyOrder.append(key)
+    }
+
+    /// The connection to its Gateway ended: the orders go back to work, and nobody hears why.
+    mutating func loseRefusals() {
+        refusedCancels = refusedCancels.mapValues { (.ignored, $0.before) }
     }
 
     /// The margin of the account at the start, divided among what it began the day with: the opening figures say what the

@@ -231,7 +231,7 @@ public struct AlertedLevel: Sendable, Hashable, Codable {
 /// The order that a notification tells of, with all that its title and its text are written from.
 public struct OrderNotice: Sendable, Hashable, Codable {
     public enum News: String, Sendable, Hashable, Codable {
-        case placed, changed, cancelled, expired, changeRefused, rejected, notArrived, answerLost
+        case placed, changed, cancelled, expired, changeRefused, rejected, notArrived, answerLost, cancelRefused, message
     }
 
     public let news: News
@@ -246,6 +246,8 @@ public struct OrderNotice: Sendable, Hashable, Codable {
     public let detail: String
     /// The protection that a refused closing order had already taken the place of.
     public let cancelledBefore: [OrderDraft]
+    /// What IBKR said, in IBKR's words. It stands before `detail`.
+    public let brokerWords: String?
 
     public init(
         _ news: News,
@@ -254,9 +256,11 @@ public struct OrderNotice: Sendable, Hashable, Codable {
         tellsOrder: Bool = true,
         detail: String = "",
         cancelledBefore: [OrderDraft] = [],
-        orderQuantity: Decimal? = nil
+        orderQuantity: Decimal? = nil,
+        brokerWords: String? = nil
     ) {
         self.exactQuantity = orderQuantity.flatMap { $0.isWholeShares ? nil : $0 }
+        self.brokerWords = brokerWords
         self.news = news
         self.draft = draft
         self.quote = quote
@@ -268,7 +272,7 @@ public struct OrderNotice: Sendable, Hashable, Codable {
     public var quantity: Decimal { exactQuantity ?? Decimal(draft.quantity) }
 
     /// Whether the text comes from here too, and not the title alone.
-    public var hasText: Bool { tellsOrder || !detail.isEmpty || !cancelledBefore.isEmpty }
+    public var hasText: Bool { tellsOrder || !detail.isEmpty || !cancelledBefore.isEmpty || brokerWords != nil }
 }
 
 /// A persisted notification entry retained for up to 90 days.

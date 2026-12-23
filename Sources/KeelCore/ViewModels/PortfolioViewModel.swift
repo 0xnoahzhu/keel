@@ -1600,7 +1600,7 @@ extension KeelStore {
     @discardableResult
     public func armPortfolioCancelAll() -> Bool {
         guard tradeGate.isAllowed else { return false }
-        let cancellable = effectiveOpenOrders.filter { canOrderBeCancelled($0).allowed }
+        let cancellable = effectiveOpenOrders.filter(isReachedByCancelAll)
         guard !cancellable.isEmpty else { return false }
         portfolioState.activeTab = .orders
         portfolioState.isCancelAllArmed = true
@@ -1818,8 +1818,7 @@ extension KeelStore {
         if order.status == .pendingCancel || order.status == .preCancelled {
             return (false, phraseBook.cancelling)
         }
-        let ownClientId = gatewayInfo?.clientId ?? 0
-        if order.clientId != ownClientId {
+        if !order.isPlacedByKeel(clientId: gatewayInfo?.clientId ?? 0) {
             return (false, phraseBook.outsideKeel)
         }
         if OrderWaitingReason.hasChildHold(order.whyHeld) {
@@ -1831,7 +1830,7 @@ extension KeelStore {
         return (true, "")
     }
 
-    private func canOrderBeCancelled(_ order: Order) -> (allowed: Bool, reason: String) {
+    func canOrderBeCancelled(_ order: Order) -> (allowed: Bool, reason: String) {
         if !tradeGate.isAllowed {
             return (false, tradeGate.reason)
         }
@@ -1841,14 +1840,19 @@ extension KeelStore {
         if order.status == .pendingCancel || order.status == .preCancelled {
             return (false, phraseBook.cancelling)
         }
-        let ownClientId = gatewayInfo?.clientId ?? 0
-        if order.clientId != ownClientId {
+        if !order.isPlacedByKeel(clientId: gatewayInfo?.clientId ?? 0) {
             return (false, phraseBook.outsideKeel)
         }
         if OrderWaitingReason.hasChildHold(order.whyHeld) {
             return (false, phraseBook.heldAtIB)
         }
         return (true, "")
+    }
+
+    /// Cancel All also reaches the orders of other programs. One that is held for its entry goes with the entry.
+    private func isReachedByCancelAll(_ order: Order) -> Bool {
+        tradeGate.isAllowed && order.status.isWorking && order.status != .pendingCancel && order.status != .preCancelled
+            && !OrderWaitingReason.hasChildHold(order.whyHeld)
     }
 
     private static let emptyTotalFooterRow = PortfolioPositionsTableRowViewModel(
@@ -3162,7 +3166,7 @@ extension KeelStore {
             let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef))
             let waiting = ord.waitingReason(now: nowRef)
             let grpInfo = groupRoleByOrderId[ord.id]
-            let isOther = (ord.clientId != ownClientId)
+            let isOther = !ord.isPlacedByKeel(clientId: ownClientId)
             let modCheck = canOrderBeModified(ord)
             let canCheck = canOrderBeCancelled(ord)
             let isPartial = ord.filledQuantity > 0 && ord.filledQuantity < ord.totalQuantity
@@ -3375,7 +3379,7 @@ extension KeelStore {
         }
 
         let sortedDone = doneItems.sorted { $0.sortKey > $1.sortKey }.map(\.vm)
-        let cancellableCount = filteredWorking.filter { canOrderBeCancelled($0).allowed }.count
+        let cancellableCount = filteredWorking.filter(isReachedByCancelAll).count
         // Cancel All is IB's cancel for the whole account, attached orders and those of other programs included. Both questions
         // name that number, whatever symbol the list is filtered by.
         let allWorkingCount = workingOrderCount

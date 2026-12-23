@@ -3972,3 +3972,20 @@
 "options.help.volume" = "%@ 今日的期权成交量和平均值，来自 IB";
 "options.help.volumeToday" = "%@ 今日的期权成交量，来自 IB";
 "options.help.greeks" = "希腊值和隐含波动率来自 IB 的期权模型";
+/* G01: what IBKR says about an order reaches the person. */
+"cancel.fact.stillWorking" = "订单仍然有效。";
+"cancel.fact.notArrived" = "连接中断前撤单请求未送达 IBKR。订单仍然有效。";
+"cancel.fact.hadFilled" = "撤单请求到达 IBKR 之前，订单已成交。";
+"cancel.fact.accountChanged" = "在 IBKR 确认撤单之前，Keel 切换到了另一个账户。请在“订单”中查看它是否仍然有效。";
+"cancel.note.refused" = "未撤单：%@。";
+"cancel.note.filled" = "未撤单：%@ 已经成交。";
+"cancel.note.ended" = "无需撤单：%@ 已经结束。";
+"cancel.note.unknownOne" = "IBKR 确认撤单之前连接中断了：%@ 可能仍然有效。恢复连接后 Keel 会核对。";
+"cancel.note.unknownMany" = "IBKR 确认全部撤单之前连接中断了：%@ 笔订单可能仍然有效。恢复连接后 Keel 会核对。";
+"cancel.note.allOne" = "全部撤单：%@ 笔订单中有 1 笔仍然有效：%@。";
+"cancel.note.allMany" = "全部撤单：仍有 %@ 笔订单有效（共 %@ 笔）。";
+"notifications.order.ibkrSaid" = "IBKR：%@";
+"notifications.fact.sample.notCancelled" = "未撤单：%@";
+"notifications.fact.sample.message" = "IBKR 的消息：%@";
+"notifications.fact.marginWarning" = "IB 保证金警告";
+"notifications.fact.live.changeOrder" = "修改订单后重新发送。";

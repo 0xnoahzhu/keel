@@ -116,6 +116,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 builtStore.isAppInForeground = NSApplication.shared.isActive
             }
             try await builtStore.start()
+            // For the hidden hand: a sample day on which IBKR refuses cancels and sends warnings.
+            if CommandLine.arguments.contains("--trouble"), let simulated = market.broker as? SimulatedBroker {
+                await simulated.meetTrouble()
+            }
 
             let menuCtrl = MenuController(
                 store: builtStore,

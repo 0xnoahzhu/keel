@@ -2312,13 +2312,13 @@ public final class KeelStore {
         guard let order = liveOpenOrders.first(where: { $0.id == id && $0.status.isWorking }) else {
             return false
         }
-        if order.clientId != (gatewayInfo?.clientId ?? 0) {
+        if !order.isPlacedByKeel(clientId: gatewayInfo?.clientId ?? 0) {
             raiseTradeGateDeniedAlert(reason: phraseBook.outsideKeel)
             return false
         }
         if isCancelAlertResting {
             Task { @MainActor [weak self] in
-                _ = try? await self?.cancelOrder(id: id, in: order.accountId)
+                await self?.cancelAndTell(id: id)
             }
             return true
         }
@@ -2380,9 +2380,9 @@ public final class KeelStore {
                 suppressCancelOrderAlertToday = true
                 trading.cancelAlertRestsOn = currentTradeDate
             }
-            if let shownAccount { _ = try? await cancelOrder(id: orderId, in: shownAccount) }
+            await cancelAndTell(id: orderId)
         case .cancelAllOrders:
-            if let shownAccount { _ = try? await cancelAllOrders(in: shownAccount) }
+            await cancelAllAndTell()
         case .changeAccount(let number):
             await changeAccount(to: number)
         case .tradeGateDenied, .informational:
@@ -2685,6 +2685,7 @@ public final class KeelStore {
         parkedOrderDraftsByKey.removeAll()
         isOrderReviewOpen = false
         overlays = WorkspaceOverlayState()
+        trading.answers.forget()
         await simulationControl?.resetToCanonicalMoment()
         await flushBrokerEvents()
         bumpVersion()
@@ -2823,8 +2824,9 @@ public final class KeelStore {
         positionsCame()
     }
 
-    /// `false` when Keel has gone to another account meanwhile.
-    private func readOrders(of account: AccountNumber) async -> Bool {
+    /// The lists of orders as they are now, for an answer that is faster than its events. `false` when Keel has gone to another account
+    /// meanwhile.
+    func readOrders(of account: AccountNumber) async -> Bool {
         let completed = await broker.completedOrders(of: account)
         let open = await broker.openOrders(of: account)
         guard account == shownAccount else { return false }
@@ -3088,7 +3090,7 @@ public final class KeelStore {
                     title: notice.map { phrases.title(of: $0) } ?? "Order rejected",
                     body: notice.map { phrases.body(of: $0, at: clock.now) }
                         ?? "IBKR: \(reason)." + (gone.isEmpty ? "" : " " + OrderReviewViewModel.cancelledBefore(gone, phrases: phrases)),
-                    actionGuidance: "Reduce the size or free up margin, then send it again.",
+                    actionGuidance: Self.adviceAfterRejection(reason),
                     destination: "orders",
                     actionLabel: "Show in Orders",
                     facts: Self.orderIdFacts(rejected),
@@ -3133,6 +3135,15 @@ public final class KeelStore {
 
         case .orderChangeRefused(_, let orderId, _, let reason):
             await notifyChangeRefused(orderId: orderId, reason: reason)
+
+        case .orderCancelRefused(let account, let orderId, _, let reason):
+            await cancelWasRefused(orderId: orderId, reason: reason, in: account)
+
+        case .orderNotice(let account, let orderId, let code, let message, _):
+            await orderNoticeCame(orderId: orderId, code: code, message: message, in: account)
+
+        case .marginWarning(let account, let message, let timestamp):
+            await marginWarningCame(message, of: account, at: timestamp)
 
         case .sentOrderResolved(_, let orderId, let isChange, let hasArrived, let order):
             await resolveUnansweredOrder(id: orderId, isChange: isChange, hasArrived: hasArrived, order: order)
@@ -3282,6 +3293,7 @@ public final class KeelStore {
             return
         }
 
+        await followOrderAnswers(after: event)
         bumpVersion()
     }
 
@@ -3620,7 +3632,7 @@ public final class KeelStore {
         }
     }
 
-    private func raiseTradeGateDeniedAlert(reason: String) {
+    func raiseTradeGateDeniedAlert(reason: String) {
         guard !isLocked else { return }
         overlays.openMenuId = nil
         overlays.contextMenu = nil
@@ -3656,7 +3668,7 @@ public final class KeelStore {
         bumpVersion()
     }
 
-    private func bumpVersion() {
+    func bumpVersion() {
         collectedFlushTask?.cancel()
         collectedFlushTask = nil
         hasPendingCollectedChanges = false

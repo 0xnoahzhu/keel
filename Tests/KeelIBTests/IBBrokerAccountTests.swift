@@ -134,6 +134,40 @@ struct IBBrokerAccountTests {
         await rig.end()
     }
 
+    @Test("IB refuses a cancel and says something about an order whose account is not on show any more: nothing of it is told in the other one")
+    func lateWordsAboutAnOrder() async throws {
+        let rig = try await BrokerRig.connected(Self.twoAccounts)
+        let mine = try await rig.broker.placeOrder(Self.order)
+        await rig.gateway.interruptNext("CancelOrderRequest", .silence)
+        try await rig.broker.cancelOrder(id: mine.id, in: .sample)
+        try await rig.broker.showAccount(Self.second)
+        let start = await rig.log.count
+        await rig.gateway.notify(10_148, "OrderId that needs to be cancelled can not be cancelled, state: PreSubmitted.", id: mine.orderId)
+        await rig.gateway.notify(2_109, "Order Event Warning: ignored.", id: mine.orderId)
+        await rig.gateway.notify(2_148, "The account is close to its margin requirement.", id: -1)
+        let warned = try await rig.log.first(from: start) { if case .marginWarning(let number, _, _) = $0 { number } else { nil } }
+        #expect(warned == Self.second)
+        #expect(await !rig.log.since(start).contains {
+            switch $0 { case .orderCancelRefused, .orderNotice: true; default: false }
+        })
+        try await rig.broker.showAccount(.sample)
+        #expect(await rig.broker.openOrders(of: .sample).contains { $0.orderId == mine.orderId && $0.status == .submitted })
+        await rig.end()
+    }
+
+    @Test("Cancel All with two accounts goes order by order, and leaves alone what TWS placed under the number 0")
+    func cancelAllOfOneAccount() async throws {
+        let rig = try await BrokerRig.connected(Self.twoAccounts)
+        let mine = try await rig.broker.placeOrder(Self.order)
+        _ = await rig.gateway.addForeignOrder(orderId: 0, clientId: 0, "AAPL", "BUY", 3, "LMT", limit: 100)
+        try await rig.until("the list has it") { await rig.broker.openOrders().contains { $0.orderId == 0 } }
+        try await rig.broker.cancelAllOrders(in: .sample)
+        try await rig.until("Keel's order is gone") { await !rig.broker.openOrders().contains { $0.id == mine.id } }
+        #expect(await rig.broker.openOrders().contains { $0.orderId == 0 && $0.status != .pendingCancel })
+        #expect(await rig.gateway.requests(named: "GlobalCancelRequest").isEmpty)
+        await rig.end()
+    }
+
     @Test("Nothing for another account leaves Keel: no order, no preview, no change, no cancel, no exercise")
     func onlyForTheShownOne() async throws {
         let rig = try await BrokerRig.connected(Self.twoAccounts)

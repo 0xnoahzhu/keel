@@ -105,7 +105,7 @@ public enum IBErrorCategory: Sendable, Hashable {
     case orderRejected
     /// Error `105`, `439`, `440`, `462`, `10326`, `10327`: Order modification refused.
     case orderModifyRejected
-    /// Error `10147`, `10148`: Order cancellation refused / order not found.
+    /// Error `161`, `10147`, `10148`: Order cancellation refused / order not found.
     case orderCancelRejected
     /// Error `110`: Price does not conform to minimum price increment.
     case priceIncrementViolation
@@ -403,7 +403,7 @@ public enum IBErrorClassifier: Sendable {
         case 10_089, 10_090, 10_091:
             return (.marketDataSubscriptionNotice, .warning)
 
-        case 10_147, 10_148:
+        case 161, 10_147, 10_148:
             return (.orderCancelRejected, .requestError)
 
         case 10_167:

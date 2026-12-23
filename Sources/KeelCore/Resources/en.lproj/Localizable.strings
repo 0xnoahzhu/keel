@@ -3972,3 +3972,20 @@
 "options.help.volume" = "Option volume of %@ today and its average, from IB";
 "options.help.volumeToday" = "Option volume of %@ today, from IB";
 "options.help.greeks" = "Greeks and implied volatility come from IB's option model";
+/* G01: what IBKR says about an order reaches the person. */
+"cancel.fact.stillWorking" = "It is still working.";
+"cancel.fact.notArrived" = "The cancel did not reach IBKR before the connection broke. It is still working.";
+"cancel.fact.hadFilled" = "It had filled before the cancel reached IBKR.";
+"cancel.fact.accountChanged" = "Keel went to another account before IBKR confirmed the cancel. Look in Orders whether it is still working.";
+"cancel.note.refused" = "Not cancelled: %@.";
+"cancel.note.filled" = "Not cancelled: %@ had filled already.";
+"cancel.note.ended" = "Nothing to cancel: %@ had ended already.";
+"cancel.note.unknownOne" = "The connection broke before IBKR confirmed the cancel: %@ may still be working. Keel looks for it when the connection is back.";
+"cancel.note.unknownMany" = "The connection broke before IBKR confirmed Cancel All: %@ orders may still be working. Keel looks for them when the connection is back.";
+"cancel.note.allOne" = "Cancel All: 1 of %@ orders is still working: %@.";
+"cancel.note.allMany" = "Cancel All: %@ of %@ orders are still working.";
+"notifications.order.ibkrSaid" = "IBKR: %@";
+"notifications.fact.sample.notCancelled" = "%@ not cancelled";
+"notifications.fact.sample.message" = "%@: message from IBKR";
+"notifications.fact.marginWarning" = "IB margin warning";
+"notifications.fact.live.changeOrder" = "Change the order and send it again.";

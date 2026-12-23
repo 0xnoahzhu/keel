@@ -143,7 +143,7 @@ public final class CancelOrderAlert: KeelFlippedView, KeelThemeable {
         )
     }
 
-    /// Presents the single-order cancel alert on `store` (respecting `tradeGate`, foreign `clientId`, and `suppressCancelOrderAlertToday`).
+    /// Presents the single-order cancel alert on `store` (respecting `tradeGate`, an order of another program, and `suppressCancelOrderAlertToday`).
     @discardableResult
     public static func presentSingleOrderCancel(orderId: String, in store: KeelStore) -> Bool {
         guard store.tradeGate.isAllowed else {
@@ -152,8 +152,7 @@ public final class CancelOrderAlert: KeelFlippedView, KeelThemeable {
         guard let order = store.liveOpenOrders.first(where: { $0.id == orderId && $0.status.isWorking }) else {
             return false
         }
-        let ownClientId = store.gatewayInfo?.clientId ?? 0
-        if order.clientId != ownClientId {
+        if !order.isPlacedByKeel(clientId: store.gatewayInfo?.clientId ?? 0) {
             return store.askCancelOrder(id: orderId)
         }
         if store.suppressCancelOrderAlertToday {

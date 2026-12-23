@@ -226,12 +226,13 @@ public final class TradeDetailViewController: NSViewController {
         }
         if row.kind == .order {
             let gate = store.currentTradeGate(forSymbol: viewModel.underlyingSymbol)
+            let reason = gate.isAllowed ? store.reasonNotToCancel(orderId: row.referenceId) : gate.reason
             rows.append(.item(.init(
                 id: "cancelOrder",
                 title: loc.string("tradeDetail.cancelOrder"),
-                isEnabled: gate.isAllowed,
+                isEnabled: reason == nil,
                 isDestructive: true,
-                disabledReason: gate.isAllowed ? nil : gate.reason
+                disabledReason: reason
             )))
         }
         if row.canReplayMoment {

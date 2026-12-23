@@ -383,6 +383,8 @@ internal struct PeekBuildContext: Sendable {
     let orderWording: OrderWordingChoice
     let tradeGate: TradeActionGate
     let ownClientId: Int
+    /// What IBKR said last about each working order (G01).
+    let orderNotices: [String: OrderBrokerNotice]
     let localizer: Localizer
     let phraseBook: PhraseBook
     /// Keel is not connected and shows today. `lostText` is the time the connection was lost.
@@ -826,7 +828,7 @@ internal struct PeekBuildContext: Sendable {
             if ord.status == .pendingCancel || ord.status == .preCancelled {
                 return (false, phraseBook.cancelling)
             }
-            if ord.clientId != ownClientId {
+            if !ord.isPlacedByKeel(clientId: ownClientId) {
                 return (false, phraseBook.outsideKeel)
             }
             if OrderWaitingReason.hasChildHold(ord.whyHeld) {
@@ -1403,6 +1405,7 @@ extension KeelStore {
             orderWording: settings.orderWording,
             tradeGate: tradeGate,
             ownClientId: gatewayInfo?.clientId ?? 0,
+            orderNotices: moment.isLive ? trading.answers.notices : [:],
             localizer: localizer,
             phraseBook: phraseBook,
             isDisconnected: moment.isLive && !connectionState.isConnected,
