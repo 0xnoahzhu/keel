@@ -39,7 +39,7 @@ const tiles = (A, o, ac, sc) => {
     it('excess', 'Excess liquidity', nn(ac.excessLiquidity), 'num ac-fig', H.excessLiquidity + ' Click for the margin outlook.', {click: pop, bar: ac.excessLiquidity != null, barCls: exL[1] + ' ac-bar', barStyle: 'width: ' + share.toFixed(1) + '%', word: ac.excessLiquidity != null ? exL[0] : '', ...scen(sc && sc.excessLiquidityAfter, nn)}),
     it('bp', 'Buying power', nn(ac.buyingPower), 'num ac-fig', H.buyingPower + ' Click for the margin outlook.', {click: pop, ...scen(sc && sc.buyingPowerAfter, nn)}),
   ];
-  const stamp = ac.replay ? 'As of ' + ac.asOf + ' on ' + F.dayLabel(st.replay.day) + '. IB keeps no other figures for past days.' : frz ? A.T.frozenSince(st.conn.lostAt) : 'as of ' + ac.asOf + ' · IB updates these about every 3 minutes';
+  const stamp = ac.replay ? 'As of ' + ac.asOf + ' on ' + F.dayLabel(st.replay.day) + '. IB keeps no other figures for past days.' : frz ? A.T.frozenSince(st.conn.lostAt) : 'as of ' + ac.asOf + (st.acct === 'demo' ? '' : ' · IB updates these about every 3 minutes');
   const lay = o.layout === 'column' || o.layout === 'line' ? o.layout : 'row';
   return {cls: 'ac-tiles ac-' + lay + (frz ? ' ac-frozen' : ''), items: lay === 'line' ? [{...items[0], cap: 'Net liq'}, {...items[1], hasSub: false}, {...items[4], cap: 'Excess liq', bar: false, tip: items[4].tip + ' Now: ' + items[4].word + '.'}] : items, stamp, stampCls: 'ac-stamp t-sub ' + (frz ? 'ac-warn' : 'muted'), line: lay === 'line', grid: lay !== 'line'};
 };

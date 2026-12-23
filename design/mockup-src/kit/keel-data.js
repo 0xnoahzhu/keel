@@ -120,7 +120,7 @@ const stepOf = p => (p >= 800 ? 10 : p >= 250 ? 5 : p >= 25 ? 2.5 : 0.5); // opt
 const sigD = I => (I.vol / sqrt(252)) * 0.85;
 
 // the canonical account, positions, orders, fills, alerts and lists (kit/t_data.js checks them)
-const ACCOUNT = ({id: 'U•••4821', mode: 'PAPER', currency: 'USD', netLiq: 248840.3, dayPnl: 0 /* the positions' sum, set and frozen after FILLS */, unrealized: 27074.2, realized: 412.6, excessLiquidity: 122059, buyingPower: 382250, initMargin: 153278, maintMargin: 126782,
+const ACCOUNT = ({id: 'DU•••4821', mode: 'PAPER', currency: 'USD', netLiq: 248840.3, dayPnl: 0 /* the positions' sum, set and frozen after FILLS */, unrealized: 27074.2, realized: 412.6, excessLiquidity: 122059, buyingPower: 382250, initMargin: 153278, maintMargin: 126782,
 cash: -237295.7, stockValue: 487926.2, optionValue: -1790, leverage: 1.97, accruedDividends: 42.18, accruedInterest: -42.38, sma: 96410, cushion: 0.49, dayTradesLeft: 3, equityWithLoan: 248840.5, availableFunds: 95562.5,
 asOf: '1:50 PM', asOfMinute: 830, lookAhead: {at: '4:00 PM', atMinute: 960, initMargin: 168410, maintMargin: 131940, excessLiquidity: 116900.3, availableFunds: 80430.5}, postExpiration: {label: 'Dec 18', margin: 117180, excess: 131660.3}});
 // one sentence per account figure for the hover explanations; IB's own term in brackets where it differs
@@ -182,7 +182,7 @@ const NOTIFS = fz([
 mkN('n1', 0, 575, 'reject', 'AAPL', 'Order rejected · Sell 50 AAPL stop 220.00', 'IBKR: the stop price is above the last price.',
 'Your stop for 50 AAPL never went live. IBKR rejected it a second after Keel sent it: a sell stop must sit below the last price, and AAPL was at 218.40.',
 'Your AAPL shares have no stop. Send it again with a stop under the last price, or decide to go without one.', 'ticketStop', 'Fix and send again',
-[['Order', 'Sell 50 AAPL · Stop 220.00 · GTC'], ['Last price then', '218.40'], ['IBKR said', 'Error 201 · the stop price is above the last price'], ['Account', 'U•••4821 · Paper']], 2),
+[['Order', 'Sell 50 AAPL · Stop 220.00 · GTC'], ['Last price then', '218.40'], ['IBKR said', 'Error 201 · the stop price is above the last price'], ['Account', 'DU•••4821 · Paper']], 2),
 mkN('n2', 0, 780, 'opt', 'TSLA', 'TSLA Dec 18 340 P is 2.0% out of the money', 'Short 2 puts · 14 days left · assignment would buy 200 TSLA at 340.',
 'TSLA is 6.77 above your short 340 put. If it closes below 340 on Dec 18 you will likely be assigned 200 shares (68,000 in cash or margin).',
 'Look at the chain: roll down / out, buy back, or keep it if you are happy to own TSLA at 340.', 'chain', 'Open the option chain',

@@ -71,13 +71,15 @@ body { margin: 0; }
 .keel [data-k="wl-tiles"].on{color:var(--accent);background:var(--hov)}
 /* ── History: a page of its own (prefix hs-) ── */
 .keel .hs{padding:0 14px 10px}
-.keel .hs-bar{flex:none;height:44px;display:flex;align-items:center;gap:8px}
+.keel .hs-bar{flex:none;box-sizing:border-box;min-height:44px;padding:6px 0;display:flex;flex-wrap:wrap;align-content:center;align-items:center;gap:8px}
+.keel .hs-bar [data-k="hs-card"]{margin-left:auto}
 .keel .hs-q{width:112px}
 .keel .hs-d{width:126px;font:inherit;font-variant-numeric:tabular-nums;color:var(--text);color-scheme:dark}
 .keel.light .hs-d{color-scheme:light}
 .keel .hs-dts{display:inline-flex;align-items:center;gap:8px}
 .keel .hs-chip{display:inline-flex;align-items:center;gap:2px;height:var(--h-ctl-s);padding:0 2px 0 9px;border-radius:999px;background:var(--ctl);font-size:12px}
 .keel .hs-note{flex:none;margin:0 0 8px}
+.keel .hs-away{flex:none;display:flex;align-items:center;gap:6px;padding:0 0 10px 2px;font-size:12px;line-height:16px}
 .keel .hs-body{flex:1;min-height:0;display:flex;gap:14px}
 .keel .hs-left{flex:none;width:338px;display:flex;flex-direction:column;min-height:0;box-shadow:inset -1px 0 0 var(--line);padding-right:12px}
 .keel .hs-s{display:grid;grid-template-columns:minmax(0,1fr) 50px 86px 98px;align-items:center;height:28px;padding:0 8px;border-radius:6px;cursor:default}
@@ -422,13 +424,15 @@ body { margin: 0; }
         <div class="hs-bar" data-k="hs-bar">
           <label class="field sm hs-q"><svg class="ic s"><use href="#k-search"/></svg><input aria-label="Show one symbol" placeholder="Symbol" data-k="hs-q" value="{{hs.q}}" onChange="{{hs.setQ}}" onKeyDown="{{hs.keyQ}}"></label>
           <div class="popup sm" role="button" aria-haspopup="menu" aria-label="Period: {{hs.perT}}" data-k="hs-per" onClick="{{hs.openPer}}">{{hs.perT}}</div>
+          <sc-if value="{{hs.accts}}" hint-placeholder-val="{{ false }}"><div class="popup sm" role="button" aria-haspopup="menu" aria-label="Account: {{hs.acctT}}" data-k="hs-acct" onClick="{{hs.openAcct}}">{{hs.acctT}}</div></sc-if>
           <sc-if value="{{hs.dates}}" hint-placeholder-val="{{ false }}"><span class="hs-dts"><input class="field sm hs-d" type="date" aria-label="From" data-k="hs-from" value="{{hs.x}}" onChange="{{hs.setX}}"><span class="muted">to</span><input class="field sm hs-d" type="date" aria-label="To" data-k="hs-to" value="{{hs.y}}" onChange="{{hs.setY}}"></span></sc-if>
           <sc-if value="{{hs.sel}}" hint-placeholder-val="{{ false }}"><span class="hs-chip" data-k="hs-sel"><span class="num">{{hs.selT}}</span><div class="btn plain sm icon" aria-label="Show the whole period again" data-tip="Show the whole period again" data-k="hs-sel-x" onClick="{{hs.selOff}}"><svg class="ic s"><use href="#k-xmark"/></svg></div></span></sc-if>
           <span class="grow"></span>
-          <sc-if value="{{hs.wide}}" hint-placeholder-val="{{ true }}"><div class="btn sm plain" data-k="hs-cover" data-tip="Show the imported statements" onClick="{{portfolio.hist.openStm}}">{{portfolio.hist.cover}}<svg class="ic s"><use href="#k-chevron-down"/></svg></div></sc-if>
+          <sc-if value="{{hs.cover}}" hint-placeholder-val="{{ true }}"><div class="btn sm plain" data-k="hs-cover" data-tip="Show the imported statements" onClick="{{portfolio.hist.openStm}}">{{portfolio.hist.cover}}<svg class="ic s"><use href="#k-chevron-down"/></svg></div></sc-if>
           <div class="btn sm" data-k="hs-card" data-tip="Make a picture of what is chosen here (⇧⌘K)" onClick="{{cards.make}}">Make Card…</div>
           <div class="btn sm" data-k="hs-import" onClick="{{portfolio.hist.openImport}}">Import Statement…</div>
         </div>
+        <sc-if value="{{hs.away}}" hint-placeholder-val="{{ false }}"><div class="hs-away muted" data-k="hs-away"><svg class="ic s"><use href="#k-info"/></svg><span>{{hs.awayT}}</span></div></sc-if>
         <sc-if value="{{portfolio.hist.hasNote}}" hint-placeholder-val="{{ false }}"><div class="note hs-note" data-k="hs-note"><svg class="ic s"><use href="#k-check"/></svg><span class="grow">{{portfolio.hist.note}}</span><div class="btn plain sm icon" aria-label="Hide this" data-k="hs-note-x" onClick="{{portfolio.hist.noteOff}}"><svg class="ic s"><use href="#k-xmark"/></svg></div></div></sc-if>
         <div class="hs-body">
           <sc-if value="{{hs.wide}}" hint-placeholder-val="{{ true }}"><div class="hs-left">
@@ -513,7 +517,7 @@ body { margin: 0; }
     <div class="tb-lead" style="{{shell.leadStyle}}">
       <div class="tb-group"><button class="tb-btn" aria-label="Show or hide the sidebar" data-k="tb-side" data-tip="{{shell.sideTip}}" onClick="{{shell.toggleSide}}"><svg class="ic"><use href="#k-sidebar"/></svg></button></div>
     </div>
-    <div class="pk-tb-l"><div class="tb-title" data-k="tb-title">{{shell.title}}<div class="tb-sub pk-sub" data-k="status"><span class="mv-acct" role="button" aria-haspopup="menu" aria-label="Account {{shell.account}}, {{shell.mode}}" data-k="tb-acct" data-tip="Switch between your accounts" onMouseDown="{{shell.keep}}" onClick="{{shell.accounts}}"><span>{{shell.account}}</span><span class="{{shell.modeCls}}">{{shell.mode}}</span><svg class="ic"><use href="#k-chevron-down"/></svg></span><span>{{shell.sub}}</span></div></div></div>
+    <div class="pk-tb-l"><div class="tb-title" data-k="tb-title">{{shell.title}}<div class="tb-sub pk-sub" data-k="status"><sc-if value="{{shell.acct.one}}" hint-placeholder-val="{{ true }}"><span class="lg-acct" role="text" aria-label="{{shell.acct.say}}" data-k="tb-acct" data-tip="{{shell.acct.tip}}"><sc-if value="{{shell.acct.hasNum}}" hint-placeholder-val="{{ true }}"><span>{{shell.acct.num}}</span></sc-if><span class="{{shell.acct.cls}}">{{shell.acct.mode}}</span></span></sc-if><sc-if value="{{shell.acct.many}}" hint-placeholder-val="{{ false }}"><button class="lg-acct lg-many" aria-haspopup="menu" aria-label="{{shell.acct.say}}" data-k="tb-acct" data-tip="{{shell.acct.manyTip}}" onMouseDown="{{shell.acct.keep}}" onClick="{{shell.acct.open}}" onKeyDown="{{shell.acct.key}}"><span>{{shell.acct.num}}</span><span class="{{shell.acct.cls}}">{{shell.acct.mode}}</span><svg class="ic"><use href="#k-chevron-down"/></svg></button></sc-if><span>{{shell.sub}}</span></div></div></div>
     <div class="pk-search pk-mid"><!-- @@PART:palette.field --></div>
     <div class="pk-tb-r">
       <sc-if value="{{shell.replaying}}" hint-placeholder-val="{{ false }}"><div class="tb-group lg-tint"><button class="tb-btn txt pri" data-k="tb-today" data-tip="Return to the live market" onClick="{{shell.today}}">Back to Today</button></div></sc-if>
@@ -533,7 +537,7 @@ body { margin: 0; }
     <span class="muted tw-name" data-tip="{{tw.name}}">{{tw.name}}</span>
     <div class="tw-q" data-k="tw-quote"><span class="num tw-last" data-tip="Last price">{{tw.last}}</span><span class="{{tw.chgCls}}">{{tw.chg}}</span><span class="muted">Bid × Ask</span><span class="num" data-tip="Sizes {{tw.sizes}}">{{tw.bidAsk}}</span><sc-if value="{{tw.markOn}}" hint-placeholder-val="{{ false }}"><span class="{{tw.markCls}}" data-tip="{{tw.markTip}}">{{tw.mark}}</span></sc-if></div>
     <div class="grow"></div>
-    <div class="tw-acct" data-k="tw-acct"><span class="{{tw.modeCls}}" data-k="tw-mode">{{tw.mode}}</span><span class="muted">Account {{tw.account}}</span></div>
+    <div class="tw-acct" data-k="tw-acct"><span class="{{tw.modeCls}}" data-k="tw-mode">{{tw.mode}}</span><span class="muted">{{tw.under}}</span></div>
   </div>
   <div class="tw-body">
     <div class="tw-ctx" data-k="tw-ctx">
@@ -608,8 +612,10 @@ const HS = {
   S: (A) => ({ q: '', s: '', per: 'all', cf: '', ct: '', x: '', y: '', by: 'e', dir: -1, col: 'd', cdir: -1, hov: null, ...(A.st.hs || {}) }),
   iso: (d) => new Date(HS.BASE + d * HS.DAY).toISOString().slice(0, 10),
   off: (iso) => Math.round((Date.parse(iso) - HS.BASE) / HS.DAY),
-  all: (A) => { const H = PK.hist(A), t = KA.fills(A).find((g) => g.day === 0);
+  all: (A) => { const H = PK.hist(A), t = HS.acct(A) === A.st.acct ? KA.fills(A).find((g) => g.day === 0) : null;
     return A.memo('hs.all', [H, t], () => (t ? t.rows : []).map((r) => ({ ...r, day: 0 })).concat(H.rows).map((r) => ({ id: r.id, d: r.day * 1440 + r.minute, day: r.day, m: r.minute, s: r.und || r.sym.split(' ')[0], n: r.sym, b: r.side === 'BOT' ? 0 : 1, q: r.qty, p: r.px, a: r.px * r.qty * (r.mult || 1), f: r.commission || 0, e: r.realized == null || (r.side === 'BOT' && !r.realized) ? null : r.realized, end: r.end || '' }))); },
+  // the account: the one IB Gateway is signed in to, or one that is known from a statement only (r13/ACCOUNT.md)
+  acct: (A) => KA.parts.portfolio.histAcct(A),
   yr: (d) => +HS.iso(d).slice(0, 4),
   years: (A) => { const T = HS.all(A); return A.memo('hs.yrs', [T], () => [...new Set(T.map((t) => HS.yr(t.day)))].sort((a, b) => b - a).map((y) => ({ y, e: HS.sum(T.filter((t) => HS.yr(t.day) === y)).e }))); },   // only the years that have trades (the owner, 2026-12-23)
   // the period (lo to hi) and the days shown (a to b): the days marked in the curve, or the whole period
@@ -624,7 +630,8 @@ const HS = {
   list: (A) => { const S = HS.S(A), I = HS.inn(A); return A.memo('hs.list', [I, S.s, S.col, S.cdir], () => I.filter((t) => !S.s || t.s === S.s).sort((a, b) => S.cdir * HS.cmp(a[S.col], b[S.col]) || b.d - a.d)); },
   vals: (A, L) => {
     const F = KD.fmt, S = HS.S(A), put = (p) => A.put('hs', p), H = PK.hist(A), T = HS.all(A), wide = !L.dock, W = L.UW - 28 - (wide ? 352 : 0), CH = 152;
-    if (!H.rows.length) return { none: true, some: false };
+    const who = HS.acct(A), whos = KA.parts.portfolio.histAccts(A), here = who === A.st.acct;
+    if (!H.rows.length && whos.length < 2) return { none: true, some: false };
     const nn = (v) => F.n(Math.abs(v), 2), pl = (v) => (v === null ? '—' : Math.abs(v) < .005 ? '0.00' : (v < 0 ? '−' : '+') + nn(v)), tone = (v) => 'num' + (v === null || Math.abs(v) < .005 ? ' muted' : v < 0 ? ' down' : ' up');
     const R = HS.span(A, S), I = HS.inn(A), Ls = HS.list(A), r = HS.sum(Ls), mark = (on, dir) => (on ? (dir < 0 ? ' ▾' : ' ▴') : ''), sp = R.hi - R.lo + 1, X = (day, m) => ((day - R.lo + (m || 0) / 1440) / sp) * W;
     const PER = { all: 'All Time', today: 'Today', m: 'This Month', '3m': 'Last 3 Months', c: 'Chosen Dates' }, per = (id, label, key) => ({ label, key, chk: S.per === id, run: () => put({ per: id, x: '', y: '', hov: null, ...(id === 'c' ? { cf: HS.iso(R.a), ct: HS.iso(R.b) } : {}) }) });
@@ -640,18 +647,21 @@ const HS = {
     for (let d = R.lo; d <= R.hi; d++) { const i = HS.iso(d), m = +i.slice(5, 7) - 1, t = sp <= 62 ? ((d - R.lo) % dst ? '' : F.dayShort(d)) : i.slice(8) === '01' && m % mst === 0 ? (m ? HS.MN[m] : i.slice(0, 4)) : ''; if (t && sp > 1 && X(d) < W - 40) ticks.push({ st: 'left:' + (X(d) + 6).toFixed(0) + 'px;top:157px', t }); }
     const all = R.a <= R.lo && R.b >= R.hi, at = (e) => { const b = e.currentTarget.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)); }, dayAt = (f) => Math.min(R.hi, R.lo + Math.floor(f * sp));
     const hv = S.hov == null ? null : P.filter((p) => p[0] <= S.hov * W + .01).pop();
-    const pos = S.s ? KA.positions(A).find((p) => p.kind !== 'OPT' && p.sym === S.s) : null, tc = pos ? KA.parts.portfolio.costs(A)[pos.id] : null, held = KA.positions(A).filter((p) => p.kind !== 'OPT').length;
+    const pos = S.s && here ? KA.positions(A).find((p) => p.kind !== 'OPT' && p.sym === S.s) : null, tc = pos ? KA.parts.portfolio.costs(A)[pos.id] : null, held = KA.positions(A).filter((p) => p.kind !== 'OPT').length;
     const tile = (k, v2, cls, tip) => ({ k, v: v2, cls: 'hs-v num' + (cls || ''), tip: tip || '' });
     const COL = [['d', 'Date', 1], ['n', 'Symbol', 1], ['b', 'Side', 1], ['q', 'Qty'], ['p', 'Price'], ['a', 'Amount'], ['f', 'Commission'], ['e', 'Realized']].filter((x) => wide || x[0] !== 'a');
     const sel = A.st.sel || {}, ENDS = { Ep: 'Expired', A: 'Assigned', Ex: 'Exercised' };
     return { none: false, some: true, wide, W, chSt: 'width:' + W + 'px', q: S.q, x: HS.iso(R.lo), y: HS.iso(R.hi), empty: !Ls.length, hasGap: !S.s && !S.q && R.b === 0 && R.a < -1 && !!(S.gap !== false),
       setQ: (e) => put({ q: String(e.target.value).trim().toUpperCase(), s: '' }), keyQ: (e) => { if (e.key === 'Escape' && S.q) { e.stopPropagation(); put({ q: '' }); } }, setX: (e) => { if (e.target.value) put({ cf: e.target.value }); }, setY: (e) => { if (e.target.value) put({ ct: e.target.value }); },
       perT: S.per[0] === 'y' ? S.per.slice(1) : PER[S.per], dates: S.per === 'c', sel: !all, selT: all ? '' : HS.dt(R.a, R.b), selOff: () => put({ x: '', y: '' }),
+      // the account beside the period, only when there are trades of more than one; the line under the bar when it is not the one of the login
+      accts: whos.length > 1, acctT: KA.acctName(who), openAcct: (e) => { const b = KU.box(e.currentTarget, A._r.root, 1440); e.preventDefault(); A.do.ctx({ x: b.x, y: b.y + b.h + 3 }, whos.map((id) => ({ label: KA.acctName(id), chk: id === who, run: () => put({ acct: id, per: 'all', s: '', q: '', x: '', y: '', hov: null }) }))); },
+      away: !here, awayT: 'Trades of ' + KA.acctName(who) + '. ' + (A.st.acct === 'demo' ? 'Keel works with the demo market now.' : !A.st.conn.up ? 'IB Gateway is not connected.' : 'IB Gateway is signed in to ' + KA.acctName(A.st.acct) + '.'), cover: wide && !!H.rows.length,
       openPer: (e) => { const b = KU.box(e.currentTarget, A._r.root, 1440); e.preventDefault(); A.do.ctx({ x: b.x, y: b.y + b.h + 3 }, [per('all', 'All Time'), per('today', 'Today'), per('m', 'This Month'), per('3m', 'Last 3 Months'), { sep: true }].concat(HS.years(A).map((y) => per('y' + y.y, String(y.y), pl(y.e))), [{ sep: true }, per('c', 'Choose Dates…')])); },
       heads: [['k', 'Symbol', 1], ['n', 'Trades', -1], ['f', 'Commission', -1], ['e', 'Realized', -1]].map(([k, t, d]) => ({ k: 'hs-h-' + k, t: t + mark(S.by === k, S.dir), cls: S.by === k ? 'on' : '', pick: () => put(S.by === k ? { dir: -S.dir } : { by: k, dir: d }) })),
       stocks: [item('', 'All ' + G.length, HS.sum(I))].concat(G.map((g) => item(g.k, g.k, g))),
       tiles: [tile('Realized P&L', pl(r.e), tone(r.e).slice(3), 'Commissions are already taken off'), tile('Commission', nn(r.f)), tile('Bought and sold', nn(r.a)), tile('Trades', String(r.n)),
-        !KA.known(A) ? tile('Still held', '—', '', 'Not known while a past day is replayed') : !S.s ? tile('Still held', String(held)) : !pos ? tile('Still held', '0') : tc && tc.ok ? tile('Diluted cost of ' + F.n(pos.qty, 0), tc.text, '', 'All you paid minus all you received, for each share you hold now') : tile('Still held', F.n(pos.qty, 0), '', tc ? 'No diluted cost: ' + tc.why : '')],
+        !here ? tile('Still held', '—', '', 'Not known: IB Gateway is not signed in to this account') : !KA.known(A) ? tile('Still held', '—', '', 'Not known while a past day is replayed') : !S.s ? tile('Still held', String(held)) : !pos ? tile('Still held', '0') : tc && tc.ok ? tile('Diluted cost of ' + F.n(pos.qty, 0), tc.text, '', 'All you paid minus all you received, for each share you hold now') : tile('Still held', F.n(pos.qty, 0), '', tc ? 'No diluted cost: ' + tc.why : '')],
       grid, path, area: path + 'V' + Y(0) + 'H0Z', dots: ev.map((d) => ({ x: d.x.toFixed(1), y: Y(d.v), st: 'fill:var(--' + (d.e < 0 ? 'down' : 'up') + ');stroke:var(--panel);stroke-width:1.5' })), ticks,
       selX: X(R.a).toFixed(1), selW: all ? 0 : Math.max(0, X(R.b + 1) - X(R.a)).toFixed(1),
       hx: hv ? (S.hov * W).toFixed(1) : 0, hst: 'stroke:var(--muted);stroke-width:1;opacity:' + (hv ? .7 : 0), hovOn: !!hv, hovT: hv ? F.dayShort(dayAt(S.hov)) + ': ' + pl(hv[1]) : '', hovSt: hv ? 'top:6px;' + (S.hov > .6 ? 'right:' + (W - S.hov * W + 8).toFixed(0) + 'px' : 'left:' + (S.hov * W + 8).toFixed(0) + 'px') : '',
@@ -697,7 +707,7 @@ const PK = {
     const s = A.st.sel; if (mode === 'list' && s && s.kind === 'fday') { const r = PK.dayFirst(A, s.id); if (r) A.do.select('fill', r.id); }
     A.putOwn({ mode: { ...(A.own.mode || {}), [p]: mode } }); if (mode === 'gallery' && A.own.peek === true) PK.snap(A); return true; },
   // the fills of one trade date (a Gallery tile of Filled, id 'd<offset>') and its newest fill
-  hist: (A) => (KA.parts.portfolio && KA.parts.portfolio.history ? KA.parts.portfolio.history(A) : { rows: [], days: [], byDay: {} }),   // the imported trades (Portfolio › History)
+  hist: (A) => (KA.parts.portfolio && KA.parts.portfolio.history ? KA.parts.portfolio.history(A, HS.acct(A)) : { rows: [], days: [], byDay: {} }),   // the imported trades: on the page History those of the account it shows
   dayOf: (A, id) => KA.fills(A).concat(PK.hist(A).days).find((g) => 'd' + g.day === id) || null,
   dayFirst: (A, id) => { const g = PK.dayOf(A, id); return g && g.rows.length ? g.rows[0] : null; },
   // Modify… on a working order outside the tables: the ticket opens in its modify mode for that order (nothing is sent before the review)
@@ -1300,7 +1310,7 @@ const PK = {
       if (pk.qk === 'symbol') return QK3(pk.sym, st, set, ctx);
       if (pk.qk === 'index') return QK10(pk.sym, st, set, ctx);
       if (pk.qk === 'order') return QK4(pk.sel.id, st, set, Object.assign({ orders: A.st.book.orders }, ctx));
-      if (pk.qk === 'fill') return QK5(pk.sel.id, st, set, Object.assign({ fills: PK.allFills(A) }, ctx));
+      if (pk.qk === 'fill') return QK5(pk.sel.id, st, set, Object.assign({ fills: PK.allFills(A) }, ctx, HS.acct(A) === A.st.acct ? null : { rows: [] })); // a trade of another account: the shares held here have nothing to do with it
       if (pk.qk === 'notif') return QK8(pk.sel.id, st, set, Object.assign({ notes: A.st.notifs.items, orders: A.st.book.orders, sym: pk.sym }, ctx));
       if (pk.qk === 'cancelled') return QK6(pk.sel.id, st, set, Object.assign({ cancelled: [pk.can] }, ctx));
       if (pk.qk === 'several') return Object.assign(QK11(pk.multi, st, set, Object.assign({ lineOrder: pk.multi }, ctx)), { stageCls: 'qx-zero', hasTable: true, plainFacts: false });
@@ -1353,7 +1363,7 @@ const PK = {
       return { ...r, cls: mu.includes(id) && !/\bon\b/.test(r.cls) ? r.cls + ' pk-msel' : r.cls, pick: (e) => { if (PK.multiPick(A, id, e)) return; if (p0) p0(e); } }; }));
   },
   vals: (A, L, pk, v) => {
-    const st = A.st, own = A.own, page = L.page, badge = KA.badge(), n = KA.notifs(A), ses = KA.session(A), live = A.moment.live;
+    const st = A.st, own = A.own, page = L.page, n = KA.notifs(A), ses = KA.session(A), live = A.moment.live;
     const working = KA.orders(A).filter((o) => o.can && o.can.cancel).length, at = PK.place(A, L), sameDraft = !!st.draft && st.draft.sym === pk.sym;
     let I = v.inspector || {};
     if (pk.on && pk.sel.kind === 'cancel' && pk.can) I = PK.canVm(A, I, pk.can);
@@ -1371,7 +1381,7 @@ const PK = {
       nav: ['portfolio', 'trade', 'charts', 'history'].map((id) => { const b = id === 'portfolio' ? working : id === 'notifications' ? n.unread : 0;
         return { id, k: 'nav-' + id, title: PK.TITLES[id], icon: PK.ICONS[id], cls: KU.cx('side-row', page === id && 'cur'), pick: () => A.cmd(id), hasBadge: b > 0, badge: String(b),
           badgeTip: id === 'portfolio' ? b + (b === 1 ? ' working order' : ' working orders') : b + (b === 1 ? ' unread notification' : ' unread notifications') }; }),
-      title: PK.TITLES[page] || '', account: badge.account, mode: badge.mode, modeCls: KU.cx('tag', badge.paper ? 'warn' : 'err'), accounts: (e) => A.cmd('move.accounts', e.currentTarget), sub: '· ' + (ses.replay ? ses.replay + ' · ' : '') + ses.text,
+      title: PK.TITLES[page] || '', acct: KA.parts.login.title(A), sub: '· ' + (ses.replay ? ses.replay + ' · ' : '') + ses.text,
       modesOn: !!L.mode, modes: [['list', 'Show as a list (⌥⌘1)', 'k-list', 'pkList'], ['gallery', 'Show as a gallery of tiles (⌥⌘2)', 'k-grid', 'pkGallery']].map(([id, tip, icon, cmd]) => ({ id, k: 'mode-' + id, tip, icon, cls: KU.cx('seg-i', L.mode === id && 'on'), pick: () => A.cmd(cmd) })),
       eyeCls: KU.cx('btn sm icon', L.past && 'off'), eyeTip: L.past ? 'Nothing to preview on a past day' : pk.on ? 'Close the preview (Space)' : 'Preview the selected row (Space)', eye: () => A.cmd('pkPeek'), keep: (e) => { if (e && e.preventDefault) e.preventDefault(); },
       replaying: !live, today: () => A.do.live(), lock: () => A.do.lock(),
@@ -1429,7 +1439,7 @@ const PK = {
     const d = st.draft, buy = !!d && d.side === 'BUY', H = T && T.header ? T.header : null;
     const out = { on: true, form: L.form, rev: L.rv, name: y.name || '', last: F.n(q.last, dp), chg: (up ? '+' : M) + F.n(Math.abs(q.chg || 0), dp) + ' (' + F.pct(q.chgPct) + ')', chgCls: 'num ' + (up ? 'up' : 'down'),
       bidAsk: F.n(q.bid, dp) + ' × ' + F.n(q.ask, dp), sizes: F.n(q.bidSize || 0, 0) + ' × ' + F.n(q.askSize || 0, 0), markOn: !!(H && (H.markOn || q.frozen)), mark: H ? H.mark || (q.frozen ? 'Frozen' : '') : '', markCls: H ? H.markCls : 'tag', markTip: H ? H.markTip : '',
-      mode: b.mode, modeCls: KU.cx('tag', b.paper ? 'warn' : 'err'), account: b.account, bookOn: !L.twOpt, optOn: !!L.twOpt };
+      mode: b.mode, modeCls: b.cls, under: b.under, bookOn: !L.twOpt, optOn: !!L.twOpt };
     const F2 = (T && T.footer) || { rows: [] }, X = (T && T.actions) || {}, mod = H && H.modOn;
     const rows = (F2.rows || []).map((r) => ({ k: r.k, label: r.label, value: r.value, sub: r.sub || '', vcls: 'tw-cv ' + (r.cls || 'num'), tip: r.label + ': ' + r.value + (r.sub ? ' (' + r.sub + ')' : '') }));
     out.impOn = L.form || (!!st.review && !!d && st.review.draftId === d.id && rows.length > 0);

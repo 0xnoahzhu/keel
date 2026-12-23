@@ -385,18 +385,26 @@ const filled = (A, o, s) => {
 const HIST = [[-242,696,"TSLA",1,50,378.22,0.35,null],[-240,613,"NVDA",1,200,210.98,0.7,null],[-238,800,"NVDA May 15 210 C",1,2,7.4,1.3,null],[-235,668,"AAPL",1,150,207.18,0.53,null],[-232,900,"TSLA",-1,50,384.68,0.88,321.77],[-228,701,"MSFT",1,60,426.45,0.35,null],[-226,1010,"AMZN",1,80,189.99,0.35,null],[-221,389,"AMD",1,200,108.55,0.7,null],[-219,1070,"PLTR",1,200,60.2,0.7,null],[-214,827,"GOOGL",1,100,171.9,0.35,null],[-211,630,"NVDA May 15 210 C",-1,2,11.85,1.3,887.4],[-210,951,"JPM",1,50,239.55,0.35,null],[-207,621,"PLTR",-1,100,58.18,0.51,-202.86],[-207,872,"PLTR",-1,100,58.38,0.51,-182.86],[-203,925,"COIN",1,40,258.31,0.35,null],[-200,743,"TSLA Jun 18 330 P",-1,1,9.1,1,null],[-200,1137,"COIN",-1,40,245.88,0.62,-498.17],[-199,939,"AMZN",-1,80,203.66,0.8,1092.45],[-196,933,"NVDA",1,200,222.2,0.7,null],[-190,909,"GOOGL",-1,100,160.05,0.79,-1186.14],[-189,655,"QQQ",1,100,428.2,0.35,null],[-179,301,"AVGO",1,40,188.19,0.35,null],[-172,775,"AAPL Jul 17 240 C",1,3,4.2,1.95,null],[-172,1150,"SMCI",1,150,33.25,0.53,null],[-171,933,"SMCI",-1,150,33.8,0.67,81.3],[-169,980,"TSLA Jun 18 330 P",1,1,0,0,909,"Ep"],[-165,539,"TSLA",1,60,415.11,0.35,null],[-164,927,"JPM",-1,50,252.31,0.7,636.95],[-161,923,"TSLA",-1,60,427.79,1.06,759.39],[-158,707,"MSFT",1,60,418.54,0.35,null],[-155,852,"AVGO",-1,40,184.26,0.55,-158.1],[-150,818,"NVDA",-1,400,274.05,4.45,22978.15],[-147,630,"MU",1,120,128.62,0.42,null],[-144,848,"COST",1,0.5,984.75,0.35,null],[-140,834,"AMD",1,150,85.52,0.53,null],[-140,980,"AAPL Jul 17 240 C",-1,3,0,0,-1261.95,"Ep"],[-137,661,"AMD Aug 21 150 C",-1,2,3.35,1.3,null],[-133,968,"PLTR",1,150,59.3,0.53,null],[-128,921,"MU",-1,120,112.83,0.8,-1896.02],[-123,711,"INTC",1,300,17.47,1.05,null],[-120,319,"AAPL",-1,150,197.06,1.35,-1519.88],[-116,955,"PLTR",-1,150,60.18,0.78,130.69],[-115,860,"AMD Aug 21 150 C",1,2,1.2,1.3,427.4],[-112,640,"PLTR",-1,100,64.1,0.54,null],[-109,748,"AMZN",1,100,199.76,0.35,null],[-108,875,"QQQ Sep 18 520 P",1,1,8.6,1,null],[-105,930,"PLTR",1,100,69.35,0.35,-525.89],[-102,892,"INTC",-1,300,19.06,1.21,474.74],[-101,690,"NVDA",1,200,215.55,0.7,null],[-100,740,"AAPL",1,150,212.03,0.53,null],[-95,954,"COIN",1,50,423.27,0.35,null],[-94,675,"QQQ",-1,100,535.9,1.84,10767.81],[-92,405,"TSLA",1,40,402.33,0.35,null],[-87,753,"MSFT",1,50,434.48,0.35,null],[-87,805,"TSLA",-1,40,416.42,0.81,562.44],[-86,878,"TSM",1,60,165.9,0.35,null],[-84,868,"AMZN",-1,100,195.07,0.89,-470.24],[-81,910,"QQQ Sep 18 520 P",-1,1,12.4,1,378],[-80,904,"COIN",-1,50,401.7,0.91,-1079.76],[-79,692,"SOFI",1,400,14.31,1.4,null],[-78,702,"COIN",-1,40,384.2,0.78,null],[-77,783,"MSFT Oct 16 430 P",-1,1,6.9,1,null],[-74,973,"AMD",-1,350,90.06,2.1,-3020.33],[-72,887,"COST",-1,0.5,1021.77,0.36,17.8],[-70,703,"GOOGL",1,120,174.76,0.42,null],[-66,701,"AAPL",1,100,205.29,0.35,null],[-64,570,"META",1,20,594.53,0.35,null],[-60,845,"COIN",1,40,311.6,0.35,2902.87],[-60,1138,"TSM",-1,60,180.27,0.65,861.2],[-58,815,"NVDA",-1,200,192.88,1.78,-4536.48],[-53,911,"MU",1,100,105.67,0.35,null],[-53,1101,"SOFI",-1,400,13.22,1.55,-438.95],[-51,848,"NFLX",1,10,992.57,0.35,null],[-49,980,"MSFT Oct 16 430 P",1,1,0,0,689,"Ep"],[-46,664,"MSFT",-1,50,461.05,0.99,1750.2],[-45,817,"ARM",1,80,173.77,0.35,null],[-44,679,"NVDA Nov 20 200 C",1,2,5.15,1.3,null],[-39,655,"NVDA",1,200,175.1,0.7,null],[-39,756,"UBER",1,100,75.5,0.35,null],[-39,1096,"GOOGL",-1,120,171.29,0.99,-417.81],[-37,852,"MU",-1,100,122.95,0.69,1726.96],[-37,910,"AMD",1,150,113.2,0.53,null],[-36,743,"META Nov 20 600 C",-1,1,10.2,1,null],[-30,1005,"NFLX",-1,10,1040.38,0.64,477.11],[-28,780,"AMD",1,100,122.44,0.35,null],[-25,739,"ARM",-1,80,150.38,0.68,-1872.23],[-24,659,"AAPL",1,100,227.41,0.35,null],[-21,813,"META Nov 20 600 C",1,1,6.3,1,388],[-18,863,"UBER",-1,50,72.89,0.45,-131.12],[-17,625,"NVDA",1,100,175.9,0.35,null],[-14,910,"UBER",-1,50,75.93,0.46,20.87],[-14,980,"NVDA Nov 20 200 C",-1,2,0,0,-1031.3,"Ep"],[-11,650,"TSLA",1,50,364.19,0.35,null],[-11,829,"TSLA",-1,50,354.85,0.84,-468.19],[-10,820,"NVDA",1,100,174.4,0.35,null],[-9,745,"MSFT",1,50,439.87,0.35,null],[-9,795,"NVDA",1,100,175.48,0.35,null],[-4,585,"SPY",1,100,571.3,1,null],[-4,958,"AMD",-1,100,131.2,1,1429],[-3,662,"QQQ",1,100,498,1,null],[-2,631,"META",1,20,581.4,1,null],[-2,845,"TSLA Dec 18 340 P",-1,2,9.8,1.3,null],[-1,80,"AMD",1,200,136.4,1,null],[-1,912,"MSFT",-1,50,448.2,1,904]];
 // an earlier statement (2025 and the first quarter of 2026), only stocks that are not held now (r13/bar/older.js)
 const OLDER = [[-700,692,"PLTR",1,200,37.84,0.7,null],[-696,882,"PLTR",-1,200,39.01,0.95,232.35],[-686,595,"COIN",1,50,139.94,0.35,null],[-675,684,"GOOGL",1,40,111.97,0.35,null],[-673,635,"GOOGL",-1,40,110.02,0.48,-78.83],[-662,690,"NFLX",1,20,657.15,0.35,null],[-662,810,"NFLX",-1,20,662.43,0.72,104.53],[-662,927,"COIN",-1,50,142.25,0.56,114.59],[-645,712,"INTC",1,200,16.3,0.7,null],[-641,740,"INTC",-1,200,16.2,0.82,-21.52],[-634,622,"MU",1,50,77.58,0.35,null],[-627,599,"MU",-1,50,80.1,0.47,125.18],[-626,597,"UBER",1,80,57.06,0.35,null],[-626,786,"UBER",-1,80,56.42,0.49,-52.04],[-612,654,"DIS",1,40,100.17,0.35,null],[-606,677,"DIS",-1,40,99.44,0.47,-30.02],[-602,598,"JPM",1,40,173.29,0.35,null],[-584,583,"COST",1,20,831.81,0.35,null],[-584,835,"JPM",-1,40,184.16,0.56,433.89],[-581,862,"COST",-1,20,854.3,0.83,448.62],[-574,675,"SOFI",1,800,12.05,2.8,null],[-571,773,"SOFI",-1,800,11.7,3.19,-285.99],[-563,702,"ARM",1,30,158.21,0.35,null],[-561,632,"ARM",-1,30,151.85,0.48,-191.63],[-550,609,"QCOM",1,80,181.14,0.35,null],[-550,665,"QCOM",-1,80,181.68,0.77,42.08],[-535,688,"CRM",1,30,215.03,0.35,null],[-522,579,"ORCL",1,50,128.38,0.35,null],[-515,858,"CRM",-1,30,219.07,0.54,120.31],[-513,585,"TSM",1,30,148.03,0.35,null],[-513,615,"ORCL",-1,50,136.18,0.55,389.1],[-501,600,"SMCI",1,150,31.66,0.53,null],[-501,725,"SMCI",-1,150,31.18,0.68,-73.21],[-501,785,"TSM",-1,30,149.22,0.48,34.87],[-486,638,"MRVL",1,40,78.64,0.35,null],[-476,676,"XOM",1,200,94.56,0.7,null],[-473,721,"MRVL",-1,40,79.55,0.45,35.6],[-473,891,"XOM",-1,200,93.32,1.25,-249.95],[-463,587,"BAC",1,200,28.98,0.7,null],[-449,626,"PLTR",1,100,48.99,0.35,null],[-444,597,"COIN",1,100,177.18,0.35,null],[-444,660,"BAC",-1,200,30.66,0.9,334.4],[-435,636,"PLTR",-1,100,50.98,0.51,198.14],[-430,789,"COIN",-1,100,187.72,0.89,1052.76],[-427,636,"GOOGL",1,40,142.87,0.35,null],[-424,819,"GOOGL",-1,40,147.22,0.52,173.13],[-417,610,"NFLX",1,20,836.35,0.35,null],[-406,617,"INTC",1,500,18.43,1.75,null],[-399,877,"INTC",-1,500,18.08,2.08,-178.83],[-396,928,"NFLX",-1,20,847.8,0.82,227.83],[-389,626,"MU",1,200,92.52,0.7,null],[-385,826,"MU",-1,200,91.88,1.24,-129.94],[-380,693,"UBER",1,50,61.84,0.35,null],[-378,871,"UBER",-1,50,63.57,0.45,85.7],[-364,626,"DIS",1,100,116.12,0.35,null],[-361,920,"DIS",-1,100,114.09,0.68,-204.03],[-358,717,"JPM",1,20,209.71,0.35,null],[-354,615,"JPM",-1,20,212.37,0.47,52.38],[-340,642,"COST",1,10,1040.57,0.35,null],[-336,671,"COST",-1,10,1031.95,0.64,-87.19],[-332,576,"SOFI",1,500,14.88,1.75,null],[-318,695,"ARM",1,50,229.79,0.35,null],[-311,758,"SOFI",-1,500,13.89,2.03,-498.78],[-305,601,"QCOM",1,80,210.25,0.35,null],[-304,800,"ARM",-1,50,224.38,0.67,-271.52],[-295,684,"CRM",1,30,209.2,0.35,null],[-284,606,"ORCL",1,40,152.4,0.35,null],[-284,739,"QCOM",-1,80,198.88,0.81,-910.76],[-284,902,"CRM",-1,30,220.69,0.54,343.81],[-270,686,"TSM",1,20,192.67,0.35,null],[-255,638,"ORCL",-1,40,140.13,0.51,-491.66],[-252,586,"TSM",-1,20,175.58,0.45,-342.6]];
-const TRADES = OLDER.map((t, i) => [t, 'o' + i]).concat(HIST.map((t, i) => [t, 'h' + i]));
+// the trades of the live account, as its own statement holds them (2026 up to November)
+const LIVEH = [[-318,612,"NVDA",1,60,227.85,0.35,null],[-295,655,"AMZN",1,50,168.34,0.35,null],[-288,930,"MSFT",1,20,431,0.35,null],[-262,844,"NVDA",-1,60,194.13,0.61,-2024.16],[-249,701,"GOOGL",1,40,171.19,0.35,null],[-231,790,"AMZN",-1,50,186.43,0.56,903.59],[-219,602,"MSFT",-1,20,425.48,0.55,-111.3],[-196,588,"NVDA",1,50,229.1,0.35,null],[-164,725,"NVDA",-1,50,282.27,0.66,2657.49],[-150,640,"AMD",1,80,97.17,0.35,null],[-150,729,"MSFT",1,25,431.76,0.35,null],[-137,633,"GOOGL",-1,40,177.62,0.52,256.33],[-101,599,"SPY",1,20,538.57,0.35,null],[-101,911,"AAPL",1,60,214.3,0.35,null],[-91,811,"AMD",-1,80,96.22,0.53,-76.88],[-59,672,"AMZN",1,45,174.51,0.35,null],[-52,915,"SPY",-1,20,553.67,0.6,301.05],[-24,760,"AMZN",-1,45,193.46,0.55,851.85],[-17,827,"QQQ",1,40,498.39,0.35,null]];
+const TRADES = OLDER.map((t, i) => [t, 'o' + i, 'paper']).concat(HIST.map((t, i) => [t, 'h' + i, 'paper']), LIVEH.map((t, i) => [t, 'l' + i, 'live']));
 const yearOf = d => new Date(Date.UTC(2026, 11, 4) + d * 864e5).getUTCFullYear(), dayYear = d => F.dayShort(d) + ', ' + yearOf(d);
-const STM = {old: {file: 'DU0000000_20250102_20260331.csv', from: -701, to: -248}, nov: {file: 'DU0000000_20260401_20261130.csv', from: -247, to: -4}, dec: {file: 'DU0000000_20260401_20261203.csv', from: -247, to: -1}};
+const STM = {old: {file: 'DU0000000_20250102_20260331.csv', from: -701, to: -248}, nov: {file: 'DU0000000_20260401_20261130.csv', from: -247, to: -4}, dec: {file: 'DU0000000_20260401_20261203.csv', from: -247, to: -1}, live: {file: 'U0000000_20260101_20261130.csv', acct: 'live', from: -337, to: -4}};
 const ENDS = {Ep: 'Expired', A: 'Assigned', Ex: 'Exercised'};
 const MONTH = {Jan: 'January', Feb: 'February', Mar: 'March', Apr: 'April', May: 'May', Jun: 'June', Jul: 'July', Aug: 'August', Sep: 'September', Oct: 'October', Nov: 'November', Dec: 'December'};
 const sesAt = m => (m < 240 ? 'overnight' : m < 570 ? 'pre' : m < 960 ? 'regular' : m < 1200 ? 'after' : m < 1260 ? 'early' : 'overnight');
-const inStm = (t, id) => t[0] >= STM[id].from && t[0] <= STM[id].to;
-const history = A => {
-  const ids = (A.st.portfolio || {}).stm || [];
-  return A.memo('pf.hist', [ids.join()], () => {
+const inStm = (t, id) => t[0] >= STM[id].from && t[0] <= STM[id].to, ownerOf = id => STM[id].acct || 'paper';
+// the statements belong to accounts, also to one that IB Gateway is not signed in to
+const stmOf = (A, acct) => (acct === A.st.acct ? (A.st.portfolio || {}).stm : (A.st.accts[acct] || {}).stm) || [];
+const setStm = (A, acct, stm) => (acct === A.st.acct ? A.put('portfolio', {stm}) : A.do.fileFor(acct, stm));
+// histAccts: the accounts that have trades, the one of the login first (its trades of today count too); histAcct: the one the page History shows, everywhere else the one of the login
+const histAccts = A => {const own = A.st.acct, L = Object.keys(KA.accts).filter(a => stmOf(A, a).length || (a === own && KA.fills(A).some(d => d.day === 0))); return L.includes(own) ? [own].concat(L.filter(a => a !== own)) : L;};
+const histAcct = A => {if (A.st.nav.page !== 'history') return A.st.acct; const L = histAccts(A), c = (A.st.hs || {}).acct; return L.includes(c) ? c : L[0] || A.st.acct;};
+const history = (A, acct) => {
+  const who = acct || A.st.acct, ids = stmOf(A, who);
+  return A.memo('pf.hist.' + who, [ids.join()], () => {
     const rows = [], byDay = {};
-    TRADES.forEach(([t, id0]) => {if (!ids.some(id => inStm(t, id))) return;
+    TRADES.forEach(([t, id0, of]) => {if (of !== who || !ids.some(id => inStm(t, id))) return;
       const [day, minute, sym, sd, qty, px, commission, realized, end] = t, opt = !KD.SY[sym];
       rows.push({id: id0, day, minute, side: sd > 0 ? 'BOT' : 'SLD', qty, sym, und: opt ? sym.split(' ')[0] : sym, px, venue: '', session: sesAt(minute), tradeDay: KD.tradeDate(day, minute), commission, realized, source: 'statement', end: end || '', mult: opt ? 100 : 1});});
     rows.reverse();
@@ -443,7 +451,7 @@ const costs = A => {const P = KA.positions(A).filter(p => !isOpt(p)), H = histor
 const histQ = s => String(s.histQ || '').trim().toUpperCase();
 const spanOf = (a, b) => (a === b ? dayYear(a) : (yearOf(a) === yearOf(b) ? F.dayShort(a) : dayYear(a)) + ' – ' + dayYear(b));
 const hist = (A, o, s) => {
-  const H = history(A), st = A.st, q = histQ(s);
+  const H = history(A, histAcct(A)), st = A.st, q = histQ(s);
   return {...A.memo('pf.histv', [H, st.sel, q], () => {
     const rows = [], list = q ? H.rows.filter(r => r.und.startsWith(q)) : H.rows, mon = d => F.dayShort(d).split(' ')[0];
     const sum = rs => {const re = rs.reduce((a, r) => a + (r.realized || 0), 0); return {count: rs.length + (rs.length === 1 ? ' trade' : ' trades'), com: 'Commission ' + nn(rs.reduce((a, r) => a + (r.commission || 0), 0)), real: 'Realized ' + sg(re), realCls: 'num' + pc(re)};};
@@ -468,25 +476,27 @@ const hist = (A, o, s) => {
 const importOpen = A => {A.put('portfolio', {impErr: '', impWeb: false}); A.do.sheet('portfolio.import');};
 // a statement that covers an older one takes its place, so the list stays short when you export the year again every month
 const covers = (a, b) => STM[a].from <= STM[b].from && STM[a].to >= STM[b].to;
-const newIn = (had, id) => {const mine = HIST.filter(t => inStm(t, id)), old = mine.filter(t => (had || []).some(x => inStm(t, x))).length; return {add: mine.length - old, old};};
+const newIn = (had, id) => {const mine = TRADES.filter(x => x[2] === ownerOf(id) && inStm(x[0], id)).map(x => x[0]), old = mine.filter(t => (had || []).some(x => inStm(t, x))).length; return {add: mine.length - old, old};};
 const importFile = (A, id) => {
   if (id === 'tx') return A.put('portfolio', {impErr: 'This is a Transactions export. It has no trade times and no profit and loss. Download the Activity Statement instead: see step 2.'});
-  const here = A.st.acct !== 'live', had = (here ? A.st.portfolio.stm : (A.st.accts.paper || {}).stm) || [], {add, old} = newIn(had, id), stm = had.filter(x => x !== id && !covers(id, x)).concat(had.some(x => covers(x, id)) ? [] : id);
-  if (!here) {A.do.fileFor('paper', stm); A.do.go('history'); A.put('portfolio', {impErr: '', impNote: 'This statement is of PAPER U•••4821. ' + (add ? add + (add === 1 ? ' new trade is' : ' new trades are') + ' in the History of that account.' : 'All its trades were there already.')}); return void A.do.close('sheet');}
-  A.do.go('history'); A.put('portfolio', {stm, impErr: '', histQ: '', impNote: add ? add + (add === 1 ? ' new trade.' : ' new trades.') + (old ? ' ' + old + ' were already here.' : '') : 'Nothing new. All ' + old + ' trades were already here.'});
+  // the statement says whose it is: the page then shows that account
+  const who = ownerOf(id), had = stmOf(A, who), {add, old} = newIn(had, id);
+  setStm(A, who, had.filter(x => x !== id && !covers(id, x)).concat(had.some(x => covers(x, id)) ? [] : id));
+  A.do.go('history'); A.put('hs', {acct: who, per: 'all', s: '', q: '', x: '', y: '', hov: null});
+  A.put('portfolio', {impErr: '', histQ: '', impNote: add ? add + (add === 1 ? ' new trade.' : ' new trades.') + (old ? ' ' + old + ' were already here.' : '') : 'Nothing new. All ' + old + ' trades were already here.'});
   A.do.close('sheet');
 };
 const importVals = (A, s) => {
   const sh = A.st.ui.sheet; if (!sh || sh.id !== 'portfolio.import') return {on: false};
-  // the Mac's own file dialog opens here; the prototype offers three files instead
-  const files = [['dec', STM.dec.file], ['nov', STM.nov.file], ['tx', 'DU0000000.TRANSACTIONS.1Y.csv']];
+  // the Mac's own file dialog opens here; the prototype offers four files instead, one of them of the live account
+  const files = [['dec', STM.dec.file], ['nov', STM.nov.file], ['live', STM.live.file], ['tx', 'DU0000000.TRANSACTIONS.1Y.csv']];
   return {on: true, err: s.impErr || '', hasErr: !!s.impErr, step2: 'pf-step' + (s.impErr ? ' pf-step-hl' : ''), web: () => A.put('portfolio', {impWeb: true}), webText: s.impWeb ? 'Opened in your browser' : 'Open Client Portal',
     choose: e => A.do.ctx(e, files.map(([id, label]) => ({label, run: () => importFile(A, id)}))), cancel: () => A.do.close('sheet')};
 };
 const stmVals = (A, s) => {
-  const p = A.st.ui.pop, ids = s.stm || []; if (!p || p.id !== 'portfolio.statements' || !ids.length) return {on: false};
-  return {on: true, ...KA.place(A, {w: 340, h: 64 + ids.length * 44}, {side: 'bottom', align: 'end'}), rows: ids.map(id => ({k: 'pf-stm-' + id, label: spanOf(STM[id].from, STM[id].to), n: TRADES.filter(([t]) => inStm(t, id)).length + ' trades', file: STM[id].file,
-    remove: () => {const left = ids.filter(x => x !== id); A.put('portfolio', {stm: left, impNote: ''}); if (!left.length) A.do.close('pop');}}))};
+  const p = A.st.ui.pop, who = histAcct(A), ids = stmOf(A, who); if (!p || p.id !== 'portfolio.statements' || !ids.length) return {on: false};
+  return {on: true, ...KA.place(A, {w: 340, h: 64 + ids.length * 44}, {side: 'bottom', align: 'end'}), rows: ids.map(id => ({k: 'pf-stm-' + id, label: spanOf(STM[id].from, STM[id].to), n: TRADES.filter(x => x[2] === who && inStm(x[0], id)).length + ' trades', file: STM[id].file,
+    remove: () => {const left = ids.filter(x => x !== id); setStm(A, who, left); A.put('portfolio', {impNote: ''}); if (!left.length) A.do.close('pop');}}))};
 };
 // ---- Cancelled
 const cancelled = (A, o, s) => {
@@ -611,7 +621,7 @@ const listOf = (A, s) => {
 };
 KA.part('portfolio', {
   init: () => ({tab: 'positions', filter: 'all', symFilter: null, stm: ['old', 'nov'], histQ: '', impNote: '', impErr: '', impWeb: false, cols: null, widths: {}, sort: null, hold: null, drag: null, cdrag: null, cell: null, edit: null, closed: {}, wclosed: {}, armAll: false, marks: false, modPx: '', modQty: ''}),
-  model, COLS, DEF, parsePx, qtyWords, shortSentence, history, costs, newIn,
+  model, COLS, DEF, parsePx, qtyWords, shortSentence, history, costs, newIn, stmOf, histAccts, histAcct, allTrades: A => Object.keys(KA.accts).reduce((n, a) => n + history(A, a).rows.length, 0),
   vals: (A, o) => {
     o = o || {};
     const s = A.st.portfolio;
@@ -622,7 +632,7 @@ KA.part('portfolio', {
     if (id === 'portfolio.filter') return A.put('portfolio', {symFilter: arg || null}), true;
     if (id === 'cancelAll') {A.put('portfolio', {tab: 'orders', armAll: true}); return true;}
     if (id === 'portfolio.import') return importOpen(A), true;
-    if (id === 'portfolio.noHistory') return A.put('portfolio', {stm: (A.st.portfolio.stm || []).length ? [] : ['nov'], impNote: '', histQ: ''}), true;
+    if (id === 'portfolio.noHistory') {const all = Object.keys(KA.accts), had = all.some(a => stmOf(A, a).length); all.forEach(a => {if (stmOf(A, a).length) setStm(A, a, []);}); if (!had) setStm(A, 'paper', ['nov']); A.put('hs', {acct: ''}); return A.put('portfolio', {impNote: '', histQ: ''}), true;}
     if (id === 'portfolio.columns') return A.do.pop('portfolio.columns', arg || {x: 900, y: 200, w: 10, h: 10}), true;
     if (id === 'portfolio.resetColumns') return setCols(A, {cols: null, widths: {}}, 'Columns are back to the default order and widths.'), true;
     if (id === 'portfolio.marks') return A.put('portfolio', {marks: !A.st.portfolio.marks}), true;

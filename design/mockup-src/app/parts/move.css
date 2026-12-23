@@ -1,13 +1,5 @@
-/* part move: the account at the title is a button; its popover; the sheets for another Mac */
-.keel .mv-acct{display:inline-flex;align-items:center;gap:5px;margin:-2px -5px;padding:2px 5px;border-radius:6px;cursor:default}
-.keel .mv-acct:hover{background:var(--hov)}
-.keel .mv-acct .ic{width:10px;height:10px;opacity:.6}
-.keel .mv-pop{width:330px;padding:12px}
-.keel .mv-acc{display:flex;align-items:center;gap:6px;min-height:44px;padding:4px 8px;margin:0 -6px;border-radius:8px}
-.keel .mv-acc:hover{background:var(--hov)}
-.keel .mv-chk{flex:none;width:18px;height:18px;color:var(--accent)}
+/* part move: the sheets for another Mac */
 .keel .mv-l1{display:flex;align-items:center;gap:7px}
-.keel .mv-foot{margin-top:6px;padding-top:8px;box-shadow:inset 0 1px 0 var(--line);font-size:12px;line-height:16px}
 .keel .mv-sheet{width:480px}
 .keel .mv-file{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;background:var(--sunk)}
 .keel .mv-doc{flex:none;position:relative;width:30px;height:38px;border-radius:4px;background:var(--panel);box-shadow:0 0 0 1px var(--line)}

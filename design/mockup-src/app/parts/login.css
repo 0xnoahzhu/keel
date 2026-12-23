@@ -1,0 +1,6 @@
+/* part login: the account under the page's name. Plain text; only a login with several accounts is a button */
+.keel .lg-acct{display:inline-flex;align-items:center;gap:5px;cursor:default}
+.keel .lg-many{margin:-2px -5px;padding:2px 5px;border:0;border-radius:6px;background:none;font:inherit;color:inherit}
+.keel .lg-many:hover{background:var(--hov)}
+.keel .lg-many .ic{width:10px;height:10px;opacity:.85}
+.keel .lg-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-weight:400}

@@ -1,6 +1,6 @@
 # What is in this folder
 
-Written by `tools/repo-sync.py` (design working tree) on 2026-12-23 12:51. One line per file: path, size in bytes, and when the file last changed in the working tree.
+Written by `tools/repo-sync.py` (design working tree) on 2026-12-23 14:26. One line per file: path, size in bytes, and when the file last changed in the working tree.
 
 | file | bytes | last changed |
 |---|---:|---|
@@ -94,6 +94,7 @@ Written by `tools/repo-sync.py` (design working tree) on 2026-12-23 12:51. One l
 | `r12/review/repairs.json` | 1584 | 2026-12-20 23:56 |
 | `r12/review/rules.json` | 9560 | 2026-12-20 23:47 |
 | `r12/review/trader.json` | 11340 | 2026-12-20 23:46 |
+| `r13/ACCOUNT.md` | 5453 | 2026-12-23 14:18 |
 | `r13/ALERT-CONDITIONS.md` | 45306 | 2026-12-21 07:22 |
 | `r13/ALERTS.md` | 43561 | 2026-12-21 07:49 |
 | `r13/ALERTS2.md` | 7756 | 2026-12-21 10:38 |

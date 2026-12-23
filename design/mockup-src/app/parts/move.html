@@ -1,10 +1,5 @@
-<!-- move: the accounts at the title, and the file for another Mac (popover move.accounts, sheets move.export and move.import) -->
+<!-- move: the file for another Mac (sheets move.export and move.import) -->
 <!-- @@FRAG:overlay -->
-<sc-if value="{{move.acc.on}}" hint-placeholder-val="{{ false }}"><div class="pop a-pop mv-pop" data-ov="pop" data-k="mv-accounts" style="{{move.acc.style}}"><div class="{{move.acc.arrowCls}}" style="{{move.acc.arrowStyle}}"></div>
-  <div class="t-head">Account</div>
-  <sc-for list="{{move.acc.rows}}" as="a" hint-placeholder-count="2"><div class="{{a.cls}}" role="menuitemradio" data-k="{{a.k}}" onClick="{{a.pick}}"><span class="mv-chk"><sc-if value="{{a.cur}}" hint-placeholder-val="{{ false }}"><svg class="ic s"><use href="#k-check"/></svg></sc-if></span><span class="grow"><div class="mv-l1"><span class="{{a.tag}}">{{a.mode}}</span><span class="num">{{a.num}}</span></div><div class="t-sub muted">{{a.gw}}</div></span></div></sc-for>
-  <div class="mv-foot muted">Positions, orders, trade history and order notices belong to one account. Charts, lists and price alerts are shared.</div>
-</div></sc-if>
 <sc-if value="{{move.exp.on}}" hint-placeholder-val="{{ false }}"><div class="scrim" data-k="mv-exp-scrim"><div class="sheet a-sheet mv-sheet" data-k="mv-exp" role="dialog" aria-label="Export for Another Mac">
 <div class="sheet-title">Export for Another Mac</div>
 <div class="sheet-body">
