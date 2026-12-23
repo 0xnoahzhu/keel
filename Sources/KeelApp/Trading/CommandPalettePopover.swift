@@ -348,8 +348,10 @@ private final class CommandPaletteContentBodyView: KeelFlippedView, NSTextFieldD
     private(set) var hasConfiguredContent: Bool = false
 
     private let inputField = NSTextField()
-    private let resultsScrollView = PaletteOverlayScrollView()
+    private let resultsScrollView = NSScrollView()
     private let resultsDocumentView = KeelFlippedView()
+    private var shown: (viewModel: CommandPaletteViewModel, localizer: Localizer)?
+    private var filledWidth: CGFloat = 0
     private lazy var resultRows = KeptViews(in: resultsDocumentView)
 
     init(localizer: Localizer, theme: KeelTheme) {
@@ -408,7 +410,9 @@ private final class CommandPaletteContentBodyView: KeelFlippedView, NSTextFieldD
         }
         updateInputFieldStyling()
 
-        let totalW: CGFloat = bounds.width > 40 ? bounds.width : CommandPalettePopover.preferredBodySize.width
+        shown = (viewModel, localizer)
+        filledWidth = resultsScrollView.contentSize.width
+        let totalW: CGFloat = filledWidth > 40 ? filledWidth : CommandPalettePopover.preferredBodySize.width
         let rowX: CGFloat = 6
         let rowW = max(240, totalW - 12)
         let highlightedId = viewModel.highlightedRow?.id
@@ -507,6 +511,11 @@ private final class CommandPaletteContentBodyView: KeelFlippedView, NSTextFieldD
             inputField.frame = CGRect(x: 38, y: 10, width: max(0, w - 86), height: 24)
         }
         resultsScrollView.frame = CGRect(x: 0, y: 44, width: w, height: max(0, h - 44 - 30))
+        // The scroll bar takes a part of the width where macOS always shows it.
+        resultsScrollView.tile()
+        if let shown, resultsScrollView.contentSize.width != filledWidth {
+            configure(viewModel: shown.viewModel, localizer: shown.localizer)
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -1109,14 +1118,5 @@ private final class PaletteStandardRowView: KeelFlippedView, KeelThemeable {
                 alignment: .left
             )
         }
-    }
-}
-
-@MainActor
-private final class PaletteOverlayScrollView: NSScrollView {
-    override func tile() {
-        scrollerStyle = .overlay
-        verticalScroller?.scrollerStyle = .overlay
-        super.tile()
     }
 }

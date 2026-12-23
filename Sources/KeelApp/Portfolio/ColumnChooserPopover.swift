@@ -305,12 +305,12 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
         let colsH = max(80, footerY - 8 - colsTop)
 
         shownScrollView.frame = CGRect(x: 0, y: colsTop + 18, width: colW, height: max(60, colsH - 18))
-        shownListView.frame = CGRect(x: 0, y: 0, width: colW, height: max(shownScrollView.frame.height, shownListView.totalHeight))
+        shownScrollView.fitDocument { _ in shownListView.totalHeight }
 
         let rightX = colW + gap * 2
         let rightW = max(80, w - rightX)
         addableScrollView.frame = CGRect(x: rightX, y: colsTop, width: rightW, height: colsH)
-        addableListView.frame = CGRect(x: 0, y: 0, width: rightW, height: max(colsH, addableListView.totalHeight))
+        addableScrollView.fitDocument { _ in addableListView.totalHeight }
 
         if let noteBarView {
             noteBarView.frame = CGRect(x: 0, y: bounds.height - 28, width: w, height: 28)

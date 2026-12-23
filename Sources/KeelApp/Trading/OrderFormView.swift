@@ -196,8 +196,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
     public var onUndoDraftNote: (() -> Void)?
     public var onDismissDraftNote: (() -> Void)?
 
-    private let col1ScrollView = OrderOverlayScrollView()
-    private let col2ScrollView = OrderOverlayScrollView()
+    private let col1ScrollView = NSScrollView()
+    private let col2ScrollView = NSScrollView()
     private let col1DocumentView = KeelFlippedView()
     private let col2DocumentView = KeelFlippedView()
 
@@ -205,7 +205,9 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
     private lazy var col2Rows = KeptViews(in: col2DocumentView)
     /// Fills the columns with what `configure` showed last, for another width.
     private var fill: ((OrderFormView) -> Void)?
-    private var filledWidth: CGFloat = 0
+    private var filledWidths: [CGFloat] = []
+    /// What the scroll bars leave of the two columns.
+    private var freeWidths: [CGFloat] { [col1ScrollView.contentSize.width, col2ScrollView.contentSize.width] }
 
     private var activeOrderTypeButton: OrderTypePopUpTriggerView?
     private var activeGtdButton: KeelPopUpButton?
@@ -287,7 +289,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
 
     /// The rows stay as long as the ticket has them. A quote or a click changes their texts, states and places only.
     private func refill() {
-        filledWidth = bounds.width
+        filledWidths = freeWidths
         fill?(self)
     }
 
@@ -302,10 +304,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         activeGtdButton = nil
         activeConditionEditButton = nil
 
-        let totalW = bounds.width > 40 ? bounds.width : 600
-        let halfW = floor(totalW * 0.5)
+        let widths = filledWidths.map { $0 > 20 ? $0 : 300 }
         let padX: CGFloat = 14
-        let colContentW = max(180, halfW - padX * 2)
         let isRTL = (theme.layoutDirection == .rightToLeft)
 
         let col1Height = col1Rows.refill {
@@ -314,7 +314,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 ticket: ticket,
                 localizer: localizer,
                 padX: padX,
-                width: colContentW,
+                width: max(180, widths[0] - padX * 2),
                 isRTL: isRTL
             )
         }
@@ -326,14 +326,14 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 undoLabel: undoLabel,
                 localizer: localizer,
                 padX: padX,
-                width: colContentW,
+                width: max(180, widths[1] - padX * 2),
                 isRTL: isRTL
             )
         }
 
         let minH = max(100, bounds.height)
-        col1DocumentView.frame = CGRect(x: 0, y: 0, width: halfW, height: max(minH, col1Height))
-        col2DocumentView.frame = CGRect(x: 0, y: 0, width: totalW - halfW, height: max(minH, col2Height))
+        col1DocumentView.frame = CGRect(x: 0, y: 0, width: widths[0], height: max(minH, col1Height))
+        col2DocumentView.frame = CGRect(x: 0, y: 0, width: widths[1], height: max(minH, col2Height))
         needsLayout = true
         needsDisplay = true
     }
@@ -1445,7 +1445,6 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         super.layout()
         let w = bounds.width
         let h = bounds.height
-        if w != filledWidth { refill() }
         let halfW = floor(w * 0.5)
         if theme.layoutDirection == .rightToLeft {
             col1ScrollView.frame = CGRect(x: w - halfW, y: 0, width: halfW, height: h)
@@ -1453,6 +1452,11 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         } else {
             col1ScrollView.frame = CGRect(x: 0, y: 0, width: halfW, height: h)
             col2ScrollView.frame = CGRect(x: halfW, y: 0, width: w - halfW, height: h)
+        }
+        // A scroll bar takes a part of its column where macOS always shows it, and narrower texts are longer.
+        for _ in 0..<2 {
+            for scroll in [col1ScrollView, col2ScrollView] { scroll.tile() }
+            if freeWidths != filledWidths { refill() }
         }
     }
 
@@ -1468,15 +1472,6 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
 }
 
 // MARK: - Internal Form Controls & Subviews
-
-@MainActor
-private final class OrderOverlayScrollView: NSScrollView {
-    override func tile() {
-        scrollerStyle = .overlay
-        verticalScroller?.scrollerStyle = .overlay
-        super.tile()
-    }
-}
 
 @MainActor
 private final class OrderFieldEmbeddedInput: NSTextField {

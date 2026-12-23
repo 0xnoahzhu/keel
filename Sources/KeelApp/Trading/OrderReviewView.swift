@@ -27,7 +27,7 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
     public var onSelectHoursFix: ((TradingHoursChoice) -> Void)?
     public var onUseSuggestedSize: (() -> Void)?
 
-    private let scrollView = ReviewOverlayScrollView()
+    private let scrollView = NSScrollView()
     private let documentView = KeelFlippedView()
     private weak var refusalCard: ReviewRefusalCardView?
     private weak var shownRefusalCard: ReviewRefusalCardView?
@@ -92,7 +92,7 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
     /// Every tick of the arming and every quote comes here. A view stays as long as it shows the same, so that a click on a
     /// button in it is not lost between press and release.
     private func refill() {
-        filledWidth = bounds.width
+        filledWidth = scrollView.contentSize.width
         fill?(self)
     }
 
@@ -101,7 +101,7 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
         hoursFixButtonsByChoice.removeAll()
         refusalCard = nil
 
-        let totalW = bounds.width > 40 ? bounds.width : 600
+        let totalW = filledWidth > 40 ? filledWidth : 600
         let padX: CGFloat = 20
         let contentW = max(220, totalW - padX * 2)
         let isRTL = (theme.layoutDirection == .rightToLeft)
@@ -347,8 +347,12 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
 
     override public func layout() {
         super.layout()
-        if bounds.width != filledWidth { refill() }
         scrollView.frame = bounds
+        // The scroll bar takes a part of the width where macOS always shows it, and a narrower text is longer.
+        for _ in 0..<2 {
+            scrollView.tile()
+            if scrollView.contentSize.width != filledWidth { refill() }
+        }
         // What IBKR refused must be read, also in a sheet that is too low for the whole review.
         if refusalCard !== shownRefusalCard {
             shownRefusalCard = refusalCard
@@ -1134,14 +1138,5 @@ private final class ReviewWarningCardView: KeelFlippedView, KeelThemeable {
             color: theme.text,
             alignment: isRTL ? .right : .left
         )
-    }
-}
-
-@MainActor
-private final class ReviewOverlayScrollView: NSScrollView {
-    override func tile() {
-        scrollerStyle = .overlay
-        verticalScroller?.scrollerStyle = .overlay
-        super.tile()
     }
 }

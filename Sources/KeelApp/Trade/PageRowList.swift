@@ -73,6 +73,9 @@ final class PageRowList: KeelFlippedView, KeelThemeable {
     var onMenu: ((_ id: String, _ rectInList: CGRect) -> Void)?
     /// `-1` for the row above and `1` for the row below the selected one.
     var onWalk: ((Int) -> Void)?
+    /// Another width of the rows, also when a scroll bar comes or goes: heights that follow from it are worked out again.
+    var onRowWidth: (() -> Void)?
+    private var toldRowWidth: CGFloat = 0
 
     let scrollView = NSScrollView()
     private let documentView: PageRowsDocumentView
@@ -104,6 +107,9 @@ final class PageRowList: KeelFlippedView, KeelThemeable {
         didSet { documentView.setAccessibilityLabel(listLabel) }
     }
 
+    /// The width of the rows: a scroll bar may take a part of the list's.
+    var rowWidth: CGFloat { scrollView.contentSize.width }
+
     /// The view that takes the keyboard.
     var keyboardView: NSView { documentView }
 
@@ -133,6 +139,10 @@ final class PageRowList: KeelFlippedView, KeelThemeable {
         let height = items.reduce(8) { $0 + $1.height }
         scrollView.fitDocument { _ in height }
         documentView.needsDisplay = true
+        if rowWidth != toldRowWidth {
+            toldRowWidth = rowWidth
+            onRowWidth?()
+        }
     }
 }
 

@@ -527,6 +527,24 @@ struct UsingTheWindowTests {
             #expect(!cut.contains { $0.contains(where: \.isNumber) }, "\(cut)")
         }
     }
+
+    @Test("S23: in a list longer than the sidebar every column and its head end beside the scroll bar", arguments: [264, 212])
+    func longListBesideScrollBar(width: Int) async throws {
+        try await AppUser.opensKeel { user in
+            user.controller.setSidebarWidth(CGFloat(width))
+            _ = await user.store.createWatchlistScanner(preset: .hotByVolume)
+            let long = await user.waits { user.symbolsOfList.count > 30 }
+            #expect(long)
+            await user.showsScrollBarsAlways()
+            let list = try #require(try await user.finds(.kind(ListPaneView.self)).view as? ListPaneView)
+            let scroll = try #require(user.sight.views(of: NSScrollView.self, in: list).first as? NSScrollView)
+            #expect(scroll.contentSize.width < list.bounds.width)
+            #expect(scroll.documentView?.frame.width == scroll.contentSize.width)
+            let last = try #require(list.columnHeaderFrames.last)
+            #expect(last.maxX <= scroll.contentSize.width)
+            #expect(list.columnHeaderFrames.count == (width == 264 ? 4 : 3))
+        }
+    }
 }
 
 extension AppUser {

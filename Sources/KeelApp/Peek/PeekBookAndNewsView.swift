@@ -105,14 +105,10 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
     }
 
     private func updateNewsDocumentSize() {
-        let w = max(200.0, bounds.width)
-        newsDocumentView.recomputeLayout(forWidth: w)
-        newsDocumentView.frame = CGRect(
-            x: 0,
-            y: 0,
-            width: w,
-            height: max(bounds.height, newsDocumentView.measuredHeight)
-        )
+        newsScrollView.fitDocument { width in
+            newsDocumentView.recomputeLayout(forWidth: max(200.0, width))
+            return newsDocumentView.measuredHeight
+        }
     }
 
     override public func layout() {

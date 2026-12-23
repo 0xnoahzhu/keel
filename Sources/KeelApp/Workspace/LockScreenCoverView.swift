@@ -1053,7 +1053,7 @@ private final class LockPickerDropdownView: KeelFlippedView, KeelThemeable {
         super.layout()
         let inner = bounds.insetBy(dx: 0, dy: 5)
         scrollView.frame = inner
-        rowsView.frame = CGRect(x: 0, y: 0, width: inner.width, height: rowsView.preferredHeight)
+        scrollView.fitDocument { _ in rowsView.preferredHeight }
     }
 
     override func draw(_ dirtyRect: NSRect) {

@@ -117,7 +117,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     public var onResumeDraft: ((String) -> Void)?
     public var onDiscardDraft: ((String) -> Void)?
     public var onClearRejectedOrder: ((String) -> Void)?
-    public var onReplayMoment: ((Date) -> Void)?
+    public var onReplayMoment: ((_ symbol: String, _ happenedAt: Date) -> Void)?
     public var onOpenStatementSettings: (() -> Void)?
 
     // Cell Pencil-Edit
@@ -132,6 +132,8 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     public var onUndoInlineNote: ((UndoArea) -> Void)?
     public var onDismissInlineNote: ((UndoArea) -> Void)?
     public var onPresentContextMenu: ((_ items: [PortfolioMenuActionItem], _ pointInSelf: CGPoint) -> Void)?
+    /// The menu of a row. The page does what is chosen, for the rows and for the tiles of the gallery alike.
+    var onRowMenu: ((_ menu: PortfolioItemMenu, _ pointInSelf: CGPoint) -> Void)?
 
     public enum PositionActionKind: Sendable, Hashable {
         case add
@@ -214,7 +216,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     fileprivate var positionsTracks: [ResolvedTrack] = []
     fileprivate var positionsContentWidth: CGFloat = 0
     fileprivate var positionsFittedColumnIndices: [Int] = []
-    /// Beside the docked panel (`.pk-dock`), the buttons of the current row have a column of their own.
+    /// Beside the docked panel (`.pk-dock`), the buttons of the current row have a column of their own: at least the prototype's.
     static let dockedActionsWidth: CGFloat = 198
     fileprivate var isDockedCompact: Bool { bounds.width - 28 < 720 }
     /// Too narrow even for that (`.pk-tight`): the buttons lie over the row while the pointer is on it.
@@ -318,6 +320,14 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     }
 
     public func modifyAnchorRect(forOrderId orderId: String, in targetView: NSView) -> CGRect? {
+        if portfolioViewModel.activeTab == .positions {
+            guard let row = portfolioViewModel.positionsTab.rows.firstIndex(where: {
+                $0.orderId == orderId && ($0.kind == .loneWorkingOrder || $0.kind == .orderSentenceSubrow)
+            }) else { return nil }
+            let shown = positionsTableView.rect(ofRow: row).intersection(positionsScrollView.documentVisibleRect)
+            guard !shown.isEmpty else { return nil }
+            return targetView.convert(CGRect(x: shown.maxX - 154, y: shown.minY + 3, width: 62, height: 22), from: positionsTableView)
+        }
         guard let rowIdx = ordersFlatEntries.firstIndex(where: {
             if case .working(let r) = $0 { return r.orderId == orderId }
             return false
@@ -375,6 +385,9 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             addSubview(sv)
         }
 
+        // What is scrolled away to the left must not be drawn beside the table.
+        stickyHeaderView.clipsToBounds = true
+        stickyFooterView.clipsToBounds = true
         addSubview(stickyHeaderView)
         addSubview(stickyFooterView)
         addSubview(statementSettingsButton)
@@ -591,8 +604,8 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     }
 
     private func rebuildColumnTracks() {
-        let padX: CGFloat = 14
-        let availW = max(320, bounds.width - padX * 2)
+        // What the scroll bar leaves free, where macOS always shows one.
+        let availW = max(320, activeScrollView.frame.width > 0 ? activeScrollView.contentSize.width : bounds.width - 28)
         let isDockedCompact = isDockedCompact
         // The name of an option contract is longer in Chinese.
         let contractNameRoom: CGFloat = localizer.language == .english ? 0 : 14
@@ -609,7 +622,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         positionsDropPercent = false
         if isDockedCompact && !allHeaders.isEmpty {
             let tableW = availW - 8
-            let actionReserve: CGFloat = (isTight || isWhatIf) ? 0 : Self.dockedActionsWidth
+            let actionReserve: CGFloat = isTight ? 0 : positionsActionsWidth
             func width(_ h: PortfolioPositionsHeaderCellViewModel) -> CGFloat {
                 h.id == "pf-th-sym" ? KeelTypography.columnWidth(150 + contractNameRoom) : dockedWidths[h.columnId] ?? KeelTypography.columnWidth(CGFloat(h.width))
             }
@@ -623,6 +636,12 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             var usedW = keep.reduce(0) { $0 + width(allHeaders[$1]) }
             if !isWhatIf, usedW > tableW, allHeaders.contains(where: { $0.columnId == .unrealized }) {
                 // Only the amount fits: the percentage goes first.
+                positionsDropPercent = true
+                dockedWidths[.unrealized] = KeelTypography.columnWidth(90)
+                usedW -= KeelTypography.columnWidth(36)
+            } else if !isWhatIf, let day = allHeaders.firstIndex(where: { $0.columnId == .dayPnL }),
+                      let free = Optional(tableW - actionReserve - width(allHeaders[day])), usedW > free, usedW - KeelTypography.columnWidth(36) <= free {
+                // Without the percentage the day's profit or loss has room as well.
                 positionsDropPercent = true
                 dockedWidths[.unrealized] = KeelTypography.columnWidth(90)
                 usedW -= KeelTypography.columnWidth(36)
@@ -665,8 +684,9 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             posX += w
         }
         positionsTracks = pTracks
-        let actionTailW: CGFloat = isTight ? 0 : (isWhatIf ? 24 : 204)
+        let actionTailW: CGFloat = isTight ? 0 : max(isWhatIf ? 24 : 0, positionsActionsWidth)
         positionsContentWidth = max(availW, posX + actionTailW)
+        positionsTableView.contentWidth = positionsContentWidth
 
         // 2. Orders column tracks (`Order | Symbol | Qty | Price | [Distance | TIF | Hours] | State | [Time] | Actions`)
         var oTracks: [ResolvedTrack] = []
@@ -778,6 +798,16 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    /// The room behind the columns that the widest set of buttons needs, in the language and the size in use.
+    private var positionsActionsWidth: CGFloat {
+        var widest: CGFloat = 0, seen: Set<[String]> = []
+        for row in portfolioViewModel.positionsTab.rows where !row.hoverActions.isEmpty {
+            guard seen.insert(row.hoverActions.map(\.title) + [String(row.kind == .position && positionsTableView.isOptionRow(row))]).inserted else { continue }
+            widest = max(widest, positionsTableView.actionsWidth(of: row, in: self))
+        }
+        return widest == 0 ? 0 : max(Self.dockedActionsWidth, widest + 16)
+    }
+
     private func syncNSTableColumns(_ tableView: NSTableView, tracks: [ResolvedTrack]) {
         while tableView.tableColumns.count > tracks.count {
             if let last = tableView.tableColumns.last {
@@ -791,7 +821,8 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         }
         for (idx, track) in tracks.enumerated() where idx < tableView.tableColumns.count {
             let col = tableView.tableColumns[idx]
-            col.title = track.title
+            // The time of what is done stands under no head; VoiceOver has to name it all the same.
+            col.title = track.id == "time" && track.title.isEmpty ? localizer.string("portfolio.col.timeET") : track.title
             col.minWidth = 24
             col.maxWidth = 800
             col.width = track.width
@@ -868,7 +899,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
 
     override public func layout() {
         super.layout()
-        rebuildColumnTracks()
 
         let padX: CGFloat = 14
         let innerW = max(200, bounds.width - padX * 2)
@@ -953,16 +983,35 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
 
         let scrollH = max(40, bounds.height - y - bottomReserve)
         let scrollFrame = CGRect(x: padX, y: y, width: innerW, height: scrollH)
-        positionsScrollView.frame = scrollFrame
-        ordersScrollView.frame = scrollFrame
-        filledScrollView.frame = scrollFrame
-        cancelledScrollView.frame = scrollFrame
+        for scrollView in [positionsScrollView, ordersScrollView, filledScrollView, cancelledScrollView] {
+            scrollView.frame = scrollFrame
+        }
+        // Whether a scroll bar takes room is known only when the rows are there: the columns are then fitted once more.
+        for _ in 0..<3 {
+            let free = activeScrollView.contentSize
+            rebuildColumnTracks()
+            sizeTables()
+            activeScrollView.tile()
+            if activeScrollView.contentSize == free { break }
+        }
+        syncInlineCellEditor()
+    }
 
-        let posRowsH = max(scrollH, CGFloat(max(1, portfolioViewModel.positionsTab.rows.count)) * 28 + 10)
-        positionsTableView.frame = CGRect(x: 0, y: 0, width: max(innerW, positionsContentWidth), height: posRowsH)
+    private var activeScrollView: NSScrollView {
+        switch portfolioViewModel.activeTab {
+        case .positions: return positionsScrollView
+        case .orders: return ordersScrollView
+        case .filled: return filledScrollView
+        case .cancelled: return cancelledScrollView
+        }
+    }
 
-        let ordRowsH = max(scrollH, CGFloat(max(1, ordersFlatEntries.count)) * 28 + 10)
-        ordersTableView.frame = CGRect(x: 0, y: 0, width: innerW, height: ordRowsH)
+    private func sizeTables() {
+        let posRowsH = max(positionsScrollView.contentSize.height, CGFloat(max(1, portfolioViewModel.positionsTab.rows.count)) * 28 + 10)
+        positionsTableView.frame = CGRect(x: 0, y: 0, width: positionsContentWidth, height: posRowsH)
+
+        let ordRowsH = max(ordersScrollView.contentSize.height, CGFloat(max(1, ordersFlatEntries.count)) * 28 + 10)
+        ordersTableView.frame = CGRect(x: 0, y: 0, width: ordersScrollView.contentSize.width, height: ordRowsH)
 
         var fillH: CGFloat = 10
         for e in filledFlatEntries {
@@ -971,12 +1020,12 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             case .fill: fillH += 28
             }
         }
-        filledTableView.frame = CGRect(x: 0, y: 0, width: innerW, height: max(scrollH, fillH))
+        filledTableView.frame = CGRect(
+            x: 0, y: 0, width: filledScrollView.contentSize.width, height: max(filledScrollView.contentSize.height, fillH)
+        )
 
-        let canRowsH = max(scrollH, CGFloat(max(1, portfolioViewModel.cancelledTab.rows.count)) * 28 + 36)
-        cancelledTableView.frame = CGRect(x: 0, y: 0, width: innerW, height: canRowsH)
-
-        syncInlineCellEditor()
+        let canRowsH = max(cancelledScrollView.contentSize.height, CGFloat(max(1, portfolioViewModel.cancelledTab.rows.count)) * 28 + 36)
+        cancelledTableView.frame = CGRect(x: 0, y: 0, width: cancelledScrollView.contentSize.width, height: canRowsH)
     }
 
     override public func keyDown(with event: NSEvent) {
@@ -1070,171 +1119,22 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    // MARK: - Context Menu Item Construction (`portfolio-position-menu`, `portfolio-option-menu`, `portfolio-order-menu`)
+    // MARK: - Menus of the rows
 
-    fileprivate func buildRichPositionContextMenu(for row: PortfolioPositionsTableRowViewModel) -> [PortfolioMenuActionItem] {
-        guard let pid = row.positionId else { return [] }
-        let sym = row.underlyingSymbol
-        var items: [PortfolioMenuActionItem] = [
-            PortfolioMenuActionItem(
-                spec: ContextMenuItemSpec(id: "ql-\(pid)", title: localizer.string("portfolio.menu.quickLook")),
-                handler: { [weak self] in self?.onQuickLookRequested?() }
-            ),
-            PortfolioMenuActionItem(spec: ContextMenuItemSpec(id: "sep-1", title: "-"))
-        ]
-
-        let addSpec = row.contextMenuItems.first(where: { $0.id.hasPrefix("add-") })
-        let redSpec = row.contextMenuItems.first(where: { $0.id.hasPrefix("reduce-") })
-        let clsSpec = row.contextMenuItems.first(where: { $0.id.hasPrefix("close-") })
-        let exSpec = row.contextMenuItems.first(where: { $0.id.hasPrefix("exercise-") })
-        let ordSpec = row.contextMenuItems.first(where: { $0.id.hasPrefix("orders-") })
-
-        items.append(
-            PortfolioMenuActionItem(
-                spec: ContextMenuItemSpec(
-                    id: "add-\(pid)",
-                    title: localizer.string("portfolio.menu.addToPosition"),
-                    isEnabled: addSpec?.isEnabled ?? true,
-                    disabledReason: addSpec?.disabledReason
-                ),
-                handler: { [weak self] in self?.onPositionRowAction?(pid, .add) }
-            )
-        )
-        items.append(
-            PortfolioMenuActionItem(
-                spec: ContextMenuItemSpec(
-                    id: "reduce-\(pid)",
-                    title: localizer.string("portfolio.menu.reducePosition"),
-                    isEnabled: redSpec?.isEnabled ?? true,
-                    disabledReason: redSpec?.disabledReason
-                ),
-                handler: { [weak self] in self?.onPositionRowAction?(pid, .reduce) }
-            )
-        )
-        items.append(
-            PortfolioMenuActionItem(
-                spec: ContextMenuItemSpec(
-                    id: "close-\(pid)",
-                    title: localizer.string("portfolio.menu.closePosition"),
-                    isEnabled: clsSpec?.isEnabled ?? true,
-                    disabledReason: clsSpec?.disabledReason
-                ),
-                handler: { [weak self] in self?.onPositionRowAction?(pid, .close) }
-            )
-        )
-        if let exSpec {
-            items.append(
-                PortfolioMenuActionItem(
-                    spec: ContextMenuItemSpec(
-                        id: "exercise-\(pid)",
-                        title: localizer.string("portfolio.menu.exercise"),
-                        isEnabled: exSpec.isEnabled,
-                        disabledReason: exSpec.disabledReason
-                    ),
-                    handler: { [weak self] in self?.onPositionRowAction?(pid, .exercise) }
-                )
-            )
-        }
-        items.append(PortfolioMenuActionItem(spec: ContextMenuItemSpec(id: "sep-2", title: "-")))
-        items.append(
-            PortfolioMenuActionItem(
-                spec: ContextMenuItemSpec(id: "alert-\(pid)", title: localizer.string("portfolio.menu.addAlert")),
-                handler: { [weak self] in self?.onPositionRowAction?(pid, .addAlert) }
-            )
-        )
-        items.append(PortfolioMenuActionItem(spec: ContextMenuItemSpec(id: "sep-3", title: "-")))
-        items.append(
-            PortfolioMenuActionItem(
-                spec: ContextMenuItemSpec(id: "chart-\(pid)", title: localizer.format("portfolio.menu.showSymbolOnChart", sym)),
-                handler: { [weak self] in self?.onOpenSymbolOnTrade?(sym, false) }
-            )
-        )
-        items.append(
-            PortfolioMenuActionItem(
-                spec: ContextMenuItemSpec(id: "chain-\(pid)", title: localizer.format("portfolio.menu.openSymbolOptionChain", sym)),
-                handler: { [weak self] in self?.onPositionRowAction?(pid, .options) }
-            )
-        )
-        items.append(
-            PortfolioMenuActionItem(
-                spec: ContextMenuItemSpec(
-                    id: "orders-\(pid)",
-                    title: localizer.format("portfolio.menu.showOrdersForSymbol", sym),
-                    isEnabled: ordSpec?.isEnabled ?? (row.primaryWorkingOrderId != nil),
-                    disabledReason: ordSpec?.disabledReason
-                ),
-                handler: { [weak self] in self?.onJumpToSymbolOrders?(sym, row.primaryWorkingOrderId) }
-            )
-        )
-        return items
+    public func contextMenu(forPositionId positionId: String) -> [ContextMenuItemSpec] {
+        portfolioViewModel.positionsTab.rows.first { $0.kind == .position && $0.positionId == positionId }?.contextMenuItems ?? []
     }
 
-    fileprivate func buildRichWorkingOrderContextMenu(for row: PortfolioWorkingOrderRowViewModel) -> [PortfolioMenuActionItem] {
-        let oid = row.orderId
-        let sym = row.underlyingSymbol
-        let modSpec = row.contextMenuItems.first(where: { $0.id.hasPrefix("mod-") })
-        let canSpec = row.contextMenuItems.first(where: { $0.id.hasPrefix("cancel-") })
-
-        return [
-            PortfolioMenuActionItem(
-                spec: ContextMenuItemSpec(id: "ql-\(oid)", title: localizer.string("portfolio.menu.quickLook")),
-                handler: { [weak self] in self?.onQuickLookRequested?() }
-            ),
-            PortfolioMenuActionItem(spec: ContextMenuItemSpec(id: "sep-1", title: "-")),
-            PortfolioMenuActionItem(
-                spec: ContextMenuItemSpec(
-                    id: "mod-\(oid)",
-                    title: localizer.string("portfolio.action.modify"),
-                    isEnabled: modSpec?.isEnabled ?? true,
-                    disabledReason: modSpec?.disabledReason
-                ),
-                handler: { [weak self] in
-                    guard let self else { return }
-                    let anchor = self.modifyAnchorRect(forOrderId: oid, in: self) ?? CGRect(x: self.bounds.midX, y: 120, width: 60, height: 22)
-                    self.onOpenModifyOrderPopover?(oid, anchor)
-                }
-            ),
-            PortfolioMenuActionItem(
-                spec: ContextMenuItemSpec(
-                    id: "cancel-\(oid)",
-                    title: localizer.string("portfolio.alert.cancelOrder") + "\u{2026}",
-                    isEnabled: canSpec?.isEnabled ?? true,
-                    isDestructive: false,
-                    disabledReason: canSpec?.disabledReason
-                ),
-                handler: { [weak self] in self?.onAskCancelOrder?(oid) }
-            ),
-            PortfolioMenuActionItem(spec: ContextMenuItemSpec(id: "sep-2", title: "-")),
-            PortfolioMenuActionItem(
-                spec: ContextMenuItemSpec(id: "alert-\(oid)", title: localizer.string("portfolio.menu.addAlert")),
-                handler: nil
-            ),
-            PortfolioMenuActionItem(
-                spec: ContextMenuItemSpec(id: "chart-\(oid)", title: localizer.string("portfolio.action.showOnChart")),
-                handler: { [weak self] in self?.onOpenSymbolOnTrade?(sym, false) }
-            ),
-            PortfolioMenuActionItem(
-                spec: ContextMenuItemSpec(id: "filter-\(oid)", title: localizer.format("portfolio.menu.showOnlySymbol", sym)),
-                handler: { [weak self] in self?.onJumpToSymbolOrders?(sym, oid) }
-            )
-        ]
+    public func contextMenu(forWorkingOrderId orderId: String) -> [ContextMenuItemSpec] {
+        portfolioViewModel.ordersTab.workingRows.first { $0.orderId == orderId }?.contextMenuItems ?? []
     }
+}
 
-    public func contextMenuActionItems(forPositionId positionId: String) -> [PortfolioMenuActionItem] {
-        guard let row = portfolioViewModel.positionsTab.rows.first(where: {
-            $0.kind == .position && $0.positionId == positionId
-        }) else {
-            return []
-        }
-        return buildRichPositionContextMenu(for: row)
-    }
-
-    public func contextMenuActionItems(forWorkingOrderId orderId: String) -> [PortfolioMenuActionItem] {
-        guard let row = portfolioViewModel.ordersTab.workingRows.first(where: { $0.orderId == orderId }) else {
-            return []
-        }
-        return buildRichWorkingOrderContextMenu(for: row)
-    }
+/// The menu of one thing on the page, whether a row or a tile shows it: what it offers, and what it acts on.
+struct PortfolioItemMenu {
+    let items: [ContextMenuItemSpec]
+    let symbol: String
+    var happenedAt: Date?
 }
 
 // MARK: - Sticky Header View (`28 pt` or `80 pt` Full-Bleed Pocket, Drag > 4 pt, Bounded Edge Resize <= 640 pt)
@@ -1355,7 +1255,7 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
             if let sv = owner.positionsTableView.enclosingScrollView {
                 var origin = sv.contentView.bounds.origin
                 if pt.x > bounds.width - 32 {
-                    origin.x = min(max(0, owner.positionsTableView.bounds.width - sv.bounds.width), origin.x + 14)
+                    origin.x = min(max(0, owner.positionsTableView.bounds.width - sv.contentSize.width), origin.x + 14)
                     sv.contentView.scroll(to: origin)
                     sv.reflectScrolledClipView(sv.contentView)
                 } else if pt.x < 32 {
@@ -1411,7 +1311,7 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
                 spec: ContextMenuItemSpec(
                     id: "hdr-reset",
                     title: loc.string("portfolio.chooser.resetToDefault"),
-                    isEnabled: !owner.portfolioViewModel.columnChooser.isDefault
+                    isEnabled: !owner.portfolioViewModel.positionsTab.hasDefaultColumns
                 ),
                 handler: { [weak owner] in owner?.onResetAllColumns?() }
             )
@@ -1486,7 +1386,7 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
 
                 var textRect = cellRect.insetBy(dx: 5, dy: 0)
                 if let dir = tr.sortDirection {
-                    textRect.size.width = max(0, textRect.width - 12)
+textRect = Self.nameRect(inSortedHead: cellRect)
                     let arrowCenter = CGPoint(x: cellRect.maxX - 8, y: cellRect.midY)
                     let tri = NSBezierPath()
                     if dir == .ascending {
@@ -1506,7 +1406,7 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
                 KeelTypography.drawSingleLine(
                     tr.title,
                     in: textRect,
-                    font: font,
+                    font: isSorted ? Self.sortedHeadFont(tr.title, width: textRect.width) : font,
                     color: fg,
                     alignment: tr.isNumeric ? .right : .left
                 )
@@ -1527,22 +1427,49 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
         }
 
         // Active column drag drop-line (`pf-ins`) and floating lifted header chip (`pf-float`)
-        if owner.portfolioViewModel.activeTab == .positions,
-           let dragLabel = owner.portfolioViewModel.positionsTab.activeColumnDragLabel,
-           let dropX = owner.portfolioViewModel.positionsTab.activeColumnDragDropLineX {
-            let localDropX = CGFloat(dropX) - sx
-            let lineRect = CGRect(x: localDropX - 1, y: topOffset + 4, width: 2, height: max(8, hRectHeight - 8))
+        if let (lineRect, chipRect, dragLabel) = landingMarks {
             KeelDrawing.fillRoundedRect(lineRect, radius: 1, color: theme.accent)
-
-            let floatFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
-            let chipW = KeelTypography.measureSingleLine(dragLabel, font: floatFont).width + 20
-            let ptrX = owner.activeHeaderDragPointerX ?? localDropX
-            let chipX = min(max(4, ptrX - chipW * 0.5), max(4, bounds.width - chipW - 4))
-            let chipRect = CGRect(x: chipX, y: topOffset + 3, width: chipW, height: 22)
             KeelDrawing.fillRoundedRect(chipRect, radius: 6, color: theme.panel)
             KeelDrawing.strokeRoundedRect(chipRect, radius: 6, lineWidth: 1.0, color: theme.accent)
-            KeelTypography.drawSingleLine(dragLabel, in: chipRect, font: floatFont, color: theme.text, alignment: .center)
+            KeelTypography.drawSingleLine(dragLabel, in: chipRect, font: Self.floatFont, color: theme.text, alignment: .center)
         }
+    }
+
+    /// The arrow takes little room and the name the rest of the cell, so that both are there whole.
+    static func nameRect(inSortedHead cell: CGRect) -> CGRect {
+        CGRect(x: cell.minX + 2, y: cell.minY, width: max(0, cell.width - 15), height: cell.height)
+    }
+
+    /// Bold and beside the arrow, a long name is a little smaller rather than cut.
+    static func sortedHeadFont(_ title: String, width: CGFloat) -> NSFont {
+        PeekFittingText.font(for: title, size: 11.5, smallest: 9, weight: .bold, width: width)
+    }
+
+    private static let floatFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
+
+    /// While a head is dragged: the line where the column will stand, and beside it, on the side of the pointer, the head.
+    var landingMarks: (line: CGRect, chip: CGRect, label: String)? {
+        guard let owner, owner.portfolioViewModel.activeTab == .positions,
+              let label = owner.portfolioViewModel.positionsTab.activeColumnDragLabel,
+              let dropX = owner.portfolioViewModel.positionsTab.activeColumnDragDropLineX else { return nil }
+        let top: CGFloat = owner.usesFullBleedStickyPocket ? KeelMetrics.toolbarHeight : 0
+        let lineX = CGFloat(dropX) - (owner.positionsTableView.enclosingScrollView?.contentView.bounds.minX ?? 0)
+        let line = CGRect(x: lineX - 1, y: top + 4, width: 2, height: max(8, bounds.height - top - 8))
+
+        let width = KeelTypography.measureSingleLine(label, font: Self.floatFont).width + 20
+        let pointerX = owner.activeHeaderDragPointerX ?? lineX
+        let room = 4...max(4, bounds.width - width - 4)
+        let before = line.minX - 5 - width, after = line.maxX + 5
+        let atPointer = min(max(room.lowerBound, pointerX - width * 0.5), room.upperBound)
+        let x: CGFloat
+        if atPointer <= before || atPointer >= after {
+            x = atPointer
+        } else if pointerX < line.midX {
+            x = before >= room.lowerBound ? before : after
+        } else {
+            x = after <= room.upperBound ? after : before
+        }
+        return (line, CGRect(x: x, y: top + 3, width: width, height: 22), label)
     }
 }
 
@@ -1615,6 +1542,20 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
     private var trackingAreaRef: NSTrackingArea?
     /// The row that the arrow keys go on from: one of the selected rows, where Shift has taken several.
     fileprivate var keyboardRow: Int?
+
+    /// The columns and the room for the buttons behind them. AppKit makes a table as wide as its columns alone.
+    var contentWidth: CGFloat = 0
+
+    override public func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(NSSize(width: max(newSize.width, contentWidth), height: newSize.height))
+    }
+
+    /// VoiceOver says the name of the column with what stands in it: the heads are a view of their own.
+    public func tableView(_ tableView: NSTableView, dataCellFor tableColumn: NSTableColumn?, row: Int) -> NSCell? {
+        guard let tableColumn, let cell = tableColumn.dataCell as? NSCell else { return nil }
+        cell.setAccessibilityLabel(tableColumn.title)
+        return cell
+    }
 
     public init(tabKind: PortfolioTabId) {
         self.tabKind = tabKind
@@ -1741,6 +1682,9 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
     ) -> Any? {
         guard let owner else { return nil }
         let colIndex = tableColumn.flatMap { tableView.tableColumns.firstIndex(of: $0) } ?? 0
+        let tracks = tabKind == .orders ? owner.ordersTracks : tabKind == .filled ? owner.filledTracks : owner.cancelledTracks
+        // Which columns there are depends on the width of the page.
+        let track = tracks.indices.contains(colIndex) ? tracks[colIndex].id : ""
         switch tabKind {
         case .positions:
             let rows = owner.portfolioViewModel.positionsTab.rows
@@ -1759,20 +1703,26 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             guard owner.ordersFlatEntries.indices.contains(row) else { return nil }
             switch owner.ordersFlatEntries[row] {
             case .working(let r):
-                switch colIndex {
-                case 0: return r.instrumentDisplayLabel
-                case 1: return r.titleText
-                case 2: return r.quantityText
-                case 3: return r.priceCellText
-                default: return r.statusLabel
+                switch track {
+                case "ord": return r.titleText
+                case "sym": return r.instrumentDisplayLabel
+                case "qty": return r.quantityText
+                case "px": return r.priceCellText
+                case "dist": return r.distanceText
+                case "tif": return r.tifText
+                case "hrs": return r.hoursBadgeText ?? ""
+                case "state": return r.statusLabel
+                default: return ""
                 }
             case .done(let d):
-                switch colIndex {
-                case 0: return d.instrumentLabel
-                case 1: return d.titleText
-                case 2: return d.quantityText
-                case 3: return d.priceText
-                default: return d.stateLabel
+                switch track {
+                case "ord": return d.titleText
+                case "sym": return d.instrumentLabel
+                case "qty": return d.quantityText
+                case "px": return d.priceText
+                case "state": return d.stateDetail
+                case "time": return d.timeLabel ?? ""
+                default: return ""
                 }
             case .doneCaption(let text), .emptyWorking(let text):
                 return colIndex == 0 ? text : ""
@@ -1784,12 +1734,14 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             case .dayHeader(let sec):
                 return colIndex == 0 ? sec.dayLabel : ""
             case .fill(let r):
-                switch colIndex {
-                case 0: return r.timeLabel
-                case 1: return r.instrumentLabel
-                case 2: return r.sideWord
-                case 3: return r.quantityText
-                case 4: return r.priceText
+                switch track {
+                case "time": return r.timeLabel
+                case "sym": return r.instrumentLabel
+                case "side": return r.sideWord
+                case "qty": return r.quantityText
+                case "px": return r.priceText
+                case "venue": return r.sessionAndVenueText
+                case "comm": return r.commissionText
                 default: return r.realizedPnLText
                 }
             }
@@ -1798,11 +1750,12 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             let rows = owner.portfolioViewModel.cancelledTab.rows
             guard rows.indices.contains(row) else { return nil }
             let r = rows[row]
-            switch colIndex {
-            case 0: return r.timeLabel
-            case 1: return r.instrumentLabel
-            case 2: return r.orderSummaryText
-            case 3: return r.quantityText
+            switch track {
+            case "time": return r.timeLabel
+            case "sym": return r.instrumentLabel
+            case "ord": return r.orderSummaryText
+            case "qty": return r.quantityText
+            case "tif": return r.tifText
             default: return r.reasonText
             }
         }
@@ -1973,101 +1926,34 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         let pt = convert(event.locationInWindow, from: nil)
         let rIdx = row(at: pt)
         guard rIdx >= 0 else { return }
-        let ptInOwner = owner.convert(event.locationInWindow, from: nil)
+        guard let menu = menu(ofRow: rIdx, in: owner), !menu.items.isEmpty else { return }
+        if let selection = workspaceSelection(forRow: rIdx) { owner.onSelectWorkspaceItem?(selection, []) }
+        owner.onRowMenu?(menu, owner.convert(event.locationInWindow, from: nil))
+    }
 
+    func menu(ofRow row: Int, in owner: PortfolioTableView) -> PortfolioItemMenu? {
         switch tabKind {
         case .positions:
-            guard owner.portfolioViewModel.positionsTab.rows.indices.contains(rIdx) else { return }
-            let row = owner.portfolioViewModel.positionsTab.rows[rIdx]
-            if row.kind == .position, let pid = row.positionId {
-                owner.onSelectWorkspaceItem?(.position(id: pid), [])
-                owner.onPresentContextMenu?(owner.buildRichPositionContextMenu(for: row), ptInOwner)
-            }
+            let rows = owner.portfolioViewModel.positionsTab.rows
+            guard rows.indices.contains(row) else { return nil }
+            return PortfolioItemMenu(items: rows[row].contextMenuItems, symbol: rows[row].underlyingSymbol)
         case .orders:
-            guard owner.ordersFlatEntries.indices.contains(rIdx) else { return }
-            switch owner.ordersFlatEntries[rIdx] {
+            guard owner.ordersFlatEntries.indices.contains(row) else { return nil }
+            switch owner.ordersFlatEntries[row] {
             case .working(let r):
-                owner.onSelectWorkspaceItem?(.order(id: r.orderId), [])
-                owner.onPresentContextMenu?(owner.buildRichWorkingOrderContextMenu(for: r), ptInOwner)
+                return PortfolioItemMenu(items: r.contextMenuItems, symbol: r.underlyingSymbol)
             case .done(let d):
-                let sel: WorkspaceSelection = (d.kind == .fill) ? .fill(id: d.entityId) : (d.kind == .cancelled ? .cancelledOrder(id: d.entityId) : .order(id: d.entityId))
-                owner.onSelectWorkspaceItem?(sel, [])
-                var items: [PortfolioTableView.PortfolioMenuActionItem] = [
-                    PortfolioTableView.PortfolioMenuActionItem(
-                        spec: ContextMenuItemSpec(
-                            id: "replay-\(d.entityId)",
-                            title: owner.localizer.string("portfolio.action.replayThisMoment"),
-                            isEnabled: d.replayAt != nil,
-                            disabledReason: d.replayAt == nil ? owner.localizer.string("portfolio.rejectedBeforeWorked") : nil
-                        ),
-                        handler: { [weak owner] in
-                            if let moment = d.replayAt {
-                                owner?.onReplayMoment?(moment)
-                            }
-                        }
-                    ),
-                    PortfolioTableView.PortfolioMenuActionItem(
-                        spec: ContextMenuItemSpec(id: "chart-\(d.entityId)", title: owner.localizer.string("portfolio.action.showOnChart")),
-                        handler: { [weak owner] in owner?.onOpenSymbolOnTrade?(d.underlyingSymbol, false) }
-                    )
-                ]
-                if d.isRejected {
-                    items.append(PortfolioTableView.PortfolioMenuActionItem(spec: ContextMenuItemSpec(id: "sep-r", title: "-")))
-                    items.append(
-                        PortfolioTableView.PortfolioMenuActionItem(
-                            spec: ContextMenuItemSpec(id: "clear-\(d.entityId)", title: owner.localizer.string("portfolio.menu.clearRejectedOrder")),
-                            handler: { [weak owner] in owner?.onClearRejectedOrder?(d.entityId) }
-                        )
-                    )
-                }
-                owner.onPresentContextMenu?(items, ptInOwner)
-            default:
-                break
+                return PortfolioItemMenu(items: d.contextMenuItems, symbol: d.underlyingSymbol, happenedAt: d.happenedAt)
+            case .doneCaption, .emptyWorking:
+                return nil
             }
         case .filled:
-            guard owner.filledFlatEntries.indices.contains(rIdx),
-                  case .fill(let r) = owner.filledFlatEntries[rIdx] else { return }
-            owner.onSelectWorkspaceItem?(.fill(id: r.executionId), [])
-            let items: [PortfolioTableView.PortfolioMenuActionItem] = [
-                PortfolioTableView.PortfolioMenuActionItem(
-                    spec: ContextMenuItemSpec(id: "ql-\(r.executionId)", title: owner.localizer.string("portfolio.menu.quickLook")),
-                    handler: { [weak owner] in owner?.onQuickLookRequested?() }
-                ),
-                PortfolioTableView.PortfolioMenuActionItem(spec: ContextMenuItemSpec(id: "sep-1", title: "-")),
-                PortfolioTableView.PortfolioMenuActionItem(
-                    spec: ContextMenuItemSpec(id: "replay-\(r.executionId)", title: owner.localizer.string("portfolio.action.replayThisMoment")),
-                    handler: { [weak owner] in owner?.onReplayMoment?(r.replayAt) }
-                ),
-                PortfolioTableView.PortfolioMenuActionItem(
-                    spec: ContextMenuItemSpec(id: "chart-\(r.executionId)", title: owner.localizer.string("portfolio.action.showOnChart")),
-                    handler: { [weak owner] in owner?.onOpenSymbolOnTrade?(r.underlyingSymbol, false) }
-                )
-            ]
-            owner.onPresentContextMenu?(items, ptInOwner)
+            guard owner.filledFlatEntries.indices.contains(row), case .fill(let r) = owner.filledFlatEntries[row] else { return nil }
+            return PortfolioItemMenu(items: r.contextMenuItems, symbol: r.underlyingSymbol, happenedAt: r.happenedAt)
         case .cancelled:
-            guard owner.portfolioViewModel.cancelledTab.rows.indices.contains(rIdx) else { return }
-            let r = owner.portfolioViewModel.cancelledTab.rows[rIdx]
-            owner.onSelectWorkspaceItem?(.cancelledOrder(id: r.orderId), [])
-            let items: [PortfolioTableView.PortfolioMenuActionItem] = [
-                PortfolioTableView.PortfolioMenuActionItem(
-                    spec: ContextMenuItemSpec(id: "ql-\(r.orderId)", title: owner.localizer.string("portfolio.menu.quickLook")),
-                    handler: { [weak owner] in owner?.onQuickLookRequested?() }
-                ),
-                PortfolioTableView.PortfolioMenuActionItem(spec: ContextMenuItemSpec(id: "sep-1", title: "-")),
-                PortfolioTableView.PortfolioMenuActionItem(
-                    spec: ContextMenuItemSpec(id: "replay-\(r.orderId)", title: owner.localizer.string("portfolio.action.replayThisMoment")),
-                    handler: { [weak owner] in
-                        if let moment = r.replayAt {
-                            owner?.onReplayMoment?(moment)
-                        }
-                    }
-                ),
-                PortfolioTableView.PortfolioMenuActionItem(
-                    spec: ContextMenuItemSpec(id: "chart-\(r.orderId)", title: owner.localizer.string("portfolio.action.showOnChart")),
-                    handler: { [weak owner] in owner?.onOpenSymbolOnTrade?(r.underlyingSymbol, false) }
-                )
-            ]
-            owner.onPresentContextMenu?(items, ptInOwner)
+            let rows = owner.portfolioViewModel.cancelledTab.rows
+            guard rows.indices.contains(row) else { return nil }
+            return PortfolioItemMenu(items: rows[row].contextMenuItems, symbol: rows[row].underlyingSymbol, happenedAt: rows[row].happenedAt)
         }
     }
 
@@ -2224,10 +2110,10 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
 
         case .done(let d):
             if let timeTrack = owner.ordersTracks.first(where: { $0.id == "time" }),
-               let moment = d.replayAt {
+               let moment = d.happenedAt {
                 let tRect = CGRect(x: timeTrack.x, y: rowRect.minY, width: timeTrack.width, height: rowRect.height)
                 if tRect.contains(point) {
-                    owner.onReplayMoment?(moment)
+                    owner.onReplayMoment?(d.underlyingSymbol, moment)
                     return
                 }
             }
@@ -2239,10 +2125,10 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                         owner.onClearRejectedOrder?(d.entityId)
                         return
                     }
-                } else if let moment = d.replayAt {
+                } else if let moment = d.happenedAt {
                     let repRect = CGRect(x: rowRect.maxX - 142, y: rowRect.minY + 3, width: 134, height: 22)
                     if repRect.contains(point) {
-                        owner.onReplayMoment?(moment)
+                        owner.onReplayMoment?(d.underlyingSymbol, moment)
                         return
                     }
                 }
@@ -2264,14 +2150,14 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         let rowRect = rect(ofRow: rowIndex)
 
         if let timeTrack = owner.filledTracks.first, timeTrack.x <= point.x, point.x <= timeTrack.x + timeTrack.width {
-            owner.onReplayMoment?(r.replayAt)
+            owner.onReplayMoment?(r.underlyingSymbol, r.happenedAt)
             return
         }
         let showActs = r.isSelected || (owner.hoveredRowKey == "filled:\(rowIndex)")
         if showActs {
             let repRect = CGRect(x: rowRect.maxX - 142, y: rowRect.minY + 3, width: 134, height: 22)
             if repRect.contains(point) {
-                owner.onReplayMoment?(r.replayAt)
+                owner.onReplayMoment?(r.underlyingSymbol, r.happenedAt)
                 return
             }
         }
@@ -2288,16 +2174,16 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         let rowRect = rect(ofRow: rowIndex)
 
         if let timeTrack = owner.cancelledTracks.first,
-           let moment = r.replayAt,
+           let moment = r.happenedAt,
            timeTrack.x <= point.x, point.x <= timeTrack.x + timeTrack.width {
-            owner.onReplayMoment?(moment)
+            owner.onReplayMoment?(r.underlyingSymbol, moment)
             return
         }
         let showActs = r.isSelected || (owner.hoveredRowKey == "cancelled:\(rowIndex)")
-        if showActs, let moment = r.replayAt {
+        if showActs, let moment = r.happenedAt {
             let repRect = CGRect(x: rowRect.maxX - 142, y: rowRect.minY + 3, width: 134, height: 22)
             if repRect.contains(point) {
-                owner.onReplayMoment?(moment)
+                owner.onReplayMoment?(r.underlyingSymbol, moment)
                 return
             }
         }
@@ -2454,6 +2340,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 let maskFill = (r.isSelected || r.isMultiSelected)
                     ? (theme.isWindowInactive ? theme.selectedRowUnfocused : theme.selectedRowFocused)
                     : theme.background
+                theme.background.setFill()
+                CGRect(x: sx, y: rowRect.minY, width: symTrack.x + symTrack.width - 4, height: rowRect.height).fill()
                 KeelDrawing.fillRoundedRect(
                     CGRect(x: sx + 4, y: rowRect.minY + 0.5, width: symTrack.width, height: rowRect.height - 1),
                     radius: 7,
@@ -2523,6 +2411,19 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             let pairs = (r.kind == .position)
                 ? positionActionButtonRects(for: r, in: rowRect, owner: owner)
                 : genericRowActionRects(actions: r.hoverActions, in: rowRect)
+            if let first = pairs.first?.0, let lastTrack = owner.positionsTracks.last, first.minX - 5 < lastTrack.x + lastTrack.width {
+                // Scrolled to the side the buttons stand over other columns, which give way as a whole: no half figure
+                // looks out beside them.
+                let edge = first.minX - 5
+                let start = owner.positionsTracks.last { $0.x <= edge }.map { $0.isPinnedFirst ? edge : $0.x } ?? edge
+                let end = min(pillRect.maxX, enclosingScrollView?.contentView.bounds.maxX ?? pillRect.maxX)
+                let ground = CGRect(x: start, y: pillRect.minY, width: max(0, end - start), height: pillRect.height)
+                theme.background.setFill()
+                ground.fill()
+                let isChosen = r.isSelected || r.isMultiSelected
+                (isChosen ? (theme.isWindowInactive ? theme.selectedRowUnfocused : theme.selectedRowFocused) : theme.hoverOverlay).setFill()
+                NSBezierPath(rect: ground).fill()
+            }
             for (btnRect, action) in pairs {
                 drawInlineActionButton(
                     title: resolvedPositionButtonTitle(for: r, action: action, owner: owner),
@@ -2537,16 +2438,17 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         }
     }
 
+    fileprivate func isOptionRow(_ row: PortfolioPositionsTableRowViewModel) -> Bool {
+        row.contextMenuItems.contains { $0.id.hasPrefix("exercise-") }
+    }
+
     private func resolvedPositionButtonTitle(
         for row: PortfolioPositionsTableRowViewModel,
         action: PortfolioActionButtonViewModel,
         owner: PortfolioTableView
     ) -> String {
         // `Q-Peek.src.html` line 1291 (`actSel`): stock/ETF rows show `Add…` and `Reduce…`; option rows show `Add` and `Reduce`.
-        let isOptionRow = row.symbolTitle.hasSuffix(" Put")
-            || row.symbolTitle.hasSuffix(" Call")
-            || row.contextMenuItems.contains(where: { $0.id.hasPrefix("exercise-") })
-        if !isOptionRow && row.kind == .position {
+        if !isOptionRow(row) && row.kind == .position {
             if action.id.hasPrefix("pf-add-") {
                 return owner.localizer.string("portfolio.action.addEllipsis")
             }
@@ -2576,10 +2478,18 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         return CGRect(x: chipX, y: rowRect.midY - 10, width: min(ts.width, maxSymX - chipX), height: 20)
     }
 
+    fileprivate func actionsWidth(of row: PortfolioPositionsTableRowViewModel, in owner: PortfolioTableView) -> CGFloat {
+        let rects = row.kind == .position
+            ? positionActionButtonRects(for: row, in: .zero, owner: owner, isMeasuring: true)
+            : genericRowActionRects(actions: row.hoverActions, in: .zero)
+        return (rects.last?.0.maxX ?? 0) - (rects.first?.0.minX ?? 0)
+    }
+
     private func positionActionButtonRects(
         for row: PortfolioPositionsTableRowViewModel,
         in rowRect: CGRect,
-        owner: PortfolioTableView
+        owner: PortfolioTableView,
+        isMeasuring: Bool = false
     ) -> [(CGRect, PortfolioActionButtonViewModel)] {
         let visMaxX = (enclosingScrollView.map { $0.contentView.bounds.maxX } ?? rowRect.maxX) - 8
         // `.pk-dock .pf-acts`: 2 pt between the buttons and 4 pt inside, so that four of them stay within their 198 pt.
@@ -2594,6 +2504,10 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             out.append((CGRect(x: cursorX, y: rowRect.midY - 10.5, width: w, height: 21), action))
             cursorX -= isDocked ? 2 : 3
         }
+        // Where hardly more than the symbols is left beside the preview, the buttons would hide what the row is about.
+        let visible = enclosingScrollView?.contentView.bounds ?? rowRect
+        let symbols = owner.positionsTracks.first.map { $0.x + $0.width } ?? 0
+        if !isMeasuring, let first = out.last?.0, first.minX < visible.minX + symbols { return [] }
         return out.reversed()
     }
 
@@ -2602,7 +2516,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         in rowRect: CGRect
     ) -> [(CGRect, PortfolioActionButtonViewModel)] {
         let font = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: false)
-        var cursorX = rowRect.maxX - 8
+        var cursorX = min(rowRect.maxX, enclosingScrollView?.contentView.bounds.maxX ?? rowRect.maxX) - 8
         var out: [(CGRect, PortfolioActionButtonViewModel)] = []
         for action in actions.reversed() {
             let w = ceil(KeelTypography.measureSingleLine(action.title, font: font).width + 12)
@@ -2786,7 +2700,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 if d.isRejected {
                     let cRect = CGRect(x: rowRect.maxX - 58, y: rowRect.midY - 10.5, width: 50, height: 21)
                     drawInlineActionButton(title: owner.localizer.string("portfolio.action.clear"), in: cRect, isEnabled: true, isDestructive: false, isOnSelectedRow: isFocusedSel, theme: theme)
-                } else if d.replayAt != nil {
+                } else if d.happenedAt != nil {
                     let rRect = CGRect(x: rowRect.maxX - 142, y: rowRect.midY - 10.5, width: 134, height: 21)
                     drawInlineActionButton(title: owner.localizer.string("portfolio.action.replayThisMoment"), in: rRect, isEnabled: true, isDestructive: false, isOnSelectedRow: isFocusedSel, theme: theme)
                 }
@@ -2996,7 +2910,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             )
         }
 
-        if (r.isSelected || isHovered) && r.replayAt != nil {
+        if (r.isSelected || isHovered) && r.happenedAt != nil {
             let repRect = CGRect(x: rowRect.maxX - 142, y: rowRect.midY - 10.5, width: 134, height: 21)
             drawInlineActionButton(
                 title: owner.localizer.string("portfolio.action.replayThisMoment"),

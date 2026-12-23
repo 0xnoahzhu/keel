@@ -3719,3 +3719,6 @@
 "ticket.fact.goodAfterOver" = "今天美东 %@ 已过：IBKR 会立即执行此订单。";
 "review.fact.addsToShort" = "你已有 %@ 股 %@ 空仓：这会增加空仓。";
 "review.fact.addsToShortOption" = "你已有 %@ 张 %@ 空仓：这会增加空仓，IBKR 可能对你指派行权。";
+
+/* A28 */
+"portfolio.menu.noTimeFromIBKR" = "IBKR 未提供时间。";

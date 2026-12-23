@@ -34,7 +34,6 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
     public var explained: (String) -> String = { $0 }
 
     let list: PageRowList
-    private var builtWidth: CGFloat = 0
 
     init(localizer: Localizer, theme: KeelTheme = .default) {
         self.localizer = localizer
@@ -45,6 +44,10 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
         list.onPress = { [weak self] id, _ in
             guard let self, let symbol = self.linkedSymbol(ofRow: id) else { return }
             self.onOpenSymbol?(symbol)
+        }
+        list.onRowWidth = { [weak self] in
+            guard let self else { return }
+            self.list.items = self.makeItems()
         }
     }
 
@@ -84,7 +87,7 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
         let valueFont = KeelTypography.systemFont(ofSize: 13, weight: fact.isCurrentSessionNow ? .semibold : .regular)
         let labelWidth = ceil(KeelTypography.measureSingleLine(fact.label, font: labelFont).width) + 1
         let valueX = 10 + labelWidth + 8
-        let valueWidth = max(60, bounds.width - valueX - 10)
+        let valueWidth = max(60, list.rowWidth - valueX - 10)
         let lines = fact.isWarning ? Self.lineCount(of: fact.value, font: valueFont, width: valueWidth) : 1
         let nowTag = fact.isCurrentSessionNow ? KeelTagModel(text: localizer.string("tradeDetail.now"), tone: .info) : nil
         return PageRowList.Item(
@@ -246,10 +249,6 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
 
     override public func layout() {
         super.layout()
-        if builtWidth != bounds.width {
-            builtWidth = bounds.width
-            list.items = makeItems()
-        }
         list.frame = CGRect(x: 0, y: notesHeight, width: bounds.width, height: max(0, bounds.height - notesHeight))
     }
 

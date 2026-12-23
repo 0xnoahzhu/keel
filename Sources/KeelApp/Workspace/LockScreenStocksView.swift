@@ -522,7 +522,7 @@ public final class LockStocksSearchPopoverContentView: KeelFlippedView, KeelThem
         case .results(let rows):
             docH = CGFloat(rows.count) * CGFloat(LockStocksViewModel.rowHeight)
         }
-        resultsView.frame = CGRect(x: 0, y: 0, width: w, height: docH)
+        scrollView.fitDocument { _ in docH }
     }
 }
 

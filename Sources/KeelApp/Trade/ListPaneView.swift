@@ -356,18 +356,33 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         }
     }
 
+    /// What a scroll bar that is always there leaves of the pane's width for the rows and the heads.
+    private var rowsWidth: CGFloat {
+        let free = scrollView.contentSize.width
+        return free > 1 && free < bounds.width ? free : bounds.width
+    }
+
+    /// The least width of the symbols: beside a scroll bar they give way before a column is left out.
+    private var leastSymbolWidth: CGFloat { rowsWidth < bounds.width ? 52 : 72 }
+
     /// Resolved column layout for the current width (`ANSWERS.md`: `< 248 pt` omits `Chg`, or omits `Chg %` when `Chg`/scanner figure sorts).
     public var resolvedColumnLayout: WatchlistResolvedColumnLayout {
         if let resize = store.watchlistUIState.columnResize {
-            let temp = resize.previousLayout.settingWidth(resize.currentWidth, for: resize.column)
-            return fitted(temp)
+            return resolved(resize.previousLayout.settingWidth(resize.currentWidth, for: resize.column))
         }
-        return fitted(columnLayout)
+        return resolved(columnLayout)
     }
 
-    private func fitted(_ layout: WatchlistColumnLayout) -> WatchlistResolvedColumnLayout {
-        layout.resolved(forContainerWidth: containerWidthInt, activeSortField: activeWatchlistSortField)
-            .fitting(rowsView.neededColumnWidths, fixed: Set(layout.customWidths.keys))
+    private func resolved(_ layout: WatchlistColumnLayout) -> WatchlistResolvedColumnLayout {
+        func fitted(_ width: Int) -> WatchlistResolvedColumnLayout {
+            layout.resolved(forContainerWidth: width, activeSortField: activeWatchlistSortField)
+                .fitting(rowsView.neededColumnWidths, fixed: Set(layout.customWidths.keys))
+        }
+        let all = fitted(containerWidthInt)
+        let numbers = all.widthsByColumn.filter { $0.key != .symbol }.values.reduce(0, +)
+        let needed = CGFloat(numbers + WatchlistColumnLayout.horizontalPadding) + leastSymbolWidth
+        guard rowsWidth < bounds.width, needed > rowsWidth else { return all }
+        return fitted(min(containerWidthInt, WatchlistColumnLayout.narrowOmitThreshold - 1))
     }
 
     /// Visible columns for the current pane width (`ANSWERS.md`).
@@ -1236,7 +1251,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     }
 
     private var headerRowRect: CGRect {
-        CGRect(x: 6, y: 36, width: max(0, bounds.width - 12), height: 22)
+        CGRect(x: 6, y: 36, width: max(0, rowsWidth - 12), height: 22)
     }
 
     private var isShowingFrozenLine: Bool {
@@ -1263,7 +1278,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         for colId in resolved.visibleColumns where colId != .symbol {
             fixedSum += CGFloat(resolved.widthsByColumn[colId] ?? colId.defaultWidth)
         }
-        let symW = max(CGFloat(min(72, resolved.symbolWidth)), usable - fixedSum)
+        let symW = max(min(leastSymbolWidth, CGFloat(resolved.symbolWidth)), usable - fixedSum)
         var x = innerPad
         var out: [(SortColumn, CGRect)] = []
         for colId in resolved.visibleColumns {
@@ -1298,11 +1313,6 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             addSymbolField.frame = CGRect(x: 8, y: 5, width: max(40, fieldMaxX - 8), height: 26)
         }
 
-        let headBox = headerRowRect
-        let frames = columnFrames(in: headBox.width)
-        for (idx, btn) in headerButtons.enumerated() where idx < frames.count {
-            btn.frame = frames[idx].rect.offsetBy(dx: headBox.minX, dy: headBox.minY)
-        }
 
         var yCursor: CGFloat = 60
         if let noteBarView {
@@ -1319,9 +1329,22 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         let listHeight = max(0, bounds.height - yCursor)
         scrollView.frame = CGRect(x: 0, y: yCursor, width: bounds.width, height: listHeight)
 
-        let docHeight = max(listHeight, CGFloat(rowsView.rows.count) * 28.0 + 12.0)
-        rowsView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: docHeight)
+        let headsBefore = visibleColumns
+        scrollView.fitDocument { _ in CGFloat(rowsView.rows.count) * 28.0 + 12.0 }
+        if visibleColumns != headsBefore { syncHeaderButtons(with: columnHeaderModels) }
+        layOutHeaderButtons()
         reportRowsInSight()
+    }
+
+    /// Where the heads stand in this view.
+    var columnHeaderFrames: [CGRect] { headerButtons.map(\.frame) }
+
+    private func layOutHeaderButtons() {
+        let headBox = headerRowRect
+        let frames = columnFrames(in: headBox.width)
+        for (idx, btn) in headerButtons.enumerated() where idx < frames.count {
+            btn.frame = frames[idx].rect.offsetBy(dx: headBox.minX, dy: headBox.minY)
+        }
     }
 
     /// The symbols whose rows can be seen, whole or in part: a replay asks for their past prices only.
@@ -1755,7 +1778,7 @@ private final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemea
         }
 
         if !model.isNumeric {
-            let textRect = CGRect(x: 10, y: 0, width: max(0, rect.width - 20), height: rect.height)
+            let textRect = CGRect(x: 10, y: 0, width: max(0, rect.width - 12), height: rect.height)
             KeelTypography.drawSingleLine(model.label, in: textRect, font: font, color: fg, alignment: .left)
             if let dir = model.sortArrowDirection {
                 let labelW = KeelTypography.measureSingleLine(model.label, font: font).width

@@ -830,9 +830,10 @@ public final class PeekDetailsScrollView: KeelFlippedView, KeelThemeable {
     }
 
     private func updateDocumentSize() {
-        let w = max(200.0, bounds.width)
-        documentView.recomputeLayout(forWidth: w)
-        documentView.frame = CGRect(x: 0, y: 0, width: w, height: max(bounds.height, documentView.measuredHeight))
+        scrollView.fitDocument { width in
+            documentView.recomputeLayout(forWidth: max(200.0, width))
+            return documentView.measuredHeight
+        }
     }
 
     override public func layout() {

@@ -153,7 +153,7 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
     }
 
     private let headerView: OptionChainHeaderRowView
-    private let scrollView = OptionsScrollView()
+    private let scrollView = NSScrollView()
     private let documentView: OptionChainRowsDocumentView
     private var lastAutoScrolledKey: String = ""
 
@@ -329,12 +329,8 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
     }
 
     private func updateDocumentFrame() {
-        let contentW = max(bounds.width, scrollView.contentSize.width)
-        let contentH = max(
-            scrollView.bounds.height,
-            2 + CGFloat(rows.count) * Self.rowHeight + 12
-        )
-        documentView.frame = CGRect(x: 0, y: 0, width: contentW, height: contentH)
+        scrollView.fitDocument { _ in 2 + CGFloat(rows.count) * Self.rowHeight + 12 }
+        headerView.columnsWidth = scrollView.contentSize.width
     }
 
     override public func draw(_ dirtyRect: NSRect) {
@@ -353,6 +349,11 @@ private final class OptionChainHeaderRowView: KeelFlippedView, KeelThemeable {
 
     var theme: KeelTheme {
         didSet { needsDisplay = true }
+    }
+
+    /// The width of the rows below: a scroll bar may take a part of the table's.
+    var columnsWidth: CGFloat = 0 {
+        didSet { if columnsWidth != oldValue { needsDisplay = true } }
     }
 
     var onRightClick: ((CGPoint) -> Void)?
@@ -395,7 +396,7 @@ private final class OptionChainHeaderRowView: KeelFlippedView, KeelThemeable {
         let geom = OptionChainColumnGeometry.resolve(
             calls: columnHeads.calls,
             puts: columnHeads.puts,
-            totalWidth: rect.width
+            totalWidth: columnsWidth > 0 ? columnsWidth : rect.width
         )
         let font = KeelTypography.systemFont(ofSize: 11.5, weight: .semibold, tabularDigits: false)
 
@@ -445,16 +446,6 @@ private final class OptionChainHeaderRowView: KeelFlippedView, KeelThemeable {
         bottom.line(to: CGPoint(x: rect.maxX, y: rect.maxY - 0.5))
         theme.line.setStroke()
         bottom.stroke()
-    }
-}
-
-/// Its scroller lies over the content: with one that takes room of its own the last column was cut off.
-@MainActor
-final class OptionsScrollView: NSScrollView {
-    override func tile() {
-        scrollerStyle = .overlay
-        verticalScroller?.scrollerStyle = .overlay
-        super.tile()
     }
 }
 

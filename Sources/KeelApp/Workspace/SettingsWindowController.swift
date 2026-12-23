@@ -333,7 +333,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         sectionFramesById.removeAll()
 
         let sidebarW: CGFloat = 200
-        let mainW = max(320, bounds.width - sidebarW)
+        let mainW = max(320, scrollView.frame.width > 0 ? scrollView.contentSize.width : bounds.width - sidebarW)
         let cardW = mainW - 40
         let cardX: CGFloat = 20
         var y: CGFloat = 4
@@ -376,6 +376,9 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         }
         y += 28
         formDocumentView.frame = CGRect(x: 0, y: 0, width: mainW, height: max(y, scrollView.bounds.height))
+        // The scroll bar may have come or gone.
+        scrollView.tile()
+        needsLayout = true
     }
 
     private func sectionView(for section: SettingsSection, reusing former: NSView?) -> any SettingsSectionCard {
@@ -645,7 +648,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
             height: max(0, rect.height - contentY - 2)
         )
 
-        if abs(formDocumentView.bounds.width - mainW) > 0.5 {
+        for _ in 0..<2 where abs(formDocumentView.bounds.width - max(320, scrollView.contentSize.width)) > 0.5 {
             rebuildFormSections()
         }
 

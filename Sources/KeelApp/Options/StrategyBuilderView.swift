@@ -80,7 +80,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
     public let reviewButton: KeelButton
     public private(set) var noteBarView: KeelNoteBarView?
 
-    private let scrollView = OptionsScrollView()
+    private let scrollView = NSScrollView()
     private let documentView: StrategyDocumentView
     private let netInputField: NetLimitFieldView
 
@@ -338,7 +338,11 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
     }
 
     private func relayoutDocument() {
-        let width = max(260, bounds.width > 0 ? bounds.width : Self.paneWidth)
+        scrollView.fitDocument { layOutDocument(width: $0 > 0 ? $0 : Self.paneWidth) }
+    }
+
+    /// Places everything in `width` and returns the height it needs.
+    private func layOutDocument(width: CGFloat) -> CGFloat {
         let padX: CGFloat = 12
         let cardW = width - padX * 2
         var y: CGFloat = 8
@@ -392,9 +396,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
                     blockedReasonRect: nil
                 )
             )
-            let docH = max(bounds.height, emptyRect.maxY + 16)
-            documentView.frame = CGRect(x: 0, y: 0, width: width, height: docH)
-            return
+            return emptyRect.maxY + 16
         }
 
         // 4. Legs Card (`.gbox.op-legs`)
@@ -634,8 +636,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
             )
         )
 
-        let docH = max(bounds.height, y + 14)
-        documentView.frame = CGRect(x: 0, y: 0, width: width, height: docH)
+        return y + 14
     }
 
     override public func draw(_ dirtyRect: NSRect) {

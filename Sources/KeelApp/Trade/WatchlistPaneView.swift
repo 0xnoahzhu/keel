@@ -514,8 +514,7 @@ private final class WatchlistPickerCardView: KeelFlippedView, KeelThemeable {
         let viewportH = listViewportHeightPoints
         scrollView.frame = CGRect(x: 0, y: 6, width: bounds.width, height: viewportH)
         scrollView.hasVerticalScroller = scrollsVertically
-        let docH = max(viewportH, CGFloat(rows.count) * WatchlistPickerPopover.rowHeight)
-        rowsCanvas.frame = CGRect(x: 0, y: 0, width: bounds.width, height: docH)
+        scrollView.fitDocument { _ in CGFloat(rows.count) * WatchlistPickerPopover.rowHeight }
     }
 
     override func updateTrackingAreas() {

@@ -488,6 +488,59 @@ struct UsingTradeTests {
             #expect(abs(today) < price * 0.25, "\(today) of \(price)")
         }
     }
+
+    @Test("T22: with scroll bars that always show, no pane of the app has content under its bar", arguments: [true, false])
+    func nothingUnderScrollBars(isLarge: Bool) async throws {
+        try await AppUser.opensKeel(width: isLarge ? 1440 : 960, height: isLarge ? 900 : 600) { user in
+            @MainActor func look(_ place: String, atLeast number: Int = 1) async throws {
+                await user.showsScrollBarsAlways()
+                let panes = try user.expectsNothingUnderScrollBars()
+                #expect(panes >= number, "\(place): \(panes)")
+            }
+            if !isLarge { try await look("positions") }
+            await user.press("2", .command)
+            await user.settle()
+            for tab in ["News", "Facts", "Activity"] {
+                try await user.click(.named(tab))
+                try await look(tab)
+            }
+            await user.press("o", .command)
+            #expect(await user.nowSees(.kind(OptionChainTableView.self)))
+            try await user.click("Straddle")
+            try await look("strategy", atLeast: isLarge ? 0 : 2)
+
+            await user.press("b")
+            #expect(await user.nowSees(.kind(OrderFormView.self)))
+            try await look("order", atLeast: 0)
+            await user.press(.escape)
+            await user.press("k", .command)
+            await user.type("n")
+            #expect(await user.nowSees(.kind(CommandPalettePopover.self)))
+            try await look("palette", atLeast: 1)
+            await user.press(.escape)
+        }
+    }
+
+    @Test("T22: Replay This Moment in a selected row of Activity stands beside where the row comes from")
+    func activityBesideScrollBar() async throws {
+        try await AppUser.opensKeel { user in
+            await user.press("2", .command)
+            try await user.click("Activity")
+            let activity = try #require(try await user.finds(.kind(SymbolActivityView.self)).view as? SymbolActivityView)
+            let id = try #require(activity.viewModel?.dayGroups.flatMap(\.rows).first(where: \.canReplayMoment)?.id)
+            await user.showsScrollBarsAlways()
+            #expect(activity.list.rowWidth < activity.bounds.width)
+            let place = try #require(activity.list.frame(ofItem: id))
+            try await user.click(Spot.view(activity.list).part(0.5, place.midY / activity.list.bounds.height))
+            #expect(await user.waits { activity.row(id: id)?.isSelected == true })
+            let row = try #require(activity.row(id: id))
+            let link = try #require(activity.replayLinkRange(for: row, inWidth: activity.list.rowWidth))
+            #expect(link.upperBound + activity.sourceWidth(for: row) <= activity.list.rowWidth - SymbolActivityView.rowLeading)
+            // It is pressed where it is drawn.
+            try await user.click(Spot.view(activity.list).part((link.lowerBound + 8) / activity.list.bounds.width, place.midY / activity.list.bounds.height))
+            #expect(await user.waits { user.store.replayEngine.isReplaying })
+        }
+    }
 }
 
 extension AppUser {

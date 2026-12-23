@@ -4351,6 +4351,8 @@ public final class KeelStore {
         var chartWindows: [ChartPopOutWindowState]?
         var chartWindowFrames: [String: OverlayAnchorRect]?
         var mainWindowFrame: OverlayAnchorRect?
+        // A28
+        var isQuickLookHintClosed: Bool?
     }
 
     private var savedLayoutRecord: WorkspaceLayoutRecord?
@@ -4363,6 +4365,16 @@ public final class KeelStore {
         guard mainWindowFrame != frame else { return }
         mainWindowFrame = frame
         scheduleWorkspaceLayoutSave()
+    }
+
+    /// The line on Portfolio that tells of Quick Look was closed with its cross; it stays closed (`PLAN.md` A28).
+    public private(set) var isQuickLookHintClosed = false
+
+    public func closeQuickLookHint() {
+        guard !isQuickLookHintClosed else { return }
+        isQuickLookHintClosed = true
+        scheduleWorkspaceLayoutSave()
+        bumpVersion()
     }
 
     /// The frame of the charts window of a set on the screen.
@@ -4390,7 +4402,8 @@ public final class KeelStore {
             chartsIntervalsBySymbol: chartsGridState.perSymbolIntervals,
             chartWindows: chartsGridState.poppedOutWindows,
             chartWindowFrames: chartsGridState.popOutScreenFrames,
-            mainWindowFrame: mainWindowFrame
+            mainWindowFrame: mainWindowFrame,
+            isQuickLookHintClosed: isQuickLookHintClosed ? true : nil
         )
     }
 
@@ -4425,6 +4438,7 @@ public final class KeelStore {
             uniqueKeysWithValues: chartsGridState.poppedOutWindows.map { ($0.setId, $0.frameRect) }
         )
         if let frame = loaded.mainWindowFrame { mainWindowFrame = frame }
+        isQuickLookHintClosed = loaded.isQuickLookHintClosed ?? false
     }
 
     private static let defaultWorkspaceLayoutRecord = WorkspaceLayoutRecord(

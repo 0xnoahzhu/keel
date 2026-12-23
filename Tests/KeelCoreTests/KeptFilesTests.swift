@@ -285,8 +285,8 @@ struct EarlierFillsTests {
         store.portfolioState.fillRange = .all
         let rows = await store.portfolioViewModel().filledTab.daySections.flatMap(\.rows)
         let row = try #require(rows.first { $0.executionId == "a36.1" })
-        #expect(row.replayAt == moment)
-        #expect(store.enterReplay(at: row.replayAt))
+        #expect(row.happenedAt == moment)
+        #expect(store.enterReplay(at: row.happenedAt))
         #expect(store.replayEngine.moment.tradeDate == monday.addingCalendarDays(day))
         #expect(store.replayEngine.moment.relativeMinuteET == relative)
         await store.shutdown()

@@ -36,7 +36,7 @@ public final class SymbolActivityView: KeelFlippedView, KeelThemeable {
     let list: PageRowList
     let emptyState: ActivityEmptyStateView
 
-    private static let rowLeading: CGFloat = 17
+    static let rowLeading: CGFloat = 17
     private static let timeWidth: CGFloat = 62
 
     init(localizer: Localizer, theme: KeelTheme = .default) {
@@ -78,7 +78,7 @@ public final class SymbolActivityView: KeelFlippedView, KeelThemeable {
     private func press(rowId: String, leadingX: CGFloat) {
         guard let row = row(id: rowId) else { return }
         let isOnTime = leadingX >= Self.rowLeading && leadingX <= Self.rowLeading + Self.timeWidth
-        let isOnLink = row.isSelected && replayLinkRange(for: row)?.contains(leadingX) == true
+        let isOnLink = row.isSelected && replayLinkRange(for: row, inWidth: list.rowWidth)?.contains(leadingX) == true
         if row.canReplayMoment && (isOnTime || isOnLink) {
             onReplayRow?(row)
         } else {
@@ -120,18 +120,18 @@ public final class SymbolActivityView: KeelFlippedView, KeelThemeable {
         needsDisplay = true
     }
 
-    private func sourceWidth(for row: TradeActivityRowViewModel) -> CGFloat {
+    func sourceWidth(for row: TradeActivityRowViewModel) -> CGFloat {
         guard !isNarrow else { return 0 }
         return min(110, ceil(KeelTypography.measureSingleLine(row.sourceLabel, font: KeelTypography.font(.callout)).width) + 1)
     }
 
     /// Where `Replay This Moment` stands in the selected row, from the leading edge.
-    private func replayLinkRange(for row: TradeActivityRowViewModel) -> ClosedRange<CGFloat>? {
+    func replayLinkRange(for row: TradeActivityRowViewModel, inWidth rowWidth: CGFloat) -> ClosedRange<CGFloat>? {
         guard row.isSelected, row.canReplayMoment else { return nil }
         let title = localizer.string("replayBar.replayThisMoment")
         let width = ceil(KeelTypography.measureSingleLine(title, font: KeelTypography.font(.callout)).width) + 1
         let source = sourceWidth(for: row)
-        let end = bounds.width - Self.rowLeading - (source > 0 ? source + 6 : 0)
+        let end = rowWidth - Self.rowLeading - (source > 0 ? source + 6 : 0)
         return (end - width)...end
     }
 
@@ -139,7 +139,6 @@ public final class SymbolActivityView: KeelFlippedView, KeelThemeable {
         let replayTitle = localizer.string("replayBar.replayThisMoment")
         // IB Gateway gives no time for a working order, so none is shown.
         let time = activity.kind == .order ? "" : activity.timeLabel
-        let link = replayLinkRange(for: activity)
         let source = sourceWidth(for: activity)
         return PageRowList.Item(
             id: activity.id,
@@ -149,7 +148,8 @@ public final class SymbolActivityView: KeelFlippedView, KeelThemeable {
             toolTip: activity.tooltip,
             label: [time, activity.kindWord, activity.summaryText, activity.sourceLabel].filter { !$0.isEmpty }.joined(separator: ", "),
             isPressable: true
-        ) { row in
+        ) { [weak self] row in
+            guard let self else { return }
             let callout = KeelTypography.font(.callout)
             let timeBox = row.box(x: Self.rowLeading, width: Self.timeWidth)
             let isOverTime = activity.canReplayMoment && row.pointer.map { row.place.mirrored(timeBox).contains($0) } ?? false
@@ -176,7 +176,7 @@ public final class SymbolActivityView: KeelFlippedView, KeelThemeable {
                 row.place.draw(activity.sourceLabel, in: row.box(x: textEnd - source, width: source), font: callout, color: row.secondaryInk, atEnd: true)
                 textEnd -= source + 6
             }
-            if let link {
+            if let link = self.replayLinkRange(for: activity, inWidth: row.frame.width) {
                 row.place.draw(
                     replayTitle,
                     in: row.box(x: link.lowerBound, width: link.upperBound - link.lowerBound),

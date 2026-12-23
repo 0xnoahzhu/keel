@@ -527,7 +527,8 @@ public final class PeekContainerController: NSViewController {
         middleScrollView.frame = bodyContainerView.bounds
 
         let middleH = viewModel.isNewsVisible ? bodyH : fullBodyH
-        middleView.frame = CGRect(x: 0, y: 0, width: panelW, height: middleH)
+        middleScrollView.fitDocument { _ in middleH }
+        let middleW = middleView.frame.width
         let content = MiddleContent(target: viewModel.target, tab: viewModel.tabRow.activeTab)
         if content != middleContent {
             middleContent = content
@@ -535,12 +536,15 @@ public final class PeekContainerController: NSViewController {
         }
 
         overviewContainerView.frame = middleView.bounds
-        let stageH = PeekStageCanvasView.stageHeight
-        stageCanvasView.frame = CGRect(x: 0, y: 0, width: panelW, height: stageH)
+        // The drawing has the measures of the whole panel: beside a scroll bar it is there whole and a little smaller.
+        let stage = CGSize(width: panelW, height: PeekStageCanvasView.stageHeight)
+        let stageH = stage.height * middleW / panelW
+        stageCanvasView.frame = CGRect(x: 0, y: 0, width: middleW, height: stageH)
+        if stageCanvasView.bounds.size != stage { stageCanvasView.setBoundsSize(stage) }
         overviewLowerView.frame = CGRect(
             x: 0,
             y: stageH,
-            width: panelW,
+            width: middleW,
             height: max(0, middleH - stageH)
         )
         bookAndNewsView.frame = middleView.bounds

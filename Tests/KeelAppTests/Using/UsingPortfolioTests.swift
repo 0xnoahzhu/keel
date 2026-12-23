@@ -1,4 +1,5 @@
 import AppKit
+import KeelStorage
 import Testing
 @testable import KeelApp
 @testable import KeelCore
@@ -273,9 +274,314 @@ struct UsingPortfolioTests {
             }
         }
     }
+
+    // MARK: - PLAN.md A28
+
+    @Test("P8: the blue time and Replay This Moment of a row open the row's own symbol at its minute")
+    func replayFromRow() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click("Cancelled 2")
+            try await user.click(.row("META", in: PortfolioTableView.self).part(0.04, 0.5))
+            #expect(await user.waits { user.store.navigation.page == .trade && user.store.replayEngine.isReplaying })
+            #expect(user.store.navigation.activeSymbol == "META")
+            #expect(user.store.replayEngine.moment.calendarMinuteET == 10 * 60 + 22)
+
+            await user.press("1", .command)
+            try await user.click("Filled 3")
+            try await user.rightClick(.row("AMD", in: PortfolioTableView.self))
+            try await user.click(.row("Replay This Moment", in: KeelMenuView.self))
+            #expect(await user.waits { user.store.navigation.page == .trade })
+            #expect(user.store.navigation.activeSymbol == "AMD")
+            #expect(user.store.replayEngine.moment.calendarMinuteET == 6 * 60 + 15)
+        }
+    }
+
+    @Test("P9: Replay This Moment of a tile goes to the minute that stands on the tile")
+    func replayFromTile() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click("Cancelled 2")
+            try await user.click("Show as a gallery of tiles")
+            try await user.rightClick(.row("META", in: PortfolioGalleryView.self))
+            try await user.click(.row("Replay This Moment", in: KeelMenuView.self))
+            #expect(await user.waits { user.store.navigation.page == .trade })
+            #expect(user.store.navigation.activeSymbol == "META")
+            #expect(user.store.replayEngine.moment.calendarMinuteET == 10 * 60 + 22)
+        }
+    }
+
+    @Test("P10: Reduce, Add Alert, Option Chain and Show Orders in the menu of a position's tile do what they say")
+    func menuOfPositionTile() async throws {
+        try await AppUser.opensKeel { user in
+            let tile = Spot.row("NVDA", in: PortfolioGalleryView.self)
+            try await user.click("Show as a gallery of tiles")
+            try await user.rightClick(tile)
+            try await user.click(.row("Reduce Position…"))
+            #expect(await user.nowSees("Sell NVDA"))
+            #expect(user.draft?.side == .sell)
+            await user.press(.escape)
+            #expect(await user.waits { user.store.overlays.sheet == nil })
+
+            try await user.rightClick(tile)
+            try await user.click(.row("Add Alert…"))
+            #expect(await user.waits { user.alertWindow == .position(id: "NVDA") })
+            await user.press(.escape)
+            #expect(await user.waits { user.store.overlays.sheet == nil })
+
+            try await user.rightClick(tile)
+            try await user.click(.row("Show Orders for NVDA"))
+            #expect(await user.waits { user.portfolio.viewModel.activeTab == .orders })
+            let order = try #require(user.store.effectiveOpenOrders.first { $0.contract.symbol == "NVDA" })
+            #expect(user.store.selection == .order(id: order.id))
+
+            try await user.click("Positions 8")
+            try await user.rightClick(tile)
+            try await user.click(.row("Open NVDA Option Chain"))
+            #expect(await user.waits { user.store.navigation.page == .trade && user.store.navigation.tradeSubView == .optionChain })
+        }
+    }
+
+    @Test("P10: Add Alert, Show Only and Modify in the menu of an order's tile do what they say, the popover beside its tile")
+    func menuOfOrderTile() async throws {
+        try await AppUser.opensKeel { user in
+            let tile = Spot.row("NVDA", in: PortfolioGalleryView.self)
+            try await user.click("Orders 4")
+            try await user.click("Show as a gallery of tiles")
+            try await user.rightClick(tile)
+            try await user.click(.row("Add Alert…"))
+            #expect(await user.waits { user.alertWindow == .position(id: "NVDA") })
+            await user.press(.escape)
+            #expect(await user.waits { user.store.overlays.sheet == nil })
+
+            for symbol in ["AAPL", "NVDA"] {
+                let modified = Spot.row(symbol, in: PortfolioGalleryView.self)
+                let place = try await user.frame(of: modified)
+                try await user.rightClick(modified)
+                try await user.click(.row("Modify…"))
+                #expect(await user.nowSees(.kind(ModifyOrderPopover.self)))
+                #expect(try await user.distance(from: .kind(ModifyOrderPopover.self), to: place) <= 24)
+                await user.press(.escape)
+                #expect(await user.nowMisses(.kind(ModifyOrderPopover.self)))
+            }
+
+            try await user.rightClick(tile)
+            try await user.click(.row("Show Only NVDA"))
+            #expect(await user.waits { user.portfolio.viewModel.gallery.tiles.count == 1 })
+        }
+    }
+
+    @Test("P10: a row and its tile offer the same, and nothing that is offered is without function")
+    func menusAgree() async throws {
+        try await AppUser.opensKeel { user in
+            let page = user.portfolio
+            @MainActor func menus(of table: PortfolioCanvasNSTableView) -> [[String]] {
+                (0..<table.numberOfRows).compactMap { row in
+                    guard let menu = table.menu(ofRow: row, in: page.tableView) else { return nil }
+                    for item in menu.items where item.isEnabled && item.title != "-" {
+                        #expect(page.handler(for: item, in: menu) != nil, "\(item.id): \(item.title)")
+                    }
+                    #expect(menu.items.count > 2)
+                    return menu.items.map(\.title)
+                }
+            }
+            let tabs = [
+                ("Positions 8", page.tableView.positionsTableView), ("Orders 4", page.tableView.ordersTableView),
+                ("Cancelled 2", page.tableView.cancelledTableView), ("Filled 3", page.tableView.filledTableView)
+            ]
+            var rows: [String: [[String]]] = [:]
+            for (tab, table) in tabs {
+                try await user.click(.named(tab))
+                rows[tab] = menus(of: table)
+            }
+            try await user.click("Show as a gallery of tiles")
+            for (tab, _) in tabs {
+                try await user.click(.named(tab))
+                let tiles = page.viewModel.gallery.tiles
+                #expect(!tiles.isEmpty)
+                for tile in tiles {
+                    let menu = PortfolioItemMenu(items: tile.contextMenuItems, symbol: "NVDA", happenedAt: tile.happenedAt)
+                    for item in menu.items where item.isEnabled && item.title != "-" {
+                        #expect(page.handler(for: item, in: menu) != nil, "\(tab), \(item.id): \(item.title)")
+                    }
+                }
+                // A tile of Filled is a whole day; the others are the rows themselves.
+                let offered = Set(tiles.map { $0.contextMenuItems.map(\.title) })
+                #expect(offered.isSubset(of: Set(rows[tab] ?? [])), "\(tab): \(offered.subtracting(rows[tab] ?? []))")
+            }
+        }
+    }
+
+    @Test("P11: Add Alert in the menu of a working order opens the alert window for it")
+    func alertForOrder() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click("Orders 4")
+            try await user.rightClick(.row("AMD", in: PortfolioTableView.self))
+            try await user.click(.row("Add Alert…", in: KeelMenuView.self))
+            #expect(await user.waits { user.alertWindow == .position(id: "AMD") })
+            #expect(await user.nowSees(.kind(AlertWindowBodyView.self)))
+        }
+    }
+
+    @Test("P18: the buttons of a row have room behind its numbers, in every window and with added columns", arguments: [false, true], [true, false])
+    func roomForButtons(isLarge: Bool, showsScrollBars: Bool) async throws {
+        try await AppUser.opensKeel(width: isLarge ? 1440 : 960, height: isLarge ? 900 : 600) { user in
+            let page = user.portfolio, table = page.tableView.positionsTableView
+            if isLarge {
+                for id in [PortfolioColumnId.costBasis, .bid, .ask, .dayRange, .volume, .beta] {
+                    await user.store.setPortfolioColumnVisible(id, isVisible: true)
+                }
+            }
+            if showsScrollBars { await user.showsScrollBarsAlways() }
+            try await user.hover(over: .row("AAPL", in: PortfolioTableView.self))
+            let scroll = try #require(table.enclosingScrollView)
+            // AppKit gives the table the width of its columns whenever it lays its rows out.
+            table.tile()
+            let columns = table.tableColumns.indices.reduce(CGFloat(0)) { max($0, table.rect(ofColumn: $1).maxX) }
+            #expect(table.frame.width >= columns + PortfolioTableView.dockedActionsWidth)
+            #expect(isLarge == (table.frame.width > scroll.contentSize.width))
+            // At the end of the sideways scroll the last column is free of the buttons.
+            try await user.scroll(over: .row("AAPL", in: PortfolioTableView.self), right: 2_000)
+            #expect(await user.waits { scroll.contentView.bounds.maxX >= table.frame.width - 1 })
+            #expect(scroll.contentView.bounds.maxX - PortfolioTableView.dockedActionsWidth >= columns)
+        }
+    }
+
+    @Test("P20: Reset to Default in the menu of a head is there once a column was moved, and puts it back")
+    func resetColumnsFromHead() async throws {
+        try await AppUser.opensKeel { user in
+            let head = Spot.kind(PortfolioStickyHeaderView.self)
+            let order = user.portfolio.viewModel.positionsTab.headers.map(\.label)
+            try await user.rightClick(head.part(0.3, 0.5))
+            #expect(try await !user.finds(.row("Reset to Default", in: KeelMenuView.self)).isEnabled)
+            await user.press(.escape)
+
+            try await user.drag(head.part(0.5, 0.5), by: CGVector(dx: -330, dy: 0))
+            #expect(await user.waits { user.portfolio.viewModel.positionsTab.headers.map(\.label) != order })
+            try await user.rightClick(head.part(0.3, 0.5))
+            #expect(try await user.finds(.row("Reset to Default", in: KeelMenuView.self)).isEnabled)
+            try await user.click(.row("Reset to Default", in: KeelMenuView.self))
+            #expect(await user.waits { user.portfolio.viewModel.positionsTab.headers.map(\.label) == order })
+        }
+    }
+
+    @Test("P22: what VoiceOver reads in a cell of Orders, Filled and Cancelled belongs to the head of its column", arguments: [1440.0, 960])
+    func cellsBelongToHeads(width: Double) async throws {
+        try await AppUser.opensKeel(width: width) { user in
+            let view = user.portfolio.tableView
+            @MainActor func cell(_ table: NSTableView, _ row: Int, _ head: String) throws -> String {
+                let column = try #require(table.tableColumns.first { $0.title == head }, "no column \(head)")
+                let spoken = table.delegate?.tableView?(table, dataCellFor: column, row: row)
+                #expect(spoken?.accessibilityLabel() == head)
+                return try #require(table.dataSource?.tableView?(table, objectValueFor: column, row: row) as? String)
+            }
+            try await user.click("Orders 4")
+            #expect(try cell(view.ordersTableView, 0, "Order") == "Sell stop 172.00")
+            #expect(try cell(view.ordersTableView, 0, "Symbol") == "NVDA")
+            #expect(try cell(view.ordersTableView, 0, "Qty") == "600")
+            #expect(try cell(view.ordersTableView, 0, "Price") == "172.00")
+            #expect(try cell(view.ordersTableView, 1, "State") == "Working")
+            if width > 1_000 {
+                #expect(try cell(view.ordersTableView, 0, "TIF") == "GTC")
+                #expect(try cell(view.ordersTableView, 0, "Distance").contains("%"))
+                #expect(try cell(view.ordersTableView, 5, "Time (ET)").hasSuffix("PM"))
+            }
+            try await user.click("Filled 3")
+            #expect(try cell(view.filledTableView, 1, "Symbol") == "AAPL")
+            #expect(try cell(view.filledTableView, 1, "Price") == "222.80")
+            #expect(try cell(view.filledTableView, 1, "Realized P&L") == "+412.60")
+            if width > 1_000 {
+                #expect(try cell(view.filledTableView, 1, "Commission") == user.portfolio.viewModel.filledTab.daySections[0].rows[0].commissionText)
+                #expect(try cell(view.filledTableView, 1, "Session and venue").contains("ARCA"))
+            }
+            try await user.click("Cancelled 2")
+            #expect(try cell(view.cancelledTableView, 0, "Order") == "Sell limit 195.00")
+            #expect(try cell(view.cancelledTableView, 0, "Time (ET)") == "11:05 AM")
+            #expect(try cell(view.cancelledTableView, 0, "Reason") == "Cancelled by Trader")
+        }
+    }
+
+    @Test("P24: scrolled sideways, nothing of the columns is drawn beside the table")
+    func nothingBesideTheTable() async throws {
+        try await AppUser.opensKeel { user in
+            for id in [PortfolioColumnId.costBasis, .bid, .ask, .dayRange, .volume, .beta, .delta, .gamma, .theta] {
+                await user.store.setPortfolioColumnVisible(id, isVisible: true)
+            }
+            await user.settle()
+            let table = user.portfolio.tableView
+            // The strip left of the table, over heads, rows and totals.
+            let edge = user.place(of: table)
+            let strip = CGRect(x: edge.minX + 1, y: edge.minY + 50, width: 12, height: edge.height - 60)
+            let before = try user.picture(of: strip)
+            try await user.scroll(over: .row("SPY", in: PortfolioTableView.self), right: 2_000)
+            #expect(await user.waits { (table.positionsTableView.enclosingScrollView?.contentView.bounds.minX ?? 0) > 300 })
+            try await user.hover(over: .named("Portfolio"))
+            #expect(try user.picture(of: strip) == before)
+        }
+    }
+
+    @Test("P25: both lists of the Columns popover end beside their scroll bars")
+    func columnChooserBesideScrollBars() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click("Columns…")
+            #expect(await user.nowSees(.kind(ColumnChooserPopover.self)))
+            await user.showsScrollBarsAlways()
+            #expect(try user.expectsNothingUnderScrollBars() >= 1)
+        }
+    }
+
+    @Test("P26: the hint about Quick Look stays closed at the next start")
+    func hintStaysClosed() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("keel-two-starts-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await AppUser.opensKeel(folder: folder) { user in
+            #expect(user.sees("Hide this hint"))
+            try await user.click("Hide this hint")
+            #expect(await user.nowMisses("Hide this hint"))
+            #expect(!user.portfolio.isQuickLookHintVisible)
+        }
+        try await AppUser.opensKeel(folder: folder) { user in
+            #expect(!user.sees("Hide this hint"))
+            #expect(!user.portfolio.isQuickLookHintVisible)
+        }
+    }
+
+    @Test("P27: the head that is dragged stands beside the line that shows its place")
+    func landingLineIsSeen() async throws {
+        try await AppUser.opensKeel { user in
+            let head = Spot.kind(PortfolioStickyHeaderView.self)
+            let view = try #require(try await user.finds(head).view as? PortfolioStickyHeaderView)
+            try await user.holdMouse(on: head.part(0.5, 0.5))
+            for step in [-30.0, -90, -60, -60, -60, -60, 500, 60, 500] {
+                await user.dragPointer(by: CGVector(dx: step, dy: 0), steps: 2)
+                let marks = try #require(view.landingMarks)
+                #expect(!marks.chip.intersects(marks.line), "after \(step): \(marks)")
+                #expect(view.bounds.contains(marks.chip))
+            }
+            await user.letGo()
+        }
+    }
+
+    @Test("P28: the name of the sorted column stands whole beside its arrow", arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    func sortedHeadIsWhole(language: AppLanguageChoice) async throws {
+        try await AppUser.opensKeel(settings: KeelSettings(language: language)) { user in
+            for head in user.portfolio.viewModel.positionsTab.headers where !head.isPinnedFirst {
+                let id = try #require(head.columnId)
+                let column = try #require(user.portfolio.tableView.positionHeaderRect(for: id))
+                let room = PortfolioStickyHeaderView.nameRect(inSortedHead: column).width
+                let font = PortfolioStickyHeaderView.sortedHeadFont(head.label, width: room)
+                #expect(KeelTypography.measureSingleLine(head.label, font: font).width <= room, "\(head.label)")
+            }
+        }
+    }
 }
 
 extension AppUser {
+    fileprivate var portfolio: PortfolioPageViewController { controller.portfolioPageViewController }
+
+    fileprivate var alertWindow: AlertWindowRequest? {
+        guard let sheet = store.overlays.sheet, sheet.id == "alertwin" else { return nil }
+        return AlertWindowRequest(argument: sheet.argument ?? "")
+    }
+
     fileprivate func opensModifyPopover(of symbol: String) async throws {
         try await click("Orders 4")
         // Only drawn: on a selected row Modify… stands near the right end.

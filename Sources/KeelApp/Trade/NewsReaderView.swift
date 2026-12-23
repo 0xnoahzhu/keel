@@ -76,6 +76,10 @@ public final class NewsReaderView: KeelFlippedView, KeelThemeable {
             self.onHeadlineMenu?(id, self.convert(rect, from: self.list))
         }
         list.onWalk = { [weak self] step in self?.walk(step) }
+        list.onRowWidth = { [weak self] in
+            guard let self else { return }
+            self.list.items = self.makeItems()
+        }
         backButton.onAction = { [weak self] in self?.onCloseArticle?() }
         unreadLink.onAction = { [weak self] in self?.onMarkUnread?() }
         replayLink.onAction = { [weak self] in
@@ -160,7 +164,7 @@ public final class NewsReaderView: KeelFlippedView, KeelThemeable {
 
     private func headlineItem(_ headline: TradeNewsHeadlineRowViewModel) -> PageRowList.Item {
         // Two lines at most for the headline (17 pt each), then the provider and the time.
-        let width = max(80, bounds.width - 34)
+        let width = max(80, list.rowWidth - 34)
         let font = KeelTypography.systemFont(ofSize: 13, weight: headline.isRead ? .regular : .semibold)
         let isTwoLines = KeelTypography.measureSingleLine(headline.cleanHeadline, font: font).width > width
         let readState = localizer.string(headline.isRead ? "tradeDetail.read" : "tradeDetail.unread")

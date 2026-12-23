@@ -187,9 +187,7 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable, Aux
         let bodyH = max(0, rect.height - bodyY - 2)
         scrollView.frame = CGRect(x: 1, y: bodyY, width: max(0, rect.width - 2), height: bodyH)
 
-        let docW = scrollView.bounds.width
-        let docH = max(bodyH, columnsDocumentView.preferredHeight(forWidth: docW))
-        columnsDocumentView.frame = CGRect(x: 0, y: 0, width: docW, height: docH)
+        scrollView.fitDocument { columnsDocumentView.preferredHeight(forWidth: $0) }
     }
 
     override func mouseDown(with event: NSEvent) {

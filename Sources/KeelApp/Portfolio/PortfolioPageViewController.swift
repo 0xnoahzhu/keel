@@ -33,7 +33,12 @@ public final class PortfolioPageViewController: NSViewController {
     }
 
     /// Controls visibility of the dismissible first-visit Quick Look hint bar (`shell-portfolio-light.png`).
-    public var isQuickLookHintVisible: Bool = true {
+    public var isQuickLookHintVisible: Bool {
+        get { showsQuickLookHint && !store.isQuickLookHintClosed }
+        set { showsQuickLookHint = newValue }
+    }
+
+    private var showsQuickLookHint = true {
         didSet {
             accountSummaryView.isQuickLookHintVisible = isQuickLookHintVisible
             surfaceView.needsLayout = true
@@ -69,7 +74,7 @@ public final class PortfolioPageViewController: NSViewController {
 
         self.accountSummaryView = AccountSummaryView(
             viewModel: initialVM.accountHeader,
-            isQuickLookHintVisible: true,
+            isQuickLookHintVisible: !store.isQuickLookHintClosed,
             quickLookHintText: loc.string("portfolio.quickLookHint"),
             hideHintAccessibilityLabel: loc.string("portfolio.hideQuickLookHint"),
             summaryAccessibilityLabel: loc.string("account.a11ySummary"),
@@ -275,11 +280,12 @@ public final class PortfolioPageViewController: NSViewController {
     public func presentContextMenuForPosition(id positionId: String, atRootPoint rootPoint: CGPoint) -> Bool {
         store.setSelection(.position(id: positionId))
         syncFromStore()
-        let items = tableView.contextMenuActionItems(forPositionId: positionId)
-        guard !items.isEmpty else { return false }
+        guard let position = store.effectivePositions.first(where: { $0.id == positionId }) else { return false }
+        let menu = PortfolioItemMenu(items: tableView.contextMenu(forPositionId: positionId), symbol: position.contract.symbol)
+        guard !menu.items.isEmpty else { return false }
         let host = resolveOverlayHostView()
         let ptInTable = tableView.convert(rootPoint, from: host)
-        presentMenuActionItems(items, at: ptInTable, in: tableView)
+        present(menu, at: ptInTable, in: tableView)
         return true
     }
 
@@ -288,11 +294,12 @@ public final class PortfolioPageViewController: NSViewController {
     public func presentContextMenuForOrder(id orderId: String, atRootPoint rootPoint: CGPoint) -> Bool {
         store.setSelection(.order(id: orderId))
         syncFromStore()
-        let items = tableView.contextMenuActionItems(forWorkingOrderId: orderId)
-        guard !items.isEmpty else { return false }
+        guard let order = store.effectiveOpenOrders.first(where: { $0.id == orderId }) else { return false }
+        let menu = PortfolioItemMenu(items: tableView.contextMenu(forWorkingOrderId: orderId), symbol: order.contract.symbol)
+        guard !menu.items.isEmpty else { return false }
         let host = resolveOverlayHostView()
         let ptInTable = tableView.convert(rootPoint, from: host)
-        presentMenuActionItems(items, at: ptInTable, in: tableView)
+        present(menu, at: ptInTable, in: tableView)
         return true
     }
 
@@ -309,7 +316,8 @@ public final class PortfolioPageViewController: NSViewController {
             self?.store.setAccountDetailsExpanded(expanded)
         }
         accountSummaryView.onDismissQuickLookHint = { [weak self] in
-            self?.isQuickLookHintVisible = false
+            self?.store.closeQuickLookHint()
+            self?.syncFromStore()
         }
 
         // 2. MarginOutlookPopover
@@ -430,11 +438,7 @@ public final class PortfolioPageViewController: NSViewController {
             self?.handlePositionAction(positionId: pid, kind: kind)
         }
         tableView.onJumpToSymbolOrders = { [weak self] sym, primaryOrderId in
-            guard let self else { return }
-            self.store.selectPortfolioTab(.orders, symbolFilter: sym)
-            if let oid = primaryOrderId {
-                self.store.setSelection(.order(id: oid))
-            }
+            self?.showOrders(of: sym, selecting: primaryOrderId)
         }
         tableView.onOpenModifyOrderPopover = { [weak self] oid, rectInTable in
             guard let self else { return }
@@ -483,12 +487,8 @@ public final class PortfolioPageViewController: NSViewController {
         tableView.onClearRejectedOrder = { [weak self] oid in
             self?.store.clearRejectedOrder(id: oid)
         }
-        tableView.onReplayMoment = { [weak self] moment in
-            guard let self else { return }
-            _ = self.store.enterReplay(at: moment)
-            Task { @MainActor in
-                _ = await self.store.dispatchCommand(.trade)
-            }
+        tableView.onReplayMoment = { [weak self] symbol, happenedAt in
+            self?.replay(symbol, at: happenedAt)
         }
         tableView.onOpenStatementSettings = { [weak self] in
             self?.store.openSettings(pane: .connection, focusTarget: "flex")
@@ -533,6 +533,9 @@ public final class PortfolioPageViewController: NSViewController {
         }
         tableView.onPresentContextMenu = { [weak self] items, ptInTable in
             self?.presentMenuActionItems(items, at: ptInTable, in: self?.tableView)
+        }
+        tableView.onRowMenu = { [weak self] menu, point in
+            self?.present(menu, at: point, in: self?.tableView)
         }
 
         // 5. ColumnChooserPopover
@@ -636,10 +639,8 @@ public final class PortfolioPageViewController: NSViewController {
         galleryView.onQuickLookRequested = { [weak self] in
             self?.store.toggleQuickLook()
         }
-        galleryView.onTileContextMenu = { [weak self] tile, ptInGallery in
-            guard let self else { return }
-            let items = self.buildGalleryTileContextMenu(for: tile)
-            self.presentMenuActionItems(items, at: ptInGallery, in: self.galleryView)
+        galleryView.onItemMenu = { [weak self] menu, point in
+            self?.present(menu, at: point, in: self?.galleryView)
         }
         galleryView.onWalkDirection = { [weak self] dir, cols in
             guard let self else { return }
@@ -681,63 +682,98 @@ public final class PortfolioPageViewController: NSViewController {
                 _ = store.openPortfolioContractOrderTicket(contract: pos.contract, side: .buy, quantity: 1)
             }
         case .addAlert:
-            store.setSelection(.position(id: positionId))
-            Task { @MainActor [weak self] in
-                _ = await self?.store.dispatchCommand(.alert)
-            }
+            store.openAlertWindow(isOption ? .option(contractId: pos.contract.id) : .position(id: positionId))
         }
     }
 
-    private func buildGalleryTileContextMenu(
-        for tile: PortfolioGalleryTileViewModel
-    ) -> [PortfolioTableView.PortfolioMenuActionItem] {
-        var result: [PortfolioTableView.PortfolioMenuActionItem] = []
-        for spec in tile.contextMenuItems {
-            if spec.title == "-" {
-                result.append(.init(spec: spec))
-                continue
-            }
-            let sym = tile.underlyingSymbol
-            let handler: (@MainActor () -> Void)?
-            if spec.id.hasPrefix("ql-") {
-                handler = { [weak self] in self?.store.toggleQuickLook() }
-            } else if spec.id.hasPrefix("trade-"), !sym.isEmpty {
-                handler = { [weak self] in
-                    Task { @MainActor in
-                        await self?.store.selectSymbol(sym, page: .trade)
-                    }
-                }
-            } else if spec.id.hasPrefix("add-"), case .position(let pid) = tile.selectionTarget {
-                handler = { [weak self] in self?.handlePositionAction(positionId: pid, kind: .add) }
-            } else if spec.id.hasPrefix("close-"), case .position(let pid) = tile.selectionTarget {
-                handler = { [weak self] in self?.handlePositionAction(positionId: pid, kind: .close) }
-            } else if spec.id.hasPrefix("mod-"), case .order(let oid) = tile.selectionTarget {
-                handler = { [weak self] in
-                    _ = self?.store.openModifyOrderPopover(orderId: oid, anchor: nil)
-                }
-            } else if spec.id.hasPrefix("cancel-"), case .order(let oid) = tile.selectionTarget {
-                handler = { [weak self] in
-                    guard let self else { return }
-                    _ = CancelOrderAlert.presentSingleOrderCancel(orderId: oid, in: self.store)
-                }
-            } else if spec.id.hasPrefix("replay-") {
-                handler = { [weak self] in
-                    guard let self else { return }
-                    _ = self.store.enterReplay(dayOffset: 0, relativeMinuteET: nil)
-                    Task { @MainActor in _ = await self.store.dispatchCommand(.trade) }
-                }
-            } else if spec.id.hasPrefix("again-"), case .cancelledOrder(let oid) = tile.selectionTarget {
-                handler = { [weak self] in
-                    guard let store = self?.store,
-                          let order = store.liveCompletedOrders.first(where: { $0.order.id == oid })?.order else { return }
-                    store.openOrderTicket(correcting: order)
-                }
-            } else {
-                handler = nil
-            }
-            result.append(.init(spec: spec, handler: handler))
+    private func replay(_ symbol: String, at happenedAt: Date) {
+        store.keyAnswers.answer { [store] in await store.replayMoment(of: symbol, at: happenedAt) }
+    }
+
+    private func showOrders(of symbol: String, selecting orderId: String?) {
+        store.selectPortfolioTab(.orders, symbolFilter: symbol)
+        if let orderId { store.setSelection(.order(id: orderId)) }
+    }
+
+    /// Beside the row or the tile that shows the order.
+    private func modifyAnchorRect(forOrderId orderId: String, in host: NSView) -> CGRect? {
+        viewModel.displayMode == .gallery
+            ? galleryView.visibleTileRect(for: .order(id: orderId), in: host)
+            : tableView.modifyAnchorRect(forOrderId: orderId, in: host)
+    }
+
+    private func present(_ menu: PortfolioItemMenu, at point: CGPoint, in sourceView: NSView?) {
+        let items = menu.items.map { PortfolioTableView.PortfolioMenuActionItem(spec: $0, handler: handler(for: $0, in: menu)) }
+        presentMenuActionItems(items, at: point, in: sourceView)
+    }
+
+    /// What an item of a row's or a tile's menu does: the part of its id before the first dash is the action, the rest is the thing.
+    func handler(for item: ContextMenuItemSpec, in menu: PortfolioItemMenu) -> (@MainActor () -> Void)? {
+        let parts = item.id.split(separator: "-", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return nil }
+        let id = parts[1], symbol = menu.symbol
+        func position(_ kind: PortfolioTableView.PositionActionKind) -> @MainActor () -> Void {
+            { [weak self] in self?.handlePositionAction(positionId: id, kind: kind) }
         }
-        return result
+        switch parts[0] {
+        case "ql": return { [weak self] in self?.store.toggleQuickLook() }
+        case "add": return position(.add)
+        case "reduce": return position(.reduce)
+        case "close": return position(.close)
+        case "exercise": return position(.exercise)
+        case "chain": return position(.options)
+        case "alert":
+            return { [weak self] in
+                guard let self else { return }
+                if self.store.effectivePositions.contains(where: { $0.id == id }) {
+                    self.handlePositionAction(positionId: id, kind: .addAlert)
+                } else {
+                    self.store.openAlertWindow(forOrder: id)
+                }
+            }
+        case "chart":
+            return { [weak self] in
+                self?.store.keyAnswers.answer {
+                    self?.store.setDisplayMode(.list, for: .trade)
+                    await self?.store.selectSymbol(symbol, page: .trade, tradeSubView: .chart)
+                }
+            }
+        case "orders":
+            return { [weak self] in
+                let row = self?.viewModel.positionsTab.rows.first { $0.kind == .position && $0.positionId == id }
+                self?.showOrders(of: symbol, selecting: row?.primaryWorkingOrderId)
+            }
+        case "filter": return { [weak self] in self?.showOrders(of: symbol, selecting: id) }
+        case "mod":
+            return { [weak self] in
+                guard let self else { return }
+                let host = self.resolveOverlayHostView()
+                let anchor = self.modifyAnchorRect(forOrderId: id, in: host).map { self.makeOverlayAnchor(from: $0, in: host) }
+                _ = self.store.openModifyOrderPopover(orderId: id, anchor: anchor)
+            }
+        case "cancel":
+            return { [weak self] in
+                guard let self else { return }
+                _ = CancelOrderAlert.presentSingleOrderCancel(orderId: id, in: self.store)
+            }
+        case "replay":
+            guard let happenedAt = menu.happenedAt else { return nil }
+            return { [weak self] in self?.replay(symbol, at: happenedAt) }
+        case "again":
+            return { [weak self] in
+                guard let store = self?.store,
+                      let order = store.liveCompletedOrders.first(where: { $0.order.id == id })?.order else { return }
+                store.openOrderTicket(correcting: order)
+            }
+        case "clear": return { [weak self] in self?.store.clearRejectedOrder(id: id) }
+        case "resume": return { [weak self] in _ = self?.store.resumeParkedDraft(key: id) }
+        case "discard":
+            return { [weak self] in
+                guard let store = self?.store else { return }
+                Task { @MainActor in _ = await store.discardOrderDraft(key: id) }
+            }
+        default: return nil
+        }
     }
 
     private func presentMenuActionItems(
@@ -882,7 +918,7 @@ public final class PortfolioPageViewController: NSViewController {
                 attach(modifyOrderPopover)
                 let targetOid = pop?.argument ?? viewModel.modifyPopover.orderId ?? ""
                 let anchor = resolvedAnchorRect(from: pop?.anchor, in: host)
-                    ?? tableView.modifyAnchorRect(forOrderId: targetOid, in: host)
+                    ?? modifyAnchorRect(forOrderId: targetOid, in: host)
                     ?? CGRect(x: hostBounds.width - 200, y: 260, width: 64, height: 22)
                 _ = modifyOrderPopover.place(at: anchor, within: hostBounds)
             }

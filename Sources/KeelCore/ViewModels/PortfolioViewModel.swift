@@ -566,6 +566,8 @@ public struct PortfolioPositionsTabViewModel: Sendable, Hashable, Codable {
     public let topHintText: String?
     public let isColumnsButtonEnabled: Bool
     public let columnsButtonDisabledReason: String?
+    /// Order, choice and widths of the columns are those that Keel begins with.
+    public let hasDefaultColumns: Bool
     public let activeColumnDragLabel: String?
     public let activeColumnDragDropLineX: Double?
 }
@@ -623,8 +625,8 @@ public struct PortfolioDoneTodayRowViewModel: Sendable, Hashable, Codable, Ident
     public let stateLabel: String
     public let stateDetail: String
     public let timeLabel: String?
-    /// The moment that `Replay This Moment` shows.
-    public let replayAt: Date?
+    /// When it happened: `Replay This Moment` goes there. `nil` when IBKR gave no time.
+    public let happenedAt: Date?
     public let isRejected: Bool
     public let isSelected: Bool
     public let contextMenuItems: [ContextMenuItemSpec]
@@ -687,7 +689,7 @@ public struct PortfolioFilledRowViewModel: Sendable, Hashable, Codable, Identifi
     public let realizedPnLText: String
     public let realizedTone: SemanticValueTone
     /// The moment of the fill, on whichever day it was.
-    public let replayAt: Date
+    public let happenedAt: Date
     public let isSelected: Bool
     public let contextMenuItems: [ContextMenuItemSpec]
 }
@@ -726,8 +728,8 @@ public struct PortfolioCancelledRowViewModel: Sendable, Hashable, Codable, Ident
     public let quantityText: String
     public let tifText: String
     public let reasonText: String
-    /// The moment that `Replay This Moment` shows.
-    public let replayAt: Date?
+    /// When it happened: `Replay This Moment` goes there.
+    public let happenedAt: Date?
     public let isSelected: Bool
     public let contextMenuItems: [ContextMenuItemSpec]
 }
@@ -785,6 +787,8 @@ public struct PortfolioGalleryTileViewModel: Sendable, Hashable, Codable, Identi
     public let footerRightText: String?
     public let isFrozen: Bool
     public let isSelected: Bool
+    /// When a cancelled order ended, or the newest fill of a day: `Replay This Moment` goes there.
+    public let happenedAt: Date?
     public let contextMenuItems: [ContextMenuItemSpec]
 }
 
@@ -1871,6 +1875,7 @@ extension KeelStore {
         topHintText: nil,
         isColumnsButtonEnabled: true,
         columnsButtonDisabledReason: nil,
+        hasDefaultColumns: true,
         activeColumnDragLabel: nil,
         activeColumnDragDropLineX: nil
     )
@@ -2699,6 +2704,7 @@ extension KeelStore {
             topHintText: topHint,
             isColumnsButtonEnabled: scenario == nil,
             columnsButtonDisabledReason: scenario != nil ? localizer.string("portfolio.columnsWhatIfBlocked") : nil,
+            hasDefaultColumns: portfolioState.columnLayout.isDefault,
             activeColumnDragLabel: dragSourceCol?.localizedLabel(using: localizer),
             activeColumnDragDropLineX: dragSourceCol != nil ? activeDrag?.dropLineX : nil
         )
@@ -2988,81 +2994,108 @@ extension KeelStore {
         )
     }
 
+    // The menus of the page. A row of the table and a tile of the gallery show the same thing with the same menu, so both take it
+    // from here; `PortfolioPageViewController.handler` does what the part of the id before the first dash says.
+
+    private func quickLookItems(_ id: String) -> [ContextMenuItemSpec] {
+        [ContextMenuItemSpec(id: "ql-\(id)", title: localizer.string("portfolio.menu.quickLook")), menuSeparator(1)]
+    }
+
+    private func menuSeparator(_ number: Int) -> ContextMenuItemSpec {
+        ContextMenuItemSpec(id: "sep-\(number)", title: "-")
+    }
+
+    private func menuItem(
+        _ action: String,
+        _ id: String,
+        _ title: String,
+        unless reason: String? = nil
+    ) -> ContextMenuItemSpec {
+        ContextMenuItemSpec(id: "\(action)-\(id)", title: title, isEnabled: reason == nil, disabledReason: reason)
+    }
+
     private func buildPositionContextMenu(row: PositionRow, gate: TradeActionGate) -> [ContextMenuItemSpec] {
-        var items: [ContextMenuItemSpec] = [
-            ContextMenuItemSpec(
-                id: "add-\(row.id)",
-                title: localizer.string("portfolio.menu.addToPosition"),
-                isEnabled: gate.isAllowed,
-                disabledReason: gate.isAllowed ? nil : gate.reason
-            ),
-            ContextMenuItemSpec(
-                id: "reduce-\(row.id)",
-                title: localizer.string("portfolio.menu.reducePosition"),
-                isEnabled: gate.isAllowed,
-                disabledReason: gate.isAllowed ? nil : gate.reason
-            ),
-            ContextMenuItemSpec(
-                id: "close-\(row.id)",
-                title: localizer.string("portfolio.menu.closePosition"),
-                isEnabled: gate.isAllowed,
-                disabledReason: gate.isAllowed ? nil : gate.reason
-            )
+        let sym = row.underlyingSymbol
+        let noTrade = gate.isAllowed ? nil : gate.reason
+        var items = quickLookItems(row.id) + [
+            menuItem("add", row.id, localizer.string("portfolio.menu.addToPosition"), unless: noTrade),
+            menuItem("reduce", row.id, localizer.string("portfolio.menu.reducePosition"), unless: noTrade),
+            menuItem("close", row.id, localizer.string("portfolio.menu.closePosition"), unless: noTrade)
         ]
         if row.isOption {
-            let canEx = gate.isAllowed && row.isLong
-            let exWhy: String?
-            if !gate.isAllowed {
-                exWhy = gate.reason
-            } else if !row.isLong {
-                exWhy = "Only a long option can be exercised: you are short this contract."
-            } else {
-                exWhy = nil
-            }
-            items.append(
-                ContextMenuItemSpec(
-                    id: "exercise-\(row.id)",
-                    title: localizer.string("portfolio.menu.exercise"),
-                    isEnabled: canEx,
-                    disabledReason: exWhy
-                )
-            )
+            let short = row.isLong ? nil : localizer.string("review.exercise.short")
+            items.append(menuItem("exercise", row.id, localizer.string("portfolio.menu.exercise"), unless: noTrade ?? short))
         }
-        items.append(contentsOf: [
-            ContextMenuItemSpec(id: "alert-\(row.id)", title: localizer.string("portfolio.menu.addAlert")),
-            ContextMenuItemSpec(id: "chart-\(row.id)", title: localizer.format("portfolio.menu.showSymbolOnChart", row.underlyingSymbol)),
-            ContextMenuItemSpec(id: "chain-\(row.id)", title: localizer.format("portfolio.menu.openSymbolOptionChain", row.underlyingSymbol)),
-            ContextMenuItemSpec(
-                id: "orders-\(row.id)",
-                title: localizer.format("portfolio.menu.showOrdersForSymbol", row.underlyingSymbol),
-                isEnabled: !row.workingOrders.isEmpty,
-                disabledReason: row.workingOrders.isEmpty ? localizer.format("portfolio.emptyOrdersSymbol", row.underlyingSymbol) : nil
+        return items + [
+            menuSeparator(2),
+            menuItem("alert", row.id, localizer.string("portfolio.menu.addAlert")),
+            menuSeparator(3),
+            menuItem("chart", row.id, localizer.format("portfolio.menu.showSymbolOnChart", sym)),
+            menuItem("chain", row.id, localizer.format("portfolio.menu.openSymbolOptionChain", sym)),
+            menuItem(
+                "orders",
+                row.id,
+                localizer.format("portfolio.menu.showOrdersForSymbol", sym),
+                unless: row.workingOrders.isEmpty ? localizer.format("portfolio.emptyOrdersSymbol", sym) : nil
             )
-        ])
-        return items
+        ]
     }
 
     private func buildWorkingOrderContextMenu(_ order: Order) -> [ContextMenuItemSpec] {
         let mod = canOrderBeModified(order)
         let can = canOrderBeCancelled(order)
-        let sym = order.contract.symbol
-        return [
-            ContextMenuItemSpec(
-                id: "mod-\(order.id)",
-                title: localizer.string("portfolio.action.modify"),
-                isEnabled: mod.allowed,
-                disabledReason: mod.allowed ? nil : mod.reason
+        return quickLookItems(order.id) + [
+            menuItem("mod", order.id, localizer.string("portfolio.action.modify"), unless: mod.allowed ? nil : mod.reason),
+            menuItem(
+                "cancel",
+                order.id,
+                localizer.string("portfolio.alert.cancelOrder") + "\u{2026}",
+                unless: can.allowed ? nil : can.reason
             ),
-            ContextMenuItemSpec(
-                id: "cancel-\(order.id)",
-                title: localizer.string("tradeDetail.cancelOrder"),
-                isEnabled: can.allowed,
-                isDestructive: true,
-                disabledReason: can.allowed ? nil : can.reason
+            menuSeparator(2),
+            menuItem("alert", order.id, localizer.string("portfolio.menu.addAlert")),
+            menuItem("chart", order.id, localizer.string("portfolio.action.showOnChart")),
+            menuItem("filter", order.id, localizer.format("portfolio.menu.showOnlySymbol", order.contract.symbol))
+        ]
+    }
+
+    /// Something that has happened: a fill, a day of fills, an order that ended.
+    private func buildRecordContextMenu(id: String, canReplay: Bool) -> [ContextMenuItemSpec] {
+        quickLookItems(id) + [
+            menuItem(
+                "replay",
+                id,
+                localizer.string("portfolio.action.replayThisMoment"),
+                unless: canReplay ? nil : localizer.string("portfolio.menu.noTimeFromIBKR")
             ),
-            ContextMenuItemSpec(id: "alert-\(order.id)", title: localizer.string("portfolio.menu.addAlert")),
-            ContextMenuItemSpec(id: "chart-\(order.id)", title: localizer.string("portfolio.action.showOnChart")),
-            ContextMenuItemSpec(id: "filter-\(order.id)", title: localizer.format("portfolio.menu.showOnlySymbol", sym))
+            menuItem("chart", id, localizer.string("portfolio.action.showOnChart"))
+        ]
+    }
+
+    private func buildFillContextMenu(_ execution: OrderExecution) -> [ContextMenuItemSpec] {
+        buildRecordContextMenu(id: execution.id, canReplay: true)
+    }
+
+    private func buildCancelledOrderContextMenu(_ completed: CompletedOrder) -> [ContextMenuItemSpec] {
+        let id = completed.order.id
+        let noTrade = tradeGate.isAllowed ? nil : tradeGate.reason
+        return buildRecordContextMenu(id: id, canReplay: completed.completedAt != nil) + [
+            menuSeparator(2),
+            menuItem("again", id, localizer.string("portfolio.menu.placeAgain"), unless: noTrade)
+        ]
+    }
+
+    private func buildRejectedOrderContextMenu(_ order: Order) -> [ContextMenuItemSpec] {
+        quickLookItems(order.id) + [
+            menuItem(
+                "replay",
+                order.id,
+                localizer.string("portfolio.action.replayThisMoment"),
+                unless: localizer.string("portfolio.rejectedBeforeWorked")
+            ),
+            menuItem("chart", order.id, localizer.string("portfolio.action.showOnChart")),
+            menuSeparator(2),
+            menuItem("clear", order.id, localizer.string("portfolio.menu.clearRejectedOrder"))
         ]
     }
 
@@ -3239,13 +3272,10 @@ extension KeelStore {
                             stateLabel: filledWord,
                             stateDetail: "\(filledWord) \u{00B7} \(ex.venue)",
                             timeLabel: wall.timeLabel,
-                            replayAt: ex.timestamp,
+                            happenedAt: ex.timestamp,
                             isRejected: false,
                             isSelected: selection == .fill(id: ex.id),
-                            contextMenuItems: [
-                                ContextMenuItemSpec(id: "replay-\(ex.id)", title: localizer.string("portfolio.action.replayThisMoment")),
-                                ContextMenuItemSpec(id: "chart-\(ex.id)", title: localizer.string("portfolio.action.showOnChart"))
-                            ]
+                            contextMenuItems: buildFillContextMenu(ex)
                         )
                     )
                 )
@@ -3285,13 +3315,10 @@ extension KeelStore {
                         stateLabel: compState,
                         stateDetail: comp.statusText.isEmpty ? compState : explained(comp.statusText),
                         timeLabel: wall?.timeLabel,
-                        replayAt: comp.completedAt,
+                        happenedAt: comp.completedAt,
                         isRejected: false,
                         isSelected: selection == .cancelledOrder(id: ord.id),
-                        contextMenuItems: [
-                            ContextMenuItemSpec(id: "replay-\(ord.id)", title: localizer.string("portfolio.action.replayThisMoment")),
-                            ContextMenuItemSpec(id: "chart-\(ord.id)", title: localizer.string("portfolio.action.showOnChart"))
-                        ]
+                        contextMenuItems: buildCancelledOrderContextMenu(comp)
                     )
                 )
             )
@@ -3324,19 +3351,10 @@ extension KeelStore {
                         stateLabel: localizer.string("portfolio.rejectedState"),
                         stateDetail: reason,
                         timeLabel: nil,
-                        replayAt: nil,
+                        happenedAt: nil,
                         isRejected: true,
                         isSelected: selection == .order(id: rej.id),
-                        contextMenuItems: [
-                            ContextMenuItemSpec(
-                                id: "replay-\(rej.id)",
-                                title: localizer.string("portfolio.action.replayThisMoment"),
-                                isEnabled: false,
-                                disabledReason: localizer.string("portfolio.rejectedBeforeWorked")
-                            ),
-                            ContextMenuItemSpec(id: "chart-\(rej.id)", title: localizer.string("portfolio.action.showOnChart")),
-                            ContextMenuItemSpec(id: "clear-\(rej.id)", title: localizer.string("portfolio.menu.clearRejectedOrder"))
-                        ]
+                        contextMenuItems: buildRejectedOrderContextMenu(rej)
                     )
                 )
             )
@@ -3543,12 +3561,9 @@ extension KeelStore {
                     specialMarkTooltip: markTip,
                     realizedPnLText: realText,
                     realizedTone: realTone,
-                    replayAt: ex.timestamp,
+                    happenedAt: ex.timestamp,
                     isSelected: selection == .fill(id: ex.id),
-                    contextMenuItems: [
-                        ContextMenuItemSpec(id: "replay-\(ex.id)", title: localizer.string("portfolio.action.replayThisMoment")),
-                        ContextMenuItemSpec(id: "chart-\(ex.id)", title: localizer.string("portfolio.action.showOnChart"))
-                    ]
+                    contextMenuItems: buildFillContextMenu(ex)
                 )
             }
             let dayLbl = localizer.language == .english
@@ -3613,12 +3628,9 @@ extension KeelStore {
                 quantityText: KeelFormat.integer(qty),
                 tifText: ord.tif.rawValue,
                 reasonText: explained(comp.statusText),
-                replayAt: comp.completedAt,
+                happenedAt: comp.completedAt,
                 isSelected: selection == .cancelledOrder(id: ord.id),
-                contextMenuItems: [
-                    ContextMenuItemSpec(id: "replay-\(ord.id)", title: localizer.string("portfolio.action.replayThisMoment")),
-                    ContextMenuItemSpec(id: "chart-\(ord.id)", title: localizer.string("portfolio.action.showOnChart"))
-                ]
+                contextMenuItems: buildCancelledOrderContextMenu(comp)
             )
         }
         return PortfolioCancelledTabViewModel(
@@ -3897,6 +3909,7 @@ extension KeelStore {
                         footerRightText: nil,
                         isFrozen: isFrozen,
                         isSelected: isSelected,
+                        happenedAt: nil,
                         contextMenuItems: buildPositionContextMenu(row: main, gate: currentTradeGate(forSymbol: group.underlyingSymbol))
                     )
                 )
@@ -3959,6 +3972,7 @@ extension KeelStore {
                         footerRightText: nil,
                         isFrozen: isFrozen,
                         isSelected: selection == .order(id: ord.id),
+                        happenedAt: nil,
                         contextMenuItems: buildWorkingOrderContextMenu(ord)
                     )
                 )
@@ -4046,10 +4060,8 @@ extension KeelStore {
                         footerRightText: localizer.format("portfolio.commissionSum", KeelFormat.decimal(group.totalCommission, decimals: 2)),
                         isFrozen: false,
                         isSelected: isSelected,
-                        contextMenuItems: [
-                            ContextMenuItemSpec(id: "ql-\(dayId)", title: localizer.string("portfolio.menu.quickLook")),
-                            ContextMenuItemSpec(id: "replay-\(dayId)", title: localizer.string("portfolio.action.replayThisMoment"))
-                        ]
+                        happenedAt: group.rows[0].execution.timestamp,
+                        contextMenuItems: buildRecordContextMenu(id: dayId, canReplay: true)
                     )
                 )
             }
@@ -4097,16 +4109,8 @@ extension KeelStore {
                         footerRightText: nil,
                         isFrozen: false,
                         isSelected: selection == .cancelledOrder(id: ord.id),
-                        contextMenuItems: [
-                            ContextMenuItemSpec(id: "ql-\(ord.id)", title: localizer.string("portfolio.menu.quickLook")),
-                            ContextMenuItemSpec(id: "replay-\(ord.id)", title: localizer.string("portfolio.action.replayThisMoment")),
-                            ContextMenuItemSpec(
-                                id: "again-\(ord.id)",
-                                title: localizer.string("portfolio.menu.placeAgain"),
-                                isEnabled: tradeGate.isAllowed,
-                                disabledReason: tradeGate.isAllowed ? nil : tradeGate.reason
-                            )
-                        ]
+                        happenedAt: comp.completedAt,
+                        contextMenuItems: buildCancelledOrderContextMenu(comp)
                     )
                 )
             }
@@ -4193,6 +4197,21 @@ extension KeelStore {
     public func postPortfolioOrdersNote(_ text: String, kind: InlineNoteKind = .info) async {
         await undoStack.postNote(in: .orders, text: text, kind: kind)
         await refreshT16UndoAndWatchlists()
+    }
+
+    /// `Replay This Moment` of a fill or of an order that ended: its own symbol on Trade, at its own minute.
+    public func replayMoment(of symbol: String, at happenedAt: Date) async {
+        _ = enterReplay(at: happenedAt)
+        setDisplayMode(.list, for: .trade)
+        await selectSymbol(symbol, page: .trade, tradeSubView: .chart)
+    }
+
+    /// `Add Alert…` of an order: about the position in its stock when there is one, else about the stock.
+    public func openAlertWindow(forOrder id: String) {
+        guard let order = effectiveOpenOrders.first(where: { $0.id == id }) else { return }
+        let symbol = order.contract.symbol
+        let held = effectivePositions.first { $0.contract.kind != .option && $0.contract.symbol == symbol }
+        openAlertWindow(held.map { .position(id: $0.id) } ?? .symbol(symbol))
     }
 
     /// Opens the Order Window (`OrderDraft` sheet, never 1-click transmitting) pre-filled for any stock, ETF, or listed option `Contract` (`PLAN.md` A02).

@@ -52,7 +52,8 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
     public var onQuickLookRequested: (() -> Void)?
     /// While the preview is open, Return belongs to it.
     var isPreviewOpen: (() -> Bool)?
-    public var onTileContextMenu: ((_ tile: PortfolioGalleryTileViewModel, _ pointInGallery: CGPoint) -> Void)?
+    /// The menu of a tile, or of a fill in the tile of its day.
+    var onItemMenu: ((_ menu: PortfolioItemMenu, _ pointInGallery: CGPoint) -> Void)?
     public var onWalkDirection: ((_ direction: GridNavigationDirection, _ columnsCount: Int) -> Void)?
 
     private let tabBar: KeelTabBar
@@ -146,10 +147,9 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
         gridDocumentView.onSelectFillLine = { [weak self] fillId in
             self?.onSelectFillLine?(fillId)
         }
-        gridDocumentView.onContextMenu = { [weak self] tile, ptInDoc in
+        gridDocumentView.onItemMenu = { [weak self] menu, ptInDoc in
             guard let self else { return }
-            let ptInSelf = self.convert(ptInDoc, from: self.gridDocumentView)
-            self.onTileContextMenu?(tile, ptInSelf)
+            self.onItemMenu?(menu, self.convert(ptInDoc, from: self.gridDocumentView))
         }
 
         syncHeaderAndTiles()
@@ -168,6 +168,14 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
 
     public func tileFrames() -> [CGRect] {
         gridDocumentView.tileFrames
+    }
+
+    /// The part in sight of the tile that shows `item`.
+    func visibleTileRect(for item: WorkspaceSelection, in targetView: NSView) -> CGRect? {
+        guard let index = portfolioViewModel.gallery.tiles.firstIndex(where: { $0.selectionTarget == item }),
+              gridDocumentView.tileFrames.indices.contains(index) else { return nil }
+        let rect = gridDocumentView.tileFrames[index].intersection(scrollView.documentVisibleRect)
+        return rect.isEmpty ? nil : targetView.convert(rect, from: gridDocumentView)
     }
 
     private func syncHeaderAndTiles() {
@@ -251,8 +259,7 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
         let scrollW = max(0, bounds.width - padX * 2)
         let scrollH = max(0, bounds.height - scrollY)
         scrollView.frame = CGRect(x: padX, y: scrollY, width: scrollW, height: scrollH)
-        let docH = gridDocumentView.recomputeLayout(availableWidth: scrollW)
-        gridDocumentView.frame = CGRect(x: 0, y: 0, width: scrollW, height: max(scrollH, docH))
+        scrollView.fitDocument { self.gridDocumentView.recomputeLayout(availableWidth: $0) }
     }
 
     override public func keyDown(with event: NSEvent) {
@@ -312,7 +319,7 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
     var onSelectTile: ((PortfolioGalleryTileViewModel) -> Void)?
     var onActivateTile: ((PortfolioGalleryTileViewModel) -> Void)?
     var onSelectFillLine: ((String) -> Void)?
-    var onContextMenu: ((_ tile: PortfolioGalleryTileViewModel, _ pointInDoc: CGPoint) -> Void)?
+    var onItemMenu: ((_ menu: PortfolioItemMenu, _ pointInDoc: CGPoint) -> Void)?
 
     private(set) var columnsCount: Int = 4
     private(set) var tileFrames: [CGRect] = []
@@ -441,13 +448,19 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
 
     override func rightMouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
+        if let fillId = fillLineHitRects.first(where: { $0.rect.contains(pt) })?.fillId,
+           let fill = portfolioViewModel.filledTab.daySections.lazy.flatMap(\.rows).first(where: { $0.executionId == fillId }) {
+            onSelectFillLine?(fillId)
+            onItemMenu?(PortfolioItemMenu(items: fill.contextMenuItems, symbol: fill.underlyingSymbol, happenedAt: fill.happenedAt), pt)
+            return
+        }
         guard let idx = tileFrames.firstIndex(where: { $0.contains(pt) }),
               idx < portfolioViewModel.gallery.tiles.count else {
             return
         }
         let tile = portfolioViewModel.gallery.tiles[idx]
         onSelectTile?(tile)
-        onContextMenu?(tile, pt)
+        onItemMenu?(PortfolioItemMenu(items: tile.contextMenuItems, symbol: tile.underlyingSymbol, happenedAt: tile.happenedAt), pt)
     }
 
     private func color(for tone: SemanticValueTone) -> NSColor {

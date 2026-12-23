@@ -3719,3 +3719,6 @@
 "ticket.fact.goodAfterOver" = "%@ ET is over today: IBKR works this order at once.";
 "review.fact.addsToShort" = "You are short %@ %@ already: this adds to the short position.";
 "review.fact.addsToShortOption" = "You are short %@ %@ already: this adds to it, and IBKR may assign you.";
+
+/* A28 */
+"portfolio.menu.noTimeFromIBKR" = "IBKR gave no time for it.";

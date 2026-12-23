@@ -21,6 +21,50 @@ extension AppUser {
         return CGRect(x: frame.minX, y: window.frame.height - frame.maxY, width: frame.width, height: frame.height)
     }
 
+    /// `Show scroll bars: Always`, or a mouse: every bar takes a strip of its pane.
+    func showsScrollBarsAlways() async {
+        func search(_ view: NSView) {
+            (view as? NSScrollView)?.scrollerStyle = .legacy
+            view.needsLayout = true
+            view.subviews.forEach(search)
+        }
+        for _ in 0..<2 {
+            window.contentView.map(search)
+            await settle()
+        }
+    }
+
+    /// In no pane that scrolls up and down does the content reach under the bar.
+    /// Says how many show a bar.
+    func expectsNothingUnderScrollBars(sourceLocation: SourceLocation = #_sourceLocation) throws -> Int {
+        let panes = sight.views(of: NSScrollView.self).compactMap { $0 as? NSScrollView }.filter {
+            $0.frame.width > 0 && $0.hasVerticalScroller && ($0.verticalScroller?.isHidden == false)
+        }
+        for pane in panes {
+            let document = try #require(pane.documentView)
+            #expect(pane.contentSize.width < pane.frame.width, "the bar takes no room", sourceLocation: sourceLocation)
+            guard !pane.hasHorizontalScroller else { continue }
+            let owner = pane.superview.map { String(describing: Swift.type(of: $0)) } ?? ""
+            #expect(
+                document.frame.width <= pane.contentSize.width + 0.5,
+                "\(owner): \(document.frame.width) points in \(pane.contentSize.width)", sourceLocation: sourceLocation
+            )
+        }
+        return panes.count
+    }
+
+    /// The pixels of a place in the window, from the top left.
+    func picture(of place: CGRect) throws -> Data {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("keel-place-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try takesPicture(to: file)
+        let whole = try #require(NSImage(contentsOf: file)?.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let scale = CGFloat(whole.width) / window.frame.width
+        let part = place.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+        let cut = try #require(whole.cropping(to: part))
+        return try #require(NSBitmapImageRep(cgImage: cut).representation(using: .bmp, properties: [:]))
+    }
+
     var pointerPlace: CGRect {
         CGRect(x: pointer.x, y: window.frame.height - pointer.y, width: 0, height: 0)
     }
