@@ -320,12 +320,12 @@ One type word per line. Numbers after a word belong to it. `@` or a bare second 
 | Snap to Midpoint | `snap mid` [offset] | buy 100 nvda snap mid 0.01 |
 | Snap to Market | `snap mkt` [offset] | buy 100 nvda snap mkt |
 
-Messages (same style as today's):
-- A type word without its number blocks: "mit needs a trigger price, for example buy 100 nvda mit 180." (likewise "lit", "loc", "loo", "trail", "rel"; "offset" without a number is ignored with a warning).
-- Two type words: "Two order types typed (mit, moc): the last one, moc, is used."
-- A price the type does not take: present pattern, "Ignored the price 184.00: a market-to-limit order takes no limit price."
+Messages (same style as today's). **Changed on 2026-12-22 (step `A35`): a typed order is that order or none.** Every word and every number of the line is in the order, or the line is refused with a sentence that quotes it and says how it is written; nothing is left out with a warning any more:
+- A type word without its number blocks: "mit needs a trigger price, for example buy 100 nvda mit 180." (likewise "lit", "loc", "loo", "trail", "rel"; "offset" without a number too).
+- Two type words, two times in force, two choices of hours, two sizes or two prices are refused, and so are 10.5 shares.
+- A price the type does not take is refused.
 - Every rule of 1.5 and 2.4 is a block with its sentence (as hours rules are today). So `moc gtc` blocks with "Market on Close is a DAY order only." and `loc 186 ext` with "Limit on Close works in regular hours only." (review, 2026-12-21).
-- `moo` or `loo` with another time in force keeps OPG and warns: "Ignored GTC: market on open is sent at the open (OPG)."
+- `moo` or `loo` with another time in force is refused: such an order is sent at the open (OPG).
 - The palette row's "Order" fact reads "{Label} {main price}": "Market if Touched 180.00", "Trailing Stop 2 %".
 - Opening the window from a typed order puts each number in its own field (the stop of `stp 215` goes into the Stop price, not into Stop and target: today's bug).
 - Options are still not typed: the present block "Options are not typed here: pick the contract in the option chain." stays.
