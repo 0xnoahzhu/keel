@@ -18,6 +18,7 @@ Two folders hold documents.
 | [HISTORY.md](HISTORY.md) | What was tried, round by round? What was rejected, and why? What went wrong? | record |
 | [CANVAS.md](CANVAS.md) | Where is the design canvas, what is on each page, where are the working files, how is a board built, checked and published? | current |
 | [SOURCES.md](SOURCES.md) | Where did outside facts come from (IBKR, Tape, Apple)? What is deliberately not in the repository? | current |
+| [dev/STATEMENT-CSV.md](dev/STATEMENT-CSV.md) | What does the activity statement of IBKR look like as a CSV file, and when does a trade count once? | current |
 | [dev/GATEWAY-FACTS.md](dev/GATEWAY-FACTS.md) | What did a real paper Gateway answer on 2026-12-22, and what follows from it? | current |
 | [OWNER-MESSAGES.md](OWNER-MESSAGES.md) | What exactly did the owner say, and when? | generated |
 

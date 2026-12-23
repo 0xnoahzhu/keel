@@ -44,7 +44,9 @@ As after signing in at IBKR, you first see all positions and working orders; Set
 
 Try it: click the working-order tag beside NVDA → cancel the order → go back to Positions → hover over MSFT and click Close
 
-• Filled is grouped by day, with one subtotal row per day (number of fills, commission, realized P&L) and a choice of Today / 2 days / 7 days: the last one or two days come from IB Gateway; older days come only from IB statements (Flex Query or an imported statement file) and are marked "IB statement". When this is not set up, a banner is shown; Keel's own records are never passed off as the complete history
+• Filled shows the fills of the current New York day (number of fills, commission, realized P&L above them); IB Gateway gives no others. It starts anew at midnight ET
+• History shows the trades of imported activity statements of IBKR (CSV): grouped by month with number, realized P&L and commission; columns Date (ET), Symbol, Side (Bought, Sold, Expired, Assigned, Exercised), Qty (with fractions), Price, Amount, Commission, Realized P&L; a search field for one symbol; the period that is covered, with the list of the imported statements; a line that names days that are not imported yet; Replay This Moment on a row. In the gallery one tile for a trade date
+• Import Statement… opens a window with three steps (sign in to Client Portal; Performance & Reports, Statements, Activity Statement; Custom Date Range, Download CSV) and a place for the file. Trades that are there already are not added twice. A wrong file is named, with the step that helps
 • Cancelled shows only the current day's canceled orders that IB Gateway gives, with the time and the reason in IB's own words; Keel does not save older ones itself, and the page says so (since 2026-12-22: what the interface does not give is left out)
 
 ## 3. Trade: watchlist, chart, day replay (Cmd-2)
@@ -65,8 +67,8 @@ Trade · watch the market, rewind, place orders (⌘2)
 • The timeline can replay any past trading day: ‹ › or ⌥← ⌥→ goes one day at a time, and a click on the date opens the calendar: each cell is that day's P&L, a deeper color is a larger amount, holidays are grayed out, ½ is a half day
 • The timeline can be collapsed: ⌄ at the top left or ⌘⇧R; collapsed, only one row is left (date, that day's P&L, number of events, Live / Back to today) and the chart gets taller; another click expands it
 • The "This moment" card at the bottom of the right column appears only during a replay (a past day, or today dragged back away from Live) and shows what happened near the playhead; it does not show while live, and the right column is all for the positions
-• While a past day is replayed: the title shows Replaying, and Buy / Sell are grayed out; the candles, the account, the positions and the events are all that day's; Back to today returns to today
-• Past days: the candles come from IB's historical data; fills and daily P&L come from IB Gateway for the last one or two days, and from IB statements (Flex Query) for older days; canceled orders exist only for the current day, so none are shown while a past day is replayed
+• While a past day is replayed: the title shows Replaying, and Buy / Sell are grayed out; the candles, the news and the events are that day's; Back to Today, in the toolbar, returns to today. Positions, orders and fills are known for today only: for an earlier day the Portfolio tabs say so, and only History stays
+• Past days: the candles come from IB's historical data, the trades from imported statements; there are no positions, orders, fills or P&L of an earlier day. The calendar is a plain month in which a dot marks the days with trades
 • Trading hours are data, not hard-coded: they are read from the contract trading hours that IB returns, so a later change to 23-hour trading needs no change in the code
 
 Try it: Play → change the interval a few times, drag a wave, click the calendar to go back to a day last month
@@ -142,7 +144,7 @@ The bell panel is for a quick look; to read in detail, click See all at the top 
 - PAPER / LIVE and the account are always visible. No always-on connection indicator: a lost connection is announced by a notification that does not go away by itself, and by "Frozen" marks on prices.
 - Sending an order always goes through the same review sheet: PAPER / LIVE and the account at the top; a plain-language summary; IB what-if margin and commission; warnings that must be ticked; the Confirm button arms 0.6 s after the sheet appears; Return confirms, Esc cancels. Nothing ever sends an order in one click or one keystroke.
 - Trading hours are data from IB contract details, not hard-coded: overnight 8:00 PM to 3:50 AM ET, a 10-minute break, pre-market 4:00 to 9:30 AM, regular 9:30 AM to 4:00 PM, after-hours 4:00 to 8:00 PM.
-- Day replay: any past trading day can be replayed (bars from IB historical data; fills of the last day or so from IB, older ones from IB statements). While replaying, Buy / Sell are disabled and everything shows that day's state; "Back to today" returns to live.
+- Day replay: any past trading day can be replayed (bars from IB historical data, trades from imported statements). While replaying, Buy / Sell are disabled; "Back to Today" in the toolbar returns to live.
 - Watchlist lists and Charts sets are the same objects (rename or reorder in one place and the other follows). "All" and "Held" are automatic.
 - Since 2026-12-22 (owner) the sidebar shows one list at a time, every list sorts by symbol, price, change and change %, and no menu has a command that only does what dragging does (sections 3, 5 and 9.7).
 - Every feature must be buildable on the IB Gateway API plus Keel's own local computation and storage. Say so in the UI where a user might wonder ("Keel watches this while it is open", "sent to IB as a price-conditioned order", "computed by Keel from IB daily bars").
@@ -169,7 +171,7 @@ Trading hours: one of four choices, with the names Tape uses now: Regular hours 
 • Session names for quotes: Early / Overnight / Pre-market / Regular / After-hours / Closed; "Overnight" is only the name of a part of the night and no longer an order choice
 Full rules, sentences and the mock model: `docs/HOURS-SPEC.md`.
 
-### 9.3 Where older fills come from (an open point; sections 2 and 3 stay valid until it is tested)
+### 9.3 Where older fills come from (settled on 2026-12-22: from imported activity statements only, tab History; what follows is the state before)
 IB's request for fills has a new parameter, "last N days (at most 7)" (only from server version 200 of the protocol; Tape does not use it at present), but IB's own documentation still says: IB Gateway returns only the current day's fills. The two statements contradict each other. (Tried on the paper Gateway in the night of 2026-12-23: only the current day comes back, `docs/dev/GATEWAY-FACTS.md`.) The design was made to hold in both cases: Keel asks IB for the last 7 days; Filled marks for every day where that day's data actually comes from (IB Gateway / Keel's own records / IB statement), and none is passed off as another. In Cancelled, still only the current day's orders come from IB Gateway.
 
 ### 9.4 The lock screen is redesigned

@@ -325,10 +325,9 @@ body { margin: 0; }
         <div class="pk-gal-head hair-t" data-k="gal-head">
           <sc-if value="{{gal.tabsOn}}" hint-placeholder-val="{{ true }}"><div class="tabs sm pf-tabs" data-k="gal-tabs"><sc-for list="{{gal.tabs}}" as="x" hint-placeholder-count="4"><div class="{{x.cls}}" data-k="{{x.k}}" onClick="{{x.pick}}">{{x.label}}<span class="pf-n">{{x.n}}</span></div></sc-for></div></sc-if>
           <sc-if value="{{gal.filtersOn}}" hint-placeholder-val="{{ true }}"><div class="seg sm" data-k="pf-filter"><sc-for list="{{gal.filters}}" as="f" hint-placeholder-count="3"><div class="{{f.cls}}" data-k="{{f.k}}" onClick="{{f.pick}}">{{f.label}}</div></sc-for></div></sc-if>
-          <sc-if value="{{gal.rangesOn}}" hint-placeholder-val="{{ false }}"><div class="seg sm" data-k="pf-range"><sc-for list="{{gal.ranges}}" as="r" hint-placeholder-count="3"><div class="{{r.cls}}" data-k="{{r.k}}" onClick="{{r.pick}}">{{r.label}}</div></sc-for></div></sc-if>
           <sc-if value="{{gal.symOn}}" hint-placeholder-val="{{ false }}"><div class="chip on" data-k="pf-symchip" data-tip="Show the orders of every symbol" onClick="{{gal.symClear}}">{{gal.sym}} only<svg class="ic s"><use href="#k-xmark"/></svg></div></sc-if>
           <sc-if value="{{gal.titleOn}}" hint-placeholder-val="{{ false }}"><span class="t-head">{{gal.title}}</span><span class="muted">{{gal.count}}</span></sc-if>
-          <span class="grow"></span><span class="muted t-callout pk-gal-note" data-k="gal-note">{{gal.note}}</span>
+          <sc-if value="{{gal.histOn}}" hint-placeholder-val="{{ false }}"><label class="field sm pf-hq"><svg class="ic s"><use href="#k-search"/></svg><input aria-label="Show one symbol" placeholder="Symbol" data-k="gal-hq" value="{{portfolio.hist.q}}" onChange="{{portfolio.hist.typeQ}}" onKeyDown="{{portfolio.hist.keyQ}}"></label><div class="btn sm" data-k="gal-import" onClick="{{portfolio.hist.openImport}}">Import Statement…</div></sc-if><span class="grow"></span><span class="muted t-callout pk-gal-note" data-k="gal-note">{{gal.note}}</span>
         </div>
         <div class="scroll-y pk-gal" tabIndex="-1" data-k="gal-scroll">
           <sc-for list="{{gal.tiles}}" as="t" hint-placeholder-count="8">
@@ -520,7 +519,7 @@ const PK = {
     const m = own.mode || {}, mode = page === 'portfolio' ? m.portfolio || 'list' : page === 'trade' && !chain ? m.trade || 'list' : null;
     const IW = Math.min(1200, UW - 2 * PK.GUT), listCol = !side, MW = listCol ? UW - PK.LW : Math.min(1200, UW - 2 * PK.GUT), details = st.prefs.details !== false, chartH = details ? PK.clamp(H - 44 - 40 - 312, 240, 760) : Math.max(240, H - 44 - 40); // Hide Details: the chart takes the lower half's height
     return { page, side, draft, chain, right, RW, SW, CW, dock, DW, UW, TBL, tight: dock && TBL < 600, strip, H, mode, IW, MW, listCol, details, chartH, detailH: details ? H - 44 - 40 - chartH : 0,
-      pf: page === 'portfolio', gallery: mode === 'gallery', tradeList: page === 'trade' && !chain && mode === 'list',
+      pf: page === 'portfolio', past: own_past(A), gallery: mode === 'gallery' && !own_past(A), tradeList: page === 'trade' && !chain && mode === 'list',
       inTicket: draft || !!mod, tw, rv, form, twSym, twOpt, mod, cols: Math.max(1, Math.floor((IW - 4 + PK.TGAP) / (PK.TW + PK.TGAP))) };
   },
   setMode: (A, mode, page) => { const p = page || A.st.nav.page; if (p !== 'portfolio' && p !== 'trade') return false;
@@ -528,10 +527,9 @@ const PK = {
     const s = A.st.sel; if (mode === 'list' && s && s.kind === 'fday') { const r = PK.dayFirst(A, s.id); if (r) A.do.select('fill', r.id); }
     A.putOwn({ mode: { ...(A.own.mode || {}), [p]: mode } }); if (mode === 'gallery' && A.own.peek === true) PK.snap(A); return true; },
   // the fills of one trade date (a Gallery tile of Filled, id 'd<offset>') and its newest fill
-  dayOf: (A, id) => KA.fills(A).find((g) => 'd' + g.day === id) || null,
+  hist: (A) => (KA.parts.portfolio && KA.parts.portfolio.history ? KA.parts.portfolio.history(A) : { rows: [], days: [], byDay: {} }),   // the imported trades (Portfolio › History)
+  dayOf: (A, id) => KA.fills(A).concat(PK.hist(A).days).find((g) => 'd' + g.day === id) || null,
   dayFirst: (A, id) => { const g = PK.dayOf(A, id); return g && g.rows.length ? g.rows[0] : null; },
-  // the Filled tab's ranges, as the portfolio part counts them (calendar days back from today)
-  RANGE: { today: 1, '2d': 2, '7d': 7 },
   // Modify… on a working order outside the tables: the ticket opens in its modify mode for that order (nothing is sent before the review)
   modify: (A, o) => { if (!o || !o.can || !o.can.modify) return false; A.do.select('order', o.id); A.putOwn({ mod: { id: o.id, d: A.st.draft ? A.st.draft.id : null } }); return true; },
   // a notification's own button: a rejected stop opens the order window with the stop it sent (the reading view offers this only while IB's record of the
@@ -571,7 +569,7 @@ const PK = {
   },
   ntReplay: (A, id) => { const n = A.st.notifs.items.find((x) => x.id === id); if (n) A.do.replay(n.day, n.minute); },
   // every fill of the Filled tab's dates, newest date first (kind 5 counts the position before and after a fill from them)
-  allFills: (A) => A.memo('pk.allf', [KA.fills(A)], () => KA.fills(A).reduce((a, g) => a.concat(g.rows), [])),
+  allFills: (A) => A.memo('pk.allf', [KA.fills(A), PK.hist(A)], () => KA.fills(A).reduce((a, g) => a.concat(g.rows), []).concat(PK.hist(A).rows)),
   // Portfolio's list on one of its tabs (with the symbol filter given, or none), the row of kind and id selected and in view: Return on an order or a cancelled order, Show Order of a fill
   showIn: (A, tab, sym, kind, id) => {
     PK.setMode(A, 'list', 'portfolio'); if (A.st.nav.page !== 'portfolio') A.do.go('portfolio');
@@ -600,7 +598,7 @@ const PK = {
   symOf: (A, kind, id) => {
     if (kind === 'position') { const p = KA.positions(A).find((x) => x.id === id); return p ? p.sym : null; }
     if (kind === 'order') { const o = A.st.book.orders.find((x) => x.id === id); return o ? o.sym : null; }
-    if (kind === 'fill') { const f = KA.fills(A).reduce((a, g) => a.concat(g.rows), []).find((x) => x.id === id); return f ? (KD.SY[f.sym] ? f.sym : f.und) : null; }
+    if (kind === 'fill') { const f = PK.allFills(A).find((x) => x.id === id); return f ? (KD.SY[f.sym] ? f.sym : f.und) : null; }
     if (kind === 'cancel') { const c = PK.canRows(A)[id]; return c ? c.sym : null; }
     return kind === 'symbol' ? id : null;
   },
@@ -611,7 +609,7 @@ const PK = {
   },
   // the panel follows the visible list: when a tab, a filter or a range takes the selected row away, the selection moves to that list's row of the previewed symbol, or its first row
   snapList: (A) => {
-    if (A.own.peek !== true) return;
+    if (!own_on(A)) return;
     const L = PK.lay(A); if (!L.pf || L.mode !== 'list') return;
     const pk = PK.peekOf(A), q = PK.seq(A, L, pk); if (!q.length || PK.at(q, pk.sel) >= 0) return;
     const t = q.find((x) => PK.symOf(A, x.kind, x.id) === pk.sym) || q[0];
@@ -630,8 +628,8 @@ const PK = {
     let sym = nav, fill = null, can = null;
     if (sel.kind === 'notif') sym = KD.SY[note.sym] ? note.sym : nav;
     else if (sel.kind === 'position') { const p = KA.positions(A).find((x) => x.id === sel.id); if (p) sym = p.sym; else sel = { kind: 'symbol', id: nav }; }
-    else if (sel.kind === 'order') { const o = st.book.orders.find((x) => x.id === sel.id); if (o) sym = o.sym; else sel = { kind: 'symbol', id: nav }; }
-    else if (sel.kind === 'fill') { const all = KA.fills(A).reduce((a, g) => a.concat(g.rows), []); fill = all.find((x) => x.id === sel.id) || null; if (fill) sym = KD.SY[fill.sym] ? fill.sym : fill.und; else sel = { kind: 'symbol', id: nav }; }
+    else if (sel.kind === 'order') { const o = KA.known(A) && st.book.orders.find((x) => x.id === sel.id); if (o) sym = o.sym; else sel = { kind: 'symbol', id: nav }; }
+    else if (sel.kind === 'fill') { const all = PK.allFills(A); fill = all.find((x) => x.id === sel.id) || null; if (fill) sym = KD.SY[fill.sym] ? fill.sym : fill.und; else sel = { kind: 'symbol', id: nav }; }
     // R6: a cancelled or replaced order previews that order (the part selects those rows with the kind 'cancel', which the first cut did not know: it fell back to the page's symbol)
     else if (sel.kind === 'cancel') { can = PK.canRows(A)[sel.id] || null; if (can && KD.SY[can.sym]) sym = can.sym; else { sel = { kind: 'symbol', id: nav }; can = null; } }
     else if (sel.kind === 'alert') { const a = KA.alerts(A).find((x) => x.id === sel.id); if (a) sym = a.sym; else sel = { kind: 'symbol', id: nav }; }
@@ -664,6 +662,7 @@ const PK = {
     if (v.isPos) return (v.pos.ids || []).map((id) => ({ kind: 'position', id, k: 'pf-p-' + id }));
     if (v.isOrd) return (v.ord.sel || []).map((x, i) => ({ kind: x[0], id: x[1], k: v.ord.ids[i] }));
     if (v.isFill) return (v.fill.ids || []).map((id) => ({ kind: 'fill', id, k: 'pf-f-' + id }));
+    if (v.isHist) return (v.hist.ids || []).map((id) => ({ kind: 'fill', id, k: 'pf-h-' + id }));
     if (v.isCan) return (v.can.rows || []).filter((r) => r.row).map((r) => ({ kind: 'cancel', id: r.k.slice(5), k: r.k }));
     return [];
   },
@@ -698,7 +697,7 @@ const PK = {
     A.putOwn({ peek: false, at: null });
     if (L.tradeList && st.sel && st.sel.kind === 'symbol' && st.sel.id !== st.nav.sym) A.do.select('symbol', st.nav.sym);
   },
-  toggle: (A) => (A.own.peek === true ? PK.close(A) : PK.look(A)),
+  toggle: (A) => (own_past(A) ? false : A.own.peek === true ? PK.close(A) : PK.look(A)),
   // Return, or the panel's Open button: the full view of the previewed thing
   open: (A) => {
     const pk = PK.peekOf(A), s = pk.sel;
@@ -725,8 +724,9 @@ const PK = {
     if (L.pf) {
       const s = A.st.portfolio || {}, tab = s.tab || 'positions';
       if (tab === 'orders') return A.memo('pk.t.ord', [KA.orders(A), s.symFilter], () => KA.orders(A).filter((o) => o.status !== 'Inactive' && (!s.symFilter || o.sym === s.symFilter)).map((o) => ({ kind: 'order', id: o.id, sym: o.sym, syms: [o.sym], o })));
-      if (tab === 'filled') { const n = PK.RANGE[s.range] || 1;
-        return A.memo('pk.t.fill', [KA.fills(A), n], () => KA.fills(A).filter((g) => g.day > -n && g.rows.length).map((g) => { const has = {}; g.rows.forEach((r) => { has['fill:' + r.id] = true; });
+      if (tab === 'filled' || tab === 'history') {
+        const q = tab === 'history' ? String(s.histQ || '').trim().toUpperCase() : '', gs = tab === 'history' ? PK.hist(A).days : KA.fills(A);
+        return A.memo('pk.t.fill', [gs, q], () => gs.map((g) => (q ? { ...g, rows: g.rows.filter((r) => r.und.startsWith(q)) } : g)).filter((g) => g.rows.length).map((g) => { const has = {}; g.rows.forEach((r) => { has['fill:' + r.id] = true; });
           return { kind: 'fday', id: 'd' + g.day, sym: g.rows[0].und || g.rows[0].sym, syms: g.rows.map((r) => r.und || r.sym), has, g }; })); }
       if (tab === 'cancelled') return A.memo('pk.t.can', [KA.cancelled(A)], () => KA.cancelled(A).reduce((a, g) => a.concat(g.rows.map((r) => ({ kind: 'cancel', id: r.id, sym: r.sym, syms: [r.sym], r: { ...r, ...PK.srcOf(r, g) } }))), []));
       return A.memo('pk.groups', [KA.positions(A), s.filter], () => { const gs = [], want = (p) => (s.filter === 'stocks' ? p.kind !== 'OPT' : s.filter === 'options' ? p.kind === 'OPT' : true);
@@ -929,26 +929,26 @@ const PK = {
       const ss = info.sessions || [], abs = (d, m) => d * 1440 + m, t0 = ss.length ? abs(ss[0].startDay, ss[0].start) : abs(day - 1, 1200), t1 = ss.length ? abs(ss[ss.length - 1].endDay, ss[ss.length - 1].end) : abs(day, 1200);
       const pos = (v) => (PK.clamp((v - t0) / (t1 - t0), 0, 1) * 100).toFixed(1) + '%', reg = ss.find((x) => x.key === 'regular');
       const endTxt = ss.length ? ss[ss.length - 1].text.split('– ').pop() : '';
-      const MAX = 5, shown = rows.slice(0, MAX), lineSel = s && s.kind === 'fill';
+      const MAX = 5, one = g.source === 'statement' ? 'trade' : 'fill', qn = (r) => (r.qty % 1 ? String(r.qty) : F.n(r.qty, 0)), shown = rows.slice(0, MAX), lineSel = s && s.kind === 'fill';
       const fmenu = (r) => (e) => { if (e && e.stopPropagation) e.stopPropagation(); A.do.select('fill', r.id);
         A.do.ctx(e, [{ label: 'Quick Look', key: 'Space', run: () => { A.do.select('fill', r.id); PK.look(A); } }, { sep: true }, { label: 'Replay This Moment', run: () => A.do.replay(r.day, r.minute) }, { label: 'Open ' + (r.und || r.sym) + ' on Trade', run: () => A.do.symbol(r.und || r.sym, { page: 'trade', view: 'chart' }) }]); };
       const lines = shown.map((r) => { const other = r.day !== day, on = lineSel && s.id === r.id, sold = r.side !== 'BOT';
         return PK.ln({ k: 'pk-tf-' + r.id, cls: KU.cx('pk-t-ln pk-sel', on && 'on'), timeOn: true, timeCls: 'muted num pk-t-tm' + (other ? ' wide' : ''), time: (other ? F.dayLabel(r.day).slice(0, 3) + ' ' : '') + F.hm(r.minute),
           // the side as the sign of the quantity (+ bought, − sold) in the gain or loss colour: the words "Bought 100 NVDA" do not fit beside the time and the price
           // an option fill names its contract without the expiry here (the help tag and the preview give it whole), so the line fits its tile
-          text: (sold ? '−' : '+') + F.n(r.qty, 0) + ' ' + String(r.sym).replace(/ [A-Z][a-z]{2} \d{1,2}( \d+(\.\d+)? [PC])$/, '$1'), textCls: 'ell grow pk-tn ' + (sold ? 'down' : 'up'), r: F.n(r.px, 2),
-          tip: (sold ? 'Sold ' : 'Bought ') + F.n(r.qty, 0) + ' ' + r.sym + ' at ' + F.n(r.px, 2) + ', ' + F.dayLabel(r.day) + ' ' + F.hm(r.minute) + ' ET' + (other ? ' (it belongs to the trade date ' + g.label + ': a trade date starts at 8:00 PM the evening before)' : '') + '. Click to select it; Space previews it.',
+          text: (sold ? '−' : '+') + qn(r) + ' ' + String(r.sym).replace(/ [A-Z][a-z]{2} \d{1,2}( \d+(\.\d+)? [PC])$/, '$1'), textCls: 'ell grow pk-tn ' + (r.end ? 'muted' : sold ? 'down' : 'up'), r: r.end ? 'expired' : F.n(r.px, 2),
+          tip: (r.end ? 'Expired: ' + qn(r) + ' ' + r.sym : (sold ? 'Sold ' : 'Bought ') + qn(r) + ' ' + r.sym + ' at ' + F.n(r.px, 2)) + ', ' + F.dayLabel(r.day) + ' ' + F.hm(r.minute) + ' ET' + (other ? ' (it belongs to the trade date ' + g.label + ': a trade date starts at 8:00 PM the evening before)' : '') + '. Click to select it; Space previews it.',
           pick: (e) => { if (e && e.stopPropagation) e.stopPropagation(); A.do.select('fill', r.id); }, open: (e) => { if (e && e.stopPropagation) e.stopPropagation(); A.do.select('fill', r.id); PK.open(A); }, menu: fmenu(r) }); });
-      if (rows.length > MAX) lines.push(PK.ln({ k: k + '-more', text: '+' + (rows.length - MAX) + ' more ' + (rows.length - MAX === 1 ? 'fill' : 'fills'), textCls: 'muted ell grow', tip: 'Every fill of this trade date is in the List view (⌥⌘1).' }));
+      if (rows.length > MAX) lines.push(PK.ln({ k: k + '-more', text: '+' + (rows.length - MAX) + ' more ' + (rows.length - MAX === 1 ? one : one + 's'), textCls: 'muted ell grow', tip: 'Every fill of this trade date is in the List view (⌥⌘1).' }));
       const first = rows[0];
       return { ...T0, k, cls: KU.cx('pk-t pk-t-day', cur && 'cur'), sym: g.label, symTip: 'Trade date ' + info.label + ': from ' + info.startsLabel + ' to ' + endTxt + ' ET',
-        last: rows.length + (rows.length === 1 ? ' fill' : ' fills'), pxCls: 'muted', chg: '',
+        last: rows.length + ' ' + (rows.length === 1 ? one : one + 's'), pxCls: 'muted', chg: '',
         sideOn: !!real.length, side: 'Realized', sideCls: 'muted', sub: real.length ? F.sg(rl) : 'No realized P&L', subCls: real.length ? 'num ' + (rl >= 0 ? 'up' : 'down') : 'muted', subTip: real.length ? 'Realized profit or loss of the fills of this trade date' : 'No fill of this trade date realized a profit or loss',
         un: 'times in ET', unCls: 'muted pk-ra', unTip: 'The times of the fills are Eastern Time',
         lv: { on: true, tip: 'The trade date from ' + info.startsLabel + ' to ' + endTxt + ' ET' + (reg ? '; the darker part is the regular session, ' + reg.text : '') + '. Each triangle is a fill: pointing up bought, pointing down sold.',
           day: reg ? 'left: ' + pos(abs(reg.startDay, reg.start)) + '; width: ' + ((abs(reg.endDay, reg.end) - abs(reg.startDay, reg.start)) / (t1 - t0) * 100).toFixed(1) + '%' : 'display: none',
           marks: rows.map((r) => ({ cls: 'pk-lv-f ' + (r.side === 'BOT' ? 'up' : 'down'), style: 'left: ' + pos(abs(r.day, r.minute)) })), avgOn: false, lastOn: false },
-        lines, footOn: true, footL: g.sourceLabel, footTip: g.sourceNote, footR: 'Commission ' + F.n(com, 2) + (wait ? ' so far' : ''),
+        lines, footOn: true, footL: g.source === 'statement' ? '' : g.sourceLabel, footTip: g.source === 'statement' ? '' : g.sourceNote, footR: 'Commission ' + F.n(com, 2) + (wait ? ' so far' : ''),
         pick, open, menu: (e) => { pick(); A.do.ctx(e, [{ label: 'Quick Look', key: 'Space', run: () => { pick(); PK.look(A); } }, { sep: true },
           { label: 'Replay This Moment', run: () => A.do.replay(first.day, first.minute) }, { label: 'Open ' + (first.und || first.sym) + ' on Trade', run: () => A.do.symbol(first.und || first.sym, { page: 'trade', view: 'chart' }) }]); } };
     }
@@ -1004,17 +1004,16 @@ const PK = {
     if (!L.gallery) return { on: false, tiles: [] };
     const st = A.st, ts = PK.tileIds(A, L), i = PK.at(ts, st.sel), ls = KA.lists(A), l = ls.find((x) => x.sel) || ls[0];
     const tiles = ts.map((t, j) => PK.tile(A, L, t, j === i));
-    if (!L.pf) return { on: true, tabsOn: false, filtersOn: false, rangesOn: false, symOn: false, titleOn: true, title: l ? l.name : 'List', count: ts.length + (ts.length === 1 ? ' symbol' : ' symbols'),
+    if (!L.pf) return { on: true, tabsOn: false, filtersOn: false, symOn: false, histOn: false, titleOn: true, title: l ? l.name : 'List', count: ts.length + (ts.length === 1 ? ' symbol' : ' symbols'),
       note: 'Space previews the selected tile. Return opens it on Trade.', tiles, empty: !ts.length, emptyText: 'This list is empty.' };
     const tab = (P && P.tab) || 'positions', on = A.own.peek === true;
     const keepPeek = (fn) => () => { fn(); if (on) PK.snap(A); };   // with the preview open, a new tab moves the selection to that tab's tiles
     const emp = { positions: KA.positions(A).length ? 'No ' + ((st.portfolio || {}).filter === 'options' ? 'option' : 'stock') + ' positions. Choose All to see the others.' : 'No positions yet. Positions appear here when an order fills.',
-      orders: P && P.ord && P.ord.emptyText || 'No working orders.', filled: 'No fills in this range. Choose 7 days to see older trade dates.', cancelled: 'No cancelled orders.' };
+      orders: P && P.ord && P.ord.emptyText || 'No working orders.', filled: 'No fills today.', history: P && P.hist && P.hist.noMatch ? P.hist.noMatchText : 'No trades imported. Choose Import Statement… to add them.', cancelled: 'No cancelled orders today.' };
     return { on: true, titleOn: false, tabsOn: !!(P && P.tabs), tabs: ((P && P.tabs) || []).map((x) => ({ ...x, pick: keepPeek(x.pick) })),
       filtersOn: tab === 'positions', filters: ((P && P.filters) || []).map((x) => ({ ...x, pick: keepPeek(x.pick) })),
-      rangesOn: tab === 'filled' && !!(P && P.fill && P.fill.ranges), ranges: ((P && P.fill && P.fill.ranges) || []).map((x) => ({ ...x, pick: keepPeek(x.pick) })),
       symOn: tab === 'orders' && !!(P && P.ord && P.ord.hasFilter), sym: (P && P.ord && P.ord.filter) || '', symClear: keepPeek(() => P.ord.clearFilter()),
-      note: PK.NOTES[tab] || PK.NOTES.positions, tiles, empty: !ts.length, emptyText: emp[tab] || '' };
+      histOn: tab === 'history', note: tab === 'history' ? '' : PK.NOTES[tab] || PK.NOTES.positions, tiles, empty: !ts.length, emptyText: emp[tab] || '' };
   },
   // where the panel sits (window coordinates). Home: the right edge of the content pane, under the toolbar, a gutter around it, the full height of the content.
   // Floating (after a drag): where the user dropped it, at its own size.
@@ -1202,10 +1201,10 @@ const PK = {
           badgeTip: id === 'portfolio' ? b + (b === 1 ? ' working order' : ' working orders') : b + (b === 1 ? ' unread notification' : ' unread notifications') }; }),
       title: PK.TITLES[page] || '', account: badge.account, mode: badge.mode, modeCls: KU.cx('tag', badge.paper ? 'warn' : 'err'), sub: '· ' + (ses.replay ? ses.replay + ' · ' : '') + ses.text,
       modesOn: !!L.mode, modes: [['list', 'Show as a list (⌥⌘1)', 'k-list', 'pkList'], ['gallery', 'Show as a gallery of tiles (⌥⌘2)', 'k-grid', 'pkGallery']].map(([id, tip, icon, cmd]) => ({ id, k: 'mode-' + id, tip, icon, cls: KU.cx('seg-i', L.mode === id && 'on'), pick: () => A.cmd(cmd) })),
-      eyeCls: KU.cx('tb-btn', pk.on && 'on'), eyeTip: pk.on ? 'Close the preview (Space)' : 'Preview the selected row (Space)', eye: () => A.cmd('pkPeek'), keep: (e) => { if (e && e.preventDefault) e.preventDefault(); },
+      eyeCls: KU.cx('tb-btn', pk.on && 'on', L.past && 'off'), eyeTip: L.past ? 'Nothing to preview on a past day' : pk.on ? 'Close the preview (Space)' : 'Preview the selected row (Space)', eye: () => A.cmd('pkPeek'), keep: (e) => { if (e && e.preventDefault) e.preventDefault(); },
       replaying: !live, today: () => A.do.live(), lock: () => A.do.lock(),
-      isPortfolio: L.pf, pfList: L.pf && L.mode === 'list', tradeList: L.tradeList, listCol: L.tradeList && L.listCol, mainCls: 'pk-main' + (L.listCol ? '' : ' gut') + (A.own.detMove ? ' pk-anim' : ''), details: L.details, chain: L.chain, isCharts: page === 'charts', isNotifs: page === 'notifications',
-      chartStyle: 'height: ' + L.chartH + 'px', whatIf: L.pf && !!(st.whatIf && st.whatIf.on),
+      isPortfolio: L.pf && KA.known(A), pfList: L.pf && (L.past || L.mode === 'list'), tradeList: L.tradeList, listCol: L.tradeList && L.listCol, mainCls: 'pk-main' + (L.listCol ? '' : ' gut') + (A.own.detMove ? ' pk-anim' : ''), details: L.details, chain: L.chain, isCharts: page === 'charts', isNotifs: page === 'notifications',
+      chartStyle: 'height: ' + L.chartH + 'px', whatIf: L.pf && KA.known(A) && !!(st.whatIf && st.whatIf.on),
       hint: own.hint !== false, hintText: 'Select a row and press Space to preview it with its chart. The arrow keys move to the next row, Return opens it, Esc closes the preview.', hintOff: () => A.putOwn({ hint: false }),
       inTicket: L.inTicket, inBuilder: L.right && !L.inTicket,
     };
@@ -1300,7 +1299,9 @@ const PK = {
     PK._seen = sig; if (k) PK.reveal(A, k);
   },
 };
-const own_on = (A) => A.own.peek === true;   // lock round 6: the preview panel stays open while locked (it is redacted with the window, under the lock page)
+// a replayed earlier day has no portfolio, so its four tabs have nothing to preview; the panel comes back with today, and History keeps it
+const own_past = (A) => A.st.nav.page === 'portfolio' && !KA.known(A) && (A.st.portfolio || {}).tab !== 'history';
+const own_on = (A) => A.own.peek === true && !own_past(A);   // lock round 6: the preview panel stays open while locked (it is redacted with the window, under the lock page)
 class Component extends DCLogic {
   state = KA.init({ nav: { page: 'portfolio' }, sel: { kind: 'position', id: 'NVDA' }, prefs: { inspector: false },
     lists: { items: KD.LISTS.concat(['TOP_PERC_GAIN', 'MOST_ACTIVE'].map((id, i) => ({ id: 'scan' + (i + 1), name: KD.SCANNER_NAMES[id], auto: false, syms: (KD.SCANNERS[id] || []).slice(0, 8).map((r) => r.sym).filter((s) => KD.SY[s]), scanner: id }))), sel: 'mine', hidden: [] },

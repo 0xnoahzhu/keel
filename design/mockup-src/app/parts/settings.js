@@ -6,7 +6,7 @@ const F = KD.fmt, DEF = KG.settingsDefaults(), B = KD.BUDGET;
 const PANES = [['general', 'General'], ['trading', 'Trading'], ['notifications', 'Notifications'], ['privacy', 'Privacy and Security'], ['connection', 'Connection'], ['budget', 'Data Budget']];
 const PANE_OF = {data: 'budget', advanced: 'connection'};
 // the preferences Keel adds to KG's model, with their defaults
-const OWN = {orderWords: 'long', unlockWith: 'touch', lockAfter: '15', lockSound: true, hideShare: true, flexQuery: '1043921', nOrders: true, nOpt: true, nMargin: true, macMargin: true, sndMargin: true,
+const OWN = {orderWords: 'long', unlockWith: 'touch', lockAfter: '15', lockSound: true, hideShare: true, nOrders: true, nOpt: true, nMargin: true, macMargin: true, sndMargin: true,
   macFill: true, macOrder: false, macReject: true, macPrice: true, macOpt: true, macConn: true, macSys: false, sndFill: true, sndOrder: false, sndReject: true, sndPrice: true, sndOpt: true, sndConn: true, sndSys: false};
 const KINDS = [['fill', 'Fills', 'nFills', 'Fill'], ['order', 'Orders placed or changed', 'nOrders', 'Order'], ['reject', 'Rejected orders', 'nRejects', 'Reject'], ['price', 'Price alerts', 'nAlerts', 'Price'],
   ['opt', 'Option risk', 'nOpt', 'Opt'], ['conn', 'Connection', 'nConnection', 'Conn'], ['sys', 'Keel and IB Gateway notices', 'nBulletins', 'Sys'], ['margin', 'IB margin warnings (IB\u2019s text shown as received)', 'nMargin', 'Margin']];
@@ -151,8 +151,6 @@ const connection = A => {
   G('Data permissions and farm states (from IB Gateway)', [R(A, null, 'US stocks and ETFs', 'info', {text: 'Streaming'}), R(A, null, 'US options (OPRA)', 'info', {text: 'Streaming'}),
     R(A, null, 'F, PFE', 'info', {text: 'Delayed 15\u201320 min', help: 'No subscription for their exchange (10089, 10090): Keel marks them Delayed.'}),
     R(A, null, 'Data farms', 'info', {text: c.up ? 'Connected' : 'Broken (2103, 2105)', help: 'If this login is used elsewhere, Keel shows: Quotes paused: this IB login is active in another live session (10197).'})]),
-  G('Statements through Flex Query', [R(A, null, 'Token', 'field', {ro: true, text: '••••••••••••••••', w: 170}), R(A, 'flexQuery', 'Query ID', 'field', {num: true, w: 110}),
-    R(A, null, 'Older fills and statements', 'btn', {btn: 'Test', text: 'Not tested this session', run: () => A.do.note({where: 'settings', text: 'Flex Query answered: the statement for Thu, Dec 3 is ready.'})})]),
   G('Connection', [R(A, null, c.up ? 'Keel is talking to IB Gateway.' : 'Not connected since ' + c.lostAt + '.', 'btn', {btn: 'Reconnect Now', off: c.up, why: c.up ? 'Keel is connected.' : '', run: () => A.do.reconnect()})])];
 };
 const budget = A => {

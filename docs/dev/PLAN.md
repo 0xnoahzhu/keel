@@ -721,6 +721,97 @@ In the evening of 2026-12-22 three sessions used the app again after the first r
   4. `Add to Strategy` adds the leg (`N31`); frozen prices say so (`N32`); no English is left in the Chinese panel (`N38`).
 - **Yours:** `Sources/KeelCore/Peek/`, `Sources/KeelApp/Peek/`, `PeekFloatingPanel`, `ChartsWindow` (its appearance only). **Not yours:** the sheets themselves (`A38`).
 
+### What the Owner Decided on the Evening of 2026-12-22: `A41`, `A42`, `A43` and `A48`
+`docs/DECISIONS.md` has the words. In short: Filled shows the current day only. The history of trades comes from IBKR's official activity statement, imported as a CSV file, each trade once, and the import window says how to export it. Keel keeps data that grows in a database (SQLite, which is part of macOS), not in files. A finished candle never changes, so it is kept there and not asked for again. The prototype has the new pages since the same evening (`design/mockup-src/`); the pictures `portfolio-history*`, `portfolio-import*`, `portfolio-past-day`, `portfolio-filled`, `trade-replay-calendar` and `trade-replay-past-day` in `reference/ui-shots/` show them.
+
+### A41 — A Database, and a Statement That Is Read Right (`logic`)
+- **Goal:** Keel reads an activity statement completely and keeps its trades in a database, each once. No screen uses it yet; `A42` and `A43` build on it.
+- **Read:** `docs/dev/STATEMENT-CSV.md` (every rule of the file and of the double trades), `Sources/KeelStorage/DamagedFile.swift` and `docs/dev/reports/A36.md` (what happens to a damaged file), `Sources/KeelStorage/StatementImporter.swift` (the old reader: it skips expired options and fractions, knows no Chinese and writes into the ledger; it stays as it is until `A42` takes it out, and nothing new calls it).
+- **Create:** `Sources/KeelStorage/Database/SQLiteDatabase.swift`, `Sources/KeelDomain/Portfolio/RecordedTrade.swift`, `Sources/KeelStorage/History/{ActivityStatementReader,TradeHistoryStore}.swift`, their tests.
+- **How:**
+  1. *The database* is a small layer of our own over `import SQLite3` (no third-party package): one connection for each file, used by one actor; prepared statements that are kept; values only as bound parameters; transactions that roll back when anything throws; `PRAGMA user_version` with numbered migrations; write-ahead log, `synchronous=NORMAL`, foreign keys on. A file that is no database or fails `quick_check` is put aside like every damaged file and a new one is begun; a file of a newer version is left alone and nothing is written. No SQLite call on the main thread. Opening a file that is not there costs a few milliseconds.
+  2. *A trade* (`RecordedTrade`): account, contract (stock, or option with underlying, expiry, strike, side and multiplier), time and trade date (`TradingCalendar`), bought or sold, quantity, price, amount, commission, realized profit (none for a trade that only opened), the end of an option (expired, assigned, exercised), the codes. Quantity, price and money are `Decimal`, stored as text, so sums are exact and fractions of a share stay.
+  3. *The reader* takes the bytes and gives a statement (account, period, time it was made, trades, what was left out with its number and reason) or one of these errors: a Transactions export, a statement of another kind (with its title), no statement at all, a table whose columns it does not know, another base currency than dollars, several accounts. The option comes from the table of the instruments, and from its symbol when it stands there not. A line that cannot be read is counted with its number, never dropped in silence and never a reason to refuse the rest.
+  4. *The store* (`data/history.sqlite`): import with the summary (new, already there, changed, taken out by `Ca`, left out), all trades of an account newest first, trades of one underlying, the statements with their periods, the days between the first statement and yesterday that no statement covers, removing a statement, removing everything. An import is one transaction. Reset Keel removes the file with the rest.
+  5. *Speed:* a statement of 5,000 trades is read and stored in less than a second; the same again as well.
+- **Tests:** a small writer in the tests builds invented statements (account `DU0000000`), in English and in Chinese: fractions, thousands separators, expiry, assignment, exercise, a line that closes and opens, two trades that are alike in one file, a file that overlaps another, the same file again, an older file after a newer one, `Ca` and `Co`, other currencies, a renamed stock, `Trade` lines beside `Order` lines, CRLF, no byte order mark, quoted fields, an empty period, a Transactions export, a damaged and a newer database, two imports at the same time.
+- **Yours:** the new files; nothing in the app.
+
+### A42 — Today's Fills, and the History of Trades (`ui`, after `A38`, `A40`, `A41`)
+- **Goal:** the Portfolio page, the replay, the calendar and Settings are as in the prototype: fills of today from IBKR, earlier trades from statements.
+- **Read:** `design/docs/FEATURE-SPEC.md` (sections 2, 3 and 9.3), `docs/dev/STATEMENT-CSV.md`, `design/mockup-src/app/parts/{portfolio,timeline}.*` (`history`, `hist`, `importVals`, `stmVals`), `design/mockup-src/Q-Peek.src.html` (`allFills`, `hist`), `design/mockup-src/inc/r13/kinds/fill.js` (`rec`).
+- **How:**
+  1. *Filled* shows the fills since midnight in New York and starts anew at midnight, while the app is open too. The choice of days, its hint, the words about sources in the groups, and the groups Flex Query and statement import in Settings go. So do `OrderLedger`, `FillHistoryRange`, `DataSourceTag` as far as it names sources of fills, `executions(lastNDays:)` (a question without days takes its place), the old `StatementImporter`, the invented past fills of the simulated market and every test, string and picture of them. An old ledger folder on the disk is left where it is and not read.
+  2. *A replay of an earlier day* shows prices, news, alerts and notices of that day and the trades of the history. The tabs Positions, Orders, Filled and Cancelled show one sentence (prototype: `portfolio-past-day`), the preview button is off there, and no profit or loss is shown, neither in the replay bar nor in the calendar, on Trade or in the preview. A replay of today keeps account, positions, orders and fills, from midnight in New York on. Back to Today stands in the toolbar only.
+  3. *The calendar* is a plain month; a dot marks a day with trades, its help says how many.
+  4. *The tab History:* the list by month with the sums, the search field for one symbol, the period with the list of imported statements (Remove, with Undo), the line that names days which are not imported yet (several gaps too), the gallery with one tile for a trade date, the preview, the arrow keys, the right-click menu, Replay This Moment. The list scrolls smoothly with 10,000 trades. A fraction of a share is shown as IBKR states it, up to four decimals.
+  5. *Import Statement…* opens the window with the three steps and the place for the file: a file can be dropped there and on the History tab, or chosen. A wrong file is named in the window and the step that helps is marked; a line above the list says what an import brought (new, already there, left out). While a large file is read the window says so and does not block. Client Portal opens in the browser (`https://www.interactivebrokers.com/sso/Login`); Keel does not sign in and does not download anything. The steps in Chinese use the names that IBKR's Chinese pages use.
+  6. *Accounts:* a statement of another account than the connected one is refused in the window, with both numbers masked as everywhere. The simulated market has no account of its own: there History shows the invented trades of the prototype until the person imports a statement, and then only what was imported, whatever its account is. The invented trades are never written into the person's database.
+  7. *A trade whose symbol or day the market cannot give* (delisted, renamed, an expired option, a day outside the simulated market) has its row, its tile and its preview without a chart and says so; Replay This Moment is dimmed with the reason.
+- **Pictures:** `portfolio-history`, `portfolio-history-result`, `portfolio-history-statements`, `portfolio-history-gallery`, `portfolio-history-preview`, `portfolio-history-empty`, `portfolio-import`, `portfolio-import-wrong-file`, `portfolio-past-day`; `portfolio-filled`, `trade-replay*`, `peek-trading-day*` and `settings-connection` change.
+- **Not yours:** the lists of positions and orders (`A44`), the chart (`A43`).
+
+### A43 — Finished Candles Are Kept, and the Chart Draws Only What Changed (`ui`, after `A39`, `A41`)
+- **Goal:** a chart that was seen before stands there at once, IBKR is asked only for what is missing, and moving the pointer costs next to nothing.
+- **How:**
+  1. *The store* (`caches/candles.sqlite`, layer of `A41`): candles by contract, kind of price, interval and hours, with the trade dates that are complete. Only whole finished trade dates out of a historical answer are kept, never the running candle, never one that Keel built from ticks, never a running day, week or month. Finished means that the last session of that trade date is over by the clock of the broker.
+  2. *Reading:* the chart, the small charts, the preview and the lock screen take what is there first and ask the broker only for the missing end (and for the missing older part when somebody scrolls back). One question can serve several of them. A gap is asked for, not drawn over.
+  3. *Trust:* the first answer for a series is asked with a few candles more than needed; where they overlap with kept ones and a price differs (a split, a correction), what was kept of that contract is thrown away and asked for again. Volumes that differ replace the old ones.
+  4. *Limits:* 200 MB; what was not looked at for the longest time goes first; candles of an expired option go after 30 days. Paper and live share them (the owner, 2026-12-22: "something like the candles should be common to both"): a finished candle is the same for every account, and the comparison in 3 finds it when it is not. Only the candles of the simulated market are kept apart from those of IBKR. `Settings › Data Budget` shows the size with a button that clears it. Reset Keel clears it.
+  5. *When the history server of IBKR does not answer* (it was seen from about 1 AM ET, `docs/dev/GATEWAY-FACTS.md`), kept candles stay on the screen with a short note, and the question is repeated in growing distances without using up the 60 questions in ten minutes.
+  6. *Drawing:* a move of the pointer redraws the crosshair and the readout, nothing else, and tells no other view; a new price redraws the last candle, its label and what depends on it. Averages and indicators of finished candles are computed once and continued with the last one.
+  7. *Measure* with the optimized build before and after: 1,200 candles, five minutes, a price five times a second; the pointer moving for ten seconds; opening a chart that was seen before; the time from click to candles. The report has the numbers. Today: about 38 ms for one move of the pointer, 3.6 to 5.3 percent of a core with moving prices.
+- **Yours:** `Sources/KeelStorage/Database/CandleStore.swift`, `Sources/KeelCore/Market/`, `Sources/KeelCore/ViewModels/{ChartSeries,TradeChartViewModel}.swift`, `Sources/KeelUI/Chart/`, the history part of `Sources/KeelIB/`.
+
+### What the Second Half of the Walk Showed: `A44` to `A47` (`ui`)
+`docs/dev/reviews/WALK-2.md`, `N41` to `N98`. The rules of the first walk hold: repeat a finding first, because `A35`, `A38`, `A39` or `A40`, which came in later, may have repaired it; repair the class of the fault, not the one place; test through the real window (rule 19); try it with the hidden hand at the end. The design does not change. New sentences come in both languages.
+
+### A44 — The Lists of Portfolio Say Everything They Know (`ui`, after `A35`, `A38`)
+- **Findings:** N41 N42 N43 N44 N45 N46 N47 N48 N49 N50 N51 N52 N53 N54 N55 N56
+- **How:**
+  1. *A rejected order* stands under Orders among what was done today, with its reason and Clear, and its notification names side, quantity, symbol and price (N41 and N42 are the same fault, seen by two sessions).
+  2. *What identifies a row is never cut:* expiry, strike and side of an option, the type and both prices of an order, the label of a working order beside a position (N46, N47, N48, N52). The column gives way, a second line or a shorter word helps; a tooltip alone does not.
+  3. *Notifications of orders in Chinese* have sentences of their own for placed, changed, cancelled, rejected and filled orders, not replaced words (N49, N50). A test goes through every kind of notification in both languages and finds no word of the other one.
+  4. A click acts where the sign is drawn (N43); what says "type" has a field (N44); nothing disappears by a click on nothing (N45); Esc takes back an armed question (N51).
+- **Yours:** `Sources/KeelApp/Portfolio/` without the tab Filled, `PortfolioViewModel` (positions, orders, cancelled), `EngineText`, `TradingPhrases` for notifications. `A42` works on the rest of the page.
+
+### A45 — The Order Window Sends What It Shows, and Shows What It Sends (`ui`, after `A35`, `A38`, `A39`)
+- **Findings:** N57 N58 N59 N60 N61 N62 N63 N64 N65 N66 N67 N68 N69 N70 N71 N72 N73 N74
+- **How:**
+  1. *Good till a date* works (N57): the window hands on a date, not a label, to every broker; a test places it, changes it and lets it end.
+  2. *Every condition that is sent stands in the review sentence* (the one-time adjustment of a stop, N58), and prices that cannot be are refused with a sentence that names the field: attached stops and targets against the market as well as against the entry (N60, N71).
+  3. *Return* in a field of the window opens the review (N59), as `docs/dev/ANSWERS.md` and the prototype have it; `A35` decided what a wrong field does.
+  4. *States after a change* are those of the order type (N62); a trailing order announces the stop that it will have (N61).
+  5. *Exercising an option that is out of the money* is warned of, with the loss in dollars (N63). Closing a short option frees margin, and the review says so (N64).
+- **Yours:** `Sources/KeelApp/Trading/`, `Sources/KeelCore/Trading/`, `Sources/KeelDomain/Orders/TicketCalculator.swift`, the orders of `Sources/KeelSimulate/`.
+
+### A46 — An Alert Is Written without a Trap (`ui`, after `A38`)
+- **Findings:** N75 N76 N77 N78 N79 N80 N81 N82 N83 N84
+- **How:**
+  1. *The sentence is built anew when its kind changes* (N75): no control of the kind before stays; the value field does not blink while the next price comes (N83).
+  2. *The keyboard* goes to the value first, Esc closes the menu and then the window (N76, N77). A wrong value says why beside the field, and Add Alert is dimmed with the reason (N78).
+  3. *An index* offers only what an index has (N80). A range is saved in its order (N82).
+  4. *A notification shows what the alert was at that moment:* its level and its own chart, for an option the price of the option (N79, N81).
+- **Yours:** `Sources/KeelApp/Alerts/`, `AlertWindowViewModel`, `NotificationsViewModel`, `AlertKindCatalog`.
+
+### A47 — Menus, the Keyboard, VoiceOver, Settings and the Lock (`ui`, after `A38`, `A39`, `A40`)
+- **Findings:** N85 N86 N87 N88 N89 N90 N91 N92 N93 N94 N95 N96 N97 N98
+- **How:**
+  1. *A menu closes with a click elsewhere, and that click does nothing else* (N85): one place for the menus of every page. Its rows are elements that VoiceOver reads and presses (N86).
+  2. *Tab goes round through the whole window* and comes back where it began, on every page, with a test that presses it until it is round (N87).
+  3. *The candles of the lock screen go on* with the clock (N88); `A39` gave the simulated market new candles, repeat first.
+  4. *Units are said* where a number is typed (N89). VoiceOver reads the lists, messages and values that it does not get (N92), in the language that is chosen now (N93).
+  5. *The simulated account* computes margin, buying power and "as of" from what is held and from the clock (N90, N91); the canonical numbers at 1:52 PM stay as they are.
+- **Yours:** `Sources/KeelUI/Layers/`, `Sources/KeelApp/Workspace/`, `SettingsViewModel`, `LockScreenViewModel`, the account of `Sources/KeelSimulate/`.
+
+### A48 — Fractions of a Share Are Shown (`ui`, after `A42`, `A44`, `A45`)
+- **Goal:** a holding with a fraction (dividends that were reinvested, orders in dollars placed elsewhere) stands in Keel as IBKR has it.
+- **How:**
+  1. IBKR sends positions and fills as decimals; Keel cuts them to whole shares today. The exact quantity goes from the wire to the position, the fill, the averages, the sums, the preview and the alerts; it is shown with up to four decimals and without zeros at the end.
+  2. IBKR takes no orders with a fraction over its interface (10243). Close, Reduce and the buttons by percent work with whole shares, and the review says what stays: "0.0371 shares stay. IBKR sells them only in its own apps."
+  3. The simulated market gets no fraction in its canonical day; a test market has some.
+- **Tests:** a position of 10.0371 shares through mapper, store, table, preview, order window and alert; closing sells 10.
+
 ### A22 — The Boundary Is Shut (`ui`, after `A17` to `A21`)
 - **Goal:** The compiler and the tests keep the invented market below the broker.
 - **Points:**

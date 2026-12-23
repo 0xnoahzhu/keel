@@ -18,7 +18,7 @@ const build = () => {
 const ts = tradeSym(A), nm = st.nav.sym, lab = i => (ts !== nm && /^(buy|sell)$/.test(i.id) ? {...i, label: i.label.replace(nm, ts)} : i);
 const g = gate(st), u = st.ui, busy = !!(u.sheet || u.alert), h = R.hooks.menus, ex = (h && h(A)) || {}, lk = st.lock.on;
 const dim = i => (!i.id ? i : {...i, off: !!(i.off || (busy && !FREE.test(i.id)) || (!g.ok && GATED.test(i.id))), why: !g.ok && GATED.test(i.id) ? g.why : '', ...(i.sub ? {sub: i.sub.map(dim)} : null)});
-return KG.menus(menuState(A), {...ex, Simulate: [{id: 'viewOnly', label: 'Read-Only API (View Only)', chk: st.conn.viewOnly, after: 'connection'}, {id: 'hold', label: 'Hold Prices', chk: st.prefs.hold, after: 'viewOnly'}, {id: 'tick', label: 'Next Price Tick', after: 'hold'}, {id: 'udSwap', label: 'Red Up, Green Down', chk: st.prefs.udSwap, after: 'inactive'}].concat(ex.Simulate || [])})
+return KG.menus(menuState(A), {...ex, Simulate: [{id: 'viewOnly', label: 'Read-Only API (View Only)', chk: st.conn.viewOnly, after: 'connection'}, {id: 'hold', label: 'Hold Prices', chk: st.prefs.hold, after: 'viewOnly'}, {id: 'tick', label: 'Next Price Tick', after: 'hold'}, {id: 'noHistory', label: 'No Imported Trades', chk: !((st.portfolio || {}).stm || []).length, after: 'tick'}, {id: 'udSwap', label: 'Red Up, Green Down', chk: st.prefs.udSwap, after: 'inactive'}].concat(ex.Simulate || [])})
 .map(m => (m.id === 'trade' ? {...m, items: m.items.map(i => (i.id === 'alert' ? {...i, label: 'Add Alert…', key: '⌥⌘A'} : i))} : m)) // the New Alert window (part alertwin) for any kind of alert, not only a price
 .map(m => (m.id === 'view' ? {...m, items: m.items.filter(i => i.id !== 'timeline')} : m)) // the kit's Collapse Replay Timeline: Peek has no collapsed timeline (the bar's chevron hides the lower half: Hide Details)
 .map(m => (lk && m.id !== 'keel' ? {...m, items: [], off: true} : {...m, items: (lk ? m.items.filter(i => i.id === 'lock' || i.id === 'quit') : m.items).map(i => dim(lab(i)))})); // locked: Keel keeps Lock Keel and Quit, the other titles are dimmed
@@ -37,7 +37,7 @@ stopTarget: A => {const s = A.st.nav.sym, p = KA.positions(A).find(r => r.id ===
 closePos: A => A.do.review({kind: 'close', positionId: A.st.nav.sym}), cancelAll: A => A.do.askCancelAll(),
 chain: A => A.do.symbol(A.st.nav.sym, {page: 'trade', view: 'options'}), book: A => A.do.symbol(A.st.nav.sym, {page: 'trade', view: 'chart'}),
 whatIf: A => A.do.whatIf(), prevDay: A => A.do.stepDay(-1), nextDay: A => A.do.stepDay(1), today: A => A.do.live(),
-reconnect: A => A.do.reconnect(), connection: A => (A.st.conn.up ? A.do.lose() : A.do.reconnect()), viewOnly: A => A.do.viewOnly(), reset: A => A.do.reset(), hold: tg('hold'), tick: A => KA.step(A, 1),
+reconnect: A => A.do.reconnect(), connection: A => (A.st.conn.up ? A.do.lose() : A.do.reconnect()), viewOnly: A => A.do.viewOnly(), reset: A => A.do.reset(), hold: tg('hold'), tick: A => KA.step(A, 1), noHistory: A => A.cmd('portfolio.noHistory'),
 undo: A => A.do.undo(), redo: A => A.do.redo(), lock: A => A.do.lock(), settings: (A, arg) => A.do.settings(arg), mainWin: A => A.do.close('aux'), keelWin: () => true,
 about: ov('aux', 'settings.about'),
 search: ov('pop', 'palette'), find: ov('pop', 'palette', 'find'), addSymbol: ov('pop', 'watchlist.add'), alert: (A, arg) => (KA.parts.alertwin ? KA.parts.alertwin.open(A, arg) : A.do.pop('watchlist.alert', null, arg)), replayDay: ov('pop', 'timeline.calendar'),

@@ -4,7 +4,7 @@
 const F = KD.fmt, M = '−', D = '–';
 const sg = (v, d = 2) => (v == null ? D : F.sg(v, d)), nn = (v, d = 2) => (v == null ? D : F.n(v, d)), pc = v => (v == null ? '' : v >= 0 ? ' up' : ' down');
 const SES = {early: 'Early', overnight: 'Overnight', pre: 'Pre-market', regular: 'Regular', after: 'After-hours'};
-const TABS = [['positions', 'Positions'], ['orders', 'Orders'], ['filled', 'Filled'], ['cancelled', 'Cancelled']];
+const TABS = [['positions', 'Positions'], ['orders', 'Orders'], ['filled', 'Filled'], ['cancelled', 'Cancelled'], ['history', 'History']];
 const KINDS = {positions: 'position', orders: 'order', filled: 'fill', cancelled: 'cancel'};
 const isOpt = p => p.kind === 'OPT';
 const optName = p => p.sym + ' ' + p.expiry.replace(/ \d{4}$/, '') + ' ' + F.n(p.strike, 0) + (p.right === 'P' ? ' Put' : ' Call');
@@ -356,27 +356,94 @@ const orders = (A, o, s) => {
 };
 
 // ---- Filled
-const RANGE = {today: 1, '2d': 2, '7d': 7};
-const SRC = {ib: 'Today (from IBKR)', keel: 'Recorded by Keel', statement: 'IB statement'};
+// IB gives the fills of the current day only, from midnight ET on; there is no other range (the owner, 2026-12-22)
+const SRC = 'Today (from IBKR)', SRCTIP = 'IB Gateway gives the fills of the current day only, from midnight ET on.';
 const filled = (A, o, s) => {
-  const FL = KA.fills(A), st = A.st, n = RANGE[s.range] || 1;
-  return A.memo('pf.fill', [FL, st.sel, s.range, s.marks], () => {
-    const days = FL.filter(d => d.day > -n), rows = [];
+  const FL = KA.fills(A), st = A.st;
+  return A.memo('pf.fill', [FL, st.sel, s.marks], () => {
+    const days = FL, rows = [];
     days.forEach(d => {
       const com = d.rows.reduce((a, r) => a + (r.commission || 0), 0), rl = d.rows.reduce((a, r) => a + (r.realized || 0), 0);
-      rows.push({k: 'pf-fd' + d.day, head: true, row: false, label: d.label, count: d.rows.length + (d.rows.length === 1 ? ' fill' : ' fills'), com: 'Commission ' + nn(com), real: 'Realized ' + sg(rl), realCls: 'num' + pc(rl), src: d.day === 0 && d.source === 'ib' ? SRC.ib : SRC[d.source] || d.sourceLabel, srcTip: d.sourceNote});
-      d.rows.forEach((r, ri) => {const on = selIs(A, 'fill', r.id), other = r.day !== d.day, wait = r.commission == null || (s.marks && d.day === 0 && ri === 0);
-        const fm = d.day === -4 && r.side === 'SLD' && r.sym === 'AMD' ? FILLMARK.liq : d.day === -1 && r.session === 'after' ? FILLMARK.rev : '';
-        rows.push({k: 'pf-f-' + r.id, head: false, row: true, cls: 'tr pf-tr' + (on ? ' on' : ''), time: (other ? F.dayLabel(r.day).slice(0, 3) + ' ' : '') + F.hm(r.minute), timeTip: other ? 'This fill at ' + F.dayLabel(r.day) + ' ' + F.hm(r.minute) + ' ET belongs to the trade date ' + d.label + ': a trade date starts at 8:00 PM the evening before' : 'Replay this moment',
+      rows.push({k: 'pf-fd' + d.day, head: true, row: false, label: d.label, count: d.rows.length + (d.rows.length === 1 ? ' fill' : ' fills'), com: 'Commission ' + nn(com), real: 'Realized ' + sg(rl), realCls: 'num' + pc(rl), src: SRC, srcTip: SRCTIP});
+      d.rows.forEach((r, ri) => {const on = selIs(A, 'fill', r.id), wait = r.commission == null || (s.marks && ri === 0);
+        const fm = r.mark ? FILLMARK[r.mark] || '' : '';
+        rows.push({k: 'pf-f-' + r.id, head: false, row: true, cls: 'tr pf-tr' + (on ? ' on' : ''), time: F.hm(r.minute), timeTip: 'Replay this moment',
           sym: r.sym, side: r.side === 'BOT' ? 'Bought' : 'Sold', sideCls: r.side === 'BOT' ? 'up' : 'down', qty: F.n(r.qty, 0), px: nn(r.px), venue: (SES[r.session] || r.session) + ' · ' + r.venue,
           com: wait ? 'waiting for IBKR' : nn(r.commission), comCls: wait ? 'muted t-callout' : 'num', mark: fm, hasMark: !!fm, markTip: fm === FILLMARK.liq ? 'IB closed this position itself (IB-initiated liquidation)' : fm ? 'IBKR flagged this price as pending a revision; a corrected fill may follow' : '', real: r.realized == null ? '' : sg(r.realized), realCls: 'num' + pc(r.realized),
           replay: e => {e.stopPropagation(); A.do.replay(r.day, r.minute);}, pick: () => A.do.select('fill', r.id), dbl: () => A.do.symbol(r.und || r.sym, {page: 'trade'}),
           menu: e => {A.do.select('fill', r.id); A.do.ctx(e, [{label: 'Replay This Moment', run: () => A.do.replay(r.day, r.minute)}, {label: 'Show on Chart', run: () => A.do.symbol(r.und || r.sym, {page: 'trade', view: 'chart'})}]);}});
       });
     });
-    return {rows, ids: rows.filter(r => r.row).map(r => r.k.slice(5)), hint: n >= 7, hintText: 'Older fills come from IB statements. Set up Flex Query in Settings > Advanced, or import a statement file.', setup: () => A.do.settings('advanced', 'flex'),
-      ranges: [['today', 'Today'], ['2d', '2 days'], ['7d', '7 days']].map(([id, label]) => ({k: 'pf-r-' + id, label, cls: 'seg-i' + (s.range === id ? ' on' : ''), pick: () => A.put('portfolio', {range: id})})), empty: !days.length || !days[0].rows.length && days.length === 1};
+    return {rows, ids: rows.filter(r => r.row).map(r => r.k.slice(5)), empty: !days.length};
   });
+};
+// ---- History: the trades of the imported IBKR activity statements. Filled is today only; this is the record of the days before (the owner, 2026-12-22).
+// A trade is the same one when the account, the time, the contract, the quantity and the price agree, so a statement that overlaps another adds only what is new.
+// The rows are invented: [day, minute, contract, bought 1 or sold -1, quantity, price, commission, realized P&L (null: it opened), how an option ended]
+const HIST = [[-242,696,"TSLA",1,50,378.22,0.35,null],[-240,613,"NVDA",1,200,210.98,0.7,null],[-238,800,"NVDA May 15 210 C",1,2,7.4,1.3,null],[-235,668,"AAPL",1,150,207.18,0.53,null],[-232,900,"TSLA",-1,50,384.68,0.88,321.77],[-228,701,"MSFT",1,60,426.45,0.35,null],[-226,1010,"AMZN",1,80,189.99,0.35,null],[-221,389,"AMD",1,200,108.55,0.7,null],[-219,1070,"PLTR",1,200,60.2,0.7,null],[-214,827,"GOOGL",1,100,171.9,0.35,null],[-211,630,"NVDA May 15 210 C",-1,2,11.85,1.3,887.4],[-210,951,"JPM",1,50,239.55,0.35,null],[-207,621,"PLTR",-1,100,58.18,0.51,-202.86],[-207,872,"PLTR",-1,100,58.38,0.51,-182.86],[-205,755,"SPY",1,100,567.4,0.35,null],[-203,925,"COIN",1,40,258.31,0.35,null],[-200,743,"TSLA Jun 18 330 P",-1,1,9.1,1,null],[-200,1137,"COIN",-1,40,245.88,0.62,-498.17],[-199,939,"AMZN",-1,80,203.66,0.8,1092.45],[-196,933,"NVDA",1,200,222.2,0.7,null],[-190,909,"GOOGL",-1,100,160.05,0.79,-1186.14],[-186,706,"AAPL",1,150,204.53,0.53,null],[-179,301,"AVGO",1,40,188.19,0.35,null],[-176,900,"META",1,20,562.86,0.35,null],[-172,775,"AAPL Jul 17 240 C",1,3,4.2,1.95,null],[-172,1150,"SMCI",1,150,33.25,0.53,null],[-171,933,"SMCI",-1,150,33.8,0.67,81.3],[-169,980,"TSLA Jun 18 330 P",1,1,0,0,909,"Ep"],[-165,539,"TSLA",1,60,415.11,0.35,null],[-164,927,"JPM",-1,50,252.31,0.7,636.95],[-161,923,"TSLA",-1,60,427.79,1.06,759.39],[-158,707,"MSFT",1,60,418.54,0.35,null],[-155,852,"AVGO",-1,40,184.26,0.55,-158.1],[-150,818,"NVDA",-1,150,274.05,1.67,9458.31],[-147,630,"MU",1,120,128.62,0.42,null],[-144,848,"COST",1,0.5,984.75,0.35,null],[-140,834,"AMD",1,150,85.52,0.53,null],[-140,980,"AAPL Jul 17 240 C",-1,3,0,0,-1261.95,"Ep"],[-137,661,"AMD Aug 21 150 C",-1,2,3.35,1.3,null],[-133,968,"PLTR",1,150,59.3,0.53,null],[-128,921,"MU",-1,120,112.83,0.8,-1896.02],[-123,711,"INTC",1,300,17.47,1.05,null],[-120,319,"AAPL",-1,100,197.06,0.9,-1013.25],[-116,955,"PLTR",-1,150,60.18,0.78,130.69],[-115,860,"AMD Aug 21 150 C",1,2,1.2,1.3,427.4],[-109,748,"AMZN",1,100,199.76,0.35,null],[-108,875,"QQQ Sep 18 520 P",1,1,8.6,1,null],[-102,892,"INTC",-1,300,19.06,1.21,474.74],[-101,690,"NVDA",1,200,215.55,0.7,null],[-95,954,"COIN",1,50,423.27,0.35,null],[-92,405,"TSLA",1,40,402.33,0.35,null],[-87,753,"MSFT",1,50,434.48,0.35,null],[-87,805,"TSLA",-1,40,416.42,0.81,562.44],[-86,878,"TSM",1,60,165.9,0.35,null],[-84,868,"AMZN",-1,100,195.07,0.89,-470.24],[-81,910,"QQQ Sep 18 520 P",-1,1,12.4,1,378],[-80,904,"COIN",-1,50,401.7,0.91,-1079.76],[-79,692,"SOFI",1,400,14.31,1.4,null],[-77,783,"MSFT Oct 16 430 P",-1,1,6.9,1,null],[-74,973,"AMD",-1,100,90.06,0.6,-1849.95],[-72,887,"COST",-1,0.5,1021.77,0.36,17.8],[-70,703,"GOOGL",1,120,174.76,0.42,null],[-66,701,"AAPL",1,100,205.29,0.35,null],[-60,1138,"TSM",-1,60,180.27,0.65,861.2],[-58,815,"NVDA",-1,100,192.88,0.89,-2372.24],[-53,911,"MU",1,100,105.67,0.35,null],[-53,1101,"SOFI",-1,400,13.22,1.55,-438.95],[-51,848,"NFLX",1,10,992.57,0.35,null],[-49,980,"MSFT Oct 16 430 P",1,1,0,0,689,"Ep"],[-46,664,"MSFT",-1,50,461.05,0.99,1728.72],[-45,817,"ARM",1,80,173.77,0.35,null],[-44,679,"NVDA Nov 20 200 C",1,2,5.15,1.3,null],[-39,756,"UBER",1,100,75.5,0.35,null],[-39,1096,"GOOGL",-1,120,171.29,0.99,-417.81],[-37,852,"MU",-1,100,122.95,0.69,1726.96],[-36,743,"META Nov 20 600 C",-1,1,10.2,1,null],[-32,592,"NVDA",1,100,185.88,0.35,null],[-30,1005,"NFLX",-1,10,1040.38,0.64,477.11],[-25,739,"ARM",-1,80,150.38,0.68,-1872.23],[-24,659,"AAPL",1,50,227.41,0.35,null],[-21,813,"META Nov 20 600 C",1,1,6.3,1,388],[-18,863,"UBER",-1,50,72.89,0.45,-131.12],[-17,786,"NVDA",1,100,182.15,0.35,null],[-16,900,"NVDA",-1,100,186.03,0.87,-3618.22],[-14,910,"UBER",-1,50,75.93,0.46,20.87],[-14,980,"NVDA Nov 20 200 C",-1,2,0,0,-1031.3,"Ep"],[-11,650,"TSLA",1,50,364.19,0.35,null],[-11,829,"TSLA",-1,50,354.85,0.84,-468.19],[-10,695,"AMD",1,100,128.39,0.35,null],[-9,908,"AMD",-1,100,130.94,0.71,2237.94],[-4,585,"SPY",1,100,571.3,1,null],[-4,958,"AMD",-1,100,131.2,1,4566.65],[-3,662,"QQQ",1,100,498,1,null],[-2,631,"META",1,20,581.4,1,null],[-2,845,"TSLA Dec 18 340 P",-1,2,9.8,1.3,null],[-2,1214,"MSFT",1,50,450.41,1,null],[-1,80,"AMD",1,200,136.4,1,null],[-1,912,"MSFT",-1,50,448.2,1,1402.61],[-1,1010,"NVDA",1,50,178.21,0.5,null]];
+const STM = {nov: {file: 'DU0000000_20260401_20261130.csv', from: -247, to: -4}, dec: {file: 'DU0000000_20260401_20261203.csv', from: -247, to: -1}};
+const ENDS = {Ep: 'Expired', A: 'Assigned', Ex: 'Exercised'};
+const MONTH = {Jan: 'January', Feb: 'February', Mar: 'March', Apr: 'April', May: 'May', Jun: 'June', Jul: 'July', Aug: 'August', Sep: 'September', Oct: 'October', Nov: 'November', Dec: 'December'};
+const sesAt = m => (m < 240 ? 'overnight' : m < 570 ? 'pre' : m < 960 ? 'regular' : m < 1200 ? 'after' : m < 1260 ? 'early' : 'overnight');
+const inStm = (t, id) => t[0] >= STM[id].from && t[0] <= STM[id].to;
+const history = A => {
+  const ids = (A.st.portfolio || {}).stm || [];
+  return A.memo('pf.hist', [ids.join()], () => {
+    const rows = [], byDay = {};
+    HIST.forEach((t, i) => {if (!ids.some(id => inStm(t, id))) return;
+      const [day, minute, sym, sd, qty, px, commission, realized, end] = t, opt = !KD.SY[sym];
+      rows.push({id: 'h' + i, day, minute, side: sd > 0 ? 'BOT' : 'SLD', qty, sym, und: opt ? sym.split(' ')[0] : sym, px, venue: '', session: sesAt(minute), tradeDay: KD.tradeDate(day, minute), commission, realized, source: 'statement', end: end || '', mult: opt ? 100 : 1});});
+    rows.reverse();
+    rows.forEach(r => (byDay[r.tradeDay] = byDay[r.tradeDay] || []).push(r));
+    const days = Object.keys(byDay).map(Number).sort((a, b) => b - a).map(d => ({day: d, label: F.dayLabel(d), source: 'statement', sourceLabel: 'IB statement', sourceNote: 'From an imported IBKR activity statement.', rows: byDay[d]}));
+    return {rows, days, byDay, from: ids.length ? Math.min(...ids.map(id => STM[id].from)) : null, to: ids.length ? Math.max(...ids.map(id => STM[id].to)) : null};
+  });
+};
+const histQ = s => String(s.histQ || '').trim().toUpperCase();
+const spanOf = (a, b) => (a === b ? F.dayShort(a) : F.dayShort(a) + ' – ' + F.dayShort(b)) + ', 2026';
+const hist = (A, o, s) => {
+  const H = history(A), st = A.st, q = histQ(s);
+  return {...A.memo('pf.histv', [H, st.sel, q], () => {
+    const rows = [], list = q ? H.rows.filter(r => r.und.startsWith(q)) : H.rows, mon = d => F.dayShort(d).split(' ')[0];
+    const sum = rs => {const re = rs.reduce((a, r) => a + (r.realized || 0), 0); return {count: rs.length + (rs.length === 1 ? ' trade' : ' trades'), com: 'Commission ' + nn(rs.reduce((a, r) => a + (r.commission || 0), 0)), real: 'Realized ' + sg(re), realCls: 'num' + pc(re)};};
+    let cur = null;
+    list.forEach(r => {
+      const m = mon(r.day), on = selIs(A, 'fill', r.id), go = () => A.do.replay(r.day, r.minute), end = ENDS[r.end];
+      if (m !== cur) {cur = m; rows.push({k: 'pf-hm-' + m, head: true, row: false, label: MONTH[m] + ' 2026', ...sum(list.filter(x => mon(x.day) === m))});}
+      rows.push({k: 'pf-h-' + r.id, head: false, row: true, cls: 'tr pf-tr' + (on ? ' on' : ''), time: F.dayShort(r.day) + ', ' + F.hm(r.minute), sym: r.sym, side: end || (r.side === 'BOT' ? 'Bought' : 'Sold'), sideCls: end ? 'muted' : r.side === 'BOT' ? 'up' : 'down',
+        qty: r.qty % 1 ? String(r.qty) : F.n(r.qty, 0), px: end ? D : nn(r.px), amt: end ? D : nn(r.px * r.qty * r.mult), com: end ? D : nn(r.commission), real: r.realized == null ? '' : sg(r.realized), realCls: 'num' + pc(r.realized),
+        replay: e => {e.stopPropagation(); go();}, pick: () => A.do.select('fill', r.id), dbl: () => A.do.symbol(r.und, {page: 'trade'}),
+        menu: e => {A.do.select('fill', r.id); A.do.ctx(e, [{label: 'Replay This Moment', run: go}, {label: 'Show on Chart', run: () => A.do.symbol(r.und, {page: 'trade', view: 'chart'})}, {sep: true}, {label: 'Show Only ' + r.und, run: () => A.put('portfolio', {histQ: r.und})}]);}});
+    });
+    // the days between the last statement and today: Filled no longer has them and no statement does yet
+    const miss = []; if (H.to != null) for (let d = H.to + 1; d < 0; d++) if (KD.dayInfo(d).trading) miss.push(d);
+    const all = sum(list);
+    return {rows, ids: rows.filter(r => r.row).map(r => r.k.slice(5)), some: !!H.rows.length, none: !H.rows.length, count: H.rows.length, sumN: all.count, sumRe: all.real, sumReCls: all.realCls, sumCom: all.com, noMatch: !!q && !list.length, noMatchText: 'No trades in ' + q + '.',
+      cover: H.to == null ? '' : spanOf(H.from, H.to), gap: miss.length && !q ? spanOf(miss[0], miss[miss.length - 1]).replace(', 2026', '') + (miss.length === 1 ? ' is' : ' are') + ' not imported yet.' : '', hasGap: !!miss.length && !q};
+  }), q: s.histQ || '', typeQ: e => A.put('portfolio', {histQ: e.target.value}), keyQ: e => {if (e.key === 'Escape' && s.histQ) {e.stopPropagation(); A.put('portfolio', {histQ: ''});}},
+    note: s.impNote || '', hasNote: !!s.impNote, noteOff: () => A.put('portfolio', {impNote: ''}), openImport: () => importOpen(A), openStm: e => A.do.pop('portfolio.statements', e)};
+};
+// ---- the import: one sheet says how to get the file from IBKR and takes it (the owner, 2026-12-22)
+const importOpen = A => {A.put('portfolio', {impErr: '', impWeb: false}); A.do.sheet('portfolio.import');};
+// a statement that covers an older one takes its place, so the list stays short when you export the year again every month
+const covers = (a, b) => STM[a].from <= STM[b].from && STM[a].to >= STM[b].to;
+const importFile = (A, id) => {
+  if (id === 'tx') return A.put('portfolio', {impErr: 'This is a Transactions export. It has no trade times and no profit and loss. Download the Activity Statement instead: see step 2.'});
+  const had = A.st.portfolio.stm || [], mine = HIST.filter(t => inStm(t, id)), old = mine.filter(t => had.some(x => inStm(t, x))).length, add = mine.length - old;
+  A.put('portfolio', {tab: 'history', stm: had.filter(x => x !== id && !covers(id, x)).concat(had.some(x => covers(x, id)) ? [] : id), impErr: '', histQ: '', impNote: add ? add + (add === 1 ? ' new trade.' : ' new trades.') + (old ? ' ' + old + ' were already here.' : '') : 'Nothing new. All ' + old + ' trades were already here.'});
+  A.do.close('sheet');
+};
+const importVals = (A, s) => {
+  const sh = A.st.ui.sheet; if (!sh || sh.id !== 'portfolio.import') return {on: false};
+  // the Mac's own file dialog opens here; the prototype offers three files instead
+  const files = [['dec', STM.dec.file], ['nov', STM.nov.file], ['tx', 'DU0000000.TRANSACTIONS.1Y.csv']];
+  return {on: true, err: s.impErr || '', hasErr: !!s.impErr, step2: 'pf-step' + (s.impErr ? ' pf-step-hl' : ''), web: () => A.put('portfolio', {impWeb: true}), webText: s.impWeb ? 'Opened in your browser' : 'Open Client Portal',
+    choose: e => A.do.ctx(e, files.map(([id, label]) => ({label, run: () => importFile(A, id)}))), cancel: () => A.do.close('sheet')};
+};
+const stmVals = (A, s) => {
+  const p = A.st.ui.pop, ids = s.stm || []; if (!p || p.id !== 'portfolio.statements' || !ids.length) return {on: false};
+  return {on: true, ...KA.place(A, {w: 340, h: 64 + ids.length * 44}, {side: 'bottom', align: 'end'}), rows: ids.map(id => ({k: 'pf-stm-' + id, label: spanOf(STM[id].from, STM[id].to), n: HIST.filter(t => inStm(t, id)).length + ' trades', file: STM[id].file,
+    remove: () => {const left = ids.filter(x => x !== id); A.put('portfolio', {stm: left, impNote: ''}); if (!left.length) A.do.close('pop');}}))};
 };
 // ---- Cancelled
 const cancelled = (A, o, s) => {
@@ -466,16 +533,17 @@ const working = (A, o, s) => {
 };
 const tabCounts = (A, s) => {
   const P = KA.positions(A), O = KA.orders(A).filter(x => x.status !== 'Inactive'), FL = KA.fills(A).find(d => d.day === 0), C = KA.cancelled(A).find(d => d.day === 0);
-  return {positions: P.length, orders: O.length, filled: FL ? FL.rows.length : 0, cancelled: C ? C.rows.length : 0};
+  return {history: history(A).rows.length, positions: P.length, orders: O.length, filled: FL ? FL.rows.length : 0, cancelled: C ? C.rows.length : 0};
 };
 const main = (A, o, s) => {
-  const st = A.st, tab = o.only || s.tab, rp = st.replay.on, frz = !st.conn.up && !rp;
-  const counts = A.memo('pf.counts', [KA.positions(A), KA.orders(A), KA.fills(A), KA.cancelled(A)], () => tabCounts(A, s));
-  const out = {tab, isPos: tab === 'positions', isOrd: tab === 'orders', isFill: tab === 'filled', isCan: tab === 'cancelled',
-    tabs: o.tabs === false || o.only ? [] : TABS.map(([id, label]) => ({k: 'pf-tab-' + id, label, n: String(counts[id]), cls: 'tab' + (tab === id ? ' on' : ''), pick: () => A.put('portfolio', {tab: id, armAll: false})})),
+  const st = A.st, tab = o.only || s.tab, rp = st.replay.on, frz = !st.conn.up && !rp, known = KA.known(A), past = !known && tab !== 'history';
+  const counts = A.memo('pf.counts', [KA.positions(A), KA.orders(A), KA.fills(A), KA.cancelled(A), history(A)], () => tabCounts(A, s));
+  // a replayed earlier day: IB keeps no positions, orders or fills of it, so the four tabs say so; History is a record and stays
+  const out = {tab, past, isPos: tab === 'positions' && !past, isOrd: tab === 'orders' && !past, isFill: tab === 'filled' && !past, isCan: tab === 'cancelled' && !past, isHist: tab === 'history',
+    tabs: o.tabs === false || o.only ? [] : TABS.map(([id, label]) => ({k: 'pf-tab-' + id, label, n: (known || id === 'history') && (id !== 'history' || counts[id]) ? String(counts[id]) : '', cls: 'tab' + (tab === id ? ' on' : ''), pick: () => A.put('portfolio', {tab: id, armAll: false})})),
     hasTabs: o.tabs !== false && !o.only, bar: o.bar !== false,
     frozen: frz, frozenText: frz ? A.T.frozenSince(st.conn.lostAt) : '', // the banner above says that orders cannot be sent
-    replay: rp, replayText: rp ? 'Positions as of ' + F.dayLabel(st.replay.day) + ', ' + F.hm(st.replay.minute) + ' ET' : '',
+    replay: rp && known && tab !== 'history', replayText: rp ? 'Positions as of ' + F.dayLabel(st.replay.day) + ', ' + F.hm(st.replay.minute) + ' ET' : '',
     filters: [['all', 'All'], ['stocks', 'Stocks'], ['options', 'Options']].map(([id, label]) => ({k: 'pf-flt-' + id, label, cls: 'seg-i' + (s.filter === id ? ' on' : ''), pick: () => A.put('portfolio', {filter: id})})),
     whatIf: !!scen(A), note: KA.note(A, 'orders'), cn: {note: KA.note(A, 'columns')},
     columns: e => A.do.pop('portfolio.columns', e), colsOff: !!scen(A), colsCls: 'btn sm' + (scen(A) ? ' off' : ''), colsWhy: scen(A) ? 'What If uses its own columns. Close What If to choose columns.' : ''};
@@ -486,6 +554,7 @@ const main = (A, o, s) => {
   out.ord = out.isOrd ? orders(A, o, s) : KA.NONE;
   out.fill = out.isFill ? filled(A, o, s) : KA.NONE;
   out.can = out.isCan ? cancelled(A, o, s) : KA.NONE;
+  out.hist = out.isHist ? hist(A, o, s) : KA.NONE;
   return out;
 };
 // keys: Up / Down move the selection inside the table that has it; Return runs its default action
@@ -493,21 +562,24 @@ const listOf = (A, s) => {
   const tab = s.tab, v = KA.vals(A, {portfolio: {}}).portfolio;
   if (tab === 'positions') return v.pos.ids.map(id => ['position', id]);
   if (tab === 'orders') return v.ord.sel || [];
-  if (tab === 'filled') return v.fill.ids.map(id => ['fill', id]);
+  if (tab === 'filled') return (v.fill.ids || []).map(id => ['fill', id]);
+  if (tab === 'history') return (v.hist.ids || []).map(id => ['fill', id]);
   return v.can.rows.filter(r => r.row).map(r => ['cancel', r.k.slice(5)]);
 };
 KA.part('portfolio', {
-  init: () => ({tab: 'positions', filter: 'all', symFilter: null, range: 'today', cols: null, widths: {}, sort: null, hold: null, drag: null, cdrag: null, cell: null, edit: null, closed: {}, wclosed: {}, armAll: false, marks: false, modPx: '', modQty: ''}),
-  model, COLS, DEF, parsePx, qtyWords, shortSentence,
+  init: () => ({tab: 'positions', filter: 'all', symFilter: null, stm: ['nov'], histQ: '', impNote: '', impErr: '', impWeb: false, cols: null, widths: {}, sort: null, hold: null, drag: null, cdrag: null, cell: null, edit: null, closed: {}, wclosed: {}, armAll: false, marks: false, modPx: '', modQty: ''}),
+  model, COLS, DEF, parsePx, qtyWords, shortSentence, history,
   vals: (A, o) => {
     o = o || {};
     const s = A.st.portfolio;
-    return {...main(A, o, s), pop: modPop(A, s), cols: chooser(A, s), list: o.list === false ? KA.NONE : list(A, o, s), working: working(A, o, s)};
+    return {...main(A, o, s), imp: importVals(A, s), stm: stmVals(A, s), pop: modPop(A, s), cols: chooser(A, s), list: o.list === false ? KA.NONE : list(A, o, s), working: working(A, o, s)};
   },
   cmd: (A, id, arg) => {
     if (id === 'portfolio.tab' && TABS.some(t => t[0] === arg)) return A.put('portfolio', {tab: arg, armAll: false}), true;
     if (id === 'portfolio.filter') return A.put('portfolio', {symFilter: arg || null}), true;
     if (id === 'cancelAll') {A.put('portfolio', {tab: 'orders', armAll: true}); return true;}
+    if (id === 'portfolio.import') return importOpen(A), true;
+    if (id === 'portfolio.noHistory') return A.put('portfolio', {stm: (A.st.portfolio.stm || []).length ? [] : ['nov'], impNote: '', histQ: ''}), true;
     if (id === 'portfolio.columns') return A.do.pop('portfolio.columns', arg || {x: 900, y: 200, w: 10, h: 10}), true;
     if (id === 'portfolio.resetColumns') return setCols(A, {cols: null, widths: {}}, 'Columns are back to the default order and widths.'), true;
     if (id === 'portfolio.marks') return A.put('portfolio', {marks: !A.st.portfolio.marks}), true;

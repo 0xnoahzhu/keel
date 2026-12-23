@@ -16,6 +16,9 @@ const mmss = s => floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 const clock = tk => {const s = N.minute * 60 + round(tk * 1.5); return F.hm(floor(s / 60) % 1440).replace(' ', ':' + String(s % 60).padStart(2, '0') + ' ');}; // '1:52:18 PM'
 const qtick = st => (st.conn.up ? st.tick : st.conn.lostTick);
 const cal = rp => (rp.minute < 0 ? [rp.day - 1, rp.minute + 1440] : [rp.day, rp.minute]);
+// known(rp): IB gives the fills and the finished orders of the current New York day only, so positions, orders, fills and the account are known from midnight ET on;
+// a replayed earlier day has the prices, the news and what Keel itself noted (the owner, 2026-12-22)
+const known = rp => !rp.on || cal(rp)[0] === 0;
 const asOf = rp => {const c = cal(rp); return x => !rp.on || x.day < c[0] || (x.day === c[0] && x.minute <= c[1]);};
 const insert = (a, i, x) => [...a.slice(0, i), x, ...a.slice(i)];
 const light = R => !!(R.cmp.props && R.cmp.props.light);
@@ -711,11 +714,14 @@ can: {modify: !no && !o.words, cancel: !no}, why: no || (o.words ? 'Cancel it an
 // orders(A, sym): working and rejected orders
 const orders = (A, sym) => {
 const R = A._r, st = S(R), rp = st.replay;
+if (!known(rp)) return EMPTY;
 const all = memo(R, 'ord', [st.book.orders, qdep(st), gates(R).trade], () => st.book.orders.filter(o => LIVE[o.status] || o.status === 'Inactive').filter(asOf(rp)).map(o => ({...o, ...orderView(A, o)})));
 return sym == null ? all : memo(R, 'ord:' + sym, [all], () => all.filter(o => o.sym === sym));
 };
+const NOPOS = {adj: 0, rows: EMPTY};
 const posSt = A => {
 const R = A._r, st = S(R), rp = st.replay, tk = qtick(st), b = st.book, os = rp.on ? EMPTY : orders(A);
+if (!known(rp)) return NOPOS;
 if (rp.on) return memo(R, 'pos', [rp], () => {
 const c = cal(rp), nl = KD.accountAt(c[0], c[1]).netLiq;
 return {adj: 0, rows: KD.positionsAt(c[0], c[1]).map(p => {const q = pastQ(p.sym, rp.day, rp.minute), I = KD.SY[p.sym]; return {name: p.longLabel || I.name, label: p.label || p.sym, underlyingLast: q.last, chgPct: p.kind === 'OPT' ? null : q.chgPct, beta: I.beta, betaWeightedDelta: null, ...p, orders: EMPTY, pctNetLiq: r2((p.marketValue / nl) * 100)};})};
@@ -743,24 +749,33 @@ const positions = A => posSt(A).rows;
 const account = A => {
 const R = A._r, st = S(R), rp = st.replay, P = posSt(A), wi = st.whatIf, k = KD.ACCOUNT;
 return memo(R, 'acct', [P, wi], () => {
-const L = ledger(st.book.fills), T = KD.totals(P.rows), c = cal(rp), h = rp.on && KD.accountAt(c[0], c[1]), a = KD.account(qtick(st)), o = {};
+const L = ledger(st.book.fills), T = KD.totals(P.rows), c = cal(rp), h = rp.on && known(rp) && KD.accountAt(c[0], c[1]), a = KD.account(qtick(st)), o = {};
+if (!known(rp)) {for (const key in k) o[key] = null; return {...o, id: k.id, mode: k.mode, currency: k.currency, asOf: F.hm(c[1]), replay: true, known: false, whatIf: null};}
 if (h) {for (const key in k) o[key] = null; return {...o, id: k.id, mode: k.mode, currency: k.currency, netLiq: h.netLiq, dayPnl: h.dayPnl, realized: h.realized, unrealized: T.unrealized, stockValue: T.stockValue, optionValue: T.optionValue, asOf: F.hm(c[1]), replay: true, whatIf: null};}
 const netLiq = r2(a.netLiq - L.comm), stockValue = r2(a.stockValue + L.stk), optionValue = r2(a.optionValue + L.opt), xl = r2(a.excessLiquidity - L.mm - L.comm);
 return {...a, ...(L.n ? {netLiq, dayPnl: r2(a.dayPnl + P.adj), unrealized: T.unrealized, realized: r2(a.realized + L.realized), cash: r2(a.cash + L.cash), stockValue, optionValue, initMargin: r2(a.initMargin + L.im), maintMargin: r2(a.maintMargin + L.mm), excessLiquidity: xl, availableFunds: r2(a.availableFunds - L.im - L.comm), buyingPower: r2(a.buyingPower - 4 * L.im), equityWithLoan: r2(a.equityWithLoan - L.comm), leverage: r2((stockValue + abs(optionValue)) / netLiq), cushion: r2(xl / netLiq), asOf: N.time, asOfMinute: N.minute} : null),
 replay: false, whatIf: wi.on ? KD.stress(wi.move, {iv: wi.iv, days: wi.days}) : null};
 });
 };
-const byDay = (A, key, K, today) => {
+const byDay = (A, key, today) => {
 const R = A._r, rp = S(R).replay;
-return memo(R, key, [today, rp.on && rp], () => Object.keys(K).map(Number).sort((a, b) => b - a).map(d => {
-const src = KD.dayInfo(d).source, s = KD.SOURCES[src] || {};
-return {day: d, label: F.dayLabel(d), source: src, sourceLabel: s.label || '', sourceNote: s.note || '', rows: (d ? K[d] : today.filter(f => f.fresh).reverse().concat(today.filter(f => !f.fresh))).filter(asOf(rp))};
+return memo(R, key, [today, rp.on && rp], () => [0].map(d => {
+const s = KD.SOURCES.ib;
+return {day: d, label: F.dayLabel(d), source: 'ib', sourceLabel: s.label, sourceNote: s.note, rows: today.filter(f => f.fresh).reverse().concat(today.filter(f => !f.fresh)).filter(f => f.day === 0).filter(asOf(rp))};
 }).filter(g => g.rows.length));
 };
-// fills(A): by trade date, newest first
-const fills = A => byDay(A, 'fills', KD.FILLS, S(A._r).book.fills);
+// fills(A): today's, newest first, as one group (or none): from midnight ET on, as IB gives them
+const fills = A => byDay(A, 'fills', S(A._r).book.fills);
 // cancelled(A): the same for cancelled orders
-const cancelled = A => byDay(A, 'canc', KD.CANCELLED, S(A._r).book.cancelled);
+const cancelled = A => byDay(A, 'canc', S(A._r).book.cancelled);
+// events(A, day): the timeline of a trade date. Of an earlier day only the news and Keel's own notes are left: IB does not give its orders and fills any more
+// except the trades of an imported statement, which stand in History
+const events = (A, day) => {
+const H = PARTS.portfolio && PARTS.portfolio.history ? PARTS.portfolio.history(A) : null, own = (H && H.byDay[day]) || EMPTY;
+return memo(A._r, 'ev:' + day, [day, own], () => (KD.events(day) || []).filter(e => e.day === 0 || !(/^(fill|cancel)$/.test(e.kind) || (e.kind === 'order' && /^Placed/.test(e.text))))
+.concat(day === 0 ? [] : own.filter(r => !r.end).map(r => ({day: r.day, minute: r.minute, kind: 'fill', sym: r.und, text: (r.side === 'BOT' ? 'Bought ' : 'Sold ') + r.qty + ' ' + r.sym + ' @ ' + F.n(r.px, 2), ref: r.id})))
+.sort((a, b) => a.day * 1440 + a.minute - b.day * 1440 - b.minute));
+};
 // lists(A): the lists with their rows
 const lists = A => {
 const R = A._r, st = S(R), P = posSt(A);
@@ -854,7 +869,7 @@ R.live = false; R.ticker = null;
 if (ACTIVE === R) ACTIVE = null;
 };
 // engine(A): run the engine once
-const K = {VERSION: 1, NONE, init, app, vals, part, parts: PARTS, order: ORDER, mount, unmount, step, advance, engine: A => tx(A._r, () => 0), positions, account, orders, fills, cancelled, lists, alerts, notifs, session, badge, orderView, ticketOf,
+const K = {VERSION: 1, NONE, init, app, vals, part, parts: PARTS, order: ORDER, mount, unmount, step, advance, engine: A => tx(A._r, () => 0), positions, account, orders, fills, cancelled, events, known: A => known(S(A._r).replay), lists, alerts, notifs, session, badge, orderView, ticketOf,
 _: {S, tx, U, shut, ask, memo, own, isObj, sane, fin, txt, okKey, gate, light, rootOf, LIVE, ACT, setNote, tell, pushUndo}};
 return K;
 })();

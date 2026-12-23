@@ -5,7 +5,6 @@
 const F = KD.fmt, MINUS = '−', END = 1200, SPEEDS = [1, 10, 60];
 const SES = {early: 'Early', overnight: 'Overnight', pre: 'Pre-market', regular: 'Regular', after: 'After-hours'};
 const sg = (v, dp) => (v > 0 ? '+' : v < 0 ? MINUS : '') + F.n(Math.abs(v), dp == null ? 2 : dp);
-const short = v => (v > 0 ? '+' : v < 0 ? MINUS : '') + (Math.abs(v) >= 1000 ? F.n(Math.abs(v) / 1000, 1) + 'K' : F.n(Math.abs(v), 0));
 const hm = m => F.hm(((m % 1440) + 1440) % 1440);
 // the trade date's axis: start minute (−240, or −360 for a Monday), the session bands, a half day's closed rest
 const axisOf = day => {
@@ -20,9 +19,8 @@ const mOf = (ax, w, x) => Math.round(ax.start + (Math.max(0, Math.min(w, x)) / (
 const now = () => KD.NOW.minute;
 const dayOf = A => (A.st.replay.on ? A.st.replay.day : 0);
 const minuteOf = A => (A.st.replay.on ? A.st.replay.minute : now());
-const pnlOf = (A, day) => (day === 0 && !A.st.replay.on ? (KA.account(A).dayPnl != null ? KA.account(A).dayPnl : KD.dayInfo(0).pnl) : KD.dayInfo(day).pnl);
-const srcMark = s => ({ib: 'IB', keel: 'Keel', statement: 'Stmt'})[s] || '';
-const srcTip = s => (KD.SOURCES[s] ? KD.SOURCES[s].label + ': ' + KD.SOURCES[s].note : '');
+// the day's P&L: today only, from midnight ET on (IB gives no fills of earlier days, so Keel cannot know theirs)
+const pnlOf = (A, day) => (day !== 0 || !KA.known(A) ? null : KA.account(A).dayPnl != null ? KA.account(A).dayPnl : KD.dayInfo(0).pnl);
 
 // the replay moment for a minute of a day; today at or after now is live
 const go = (A, day, m) => {
@@ -51,13 +49,13 @@ const track = (A, day, w, h, mode) => A.memo('tl.track.' + mode + w + 'x' + h, [
   const ax = axisOf(day), x = m => Math.round(xOf(ax, w, m) * 10) / 10;
   const bands = ax.ses.map(s => ({x: x(s.from), w: Math.max(1, x(s.to) - x(s.from)), cls: 'tl-b tl-b-' + s.key, name: SES[s.key], tip: SES[s.key] + ' · ' + s.text + ' ET', showName: mode === 'main' && x(s.to) - x(s.from) > 64, nx: x(s.from) + 4}));
   const closed = ax.closedFrom != null ? {on: true, x: x(ax.closedFrom), w: w - x(ax.closedFrom), tip: 'Closed: ' + ax.inf.label + ' is a half day'} : {on: false};
-  // the day's P&L along the day (KD.accountAt), up to now on today
+  // the day's P&L along the day (KD.accountAt): today from midnight ET up to now; an earlier day has none
   const until = day === 0 ? now() : ax.closedFrom != null ? ax.closedFrom : ax.end, pts = [];
-  for (let m = ax.start; m <= until; m += 15) {const c = m < 0 ? [day - 1, m + 1440] : [day, m]; if (m >= 0 && c[0] !== day) continue; const a = KD.accountAt(c[0], c[1]); if (a && a.dayPnl != null) pts.push([m, a.dayPnl]);}
+  if (day === 0) for (let m = 0; m <= until; m += 15) {const a = KD.accountAt(0, m); if (a && a.dayPnl != null) pts.push([m, a.dayPnl]);}
   const big = Math.max(1, ...pts.map(p => Math.abs(p[1]))), mid = h / 2, k = (h / 2 - 3) / big;
   const curve = pts.map((p, i) => (i ? 'L' : 'M') + x(p[0]) + ' ' + Math.round((mid - p[1] * k) * 10) / 10).join('');
   // events: marks spread so that each keeps a 20 px target; a lost connection is a hatched gap
-  const evs = (KD.events(day) || []).map(e => ({...e, m: (e.day - day) * 1440 + e.minute})).filter(e => e.m >= ax.start && e.m <= ax.end && (day !== 0 || e.m <= now()));
+  const evs = KA.events(A, day).map(e => ({...e, m: (e.day - day) * 1440 + e.minute})).filter(e => e.m >= ax.start && e.m <= ax.end && (day !== 0 || e.m <= now()));
   const gaps = evs.filter(e => e.kind === 'connection' && /lost for (\d+):(\d+)/.test(e.text)).map(e => {const g = /lost for (\d+):(\d+)/.exec(e.text), len = +g[1] * 60 + +g[2]; return {x: x(e.m), w: Math.max(3, x(e.m + len) - x(e.m)), tip: e.text + ' at ' + hm(e.m) + ' ET'};});
   const pos = KC.spread(evs.map(e => ({pos: x(e.m)})), 9, 6, w - 6);
   const marks = evs.map((e, i) => {const p = typeof pos[i] === 'number' ? pos[i] : pos[i] && pos[i].pos != null ? pos[i].pos : x(e.m); return {e, x: p, tx: x(e.m)};});
@@ -71,7 +69,7 @@ const track = (A, day, w, h, mode) => A.memo('tl.track.' + mode + w + 'x' + h, [
     ticks.forEach(k => txt.push({t: k.label, cls: 'tl-tx tl-tk', style: (k.anchor === 'end' ? 'right:0' : 'left:' + (k.anchor === 'start' ? k.x : k.x - 20)) + 'px;top:' + (h + 1) + 'px' + (k.anchor === 'middle' ? ';width:40px;text-align:center' : '')}));
   }
   const future = day === 0 ? {on: true, x: x(now()), w: w - x(now())} : {on: false};
-  return {ax, bands, closed, curve, zero: 'M0 ' + mid + 'H' + w, gaps, marks, txt, future, x};
+  return {ax, bands, closed, curve, zero: pts.length ? 'M0 ' + mid + 'H' + w : '', gaps, marks, txt, future, x};
 });
 
 const markVals = (A, t, h, top) => {
@@ -93,32 +91,25 @@ const trackDown = (A, day, ax, w) => e => {
 const calVals = (A, open) => {
   if (!open) return {on: false};
   const st = A.st, day = dayOf(A), y0 = 2026, m0 = 11, mo = st.timeline.month || {y: y0, m: m0};
-  const weeks = A.memo('tl.cal', [mo.y, mo.m, day], () => {
-    const raw = KD.calendar(mo.y, mo.m), all = [];
-    raw.forEach(w => w.forEach(c => {if (c.pnl != null) all.push(Math.abs(c.pnl));}));
-    const big = Math.max(1, ...all);
-    return raw.map(w => w.slice(1, 6)).filter(w => w.some(c => c.inMonth)).map(w => ({cells: w.map(c => {
-      const inf = c.trading && c.offset <= 0 ? KD.dayInfo(c.offset) : null, src = inf ? inf.source : '', has = c.pnl != null && c.offset <= 0;
-      const a = has ? (0.1 + 0.45 * Math.abs(c.pnl) / big).toFixed(2) : 0;
-      return {k: 'tl-cal-' + c.offset, date: c.date, pnl: has ? short(c.pnl) : c.holiday ? '' : c.trading && c.offset <= 0 ? 'no record' : '', half: !!c.half, src: src === 'statement' ? 'IB statement' : '', hasSrc: src === 'statement',
-        cls: 'tl-cell' + (c.inMonth ? '' : ' tl-out') + (c.holiday || !c.trading ? ' tl-hol' : '') + (c.offset === 0 ? ' tl-today' : '') + (A.st.replay.on && c.offset === day ? ' tl-cur' : '') + (has ? '' : ' tl-norec') + (c.offset > 0 ? ' tl-fut' : ''),
-        style: has ? 'background:rgba(var(--' + (c.pnl >= 0 ? 'up' : 'down') + '-rgb),' + a + ')' : '', pcls: 'num tl-cp ' + (has ? (c.pnl >= 0 ? 'up' : 'down') : 'muted'),
-        tip: c.holiday ? c.holiday + ': markets closed' : !c.trading ? '' : c.offset > 0 ? 'Not traded yet' : (inf ? inf.label : '') + (has ? ': day P&L ' + sg(c.pnl) : ': no record') + (c.half ? '. Half day, closes 1:00 PM ET' : '') + (src ? '. ' + srcTip(src) : ''),
-        pick: () => {if (!c.trading || c.offset > 0) return; if (c.offset === 0) A.do.live(); else A.do.replay(c.offset, A.moment.minute); A.do.close('pop');}};
-    })}));
-  });
+  // a dot marks a day you traded: from the imported statements, and today
+  const H = KA.parts.portfolio && KA.parts.portfolio.history ? KA.parts.portfolio.history(A) : {byDay: {}}, FT = KA.fills(A), trades = d => (d === 0 ? FT.reduce((a, g) => a + g.rows.length, 0) : (H.byDay[d] || []).length);
+  const weeks = A.memo('tl.cal', [mo.y, mo.m, day, H, FT], () => KD.calendar(mo.y, mo.m).map(w => w.slice(1, 6)).filter(w => w.some(c => c.inMonth)).map(w => ({cells: w.map(c => ({
+    k: 'tl-cal-' + c.offset, date: c.date, half: !!c.half, dot: c.offset <= 0 && c.trading && trades(c.offset) > 0,
+    cls: 'tl-cell' + (c.inMonth ? '' : ' tl-out') + (c.holiday || !c.trading ? ' tl-hol' : '') + (c.offset === 0 ? ' tl-today' : '') + (A.st.replay.on && c.offset === day ? ' tl-cur' : '') + (c.offset > 0 ? ' tl-fut' : ''),
+    tip: c.holiday ? c.holiday + ': markets closed' : !c.trading ? '' : c.offset > 0 ? 'Not traded yet' : KD.dayInfo(c.offset).label + (trades(c.offset) ? ' · ' + trades(c.offset) + (trades(c.offset) === 1 ? ' trade' : ' trades') : '') + (c.half ? '. Half day, closes 1:00 PM ET' : ''),
+    pick: () => {if (!c.trading || c.offset > 0) return; if (c.offset === 0) A.do.live(); else A.do.replay(c.offset, A.moment.minute); A.do.close('pop');}}))})));
   const names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const step = d => () => A.put('timeline', {month: (() => {let m = mo.m + d, y = mo.y; if (m < 0) {m = 11; y--;} if (m > 11) {m = 0; y++;} return {y, m};})()});
   const atEnd = mo.y === y0 && mo.m === m0;
-  return {on: true, ...KA.place(A, {w: 420, h: 64 + weeks.length * 52 + 30}, {side: 'bottom', align: 'start'}), title: names[mo.m] + ' ' + mo.y, weeks, prev: step(-1), next: step(1), nextCls: 'btn sm icon plain' + (atEnd ? ' off' : ''), heads: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']};
+  return {on: true, ...KA.place(A, {w: 272, h: 70 + weeks.length * 34 + 20}, {side: 'bottom', align: 'start'}), title: names[mo.m] + ' ' + mo.y, weeks, hasHalf: weeks.some(w => w.cells.some(c => c.half)), prev: step(-1), next: step(1), nextCls: 'btn sm icon plain' + (atEnd ? ' off' : ''), heads: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']};
 };
 
 const vals = (A, opts) => {
   const o = opts || {}, st = A.st, rp = st.replay, t = st.timeline, day = dayOf(A), minute = minuteOf(A), live = !rp.on;
   const box = o.box || {w: 900, h: 96}, W = Math.max(300, box.w | 0), tall = !(box.h && box.h < 80);
-  const inf = KD.dayInfo(day), pnl = pnlOf(A, day), evN = (KD.events(day) || []).filter(e => day !== 0 || (e.day - day) * 1440 + e.minute <= now()).length;
-  const head = {date: inf.label, dateTip: 'Choose a day to replay (' + (inf.half ? 'half day, ' : '') + 'trade date from ' + inf.startsLabel + ')', pnl: sg(pnl), pnlCls: 'num ' + (pnl >= 0 ? 'up' : 'down'), pnlTip: 'Day P&L of ' + inf.label + (inf.source ? ' · ' + srcTip(day === 0 ? 'ib' : inf.source) : ''),
-    events: evN + (evN === 1 ? ' event' : ' events'), time: hm(minute) + ' ET', live, away: !live, liveText: live ? 'Live' : 'Back to Today',
+  const inf = KD.dayInfo(day), pnl = pnlOf(A, day), evN = KA.events(A, day).filter(e => day !== 0 || (e.day - day) * 1440 + e.minute <= now()).length;
+  const head = {date: inf.label, dateTip: 'Choose a day to replay (' + (inf.half ? 'half day, ' : '') + 'trade date from ' + inf.startsLabel + ')', hasPnl: pnl != null, pnl: pnl == null ? '' : sg(pnl), pnlCls: 'num ' + (pnl >= 0 ? 'up' : 'down'), pnlTip: 'Day P&L of ' + inf.label + ', from IB Gateway',
+    events: evN + (evN === 1 ? ' event' : ' events'), time: hm(minute) + ' ET', live, away: !live, liveText: 'Live',
     liveCls: live ? 'tag ok tl-live' : 'btn sm pri', liveRun: () => {stop(A); A.do.live();}, liveTip: live ? 'Showing today as it happens' : 'Return to today, live (Back to Today)',
     prev: () => {stop(A); A.do.stepDay(-1);}, next: () => {stop(A); A.do.stepDay(1);}, nextCls: 'btn sm icon plain' + (live ? ' off' : ''),
     cal: e => A.do.pop('timeline.calendar', e), playing: !!t.play, paused: !t.play, play: () => play(A), playTip: t.play ? 'Pause the replay (Space)' : 'Play the day from the playhead (Space)',
@@ -141,19 +132,14 @@ const vals = (A, opts) => {
   return {head, main, bar, days, cal: calVals(A, open), cls: 'tl' + (tall ? ' tl-tall' : ' tl-row') + (live ? '' : ' tl-replay')};
 };
 
-const daysVals = (A, day, live) => A.memo('tl.days', [day, live, A.st.replay.on && A.st.replay.minute, KA.account(A)], () => {
-  const out = [], seen = new Set();
-  let d = 0;
-  while (out.length < 7 && d > -30) {
-    const inf = KD.dayInfo(d);
-    if (inf.trading && !seen.has(d)) {
-      seen.add(d);
-      const p = pnlOf(A, d), src = d === 0 ? 'ib' : inf.source, dd = d;
-      out.push({k: 'tl-day-' + d, label: d === 0 ? 'Live' : inf.label, sub: d === 0 ? 'Today, ' + inf.short : '', hasSub: d === 0, pnl: sg(p, 0), pcls: 'num ' + (p >= 0 ? 'up' : 'down'), src: srcMark(src), srcTip: srcTip(src),
-        cls: 'side-row tl-dr' + ((d === 0 && live) || (!live && d === day) ? ' cur' : ''), pick: () => (dd === 0 ? A.do.live() : A.do.replay(dd, A.moment.minute)),
-        menu: e => A.do.ctx(e, [{label: dd === 0 ? 'Back to Today' : 'Replay ' + inf.label, run: () => (dd === 0 ? A.do.live() : A.do.replay(dd, A.moment.minute))}, {label: 'Replay from the Open', off: false, run: () => A.do.replay(dd, 570)}])});
-    }
-    d--;
+const daysVals = (A, day, live) => A.memo('tl.days', [day, live], () => {
+  const out = [];
+  for (let d = 0; out.length < 7 && d > -30; d--) {
+    const inf = KD.dayInfo(d), dd = d;
+    if (!inf.trading) continue;
+    const go0 = () => (dd === 0 ? A.do.live() : A.do.replay(dd, A.moment.minute));
+    out.push({k: 'tl-day-' + d, label: d === 0 ? 'Live' : inf.label, cls: 'side-row tl-dr' + ((d === 0 && live) || (!live && d === day) ? ' cur' : ''), pick: go0,
+      menu: e => A.do.ctx(e, [{label: dd === 0 ? 'Back to Today' : 'Replay ' + inf.label, run: go0}, {label: 'Replay from the Open', off: false, run: () => A.do.replay(dd, 570)}])});
   }
   return {rows: out, earlier: e => A.do.pop('timeline.calendar', e)};
 });

@@ -5,7 +5,7 @@
       <sc-if value="{{grid.more}}" hint-placeholder-val="{{ false }}"><div class="tab gr-tab gr-more" data-k="grid-more" data-tip="Show the other sets" onClick="{{grid.moreMenu}}">{{grid.moreLabel}}<svg class="ic s"><use href="#k-chevron-down"/></svg></div></sc-if>
     </div>
     <div class="grow"></div>
-    <sc-if value="{{grid.replaying}}" hint-placeholder-val="{{ false }}"><span class="tag warn gr-rp" data-k="grid-replay" data-tip="The tiles show this moment. Back to Today is in the replay timeline.">{{grid.replayText}}</span></sc-if>
+    <sc-if value="{{grid.replaying}}" hint-placeholder-val="{{ false }}"><span class="tag warn gr-rp" data-k="grid-replay" data-tip="The tiles show this moment. Back to Today is in the toolbar.">{{grid.replayText}}</span></sc-if>
     <div class="seg sm gr-ivs" data-k="grid-ivs"><sc-for list="{{grid.ivs}}" as="i" hint-placeholder-count="5"><div class="{{i.cls}}" data-k="{{i.k}}" data-tip="{{i.tip}}" onClick="{{i.pick}}">{{i.label}}</div></sc-for></div>
     <div class="pull sm gr-pull" data-k="grid-sync" data-tip="Choose what the tiles share: interval, crosshair" onClick="{{grid.sync}}">Sync</div>
     <span class="cr-why" data-tip="{{grid.lensTip}}"><div class="gr-lens" data-k="grid-lens" onClick="{{grid.lens}}"><span class="{{grid.lensCls}}"></span><span>Lens</span></div></span>

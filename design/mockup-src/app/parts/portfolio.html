@@ -1,13 +1,13 @@
-<!-- portfolio: Positions / Orders / Filled / Cancelled. main (560-1200 wide, from 300 high), list and working (220-360 wide), overlay (the modify popover, the column chooser) -->
+<!-- portfolio: Positions / Orders / Filled / Cancelled / History. main (560-1200 wide, from 300 high), list and working (220-360 wide), overlay (the import sheet, the imported statements, the modify popover, the column chooser) -->
 <!-- @@FRAG:main -->
 <div class="pf" data-k="pf">
   <sc-if value="{{portfolio.bar}}" hint-placeholder-val="{{ true }}"><div class="pf-bar">
     <sc-if value="{{portfolio.hasTabs}}" hint-placeholder-val="{{ true }}"><div class="tabs sm pf-tabs"><sc-for list="{{portfolio.tabs}}" as="t" hint-placeholder-count="4"><div class="{{t.cls}}" data-k="{{t.k}}" onClick="{{t.pick}}">{{t.label}}<span class="pf-n">{{t.n}}</span></div></sc-for></div></sc-if>
     <sc-if value="{{portfolio.isPos}}" hint-placeholder-val="{{ true }}"><div class="seg sm" data-k="pf-filter"><sc-for list="{{portfolio.filters}}" as="f" hint-placeholder-count="3"><div class="{{f.cls}}" data-k="{{f.k}}" onClick="{{f.pick}}">{{f.label}}</div></sc-for></div></sc-if>
     <sc-if value="{{portfolio.isOrd}}" hint-placeholder-val="{{ false }}"><sc-if value="{{portfolio.ord.hasFilter}}" hint-placeholder-val="{{ false }}"><div class="chip on" data-k="pf-symchip" data-tip="Show the orders of every symbol" onClick="{{portfolio.ord.clearFilter}}">{{portfolio.ord.filter}} only<svg class="ic s"><use href="#k-xmark"/></svg></div></sc-if></sc-if>
-    <sc-if value="{{portfolio.isFill}}" hint-placeholder-val="{{ false }}"><div class="seg sm" data-k="pf-range"><sc-for list="{{portfolio.fill.ranges}}" as="r" hint-placeholder-count="3"><div class="{{r.cls}}" data-k="{{r.k}}" onClick="{{r.pick}}">{{r.label}}</div></sc-for></div></sc-if>
     <sc-if value="{{portfolio.hasHint}}" hint-placeholder-val="{{ false }}"><span class="pf-hint2 t-callout ell" data-k="pf-hold">{{portfolio.hint}}</span></sc-if>
     <div class="grow"></div>
+    <sc-if value="{{portfolio.isHist}}" hint-placeholder-val="{{ false }}"><sc-if value="{{portfolio.hist.some}}" hint-placeholder-val="{{ true }}"><label class="field sm pf-hq"><svg class="ic s"><use href="#k-search"/></svg><input aria-label="Show one symbol" placeholder="Symbol" data-k="pf-hq" value="{{portfolio.hist.q}}" onChange="{{portfolio.hist.typeQ}}" onKeyDown="{{portfolio.hist.keyQ}}"></label><div class="btn sm" data-k="pf-import" onClick="{{portfolio.hist.openImport}}">Import Statement…</div></sc-if></sc-if>
     <sc-if value="{{portfolio.replay}}" hint-placeholder-val="{{ false }}"><span class="tag warn" data-k="pf-replay">{{portfolio.replayText}}</span></sc-if>
     <sc-if value="{{portfolio.frozen}}" hint-placeholder-val="{{ false }}"><span class="pf-frz t-callout" data-k="pf-frozen">{{portfolio.frozenText}}</span></sc-if>
     <sc-if value="{{portfolio.isPos}}" hint-placeholder-val="{{ true }}"><span class="cr-why" data-tip="{{portfolio.colsWhy}}"><div class="{{portfolio.colsCls}}" data-k="pf-columns" onClick="{{portfolio.columns}}">Columns…</div></span></sc-if>
@@ -74,10 +74,30 @@
             <span class="pf-acts"><div class="btn sm" onClick="{{r.replay}}">Replay This Moment</div></span>
           </div></sc-if>
         </sc-for>
-        <sc-if value="{{portfolio.fill.hint}}" hint-placeholder-val="{{ false }}"><div class="pf-hint" data-k="pf-hint"><svg class="ic s"><use href="#k-info"/></svg><span class="grow">{{portfolio.fill.hintText}}</span><div class="btn sm" onClick="{{portfolio.fill.setup}}">Settings…</div></div></sc-if>
+        <sc-if value="{{portfolio.fill.empty}}" hint-placeholder-val="{{ false }}"><div class="pf-empty muted" data-k="pf-fill-none">No fills today.</div></sc-if>
       </div>
     </div>
   </div></sc-if>
+  <sc-if value="{{portfolio.past}}" hint-placeholder-val="{{ false }}"><div class="pf-none" data-k="pf-past"><b class="t-head">IB keeps no portfolio of past days</b><span class="muted">Positions, orders and fills are known for today only, from midnight ET on.</span></div></sc-if>
+  <sc-if value="{{portfolio.isHist}}" hint-placeholder-val="{{ false }}"><sc-if value="{{portfolio.hist.none}}" hint-placeholder-val="{{ false }}"><div class="pf-none" data-k="pf-hist-none"><b class="t-head">No Trades Imported</b><span class="muted">Filled shows today only. Earlier trades come from an IBKR statement.</span><div class="btn pri" data-k="pf-import0" onClick="{{portfolio.hist.openImport}}">Import Statement…</div></div></sc-if>
+  <sc-if value="{{portfolio.hist.some}}" hint-placeholder-val="{{ true }}"><div class="pf-scroll scroll-y" tabIndex="-1" data-k="pf-history">
+    <sc-if value="{{portfolio.hist.hasNote}}" hint-placeholder-val="{{ false }}"><div class="pf-hint" data-k="pf-impnote"><svg class="ic s"><use href="#k-check"/></svg><span class="grow">{{portfolio.hist.note}}</span><div class="btn plain sm icon" aria-label="Hide this" data-k="pf-impnote-x" onClick="{{portfolio.hist.noteOff}}"><svg class="ic s"><use href="#k-xmark"/></svg></div></div></sc-if>
+    <div class="pf-sum" data-k="pf-sum"><b>{{portfolio.hist.sumN}}</b><span class="{{portfolio.hist.sumReCls}}">{{portfolio.hist.sumRe}}</span><span class="muted num">{{portfolio.hist.sumCom}}</span><span class="grow"></span><div class="btn sm plain pf-cover" data-k="pf-cover" data-tip="Show the imported statements" onClick="{{portfolio.hist.openStm}}">{{portfolio.hist.cover}}<svg class="ic s"><use href="#k-chevron-down"/></svg></div></div>
+    <div class="tbl hover pf-tbl pf-htbl">
+      <div class="tbl-head pf-head"><div class="th">Date (ET)</div><div class="th">Symbol</div><div class="th">Side</div><div class="th num">Qty</div><div class="th num">Price</div><div class="th num">Amount</div><div class="th num">Commission</div><div class="th num">Realized P&amp;L</div><div class="th"></div></div>
+      <div class="tbl-body pf-body">
+        <sc-if value="{{portfolio.hist.hasGap}}" hint-placeholder-val="{{ false }}"><div class="pf-gap muted" data-k="pf-gap"><svg class="ic s"><use href="#k-info"/></svg><span>{{portfolio.hist.gap}}</span></div></sc-if>
+        <sc-for list="{{portfolio.hist.rows}}" as="r" hint-placeholder-count="8">
+          <sc-if value="{{r.head}}" hint-placeholder-val="{{ false }}"><div class="pf-day" data-k="{{r.k}}"><b>{{r.label}}</b><span class="muted">{{r.count}}</span><span class="{{r.realCls}}">{{r.real}}</span><span class="muted num">{{r.com}}</span></div></sc-if>
+          <sc-if value="{{r.row}}" hint-placeholder-val="{{ true }}"><div class="{{r.cls}}" data-k="{{r.k}}" onClick="{{r.pick}}" onDoubleClick="{{r.dbl}}" onContextMenu="{{r.menu}}">
+            <span><span class="num">{{r.time}}</span></span><span class="ell"><b>{{r.sym}}</b></span><span class="{{r.sideCls}}">{{r.side}}</span><span class="num">{{r.qty}}</span><span class="num">{{r.px}}</span><span class="num">{{r.amt}}</span><span class="num">{{r.com}}</span><span class="{{r.realCls}}">{{r.real}}</span>
+            <span class="pf-acts"><div class="btn sm" onClick="{{r.replay}}">Replay This Moment</div></span>
+          </div></sc-if>
+        </sc-for>
+        <sc-if value="{{portfolio.hist.noMatch}}" hint-placeholder-val="{{ false }}"><div class="pf-empty muted">{{portfolio.hist.noMatchText}}</div></sc-if>
+      </div>
+    </div>
+  </div></sc-if></sc-if>
   <sc-if value="{{portfolio.isCan}}" hint-placeholder-val="{{ false }}"><div class="pf-scroll scroll-y" tabIndex="-1" data-k="pf-cancelled">
     <div class="pf-line t-callout muted">{{portfolio.can.line}}</div>
     <div class="tbl hover pf-tbl pf-ctbl">
@@ -123,6 +143,21 @@
 </div>
 <!-- @@/FRAG -->
 <!-- @@FRAG:overlay -->
+<sc-if value="{{portfolio.imp.on}}" hint-placeholder-val="{{ false }}"><div class="scrim" data-k="pf-imp-scrim"><div class="sheet a-sheet pf-imp" data-k="pf-imp" role="dialog" aria-label="Import Statement">
+<div class="sheet-title">Import Trades from IBKR</div>
+<div class="sheet-body">
+  <div class="pf-step"><span class="pf-no">1</span><span class="grow">Sign in to Client Portal on the IBKR website.</span><div class="btn sm" data-k="pf-imp-web" onClick="{{portfolio.imp.web}}">{{portfolio.imp.webText}}</div></div>
+  <div class="{{portfolio.imp.step2}}" data-k="pf-imp-2"><span class="pf-no">2</span><span class="grow">Open <b>Performance &amp; Reports</b>, then <b>Statements</b>, and run <b>Activity Statement</b>.</span></div>
+  <div class="pf-step"><span class="pf-no">3</span><span class="grow">Set the period to <b>Custom Date Range</b>, up to 365 days, and choose <b>Download CSV</b>.</span></div>
+  <div class="pf-drop" data-k="pf-drop"><span class="muted">Drop the CSV file here, or</span><div class="btn sm pri" data-k="pf-imp-choose" onClick="{{portfolio.imp.choose}}">Choose File…</div></div>
+  <sc-if value="{{portfolio.imp.hasErr}}" hint-placeholder-val="{{ false }}"><div class="pf-ierr" data-k="pf-imp-err"><svg class="ic s"><use href="#k-warning"/></svg><span class="grow">{{portfolio.imp.err}}</span></div></sc-if>
+</div>
+<div class="sheet-foot"><span class="grow muted t-callout">Trades you already have are not added twice.</span><div class="btn" data-k="pf-imp-cancel" onClick="{{portfolio.imp.cancel}}">Cancel</div></div>
+</div></div></sc-if>
+<sc-if value="{{portfolio.stm.on}}" hint-placeholder-val="{{ false }}"><div class="pop a-pop pf-stmp" data-ov="pop" data-k="pf-stm" style="{{portfolio.stm.style}}"><div class="{{portfolio.stm.arrowCls}}" style="{{portfolio.stm.arrowStyle}}"></div>
+  <div class="t-head">Imported Statements</div>
+  <sc-for list="{{portfolio.stm.rows}}" as="x" hint-placeholder-count="1"><div class="pf-prow" data-k="{{x.k}}"><span class="grow" data-tip="{{x.file}}"><div>{{x.label}}</div><div class="t-sub muted">{{x.n}}</div></span><div class="btn sm" onClick="{{x.remove}}">Remove</div></div></sc-for>
+</div></sc-if>
 <sc-if value="{{portfolio.cols.on}}" hint-placeholder-val="{{ false }}"><div class="pop a-pop pf-chooser" data-ov="pop" data-k="pf-chooser" style="{{portfolio.cols.style}}"><div class="{{portfolio.cols.arrowCls}}" style="{{portfolio.cols.arrowStyle}}"></div>
   <div class="pf-prow"><span class="t-head grow">Columns</span><span class="cr-why" data-tip="Restore the default order and widths"><div class="btn sm" data-k="pf-cols-reset" onClick="{{portfolio.cols.reset}}">Reset to Default</div></span><div class="btn sm pri" data-k="pf-cols-done" onClick="{{portfolio.cols.done}}">Done</div></div>
   <div class="pf-chs">

@@ -109,3 +109,21 @@
 /* a selected row is filled with the accent colour: the order chip on it needs its own fill, or its text disappears in the light appearance */
 .keel .tr.on .pf-chip{background:rgba(255,255,255,.24);color:#fff}
 .keel .tr.on .pf-chip:hover{box-shadow:inset 0 0 0 1px rgba(255,255,255,.7)}
+
+/* History: the imported trades, the import sheet and the list of statements */
+.keel .pf-htbl{--cols:minmax(136px,1.1fr) minmax(120px,1.2fr) minmax(62px,.6fr) minmax(48px,.5fr) minmax(70px,.7fr) minmax(88px,.9fr) minmax(86px,.8fr) minmax(94px,.9fr) 150px;min-width:900px}
+.keel .pf-hq{width:112px}
+.keel .pf-sum{display:flex;align-items:center;gap:16px;min-height:32px;padding:0 10px 4px 18px;font-size:13px}
+.keel .pf-cover{gap:4px}
+.keel .pf-gap{display:flex;align-items:center;gap:7px;padding:8px 18px 4px;font-size:12px}
+.keel .pf-none{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:24px 24px 90px;text-align:center}
+.keel .pf-none .btn{margin-top:10px}
+.keel .pf-imp{width:520px}
+.keel .pf-step{display:flex;align-items:center;gap:10px;min-height:30px;padding:5px 8px;margin:0 -8px;border-radius:8px;line-height:18px}
+.keel .pf-step-hl{background:var(--sunk)}
+.keel .pf-no{flex:none;display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:var(--sunk);font-size:11px;font-weight:600}
+.keel .pf-drop{display:flex;align-items:center;justify-content:center;gap:10px;height:84px;margin-top:12px;border:1.5px dashed var(--line2,var(--line));border-radius:10px}
+.keel .pf-ierr{display:flex;align-items:flex-start;gap:7px;margin-top:10px;font-size:12px;line-height:17px;color:var(--down)}
+.keel .pf-ierr .ic{flex:none;margin-top:1px}
+.keel .pf-stmp{width:340px;padding:12px}
+.keel .pf-stmp .pf-prow{min-height:40px}

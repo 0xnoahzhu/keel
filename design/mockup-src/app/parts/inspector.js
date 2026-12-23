@@ -11,7 +11,7 @@ const linkFact = (label, text, run, tip, k) => ({label, text, run, tip: tip || '
 const btn = (label, k, run, why, pri) => ({label, k, why: why || '', cls: 'btn sm' + (pri ? ' ' + pri : '') + (why ? ' off' : ''), run: why ? () => {} : run});
 const sideWord = s => (s === 'BUY' || s === 'BOT' ? 'Buy' : 'Sell');
 const draftText = d => {const t = (KD.ORDER_TYPES.find(x => x.id === d.type) || {word: 'limit'}).word; return sideWord(d.side) + ' ' + (d.qty || 0) + ' ' + d.sym + ' ' + t + (d.entry != null && d.type !== 'MKT' ? ' ' + F.n(d.entry, 2) : '');};
-const findFill = (A, id) => {for (const g of KA.fills(A)) {const r = g.rows.find(x => x.id === id); if (r) return {f: r, g};} return null;};
+const findFill = (A, id) => {for (const g of KA.fills(A).concat(KA.parts.portfolio && KA.parts.portfolio.history ? KA.parts.portfolio.history(A).days : [])) {const r = g.rows.find(x => x.id === id); if (r) return {f: r, g};} return null;};
 const quote = (A, sym) => {
 const q = A.q(sym), y = KD.SY[sym], m = A.moment, st = A.st;
 if (!q) return {on: false};
@@ -114,7 +114,7 @@ dn: {note: KA.note(A, 'draft')}, note: KA.note(A, note), moment: mo, mod};
 };
 const moment = (A, sel) => {
 const rp = A.st.replay, at = rp.day * 1440 + rp.minute, td = KD.tradeDate(rp.day, rp.minute);
-const evs = KD.events(td).filter(e => e.day * 1440 + e.minute <= at && e.day * 1440 + e.minute > at - 60).reverse().slice(0, 6);
+const evs = KA.events(A, td).filter(e => e.day * 1440 + e.minute <= at && e.day * 1440 + e.minute > at - 60).reverse().slice(0, 6);
 const kindOf = {fill: 'fill', order: 'order', alert: 'alert'};
 return {on: true, when: KD.fmt.dayLabel(rp.day) + ', ' + F.hm(rp.minute) + ' ET', empty: !evs.length, rows: evs.map((e, i) => {
 const k = kindOf[e.kind], on = sel && k && sel.kind === k && sel.id === e.ref;

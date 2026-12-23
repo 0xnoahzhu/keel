@@ -57,6 +57,14 @@ A37	fix(alerts): sound when the sentence says, and only then	ui
 A38	fix(app): let only the window in front answer, and undo while typing	ui
 A39	fix(app): keep the chart, the option chain and the strategies true to the moment	ui
 A40	fix(app): let the preview follow the page in front and hide at the lock	ui
+A41	feat(storage): read activity statements and keep their trades in a database	logic
+A42	feat(app): show the fills of today and the trades of imported statements	ui
+A43	perf(charts): keep finished candles in a database and redraw only what changed	ui
+A44	fix(app): let the lists of the portfolio say everything they know	ui
+A45	fix(app): let the order window send what it shows and show what it sends	ui
+A46	fix(alerts): write an alert without a trap	ui
+A47	fix(app): repair menus, keyboard, VoiceOver, settings and the lock	ui
+A48	feat(app): show fractions of a share	ui
 A22	refactor(core): shut the boundary between the interface and the simulated market	ui
 A23	refactor(app): take out the mirrored layout of the languages that are gone	ui
 A10	feat(app): complete both languages, accessibility, and the consistency pass	ui

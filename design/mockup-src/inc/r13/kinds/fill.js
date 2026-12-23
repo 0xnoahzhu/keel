@@ -3,7 +3,7 @@
    QK5(id, st, set, ctx) → the panel's model. Question: what exactly happened in this fill, and where in the day?
    ctx (all optional; a board gives none): tick, fills (every fill the list shows, newest date first; by default the board's two dates), rows (positions),
      go { replay, again, order, closePanel, open, drag, home }: what the commands and the title bar do (nothing by default) */
-const QK5days = [0, -1];   // the trade dates the kind board's slice shows
+const QK5days = [0];   // IBKR gives the fills of today only (the owner, 2026-12-22)
 const QK5list = () => QK5days.reduce((a, d) => a.concat(KD.FILLS[String(d)] || []), []);
 function QK5(id, st, set, ctx) {
   ctx = ctx || {};
@@ -13,7 +13,9 @@ function QK5(id, st, set, ctx) {
   const opt = !KD.SY[f.sym], sym = opt ? f.und : f.sym, name = f.sym, y = KD.SY[sym], q = T.q(sym);
   const rows = ctx.rows || KD.positionRows(0), pos = opt ? rows.find((r) => r.kind === 'OPT' && (r.label === f.sym || r.id === f.posId)) : rows.find((r) => r.sym === sym && r.kind === 'STK');
   const si = T.si, mult = opt ? f.mult || 100 : 1;
-  const sold = f.side === 'SLD', verb = sold ? 'Sold' : 'Bought', ses = KD.HOURS[f.session] || KD.HOURS.regular, src = KD.SOURCES[f.source] || { label: f.source || '', note: '' }, tab = st.tab || 'overview';
+  // rec: a trade from an imported statement. It names no venue and no order, and the days between the statement and today can be missing, so nothing is worked out from today's position
+  const rec = f.source === 'statement', ended = { Ep: 'Expired', A: 'Assigned', Ex: 'Exercised' }[f.end], qn = f.qty % 1 ? String(f.qty) : fm.n(f.qty, 0);
+  const sold = f.side === 'SLD', verb = ended || (sold ? 'Sold' : 'Bought'), ses = KD.HOURS[f.session] || KD.HOURS.regular, src = KD.SOURCES[f.source] || { label: f.source || '', note: '' }, tab = st.tab || 'overview';
   const when = fm.hm(f.minute), gross = f.px * f.qty * mult, net = sold ? gross - f.commission : gross + f.commission, range = st.range || '1D';
   // a fill of an earlier trade date than the one shown (today, or the replayed day) charts its own trade date on 1D: that series' end is not now
   const td = f.tradeDay != null ? f.tradeDay : f.day, past = td !== T.td;
@@ -29,7 +31,7 @@ function QK5(id, st, set, ctx) {
   // the stage: the fill is one moment, a dot at its time and price. Its time drops to the axis; its price runs as a line from the dot to the rail,
   // so the line begins exactly when the fill happened. 1D of an older fill is its own trade date.
   const levels = opt ? [] : [
-    { id: 'fill', price: f.px, priceText: n2(f.px), tone: sold ? 'down' : 'up', label: verb + ' × ' + fm.n(f.qty, 0), l2: QP.away(f.px, q.last) + ' · ' + f.venue,
+    { id: 'fill', price: f.px, priceText: n2(f.px), tone: sold ? 'down' : 'up', label: verb + ' × ' + qn, l2: QP.away(f.px, q.last) + (f.venue ? ' · ' + f.venue : ''),
       span: { from: { day: f.day, minute: f.minute } } },
   ];
   levels.push({ id: 'last', price: q.last, priceText: n2(q.last), tone: 'last', label: 'Last', l2: (opt ? sym + ' · ' : '') + (past && range === '1D' ? 'today ' : si.label + ' · ') + T.hm });
@@ -40,9 +42,9 @@ function QK5(id, st, set, ctx) {
   const stage = QP.stage(Object.assign(series, { levels, markers }));
 
   const facts = QP.place([
-    f.realized != null ? F.signed('Realized', f.realized, 2, { tip: (pos && !opt ? 'Against the average cost ' + n2(pos.avg) + ', after commission' : 'Against the average cost, after commission') }) : F.text('Realized', 'None: it opened', { tone: 'muted' }),
+    f.realized != null ? F.signed('Realized', f.realized, 2, { tip: rec ? 'As IBKR states it, first in, first out, after commission' : (pos && !opt ? 'Against the average cost ' + n2(pos.avg) + ', after commission' : 'Against the average cost, after commission') }) : F.text('Realized', 'None: it opened', { tone: 'muted' }),
     F.text(sold ? 'Net proceeds' : 'Net cost', n2(net), { tip: n2(gross) + (sold ? ' less ' : ' plus ') + 'commission ' + n2(f.commission) }),
-    F.text('Venue', f.venue),
+    rec ? F.text('Amount', n2(gross)) : F.text('Venue', f.venue),
     F.text('Commission', n2(f.commission)),
     F.text('Session', ses.label, { tip: sesTip }),
     // R12: the bar is the Regular session's range (the 1D chart starts at the trade date's 8:00 PM and goes higher), so the label says so
@@ -51,26 +53,26 @@ function QK5(id, st, set, ctx) {
       : F.range('Its 5-minute bar', bar5.l, bar5.h, f.px, { tip: 'Low and high of the bar from ' + fm.hm(bar5.minute) + '; the dot is the fill' }),
   ]);
   const details = [
-    QP.group('Fill', [F.text('Side', verb), F.text('Quantity', fm.n(f.qty, 0) + (opt ? (f.qty === 1 ? ' contract' : ' contracts') : ' shares')), F.text('Price', n2(f.px)), F.text('Time', fm.dayLabel(f.day) + ', ' + when + ' ET'),
-      F.text(sold ? 'Proceeds' : 'Cost', n2(gross)), F.text(sold ? 'Net of commission' : 'With commission', n2(net)), F.text('Venue', f.venue), F.text('Session', ses.label, { tip: sesTip }),
+    QP.group('Fill', [F.text('Side', verb), F.text('Quantity', qn + (opt ? (f.qty === 1 ? ' contract' : ' contracts') : ' shares')), F.text('Price', n2(f.px)), F.text('Time', fm.dayLabel(f.day) + ', ' + when + ' ET'),
+      F.text(sold ? 'Proceeds' : 'Cost', n2(gross)), F.text(sold ? 'Net of commission' : 'With commission', n2(net)), ...(rec ? [] : [F.text('Venue', f.venue)]), F.text('Session', ses.label, { tip: sesTip }),
       F.range('Its 5-minute bar' + (opt ? ' of ' + sym : '') + ', from ' + fm.hm(bar5.minute), bar5.l, bar5.h, atPx, { wide: true, tip: 'Low and high of that bar; the dot is the ' + (opt ? 'underlying at the fill' : 'fill') })]),
-    QP.group('Position', [F.text('Held before', fm.n(heldBefore, 0) + unitB), F.text('Held after', fm.n(heldAfter, 0) + unit),
-      F.text('Average cost', pos ? n2(pos.avg) : 'None held'), f.realized != null ? F.signed('Realized on this fill', f.realized, 2) : F.text('Realized on this fill', 'None')], 'at ' + T.hm),
+    ...(rec ? [] : [QP.group('Position', [F.text('Held before', fm.n(heldBefore, 0) + unitB), F.text('Held after', fm.n(heldAfter, 0) + unit),
+      F.text('Average cost', pos ? n2(pos.avg) : 'None held'), f.realized != null ? F.signed('Realized on this fill', f.realized, 2) : F.text('Realized on this fill', 'None')], 'at ' + T.hm)]),
     QP.group('Record', [F.chip('Source', src.label, { tone: 'plain', icon: 'info' }), F.text('Trade date', fm.dayLabel(td)), F.sentence(src.note, { tone: 'muted' })]),
   ];
   const TABS = [['overview', 'Overview'], ['details', 'Details']];
-  const foot = 'This ' + (sold ? 'sale' : 'buy') + ' left ' + fm.n(heldAfter, 0) + ' ' + (opt ? name : sym) + ' held' + (pos && heldAfter ? ', average cost ' + n2(pos.avg) + '.' : '.');
+  const foot = rec ? 'From an imported IBKR activity statement.' : 'This ' + (sold ? 'sale' : 'buy') + ' left ' + fm.n(heldAfter, 0) + ' ' + (opt ? name : sym) + ' held' + (pos && heldAfter ? ', average cost ' + n2(pos.avg) + '.' : '.');
   return {
     bodyH: 336, aria: 'Preview: ' + name + ', fill', bodyCls: 'qp-body scroll-y' + (tab === 'details' ? ' sc' : ''),
     bar: QP.bar({ glyph: 'check', title: name, kind: 'Fill', open: 'Replay this moment on Trade', close: go.closePanel, openIt: go.open, drag: go.drag, home: go.home }),
     tabs: QP.tabs(TABS, st, set), on: QP.on(st, TABS.map((x) => x[0])),
-    head: QP.head({ tick, sym, name: opt ? name : y.name, ans: verb + ' ' + fm.n(f.qty, 0) + ' @ ' + n2(f.px), word: f.day === 0 ? when : fm.dayShort(f.day) + ' ' + when,
-      say: (f.realized != null ? 'Realized ' + fm.sg(f.realized, 2) + ' · ' : '') + f.venue + ' · commission ' + n2(f.commission) }),
+    head: QP.head({ tick, sym, name: opt ? name : y.name, ans: verb + ' ' + qn + (ended ? '' : ' @ ' + n2(f.px)), word: f.day === 0 ? when : fm.dayShort(f.day) + ' ' + when,
+      say: (f.realized != null ? 'Realized ' + fm.sg(f.realized, 2) + ' · ' : '') + (f.venue ? f.venue + ' · ' : '') + 'commission ' + n2(f.commission) }),
     stage, facts, details,
     cmds: QP.cmds([
       { label: 'Replay This Moment', tip: 'Replay ' + sym + ' on Trade from ' + when, pick: go.replay },
       { label: sold ? 'Sell Again…' : 'Buy Again…', key: sold ? 'S' : 'B', tip: opt ? 'Open the ' + sym + ' option chain to ' + (sold ? 'sell' : 'buy') + ' it again' : (sold ? 'Sell ' : 'Buy ') + name + ' in the order window', pick: go.again },
-      { label: 'Show Order', tip: 'Show the order this fill belongs to', pick: go.order },
+      ...(rec ? [] : [{ label: 'Show Order', tip: 'Show the order this fill belongs to', pick: go.order }]),
     ], st, set),
     foot: QP.foot(foot),
   };
