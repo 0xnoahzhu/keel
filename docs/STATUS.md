@@ -18,7 +18,7 @@ The pages below this section were written before development started and are out
 - **Not checked yet:** the code has not been read line by line; the lock screen has not been operated in the opened app; no native speaker has read the translations; nothing was tested against a real Gateway except by the assistant's own reading scripts.
 - **The paper Gateway** was read on 2026-12-21 and 22, what-if previews included; the owner placed the test orders. What it answered: `docs/dev/GATEWAY-FACTS.md`. Finished orders and today's fills are still given after the Gateway's nightly restart. An expired day order is reported as cancelled with its reason; finished orders and fills of earlier days are not given.
 - **The repository is on GitHub** since 2026-12-22, public, and holds English only (`docs/DECISIONS.md`, last entries). Later commits wait for the owner's word before they are pushed.
-- **Waits for the owner:** nothing. The question about older fills was answered on 2026-12-22 in the evening: Filled shows the current day only, and a new tab History shows the trades of imported activity statements (`docs/DECISIONS.md`, last entries). It is in the prototype; the app follows with the steps `A41` to `A43`.
+- **Waits for the owner:** nothing. Decided on 2026-12-22 in the evening (`docs/DECISIONS.md`, last entries): Filled shows the current day only, and a new tab History shows the trades of imported activity statements (`A41` to `A43`); each account has its own data (`A49`); one file takes Keel to another Mac, without iCloud (`A50`). All of it is in the prototype.
 
 ## In one paragraph
 

@@ -406,7 +406,7 @@ body { margin: 0; }
     <div class="tb-lead" style="{{shell.leadStyle}}">
       <div class="tb-group"><button class="tb-btn" aria-label="Show or hide the sidebar" data-k="tb-side" data-tip="{{shell.sideTip}}" onClick="{{shell.toggleSide}}"><svg class="ic"><use href="#k-sidebar"/></svg></button></div>
     </div>
-    <div class="tb-title" data-k="tb-title">{{shell.title}}<div class="tb-sub pk-sub" data-k="status"><span>{{shell.account}}</span><span class="{{shell.modeCls}}">{{shell.mode}}</span><span>{{shell.sub}}</span></div></div>
+    <div class="tb-title" data-k="tb-title">{{shell.title}}<div class="tb-sub pk-sub" data-k="status"><span class="mv-acct" role="button" aria-haspopup="menu" aria-label="Account {{shell.account}}, {{shell.mode}}" data-k="tb-acct" data-tip="Switch between your accounts" onMouseDown="{{shell.keep}}" onClick="{{shell.accounts}}"><span>{{shell.account}}</span><span class="{{shell.modeCls}}">{{shell.mode}}</span><svg class="ic"><use href="#k-chevron-down"/></svg></span><span>{{shell.sub}}</span></div></div>
     <div class="tb-space"></div>
     <sc-if value="{{shell.modesOn}}" hint-placeholder-val="{{ true }}"><div class="seg pk-modes" data-k="modes"><sc-for list="{{shell.modes}}" as="m" hint-placeholder-count="2"><div class="{{m.cls}}" data-k="{{m.k}}" data-tip="{{m.tip}}" onMouseDown="{{shell.keep}}" onClick="{{m.pick}}"><svg class="ic"><use href="#{{m.icon}}"/></svg></div></sc-for></div></sc-if>
     <div class="tb-group"><button class="{{shell.eyeCls}}" aria-label="Quick Look" data-k="tb-eye" data-tip="{{shell.eyeTip}}" onMouseDown="{{shell.keep}}" onClick="{{shell.eye}}"><svg class="ic rd-eye-open"><use href="#k-eye"/></svg><svg class="ic rd-eye-shut" viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.6c1.65 3.1 4.1 4.65 7 4.65s5.35-1.55 7-4.65M5.4 11.6l-1.2 1.55M10 13.25v1.95M14.6 11.6l1.2 1.55"/></g></svg></button></div>
@@ -831,7 +831,7 @@ const PK = {
       // beside the docked panel the grid's tools row wraps (board CSS): the tiles get the height that is left (fix 1, review P1)
       grid: L.page === 'charts' && { box: { w: L.UW, h: L.H - (L.dock ? (L.tight ? PK.GRID2 : PK.GRID1) : 0) } },
       notifications: L.page === 'notifications' ? { page: { box: { w: L.UW, h: L.H } } } : true,
-      settings: true,
+      settings: true, move: true,
       review: true,
       // the New Alert window (part alertwin): a sheet over the page, like the order window
       alertwin: !!st.ui.sheet && st.ui.sheet.id === 'alertwin',
@@ -1199,7 +1199,7 @@ const PK = {
       nav: ['portfolio', 'trade', 'charts', 'notifications'].map((id) => { const b = id === 'portfolio' ? working : id === 'notifications' ? n.unread : 0;
         return { id, k: 'nav-' + id, title: PK.TITLES[id], icon: PK.ICONS[id], cls: KU.cx('side-row', page === id && 'cur'), pick: () => A.cmd(id), hasBadge: b > 0, badge: String(b),
           badgeTip: id === 'portfolio' ? b + (b === 1 ? ' working order' : ' working orders') : b + (b === 1 ? ' unread notification' : ' unread notifications') }; }),
-      title: PK.TITLES[page] || '', account: badge.account, mode: badge.mode, modeCls: KU.cx('tag', badge.paper ? 'warn' : 'err'), sub: '· ' + (ses.replay ? ses.replay + ' · ' : '') + ses.text,
+      title: PK.TITLES[page] || '', account: badge.account, mode: badge.mode, modeCls: KU.cx('tag', badge.paper ? 'warn' : 'err'), accounts: (e) => A.cmd('move.accounts', e.currentTarget), sub: '· ' + (ses.replay ? ses.replay + ' · ' : '') + ses.text,
       modesOn: !!L.mode, modes: [['list', 'Show as a list (⌥⌘1)', 'k-list', 'pkList'], ['gallery', 'Show as a gallery of tiles (⌥⌘2)', 'k-grid', 'pkGallery']].map(([id, tip, icon, cmd]) => ({ id, k: 'mode-' + id, tip, icon, cls: KU.cx('seg-i', L.mode === id && 'on'), pick: () => A.cmd(cmd) })),
       eyeCls: KU.cx('tb-btn', pk.on && 'on', L.past && 'off'), eyeTip: L.past ? 'Nothing to preview on a past day' : pk.on ? 'Close the preview (Space)' : 'Preview the selected row (Space)', eye: () => A.cmd('pkPeek'), keep: (e) => { if (e && e.preventDefault) e.preventDefault(); },
       replaying: !live, today: () => A.do.live(), lock: () => A.do.lock(),

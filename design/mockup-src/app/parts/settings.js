@@ -111,7 +111,9 @@ const general = (A, focus) => {
     add: me.add, typeAdd: e => A.put('settings', {add: e.target.value.toUpperCase()}),
     addOk: () => {const s = me.add.trim(); if (s && KD.SY[s] && !syms.includes(s) && syms.length < 8) {put(syms.concat([s])); A.put('settings', {add: ''});}},
     addCls: 'btn sm' + (me.add && KD.SY[me.add.trim()] && !syms.includes(me.add.trim()) && syms.length < 8 ? '' : ' off'),
-    addWhy: syms.length >= 8 ? 'The strip holds up to 8 symbols.' : !me.add ? 'Type a symbol first.' : !KD.SY[me.add.trim()] ? 'Keel does not know ' + me.add + '.' : syms.includes(me.add.trim()) ? 'It is on the strip already.' : ''}];
+    addWhy: syms.length >= 8 ? 'The strip holds up to 8 symbols.' : !me.add ? 'Type a symbol first.' : !KD.SY[me.add.trim()] ? 'Keel does not know ' + me.add + '.' : syms.includes(me.add.trim()) ? 'It is on the strip already.' : ''},
+  G('Another Mac', [R(A, null, 'Export for another Mac', 'btn', {btn: 'Export…', run: () => A.cmd('move.export'), help: 'One file with your lists, alerts, settings and imported trades.'}),
+    R(A, null, 'Import from another Mac', 'btn', {btn: 'Import…', run: () => A.cmd('move.import'), help: 'Adds what is new. Nothing on this Mac gets lost.'})])];
 };
 const trading = A => [G('New Orders', [
   R(A, 'hours', 'Default trading hours', 'seg', {options: KD.TRADING_HOURS.filter(t => t.canDefault).map(t => [t.key, t.label]), help: 'For stocks and ETFs. The two Early choices are made on each order and are never a default.'}),

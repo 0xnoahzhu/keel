@@ -65,6 +65,8 @@ A45	fix(app): let the order window send what it shows and show what it sends	ui
 A46	fix(alerts): write an alert without a trap	ui
 A47	fix(app): repair menus, keyboard, VoiceOver, settings and the lock	ui
 A48	feat(app): show fractions of a share	ui
+A49	feat(app): keep the data of each account apart	ui
+A50	feat(app): take Keel to another Mac in one file	ui
 A22	refactor(core): shut the boundary between the interface and the simulated market	ui
 A23	refactor(app): take out the mirrored layout of the languages that are gone	ui
 A10	feat(app): complete both languages, accessibility, and the consistency pass	ui

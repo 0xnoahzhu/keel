@@ -192,3 +192,17 @@ They follow Apple's macOS 27 rules (`docs/LIQUID-GLASS-RULES.md`). The owner was
 
 ### 9.7 The lists in the sidebar (owner, 2026-12-22)
 The owner asked for lists that each sort by symbol, price, change % and change amount, for a design that still works with many lists (no opening one by one), to keep the existing sorting, and to take out menu commands that dragging replaces; at 1:42 also the sorting in the menu, because the column heads sort; at 1:46 to look for commands with several entries, such as Manage Lists, and to take duplicates out (the words are in `docs/DECISIONS.md` of the repository). The lines on lists in sections 3 and 5 were rewritten that night after the prototype; their wording is the assistant's and not yet confirmed by the owner. The rules in detail: `docs/dev/ANSWERS.md` of the repository.
+
+### 9.8 Two accounts (owner, 2026-12-22)
+The account and PAPER / LIVE under the title are a button. It opens a popover with the accounts Keel knows: PAPER or LIVE, the masked number, where the IB Gateway of the account is; the current one has a check mark. The same choice stands in the menu bar (Keel › Account).
+- Kept apart, by the account number that IB Gateway names (never by port or address): positions, orders, fills, cancelled orders, account figures, margin and what-if; the history of trades; notices about fills, orders, rejections, option risk and margin; alerts on a position, an order or an account figure; the risk per trade.
+- Common: candles, trading hours and contract data; lists, lock screen stocks; price alerts and every other alert on a symbol; notices of price alerts, the connection and Keel; settings, layouts; the PIN.
+- Before LIVE Keel asks ("Orders you confirm there are real and use real money."); back to PAPER it asks only when an order is being written. The numbers of the old account go first, then the new ones appear. An order that was not sent is closed.
+- When IB Gateway is signed in to another account, Keel shows that account at once, and one line says so.
+- A statement is filed under the account whose number it carries. When another account is shown, the History page says where the trades went.
+
+### 9.9 Another Mac (owner, 2026-12-22)
+Export for Another Mac… makes one file, `Keel, <date>.keel`; Import from Another Mac…, or a double click on the file, takes it in on the other one. Both stand in the File menu and in Settings › General, group Another Mac. It works back and forth for as long as somebody likes. No iCloud.
+- In the file: lists, alerts, lock screen stocks, settings and layouts, imported trades. Not in it: the PIN and the settings of the lock, the address of IB Gateway, notices, orders, positions, candles.
+- An import adds what is new. Lists are joined symbol by symbol; of two versions of one alert or setting the newer one stays; trades are not added twice; what was deleted later stays deleted.
+- The import window says from which Mac the file is and when it was saved, and what is new for lists, alerts, trade history, settings and layouts; when nothing is new it says so. Afterwards one line says what came, with Undo.

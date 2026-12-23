@@ -2,7 +2,7 @@
 const KA = (() => {
 'use strict';
 const NONE = Object.freeze({}), EMPTY = Object.freeze([]), PARTS = Object.create(null), ORDER = [], RT = new WeakMap(), INITS = new WeakMap(), LED = new WeakMap(), N = KD.NOW, F = KD.fmt;
-let ACTIVE = null, BADGE = null;
+let ACTIVE = null, MODE = 'paper'; // MODE: the account that is shown (paper, live)
 const DOC = typeof document !== 'undefined' && document;
 const PAGES = ['portfolio', 'trade', 'charts', 'notifications'], CORE = 'tick nav sel ui book draft parked review conn prefs lists alerts notifs replay whatIf lock undo own'.split(' '), LIVE = {PendingSubmit: 1, PreSubmitted: 1, Submitted: 1, PendingCancel: 1}, wk = o => !!LIVE[o.status] && !o.cancelling;
 const BP = 'Not enough buying power for this size.', OTHER = 'Placed in another app. Keel can only cancel it with Cancel all.', MAYFILL = 'Cancel requested. May still fill until IBKR confirms.', MARGIN = 'Initial margin would exceed equity with loan: IBKR would reject this order.';
@@ -28,6 +28,7 @@ const TH = k => KD.TRADING_HOURS.find(h => h.key === k), openNow = o => (TH(o.ho
 // init(overrides): the initial state
 const init = over => {
 const st = {
+acct: 'paper', accts: {}, // the account that is shown, and what the other one left behind (its book and its imported statements)
 tick: 0, nav: {page: 'portfolio', sym: 'NVDA', view: 'chart', back: [], fwd: []}, sel: null,
 ui: {menu: null, ctx: null, pop: null, sheet: null, alert: null, aux: null, tip: null, note: {}},
 book: {orders: KD.ORDERS.map(o => ({...o, pending: null, cancelling: false, sentTick: null, source: 'keel'})), fills: (KD.FILLS['0'] || []).slice(), cancelled: (KD.CANCELLED['0'] || []).slice(), seq: 0},
@@ -134,7 +135,7 @@ const tell = (w, where, text, kind) => setNote(w, where, {text, kind: kind || nu
 const setO = (w, id, p) => {B(w, {orders: w.book.orders.map(o => (o.id === id ? {...o, ...p} : o))});};
 const ROW = () => ({day: 0, minute: N.minute, source: 'ib', fresh: true});
 const GO = {filled: 'Show in Filled', orders: 'Show in Orders', chart: 'Show Chart'};
-const notify = (w, n) => {const id = nextId(w, 'm'); NF(w, {items: [{id, day: 0, minute: N.minute, fresh: true, sym: null, body: '', lead: '', todo: '', go: 'none', goLabel: GO[n.go] || '', facts: [], needsAction: false, unread: true, ...n}].concat(w.notifs.items)}); return id;};
+const notify = (w, n) => {const id = nextId(w, 'm'); NF(w, {items: [{id, acct: w.acct, day: 0, minute: N.minute, fresh: true, sym: null, body: '', lead: '', todo: '', go: 'none', goLabel: GO[n.go] || '', facts: [], needsAction: false, unread: true, ...n}].concat(w.notifs.items)}); return id;};
 const ask = (title, text, buttons, suppress) => ({title, text, buttons: buttons.map(b => ({label: b[0], role: b[1] || null, act: b[2] || null, run: b[3] || null})), suppress: suppress || null}); // buttons [label, role, act, run]
 const gate = st => {
 const c = st.conn, rp = st.replay;
@@ -254,6 +255,14 @@ h.qty = q; h.ds += s; h.dc = r2(h.dc + s * f.px); h.t = 1;
 L.cash = r2(L.cash - s * f.px * m - f.commission); L.comm = r2(L.comm + f.commission); L.realized = r2(L.realized + (f.realized || 0)); L.im = r2(L.im + f.im); L.mm = r2(L.mm + f.mm); L[k] = r2(L[k] + s * f.px * m);
 L.n += 1;
 return L;
+};
+// the live account of the mockup: its own holdings and cash, nothing of PAPER
+const LIVE_A = {id: 'U•••7306', mode: 'LIVE', cash: 61240.18, pos: [['QQQ', 40, 498.2], ['MSFT', 25, 431.75], ['AAPL', 60, 214.3]]};
+const liveBook = () => {
+const fills = [], L = {pos: Object.create(null), cash: 0, comm: 0, realized: 0, im: 0, mm: 0, stk: 0, opt: 0, n: 0};
+LIVE_A.pos.forEach(([sym, qty, avg]) => {L.pos[sym] = {qty, avg, mult: 1, sym, ds: qty, dc: qty * KD.quote(sym, 0).prevClose, t: 1};});
+LED.set(fills, L);
+return {orders: [], fills, cancelled: [], seq: 5000};
 };
 const ledger = fills => {
 let L = LED.get(fills);
@@ -661,9 +670,29 @@ w.replay = {...rp, on: true, day: d, minute: m};
 if (w.review && w.review.state === 'open') endRv(R, w);
 return true;
 },
+account: (R, w, id) => {
+if (!/^(paper|live)$/.test(id) || id === w.acct) return false;
+const t = w.accts[id] || {book: liveBook(), stm: []}, pf = w.portfolio;
+w.accts = {...w.accts, [w.acct]: {book: w.book, stm: pf ? pf.stm : []}};
+w.acct = MODE = id; w.book = t.book; w.draft = null; w.parked = {}; w.review = null; w.sel = null; w.whatIf = {...w.whatIf, on: false};
+if (pf) w.portfolio = {...pf, stm: t.stm, tab: 'positions', impNote: '', impErr: '', histQ: '', filter: 'all', symFilter: null, cell: null, edit: null, hold: null, sort: null};
+R.undo = KU.undo(); R.redo = null; syncU(R, w); shut(w, {sheet: null, alert: null, aux: null, note: {}});
+if (w.replay.on) w.replay = {...w.replay, on: false, day: 0, minute: N.minute};
+return true;
+},
+// fileFor(account, statements): a statement that belongs to the account that is not shown
+fileFor: (R, w, id, stm) => {w.accts = {...w.accts, [id]: {...(w.accts[id] || {}), stm}}; return true;},
+// merge, unmerge: what the file of another Mac adds, in one step, and back
+merge: (R, w, p) => {
+if (p.list && LI(w, p.list[0])) setList(w, p.list[0], {syms: LI(w, p.list[0]).syms.concat([p.list[1]])});
+if (p.alert) w.alerts = w.alerts.concat([{id: nextId(w, 'z'), mode: 'keel', day: -1, sym: p.alert.sym, op: 'above', px: p.alert.px, on: true, hit: null, done: false, armed: true}]);
+if (p.stm && w.portfolio) {if (w.acct === 'paper') w.portfolio = {...w.portfolio, stm: [p.stm], impNote: ''}; else w.accts = {...w.accts, paper: {...w.accts.paper, stm: [p.stm]}};}
+return true;
+},
+unmerge: (R, w, b) => {w.lists = b.lists; w.alerts = b.alerts; w.accts = b.accts; if (w.portfolio) w.portfolio = {...w.portfolio, stm: b.stm}; return true;},
 live: (R, w) => w.replay.on && ((w.replay = {...w.replay, on: false, day: 0, minute: N.minute}), true),
 stepDay: (R, w, dir) => {const rp = w.replay, s = Math.sign(fin(dir, 0)), d = s ? tday((rp.on ? rp.day : 0) + s, s) : null; return d == null ? false : d ? ACT.replay(R, w, d, rp.on ? rp.minute : undefined) : ACT.live(R, w);},
-whatIf: (R, w, p) => {const o = isObj(p) ? p : {on: !w.whatIf.on}, n = {...w.whatIf}; if (o.on != null) n.on = !!o.on; ['move', 'iv', 'days'].forEach(k => {if (fin(o[k]) != null) n[k] = o[k];}); w.whatIf = n; return true;},
+whatIf: (R, w, p) => {if (w.acct === 'live') return tell(w, 'orders', 'The mockup draws What-If for the PAPER account only.', 'warn'), false; const o = isObj(p) ? p : {on: !w.whatIf.on}, n = {...w.whatIf}; if (o.on != null) n.on = !!o.on; ['move', 'iv', 'days'].forEach(k => {if (fin(o[k]) != null) n[k] = o[k];}); w.whatIf = n; return true;},
 answer: (R, w, i) => {const a = w.ui.alert, b = a && Number.isInteger(i) && a.buttons[i], g = gate(w); if (!b) return false; U(w, {alert: null}); if (b.act) {if (!g.ok) return deny(w, g.why); DO[b.act[0]](w, b.act[1]);} else if (b.run) b.run(!!(a.suppress && a.suppress.on)); return true;},
 // app
 pref: (R, w, key, value) => {
@@ -691,12 +720,13 @@ if (!c) return false;
 R.redo = null; R.call = c; R.redoing = true;
 try {return ACT[c[0]](R, w, c[1], c[2], c[3]) !== false;} finally {R.redoing = false; syncU(R, w);}
 },
-reset: (R, w) => {R.timers.forEach(t => {if (t.h != null) clearTimeout(t.h);}); R.timers.clear(); R.undo = KU.undo(); R.redo = null; R.clock = R.tok = 0; R.memo.clear(); R.qc.clear(); Object.assign(w, init(R.base), w.lock.on ? {lock: w.lock} : null); return true;},
+reset: (R, w) => {MODE = 'paper'; R.timers.forEach(t => {if (t.h != null) clearTimeout(t.h);}); R.timers.clear(); R.undo = KU.undo(); R.redo = null; R.clock = R.tok = 0; R.memo.clear(); R.qc.clear(); Object.assign(w, init(R.base), w.lock.on ? {lock: w.lock} : null); return true;},
 };
 
 // -- selectors (memoised)
 // badge(): {account, mode, text, paper}
-const badge = () => BADGE || (BADGE = {account: KD.ACCOUNT.id, mode: KD.ACCOUNT.mode, text: KD.ACCOUNT.id + ' ' + KD.ACCOUNT.mode, paper: KD.ACCOUNT.mode === 'PAPER'});
+const BADGES = {paper: {account: KD.ACCOUNT.id, mode: KD.ACCOUNT.mode, text: KD.ACCOUNT.id + ' ' + KD.ACCOUNT.mode, paper: true}, live: {account: LIVE_A.id, mode: LIVE_A.mode, text: LIVE_A.id + ' ' + LIVE_A.mode, paper: false}};
+const badge = () => BADGES[MODE];
 // session(A): {key, label, text, replay}
 const session = A => {const R = A._r, rp = S(R).replay; return memo(R, 'ses', [rp.on && rp], () => {const c = rp.on ? cal(rp) : [0, N.minute], s = KD.sessionInfo(c[1], c[0]); return {key: s.key, label: s.label, text: s.text.replace(/^Regular,/, 'Regular hours,') + ' ET', replay: rp.on ? 'Replaying ' + KD.dayInfo(rp.day).label : ''};});};
 // orderView(A, order): the words for an order
@@ -727,7 +757,7 @@ const c = cal(rp), nl = KD.accountAt(c[0], c[1]).netLiq;
 return {adj: 0, rows: KD.positionsAt(c[0], c[1]).map(p => {const q = pastQ(p.sym, rp.day, rp.minute), I = KD.SY[p.sym]; return {name: p.longLabel || I.name, label: p.label || p.sym, underlyingLast: q.last, chgPct: p.kind === 'OPT' ? null : q.chgPct, beta: I.beta, betaWeightedDelta: null, ...p, orders: EMPTY, pctNetLiq: r2((p.marketValue / nl) * 100)};})};
 });
 return memo(R, 'pos', [tk, b.fills, os], () => {
-const L = ledger(b.fills), a = KD.account(tk), nl = a.netLiq + a.dayPnl - KD.ACCOUNT.dayPnl, spy = KD.quote('SPY', tk).last, rows = [], seen = {};
+const live = st.acct === 'live', L = ledger(b.fills), a = KD.account(tk), nl = live ? LIVE_A.cash + L.cash + Object.keys(L.pos).reduce((s, id) => s + (L.pos[id].opt ? 0 : L.pos[id].qty * KD.quote(L.pos[id].sym, tk).last), 0) : a.netLiq + a.dayPnl - KD.ACCOUNT.dayPnl, spy = KD.quote('SPY', tk).last, rows = [], seen = {};
 let adj = 0;
 const add = (id, r) => {
 const h = L.pos[id], mine = os.filter(o => (o.posId || o.sym) === id);
@@ -738,7 +768,7 @@ adj += d;
 if (h.qty) rows.push({...(r || (c ? {id, sym: h.sym, kind: 'OPT', mult: 100, ...p, name: p.longLabel, mark: last, delta: c.delta, gamma: c.gamma, theta: c.theta, vega: c.vega, underlyingLast: q.last, chgPct: null, beta: I.beta} : {id, sym: h.sym, kind: 'STK', mult: 1, name: I.name, label: h.sym, underlyingLast: last, chgPct: q.chgPct, beta: I.beta})), qty: h.qty, avg: h.avg, last, marketValue: mv, dayPnl: r2((r ? r.dayPnl : 0) + d), unrealized: r2(un), unrealizedPct: r2((un / abs(h.avg * h.qty * h.mult)) * 100),
 betaWeightedDelta: round((r && r.qty ? (r.betaWeightedDelta * h.qty) / r.qty : (h.qty * (c ? c.delta * 100 : 1) * q.last * I.beta) / spy) * 10) / 10, orders: mine, pctNetLiq: r2((mv / nl) * 100)});
 };
-KD.positionRows(tk).forEach(r => {seen[r.id] = 1; add(r.id, r);});
+if (!live) KD.positionRows(tk).forEach(r => {seen[r.id] = 1; add(r.id, r);});
 for (const id in L.pos) if (!seen[id]) add(id, null);
 return {rows, adj: r2(adj)};
 });
@@ -752,6 +782,11 @@ return memo(R, 'acct', [P, wi], () => {
 const L = ledger(st.book.fills), T = KD.totals(P.rows), c = cal(rp), h = rp.on && known(rp) && KD.accountAt(c[0], c[1]), a = KD.account(qtick(st)), o = {};
 if (!known(rp)) {for (const key in k) o[key] = null; return {...o, id: k.id, mode: k.mode, currency: k.currency, asOf: F.hm(c[1]), replay: true, known: false, whatIf: null};}
 if (h) {for (const key in k) o[key] = null; return {...o, id: k.id, mode: k.mode, currency: k.currency, netLiq: h.netLiq, dayPnl: h.dayPnl, realized: h.realized, unrealized: T.unrealized, stockValue: T.stockValue, optionValue: T.optionValue, asOf: F.hm(c[1]), replay: true, whatIf: null};}
+if (st.acct === 'live') {
+const sv = r2(T.stockValue), ov = r2(T.optionValue || 0), cash = r2(LIVE_A.cash + L.cash), nl = r2(cash + sv + ov), im = r2(sv * 0.5 + abs(ov)), mm = r2(sv * 0.25 + abs(ov)), xl = r2(nl - mm);
+return {...a, id: LIVE_A.id, mode: LIVE_A.mode, netLiq: nl, dayPnl: r2(P.rows.reduce((s, r) => s + (r.dayPnl || 0), 0)), unrealized: r2(T.unrealized), realized: r2(L.realized), cash, stockValue: sv, optionValue: ov, initMargin: im, maintMargin: mm, excessLiquidity: xl, availableFunds: r2(nl - im), buyingPower: r2(4 * (nl - im)), equityWithLoan: nl, leverage: r2((sv + abs(ov)) / nl), cushion: r2(xl / nl), sma: r2(nl - im), accruedDividends: 6.4, accruedInterest: 0,
+lookAhead: {...a.lookAhead, initMargin: im, maintMargin: mm, excessLiquidity: xl, availableFunds: r2(nl - im)}, postExpiration: {...a.postExpiration, margin: mm, excess: xl}, replay: false, whatIf: null};
+}
 const netLiq = r2(a.netLiq - L.comm), stockValue = r2(a.stockValue + L.stk), optionValue = r2(a.optionValue + L.opt), xl = r2(a.excessLiquidity - L.mm - L.comm);
 return {...a, ...(L.n ? {netLiq, dayPnl: r2(a.dayPnl + P.adj), unrealized: T.unrealized, realized: r2(a.realized + L.realized), cash: r2(a.cash + L.cash), stockValue, optionValue, initMargin: r2(a.initMargin + L.im), maintMargin: r2(a.maintMargin + L.mm), excessLiquidity: xl, availableFunds: r2(a.availableFunds - L.im - L.comm), buyingPower: r2(a.buyingPower - 4 * L.im), equityWithLoan: r2(a.equityWithLoan - L.comm), leverage: r2((stockValue + abs(optionValue)) / netLiq), cushion: r2(xl / netLiq), asOf: N.time, asOfMinute: N.minute} : null),
 replay: false, whatIf: wi.on ? KD.stress(wi.move, {iv: wi.iv, days: wi.days}) : null};
@@ -772,7 +807,7 @@ const cancelled = A => byDay(A, 'canc', S(A._r).book.cancelled);
 // except the trades of an imported statement, which stand in History
 const events = (A, day) => {
 const H = PARTS.portfolio && PARTS.portfolio.history ? PARTS.portfolio.history(A) : null, own = (H && H.byDay[day]) || EMPTY;
-return memo(A._r, 'ev:' + day, [day, own], () => (KD.events(day) || []).filter(e => e.day === 0 || !(/^(fill|cancel)$/.test(e.kind) || (e.kind === 'order' && /^Placed/.test(e.text))))
+return memo(A._r, 'ev:' + day, [day, own, S(A._r).acct], () => (KD.events(day) || []).filter(e => S(A._r).acct !== 'live' || !/^(fill|cancel|order|reject|opt)$/.test(e.kind)).filter(e => e.day === 0 || !(/^(fill|cancel)$/.test(e.kind) || (e.kind === 'order' && /^Placed/.test(e.text))))
 .concat(day === 0 ? [] : own.filter(r => !r.end).map(r => ({day: r.day, minute: r.minute, kind: 'fill', sym: r.und, text: (r.side === 'BOT' ? 'Bought ' : 'Sold ') + r.qty + ' ' + r.sym + ' @ ' + F.n(r.px, 2), ref: r.id})))
 .sort((a, b) => a.day * 1440 + a.minute - b.day * 1440 - b.minute));
 };
@@ -793,7 +828,7 @@ const state = a.hit != null ? 'Sounded ' + (a.hitAt || 'today') + (rule === 'off
 return {...a, op: lv ? a.op : text.replace(/^\S+ /, ''), name: KD.SY[a.sym].name, last: q.last, distancePct: d, text, rule, repeat: REP[rule], note: a.note || '', state, sounds: !!alertTest(a), level: lv,
 distanceText: !a.on ? (a.hit != null ? 'Triggered' : 'Off') : lv ? fx(abs(d), 1) + '% ' + (d < 0 ? 'below' : 'above') + ' the market' : 'Watching'};}));};
 // notifs(A): {items, unread, needsAction, urgent}
-const notifs = A => {const R = A._r, st = S(R), rp = st.replay; return memo(R, 'notifs', [st.notifs.items, rp.on && rp, st.conn.up], () => {const items = st.notifs.items.filter(asOf(rp)); return {items, unread: items.filter(n => n.unread).length, needsAction: items.filter(n => n.needsAction).length, urgent: !st.conn.up};});};
+const notifs = A => {const R = A._r, st = S(R), rp = st.replay; return memo(R, 'notifs', [st.notifs.items, rp.on && rp, st.conn.up, st.acct], () => {const items = st.notifs.items.filter(asOf(rp)).filter(n => !/^(fill|order|reject|opt|margin)$/.test(n.kind) || (n.acct || 'paper') === st.acct); return {items, unread: items.filter(n => n.unread).length, needsAction: items.filter(n => n.needsAction).length, urgent: !st.conn.up};});};
 // tkOf(draft, tick): KD.ticket of a stock draft; an option draft's figures from its contract (KD.optionQuote, KD.orderLevels, KD.orderCheck with kind OPT)
 const OPT_FP = 'Enter a quantity of at least one contract.';
 const tkOf = (d, tk) => {

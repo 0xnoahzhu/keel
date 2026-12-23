@@ -1,0 +1,26 @@
+<!-- move: the accounts at the title, and the file for another Mac (popover move.accounts, sheets move.export and move.import) -->
+<!-- @@FRAG:overlay -->
+<sc-if value="{{move.acc.on}}" hint-placeholder-val="{{ false }}"><div class="pop a-pop mv-pop" data-ov="pop" data-k="mv-accounts" style="{{move.acc.style}}"><div class="{{move.acc.arrowCls}}" style="{{move.acc.arrowStyle}}"></div>
+  <div class="t-head">Account</div>
+  <sc-for list="{{move.acc.rows}}" as="a" hint-placeholder-count="2"><div class="{{a.cls}}" role="menuitemradio" data-k="{{a.k}}" onClick="{{a.pick}}"><span class="mv-chk"><sc-if value="{{a.cur}}" hint-placeholder-val="{{ false }}"><svg class="ic s"><use href="#k-check"/></svg></sc-if></span><span class="grow"><div class="mv-l1"><span class="{{a.tag}}">{{a.mode}}</span><span class="num">{{a.num}}</span></div><div class="t-sub muted">{{a.gw}}</div></span></div></sc-for>
+  <div class="mv-foot muted">Positions, orders, trade history and order notices belong to one account. Charts, lists and price alerts are shared.</div>
+</div></sc-if>
+<sc-if value="{{move.exp.on}}" hint-placeholder-val="{{ false }}"><div class="scrim" data-k="mv-exp-scrim"><div class="sheet a-sheet mv-sheet" data-k="mv-exp" role="dialog" aria-label="Export for Another Mac">
+<div class="sheet-title">Export for Another Mac</div>
+<div class="sheet-body">
+  <div class="mv-file"><div class="mv-doc"></div><div class="grow"><div class="em">{{move.exp.file}}</div><div class="muted t-callout">{{move.exp.what}}</div></div></div>
+  <div class="mv-note muted">Open this file on your other Mac: Keel adds what is new and keeps the rest. Your PIN, the address of IB Gateway and notifications are not in it.</div>
+  <div class="mv-note muted">It holds your account numbers and trades. Give it to nobody else.</div>
+</div>
+<div class="sheet-foot"><span class="grow"></span><div class="btn" data-k="mv-exp-cancel" onClick="{{move.exp.cancel}}">Cancel</div><div class="btn" data-k="mv-exp-share" onClick="{{move.exp.share}}">Share…</div><div class="btn pri" data-k="mv-exp-save" onClick="{{move.exp.save}}">Save…</div></div>
+</div></div></sc-if>
+<sc-if value="{{move.imp.on}}" hint-placeholder-val="{{ false }}"><div class="scrim" data-k="mv-imp-scrim"><div class="sheet a-sheet mv-sheet" data-k="mv-imp" role="dialog" aria-label="Import from Another Mac">
+<div class="sheet-title">{{move.imp.title}}</div>
+<div class="sheet-body">
+  <div class="muted t-callout mv-sub">{{move.imp.sub}}</div>
+  <div class="gbox"><sc-for list="{{move.imp.rows}}" as="r" hint-placeholder-count="4"><div class="{{r.cls}}" data-k="{{r.k}}"><div class="mv-l1"><b class="grow">{{r.title}}</b><span class="num">{{r.right}}</span></div><sc-if value="{{r.has}}" hint-placeholder-val="{{ false }}"><div class="muted t-callout">{{r.text}}</div></sc-if></div></sc-for></div>
+  <sc-if value="{{move.imp.none}}" hint-placeholder-val="{{ false }}"><div class="mv-note" data-k="mv-imp-none">Everything in this file is here already.</div></sc-if>
+</div>
+<div class="sheet-foot"><span class="grow muted t-callout"><sc-if value="{{move.imp.any}}" hint-placeholder-val="{{ true }}">Nothing on this Mac gets lost. You can undo it.</sc-if></span><div class="btn" data-k="mv-imp-cancel" onClick="{{move.imp.cancel}}">{{move.imp.cancelText}}</div><sc-if value="{{move.imp.any}}" hint-placeholder-val="{{ true }}"><div class="btn pri" data-k="mv-imp-ok" onClick="{{move.imp.ok}}">Import</div></sc-if></div>
+</div></div></sc-if>
+<!-- @@/FRAG -->

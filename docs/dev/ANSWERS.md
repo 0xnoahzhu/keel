@@ -91,3 +91,6 @@
 - Countdown of the current candle: it stands in the last-price label of every chart, in the tiles of Charts too, as on Trade (`design/docs/FEATURE-SPEC.md`, section 5, price axis). The pictures of the grid leave it out; the specification decides.
 - Day P&L during a replay: the heading shows the moment that is replayed, the calendar shows whole days. Both are right; the heading's label says the time.
 - `T20`: whether a print was at the bid or at the ask is judged by the quote of the print's own moment, not by the quote at the time it is drawn.
+
+## Added 2026-12-22, 23:10, two accounts and two Macs
+- Each account will have its own data (`A49`; the division is in `design/docs/FEATURE-SPEC.md` 9.8). A step before it changes nothing for that, but builds nothing that joins the data of two accounts, and gives new things of the person (lists, alerts) random identifiers, because two Macs will exchange them (`A50`).

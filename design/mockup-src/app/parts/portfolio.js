@@ -421,16 +421,18 @@ const hist = (A, o, s) => {
     return {rows, ids: rows.filter(r => r.row).map(r => r.k.slice(5)), some: !!H.rows.length, none: !H.rows.length, count: H.rows.length, sumN: all.count, sumRe: all.real, sumReCls: all.realCls, sumCom: all.com, noMatch: !!q && !list.length, noMatchText: 'No trades in ' + q + '.',
       cover: H.to == null ? '' : spanOf(H.from, H.to), gap: miss.length && !q ? spanOf(miss[0], miss[miss.length - 1]).replace(', 2026', '') + (miss.length === 1 ? ' is' : ' are') + ' not imported yet.' : '', hasGap: !!miss.length && !q};
   }), q: s.histQ || '', typeQ: e => A.put('portfolio', {histQ: e.target.value}), keyQ: e => {if (e.key === 'Escape' && s.histQ) {e.stopPropagation(); A.put('portfolio', {histQ: ''});}},
-    note: s.impNote || '', hasNote: !!s.impNote, noteOff: () => A.put('portfolio', {impNote: ''}), openImport: () => importOpen(A), openStm: e => A.do.pop('portfolio.statements', e)};
+    note: s.impNote || '', noneText: s.impNote || 'Filled shows today only. Earlier trades come from an IBKR statement.', hasNote: !!s.impNote, noteOff: () => A.put('portfolio', {impNote: ''}), openImport: () => importOpen(A), openStm: e => A.do.pop('portfolio.statements', e)};
 };
 // ---- the import: one sheet says how to get the file from IBKR and takes it (the owner, 2026-12-22)
 const importOpen = A => {A.put('portfolio', {impErr: '', impWeb: false}); A.do.sheet('portfolio.import');};
 // a statement that covers an older one takes its place, so the list stays short when you export the year again every month
 const covers = (a, b) => STM[a].from <= STM[b].from && STM[a].to >= STM[b].to;
+const newIn = (had, id) => {const mine = HIST.filter(t => inStm(t, id)), old = mine.filter(t => (had || []).some(x => inStm(t, x))).length; return {add: mine.length - old, old};};
 const importFile = (A, id) => {
   if (id === 'tx') return A.put('portfolio', {impErr: 'This is a Transactions export. It has no trade times and no profit and loss. Download the Activity Statement instead: see step 2.'});
-  const had = A.st.portfolio.stm || [], mine = HIST.filter(t => inStm(t, id)), old = mine.filter(t => had.some(x => inStm(t, x))).length, add = mine.length - old;
-  A.put('portfolio', {tab: 'history', stm: had.filter(x => x !== id && !covers(id, x)).concat(had.some(x => covers(x, id)) ? [] : id), impErr: '', histQ: '', impNote: add ? add + (add === 1 ? ' new trade.' : ' new trades.') + (old ? ' ' + old + ' were already here.' : '') : 'Nothing new. All ' + old + ' trades were already here.'});
+  const here = A.st.acct !== 'live', had = (here ? A.st.portfolio.stm : (A.st.accts.paper || {}).stm) || [], {add, old} = newIn(had, id), stm = had.filter(x => x !== id && !covers(id, x)).concat(had.some(x => covers(x, id)) ? [] : id);
+  if (!here) {A.do.fileFor('paper', stm); A.put('portfolio', {tab: 'history', impErr: '', impNote: 'This statement is of PAPER U•••4821. ' + (add ? add + (add === 1 ? ' new trade is' : ' new trades are') + ' in the History of that account.' : 'All its trades were there already.')}); return void A.do.close('sheet');}
+  A.put('portfolio', {tab: 'history', stm, impErr: '', histQ: '', impNote: add ? add + (add === 1 ? ' new trade.' : ' new trades.') + (old ? ' ' + old + ' were already here.' : '') : 'Nothing new. All ' + old + ' trades were already here.'});
   A.do.close('sheet');
 };
 const importVals = (A, s) => {
@@ -568,7 +570,7 @@ const listOf = (A, s) => {
 };
 KA.part('portfolio', {
   init: () => ({tab: 'positions', filter: 'all', symFilter: null, stm: ['nov'], histQ: '', impNote: '', impErr: '', impWeb: false, cols: null, widths: {}, sort: null, hold: null, drag: null, cdrag: null, cell: null, edit: null, closed: {}, wclosed: {}, armAll: false, marks: false, modPx: '', modQty: ''}),
-  model, COLS, DEF, parsePx, qtyWords, shortSentence, history,
+  model, COLS, DEF, parsePx, qtyWords, shortSentence, history, newIn,
   vals: (A, o) => {
     o = o || {};
     const s = A.st.portfolio;
