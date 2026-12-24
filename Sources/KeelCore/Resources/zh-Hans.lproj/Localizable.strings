@@ -1075,8 +1075,7 @@
 "settings.gateway.reconnect" = "自动重连";
 "settings.data.stocks" = "美国股票和 ETF";
 "settings.data.options" = "美国期权（OPRA）";
-"settings.data.delayed.help" = "未订阅对应交易所行情（10089, 10090）：Keel 标为延时。";
-"settings.data.delayed.help" = "没有其交易所的订阅：Keel 标为延时。";
+"settings.data.delayed.help" = "未订阅对应交易所行情：Keel 标为延时。";
 "settings.data.farms" = "数据中心";
 "settings.data.farms.connected" = "已连接";
 "settings.data.farms.broken" = "中断（2103, 2105）";
@@ -1879,12 +1878,9 @@
 "options.figure.vega" = "Vega";
 "options.margin.ib" = "保证金：IB 预览";
 "options.margin.estimate" = "保证金：Keel 估算";
-"options.margin.needsGateway" = "保证金：Keel 估算。组合的 IB 预览需要 IB Gateway 10.53。较旧的版本显示 Keel 的估算。";
+"options.margin.needsGateway" = "保证金：Keel 估算。此 IB Gateway 不提供组合的预览。";
 "options.hours" = "常规时段，至美东 %@";
 "options.hours.single" = "单腿期权如需在延长时段也交易，请在下单窗口中打开。";
-"options.margin.needsGateway" = "保证金：Keel 估算。此 IB Gateway 不提供组合的预览。";
-"options.hours" = "常规时段，到美东 %@";
-"options.hours.single" = "如需在盘前盘后也交易单张合约，请在下单窗口中打开。";
 "options.payoff.expiry" = "到期时";
 "options.payoff.today" = "今天";
 "options.payoff.breakeven" = "盈亏平衡点 %@";
