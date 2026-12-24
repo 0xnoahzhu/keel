@@ -2281,7 +2281,7 @@ internal enum ChartOverlays {
             }
 
             if let nk = analysis.necklinePrice, let firstPivot = analysis.pivots.dropFirst().first {
-                let text = [overlay.necklinePrefix, KeelFormat.decimal(nk, decimals: model.decimals)]
+                let text = [overlay.necklinePrefix, KeelFormat.price(nk, upTo: model.decimals)]
                     .compactMap { $0 }
                     .joined(separator: " ")
                 let tw = KeelTypography.measureSingleLine(text, font: pFont).width + 6.0
@@ -2290,7 +2290,7 @@ internal enum ChartOverlays {
                 labels.append(ResolvedToolDrawing.PivotLabel(text: text, rect: CGRect(x: px, y: py + 3.0, width: tw, height: 14.0)))
             }
             if let target = analysis.targetPrice, let lastPivot = analysis.pivots.last {
-                let text = [overlay.targetPrefix, KeelFormat.decimal(target, decimals: model.decimals)]
+                let text = [overlay.targetPrefix, KeelFormat.price(target, upTo: model.decimals)]
                     .compactMap { $0 }
                     .joined(separator: " ")
                 let tw = KeelTypography.measureSingleLine(text, font: pFont).width + 6.0

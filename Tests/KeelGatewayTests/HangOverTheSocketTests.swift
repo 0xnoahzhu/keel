@@ -121,7 +121,8 @@ struct HangOverTheSocketTests {
         #expect(!rig.line.body.contains("Nothing was missed"), "\(rig.line.body)")
         try await rig.until("looked up") { rig.store.alertWatch.search == nil && rig.store.alertWatch.gap == nil }
         #expect(rig.line.body.hasSuffix("1 alert came true meanwhile."), "\(rig.line.body)")
-        #expect(try #require(rig.store.lastOutageRecovery).downDurationSeconds >= seconds)
+        // Counted from the last message, which can have come up to a second after `last`.
+        #expect(try #require(rig.store.lastOutageRecovery).downDurationSeconds >= seconds - 1)
         let entries = try await rig.store.notificationStore.allEntries(for: AccountNumber("DU0000000")).map(\.item)
         #expect(entries.filter { $0.body.contains("NVDA rose above 192.00") }.count == 1)
         await rig.end()

@@ -2413,8 +2413,11 @@ extension KeelStore {
     func chartPriceDecimals(forSymbol symbol: String) -> Int {
         // The price alone decides, not the steps of the contract: from a dollar on two decimals, whatever IBKR sends (the owner,
         // 2026-12-24); below it four, also when IB gives a step of a cent (`TRADE-4`).
-        guard chartContract(forSymbol: symbol)?.kind != .index, let quote = chartQuote(forSymbol: symbol) else { return 2 }
-        return KeelFormat.priceDecimals(quote.last ?? quote.previousClose)
+        let contract = chartContract(forSymbol: symbol)
+        guard contract?.kind != .index else { return 2 }
+        // Candles without a quote: the steps of the contract say whether there can be parts of a cent.
+        guard let price = chartQuote(forSymbol: symbol).flatMap({ $0.last ?? $0.previousClose }) else { return contract?.priceDecimals ?? 2 }
+        return KeelFormat.priceDecimals(price)
     }
 
     /// The step for an alert made with one gesture in the chart: five cents, and the step of the price under a dollar.

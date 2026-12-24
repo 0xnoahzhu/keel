@@ -1340,7 +1340,7 @@ public final class AlertWindowViewModel {
         }
         func tag(_ price: Double?, _ key: String) -> AlertPreviewTag? {
             price.map {
-                let text = KeelFormat.decimal($0, decimals: decimals)
+                let text = KeelFormat.price($0, upTo: decimals)
                 return AlertPreviewTag(y: y($0), text: text, accessibilityLabel: "\(localizer.string(key)): \(text)")
             }
         }

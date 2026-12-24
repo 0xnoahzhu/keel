@@ -698,7 +698,7 @@ public struct OrderTicketViewModel: Sendable, Hashable {
             kind: draft.cancelCondition == nil ? .sendOnlyWhen : .cancelIf,
             symbolText: symbol,
             operator: current?.operator ?? .above,
-            priceText: current.map { KeelFormat.decimal($0.threshold) } ?? ""
+            priceText: current?.threshold.map { KeelFormat.typedPrice($0) } ?? ""
         )
         isMoreFromIBOpen = true
     }
@@ -720,7 +720,7 @@ public struct OrderTicketViewModel: Sendable, Hashable {
     private static func withPrice(_ editor: TicketConditionEditor, last: Double?) -> TicketConditionEditor {
         guard editor.awaitsPrice == true, let last else { return editor }
         var editor = editor
-        editor.priceText = KeelFormat.decimal(last)
+        editor.priceText = KeelFormat.price(last)
         editor.awaitsPrice = nil
         return editor
     }

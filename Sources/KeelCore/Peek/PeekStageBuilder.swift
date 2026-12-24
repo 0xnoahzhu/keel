@@ -819,7 +819,7 @@ public enum PeekStageBuilder: Sendable {
     /// A change with its arrow (`"▲ +1.20"`), `—` when it is not known.
     static func changeText(_ change: Double, decimals: Int) -> String {
         guard change.isFinite else { return KeelFormat.emDash }
-        return "\(change >= 0 ? "\u{25B2}" : "\u{25BC}") \(KeelFormat.signed(change, decimals: decimals))"
+        return "\(change >= 0 ? "\u{25B2}" : "\u{25BC}") \(KeelFormat.signed(change, decimals: KeelFormat.decimals(of: change, upTo: decimals)))"
     }
 
     /// Arrow, change and percent of a quote, `—` when there is none.
@@ -832,10 +832,10 @@ public enum PeekStageBuilder: Sendable {
     static func priceAndChange(_ quote: Quote, decimals: Int) -> String {
         guard let last = quote.last else { return KeelFormat.emDash }
         guard let change = quote.change, let percent = quote.changePercent else {
-            return KeelFormat.decimal(last, decimals: decimals)
+            return KeelFormat.price(last, upTo: decimals)
         }
         let arrow = change >= 0 ? "\u{25B2}" : "\u{25BC}"
-        return "\(KeelFormat.decimal(last, decimals: decimals))  \(arrow) \(KeelFormat.percent(percent, decimals: 2))"
+        return "\(KeelFormat.price(last, upTo: decimals))  \(arrow) \(KeelFormat.percent(percent, decimals: 2))"
     }
 
     /// The next dividend out of IB's facts; `—` as long as they have not arrived.
@@ -960,8 +960,8 @@ public enum PeekStageBuilder: Sendable {
             id: id,
             label: label,
             kind: !low.isFinite || !high.isFinite || !value.isFinite ? missingValue : .range(
-                lowText: KeelFormat.decimal(low, decimals: decimals),
-                highText: KeelFormat.decimal(high, decimals: decimals),
+                lowText: KeelFormat.price(low, upTo: decimals),
+                highText: KeelFormat.price(high, upTo: decimals),
                 dotPercent: rangePercent(low: low, high: high, value: value),
                 tickPercent: tick.map { rangePercent(low: low, high: high, value: $0) }
             ),
@@ -1172,7 +1172,7 @@ public enum PeekStageBuilder: Sendable {
             PeekBookLevelRowViewModel(
                 id: "ask-\(idx)",
                 venue: bookVenueName(row.marketMaker),
-                priceText: KeelFormat.decimal(row.price, decimals: dp),
+                priceText: KeelFormat.price(row.price, upTo: dp),
                 sizeText: KeelFormat.integer(row.size),
                 barWidthPercent: Int((row.normalizedWidth * 100.0).rounded())
             )
@@ -1181,7 +1181,7 @@ public enum PeekStageBuilder: Sendable {
             PeekBookLevelRowViewModel(
                 id: "bid-\(idx)",
                 venue: bookVenueName(row.marketMaker),
-                priceText: KeelFormat.decimal(row.price, decimals: dp),
+                priceText: KeelFormat.price(row.price, upTo: dp),
                 sizeText: KeelFormat.integer(row.size),
                 barWidthPercent: Int((row.normalizedWidth * 100.0).rounded())
             )
@@ -1193,7 +1193,7 @@ public enum PeekStageBuilder: Sendable {
         if let bestBid, let bestAsk {
             let spread = max(0.0, bestAsk - bestBid)
             let mid = (bestAsk + bestBid) / 2.0
-            spreadSummary = "Spread \(KeelFormat.decimal(spread, decimals: dp)) \u{00B7} mid \(KeelFormat.decimal(mid, decimals: dp))"
+            spreadSummary = "Spread \(KeelFormat.price(spread, upTo: dp)) \u{00B7} mid \(KeelFormat.price(mid, upTo: dp))"
         } else {
             spreadSummary = ""
         }
@@ -1233,7 +1233,7 @@ public enum PeekStageBuilder: Sendable {
             return PeekBookPrintRowViewModel(
                 id: "pr-\(idx)-\(pr.timestamp.timeIntervalSince1970)",
                 timeText: timeWithSec,
-                priceText: KeelFormat.decimal(pr.price, decimals: dp),
+                priceText: KeelFormat.price(pr.price, upTo: dp),
                 sizeText: KeelFormat.integer(pr.size),
                 venue: bookVenueName(pr.venue),
                 sideAtText: sideAt

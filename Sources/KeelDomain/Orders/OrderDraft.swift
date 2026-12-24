@@ -361,7 +361,7 @@ public enum OrderPriceGrid: Sendable {
         let signGlyph = sign < 0 ? KeelFormat.minusSign : "+"
         let moveLabel = isPercent ? "\(signGlyph)\(cleanNumberLabel(magnitude))%" : "\(signGlyph)\(KeelFormat.decimal(magnitude, decimals: dp))"
         let fromWord = matchedWord.map { "\($0.key) " } ?? ""
-        return .success(ParsedPriceInput(value: snapped, note: "\(moveLabel) from \(fromWord)\(KeelFormat.decimal(base, decimals: dp))"))
+        return .success(ParsedPriceInput(value: snapped, note: "\(moveLabel) from \(fromWord)\(KeelFormat.price(base, upTo: dp))"))
     }
 
     /// Converts a sizing value between `.shares`, `.dollars`, and `.riskDollars` (`nil` when required prices are missing).

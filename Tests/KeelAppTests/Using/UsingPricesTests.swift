@@ -123,6 +123,42 @@ struct UsingPricesTests {
         await app.close()
     }
 
+    @Test("A115: under the book stands what is missing, and neither it nor the name of an exchange is cut, in Trade and in the order window", arguments: [
+        AppLanguageChoice.english, .simplifiedChinese
+    ], [1_440.0, 960])
+    func bookIsReadWhole(language: AppLanguageChoice, width: CGFloat) async throws {
+        let app = try await WholeWorkspace()
+        try await app.store.setLanguage(language)
+        app.window.workspaceRootView.frame = CGRect(x: 0, y: 0, width: width, height: 900)
+        let contract = OtherMarketBroker.contract(for: "ZZTA")
+        await app.broker.emitQuote(for: contract, lastPrice: 1_184.36)
+        func level(_ price: Double, _ venue: String) -> DepthLevel { DepthLevel(price: price, size: 1_200, marketMaker: venue) }
+        let book = OrderBookSnapshot(
+            symbol: contract.symbol,
+            bids: [level(1_184.35, "DRCTEDGE"), level(1_184.34, "NYSENAT")], asks: [level(1_184.37, "NASDAQ"), level(1_184.38, "DRCTEDGE")],
+            isFullDepthSubscribed: true, note: "Without the depth of BATS, NASDAQ, ARCA, BEX, NYSE. Best bid and ask only: 15 more."
+        )
+        func look(_ place: String) async throws {
+            var texts: Set<DrawnText> = []
+            for _ in 0..<20 {
+                await app.broker.emit(.depthUpdated(contractId: contract.id, book: book))
+                await app.settle()
+                texts = try drawnTexts(of: app.window.workspaceRootView)
+                if texts.contains(where: { $0.text.contains("BATS") }) { break }
+            }
+            let ours = texts.filter { $0.text.contains("BATS") || $0.text == "DRCTEDGE" || $0.text == "Direct Edge" || $0.text == "NYSENAT" }
+            let note = try #require(ours.first { $0.text.contains("BATS") }, "\(place): the line is not there")
+            #expect(note.text.contains("15") && note.text.contains("NYSE") && (language == .english) == note.text.contains("Without"), "\(place): \(note.text)")
+            #expect(ours.count >= 3, "\(place): \(ours.map(\.text))")
+            for one in ours { #expect(!one.isCutOff, "\(place): \(one.text) needs \(one.neededSize), has \(one.availableSize)") }
+        }
+        app.store.selectTradeDetailTab(.book)
+        try await look("Trade")
+        #expect(await app.store.openOrderTicket(for: contract, side: .buy))
+        try await look("the order window")
+        await app.close()
+    }
+
     private func drawnTexts(of view: NSView) throws -> Set<DrawnText> {
         let picture = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         DrawnTextRecorder.start()

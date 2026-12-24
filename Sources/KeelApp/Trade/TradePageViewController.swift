@@ -400,7 +400,7 @@ public final class TradePageViewController: NSViewController {
         let isIndex = store.chartContract(forSymbol: sym)?.kind == .index
         let gate = store.currentTradeGate(forSymbol: sym)
         let chartInst = store.tradeChartState.instance()
-        let formattedAlertPx = KeelFormat.decimal(ctxEvent.alertSnappedPrice, decimals: store.chartDecimals(forSymbol: sym))
+        let formattedAlertPx = KeelFormat.price(ctxEvent.alertSnappedPrice, upTo: store.chartDecimals(forSymbol: sym))
 
         var items: [ContextMenuItemSpec] = []
         if !isIndex {

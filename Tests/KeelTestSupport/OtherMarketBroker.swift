@@ -984,7 +984,11 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
     private var news = News.two
     public func setNews(_ news: News) { self.news = news }
 
-    public func newsProvidersAnswer() async -> [NewsProvider]? { news == .notAnswered ? nil : await newsProviders() }
+    public func newsProvidersAnswer() async -> [NewsProvider]? {
+        guard news == .notAnswered else { return await newsProviders() }
+        questionCounts.newsProviders += 1
+        return nil
+    }
 
     public func newsProviders() async -> [NewsProvider] {
         questionCounts.newsProviders += 1

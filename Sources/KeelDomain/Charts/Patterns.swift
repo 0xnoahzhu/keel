@@ -251,7 +251,7 @@ public enum PatternDetector: Sendable {
         var lines: [String] = []
         if kind != .timeRange {
             let sign = delta >= 0 ? KeelFormat.plusSign : KeelFormat.minusSign
-            let absPrice = KeelFormat.decimal(abs(delta), decimals: clampedDecimals)
+            let absPrice = KeelFormat.price(abs(delta), upTo: clampedDecimals)
             let absPct = KeelFormat.decimal(abs(pct), decimals: 2)
             lines.append("\(sign)\(absPrice) (\(sign)\(absPct)%)")
         }

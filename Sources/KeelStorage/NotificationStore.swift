@@ -393,13 +393,13 @@ public actor NotificationStore {
         return isLocked ? visible.map { $0.redactedForLockedScreen() } : visible
     }
 
-    /// Convenience accessor returning `[NotificationItem]` newest-first (redacted when `isLocked == true`).
     /// The ids of every entry, whoever it belongs to.
     public func allIdentifiers() async throws(StorageError) -> [String] {
         try await ensureLoaded(asOf: nil)
         return entries.map(\.id)
     }
 
+    /// Convenience accessor returning `[NotificationItem]` newest-first (redacted when `isLocked == true`).
     public func allItems(for shown: AccountNumber?, isLocked: Bool = false) async throws(StorageError) -> [NotificationItem] {
         try await allEntries(for: shown, isLocked: isLocked).map(\.item)
     }

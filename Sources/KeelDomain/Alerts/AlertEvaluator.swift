@@ -2392,7 +2392,7 @@ public enum AlertEvaluator: Sendable {
                 currentValue: price,
                 formattedValue: rule.subject.priceText(price),
                 rearmMissingReason: "Silent: \(sym) had not moved away from the \(KeelFormat.decimal(strike, decimals: 0)) strike",
-                dipPhrase: "moving at least \(rule.subject.priceText(rearmPoints)) away from \(KeelFormat.decimal(strike, decimals: 0))",
+                dipPhrase: "moving at least \(KeelFormat.priceDistance(rearmPoints, near: strike)) away from \(KeelFormat.decimal(strike, decimals: 0))",
                 barTimestamp: nil,
                 updatedCrossSide: nil,
                 updatedHigh: nil,

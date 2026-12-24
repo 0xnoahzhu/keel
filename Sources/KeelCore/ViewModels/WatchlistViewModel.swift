@@ -1750,7 +1750,7 @@ extension KeelStore {
                     let tone = SemanticValueTone.forSignedNumber(chg, decimals: dp)
                     return WatchlistRowCellViewModel(
                         id: col,
-                        text: chg.map { KeelFormat.signed($0, decimals: dp) } ?? "",
+                        text: chg.map { KeelFormat.priceChange($0, of: q?.last) } ?? "",
                         isScannerFigure: false,
                         tone: tone,
                         colorRole: tone.colorRole(riseAndFall: settings.riseAndFall),

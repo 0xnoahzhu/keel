@@ -202,7 +202,9 @@ public final class SymbolDirectory {
         if factsByKey[key]?.reading.isReady == true, case .notConnected = error {
             return
         }
-        factsByKey[key] = FactsEntry(reading: .refused(error), fetchedTradeDate: nil, refusedAt: time)
+        // Without a connection nobody was asked: it is asked for as soon as there is one.
+        let isRefusal = if case .notConnected = error { false } else { true }
+        factsByKey[key] = FactsEntry(reading: .refused(error), fetchedTradeDate: nil, refusedAt: isRefusal ? time : nil)
         if let requestedSymbol {
             let norm = Self.normalizeSymbol(requestedSymbol)
             if nonOptionContractIdBySymbol[norm] == nil {

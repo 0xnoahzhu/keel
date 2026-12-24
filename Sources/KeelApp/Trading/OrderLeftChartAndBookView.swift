@@ -265,7 +265,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         if let pos = store.effectivePositions.first(where: {
             $0.contract.symbol == underlyingSymbol && $0.contract.kind != .option && $0.quantity != 0
         }) {
-            let avgLabel = "\(localizer.format("ticket.ui.chartAvg", KeelFormat.decimal(pos.averagePrice, decimals: dp))) \u{00B7} \(KeelFormat.quantity(pos.quantity))"
+            let avgLabel = "\(localizer.format("ticket.ui.chartAvg", KeelFormat.price(pos.averagePrice, upTo: dp))) \u{00B7} \(KeelFormat.quantity(pos.quantity))"
             taggedLines.append(
                 ChartTaggedLine(
                     id: "avg",
@@ -304,7 +304,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             guard let orderPrice = px, orderPrice.isFinite, orderPrice > 0 else { continue }
             let rem = max(0, order.totalQuantity - order.filledQuantity)
             let phrases = TradingPhrases(localizer: localizer, now: store.clock.now)
-            let label = phrases.chartLabel(of: order, price: KeelFormat.decimal(orderPrice, decimals: dp), quantity: rem) + phrases.hoursSuffix(of: order)
+            let label = phrases.chartLabel(of: order, price: KeelFormat.price(orderPrice, upTo: dp), quantity: rem) + phrases.hoursSuffix(of: order)
             taggedLines.append(
                 ChartTaggedLine(
                     id: "order.\(order.id)",
@@ -327,7 +327,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
                   level > 0 else {
                 continue
             }
-            let alertLabel = localizer.format("ticket.ui.chartAlert", KeelFormat.decimal(level, decimals: dp))
+            let alertLabel = localizer.format("ticket.ui.chartAlert", KeelFormat.price(level, upTo: dp))
             taggedLines.append(
                 ChartTaggedLine(
                     id: "alert.\(rule.id)",
@@ -374,7 +374,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         }
         let spokenLines = taggedLines.map(\.label)
         taggedLines = Self.shorteningOrders(
-            taggedLines, near: ticketChart?.lines.first?.price ?? lastPrice, price: { KeelFormat.decimal($0, decimals: dp) }
+            taggedLines, near: ticketChart?.lines.first?.price ?? lastPrice, price: { KeelFormat.price($0, upTo: dp) }
         )
 
         let shadedZones: [ChartShadedZone] = (ticketChart?.zones ?? []).enumerated().map { idx, zone in
@@ -433,7 +433,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         ).withDates(inLocale: localizer.language.localeIdentifier)
 
         // 3. Configure chart header & OHLC readout
-        let lastStr = lastPrice > 0 ? KeelFormat.decimal(lastPrice, decimals: dp) : KeelFormat.emDash
+        let lastStr = lastPrice > 0 ? KeelFormat.price(lastPrice, upTo: dp) : KeelFormat.emDash
         let pctStr = stockQuote?.changePercent.map { KeelFormat.percent($0, decimals: 2, signed: true) } ?? ""
         let pctTone: TradingTone = ((stockQuote?.change ?? 0) > 0) ? .up : (((stockQuote?.change ?? 0) < 0) ? .down : .neutral)
         chartHeaderView.configureSymbolLine(
@@ -934,7 +934,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         let maxCum = CGFloat(max(1, bidCums.last ?? 0, askCums.last ?? 0))
 
         self.bids = zip(shownBids, bidCums).map { level, cum in
-            let pxStr = KeelFormat.decimal(level.price, decimals: dp)
+            let pxStr = KeelFormat.price(level.price, upTo: dp)
             return LadderEntry(
                 price: level.price,
                 priceText: pxStr,
@@ -945,7 +945,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
             )
         }
         self.asks = zip(shownAsks, askCums).map { level, cum in
-            let pxStr = KeelFormat.decimal(level.price, decimals: dp)
+            let pxStr = KeelFormat.price(level.price, upTo: dp)
             return LadderEntry(
                 price: level.price,
                 priceText: pxStr,
@@ -962,7 +962,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
             let spPct = mid > 0 ? (sp / mid) * 100.0 : 0
             self.spreadText = localizer.format(
                 "ticket.ui.spread",
-                KeelFormat.decimal(sp, decimals: dp),
+                KeelFormat.price(sp, upTo: dp),
                 "\(KeelFormat.decimal(spPct, decimals: 3))%"
             )
         } else {
@@ -1010,10 +1010,16 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
     private static let rowHeight: CGFloat = 22
     private static let spreadHeight: CGFloat = 24
     private static let lineHeight: CGFloat = 18
+    private static var footerFont: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true) }
+
+    /// A line that is longer than the book is wide has a second row, as in Trade: IBKR can name many exchanges.
+    private var footerHeights: [CGFloat] {
+        footerLines.map { KeelTypography.measureSingleLine($0, font: Self.footerFont).width > bounds.width - 20 ? 34 : Self.lineHeight }
+    }
 
     /// The rows that fit above the spread and the lines below it.
     private var shownRowCount: Int {
-        let below = (spreadText.isEmpty ? 0 : Self.spreadHeight) + 2 + CGFloat(footerLines.count) * Self.lineHeight
+        let below = (spreadText.isEmpty ? 0 : Self.spreadHeight) + 2 + footerHeights.reduce(0, +)
         let fitting = Int((bounds.height - ladderTopY - below) / Self.rowHeight)
         return min(max(bids.count, asks.count), max(1, fitting))
     }
@@ -1053,8 +1059,12 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
     private func help(at point: CGPoint) -> String? {
         guard emptyBookText == nil, !footerLines.isEmpty else { return nil }
         let ladder = ladderTopY + CGFloat(shownRowCount) * Self.rowHeight + (spreadText.isEmpty ? 0 : Self.spreadHeight)
-        let line = Int(((point.y - footerTop(below: ladder)) / Self.lineHeight).rounded(.down))
-        return footerHelp.indices.contains(line) ? footerHelp[line] : nil
+        var y = footerTop(below: ladder)
+        for (height, help) in zip(footerHeights, footerHelp) {
+            if (y..<y + height).contains(point.y) { return help }
+            y += height
+        }
+        return nil
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -1193,7 +1203,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         let rowCount = shownRowCount
         let rowH = Self.rowHeight
         let numFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
-        let venueFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
+        let venueFont = Self.venueFont
 
         for idx in 0..<rowCount {
             let ry = cursorY + CGFloat(idx) * rowH
@@ -1269,22 +1279,25 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         }
 
         // 5. Three provenance & budget lines (`At bid / At ask / Last`, `SMART book from …`, `Depth lines 2 of 3`)
-        let footFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
         var footY = footerTop(below: cursorY)
-        for line in footerLines {
-            KeelTypography.drawSingleLine(
-                line,
-                in: CGRect(x: padX, y: footY, width: w - padX * 2, height: Self.lineHeight),
-                font: footFont,
-                color: theme.muted,
-                alignment: .left
-            )
-            footY += Self.lineHeight
+        for (line, height) in zip(footerLines, footerHeights) {
+            let place = CGRect(x: padX, y: footY, width: w - padX * 2, height: height)
+            if height > Self.lineHeight {
+                KeelTypography.drawWrapped(line, in: place, style: .callout, color: theme.muted, alignment: .left)
+            } else {
+                KeelTypography.drawSingleLine(line, in: place, font: Self.footerFont, color: theme.muted, alignment: .left)
+            }
+            footY += height
         }
     }
 
-    /// The venue; size and price share the rest of a half, 6 apart.
-    private static let venueWidth: CGFloat = 56
+    private static var venueFont: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false) }
+
+    /// The venue, whose name is never cut (`DRCTEDGE`); size and price share the rest of a half, 6 apart.
+    private var venueWidth: CGFloat {
+        let longest = (bids + asks).map(\.venueText).max { $0.count < $1.count } ?? ""
+        return max(56, ceil(KeelTypography.measureSingleLine(longest, font: Self.venueFont).width) + 1)
+    }
 
     private func footerTop(below ladder: CGFloat) -> CGFloat {
         ladder + 2
@@ -1301,7 +1314,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         sizeColor: NSColor,
         priceColor: NSColor
     ) {
-        let venueW = Self.venueWidth
+        let venueW = venueWidth
         let inner = rect.insetBy(dx: 10, dy: 0)
         let priceW = max(0, inner.width - venueW - 12) / 2
         let sizeW = priceW
@@ -1340,7 +1353,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         sizeColor: NSColor,
         venueColor: NSColor
     ) {
-        let venueW = Self.venueWidth
+        let venueW = venueWidth
         let inner = rect.insetBy(dx: 10, dy: 0)
         let priceW = max(0, inner.width - venueW - 12) / 2
         let sizeW = priceW

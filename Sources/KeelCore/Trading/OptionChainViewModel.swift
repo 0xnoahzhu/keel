@@ -659,7 +659,7 @@ extension OptionChainViewModel {
             symbol: underlying.symbol,
             name: underlying.name ?? underlying.symbol,
             lastText: KeelFormat.price(quote?.last),
-            changeText: change.map { "\(KeelFormat.signed($0)) (\(KeelFormat.percent(quote?.changePercent)))" } ?? "",
+            changeText: change.map { "\(KeelFormat.priceChange($0, of: quote?.last)) (\(KeelFormat.percent(quote?.changePercent)))" } ?? "",
             changeTone: change.map { $0 > 0 ? .up : $0 < 0 ? .down : .neutral } ?? .neutral,
             impliedVolatilityText: implied.map { t("options.iv", $0) },
             historicalVolatilityText: historical.map { t("options.hv", $0) },
@@ -831,7 +831,7 @@ extension OptionChainViewModel {
     private func spotRow(_ chain: OptionChain) -> OptionSpotRow {
         let shares = builder.legs.filter { $0.kind == .stock }.reduce(0) { $0 + $1.quantity }
         return OptionSpotRow(
-            priceText: KeelFormat.decimal(chain.spot),
+            priceText: KeelFormat.price(chain.spot),
             buyTitle: t("options.spot.buy"),
             sellTitle: t("options.spot.sell"),
             legText: shares == 0 ? nil : t(
