@@ -148,7 +148,11 @@ struct OrdersSecondHalfTests {
     func exerciseOfAPut() throws {
         let put = try Contract.option(underlying: "NVDA", expiry: "20261211", strike: 200, right: .put)
         var environment = try Fixture.environment(put, quote: Fixture.optionQuote(), held: 5, averagePrice: 3)
-        environment.sharesBesideExercise = SharesBesideExercise(held: 200, selling: [try Self.order(7, .sell, 200)], cover: SharesBehindCalls(held: 200, needed: 200))
+        let cover = SoldCallCover(of: "NVDA", positions: [
+            try Position(contract: Fixture.nvda(), quantity: 200, averagePrice: 176.20),
+            try Position(contract: Fixture.call(200), quantity: -2, averagePrice: 2)
+        ])
+        environment.sharesBesideExercise = SharesBesideExercise(held: 200, selling: [try Self.order(7, .sell, 200)], cover: cover)
         let lines = try OrderReviewViewModel.exercise(.exercise, quantity: 5, environment: environment).get().warnings
         #expect(lines.first { $0.id == "exerciseShort" }?.text == "The exercise sells 500 NVDA and you hold 200: 300 of them become a short position.")
         #expect(lines.first { $0.id == "exerciseWorking" }?.text.contains("500 more than you hold") == true)

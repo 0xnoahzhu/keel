@@ -12,7 +12,8 @@ struct SharesBesideExercise: Sendable, Hashable {
     var buying: [Order] = []
     /// What the exercises of puts will sell in the evening that were sent already.
     var soldByPuts = Decimal.zero
-    var cover: SharesBehindCalls?
+    /// The calls of this symbol that were sold, and what stands behind them.
+    var cover: SoldCallCover?
 }
 
 extension KeelStore {
@@ -29,7 +30,7 @@ extension KeelStore {
             selling: orders.filter { $0.side == .sell },
             buying: orders.filter { $0.side == .buy },
             soldByPuts: puts.reduce(0) { $0 + Decimal($1.request.quantity * ($1.request.contract.option?.multiplier ?? 100)) },
-            cover: StrategyCalculator.sharesBehindCalls(of: symbol, positions: positions, workingOrders: effectiveOpenOrders)
+            cover: SoldCallCover(of: symbol, positions: positions, workingOrders: effectiveOpenOrders)
         )
     }
 }
@@ -62,7 +63,7 @@ extension OrderReviewViewModel {
                     KeelFormat.quantity(sold + selling - held)
                 ))
             }
-            let calls = beside.cover?.callsLeftNaked(selling: shares.wholeShares) ?? 0
+            let calls = beside.cover?.callsLeftNaked(after: [.stock(quantity: -shares.wholeShares, price: nil, symbol: symbol)]) ?? 0
             if calls > 0 {
                 lines.append(say("exerciseCalls", calls == 1 ? "became.calls.one" : "became.calls.many", KeelFormat.integer(calls), symbol))
             }
