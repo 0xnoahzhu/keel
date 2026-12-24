@@ -163,19 +163,22 @@ public struct SystemEffects: Sendable {
     public let pasteboard: any PasteboardOutput
     public let secretStore: any SecretStore
     public let biometricAuth: any BiometricAuth
+    public let dockIcon: any DockIconOutput
 
     public init(
         sound: any SoundOutput,
         notifier: any UserNotifier,
         pasteboard: any PasteboardOutput = InMemoryPasteboardOutput(),
         secretStore: any SecretStore = InMemorySecretStore(),
-        biometricAuth: any BiometricAuth = MockBiometricAuth()
+        biometricAuth: any BiometricAuth = MockBiometricAuth(),
+        dockIcon: any DockIconOutput = InMemoryDockIcon()
     ) {
         self.sound = sound
         self.notifier = notifier
         self.pasteboard = pasteboard
         self.secretStore = secretStore
         self.biometricAuth = biometricAuth
+        self.dockIcon = dockIcon
     }
 
     /// Completely silent, zero-OS-side-effect bundle for unit tests and `--snapshot` mode (`RULES.md` Rule 15).
@@ -184,14 +187,16 @@ public struct SystemEffects: Sendable {
         notifier: SilentUserNotifier = SilentUserNotifier(),
         pasteboard: InMemoryPasteboardOutput = InMemoryPasteboardOutput(),
         secretStore: any SecretStore = InMemorySecretStore(),
-        biometricAuth: MockBiometricAuth = MockBiometricAuth()
+        biometricAuth: MockBiometricAuth = MockBiometricAuth(),
+        dockIcon: InMemoryDockIcon = InMemoryDockIcon()
     ) -> SystemEffects {
         SystemEffects(
             sound: sound,
             notifier: notifier,
             pasteboard: pasteboard,
             secretStore: secretStore,
-            biometricAuth: biometricAuth
+            biometricAuth: biometricAuth,
+            dockIcon: dockIcon
         )
     }
 }

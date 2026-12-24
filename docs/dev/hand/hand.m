@@ -152,6 +152,17 @@ static OSStatus n_beginSound(id s, SEL c, NSString *cue) {
     return noErr;
 }
 static OSStatus n_endSound(id s, SEL c) { return noErr; }
+
+// The picture in the Dock (A86): the hand says which look the app hands over; no icon of macOS is touched.
+static void n_dockIcon(id s, SEL c, NSImage *icon) {
+    NSBitmapImageRep *r = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:64 pixelsHigh:64 bitsPerSample:8 samplesPerPixel:4
+        hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:r];
+    [icon drawInRect:NSMakeRect(0, 0, 64, 64)];
+    [NSGraphicsContext restoreGraphicsState];
+    say(@"DOCK ICON %@", [r colorAtX:21 y:15].brightnessComponent > 0.5 ? @"light" : @"dark");
+}
 static OSStatus n_startUnit(AudioUnit unit) {
     say(@"SOUND past the stand-in: a fault of the hand");
     return noErr;
@@ -1021,6 +1032,7 @@ __attribute__((constructor)) static void start(void) {
         put(NSSound.class, @selector(play), (IMP)n_play, &o_play);
         put(NSClassFromString(@"KeelSpeaker"), @selector(begin:), (IMP)n_beginSound, &x);
         put(NSClassFromString(@"KeelSpeaker"), @selector(end), (IMP)n_endSound, &x);
+        put(NSApplication.class, @selector(setApplicationIconImage:), (IMP)n_dockIcon, &x);
         put(object_getClass(NSPasteboard.class), @selector(generalPasteboard), (IMP)n_general, &o_general);
         put(NSSavePanel.class, @selector(runModal), (IMP)n_modal, &o_modal);
         put(NSSavePanel.class, @selector(URL), (IMP)n_url, &o_url);

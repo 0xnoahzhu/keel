@@ -59,6 +59,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Opened in the Finder before Keel was ready.
     private var fileToOpen: URL?
     private var hasCompletedTermination = false
+    private var dockIconFollower: DockIconFollower?
 
     public init(
         isHeadless: Bool = false,
@@ -178,6 +179,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let simulated = built.market.simulationControl as? SimulatedBroker
         if let gatewayMishap { await simulated?.meetConnections(with: gatewayMishap) }
         await part("store") { await builtStore.open() }
+        // The settings are read: the picture in the Dock has the look of the window before the window opens.
+        dockIconFollower = DockIconFollower(store: builtStore, macOS: NSApplication.shared)
 
         let windowsBegan = ContinuousClock.now
         let menuCtrl = MenuController(
@@ -282,6 +285,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: localizer.string("start.folder.quit"))
         if let tellOfFolder { return tellOfFolder(alert) }
         guard !isHeadless else { return FileHandle.standardError.write(Data("Keel: \(alert.informativeText)\n".utf8)) }
+        // Without its settings Keel has the look of macOS.
+        LiveDockIcon().show(DockIconLook(NSApplication.shared.effectiveAppearance))
         NSApplication.shared.activate()
         alert.runModal()
         NSApplication.shared.terminate(nil)
@@ -373,6 +378,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         if hasCompletedTermination {
             return WorkspaceTerminationOutcome(writesCompletedBeforeTimeout: true, brokerDisconnected: true)
         }
+        dockIconFollower?.stop()
+        dockIconFollower = nil
         let outcome = await WorkspaceTerminationCoordinator.performTermination(
             store: store,
             windowController: mainWindowController,

@@ -344,6 +344,26 @@ public struct LivePasteboardOutput: PasteboardOutput, Sendable {
     }
 }
 
+/// The picture of the running app in the Dock, in the switcher and in the panels of macOS that show the icon of Keel (`PLAN.md` A86).
+/// macOS goes back to the icon of the bundle by itself when Keel quits. The number on the badge is a thing of its own and stays.
+public struct LiveDockIcon: DockIconOutput {
+    private let resources: Bundle
+
+    public init(resources: Bundle = .main) {
+        self.resources = resources
+    }
+
+    /// `scripts/build-icons.py` writes the two files; both hold every size. `nil` outside the packaged app.
+    public func picture(of look: DockIconLook) -> NSImage? {
+        resources.url(forResource: look == .dark ? "AppIconDark" : "AppIcon", withExtension: "icns").flatMap(NSImage.init(contentsOf:))
+    }
+
+    @MainActor public func show(_ look: DockIconLook) {
+        guard NSApplication.shared.activationPolicy() == .regular, let picture = picture(of: look) else { return }
+        NSApplication.shared.applicationIconImage = picture
+    }
+}
+
 extension SystemEffects {
     /// Real macOS side effects (`LiveSoundOutput`, `UNUserNotificationCenter`, `NSPasteboard.general` and `LocalAuthenticationBiometricAuth`) for
     /// the opened interactive app (`PLAN.md` A16). What the lock keeps goes into files in `lockFolder`, never into the Keychain (Rule 21).
@@ -360,7 +380,8 @@ extension SystemEffects {
             notifier: LiveUserNotifier(log: log, onAnswer: onAnswer),
             pasteboard: LivePasteboardOutput(),
             secretStore: FileSecretStore(folder: lockFolder),
-            biometricAuth: LocalAuthenticationBiometricAuth()
+            biometricAuth: LocalAuthenticationBiometricAuth(),
+            dockIcon: LiveDockIcon()
         )
     }
 }

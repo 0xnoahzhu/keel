@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Synchronization
 import Testing
@@ -250,7 +251,7 @@ struct BundlePackagingCheckTests {
         return slotDimensions
     }
 
-    @Test("Sources/KeelApp/Resources/Info.plist declares macOS 27 metadata, high-DPI, 7 localizations, dark/light icons, and zero xib/storyboard keys")
+    @Test("Sources/KeelApp/Resources/Info.plist declares macOS 27 metadata, high-DPI, 7 localizations, the icon, and zero xib/storyboard keys")
     func infoPlistTemplateMetadataAndSevenLanguages() throws {
         let plistURL = Self.repoRootURL.appendingPathComponent("Sources/KeelApp/Resources/Info.plist")
         let plistData = try Data(contentsOf: plistURL)
@@ -275,17 +276,10 @@ struct BundlePackagingCheckTests {
         #expect(localizations == expectedLanguages)
         #expect(localizations == ["en", "zh-Hans"])
 
-        // Primary + dark/light icon entries (PLAN.md A11).
+        // A86: the icon of Assets.car by its name, the .icns beside it, and none of the keys of iOS, which macOS does not read.
         #expect(plist["CFBundleIconFile"] as? String == "AppIcon")
         #expect(plist["CFBundleIconName"] as? String == "AppIcon")
-        let iconsDict = try #require(plist["CFBundleIcons"] as? [String: Any])
-        let primaryIcon = try #require(iconsDict["CFBundlePrimaryIcon"] as? [String: Any])
-        #expect(primaryIcon["CFBundleIconName"] as? String == "AppIcon")
-        let alternateIcons = try #require(iconsDict["CFBundleAlternateIcons"] as? [String: Any])
-        let darkIcon = try #require(alternateIcons["AppIconDark"] as? [String: Any])
-        let lightIcon = try #require(alternateIcons["AppIconLight"] as? [String: Any])
-        #expect(darkIcon["CFBundleIconName"] as? String == "AppIconDark")
-        #expect(lightIcon["CFBundleIconName"] as? String == "AppIconLight")
+        #expect(plist["CFBundleIcons"] == nil)
 
         // Local network permission description (GATEWAY-FACTS.md §Settings and connection).
         let localNetDesc = try #require(plist["NSLocalNetworkUsageDescription"] as? String)
@@ -297,7 +291,7 @@ struct BundlePackagingCheckTests {
         #expect(plist["UIDesignRequiresCompatibility"] == nil)
     }
 
-    @Test("scripts/build-icons.py builds multi-slot Dark/Light .icns files and 1024x1024 6-appearance layered AppIcon.icon resources")
+    @Test("scripts/build-icons.py writes both looks as .icns with every size and the margin of a macOS icon, and a document of Icon Composer")
     func buildIconsPipelineProducesMultiSlotIcnsAndLayeredIconBundle() async throws {
         let tempDir = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a11-icons-test")
         defer { try? FileManager.default.removeItem(at: tempDir) }
@@ -308,7 +302,8 @@ struct BundlePackagingCheckTests {
             arguments: [
                 Self.repoRootURL.appendingPathComponent("scripts/build-icons.py").path,
                 "--source-dir", Self.repoRootURL.appendingPathComponent("design/icon").path,
-                "--output-dir", outResources.path
+                "--output-dir", outResources.path,
+                "--document-dir", tempDir.path
             ],
             currentDirectory: Self.repoRootURL,
             logDirectory: tempDir
@@ -328,7 +323,7 @@ struct BundlePackagingCheckTests {
             "ic10": 1024
         ]
 
-        for icnsName in ["AppIcon.icns", "AppIconDark.icns", "AppIconLight.icns"] {
+        for icnsName in ["AppIcon.icns", "AppIconDark.icns"] {
             let icnsURL = outResources.appendingPathComponent(icnsName)
             let slots = try Self.inspectICNSFile(at: icnsURL)
             #expect(slots.count == expectedSlots.count)
@@ -338,41 +333,113 @@ struct BundlePackagingCheckTests {
             }
         }
 
-        let darkIcnsData = try Data(contentsOf: outResources.appendingPathComponent("AppIconDark.icns"))
-        let lightIcnsData = try Data(contentsOf: outResources.appendingPathComponent("AppIconLight.icns"))
-        #expect(darkIcnsData != lightIcnsData)
+        // The two looks: the same tile in the same place, light and dark.
+        let light = try #require(NSImage(contentsOf: outResources.appendingPathComponent("AppIcon.icns")))
+        let dark = try #require(NSImage(contentsOf: outResources.appendingPathComponent("AppIconDark.icns")))
+        for icon in [light, dark] {
+            #expect(try Self.tile(of: icon) == Self.tileOfMacOS)
+        }
+        #expect(try Self.ground(of: light) > 0.9)
+        #expect(try Self.ground(of: dark) < 0.2)
 
-        // Layered Icon Composer bundle (`AppIcon.icon/icon.json` + 3 square 1024x1024 flat PNG layers).
-        let layeredDir = outResources.appendingPathComponent("AppIcon.icon", isDirectory: true)
-        let manifestData = try Data(contentsOf: layeredDir.appendingPathComponent("icon.json"))
+        // The document of Icon Composer: one finished picture for each appearance, without any effect of the system.
+        let document = tempDir.appendingPathComponent("AppIcon.icon", isDirectory: true)
+        let manifestData = try Data(contentsOf: document.appendingPathComponent("icon.json"))
         let manifest = try #require(JSONSerialization.jsonObject(with: manifestData) as? [String: Any])
-        let canvas = try #require(manifest["canvas"] as? [String: Any])
-        #expect(canvas["width"] as? Int == 1024)
-        #expect(canvas["height"] as? Int == 1024)
-
-        let layers = try #require(manifest["layers"] as? [[String: Any]])
-        #expect(layers.map { $0["id"] as? String } == ["tile", "grey-candles", "blue-candle"])
-        for layer in layers {
-            let relPath = try #require(layer["image"] as? String)
-            let pngData = try Data(contentsOf: layeredDir.appendingPathComponent(relPath))
-            let dims = try Self.parsePNGDimensions(from: pngData)
+        let group = try #require((manifest["groups"] as? [[String: Any]])?.first)
+        #expect(group["specular"] as? Bool == false)
+        let layers = try #require(group["layers"] as? [[String: Any]])
+        #expect(layers.count == 1)
+        #expect(layers[0]["glass"] as? Bool == false)
+        let pictures = try #require(layers[0]["image-name-specializations"] as? [[String: String]])
+        #expect(pictures.map { $0["appearance"] } == [nil, "dark", "tinted"])
+        #expect(pictures.map { $0["value"] } == ["light.png", "dark.png", "dark.png"])
+        for name in ["light.png", "dark.png"] {
+            let dims = try Self.parsePNGDimensions(from: Data(contentsOf: document.appendingPathComponent("Assets/\(name)")))
             #expect(dims.width == 1024 && dims.height == 1024)
         }
 
-        let appearances = try #require(manifest["appearances"] as? [String: Any])
-        #expect(
-            Set(appearances.keys) == Set([
-                "default", "dark", "clear-light", "clear-dark", "tinted-light", "tinted-dark"
-            ])
-        )
-
-        // Direct PNG/SVG bundle resources for AboutWindowController.
+        // The pictures of the About window, and nothing that no one reads.
         for png512 in ["icon-dark-512.png", "icon-light-512.png"] {
             let data = try Data(contentsOf: outResources.appendingPathComponent(png512))
             let dims = try Self.parsePNGDimensions(from: data)
             #expect(dims.width == 512 && dims.height == 512)
         }
-        #expect(FileManager.default.fileExists(atPath: outResources.appendingPathComponent("icon-layers.svg").path))
+        #expect(
+            try Set(FileManager.default.contentsOfDirectory(atPath: outResources.path))
+                == ["AppIcon.icns", "AppIconDark.icns", "icon-dark-512.png", "icon-light-512.png"]
+        )
+    }
+
+    /// The tile of a macOS icon on a canvas of 1024: 824 wide with a margin of 100 on every side.
+    private static let tileOfMacOS = CGRect(x: 100, y: 100, width: 824, height: 824)
+
+    private static func drawn(_ icon: NSImage) throws -> NSBitmapImageRep {
+        let rep = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 1024, pixelsHigh: 1024, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        icon.draw(in: CGRect(x: 0, y: 0, width: 1024, height: 1024))
+        return rep
+    }
+
+    /// Where the tile lies, without its soft shadow, measured through the middle.
+    private static func tile(of icon: NSImage) throws -> CGRect {
+        let rep = try drawn(icon)
+        let across = (0..<1024).filter { (rep.colorAt(x: $0, y: 512)?.alphaComponent ?? 0) > 0.5 }
+        let down = (0..<1024).filter { (rep.colorAt(x: 512, y: $0)?.alphaComponent ?? 0) > 0.5 }
+        let (left, right) = try (#require(across.first), #require(across.last))
+        let (top, bottom) = try (#require(down.first), #require(down.last))
+        return CGRect(x: left, y: top, width: right - left + 1, height: bottom - top + 1)
+    }
+
+    /// How bright the ground is beside the candles, 0 to 1.
+    private static func ground(of icon: NSImage) throws -> CGFloat {
+        try #require(drawn(icon).colorAt(x: 340, y: 240)?.usingColorSpace(.sRGB)).brightnessComponent
+    }
+
+    /// The compiled icon of the app at `appURL`: both appearances, and what macOS draws from it.
+    private static func checkCompiledIcon(of appURL: URL, logDirectory: URL) async throws {
+        let info = try await runCommand(
+            executable: "/usr/bin/xcrun",
+            arguments: ["assetutil", "--info", appURL.appendingPathComponent("Contents/Resources/Assets.car").path],
+            currentDirectory: repoRootURL,
+            logDirectory: logDirectory
+        )
+        #expect(info.status == 0, "assetutil failed: \(info.stderr)")
+        let entries = try #require(JSONSerialization.jsonObject(with: Data(info.stdout.utf8)) as? [[String: Any]])
+        let icons = entries.filter { $0["AssetType"] as? String == "IconImageStack" && $0["Name"] as? String == "AppIcon" }
+        #expect(Set(icons.compactMap { $0["Appearance"] as? String }).isSuperset(of: ["NSAppearanceNameAqua", "NSAppearanceNameDarkAqua"]))
+        let pictures = entries.filter { $0["AssetType"] as? String == "Image" }.compactMap { $0["Name"] as? String }
+        #expect(Set(pictures) == ["AppIcon_Assets/light", "AppIcon_Assets/dark"])
+        #expect(try tile(of: NSWorkspace.shared.icon(forFile: appURL.path)) == tileOfMacOS)
+    }
+
+    @Test("The packaged app holds the icon compiled in both appearances, and macOS draws it with the margin of a macOS icon")
+    func packagedAppHoldsTheCompiledIcon() async throws {
+        let tempDir = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a86-icon")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let appURL = tempDir.appendingPathComponent("Keel.app", isDirectory: true)
+        let made = try await Self.runCommand(
+            executable: "/bin/zsh",
+            arguments: [
+                Self.repoRootURL.appendingPathComponent("scripts/make-app.sh").path,
+                "--bin-dir", Self.resolvePrebuiltBinDirectory(scratchContainer: tempDir).path,
+                "--output", appURL.path
+            ],
+            currentDirectory: Self.repoRootURL,
+            logDirectory: tempDir
+        )
+        #expect(made.status == 0, "make-app.sh failed: \(made.stderr)")
+
+        // An id of its own, so that macOS never takes this copy for the Keel of the person.
+        let plistURL = appURL.appendingPathComponent("Contents/Info.plist")
+        let plist = try String(contentsOf: plistURL, encoding: .utf8)
+        try plist.replacingOccurrences(of: ">app.nevorix.keel<", with: ">app.nevorix.keel.probe<").write(to: plistURL, atomically: true, encoding: .utf8)
+        try await Self.checkCompiledIcon(of: appURL, logDirectory: tempDir)
     }
 
     @Test("scripts/make-app.sh builds ad-hoc signed build/Keel.app with the .lproj catalogs of both languages and renders every registered snapshot cleanly")
@@ -446,16 +513,11 @@ struct BundlePackagingCheckTests {
         }
 
         for requiredResource in [
+            "Assets.car",
             "AppIcon.icns",
             "AppIconDark.icns",
-            "AppIconLight.icns",
-            "AppIcon.icon/icon.json",
-            "AppIcon.icon/Assets/01-tile.png",
-            "AppIcon.icon/Assets/02-grey-candles.png",
-            "AppIcon.icon/Assets/03-blue-candle.png",
             "icon-dark-512.png",
-            "icon-light-512.png",
-            "icon-layers.svg"
+            "icon-light-512.png"
         ] {
             #expect(
                 fm.fileExists(atPath: resourcesURL.appendingPathComponent(requiredResource).path),

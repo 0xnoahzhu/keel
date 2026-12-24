@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Assembles and ad-hoc signs build/Keel.app with the compiled SwiftPM KeelApp binary,
-# Sources/KeelApp/Resources/Info.plist, compiled multi-size .icns + layered AppIcon.icon
-# resources from design/icon/ (via scripts/build-icons.py), and the .lproj folders of both languages.
+# Sources/KeelApp/Resources/Info.plist, the icon in both looks from design/icon/ (scripts/build-icons.py and
+# actool: Xcode has to be there), and the .lproj folders of both languages.
 #
 # Usage: zsh scripts/make-app.sh [--debug | --release] [--output <path/to/Keel.app>] [--bin-dir <prebuilt-bin-dir>]
 set -euo pipefail
@@ -107,10 +107,23 @@ for lang in en zh-Hans; do
      "$RES_DIR/$lang.lproj/Localizable.strings"
 done
 
-# Assemble .icns bundles and layered macOS 27 icon resources from design/icon/
+# The icon (A86): build-icons.py writes the .icns of both looks and a document of Icon Composer, and actool compiles that into
+# Assets.car with both appearances. The .icns that actool makes besides has only the light look and few sizes: it is left out.
+ICON_DIR="$(mktemp -d "${TMPDIR:-/tmp}/keel-icon.XXXXXX")"
+trap '/bin/rm -rf "$ICON_DIR"' EXIT
 python3 "$REPO_ROOT/scripts/build-icons.py" \
   --source-dir "$REPO_ROOT/design/icon" \
-  --output-dir "$RES_DIR"
+  --output-dir "$RES_DIR" \
+  --document-dir "$ICON_DIR"
+mkdir "$ICON_DIR/compiled"
+xcrun actool "$ICON_DIR/AppIcon.icon" --compile "$ICON_DIR/compiled" --platform macosx --minimum-deployment-target 27.0 \
+  --app-icon AppIcon --output-partial-info-plist "$ICON_DIR/partial.plist" > "$ICON_DIR/actool.log" 2>&1 || true
+if [ ! -s "$ICON_DIR/compiled/Assets.car" ]; then
+  echo "actool did not compile the icon:" >&2
+  cat "$ICON_DIR/actool.log" >&2
+  exit 1
+fi
+cp "$ICON_DIR/compiled/Assets.car" "$RES_DIR/Assets.car"
 
 INFO_PLIST_SRC="$REPO_ROOT/Sources/KeelApp/Resources/Info.plist"
 if [ ! -f "$INFO_PLIST_SRC" ]; then
