@@ -105,6 +105,10 @@ extension MockGateway {
         guard let start = living, !isHung else { return }
         performDue()
         let now = clock.now
+        // Options that do not trade stand still where their stock stood when they did.
+        for chain in market.chains where market.optionSpots[chain.underlying] == nil || market.calendar.isOpen(chain.hours, at: now) {
+            market.optionSpots[chain.underlying] = market.instruments[chain.underlying]?.quote.last
+        }
         if !start.isQuiet { for conId in start.walks.keys.sorted() { walk(conId, until: now) } }
         if now >= start.nextSecond {
             living?.nextSecond = now.addingTimeInterval(1)

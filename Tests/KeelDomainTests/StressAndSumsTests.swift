@@ -110,3 +110,30 @@ struct StressAndSumsTests {
         #expect(BarStatistics.price(at: moment.addingTimeInterval(60), in: [bar]) == 0.4567)
     }
 }
+
+/// `A104`: What If starts from the price that is on the screen (REH-R5).
+extension StressAndSumsTests {
+    @Test("An option of weeks still costs something after five percent, whatever volatility IBKR gave", arguments: [0.05, 0.11, 0.30])
+    func startsFromThePrice(given: Double) throws {
+        let now = TradeDate(year: 2026, month: 12, day: 22).easternDate(minuteOfDay: 630)
+        let contract = try Contract.option(underlying: "SPY", expiry: "20270115", strike: 620, right: .call)
+        let price = 6.44, spot = 612.40
+        let greeks = OptionGreeks(impliedVolatility: given, delta: 0.42, gamma: 0.02, theta: -0.2, vega: 0.6, optionPrice: price, underlyingPrice: spot)
+        let position = try Position(contract: contract, quantity: 1, averagePrice: 5, marketPrice: price, greeks: greeks)
+        let row = try #require(PortfolioCalculator.positionRows(
+            positions: [position], quotesBySymbol: ["SPY": Quote(symbol: "SPY", last: spot)], betasBySymbol: ["SPY": 1],
+            referenceTradeDate: TradeDate(year: 2026, month: 12, day: 22), now: now, usesStoredValuation: true
+        ).first)
+        func after(_ move: Double) throws -> Double { price + (try #require(WhatIfEngine.rawPositionShockPnL(for: row, movePercent: move, now: now))) / 100 }
+        // The model's own price at the volatility that 6.44 stands for.
+        let years = OptionExpiryTime.yearsLeft(until: TradeDate(year: 2027, month: 1, day: 15), at: now)
+        let volatility = try #require(BlackScholes.impliedVolatility(targetPrice: price, spot: spot, strike: 620, timeToExpiryYears: years, right: .call))
+        for move in [-5.0, -2, 3] {
+            let own = BlackScholes.evaluate(spot: spot * (1 + move / 100), strike: 620, timeToExpiryYears: years, volatility: volatility, right: .call).price
+            let worth = try after(move)
+            #expect(abs(worth - own) < 0.01, "\(move) %: \(worth), the model \(own)")
+        }
+        let low = try after(-5)
+        #expect(low > 0.20 && low < 1.5, "\(low)")
+    }
+}

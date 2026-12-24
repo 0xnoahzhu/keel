@@ -294,6 +294,8 @@ public struct WireScenario: Sendable {
     /// The moment the prices, orders and fills belong to. Start the test clock here.
     public var moment: Date
     public var calendar: WireCalendar
+    /// The price each underlying had when its options were open last, noted by the living market.
+    var optionSpots: [Int: Double] = [:]
     public var accountId = "DU0000000"
     /// Further accounts of the same sign-in, with their cash and nothing else in them.
     public var cashAccounts: [(number: String, cash: Double)] = []
@@ -406,21 +408,21 @@ public struct WireScenario: Sendable {
         _ instrument: WireInstrument, _ option: WireInstrument.Option, _ underlying: WireInstrument, _ now: Date
     ) -> WireInstrument {
         var result = instrument
-        let years = years(until: option.expiry, from: now)
+        let (years, spot) = standing(option, hours: instrument.hours, at: now)
         func price(_ spot: Double) -> Double {
             WireOptionMath.figures(
                 spot: spot, strike: option.strike, isCall: option.isCall, years: years, volatility: option.volatility
             ).price
         }
-        let middle = max(0.01, WireNumber.rounded(price(underlying.quote.last), 2))
+        let middle = max(0.01, WireNumber.rounded(price(spot), 2))
         let half = max(0.01, WireNumber.rounded(middle * 0.006, 2))
         // An option the scenario names keeps the close it was given.
         let before = instruments[instrument.id] != nil
             ? instrument.quote.close : max(0.01, WireNumber.rounded(price(underlying.quote.close), 2))
-        let near = max(0, 1 - abs(log(option.strike / underlying.quote.last)) * 6)
+        let near = max(0, 1 - abs(log(option.strike / spot)) * 6)
         result.openingLast = max(0.01, WireNumber.rounded(price(underlying.openingLast), 2))
         result.quote = WireQuote(
-            last: middle, lastSize: 2, lastVenue: "CBOE", lastAt: underlying.quote.lastAt,
+            last: middle, lastSize: 2, lastVenue: "CBOE", lastAt: min(underlying.quote.lastAt, calendar.lastOpen(instrument.hours, at: now)),
             bid: middle - half >= 0.01 ? WireNumber.rounded(middle - half, 2) : nil, bidSize: 24,
             ask: WireNumber.rounded(middle + half, 2), askSize: 31, bidVenue: "CBOE", askVenue: "AMEX",
             open: before, high: max(before, middle), low: min(before, middle), close: before,
@@ -429,10 +431,21 @@ public struct WireScenario: Sendable {
         return result
     }
 
-    /// Years until 4:00 PM of an option's last trade date.
+    /// Years until 4:00 PM of an option's last trade date, 1:00 PM on a half day.
     func years(until expiry: String, from now: Date) -> Double {
         guard let day = TradeDate(yyyymmdd: expiry) else { return 0 }
-        return max(0, day.easternDate(minuteOfDay: 960).timeIntervalSince(now) / (365 * 86_400))
+        let close = calendar.halfDays.contains(day) ? 780 : 960
+        return max(0, day.easternDate(minuteOfDay: close).timeIntervalSince(now) / (365 * 86_400))
+    }
+
+    /// What an option is priced from: the time left and the price of its underlying, both of its last open moment while it does not trade.
+    /// So its quote stands still at the weekend although the stock goes on (A104).
+    func standing(_ option: WireInstrument.Option, hours: WireHours, at now: Date) -> (years: Double, spot: Double) {
+        let last = instruments[option.underlying]?.quote.last ?? option.strike
+        let open = calendar.lastOpen(hours, at: now)
+        // Without a price noted while options were open there is none to stand still at.
+        guard open < now, let spot = optionSpots[option.underlying] else { return (years(until: option.expiry, from: now), last) }
+        return (years(until: option.expiry, from: open), spot)
     }
 
     public enum Lookup: Sendable {

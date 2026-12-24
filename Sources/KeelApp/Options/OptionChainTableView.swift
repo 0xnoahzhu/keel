@@ -576,12 +576,9 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
         var legRect: CGRect?
         if let legText = spot.legText, !legText.isEmpty {
             let legW = ceil(KeelTypography.measureSingleLine(legText, font: Self.cellFont).width + 1)
-            legRect = CGRect(
-                x: max(4, buyRect.minX - 8 - legW),
-                y: rowRect.minY,
-                width: legW,
-                height: rowRect.height
-            )
+            // In a narrow window there is no room beside the button: the strategy says the same.
+            let x = buyRect.minX - 8 - legW
+            if x >= 4 { legRect = CGRect(x: x, y: rowRect.minY, width: legW, height: rowRect.height) }
         }
         return (buyRect, pillRect, sellRect, legRect)
     }

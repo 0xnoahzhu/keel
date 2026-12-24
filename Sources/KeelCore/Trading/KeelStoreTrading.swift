@@ -45,6 +45,8 @@ public struct TradingWorkspace: Sendable {
     /// The exercises and lapses that Keel has sent, of every account: another one may come back.
     var sentExercises: [SentExercise] = []
     var areSentExercisesRead = false
+    /// The strategy that has just gone out, until the builder has taken note of it (A104).
+    var sentStrategy: SentStrategy?
     /// What IBKR answered to cancels, and what it said about working orders (G01).
     var answers = OrderAnswers()
     /// The contract that the note about a draft is about, with the text of that note.
@@ -656,7 +658,7 @@ extension KeelStore {
     ) async -> OrderReviewRefusal? {
         guard passesGate(for: contract) else { return OrderReviewRefusal(currentTradeGate(forSymbol: contract.symbol).reason) }
         guard let environment = orderTicketEnvironment(for: contract) else { return nil }
-        switch OrderReviewViewModel.exercise(action, quantity: quantity, environment: environment) {
+        switch OrderReviewViewModel.exercise(action, quantity: quantity, environment: environment, workingOrders: liveOpenOrders) {
         case .success(let review):
             showReview(argument: nil)
             start(review)
@@ -701,6 +703,7 @@ extension KeelStore {
                         if account == self.shownAccount {
                             self.trading.sentOrderId = order.id
                             if !replaced.isEmpty { self.trading.replacedOrders[order.id] = replaced }
+                            if let combo = review.combo { self.trading.sentStrategy = SentStrategy(orderId: order.id, subject: combo) }
                         }
                         await self.tellSent(order)
                     case .modify(let id, let patch):

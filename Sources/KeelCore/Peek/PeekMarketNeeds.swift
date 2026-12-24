@@ -150,6 +150,12 @@ extension KeelStore {
             if peekState.preferredTab != .details { series.insert(rangeSeries(range)) }
             if let placed = peekState.sessionOrderPlacedAtById[id], schedule.tradeDate(at: placed) < today { series.insert(.daily) }
             needs.add(symbol, series)
+            // An option is compared with its own price, a combination with those of its legs (A104).
+            if let order = effectiveOpenOrders.first(where: { $0.id == id }) {
+                for contract in order.isCombo ? order.comboLegs.compactMap(\.contract) : [order.contract] where contract.kind == .option {
+                    needs.addOption(contract)
+                }
+            }
 
         case .fill(let id, let symbol):
             guard let fill = executions.first(where: { $0.id == id || $0.execId == id }) else { break }

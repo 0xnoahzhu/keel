@@ -178,6 +178,17 @@ public struct WireCalendar: Sendable, Hashable {
         return sessions(of: hours, on: day, venue: venue, regularOnly: regularOnly).contains { $0.start <= instant && instant < $0.end }
     }
 
+    /// The moment itself while the instrument trades, else the end of its last session: its quote stands still from there on.
+    func lastOpen(_ hours: WireHours, at instant: Date) -> Date {
+        if isOpen(hours, at: instant) { return instant }
+        var day = tradeDate(at: instant)
+        for _ in 0..<10 {
+            if let end = sessions(of: hours, on: day).map(\.end).last(where: { $0 <= instant }) { return end }
+            day = tradingDay(before: day)
+        }
+        return instant
+    }
+
     // MARK: - Hour strings
 
     /// `tradingHours` as a Gateway writes them for a request at `instant`.

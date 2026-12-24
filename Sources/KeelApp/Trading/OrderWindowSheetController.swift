@@ -318,7 +318,7 @@ public final class OrderWindowSheetController: NSViewController {
                 optionQuote: review.optionQuote,
                 // The book of the stock is not the market of its combination.
                 standaloneOptionRows: comboMarket.map(store.rows(of:))?.map { OrderLeftChartAndBookView.OptionQuoteRow(title: $0.title, value: $0.value, help: $0.help) },
-                optionDisplayTitle: comboMarket == nil ? review.environment.phrases.contractNameWithYear(contract) : review.combo?.draft.comboName ?? contract.symbol,
+                optionDisplayTitle: comboMarket == nil ? review.environment.phrases.contractNameWithYear(contract) : review.combo?.draft.comboName.map(review.environment.phrases.comboName) ?? contract.symbol,
                 excludedOrderId: reviewTicket?.modifiedOrder?.id,
                 changedOrder: reviewTicket.flatMap(Self.changedOrder),
                 allowsInteraction: false

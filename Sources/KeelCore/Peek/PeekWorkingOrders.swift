@@ -21,7 +21,79 @@ extension PeekStageBuilder {
     }
 }
 
+/// The parts of a combination in its preview (A104): the name of the strategy, its legs, and the market of the legs together.
+struct PeekCombination {
+    let name: String
+    let legs: [(side: String, name: String, bidAsk: String)]
+    let market: ComboMarket
+    /// How far the limit stands from the middle of the legs. `nil` without all quotes, and when money now goes the other way.
+    let fromMid: Double?
+
+    init(_ order: Order, context: PeekBuildContext) {
+        let phrases = TradingPhrases(localizer: context.localizer, now: context.clock.timestamp)
+        name = phrases.comboName(order.strategyName)
+        let quoted = order.comboLegs.map { leg in (leg: leg, quote: leg.contract.flatMap { context.quoteOfLeg($0) }) }
+        legs = quoted.map { leg, quote in
+            (
+                "\(context.localizer.string(leg.side == .buy ? "ticket.side.buy" : "ticket.side.sell")) \(KeelFormat.integer(leg.ratio))",
+                leg.contract.map(phrases.contractLabel) ?? KeelFormat.emDash,
+                "\(KeelFormat.decimal(quote?.bid)) \u{00D7} \(KeelFormat.decimal(quote?.ask))"
+            )
+        }
+        // Without the contract of a leg, the others alone are not the market of the combination.
+        let isWhole = order.comboLegs.allSatisfy { $0.contract != nil }
+        market = ComboMarket(legs: isWhole ? quoted.compactMap { leg, quote in
+            leg.contract.map { ComboMarket.Leg(contract: $0, side: leg.side, ratio: leg.ratio, quote: quote) }
+        } : [])
+        let sum = quoted.reduce(0.0) { sum, part in
+            let mid = ((part.quote?.bid ?? .nan) + (part.quote?.ask ?? .nan)) / 2
+            let size = Double(part.leg.ratio * (part.leg.contract?.option?.multiplier ?? 1))
+            return sum + (part.leg.side == .buy ? size : -size) * mid
+        }
+        let limit = order.relevantLimitPrice
+        fromMid = market.mid.flatMap { mid in
+            guard let limit, sum.isFinite, (sum < 0) == ((order.side == .sell) == (limit >= 0)) else { return nil }
+            return abs(limit) - mid
+        }
+    }
+
+    /// The six places of the overview: the price, the middle of now, then the legs, and what else has room.
+    func overview(price: PeekFactRowViewModel, others: [PeekFactRowViewModel]) -> [PeekFactRowViewModel] {
+        let mid = PeekStageBuilder.textFact(id: "f-mid", label: "Mid of the legs", value: KeelFormat.decimal(market.mid))
+        let shown = legs.enumerated().map { index, leg in
+            PeekStageBuilder.textFact(id: "f-leg-\(index)", label: leg.side, value: leg.name)
+        }
+        // What has more than four legs has them all in the details.
+        return Array(([price, mid] + shown.prefix(4) + others).prefix(6))
+    }
+
+    var legRows: [PeekFactRowViewModel] {
+        legs.enumerated().map { index, leg in
+            PeekStageBuilder.textFact(id: "do-leg-\(index)", label: leg.side, value: leg.name)
+        }
+    }
+
+    /// `Against the market`: the legs together, the way from the limit, and each leg with its own market.
+    var againstRows: [PeekFactRowViewModel] {
+        [
+            PeekStageBuilder.textFact(id: "da-mid", label: "Mid of the legs", value: KeelFormat.decimal(market.mid), isWide: true),
+            PeekStageBuilder.textFact(
+                id: "da-net", label: "Bid \u{00D7} ask of the legs", value: "\(KeelFormat.decimal(market.bid)) \u{00D7} \(KeelFormat.decimal(market.ask))", isWide: true
+            )
+        ] + (fromMid.map {
+            [PeekStageBuilder.textFact(id: "da-from", label: "Limit from the mid", value: KeelFormat.signed($0, decimals: 2), isWide: true)]
+        } ?? []) + legs.enumerated().map { index, leg in
+            PeekStageBuilder.textFact(id: "da-leg-\(index)", label: "\(leg.side) \(leg.name)", value: leg.bidAsk, isWide: true)
+        }
+    }
+}
+
 extension PeekBuildContext {
+    /// The quote of a leg: the option's own, or that of the stock.
+    func quoteOfLeg(_ contract: Contract) -> Quote? {
+        contract.kind == .option ? market.optionQuote(contract).value : quote(forSymbol: contract.symbol)
+    }
+
     /// One group of the details for each order. `quote` is that of the stock, as `orderSentence` expects it.
     func orderGroups(_ orders: [Order], quote: Quote) -> [PeekDetailGroupViewModel] {
         orders.enumerated().map { index, order in

@@ -161,7 +161,7 @@ public struct OrderCheckResult: Sendable, Hashable, Codable {
 /// Pure synchronous order combination and inert-matrix validator (`ORDER-TYPES.md`, `ORDER-WINDOW-TYPES.md`, `HOURS-SPEC.md`).
 public enum OrderValidator: Sendable {
     public static let indexNotTradableReason =
-        "An index cannot be traded. Trade its ETF or its options."
+        "An index cannot be traded. Trade its ETF."
     public static let adaptiveInertReason =
         "IB Adaptive works on limit and market orders in regular hours only."
     public static let stockSendConditionInertReason =

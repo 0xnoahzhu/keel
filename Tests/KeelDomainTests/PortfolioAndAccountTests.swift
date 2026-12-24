@@ -717,18 +717,19 @@ struct PortfolioAndAccountTests {
         // 600 * 184.35 * 1.72 * (-0.05) = -9,512.46
         #expect(nvdaShock.scenarioPnL == -9_512.46)
         let tslaShock = try #require(minusFive.rows.first(where: { $0.id == "TSLA-P340" }))
-        // 2 × 100 × (Black-Scholes at 311.23 less that at 346.77, 14.09 days, 46 %, 4 %), reckoned apart from Keel.
-        #expect(abs((tslaShock.scenarioPnL ?? 0) - -4_364.13) < 0.05)
+        // 2 × 100 × (8.95 less Black-Scholes at 311.23, 14.09 days, 4 %, 45.577 %: the volatility at which it gives 8.95 at 346.77),
+        // reckoned apart from Keel (A104: the price of now is where it starts).
+        #expect(abs((tslaShock.scenarioPnL ?? 0) - -4_372.69) < 0.05)
         #expect(minusFive.topContributors.count == 4)
         #expect(minusFive.netLiquidationAfter == PortfolioCalculator.cleanDecimal(fixture.account.netLiquidation + minusFive.totalPnL, decimals: 2))
 
-        // On +15% and +20% rallies, the put is worth nothing any more: its two contracts at 8.95 are the most that can be gained.
+        // On +15% and +20% rallies, the put is worth a cent or less: its two contracts at 8.95 are the most that can be gained.
         let rally15 = WhatIfEngine.evaluate(movePercent: 15.0, rows: rows, account: fixture.account)
         let rally20 = WhatIfEngine.evaluate(movePercent: 20.0, rows: rows, account: fixture.account)
         let tslaAt15 = try #require(rally15.rows.first(where: { $0.id == "TSLA-P340" }))
         let tslaAt20 = try #require(rally20.rows.first(where: { $0.id == "TSLA-P340" }))
-        #expect(tslaAt15.scenarioPnL == 1_790.00)
-        #expect(tslaAt20.scenarioPnL == 1_790.00)
+        #expect(abs((tslaAt15.scenarioPnL ?? 0) - 1_788.84) < 0.05)
+        #expect(abs((tslaAt20.scenarioPnL ?? 0) - 1_789.96) < 0.05)
 
         // Underlying focus combines shares + options on that symbol into one curve.
         let nvdaCall = try Contract.option(underlying: "NVDA", expiry: "20261218", strike: 185, right: .call)

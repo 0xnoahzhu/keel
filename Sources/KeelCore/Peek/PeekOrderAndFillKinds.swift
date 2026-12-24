@@ -36,6 +36,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         let companyName = context.instrument(sym)?.name ?? order.contract.name ?? sym
 
         let isOptionOrCombo = (order.contract.kind == .option || order.isCombo)
+        let combination = order.isCombo ? PeekCombination(order, context: context) : nil
         let mult = order.priceMultiplier
         let isBuy = (order.side == .buy)
         let sideWord = order.side.label
@@ -237,13 +238,13 @@ public enum PeekOrderAndFillKinds: Sendable {
             )
         } else {
             let val = isOptionOrCombo
-                ? (rawPrimaryPx.map { KeelFormat.price($0, isOption: order.contract.kind == .option) } ?? "Market")
+                ? (rawPrimaryPx.map { order.isCombo ? KeelFormat.priceDistance($0) : KeelFormat.price($0, isOption: true) } ?? "Market")
                 : KeelFormat.price(marketSidePx)
             firstFact = PeekStageBuilder.textFact(
                 id: "f-pxnow",
                 label: isOptionOrCombo ? "Price" : "Price now",
                 value: val,
-                tooltip: isOptionOrCombo ? "The order\u{2019}s price for the option" : "A market order fills at the price there is"
+                tooltip: order.isCombo ? nil : isOptionOrCombo ? "The order\u{2019}s price for the option" : "A market order fills at the price there is"
             )
         }
 
@@ -265,7 +266,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             )
         }
 
-        let overviewFacts = PeekStageBuilder.placeFactTooltips([
+        let facts = [
             firstFact,
             PeekStageBuilder.textFact(id: "f-placed", label: "Placed", value: placedDisplayValue, tone: placedTone, tooltip: placedTip),
             PeekStageBuilder.textFact(
@@ -292,7 +293,10 @@ public enum PeekOrderAndFillKinds: Sendable {
                 value: KeelFormat.decimal(notionalCost, decimals: 2)
             ),
             sixthFact
-        ])
+        ]
+        let overviewFacts = PeekStageBuilder.placeFactTooltips(
+            combination.map { $0.overview(price: firstFact, others: [sixthFact] + facts.dropFirst().dropLast()) } ?? facts
+        )
 
         // An order that waits for its hours works on the day of its next ones.
         let workingDay = OrderDescriber.waitsForItsHours(order.status)
@@ -326,6 +330,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             PeekStageBuilder.textFact(id: "do-tif", label: "Time in force", value: TradingPhrases.timeInForceLabel(of: order, schedule: orderSchedule, now: context.clock.timestamp), tooltip: order.tif.note(workingOn: workingDay, seenFrom: context.clock.timestamp)),
             PeekStageBuilder.textFact(id: "do-state", label: "State", value: desc.state, tooltip: desc.stateNote)
         ]
+        if let combination { orderDetailRows.insert(contentsOf: combination.legRows, at: 1) }
         let isForeign = !order.isPlacedByKeel(clientId: context.ownClientId)
         // An order of TWS never gets a number of the interface.
         if isForeign, order.orderId == 0 { orderDetailRows.removeAll { $0.id == "do-id" } }
@@ -358,9 +363,12 @@ public enum PeekOrderAndFillKinds: Sendable {
             )
         }
 
-        var againstRows: [PeekFactRowViewModel] = [
-            PeekStageBuilder.textFact(id: "da-last", label: "Last", value: KeelFormat.price(lastPx)),
-            PeekStageBuilder.textFact(id: "da-ba", label: "Bid \u{00D7} ask", value: "\(KeelFormat.price(q.bid)) \u{00D7} \(KeelFormat.price(q.ask))")
+        // An option is compared with its own market, never with that of its stock (A104).
+        let isOption = order.contract.kind == .option
+        let own = isOption ? context.market.optionQuote(order.contract).value : q
+        var againstRows: [PeekFactRowViewModel] = combination?.againstRows ?? [
+            PeekStageBuilder.textFact(id: "da-last", label: "Last", value: KeelFormat.price(own?.last, isOption: isOption)),
+            PeekStageBuilder.textFact(id: "da-ba", label: "Bid \u{00D7} ask", value: "\(KeelFormat.price(own?.bid, isOption: isOption)) \u{00D7} \(KeelFormat.price(own?.ask, isOption: isOption))")
         ]
         if let px = chartLevelPrice {
             againstRows.append(
@@ -386,18 +394,18 @@ public enum PeekOrderAndFillKinds: Sendable {
                 )
             }
         }
-        againstRows.append(
+        if combination == nil { againstRows.append(
             PeekStageBuilder.rangeFact(
                 id: "da-reg",
                 label: "Regular range",
-                low: q.low ?? .nan,
-                high: q.high ?? .nan,
-                at: lastPx,
+                low: own?.low ?? .nan,
+                high: own?.high ?? .nan,
+                at: own?.last ?? .nan,
                 decimals: dp,
                 tooltip: "High and low of the Regular session; the dot is the last price",
                 isWide: true
             )
-        )
+        ) }
 
         var ifFillsRows: [PeekFactRowViewModel] = []
         if !isOptionOrCombo {
@@ -453,10 +461,10 @@ public enum PeekOrderAndFillKinds: Sendable {
         let tabs: [PeekTabId] = [.overview, .details]
         let tabRow = context.makeTabRow(tabs: tabs, chartTabs: [.overview], rangeMode: .chartRange(selected: range))
 
-        let ansPriceSuffix = rawPrimaryPx.map { " @ \(KeelFormat.price($0, isOption: order.contract.kind == .option))" } ?? ""
+        let ansPriceSuffix = rawPrimaryPx.map { " @ \(order.isCombo ? KeelFormat.priceDistance($0) : KeelFormat.price($0, isOption: isOption))" } ?? ""
         let head = context.makeHead(
             eyebrowBold: sym,
-            eyebrowMuted: companyName,
+            eyebrowMuted: combination?.name ?? companyName,
             answerValue: "\(sideWord) \(KeelFormat.quantity(order.totalQuantity))\(ansPriceSuffix)",
             answerTone: .plain,
             answerWord: typeWord,

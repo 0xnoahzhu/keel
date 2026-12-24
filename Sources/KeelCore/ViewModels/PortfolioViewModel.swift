@@ -522,6 +522,8 @@ public struct PortfolioPositionsTableRowViewModel: Sendable, Hashable, Codable, 
     public let workingOrderChipText: String?
     public let workingOrderMoreBadge: String?
     public let workingOrderChipTooltip: String?
+    /// `Exercise sent`, as it is read aloud with the name of the position (A104).
+    public var exerciseText: String?
     public let primaryWorkingOrderId: String?
     public let cells: [PortfolioPositionCellViewModel]
     public let hoverActions: [PortfolioActionButtonViewModel]
@@ -2536,6 +2538,9 @@ extension KeelStore {
                     chipTooltip = nil
                 }
 
+                // The word about a sent exercise stands before the working order, whose badge counts orders only.
+                let exercise = exerciseTag(of: row.contract, held: row.quantity)
+
                 let gate = currentTradeGate(forSymbol: row.underlyingSymbol)
                 let hoverActs: [PortfolioActionButtonViewModel]
                 if scenario != nil {
@@ -2594,9 +2599,10 @@ extension KeelStore {
                         isSelected: isSelected,
                         isMultiSelected: isMulti,
                         isDelayed: row.isDelayed,
-                        workingOrderChipText: chipTitle,
+                        workingOrderChipText: exercise.map { [$0.text, chipTitle].compactMap(\.self).joined(separator: " \u{00B7} ") } ?? chipTitle,
                         workingOrderMoreBadge: (showChip && row.workingOrders.count > 1) ? "+\(row.workingOrders.count - 1)" : nil,
-                        workingOrderChipTooltip: chipTooltip,
+                        workingOrderChipTooltip: exercise.map { [$0.help, chipTooltip].compactMap(\.self).joined(separator: "\n") } ?? chipTooltip,
+                        exerciseText: exercise?.text,
                         primaryWorkingOrderId: firstWorking?.id,
                         cells: cells,
                         hoverActions: hoverActs,

@@ -1944,7 +1944,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             }
             let r = rows[row]
             if colIndex == 0 {
-                return r.symbolTitle
+                return r.exerciseText.map { [r.symbolTitle, $0].spokenList() } ?? r.symbolTitle
             }
             guard owner.positionsFittedColumnIndices.indices.contains(colIndex) else { return "" }
             let cellIdx = owner.positionsFittedColumnIndices[colIndex] - 1
@@ -2177,7 +2177,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                     return (button.1.isEnabled ? button.0 : nil, button.1.disabledReason)
                 }
             }
-            if let chip = positionOrderChipRect(for: item, in: place, owner: owner), chip.contains(point) { return (chip, item.workingOrderChipTooltip) }
+            if let chip = positionOrderChipRect(for: item, in: place, owner: owner), chip.contains(point) { return (Self.leadsToOrders(item) ? chip : nil, item.workingOrderChipTooltip) }
             let column = column(at: point), fitted = owner.positionsFittedColumnIndices
             if column == 0 { return (nil, item.subtitleName.isEmpty || item.subtitleName == item.symbolTitle ? nil : item.subtitleName) }
             guard fitted.indices.contains(column), item.cells.indices.contains(fitted[column] - 1) else { return (nil, nil) }
@@ -2344,7 +2344,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             }
 
             // Working-order chip click (`Sell stop 172.00`) -> switches to `Orders` filtered to that symbol!
-            if let chipRect = positionOrderChipRect(for: r, in: wholeRow, owner: owner), chipRect.contains(point) {
+            if Self.leadsToOrders(r), let chipRect = positionOrderChipRect(for: r, in: wholeRow, owner: owner), chipRect.contains(point) {
                 owner.onJumpToSymbolOrders?(r.underlyingSymbol, r.primaryWorkingOrderId)
                 return
             }
@@ -2796,6 +2796,11 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 isCompact: false
             )
         }
+    }
+
+    /// The word that an exercise was sent leads nowhere: IBKR has no list of them (A104).
+    private static func leadsToOrders(_ row: PortfolioPositionsTableRowViewModel) -> Bool {
+        row.kind != .position || row.primaryWorkingOrderId != nil
     }
 
     private static func delayedTag(of row: PortfolioPositionsTableRowViewModel, owner: PortfolioTableView) -> KeelTagModel? {

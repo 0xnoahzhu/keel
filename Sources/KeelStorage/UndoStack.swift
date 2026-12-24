@@ -278,6 +278,13 @@ public actor UndoStack {
         notesByArea.removeValue(forKey: area)
     }
 
+    /// Clears the note of `entry` in `area` and what its `Undo` and those before it would do there: the user has worked on, and undoing
+    /// would throw that away. A newer note stays.
+    public func forgetNote(_ entry: Int, in area: UndoArea) {
+        if notesByArea[area]?.undoEntryId == entry { notesByArea.removeValue(forKey: area) }
+        undoEntries.removeAll { $0.descriptor.area == area && $0.descriptor.id <= entry }
+    }
+
     /// Clears all inline notes across all areas without altering undo/redo history.
     public func dismissAllNotes() {
         notesByArea.removeAll()

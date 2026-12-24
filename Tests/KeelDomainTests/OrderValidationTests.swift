@@ -655,7 +655,7 @@ struct OrderValidationTests {
         #expect(!spxTicket.isValid)
         #expect(spxTicket.buyingPowerAfter == account.buyingPower)
         #expect(spxTicket.commission == .none)
-        #expect(spxTicket.problems.first == "An index cannot be traded. Trade its ETF or its options.")
+        #expect(spxTicket.problems.first == "An index cannot be traded. Trade its ETF.")
 
         let alwaysWhatIf = TicketCalculator.estimateWhatIf(
             OrderDraft(contract: nvda, side: .buy, orderType: "LMT", quantity: 100, limitPrice: 184.0, tradingHours: .always),

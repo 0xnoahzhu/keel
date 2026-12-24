@@ -53,6 +53,9 @@ public struct OrderReviewSpeech: Sendable, Hashable {
             for (index, note) in review.notes.enumerated() { moving["note \(index)"] = note }
             for warning in review.warnings where OrderReviewViewModel.staysTickedWhilePricesMove(warning.id) { moving[warning.id] = warning.text }
         }
+        if review.kind == .exercise {
+            for warning in review.warnings where OrderReviewViewModel.exerciseLinesWithPrices.contains(warning.id) { moving[warning.id] = warning.text }
+        }
         self.moving = moving
     }
 

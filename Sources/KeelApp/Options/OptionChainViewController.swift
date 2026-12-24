@@ -278,6 +278,7 @@ public final class OptionChainViewController: NSViewController {
         defer { isSyncingStore = false }
 
         receiveEnvironment()
+        clearSentStrategy()
         if Self.canBeSeen(in: store), let place = store.takeRequestedChainCursor(of: viewModel.environment.underlying.symbol) {
             viewModel.open(at: place)
             viewModel.revealExpiry(width: Double(currentChainColumnWidth))
@@ -847,6 +848,43 @@ public final class OptionChainViewController: NSViewController {
         return isSplitVisible ? totalW - StrategyBuilderView.paneWidth : max(Self.narrowestChainWidth, totalW)
     }
 
+    /// The note whose Undo would bring other legs back, with the legs that stood there when it came.
+    private var legsBesideNote: (entry: Int, legs: [String])?
+
+    private var shapeOfLegs: [String] { viewModel.builder.legs.map { "\($0.mergeKey) \($0.quantity) \($0.isHeld)" } }
+
+    /// The note about cleared or replaced legs goes as soon as the user works on: its Undo would throw the new legs away (`REH-V16`).
+    private func noteBesideLegs() -> InlineNote? {
+        let area = KeelStore.strategyNotes(viewModel.environment.underlying.symbol)
+        guard let note = store.undoSnapshot.note(for: area), let entry = note.undoEntryId else {
+            return store.undoSnapshot.note(for: area)
+        }
+        if legsBesideNote?.entry != entry { legsBesideNote = (entry, shapeOfLegs) }
+        guard legsBesideNote?.legs != shapeOfLegs else { return note }
+        Task { @MainActor [weak self] in
+            guard let self, self.store.undoSnapshot.note(for: area)?.undoEntryId == entry else { return }
+            await self.store.forgetInlineNote(entry, in: area)
+        }
+        return nil
+    }
+
+    /// A strategy that has gone out leaves the builder, which could send it a second time; Undo brings the legs back as a draft (`REH-V21`).
+    private func clearSentStrategy() {
+        let symbol = viewModel.environment.underlying.symbol
+        guard let sent = store.takeSentStrategy(of: symbol), let note = viewModel.builder.clear(after: sent) else { return }
+        Task { @MainActor [weak self] in await self?.record(note, symbol: symbol) }
+    }
+
+    /// `Undo` of a note about the legs: the strategy of before stands in the builder again. Nothing is sent.
+    private func record(_ note: StrategyNote, symbol: String) async {
+        await store.record(note, symbol: symbol) { [weak self] previousDraft in
+            guard let self, self.viewModel.environment.underlying.symbol == symbol else { return }
+            self.viewModel.builder.restore(previousDraft)
+            self.syncViews()
+        }
+        syncViews()
+    }
+
     private func syncViews() {
         shareContractWithPreview()
         viewModel.builder.receive(models: store.optionModels(
@@ -927,7 +965,7 @@ public final class OptionChainViewController: NSViewController {
 
         strategyBuilderView.undoButtonTitle = store.phraseBook.undo
         strategyBuilderView.dismissAccessibilityLabel = store.accessibilityLabels.dismissButtonLabel()
-        strategyBuilderView.inlineNote = store.undoSnapshot.note(for: KeelStore.strategyNotes(sym))
+        strategyBuilderView.inlineNote = noteBesideLegs()
         strategyBuilderView.update(builder: viewModel.builder, localizer: loc)
         strategyBuilderView.isHidden = !isSplitVisible
 

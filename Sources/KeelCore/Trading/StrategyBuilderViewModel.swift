@@ -857,7 +857,9 @@ extension StrategyBuilderViewModel {
                 increaseDisabledReason: atLimit ? t("options.leg.noMoreShares") : nil,
                 nameText: leg.isHeld ? t("options.leg.sharesHeld") : legWords(leg),
                 priceText: leg.price.map { price in
-                    phrases.offset(OrderPriceGrid.snap(price, contract: contract(of: leg) ?? environment.underlying))
+                    guard leg.kind == .option else { return phrases.offset(OrderPriceGrid.snap(price, contract: environment.underlying)) }
+                    let own = contract(of: leg)
+                    return phrases.legPrice(ofOption: price, contract: own, rule: own.flatMap { environment.priceRules[$0.id] })
                 } ?? KeelFormat.emDash,
                 standingHelp: standing(of: leg).map { environment.localizer.standingHelp($0, now: environment.now) },
                 isDelayed: isDelayed(leg)
@@ -1017,7 +1019,13 @@ extension StrategyBuilderViewModel {
             lowPrice: range.low, highPrice: range.high, sampleCount: 80, now: environment.now, schedule: environment.schedule
         )
         let geometry = ChartGeometry.payoff(points: points, box: box)
-        let values = points.flatMap { [$0.atExpiry, $0.today ?? $0.atExpiry] }
+        // The labels are those of the expiry, as `Largest profit` and `Largest loss` are: today's curve can lie a little lower, because the
+        // model takes interest off a strike that is paid later (A104).
+        let values = points.map(\.atExpiry)
+        /// Between two samples of the curve the figure is the true end.
+        func end(_ sampled: Double, _ figure: Double?) -> Double {
+            figure.map { abs($0 - sampled) <= abs($0) * 0.02 ? $0 : sampled } ?? sampled
+        }
         func signed(_ value: Double) -> String { KeelFormat.usd(value, decimals: 0, signed: true) }
         let pointer = pointerPrice.map { geometry.readout(atX: geometry.x(forPrice: min(max($0, range.low), range.high))) }
         return StrategyPayoffSection(
@@ -1034,8 +1042,8 @@ extension StrategyBuilderViewModel {
                     text: t("options.payoff.breakeven", KeelFormat.decimal($0))
                 )
             },
-            highText: signed(max(0, values.max() ?? 0)),
-            lowText: signed(min(0, values.min() ?? 0)),
+            highText: signed(max(0, end(values.max() ?? 0, summary.maxProfit))),
+            lowText: signed(min(0, end(values.min() ?? 0, summary.maxLoss))),
             readingText: pointer.map {
                 t(
                     "options.payoff.reading",

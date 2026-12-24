@@ -875,7 +875,7 @@ internal struct PeekBuildContext: Sendable {
              .sellSymbol(let sym, _),
              .placeCancelledAgain(let sym, _, _, _, _, _, _):
             if instrument(Self.normalized(sym))?.kind == .index {
-                return (false, "An index cannot be traded. Trade its ETF or its options.")
+                return (false, "An index cannot be traded. Trade its ETF.")
             }
             return tradeGate.isAllowed ? (true, nil) : (false, tradeGate.reason)
         case .buyOrSellFillAgain(_, _, _, let optContract):

@@ -575,7 +575,10 @@ extension OptionChainViewModel {
 
     /// Said in the column chooser when the width leaves some of them out.
     public func droppedColumnsText(width: Double) -> String? {
-        visibleColumns(width: width).count < chosenColumns.count ? t("options.columns.dropped") : nil
+        let shown = visibleColumns(width: width)
+        let missing = chosenColumns.filter { !shown.contains($0) }
+        guard !missing.isEmpty else { return nil }
+        return t("options.columns.noRoom", environment.localizer.list(missing.map { t("options.column.\($0.rawValue)") }))
     }
 
     /// Calls mirror the puts: their outer columns stand on the left, Bid and Ask beside the strike.

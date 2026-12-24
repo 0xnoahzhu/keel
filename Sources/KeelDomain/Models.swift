@@ -30,7 +30,7 @@ public enum DomainScopeError: Error, Sendable, Hashable, Codable, CustomStringCo
         case .invalidOptionSpecification(let reason):
             return "Invalid option contract specification: \(reason)"
         case .indexNotTradable:
-            return "An index cannot be traded. Trade its ETF or its options."
+            return "An index cannot be traded. Trade its ETF."
         case .indexCannotCarryAlert(let symbol):
             return "Index \(symbol) cannot carry an alert."
         case .invalidQuantity(let reason):

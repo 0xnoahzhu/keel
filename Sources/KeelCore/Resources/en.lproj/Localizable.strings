@@ -198,7 +198,7 @@
 "phrase.gateReplayingTodayAt" = "Replaying today at %@ ET. Back to Today to trade.";
 "phrase.gateDisconnected" = "Not connected to IB Gateway. Orders cannot be sent until the connection is back.";
 "phrase.gateViewOnly" = "View only: the Read-Only API is on in IB Gateway. Orders cannot be sent, changed or cancelled.";
-"phrase.indexNotTradable" = "An index cannot be traded. Trade its ETF or its options.";
+"phrase.indexNotTradable" = "An index cannot be traded. Trade its ETF.";
 "phrase.indexNoAlerts" = "An index has no alerts in Keel. Use its ETF.";
 
 /* Market Strip */
@@ -1818,7 +1818,6 @@
 "options.column.volume" = "Volume";
 "options.column.strike" = "Strike";
 "options.columns.fixed" = "Bid and Ask are always shown.";
-"options.columns.dropped" = "Columns that do not fit this width are left out from the outside in.";
 "options.cell.buy" = "Add to the strategy: buy one %@ at %@";
 "options.cell.sell" = "Add to the strategy: sell one %@ at %@";
 "options.insideMove" = "Inside the expected move (±1σ) by %@";
@@ -2982,7 +2981,7 @@
 "peek.fact.s.noEtf" = "no ETF in Keel follows it";
 "peek.fact.s.indexNotTraded" = "An index cannot be traded. Trade %@ or its options.";
 "peek.fact.s.indexNotTradedShort" = "An index cannot be traded.";
-"peek.fact.s.indexEtf" = "An index cannot be traded. Trade its ETF or its options.";
+"peek.fact.s.indexEtf" = "An index cannot be traded. Trade its ETF.";
 "peek.fact.s.indexBook" = "An index has no order book.";
 "peek.fact.s.leftTime" = "%@ left";
 "peek.fact.s.indexEtfNote" = "%@, the ETF Keel trades for this index";
@@ -4609,7 +4608,7 @@
 /* A90 */
 "alerts.status.noStop" = "Not watching: no working stop order on {sym}";
 "alerts.status.whileClosed" = "Not watched while Keel was closed";
-"phrase.indexNotTradable.fundHasChain" = "An index cannot be traded. Trade its ETF or its options. %@ has a chain.";
+"phrase.indexNotTradable.fundHasChain" = "An index cannot be traded. Trade its ETF: %@ has a chain.";
 "shortcuts.lists.step" = "Previous or next list";
 "shortcuts.lists.open" = "Open the selected symbol on Trade";
 "shortcuts.lists.remove" = "Take the selected symbol out of the list";
@@ -5153,3 +5152,23 @@
 "watchlist.notAddedNames" = "Not added: %@.";
 "watchlist.notAddedInList" = "{sym}: already in {list}.";
 "detail.bookOfNow" = "This is the book of now, %@.";
+
+/* A104 */
+"review.exercise.onSale" = "%@ still at work at IBKR: together with this exercise that is %@ more than you hold. Cancel that order first.";
+"review.exercise.sold" = "Sold at the bid of %@, these contracts bring %@ before commission.";
+"review.exercise.soldLast" = "Sold at the last known bid of %@, these contracts would bring %@ before commission.";
+"review.exercise.soldExercise" = "Exercised they are worth %@: you give up %@.";
+"review.exercise.soldNoMore" = "Exercised they are worth %@.";
+"review.exercise.soldLapse" = "Letting them lapse brings nothing.";
+"review.exercise.soldUnknown" = "Exercising gives that price up.";
+"review.exercise.noBid" = "Keel has no bid for this option now, so it cannot say what selling it would bring.";
+"review.failedAsSent" = "What became of it";
+"portfolio.tag.exerciseSent" = "Exercise sent";
+"portfolio.tag.exerciseSentSome" = "Exercise of %@ sent";
+"portfolio.tag.lapseSent" = "Lapse sent";
+"portfolio.tag.lapseSentSome" = "Lapse of %@ sent";
+"options.note.sent" = "The order was sent, and its legs were cleared.";
+"options.columns.noRoom" = "No room at this width for: %@.";
+"peek.fact.d.netMid" = "Mid of the legs";
+"peek.fact.d.netBidAsk" = "Bid × ask of the legs";
+"peek.fact.d.netFrom" = "Limit from the mid";

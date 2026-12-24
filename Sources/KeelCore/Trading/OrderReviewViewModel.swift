@@ -167,6 +167,8 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     private(set) var answer: PreviewAnswer = .asking
     /// IBKR has seen this order and turned it down: that is no refused preview.
     private var wasRefusedAsSent = false
+    /// It was sent and came to nothing, or to nothing known: what is said about that is no preview either (A104).
+    private var hasFailedAsSent = false
     /// What the limit of a closing order rests on, and whether Confirm came too late for the limit before (A87).
     private var closingPrice: ClosingPrice?
     private var hasMovedAtConfirm = false
@@ -355,7 +357,8 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     public static func exercise(
         _ action: OptionExerciseAction,
         quantity: Int? = nil,
-        environment: OrderTicketEnvironment
+        environment: OrderTicketEnvironment,
+        workingOrders: [Order] = []
     ) -> Result<OrderReviewViewModel, OrderReviewRefusal> {
         let held = environment.heldQuantity.wholeShares
         if let reason = exerciseReason(contract: environment.contract, held: held, localizer: environment.localizer) {
@@ -375,7 +378,8 @@ public struct OrderReviewViewModel: Sendable, Hashable {
                 contract: environment.contract,
                 action: action,
                 quantity: size
-            )
+            ),
+            otherOrders: competing(workingOrders, contract: environment.contract, reviewed: nil)
         ))
     }
 
@@ -436,6 +440,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     private mutating func restart() {
         isRefusalComplete = false
         wasRefusedAsSent = false
+        hasFailedAsSent = false
         canAskAgain = false
         let ticked = Set(arming.warnings.filter { arming.tickedWarningIds.contains($0.id) })
         let warnings = makeWarnings()
@@ -508,6 +513,25 @@ public struct OrderReviewViewModel: Sendable, Hashable {
                 ?? problemOfGoneOrders(cancelledAtReview, workingOrders: workingOrders, finishedOrders: finishedOrders),
             limitProblem, contractsProblem
         ].compactMap(\.self)
+        followExercise(in: newEnvironment)
+    }
+
+    /// What an exercise gives away goes along with the prices of the option and of its stock (A104). The amounts of a ticked line change
+    /// without a new tick; a line that is new, or says something else, has to be ticked.
+    private mutating func followExercise(in newEnvironment: OrderTicketEnvironment) {
+        guard kind == .exercise, !arming.isSending, !isAnswerUnknown else { return }
+        quoteAtReview = newEnvironment.quote ?? quoteAtReview
+        environment.conditionContracts = newEnvironment.conditionContracts
+        environment.conditionQuotes = newEnvironment.conditionQuotes
+        environment.exercisesSentToday = newEnvironment.exercisesSentToday
+        environment.areExercisesOfToday = newEnvironment.areExercisesOfToday
+        let warnings = makeWarnings()
+        guard warnings != arming.warnings else { return }
+        let before = arming.warnings.filter { arming.tickedWarningIds.contains($0.id) }
+        arming.warnings = warnings
+        arming.tickedWarningIds = Set(warnings.filter { warning in
+            before.contains(warning) || Self.exerciseLinesWithPrices.contains(warning.id) && before.contains { $0.id == warning.id && $0.mustTick }
+        }.map(\.id))
     }
 
     /// The warnings of a new order, a change or a combination rest on what is held. When that changes they are made anew: a line that says
@@ -604,7 +628,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     /// the box to tick; one that is gone takes its line along, and Keel does not cancel it any more. A line that stays as it was
     /// keeps its tick.
     private mutating func compare(with workingOrders: [Order]) {
-        guard kind == .close || kind == .place || kind == .modify, !arming.isSending, !isAnswerUnknown else { return }
+        guard kind == .close || kind == .place || kind == .modify || kind == .exercise, !arming.isSending, !isAnswerUnknown else { return }
         // The stop of a trailing order moves with the market: as large as before, it is the same one, in the same words. Another order
         // with a new price or size is named anew.
         func words(_ order: Order) -> [String] {
@@ -882,6 +906,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     public mutating func sendingFailed(_ error: any Error) {
         arming.isSending = false
         canAskAgain = false
+        hasFailedAsSent = true
         switch error as? BrokerError {
         case .answerUnknown(_, _, let cancelled):
             isAnswerUnknown = true
@@ -967,6 +992,7 @@ extension OrderReviewViewModel {
             if let working = workingOrdersWarning(draft, hasShortWarning: warnings.contains { $0.id == "short" }) {
                 warnings.append(working)
             }
+            warnings += exerciseBesideSaleWarning(draft)
             guard kind == .close else { return warnings }
             let price = closingPrice.map { closingPriceLines(draft, $0, moved: hasMovedAtConfirm, isBeyond: isBeyondTheMarket) } ?? []
             let others = warnings.filter { !$0.id.hasPrefix("cancel-") }
@@ -982,19 +1008,13 @@ extension OrderReviewViewModel {
     /// Exercising out of the money pays more than the market asks, or sells for less than it bids; letting an option in the money
     /// lapse gives its value away.
     private var exerciseWarnings: [ReviewWarning] {
-        let sent = environment.exercisesSentToday
-        guard sent > 0 else { return exerciseLossWarnings }
-        // The position stays as it was until IBKR has worked on it: nothing else on the screen says that this was sent before.
-        return [ReviewWarning(id: "exerciseSent", text: t(environment.areExercisesOfToday ? "review.exercise.alreadySent" : "review.exercise.sentBefore", KeelFormat.integer(sent)), mustTick: true)]
-            + exerciseLossWarnings
+        (environment.exercisesSentToday > 0 ? [exerciseSentWarning] : []) + saleBesideExerciseWarning + exerciseLossWarnings + soldInsteadWarning
     }
 
-    private var exerciseLossWarnings: [ReviewWarning] {
+    var exerciseLossWarnings: [ReviewWarning] {
         guard let exercise, let option = exercise.contract.option else { return [] }
         let symbol = exercise.contract.symbol
-        let stock = environment.conditionContracts.first { $0.symbol == symbol && $0.kind != .option }
-        guard let last = stock.flatMap({ environment.conditionQuotes[$0.id]?.last }) ?? quoteAtReview?.greeks?.underlyingPrice,
-              last > 0 else { return [] }
+        guard let last = priceOfStock(symbol) else { return [] }
         let inTheMoney = option.right == .call ? last - option.strike : option.strike - last
         let isLapse = exercise.action == .lapse
         let loss = (isLapse ? inTheMoney : -inTheMoney) * Double(exercise.quantity * option.multiplier)
@@ -1095,7 +1115,7 @@ extension OrderReviewViewModel {
             let known = Set(warnings.map(\.text))
             return warnings + ofTheOrder.filter { !known.contains($0.text) }
                 + [netWarning(combo), workingOrdersWarning(combo.draft, hasShortWarning: ofTheOrder.contains { $0.id == "short" })]
-                .compactMap(\.self)
+                .compactMap(\.self) + exerciseBesideSaleWarning(combo.draft)
         }
         if let large = largeCombination(combo) { warnings.append(large) }
         if combo.draft.orderType == "MKT" {
@@ -1125,7 +1145,7 @@ extension OrderReviewViewModel {
             let isDebit = combo.draft.side == .buy
             return ReviewWarning(
                 id: "net",
-                text: t(isDebit ? "review.warning.netTurnedCredit" : "review.warning.netTurnedDebit", phrases.price(market), phrases.price(limit)),
+                text: t(isDebit ? "review.warning.netTurnedCredit" : "review.warning.netTurnedDebit", phrases.offset(market), phrases.offset(limit)),
                 mustTick: isDebit
             )
         }
@@ -1137,9 +1157,9 @@ extension OrderReviewViewModel {
         return ReviewWarning(
             id: "net",
             text: localizer.format("review.warning.\(key)", arguments: [
-                phrases.price(limit),
+                phrases.offset(limit),
                 KeelFormat.percent(abs(share) * 100, decimals: 0, signed: false),
-                phrases.price(market)
+                phrases.offset(market)
             ]),
             mustTick: isDebit == (share > 0)
         )
@@ -1269,7 +1289,12 @@ extension OrderReviewViewModel {
                 sideText: t(leg.isHeld ? "options.leg.held" : leg.side == .buy ? "ticket.side.buy" : "ticket.side.sell"),
                 quantityText: KeelFormat.integer(abs(leg.quantity)),
                 instrumentText: phrases.legName(leg),
-                priceText: leg.price.map(phrases.price) ?? KeelFormat.emDash
+                priceText: leg.price.map { price in
+                    guard leg.kind == .option else { return phrases.offset(price) }
+                    // The steps that are known are those of the one contract that is reviewed.
+                    let isOne = environment.contract.kind == .option
+                    return phrases.legPrice(ofOption: price, contract: environment.contract, rule: isOne ? environment.priceIncrementRule : nil)
+                } ?? KeelFormat.emDash
             )
         }
     }
@@ -1414,6 +1439,7 @@ extension OrderReviewViewModel {
         }
         return OrderReviewPreviewSection(
             caption: wasRefusedAsSent ? t("review.refusedAsSent")
+                : hasFailedAsSent && refusal != nil ? t("review.failedAsSent")
                 : answer == .estimated ? t("review.preview.comboCaption")
                 // IBKR gives no preview of an exercise: what stands there is Keel's own.
                 : answer == .notNeeded ? t("phrase.estimate") : environment.previewName,

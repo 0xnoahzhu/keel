@@ -198,7 +198,7 @@
 "phrase.gateReplayingTodayAt" = "正在回放今日美东 %@。回到今天后方可交易。";
 "phrase.gateDisconnected" = "未连接 IB Gateway。恢复连接前无法发送订单。";
 "phrase.gateViewOnly" = "仅查看：IB Gateway 已开启只读 API，无法发送、修改或撤销订单。";
-"phrase.indexNotTradable" = "指数不可交易。请交易对应的 ETF 或其期权。";
+"phrase.indexNotTradable" = "指数不可交易。请交易对应的 ETF。";
 "phrase.indexNoAlerts" = "Keel 不支持为指数设置提醒，请使用对应 ETF。";
 
 /* Market Strip */
@@ -1818,7 +1818,6 @@
 "options.column.volume" = "成交量";
 "options.column.strike" = "行权价";
 "options.columns.fixed" = "买价和卖价始终显示。";
-"options.columns.dropped" = "放不下的列会从外向内依次省略。";
 "options.cell.buy" = "加入策略：买入一张 %@，价格 %@";
 "options.cell.sell" = "加入策略：卖出一张 %@，价格 %@";
 "options.insideMove" = "在截至 %@ 的预期波动（±1σ）之内";
@@ -2982,7 +2981,7 @@
 "peek.fact.s.noEtf" = "Keel 中没有跟踪它的 ETF";
 "peek.fact.s.indexNotTraded" = "指数不能交易。请交易 %@ 或其期权。";
 "peek.fact.s.indexNotTradedShort" = "指数不能交易。";
-"peek.fact.s.indexEtf" = "指数不能交易。请交易对应的 ETF 或其期权。";
+"peek.fact.s.indexEtf" = "指数不能交易。请交易对应的 ETF。";
 "peek.fact.s.indexBook" = "指数没有盘口。";
 "peek.fact.s.leftTime" = "剩余 %@";
 "peek.fact.s.indexEtfNote" = "%@，Keel 中对应此指数的 ETF";
@@ -4609,7 +4608,7 @@
 /* A90 */
 "alerts.status.noStop" = "未监控：{sym} 没有挂着的止损单";
 "alerts.status.whileClosed" = "Keel 关闭期间未监控";
-"phrase.indexNotTradable.fundHasChain" = "指数不可交易。请交易其对应的 ETF 或期权。%@ 有期权链。";
+"phrase.indexNotTradable.fundHasChain" = "指数不可交易。请交易对应的 ETF：%@ 有期权链。";
 "shortcuts.lists.step" = "上一个或下一个列表";
 "shortcuts.lists.open" = "在交易页打开所选股票";
 "shortcuts.lists.remove" = "将所选股票从列表移除";
@@ -5153,3 +5152,23 @@
 "watchlist.notAddedNames" = "未添加：%@。";
 "watchlist.notAddedInList" = "{sym} 已在“{list}”中。";
 "detail.bookOfNow" = "这是现在的盘口，%@。";
+
+/* A104 */
+"review.exercise.onSale" = "%@ 仍在 IBKR 挂单：连同这次行权，比持有的多 %@ 张。请先撤销该订单。";
+"review.exercise.sold" = "按买价 %@ 卖出，这些合约可得 %@（未扣佣金）。";
+"review.exercise.soldLast" = "按最后已知的买价 %@ 卖出，这些合约可得 %@（未扣佣金）。";
+"review.exercise.soldExercise" = "行权的价值为 %@：你会放弃 %@。";
+"review.exercise.soldNoMore" = "行权的价值为 %@。";
+"review.exercise.soldLapse" = "放弃行权则一无所得。";
+"review.exercise.soldUnknown" = "行权即放弃这笔价款。";
+"review.exercise.noBid" = "Keel 目前没有这份期权的买价，无法说明卖出可得多少。";
+"review.failedAsSent" = "发送结果";
+"portfolio.tag.exerciseSent" = "已提交行权";
+"portfolio.tag.exerciseSentSome" = "已提交 %@ 张行权";
+"portfolio.tag.lapseSent" = "已提交放弃行权";
+"portfolio.tag.lapseSentSome" = "已提交 %@ 张放弃行权";
+"options.note.sent" = "订单已发送，腿已清空。";
+"options.columns.noRoom" = "当前宽度放不下：%@。";
+"peek.fact.d.netMid" = "各腿合计中间价";
+"peek.fact.d.netBidAsk" = "各腿合计买价 × 卖价";
+"peek.fact.d.netFrom" = "限价与中间价之差";

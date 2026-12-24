@@ -227,8 +227,9 @@ public enum WhatIfEngine: Sendable {
 
     /// The unrounded profit or loss of a position when the market moves by `movePercent`; `nil` without a price to start from.
     /// - Shares move by the market times their beta; no price falls below zero.
-    /// - Options are priced anew by Black-Scholes at the moved price, at the volatility of the contract and with the time to the close
-    ///   of its expiry (`A75`). So none loses more than its price or gains more than it can.
+    /// - Options are priced anew by Black-Scholes at the moved price and with the time to the close of its expiry (`A75`), at the
+    ///   volatility that the price of now stands for (`A104`). So the price before and the price after are of one model, and none loses
+    ///   more than its price or gains more than it can.
     public static func rawPositionShockPnL(
         for row: PositionRow,
         movePercent: Double,
@@ -242,25 +243,37 @@ public enum WhatIfEngine: Sendable {
     /// One position with what its price is reckoned from, worked out once for all moves of a curve.
     private struct ShockedPosition {
         let row: PositionRow
-        /// The years to the expiry and the volatility: that of the contract, else the one its price speaks of.
+        /// The years to the expiry and the volatility: the one its price speaks of, else that of the contract.
         let years: Double
         let volatility: Double?
+        /// The interest the model reckons with. A price of less than its strike costs today, as a deep call has, is one without interest.
+        let rate: Double
+        /// The volatility was solved from the price: the model gives the price of now.
+        let isSolved: Bool
 
         init(_ row: PositionRow, now: Date) {
             self.row = row
             guard let option = row.contract.option, let expiry = TradeDate(yyyymmdd: option.expiry) else {
                 years = 0
                 volatility = nil
+                rate = BlackScholes.defaultRiskFreeRate
+                isSolved = false
                 return
             }
             let left = OptionExpiryTime.yearsLeft(until: expiry, at: now)
             years = left
             let own = row.greeks?.impliedVolatility ?? row.impliedVolatility
-            volatility = own.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? row.lastPrice.flatMap { price in
-                BlackScholes.impliedVolatility(
-                    targetPrice: price, spot: row.underlyingLastPrice ?? 0, strike: option.strike, timeToExpiryYears: left, right: option.right
-                )
+            let solved = row.lastPrice.flatMap { price in
+                [BlackScholes.defaultRiskFreeRate, 0].lazy.compactMap { rate in
+                    BlackScholes.impliedVolatility(
+                        targetPrice: price, spot: row.underlyingLastPrice ?? 0, strike: option.strike, timeToExpiryYears: left,
+                        right: option.right, riskFreeRate: rate
+                    ).map { (volatility: $0, rate: rate) }
+                }.first
             }
+            isSolved = solved != nil
+            rate = solved?.rate ?? BlackScholes.defaultRiskFreeRate
+            volatility = solved?.volatility ?? own.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         }
 
         func profit(movePercent: Double, ivShiftPoints: Double, daysElapsed: Double) -> Double? {
@@ -280,10 +293,13 @@ public enum WhatIfEngine: Sendable {
             if let volatility {
                 func value(_ spot: Double, _ years: Double, _ volatility: Double) -> Double {
                     BlackScholes.evaluate(
-                        spot: spot, strike: option.strike, timeToExpiryYears: years, volatility: volatility, right: option.right
+                        spot: spot, strike: option.strike, timeToExpiryYears: years, volatility: volatility, right: option.right, riskFreeRate: rate
                     ).price
                 }
-                change = value(spot + move, max(0, years - days / 365), max(0.001, volatility + shift / 100)) - value(spot, years, volatility)
+                let before = value(spot, years, volatility)
+                let after = value(spot + move, max(0, years - days / 365), max(0.001, volatility + shift / 100))
+                // A price that no volatility explains moves by the share by which the model does: it does not end at nothing.
+                change = isSolved || price == 0 || before < 0.005 ? after - before : price * (after / before - 1)
             } else {
                 change = changeByGreeks(option: option, spot: spot, move: move, shift: shift, days: days)
             }

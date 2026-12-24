@@ -42,6 +42,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
     public var theme: KeelTheme {
         didSet {
             documentView.theme = theme
+            footView.theme = theme
             noteBarView?.theme = theme
             payoffCanvasView.theme = theme
             pricePickControl.theme = theme
@@ -81,6 +82,11 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
 
     private let scrollView = KeelScrollView()
     private let documentView: StrategyDocumentView
+    /// The order part: price, time in force, Clear and Review. It stands at the foot of the pane, so that another leg does not move it
+    /// (`REH-V28`); in a pane too low for both it comes at the end of what scrolls.
+    private let footView: StrategyDocumentView
+    /// What the legs and the payoff keep at least before the order part gives up its place at the foot.
+    private static let leastScrolledHeight: CGFloat = 200
     private let netInputField: NetLimitFieldView
     /// What the user typed last, before the model read it.
     private var typedNetText = ""
@@ -128,6 +134,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
         )
         self.netInputField = NetLimitFieldView(theme: theme)
         self.documentView = StrategyDocumentView(theme: theme)
+        self.footView = StrategyDocumentView(theme: theme)
 
         super.init(frame: .zero)
 
@@ -140,11 +147,12 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
         addSubview(scrollView)
 
         documentView.addSubview(payoffCanvasView)
-        documentView.addSubview(netInputField)
-        documentView.addSubview(pricePickControl)
-        documentView.addSubview(tifControl)
-        documentView.addSubview(clearButton)
-        documentView.addSubview(reviewButton)
+        addSubview(footView)
+        footView.addSubview(netInputField)
+        footView.addSubview(pricePickControl)
+        footView.addSubview(tifControl)
+        footView.addSubview(clearButton)
+        footView.addSubview(reviewButton)
 
         wireInternalCallbacks()
         refreshAllControls()
@@ -336,17 +344,34 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
             builder: builder,
             localizer: localizer
         )
+        footView.configure(builder: builder, localizer: localizer)
         relayoutDocument()
     }
 
     override public func layout() {
         super.layout()
-        scrollView.frame = bounds
         relayoutDocument()
     }
 
     private func relayoutDocument() {
-        scrollView.fitDocument { layOutDocument(width: $0 > 0 ? $0 : Self.paneWidth) }
+        let hasLegs = builder.hasLegs
+        footView.isHidden = !hasLegs
+        let paneW = bounds.width > 0 ? bounds.width : Self.paneWidth
+        let footH = hasLegs ? layOutFoot(width: paneW) : 0
+        let isPinned = hasLegs && bounds.height - footH >= Self.leastScrolledHeight
+        let place: NSView = isPinned || !hasLegs ? self : documentView
+        if footView.superview !== place { place.addSubview(footView) }
+        footView.hasTopLine = isPinned
+        scrollView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height - (isPinned ? footH : 0))
+        if isPinned { footView.frame = CGRect(x: 0, y: bounds.height - footH, width: paneW, height: footH) }
+        scrollView.fitDocument { offered in
+            let width = offered > 0 ? offered : Self.paneWidth
+            let end = layOutDocument(width: width)
+            guard hasLegs, !isPinned else { return end }
+            let height = layOutFoot(width: width)
+            footView.frame = CGRect(x: 0, y: end, width: width, height: height)
+            return end + height
+        }
     }
 
     /// Places everything in `width` and returns the height it needs.
@@ -501,73 +526,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
             warningBoxes.append((warn, boxR, CGRect(x: sideX + 27, y: boxR.minY + 5, width: textW, height: th)))
             y = boxR.maxY
         }
-        y += warningBoxes.isEmpty ? cardGap : gap
-
-        // 8. Net Price, Bid|Mid|Ask, Model IV, TIF, Hours, Margin (`.gbox.op-net`)
-        let netSec = builder.net
-        let netStartY = y
-        var ny = netStartY + 6
-
-        let innerX = padX + 10, innerW = cardW - 20, lineGap: CGFloat = 5
-        let picks = pricePickControl.intrinsicContentSize
-        // Longer words beside a scroller that always shows: the names of the lines give way before a price is cut off.
-        let namesW = [netSec.label, localizer.string("options.ui.timeInForce")]
-            .map { ceil(KeelTypography.measureSingleLine($0, font: StrategyDocumentView.labelFont).width) + 1 }.max() ?? 86
-        let labelColW = max(min(86, namesW), min(86, innerW - 8 - 72 - 8 - picks.width))
-        let netLabelRect = CGRect(x: innerX, y: ny, width: labelColW, height: 24)
-        netInputField.frame = CGRect(x: netLabelRect.maxX + 8, y: ny, width: 72, height: 24)
-            .insetBy(dx: -NetLimitFieldView.ringRoom, dy: -NetLimitFieldView.ringRoom)
-        let picksX = netLabelRect.maxX + 8 + 72 + 8
-        pricePickControl.frame = CGRect(
-            x: picksX, y: ny + (24 - picks.height) * 0.5, width: min(picks.width, padX + cardW - 10 - picksX), height: picks.height
-        )
-        ny += 24 + lineGap
-
-        /// The next line of the card, as high as its text needs.
-        func line(_ text: String?, height: CGFloat? = nil) -> CGRect? {
-            guard let text, !text.isEmpty else { return nil }
-            let rect = CGRect(x: innerX, y: ny, width: innerW, height: height ?? OptionsLook.height(of: text, .note, width: innerW))
-            ny = rect.maxY + lineGap
-            return rect
-        }
-        if netSec.problem != nil { ny += 4 }
-        let problemRect = line(netSec.problem, height: 14)
-        let markRect = netSec.mark.map { text in
-            let rect = CGRect(x: innerX, y: ny, width: min(innerW, OptionsLook.tagWidth(text)), height: OptionsLook.tagHeight)
-            ny = rect.maxY + lineGap
-            return rect
-        }
-        let unitsRect = line(netSec.unitsText)
-        let modelRect = line(netSec.modelText) ?? .zero
-        let impliedRect = line(netSec.impliedText)
-
-        let tifLabelRect = CGRect(x: innerX, y: ny, width: labelColW, height: 24)
-        let tifs = tifControl.intrinsicContentSize
-        tifControl.frame = CGRect(x: tifLabelRect.maxX + 8, y: ny + (24 - tifs.height) * 0.5, width: tifs.width, height: tifs.height)
-        ny += 24 + lineGap
-
-        let hoursRect = line(builder.hoursText) ?? .zero
-        let marginRect = line(builder.marginText) ?? .zero
-        ny += 6 - lineGap
-
-        let netCardRect = CGRect(x: padX, y: netStartY, width: cardW, height: ny - netStartY)
-        y = netCardRect.maxY + gap
-
-        // 9. Footer (`Clear` / `Review…`)
-        let clearSize = clearButton.intrinsicContentSize
-        let reviewSize = reviewButton.intrinsicContentSize
-        clearButton.frame = CGRect(x: sideX, y: y, width: max(58, clearSize.width), height: clearSize.height)
-        let rvW = max(78, reviewSize.width)
-        reviewButton.frame = CGRect(x: sideX + sideW - rvW, y: y, width: rvW, height: reviewSize.height)
-        y += clearSize.height
-
-        var blockedRect: CGRect?
-        if !builder.environment.gate.isAllowed {
-            let bh = OptionsLook.height(of: builder.environment.gate.reason, .note, width: sideW)
-            let rect = CGRect(x: sideX, y: y + gap, width: sideW, height: bh)
-            blockedRect = rect
-            y = rect.maxY
-        }
+        y += cardGap
 
         documentView.applyLayout(
             StrategyDocumentView.LayoutSnapshot(
@@ -580,6 +539,100 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
                 figuresCardRect: figuresCardRect,
                 figureTiles: figureTiles,
                 warningBoxes: warningBoxes,
+                netCardRect: nil,
+                netLayout: nil,
+                blockedReasonRect: nil
+            )
+        )
+        return y
+    }
+
+    /// Places the order part in `width` and returns the height it needs. What is said about the order comes and goes, and it stands above
+    /// the controls: measured from the foot, these are always in the same place.
+    private func layOutFoot(width: CGFloat) -> CGFloat {
+        let padX: CGFloat = 10
+        let cardW = width - padX * 2
+        let sideX: CGFloat = 12
+        let sideW = width - sideX * 2
+        let gap: CGFloat = 6
+        var y: CGFloat = 10
+
+        var blockedRect: CGRect?
+        if !builder.environment.gate.isAllowed {
+            let bh = OptionsLook.height(of: builder.environment.gate.reason, .note, width: sideW)
+            let rect = CGRect(x: sideX, y: y, width: sideW, height: bh)
+            blockedRect = rect
+            y = rect.maxY + gap
+        }
+
+        // 8. Net Price, Bid|Mid|Ask, Model IV, TIF, Hours, Margin (`.gbox.op-net`)
+        let netSec = builder.net
+        let netStartY = y
+        var ny = netStartY + 6
+
+        let innerX = padX + 10, innerW = cardW - 20, lineGap: CGFloat = 5
+        let picks = pricePickControl.intrinsicContentSize
+        // Longer words beside a scroller that always shows: the names of the lines give way before a price is cut off.
+        let namesW = [netSec.label, localizer.string("options.ui.timeInForce")]
+            .map { ceil(KeelTypography.measureSingleLine($0, font: StrategyDocumentView.labelFont).width) + 1 }.max() ?? 86
+        let labelColW = max(min(86, namesW), min(86, innerW - 8 - 72 - 8 - picks.width))
+
+        /// The next line of the card, as high as its text needs.
+        func line(_ text: String?, height: CGFloat? = nil) -> CGRect? {
+            guard let text, !text.isEmpty else { return nil }
+            let rect = CGRect(x: innerX, y: ny, width: innerW, height: height ?? OptionsLook.height(of: text, .note, width: innerW))
+            ny = rect.maxY + lineGap
+            return rect
+        }
+        let markRect = netSec.mark.map { text in
+            let rect = CGRect(x: innerX, y: ny, width: min(innerW, OptionsLook.tagWidth(text)), height: OptionsLook.tagHeight)
+            ny = rect.maxY + lineGap
+            return rect
+        }
+        let unitsRect = line(netSec.unitsText)
+        let modelRect = line(netSec.modelText) ?? .zero
+        let impliedRect = line(netSec.impliedText)
+        let hoursRect = line(builder.hoursText) ?? .zero
+        let marginRect = line(builder.marginText) ?? .zero
+        let problemRect = line(netSec.problem, height: 14)
+        ny += 2
+
+        let netLabelRect = CGRect(x: innerX, y: ny, width: labelColW, height: 24)
+        netInputField.frame = CGRect(x: netLabelRect.maxX + 8, y: ny, width: 72, height: 24)
+            .insetBy(dx: -NetLimitFieldView.ringRoom, dy: -NetLimitFieldView.ringRoom)
+        let picksX = netLabelRect.maxX + 8 + 72 + 8
+        pricePickControl.frame = CGRect(
+            x: picksX, y: ny + (24 - picks.height) * 0.5, width: min(picks.width, padX + cardW - 10 - picksX), height: picks.height
+        )
+        ny += 24 + lineGap
+
+        let tifLabelRect = CGRect(x: innerX, y: ny, width: labelColW, height: 24)
+        let tifs = tifControl.intrinsicContentSize
+        tifControl.frame = CGRect(x: tifLabelRect.maxX + 8, y: ny + (24 - tifs.height) * 0.5, width: tifs.width, height: tifs.height)
+        ny += 24 + 6
+
+        let netCardRect = CGRect(x: padX, y: netStartY, width: cardW, height: ny - netStartY)
+        y = netCardRect.maxY + gap
+
+        // 9. Footer (`Clear` / `Review…`)
+        let clearSize = clearButton.intrinsicContentSize
+        let reviewSize = reviewButton.intrinsicContentSize
+        clearButton.frame = CGRect(x: sideX, y: y, width: max(58, clearSize.width), height: clearSize.height)
+        let rvW = max(78, reviewSize.width)
+        reviewButton.frame = CGRect(x: sideX + sideW - rvW, y: y, width: rvW, height: reviewSize.height)
+        y += clearSize.height
+
+        footView.applyLayout(
+            StrategyDocumentView.LayoutSnapshot(
+                headerRect: nil,
+                templateRects: [],
+                emptyTextRect: nil,
+                legsCardRect: nil,
+                legRowLayouts: [],
+                heldSharesRect: nil,
+                figuresCardRect: nil,
+                figureTiles: [],
+                warningBoxes: [],
                 netCardRect: netCardRect,
                 netLayout: StrategyDocumentView.NetCardLayout(
                     netLabel: netSec.label,
@@ -607,7 +660,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
             )
         )
 
-        return y + 14
+        return y + 12
     }
 
     override public func draw(_ dirtyRect: NSRect) {
@@ -797,7 +850,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
     }
 
     struct LayoutSnapshot {
-        let headerRect: CGRect
+        let headerRect: CGRect?
         let templateRects: [(chip: StrategyTemplateChip, rect: CGRect)]
         let emptyTextRect: CGRect?
         let legsCardRect: CGRect?
@@ -820,6 +873,10 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
     }
 
     var theme: KeelTheme {
+        didSet { needsDisplay = true }
+    }
+    /// The hairline above the part that stands at the foot.
+    var hasTopLine = false {
         didSet { needsDisplay = true }
     }
 
@@ -955,10 +1012,9 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
             if press == nil { made.setAccessibilityHelp(help(at: rect)) }
             children.append(made)
         }
-        element(
-            [localizer.string("options.ui.strategy"), builder.name, builder.countText].filter { !$0.isEmpty }.spokenList(),
-            snap.headerRect
-        )
+        if let headerRect = snap.headerRect {
+            element([localizer.string("options.ui.strategy"), builder.name, builder.countText].filter { !$0.isEmpty }.spokenList(), headerRect)
+        }
         for item in snap.templateRects {
             let reason = item.chip.disabledReason.map { ", \($0)" } ?? ""
             element(item.chip.title + reason, item.rect, isSelected: item.chip.isSelected)
@@ -1027,52 +1083,10 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
         theme.line.setFill()
         CGRect(x: borderX, y: 0, width: 0.5, height: bounds.height).fill()
 
+        if hasTopLine { CGRect(x: 0, y: 0, width: bounds.width, height: 0.5).fill() }
+
         guard let builder, let snap = snapshot else { return }
-
-        // 1. Header (`Strategy` + name + leg count)
-        let headTitle = localizer.string("options.ui.strategy")
-        let headFont = KeelTypography.font(.headline)
-        let nameFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false)
-        let countFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
-
-        let headW = KeelTypography.measureSingleLine(headTitle, font: headFont).width
-        KeelTypography.drawSingleLine(
-            headTitle,
-            in: CGRect(x: snap.headerRect.minX, y: snap.headerRect.minY, width: headW + 2, height: snap.headerRect.height),
-            font: headFont,
-            color: theme.text,
-            alignment: .left
-        )
-
-        let countW = builder.countText.isEmpty ? 0 : KeelTypography.measureSingleLine(builder.countText, font: countFont).width
-        if countW > 0 {
-            KeelTypography.drawSingleLine(
-                builder.countText,
-                in: CGRect(
-                    x: snap.headerRect.maxX - countW - 2,
-                    y: snap.headerRect.minY,
-                    width: countW + 2,
-                    height: snap.headerRect.height
-                ),
-                font: countFont,
-                color: theme.muted,
-                alignment: .right
-            )
-        }
-
-        if !builder.name.isEmpty {
-            let nameX = snap.headerRect.minX + headW + 8
-            let nameMaxX = snap.headerRect.maxX - (countW > 0 ? countW + 8 : 0)
-            if nameMaxX > nameX {
-                KeelTypography.drawSingleLine(
-                    builder.name,
-                    in: CGRect(x: nameX, y: snap.headerRect.minY, width: nameMaxX - nameX, height: snap.headerRect.height),
-                    font: nameFont,
-                    color: theme.text,
-                    alignment: .left
-                )
-            }
-        }
+        if let headerRect = snap.headerRect { drawHeader(of: builder, in: headerRect) }
 
         // 2. Template capsule chips (`.op-tpls`)
         for item in snap.templateRects {
@@ -1213,6 +1227,53 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
         // 8. Blocked trade-gate footer caption
         if let blockedR = snap.blockedReasonRect {
             OptionsLook.draw(builder.environment.gate.reason, .note, in: blockedR, color: theme.warning)
+        }
+    }
+
+    /// `Strategy`, its name and the number of legs.
+    private func drawHeader(of builder: StrategyBuilderViewModel, in rect: CGRect) {
+        let headTitle = localizer.string("options.ui.strategy")
+        let headFont = KeelTypography.font(.headline)
+        let nameFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false)
+        let countFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+
+        let headW = KeelTypography.measureSingleLine(headTitle, font: headFont).width
+        KeelTypography.drawSingleLine(
+            headTitle,
+            in: CGRect(x: rect.minX, y: rect.minY, width: headW + 2, height: rect.height),
+            font: headFont,
+            color: theme.text,
+            alignment: .left
+        )
+
+        let countW = builder.countText.isEmpty ? 0 : KeelTypography.measureSingleLine(builder.countText, font: countFont).width
+        if countW > 0 {
+            KeelTypography.drawSingleLine(
+                builder.countText,
+                in: CGRect(
+                    x: rect.maxX - countW - 2,
+                    y: rect.minY,
+                    width: countW + 2,
+                    height: rect.height
+                ),
+                font: countFont,
+                color: theme.muted,
+                alignment: .right
+            )
+        }
+
+        if !builder.name.isEmpty {
+            let nameX = rect.minX + headW + 8
+            let nameMaxX = rect.maxX - (countW > 0 ? countW + 8 : 0)
+            if nameMaxX > nameX {
+                KeelTypography.drawSingleLine(
+                    builder.name,
+                    in: CGRect(x: nameX, y: rect.minY, width: nameMaxX - nameX, height: rect.height),
+                    font: nameFont,
+                    color: theme.text,
+                    alignment: .left
+                )
+            }
         }
     }
 

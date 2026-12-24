@@ -203,8 +203,7 @@ extension MockGateway {
     private func model(_ reqId: Int, _ instrument: WireInstrument, _ number: (Int) -> Int?) -> [WireMessage] {
         guard let option = instrument.option, let underlying = market.instruments[option.underlying],
               underlying.hasImpliedVolatility else { return [] }
-        let years = market.years(until: option.expiry, from: clock.now)
-        let spot = underlying.quote.last
+        let (years, spot) = market.standing(option, hours: instrument.hours, at: clock.now)
         return [(10, instrument.quote.bid), (11, instrument.quote.ask), (12, instrument.quote.last), (13, instrument.quote.last)].compactMap { tick, price in
             guard let price, let tick = number(tick) else { return nil }
             let own = tick == 13 || tick == 83

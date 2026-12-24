@@ -169,7 +169,7 @@ struct MenusListsAndAlertsTests {
     @Test("FRAME-7: why an index has no chain is one sentence of the language, with the fund that has one")
     func indexHasNoChain() {
         #expect(PhraseBook(localizer: .english).indexHasNoChain(of: "SPY")
-            == "An index cannot be traded. Trade its ETF or its options. SPY has a chain.")
+            == "An index cannot be traded. Trade its ETF: SPY has a chain.")
         let chinese = PhraseBook(localizer: Localizer(language: .simplifiedChinese))
         for text in [chinese.indexHasNoChain(of: "SPY"), chinese.indexHasNoChain(of: nil)] {
             let left = text.replacingOccurrences(of: "SPY", with: "").replacingOccurrences(of: "ETF", with: "")

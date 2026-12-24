@@ -368,7 +368,7 @@ struct OptionChainTests {
         #expect(narrow.count < 7)
         #expect(Array(narrow.prefix(2)) == [.bid, .ask])
         #expect(narrow == Array(OptionChainColumn.defaultColumns.prefix(narrow.count)))
-        #expect(model.droppedColumnsText(width: 420) == "Columns that do not fit this width are left out from the outside in.")
+        #expect(model.droppedColumnsText(width: 420)?.hasPrefix("No room at this width for: ") == true)
         #expect(model.columnHeads(width: 420).calls.map(\.id).suffix(2) == [.bid, .ask])
         #expect(model.visibleColumns(width: 0) == [.bid, .ask])
     }

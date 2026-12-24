@@ -479,13 +479,16 @@ public struct WireOrderBookEngine: Sendable {
     }
 
     /// Made-up but consistent margins: 30 % of a stock at first and 25 % later, nothing for an option held, 20 % of the
-    /// underlying for one owed, the width of its strikes for a spread.
+    /// underlying for one owed that nothing covers, its largest loss for a spread.
     func margins(of order: WireMessage, _ legs: [WireLeg], at now: Date, in market: WireScenario) -> Margins {
         let isBuy = order.text("action") == "BUY"
         let quantity = NSDecimalNumber(decimal: order.quantity("totalQuantity") ?? 0).doubleValue
         func need(_ held: Double, _ instrument: WireInstrument) -> (initial: Double, maintenance: Double) {
             if instrument.kind == .option {
-                guard held < 0, let option = instrument.option else { return (0, 0) }
+                guard var held = Optional(held), let option = instrument.option else { return (0, 0) }
+                // Shares cover the calls sold on them.
+                if held < 0, option.isCall, legs.count == 1 { held += cover(of: option, beside: [instrument.id], in: market) }
+                guard held < 0 else { return (0, 0) }
                 let base = (0.2 * (market.instruments[option.underlying]?.quote.last ?? option.strike) + instrument.quote.mark) * 100
                 return (-held * base, -held * base * 0.9)
             }
@@ -504,11 +507,8 @@ public struct WireOrderBookEngine: Sendable {
                 maintenance += after.maintenance - before.maintenance
             }
         }
-        let strikes = legs.compactMap { $0.instrument.option?.strike }
-        if legs.count > 1, let low = strikes.min(), let high = strikes.max() {
-            // A spread paid for costs what it costs; one sold is covered by the width of its strikes.
-            initial = paid > 0 ? 0 : (high - low) * 100 * quantity
-            maintenance = initial
+        if legs.count > 1 {
+            (initial, maintenance) = needOfCombination(legs, isBuy: isBuy, quantity: quantity, in: market, need: need)
         }
         var result = Margins()
         result.commission = legs.reduce(0) { sum, leg in
@@ -528,6 +528,65 @@ public struct WireOrderBookEngine: Sendable {
             result.suggested = max(0, Int((result.equityBefore - result.initialBefore) / (load / quantity)))
         }
         return result
+    }
+
+    /// The shares and calls of an underlying that are held beside `options` and cover calls sold on it, in contracts.
+    private func cover(of option: WireInstrument.Option, beside numbers: Set<Int>, in market: WireScenario) -> Double {
+        let sum = positions.reduce(0.0) { sum, held in
+            guard !numbers.contains(held.conId) else { return sum }
+            let size = NSDecimalNumber(decimal: held.quantity).doubleValue
+            if held.conId == option.underlying { return sum + (size / 100).rounded(.down) }
+            guard let other = market.instrument(held.conId)?.option, other.underlying == option.underlying, other.isCall else { return sum }
+            return sum + min(0, size)
+        }
+        return max(0, sum)
+    }
+
+    /// A combination needs the most that its options can owe at their expiry: the wider wing of a condor, nothing for a spread that is paid
+    /// for. What it brings in is not taken off, as with IBKR, where that is cash beside the margin. Its shares need what shares need, and cover the calls sold on them. Calls
+    /// and puts with nothing above or below them need what a naked one does.
+    private func needOfCombination(
+        _ legs: [WireLeg], isBuy: Bool, quantity: Double, in market: WireScenario,
+        need: (Double, WireInstrument) -> (initial: Double, maintenance: Double)
+    ) -> (initial: Double, maintenance: Double) {
+        typealias Part = (instrument: WireInstrument, held: Double, turn: Double)
+        let parts: [Part] = legs.map { leg in
+            (
+                leg.instrument, NSDecimalNumber(decimal: position(leg.instrument.id)?.quantity ?? 0).doubleValue,
+                (leg.isBuy == isBuy ? 1.0 : -1.0) * quantity * Double(leg.ratio)
+            )
+        }
+        let numbers = Set(parts.map(\.instrument.id))
+        let covered = parts.lazy.compactMap(\.instrument.option).first.map { cover(of: $0, beside: numbers, in: market) } ?? 0
+        func whole(_ size: (Part) -> Double) -> (owed: Double, initial: Double, maintenance: Double) {
+            let options = parts.compactMap { part in part.instrument.option.map { (terms: $0, size: size(part), instrument: part.instrument) } }
+            var result = (owed: 0.0, initial: 0.0, maintenance: 0.0), shares = 0.0
+            for part in parts where part.instrument.kind != .option {
+                let own = need(size(part), part.instrument)
+                result.initial += own.initial
+                result.maintenance += own.maintenance
+                shares += size(part) / 100
+            }
+            result.owed = options.map(\.terms.strike).map { spot in
+                -options.reduce(0) { $0 + $1.size * 100 * max(0, $1.terms.isCall ? spot - $1.terms.strike : $1.terms.strike - spot) }
+            }.reduce(0, max)
+            // With shares over it a call sold owes nothing more.
+            if shares > 0, options.allSatisfy(\.terms.isCall) { result.owed = 0 }
+            var naked = (initial: 0.0, maintenance: 0.0)
+            for isCall in [true, false] {
+                let side = options.filter { $0.terms.isCall == isCall }
+                let open = side.reduce(0) { $0 + $1.size } + (isCall ? covered + max(0, shares) : 0)
+                guard open < 0, let sold = side.filter({ $0.size < 0 }).max(by: { $0.instrument.quote.mark < $1.instrument.quote.mark }) else { continue }
+                let one = need(open, sold.instrument)
+                naked = (max(naked.initial, one.initial), max(naked.maintenance, one.maintenance))
+            }
+            result.initial += naked.initial
+            result.maintenance += naked.maintenance
+            return result
+        }
+        let before = whole(\.held), after = whole { $0.held + $0.turn }
+        let owed = after.owed - before.owed
+        return (after.initial - before.initial + owed, after.maintenance - before.maintenance + owed)
     }
 
     /// The commission of a fill. The two recorded ones come out to the last digit: 1.000003 for buying 1 share and 1.791361
