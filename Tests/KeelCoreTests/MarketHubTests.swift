@@ -39,6 +39,26 @@ struct MarketHubTests {
         return (clock, broker, disk, hub, rootURL)
     }
 
+    @Test("A question in its pause is not on its way: settled() returns on a clock that stands still, and waits when the pause is over", .timeLimit(.minutes(1)))
+    @MainActor
+    func settledDoesNotWaitForAPause() async throws {
+        let (clock, _, _, hub, rootURL) = try await makeHarness()
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let (first, second) = (OtherMarketBroker.contract(for: "ZZTA"), OtherMarketBroker.contract(for: "QRNX"))
+
+        hub.setNeeds([.bars(first, interval: .minute5, extendedHours: false, live: true, count: 20)], for: .tradeChart)
+        await hub.settled()
+        #expect(hub.bars(first, interval: .minute5, live: true).isReady)
+
+        hub.setNeeds([.bars(second, interval: .minute5, extendedHours: false, live: true, count: 20)], for: .tradeChart)
+        await hub.settled()
+        #expect(hub.bars(second, interval: .minute5, live: true).isWaiting)
+        clock.advance(by: .milliseconds(400))
+        await hub.settled()
+        #expect(hub.bars(second, interval: .minute5, live: true).isReady)
+        await hub.stop()
+    }
+
     // MARK: - 1. Shared Needs Across Surfaces & 3-Second Release Grace
 
     @Test("Two surfaces needing the same market data ask the broker once, hold 3 seconds on release, and ask nothing again if re-needed within 3 seconds")

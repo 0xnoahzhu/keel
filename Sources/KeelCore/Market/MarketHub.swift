@@ -249,6 +249,10 @@ public final class MarketHub {
     private var nextInFlightToken: UInt64 = 1
     private var activeInFlightTokens: Set<UInt64> = []
     private var settledWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Until when each question waits that is in its pause (`waits(_:_:)`).
+    var endsOfPauses: [UUID: Date] = [:]
+    /// Whether nothing is on its way. A question that waits for its pause to end is not: on a clock that stands still it would be for ever.
+    private var isAtRest: Bool { activeInFlightTokens.count <= endsOfPauses.values.filter { $0 > clock.now }.count }
 
     // Standalone event stream (when not driven externally by `KeelStore`)
     private var eventStreamTask: Task<Void, Never>?
@@ -1107,9 +1111,9 @@ public final class MarketHub {
         await Task.yield()
 
         while true {
-            while !activeInFlightTokens.isEmpty {
+            while !isAtRest {
                 await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                    if activeInFlightTokens.isEmpty {
+                    if isAtRest {
                         continuation.resume()
                     } else {
                         settledWaiters.append(continuation)
@@ -1124,7 +1128,7 @@ public final class MarketHub {
             }
 
             await Task.yield()
-            if activeInFlightTokens.isEmpty && !isProcessingDirectEvent {
+            if isAtRest && !isProcessingDirectEvent {
                 break
             }
         }
@@ -2986,8 +2990,8 @@ public final class MarketHub {
         }
     }
 
-    private func resumeSettledWaitersIfIdle() {
-        guard activeInFlightTokens.isEmpty, !settledWaiters.isEmpty else { return }
+    func resumeSettledWaitersIfIdle() {
+        guard isAtRest, !settledWaiters.isEmpty else { return }
         let waiters = settledWaiters
         settledWaiters.removeAll()
         for waiter in waiters {

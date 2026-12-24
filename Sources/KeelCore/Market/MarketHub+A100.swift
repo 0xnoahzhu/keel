@@ -195,7 +195,13 @@ extension MarketHub {
         guard pause > 0 else { return }
         // It waits for its turn: whoever leaves now takes it back.
         attention?.waits()
-        defer { attention?.endsWait(hasLeft: false) }
+        let id = UUID()
+        endsOfPauses[id] = clock.now.addingTimeInterval(pause)
+        resumeSettledWaitersIfIdle()
+        defer {
+            endsOfPauses[id] = nil
+            attention?.endsWait(hasLeft: false)
+        }
         try await clock.sleep(seconds: pause)
     }
 

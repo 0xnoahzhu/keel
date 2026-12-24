@@ -364,6 +364,7 @@ public final class KeelStore {
     /// Starts sounds and notifications without waiting for them (A27).
     let effectsDesk: SystemEffectsDesk
     public let replayEngine: ReplayEngine
+    let marketConfiguration: MarketHubConfiguration
     public private(set) var market: MarketHub
 
     // What the log remembers between two lines (`Log/KeelStore+Log.swift`).
@@ -616,9 +617,11 @@ public final class KeelStore {
         firstStart: FirstStartContent = .empty,
         useIsolatedSampleDayFolder: Bool = false,
         refreshInterval: Duration = .zero,
-        gateway: GatewayRun = GatewayRun()
+        gateway: GatewayRun = GatewayRun(),
+        marketConfiguration: MarketHubConfiguration = MarketHubConfiguration()
     ) throws(StorageError) {
         self.broker = broker
+        self.marketConfiguration = marketConfiguration
         gatewayDesk = GatewayDesk(gateway)
         self.simulationControl = simulationControl
         self.clock = clock
@@ -668,7 +671,7 @@ public final class KeelStore {
         self.lockManager = resolvedLockManager
         self.replayEngine = replayEngine ?? ReplayEngine(now: clock.now)
         self.market = MarketHub(
-            broker: broker, clock: clock, diskStore: transientAccountDisk,
+            broker: broker, clock: clock, diskStore: transientAccountDisk, configuration: marketConfiguration,
             candles: Self.candleStore(on: transientAccountDisk, clock: clock, isSimulated: simulationControl != nil)
         )
         self.firstStart = firstStart
@@ -968,7 +971,7 @@ public final class KeelStore {
         let candleDisk = sampleDayDiskStore ?? diskStore
         await log.attempt("clear the candles") { try await market.candles?.clear() }
         market = MarketHub(
-            broker: broker, clock: clock, diskStore: candleDisk,
+            broker: broker, clock: clock, diskStore: candleDisk, configuration: marketConfiguration,
             candles: Self.candleStore(on: candleDisk, clock: clock, isSimulated: simulationControl != nil)
         )
         configureT27MarketHubCallbacks()
