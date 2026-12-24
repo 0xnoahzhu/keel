@@ -419,7 +419,7 @@ public final class KeelBannerView: NSView, KeelThemeable {
         let texts: [String] = switch state {
         case .lost(_, _, let title, let body, let rest, _, _): [title, body, rest]
         case .restored(_, _, let title, let body, _), .accountChanged(let title, let body, _), .anotherMac(let title, let body, _, _, _),
-             .viewOnly(let title, let body, _): [title, body]
+             .viewOnly(let title, let body, _), .quotesPaused(let title, let body, _): [title, body]
         }
         return texts.filter { !$0.isEmpty }
     }

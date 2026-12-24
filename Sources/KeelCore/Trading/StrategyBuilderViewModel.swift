@@ -927,8 +927,10 @@ extension StrategyBuilderViewModel {
     /// The margin rises, or the equity that carries it falls: a bought option changes the second alone (A95).
     private var powerOfPreview: Double? {
         guard let preview, let margin = preview.initMarginChange else { return nil }
+        // The commission takes some equity as well, but no figure of the strategy counts it: a covered call would use "$1".
+        let equity = (preview.equityWithLoanChange ?? 0) + (preview.commissionMax ?? preview.commission ?? 0)
         // What a closed position sets free is not taken from the price.
-        return max(margin - (preview.equityWithLoanChange ?? 0), min(margin, 0) + optionDebit)
+        return max(margin - equity, min(margin, 0) + optionDebit)
     }
 
     /// Keel's own figure. Shares that are bought or sold with the options are taken as the order window takes them, not at their full price.
