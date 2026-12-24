@@ -124,6 +124,7 @@ A92	fix(ib): take dividends, venues, earnings estimates and scanner figures from
 A93	fix(app): use one volatility per expiry and the option's own quote	ui
 A94	fix(app): connect with corrected settings and say why prices are missing	ui
 A95	fix(app): write an order down before it leaves and tell its fate after a restart	ui
+A96	fix(ib): show the first position after an outage, count books and candles right and ask again for what failed	logic
 A23	refactor(app): take out the mirrored layout of the languages that are gone	ui
 A10	feat(app): complete both languages, accessibility, and the consistency pass	ui
 A11	feat(app): finalize Keel.app packaging, layered icon pipeline, and bundle checks	ui

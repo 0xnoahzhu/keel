@@ -1703,6 +1703,25 @@ From `REHEARSAL-1.md`; look at each in the code first.
 
 - **Tests:** over the mock gateway behind a socket, with the program ended hard between Confirm and the answer; the real window for the banner and the question at quitting.
 
+### A96 What Comes From the Gateway, Read Again (`logic`, after `A82`)
+From `READ-2.md`, area "What comes from the Gateway"; each point has its entry there with the place, the proof and the smallest repair. Everything is proved over `IBBroker` and the mock gateway, the first three points also once behind a socket.
+
+1. **An account without positions sees the next one after an outage of IB's servers** (`IN2-1`, weight 3). After `1100` and `1102` a fill is shown within a second, also when everything had been sold before; an outage in the middle of the first list still says nothing before its end.
+2. **An order book without rows gives its place back** (`IN2-2`): a refused book has nothing to end and is asked for anew when it is opened again; a book that stays empty is ended after some seconds; a lost socket drops what waits. After three empty books a fourth one opens.
+3. **The readers of a running candle series are counted right** (`IN2-3`): a question that fails takes its reader back, a chart that leaves never ends the series of an alert, and nothing stays open when all have left.
+4. A refusal for good shows that the history answers: the others are asked at once (`IN2-4`).
+5. An option looked up by its words is the standard one, not an adjusted one with the same words (`IN2-5`).
+6. The mark of an option that is opened again never comes from the last visit (`IN2-6`); the proposed price of a closing order rests on it.
+7. A replay after `1101` that another outage broke off is finished (`IN2-7`).
+8. A question asked again after a `100` frees its first place (`IN2-8`); after a short outage the places of unanswered questions are free at once (`IN2-X4`); a clock set back stops nothing (`IN2-9`); questions nobody waits for any more never leave (`IN2-10`).
+9. **What failed for the moment is asked again while its page is open** (`IN2-X1`): chain, expiries, volatility, volume by price, headlines; the pause grows, and a word about the farm asks at once. A refusal for good is not asked again. What is missing says why.
+10. Volume by price is renewed while it is in sight, about every fifteen minutes and on a new trade date (`IN2-X2`).
+11. The time of the Gateway's daily restart is shown as the Gateway gives it, without a time zone, until the first contact has told whose time it is; a loss at that minute in New York time or in the time of this Mac counts as the restart (`IN2-X3`). `HOOKUP.md` gets the point to compare.
+12. Left open by `A82` and `A76`, in the same code: a cancel for a market line that IB turned away with a `100` is sent once more, so that no line stays open; after a reconnect the same tape is not asked for twice within fifteen seconds.
+
+- **Not yours:** the display of the connection and of the farms (`A94`), new ticks (`A92`), orders (`A83`), the candle under the price of the moment (`A91`).
+- **Tests:** a failing test first for every point, named after it. The suites of `KeelIB`, `KeelGateway`, `MarketHub` and the alerts pass whole.
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 - **Added while the step was being built** (from the walk of the second session of `A77` through the opened app; its report has the places in the code). Whoever builds or checks this step does these too, the first one before all others:
   - **Connected again means connected.** After a lost connection, while the questions for history are used up, Keel stays on "Not connected, prices are frozen" with Buy and Sell disabled although the session stands again: `replayAllActiveSubscriptions` in `IBClient.swift` waits for the turn of a history question, so `reconnect()` does not return, by the code for up to ten minutes. The return of the connection waits for nothing of the market: account, positions, orders and quotes go first, everything for history follows in the background. A test with the ten minutes used up, and by hand with `gateway.sh NAME drop` and `restart`.
