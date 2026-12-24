@@ -4533,7 +4533,7 @@
 "portfolio.gallery.tipDayStrip" = "交易日从美东 %@ 至 %@，较粗的一段是常规时段（%@）。每个三角代表一笔成交：向上是买入，向下是卖出。";
 "portfolio.gallery.tipSource" = "来自 IB Gateway，它只提供今天的记录。";
 "portfolio.gallery.tipEnded" = "结束于 %@";
-"portfolio.margin.cushionSource" = "（超额流动性 / 净清算价值）";
+"portfolio.margin.cushionSource" = "（剩余流动性 / 净清算价值）";
 /* A73 */
 "account.stampResetting" = "截至 %@ · IB 正在重置账户数值";
 "options.cell.standing" = "%@ 的数值：没有行情线路为它更新。";
@@ -4612,8 +4612,8 @@
 "review.warning.closePreviewRefused" = "IBKR 的预览拒绝了此订单：%@。预览把平仓订单与 Keel 会先取消的订单（%@）并列计算，这些订单可能被重复计入。它们取消之后，订单本身由 IBKR 决定。";
 "review.warning.netTurnedCredit" = "此组合的市场方向已反转：现在可得净收入 %@，而此订单要付净支出 %@。";
 "review.warning.netTurnedDebit" = "此组合的市场方向已反转：现在要付净支出 %@，而此订单要求净收入 %@。";
-"review.onItsWay" = "%@ 的另一张订单正在发往 IBKR。请等待答复。";
-"options.net.mixedSizes" = "没有净价：各合约的规模不同。";
+"review.onItsWay" = "%@ 的另一笔订单正在发往 IBKR。请等待答复。";
+"options.net.mixedSizes" = "没有净价：各合约的乘数不同。";
 "options.margin.refused" = "保证金：Keel 估算。IBKR 未能预览此策略：%@";
 "options.net.noSide" = "%@目前没有价格。请输入价格，或 mid。";
 /* A83: end */
