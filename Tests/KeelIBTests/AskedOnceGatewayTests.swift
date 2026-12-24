@@ -204,7 +204,7 @@ struct AskedOnceGatewayTests {
 
     @Test("REH-T16: running through a list asks for the symbol where it stops, not for those between; what Keel holds is there meanwhile")
     func throughAList() async throws {
-        let rig = try await Rig()
+        let rig = try await Rig(symbolPause: 1.0 / 3)
         let symbols = ["AAPL", "MSFT", "NVDA", "AMD", "META", "TSLA", "SPY", "QQQ"]
         func key(_ symbol: String) throws -> MarketBarSeriesKey {
             MarketBarSeriesKey(contract: try Contract.stock(symbol), interval: .minute5, extendedHours: false, isLive: true)
