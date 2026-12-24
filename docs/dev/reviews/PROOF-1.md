@@ -675,105 +675,113 @@ Repeated: 38; gone 36, still there 0, changed 1, not repeated 1.
 
 ## Candles and Hours
 
-Repeated: 33; gone 32, still there 0, changed 1, not repeated 0.
+Repeated: 36; gone 35, still there 0, changed 1, not repeated 0.
 
-- `REH-T11` changed: With history off the line names the time now ("Candles until 10:42 AM ET"), but the card of a measurement still covers the sentence (known, in the report of A101); the time itself is wrong, see candles-1.
+- `REH-T11` changed: The line names the time now, but the card of a measurement still covers the sentence. This is known from the report of A101.
 
-### PRF-candles-1 (2) The time in "IBKR's history is not answering. Candles until H:MM" goes on with the clock although the candles have stopped
+### PRF-candles-10 (3) At 9 PM every open chart stops for the night: an answer of no data is taken for a running line
 
-- **Steps:** open.sh NAME rehearse at 2026-12-22T10:30; Trade, NVDA, 1m; gateway.sh NAME history off; gateway.sh NAME drop; look for four minutes
-- **Seen:** The last candle stood at C 184.08 from 10:42:28 on; the line said until 10:42, then 10:43, 10:44, 10:45. On 1h it can be off by up to an hour: it always says the time of now until the candle would have ended.
+- **Steps:** open.sh NAME rehearse at 2026-12-22T20:58; Trade, NVDA, 1m (or 5m, 1h); stay past 9:00 PM ET; look at 9:01, 9:04 and 9:06. The same at 2026-12-27T20:59.
+- **Seen:** At 9:00:00 Keel closes the line of EARLY and asks SMART for 1 D with keepUpToDate. The new session has no trade yet, so the answer is error 162 (HMDS query returned no data), for the 1m lines of eight or more stocks and for 5m, 15m and 1h of NVDA. NVDA 1m is not asked for again. The price runs from 184.1 to 182.5 while the last candle stays at 8:59 PM. For more than a minute the read-out still says Latest, then: Waiting for IB history... Candles until 9:00 PM ET. Going to another stock or page and back does not help; it was still standing at 9:06:20 PM. AVGO, whose chart was not open at 9 PM, runs. gateway.sh NAME drop heals it at once, with all candles since 9:00. On Sunday Dec 27 the same begins at 9:00 PM.
+- **Expected:** The line is asked for again after a few seconds until it runs, and Latest goes as soon as a newer trade is missing.
+- **Place:** Sources/KeelIB/IBBroker+History.swift:306
+- **Repair:** After finishBarHistory(key, error: nil) for .historicalNoData, call barsEnded(key) too: it asks again after its pauses and fills the gap. The same for a 162 to a line asked again (line 311, barsCameAgain([])). GATEWAY-FACTS.md does not say whether the real Gateway answers 1 D at 9:00:00 PM with 162 or with the day before. If it gives the day before, the fault does not show, and the repair does no harm. By the code, candle lines that feed alerts would stop the same way; that was not tried.
+
+### PRF-candles-1 (2) The time in the line about IBKR's history not answering goes on with the clock although the candles have stopped
+
+- **Steps:** open.sh NAME rehearse at 2026-12-22T10:30; Trade, NVDA; gateway.sh NAME history off; gateway.sh NAME drop; look for four minutes
+- **Seen:** The last candle stood at C 184.08 from 10:42:28 on. The line said Candles until 10:42, then 10:43, 10:44 and 10:45. By the code it can be off by up to an hour on 1h.
 - **Expected:** The time of the last answer or update of the series (10:42), standing still.
 - **Place:** Sources/KeelCore/ViewModels/ChartSeries.swift:307
-- **Repair:** endOfCandles: take the moment of the last bar or update that came for the series (or the beginning of the outage) in place of clock.now in min(clock.now, last.timestamp + duration).
+- **Repair:** In endOfCandles, take the moment of the last update of the series, or the beginning of the outage, in place of clock.now in min(clock.now, last.timestamp + duration).
 
-### PRF-candles-2 (2) A running candle with a new date begins a second candle for the same month or week
+### PRF-candles-2 (2) A running candle with a new date begins a second candle for the same month
 
 - **Steps:** open.sh NAME rehearse at 2026-12-22T20:10; Trade, NVDA, More, Mo (also Max); point at the last two candles
-- **Seen:** Two candles for December: "Dec 22 O 185.80 H 192.13 L 172.78 C 178.39" and behind it "Dec 23 O 184.25 H 184.25 L 183.95 C 184.00". A month or week that is open past the end of a day gets one more candle each day; MA and the high and low count both.
+- **Seen:** Two candles for December: Dec 22 with O 185.80 H 192.13 L 172.78 C 178.39, and behind it Dec 23 with O 184.25 L 183.95 C 184.00. By the code a week behaves the same way, and each further day adds another candle.
 - **Expected:** The bar of the same week or month takes the place of the last one.
 - **Place:** Sources/KeelCore/Market/SeriesStore.swift:290 (applyLiveBar)
-- **Repair:** In applyLiveBar, for intervals of a week and longer, compare periodNumber(of:interval:) of the two bars as candle(of:after:interval:) does for quotes, and replace the last bar when the period is the same. The mock has a part in it: MockGateway+Market.swift extend() and WireHistory.start(of:) begin a new month bar each trade date with the trades of that day only; a real Gateway sends the whole month, and which date it writes is not in GATEWAY-FACTS.md.
+- **Repair:** For intervals of a week and longer, compare periodNumber(of:interval:) of the two bars, as candle(of:after:interval:) does for quotes, and replace the last bar when the period is the same. The mock has a part in it: WireHistory.start(of:) and extend() begin a new month bar each trade date with only that day's trades. Which date a real Gateway writes on a running month bar is not in GATEWAY-FACTS.md.
 
-### PRF-candles-3 (2) After 8 PM the Orders page loses the fills of the day in "Done today" but keeps its cancelled orders
+### PRF-candles-3 (2) After 8 PM Done today in Orders loses the fills of the day but keeps its cancelled orders
 
 - **Steps:** open.sh NAME new rehearse orders at 2026-12-22T19:52; Portfolio, Orders; look before and after 8:00 PM
-- **Seen:** Before 8 PM: fills and two cancelled orders. After: only the two cancelled orders, under "Done today: filled, cancelled or rejected (from IBKR)", while the tab Filled still shows 4 fills of "Tue, Dec 22 - Today (from IBKR)".
-- **Expected:** The same day in both tabs: either both kinds of rows or none.
+- **Seen:** After 8 PM only the two cancelled orders stand under Done today: filled, cancelled or rejected (from IBKR), while the tab Filled still shows 4 fills of Tue, Dec 22 as Today (from IBKR).
+- **Expected:** The same day in both tabs: both kinds of rows, or none.
 - **Place:** Sources/KeelCore/ViewModels/PortfolioViewModel.swift:3418
 - **Repair:** Take the group that the tab Filled calls Today (the first of todayFillGroups) in place of the one whose tradeDate is the current trade date.
 
-### PRF-candles-4 (1) While candles wait, a price outside the scale of the old candles has no tag and no line on the chart
+### PRF-candles-11 (2) MA 200 is missing on 5m all morning, and MA 20 and MA 50 begin late, until the chart is moved
 
-- **Steps:** as candles-1, then gateway.sh NAME price NVDA 186.5
-- **Seen:** The scale ends at about 185.3; the chart shows neither price line nor tag, only the head says 186.50.
-- **Expected:** A tag at the edge with an arrow, like the one of "Avg", or a scale that holds the price.
+- **Steps:** open.sh NAME rehearse orders at 2026-12-22T10:30; Trade, NVDA, 5m, Indicators, MA 200; then swipe the chart a little to the right. Also at 8:58 PM with MA 20 and MA 50, and with Extended Hours off in the afternoon.
+- **Seen:** At 10:31 AM MA 200 has no line and no number, MA 50 begins at 12 AM and MA 20 at 9:40 PM. After one swipe MA 200 is there (181.10) and all three go from edge to edge, so the older candles were there all the time. At 8:58 PM a 5m chart shows twelve candles without any average. With Extended Hours off MA 20 begins at about 11:05 AM and MA 50 at about 1:35 PM.
+- **Expected:** The averages are worked out from all candles Keel has, whatever part is on the screen.
+- **Place:** Sources/KeelCore/ViewModels/ChartSeries.swift:89 (shownBars)
+- **Repair:** Work the averages out before shownBars cuts the older candles off, or give the frame the warm-up candles and start the view at the first candle of the day. More pictures: ma200-on.png, early-no-ma.png, ma-regular.png.
+
+### PRF-candles-13 (2) After the close an index sometimes shows no price for as long as nothing trades
+
+- **Steps:** open.sh NAME new rehearse orders at 2026-12-22T17:05; look at the strip; close and repeat (one of three starts; also seen at 8:05 PM and on Saturday noon)
+- **Seen:** SPX says Closed with two dashes beside NDX 21,604.55, and stays so for as long as I looked (about 40 seconds). On Saturday NDX, RUT and VIX were the empty ones. The log says that the price of SPX is missing although it has a line, and that the renewed line was answered with 10167 like the others.
+- **Expected:** 6,151.40, as in the other starts.
+- **Place:** Sources/KeelIB/IBBroker+Market.swift:369 (lineChanged)
+- **Repair:** Read from the code, not proven by a trace: askForDelayed renews the line, the first ticks come at once, and lineChanged(hasLine: true) then sets the snapshot back to empty. Empty the snapshot before the question goes out, or keep ticks that already belong to the new request. A real Gateway answers more slowly than the mock, so it should be rarer there.
+
+### PRF-candles-4 (1) A price outside the scale of the visible candles has no tag and no line on the chart
+
+- **Steps:** As candles-1, then gateway.sh NAME price NVDA 186.5; or in normal use: 5m, swipe back until the last candles are out of sight
+- **Seen:** The scale ends at about 185.3 and the chart shows neither line nor tag for 186.50; only the head has it. Swiped back at 184.19 with the scale to about 183.6: no tag either, while Avg and Sell stop have theirs with an arrow.
+- **Expected:** A tag at the edge with an arrow, like the one of Avg.
 - **Place:** Sources/KeelUI/Chart/ChartOverlays.swift:829 (lastPriceTagRect); the cause was not followed to its end
 - **Repair:** Put the tag at the upper or lower edge with an arrow when the price is outside the scale.
 
-### PRF-candles-5 (1) The tiles of Charts cut the line about waiting candles before its time
+### PRF-candles-5 (1) The tiles of Charts cut the line about waiting candles just before its time
 
-- **Steps:** as candles-1, then Charts, 5m, All
-- **Seen:** "IBKR's history is not answering. Candles until..." in every tile: the one word that matters is missing.
-- **Expected:** A shorter sentence for a tile, for example "Until 10:42 AM ET".
-- **Place:** Sources/KeelCore/ViewModels/ChartsGridViewModel.swift:1541 (the line of the tile)
+- **Steps:** As candles-1, then Charts, 5m
+- **Seen:** IBKR's history is not answering. Candles until... in the tiles: the time is cut off.
+- **Expected:** A shorter sentence for a tile, for example Until 10:42 AM ET.
+- **Place:** Sources/KeelCore/ViewModels/ChartsGridViewModel.swift; the exact line was not found
 - **Repair:** A short string of its own for tiles.
 
 ### PRF-candles-6 (1) Charts, Held says there are no symbols while a past day is replayed
 
 - **Steps:** Trade, previous day button, play; Charts, Held
-- **Seen:** "No Charts. Held has no symbols right now. It fills itself from your account." although twelve positions are held. "With alerts" says "fills itself from your account" too, which is not where alerts come from.
-- **Expected:** The charts of what is held today, or a sentence of its own for a replay, as Portfolio has one ("IB keeps no portfolio of past days").
+- **Seen:** No Charts. Held has no symbols right now. It fills itself from your account. The account holds nine symbols. With alerts uses the same sentence when empty, although alerts do not come from the account.
+- **Expected:** The charts of what is held today, or a sentence of its own for a replay, as Portfolio has one.
 - **Place:** Sources/KeelCore/ViewModels/ChartsGridViewModel.swift:1332 and 1136
-- **Repair:** Own string for the replay and for With alerts.
+- **Repair:** A string of its own for the replay and one for With alerts.
 
-### PRF-candles-7 (1) The dates in the chart stay English in Chinese, and right after 8 PM the new day reads "D..."
+### PRF-candles-7 (1) The day marks in the chart stay English in Chinese, and right after 8 PM the new day reads D...
 
 - **Steps:** open.sh NAME rehearse chinese at 2026-12-22T20:10; Trade, NVDA, 5m, then 1h
-- **Seen:** At the dashed line of a new day "Dec 22", "Dec 23" while the axis below says it in Chinese; on 5m the mark is cut to "D..." at the right edge and stands on the mark of the high.
-- **Expected:** The same words as on the axis; the mark left of its line when there is no room to the right.
+- **Seen:** At the dashed line of a new day stands Dec 22 and Dec 23, while the axis below has the Chinese form. On 5m the mark is cut to D... at the right edge and touches the mark of the high; on 15m at 8:58 PM it is cut in English too.
+- **Expected:** The same words as on the axis, and the mark left of its line when there is no room to the right.
 - **Place:** Sources/KeelUI/Chart/ChartDrawing.swift:1129
 - **Repair:** Send sep.label through ChartDateWords as the axis does, and turn the rectangle to the left side of the line when it would pass the plot.
 
-### PRF-candles-8 (1) Running day, week and month candles of regular hours take trades of other hours (the mock)
+### PRF-candles-8 (1) Mock: running day, week and month candles of regular hours take trades of other hours (the mock)
 
-- **Steps:** open.sh NAME rehearse at 2026-12-22T19:52; Trade, NVDA, 1D (C 184.22 although the answer said 183.89); on Saturday Dec 26 the same shows a candle "Mon, Dec 28" with O 184.31, and 1W one with O 183.96
-- **Seen:** The mock sends updates for a line asked with useRTH for every trade.
-- **Expected:** No update outside regular hours for a line of regular hours. What Keel shows on a weekend with a real Gateway cannot be tried until then.
+- **Steps:** open.sh NAME rehearse at 2026-12-22T19:52; Trade, NVDA, 1D. Also at 2026-12-26T12:00 with 1D and 1W.
+- **Seen:** 1D shows C 184.22 at 7:54 PM although the answer said 183.89. On Saturday 1D has a candle Mon, Dec 28 with O 184.31, and 1W one with O 183.96.
+- **Expected:** No update outside regular hours for a line asked with useRTH. What Keel shows there with a real Gateway could not be tried because of this.
 - **Place:** Sources/KeelMock/MockGateway+Market.swift:498 (extend)
 - **Repair:** Skip a trade outside regular hours when the line was asked with useRTH.
 
-### PRF-candles-9 (1) The quotes of the indexes after the close are not the closes of their own history (the mock)
+### PRF-candles-9 (1) Mock: the last price of a quote after the close is not the last trade of its own history (the mock)
 
-- **Steps:** open.sh NAME rehearse at 2026-12-22T19:52; strip: SPX 6,151.40; replay of Dec 22: 6,116.02
-- **Seen:** SPX 6,151.40 beside 6,116.02, NDX 21,604.55 beside 21,535.57.
+- **Steps:** open.sh NAME rehearse at 2026-12-22T19:52: strip against the replay of Dec 22. Also at 2026-12-25T19:58: NVDA, 1m.
+- **Seen:** SPX 6,151.40 against 6,116.02 and NDX 21,604.55 against 21,535.57. On Friday Dec 25 NVDA says 184.35 while the tape ends at 178.39, and the candle of 4:59 PM reaches up to 184.35.
 - **Expected:** One close.
-- **Place:** Sources/KeelMock/MockGateway+Market.swift (quotes of indexes)
-- **Repair:** After the close send the close of the daily bar.
+- **Place:** Sources/KeelMock/MockGateway+Market.swift (quotes; the exact line was not found)
+- **Repair:** After the close, send the close of the last bar as the last price.
 
-### PRF-candles-10 (3) At 9 PM every chart that is open stops for the rest of the night: "HMDS query returned no data" is taken for a running line
-
-- **Steps:** open.sh NAME rehearse at 2026-12-22T20:58; Trade, NVDA, 1m (or 5m, 1h); stay on it past 9:00 PM ET; look at 9:01, 9:04, 9:06
-- **Seen:** At 9:00:00 Keel closes the line of EARLY and asks SMART for "1 D" with keepUpToDate. There is no trade of the new session yet, the answer is error 162 "HMDS query returned no data" (8 lines of 1m, NVDA 5m, 15m and 1h in the same second), and nothing is ever asked again. The price runs on (184.0 to 182.5), the last candle stays 8:59 PM. For about 90 seconds the read-out still says "Latest", then "Waiting for IB history... Candles until 9:00 PM ET." Another stock and back, another page and back: the same at 9:06:20 PM. A stock whose chart was not open at 9 PM (AVGO) runs. gateway.sh NAME drop heals it at once: all candles since 9:00 are there. Candle lines that feed alerts take the same way.
-- **Expected:** The line is asked for again after a few seconds, until it runs.
-- **Place:** Sources/KeelIB/IBBroker+History.swift:306
-- **Repair:** After finishBarHistory(key, error: nil) for .historicalNoData call barsEnded(key) as well: the line is over with a 162, and barsEnded asks again after its pauses (5 s and more) and fills the gap. The same for an answer of 162 to a line asked again (line 311: barsCameAgain([]) says that it runs). Whether the real Gateway answers "1 D" at 9:00:00 PM with 162 or with the day before is not in GATEWAY-FACTS.md; the repair is right in both cases.
-
-### PRF-candles-11 (2) Moving averages are missing at the beginning of the trade date and MA 200 the whole morning, until the chart is moved
-
-- **Steps:** open.sh NAME rehearse at 2026-12-22T10:30; Trade, NVDA, 5m, Indicators, MA 200; then swipe the chart a little to the right. Also at 8:58 PM with MA 20 and MA 50.
-- **Seen:** At 10:31 AM no line and no number for MA 200, MA 50 begins at 12 AM, MA 20 at 9:40 PM. After one swipe MA 200 is there (181.10) and all three go from edge to edge: the older candles were there all the time (IB sent 3 to 5 days). At 8:58 PM a 5m chart shows twelve wide candles without any average.
-- **Expected:** The averages are worked out from all candles Keel has, whatever part is on the screen.
-- **Place:** Sources/KeelCore/ViewModels/ChartSeries.swift:89 (shownBars)
-- **Repair:** Give the frame the warm-up candles too (as it does once olderCount is above zero) and start the view at the first candle of the day, or work the averages out before shownBars cuts the older ones off. Pictures: ma200-off.png, ma200-on.png, early-no-ma.png.
-
-### PRF-candles-12 (1) The hand: "two" together with "orders" is refused as a live account (the mock)
+### PRF-candles-12 (1) The hand: two together with orders is refused as a live account (the mock)
 
 - **Steps:** open.sh NAME new rehearse orders two at 2026-12-22T10:20
-- **Seen:** "Not connected. Keel works with paper accounts only for now ... This IB Gateway is signed in to a live account.", although the names are DU0000000 and DU0000001. In the rehearsal that may send only the one name is let in.
+- **Seen:** Not connected, with the sentence that this IB Gateway is signed in to a live account, although the names are DU0000000 and DU0000001. A rehearsal that may send lets in only the one name.
 - **Expected:** Both invented accounts are let in, or open.sh says that the two words do not go together.
 - **Place:** Sources/KeelGateway/GatewayMarket.swift:24
-- **Repair:** Refuse the two words together in RehearsalPlan.swift with a sentence, or let the list of invented accounts in.
+- **Repair:** Refuse the two words together in Tests/KeelRehearsalKit/RehearsalPlan.swift with a sentence, or let the list of invented accounts in.
 
 ## The Whole App in Chinese and in Light
 
@@ -1005,153 +1013,155 @@ Repeated: 4; gone 0, still there 0, changed 0, not repeated 4.
 
 ## What Nobody Had Tried
 
-Repeated: 33; gone 29, still there 1, changed 3, not repeated 0.
+Repeated: 36; gone 29, still there 1, changed 5, not repeated 1.
 
-- `line-13` changed: Pinning 2m puts it into the bar; 3 months works; marks of the time line take a click and tell their text to VoiceOver (a real tooltip is not seen by the hand). Covered charts window: see below.
-- `line-26` changed: Portfolio gallery: arrows, Space, Return right. Trade gallery opened with the keyboard: arrows change the list, see loose-2.
+- `line-2` changed: The mock cannot change its login while it runs. Tried between two runs of the same copy instead: with a live login Keel closes the connection, says it works with paper accounts only for now and shows no position, order or price. The list stays, and the bell keeps the two notices of the paper account.
+- `line-6b` changed: Market order with Extended hours at 5:30 PM in Chinese, Large, light: it goes out and the mock fills it, but ticket and review contradict each other (loose-7).
+- `line-13` changed: Pinning 2m puts it into the bar; 3 months works; marks of the time line take a click and tell their text to VoiceOver (a real tooltip is not seen by the hand).
 - `line-16` still: Mock at 2:45 PM, option order window: the sentence lies across the volume bars (loose-16).
-- `line-6b` changed: Market order with Extended hours at 5:30 PM in Chinese, Large, light: goes out and fills, but ticket and review contradict each other (loose-7).
+- `line-26` changed: Portfolio gallery: arrows, Space, Return right. Trade gallery opened with the keyboard: arrows change the list, see loose-2.
+- `line-31` changed: Left alone for 38 minutes (demo, option chain open) and about 10 to 15 minutes (mock, lively, 14 charts), not a whole hour. Memory 169 MB, highest 237, last 149 (demo), 268 MB steady (mock); processor level at about 6.5 % and 30 % of a core; log 0.55 MB after 38 minutes on the demo, about 0.3 MB more in 15 minutes on the mock. The record of the last minutes grew about 1 MB a minute on the mock; I did not run it up to its limit. Prices still fresh at the end.
 
-### PRF-loose-1 (1) Large text, 960 points, preview docked: the numbers of Unrealized are cut and the selected row is half scrolled away
+### PRF-loose-7 (3) A market order with Extended hours: the ticket says it fills in regular hours only, the review says it works now, ends at 8:00 PM and can fill outside regular hours
 
-- **Steps:** Demo copy, Chinese, Settings > General > text size Large, window 960 x 640, Portfolio, click AAPL, Space
-- **Seen:** The rows show "+2,097.0" and "+2,518.8" without the last digit and without the percent; the selected NVDA row shows only its lower half with the four buttons
-- **Expected:** Columns that do not fit give way (as Day P&L does), and the selected row stays in view when it grows
-- **Place:** Sources/KeelApp/Portfolio (width of the columns with Large text)
-- **Repair:** Count the width of the wider letters when choosing which columns fit; scroll the selected row to visible after its height changed
+- **Steps:** open.sh mock-loose-1 new rehearse orders chinese at 2026-12-22T17:30; Portfolio, select QQQ, Space, key b, order type Market, hours Extended, Review, tick the warning, Confirm
+- **Seen:** (Read in Chinese.) Ticket: 'Working now. Ends at 8:00 PM ET' and right below it, in amber, 'A market order fills in regular hours only. Use a limit to trade outside them.' Review: that sentence is gone; instead 'Can fill outside regular hours, when prices jump and spreads are wide' and again 'Working now. Ends at 8:00 PM ET'. The mock then filled it at once.
+- **Expected:** One statement in both places. What IBKR really does (refuse, warn with 2109 and hold until 9:30, or fill) is an open question in design/docs/IB-SESSIONS.md:187 and I did not find it in GATEWAY-FACTS. If IBKR holds the order, the owner believes it ended at 8 PM and it fills at the next opening.
+- **Place:** Sources/KeelDomain/Hours/HoursSentences.swift:275
+- **Repair:** Until the paper Gateway has answered: for MKT + Extended leave out 'working now' and the 'can fill outside' line (Sources/KeelDomain/Orders/OrderSentences.swift:298) and carry marketInExtendedWarning into the review; or do not offer Extended for a market order, as 24/7 already does. The mock (Sources/KeelMock/WireOrderBookEngine.swift:281) lets MKT fill outside regular hours and should follow the real answer.
 
 ### PRF-loose-2 (2) Trade as Gallery opened with the keyboard: the arrows change the list instead of the tile, Space shows another stock than the ringed tile, Return does nothing
 
 - **Steps:** Demo copy: Cmd-2, Opt-Cmd-1, Opt-Cmd-2, then Right, Space, Return
-- **Seen:** Right changes the list (Semiconductors to Index ETFs); tile SPY has the ring; Space opens the preview of NVDA; Return does nothing. After a click on a tile everything is right
+- **Seen:** Right changes the list (Semiconductors to Index ETFs); tile SPY has the ring; Space opens the preview of NVDA; Return does nothing. After a click on a tile everything is right.
 - **Expected:** The gallery takes the keyboard when it opens; the ringed tile is the selected one
 - **Place:** Sources/KeelApp/Trade/TradeGalleryView.swift:273
 - **Repair:** Make tilesView the first responder when the display mode becomes gallery, and select the ringed tile when the list changes
 
-### PRF-loose-3 (1) Chinese: "(Chinese) Diluted cost(Chinese)" names the column in English
+### PRF-loose-5 (2) An index of the strip stays without a price for as long as its market is closed: the price came before Keel listened
+
+- **Steps:** open.sh mock-loose-1 new rehearse orders at 2026-12-27T21:00, look at the strip; repeat (2 of about 5 starts on a Sunday)
+- **Seen:** 'NDX Closed -- --' (another time SPX) on every page while the others have their prices; it stays so. The last minutes show that the Gateway sent last, close and time of NDX 1 ms after the question.
+- **Expected:** A price that IB Gateway has sent is shown
+- **Place:** Sources/KeelCore/KeelStore.swift:802
+- **Repair:** The strip asks for its lines while broker.connect() still runs, but the store takes broker.eventFeed() only after it, in takeOverConnection; quotes are not replayed to a new listener (BrokerEventHub.swift:36). Replay the published quotes of open lines at eventFeed, or take the feed before connect.
+
+### PRF-loose-6 (2) History at 1440 points: the last digit of Realized is cut at the edge of the page
+
+- **Steps:** Mock copy; import a statement with a fraction of a share (st0.csv in proof/loose; bought 259.9629 AMD), History, All, window 1440 x 900, English, default text size
+- **Seen:** Realized reads '+209,998.5' and half a 0, the head is cut too, '+48.0' and half a 0 in each row. At 960 points all is whole.
+- **Expected:** Every number of the table is whole
+- **Place:** Sources/KeelApp/History/HistoryRowsTableView.swift:433
+- **Repair:** isRoomy counts the quantity column with 52 points, but the row then takes max(52, quantity): add max(0, quantity - 52) to the roomy sum so that the narrower widths are taken
+
+### PRF-loose-1 (1) Large text, 960 points, preview docked: the numbers of Unrealized are cut and the selected row is half scrolled away
+
+- **Steps:** Demo copy, Chinese, Settings > General > text size Large, window 960 x 640, Portfolio, click AAPL, Space
+- **Seen:** The rows show '+2,097.0' and '+2,518.8' without the last digit and without the percent; the selected NVDA row shows only its lower half with the four buttons
+- **Expected:** Columns that do not fit give way (as Day P&L does), and the selected row stays in view when it grows
+- **Place:** not found (width of the columns in Sources/KeelApp/Portfolio/PortfolioTableView.swift)
+- **Repair:** Count the width of the wider letters when choosing which columns fit; scroll the selected row to visible after its height changed
+
+### PRF-loose-3 (1) Chinese: the note after moving a column names it in English ('Diluted cost')
 
 - **Steps:** Demo copy in Chinese, Portfolio, drag the head of Diluted cost
-- **Seen:** The note says (Chinese) Diluted cost(Chinese)
-- **Expected:** (Chinese)
-- **Place:** Sources/KeelCore (note after moving a column)
-- **Repair:** Use the localized title of the column
+- **Seen:** The note is Chinese but the name in it is 'Diluted cost'
+- **Expected:** The Chinese title of the column
+- **Place:** not found (text key watchlist.fact.note.moved)
+- **Repair:** Use the localized title of the column in the note
 
 ### PRF-loose-4 (1) The popover Columns stays open over the gallery, where its button is gone
 
 - **Steps:** Demo copy, Portfolio, click Columns, press Opt-Cmd-2
 - **Seen:** The popover hangs over the tiles, also after more keys, until Esc
 - **Expected:** It closes with the change of the view
-- **Place:** Sources/KeelCore (setting of the display mode)
+- **Place:** not found
 - **Repair:** Close popovers when list and gallery change
 
-### PRF-loose-5 (2) An index of the strip stays without a price for as long as its market is closed: the price came before Keel listened
+### PRF-loose-8 (1) Settings: the note with Undo comes in at the top of the page and pushes every control 34 points down
 
-- **Steps:** open.sh mock-loose-1 new rehearse orders at 2026-12-27T21:00, look at the strip; repeat (2 of 5 starts on a Sunday)
-- **Seen:** "NDX Closed — —" (another time SPX) on every page while SPX, RUT, VIX have their prices; it stays so. The last minutes show that the Gateway sent last, close and time of NDX 1 ms after the question
-- **Expected:** A price that IB Gateway has sent is shown
-- **Place:** Sources/KeelCore/KeelStore.swift:802
-- **Repair:** The strip asks for its lines while broker.connect() still runs, but the store takes broker.eventFeed() only after it in takeOverConnection; quotes are not replayed to a new listener (BrokerEventHub.swift:36). Replay the published quotes of open lines at eventFeed, or take the feed before connect and drop only what is said about the connection
-
-### PRF-loose-6 (2) History at 1440 points: the last digit of Realized is cut at the edge of the page
-
-- **Steps:** Import a statement with a fractional share (st0.csv in proof/loose) in the mock copy, History, All, window 1440 x 900
-- **Seen:** Realized reads "+209,998.5" and half a 0, the head "Realizec"; "+48.0" and half a 0 in each row; at 960 points all is whole
-- **Expected:** Every number of the table is whole
-- **Place:** Sources/KeelApp/History/HistoryRowsTableView.swift:433
-- **Repair:** isRoomy counts the quantity column with 52 points but the row then takes max(52, quantity): add max(0, quantity - 52) to the roomy sum, so that the narrower widths are taken
-
-### PRF-loose-7 (3) A market order with Extended hours: the ticket says it fills in regular hours only, the review says "Working now, ends 8:00 PM" and "can fill outside regular hours"
-
-- **Steps:** open.sh mock-loose-1 new rehearse orders chinese at 2026-12-22T17:30; Portfolio, QQQ, key b, order type Market, hours Extended, Review
-- **Seen:** Ticket: amber "A market order fills in regular hours only. Use a limit to trade outside them." and right above it "Works now. Ends 8:00 PM ET". Review: the amber sentence is gone, instead "Can fill outside regular hours, when prices jump and spreads are wide", "Works now, ends 8:00 PM", "Day". The mock then fills it at once
-- **Expected:** One statement in both places. What IBKR really does (refuse, 2109 and hold until 9:30, or fill) is an open question in design/docs/IB-SESSIONS.md:187 and not in GATEWAY-FACTS: if it holds the order, the owner believes it ended at 8 PM and it fills at the opening
-- **Place:** Sources/KeelDomain/Hours/HoursSentences.swift:275
-- **Repair:** Until the paper Gateway has answered: with MKT + Extended leave out "works now" and the "can fill outside" line and carry marketInExtendedWarning into the review (Sources/KeelDomain/Orders/OrderSentences.swift:298), or do not offer Extended for a market order as 24/7 already does
-
-### PRF-loose-8 (1) Settings: the note with Undo comes in at the top of the page and pushes every switch 34 points down (and up again when it goes)
-
-- **Steps:** Settings, General; choose Light, within a second click Large in Text size where it stood
-- **Seen:** The second click met the row above: "Up and down colours" turned to red up, green down
+- **Steps:** Settings, General, Chinese; choose Light, then at once click where Large in text size stood
+- **Seen:** The click met the row above: the colours turned to red up, green down (the note offers Undo)
 - **Expected:** The controls stand still while the note comes and goes
 - **Place:** Sources/KeelApp/Workspace/SettingsWindowController.swift:277
-- **Repair:** Give the note a place of its own (under the page title with fixed height, or over the page) in the settings window
+- **Repair:** Give the note a place of its own of fixed height, or lay it over the page
 
 ### PRF-loose-9 (1) A sent exercise or lapse leaves no trace once its banner is gone
 
-- **Steps:** Mock at 10:30 with orders; Portfolio, SPY option, Exercise or let lapse, confirm; dismiss the banner; look at Orders, Cancelled and the bell
-- **Seen:** Nowhere a word of the instruction; quitting then asks "An order is on its way to IBKR" and names nothing. The review of a lapse is titled "Exercise Option"
-- **Expected:** A notification of the kind Orders that stays ("Exercise of 5 SPY Jan 15 620 Call sent, 10:41 AM"), the question names it, and the title says lapse
+- **Steps:** Mock at 10:30 with orders; Portfolio, SPY Jan 15 620 Call, exercise or let lapse, confirm; dismiss the banner; look at Orders, Cancelled and the bell
+- **Seen:** Nowhere a word of the instruction; quitting while it is on its way asks 'An order is on its way to IBKR' and names nothing. The review of a lapse is titled 'Exercise Option'.
+- **Expected:** A notification that stays, the question names the instruction, and the title says lapse
 - **Place:** Sources/KeelCore/Workspace/NoticeSource.swift:34
-- **Repair:** Post the sent instruction as a notice too, and give sent.quit.title (en.lproj/Localizable.strings:4901) and the review title a form for exercise and lapse
+- **Repair:** Post the sent instruction as a notice too, and give sent.quit.title (Sources/KeelCore/Resources/en.lproj/Localizable.strings:4901) and the review title a form for exercise and lapse
 
 ### PRF-loose-10 (1) Stop adjusted once: with an impossible value the red error stands together with the normal sentence
 
 - **Steps:** Order window, Sell, Stop, More from IB, adjust once: trigger on the wrong side
-- **Seen:** Red line says it cannot be, right beside it the sentence describes how it will work
+- **Seen:** A red line says it cannot be, beside it the sentence describes how it will work
 - **Expected:** Only the error
 - **Place:** Sources/KeelCore/Trading/OrderTicketPresentation.swift:591
 - **Repair:** Write the sentence only when the pair of prices is valid
 
-### PRF-loose-11 (1) Preview of a working order: "closest 0.24 above" although the market stood 0.01 away when it was placed
+### PRF-loose-11 (1) Preview of a working order: 'closest 0.24 above' although the market stood closer when it was placed
 
-- **Steps:** Buy limit one cent below the ask, Space on the row a few minutes later
-- **Seen:** closest 0.24 above
-- **Expected:** The least distance since placing, or none until a whole candle has passed
+- **Steps:** Mock with orders, place a buy limit just below the market, Space on its row a few minutes later
+- **Seen:** closest 0.24 above; at placing the distance was 0.01 to 0.20
+- **Expected:** The least distance since placing, or nothing until a whole candle has passed
 - **Place:** Sources/KeelCore/Peek/PeekClosestPrice.swift:29
-- **Repair:** Keep the quote at the moment of placing as a candidate (the running candle is left out on purpose)
+- **Repair:** Keep the quote at the moment of placing as a candidate (the candle that was running then is left out)
 
-### PRF-loose-12 (1) Working sell stop for more shares than are held has no hint
+### PRF-loose-12 (1) A working sell stop for more shares than are held has no hint
 
-- **Steps:** Hold 600 NVDA with sell stop x 600, sell 150 with a limit order
-- **Seen:** Position 450, chip and row still "Sell stop 173.29" x 600, no word that it would go 150 short
-- **Expected:** A small hint in the row and in the preview ("150 more than you hold")
+- **Steps:** Mock with orders: hold 600 NVDA with sell stop x 600, sell 150 with a limit order and let it fill
+- **Seen:** Position 450, the stop still x 600, no word in the list that it would sell 150 more than are held
+- **Expected:** A small hint in the row, for example '150 more than you hold'
 - **Place:** not found
 - **Repair:** Compare the working closing quantity with the position when the row is built
 
-### PRF-loose-13 (1) Card about "Today" draws a straight line from 0 to the result
+### PRF-loose-13 (1) The card about Today draws a straight line from 0 to the result
 
-- **Steps:** History, Make Card, Today, style Chart
-- **Seen:** A straight line 0 to +5,760 that looks like the course of the day
+- **Steps:** History, Make Card, Today, a style with a curve
+- **Seen:** A straight line from 0 to +5,760 that looks like the course of the day
 - **Expected:** The day line that Keel keeps for the time line, or no line
 - **Place:** Sources/KeelDomain/Cards/CardBook.swift:242
-- **Repair:** Give the points of the day line as path when they are known, otherwise the case without a curve
+- **Repair:** The path is .results([0, result]): give the points of the day line when they are known, otherwise the case without a curve
 
 ### PRF-loose-14 (1) While Keel is in front and locked, a fill or an alert gives only a sound
 
-- **Steps:** Lock, alert becomes true
-- **Seen:** Sound, but neither a notice of macOS nor a word on the lock screen
-- **Expected:** Something to see (at least a count or "1 new notification")
+- **Steps:** Lock Keel, let it stay in front, let an alert come true with gateway.sh price
+- **Seen:** A sound, but neither a notice of macOS nor a word on the lock screen
+- **Expected:** Something to see, at least that there is a new notification
 - **Place:** Sources/KeelCore/KeelStore.swift:3878
-- **Repair:** Count a locked window as not in front for notices of macOS (without amounts, as the setting asks)
+- **Repair:** Treat a locked window as not in front for the notices of macOS (without symbol and price, as in the background)
 
-### PRF-loose-15 (1) Chinese Portfolio: options inside a group lose their symbol
+### PRF-loose-15 (1) Chinese Portfolio: options inside a group stand without their symbol
 
-- **Steps:** Chinese, Portfolio, All
-- **Seen:** "1 month 15 day 192.5 call" (in Chinese) below NVDA, while English shows "NVDA Jan 15 192.5 Call" and TSLA alone keeps its symbol in Chinese
+- **Steps:** Chinese, Portfolio, Positions, All
+- **Seen:** Below NVDA the option reads only date, strike and call (in Chinese); English shows 'NVDA Jan 15 192.5 Call', and TSLA outside a group keeps its symbol in Chinese too
 - **Expected:** The same rule in both languages
 - **Place:** Sources/KeelCore/ViewModels/PortfolioViewModel.swift:2574
-- **Repair:** Use the title with the symbol in Chinese too: at 1440 and in Large there is room for it
+- **Repair:** Use the title with the symbol in Chinese too, at least where the column has room
 
-### PRF-loose-16 (1) Option order window: "Option prices are not drawn on the stock chart." lies over the volume bars
+### PRF-loose-16 (1) Option order window: 'Option prices are not drawn on the stock chart.' lies over the volume bars
 
-- **Steps:** Mock at 14:45, Trade, Options, right click an ask, Buy...
-- **Seen:** White sentence straight across the red and green bars
+- **Steps:** open.sh mock-loose-1 new rehearse orders at 2026-12-22T14:45; Trade, NVDA, Options, right click an ask, Buy...
+- **Seen:** The white sentence runs straight across the red and green bars
 - **Expected:** The sentence on free ground
 - **Place:** Sources/KeelUI/Chart/ChartOverlays.swift:1314
-- **Repair:** Give the note a plate of the ground's colour, or put it above the volume pane
+- **Repair:** Give the note a plate in the colour of the ground, or put it above the volume bars
 
 ### PRF-loose-17 (1) Small slips of words and drawing
 
-- **Steps:** see seen
-- **Seen:** Stop card "4.7 % below" with a space, elsewhere "42.3%"; import sheet "Saved Thu, Dec 24, 7:02 AM" without ET; chosen style in the right column of the card window has its ring cut; sidebar hidden at 960 points: the blue row ends square at the right; the note "Alert added ... Undo" stays after the alert has sounded; choosing Do Not Disturb in the Alerts popover scrolls its row half out of sight; the ticket says "Working now. Ends at 4:00 PM" for shares and "Works now until 4:00 PM" for options
-- **Expected:** One form each
-- **Place:** Sources/KeelApp/Cards/CardStylePicker.swift:139
-- **Repair:** Each a line of its own; none stops the trial
+- **Steps:** Each at its place: stop card in the order window, File > import sheet, card window, Portfolio at 960 with the side bar hidden, alert note, Alerts popover, order window of shares and of options
+- **Seen:** Stop card '4.7 % below' with a space, elsewhere '42.3%'; import sheet 'Saved Thu, Dec 24, 7:02 AM' without ET; the ring of the chosen card style is cut in the right column (CardStylePicker.swift:139); side bar hidden at 960 points: the blue row ends square at the right; the note 'Alert added ... Undo' stays after the alert has sounded; choosing Do Not Disturb in the Alerts popover makes the content taller and scrolls its row half out of sight; 'Working now. Ends at 4:00 PM ET.' for shares, 'Works now until 4:00 PM ET.' for options
+- **Expected:** One form each, nothing cut
+- **Place:** Sources/KeelApp/Cards/CardStylePicker.swift:139 (the ring; the others not found)
+- **Repair:** One small change each
 
 ### PRF-loose-18 (1) Mock: on a closed day it sends live prices far from its own candles (the mock)
 
-- **Steps:** open.sh ... at 2026-12-25T11:00
-- **Seen:** Last 184.35 beside candles that end at 178.39, one giant candle, trades dated on the holiday
+- **Steps:** open.sh mock-loose-1 new rehearse orders at 2026-12-25T11:00, Trade, NVDA
+- **Seen:** Last 184.35 beside candles that end at 178.39, one giant last candle, trades dated on the holiday
 - **Expected:** The last price of the last session
 - **Place:** Sources/KeelMock/MockGateway+Living.swift:139
-- **Repair:** Send nothing but the frozen quote while the calendar is closed
+- **Repair:** Send only the frozen quote while the calendar is closed
