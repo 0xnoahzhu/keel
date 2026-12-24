@@ -309,6 +309,33 @@ struct WhatThePaperGatewayShowedTests {
         await desk.close()
     }
 
+    @Test("JN4-L-X1: what a stock costs to borrow is asked for again after growing pauses, and not while the history is silent")
+    func openFees() async throws {
+        let desk = try await Hub()
+        await desk.broker.setFeeOpen(true, for: "ZZTA")
+        desk.hub.setNeeds([.facts("ZZTA")], for: .tradeFacts)
+        func pass(minutes: Int) async -> Int {
+            let before = await desk.broker.counts().contractMetadata
+            for _ in 0..<minutes * 4 {
+                desk.clock.advance(by: .seconds(15))
+                await desk.hub.settled()
+                try? await Task.sleep(for: .milliseconds(2))
+            }
+            return await desk.broker.counts().contractMetadata - before
+        }
+        await desk.hub.settled()
+        let speaking = await pass(minutes: 20)
+        #expect((3...6).contains(speaking), "\(speaking)")
+        desk.hub.historySilence = HistorySilence()
+        #expect(await pass(minutes: 20) == 0)
+        desk.hub.historySilence = nil
+        await desk.broker.setFeeOpen(false, for: "ZZTA")
+        #expect(await pass(minutes: 6) >= 1)
+        #expect(desk.hub.facts("ZZTA").value?.isBorrowFeeOpen != true)
+        #expect(await pass(minutes: 12) == 0)
+        await desk.close()
+    }
+
     @Test("What a page asked before the connection stood is asked for when it stands, and not five minutes later")
     func askedBeforeTheConnection() async throws {
         let desk = try await Hub(isConnected: false)

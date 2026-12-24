@@ -186,6 +186,7 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
     private var holdNextBars: Bool = false
     private var givenBars: [String: [Bar]] = [:]
     private var barFailures: [String: BrokerError] = [:]
+    private var openFees: Set<String> = []
     private var givenLimits: [String: (reasons: [String], borrowFee: Double?)] = [:]
     private var historyBySeries: [String: [Bar]] = [:]
     private var barQuestions: [BarQuery] = []
@@ -384,6 +385,9 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
     }
 
     /// What IB says about trading `symbol` in this account.
+    /// The facts of `symbol` come without what it costs to borrow it: the history does not say it now.
+    public func setFeeOpen(_ isOpen: Bool, for symbol: String) { if isOpen { openFees.insert(symbol) } else { openFees.remove(symbol) } }
+
     public func setLimits(_ reasons: [String], borrowFee: Double?, for symbol: String) { givenLimits[symbol] = (reasons, borrowFee) }
 
     /// Everything that was traded of a symbol, by interval. Questions are answered from it the way IB does: what the query says of it.
@@ -1187,7 +1191,7 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
             ? .usIndices
             : ((resolvedContract.kind == .option) ? .usOptions : .usEquities)
 
-        return ContractMetadata(
+        var metadata = ContractMetadata(
             contract: resolvedContract,
             timeZoneId: "America/New_York",
             tradingHours: resolvedContract.tradingHours ?? "20270517:2100-20270518:2000;20270518:2100-20270519:2000",
@@ -1206,6 +1210,8 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
             strikeStep: (seed.basePrice > 500) ? 25.0 : 0.5,
             borrowFeeRate: givenLimits[contract.symbol]?.borrowFee
         )
+        if openFees.contains(contract.symbol) { metadata.isBorrowFeeOpen = true }
+        return metadata
     }
 
     // MARK: - Order Operations (Minimal Conformance for `KeelBroker`)
