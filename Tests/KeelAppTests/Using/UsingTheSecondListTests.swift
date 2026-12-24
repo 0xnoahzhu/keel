@@ -122,12 +122,12 @@ struct UsingTheSecondListTests {
             let live = user.store.localizer.string("replay.live"), frozen = user.store.localizer.string("common.frozen")
             let bar = try #require(user.window.contentView?.firstSubview(ReplayTimelineBarView.self))
             let tag = try #require(bar.firstSubview(ReplayLiveTagView.self))
-            #expect(!tag.isHidden && tag.text == live && !tag.isFrozen)
+            #expect(!tag.isHidden && tag.text == live && !tag.isStanding)
             await user.store.setSimulatedConnection(up: false)
-            #expect(await user.waits { tag.text == frozen && tag.isFrozen })
+            #expect(await user.waits { tag.text == frozen && tag.isStanding })
             #expect(bar.accessibilityLabel()?.contains(live) == false, "\(bar.accessibilityLabel() ?? "")")
             await user.store.setSimulatedConnection(up: true)
-            #expect(await user.waits { tag.text == live && !tag.isFrozen })
+            #expect(await user.waits { tag.text == live && !tag.isStanding })
         }
     }
 

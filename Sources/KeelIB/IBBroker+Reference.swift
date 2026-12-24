@@ -425,6 +425,13 @@ extension IBBroker {
         )
     }
 
+    /// What the account holds or has an order for.
+    private func ownContractIds() -> Set<String> {
+        Set(currentPositions().filter { $0.quantity != 0 }.map(\.contract.id) + registry.open.flatMap { order in
+            [order.contract.id] + order.comboLegs.compactMap { $0.contract?.id }
+        })
+    }
+
     /// The quote of an option that somebody follows at this moment, once it is complete.
     private func quoteOfOpenLine(_ id: String) -> OptionSnapshot? {
         guard let line = quoteLines[id], line.isCurrent, line.hasLine, let greeks = line.greeks,
