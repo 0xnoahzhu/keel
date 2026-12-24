@@ -1,10 +1,10 @@
 # Keel: where the work stands
 
-**As of 16:28 on 2026-12-23 Pacific time.** This page is rewritten at each milestone; the date says how old it is. What the owner decided is in [DECISIONS.md](DECISIONS.md), the past in [HISTORY.md](HISTORY.md). Older versions of this page: [STATUS-2026-12-21.md](STATUS-2026-12-21.md) (the whole time of the prototype, and the first day of development), [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
+**As of 16:54 on 2026-12-23 Pacific time.** This page is rewritten at each milestone; the date says how old it is. What the owner decided is in [DECISIONS.md](DECISIONS.md), the past in [HISTORY.md](HISTORY.md). Older versions of this page: [STATUS-2026-12-21.md](STATUS-2026-12-21.md) (the whole time of the prototype, and the first day of development), [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
 
 ## In short
 
-Keel is a native macOS client for IB Gateway, for US stocks, ETFs and their listed options, written with AppKit. The design is settled (the prototype `Q-Peek` on the design canvas). The app is built by unattended Claude sessions with the Opus model: **107 of the 115 steps** in `docs/dev/milestones.tsv` are in `main`. `zsh scripts/make-app.sh` puts it into `build/Keel.app`. It opens with a simulated market. Settings › Connection can point it at an IB Gateway, for viewing only until the person decides otherwise; so far that way has met only Keel's own mock gateway. A real one comes next, after the repairs of a review that read the whole code for this moment (`docs/dev/reviews/READ-1.md`). No order has ever been sent by Keel to IBKR.
+Keel is a native macOS client for IB Gateway, for US stocks, ETFs and their listed options, written with AppKit. The design is settled (the prototype `Q-Peek` on the design canvas). The app is built by unattended Claude sessions with the Opus model: **107 of the 119 steps** in `docs/dev/milestones.tsv` are in `main`. `zsh scripts/make-app.sh` puts it into `build/Keel.app`. It opens with a simulated market. Settings › Connection can point it at an IB Gateway, for viewing only until the person decides otherwise; so far that way has met only Keel's own mock gateway. A real one comes next, after the repairs of a review that read the whole code for this moment (`docs/dev/reviews/READ-1.md`). No order has ever been sent by Keel to IBKR.
 
 ## What the app can do
 
@@ -18,7 +18,8 @@ Keel is a native macOS client for IB Gateway, for US stocks, ETFs and their list
 Several steps at the same time, each in a copy of its own; each has its section in `docs/dev/PLAN.md`:
 
 - **Before the first real Gateway:** `A72` (an order is sent as it was said), `A73` (what comes from the Gateway is shown as what it is), `A74` (dates of candles, missed alerts, files), `A75` (numbers and time).
-- **The look:** `A71` (Portfolio and the preview beside the prototype), `A62` (the account follows the login of IB Gateway), `A76` (small things that earlier steps left over).
+- **The look:** `A71` (Portfolio and the preview beside the prototype), `A62` (the account follows the login of IB Gateway), `A76` (small things that earlier steps left over); `A78`, `A79`, `A80` (what a second look at every screen beside the prototype still found: 158 mostly small differences).
+- **The rehearsal** `A77`: the whole opened app on a mock gateway behind a real socket on this Mac; every page is walked through on it, with outages, before a real Gateway is touched. The joined repairs are read a second time as well.
 - **Then** the first trial with the paper Gateway, reading only.
 - **Last** `A23` (code that only the languages needed that are gone) and an audit that compares the whole with the specifications.
 
@@ -31,7 +32,7 @@ Several steps at the same time, each in a copy of its own; each has its section 
 ## What was checked, and what was not
 
 - Steps go into `main` in stacks: each stack passes one check (build without warnings, all tests, pictures of every surface, `docs/dev/accept.sh`), what it finds is repaired and tried again. The tests of the window click and type like a person (`Tests/KeelAppTests/Using/`).
-- The opened app was used from end to end with a hidden copy of the keyboard and the mouse (`docs/dev/hand/`): 164 findings the first time, 99 the second (`docs/dev/reviews/WALK-1.md`, `WALK-2.md`). Every page was then put beside the prototype and brought in line (`A64` to `A71`).
+- The opened app was used from end to end with a hidden copy of the keyboard and the mouse (`docs/dev/hand/`): 164 findings the first time, 99 the second (`docs/dev/reviews/WALK-1.md`, `WALK-2.md`). Every page was then put beside the prototype and brought in line (`A64` to `A71`), and all of it was compared once more after the join.
 - Before the first real Gateway the code was read by ten sessions, five that searched and five that doubted (`READ-1.md`): 74 real problems, the heaviest in the trigger of option stops and in the date of intraday candles.
 - The owner's paper Gateway was read by scripts of the assistant (hours, quotes, depth, candles, orders and fills that the owner had placed, previews): `docs/dev/GATEWAY-FACTS.md`.
 - A data folder of an older version was opened with the newest one: lists, alerts, settings and PIN stayed.

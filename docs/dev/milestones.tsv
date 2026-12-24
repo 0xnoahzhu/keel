@@ -105,6 +105,10 @@ A73	fix(ib): show what comes from the gateway as what it is	logic
 A74	fix(app): date candles by their time stamps, look missed alerts up again and write files less often	logic
 A75	fix(app): work out commissions, buying power and time to expiry in one place, and right	logic
 A76	fix(app): repair the small things that earlier steps left over	ui
+A77	test(app): use the whole app over a mock gateway behind a real socket	ui
+A78	fix(ui): make what all pages share look the same everywhere	ui
+A79	fix(app): bring Trade, Charts, options and alerts in line after a second look	ui
+A80	fix(app): bring orders, Settings, History and the cards in line after a second look	ui
 A23	refactor(app): take out the mirrored layout of the languages that are gone	ui
 A10	feat(app): complete both languages, accessibility, and the consistency pass	ui
 A11	feat(app): finalize Keel.app packaging, layered icon pipeline, and bundle checks	ui
