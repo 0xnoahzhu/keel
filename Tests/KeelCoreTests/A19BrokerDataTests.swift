@@ -67,6 +67,12 @@ struct A19BrokerDataTests {
             await store.market.settled()
         }
 
+        /// Running candles stay some minutes, so that a page left and opened again asks for nothing (A100).
+        func passGraceOfRunningBars() async {
+            clock.advance(by: .seconds(store.market.configuration.runningGraceSeconds))
+            await store.market.settled()
+        }
+
         func openChain(_ symbol: String) async throws -> OptionChainViewModel {
             let contract = contract(symbol)
             store.syncOptionChainNeeds(symbol: symbol)
@@ -333,9 +339,10 @@ struct A19BrokerDataTests {
             f.store.syncOrderWindowNeeds()
             await f.passGrace()
             #expect(await f.broker.activeDepthContractIds().isEmpty)
-            #expect(await f.broker.activeLiveBarSeriesKeys().isEmpty)
             await f.passGraceOfTrades()
             #expect(await f.broker.activeTimeAndSalesContractIds().isEmpty)
+            await f.passGraceOfRunningBars()
+            #expect(await f.broker.activeLiveBarSeriesKeys().isEmpty)
         }
     }
 

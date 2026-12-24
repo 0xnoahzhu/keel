@@ -248,6 +248,8 @@ struct SentAsSaidTests {
         let error = await #expect(throws: BrokerError.self) { _ = try await rig.broker.placeOrder(Self.limit) }
         guard case .orderRejected(_, let reason)? = error else { Issue.record("\(String(describing: error))"); return }
         #expect(reason.contains("This cannot be done"))
+        // The event and the error reach the test on two ways: the error can be here first.
+        _ = try await rig.log.first(from: start) { Self.rejection($0)?.code }
         #expect(await rig.log.since(start).compactMap { Self.rejection($0)?.code } == [9_999], "Told once.")
         await rig.end()
     }

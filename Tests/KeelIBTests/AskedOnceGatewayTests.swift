@@ -32,11 +32,12 @@ struct AskedOnceGatewayTests {
         let hub: MarketHub
         private let folder: URL
 
-        init(_ scenario: WireScenario = WireScenarioBuilder.paperDay(), running: Int = 36) async throws {
+        init(_ scenario: WireScenario = WireScenarioBuilder.paperDay(), running: Int = 36, symbolPause: Double? = nil) async throws {
             broker = try await BrokerRig.connected(scenario)
             folder = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-once")
             var configuration = MarketHubConfiguration()
             configuration.maxRunningSeries = running
+            if let symbolPause { configuration.symbolPauseSeconds = symbolPause }
             hub = MarketHub(
                 broker: broker.broker, clock: broker.clock, diskStore: try DiskStore(rootDirectory: folder), configuration: configuration
             )
@@ -191,7 +192,8 @@ struct AskedOnceGatewayTests {
 
     @Test("REH-T16: running through a list asks for the symbol where it stops, not for those between; what Keel holds is there meanwhile")
     func throughAList() async throws {
-        let rig = try await Rig()
+        // Twenty seconds in place of a third of one: the clock of the rig runs fifty times as fast as the machine, which may be busy.
+        let rig = try await Rig(symbolPause: 20)
         let symbols = ["AAPL", "MSFT", "NVDA", "AMD", "META", "TSLA", "SPY", "QQQ"]
         func key(_ symbol: String) throws -> MarketBarSeriesKey {
             MarketBarSeriesKey(contract: try Contract.stock(symbol), interval: .minute5, extendedHours: false, isLive: true)
@@ -213,11 +215,10 @@ struct AskedOnceGatewayTests {
         try await rig.pass(2)
         let asked = await rig.broker.gateway.requests(named: "HistoricalDataRequest").filter { $0.text("whatToShow") == "TRADES" }
             .compactMap { $0.group("contract")?.text("symbol") }
-        // On a busy machine the clock of the rig jumps: a symbol that stood there longer may have been asked for.
-        let stood = changes.indices.dropLast().filter { changes[$0 + 1].timeIntervalSince(changes[$0]) > 0.3 }
+        let stood = changes.indices.dropLast().filter { changes[$0 + 1].timeIntervalSince(changes[$0]) > 19 }
         let mayAsk = Set(stood.map { symbols[$0] } + ["AAPL", "QQQ"])
         #expect(asked.first == "AAPL" && asked.last == "QQQ" && mayAsk.isSuperset(of: asked), "\(asked), may ask: \(mayAsk)")
-        #expect(stood.count < 4, "most of them passed by quickly")
+        #expect(stood.isEmpty, "they passed by quickly")
         // What stands around the candles does not ask for those that only passed by either, and comes for the last one.
         let last = try Contract.stock("QQQ")
         try await rig.broker.until("the rest of the last one") {
@@ -253,6 +254,19 @@ struct AskedOnceGatewayTests {
         #expect(await rig.ended == 0)
         let bars = try #require(rig.hub.bars(key).value)
         #expect(zip(bars, bars.dropFirst()).allSatisfy { $0.timestamp < $1.timestamp })
+        await rig.end()
+    }
+
+    @Test("two pages that open together ask once what a stock costs to borrow")
+    func borrowFeeOnce() async throws {
+        let rig = try await Rig()
+        let contract = try Contract.stock("AAPL")
+        async let one = rig.broker.broker.contractMetadata(for: contract)
+        async let two = rig.broker.broker.contractMetadata(for: contract)
+        let (first, second) = try await (one, two)
+        #expect(first.borrowFeeRate != nil && first.borrowFeeRate == second.borrowFeeRate)
+        let asked = await rig.broker.gateway.requests(named: "HistoricalDataRequest").filter { $0.text("whatToShow") == "FEE_RATE" }
+        #expect(asked.count == 1)
         await rig.end()
     }
 

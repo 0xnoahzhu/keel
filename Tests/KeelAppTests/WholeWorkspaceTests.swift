@@ -94,11 +94,11 @@ final class WholeWorkspace {
         )
     }
 
-    /// Waits until the hub has given back what was held for a moment after its surface had closed; the trades of a contract
-    /// are held longest, 15 seconds.
+    /// Waits until the hub has given back what was held for a moment after its surface had closed; the running
+    /// candles are held longest, five minutes (`A100`).
     func letGo() async {
         for _ in 0..<9 {
-            clock.advance(by: .seconds(2))
+            clock.advance(by: .seconds(40))
             await settle()
         }
         // Candles that run stay for five minutes (`A100`).

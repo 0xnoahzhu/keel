@@ -52,7 +52,7 @@ struct AskedOnceTests {
             for _ in 0..<Int((seconds * 10).rounded()) { await tick() }
         }
 
-        private func tick() async {
+        private func tick(_ pause: Duration = .milliseconds(4)) async {
             clock.advance(by: .milliseconds(100))
             ticks += 1
             if ticks % 5 == 0 {
@@ -60,10 +60,10 @@ struct AskedOnceTests {
             }
             // Nine tiles are laid out in every fifth of these: that is what takes the time.
             if ticks % 25 == 0 { controller.window?.contentView?.layoutSubtreeIfNeeded() }
-            try? await Task.sleep(for: .milliseconds(4))
+            try? await Task.sleep(for: pause)
         }
 
-        /// How many seconds of the clock it took.
+        /// How many seconds of the clock it took. The clock does not run ahead of a busy machine here.
         @discardableResult
         func comes(_ what: String, within seconds: Double, _ isTrue: () -> Bool) async throws -> TimeInterval {
             let start = clock.now
@@ -72,7 +72,7 @@ struct AskedOnceTests {
                     Issue.record("It never came to this: \(what)")
                     throw CancellationError()
                 }
-                await tick()
+                await tick(.milliseconds(40))
             }
             return clock.now.timeIntervalSince(start)
         }
