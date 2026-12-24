@@ -55,7 +55,7 @@ final class PortfolioPageTools: KeelFlippedView, KeelThemeable {
         }
         if modes.segments != segments {
             modes.segments = segments
-            modes.setAccessibilityLabel("\(spoken.displayModeLabel(.list)), \(spoken.displayModeLabel(.gallery))")
+            modes.setAccessibilityLabel([spoken.displayModeLabel(.list), spoken.displayModeLabel(.gallery)].spokenList())
         }
         if let mode = status.displayMode, modes.selectedId != mode.rawValue { modes.selectedId = mode.rawValue }
         eye.isHidden = status.isQuickLookOpen

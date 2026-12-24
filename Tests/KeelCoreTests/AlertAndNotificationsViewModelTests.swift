@@ -348,7 +348,7 @@ struct AlertAndNotificationsViewModelTests {
             for (kind, reason) in [
                 (AlertKindId.bidRisesAbove, "No count: the preview has trade prices only."),
                 (.askSizeAbove, "No count: bars carry no sizes. Keel watches IB\u{2019}s live bid and ask size."),
-                (.haltedOrResumed, "No count: bars do not show halts. Keel watches IB\u{2019}s halted tick (49)."),
+                (.haltedOrResumed, "No count: bars do not show halts. Keel watches what IBKR says about halts."),
                 (.reminderAtTime, "No count: a time comes once a day.")
             ] {
                 _ = window.chooseKind(kind)
@@ -603,6 +603,12 @@ struct AlertAndNotificationsViewModelTests {
             )
             items += AlertEvaluator.evaluate(state: two, snapshot: snapshot(of: store) { Self.quote($0, times: 1.2) })
                 .deliveries.map(\.inAppNotification)
+            // The trading resumes, and the halt itself was not told (A103).
+            for repeatRule in AlertRepeatRule.allCases {
+                let halted = rules.filter { $0.condition.kind == .haltedOrResumed }.map { $0.copying(repeatRule: repeatRule, lastHaltedState: .some(true)) }
+                items += AlertEvaluator.evaluate(state: AlertEngineState(rules: halted), snapshot: snapshot(of: store) { Self.quote($0) })
+                    .deliveries.map(\.inAppNotification)
+            }
             // A sound without a measured value.
             items += items.filter { $0.kind == .priceAlert && $0.body.contains(#/^.+? at \d{1,2}:\d{2} [AP]M ET/#) }.map { item in
                 NotificationItem(

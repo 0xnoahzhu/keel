@@ -651,13 +651,13 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
                         }
                         let figure = "\(head.title) \(cell.text)"
                         let label = cell.legSide != nil ? cell.help ?? cell.text
-                            : cell.isStanding ? "\(figure), \(cell.help ?? "")" : figure
+                            : cell.isStanding ? [figure, cell.help ?? ""].spokenList() : figure
                         element(label, rect, value: cell.legText, isSelected: cell.isCursor, press: press)
                     }
                 }
                 cells(strike.calls, columnHeads.calls, geom.callRects, .call)
                 let words = ["\(columnHeads.strike) \(strike.strikeText)"] + [strike.help ?? ""] + strike.tags.map(\.help)
-                element(words.filter { !$0.isEmpty }.joined(separator: ", "), geom.strikeRect)
+                element(words.filter { !$0.isEmpty }.spokenList(), geom.strikeRect)
                 cells(strike.puts, columnHeads.puts, geom.putRects, .put)
             }
         }

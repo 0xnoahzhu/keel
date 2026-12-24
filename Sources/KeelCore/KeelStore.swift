@@ -1218,7 +1218,8 @@ public final class KeelStore {
             guard isPortfolioKnown else { return [] }
             return liveCompletedOrders.filter { isKnownYet($0.completedAt ?? .distantPast) }
         }
-        return liveCompletedOrders
+        let now = clock.now
+        return liveCompletedOrders.filter { $0.isOfRunningDay(at: now) }
     }
 
     /// Look up a quote strictly by `Contract.id` (`ANSWERS.md` & `T21`), marking it `.frozen` during an outage or returning the replayed historical quote while replaying.
@@ -3260,7 +3261,9 @@ public final class KeelStore {
         guard account == shownAccount else { return logLateAnswer("readTodaysLists", account: account) }
         let known = Set(executions.map(\.fillId))
         liveExecutions = (liveExecutions.filter { !known.contains($0.fillId) } + executions).sorted { $0.timestamp > $1.timestamp }
-        liveCompletedOrders = completed
+        // One of the evening before belongs to the trade date that runs, as a fill does.
+        let ended = Set(completed.map(\.order.id))
+        liveCompletedOrders = completed + liveCompletedOrders.filter { !ended.contains($0.order.id) && $0.isOfRunningDay(at: now) }
         settlePreviewSelection()
         bumpVersion()
     }
@@ -3663,14 +3666,7 @@ public final class KeelStore {
                 preferenceKind: .systemNotice,
                 soundCue: .systemNotice,
                 owner: .everyone,
-                item: NotificationItem(
-                    id: "bul-\(bulletin.id)",
-                    timestamp: bulletin.timestamp,
-                    kind: .system,
-                    title: bulletin.title.isEmpty ? (bulletin.originatingExchange ?? "IBKR Bulletin") : bulletin.title,
-                    body: bulletin.text,
-                    isUnread: true
-                )
+                item: BulletinNotice.item(for: bulletin)
             )
 
         case .dataBudgetUpdated(let budget):
@@ -3932,12 +3928,13 @@ public final class KeelStore {
         )
         if !isAppInForeground && settings.enableMacOSNotifications && channels.macOS {
             let outbound = isLocked ? item.redactedForLockedScreen() : withoutPosition(item)
+            let words = isLocked ? nil : BulletinNotice.macOSWords(of: item, localizer: localizer)
             postToMacOS(
                 SystemNotificationRequest(
                     id: outbound.id,
                     inAppNotificationId: item.id,
-                    title: engineText.title(of: outbound),
-                    body: engineText.body(of: outbound),
+                    title: words?.title ?? engineText.title(of: outbound),
+                    body: words?.body ?? engineText.body(of: outbound),
                     kind: outbound.kind,
                     account: owner.account,
                     isTimeSensitive: item.needsAction || item.kind == .connection,

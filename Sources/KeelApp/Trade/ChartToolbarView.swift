@@ -1246,7 +1246,7 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
                     onPress: item.unavailableReason == nil ? choose : nil
                 ),
                 PageAccessibilityElement.make(
-                    label: "\(item.pinStarTooltip), \(item.longLabel)", rect: pill.starRect, in: self, isSelected: item.isPinned
+                    label: [item.pinStarTooltip, item.longLabel].spokenList(), rect: pill.starRect, in: self, isSelected: item.isPinned
                 ) { [weak self] in self?.onToggleStar?(item.id) }
             ]
         }

@@ -19,7 +19,7 @@ public struct PaletteRow: Sendable, Hashable, Identifiable {
 
     /// What VoiceOver says of the row.
     public var spokenText: String {
-        [symbol, name, kindText, heldText, lastText, changeText].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
+        [symbol, name, kindText, heldText, lastText, changeText].compactMap(\.self).filter { !$0.isEmpty }.spokenList()
     }
 }
 

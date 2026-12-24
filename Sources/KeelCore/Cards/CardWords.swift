@@ -190,7 +190,7 @@ struct CardWords {
         let lines = [(card.l1, card.v1), (card.l2, card.v2)].map { "\($0.0) \($0.1)" } + [card.h3]
         let parts = [card.title, card.tag, card.sub, number, card.amtText.isEmpty ? "" : "\(card.res) \(card.amtText) USD", card.qty]
             + lines + [card.span, tag]
-        return localizer.format("cards.spoken", Self.name(of: style, localizer), parts.filter { !$0.isEmpty }.joined(separator: ", "))
+        return localizer.format("cards.spoken", Self.name(of: style, localizer), parts.filter { !$0.isEmpty }.spokenList())
     }
 
     private func words(_ facts: CardFacts, style: CardStyle) -> String {

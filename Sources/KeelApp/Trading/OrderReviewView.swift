@@ -177,7 +177,7 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
                     theme: theme
                 )
             }
-            comboWell.speaks(speech.legs + [speech.figures.joined(separator: ", ")])
+            comboWell.speaks(speech.legs + [speech.figures.spokenList()])
             let ch = comboWell.preferredHeight
             comboWell.frame = CGRect(x: padX, y: y, width: contentW, height: ch)
             y += ch + Self.blockGap

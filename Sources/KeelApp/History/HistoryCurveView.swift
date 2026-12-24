@@ -371,7 +371,7 @@ final class HistoryTilesView: KeelFlippedView, KeelThemeable {
 
     override func accessibilityChildren() -> [Any]? {
         zip(tiles, frames()).map { tile, frame in
-            let element = PageAccessibilityElement.make(label: "\(tile.title), \(tile.value)", rect: frame, in: self)
+            let element = PageAccessibilityElement.make(label: [tile.title, tile.value].spokenList(), rect: frame, in: self)
             element.setAccessibilityHelp(tile.help)
             return element
         }

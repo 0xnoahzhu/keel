@@ -379,7 +379,7 @@ final class NotificationCategoryRowView: AlertsSurfaceView {
     var item: NotificationCategoryRow? {
         didSet {
             guard item != oldValue, let item else { return }
-            setAccessibilityLabel(item.countText.isEmpty ? item.title : "\(item.title), \(item.countText)")
+            setAccessibilityLabel(item.countText.isEmpty ? item.title : [item.title, item.countText].spokenList())
             setAccessibilitySelected(item.isSelected)
             needsDisplay = true
         }

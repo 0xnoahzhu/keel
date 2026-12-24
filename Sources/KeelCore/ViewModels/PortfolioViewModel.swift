@@ -988,6 +988,7 @@ extension KeelStore {
             riseAndFall: settings.riseAndFall,
             layout: layout,
             localizer: localizer,
+            dayOfRealizedProfit: dayOfRealizedProfit(liveAccountPnL?.realizedPnL ?? snapshot.realizedPnL),
             now: clock.now
         )
     }
@@ -4055,7 +4056,7 @@ extension KeelStore {
                         titleText: group.underlyingSymbol,
                         headerRightText: q?.last.map { KeelFormat.price($0) } ?? (main.lastPrice.map { KeelFormat.price($0, isOption: main.isOption) } ?? KeelFormat.emDash),
                         changeText: galleryChangeText(chgPct),
-                        changeTone: chgPct.map { $0 >= 0 ? .positive : .negative } ?? .neutral,
+                        changeTone: .forSignedNumber(chgPct),
                         sideBadgeText: nil,
                         sideTone: .neutral,
                         subtitleText: sub,
@@ -4122,7 +4123,7 @@ extension KeelStore {
                         titleText: ord.contract.symbol,
                         headerRightText: q?.last.map { KeelFormat.price($0) } ?? KeelFormat.emDash,
                         changeText: galleryChangeText(chgPct),
-                        changeTone: chgPct.map { $0 >= 0 ? .positive : .negative } ?? .neutral,
+                        changeTone: .forSignedNumber(chgPct),
                         sideBadgeText: sideBadge,
                         sideTone: ord.side == .buy ? .positive : .negative,
                         subtitleText: subDetail,

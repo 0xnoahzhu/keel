@@ -25,6 +25,14 @@ struct SmallThingsOfTheGatewayTests {
         }
     }
 
+    @Test("A103: an error of market data is named as that in the log, and one of an order is not", arguments: [
+        (101, true), (162, true), (354, true), (366, true), (10090, true), (10167, true), (10168, true), (10186, true), (10197, true),
+        (110, false), (201, false), (10147, false), (321, false)
+    ])
+    func aboutMarketData(_ code: Int, _ isAboutPrices: Bool) {
+        #expect(IBErrorClassifier.classify(id: 7, code: code, message: "a message").category.isAboutMarketData == isAboutPrices)
+    }
+
     /// The Gateway takes the request and never says a word. No word in time is no refusal, and nothing is sent again.
     @Test("An order that a silent Gateway never answers stays on its way: it is not refused and never sent a second time")
     func silentGateway() async throws {

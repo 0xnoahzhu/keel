@@ -551,9 +551,9 @@ public final class NotificationsViewModel {
         return NotificationRow(
             id: item.id,
             kind: item.kind,
-            title: engine.title(of: item),
+            title: BulletinNotice.sentence(of: item) ?? engine.title(of: item).withSignsKept,
             timeText: timeText,
-            kindText: kindText(item.kind),
+            kindText: kindText(item),
             needsAction: entry.activeNeedsAction,
             isUnread: item.isUnread,
             isSelected: item.id == (shown ?? selectedId),
@@ -561,8 +561,8 @@ public final class NotificationsViewModel {
         )
     }
 
-    private func kindText(_ kind: NotificationKind) -> String {
-        localizer.string("notifications.kind.\(kind.rawValue)")
+    private func kindText(_ item: NotificationItem) -> String {
+        localizer.string("notifications.kind.\(BulletinNotice.isBulletin(item) ? "bulletin" : item.kind.rawValue)")
     }
 
     public var dismissTooltip: String { localizer.string("notifications.dismiss.tip") }
@@ -591,7 +591,7 @@ public final class NotificationsViewModel {
         return NotificationReader(
             id: item.id,
             kind: item.kind,
-            kindText: kindText(item.kind),
+            kindText: kindText(item),
             whenText: whenText(item.timestamp),
             needsAction: entry.activeNeedsAction,
             title: engine.title(of: item),
@@ -819,16 +819,19 @@ public final class NotificationsViewModel {
         let created = alertRule(of: item).map { EasternWallTime(date: $0.createdAt) }
         let createdToday = created?.calendarDate == EasternWallTime(date: item.timestamp).calendarDate
         var steps = [step(createdToday ? created?.timeLabel ?? "" : "", "alertSet")]
-        let template = EngineText.englishTemplate("notifications.fact.soundAt")
+        let template = EngineText.englishTemplate("notifications.fact.soundAt"), ofEvent = EngineText.englishTemplate("notifications.fact.eventAt")
         let sounds = item.facts.filter { $0.label.hasPrefix("Sound ") }
         guard sounds.count > 1 else {
             let triggered = item.facts.first { $0.label == "Triggered" }?.value
-            let moment = triggered.flatMap { $0.components(separatedBy: " at ").first }?.replacingOccurrences(of: " ET", with: "")
+            let moment = triggered.flatMap { $0.components(separatedBy: " ET").first }
             steps.append(NotificationTimelineStep(timeText: moment ?? time, text: title))
             return steps
         }
         for sound in sounds {
-            if let slots = template.slots(in: sound.value) {
+            // Of a headline or a halt what happened follows its time.
+            if let slots = ofEvent.slots(in: sound.value), slots["t"]?.contains(" at ") == false {
+                steps.append(NotificationTimelineStep(timeText: slots["t"] ?? "", text: slots["event"].map(engine.value) ?? ""))
+            } else if let slots = template.slots(in: sound.value) {
                 steps.append(step(slots["t"] ?? "", "soundedAt", ["v": slots["v"].map(engine.value) ?? ""]))
             } else {
                 steps.append(step(sound.value.replacingOccurrences(of: " ET", with: ""), "sounded"))
@@ -1194,7 +1197,7 @@ public final class NotificationsViewModel {
             return AlertListRow(
                 id: rule.id,
                 symbol: symbol,
-                sentence: engine.alertSentence(rule),
+                sentence: engine.alertSentence(rule).withSignsKept,
                 note: rule.note,
                 stateText: [state, texts.repeatTitle(rule.repeatRule)].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "),
                 isDelayed: quote?.feedKind == .delayed,
@@ -1319,7 +1322,7 @@ public final class NotificationsViewModel {
         let level = rule.suggestedMoveLevel(from: price, existingLevelsOnSameSide: others)
         levelEditor = AlertLevelEditor(
             ruleId: id,
-            sentence: engine.alertSentence(rule),
+            sentence: engine.alertSentence(rule).withSignsKept,
             text: KeelFormat.decimal(level, decimals: rule.subject.priceDecimals),
             isValid: true
         )
@@ -1375,7 +1378,7 @@ public final class NotificationsViewModel {
     // MARK: From Your Positions
 
     public var riskRows: [PositionRiskRow] {
-        store.positionRisks().map { risk in
+        store.positionRisks().filter { alertSymbol == nil || $0.underlyingSymbol == alertSymbol }.map { risk in
             let text = engine.risk(risk)
             return PositionRiskRow(
                 id: risk.id,
@@ -1394,7 +1397,9 @@ public final class NotificationsViewModel {
     }
 
     public var risksTitle: String { localizer.string("notifications.risks") }
-    public var risksEmptyText: String { localizer.string("notifications.risks.none") }
+    public var risksEmptyText: String {
+        alertSymbol.map { localizer.slotted("notifications.risks.noneSymbol", ["sym": $0]) } ?? localizer.string("notifications.risks.none")
+    }
     public var showInPortfolioTitle: String { localizer.string("notifications.risks.portfolio") }
 
     public func selectRisk(_ id: String) {

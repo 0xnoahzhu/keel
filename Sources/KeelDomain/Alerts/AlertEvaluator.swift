@@ -707,6 +707,9 @@ public enum AlertEvaluator: Sendable {
                 continue
             }
 
+            // An alert that is off is not judged (`A103`). Turned on again it takes its side from the market of that moment.
+            guard rule.isEnabled else { continue }
+
             let ruleSchedule = scheduleForRule(rule, fallback: snapshot.schedule)
             let wallNow = EasternWallTime(date: snapshot.timestamp)
             let currentTD = ruleSchedule.tradeDate(wallTime: wallNow)
@@ -833,11 +836,7 @@ public enum AlertEvaluator: Sendable {
                 let disarmed = spec.family == .news || rule.condition.kind == .haltedOrResumed
                 var suppressionReason: String? = nil
 
-                if !rule.isEnabled {
-                    suppressionReason = (rule.offReason == .turnedItselfOff)
-                        ? "Silent: it turned itself off at the first sound"
-                        : "Silent: it is turned off"
-                } else if rule.isQuietForToday(on: currentTD) {
+                if rule.isQuietForToday(on: currentTD) {
                     suppressionReason = "Silent: you chose Not Again Today"
                 } else if !inHours {
                     suppressionReason = "Silent: outside its hours"
@@ -902,8 +901,7 @@ public enum AlertEvaluator: Sendable {
                     var nextSounds = rule.sounds
                     nextSounds.append(soundRec)
 
-                    let markReason = "Sounded \(wallNow.timeLabel)"
-                        + (probe.formattedValue.isEmpty ? "" : " at \(probe.formattedValue)")
+                    let markReason = "Sounded \(wallNow.timeLabel)\(AlertSentences.atValue(soundRec, of: rule.condition.kind))"
                     var nextMarks = rule.marks
                     nextMarks.append(
                         AlertCrossingMark(
@@ -1102,7 +1100,7 @@ public enum AlertEvaluator: Sendable {
                     kind: .priceAlert,
                     symbol: nil,
                     title: summaryItem.title,
-                    body: overflowSoundedRules.filter { !tellsOfHoldings($0) }.prefix(4).map(\.summaryText).joined(separator: ", "),
+                    body: overflowSoundedRules.filter { !tellsOfMoney($0) && $0.condition.kind != .backToMyCost }.prefix(4).map(\.summaryText).joined(separator: ", "),
                     destination: summaryItem.destination,
                     needsAction: false,
                     isUnread: true
@@ -1294,9 +1292,9 @@ public enum AlertEvaluator: Sendable {
             case .positionClosed:
                 return "Ended \u{00B7} position closed"
             case .turnedItselfOff:
-                if let first = rule.sounds.last {
-                    let atClause = first.formattedValue.isEmpty ? "" : " at \(first.formattedValue)"
-                    return "Sounded \(first.timeLabelET)\(atClause) \u{00B7} off"
+                if let last = rule.sounds.last {
+                    let time = AlertSentences.time(of: last, now: snapshot.timestamp)
+                    return "Sounded \(time)\(AlertSentences.atValue(last, of: rule.condition.kind)) \u{00B7} off"
                 }
                 return "Off"
             case .turnedOffByUser:
@@ -1398,14 +1396,15 @@ public enum AlertEvaluator: Sendable {
 
         let todaySounds = rule.sounds(on: currentTD)
         if let lastSnd = todaySounds.last {
+            let lastTime = AlertSentences.time(of: lastSnd, now: snapshot.timestamp)
             if rule.repeatRule == .onceADay {
-                return "Sounded \(lastSnd.timeLabelET) \u{00B7} can sound again from \(nextTDLabel)"
+                return "Sounded \(lastTime) \u{00B7} can sound again from \(nextTDLabel)"
             }
             if rule.repeatRule == .everyTime {
                 let count = todaySounds.count
                 let head = (count == 1)
-                    ? "Sounded \(lastSnd.timeLabelET)"
-                    : "Sounded \(count) times today \u{00B7} last \(lastSnd.timeLabelET)"
+                    ? "Sounded \(lastTime)"
+                    : "Sounded \(count) times today \u{00B7} last \(lastTime)"
                 if !rule.isArmed {
                     return "\(head) \u{00B7} again after \(probe.dipPhrase)"
                 }
@@ -1435,9 +1434,7 @@ public enum AlertEvaluator: Sendable {
             let isUp = isUpperDirection(for: rule, currentPrice: cur)
             let met = isUp ? (cur >= level) : (cur <= level)
             if !rule.isArmed && met {
-                let opWord = isUp ? "above" : "below"
-                let newWord = isUp ? "a new rise" : "a new fall"
-                return "On \u{00B7} \(sym) is \(opWord) \(KeelFormat.decimal(level, decimals: dp)) now. Sounds after \(probe.dipPhrase) and \(newWord)."
+                return "On \u{00B7} " + AlertSentences.beyondNow(sym, level: level, decimals: dp, isUp: isUp, dipPhrase: probe.dipPhrase)
             }
             let rawPct = ((level / cur - 1.0) * 100.0 * 100.0).rounded() / 100.0
             let distStr = "\(KeelFormat.decimal(abs(rawPct), decimals: 1))% \(rawPct < 0 ? "below" : "above") the market"
@@ -1451,6 +1448,30 @@ public enum AlertEvaluator: Sendable {
             return "Watching \u{00B7} Delayed 15 min"
         }
         return "Watching"
+    }
+
+    /// What New Alert says before `Add Alert` when the condition holds already: that nothing sounds now, and after what it will
+    /// (`ALERTS.md` 3.3, `A103`). `nil` while it does not hold or cannot be measured, and for events, which have no state.
+    public static func alreadyTrueText(
+        for rule: AlertRule, snapshot: AlertMarketSnapshot, fastMoveWindows: [String: FastMoveWindow] = [:], catalog: AlertKindCatalog = .shared
+    ) -> String? {
+        let kind = rule.condition.kind
+        guard hasSide(kind), kind != .haltedOrResumed, !measuresDayExtreme(kind) || kind == .pullbackFromHigh || kind == .bounceFromLow else { return nil }
+        let schedule = scheduleForRule(rule, fallback: snapshot.schedule)
+        let wall = EasternWallTime(date: snapshot.timestamp)
+        let probe = probeCondition(
+            rule: rule.forgettingSide(), spec: catalog.spec(for: kind), currentTD: schedule.tradeDate(wallTime: wall),
+            currentSession: schedule.session(wallTime: wall), wallNow: wall, ruleSchedule: schedule, snapshot: snapshot,
+            fastMoveWindows: fastMoveWindows, catalog: catalog
+        )
+        guard probe.isEvaluatable, probe.isMet else { return nil }
+        if [.risesAbove, .fallsBelow, .bidRisesAbove, .askFallsBelow].contains(kind), let level = rule.condition.parameters.number(for: .value) {
+            return AlertSentences.beyondNow(
+                rule.subject.underlyingSymbol ?? "", level: level, decimals: rule.subject.priceDecimals,
+                isUp: kind == .risesAbove || kind == .bidRisesAbove, dipPhrase: probe.dipPhrase
+            )
+        }
+        return "True already. Sounds after \(probe.dipPhrase)."
     }
 
     // MARK: - Internal Condition Probing Across All 44 Kinds
@@ -2752,6 +2773,8 @@ public enum AlertEvaluator: Sendable {
         let baseTitle: String
         if rule.condition.kind == .newHeadline, headlineCount > 1, let sym = rule.subject.underlyingSymbol {
             baseTitle = "\(sym) \u{00B7} \(headlineCount) headlines"
+        } else if let through = AlertSentences.passedThrough(rule, value: soundRecord.value) {
+            baseTitle = through
         } else {
             baseTitle = rule.summaryText
         }
@@ -2767,9 +2790,9 @@ public enum AlertEvaluator: Sendable {
 
         let outageClause = soundRecord.outageGapLabel.map { " while the connection was down (\($0))" } ?? ""
         let delayedClause = isDelayed ? " (Delayed 15 min)" : ""
-        let valHead = soundRecord.formattedValue.isEmpty
-            ? "At \(soundRecord.timeLabelET) ET\(outageClause)\(delayedClause). "
-            : "\(soundRecord.formattedValue) at \(soundRecord.timeLabelET) ET\(outageClause)\(delayedClause). "
+        let valHead = AlertSentences.whatHappened(
+            soundRecord, rule: rule, moment: "\(soundRecord.timeLabelET) ET\(outageClause)\(delayedClause)"
+        )
 
         let tail: String
         if !rule.isEnabled {
@@ -2792,9 +2815,7 @@ public enum AlertEvaluator: Sendable {
         let soundHistoryFacts: [NotificationFact] = todaySounds.enumerated().map { index, rec in
             NotificationFact(
                 label: todaySounds.count == 1 ? "Triggered" : "Sound \(index + 1)",
-                value: rec.formattedValue.isEmpty
-                    ? "\(rec.timeLabelET) ET"
-                    : "\(rec.timeLabelET) ET at \(rec.formattedValue)"
+                value: AlertSentences.fact(of: rec, kind: rule.condition.kind)
             )
         }
         var facts = [NotificationFact(label: "Alert", value: rule.summaryText)]
@@ -2830,12 +2851,10 @@ public enum AlertEvaluator: Sendable {
         return item
     }
 
-    /// Whether the words of an alert name a balance or what is held.
-    private static func tellsOfHoldings(_ rule: AlertRule) -> Bool {
-        switch rule.subject.category {
-        case .stockPosition, .account: true
-        default: [.positionPnLAbove, .positionPnLBelow].contains(rule.condition.kind)
-        }
+    /// Whether the words of an alert name an amount of money of the account. A price of the market is none, so an alert near a stop says
+    /// what it is about (`A103`).
+    private static func tellsOfMoney(_ rule: AlertRule) -> Bool {
+        [.positionPnLAbove, .positionPnLBelow, .losesMoreThanToday, .accountDayPnLAbove, .accountDayPnLBelow].contains(rule.condition.kind)
     }
 
     private static func buildSystemNotification(
@@ -2867,8 +2886,16 @@ public enum AlertEvaluator: Sendable {
             )
         }
 
+        // What the person paid is said to be reached, and not told.
+        if configuration.redactBalancesInNotifications, rule.condition.kind == .backToMyCost, let symbol = rule.subject.underlyingSymbol {
+            return NotificationItem(
+                id: inApp.id, timestamp: inApp.timestamp, kind: .priceAlert, symbol: symbol, title: "\(symbol) is back at your cost",
+                body: "Open Keel to see it.", destination: "chart", facts: [], needsAction: false, isUnread: true
+            )
+        }
+
         // `Leave balances and positions out of macOS notifications` (ALERTS.md §5).
-        if configuration.redactBalancesInNotifications {
+        if configuration.redactBalancesInNotifications, tellsOfMoney(rule) {
             switch rule.subject.category {
             case .stockPosition:
                 let sym = rule.subject.underlyingSymbol ?? "Position"

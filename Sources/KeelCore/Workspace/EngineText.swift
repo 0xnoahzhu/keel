@@ -252,12 +252,21 @@ public struct EngineText: Sendable, Hashable {
 
     /// The sentence of a stored alert, such as `"NVDA rises above 190.00"`.
     public func alertSentence(_ rule: AlertRule) -> String {
-        alertSentence(rule.summaryText, kinds: [rule.condition.kind])
+        var text = rule.summaryText
+        // A reminder of an earlier version does not say of which stock.
+        if rule.condition.kind == .reminderAtTime, let symbol = rule.subject.underlyingSymbol, text.hasPrefix("Reminder ") {
+            text = "\(symbol): r\(text.dropFirst())"
+        }
+        return alertSentence(text, kinds: [rule.condition.kind])
     }
 
     /// The sentence of an alert that may be deleted already.
     public func alertSentence(_ text: String, kinds: [AlertKindId]? = nil) -> String {
-        translated(text, from: (kinds ?? Self.kindsMostSpecificFirst).map { "alerts.text.\($0.rawValue)" } + ["alerts.text.expiryOne"]) ?? text
+        // The words of an earlier version for the price of an option.
+        let text = text.replacingOccurrences(of: " mid above ", with: " midpoint rises above ")
+            .replacingOccurrences(of: " mid below ", with: " midpoint falls below ")
+        let keys = ["alerts.text.rangeThrough", "alerts.text.timeOf"] + (kinds ?? Self.kindsMostSpecificFirst).map { "alerts.text.\($0.rawValue)" }
+        return translated(text, from: keys + ["alerts.text.expiryOne"]) ?? text
     }
 
     /// What an alert measured when it sounded. Most are numbers; a halt and the days before an expiry are words.
@@ -294,7 +303,7 @@ public struct EngineText: Sendable, Hashable {
         case .reject:
             return translated(item.title, from: ["rejectedFor", "rejected", "exerciseRefused", "lapseRefused"].map { "notifications.text.\($0)" }) ?? lockedTitle(item)
         case .connection, .system:
-            let keys = ["lostFor", "lost", "lostTimes", "serversLostFor", "serversLost", "serversLostTimes", "restarted", "noLine", "files", "belowZero"]
+            let keys = ["lostFor", "lost", "lostTimes", "serversLostFor", "serversLost", "serversLostTimes", "restarted", "noLine", "files", "belowZero", "bulletin"]
                 .map { "notifications.text.\($0)" }
             return translated(item.title, from: keys) ?? lockedTitle(item)
         case .optionRisk:
@@ -376,7 +385,8 @@ public struct EngineText: Sendable, Hashable {
         case "Gap":
             value = translated(fact.value, from: ["notifications.window"]) ?? fact.value
         default:
-            value = translated(fact.value, from: Self.factValueKeys + Self.missedClauseKeys)
+            let isSound = fact.label == "Triggered" || fact.label.hasPrefix("Sound ")
+            value = translated(fact.value, from: Self.factValueKeys + (isSound ? ["notifications.fact.eventAt"] : []) + Self.missedClauseKeys)
                 ?? TradingPhrases(localizer: localizer, today: today).line(fact.value)
         }
         return NotificationFact(label: label, value: value)
@@ -502,6 +512,14 @@ public struct EngineText: Sendable, Hashable {
             return Self.wordKeysByEnglish[value].map { localizer.string($0) } ?? value
         case "v":
             return self.value(value)
+        // What an alert sounded for: a halt, a resumption, or a headline, which stays as it came.
+        case "event":
+            return translated(value, from: ["alerts.value.halted", "alerts.value.resumed"]) ?? value
+        // "10:45 AM", "Tue 10:45 AM" or "Dec 15 10:45 AM".
+        case "t" where value.first?.isNumber == false:
+            let words = value.split(separator: " ")
+            guard words.count > 2 else { return value }
+            return "\(dayNames.translated(words.dropLast(2).joined(separator: " "))) \(words.suffix(2).joined(separator: " "))"
         // An alert on an option has its contract where an alert on a stock has the symbol.
         case "opt", "label", "sym":
             return withDays(ofContractsIn: value)
@@ -525,7 +543,7 @@ public struct EngineText: Sendable, Hashable {
     }
 
     /// `"Mon 4:00 AM ET"` with the weekday in the user's language.
-    private func whenText(_ value: String) -> String {
+    func whenText(_ value: String) -> String {
         // A moment in Eastern Time is written as everywhere else; only a day with a time alone is left for the lines below.
         let moment = explained(value)
         guard moment == value, let space = value.firstIndex(of: " ") else { return moment }
@@ -590,14 +608,15 @@ public struct EngineText: Sendable, Hashable {
     static let alertTitleKeys: [String] = [
         "missed.closed.many", "missed.closed.one", "missed.down.many", "missed.down.one", "missed.away.many", "missed.away.one",
         "text.moreAlert", "text.moreAlerts",
-        "text.lockedAlert", "text.optionAlert", "text.positionAlert", "text.accountAlert",
+        "text.lockedAlert", "text.optionAlert", "text.costAlert", "text.positionAlert", "text.accountAlert",
         "title.headlinesTimes", "title.headlines", "title.times"
     ].map { "notifications.\($0)" }
 
-    static let alertBodyKeys: [String] = ["lastOff", "lastFrom", "lastAfter", "atOff", "atFrom", "atAfter"]
+    static let alertBodyKeys: [String] = ["halted", "resumed", "news"].flatMap { event in ["Off", "From", "After"].map { event + $0 } }
+        .map { "notifications.body.\($0)" } + ["lastOff", "lastFrom", "lastAfter", "atOff", "atFrom", "atAfter"]
         .map { "notifications.body.\($0)" }
 
-    static let systemAlertBodyKeys: [String] = ["lockedAlertBody", "positionAlertBody", "accountAlertBody"]
+    static let systemAlertBodyKeys: [String] = ["lockedAlertBody", "positionAlertBody", "accountAlertBody", "costAlertBody"]
         .map { "notifications.text.\($0)" }
 
     static let missedBodyKeys: [String] = ["closed", "down", "away"].map { "notifications.missed.\($0).body" }

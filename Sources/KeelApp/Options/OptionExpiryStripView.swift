@@ -256,7 +256,7 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
         let chips = chipFrames.map { id, frame, chip in
             let words = [chip.title, chip.daysText, chip.moveText, chip.kindText, chip.help, chip.earningsHelp ?? ""].filter { !$0.isEmpty }
             return PageAccessibilityElement.make(
-                label: words.joined(separator: ", "), rect: frame, in: self, isSelected: chip.isSelected
+                label: words.spokenList(), rect: frame, in: self, isSelected: chip.isSelected
             ) { [weak self] in self?.onSelectExpiry?(id) }
         }
         return (super.accessibilityChildren() ?? []) + chips

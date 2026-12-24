@@ -1733,7 +1733,7 @@ extension KeelStore {
                     )
                 case .change:
                     let chg = q?.change
-                    let tone = SemanticValueTone.forSignedNumber(chg)
+                    let tone = SemanticValueTone.forSignedNumber(chg, decimals: dp)
                     return WatchlistRowCellViewModel(
                         id: col,
                         text: chg.map { KeelFormat.signed($0, decimals: dp) } ?? "",

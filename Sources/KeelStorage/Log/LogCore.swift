@@ -34,7 +34,7 @@ final class LogCore: Sendable {
         }
     }
 
-    /// What was counted in one minute. It becomes lines on the writer's thread; their numbers are kept free for them.
+    /// What was counted in five minutes. It becomes lines on the writer's thread; their numbers are kept free for them.
     private struct Minute {
         let firstNumber: Int
         let time: Date
@@ -56,6 +56,7 @@ final class LogCore: Sendable {
         var number = 0
         var broker = LogBroker.none
         var minute = Int.min
+        var countedMinutes = Int.min
         var counts: [Subject: Counted] = [:]
         var lines: [Subject: Int] = [:]
         var leftOut: [Subject: Int] = [:]
@@ -408,8 +409,14 @@ final class LogCore: Sendable {
         let isSet = abs(origin - before) > tolerance
         let minute = Int((now.timeIntervalSince1970 / 60).rounded(.down))
         if minute != state.minute || isSet {
-            closeMinute(&state)
+            state.lines.removeAll(keepingCapacity: true)
             state.minute = minute
+        }
+        // A line for each subject and minute was most of a day's log (`A103`); the last minutes hold every message.
+        let counted = minute / Self.minutesOfACount
+        if counted != state.countedMinutes || isSet {
+            closeMinute(&state)
+            state.countedMinutes = counted
         }
         guard isSet else { return }
         if abs(origin - before) > 86_400 { state.isAgeUnknown = true }
@@ -418,6 +425,8 @@ final class LogCore: Sendable {
             now, uptime, nil, &state
         )
     }
+
+    private static let minutesOfACount = 5
 
     private func closeMinute(_ state: inout State) {
         state.lines.removeAll(keepingCapacity: true)

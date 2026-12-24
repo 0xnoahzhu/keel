@@ -172,6 +172,12 @@ public enum AlertHoursChoice: Sendable, Hashable, Codable {
         return effectiveSessions(for: subject, conditionKind: conditionKind, schedule: schedule).contains(session)
     }
 
+    /// Whether the alert is watched at `now`, by the hours of its own contract (`A103`).
+    public func isWatched(at now: Date, subject: AlertSubject, conditionKind: AlertKindId) -> Bool {
+        let schedule = Self.resolvedSchedule(.usEquities, subject: subject, conditionKind: conditionKind)
+        return covers(schedule.session(at: now), subject: subject, conditionKind: conditionKind, schedule: schedule)
+    }
+
     /// Formats the first covered opening moment on the next trading day after `currentTradeDate` (`e.g. "Mon 4:00 AM ET"`, `"Sun 6:00 PM ET"`, `"Mon 9:30 AM ET"`, `ALERTS.md` §3.4).
     public func firstOpenOnNextTradeDateLabel(
         after currentTradeDate: TradeDate,

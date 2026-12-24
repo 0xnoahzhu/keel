@@ -223,7 +223,8 @@ struct EverySentenceTests {
     }
 
     @Test("No sentence is half translated", arguments: [
-        "Previewing leaves it as it is.", "Cost at the cancel", "Proceeds at the cancel",
+        "Previewing leaves it as it is.", "Cost at the cancel", "Proceeds at the cancel", "Cost at the refusal",
+        "Proceeds at the refusal",
         "Also before the open, 4:00 to 9:25 AM (paused from 9:25 to 9:30 AM), and until 8:00 PM ET.",
         "SMART combination orders do not take All or None.",
         "Waits until 11:00 AM ET, then every trading day from 9:30 AM to 4:00 PM ET.",

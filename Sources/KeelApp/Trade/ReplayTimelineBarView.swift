@@ -308,7 +308,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         speedSegments.setAccessibilityLabel(loc.string("replayBar.speed"))
         speedButton.title = vm.speed.label
         speedButton.customToolTip = loc.string("replayBar.speedTip")
-        speedButton.accessibilityTitle = "\(loc.string("replayBar.speed")), \(vm.speed.label)"
+        speedButton.accessibilityTitle = [loc.string("replayBar.speed"), vm.speed.label].spokenList()
 
         // Without a connection nothing is live: the bar stands where the last price came in.
         let isConnected = store.connectionState.isConnected
@@ -342,7 +342,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         )
     }
 
-    private var pnlColor: NSColor { viewModel.isPositiveDayPnL ? theme.rise : theme.fall }
+    private var pnlColor: NSColor { viewModel.isZeroDayPnL ? theme.text : viewModel.isPositiveDayPnL ? theme.rise : theme.fall }
 
     private func applyThemeToControls() {
         previousDayButton.theme = theme

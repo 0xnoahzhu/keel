@@ -304,7 +304,7 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
             let sideWord = localizer.string(row.side == .ask ? "tradeDetail.ask" : "tradeDetail.bid")
             let pick: @MainActor () -> Void = { [weak self] in self?.onPickLevel?(row) }
             children.append(PageAccessibilityElement.make(
-                label: "\(sideWord) \(row.priceText), \(row.sizeText), \(row.venueName)",
+                label: ["\(sideWord) \(row.priceText)", row.sizeText, row.venueName].spokenList(),
                 rect: placed.frame,
                 in: self,
                 onPress: row.isInteractive ? pick : nil
@@ -662,7 +662,7 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
     override public func accessibilityChildren() -> [Any]? {
         (viewModel?.rows ?? []).enumerated().map { index, row in
             PageAccessibilityElement.make(
-                label: "\(row.timeText), \(row.priceWithGlyphText), \(row.tooltip), \(row.sizeText), \(row.venueName)",
+                label: [row.timeText, row.priceWithGlyphText, row.tooltip, row.sizeText, row.venueName].spokenList(),
                 rect: CGRect(x: 0, y: rowsTop + CGFloat(index) * BookTabParts.rowHeight, width: bounds.width, height: BookTabParts.rowHeight),
                 in: self
             )

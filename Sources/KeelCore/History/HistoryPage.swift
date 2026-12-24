@@ -103,7 +103,7 @@ public struct HistoryViewModel: Sendable {
         /// For VoiceOver, and for Copy.
         public var spoken: String {
             [wholeTime ?? time, side, quantity, instrument, price, amount, commission, realized]
-                .filter { !$0.isEmpty && $0 != KeelFormat.emDash }.joined(separator: ", ")
+                .filter { !$0.isEmpty && $0 != KeelFormat.emDash }.spokenList()
         }
     }
 
@@ -116,7 +116,7 @@ public struct HistoryViewModel: Sendable {
         public let realized: String
         public let tone: SemanticValueTone
         public var id: String { symbol ?? "" }
-        public var spoken: String { [name, trades, commission, realized].joined(separator: ", ") }
+        public var spoken: String { [name, trades, commission, realized].spokenList() }
     }
 
     public struct Tile: Sendable, Hashable, Identifiable {
@@ -304,7 +304,7 @@ public struct HistoryViewModel: Sendable {
         }
         statements = content.statements.sorted { $0.period.upperBound > $1.period.upperBound }.map { words.statement($0) }
         missingText = search.isEmpty && state.stock == nil
-            ? words.missing(content.missingDays.filter { $0.overlaps(shown) }.map { $0.clamped(to: shown) }) : nil
+            ? words.missing(content.missingDays.filter { $0.overlaps(shown) }.map { $0.clamped(to: shown) }, today: today) : nil
         hasNothing = sums.trades.isEmpty && content.statements.isEmpty
         emptyText = !own.isEmpty ? nil
             : !search.isEmpty && !sums.trades.isEmpty && sums.places(on: TradePeriod.allTime.days(today: today, first: first, last: last), search: search).isEmpty ? localizer.format("history.noMatch", search)
@@ -356,7 +356,7 @@ public struct HistoryViewModel: Sendable {
                     words.price(number.perShare), title: localizer.format("history.tile.diluted", held), help: localizer.string("history.tile.diluted.tip")
                 )
             }
-            let reason = words.reason(cost, missing: words.history.missing(content.missingDays))
+            let reason = words.reason(cost, missing: words.history.missing(content.missingDays, today: key.today))
             return tile(held, help: localizer.slotted("dilutedCost.spoken.none", ["reason": reason]))
         }
     }

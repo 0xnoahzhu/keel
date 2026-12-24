@@ -34,7 +34,7 @@ struct PeekSpokenPart {
 
     /// The pieces that are not empty, one after the other.
     static func joined(_ pieces: String?...) -> String {
-        pieces.compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
+        pieces.compactMap(\.self).filter { !$0.isEmpty }.spokenList()
     }
 }
 

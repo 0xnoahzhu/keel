@@ -816,7 +816,7 @@ private final class PeekSeveralRowsDocumentView: KeelFlippedView, KeelThemeable 
                 ("peek.several.colUnrealized", row.unrealizedText), ("peek.several.colNetLiq", row.netLiqShareText)
             ].map { "\(localizer.string($0)) \($1)" }
             return PeekSpokenPart.text(
-                row.symbolText, numbers.joined(separator: ", "), rect: CGRect(x: 0, y: CGFloat(index) * 26, width: bounds.width, height: 26)
+                row.symbolText, numbers.spokenList(), rect: CGRect(x: 0, y: CGFloat(index) * 26, width: bounds.width, height: 26)
             ).element(in: self)
         }
     }

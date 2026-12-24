@@ -109,7 +109,9 @@ public struct HistoryWords: Sendable {
     }
 
     /// `"Dec 1 – Dec 3 are not imported yet."`
-    func missing(_ ranges: [ClosedRange<TradeDate>]) -> String? {
+    /// The running day has no statement yet, and nothing of it is missing (`A103`).
+    func missing(_ all: [ClosedRange<TradeDate>], today: TradeDate) -> String? {
+        let ranges = all.filter { $0.lowerBound < today }.map { $0.lowerBound...min($0.upperBound, today.addingCalendarDays(-1)) }
         guard let last = ranges.last else { return nil }
         // The latest gaps matter most; a history with many holes is not listed to the end.
         let named = ranges.suffix(3).map { range in

@@ -20,14 +20,16 @@ public enum SemanticValueTone: String, Sendable, Hashable, Codable, CaseIterable
     case warning
     case critical
 
-    public static func forSignedNumber(_ value: Double?) -> SemanticValueTone {
-        guard let value, value.isFinite else { return .neutral }
+    /// Zero has no color, and neither has what is written as zero (`A103`).
+    public static func forSignedNumber(_ value: Double?, decimals: Int = 2) -> SemanticValueTone {
+        guard let value, value.isFinite, abs(value) >= 0.5 * pow(10, -Double(decimals)) else { return .neutral }
         return value >= 0.0 ? .positive : .negative
     }
 
     /// The color of what a symbol has moved: good news or bad news. The arrow and the sign tell the direction.
     public static func forChange(_ change: Double?, ofSymbol symbol: String) -> SemanticValueTone {
-        forSignedNumber(Contract.risesWithFear(symbol) ? change.map { $0 >= 0 ? -1 : 1 } : change)
+        // A cheap stock moves by less than a cent.
+        forSignedNumber(Contract.risesWithFear(symbol) ? change.map { -$0 } : change, decimals: 4)
     }
 
     public static func forCushionBand(_ band: MarginCushionBand) -> SemanticValueTone {
@@ -395,6 +397,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
         riseAndFall: RiseAndFallColorChoice = .greenUp,
         layout: AccountHeaderLayout = .row,
         localizer: Localizer = .english,
+        dayOfRealizedProfit: TradeDate? = nil,
         now: Date
     ) -> AccountHeaderViewModel {
         let isReplay = (replayDayLabel != nil)
@@ -468,6 +471,10 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
             hasArrived ? text ?? KeelFormat.emDash : KeelFormat.emDash
         }
 
+        // `Realized today`, or `Realized Dec 22` while IBKR still reports the profit of that day.
+        let realizedCaption = dayOfRealizedProfit.map { localizer.slotted("account.realizedOn", ["day": dayNames.date($0)]) }
+            ?? localizer.string("account.realizedToday")
+
         func makeTile(
             _ id: AccountFigureId,
             captionKey: String,
@@ -489,7 +496,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
                 .joined(separator: gap)
             return AccountHeroTileViewModel(
                 id: id,
-                caption: localizer.string(captionKey),
+                caption: id == .realizedPnL ? realizedCaption : localizer.string(captionKey),
                 formattedValue: shown(entry?.formattedValue),
                 valueTone: hasArrived ? tone : .neutral,
                 colorRole: (hasArrived ? tone : .neutral).colorRole(riseAndFall: riseAndFall),

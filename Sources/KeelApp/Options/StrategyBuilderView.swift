@@ -956,7 +956,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
             children.append(made)
         }
         element(
-            [localizer.string("options.ui.strategy"), builder.name, builder.countText].filter { !$0.isEmpty }.joined(separator: ", "),
+            [localizer.string("options.ui.strategy"), builder.name, builder.countText].filter { !$0.isEmpty }.spokenList(),
             snap.headerRect
         )
         for item in snap.templateRects {
@@ -966,9 +966,9 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
         for row in snap.legRowLayouts {
             let name = "\(row.leg.sideTitle) \(row.leg.quantityText) \(row.leg.nameText)"
             let marks = [row.leg.isDelayed ? localizer.string("phrase.delayed") : nil, row.leg.standingHelp].compactMap(\.self)
-            element(([name, row.leg.priceText] + marks).joined(separator: ", "), row.nameRect)
+            element(([name, row.leg.priceText] + marks).spokenList(), row.nameRect)
             for rect in [row.sideButtonRect, row.minusButtonRect, row.plusButtonRect, row.removeButtonRect] {
-                element("\(help(at: rect)), \(name)", rect)
+                element([help(at: rect), name].spokenList(), rect)
             }
         }
         for tile in snap.figureTiles {

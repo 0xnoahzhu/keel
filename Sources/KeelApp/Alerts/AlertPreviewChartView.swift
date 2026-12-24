@@ -187,7 +187,7 @@ final class AlertPreviewLegendView: AlertsSurfaceView {
     }
 
     private func refresh() {
-        setAccessibilityLabel([soundsText, quietText, barsText].joined(separator: ", "))
+        setAccessibilityLabel([soundsText, quietText, barsText].spokenList())
         needsDisplay = true
     }
 

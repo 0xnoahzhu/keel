@@ -72,7 +72,7 @@ public struct OrderReviewSpeech: Sendable, Hashable {
     private static func line(_ row: OrderReviewRow) -> String { joined([row.label, row.value]) }
 
     private static func joined(_ pieces: [String]) -> String {
-        pieces.filter { !$0.isEmpty }.joined(separator: ", ")
+        pieces.filter { !$0.isEmpty }.spokenList()
     }
 }
 

@@ -424,7 +424,7 @@ final class AlertListRowView: AlertsTabRowView {
         onSwitch.setAccessibilityLabel(next.sentence)
         deleteButton.toolTip = deleteTitle
         deleteButton.setAccessibilityLabel(deleteTitle)
-        setAccessibilityLabel([next.sentence, next.note, next.stateText].filter { !$0.isEmpty }.joined(separator: ", "))
+        setAccessibilityLabel([next.sentence, next.note, next.stateText].filter { !$0.isEmpty }.spokenList())
         setAccessibilitySelected(next.isSelected)
 
         let offers = [next.freeLine].compactMap(\.self) + next.afterSound

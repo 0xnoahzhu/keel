@@ -196,7 +196,7 @@ public enum PeekPositionKinds: Sendable {
                 let numText = val < 0 ? KeelFormat.decimal(val, decimals: 2) : KeelFormat.signed(val, decimals: 2)
                 return "\(numText) against cost"
             }
-            let l3Tone: PeekRailTone? = conseq.map { $0 >= 0 ? .up : .down }
+            let l3Tone: PeekRailTone? = conseq.map { abs($0) < 0.005 ? .plain : $0 > 0 ? .up : .down }
             levels.append(
                 PeekStageLevelSpec(
                     id: "ord-\(ord.id)",

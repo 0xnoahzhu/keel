@@ -279,7 +279,7 @@ public struct AlertTexts: Sendable, Hashable {
 
     static let nowKeys: [String] = [
         "away", "inside", "usual", "atPrice", "belowHigh", "aboveLow", "now", "bid", "ask",
-        "todayAtPrice", "sameMinutes", "average", "ema", "rsi", "band", "expires", "inDays", "expiresOne", "inOneDay", "mid",
+        "todayAtPrice", "sameMinutes", "average", "ema", "rsi", "band", "expires", "inDays", "expiresOne", "inOneDay", "mid", "isAbove", "isBelow", "already",
         "halted", "trading", "noProviders", "providers", "close"
     ].map { "alertwin.now.\($0)" }
 
@@ -667,17 +667,28 @@ public final class AlertWindowViewModel {
         ])
     }
 
-    /// Last price of the stock, live, with its change today.
+    /// Last price of the stock or of the contract, live, with its change today.
     public var lastPriceText: String? {
-        liveQuote?.last.map { KeelFormat.decimal($0, decimals: subject.priceDecimals) }
+        // An option that has not traded today has a midpoint, and it is what these alerts look at.
+        (shownQuote?.last ?? (isOption ? shownQuote?.midpoint : nil)).map { KeelFormat.decimal($0, decimals: isOption ? 2 : subject.priceDecimals) }
     }
 
     public var changeText: String? {
-        guard let quote = liveQuote, let change = quote.change, let percent = quote.changePercent else { return nil }
+        guard let quote = shownQuote, let change = quote.change, let percent = quote.changePercent else { return nil }
         return "\(KeelFormat.signed(change)) (\(KeelFormat.percent(percent)))"
     }
 
     public var isRising: Bool { (liveQuote?.change ?? 0) >= 0 }
+
+    public var changeTone: SemanticValueTone { .forSignedNumber(shownQuote?.change) }
+
+    private var isOption: Bool { subject.category == .option }
+
+    /// Of the option where the subject is one: the price of the stock would stand under its name (`A103`).
+    private var shownQuote: Quote? {
+        guard isOption else { return liveQuote }
+        return subject.contract.flatMap { store.liveQuote(for: $0) }
+    }
 
     private var liveQuote: Quote? {
         subject.underlyingSymbol.flatMap { store.equityOrIndexContract(forSymbol: $0) }.flatMap { store.liveQuote(for: $0) }
@@ -918,9 +929,18 @@ public final class AlertWindowViewModel {
         [kind.rawValue, subject.category.rawValue, subject.contract?.id ?? ""]
     }
 
-    /// The muted line under the sentence: where the market stands now.
+    /// The muted line under the sentence: where the market stands now, or that the condition is true already and what it waits for.
     public var nowText: String {
-        texts.nowText(catalog.nowText(for: kind, parameters: parameters(for: kind), context: makeContext()))
+        texts.nowText(alreadyTrueText ?? catalog.nowText(for: kind, parameters: parameters(for: kind), context: makeContext()))
+    }
+
+    private var alreadyTrueText: String? {
+        guard invalidText == nil else { return nil }
+        let context = makeContext()
+        return store.alreadyTrueText(
+            subject: subject, condition: catalog.makeDefaultCondition(for: kind, overrides: parameters(for: kind), context: context), hours: hours,
+            context: context
+        )
     }
 
     /// Fields of the current sentence in reading order.
@@ -1018,7 +1038,15 @@ public final class AlertWindowViewModel {
 
     /// The session times next to the pop-up. An account alert is not bound to hours.
     public var hoursDetail: String {
-        subject.category == .account ? localizer.string("alertwin.hours.anyTime") : texts.hoursSubtitle(hours)
+        guard subject.category != .account else { return localizer.string("alertwin.hours.anyTime") }
+        return [texts.hoursSubtitle(hours), watchedFromText].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+    }
+
+    /// `"Watched from Mon 4:00 AM ET"` while the chosen hours have not begun: until then nothing sounds.
+    private var watchedFromText: String? {
+        guard !hours.isWatched(at: store.clock.now, subject: subject, conditionKind: kind) else { return nil }
+        let when = hours.nextOpenFromNowLabel(at: store.clock.now, subject: subject, conditionKind: kind)
+        return localizer.slotted("alertwin.hours.watchedFrom", ["when": store.engineText.momentOfHours(when)])
     }
 
     public var canChooseHours: Bool { subject.category != .account }
@@ -1213,7 +1241,7 @@ public final class AlertWindowViewModel {
             return texts.offReason(kind, context: makeContext(), catalog: catalog) ?? texts.noCountReason(kind)
         }
         let moments = result.events.filter(\.soundsUnderSelectedRule).map { event in
-            "\(days.date(event.tradeDate)) \(KeelFormat.timeOfDay(minute: event.minuteOfDayET))"
+            "\(days.date(event.calendarDate)) \(KeelFormat.timeOfDay(minute: event.minuteOfDayET))"
         }
         guard !moments.isEmpty else {
             return localizer.string("alertwin.preview.silent")

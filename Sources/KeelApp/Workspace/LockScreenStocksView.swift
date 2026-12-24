@@ -269,7 +269,7 @@ public final class LockStocksListBoxView: KeelFlippedView, KeelThemeable {
         guard !rows.isEmpty else { return [KeelChoiceElement.text(viewModel.emptyText, rect: bounds, in: self)] }
         return rows.enumerated().map { index, row in
             KeelChoiceElement.make(
-                label: [row.symbol, row.name, row.exchange].filter { !$0.isEmpty }.joined(separator: ", "),
+                label: [row.symbol, row.name, row.exchange].filter { !$0.isEmpty }.spokenList(),
                 role: .button,
                 rect: rowRect(at: index),
                 in: self,
@@ -549,7 +549,7 @@ private final class SearchResultsDocumentView: KeelFlippedView, KeelThemeable {
             let height = CGFloat(LockStocksViewModel.rowHeight)
             return rows.enumerated().map { index, row in
                 KeelChoiceElement.make(
-                    label: [row.symbol, row.name, row.trailingText].filter { !$0.isEmpty }.joined(separator: ", "),
+                    label: [row.symbol, row.name, row.trailingText].filter { !$0.isEmpty }.spokenList(),
                     help: row.tooltip,
                     role: .button,
                     rect: CGRect(x: 0, y: CGFloat(index) * height, width: bounds.width, height: height),

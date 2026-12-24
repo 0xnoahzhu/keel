@@ -252,7 +252,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         markChip.show(next.markedText, help: localizer.string("history.mark.off"))
         statementsButton.title = next.periodText
         statementsButton.toolTip = localizer.string("history.statements.tip")
-        statementsButton.setAccessibilityLabel("\(localizer.string("history.statements.tip")), \(next.periodText)")
+        statementsButton.setAccessibilityLabel([localizer.string("history.statements.tip"), next.periodText].spokenList())
         statementsButton.setAccessibilityExpanded(store.overlays.popover?.id == Self.statementsPopoverId)
 
         stocks.setAccessibilityLabel(localizer.string("history.stocks.label"))

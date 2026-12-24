@@ -124,7 +124,7 @@ public enum PeekSemanticTone: String, Sendable, Hashable, Codable, CaseIterable 
     case accent
 
     public static func directional(_ value: Double, inverse: Bool = false) -> PeekSemanticTone {
-        guard value.isFinite else { return .plain }
+        guard value.isFinite, abs(value) >= 0.000_05 else { return .plain }
         let nonNegative = value >= 0.0
         let favorable = inverse ? !nonNegative : nonNegative
         return favorable ? .up : .down

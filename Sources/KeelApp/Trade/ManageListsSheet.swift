@@ -219,7 +219,7 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
         rowsContainerView.rows = rows
         rowsContainerView.spokenValue = { row in
             let count = loc.format(row.symbolCountText == "1" ? "watchlist.a11y.symbol" : "watchlist.a11y.symbols", row.symbolCountText)
-            return row.isAutomatic ? "\(count), \(loc.string(row.isHidden ? "watchlist.hidden" : "watchlist.shown"))" : count
+            return row.isAutomatic ? [count, loc.string(row.isHidden ? "watchlist.hidden" : "watchlist.shown")].spokenList() : count
         }
         rowsContainerView.shownLabel = loc.string("watchlist.shown")
         rowsContainerView.hiddenLabel = loc.string("watchlist.hidden")

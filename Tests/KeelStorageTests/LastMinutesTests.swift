@@ -32,15 +32,60 @@ struct LastMinutesTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let writer = Self.writer(root)
         let minutes = LastMinutes(writer: writer, limits: LastMinutesLimits(fileBytes: 2_000))
-        for number in 0..<100 { minutes.keep(Self.frame(number)) }
+        // Bytes without a pattern: nothing can be packed, so the sizes are those of the messages.
+        var random = SystemRandomNumberGenerator()
+        for number in 0..<99 {
+            minutes.keep(LastMinutesMessage(
+                time: Date(timeIntervalSince1970: 1_000 + Double(number)), direction: .in, connection: 1,
+                content: .frame(Data((0..<100).map { _ in UInt8.random(in: 0...255, using: &random) }), serverVersion: 228)
+            ))
+        }
+        minutes.keep(Self.frame(99))
         let folder = try #require(await minutes.putAsideNow([:]))
         let kept = try LastMinutesRecord.readFolder(folder)
-        #expect(kept.count > 15 && kept.count < 40)
+        #expect(kept.count > 12 && kept.count < 40)
         #expect(kept.map { Int($0.time.timeIntervalSince1970) - 1_000 } == Array((100 - kept.count)..<100))
         #expect(kept.last?.content == .frame(Data(repeating: 99, count: 100), serverVersion: 228) && kept.last?.direction == .out)
         for name in LogFolder.names(in: writer.folder) where name.hasSuffix(".bin") {
             #expect(try Data(contentsOf: writer.folder.appending(path: name)).count <= 2_000)
         }
+        minutes.end()
+        writer.end(why: "test")
+    }
+
+    @Test("A103: prices that repeat themselves take a fraction of their size, are all read again in order, and a file of before is still read")
+    func packed() async throws {
+        let root = try Self.root()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let writer = Self.writer(root)
+        let minutes = LastMinutes(writer: writer)
+        for number in 0..<5_000 { minutes.keep(Self.frame(number)) }
+        let folder = try #require(await minutes.putAsideNow([:]))
+        let kept = try LastMinutesRecord.readFolder(folder)
+        #expect(kept.map { Int($0.time.timeIntervalSince1970) - 1_000 } == Array(0..<5_000))
+        #expect(kept[17].content == .frame(Data(repeating: 17, count: 100), serverVersion: 228) && kept[17].direction == .out)
+        #expect(LogFolder.bytes(in: folder) < 5_000 * 118 / 5)
+        minutes.end()
+        writer.end(why: "test")
+
+        // One message as `KEELMIN1` had it: length, time, in, a frame, connection 1, version 2, one byte.
+        let old = root.appending(path: "old.bin")
+        let message: [UInt8] = [15, 0, 0, 0, 0x40, 0x42, 0x0F, 0, 0, 0, 0, 0, 1, 0, 1, 0, 2, 0, 77]
+        try Data(Array("KEELMIN1".utf8) + message).write(to: old)
+        let records = try LastMinutesRecord.read(old)
+        #expect(records.map(\.content) == [.frame(Data([77]), serverVersion: 2)] && records.first?.time == Date(timeIntervalSince1970: 1))
+    }
+
+    @Test("A103: without anybody asking, a message is in the file after two seconds")
+    func packsAreWritten() async throws {
+        let root = try Self.root()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let writer = Self.writer(root)
+        let minutes = LastMinutes(writer: writer)
+        minutes.keep(Self.frame(3))
+        let file = writer.folder.appending(path: "last-\(writer.run)-0.bin")
+        while ((try? LastMinutesRecord.read(file)) ?? []).isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(try LastMinutesRecord.read(file).count == 1)
         minutes.end()
         writer.end(why: "test")
     }

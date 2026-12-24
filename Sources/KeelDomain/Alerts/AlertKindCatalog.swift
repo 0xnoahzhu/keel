@@ -1105,9 +1105,9 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             let days = v.int(for: .value, default: 7) ?? 7
             return "\(optLabel): \(days) \(days == 1 ? "day" : "days") before it expires"
         case .optionPriceAbove:
-            return "\(optLabel) mid above \(KeelFormat.decimal(v.number(for: .value), decimals: 2))"
+            return "\(optLabel) midpoint rises above \(KeelFormat.decimal(v.number(for: .value), decimals: 2))"
         case .optionPriceBelow:
-            return "\(optLabel) mid below \(KeelFormat.decimal(v.number(for: .value), decimals: 2))"
+            return "\(optLabel) midpoint falls below \(KeelFormat.decimal(v.number(for: .value), decimals: 2))"
         case .accountDayPnLAbove:
             return "Account P&L today above \(Self.formatUSD(v.number(for: .value) ?? 0, signed: true))"
         case .accountDayPnLBelow:
@@ -1120,7 +1120,8 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             return "New headline on \(sym)"
         case .reminderAtTime:
             let timing = AlertReminderTiming(rawValue: v.choice(for: .value) ?? "") ?? .minutesBeforeClose15
-            return "Reminder \(timing.shortPhrase)"
+            // Two of them in the list have to be told apart.
+            return sym.isEmpty ? "Reminder \(timing.shortPhrase)" : "\(sym): reminder \(timing.shortPhrase)"
         }
     }
 
@@ -1274,7 +1275,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             return exp.isEmpty ? inDays : "expires \(exp), \(inDays)"
         case .optionPriceAbove, .optionPriceBelow:
             guard let mid = context.optionQuote?.midpoint ?? context.optionQuote?.markPrice else { return "" }
-            return "mid now \(KeelFormat.decimal(mid, decimals: 2))"
+            return "midpoint now \(KeelFormat.decimal(mid, decimals: 2))"
         case .accountDayPnLAbove, .accountDayPnLBelow:
             guard let acct = context.account, !acct.missing.contains(.dayPnL) else { return "" }
             return "now \(Self.formatUSD(acct.dayPnL, signed: true))"
@@ -2048,7 +2049,7 @@ extension AlertKindCatalog {
             baseTitle: "Delta Beyond",
             fields: [.value: .number(step: 0.05, decimals: 2, minimum: -0.99, maximum: 0.99, isSigned: true)],
             supportsHistoricalPreview: false,
-            noPreviewReason: "No count: IB has no history of greeks. Keel watches the live delta (tick 13).",
+            noPreviewReason: "No count: IB has no history of greeks. Keel watches the live delta.",
             ibStatus: .seen,
             requiresLiveData: true
         ),
@@ -2157,7 +2158,7 @@ extension AlertKindCatalog {
             family: .halt,
             baseTitle: "Halted or Resumed",
             supportsHistoricalPreview: false,
-            noPreviewReason: "No count: bars do not show halts. Keel watches IB\u{2019}s halted tick (49).",
+            noPreviewReason: "No count: bars do not show halts. Keel watches what IBKR says about halts.",
             ibStatus: .documentedUntested,
             requiresLiveData: true,
             fixedQuietMinutes: 0

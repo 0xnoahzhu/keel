@@ -212,7 +212,7 @@ private final class ChooserBodyView: KeelFlippedView, KeelThemeable {
         choices.enumerated().map { index, choice in
             let press: @MainActor () -> Void = { [weak self] in self?.onToggleColumn?(choice.id) }
             return PageAccessibilityElement.make(
-                label: [choice.title, choice.lockedReason ?? ""].filter { !$0.isEmpty }.joined(separator: ", "),
+                label: [choice.title, choice.lockedReason ?? ""].filter { !$0.isEmpty }.spokenList(),
                 rect: rowRect(at: index),
                 in: self,
                 isSelected: choice.isChosen,

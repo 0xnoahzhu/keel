@@ -157,7 +157,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             cushionMeterView.captionTone = band == .belowZero ? .critical : nil
             cushionMeterView.captionText = excessTile.cushionBandWord
             cushionMeterView.setAccessibilityLabel(
-                [excessTile.caption, excessTile.cushionBandWord].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
+                [excessTile.caption, excessTile.cushionBandWord].compactMap(\.self).filter { !$0.isEmpty }.spokenList()
             )
         } else {
             cushionMeterView.isHidden = true

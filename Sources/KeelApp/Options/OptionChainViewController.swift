@@ -1366,7 +1366,7 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
     }
 
     override func accessibilityChildren() -> [Any]? {
-        let label = [header.symbol, header.name, header.lastText, header.changeText].filter { !$0.isEmpty }.joined(separator: ", ")
+        let label = [header.symbol, header.name, header.lastText, header.changeText].filter { !$0.isEmpty }.spokenList()
         let price = PageAccessibilityElement.make(label: label, rect: CGRect(x: 0, y: 7, width: bounds.width, height: 28), in: self)
         let tags = headLine().tags.map { ($0.rect, $0.text, header.noticeHelps[$0.text]) }
         let words = (tags + figurePlaces()).map { rect, text, help in

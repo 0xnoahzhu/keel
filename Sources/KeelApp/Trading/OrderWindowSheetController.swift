@@ -1137,7 +1137,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
     /// The head and the sentence at the foot are drawn, so VoiceOver reads them as the value of the window.
     private func speakHead(and foot: String, lines: [String] = []) {
         let head = [headerSubtitle, lastPriceText, changeOrSpotText, "\(bidTimesAskLabel) \(bidAskValueText)"] + headerMarks.map(\.help) + [modeTagText, accountText]
-        setAccessibilityValue((head + lines + [foot]).filter { !$0.isEmpty }.joined(separator: ", "))
+        setAccessibilityValue((head + lines + [foot]).filter { !$0.isEmpty }.spokenList())
     }
 
     /// The review is read when it opens, from the lines that it draws. What comes later, such as the figures of IBKR's preview, is

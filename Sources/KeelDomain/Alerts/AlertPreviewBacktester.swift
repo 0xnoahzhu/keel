@@ -62,8 +62,11 @@ public struct AlertPreviewEventMark: Sendable, Hashable, Codable {
 
     /// Short timestamp label (`e.g. "Dec 4 10:15 AM"`) used in `"Would have sounded ..."` (`alertwin.js`).
     public var shortMomentLabel: String {
-        "\(tradeDate.shortLabel) \(KeelFormat.timeOfDay(minute: minuteOfDayET))"
+        "\(calendarDate.shortLabel) \(KeelFormat.timeOfDay(minute: minuteOfDayET))"
     }
+
+    /// The day on which it happened. The evening belongs to the trade date of the next day, Friday evening to that of Monday (`A103`).
+    public var calendarDate: TradeDate { EasternWallTime(date: timestamp).calendarDate }
 }
 
 /// Indicator subpane series rendered beneath the 5-day 1-hour preview chart for `RSI`, `MACD`, and `KDJ` (`ALERTS2.md`, `alertwin.js` `pane`).
@@ -556,7 +559,7 @@ public enum AlertPreviewBacktester: Sendable {
             let fullHourIndex = dataset.hourIndexByFiveMinuteIndex[raw.fiveMinuteIndex]
             let displayedHourIndex = max(0, fullHourIndex - dataset.displayStartOneHourIndex)
             let doesSound = soundingEventIndices.contains(pos)
-            let timeStr = "\(b5.tradeDate.shortLabel) \(KeelFormat.timeOfDay(minute: b5.minuteOfDayET))"
+            let timeStr = "\(EasternWallTime(date: b5.bar.timestamp).calendarDate.shortLabel) \(KeelFormat.timeOfDay(minute: b5.minuteOfDayET))"
             let tip = doesSound
                 ? "\(timeStr): would have sounded"
                 : "\(timeStr): true, but the Repeat rule keeps it quiet"

@@ -213,7 +213,7 @@ final class NotificationRowView: AlertsSurfaceView {
         dismissButton.setAccessibilityLabel(nextWords.dismiss)
         toolTip = next.title
         let spoken = [next.title, next.timeText, next.kindText, next.needsAction ? nextWords.action : "", next.isUnread ? nextWords.unread : ""]
-        setAccessibilityLabel(spoken.filter { !$0.isEmpty }.joined(separator: ", "))
+        setAccessibilityLabel(spoken.filter { !$0.isEmpty }.spokenList())
         setAccessibilitySelected(next.isSelected)
         updateTrailing()
         needsLayout = true

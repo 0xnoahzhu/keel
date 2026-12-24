@@ -36,7 +36,7 @@ public struct DilutedCostViewModel: Sendable, Hashable, Codable {
 
     init(_ cost: DilutedCost, position: Position, history: TradeHistory.Content, today: TradeDate, localizer: Localizer) {
         let words = DilutedCostWords(localizer: localizer, today: today)
-        let missing = words.history.missing(history.missingDays)
+        let missing = words.history.missing(history.missingDays, today: today)
         let name = localizer.string("portfolio.col.dilutedCost")
         guard case .number(let cost) = cost else {
             let reason = words.reason(cost, missing: missing)

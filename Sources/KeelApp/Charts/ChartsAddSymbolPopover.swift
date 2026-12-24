@@ -225,7 +225,7 @@ final class ChartsSymbolResultsView: KeelFlippedView, KeelThemeable {
                 if !item.isAlreadyInSet { self?.onAdd?(item.symbol) }
             }
             return PageAccessibilityElement.make(
-                label: "\(item.symbol), \(item.name), \(item.kindLabel)",
+                label: [item.symbol, item.name, item.kindLabel].spokenList(),
                 value: item.tooltip,
                 rect: frame(ofRow: index),
                 in: self,

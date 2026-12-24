@@ -79,6 +79,14 @@ def quoted(text):
     return text.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n')
 
 
+def kept(old, words):
+    """the words with those that stand in the language file already: what was corrected there stays (A103), and is named"""
+    there = dict(re.findall(r'^"(cards\.[^"]+)" = "(.*)";$', old, re.M))
+    for key, word in words:
+        if there.get(key, word) != word: print('kept %s: "%s", the design says "%s"' % (key, there[key], word))
+    return [(key, there.get(key, word)) for key, word in words]
+
+
 def main(folder):
     read = lambda name: open(os.path.join(folder, name), encoding='utf-8').read()
     page, css, script = read('built/cards.html'), read('built/cards.css'), read('built/cards.js')
@@ -133,9 +141,10 @@ def main(folder):
             shutil.copyfile(os.path.join(folder, 'thumbs', source), OUT + target)
 
     for place, code in ((1, 'en'), (2, 'zh-Hans')):
-        block = '\n'.join([FIRST] + ['"%s" = "%s";' % (w[0], quoted(CORRECTED.get(w[place], w[place]))) for w in words] + [LAST])
         path = STRINGS % code
         old = open(path, encoding='utf-8').read()
+        drawn = [(w[0], quoted(CORRECTED.get(w[place], w[place]))) for w in words]
+        block = '\n'.join([FIRST] + ['"%s" = "%s";' % pair for pair in kept(old, drawn)] + [LAST])
         if FIRST in old: new = old[:old.index(FIRST)] + block + old[old.index(LAST) + len(LAST):]
         else: new = old.rstrip('\n') + '\n\n' + block + '\n'
         open(path, 'w', encoding='utf-8').write(new)

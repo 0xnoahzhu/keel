@@ -94,7 +94,7 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
             id: fact.id,
             height: max(26, 6 + CGFloat(lines) * 17),
             toolTip: fact.tooltip,
-            label: "\(fact.label), \(fact.value)",
+            label: [fact.label, fact.value].spokenList(),
             isPressable: fact.linkedSymbol != nil
         ) { row in
             row.place.draw(
@@ -148,7 +148,7 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
         let low = fact.rangeLowLabel ?? ""
         let high = fact.rangeHighLabel ?? ""
         let mark = CGFloat(min(100, max(0, fact.rangeMarkPercent ?? 0))) / 100
-        return PageRowList.Item(id: fact.id, height: 26, toolTip: fact.tooltip, label: "\(fact.label), \(fact.value)") { row in
+        return PageRowList.Item(id: fact.id, height: 26, toolTip: fact.tooltip, label: [fact.label, fact.value].spokenList()) { row in
             let labelFont = KeelTypography.font(.callout)
             let valueFont = KeelTypography.font(.body)
             let labelWidth = KeelTypography.measureSingleLine(fact.label, font: labelFont).width

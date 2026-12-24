@@ -339,7 +339,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         ]
         parts += marks.filter(\.0).map { store.localizer.string($0.1) }
         if let refusal = row.refusal { parts.append(refusal) } else if let standing = row.standing { parts.append(standing) }
-        return parts.joined(separator: ", ")
+        return parts.spokenList()
     }
 
     private func tip(of mark: ListRowMark, for symbol: String) -> String {

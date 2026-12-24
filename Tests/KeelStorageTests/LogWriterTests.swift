@@ -174,11 +174,11 @@ struct LogWriterTests {
 
     // MARK: - What is counted
 
-    @Test("Prices are counted by contract and minute, with the first and the last")
+    @Test("Prices are counted by contract and five minutes, with the first and the last")
     func countedByMinute() async throws {
         let bench = try LogBench()
         let writer = bench.writer()
-        for second in 0..<90 {
+        for second in 0..<450 {
             for (symbol, price) in [("NVDA", 184.0), ("TSM", 201.0)] {
                 writer.log.count(.broker, "quote", of: symbol, ["last": price + Double(second)])
             }
@@ -187,21 +187,21 @@ struct LogWriterTests {
         writer.writeWhatWaits()
         let lines = bench.reader.lines(kind: .broker, event: "quote")
         #expect(lines.map { $0["of"]?.text } == ["NVDA", "TSM", "NVDA", "TSM"])
-        #expect(lines.map { $0["count"]?.integer } == [60, 60, 30, 30])
+        #expect(lines.map { $0["count"]?.integer } == [300, 300, 150, 150])
         #expect(lines[0]["from"]?.text == "2026-12-23T10:00:00.000-05:00")
-        #expect(lines[0]["to"]?.text == "2026-12-23T10:00:59.000-05:00")
+        #expect(lines[0]["to"]?.text == "2026-12-23T10:04:59.000-05:00")
         #expect(lines[0]["first"]?.fields?["last"]?.number == 184)
-        #expect(lines[0]["last"]?.fields?["last"]?.number == 243)
-        #expect(lines[2]["first"]?.fields?["last"]?.number == 244)
+        #expect(lines[0]["last"]?.fields?["last"]?.number == 483)
+        #expect(lines[2]["first"]?.fields?["last"]?.number == 484)
         #expect(bench.reader.lines().map(\.number) == Array(0...4))
     }
 
-    @Test("The counts of a minute are written although nobody calls any more")
+    @Test("The counts of five minutes are written although nobody calls any more")
     func minuteEndsByItself() async throws {
         let bench = try LogBench()
         let writer = bench.writer()
         writer.log.count(.broker, "quote", of: "NVDA", ["last": 184.0])
-        bench.clock.advance(by: .seconds(61))
+        bench.clock.advance(by: .seconds(301))
         #expect(await LogBench.until { bench.reader.lines(kind: .broker).count == 1 })
         #expect(bench.reader.lines(kind: .broker).first?["last"] == nil && bench.reader.lines(kind: .broker).first?["to"] == nil)
         withExtendedLifetime(writer) {}

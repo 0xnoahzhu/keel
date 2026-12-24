@@ -226,6 +226,7 @@ public struct ReplayTimelineViewModel: Sendable, Hashable, Codable {
     public let dateLabel: String
     public let formattedDayPnL: String
     public let isPositiveDayPnL: Bool
+    public let isZeroDayPnL: Bool
     public let isDayPnLKnown: Bool
     public let eventsCountText: String
     public let timeLabelET: String
@@ -695,6 +696,7 @@ public final class ReplayEngine {
             dateLabel: dayNames.translated(axis.dayInfo.label),
             formattedDayPnL: KeelFormat.signed(knownDayPnL, decimals: 2),
             isPositiveDayPnL: (knownDayPnL ?? 0) >= 0,
+            isZeroDayPnL: abs(knownDayPnL ?? 0) < 0.005,
             isDayPnLKnown: knownDayPnL != nil,
             eventsCountText: evText,
             timeLabelET: phrases.line(axis.isInWeekend(m.relativeMinuteET) ? "\(m.calendarDate.weekday.shortName) \(m.formattedTimeET)" : m.formattedTimeET),

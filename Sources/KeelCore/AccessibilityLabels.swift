@@ -82,12 +82,12 @@ public struct AccessibilityLabels: Sendable, Hashable {
         switch page {
         case .portfolio:
             let key = badgeCount == 1 ? "toolbar.workingOrdersOne" : "toolbar.workingOrdersMany"
-            return "\(title), \(localizer.format(key, badgeCount))"
+            return [title, localizer.format(key, badgeCount)].spokenList()
         case .notifications:
             let key = badgeCount == 1 ? "toolbar.unreadNotificationsOne" : "toolbar.unreadNotificationsMany"
-            return "\(title), \(localizer.format(key, badgeCount))"
+            return [title, localizer.format(key, badgeCount)].spokenList()
         case .trade, .charts, .history:
-            return "\(title), \(badgeCount)"
+            return [title, "\(badgeCount)"].spokenList()
         }
     }
 
@@ -128,7 +128,7 @@ public struct AccessibilityLabels: Sendable, Hashable {
         if isFrozen {
             components.append(standingHelp ?? localizer.string("phrase.frozen"))
         }
-        return components.joined(separator: ", ")
+        return components.spokenList()
     }
 
     // MARK: - Day Replay Timeline

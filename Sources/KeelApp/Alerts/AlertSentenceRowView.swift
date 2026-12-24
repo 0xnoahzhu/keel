@@ -550,7 +550,7 @@ final class AlertRepeatButtonView: AlertsSurfaceView {
     var item: AlertRepeatButton? {
         didSet {
             guard item != oldValue, let item else { return }
-            setAccessibilityLabel([item.title, item.countText].compactMap(\.self).joined(separator: ", "))
+            setAccessibilityLabel([item.title, item.countText].compactMap(\.self).spokenList())
             setAccessibilityValue(item.isSelected ? 1 : 0)
             toolTip = "\(item.hint) (\(item.keyDigit))"
             setAccessibilityHelp(item.hint)

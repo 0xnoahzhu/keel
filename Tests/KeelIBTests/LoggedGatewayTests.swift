@@ -550,8 +550,9 @@ struct LoggedGatewayTests {
         let size = room.writer.usage().bytes
         print("A53: a day of \(lines.count) lines, \(size / 1_000) kB")
         #expect(size < 15_000_000, "\(size)")
-        let ticks = lines.filter { $0.kind == .in && $0.event == "tick" }.count
-        #expect(ticks > 15_000, "\(ticks)")
+        // No tick is lost in the lines that count them: 390 minutes with six for each of twenty lines, 570 with one, and the chain for an hour.
+        let ticks = lines.filter { $0.kind == .in && $0.event == "tick" }.compactMap { $0["count"]?.integer }.reduce(0, +)
+        #expect(ticks == 63_000, "\(ticks)")
         #expect(lines.filter { $0.event == "openOrder" }.count == 1)
         room.end()
     }

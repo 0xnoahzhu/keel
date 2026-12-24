@@ -13,7 +13,7 @@
 <where> is Keel's folder, its folder logs, or the zip of Save and Export. --run <number> and --kind <a,b> narrow every question.
 Nothing is changed and nothing is sent. docs/dev/LOG.md says what the lines mean.
 """
-import json, re, struct, sys, zipfile
+import json, re, struct, sys, zipfile, zlib
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -190,6 +190,18 @@ def message(payload, direction, version, names):
     return name, " | ".join(p.decode(errors="replace") for p in body.split(b"\0")[:-1])
 
 
+def records(data, at):
+    while at + 18 <= len(data):
+        length, micro, direction, form, connection, version = struct.unpack_from("<IqBBHH", data, at)
+        payload, at = data[at + 18:at + 4 + length], at + 4 + length
+        if at > len(data):
+            return  # half a message, from an end by force
+        if form == 2:  # several messages, packed: the length of the whole, then raw DEFLATE
+            yield from records(zlib.decompress(payload[4:], -15), 0)
+        else:
+            yield micro, direction, form, connection, version, payload
+
+
 def last(place, name, words):
     aside = [n for n in place.aside() if not name or name in n]
     if not aside:
@@ -201,12 +213,7 @@ def last(place, name, words):
             print("# " + place.read(file).decode())
         if not file.endswith(".bin"):
             continue
-        data, at = place.read(file), 8
-        while at + 18 <= len(data):
-            length, micro, direction, form, connection, version = struct.unpack_from("<IqBBHH", data, at)
-            payload, at = data[at + 18:at + 4 + length], at + 4 + length
-            if at > len(data):
-                break  # half a message, from an end by force
+        for micro, direction, form, connection, version, payload in records(place.read(file), 8):
             if form == 1:
                 parsed = json.loads(payload)
                 title, text = parsed["name"], json.dumps(parsed["fields"], ensure_ascii=False)

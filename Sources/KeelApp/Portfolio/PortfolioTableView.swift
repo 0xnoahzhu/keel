@@ -1084,7 +1084,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
                     foundEdit = (rIdx, fOrd, row.cells[cellIdx].editingText ?? row.cells[cellIdx].text)
                     let headers = portfolioViewModel.positionsTab.headers
                     let column = headers.indices.contains(origHeaderIdx) ? headers[origHeaderIdx].label : ""
-                    inlineCellEditorField.setSpokenName("\(row.underlyingSymbol), \(column)")
+                    inlineCellEditorField.setSpokenName([row.underlyingSymbol, column].spokenList())
                     break
                 }
             }
@@ -1740,7 +1740,7 @@ final class PortfolioStickyFooterView: KeelFlippedView {
     override func accessibilityLabel() -> String? {
         guard let owner else { return nil }
         let parts = sums.map { sum in "\(sum.track.title) \(sum.cell.text)" + (sum.cell.tooltip.map { ", \($0)" } ?? "") }
-        return ([owner.portfolioViewModel.positionsTab.totalFooterRow.symbolTitle] + parts).joined(separator: ", ")
+        return ([owner.portfolioViewModel.positionsTab.totalFooterRow.symbolTitle] + parts).spokenList()
     }
 }
 
@@ -1936,7 +1936,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             let cell = r.cells[cellIdx]
             // A dash is read with its reason.
             if cell.columnKey == PortfolioColumnId.dilutedCost.rawValue || r.kind == .groupSubtotal, let reason = cell.tooltip {
-                return "\(cell.text), \(reason)"
+                return [cell.text, reason].spokenList()
             }
             return cell.text
 

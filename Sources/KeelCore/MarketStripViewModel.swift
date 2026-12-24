@@ -200,7 +200,7 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
             let isDelayed = !isReplaying && quote?.feedKind.isDelayed == true
             let isInverse = Contract.risesWithFear(code)
             let isRising = (chgPct ?? 0) >= 0
-            let tone: MarketStripSemanticTone = chgPct == nil ? .neutral : (isInverse ? !isRising : isRising) ? .favorable : .adverse
+            let tone: MarketStripSemanticTone = abs(chgPct ?? 0) < 0.005 ? .neutral : (isInverse ? !isRising : isRising) ? .favorable : .adverse
 
             let why = isReplaying || sharedWhy != nil ? nil : shown?.why
             let tag: MarketStripCellTag?

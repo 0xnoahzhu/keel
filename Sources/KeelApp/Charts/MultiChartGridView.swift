@@ -511,7 +511,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         setAccessibilityLabel(
             ([tile.symbol] + (tile.name.isEmpty ? [] : [tile.name]) + [tile.lastText, tile.changePercentText, tile.interval.localizedLabel(using: localizer)] + marks.map(\.model.text)
                 + (tile.isFrozen && hasFrozenInHead ? [frozenTag.text] : []))
-                .joined(separator: ", ")
+                .spokenList()
         )
     }
 

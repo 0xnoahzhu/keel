@@ -146,7 +146,7 @@ public final class SymbolActivityView: KeelFlippedView, KeelThemeable {
             highlight: .row,
             isSelected: activity.isSelected,
             toolTip: activity.tooltip,
-            label: [time, activity.kindWord, activity.summaryText, activity.sourceLabel].filter { !$0.isEmpty }.joined(separator: ", "),
+            label: [time, activity.kindWord, activity.summaryText, activity.sourceLabel].filter { !$0.isEmpty }.spokenList(),
             isPressable: true
         ) { [weak self] row in
             guard let self else { return }

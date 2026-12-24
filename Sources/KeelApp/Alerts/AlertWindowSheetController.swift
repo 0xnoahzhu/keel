@@ -385,7 +385,7 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         nameLabel.toolTip = model.subjectDetail
         lastLabel.text = model.lastPriceText ?? ""
         changeLabel.text = model.changeText ?? ""
-        changeLabel.ink = model.isRising ? .rise : .fall
+        changeLabel.ink = model.changeTone == .neutral ? .muted : model.changeTone == .positive ? .rise : .fall
         footerLabel.text = model.footer
         cancelButton.title = model.cancelTitle
         cancelButton.customToolTip = model.cancelTooltip

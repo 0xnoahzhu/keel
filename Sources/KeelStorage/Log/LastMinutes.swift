@@ -30,12 +30,15 @@ public struct LastMinutesLimits: Sendable, Hashable {
 /// The last minutes, complete: every message between Keel and IB Gateway, or every event of the simulated broker, in two files in
 /// `logs/` that take turns. When one is full, the other is emptied. What was private was taken out before.
 ///
-/// `docs/dev/LOG.md` describes the form. Everything happens on one queue of its own; a message is in the file a moment after it was
-/// handed over, so an end by force costs next to nothing.
+/// `docs/dev/LOG.md` describes the form. Everything happens on one queue of its own; the messages of two seconds are packed and written
+/// together (`A103`), so an end by force costs two seconds at most.
 public final class LastMinutes: LastMinutesKeeper {
     /// The folder in `logs/` that holds what was put aside.
     public static let folderName = "aside"
-    static let magic = Array("KEELMIN1".utf8)
+    /// `KEELMIN1` had no packed records.
+    static let magic = Array("KEELMIN2".utf8)
+    static let magics = [Array("KEELMIN1".utf8), magic]
+    private static let secondsInAPack = 2
     /// Why something was put aside when the person asked for it: it stays longer than what Keel put aside by itself.
     public static let notedReason = "noted"
 
@@ -43,6 +46,10 @@ public final class LastMinutes: LastMinutesKeeper {
         var files: [Int32] = [-1, -1]
         var current = 0
         var size = 0
+        /// Records that wait to be packed and written together, and the time of the first.
+        var pack: [UInt8] = []
+        var packTime: UInt64 = 0
+        var isPackDue = false
         var lastCopies: [String: Date] = [:]
         var lost = 0
         var encoder: LogEncoder
@@ -100,16 +107,51 @@ public final class LastMinutes: LastMinutesKeeper {
         case .frame(let data, let serverVersion): (0, serverVersion, [UInt8](data))
         case .fields(let name, let fields): (1, 0, state.encoder.json(name, fields()))
         }
+        let time = UInt64(bitPattern: Int64((message.time.timeIntervalSince1970 * 1_000_000).rounded()))
+        let record = Self.record(
+            time: time, direction: message.direction.rawValue, form: form, connection: UInt16(truncatingIfNeeded: message.connection),
+            version: UInt16(clamping: version), payload
+        )
+        let most = max(1, min(256_000, limits.fileBytes / 4))
+        if !state.pack.isEmpty, state.pack.count + record.count > most { writePack(&state) }
+        if state.pack.isEmpty { state.packTime = time }
+        state.pack += record
+        if state.pack.count >= most { return writePack(&state) }
+        guard !state.isPackDue else { return }
+        state.isPackDue = true
+        queue.asyncAfter(deadline: .now() + .seconds(Self.secondsInAPack)) { [weak self] in
+            guard let self else { return }
+            self.state.withLock { state in
+                state.isPackDue = false
+                self.writePack(&state)
+            }
+        }
+    }
+
+    private static func record(time: UInt64, direction: UInt8, form: UInt8, connection: UInt16, version: UInt16, _ payload: [UInt8]) -> [UInt8] {
         var record: [UInt8] = []
         record.reserveCapacity(18 + payload.count)
-        Self.add(UInt32(14 + payload.count), to: &record)
-        Self.add(UInt64(bitPattern: Int64((message.time.timeIntervalSince1970 * 1_000_000).rounded())), to: &record)
-        record.append(message.direction.rawValue)
+        add(UInt32(14 + payload.count), to: &record)
+        add(time, to: &record)
+        record.append(direction)
         record.append(form)
-        Self.add(UInt16(truncatingIfNeeded: message.connection), to: &record)
-        Self.add(UInt16(clamping: version), to: &record)
-        record += payload
+        add(connection, to: &record)
+        add(version, to: &record)
+        return record + payload
+    }
 
+    /// What was kept since the last time, as one record: prices repeat themselves, so it takes a fraction of the room.
+    private func writePack(_ state: inout State) {
+        guard !state.pack.isEmpty else { return }
+        let whole = state.pack
+        state.pack = []
+        let packed = LastMinutesPack.packed(whole).map {
+            Self.record(time: state.packTime, direction: LastMinutesMessage.Direction.event.rawValue, form: LastMinutesPack.form, connection: 0, version: 0, $0)
+        }
+        write(packed.flatMap { $0.count < whole.count ? $0 : nil } ?? whole, &state)
+    }
+
+    private func write(_ record: [UInt8], _ state: inout State) {
         if state.files[state.current] < 0 { open(state.current, &state) }
         if state.size > Self.magic.count, state.size + record.count > limits.fileBytes {
             state.current = 1 - state.current
@@ -148,6 +190,7 @@ public final class LastMinutes: LastMinutesKeeper {
             state.files[index] = -1
         }
         state.size = 0
+        state.pack = []
     }
 
     /// Reset Keel: the files go with the rest of the folder.
@@ -162,12 +205,17 @@ public final class LastMinutes: LastMinutesKeeper {
     }
 
     /// Waits until everything that was handed over is in the files.
-    public func writeWhatWaits() { queue.sync {} }
+    public func writeWhatWaits() { queue.sync { state.withLock { writePack(&$0) } } }
 
     /// The last thing: a run that ends in order leaves nothing to be put aside.
     public func end() {
         isEnded.store(true, ordering: .relaxed)
-        queue.sync { state.withLock { Self.close(&$0) } }
+        queue.sync {
+            state.withLock { state in
+                writePack(&state)
+                Self.close(&state)
+            }
+        }
     }
 
     // MARK: - Putting aside
@@ -193,6 +241,7 @@ public final class LastMinutes: LastMinutesKeeper {
         let files: [URL] = state.withLock { state in
             if !isAsked, let last = state.lastCopies[reason], now.timeIntervalSince(last) < limits.secondsBetweenCopies { return [] }
             state.lastCopies[reason] = now
+            writePack(&state)
             // The older one first.
             return [1 - state.current, state.current].filter { state.files[$0] >= 0 }.map { file($0) }
         }
@@ -289,9 +338,13 @@ public struct LastMinutesRecord: Sendable, Hashable {
     /// The messages of a file. Half a message at the end, from an end by force, is left out.
     public static func read(_ file: URL) throws -> [LastMinutesRecord] {
         let bytes = [UInt8](try Data(contentsOf: file))
-        guard bytes.starts(with: LastMinutes.magic) else { throw CocoaError(.fileReadCorruptFile) }
+        guard LastMinutes.magics.contains(where: bytes.starts) else { throw CocoaError(.fileReadCorruptFile) }
+        return records(in: bytes, from: LastMinutes.magic.count)
+    }
+
+    private static func records(in bytes: [UInt8], from start: Int) -> [LastMinutesRecord] {
         var records: [LastMinutesRecord] = []
-        var place = LastMinutes.magic.count
+        var place = start
         func number(_ start: Int, _ count: Int) -> UInt64 {
             bytes[start..<(start + count)].reversed().reduce(0) { $0 << 8 | UInt64($1) }
         }
@@ -300,6 +353,12 @@ public struct LastMinutesRecord: Sendable, Hashable {
             guard length >= 14, place + 4 + length <= bytes.count, let direction = LastMinutesMessage.Direction(rawValue: bytes[place + 12])
             else { break }
             let payload = Data(bytes[(place + 18)..<(place + 4 + length)])
+            if bytes[place + 13] == LastMinutesPack.form {
+                guard let whole = LastMinutesPack.unpacked([UInt8](payload)) else { break }
+                records += Self.records(in: whole, from: 0)
+                place += 4 + length
+                continue
+            }
             records.append(LastMinutesRecord(
                 time: Date(timeIntervalSince1970: Double(Int64(bitPattern: number(place + 4, 8))) / 1_000_000), direction: direction,
                 connection: Int(number(place + 14, 2)),

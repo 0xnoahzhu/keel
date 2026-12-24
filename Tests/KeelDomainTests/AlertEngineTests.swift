@@ -745,9 +745,9 @@ struct AlertEngineTests {
         #expect(everyNotifs[0].title == "NVDA rises above 185.00 \u{00B7} 2 times \u{00B7} last 2:01 PM")
         #expect(AlertEvaluator.statusLine(for: state.rules[2], snapshot: s3) == "Sounded 2 times today \u{00B7} last 2:01 PM \u{00B7} again after a dip to 184.90")
 
-        let onceOutcome3 = try #require(r3.outcomes.first(where: { $0.alertId == "once" }))
+        // An alert that turned itself off is not judged any more (A103).
+        #expect(!r3.outcomes.contains { $0.alertId == "once" })
         let dayOutcome3 = try #require(r3.outcomes.first(where: { $0.alertId == "day" }))
-        #expect(onceOutcome3.silentReason == "Silent: it turned itself off at the first sound")
         #expect(dayOutcome3.silentReason == "Silent: it already sounded this trading day")
 
         // Step 4 — 2:03 PM (minute 843), 184.88 (<= 184.90): RE-ARMS!

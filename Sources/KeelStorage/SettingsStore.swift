@@ -231,7 +231,10 @@ public struct NotificationChannelFlags: Sendable, Hashable, Codable {
         switch kind {
         case .fill, .reject, .priceAlert, .optionRisk, .connection, .marginWarning:
             return NotificationChannelFlags(inKeel: true, macOS: true, sound: true)
-        case .order, .systemNotice:
+        // A bulletin of IBKR comes seldom and is about today: macOS tells it, without a sound (`A103`).
+        case .systemNotice:
+            return NotificationChannelFlags(inKeel: true, macOS: true, sound: false)
+        case .order:
             return NotificationChannelFlags(inKeel: true, macOS: false, sound: false)
         }
     }

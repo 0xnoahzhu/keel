@@ -131,7 +131,7 @@ public final class NewsReaderView: KeelFlippedView, KeelThemeable {
             ? localizer.string("tradeDetail.allProviders")
             : (selected?.title ?? "")
         providerButton.toolTip = localizer.string("tradeDetail.providerTip")
-        providerButton.setAccessibilityLabel("\(localizer.string("tradeDetail.providerTip")), \(providerButton.title)")
+        providerButton.setAccessibilityLabel([localizer.string("tradeDetail.providerTip"), providerButton.title].spokenList())
         backButton.title = localizer.string("tradeDetail.back")
         backButton.customToolTip = localizer.string("tradeDetail.backTip")
         unreadLink.title = localizer.string("tradeDetail.markUnread")
@@ -173,7 +173,7 @@ public final class NewsReaderView: KeelFlippedView, KeelThemeable {
             height: isTwoLines ? 61 : 44,
             highlight: .row,
             isSelected: headline.isSelected,
-            label: "\(headline.cleanHeadline), \(headline.metadataLine), \(readState)",
+            label: [headline.cleanHeadline, headline.metadataLine, readState].spokenList(),
             isPressable: true
         ) { row in
             let paragraph = NSMutableParagraphStyle()
@@ -204,7 +204,7 @@ public final class NewsReaderView: KeelFlippedView, KeelThemeable {
             id: Self.bulletinPrefix + bulletin.id,
             height: isTwoLines ? 61 : 44,
             toolTip: [bulletin.title, bulletin.body].filter { !$0.isEmpty }.joined(separator: "\n"),
-            label: ([bulletin.title] + second).joined(separator: ", ")
+            label: ([bulletin.title] + second).spokenList()
         ) { row in
             let paragraph = NSMutableParagraphStyle()
             paragraph.minimumLineHeight = 17

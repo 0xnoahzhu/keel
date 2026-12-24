@@ -1185,7 +1185,9 @@ extension KeelStore {
             let dayPrefix = wall.calendarDate == today
                 ? localizer.string("portfolio.range.today")
                 : dayNames.translated(wall.calendarDate.shortLabel)
-            let (title, body) = TradeDetailViewModel.bulletinWords(title: b.title, text: b.text)
+            // A title that is the beginning of the text, or only the exchange, is not said beside it (`A84`, `A103`).
+            let sentence = BulletinNotice.sentence(of: BulletinNotice.item(for: b))
+            let (title, body) = TradeDetailViewModel.bulletinWords(title: sentence ?? b.title, text: sentence ?? b.text)
             return TradeBulletinViewModel(
                 id: b.id,
                 kind: b.kind,

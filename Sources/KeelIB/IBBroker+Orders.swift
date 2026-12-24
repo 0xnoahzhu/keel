@@ -721,7 +721,9 @@ extension IBBroker {
             return
         }
         guard error.id == IBWireSentinels.noValidId, isLoaded else {
-            return made(error.id == IBWireSentinels.noValidId ? "not told: nothing is loaded yet" : "not told here: it names no order that Keel knows", of: error)
+            return made(error.id == IBWireSentinels.noValidId ? "not told: nothing is loaded yet"
+                : error.category.isAboutMarketData ? "about market data: whoever asked for it is told"
+                : "not told here: it names no order that Keel knows", of: error)
         }
         switch error.category {
         case .dataFarmStatus, .dataFarmConnecting, .connectivityLost, .connectivityRestoredDataLost, .connectivityRestoredDataMaintained,

@@ -36,6 +36,8 @@ struct AlertWatching {
     /// When the file of the alerts was written last for the values that change with every price, and whether newer ones wait.
     var valuesSaved: Date?
     var hasUnsavedValues = false
+    /// A side of a level, or a halt, is among them: after a crash the alert has to know on which side it stood.
+    var hasUnsavedSide = false
 
     /// The contracts whose quote came on the line that is open now. The others stay on screen, but no alert is measured on them.
     var contractsWithLiveQuote: Set<String> = []
@@ -186,25 +188,32 @@ extension KeelStore {
 
     // MARK: - Values That Change With Every Price (`A74`)
 
-    /// Writes the alerts at once when something has changed that a person or the next start needs. What they saw last can wait: at most
-    /// ten seconds, and until the Mac sleeps, the account changes or Keel ends.
+    /// Writes the alerts at once when something has changed that a person or the next start needs. The side of a level can wait for ten
+    /// seconds, and what they saw last for five minutes (`A103`); both until the Mac sleeps, the account changes or Keel ends.
     func saveAlertRules(changedFrom before: [AlertRule]) async {
         let rules = alertEngineState.rules
         guard rules != before else { return }
         let isOnlyRunning = rules.count == before.count
             && zip(rules, before).allSatisfy { $0 == $1 || $0.differsOnlyInRunningValues(from: $1) }
         alertWatch.hasUnsavedValues = true
+        if zip(rules, before).contains(where: { $0.lastCrossSide != $1.lastCrossSide || $0.lastHaltedState != $1.lastHaltedState }) {
+            alertWatch.hasUnsavedSide = true
+        }
         if !isOnlyRunning || areRunningAlertValuesDue { await saveRunningAlertValues() }
+        // The search after a crash begins behind what has sounded: nothing is told twice.
+        let sounded = Dictionary(before.map { ($0.id, $0.sounds.count) }, uniquingKeysWith: { one, _ in one })
+        if rules.contains(where: { $0.sounds.count > sounded[$0.id] ?? $0.sounds.count }) { await saveWatchedUntil() }
     }
 
     private var areRunningAlertValuesDue: Bool {
         guard alertWatch.hasUnsavedValues else { return false }
-        return alertWatch.valuesSaved.map { abs(clock.now.timeIntervalSince($0)) >= 10 } ?? true
+        return alertWatch.valuesSaved.map { abs(clock.now.timeIntervalSince($0)) >= (alertWatch.hasUnsavedSide ? 10 : 300) } ?? true
     }
 
     func saveRunningAlertValues() async {
         guard alertWatch.hasUnsavedValues else { return }
         alertWatch.hasUnsavedValues = false
+        alertWatch.hasUnsavedSide = false
         alertWatch.valuesSaved = clock.now
         await log.attempt("save alerts") { try await saveAlertRules() }
     }

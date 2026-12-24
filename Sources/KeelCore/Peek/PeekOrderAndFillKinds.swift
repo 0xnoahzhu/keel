@@ -1132,7 +1132,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         let overviewFacts = PeekStageBuilder.placeFactTooltips(marketFacts + [
             PeekStageBuilder.textFact(
                 id: "f-notional",
-                label: "\(isSell ? "Proceeds at the " : "Cost at the ")\(orderPx != nil ? priceKindWord : "cancel")",
+                label: "\(isSell ? "Proceeds at the " : "Cost at the ")\(orderPx != nil ? priceKindWord : isRejected ? "refusal" : "cancel")",
                 value: KeelFormat.decimal(notionalBase * Double(ord.totalQuantity) * Double(mult), decimals: 2)
             ),
             PeekStageBuilder.textFact(
@@ -1351,7 +1351,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                 id: "close-pnl",
                 price: closePnL,
                 priceText: KeelFormat.signed(closePnL, decimals: 2),
-                tone: closePnL >= 0 ? .up : .down,
+                tone: abs(closePnL) < 0.005 ? .plain : closePnL > 0 ? .up : .down,
                 label: "Day P&L",
                 line2: closeLine2
             )
