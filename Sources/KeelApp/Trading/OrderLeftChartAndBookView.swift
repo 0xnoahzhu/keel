@@ -356,6 +356,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
                     label: line.label,
                     tone: changedOrder.map { $0.side == .buy ? .buyOrder : .sellOrder } ?? tone,
                     isDraggable: allowsInteraction && line.isDraggable,
+                    isSelected: changedOrder != nil && line.id == ticketChart?.lines.first?.id,
                     showsPendingDropButton: allowsInteraction && changedOrder?.isChanged == true && line.id == ticketChart?.lines.first?.id,
                     includeInAutoScale: isInScale ? nil : false,
                     tooltip: line.help
@@ -767,7 +768,7 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
 
         placeRO(timeText, color: theme.muted)
         for (letter, price) in figures {
-            placeRO(letter, color: theme.muted, gap: 3.2)
+            placeRO(letter, color: theme.muted, gap: 2)
             placeRO(price, color: theme.text)
         }
 
@@ -1302,7 +1303,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
     private static let venueWidth: CGFloat = 56
 
     private func footerTop(below ladder: CGFloat) -> CGFloat {
-        max(ladder + 2, bounds.height - CGFloat(footerLines.count) * Self.lineHeight)
+        ladder + 2
     }
 
     private func drawBidColumns(

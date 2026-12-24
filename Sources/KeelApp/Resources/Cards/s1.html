@@ -22,27 +22,27 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:def
 .qc1-scene{position:absolute;inset:0;display:block}
 .qc1-top{position:absolute;left:32px;top:28px;right:32px}
 .qc1-sym{display:flex;align-items:baseline;gap:10px;line-height:26px}
-.qc1-sym b{font:700 22px/26px ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","PingFang SC",system-ui;letter-spacing:.3px}
+.qc1-sym b{font:700 22px/26px "Arial Rounded MT Bold",ui-rounded,"PingFang SC",system-ui;letter-spacing:.3px}
 .qc1-sym span{font-size:14px;color:#AEBBD3}
-.qc1-pct{font:700 86px/88px ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","PingFang SC",system-ui;font-variant-numeric:tabular-nums;letter-spacing:-3px;height:88px;margin:2px 0 0 -4px}
+.qc1-pct{font:700 86px/88px "Arial Rounded MT Bold",ui-rounded,"PingFang SC",system-ui;letter-spacing:-3px;height:88px;margin:2px 0 0 -4px}
 .qc1-pct i{font-style:normal;font-size:70px;letter-spacing:0;margin-right:3px;position:relative;top:-4px}
 .qc1-pct .qc1-mn{font-size:56px;margin-right:5px;top:-9px}
 .qc1-win .qc1-pct{color:#4CC38A}.qc1-loss .qc1-pct{color:#F0716A}
-.qc1-amt{display:flex;align-items:baseline;gap:12px;margin-top:1px;font-variant-numeric:tabular-nums}
-.qc1-amt b{font:600 21px/26px ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","PingFang SC",system-ui}
+.qc1-amt{display:flex;align-items:baseline;gap:12px;margin-top:1px}
+.qc1-amt b{font:600 21px/26px "Arial Rounded MT Bold",ui-rounded,"PingFang SC",system-ui}
 .qc1-amt i{font-style:normal;font-size:14px;font-weight:600;color:#AEBBD3}
 .qc1-amt span{font-size:14px;color:#AEBBD3}
 .qc1-low{position:absolute;left:32px;right:32px;bottom:20px}
 .qc1-say{display:flex;align-items:baseline;justify-content:space-between}
-.qc1-say b{font:700 24px/30px ui-rounded,"SF Pro Rounded","PingFang SC",system-ui;letter-spacing:.5px}
-.qc1-say span{font-size:13px;color:#AEBBD3;font-variant-numeric:tabular-nums}
+.qc1-say b{font:700 24px/30px "PingFang SC",system-ui;letter-spacing:.5px}
+.qc1-say span{font-size:13px;color:#AEBBD3}
 .qc1-facts{display:grid;grid-template-columns:1fr 1fr auto;margin:9px 0 0}
 .qc1-facts dt{font-size:12px;line-height:16px;color:#9DABC6}
-.qc1-facts dd{margin:1px 0 0;font:600 19px/24px ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","PingFang SC",system-ui;font-variant-numeric:tabular-nums}
+.qc1-facts dd{margin:1px 0 0;font:600 19px/24px "Arial Rounded MT Bold",ui-rounded,"PingFang SC",system-ui}
 .qc1-facts i{font-style:normal;font-size:13px;color:#AEBBD3}
 .qc1-foot{display:flex;align-items:center;margin-top:11px;padding-top:10px;border-top:1px solid rgba(185,210,245,.14);font-size:12px;line-height:18px;color:#9DABC6}
-.qc1-foot b{font:600 14px/18px ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","PingFang SC",system-ui;color:#D5DDEC;margin-left:7px}
-.qc1-foot span{margin-left:auto;font-variant-numeric:tabular-nums}
+.qc1-foot b{font:600 14px/18px "Arial Rounded MT Bold",ui-rounded,"PingFang SC",system-ui;color:#D5DDEC;margin-left:7px}
+.qc1-foot span{margin-left:auto}
 .qc1-bob{transform:translateY(var(--qc1-y)) rotate(var(--qc1-r));animation:qc1-bob 5s ease-in-out infinite}
 .qc1-bob.qc1-rough{animation:qc1-rough 4.200s ease-in-out infinite}
 .qc1-wick{transform-origin:0 -134px;transform:rotate(var(--qc1-k));animation:qc1-wick 3.200s ease-in-out infinite}
@@ -93,11 +93,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:def
 .keel .cd-box .cd-r{position:absolute;left:0;top:0;width:480px;height:680px;background:none;overflow:visible}
 .keel .cd-box .cd-c{position:absolute;left:0;top:0}
 /* the sign beside the symbol: SHORT, CALL, SHORT PUT …; the mark of a paper account */
-.keel .cd-box .cd-tag{display:inline-block;vertical-align:middle;margin:-3px 0 0 9px;padding:0 8px;border:1.5px solid currentColor;border-radius:10px;font:700 12px/16px ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;color:inherit}
+.keel .cd-box .cd-tag{display:inline-block;vertical-align:middle;margin:-3px 0 0 9px;padding:0 8px;border:1.5px solid currentColor;border-radius:10px;font:700 12px/16px "Arial Rounded MT Bold",ui-rounded,"PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;color:inherit}
 .keel .cd-box .qc4-sym .cd-tag,.keel .cd-box .qc1-sym .cd-tag{margin-top:-4px}
 .keel .cd-box .cd-x{white-space:nowrap;line-height:0}
 .keel .cd-box .cd-x>i{display:inline-block;width:0;height:90px}
-.keel .cd-box .cd-pp{padding:0 6px;border:1px solid currentColor;border-radius:5px;font:600 11px/15px ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;opacity:.82}
+.keel .cd-box .cd-pp{padding:0 6px;border:1px solid currentColor;border-radius:5px;font:600 11px/15px "Arial Rounded MT Bold",ui-rounded,"PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;opacity:.82}
 /* a short sale: the figure sails the other way */
 .keel .cd-box .cd-fig{position:absolute;left:0;top:0;width:480px;height:680px}
 /* style 1: the sign grows and shrinks with the number; the words may take two lines */

@@ -1422,6 +1422,12 @@ From `docs/dev/reviews/READ-1.md`: all findings `NUM` except `NUM-7` (it is `IN-
 - **Not here:** what only a real Gateway answers goes into `HOOKUP.md`, "The First Trial": when the results of the day start again and whether fields then come unset, the date of the running weekly and monthly bar, whether hourly bars of regular hours begin at 9:30, when the previous close changes in the evening and at the weekend.
 - **Tests:** the numbers of each finding as written there, and for the time: a weekday at 9 PM, Friday 9 PM, Saturday, Christmas Day, the day of expiry before and after the close, both changes of the clock.
 
+### A80 — The Second Look: Orders, Settings, History and Cards (`ui`, after `A59`, `A61`, `A66`, `A69`)
+
+After the steps `A64` to `A71` were joined, sessions with fresh eyes put every screen beside the prototype once more. This step repairs what they found in
+the order window and its review, What If, Settings and the other windows, the lock screen, the menus, a start without a connection, the page History, and
+the result cards, which show the font and the figures of the approved drawings (`docs/dev/cards/build.py`, `SEEN`). `docs/dev/reports/A80.md` says what stays different.
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 
 ### 3.1 `design/docs/FEATURE-SPEC.md` and Core Design Specifications

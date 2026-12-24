@@ -191,6 +191,8 @@ struct KeelStoreAndReplayTests {
         let lockedMenus = store.menus()
         #expect(lockedMenus.first(where: { $0.id == .keel })?.isEnabled == true)
         #expect(lockedMenus.filter { $0.id != .keel }.allSatisfy { !$0.isEnabled && $0.entries.isEmpty })
+        // What is locked cannot be locked again; quitting stays possible.
+        #expect(CommandRouter.find(.lock, in: lockedMenus)?.isEnabled == false && CommandRouter.find(.quit, in: lockedMenus)?.isEnabled == true)
 
         // Workspace shortcut ⌘2 is swallowed while locked.
         let swallowedNav = await store.handleKeyEvent(KeyInputEvent(key: .digit(2), modifiers: [.command]))

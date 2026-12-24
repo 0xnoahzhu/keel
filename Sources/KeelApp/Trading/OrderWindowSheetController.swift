@@ -1309,8 +1309,8 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         let titleFont = KeelTypography.systemFont(ofSize: 17, weight: .bold, tabularDigits: true)
         let titleColor: NSColor
         switch headerTitleTone {
-        case .up: titleColor = theme.rise
-        case .down: titleColor = theme.fall
+        case .up: titleColor = theme.riseFill
+        case .down: titleColor = theme.fallFill
         case .neutral: titleColor = theme.text
         }
 
@@ -1537,12 +1537,13 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         } else {
             let lead = reviewStatusText.isEmpty ? reviewLeadingHintText : reviewStatusText
             guard !lead.isEmpty else { return }
-            let leadX = isRTL ? (reviewCancelButton.frame.maxX + 16) : (rect.minX + padX + 8)
+            let isHint = reviewStatusText.isEmpty // where the combination comes from stands on the edge, smaller than what is still to do
+            let leadX = isRTL ? (reviewCancelButton.frame.maxX + 16) : (rect.minX + padX + (isHint ? 0 : 8))
             let leadW = max(0, (isRTL ? rect.maxX - padX - 8 : reviewCancelButton.frame.minX - 16) - leadX)
             KeelTypography.drawSingleLine(
                 lead,
                 in: CGRect(x: leadX, y: actionsY, width: leadW, height: 56),
-                font: KeelTypography.font(.callout),
+                font: KeelTypography.font(isHint ? .subheadline : .callout),
                 color: theme.muted,
                 alignment: isRTL ? .right : .left
             )

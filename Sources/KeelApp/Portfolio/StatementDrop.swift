@@ -21,8 +21,12 @@ enum StatementDrop {
 enum PageMessage {
     /// The height of title and sentence together with the room for a button under them.
     static func top(in rect: CGRect, hasButton: Bool) -> CGFloat {
-        (rect.midY - (hasButton ? 44 : 22)).rounded()
+        guard hasButton else { return (rect.midY - 22).rounded() }
+        return max(rect.minY + 8, (rect.midY - 90).rounded()) // the design leaves 90 free below
     }
+
+    /// From the title to the button.
+    static let buttonDrop: CGFloat = 54
 
     static func draw(title: String, text: String, in rect: CGRect, hasButton: Bool, theme: KeelTheme) {
         let y = top(in: rect, hasButton: hasButton), body = KeelTypography.font(.body, tabularDigits: false)

@@ -562,8 +562,15 @@ private final class WhatIfSliderView: KeelFlippedView, KeelThemeable {
         }
 
         let knob = CGRect(x: knobCenterX - 10, y: bounds.midY - 8, width: 20, height: 16)
-        KeelDrawing.fillRoundedRect(knob.offsetBy(dx: 0, dy: 1).insetBy(dx: -0.5, dy: -0.5), radius: 8.5, color: NSColor.black.withAlphaComponent(0.2))
+        KeelDrawing.fillRoundedRect(knob.insetBy(dx: -0.5, dy: -0.5), radius: 8.5, color: NSColor.black.withAlphaComponent(0.1))
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.35)
+        shadow.shadowOffset = NSSize(width: 0, height: -0.5)
+        shadow.shadowBlurRadius = 2
+        shadow.set()
         KeelDrawing.fillRoundedRect(knob, radius: 8, color: .white)
+        NSGraphicsContext.restoreGraphicsState()
     }
 }
 

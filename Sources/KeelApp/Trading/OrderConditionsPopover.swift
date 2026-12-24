@@ -144,7 +144,7 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
     init(localizer: Localizer, theme: KeelTheme) {
         self.localizer = localizer
         self.theme = theme
-        self.kindSegmented = KeelSegmentedControl(segments: [], size: .small, theme: theme)
+        self.kindSegmented = KeelSegmentedControl(segments: [], size: .small, fitsTitles: false, theme: theme)
         self.symbolField = KeelTextField(size: .medium, alignment: .left, theme: theme)
         self.operatorSegmented = KeelSegmentedControl(segments: [], size: .small, theme: theme)
         self.priceField = KeelTextField(size: .medium, alignment: .right, theme: theme)

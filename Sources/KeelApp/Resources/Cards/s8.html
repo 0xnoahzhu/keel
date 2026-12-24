@@ -15,7 +15,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:def
 /* style 8: Front page */
 .qc8-root{position:relative;width:1040px;height:760px;background:#3A3733;overflow:hidden;-webkit-font-smoothing:antialiased}
 .qc8-defs{position:absolute}
-.qc8-card{position:absolute;top:40px;width:480px;height:680px;border-radius:28px;overflow:hidden;color:#211;background:radial-gradient(120% 90% at 46% 42%,#F6EDD6 40%,#EFE3C6 78%,#E4D4B0);font-family:"Songti SC","STSong",Georgia,serif;font-variant-numeric:tabular-nums lining-nums;box-sizing:border-box;padding:15px 18px 0}
+.qc8-card{position:absolute;top:40px;width:480px;height:680px;border-radius:28px;overflow:hidden;color:#211;background:radial-gradient(120% 90% at 46% 42%,#F6EDD6 40%,#EFE3C6 78%,#E4D4B0);font-family:"Songti SC","STSong",Georgia,serif;box-sizing:border-box;padding:15px 18px 0}
 .qc8-card p{margin:0}
 .qc8-mast{display:flex;align-items:center;justify-content:space-between;height:46px;padding:0 6px}
 .qc8-name{font-size:42px;font-weight:900;letter-spacing:.09em;margin-right:-.09em;line-height:46px}
@@ -39,7 +39,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:def
 .qc8-cols div:first-child{border:0;padding-left:0}
 .qc8-cols b{display:block;font:900 17px/22px Superclarendon,Rockwell,Georgia,"Songti SC",serif}
 .qc8-foot{display:flex;align-items:center;gap:7px;height:32px;padding:0 6px;font-size:12px;font-weight:700}
-.qc8-foot b{font:800 15px ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold",system-ui}.qc8-foot span{margin-left:auto}
+.qc8-foot b{font:800 15px "Arial Rounded MT Bold",ui-rounded,system-ui}.qc8-foot span{margin-left:auto}
 @keyframes qc8-bw{from{transform:rotate(.8deg) translateY(1px)}to{transform:rotate(-1.200deg) translateY(-1.500px)}}
 @keyframes qc8-bl{from{transform:rotate(-1.500deg)}to{transform:rotate(2deg) translateY(-1px)}}
 @keyframes qc8-dr{from{transform:translateY(-3px)}to{transform:translateY(5px)}}
@@ -76,13 +76,13 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:def
 .keel .cd-box .cd-r{position:absolute;left:0;top:0;width:480px;height:680px;background:none;overflow:visible}
 .keel .cd-box .cd-c{position:absolute;left:0;top:0}
 /* the sign beside the symbol: SHORT, CALL, SHORT PUT …; the mark of a paper account */
-.keel .cd-box .cd-tag{display:inline-block;vertical-align:middle;margin:-3px 0 0 9px;padding:0 8px;border:1.5px solid currentColor;border-radius:10px;font:700 12px/16px ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;color:inherit}
+.keel .cd-box .cd-tag{display:inline-block;vertical-align:middle;margin:-3px 0 0 9px;padding:0 8px;border:1.5px solid currentColor;border-radius:10px;font:700 12px/16px "Arial Rounded MT Bold",ui-rounded,"PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;color:inherit}
 .keel .cd-box .qc6-card .cd-tag,.keel .cd-box .qc8-card .cd-tag{font-family:"Songti SC","STSong",Georgia,serif;font-weight:900;border-radius:3px}
 .keel .cd-box .qc8-card .cd-tag{background:#211;border-color:#211;color:#F8F0DC}
 .keel .cd-box .cd-x{white-space:nowrap;line-height:0}
 .keel .cd-box .cd-x>i{display:inline-block;width:0;height:90px}
 .keel .cd-box .qc8-e1 span{width:auto}   /* the runtime puts a field into a span of its own */
-.keel .cd-box .cd-pp{padding:0 6px;border:1px solid currentColor;border-radius:5px;font:600 11px/15px ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;opacity:.82}
+.keel .cd-box .cd-pp{padding:0 6px;border:1px solid currentColor;border-radius:5px;font:600 11px/15px "Arial Rounded MT Bold",ui-rounded,"PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;opacity:.82}
 /* a short sale: the figure sails the other way */
 .keel .cd-box .cd-fig{position:absolute;left:0;top:0;width:480px;height:680px}
 /* style 1: the sign grows and shrinks with the number; the words may take two lines */

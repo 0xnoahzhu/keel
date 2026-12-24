@@ -1537,7 +1537,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         )
         view.set(\.toolTip, toolTip)
         let h = view.measuredHeight(forWidth: width)
-        view.frame = CGRect(x: x, y: y, width: width, height: h)
+        view.frame = CGRect(x: x, y: y - (style == .subheadline ? 1 : 0), width: width, height: h) // small letters stand in the middle of their line
         return y + h + Self.gap
     }
 
@@ -2108,13 +2108,17 @@ private final class FormHoursRadioRowView: FormPressableRowView, KeelThemeable {
         let radioRect = CGRect(x: radioX, y: rect.midY - radioSize * 0.5, width: radioSize, height: radioSize)
 
         NSGraphicsContext.saveGraphicsState()
-        if !isPressable { NSGraphicsContext.current?.cgContext.setAlpha(0.4) }
+        // The dot and its ground fade together, so that the dot stays white.
+        let fading = isPressable ? nil : NSGraphicsContext.current?.cgContext
+        fading?.setAlpha(0.4)
+        fading?.beginTransparencyLayer(auxiliaryInfo: nil)
         KeelDrawing.fillRoundedRect(radioRect, radius: radioSize * 0.5, color: row.isSelected ? theme.tint : theme.controlFill)
         if row.isSelected {
             KeelDrawing.fillRoundedRect(radioRect.insetBy(dx: 5, dy: 5), radius: 3, color: theme.onTint)
         } else {
             KeelDrawing.strokeRoundedRect(radioRect, radius: radioSize * 0.5, lineWidth: 0.5, color: theme.text.withAlphaComponent(0.2))
         }
+        fading?.endTransparencyLayer()
         NSGraphicsContext.restoreGraphicsState()
 
         var trailingReserved = Self.padding

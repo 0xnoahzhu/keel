@@ -29,6 +29,23 @@ struct UsingThePanelsTests {
         }
     }
 
+    @Test("A sentence of a sheet takes 18 points for each of its lines")
+    func linesOfASentence() {
+        let text = PanelLook.sentence("One\nTwo\nThree\nFour", color: .black)
+        let size = text.boundingRect(with: CGSize(width: 300, height: 1000), options: [.usesLineFragmentOrigin, .usesFontLeading])
+        #expect(size.height == 4 * KeelTypography.lineHeight(18))
+    }
+
+    @Test("Make Card stands after Open Chart in New Window")
+    func placesInTheMenus() async throws {
+        try await AppUser.opensKeel { user in
+            let entries = user.store.menus().first { $0.id == .file }?.entries ?? []
+            let file = entries.map { entry -> CommandId? in if case .item(let item) = entry { item.id } else { nil } }
+            let place = try #require(file.firstIndex(of: .popOut))
+            #expect(Array(file[place...].prefix(4)) == [.popOut, .makeCard, .export, .importFromMac])
+        }
+    }
+
     @Test("Cancel All Orders is written in red in the menu bar while there is something to cancel")
     func destructiveCommandIsRed() async throws {
         try await AppUser.opensKeel { user in

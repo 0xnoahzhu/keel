@@ -108,6 +108,25 @@ struct CardPageTests {
         }
     }
 
+    @Test("The figures are those of the approved drawings: as wide as they are, in the font that was seen", .timeLimit(.minutes(4)))
+    func figuresAsSeen() async throws {
+        try await withPage { page in
+            for number in [1, 15] {
+                let style = try #require(CardStyle.all.first { $0.number == number })
+                page.show(try SampleCard.gain.page(style, .english))
+                try await page.whenDrawn()
+                let sheet: String = try await say(page, "return document.documentElement.outerHTML")
+                #expect(!sheet.contains("tabular-nums"))
+            }
+            // The font is there on this Mac: a name that macOS does not know would give the width of the second one.
+            let widths: [Double] = try await say(page, """
+                const c = document.createElement('canvas').getContext('2d');
+                return ['"Arial Rounded MT Bold",monospace', 'monospace'].map(f => {c.font = '700 100px ' + f; return c.measureText('+19.9%').width;});
+                """)
+            #expect(widths[0] != widths[1])
+        }
+    }
+
     @Test("What is switched off is nowhere on the page, and an account on paper says so", .timeLimit(.minutes(4)))
     func switchedOff() async throws {
         try await withPage { page in

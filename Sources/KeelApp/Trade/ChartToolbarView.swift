@@ -619,7 +619,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         put(vm.symbol, at: x, width: symW, font: symFont, color: theme.text, raisedBy: 1)
         x += symW
         let maxNameW = max(0, min(220 - symW - 6, maxContentX - x - 146))
-        if maxNameW >= 32, !vm.name.isEmpty {
+        if maxNameW >= 32, !vm.name.isEmpty, vm.name != vm.symbol { // the symbol stands in for a name that is not known yet
             let nameW = min(maxNameW, width(vm.name, textFont))
             put(vm.name, at: x + 6, width: nameW, font: textFont, color: theme.muted, raisedBy: 1)
             x += 6 + nameW
@@ -645,9 +645,11 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
             put(vm.directionArrow, at: x, width: arrW, font: arrFont, color: chgColor)
             x += arrW + 4
         }
-        let deltaStr = "\(vm.changeText) \(vm.changePercentText)"
+        // Without a change there is one dash, at the height of the one in place of the price.
+        let hasChange = vm.changeText != KeelFormat.emDash
+        let deltaStr = hasChange ? "\(vm.changeText) \(vm.changePercentText)" : KeelFormat.emDash
         let deltaW = width(deltaStr, numberFont)
-        put(deltaStr, at: x, width: deltaW, font: numberFont, color: chgColor)
+        put(deltaStr, at: x, width: deltaW, font: numberFont, color: chgColor, raisedBy: hasChange ? 0 : 2.5)
         x += deltaW + 12
 
         // 3. Status badges (`Session`, `Delayed 15–20 min`, `Frozen`)

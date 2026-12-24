@@ -718,7 +718,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         KeelTypography.drawSingleLine(
             viewModel.title,
             in: titleRect,
-            font: KeelTypography.font(.title3, emphasized: true, tabularDigits: false),
+            font: PanelLook.titleFont,
             color: theme.text,
             alignment: isRTL ? .right : .left
         )
@@ -773,7 +773,7 @@ private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
 
     private func rowRect(at index: Int) -> CGRect {
         let y: CGFloat = 51 + CGFloat(index) * 32
-        return CGRect(x: 9, y: y, width: max(0, bounds.width - 18), height: 30)
+        return CGRect(x: 9, y: y, width: max(0, bounds.width - 19), height: 30)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -784,17 +784,6 @@ private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
         }
         if let idx = panes.indices.first(where: { rowRect(at: $0).contains(pt) }) {
             onSelectPane?(panes[idx].id)
-        }
-    }
-
-    private static func symbolName(for pane: SettingsPane) -> String {
-        switch pane {
-        case .general: return "gearshape"
-        case .trading: return "dollarsign"
-        case .notifications: return "bell"
-        case .privacyAndSecurity: return "lock"
-        case .connection: return "link"
-        case .dataBudget: return "slider.horizontal.3"
         }
     }
 
@@ -823,13 +812,7 @@ private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
             let iconBox = isRTL
                 ? CGRect(x: rRect.maxX - 29, y: rRect.midY - 10, width: 20, height: 20)
                 : CGRect(x: rRect.minX + 9, y: rRect.midY - 10, width: 20, height: 20)
-            KeelDrawing.drawSymbol(
-                named: Self.symbolName(for: pane.id),
-                in: iconBox,
-                pointSize: 15,
-                weight: .regular,
-                color: theme.accent
-            )
+            SettingsPaneIcons.draw(pane.id, in: iconBox, color: theme.accent)
 
             let textRect = isRTL
                 ? CGRect(x: rRect.minX + 8, y: rRect.minY, width: max(0, iconBox.minX - 7.5 - (rRect.minX + 8)), height: rRect.height)
@@ -1457,7 +1440,9 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
             }
 
             let ctlW = controlWidth(for: entry)
-            var trailingLimitX: CGFloat = isRTL ? (10 + (ctlW > 0 ? ctlW + 8 : 0)) : (rect.width - 10 - (ctlW > 0 ? ctlW + 8 : 0))
+            // A value stands nearer to its button than a label does.
+            let gap: CGFloat = (entry.secondaryInfoText ?? "").isEmpty ? 8 : 6
+            var trailingLimitX: CGFloat = isRTL ? (10 + (ctlW > 0 ? ctlW + gap : 0)) : (rect.width - 10 - (ctlW > 0 ? ctlW + gap : 0))
 
             if let secText = entry.secondaryInfoText, !secText.isEmpty {
                 let secFont = KeelTypography.font(.body)

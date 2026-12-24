@@ -612,7 +612,6 @@ final class ReviewComboLegsWellView: ReviewSpokenView, KeelThemeable {
         KeelDrawing.fillRoundedRect(bounds, radius: 6, color: theme.sunk)
         let inner = bounds.insetBy(dx: 10, dy: 4)
         var y = inner.minY
-        let sideFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false)
         let numFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
         let bodyFont = KeelTypography.font(.body)
 
@@ -621,7 +620,7 @@ final class ReviewComboLegsWellView: ReviewSpokenView, KeelThemeable {
             KeelTypography.drawSingleLine(
                 leg.sideText,
                 in: CGRect(x: inner.minX, y: y, width: 42, height: 24),
-                font: sideFont,
+                font: bodyFont,
                 color: sideColor,
                 alignment: .left
             )
@@ -1114,7 +1113,7 @@ private final class ReviewWarningCardView: KeelFlippedView, KeelThemeable {
         let isHot = (row.mustTick && !row.isTicked)
         KeelDrawing.fillRoundedRect(bounds, radius: 6, color: isHot ? theme.warningSoft : theme.sunk)
         if isHot {
-            KeelDrawing.strokeRoundedRect(bounds, radius: 6, lineWidth: 1.0, color: theme.warning)
+            KeelDrawing.strokeRoundedRect(bounds, radius: 6, lineWidth: 1.0, color: theme.warningFill)
         }
 
         let isRTL = (theme.layoutDirection == .rightToLeft)

@@ -46,6 +46,8 @@ struct UsingTheCardsTests {
                 let sheet = try await sheet(user)
                 #expect(sheet.body.model?.subject == .today)
                 #expect(sheet.body.model?.style == .chart)
+                // The list of styles begins at its top, with the heading of the quiet ones.
+                #expect(sheet.body.picker.visibleRect.minY == 0)
                 #expect(sheet.body.model?.isLive == true)
                 #expect(!sheet.body.footnote.isEmpty)
                 await user.press(.right)

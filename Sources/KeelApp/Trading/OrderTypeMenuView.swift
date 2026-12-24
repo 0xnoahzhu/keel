@@ -536,8 +536,8 @@ private final class OrderTypeMenuCardView: KeelFlippedView {
             let r = rects[idx]
             switch row {
             case .separator:
-                activeTheme.separator.setFill()
-                CGRect(x: isRTL ? 16 : 30, y: r.midY - 0.25, width: max(0, rect.width - 46), height: 0.5).fill()
+                activeTheme.menuSeparator.setFill()
+                CGRect(x: isRTL ? 16 : 30, y: floor(r.midY), width: max(0, rect.width - 46), height: 1).fill()
 
             case .header(_, let title):
                 let hRect = CGRect(
@@ -568,8 +568,8 @@ private final class OrderTypeMenuCardView: KeelFlippedView {
                 }
 
                 if entry.isSelected {
-                    let checkX: CGFloat = isRTL ? (rect.width - 25) : 15.5
-                    let checkRect = CGRect(x: checkX, y: r.midY - 4.5, width: 9.5, height: 9.5)
+                    let checkX: CGFloat = isRTL ? (rect.width - 25.5) : 15
+                    let checkRect = CGRect(x: checkX, y: r.midY - 5, width: 10.5, height: 10.5)
                     KeelDrawing.drawCheckmark(in: checkRect, lineWidth: 1.65, color: fg)
                 }
 

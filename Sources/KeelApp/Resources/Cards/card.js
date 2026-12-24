@@ -10,13 +10,13 @@ const np = v => (Math.abs(v) < 1 ? F.n(Math.abs(v), 4).replace(/(\.\d\d\d*?)0+$/
 // The sizes of a style, for values longer than the ones its board was drawn with. field: 'weight size family width [letter spacing, px or em]'.
 // A text wider than its width gets a smaller size, all labels of a card the same one, all values too. width may be [gain, loss].
 // words: {w: width of a line, s: size, min, n: most lines, lh: line height as a factor or px of one line, f: family, wt: weight}; vertical styles count the height as w.
-const FONT = {R: 'ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","PingFang SC",system-ui', P: '-apple-system,"PingFang SC",system-ui', S: '"Songti SC","STSong",Georgia,serif', C: 'Superclarendon,Rockwell,Georgia,"Songti SC",serif', N: 'Menlo,ui-monospace,"PingFang SC",monospace', O: 'Optima,"Songti SC","PingFang SC",system-ui', B: '"Bodoni 72",Didot,"Songti SC",serif', K: 'Baskerville,"Songti SC",serif', H: '"Helvetica Neue","PingFang SC",sans-serif', T: '"Bradley Hand","Hannotate SC","Kaiti SC",cursive', M: '"Marker Felt","Hannotate SC",cursive', A: '"Hannotate SC","Marker Felt",cursive', W: '"Noteworthy","Hannotate SC",cursive', Y: '"Chalkboard SE","PingFang SC",system-ui', V: '"Avenir Next","PingFang SC",system-ui', G: 'Optima,"PingFang SC",system-ui'};
+const FONT = {R: '"Arial Rounded MT Bold",ui-rounded,"PingFang SC",system-ui', P: '-apple-system,"PingFang SC",system-ui', S: '"Songti SC","STSong",Georgia,serif', C: 'Superclarendon,Rockwell,Georgia,"Songti SC",serif', N: 'Menlo,ui-monospace,"PingFang SC",monospace', O: 'Optima,"Songti SC","PingFang SC",system-ui', B: '"Bodoni 72",Didot,"Songti SC",serif', K: 'Baskerville,"Songti SC",serif', H: '"Helvetica Neue","PingFang SC",sans-serif', T: '"Bradley Hand","Hannotate SC","Kaiti SC",cursive', M: '"Marker Felt","Hannotate SC",cursive', A: '"Hannotate SC","Marker Felt",cursive', W: '"Noteworthy","Hannotate SC",cursive', Y: '"Chalkboard SE","PingFang SC",system-ui', V: '"Avenir Next","PingFang SC",system-ui', G: 'Optima,"PingFang SC",system-ui'};
 const FIT0 = {title: '700 30 R 230', sub: '500 14 P 230', pct: '800 104 R 400 -.03em', l: '500 12.5 P 125', v: '700 20 R 125', words: {w: 180, s: 20, min: 11, n: 2, lh: 1.35, f: 'R', wt: 700}};
 const FIT = {
 1: {row: 316, gap: 10, title: '700 22 R 205', sub: '400 14 P 316', pct: '700 84 R 322 -3px', l: '400 12 P 135', v: '600 19 R 135', words: {beside: ['span', '400 13 P', 416, 14], s: 24, min: 13, n: 2, lh: 1.25, f: 'R', wt: 700, ls: .5}},
 2: {chip: 'below', title: '800 31 R 148', sub: ['600 14 P 126', '600 14 P 124'], pct: '800 94 R 392 -1px', l: '500 12.5 P 130', v: '700 21 R 128', words: {w: 122, s: 25, min: 12, n: 3, lh: 1.44, f: 'R', wt: 700}},
 3: {chip: 'below', title: '800 32 R 158', sub: '500 14 P 146', pct: '800 78 R 256 -1.5px', l: '500 12.5 P 118', v: '700 29 R 118', h3: '600 14 P 170', qk: '500 12.5 P 88', qty: '700 22 R 80', words: {w: 180, off: 112, s: 20, min: 11, n: 2, lh: 1.25, f: 'R', wt: 600}},
-4: {row: 416, gap: 9, title: '700 28 R 260 .01em', sub: '400 15 P 400', pct: ['800 127 R 412 -.045em', '800 135 R 412 -.045em'], lh: [127, 135], l: '500 12.5 P 110', v: '700 20 R 110', h3: '500 13 P 172', words: {w: [128, 165], s: 34, min: 14, n: 3, lh: 1.28, f: 'R', wt: 700, ls: .7}},
+4: {row: 416, gap: 9, title: '700 28 R 260 .01em', sub: '400 15 P 400', pct: ['800 127 R 412 -.045em', '800 135 R 412 -.045em'], lh: [127, 135], l: '500 12.5 P 110', v: '700 20 R 110', h3: '500 13 P 148', words: {w: [128, 165], s: 34, min: 14, n: 3, lh: 1.28, f: 'R', wt: 700, ls: .7}},
 5: {title: '800 32 R 262 .01em', sub: '600 13 P 104', h3: '600 14 R 122', l: '400 12 P 130', v: '700 20 R 130', words: {w: [120, 134], s: 17, min: 11, n: 2, lh: 1.25, f: 'P', wt: 600}},
 6: {title: '900 30 S 330', sub: '700 14 S 330', pct: '900 106 S 338 -.03em', l: '700 12 S 138', v: '900 20 S 138', words: {w: [150, 190], s: 22, min: 12, n: 2, lh: [24, 1.15], f: 'S', wt: 900, ls: .9}},
 7: {title: '800 30 R 210 .01em', sub: '600 14 R 124', pct: '800 106 R 408 -.035em', l: '500 12.5 R 130', v: '700 21 R 138', words: {w: [146, 184], s: 21, min: 12, n: 2, lh: [40, 1.25], f: 'P', wt: 700, ls: 1.7}},
@@ -93,9 +93,9 @@ const HOLD = (() => {
 })();
 // ---- the sizes: a text is measured with the font of its style (fit.js)
 let CV = null; const WID = new Map();
-const width = (txt, wt, fam, ls, em) => { // the figures of a card are all as wide as a zero; em: the width in units of the font size; ls in px or em
+const width = (txt, wt, fam) => { // the width in units of the font size
   const k = wt + fam + '|' + txt; let w = WID.get(k);
-  if (w == null) {if (!CV) CV = typeof document !== 'undefined' && document.createElement('canvas').getContext('2d'); if (!CV) w = txt.length * .6; else {CV.font = wt + ' 100px ' + FONT[fam]; w = CV.measureText(txt.replace(/\d/g, '0')).width / 100;} if (WID.size > 3000) WID.clear(); WID.set(k, w);}
+  if (w == null) {if (!CV) CV = typeof document !== 'undefined' && document.createElement('canvas').getContext('2d'); if (!CV) w = txt.length * .6; else {CV.font = wt + ' 100px ' + FONT[fam]; w = CV.measureText(txt).width / 100;} if (WID.size > 3000) WID.clear(); WID.set(k, w);}
   return w;
 };
 const spec = (s, i) => {const x = (Array.isArray(s) ? s[i] : s).split(' '), ls = x[4] || '0'; return {wt: x[0], s: +x[1], f: x[2], w: +x[3], ls: parseFloat(ls), em: /em$/.test(ls)};};

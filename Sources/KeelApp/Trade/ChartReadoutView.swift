@@ -188,7 +188,7 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
         let h = bounds.height
 
         let shown = Self.shownParts(of: vm, priceLabels: priceLabels, volumeLabel: volPrefixLabel, width: bounds.width)
-        if shown.time {
+        if shown.time, !vm.timeLabel.isEmpty { // no bar, no time and no room for it
             let measuredTimeW = ceil(KeelTypography.measureSingleLine(vm.timeLabel, font: numFont).width) + 2
             let timeColW = bounds.width >= 680 ? max(150, measuredTimeW) : measuredTimeW
             KeelTypography.drawSingleLine(
@@ -230,7 +230,7 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
 
         if shown.volume { drawKeyValue(volPrefixLabel, vm.volumeText) }
 
-        if let tagText = vm.tagText, !tagText.isEmpty, x + 36 < bounds.width - 10 {
+        if let tagText = vm.tagText, !tagText.isEmpty, !vm.timeLabel.isEmpty, x + 36 < bounds.width - 10 {
             let tone: KeelTagTone = vm.isPinned ? .info : .neutral
             let tagModel = KeelTagModel(text: tagText, tone: tone, isCompact: true)
             let tagSize = KeelTagView.measuredSize(for: tagModel)

@@ -758,7 +758,7 @@ public enum CommandRouter: Sendable {
                     id: .lock,
                     title: L.string("menu.item.lock"),
                     shortcut: KeyShortcut(key: .letter("L"), modifiers: [.command]),
-                    isEnabled: true
+                    isEnabled: false
                 )),
                 .item(MenuCommandItem(
                     id: .quit,
@@ -852,13 +852,12 @@ public enum CommandRouter: Sendable {
                 .item(MenuCommandItem(id: .newList, title: L.string("menu.item.newList"))),
                 .item(MenuCommandItem(id: .manageLists, title: L.string("menu.item.manageLists"))),
                 .separator,
+                .item(MenuCommandItem(id: .popOut, title: L.string("menu.item.popOut"))),
                 .item(MenuCommandItem(
                     id: .makeCard,
                     title: L.string("cards.menu"),
                     shortcut: KeyShortcut(key: .letter("K"), modifiers: [.shift, .command])
                 )),
-                .separator,
-                .item(MenuCommandItem(id: .popOut, title: L.string("menu.item.popOut"))),
                 .item(MenuCommandItem(id: .export, title: L.string("menu.item.exportForMac"))),
                 .item(MenuCommandItem(id: .importFromMac, title: L.string("menu.item.importFromMac"))),
                 .separator,

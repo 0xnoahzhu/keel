@@ -74,7 +74,7 @@ final class HistoryStatementsListView: KeelFlippedView {
     private var statements: [HistoryViewModel.Statement] = []
     private var localizer = Localizer.english
 
-    private static let headHeight: CGFloat = 24
+    private static let headHeight: CGFloat = 20
     private static let rowHeight: CGFloat = 40
 
     init(theme: KeelTheme) {
@@ -136,7 +136,7 @@ final class HistoryStatementsListView: KeelFlippedView {
         for (place, statement) in statements.enumerated() {
             let row = rowRect(place), width = row.width - (buttons[place].intrinsicContentSize.width + 8)
             KeelTypography.drawSingleLine(
-                statement.period, in: CGRect(x: row.minX, y: row.minY + 3, width: width, height: 18),
+                statement.period, in: CGRect(x: row.minX, y: row.minY + 1, width: width, height: 18),
                 font: KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true), color: theme.glassInk, alignment: .left
             )
             KeelTypography.drawSingleLine(

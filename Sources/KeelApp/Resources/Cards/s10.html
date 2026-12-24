@@ -15,7 +15,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:def
 /* style 10: Terminal */
 .qc10-root{position:relative;width:1040px;height:760px;background:#050705;overflow:hidden}
 .qc10-defs{position:absolute}
-.qc10-card{--res:#4CC38A;position:absolute;top:40px;width:480px;height:680px;border-radius:28px;overflow:hidden;background:linear-gradient(160deg,#1A2230,#0D131D 40%,#0A0F17);color:#EAF4FF;font-family:Menlo,ui-monospace,"PingFang SC",monospace;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+.qc10-card{--res:#4CC38A;position:absolute;top:40px;width:480px;height:680px;border-radius:28px;overflow:hidden;background:linear-gradient(160deg,#1A2230,#0D131D 40%,#0A0F17);color:#EAF4FF;font-family:Menlo,ui-monospace,"PingFang SC",monospace;-webkit-font-smoothing:antialiased}
 .qc10-card::after{content:"";position:absolute;inset:0;border-radius:28px;box-shadow:inset 0 0 0 1px rgba(185,210,245,.16);pointer-events:none}
 .qc10-loss{--res:#F0716A}
 .qc10-card i,.qc10-card em{font-style:normal}.qc10-card u{text-decoration:none}
@@ -80,11 +80,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:def
 .keel .cd-box .cd-r{position:absolute;left:0;top:0;width:480px;height:680px;background:none;overflow:visible}
 .keel .cd-box .cd-c{position:absolute;left:0;top:0}
 /* the sign beside the symbol: SHORT, CALL, SHORT PUT …; the mark of a paper account */
-.keel .cd-box .cd-tag{display:inline-block;vertical-align:middle;margin:-3px 0 0 9px;padding:0 8px;border:1.5px solid currentColor;border-radius:10px;font:700 12px/16px ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;color:inherit}
+.keel .cd-box .cd-tag{display:inline-block;vertical-align:middle;margin:-3px 0 0 9px;padding:0 8px;border:1.5px solid currentColor;border-radius:10px;font:700 12px/16px "Arial Rounded MT Bold",ui-rounded,"PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;color:inherit}
 .keel .cd-box .cd-x{white-space:nowrap;line-height:0}
 .keel .cd-box .cd-x>i{display:inline-block;width:0;height:90px}
 .keel .cd-box .qc10-card .cd-tag{background:currentColor;-webkit-text-fill-color:#0B1018;border-radius:2px;font-family:Menlo,ui-monospace,"PingFang SC",monospace}
-.keel .cd-box .cd-pp{padding:0 6px;border:1px solid currentColor;border-radius:5px;font:600 11px/15px ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;opacity:.82}
+.keel .cd-box .cd-pp{padding:0 6px;border:1px solid currentColor;border-radius:5px;font:600 11px/15px "Arial Rounded MT Bold",ui-rounded,"PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;opacity:.82}
 /* a short sale: the figure sails the other way */
 .keel .cd-box .cd-fig{position:absolute;left:0;top:0;width:480px;height:680px}
 /* style 1: the sign grows and shrinks with the number; the words may take two lines */

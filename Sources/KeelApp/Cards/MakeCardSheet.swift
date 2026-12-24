@@ -223,6 +223,7 @@ final class MakeCardView: KeelFlippedView {
     let picker: CardStylePicker
     let amountSwitch: KeelSwitch
     let quantitySwitch: KeelSwitch
+    private let corners = KeelFlippedView()
     let copyButton: KeelButton
     let saveButton: KeelButton
     private(set) var model: CardWindowModel?
@@ -233,6 +234,7 @@ final class MakeCardView: KeelFlippedView {
     private let status = KeelFlippedView()
     private let foot: CardFootnoteView
     private var localizer: Localizer
+    private var styleToReveal: CardStyle?
 
     init(localizer: Localizer, theme: KeelTheme, log: KeelLog) {
         self.localizer = localizer
@@ -256,12 +258,14 @@ final class MakeCardView: KeelFlippedView {
         scroll.scrollerStyle = .overlay
         status.setAccessibilityElement(true)
         status.setAccessibilityRole(.staticText)
-        // The page lies on the two left corners of the sheet, inside its edge.
-        page.wantsLayer = true
-        page.layer?.cornerRadius = KeelMetrics.sheetCornerRadius - 1
-        page.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
-        page.layer?.masksToBounds = true
-        for view in [page, closeButton, aboutButton, scroll, amountSwitch, quantitySwitch, status, foot, copyButton, saveButton] as [NSView] { addSubview(view) }
+        // The page lies on the two left corners of the sheet, inside its edge. What cuts them is wider than the page, so that its right
+        // corners cut nothing.
+        corners.wantsLayer = true
+        corners.layer?.cornerRadius = KeelMetrics.sheetCornerRadius - 1
+        corners.layer?.masksToBounds = true
+        page.clipsToBounds = true
+        corners.addSubview(page)
+        for view in [corners, closeButton, aboutButton, scroll, amountSwitch, quantitySwitch, status, foot, copyButton, saveButton] as [NSView] { addSubview(view) }
         page.onDrawn = { [weak self] in self?.syncButtons() }
         syncButtons()
     }
@@ -301,9 +305,17 @@ final class MakeCardView: KeelFlippedView {
         needsLayout = true
         needsDisplay = true
         if isNewStyle {
+            styleToReveal = next.style
             layoutSubtreeIfNeeded()
-            picker.scrollToVisible(picker.frame(of: next.style).insetBy(dx: 0, dy: -8))
+            revealStyle()
         }
+    }
+
+    /// The chosen style comes into sight, once the sheet has its size: in a list without a height every style would be out of sight.
+    private func revealStyle() {
+        guard let style = styleToReveal, bounds.height > 0 else { return }
+        styleToReveal = nil
+        picker.scrollToVisible(picker.frame(of: style).insetBy(dx: 0, dy: -8))
     }
 
     private var quantityWord: String { localizer.string(model?.isAboutContracts == true ? "cards.contracts" : "cards.shares") }
@@ -354,7 +366,8 @@ final class MakeCardView: KeelFlippedView {
     override func layout() {
         super.layout()
         let x = Self.left + 20, right = bounds.width - 20, caption: CGFloat = 78
-        page.frame = CGRect(x: 1, y: 1, width: Self.left - 1, height: bounds.height - 2)
+        corners.frame = CGRect(x: 1, y: 1, width: Self.left - 1 + KeelMetrics.sheetCornerRadius, height: bounds.height - 2)
+        page.frame = CGRect(x: 0, y: 0, width: Self.left - 1, height: corners.frame.height)
         closeButton.frame = CGRect(x: right - 18, y: 16, width: 24, height: 24)
         let aboutHeight = aboutButton.intrinsicContentSize.height
         aboutButton.frame = CGRect(x: x + caption, y: 56 + (40 - aboutHeight) / 2, width: right - x - caption, height: aboutHeight)
@@ -373,6 +386,7 @@ final class MakeCardView: KeelFlippedView {
             end = button.frame.minX - 8
         }
         status.frame = CGRect(x: x, y: bottom + 10, width: max(0, end - x), height: 48)
+        revealStyle()
     }
 
     private static let font = KeelTypography.font(.body)

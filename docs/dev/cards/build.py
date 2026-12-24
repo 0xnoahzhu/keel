@@ -35,6 +35,22 @@ html,body{margin:0;height:100%%;overflow:hidden;background:transparent;cursor:de
 <script src="card.js"></script></body></html>
 '''
 
+# The cards were approved as Chromium draws them. It knows no font by the name ui-rounded and takes the next one, and it does not widen the
+# digits of the system font; WebKit does both, which left a hole behind the plus. So the pages name the font that was seen, and no figures.
+SEEN = [
+    ('ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold"', '"Arial Rounded MT Bold",ui-rounded'),
+    ('ui-rounded,"SF Pro Rounded","PingFang SC"', '"PingFang SC"'),
+    (';font-variant-numeric:tabular-nums lining-nums', ''), (';font-variant-numeric:tabular-nums', ''),
+]
+
+
+def as_seen(text):
+    for drawn, seen in SEEN: text = text.replace(drawn, seen)
+    left = re.search(r'ui-rounded[^;}]*Arial|tabular-nums', text)
+    if left: sys.exit('a font or its figures are written in another way: ' + left.group(0))
+    return text
+
+
 # Measured in the page of the app: a few words of the quiet styles had a little less contrast than 4.5 : 1, and the last line of the
 # terminal broke into two when it said PAPER beside a long date.
 REPAIRS = {
@@ -103,6 +119,7 @@ def main(folder):
         rules = '\n'.join(l for l in shared.split('\n') if not (q := set(re.findall(r'\.qc(\d+)-', l))) or str(n) in q)
         text = PAGE % {'policy': POLICY, 'name': s['name'], 'n': n, 'card': card, 'style': json.dumps(style),
                        'css': '\n'.join((box, own[n], hold, edge, rules, REPAIRS.get(n, '')))}
+        text = as_seen(text)
         if OTHER.search(html.unescape(text)): sys.exit('style %d: Chinese is left in the page' % n)
         if re.search(r'https?:|url\((?!#|data:)|@import|javascript:', text): sys.exit('style %d: the page names an address' % n)
         open(OUT + 's%d.html' % n, 'w', encoding='utf-8').write(text)

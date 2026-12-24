@@ -14,7 +14,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:def
 
 /* style 26: Travel journal */
 .qc26-board{position:relative;width:1040px;height:760px;background:#C9BFB2;overflow:hidden}
-.qc26-card{--t:-2.6deg;--dx:-15px;--hand:"Bradley Hand","Hannotate SC","HanziPen SC","Kaiti SC",cursive;--num:"Noteworthy","Hannotate SC","HanziPen SC",cursive;--ink:#2F3A5C;--soft:#50546A;--pl:#167F52;--deep:#157A4E;position:absolute;top:40px;width:480px;height:680px;border-radius:28px;overflow:hidden;background:#FBF5E6;color:var(--ink);font-family:var(--hand);font-variant-numeric:tabular-nums}
+.qc26-card{--t:-2.6deg;--dx:-15px;--hand:"Bradley Hand","Hannotate SC","HanziPen SC","Kaiti SC",cursive;--num:"Noteworthy","Hannotate SC","HanziPen SC",cursive;--ink:#2F3A5C;--soft:#50546A;--pl:#167F52;--deep:#157A4E;position:absolute;top:40px;width:480px;height:680px;border-radius:28px;overflow:hidden;background:#FBF5E6;color:var(--ink);font-family:var(--hand)}
 .qc26-card.qc26-loss{--pl:#C9372C;--deep:#BC2F25;background:#F6F3E9}
 .qc26-card.is-short{--t:2.6deg;--dx:15px}
 .qc26-scene{position:absolute;left:0;top:0;display:block}
@@ -47,7 +47,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:def
 .qc26-stamp{padding:3px 10px;border:2.5px solid;outline:1.2px solid;outline-offset:2px;border-radius:5px;font:700 16px/22px "Hannotate SC","Marker Felt",cursive;color:#335D9F;transform:rotate(-8deg);letter-spacing:1px;white-space:nowrap}
 .is-short .qc26-stamp{transform:rotate(7deg)}.is-short .qc26-stub{transform:rotate(-4deg)}
 .qc26-card:lang(en) .qc26-stamp{font-family:"Marker Felt",cursive;font-weight:400}
-.qc26-foot{position:absolute;left:30px;right:30px;bottom:15px;height:20px;display:flex;align-items:center;gap:7px;font:700 14px/20px ui-rounded,"SF Pro Rounded","PingFang SC",system-ui;color:#3B4259}
+.qc26-foot{position:absolute;left:30px;right:30px;bottom:15px;height:20px;display:flex;align-items:center;gap:7px;font:700 14px/20px "PingFang SC",system-ui;color:#3B4259}
 .qc26-foot .qc26-date{margin-left:auto;font:700 14px/20px var(--hand);color:var(--soft)}
 .qc26-bob{animation:qc26-bob 3.8s ease-in-out infinite alternate}
 .qc26-flutter{animation:qc26-flutter 1.7s ease-in-out infinite alternate}
@@ -81,10 +81,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:def
 .keel .cd-box .cd-r{position:absolute;left:0;top:0;width:480px;height:680px;background:none;overflow:visible}
 .keel .cd-box .cd-c{position:absolute;left:0;top:0}
 /* the sign beside the symbol: SHORT, CALL, SHORT PUT …; the mark of a paper account */
-.keel .cd-box .cd-tag{display:inline-block;vertical-align:middle;margin:-3px 0 0 9px;padding:0 8px;border:1.5px solid currentColor;border-radius:10px;font:700 12px/16px ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;color:inherit}
+.keel .cd-box .cd-tag{display:inline-block;vertical-align:middle;margin:-3px 0 0 9px;padding:0 8px;border:1.5px solid currentColor;border-radius:10px;font:700 12px/16px "Arial Rounded MT Bold",ui-rounded,"PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;color:inherit}
 .keel .cd-box .cd-x{white-space:nowrap;line-height:0}
 .keel .cd-box .cd-x>i{display:inline-block;width:0;height:90px}
-.keel .cd-box .cd-pp{padding:0 6px;border:1px solid currentColor;border-radius:5px;font:600 11px/15px ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;opacity:.82}
+.keel .cd-box .cd-pp{padding:0 6px;border:1px solid currentColor;border-radius:5px;font:600 11px/15px "Arial Rounded MT Bold",ui-rounded,"PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;opacity:.82}
 /* a short sale: the figure sails the other way */
 .keel .cd-box .cd-fig{position:absolute;left:0;top:0;width:480px;height:680px}
 /* style 1: the sign grows and shrinks with the number; the words may take two lines */

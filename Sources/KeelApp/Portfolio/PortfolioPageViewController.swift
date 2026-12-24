@@ -822,7 +822,7 @@ public final class PortfolioPageViewController: NSViewController {
                 width: max(240, bounds.width - 28),
                 height: wiH
             )
-            yCursor += wiH + 10
+            yCursor += wiH + 4 // the panel ends at the line above the tabs
         } else {
             whatIfStressView.isHidden = true
         }

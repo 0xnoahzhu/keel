@@ -46,6 +46,17 @@ struct CardWordsTests {
         #expect(chinese.card.v3.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) })
     }
 
+    @Test("What is still held after a part was sold has its unit, in both languages")
+    func stillHeld() throws {
+        let part = [Self.trade("NVDA", Self.day(9, 1), "250", "100"), Self.trade("NVDA", Self.day(9, 20), "-100", "120", realized: "1998")]
+        let page = try Self.page(part)
+        #expect(page.card.l3 == "Still held" && page.card.v3 == "150 shares" && page.card.h3 == "Still held 150 shares")
+        #expect(try Self.page(part, nil, .simplifiedChinese).card.v3 == "150 \u{80A1}")
+        let call = RecordedContract.Option(expiry: Self.day(9, 18), strike: 180, right: .call)
+        let options = [Self.trade("NVDA", Self.day(9, 8), "4", "3", option: call), Self.trade("NVDA", Self.day(9, 9), "-3", "5", realized: "598", option: call)]
+        #expect(try Self.page(options).card.h3 == "Still held 1 contract")
+    }
+
     @Test("What is switched off is in nothing that the page or VoiceOver gets")
     func switchedOff() throws {
         let page = try Self.page(Self.gain, choices: CardChoices(showsAmount: false, showsQuantity: false))

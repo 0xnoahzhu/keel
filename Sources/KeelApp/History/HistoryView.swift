@@ -336,7 +336,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         bodyTop = y
         let button = emptyButton.intrinsicContentSize
         emptyButton.frame = CGRect(
-            x: (messageRect.midX - button.width / 2).rounded(), y: PageMessage.top(in: messageRect, hasButton: true) + 62,
+            x: (messageRect.midX - button.width / 2).rounded(), y: PageMessage.top(in: messageRect, hasButton: true) + PageMessage.buttonDrop,
             width: button.width, height: button.height
         )
         if content == .trades { layBody(CGRect(x: edge, y: y, width: max(0, bounds.width - edge * 2), height: max(0, bounds.height - y))) }
@@ -358,7 +358,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         place(periodButton, width: period.width, height: period.height)
         if !firstDay.isHidden {
             let field = CGSize(width: KeelTypography.columnWidth(localizer.language == .english ? 92 : 100), height: KeelTypography.lineHeight(20))
-            let word = ceil(KeelTypography.measureSingleLine(localizer.string("history.per.between"), font: KeelTypography.font(.callout)).width) + 12
+            let word = ceil(KeelTypography.measureSingleLine(localizer.string("history.per.between"), font: KeelTypography.font(.callout)).width) + 18 // 8 on both sides of the drawn fields
             // Both dates stay in one row.
             if x + field.width * 2 + word > end, x > edge {
                 x = edge
@@ -450,7 +450,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
             let small = KeelTypography.font(.callout, tabularDigits: false)
             if !firstDay.isHidden {
                 for field in [firstDay, lastDay] {
-                    let area = field.frame.insetBy(dx: -1, dy: -1)
+                    let area = field.frame.insetBy(dx: -1, dy: 0)
                     KeelDrawing.drawField(area, radius: 5, hasError: false, theme: theme)
                 }
                 KeelTypography.drawSingleLine(localizer.string("history.per.between"), in: toRect, font: small, color: theme.muted, alignment: .center)

@@ -244,7 +244,7 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable, Aux
         KeelTypography.drawSingleLine(
             viewModel.title,
             in: titleRect,
-            font: KeelTypography.font(.title3, emphasized: true, tabularDigits: false),
+            font: PanelLook.titleFont,
             color: theme.text,
             alignment: isRTL ? .right : .left
         )

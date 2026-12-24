@@ -6,6 +6,9 @@ import KeelUI
 enum PanelLook {
     static let boxRadius: CGFloat = 11
 
+    /// The title of a pane of Settings and of the shortcuts: 15, bold. The style `title3` is semibold.
+    static var titleFont: NSFont { KeelTypography.systemFont(ofSize: 15, weight: .bold, tabularDigits: false) }
+
     /// Draws the ground of a group. Its edge shows only for somebody who asked macOS for borders or more contrast, or while
     /// Settings points at the group.
     static func drawBox(_ rect: CGRect, isHighlighted: Bool = false, theme: KeelTheme) {
@@ -47,8 +50,11 @@ extension PanelLook {
         style.lineBreakMode = .byWordWrapping
         (style.minimumLineHeight, style.maximumLineHeight) = (KeelTypography.lineHeight(18), KeelTypography.lineHeight(18))
         return NSAttributedString(string: text, attributes: [
-            .font: KeelTypography.font(.body, tabularDigits: false), .foregroundColor: color, .paragraphStyle: style,
-            .baselineOffset: 1 // The room of a higher line lies above the letters; half of it belongs below.
+            .font: KeelTypography.font(.body, tabularDigits: false), .foregroundColor: color, .paragraphStyle: style
         ])
     }
+
+    /// In a line of a fixed height the spare room lies above the letters; half of it belongs below, so such a text is drawn this much higher.
+    /// (`baselineOffset` would make every line lower by the same amount.)
+    static let lift: CGFloat = 1
 }

@@ -128,7 +128,7 @@ struct CardWords {
         card.live = facts.isLive
         card.unit = facts.amountKind == .realizedOfPeriod ? t("unit.realized") : "USD"
         card.res = t("result.\(facts.amountKind == .realizedOfPeriod ? .realized : facts.amountKind)")
-        let lines = facts.lines.map(line)
+        let lines = facts.lines.map { line($0, of: facts.unit) }
         if lines.count == 3 {
             (card.l1, card.v1, card.l2, card.v2) = (lines[0].label, lines[0].number + lines[0].unit, lines[1].label, lines[1].number + lines[1].unit)
             (card.l3, card.n3, card.u3, card.v3) = (lines[2].label, lines[2].number, lines[2].unit, lines[2].number + lines[2].unit)
@@ -250,9 +250,12 @@ struct CardWords {
         var sentence: String?
     }
 
-    private func line(_ line: CardLine) -> Line {
+    private func line(_ line: CardLine, of unit: CardFacts.Unit) -> Line {
         func price(_ key: String, _ value: Decimal) -> Line { Line(label: t(key), number: Self.price(value)) }
-        func rest(_ key: String, _ value: Decimal) -> Line { Line(label: t(key), number: Self.quantity(value)) }
+        func rest(_ key: String, _ value: Decimal) -> Line {
+            let (number, unit) = count(value, unit == .shares ? "share" : "contract")
+            return Line(label: t(key), number: number, unit: unit)
+        }
         func best(_ symbol: String, _ percent: Decimal?) -> Line {
             Line(label: t("bestTrade"), number: symbol, unit: percent.map { " " + Self.percent($0).joined() } ?? "", sentence: nil)
         }

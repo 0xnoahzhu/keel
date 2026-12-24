@@ -243,6 +243,7 @@ final class AnotherMacSheetView: KeelFlippedView {
     private struct Block {
         let text: NSAttributedString
         let rect: CGRect
+        var lift: CGFloat = 0
     }
 
     private struct Places {
@@ -303,7 +304,8 @@ final class AnotherMacSheetView: KeelFlippedView {
         }
         for paragraph in content.paragraphs {
             // In the import it is the answer itself, in the export an explanation.
-            let text = block(PanelLook.sentence(paragraph, color: content.file == nil ? theme.text : theme.muted), x: Self.edge, y: y + 10, width: inner)
+            var text = block(PanelLook.sentence(paragraph, color: content.file == nil ? theme.text : theme.muted), x: Self.edge, y: y + 10, width: inner)
+            text.lift = PanelLook.lift
             places.blocks.append(text)
             y = text.rect.maxY
         }
@@ -369,7 +371,7 @@ final class AnotherMacSheetView: KeelFlippedView {
                 named: "exclamationmark.triangle", in: CGRect(x: Self.edge, y: problem.minY + 1, width: 13, height: 13), pointSize: 12, color: theme.danger
             )
         }
-        for block in places.blocks { block.text.draw(with: block.rect, options: [.usesLineFragmentOrigin, .usesFontLeading]) }
+        for block in places.blocks { block.text.draw(with: block.rect.offsetBy(dx: 0, dy: -block.lift), options: [.usesLineFragmentOrigin, .usesFontLeading]) }
     }
 
     private func draw(_ file: AnotherMacSheetContent.File, in box: CGRect) {

@@ -89,7 +89,6 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
 
     public func reloadFromViewModel() {
         plusButton.isEnabled = viewModel.canAdd
-        plusButton.isToggled = viewModel.isSearchOpen
         plusButton.accessibilityTitle = viewModel.addTooltip
         plusButton.toolTip = viewModel.addTooltip
 
@@ -113,7 +112,7 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
         if let line = viewModel.line {
             texts.append(KeelChoiceElement.text(line, rect: CGRect(x: 10, y: bar + bottomBarHeight + 8, width: w, height: 16), in: self))
         }
-        texts.append(KeelChoiceElement.text(viewModel.footer, rect: CGRect(x: 0, y: cardHeight + 6, width: bounds.width, height: 14), in: self))
+        texts.append(KeelChoiceElement.text(viewModel.footer, rect: CGRect(x: 0, y: cardHeight + 8, width: bounds.width, height: 14), in: self))
         return texts + (super.accessibilityChildren() ?? [])
     }
 
@@ -209,6 +208,9 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
         theme.line.setStroke()
         barDiv.stroke()
 
+        // While its list is open the plus lies on the grey of a row.
+        if viewModel.isSearchOpen { KeelDrawing.fillRoundedRect(plusButton.frame, radius: plusButton.sizeStyle.cornerRadius, color: theme.hoverOverlay) }
+
         let countRect: CGRect = isRTL
             ? CGRect(x: 12, y: barY + 2, width: 140, height: 24)
             : CGRect(x: max(80, w - 152), y: barY + 2, width: 140, height: 24)
@@ -237,7 +239,7 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
         // 5. Group footnote below the card
         KeelTypography.drawSingleLine(
             viewModel.footer,
-            in: CGRect(x: 0, y: cardHeight + 6, width: w, height: 14),
+            in: CGRect(x: 0, y: cardHeight + 8, width: w, height: 14),
             font: KeelTypography.font(.subheadline, tabularDigits: false),
             color: theme.muted,
             alignment: align

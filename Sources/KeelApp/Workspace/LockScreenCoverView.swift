@@ -327,7 +327,8 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
         let wordsW = ceil(KeelTypography.measureSingleLine(unlockWordsView.text, font: Self.unlockWordsFont).width) + 2
         let wordsX = unlockFrame.minX + 1 - wordsW
         unlockWordsView.frame = CGRect(x: wordsX, y: unlockFrame.midY - 9, width: wordsW, height: 18)
-        unlockGroundView.frame = CGRect(x: wordsX - 16, y: unlockFrame.minY, width: unlockFrame.maxX - wordsX + 16, height: unlockFrame.height)
+        let groundX = wordsX + 2 - 16 // 16 before the first letter; the view of the words begins 2 before it
+        unlockGroundView.frame = CGRect(x: groundX, y: unlockFrame.minY, width: unlockFrame.maxX - groundX, height: unlockFrame.height)
         unlockWordsView.isHidden = touchIDButton.isHidden || unlockGroundView.frame.minX < pickerButton.frame.maxX + 8
         unlockGroundView.isHidden = unlockWordsView.isHidden
         touchIDButton.hasOwnGround = unlockGroundView.isHidden
@@ -355,12 +356,10 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
             height: LockPinCellsView.size.height
         )
         messageView.frame = CGRect(x: 24, y: msgY, width: max(0, rect.width - 48), height: 16)
-        let nextControlY = msgY + 16 + 12
-
         let fSize = forgotPinButton.intrinsicContentSize
         forgotPinButton.frame = CGRect(
             x: ((rect.width - fSize.width) * 0.5).rounded(),
-            y: nextControlY + 8,
+            y: msgY + 16 + 8,
             width: fSize.width,
             height: fSize.height
         )
@@ -469,7 +468,7 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
         unlockWordsView.show(
             viewModel.touchIDTitle,
             font: Self.unlockWordsFont,
-            color: viewModel.isTouchIDEnabled ? resolvedTheme.glassInk : resolvedTheme.muted,
+            color: viewModel.isTouchIDEnabled ? resolvedTheme.text : resolvedTheme.muted,
             alignment: .right
         )
         // VoiceOver hears it once, from the button.
@@ -696,8 +695,8 @@ final class LockPinCellsView: KeelFlippedView {
 
             if cellState.hasCursor && showsCursor {
                 KeelDrawing.strokeRoundedRect(
-                    cellRect.insetBy(dx: -2.5, dy: -2.5),
-                    radius: 8.5,
+                    cellRect.insetBy(dx: -3.5, dy: -3.5), // 1 free between the place and the ring
+                    radius: 9.5,
                     lineWidth: 3,
                     color: theme.focusRing
                 )
@@ -830,7 +829,7 @@ public final class LockStockPickerButton: KeelFlippedView, KeelThemeable {
         guard rect.width > 0, rect.height > 0 else { return }
         let radius = rect.height * 0.5
 
-        KeelDrawing.drawFlatWell(rect, theme: theme, isHovered: isHovered || isMenuOpen)
+        KeelDrawing.drawFlatWell(rect, theme: theme, isHovered: isHovered)
 
         if showsFocusRing {
             KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
@@ -851,7 +850,7 @@ public final class LockStockPickerButton: KeelFlippedView, KeelThemeable {
         } else {
             let symRect = CGRect(x: 16, y: 0, width: symW, height: rect.height)
             KeelTypography.drawSingleLine(symbol, in: symRect, font: symFont, color: theme.text, alignment: .left)
-            let chevRect = CGRect(x: rect.maxX - 19, y: rect.midY - 6, width: 10, height: 12)
+            let chevRect = CGRect(x: rect.maxX - 22, y: rect.midY - 6, width: 10, height: 12)
             KeelDrawing.drawChevron(direction: .upDown, in: chevRect, lineWidth: 1.35, color: theme.glassSecondaryInk)
             let nameRect = CGRect(x: symRect.maxX + 7, y: 0, width: max(0, chevRect.minX - 6 - (symRect.maxX + 7)), height: rect.height)
             KeelTypography.drawSingleLine(companyName, in: nameRect, font: nameFont, color: theme.glassSecondaryInk, alignment: .left)
@@ -1112,7 +1111,7 @@ public final class LockForgotPinButton: KeelFlippedView, KeelThemeable {
             title,
             in: bounds,
             font: KeelTypography.font(.callout, tabularDigits: false),
-            color: theme.accent,
+            color: theme.accentInk,
             alignment: .center
         )
     }
@@ -1306,11 +1305,11 @@ private final class LockPickerMenuRowsView: KeelFlippedView, KeelThemeable {
             }
 
             if item.isChecked {
-                let checkRect = CGRect(x: rRect.minX + 6, y: rRect.midY - 7, width: 14, height: 14)
-                KeelDrawing.drawCheckmark(in: checkRect, lineWidth: 1.6, color: checkColor)
+                let checkRect = CGRect(x: rRect.minX + 5, y: rRect.midY - 8, width: 16, height: 16)
+                KeelDrawing.drawCheckmark(in: checkRect, lineWidth: 2, color: checkColor)
             }
 
-            let symRect = CGRect(x: rRect.minX + 24, y: rRect.minY, width: 54, height: rRect.height)
+            let symRect = CGRect(x: rRect.minX + 26, y: rRect.minY, width: 54, height: rRect.height)
             KeelTypography.drawSingleLine(item.symbol, in: symRect, font: symFont, color: symColor, alignment: .left)
 
             let nameRect = CGRect(
