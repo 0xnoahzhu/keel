@@ -8,15 +8,15 @@ For the coordinator, with a hidden copy `real-1`, after all three steps are acce
 **Beforehand**
 1. `accept.sh` and all tests pass on main. The report of `H01` lists each way a message can leave, with its test.
 2. The owner types the address in Settings › Connection of their own Keel. It is asked for nowhere else and not repeated in an answer.
-3. The owner turns Read-Only API **on** in IB Gateway for the first contact, closes Tape and other programs on this login, and stays near the Mac: macOS may ask whether the hidden copy may use the local network.
+3. The owner closes Tape and other programs on this login, and stays near the Mac: macOS may ask whether the hidden copy may use the local network.
 4. One `prepare.sh` for the whole trial. `open.sh real-1 gateway`.
 5. Time: Dec 24, 9:45 AM to 1:00 PM ET, when the steps are in by then (regular hours end at 1:00 PM, options at 1:15 PM); else Dec 28. The first contact and the points 1 and 2 can be done on any evening. Not between 1:00 and 2:30 AM ET, and not across the restart of the Gateway.
 
 **For every point** one line is written down: time ET, symbol, what was asked, form of the answer, how long it took, expected, seen. Log and pictures stay outside the repository.
 
-1. **First contact, the Gateway's own switch on.** Before anything else the log is read. **Stop** unless it names the broker `paper`, reading only by `forced` and `gateway`, and client number 42. **Stop** unless every message that went out is one of the kinds `reads`. Server version 228 is expected. The menu Simulate is not there. Messages that Keel could not read: 0, or each is written down.
-2. **Portfolio.** Positions, their number and average price; the main figures; the profit of the day. Beside the Gateway's own window at the same minute. Cushion is computed by Keel. Orders and Filled say that they cannot be shown, not that there are none. Error 322 or 2100 is written down.
-3. **The owner turns Read-Only API off** and the copy is connected again. **Stop** unless reading only by `forced` is still there, Confirm and every Cancel are dimmed, and the log has no message of the kind `changes`. Write down the open orders: number of each, state. Orders of Tape or TWS appear as placed elsewhere.
+1. **First contact.** (Changed by the owner on 2026-12-24: on the paper Gateway its own switch stays off, see `DECISIONS.md`.) Before anything else the log is read. **Stop** unless it names the broker `paper`, reading only by `forced`, and client number 42. **Stop** unless every message that went out is one of the kinds `reads`. Server version 228 is expected. The menu Simulate is not there. Messages that Keel could not read: 0, or each is written down.
+2. **Portfolio.** Positions, their number and average price; the main figures; the profit of the day. Beside the Gateway's own window at the same minute. Cushion is computed by Keel. Error 322 or 2100 is written down.
+3. **Reading only by Keel alone.** **Stop** unless Confirm and every Cancel are dimmed, and the log has no message of the kind `changes`. Write down the open orders: number of each, state. Orders of Tape or TWS appear as placed elsewhere.
 4. **A list and Trade.** SPY, AAPL, BRK B, one OTC stock, SPX. Last, bid, ask, volume, high and low beside another source at the same minute; live or delayed is named rightly; depth with its exchanges; prints; a fourth book and a sixth tape. Are there 321 about a kind of tick, 10089, 10168? Lines used before and after.
 5. **One option chain.** KO, then TSLA. Strikes of the one expiry, time until it is full, rows without bid or ask, 101. Then the two limits of `H01` (50 lines, 30 quotes) are judged.
 6. **Charts.** Ten five-minute and ten daily candles of AAPL beside another source; does a one-hour candle of regular hours begin at 9:30? A page of nine once in a fresh ten minutes: how long, and what Data Budget says; opened again it asks only for the end.
@@ -47,8 +47,6 @@ For the coordinator, with a hidden copy `real-1`, after all three steps are acce
 - An account that is not a paper account. Before that: every line of the owner's list above is answered, first the offsets of TRAIL LIMIT and SNAP.
 - Changing the market without opening Keel again.
 - After 10197 only a live price ends "quotes paused", not a delayed one of an index (`IBClient.swift:2217`).
-- The chart says that IB's history server is away (2105) instead of waiting for a minute.
-- Strikes that are listed later: forget the contracts of an expiry on a new trade date (`IBBroker+Reference.swift:397`).
 - Keel's account summary goes when the trial shows 322 or 2100 with Tape beside it.
 - Rows of scanners have a price and a figure only when a line of the symbol is open; fills without the quote at their moment. Blank is honest until then.
 - Raising the limits of lines and one-time quotes after the measurement; opening nine charts within the 60 questions in ten minutes.

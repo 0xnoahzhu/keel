@@ -1930,16 +1930,20 @@ From `reviews/PROOF-1.md`, "Closing, Changing, Cancelling, Sending"; each entry 
 
 - **Tests:** one for each point, over the mock where the fault was one of the whole way; a test that fails without the repair.
 
-### A110 Candles and Prices, After the Proof by Hand (`core`, after `A98`, `A99`, `A100`)
-From `reviews/PROOF-1.md`, "The Connection", "Candles and Hours", "The Option Chain, Lines, Prices That Stand Still": every find of weight 3 and 2, and those of weight 1 that lie on the way.
+### A110 Candles, Hours, Replay and the Connection, After the Proof by Hand (`core`, after `A98`, `A99`, `A100`)
+From `reviews/PROOF-1.md`, "The Connection" and "Candles and Hours", `reviews/READ-4.md`, and `GATEWAY-FACTS.md` (the outage of Dec 24): every find of weight 3 and 2, and those of weight 1 of these two parts that take a few lines.
 
 1. **After an outage the candles in sight always go on** (`PRF-outage-1`), whichever pages were opened and closed while the connection was away, and for each page that comes into sight later. Work out all ways through `leaveBarsBehind`, `endKeptSeries`, `runsSinceTheOutage` and `askHistoryQuestionsAgain`, and prove them with one test that walks through them.
-2. The other finds of these three parts.
+2. **At 9 PM the open charts go on** (`PRF-candles-10`): a line that ends with "no data" is asked for again until it runs; the same for the lines that feed alerts, at 4 AM, 9:30 AM, 4 PM, 8 PM and after the weekend.
+3. **History that stays away.** The real Gateway came back with 1102 and named a history farm as not connected; for more than ten minutes no question for candles was answered. The two lists of farms in that text count as reports of the farms, as 2105 and 2106 do. While the farm is away nothing is asked but the trial of `A100`; every chart, tile, list and window says that IBKR's history does not answer and since when, none says "IB Gateway is not connected." or "did not answer in time"; a tile that has never had a candle says it too. When the farm is back, everything in sight is there within seconds. The mock can do the same: 1102 with a farm away, for as long as a test wants.
+4. The time in "Candles until" is that of the last candle that came (`PRF-candles-1`); one candle for a month and a week (`-2`); "Done today" after 8 PM (`-3`); the averages have what they need from the first picture on (`-11`).
+5. **A replay is of its moment** (`PRF-fates-2`, `-3`, `-4`, `-13`, `-14`, `PRF-candles-6`): net liquidation, working orders, the strategy panel, Facts and Activity.
+6. **Running through a list with Facts or News open** asks for nothing of the symbols that are only passed (`JN4-L3`).
 
 - **Tests:** one for each point, over the mock.
 
 ### A111 Words and Small Things, After the Proof by Hand (`ui`, after `A102`, `A103`, `A107`, `A108`)
-From `reviews/PROOF-1.md`, "What Became of an Order, Previews, History, Replay", "The Whole App in Chinese and in Light", "What Nobody Had Tried", and `PRF-orders-6`, `PRF-orders-7`: every find of weight 3 and 2, and those of weight 1 that take a few lines.
+From `reviews/PROOF-1.md`: "The Whole App in Chinese and in Light" and "What Nobody Had Tried" whole, except the finds that `A114` and `A115` name; from "What Became of an Order, Previews, History, Replay" `PRF-fates-1`, `-8`, `-10`, `-11`, `-15` to `-20`, `-22`, `-25` to `-28`; and `PRF-orders-6`, `-7`, `-16`, `-20`. Every find of weight 2, and those of weight 1 that take a few lines; the report names what was left and why.
 
 - **Tests:** one for each point; the real window in Chinese where a text was cut or English.
 
@@ -1956,6 +1960,44 @@ The owner, 2026-12-24, looking at Settings, Connection: "And take everything abo
 8. `View only in Keel` is on until somebody turns it off, as now.
 
 - **Tests:** the first start of a new person from the empty window to the first price over the mock gateway, with the keyboard only; each earlier form of `gateway.json`; host typed before port and port before host; an address changed while connected, and changed back; a wrong address, then the right one; Reset Keel; the switch `Reconnect automatically` off; that no file and no setting opens the simulated market; both languages. Every suite that chose the market in Settings is changed to the new pane, none is dropped without another in its place.
+
+### A113 The Option Chain on a Real Gateway (`core`, after `A82`, `A97`, `A104`)
+On the owner's paper Gateway the chain of AAPL stood on "Loading the option chain..." for 71 seconds and then said that IB Gateway had not answered in time. `GATEWAY-FACTS.md`, "The App Itself on the Paper Gateway", has what was measured: a question about a whole expiration can hang for more than a minute, and with it every question about the same stock's options; a question for one strike is answered in 2 seconds, dozens of them at once too.
+
+1. **Keel never asks for the contracts of a whole expiration**, nowhere. The strikes come from the option parameters; which of them this expiration has is learnt with one question for each strike without a side, those in sight first, from the price outwards, then the others in groups while nothing more important waits. The lines of `A97` may be asked for with the description alone at the same time. Goal over a mock that answers as slowly as the real one: the rows around the price with their first prices within 4 seconds after an expiration is chosen, within 1 second when it was seen before.
+2. **A strike that this expiration does not have is no row that one could click.** Until it is known the row shows that it is being looked up; it goes without the rows under the pointer or around the price jumping. The step between the strikes, the expected move, the templates of the builder and the keyboard count with the strikes that exist.
+3. **What was learnt stays:** for the trade date, across pages, symbols and a new start (contract numbers and the strikes that do not exist). A strike that IBKR lists later is found on the next trade date.
+4. **A question that hangs holds up nothing else.** An exact option (order window, preview, alert, position) is asked for by itself with a time limit of its own, asked again once, and said plainly when it does not come. Nothing about options holds up a stock.
+5. **The mock answers as the Gateway did:** the union of the strikes in the parameters, 200 for a strike that the expiration does not have, the delays, a whole expiration that gives 60 contracts and then hangs, quotes by description.
+6. From `reviews/PROOF-1.md`, "The Option Chain, Lines, Prices That Stand Still": every find of weight 3 and 2 (first `PRF-chain-1`: a preview must not show delayed prices as if they were of now) and those of weight 1 on the way; `PRF-fates-9`; `JN4-L5`, `JN4-L7`.
+
+- **Tests:** each point over the mock with the real delays; the test of the time fails when somebody asks for a whole expiration again.
+
+### A114 Orders, the Second Half (`core`, after `A109`)
+From `reviews/PROOF-1.md` and `reviews/READ-4.md`. Look at each in the code first; `A109` works on other finds of the same files at the same time.
+
+1. **Keel ends while it closes a position** (`PRF-orders-9`): the next start knows of it and says that the position stands without its stop; the question at quitting says what is really on its way.
+2. **A market order with Extended hours says one thing** (`PRF-loose-7`), in the window and in the review: it fills in regular hours only (IBKR's notice 2109 says that it ignores the attribute), so it waits for 9:30 AM. The mock holds it until then.
+3. **Closing without a bid or without prices** (`PRF-orders-12`, `-13`, `-15`): never a limit from a stale last price above the ask; a way on when no price will come; a warning from the last price that Keel knows.
+4. **What is not known yet is not nothing** (`JN4-S2`, `JN4-O1`, `JN4-S1`): while the orders or the positions have not come after a connection, a closing order says so and does not go out on the old ones.
+5. **IBKR away for a moment while a close waits for its cancels** (`PRF-orders-14`): the sheet can be left, and the banner goes with the outage.
+6. **An order or an exercise that did not arrive** is a notice of macOS, a sound and an entry at the bell (`PRF-fates-5`, `-6`, `-12`, `-23`, `PRF-loose-9`).
+7. The finds of weight 1 about orders: `PRF-orders-17`, `-18`, `-19`, `-21`, `PRF-fates-21`, `-24`, `PRF-loose-12`, `PRF-chinese-19`, `JN4-O2` to `JN4-O6`, `JN4-O-X1` to `JN4-O-X3`, `JN4-S4`, `JN4-S5`.
+
+- **Tests:** one for each point, over the mock where the fault was one of the whole way.
+
+### A115 What the Paper Gateway Showed (`core`, after `A92`, `A98`, `A107`)
+From `GATEWAY-FACTS.md`, "The App Itself on the Paper Gateway", and the owner's word of 2026-12-24: "For amounts it is enough to show two decimals."
+
+1. **Two decimals everywhere:** prices, changes, average prices, amounts, commissions, the midpoint, the tags and scales of the charts, the tape, the lists, the previews, the cards, the notices, the spoken words, what is copied. A price below one dollar keeps up to four. One place in the code decides it. Keel calculates with what IBKR sent, a field in which a price is typed takes what the contract's step allows, and a price that goes to IBKR is never rounded for show. Strikes, percentages, Greeks and rates (`0.005` for a share) are not amounts and stay.
+2. **The line under the order book** names what is missing: only the exchanges behind `Need additional market data permissions`; those behind `Top:` give their best bid and ask, which is said in a few words. The mock sends the real text.
+3. **The same headline stands once**, with the first of its feeds; opening it asks that feed.
+4. **The strip has a price as soon as the Gateway has said one:** a last price of 0 without a time is none, and the close stands there with the tag of the closed market; a price that comes before Keel listens is not lost (`PRF-loose-5`); an index that was refused with 354 is asked for as delayed at once.
+5. **Sizes are shares**, in every place, whole (`PRF-chinese-1`); the names of the exchanges in the book are not cut; prints that came before the first bid and ask have no mark; a volume before the open is not "0% of usual".
+6. **No price at all for any symbol** is said once and plainly (`PRF-outage-10`).
+7. From `reviews/READ-4.md`: `JN4-F1` to `JN4-F5`, `JN4-F-X1`, `JN4-L1`, `-L2`, `-L4`, `-L6`, `-L8`, `JN4-L-X1`, `-L-X2`, `JN4-S3`, `JN4-S-X1`, `-S-X2`.
+
+- **Tests:** one for each point; for point 1 a test that walks through the formats, and one that looks at the pages for a third decimal.
 
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 
