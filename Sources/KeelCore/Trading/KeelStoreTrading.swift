@@ -1015,7 +1015,7 @@ extension KeelStore {
                 title: phrases.title(of: notice),
                 body: phrases.body(of: notice, at: clock.now),
                 destination: destination,
-                actionLabel: destination == "none" ? "" : destination == "positions" ? "Show in Positions" : "Show in Orders",
+                actionLabel: destination == "none" ? "" : destination == "chart" ? "Show Chart" : "Show in Orders",
                 facts: facts,
                 needsAction: needsAction,
                 isUnread: isUnread,

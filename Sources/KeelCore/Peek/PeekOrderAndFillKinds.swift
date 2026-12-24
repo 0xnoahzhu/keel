@@ -1211,8 +1211,10 @@ public enum PeekOrderAndFillKinds: Sendable {
 
         let ansPxSuffix = priceText.map { " @ \($0)" } ?? ""
         let shortReason = completed.statusText.isEmpty ? "Cancelled" : completed.statusText
-        let includeSourceInSay = (shortReason.count + sourceLabel.count) <= 36
-        let sayRest = "\(whenText)\(includeSourceInSay ? " \u{00B7} \(sourceLabel)" : "")"
+        let tally = OrderTally(ord)
+        let part = tally.isInPart ? "\(KeelFormat.quantity(tally.filled)) of \(KeelFormat.quantity(tally.total)) filled \u{00B7} " : ""
+        let includeSourceInSay = (shortReason.count + part.count + sourceLabel.count) <= 36
+        let sayRest = "\(part)\(whenText)\(includeSourceInSay ? " \u{00B7} \(sourceLabel)" : "")"
         let sayLine = (completed.statusText.isEmpty ? context.phrases.line(shortReason) : context.phrases.reason(shortReason))
             + " \u{00B7} " + context.phrases.line(sayRest)
 

@@ -1381,7 +1381,8 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 )
             )
         }
-        detailGroups.append(factsGroup)
+        // A bulletin has none: then there is no heading either.
+        if !told.facts.isEmpty { detailGroups.append(factsGroup) }
         if hasOwnSymbol {
             var nowRows: [PeekFactRowViewModel] = [
                 PeekStageBuilder.textFact(id: "dnow-last", label: "Last", value: KeelFormat.price(lastPx)),

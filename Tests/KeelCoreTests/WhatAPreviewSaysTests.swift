@@ -223,8 +223,9 @@ struct WhatAPreviewSaysTests {
             }
             let words = "NYSE \u{2014} trading halted on all books, except at the close."
             let bulletin = NotificationItem(id: "d-1", timestamp: when, kind: .system, title: "NYSE", body: words, brokerWrote: .all)
-            let ofBulletin = texts(try await Self.preview(bulletin, in: store))
+            let panel = try await Self.preview(bulletin, in: store), ofBulletin = texts(panel)
             #expect(ofBulletin.contains(words), "\(ofBulletin)")
+            #expect(!panel.detailGroups.contains { $0.rows.isEmpty })
             let said = "Margin \u{2014} call the desk"
             let refused = NotificationItem(
                 id: "d-2", timestamp: when, kind: .reject, symbol: "NVDA", title: "Order rejected", body: "",
@@ -242,7 +243,9 @@ struct WhatAPreviewSaysTests {
         let (store, root) = try await KeelStore.makeInMemoryTestStore(clock: clock, broker: broker, initialSettings: settings, seedCanonicalData: false)
         defer { try? FileManager.default.removeItem(at: root) }
         try await store.start()
-        let words = "Halted on NYSE at the open"
+        // Words that Keel has too, so that reading them as a line of Keel's would change them.
+        let words = "Stop. Market orders wait until today, 9:30 AM"
+        #expect(TradingPhrases(localizer: store.localizer, now: clock.now).line(words) != words)
         func ended(_ id: Int, _ why: String) throws -> CompletedOrder {
             CompletedOrder(
                 order: try Order(
@@ -337,6 +340,8 @@ struct WhatAPreviewSaysTests {
         let (store, root) = try await KeelStore.makeInMemoryTestStore(clock: clock, broker: broker, seedCanonicalData: false)
         defer { try? FileManager.default.removeItem(at: root) }
         try await store.start()
+        // No quote comes for the option of the order.
+        await broker.setMode(.silent)
         let option = try Contract.option(underlying: "BRMX", expiry: "20270618", strike: 20, right: .call, conId: 880_002)
         await broker.emit(.ordersSnapshot(accountId: OtherMarketBroker.accountId, open: [try Order(
             id: "be", orderId: 7, accountId: OtherMarketBroker.accountId, contract: option, side: .buy, orderType: "LMT", totalQuantity: 1,

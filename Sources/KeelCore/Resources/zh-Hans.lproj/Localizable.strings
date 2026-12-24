@@ -5045,7 +5045,7 @@
 "peek.fact.p.closingCancelsBoth" = "平仓将撤销 %2$@ 的 %1$@ 笔订单。";
 
 /* A106: what became of an order */
-"became.part.hadFilled" = "其中 %1$@ 已成交，共 %2$@。";
+"became.part.hadFilled" = "此前已成交 %1$@，共 %2$@。";
 "became.part.stillWorks" = "已成交 %1$@，共 %2$@，其余 %3$@ 仍然有效。";
 "became.part.stillWorksOne" = "已成交 %1$@，共 %2$@，其余 %3$@ 仍然有效。";
 "became.note.bid" = "买价 %@（%@）。";
@@ -5122,3 +5122,5 @@
 "peek.fact.o.longContracts" = "做多 %@ 张";
 "peek.fact.o.shortOneContract" = "做空 %@ 张";
 "peek.fact.o.shortContracts" = "做空 %@ 张";
+"became.fact.partial" = "部分成交 %@ / %@";
+"became.fact.partialInside" = "部分成交 %@ / %@";

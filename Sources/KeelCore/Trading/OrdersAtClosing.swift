@@ -22,7 +22,7 @@ extension OrderReviewViewModel {
             let name = leg.contract.map(phrases.contractLabel) ?? phrases.localizer.string("close.leg.unnamed")
             let size = KeelFormat.quantity(Decimal(leg.ratio) * order.remainingQuantity)
             return phrases.localizer.format(leg.side == .buy ? "ticket.title.buy" : "ticket.title.sell", "\(size) \(name)")
-        }.joined(separator: ", ")
+        }.joined(separator: phrases.localizer.language == .simplifiedChinese ? "\u{FF0C}" : ", ")
     }
 
     // MARK: - What a Closing Order Waits For

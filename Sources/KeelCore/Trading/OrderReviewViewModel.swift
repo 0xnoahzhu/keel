@@ -1026,7 +1026,10 @@ extension OrderReviewViewModel {
     private func names(of orders: [Order]) -> String {
         localizer.list(orders.map { order in
             let name = "\(title(of: order)) \u{00D7} \(KeelFormat.quantity(order.remainingQuantity))"
-            return order.isCombo ? "\(name) (\(Self.legNames(of: order, phrases: phrases)))" : name
+            guard order.isCombo else { return name }
+            let legs = Self.legNames(of: order, phrases: phrases)
+            // Chinese has brackets of its own, without a space before them.
+            return localizer.language == .simplifiedChinese ? "\(name)\u{FF08}\(legs)\u{FF09}" : "\(name) (\(legs))"
         })
     }
 

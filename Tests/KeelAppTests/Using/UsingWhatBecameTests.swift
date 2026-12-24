@@ -77,6 +77,34 @@ struct UsingWhatBecameTests {
         }
     }
 
+    @Test("3: the bell names the stop that went for a closing order, and its button leads to the chart, where another one can be written")
+    func fromTheBellToTheChart() async throws {
+        try await AppUser.opensKeel(held: ["QQQ": 200]) { user in
+            let closing = try await adds(9_100, "QQQ", side: .sell, price: 99_999, of: 200, reference: OrderReviewViewModel.closingReference, user)
+            user.store.trading.replacedOrders[closing.id] = [try Order(
+                id: "gone", orderId: 9_099, clientId: closing.clientId, accountId: closing.accountId, contract: closing.contract, side: .sell,
+                orderType: "STP", totalQuantity: 200, auxPrice: 5, tif: .gtc, status: .cancelled
+            )]
+            try await user.broker.cancelOrder(id: closing.id, in: closing.accountId)
+            #expect(await user.waits { user.store.notificationEntries.contains { $0.activeNeedsAction && $0.item.order?.stopsGone != nil } })
+            await user.store.navigate(to: .notifications)
+            #expect(await user.waits { shows("the position has no stop.", user) })
+            try await user.click(.named("Show QQQ Chart"))
+            #expect(await user.waits { user.store.navigation.page == .trade && user.store.navigation.activeSymbol == "QQQ" })
+        }
+    }
+
+    @Test("4: the row of an order that filled in part has no English in the Chinese app")
+    func partInChinese() async throws {
+        try await AppUser.opensKeel(settings: KeelSettings(language: .simplifiedChinese), held: ["QQQ": 200]) { user in
+            _ = try await adds(9_300, "QQQ", side: .sell, price: 99_999, of: 600, filled: 400, user)
+            user.store.selectPortfolioTab(.orders)
+            // "Partly filled 400 / 600".
+            #expect(await user.waits { shows("\u{90E8}\u{5206}\u{6210}\u{4EA4} 400 / 600", user) }, "\(user.drawnTexts().map(\.text).filter { $0.contains("400") })")
+            #expect(!shows("Partial", user))
+        }
+    }
+
     @Test("5: an order comes while Cancel All asks: the first press cancels nothing and the question names it too")
     func asksAgain() async throws {
         try await AppUser.opensKeel(held: ["QQQ": 100]) { user in

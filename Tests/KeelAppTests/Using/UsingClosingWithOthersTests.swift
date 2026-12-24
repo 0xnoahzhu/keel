@@ -65,6 +65,28 @@ struct UsingClosingWithOthersTests {
         }
     }
 
+    @Test("3: the shares behind a covered call are sold while its review is open: the call is naked, that has to be ticked, and Return sends nothing")
+    func sharesOfACoveredCallGo() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("Trade", "Option Chain")
+            try await user.click(.named("Covered call", in: StrategyBuilderView.self))
+            try await user.click(.named("Review…", in: StrategyBuilderView.self))
+            #expect(await user.nowSees(.kind(OrderReviewView.self)))
+            try await user.ticksAllWarnings()
+            let session = try #require(user.store.openedReview())
+            #expect(await user.waits { session.review.footer.isConfirmEnabled })
+            #expect(session.review.legs.contains { $0.sideText == "Held" } && !session.review.warnings.contains { $0.text.contains("Naked short call") })
+            _ = try await user.broker.placeOrder(BrokerOrderRequest(contract: try Contract.stock("NVDA"), side: .sell, orderType: "MKT", quantity: 600))
+            for _ in 0..<3 { await user.marketMovesOnce() }
+            #expect(await user.waits { session.review.warnings.contains { $0.mustTick && !$0.isTicked && $0.text.contains("Naked short call") } })
+            #expect(!session.review.legs.contains { $0.sideText == "Held" } && !user.button("Confirm").isEnabled)
+            let orders = user.store.liveOpenOrders.count
+            await user.press(.return)
+            await user.settle()
+            #expect(session.outcome == nil && user.store.liveOpenOrders.count == orders)
+        }
+    }
+
     @Test("5: without a price the review opens after a second, says what it waits for, and Confirm is dimmed; the first bid brings the limit")
     func firstPriceComesLate() async throws {
         try await AppUser.opensKeel { user in

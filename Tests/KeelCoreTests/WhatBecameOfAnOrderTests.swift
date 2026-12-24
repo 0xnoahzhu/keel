@@ -216,10 +216,42 @@ struct WhatBecameOfAnOrderTests {
                 #expect(told.activeNeedsAction && told.item.body.contains("40 of 100") && told.item.body.contains("Sell stop 0.50"), "\(told.item.body)")
                 #expect(told.item.body.contains("the position has no stop"))
                 #expect(try isTranslated(told))
+                // Its button leads to the chart, where a stop can be written.
+                #expect(NotificationDestination(rawValue: told.item.destination) == .chart && !told.item.actionLabel.isEmpty)
                 // Another stop for the position: it is over.
                 _ = try await adds(9_203, held.contract, side: .sell, type: "STP", price: 0.5, of: held.quantity, to: store, broker)
                 await passes(1, store, clock)
                 #expect(entryNotice("stop-gone-", entry.id, store) == nil)
+            }
+        }
+    }
+
+    @Test("The target of an entry fills as soon as the entry has ended: the stop went for the target, and nobody says that a stop is missing")
+    func targetFills() async throws {
+        try await run { store, broker, clock in
+            let held = try withoutStop(store)
+            let entry = try await adds(9_200, held.contract, side: .buy, price: 1, of: 100, filled: 40, to: store, broker)
+            let stop = try await adds(9_201, held.contract, side: .sell, type: "STP", price: 0.5, of: 100, parent: 9_200, to: store, broker)
+            _ = try await adds(9_202, held.contract, side: .sell, price: 99_999, of: 100, filled: 40, parent: 9_200, to: store, broker)
+            try await broker.cancelOrder(id: entry.id, in: entry.accountId)
+            for id in [stop.id, "k9202"] { try await broker.cancelOrder(id: id, in: entry.accountId) }
+            await ticks(3, store, broker)
+            await passes(8, store, clock)
+            #expect(entry_(store).isEmpty, "\(entry_(store))")
+        }
+    }
+
+    @Test("The row of a working order says in both languages how much of it has filled")
+    func partialRow() async throws {
+        try await run { store, broker, _ in
+            let held = try withoutStop(store)
+            let order = try await adds(9_300, held.contract, side: .sell, price: 99_999, of: 600, filled: 400, to: store, broker)
+            #expect(OrderDescriber.describe(order, context: OrderDescriptionContext(quote: nil, now: TradingFixture.now)).state == "Partial 400 / 600")
+            for (language, word) in [(AppLanguageChoice.english, "Partial"), (.simplifiedChinese, "\u{90E8}\u{5206}\u{6210}\u{4EA4}")] {
+                try await store.setLanguage(language)
+                for english in ["Partial 400 / 600", "partial 400 / 600"] {
+                    #expect(store.tradingPhrases.line(english) == (language == .english ? english : "\(word) 400 / 600"))
+                }
             }
         }
     }
@@ -257,6 +289,7 @@ struct WhatBecameOfAnOrderTests {
             #expect(told.item.body.contains("Sell stop 172.00") && told.item.body.contains("the position has no stop"), "\(told.item.body)")
             #expect(!told.item.body.contains("had filled"))
             #expect(try isTranslated(told))
+            #expect(NotificationDestination(rawValue: told.item.destination) == .chart)
             #expect(store.trading.replacedOrders.isEmpty)
 
             _ = try await adds(9_101, stop.contract, side: .sell, type: "STP", price: 100, of: 600, to: store, broker)
@@ -415,6 +448,11 @@ struct WhatBecameOfAnOrderTests {
             #expect(note(store).hasSuffix("the position has no stop."), "\(note(store))")
             let told = try #require(entry("ord-end-\(closing.id)", store))
             #expect(told.item.body.contains("400 of 600 had filled."), "\(told.item.body)")
+            await store.navigate(to: .portfolio)
+            store.selectPortfolioTab(.cancelled)
+            store.setSelection(.cancelledOrder(id: closing.id))
+            store.openPeek()
+            #expect(store.peekPanelViewModel().head.sentence.contains("400 of 600 filled"), "\(store.peekPanelViewModel().head.sentence)")
             #expect(try isTranslated(told))
         }
     }

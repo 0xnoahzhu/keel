@@ -40,8 +40,13 @@ extension KeelStore {
     /// less than what is left of what filled.
     private func partOfAnotherSize(of entry: Order) -> Order? {
         if entry.status.isWorking { return parts(of: entry).first { $0.totalQuantity != entry.totalQuantity } }
-        let left = entry.filledQuantity - family(of: entry).reduce(0) { $0 + $1.order.filledQuantity }
+        let left = leftToProtect(of: entry)
         return parts(of: entry).first { $0.remainingQuantity != left }
+    }
+
+    /// How much of what an entry bought or sold its own stop and target have not closed again.
+    private func leftToProtect(of entry: Order) -> Decimal {
+        entry.filledQuantity - family(of: entry).reduce(0) { $0 + $1.order.filledQuantity }
     }
 
     /// The size of this entry is being changed, or the entry has ended with a part filled: what becomes of its stop and target is seen
@@ -100,6 +105,8 @@ extension KeelStore {
         let entry = ended.order
         guard entry.filledQuantity > 0 else { return }
         if let other = partOfAnotherSize(of: entry) { return await tellPartsAfterFill(of: entry, other) }
+        // Its target has closed it: the stop went for the target, and there is nothing left that it should protect.
+        guard leftToProtect(of: entry) > 0 else { return }
         // A stop that ended long after its entry was cancelled by somebody, and did not go with it. Without a time nobody knows.
         let stops = family(of: entry).filter { part in
             guard part.order.isProtectiveStopOrder, !part.order.status.isWorking, part.outcome != .filled, part.order.filledQuantity == 0,
@@ -107,13 +114,14 @@ extension KeelStore {
             return abs(its.timeIntervalSince(the)) <= 60
         }
         guard let stop = stops.first?.order, isHeldWithoutStop(entry.contract, exit: stop.side) == true,
-              !isTold(Self.stopGonePrefix, about: entry) else { return }
+              // Whoever has heard that the sizes differ has seen to the parts since, perhaps before a start of Keel.
+              !isTold(Self.stopGonePrefix, about: entry), !isTold(Self.partsFilledPrefix, about: entry) else { return }
         var notice = OrderNotice(
             .stopGone, OrderTicketViewModel.draft(for: entry), quote: quote(for: entry.contract), tellsOrder: false, orderQuantity: entry.totalQuantity
         )
         notice.take(OrderTally(entry))
         notice.stopsGone = [OrderTicketViewModel.draft(for: stop)]
-        await tell(notice, id: Self.stopGonePrefix + entry.id, about: entry, goingTo: entry, destination: "positions")
+        await tell(notice, id: Self.stopGonePrefix + entry.id, about: entry, goingTo: entry, destination: "chart")
     }
 
     // MARK: - The Notices
@@ -197,7 +205,7 @@ extension KeelStore {
                 title: phrases.title(of: notice),
                 body: phrases.body(of: notice, at: clock.now),
                 destination: destination,
-                actionLabel: destination == "positions" ? "Show in Positions" : "Show in Orders",
+                actionLabel: destination == "chart" ? "Show Chart" : "Show in Orders",
                 facts: Self.orderIdFacts(order),
                 needsAction: true,
                 isUnread: true,

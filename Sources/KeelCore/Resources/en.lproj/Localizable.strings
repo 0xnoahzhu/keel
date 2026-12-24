@@ -5122,3 +5122,5 @@
 "peek.fact.o.longContracts" = "Long %@ contracts";
 "peek.fact.o.shortOneContract" = "Short %@ contract";
 "peek.fact.o.shortContracts" = "Short %@ contracts";
+"became.fact.partial" = "Partial %@ / %@";
+"became.fact.partialInside" = "partial %@ / %@";

@@ -215,7 +215,8 @@ struct WholeOrderTests {
         review.receive(environment, workingOrders: [])
         #expect(!review.warnings.contains { $0.text.contains("Sell stop 172.00") })
         #expect(!review.warnings.contains { $0.id == OrderReviewViewModel.cancelledOrdersId })
-        #expect(review.previewRequest?.cancelsWorkingOrderIds.isEmpty == true)
+        // The broker still hears of it: it holds the closing order back when the stop has filled (A105).
+        #expect(review.previewRequest?.cancelsWorkingOrderIds == [stop.id])
     }
 
     @Test("A new sell order that would sell more than is held is named in the review of a sale")
