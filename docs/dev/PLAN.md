@@ -1544,6 +1544,14 @@ From the last two areas of `docs/dev/reviews/READ-2.md`: `NUM2-1`, `NUM2-2`, `NU
 - **Not yours:** the strategy builder and the review (`A83`), exercises and orders without an answer (`A84`), IB's limits (`A82`), the wording of everything else (`A81`).
 - **Tests:** each finding gets one that fails without the repair. Where the simulated market sends more than IBKR does (`NUM2-X2`), over the mock gateway. The figures at the top of Portfolio are looked at in the opened app in the moment after the start, with the mock holding back the profit of the account.
 
+### A86 The Icon Follows Light and Dark (`ui`, after `A11`)
+Found by the final audit: the owner asked for the icon in a light and a dark version, "so that the app icon on the Dock can switch with light and dark" (2026-12-21), and chose the pair "Refinement 1" (`design/icon/icon-light-source.png`, `icon-dark-source.png`). The Dock always shows the dark one: `AppIcon.icns` is made from it, the folder `AppIcon.icon` is in a form of our own that macOS does not read, the two names in the `Info.plist` are keys of iOS, and nothing sets the picture while Keel is open.
+
+- **While Keel is open**, the picture in the Dock and in the switcher of macOS is the one of the look Keel has at this moment: that of Settings › General › Theme, with Auto that of macOS. It changes at once with it, the number on the badge stays, and the About window and Keel's own panels show the same one. It goes through the place for effects on the system (`LiveSystemEffects`), so that tests, pictures and hidden copies never touch the real Dock.
+- **While Keel is closed**, the Dock, the Finder and the notices of macOS draw the icon of the bundle. Write `AppIcon.icon` in the form that Icon Composer of this Xcode really has, compile it with `xcrun actool` in `scripts/make-app.sh` into `Assets.car` with both appearances, and keep the `.icns` as the fallback. What macOS makes of it must be the chosen pictures, not a new design: draw both appearances with `ictool` and with `NSWorkspace.shared.icon(forFile:)`, in 1024, 128 and 32 points, and put them beside the two sources. Where the glass of the system changes the look, turn it off for the layer, or use one finished picture for each appearance. If the chosen look cannot be kept that way, leave the bundle with the `.icns` alone and say so in the report: the look the owner chose wins.
+- The keys of iOS leave the `Info.plist`; `scripts/build-icons.py` writes only what is used.
+- **Tests:** a change of the theme, and with Auto a change of macOS, gives the other picture exactly once; the badge survives it; the packaged app holds a compiled icon with two appearances (`assetutil --info`), and the pictures in it have the margins of a macOS icon.
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 
 ### 3.1 `design/docs/FEATURE-SPEC.md` and Core Design Specifications
