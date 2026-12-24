@@ -177,6 +177,32 @@ struct ClosingAndTellingTests {
         }
     }
 
+    @Test("News of an order that comes while its note is being written does not end the note: it goes on telling what became of the order")
+    func newsWhileWriting() async throws {
+        try await run { store, broker, _ in
+            let nvda = try #require(store.effectivePositions.first { $0.contract.symbol == "NVDA" }?.contract)
+            let stop = try #require(store.liveOpenOrders.first { $0.id == "o1" })
+            let order = try await broker.placeOrder(BrokerOrderRequest(
+                contract: nvda, side: .sell, orderType: "LMT", quantity: 600, limitPrice: 230,
+                closesPosition: true, cancelsWorkingOrderIds: [stop.id]
+            ))
+            await store.flushBrokerEvents()
+            store.trading.replacedOrders[order.id] = [stop]
+            await store.postTradingNote("Sent to IBKR: Sell 600 NVDA, limit 230.00.", in: KeelStore.orderNotes)
+            // A message about the order at every moment at which the writing waits.
+            let news = Task { @MainActor in
+                for _ in 0..<200 {
+                    await store.followSentOrder()
+                    await Task.yield()
+                }
+            }
+            await store.startFollowingSentOrder(id: order.id, sentence: "Sell 600 NVDA, limit 230.00")
+            await news.value
+            #expect(store.trading.sentNote?.orderId == order.id)
+            #expect(store.undoSnapshot.note(for: KeelStore.orderNotes)?.text.contains("was cancelled for it") == true)
+        }
+    }
+
     @Test("The note about an option that has not filled writes the bid as option prices are written, with two decimals")
     func optionPriceInTheNote() async throws {
         try await run { store, broker, clock in

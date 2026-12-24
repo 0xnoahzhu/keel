@@ -172,7 +172,7 @@ extension KeelStore {
     /// Called with every message about orders. A note that was dismissed, or that another one replaced, stays as it is.
     func followSentOrder(update: Order? = nil, rejection: (orderId: String, reason: String)? = nil) async {
         guard var note = trading.sentNote else { return }
-        guard undoSnapshot.note(for: Self.orderNotes)?.text == note.text(localizer) else {
+        guard isOnThePage(note) else {
             trading.sentNote = nil
             return
         }
@@ -186,7 +186,18 @@ extension KeelStore {
         trading.sentNote = note
         // What filled is counted, and has no words of its own before the order has waited or ended.
         guard note.text(localizer) != before.text(localizer) || note.kind != before.kind else { return }
+        await post(note)
+    }
+
+    /// While a text of the note is on its way the page shows the one before, and nobody can tell that from another note.
+    func isOnThePage(_ note: SentOrderNote) -> Bool {
+        trading.sentNotesOnTheirWay > 0 || undoSnapshot.note(for: Self.orderNotes)?.text == note.text(localizer)
+    }
+
+    func post(_ note: SentOrderNote) async {
+        trading.sentNotesOnTheirWay += 1
         await undoStack.postNote(in: Self.orderNotes, text: note.text(localizer), kind: note.kind)
         await refreshTradingNotes()
+        trading.sentNotesOnTheirWay -= 1
     }
 }

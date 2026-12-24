@@ -39,6 +39,8 @@ public struct TradingWorkspace: Sendable {
     /// The order that the review sent last, and the note that says so (A21).
     var sentOrderId: String?
     var sentNote: SentOrderNote?
+    /// How many texts of that note are on their way to the page: until they stand there, the page still shows an older one.
+    var sentNotesOnTheirWay = 0
     /// Orders and changes whose answer was lost with the connection, by order id. They may work at IBKR already: their drafts are
     /// offered again only when the lists of the next connection do not have them (A33).
     var unanswered: [String: UnansweredOrder] = [:]

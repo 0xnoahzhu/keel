@@ -213,7 +213,7 @@ extension KeelStore {
 
     private func tellClosingWaits(id: String) async {
         guard var note = trading.sentNote, note.orderId == id, note.fate == .working,
-              undoSnapshot.note(for: Self.orderNotes)?.text == note.text(localizer),
+              isOnThePage(note),
               let order = liveOpenOrders.first(where: { $0.id == id && $0.status.isWorking }) else { return }
         var phrases = TradingPhrases(localizer: localizer, now: clock.now)
         phrases.isOption = order.contract.kind == .option
@@ -232,11 +232,6 @@ extension KeelStore {
         note.follow(open: liveOpenOrders, completed: [])
         trading.sentNote = note
         await post(note)
-    }
-
-    private func post(_ note: SentOrderNote) async {
-        await undoStack.postNote(in: Self.orderNotes, text: note.text(localizer), kind: note.kind)
-        await refreshTradingNotes()
     }
 
     /// The order whose price the note on show offers to change; its button is `Change Price…`.
