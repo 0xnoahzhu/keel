@@ -1699,7 +1699,9 @@ From `REHEARSAL-1.md`; look at each in the code first.
 2. The time at which Keel sent an order is kept by the number that identifies it, and is the time of placing wherever that is shown, after a restart too (`REH-O30`).
 3. What a strategy takes from the buying power is the change of the margin less the change of the equity with loan value: a debit takes at least its price (`REH-O27`). Shares in the strategy panel are estimated as in the order window (`REH-F13`).
 4. **The mock can lose the answer of an order that has arrived**, keeps its orders when the program is opened again, and can refuse a cancel (`135`, `202`, `10147`). With it the most dangerous case is tried in the opened app: the order arrived, its answer was lost, Keel was closed and opened again. Nothing is sent twice, and Keel finds the order.
-5. What the reports of `A83` and `A84` leave open about orders without an answer.
+5. **"Sent" is said only when IBKR has said its first word about the order** (`REH-X17`, `REH-R7`): until then the line, the tag on the chart, the row and the notice say that it is on its way and, after some seconds, that IBKR has not confirmed it. An order that IBKR never knew is not told as cancelled.
+6. **A preview that got no answer can be asked again** (`REH-R3`, `REH-X16`): one button, and once by itself as soon as the Gateway answers anything.
+7. What the reports of `A83` and `A84` leave open about orders without an answer.
 
 - **Tests:** over the mock gateway behind a socket, with the program ended hard between Confirm and the answer; the real window for the banner and the question at quitting.
 
@@ -1755,7 +1757,7 @@ From `REHEARSAL-1.md`, second half.
 2. A heartbeat counts as missed only when nothing at all has come since (`REH-X19`): a busy connection is never cut.
 3. **An outage begins with the last message that came** (`REH-R2`, `REH-X5`): in the banner, on the marks, for the search of candles and of missed alerts.
 4. IBKR's servers away (`1100`, `2110`) is said as that, in the banner and in Settings, without a button to reconnect (`REH-X6`).
-5. "Nothing was missed" is said only when everything has been looked through and nothing was found; the counts are right, and one is one (`REH-X9`, `REH-C11`).
+5. "Nothing was missed" is said only when everything has been looked through and nothing was found; the counts are right, and one is one (`REH-X9`, `REH-C11`). The banner of a connection that is back leaves by itself after a minute (`REH-R11`).
 6. **A missed alert is found in the minute in which the outage began as well** (`REH-C10`, `REH-X4`): the search starts from the last value the alert saw and takes every candle that ends after it. The same function serves the time while Keel was closed.
 7. `Reconnect Now` shows that a try is running and does not begin the count anew (`REH-X20`).
 8. No line is ended twice, and nothing is cancelled that was never asked for (`REH-X11`, `REH-C7`).
@@ -1774,6 +1776,8 @@ From `REHEARSAL-1.md`, second half. Three minutes of going back and forth betwee
 4. The hour of `EARLY` is asked once a trade date (`REH-C1`).
 5. A share of the ceiling is kept for what is in front. When Keel itself is waiting, the place says so and for how long, never that IBKR does not answer (`REH-C1`, `REH-X7`).
 6. At weekends and in the early hour the running candle comes from `EARLY`, with its opening and its volume whole (`REH-C18`).
+7. A question for candles is answered from a series that another place holds already with the same symbol, size and hours and at least the same span, running or not; an open window never waits for the fifteen seconds of its own twin (`REH-R8`: `New Alert` opened from Trade waits up to fifteen seconds for the candles of the chart behind it).
+8. The day strip asks for its candles once a day and symbol: answers that come after the page was left are kept, and the three questions for SPY are one (`REH-R9`). `Data Budget` says which candles its counter counts.
 
 - **Not yours:** sessions and shades of past days (`A101`), the candle under the price of the moment on Trade (`A91`), lines for quotes (`A97`).
 - **Tests:** over the mock gateway: ten rounds through Charts, Trade and Portfolio within three minutes and ten short outages within five minutes, with the number of questions written down before and after; a new chart afterwards stands within two seconds.
