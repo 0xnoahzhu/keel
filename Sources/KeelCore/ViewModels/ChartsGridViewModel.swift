@@ -1981,6 +1981,9 @@ extension KeelStore {
             )))
         }
         if !tiles.isEmpty { refreshReplayNeeds() }
+        // A tile keeps its line before a symbol that is read for the order alone.
+        let shown = Set(tiles.compactMap { chartContract(forSymbol: $0.symbol)?.symbol })
+        market.setOutOfSight(Set(needs.compactMap { $0.quoted?.contract.symbol }).subtracting(shown), for: surface)
         market.setNeeds(needs, for: surface)
     }
 

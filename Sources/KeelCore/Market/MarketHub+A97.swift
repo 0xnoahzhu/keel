@@ -11,7 +11,9 @@ extension MarketSurface {
         case .positions, .orders, .alerts: .held
         case .marketStrip: .strip
         // Every tile is a page of its own, and a grid has sixteen of them.
-        case .chartsGrid, .chartsSet: .rows
+        case .chartsGrid: .rows
+        // All symbols of the set that Charts shows, fifty for a scan. The grid reads its tiles itself.
+        case .chartsSet: .outOfSight
         default:
             if rawValue.hasPrefix("charts.window.") || rawValue.hasPrefix("charts.popout.") { .rows } else { rank == .inFront ? .page : .rows }
         }
