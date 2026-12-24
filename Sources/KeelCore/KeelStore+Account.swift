@@ -324,7 +324,7 @@ extension KeelStore {
 
     /// One line above the pages: IB Gateway is signed in to another account.
     var accountBanner: ConnectionBannerState? {
-        guard connectionState.isConnected, let note = accountDesk.note else { return simulatedAlertsBanner }
+        guard connectionState.isConnected, let note = accountDesk.note else { return nil }
         let name = fullName(of: note.account), more = KeelFormat.integer(note.others)
         return .accountChanged(
             title: note.others > 0 ? localizer.format("account.changed.titleMore", name, more) : localizer.format("account.changed.title", name),

@@ -1,5 +1,6 @@
 import AppKit
 import KeelCore
+import KeelDomain
 import KeelStorage
 import KeelUI
 
@@ -69,6 +70,9 @@ final class ChartsWindowKeys {
         var isPreviewOpen: Bool
         var isWhatIfOpen: Bool
         var isReplaying: Bool
+        /// Until the first connection stands, and with another account, Keel chooses the symbol, not the person.
+        var isAwaitingFirstConnection: Bool
+        var account: AccountNumber?
     }
 
     private let store: KeelStore
@@ -110,7 +114,9 @@ final class ChartsWindowKeys {
             question: overlays.confirmationAlert,
             isPreviewOpen: overlays.isPeekOpen,
             isWhatIfOpen: store.isWhatIfOpen,
-            isReplaying: store.replayEngine.isReplaying
+            isReplaying: store.replayEngine.isReplaying,
+            isAwaitingFirstConnection: store.isAwaitingFirstConnection,
+            account: store.shownAccount
         )
         let frontNow = frontNow
         defer {
@@ -119,7 +125,9 @@ final class ChartsWindowKeys {
         }
         // Going into the Dock says nothing to the store; another window that comes in front does.
         guard let frontNow, frontNow == front || frontNow == .dock, let last, !store.isLocked else { return }
-        if now.page != last.page || now.symbol != last.symbol || now.subView != last.subView
+        // The window in which the person is at work stays in front when Keel itself takes up the first symbol (REH-F6).
+        let isKeelsChoice = last.isAwaitingFirstConnection || now.account != last.account
+        if now.page != last.page || (now.symbol != last.symbol && !isKeelsChoice) || now.subView != last.subView
             || (now.isWhatIfOpen && !last.isWhatIfOpen)
             || (now.sheet != nil && now.sheet != last.sheet)
             || (now.popover != nil && now.popover != last.popover)

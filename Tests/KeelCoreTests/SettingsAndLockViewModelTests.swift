@@ -575,7 +575,7 @@ struct SettingsAndLockViewModelTests {
         @MainActor func login() throws -> SettingsRow { try #require(rows(model).first { $0.id == "gateway.signedIn" }) }
         #expect(try login().control == .login(SettingsLogin(modeText: "PAPER", isLive: false, numbers: CanonicalMarket.accountId.masked)))
         #expect(try login().label == "Signed in to" && login().help == "Live or paper follows the login of IB Gateway.")
-        #expect(rows(model).map(\.id).prefix(5) == ["market", "gateway.host", "gateway.port", "gateway.client", "gateway.signedIn"], "\(rows(model).map(\.id))")
+        #expect(rows(model).map(\.id).prefix(6) == ["market", "gateway.host", "gateway.port", "gateway.client", "gateway.reconnect", "gateway.signedIn"], "\(rows(model).map(\.id))")
 
         await store.gatewaySignsIn(to: [CanonicalMarket.liveAccountId, "U0000042"])
         #expect(try login().control == .login(SettingsLogin(

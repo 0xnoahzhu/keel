@@ -669,7 +669,11 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
             drawBadge(loc.string("trade.delayedBadge"), tone: .warning, tip: loc.string("tradeDetail.tip.delayed"))
         }
         if vm.isFrozen, let frozenText = vm.frozenText, !frozenText.isEmpty {
-            drawBadge(frozenText, tone: .warning, tip: vm.frozenTooltip)
+            // Why the price stands still is never left out: in a narrow window it is cut, and its help has the whole sentence.
+            var text = frozenText
+            func fits() -> Bool { x + KeelTagView.measuredSize(for: KeelTagModel(text: text, tone: .warning, isCompact: false)).width <= maxContentX }
+            while text.count > 3, !fits() { text = text.dropLast(text.hasSuffix("\u{2026}") ? 2 : 1).trimmingCharacters(in: .whitespaces) + "\u{2026}" }
+            drawBadge(text, tone: .warning, tip: vm.frozenTooltip)
         }
         x += x > badgesStart ? 6 : 12
 

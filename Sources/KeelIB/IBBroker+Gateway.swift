@@ -49,6 +49,19 @@ extension IBBroker: BrokerGatewayControl {
         do { try await client.use(place) } catch { throw Self.placeError(error as? IBClientError ?? .unusablePlace) }
         configuration.host = place.host
         configuration.port = place.port
+        // What was wrong was wrong with the other place.
+        problem = nil
+        hub.publish(.gatewayInfoUpdated(makeGatewayInfo()))
+    }
+
+    // MARK: - Looking for it again
+
+    /// Off: an attempt that is on its way ends as it will, and no other one follows. On in the middle of an outage: Keel looks again.
+    public func setAutoReconnect(_ isOn: Bool) {
+        guard configuration.autoReconnect != isOn else { return }
+        configuration.autoReconnect = isOn
+        log.write(.gateway, "reconnects-by-itself", ["now": isOn])
+        if isOn { startReconnecting() }
         hub.publish(.gatewayInfoUpdated(makeGatewayInfo()))
     }
 

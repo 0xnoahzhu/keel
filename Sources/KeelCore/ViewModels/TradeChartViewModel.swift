@@ -2488,8 +2488,13 @@ extension KeelStore {
         let isFrozen = (quote?.feedKind.isFrozen == true) || (!connectionState.isConnected && !replayEngine.isReplaying)
         let lostLabel = connectionState.isConnected ? nil : currentLostConnectionClockLabel(withSeconds: false)
         // A price can stand still while the connection is up: its line was needed elsewhere.
-        let frozenText = isFrozen ? lostLabel.map(phraseBook.frozenSince) ?? localizer.string("common.frozen") : nil
-        let frozenTip = isFrozen ? localizer.string(lostLabel == nil ? "common.frozenHelp" : "trade.frozenTip") : nil
+        // Beside a dash nothing is frozen; there it says why no price comes.
+        let why = priceReason(for: contract)
+        let hasStoodStill = isFrozen && quote?.hasPrice == true
+        let frozenText = why.map(localizer.words)
+            ?? (hasStoodStill ? lostLabel.map(phraseBook.frozenSince) ?? localizer.string("common.frozen") : nil)
+        let frozenTip = why.map { localizer.sentence($0, now: clock.now) }
+            ?? (hasStoodStill ? localizer.string(lostLabel == nil ? "common.frozenHelp" : "trade.frozenTip") : nil)
 
         let gate = currentTradeGate(forSymbol: symbol)
         let buyBtn: TradeHeaderActionButtonViewModel?
@@ -2556,7 +2561,7 @@ extension KeelStore {
             dayRangeText: rangeText,
             volumeText: volText,
             isDelayed: isDelayed,
-            isFrozen: isFrozen,
+            isFrozen: isFrozen || why != nil,
             frozenText: frozenText,
             frozenTooltip: frozenTip,
             isReadOnlyIndex: isIndex,

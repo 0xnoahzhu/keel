@@ -394,6 +394,8 @@ internal struct PeekBuildContext: Sendable {
     var lostText: String?
     /// Of the stock position in the preview, in the user's language.
     var dilutedCost: DilutedCostViewModel?
+    /// Why a symbol has no price of this moment (`A94`); empty in a replay and without a connection.
+    var priceReasons: [String: PriceReason] = [:]
 
     /// `Frozen since 1:53:48 PM`, for the kinds whose head has no price beside it.
     var frozenText: String? {
@@ -401,13 +403,28 @@ internal struct PeekBuildContext: Sendable {
     }
 
     /// Says in the head's price column that its prices stand still, as the header of Trade does.
-    private func markingFrozen(_ column: PeekHeadQuoteColumnViewModel, quote: Quote) -> PeekHeadQuoteColumnViewModel {
-        guard clock.isLive, isDisconnected || quote.feedKind.isFrozen else { return column }
+    private func markingFrozen(_ column: PeekHeadQuoteColumnViewModel, quote: Quote, of symbol: String) -> PeekHeadQuoteColumnViewModel {
+        if clock.isLive, let why = priceReasons[symbol] { return saying(why, in: column, quote: quote) }
+        // Beside a dash that never was a price nothing is frozen.
+        guard clock.isLive, quote.hasPrice || (isDisconnected && lostText != nil), isDisconnected || quote.feedKind.isFrozen else { return column }
         var column = column
         column.isFrozen = true
         column.sessionLabel = localizer.string("common.frozen")
         column.sessionTooltip = localizer.string(isDisconnected && lostText != nil ? "trade.frozenTip" : "common.frozenHelp")
         if isDisconnected, let lostText { column.timeText = lostText }
+        return column
+    }
+
+    /// The reason takes the place of the session, under the price; where no price stands, also that of the two dashes beside it.
+    private func saying(_ why: PriceReason, in column: PeekHeadQuoteColumnViewModel, quote: Quote) -> PeekHeadQuoteColumnViewModel {
+        var column = column
+        column.isFrozen = true
+        column.sessionLabel = localizer.words(why)
+        column.sessionTooltip = localizer.sentence(why, now: present.now)
+        if !quote.hasPrice {
+            column.bidAskOrReplayText = ""
+            column.timeText = ""
+        }
         return column
     }
 
@@ -537,7 +554,7 @@ internal struct PeekBuildContext: Sendable {
                     timeText: clock.formattedTime
                 )
             }
-            quoteColumn = markingFrozen(column, quote: q)
+            quoteColumn = markingFrozen(column, quote: q, of: norm)
         } else {
             quoteColumn = nil
         }
@@ -591,8 +608,10 @@ internal struct PeekBuildContext: Sendable {
     private func headSentence(_ sentence: String, symbol rawSymbol: String?) -> String {
         guard let rawSymbol else { return sentence }
         let symbol = Self.normalized(rawSymbol)
-        if let error = market.refusal(symbol) { return localizer.refusalSentence(error, now: present.now) }
+        // What is known of the position stays; why no price comes stands under the price.
+        if priceReasons[symbol] == nil, let error = market.refusal(symbol) { return localizer.refusalSentence(error, now: present.now) }
         guard sentence.contains(KeelFormat.emDash) else { return sentence }
+        if priceReasons[symbol] != nil { return "" }
         return clock.isLive && market.quote(symbol).isWaiting ? localizer.string("peek.waitingMarket") : ""
     }
 
@@ -1419,7 +1438,8 @@ extension KeelStore {
             phraseBook: phraseBook,
             isDisconnected: moment.isLive && !connectionState.isConnected,
             lostText: connectionState.isConnected ? nil : currentLostConnectionClockLabel(),
-            dilutedCost: previewed.flatMap(dilutedCostViewModel)
+            dilutedCost: previewed.flatMap(dilutedCostViewModel),
+            priceReasons: peekPriceReasons(of: marketData)
         )
 
         let payload: PeekKindPayload

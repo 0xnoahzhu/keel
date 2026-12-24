@@ -371,7 +371,7 @@ public final class KeelBannerView: NSView, KeelThemeable {
             }
             setAccessibilityLabel("\(title) \(body)")
 
-        case .viewOnly(let title, let body, let settingsTitle):
+        case .viewOnly(let title, let body, let settingsTitle), .quotesPaused(let title, let body, let settingsTitle):
             let set = KeelButton(
                 title: settingsTitle,
                 role: .standard,
@@ -424,6 +424,8 @@ public final class KeelBannerView: NSView, KeelThemeable {
             (isWarn, symbol, title, body) = (isProblem, isProblem ? "exclamationmark.triangle" : "checkmark", head, text)
         case .viewOnly(let head, let text, _):
             (isWarn, symbol, title, body) = (false, "lock.shield", head, text)
+        case .quotesPaused(let head, let text, _):
+            (isWarn, symbol, title, body) = (true, "pause.circle", head, text)
         }
 
         (isWarn ? theme.warningSoft : theme.accentSoft).setFill()

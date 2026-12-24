@@ -562,10 +562,11 @@ struct TradeAndChartsViewModelTests {
         #expect(full16Grid.addSymbolTooltip == "A set holds up to 16 symbols. Remove one first.")
         #expect(await store.commitChartsAddSymbol("QCOM") == false)
 
-        // Outage marks tiles Frozen.
+        // Outage marks tiles Frozen, but not one that never had a price or a candle (A94).
         await store.setSimulatedConnection(up: false)
         let frozenGrid = await store.chartsGridViewModel()
-        #expect(frozenGrid.tiles.allSatisfy { $0.isFrozen })
+        #expect(frozenGrid.tiles.contains { $0.isFrozen })
+        #expect(frozenGrid.tiles.allSatisfy { $0.isFrozen == ($0.lastText != "\u{2014}" || !$0.bars.isEmpty) })
         await store.setSimulatedConnection(up: true)
 
         // Multiple simultaneous Pop Out windows (640x460 remembered frame, Keep on Top, Back to Main Window).

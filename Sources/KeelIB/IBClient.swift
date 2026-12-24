@@ -3427,9 +3427,11 @@ public actor IBClient {
 
     private func cancelContractDetailsWaiter(reqId: Int32) async {
         guard let waiter = contractDetailsWaiters.removeValue(forKey: reqId) else { return }
+        // One that still waits for its turn is not open at IB: ending it would only cost another message.
+        let hasLeft = limits.sending[reqId] == nil
         limits.sending[reqId]?.cancel()
         waiter.continuation.resume(throwing: CancellationError())
-        if let sv = activeServerVersion(), sv.supportsCancelContractData {
+        if hasLeft, let sv = activeServerVersion(), sv.supportsCancelContractData {
             try? await send(.cancelContractData(IBCancelContractDataRequest(reqId: reqId)))
         }
     }

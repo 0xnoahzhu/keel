@@ -86,6 +86,8 @@ extension KeelStore {
             guard number == firstConnectionDesk.number, isAwaitingFirstConnection else { return }
             return connectionWasRefused(.gatewayError(code: 0, message: problem.description), after: start.duration(to: .now))
         }
+        await takeTypedPlace()
+        guard number == firstConnectionDesk.number else { return }
         firstConnectionDesk.isAsking = true
         do {
             try await broker.connect()
@@ -166,14 +168,16 @@ extension KeelStore {
     }
 
     /// Why no connection stands yet, in one sentence.
-    public var firstConnectionSentence: String? {
+    public var firstConnectionSentence: String? { firstConnectionSentence(isInSettings: false) }
+
+    func firstConnectionSentence(isInSettings: Bool) -> String? {
         switch firstConnectionDesk.state {
         case nil: nil
         case .afterReset: localizer.string("phrase.afterReset")
         case .connecting: localizer.string("start.connecting")
         case .refused(.notConnected): localizer.string("start.noAnswer")
         case .refused(Self.serversAway): localizer.string("start.serversAway")
-        case .refused(.gatewayProblem(let problem)): sentence(for: problem)
+        case .refused(.gatewayProblem(let problem)): sentence(for: problem, isInSettings: isInSettings)
         case .refused(let error): explained(error.description)
         }
     }

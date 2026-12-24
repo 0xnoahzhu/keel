@@ -51,6 +51,7 @@ extension GatewayRun {
 private struct SilentGatewayControl: BrokerGatewayControl {
     func setReadOnly(_ isOn: Bool) async {}
     func use(_ place: GatewayPlace) async throws {}
+    func setAutoReconnect(_ isOn: Bool) async {}
 }
 
 extension KeelStore {

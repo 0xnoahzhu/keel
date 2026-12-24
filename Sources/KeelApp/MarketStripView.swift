@@ -95,7 +95,7 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
         return ceil(w)
     }
 
-    private func tagTone(of item: MarketStripItemViewModel) -> KeelTagTone { item.tag == .delayed ? .warning : .neutral }
+    private func tagTone(of item: MarketStripItemViewModel) -> KeelTagTone { item.tag == .delayed || item.tag == .noPrice ? .warning : .neutral }
 
     override public func layout() {
         super.layout()
@@ -109,8 +109,8 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
         )
 
         var rightLimit = editX - 8
-        if viewModel.isFrozen {
-            let fzModel = KeelTagModel(text: store.phraseBook.frozen, tone: .warning, isCompact: false)
+        if let text = viewModel.frozenText {
+            let fzModel = KeelTagModel(text: text, tone: .warning, isCompact: false)
             let fzSize = KeelTagView.measuredSize(for: fzModel)
             let fzX = max(8, rightLimit - fzSize.width)
             frozenTagRect = CGRect(
@@ -294,8 +294,8 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
             }
         }
 
-        if let fzRect = frozenTagRect {
-            let fzModel = KeelTagModel(text: store.phraseBook.frozen, tone: .warning, isCompact: false)
+        if let fzRect = frozenTagRect, let text = viewModel.frozenText {
+            let fzModel = KeelTagModel(text: text, tone: .warning, isCompact: false)
             KeelTagView.draw(model: fzModel, in: fzRect, theme: theme)
         }
     }

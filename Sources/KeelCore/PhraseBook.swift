@@ -59,13 +59,23 @@ public enum ConnectionBannerState: Sendable, Hashable, Codable {
     case accountChanged(title: String, body: String, dismissButtonTitle: String)
     /// What an export or an import for another Mac did (A50), and that a problem is noted (A53). `undoButtonTitle` is there as long as Undo means the import.
     case anotherMac(title: String, body: String, isProblem: Bool, undoButtonTitle: String?, dismissButtonTitle: String)
+    /// Another session of the login has taken the prices (10197), as long as it has them (A94).
+    case quotesPaused(title: String, body: String, settingsButtonTitle: String)
+
+    /// Somebody can take it away; the others go with their cause.
+    public var canBeDismissed: Bool {
+        switch self {
+        case .restored, .accountChanged, .anotherMac: true
+        case .lost, .viewOnly, .quotesPaused: false
+        }
+    }
 
     public var title: String {
         switch self {
         case .lost(_, _, let title, _, _, _, _),
              .restored(_, _, let title, _, _),
              .viewOnly(let title, _, _),
-             .accountChanged(let title, _, _), .anotherMac(let title, _, _, _, _):
+             .accountChanged(let title, _, _), .anotherMac(let title, _, _, _, _), .quotesPaused(let title, _, _):
             return title
         }
     }
@@ -75,7 +85,7 @@ public enum ConnectionBannerState: Sendable, Hashable, Codable {
         case .lost(_, _, _, let body, _, _, _),
              .restored(_, _, _, let body, _),
              .viewOnly(_, let body, _),
-             .accountChanged(_, let body, _), .anotherMac(_, let body, _, _, _):
+             .accountChanged(_, let body, _), .anotherMac(_, let body, _, _, _), .quotesPaused(_, let body, _):
             return body
         }
     }
@@ -191,7 +201,8 @@ public struct PhraseBook: Sendable, Hashable {
         lastRecovery: BrokerOutageRecoverySummary?,
         fallbackLostTime: Date? = nil,
         isAfterReset: Bool = false,
-        readOnlyReasons: Set<ReadOnlyReason> = [.gateway]
+        readOnlyReasons: Set<ReadOnlyReason> = [.gateway],
+        isTryingOn: Bool = true
     ) -> ConnectionBannerState? {
         switch connectionState {
         case .reconnecting(let lostAt, let attempt):
@@ -201,7 +212,7 @@ public struct PhraseBook: Sendable, Hashable {
                 attempt: max(1, attempt),
                 title: lostConnection(since: timeText),
                 body: ordersStayLive,
-                attemptSubtitle: tryingToReconnect(attempt: max(1, attempt)),
+                attemptSubtitle: isTryingOn ? tryingToReconnect(attempt: max(1, attempt)) : "",
                 reconnectButtonTitle: reconnectNow,
                 settingsButtonTitle: connectionSettings
             )
@@ -213,7 +224,7 @@ public struct PhraseBook: Sendable, Hashable {
                 attempt: 1,
                 title: timeText.map(lostConnection(since:)) ?? localizer.string("start.notConnected"),
                 body: isAfterReset ? localizer.string("phrase.afterReset") : ordersStayLive,
-                attemptSubtitle: isAfterReset ? "" : tryingToReconnect(attempt: 1),
+                attemptSubtitle: isAfterReset || !isTryingOn ? "" : tryingToReconnect(attempt: 1),
                 reconnectButtonTitle: isAfterReset ? localizer.string("start.connect") : reconnectNow,
                 settingsButtonTitle: connectionSettings
             )
@@ -376,7 +387,9 @@ public struct PhraseBook: Sendable, Hashable {
         switch permission {
         case .streaming: return streaming
         case .delayed: return delayed15To20Min
-        case .unsubscribed, .competingSessionPaused, .unknown: return delayed
+        case .unsubscribed: return localizer.string("price.why.notSubscribed")
+        case .competingSessionPaused: return localizer.string("settings.data.paused")
+        case .unknown: return localizer.string("settings.data.unknown")
         }
     }
 

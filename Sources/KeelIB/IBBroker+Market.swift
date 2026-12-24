@@ -207,6 +207,7 @@ extension IBBroker {
 
     private func refuseQuotes(_ target: IBSubscriptionTarget, _ error: IBClassifiedError) {
         guard !error.isNonFailingNotice else { return }
+        if error.isAboutSubscription { noteSeen(.refused, on: target) }
         for id in quoteIds(of: target) { refuse(.quote(id), code: error.code, message: error.message) }
     }
 
@@ -451,6 +452,7 @@ extension IBBroker {
                 quoteLines[id]?.hasPriceSinceRefusal = true
                 refuse(.quote(id), code: 0, message: nil)
             }
+            if let kind = tick.tickKind, kind.isTradable { noteSeen(kind.isDelayed ? .delayed : .live, on: target) }
         }
         if case .tickPrice(let tick) = event, tick.tickKind?.isBidOrAsk == true {
             for id in quoteIds(of: target) { quoteLines[id]?.hasBidOrAsk = true }

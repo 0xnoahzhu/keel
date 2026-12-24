@@ -217,6 +217,8 @@ extension IBBroker {
     @discardableResult
     func readFinishedOrders() async -> Bool {
         var isRead = false
+        // This question answers the one that was to follow as well.
+        cancelLater(.completedOrders)
         if canReadOrders {
             do {
                 _ = try await ask(.reqCompletedOrders(IBCompletedOrdersRequest(apiOnly: false)), failsWhenReadOnly: true) { event in
@@ -272,7 +274,8 @@ extension IBBroker {
         hub.publish(events)
     }
 
-    func publish(_ change: IBOrderRegistry.Change) {
+    /// `isFromFinishedList`: the finished orders are being read at this moment, and nothing more is asked about this one.
+    func publish(_ change: IBOrderRegistry.Change, isFromFinishedList: Bool = false) {
         if case .finished(let finished) = change {
             cancelsAsked.remove(finished.id)
             arrive(.cancellation(finished.id))
@@ -296,7 +299,7 @@ extension IBBroker {
             }
             // The order leaves the list at once; why it ended is told when the finished orders have been read.
             hub.publish(.orderUpdated(finished.order))
-            later(.completedOrders)
+            if !isFromFinishedList { later(.completedOrders) }
         }
     }
 

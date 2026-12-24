@@ -30,6 +30,8 @@ public enum SettingChange: Sendable, Hashable {
     case autoLock(AutoLockTimeoutChoice)
     case lockSound(Bool)
     case hideBalances(Bool)
+    // A94
+    case autoReconnect(Bool)
     // H02: which market, and Keel's own switch; both stand in `config/gateway.json`.
     case market(GatewayChoice.Market)
     case viewOnly(Bool)
@@ -64,6 +66,8 @@ public enum SettingsField: String, Sendable, Hashable, CaseIterable {
 
     /// The address of the Gateway: nobody else sees it, in a picture either.
     public var isPrivate: Bool { self == .gatewayHost || self == .gatewayPort }
+
+    public var isOfGateway: Bool { isPrivate || self == .gatewayClientId }
 }
 
 public struct SettingsFieldState: Sendable, Hashable {
@@ -844,10 +848,24 @@ public final class SettingsViewModel {
         onChange?()
     }
 
-    /// Return in the field, or leaving it: writes a readable value, and puts the old one back otherwise.
+    /// Esc in a field with a wrong entry: the old one is back. `false` when there was none.
+    public func takeBackWrongEntry(_ field: SettingsField) -> Bool {
+        guard field.isOfGateway, !fieldState(field).isValid else { return false }
+        LoggedAct(store.log, "take-back-setting-field", ["field": String(describing: field)]).end()
+        drafts[field] = nil
+        onChange?()
+        return true
+    }
+
+    /// Return in the field, or leaving it: writes a readable value. What cannot be read is put back, but for the place of the Gateway.
     public func commitField(_ field: SettingsField) async {
         let act = LoggedAct(store.log, "commit-setting-field", ["field": String(describing: field)]); defer { act.end() }
         let typed = draft(field)
+        // A wrong address stays with its reason until it is changed, or Esc gives the old one back.
+        if let typed, field.isOfGateway, typed != storedText(field), Self.gatewayChange(for: field, text: typed) == nil {
+            act.no("the value cannot be read")
+            return
+        }
         drafts[field] = nil
         guard let draft = typed else { act.no("nothing was typed"); return }
         if let change = change(for: field, text: draft) {
@@ -1076,13 +1094,7 @@ public final class SettingsViewModel {
                 help: text("gateway.restart.help", ["t": time])
             ))
         }
-        gateway.append(row("gateway.reconnect", .toggle(SettingsToggle(
-            isOn: info?.autoReconnect ?? settings.autoReconnect,
-            change: nil,
-            offReason: text("gateway.fixed")
-        ))))
-
-        return [section("market", marketRows), section("gateway", gateway), section("data", dataRows(info, isConnected: isConnected))]
+        return [section("market", marketRows)] + (gateway.isEmpty ? [] : [section("gateway", gateway)]) + [section("data", dataRows(info, isConnected: isConnected))]
     }
 
     /// What IB Gateway is signed in to, or since when there is no connection and why.
@@ -1099,7 +1111,7 @@ public final class SettingsViewModel {
         return SettingsRow(
             id: "gateway.signedIn",
             label: lostAt.map { text("connection.down", ["t": $0]) } ?? localizer.string("start.notConnected"),
-            help: store.firstConnectionSentence ?? store.gatewayInfo?.problem.map(store.sentence) ?? follows,
+            help: store.whyNotConnected(isInSettings: true) ?? follows,
             control: .button(SettingsButton(text: "", title: localizer.string("phrase.reconnectNow"), command: .reconnect, offReason: nil))
         )
     }
@@ -1115,9 +1127,10 @@ public final class SettingsViewModel {
             rows.append(SettingsRow(id: "market.demo", label: localizer.string("account.help.demo"), help: nil, control: .info("")))
         } else {
             rows += [
-                gatewayField("gateway.host", .gatewayHost),
+                gatewayField("gateway.host", .gatewayHost, help: text("gateway.host.help")),
                 gatewayField("gateway.port", .gatewayPort, help: text("gateway.port.help")),
-                gatewayField("gateway.client", .gatewayClientId, help: text("gateway.client.help"))
+                gatewayField("gateway.client", .gatewayClientId, help: text("gateway.client.help")),
+                row("gateway.reconnect", toggle(settings.autoReconnect) { .autoReconnect($0) }, help: text("gateway.reconnect.help"))
             ]
         }
         // One line, always in the same place: the login, or that what was typed counts at the next start.
@@ -1154,7 +1167,11 @@ public final class SettingsViewModel {
     /// While what is typed cannot be taken, the line below says what can.
     private func gatewayField(_ id: String, _ field: SettingsField, help: String? = nil) -> SettingsRow {
         let state = fieldState(field)
-        return row(id, .field(state), help: state.isValid ? help : text("\(id).wrong"))
+        let wrong = text("\(id).wrong")
+        var made = row(id, .field(state), help: state.isValid ? help : wrong)
+        // The rows below stay where they are while somebody types.
+        made.roomFor = state.isValid ? wrong : help
+        return made
     }
 
     /// Below this server version IB gives no preview for a combination.

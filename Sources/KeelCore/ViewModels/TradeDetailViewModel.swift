@@ -644,6 +644,9 @@ extension KeelStore {
             bannerNotes = [frozenText]
         } else if replayEngine.isReplaying {
             bannerNotes = [localizer.string("detail.bookNotRecordedReplay")]
+        } else if dataBudget.isPausedByCompetingSession {
+            // The rows of the book and the last trades stand still too.
+            bannerNotes = [localizer.words(.takenByAnotherSession)]
         } else {
             bannerNotes = []
         }
@@ -756,6 +759,14 @@ extension KeelStore {
         )
     }
 
+    /// Where no row stands, nothing stands still either; a replay is said all the same.
+    private func notesWithoutRows(_ notes: [String]) -> [String] { replayEngine.isReplaying ? notes : [] }
+
+    private func whyNoRows(of contract: Contract?) -> String {
+        if let why = priceReason(for: contract) { return localizer.sentence(why, now: clock.now) }
+        return connectionState.isConnected || replayEngine.isReplaying ? KeelFormat.emDash : localizer.string("market.notConnected")
+    }
+
     private func buildOrderBook(
         baseSymbol: String,
         contract: Contract?,
@@ -778,7 +789,7 @@ extension KeelStore {
                 isDelayed: isDelayed,
                 isUnavailable: true,
                 unavailableMessage: localizer.string("detail.noOptionBook"),
-                bannerNotes: bannerNotes,
+                bannerNotes: notesWithoutRows(bannerNotes),
                 asksTop: [],
                 bids: [],
                 spreadText: nil,
@@ -796,7 +807,7 @@ extension KeelStore {
             } else if let empty = reading.value {
                 sentence = empty.note.map(explained) ?? localizer.string("tradeDetail.noBook")
             } else {
-                sentence = KeelFormat.emDash
+                sentence = whyNoRows(of: contract)
             }
             return TradeOrderBookViewModel(
                 isSideBySideWideLayout: wideLadder,
@@ -804,7 +815,7 @@ extension KeelStore {
                 isDelayed: isDelayed,
                 isUnavailable: true,
                 unavailableMessage: sentence,
-                bannerNotes: bannerNotes,
+                bannerNotes: notesWithoutRows(bannerNotes),
                 asksTop: [],
                 bids: [],
                 spreadText: nil,
@@ -812,6 +823,9 @@ extension KeelStore {
             )
         }
 
+        // After a reconnection the rows of before stand here until the new ones come, some seconds later.
+        let isOfBefore = lastOutageRecovery.map { reading.asOf ?? .distantFuture < $0.restoredAt } == true
+        let bannerNotes = isOfBefore && bannerNotes.isEmpty ? [localizer.string("common.frozen")] : bannerNotes
         let extraNotesHeight = Double(bannerNotes.count) * 18.0
         let avail = bookHeight - 30.0 - 22.0 - 26.0 - Double(wideLadder ? 3 : 5) * 18.0 - extraNotesHeight
         let maxVisibleLevels = max(
@@ -950,7 +964,7 @@ extension KeelStore {
                 isDelayed: isDelayed,
                 isUnavailable: true,
                 unavailableMessage: localizer.string("detail.noOptionTape"),
-                bannerNotes: bannerNotes,
+                bannerNotes: notesWithoutRows(bannerNotes),
                 rows: []
             )
         }
@@ -963,7 +977,7 @@ extension KeelStore {
                 isDelayed: isDelayed,
                 isUnavailable: true,
                 unavailableMessage: localizer.string("detail.noIndexTape"),
-                bannerNotes: bannerNotes,
+                bannerNotes: notesWithoutRows(bannerNotes),
                 rows: []
             )
         }
@@ -990,8 +1004,8 @@ extension KeelStore {
                 isDelayed: isDelayed,
                 isUnavailable: true,
                 unavailableMessage: (reading.error ?? facts.error).map { refusalText(for: $0) }
-                    ?? (isWaitingToAsk ? localizer.string("detail.tapeWaits") : KeelFormat.emDash),
-                bannerNotes: isWaitingToAsk ? Array(bannerNotes.dropLast()) : bannerNotes,
+                    ?? (isWaitingToAsk ? localizer.string("detail.tapeWaits") : whyNoRows(of: contract)),
+                bannerNotes: notesWithoutRows(isWaitingToAsk ? Array(bannerNotes.dropLast()) : bannerNotes),
                 rows: []
             )
         }
@@ -1612,7 +1626,17 @@ extension KeelStore {
         )
         let dataValue: String
         let dataTip: String
-        if quote?.feedKind.isDelayed == true || meta?.feedKind.isDelayed == true {
+        if let why = priceReason(for: contract ?? underlying) {
+            dataValue = localizer.words(why)
+            dataTip = localizer.sentence(why, now: clock.now)
+        } else if !replayEngine.isReplaying, quote?.hasPrice != true {
+            // Nobody has said yet what will come.
+            dataValue = KeelFormat.emDash
+            dataTip = localizer.string("price.why.awaited")
+        } else if !replayEngine.isReplaying, !connectionState.isConnected {
+            dataValue = localizer.string("common.frozen")
+            dataTip = localizer.string("common.frozenHelp")
+        } else if quote?.feedKind.isDelayed == true || meta?.feedKind.isDelayed == true {
             dataValue = phraseBook.delayed15To20Min
             dataTip = localizer.string("tradeDetail.tip.delayed")
         } else if replayEngine.isReplaying {

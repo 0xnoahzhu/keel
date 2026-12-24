@@ -237,14 +237,15 @@ extension KeelStore {
         var instruments: [String: MarketStripInstrument] = [:]
         let symbols = settings.marketStripSymbols.prefix(KeelSettings.maxMarketStripSymbols).map(SymbolDirectory.normalizeSymbol)
         for symbol in symbols + symbols.compactMap({ knownContract(forSymbol: $0)?.proxyETFSymbol }) {
-            let contract = knownContract(forSymbol: symbol)
+            let contract = knownContract(forSymbol: symbol), why = priceReason(for: contract)
             instruments[symbol] = MarketStripInstrument(
                 contract: contract,
                 quote: contract.flatMap(quote(for:)),
                 chart: settings.showMarketStripMiniChart
                     ? contract.map { smallChart(for: $0, count: MarketStripViewModel.miniChartSampleCount) } ?? []
                     : [],
-                refusal: refusal(ofSymbol: symbol)
+                refusal: refusal(ofSymbol: symbol) ?? why.map { localizer.sentence($0, now: clock.now) },
+                why: why
             )
         }
         return instruments

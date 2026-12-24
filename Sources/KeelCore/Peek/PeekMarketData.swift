@@ -280,6 +280,8 @@ internal struct PeekMarketData: Sendable {
     /// Headlines that name the symbol, with the market-wide ones (`nil`) beside them.
     func headlines(_ symbol: String?) -> MarketReading<[NewsHeadline]> { headlinesBySymbol[symbol ?? ""] ?? .waiting }
 
+    var quotedSymbols: [String] { Array(quotesBySymbol.keys) }
+
     /// Why there is no price for `symbol`, when IB refused to give one.
     func refusal(_ symbol: String) -> BrokerError? {
         if quotesBySymbol[symbol]?.value != nil { return nil }

@@ -44,9 +44,9 @@ struct GatewayProblemTests {
         await rig.gateway.failConnections(with: .connectionRefused("x"))
         let start = await rig.log.count
         await rig.gateway.dropConnections()
-        for wanted in [GatewayProblem.endedAtOnce, .refused] {
-            _ = try await rig.log.first(from: start) { if case .gatewayInfoUpdated(let info) = $0, info.problem == wanted { true } else { nil } }
-        }
+        _ = try await rig.log.first(from: start) { if case .gatewayInfoUpdated(let info) = $0, info.problem == .refused { true } else { nil } }
+        let said = await rig.log.since(start).compactMap { if case .gatewayInfoUpdated(let info) = $0 { info.problem } else { nil } }
+        #expect(!said.contains(.endedAtOnce), "It had stood: nobody has to look at the settings of the API for that.")
         await rig.gateway.failConnections(with: nil)
         try await rig.until("Keel is back") { await rig.broker.connectionState().isConnected }
         #expect(await rig.broker.gatewayInfo().problem == nil)

@@ -101,6 +101,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     private var lastAppliedAppearanceChoice: AppearanceThemeChoice?
     private var lastAppliedLanguage: SupportedLanguage?
     private var lastChromeLayoutKey: ChromeLayoutKey?
+    /// A94: says the page and the account while the toolbar is hidden.
+    let hiddenToolbarTitle = HiddenToolbarTitleView(theme: .default)
 
     private struct ChromeLayoutKey: Equatable {
         let theme: KeelTheme
@@ -413,6 +415,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         unlockedWorkspaceLayer.addSubview(peekContainerController.view)
         unlockedWorkspaceLayer.addSubview(sidebarCoverView)
         unlockedWorkspaceLayer.addSubview(toolbarController.toolbarView)
+        unlockedWorkspaceLayer.addSubview(hiddenToolbarTitle)
+        hiddenToolbarTitle.accountTitle.onPress = { [store] in store.togglePopover(KeelStore.accountMenuId) }
         unlockedWorkspaceLayer.addSubview(offscreenWindowControlsView)
 
         sidebarResizeHandleView.onDragWidth = { [weak self] targetX in
@@ -482,6 +486,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             rootView.theme = nextTheme
             sidebarViewController.theme = nextTheme
             toolbarController.theme = nextTheme
+            hiddenToolbarTitle.theme = nextTheme
             bannerAndNoteBarView.theme = nextTheme
             marketStripView.theme = nextTheme
             portfolioPageViewController.theme = nextTheme
@@ -530,6 +535,12 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         sidebarResizeHandleView.isHidden = !sideVisible
         sidebarCoverView.isHidden = !sideVisible || !store.isSidebarCrowdedOut
         toolbarController.toolbarView.isHidden = !store.isToolbarVisible
+        hiddenToolbarTitle.hide(store.isToolbarVisible)
+        if !store.isToolbarVisible {
+            hiddenToolbarTitle.show(
+                store.toolbarStatus, isAccountOpen: store.overlays.popover?.id == KeelStore.accountMenuId, localizer: store.localizer
+            )
+        }
         sidebarViewController.topClearanceHeight = store.isToolbarVisible ? KeelMetrics.toolbarHeight : Self.windowButtonsHeight
         peekContainerController.view.isHidden = !store.overlays.isPeekOpen
 
@@ -844,7 +855,10 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         accountMenu.theme = theme
         accountMenu.show(
             rows: accounts.map { .item(KeelMenuView.Item(id: $0.text, title: $0.masked, isChecked: $0 == store.shownAccount)) },
-            at: toolbarController.accountTitleAnchor(in: rootView), in: rootView
+            at: store.isToolbarVisible
+                ? toolbarController.accountTitleAnchor(in: rootView)
+                : hiddenToolbarTitle.convert(hiddenToolbarTitle.accountTitle.frame, to: rootView),
+            in: rootView
         )
     }
 
@@ -1217,7 +1231,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         lockScreenCoverView.frame = bounds
 
         // Without the toolbar and the sidebar the close button and its neighbors would lie on the page.
-        let buttonsH: CGFloat = store.isSidebarVisible ? 0 : Self.windowButtonsHeight
+        let buttonsH: CGFloat = store.isSidebarVisible ? HiddenToolbarTitleView.height : Self.windowButtonsHeight
         let toolbarH: CGFloat = store.isToolbarVisible ? KeelMetrics.toolbarHeight : buttonsH
         toolbarController.sidebarWidth = sidebarWidth
         toolbarController.toolbarView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: KeelMetrics.toolbarHeight)
@@ -1239,6 +1253,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         let contentX = store.isSidebarCrowdedOut ? 0 : resolvedSideW
         let contentW = max(0, bounds.width - contentX - dockedPeekReservedWidth)
         sidebarCoverView.frame = CGRect(x: resolvedSideW + 3, y: toolbarH, width: max(0, bounds.width - resolvedSideW - 3), height: bounds.height)
+        hiddenToolbarTitle.frame = CGRect(x: contentX, y: 0, width: contentW, height: buttonsH)
+        hiddenToolbarTitle.leadingRoom = resolvedSideW > 0 ? resolvedSideW - contentX + 12 : 90
         let contentY = toolbarH
         let contentH = max(0, bounds.height - contentY)
         contentColumnView.frame = CGRect(x: contentX, y: contentY, width: contentW, height: contentH)

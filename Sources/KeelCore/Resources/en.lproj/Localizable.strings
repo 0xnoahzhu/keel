@@ -1073,10 +1073,9 @@
 "settings.gateway.restart.value" = "{t} ET";
 "settings.gateway.restart.help" = "Auto restart at {t} (from IB Gateway’s Lock and Exit settings).";
 "settings.gateway.reconnect" = "Reconnect automatically";
-"settings.gateway.fixed" = "Read from IB Gateway: change it there.";
 "settings.data.stocks" = "US stocks and ETFs";
 "settings.data.options" = "US options (OPRA)";
-"settings.data.delayed.help" = "No subscription for their exchange (10089, 10090): Keel marks them Delayed.";
+"settings.data.delayed.help" = "No subscription for their exchange: Keel marks them Delayed.";
 "settings.data.farms" = "Data farms";
 "settings.data.farms.connected" = "Connected";
 "settings.data.farms.broken" = "Broken (2103, 2105)";
@@ -4913,3 +4912,21 @@
 "options.adjusted.notInStrategy" = "An adjusted contract cannot be part of a strategy. It can only be traded by itself.";
 "ticket.optionQuote.noteAdjusted" = "From IB. Prices are per share. This contract is adjusted: it stands for %@ shares.";
 "peek.chart.payoffAdjusted" = "No payoff: an adjusted contract delivers something else than 100 shares.";
+/* A94 */
+"price.why.otherSession" = "Paused: login in use elsewhere";
+"price.why.notSubscribed" = "Not subscribed";
+"price.why.notSubscribed.help" = "This IBKR login has no market data subscription for this price (%@).";
+"price.why.noLine" = "No free data line";
+"price.why.askedAgain" = "No answer yet";
+"price.why.refused" = "No price from IBKR (%@)";
+"price.why.none" = "No price from IBKR";
+"price.why.awaited" = "No price has come yet.";
+"price.paused.title" = "Quotes paused.";
+"price.paused.text" = "This IB login is active in another live session, which has the prices now.";
+"settings.data.paused" = "Paused";
+"settings.data.unknown" = "Not known yet";
+"settings.gateway.host.help" = "The computer that runs IB Gateway. 127.0.0.1 is this Mac.";
+"settings.gateway.reconnect.help" = "After a lost or refused connection Keel tries again by itself.";
+"gateway.problem.refused.here" = "IB Gateway refused the connection. Check that it is open, and the port above.";
+"gateway.problem.unknownName.here" = "No computer with this host name was found. Check the host above.";
+"gateway.problem.clientNumberInUse.here" = "Another program is connected to IB Gateway under client ID %@. Close it, or give Keel another number above.";

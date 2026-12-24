@@ -40,6 +40,7 @@ public struct SnapshotContext {
 private struct GatewayOfPictures: BrokerGatewayControl {
     func setReadOnly(_ isOn: Bool) async {}
     func use(_ place: GatewayPlace) async throws {}
+    func setAutoReconnect(_ isOn: Bool) async {}
 }
 
 /// Declarative screen snapshot registered in `<Area>/<Area>Snapshots.swift`.

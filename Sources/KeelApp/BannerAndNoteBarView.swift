@@ -17,21 +17,24 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            bannerView?.theme = theme
+            bannerViews.forEach { $0.theme = theme }
             noteBarView?.theme = theme
             needsLayout = true
             needsDisplay = true
         }
     }
 
-    public private(set) var bannerView: KeelBannerView?
+    /// The first of the lines, the most important one.
+    public var bannerView: KeelBannerView? { bannerViews.first }
+    /// One line for each thing that applies (`A94`).
+    public private(set) var bannerViews: [KeelBannerView] = []
     public private(set) var noteBarView: KeelNoteBarView?
     private var activeNoteArea: UndoArea?
     private var observerToken: UUID?
     private var lastBannerKey: BannerRenderKey?
 
     private struct BannerRenderKey: Equatable {
-        let banner: ConnectionBannerState?
+        let banners: [ConnectionBannerState]
         let noteArea: UndoArea?
         let noteText: String?
         let noteKind: InlineNoteKind?
@@ -64,9 +67,7 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
     /// A note that is too long for one line gets as many as it needs: its last sentence can be the one that counts.
     func preferredHeight(forWidth width: CGFloat) -> CGFloat {
         var total: CGFloat = 0
-        if bannerView != nil {
-            total += Self.connectionBannerHeight
-        }
+        total += Self.connectionBannerHeight * CGFloat(bannerViews.count)
         if noteBarView != nil {
             total += Self.inlineNoteRowHeight - 26 + noteHeight(forWidth: width)
         }
@@ -84,10 +85,10 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
     }
 
     public func reloadFromStore() {
-        let bannerState = store.connectionBanner
+        let banners = store.connectionBanners
         let currentNote = activePageInlineNote()
         let key = BannerRenderKey(
-            banner: bannerState,
+            banners: banners,
             noteArea: currentNote?.area,
             noteText: currentNote?.text,
             noteKind: currentNote?.kind,
@@ -98,36 +99,15 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
         lastBannerKey = key
 
         // 1. Persistent connection / Read-Only banner (`store.connectionBanner`)
-        if let bannerState {
-            if let existing = bannerView {
-                existing.state = bannerState
+        while bannerViews.count > banners.count { bannerViews.removeLast().removeFromSuperview() }
+        for (index, banner) in banners.enumerated() {
+            if index < bannerViews.count {
+                bannerViews[index].state = banner
             } else {
-                let bv = KeelBannerView(
-                    state: bannerState,
-                    theme: theme,
-                    onReconnect: { [weak self] in
-                        guard let self else { return }
-                        Task { @MainActor in
-                            _ = await self.store.dispatchCommand(.reconnect)
-                        }
-                    },
-                    onOpenConnectionSettings: { [weak self] in
-                        self?.store.openSettings(pane: .connection)
-                    },
-                    onDismiss: { [weak self] in
-                        self?.store.dismissConnectionBanner()
-                    }
-                )
-                bv.onUndo = { [weak self] in
-                    guard let entry = self?.store.anotherMac.done?.undoEntry else { return }
-                    Task { @MainActor in _ = await self?.store.performUndo(entryId: entry) }
-                }
-                addSubview(bv)
-                bannerView = bv
+                let view = makeBanner(banner)
+                addSubview(view)
+                bannerViews.append(view)
             }
-        } else {
-            bannerView?.removeFromSuperview()
-            bannerView = nil
         }
 
         // 2. Active page-level inline Undo note (`UndoStack.notesByArea`; `.lists` is rendered inside `ListPaneView`)
@@ -195,10 +175,35 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
             noteBarView = nil
         }
 
-        isHidden = (bannerView == nil && noteBarView == nil)
+        isHidden = (bannerViews.isEmpty && noteBarView == nil)
         invalidateIntrinsicContentSize()
         needsLayout = true
         needsDisplay = true
+    }
+
+    private func makeBanner(_ banner: ConnectionBannerState) -> KeelBannerView {
+        let view = KeelBannerView(
+            state: banner,
+            theme: theme,
+            onReconnect: { [weak self] in
+                guard let self else { return }
+                Task { @MainActor in
+                    _ = await self.store.dispatchCommand(.reconnect)
+                }
+            },
+            onOpenConnectionSettings: { [weak self] in
+                self?.store.openSettings(pane: .connection)
+            }
+        )
+        view.onDismiss = { [weak self, weak view] in
+            guard let view else { return }
+            self?.store.dismiss(view.state)
+        }
+        view.onUndo = { [weak self] in
+            guard let entry = self?.store.anotherMac.done?.undoEntry else { return }
+            Task { @MainActor in _ = await self?.store.performUndo(entryId: entry) }
+        }
+        return view
     }
 
     private func activePageInlineNote() -> InlineNote? {
@@ -233,7 +238,7 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
     override public func layout() {
         super.layout()
         var y: CGFloat = 0
-        if let bannerView {
+        for bannerView in bannerViews {
             bannerView.frame = CGRect(x: 0, y: y, width: bounds.width, height: Self.connectionBannerHeight)
             y += Self.connectionBannerHeight
         }

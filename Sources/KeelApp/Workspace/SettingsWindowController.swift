@@ -1085,6 +1085,12 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
         if case .button = row.control { [row.label, row.help].compactMap(\.self).joined(separator: " ") } else { row.help }
     }
 
+    /// Esc puts the old value back only where a wrong one stands; otherwise it closes the window, as always.
+    private func takesBack(_ state: SettingsFieldState) -> (() -> Void)? {
+        guard state.field.isOfGateway, !state.isValid else { return nil }
+        return { [weak self] in _ = self?.viewModel.takeBackWrongEntry(state.field) }
+    }
+
     private func update(_ entry: inout RowLayoutEntry) {
         entry.primaryView?.setAccessibilityHelp(Self.spokenHelp(entry.row))
         switch entry.row.control {
@@ -1105,6 +1111,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
             let control = entry.primaryView as? KeelTextField
             control?.text = state.text
             control?.errorText = state.isValid ? nil : " "
+            control?.onCancel = takesBack(state)
         case .info(let text):
             entry.secondaryInfoText = text
         case .meter(let meter):
@@ -1238,6 +1245,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                     Task { @MainActor in await self?.viewModel.commitField(fieldState.field) }
                 }
                 tf.isPrivate = fieldState.field.isPrivate
+                tf.onCancel = takesBack(fieldState)
                 addSubview(tf)
                 controlView = tf
 

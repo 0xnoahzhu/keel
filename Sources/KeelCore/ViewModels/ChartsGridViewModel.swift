@@ -1479,7 +1479,6 @@ extension KeelStore {
         let isIdx = contract?.kind == .index
         let dp = chartPriceDecimals(forSymbol: symbol)
         let quote = chartQuote(forSymbol: symbol)
-        let tileFrozen = isFrozen || (quote?.feedKind.isFrozen == true)
 
         let effectiveIv = chartsTileInterval(symbol: symbol)
         let isFocused = (lensFocusIndex == tileIndex)
@@ -1497,6 +1496,8 @@ extension KeelStore {
             }
             .map { chartSeries($0, quote: quote) } ?? .waiting
         let bars = series.bars
+        // A tile that has neither a price nor candles has nothing that could stand still.
+        let tileFrozen = (isFrozen || quote?.feedKind.isFrozen == true) && (quote?.hasPrice == true || !bars.isEmpty)
 
         let frame: ChartFrame
         let readout: BarReadout?
@@ -1536,7 +1537,7 @@ extension KeelStore {
                 ? nil
                 : ChartGeometry.readout(bars: bars, at: bars.count - 1, closeBefore: series.closeBefore, decimals: dp)
 
-            if replayEngine.isReplaying {
+            if replayEngine.isReplaying || (isFrozen && !tileFrozen) {
                 countdownText = nil
             } else if tileFrozen {
                 countdownText = localizer.string("common.frozen")
@@ -1683,7 +1684,8 @@ extension KeelStore {
             countdownOrStatusText: countdownText,
             horizontalLevels: tileLevels,
             syncedCrosshair: syncedCrosshair,
-            messageText: chartSeriesMessage(series),
+            // Short: a tile can be narrow, and its text has one line there.
+            messageText: series.status == .refused(.notConnected) ? localizer.string("market.notConnected") : chartSeriesMessage(series),
             endsNow: series.endsNow,
             closeBefore: series.closeBefore
         )

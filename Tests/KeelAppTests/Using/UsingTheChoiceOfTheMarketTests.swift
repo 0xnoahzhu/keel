@@ -12,9 +12,11 @@ import Testing
 private actor StandInGateway: BrokerGatewayControl {
     private(set) var switches: [Bool] = []
     private(set) var places: [GatewayPlace] = []
+    private(set) var reconnects: [Bool] = []
 
     func setReadOnly(_ isOn: Bool) { switches.append(isOn) }
     func use(_ place: GatewayPlace) { places.append(place) }
+    func setAutoReconnect(_ isOn: Bool) { reconnects.append(isOn) }
 }
 
 /// H02 in the real window: the person types the address of an IB Gateway, and everything that sends is dimmed until they let it.
@@ -34,6 +36,11 @@ struct UsingTheChoiceOfTheMarketTests {
         return try #require(fields.first { field in
             field.subviews.contains { $0.accessibilityLabel() == label } || field.accessibilityLabel() == label
         }, "\(label)")
+    }
+
+    /// `View only in Keel`, the last switch of the page; `Reconnect automatically` stands above it.
+    private func viewOnly(_ user: AppUser) throws -> KeelSwitch {
+        try #require(user.sight.views(of: KeelSwitch.self).compactMap { $0 as? KeelSwitch }.max { $0.convert($0.bounds, to: nil).minY > $1.convert($1.bounds, to: nil).minY })
     }
 
     /// What VoiceOver reads in the window; the lines of the rows are drawn with several lines, where `nowSees` finds nothing.
@@ -64,13 +71,19 @@ struct UsingTheChoiceOfTheMarketTests {
             try await user.click(.view(try field("Host", user)))
             await user.type(":4321")
             #expect(await user.waits { reads("A name or an IP address, without the port.", user) })
+            // It stays there with its reason until it is changed, or Esc puts the old one back (A94).
             await user.press(.return)
+            #expect(await user.waits { (try? field("Host", user))?.text.contains(":4321") == true && reads("A name or an IP address, without the port.", user) })
+            await user.press(.escape)
             #expect(await user.waits { (try? field("Host", user))?.text == "gateway.example" && !reads("A name or an IP address, without the port.", user) })
+            #expect(user.store.overlays.auxiliaryWindow != nil, "Esc gave the old address back and closed nothing.")
             #expect(user.store.gatewayChoice.host == "gateway.example")
             // What cannot be a number of a client is not taken.
             try await types("0", into: "Client ID", user)
             #expect(user.store.gatewayChoice.clientId == 41)
-            #expect(try field("Client ID", user).text == "41")
+            #expect(try field("Client ID", user).text == "0")
+            await user.press(.escape)
+            #expect(await user.waits { (try? field("Client ID", user))?.text == "41" })
             #expect(await user.waits { reads("Takes effect when Keel opens again.", user) })
             var quits = 0
             user.store.quitKeel = { quits += 1 }
@@ -93,7 +106,7 @@ struct UsingTheChoiceOfTheMarketTests {
             #expect(reads(user.store.localizer.string("settings.gateway.port.help"), user))
             // The switch below the line, and the field above it.
             @MainActor func places() throws -> [CGRect] {
-                let toggle = try #require(user.sight.views(of: KeelSwitch.self).first { ($0 as? KeelSwitch)?.isEnabled == true })
+                let toggle = try viewOnly(user)
                 let host = try field("Host", user)
                 return [toggle.convert(toggle.bounds, to: nil), host.convert(host.bounds, to: nil)]
             }
@@ -128,7 +141,7 @@ struct UsingTheChoiceOfTheMarketTests {
                 if !hasAddress { await user.store.changeGateway(.market(.gateway)) }
                 await user.settle()
                 @MainActor func place() throws -> CGRect {
-                    let toggle = try #require(user.sight.views(of: KeelSwitch.self).compactMap { $0 as? KeelSwitch }.first)
+                    let toggle = try viewOnly(user)
                     return toggle.convert(toggle.bounds, to: nil)
                 }
                 let before = try place()
@@ -164,7 +177,7 @@ struct UsingTheChoiceOfTheMarketTests {
         try await AppUser.opensKeel(run: GatewayRun(choice: Self.onGateway, control: gateway), likeGateway: true) { user in
             #expect(user.store.tradeGate.blockReason == .viewOnlyInKeel(isForced: false))
             try await opensConnection(user)
-            let toggle = try #require(user.sight.views(of: KeelSwitch.self).compactMap { $0 as? KeelSwitch }.first { $0.isEnabled })
+            let toggle = try viewOnly(user)
             #expect(toggle.isOn)
             try await user.click(.view(toggle))
             #expect(await user.waits { user.store.tradeGate.isAllowed })
@@ -176,7 +189,7 @@ struct UsingTheChoiceOfTheMarketTests {
             try await user.click("Demo")
             #expect(await user.waits { user.store.gatewayChoice.market == .simulated && user.sight.views(of: KeelTextField.self).isEmpty })
             #expect(!user.store.tradeGate.isAllowed)
-            let still = try #require(user.sight.views(of: KeelSwitch.self).compactMap { $0 as? KeelSwitch }.first { $0.isEnabled })
+            let still = try viewOnly(user)
             try await user.click(.view(still))
             #expect(await user.waits { user.store.tradeGate.isAllowed })
             try await user.click(.view(still))
@@ -191,7 +204,7 @@ struct UsingTheChoiceOfTheMarketTests {
         try await AppUser.opensKeel(run: GatewayRun(choice: Self.onGateway, control: gateway, isForced: true), likeGateway: true) { user in
             #expect(user.store.tradeGate.blockReason == .viewOnlyInKeel(isForced: true))
             try await opensConnection(user)
-            #expect(!user.sight.views(of: KeelSwitch.self).contains { ($0 as? KeelSwitch)?.isEnabled == true })
+            #expect(try !viewOnly(user).isEnabled)
             #expect(await user.waits { reads("This copy was opened for reading only.", user) })
             #expect(await gateway.switches == [false, true, false, true])
         }

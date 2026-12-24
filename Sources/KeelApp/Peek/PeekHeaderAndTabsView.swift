@@ -1006,7 +1006,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
 
         if !q.sessionLabel.isEmpty {
             let sessW = ceil(KeelTypography.measureSingleLine(q.sessionLabel, font: sessFont).width + 14.0)
-            let sessRect = CGRect(x: baX - 6.0 - sessW, y: row3Y, width: sessW, height: 18.0)
+            let sessRect = CGRect(x: baX - (q.bidAskOrReplayText.isEmpty ? 0 : 6.0) - sessW, y: row3Y, width: sessW, height: 18.0)
             sessionBadgeRect = sessRect
             KeelDrawing.fillRoundedRect(sessRect, radius: 9.0, color: q.isFrozen ? theme.warningSoft : theme.accentSoft)
             KeelTypography.drawSingleLine(
@@ -1073,7 +1073,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
 
         if !q.sessionLabel.isEmpty {
             let sessW = ceil(KeelTypography.measureSingleLine(q.sessionLabel, font: sessFont).width + 14.0)
-            let sessRect = CGRect(x: timeX - 6.0 - sessW, y: sessionRowY, width: sessW, height: 18.0)
+            let sessRect = CGRect(x: timeX - (q.timeText.isEmpty ? 0 : 6.0) - sessW, y: sessionRowY, width: sessW, height: 18.0)
             sessionBadgeRect = sessRect
             KeelDrawing.fillRoundedRect(sessRect, radius: 9.0, color: q.isFrozen ? theme.warningSoft : theme.accentSoft)
             KeelTypography.drawSingleLine(

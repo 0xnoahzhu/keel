@@ -1052,6 +1052,11 @@ public actor SettingsStore {
     }
 
     @discardableResult
+    public func setAutoReconnect(_ isOn: Bool) async throws(StorageError) -> KeelSettings {
+        try await mutateField(keyPath: \.autoReconnect, newValue: isOn, noteText: "Reconnect automatically: \(isOn ? "on" : "off").")
+    }
+
+    @discardableResult
     public func setLockSoundEnabled(_ enabled: Bool) async throws(StorageError) -> KeelSettings {
         try await mutateField(
             keyPath: \.lockSoundEnabled,

@@ -547,7 +547,8 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             candleFillStyle: content.isHollowRising ? .hollow : .filled,
             sessionLabels: content.sessionLabels,
             schedule: content.context.schedule,
-            previousClose: content.context.previousClose,
+            // Without candles no line runs through the words that say why.
+            previousClose: tile.bars.isEmpty ? nil : content.context.previousClose,
             lastPrice: content.isReplaying ? nil : content.context.lastPrice,
             lastPriceIsUp: tile.tone != .negative,
             countdownText: tile.countdownOrStatusText,

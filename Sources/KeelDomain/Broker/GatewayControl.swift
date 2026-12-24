@@ -60,4 +60,6 @@ public protocol BrokerGatewayControl: Sendable {
     func setReadOnly(_ isOn: Bool) async
     /// Another place for the next attempt. Only while there is no connection.
     func use(_ place: GatewayPlace) async throws
+    /// Whether Keel looks for a lost connection by itself (`A94`). It counts at once.
+    func setAutoReconnect(_ isOn: Bool) async
 }

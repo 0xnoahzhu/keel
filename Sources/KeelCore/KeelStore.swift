@@ -464,7 +464,7 @@ public final class KeelStore {
     /// The first connection of this run (`KeelStore+Start.swift`).
     var firstConnectionDesk = FirstConnectionDesk()
     public private(set) var activeOutageNotificationId: String?
-    public private(set) var lastOutageRecovery: BrokerOutageRecoverySummary?
+    public internal(set) var lastOutageRecovery: BrokerOutageRecoverySummary?
     /// What the line above the pages says after a problem was noted (`KeelStore+Problem.swift`).
     var problemNote: ProblemNote? { didSet { if problemNote != oldValue { bumpVersion() } } }
     public private(set) var gatewayInfo: GatewayInfoSnapshot?
@@ -1192,13 +1192,7 @@ public final class KeelStore {
 
     /// Persistent connection banner (`nil` when connected & writable with no unacknowledged outage recovery).
     public var connectionBanner: ConnectionBannerState? {
-        problemBanner ?? anotherMac.banner ?? accountBanner ?? foundOrdersBanner ?? firstConnectionBanner ?? endedConnectionBanner ?? phraseBook.connectionBanner(
-            connectionState: connectionState,
-            lastRecovery: lastOutageRecovery,
-            fallbackLostTime: lastDisconnectedAt ?? clock.now,
-            isAfterReset: isAwaitingConnectionAfterReset,
-            readOnlyReasons: readOnlyReasons
-        )
+        connectionBanners.first
     }
 
     /// The positions at the moment on show: none on an earlier day, which IB does not know.
@@ -1306,15 +1300,15 @@ public final class KeelStore {
             replayText = nil
         }
         // The dot stands between the account and the hours.
-        let dot = shownAccount == nil ? "" : "\u{00B7} "
+        let dot = titledAccount == nil ? "" : "\u{00B7} "
         let sub = replayText.map { "\(dot)\($0) \u{00B7} \(sessionText)" } ?? dot + sessionText
         let built = ToolbarStatusSnapshot(
             pageTitle: phraseBook.pageTitle(navigation.page),
-            account: shownAccount,
+            account: titledAccount,
             accountsOfLogin: accountsOfLogin,
-            isDemo: isDemo && shownAccount != nil,
+            isDemo: isDemo && titledAccount != nil,
             // Without an account there is nothing to call live or paper.
-            accountModeBadgeText: shownAccount.map(modeText) ?? "",
+            accountModeBadgeText: titledAccount.map(modeText) ?? "",
             isConnected: connectionState.isConnected,
             sessionStatusText: sessionText,
             replayStatusText: replayText,
@@ -2155,14 +2149,7 @@ public final class KeelStore {
     }
 
     public func dismissConnectionBanner() {
-        let act = LoggedAct(log, "dismiss-connection-banner"); defer { act.end() }
-        guard problemBanner == nil else { return problemNote = nil }
-        guard anotherMac.banner == nil else { return anotherMac.dismissDone() }
-        accountDesk.note = nil
-        accountDesk.tellsOfSimulatedAlerts = false
-        trading.found = []
-        lastOutageRecovery = nil
-        bumpVersion()
+        if let first = connectionBanners.first(where: \.canBeDismissed) { dismiss(first) }
     }
 
     // MARK: - Market Strip Interactions (`strip.js`, `Q-Peek.src.html`, `settings.js`)
@@ -4025,7 +4012,9 @@ public final class KeelStore {
     }
 
     internal func applyLoadedSettings(_ newSettings: KeelSettings) {
+        let reconnected = settings.autoReconnect
         settings = newSettings
+        if newSettings.autoReconnect != reconnected { followAutoReconnect() }
         localizer = Localizer(choice: newSettings.language)
         offerNoticeButtons()
         replayEngine.setCollapsed(!newSettings.showReplayBar)
@@ -4968,6 +4957,7 @@ public final class KeelStore {
         case .alerts(let value): updated = try await settingsStore.setAlertConfiguration(value)
         case .unlockMethod(let value): updated = try await settingsStore.setUnlockMethod(value)
         case .autoLock(let value): updated = try await settingsStore.setAutoLockTimeout(value)
+        case .autoReconnect(let value): updated = try await settingsStore.setAutoReconnect(value)
         case .lockSound(let value): updated = try await settingsStore.setLockSoundEnabled(value)
         case .hideBalances(let value): updated = try await settingsStore.setHideBalancesInNotifications(value)
         }

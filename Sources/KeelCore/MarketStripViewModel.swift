@@ -25,6 +25,8 @@ public enum MarketStripCellTag: String, Sendable, Hashable, Codable, CaseIterabl
     case etf
     case closed
     case delayed
+    /// No price of this moment comes, and the tag says why.
+    case noPrice
 }
 
 /// Presentation state for one ticker cell on the read-only Market Strip (`FEATURE-SPEC.md` §1 & §9.1, `HOURS-SPEC.md` §3, `strip.js`).
@@ -70,8 +72,15 @@ public struct MarketStripInstrument: Sendable, Hashable {
     public let chart: [Double]
     /// One sentence when IB Gateway refuses the symbol.
     public let refusal: String?
+    /// Why there is no price of this moment (`A94`).
+    let why: PriceReason?
 
     public init(contract: Contract?, quote: Quote? = nil, chart: [Double] = [], refusal: String? = nil) {
+        self.init(contract: contract, quote: quote, chart: chart, refusal: refusal, why: nil)
+    }
+
+    init(contract: Contract?, quote: Quote?, chart: [Double], refusal: String?, why: PriceReason?) {
+        self.why = why
         self.contract = contract
         self.quote = quote
         self.chart = chart
@@ -91,6 +100,8 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
     public let items: [MarketStripItemViewModel]
     public let isFrozen: Bool
     public let frozenTooltip: String?
+    /// What stands at the end of the strip while its prices stand still or do not come.
+    public var frozenText: String?
     public let editButtonTitle: String
     public let accessibilityLabel: String
 
@@ -153,6 +164,11 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
             frozenTip = nil
         }
 
+        // One reason for all of them stands once, at the end of the strip.
+        let shownSymbols = settings.marketStripSymbols.prefix(KeelSettings.maxMarketStripSymbols).map(SymbolDirectory.normalizeSymbol)
+        let whys = shownSymbols.filter { !$0.isEmpty }.map { instruments[$0]?.why }
+        let sharedWhy = isReplaying || !isConnected ? nil : whys.first.flatMap { $0 }.flatMap { first in whys.allSatisfy { $0 == first } ? first : nil }
+
         let outsideRegular = (session != .regular)
         let adverseColorWord = settings.riseAndFall.isSwapped
             ? localizer.string("strip.color.green")
@@ -179,8 +195,11 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
             let isRising = (chgPct ?? 0) >= 0
             let tone: MarketStripSemanticTone = chgPct == nil ? .neutral : (isInverse ? !isRising : isRising) ? .favorable : .adverse
 
+            let why = isReplaying || sharedWhy != nil ? nil : shown?.why
             let tag: MarketStripCellTag?
-            if proxySym != nil {
+            if why != nil, !isClosed {
+                tag = .noPrice
+            } else if proxySym != nil {
                 tag = .etf
             } else if isClosed {
                 tag = .closed
@@ -189,7 +208,7 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
             } else {
                 tag = nil
             }
-            let tagText = localizedTagText(tag, localizer: localizer)
+            let tagText = tag == .noPrice ? why.map(localizer.words) : localizedTagText(tag, localizer: localizer)
 
             let points = shown?.chart ?? []
             let mini: SparklineGeometry? = settings.showMarketStripMiniChart && !isClosed && !points.isEmpty
@@ -251,16 +270,20 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
             )
         }
 
-        return MarketStripViewModel(
+        // Nothing is frozen where no price has ever stood.
+        let endText = sharedWhy.map(localizer.words) ?? (isFrozen && builtItems.contains { $0.lastPrice != nil } ? localizer.string("phrase.frozen") : nil)
+        var built = MarketStripViewModel(
             isVisible: true,
             showMiniCharts: settings.showMarketStripMiniChart,
             session: session,
             items: builtItems,
-            isFrozen: isFrozen,
-            frozenTooltip: frozenTip,
+            isFrozen: isFrozen || sharedWhy != nil,
+            frozenTooltip: sharedWhy.map { localizer.sentence($0, now: timestamp) } ?? frozenTip,
             editButtonTitle: localizer.string("strip.edit"),
-            accessibilityLabel: a11y.marketStripLabel()
+            accessibilityLabel: [a11y.marketStripLabel(), sharedWhy.map(localizer.words)].compactMap(\.self).joined(separator: ", ")
         )
+        built.frozenText = endText
+        return built
     }
 
     // MARK: - Helpers
@@ -285,6 +308,7 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
         case .etf: return localizer.string("strip.etfTag")
         case .closed: return localizer.string("strip.closedTag")
         case .delayed: return localizer.string("strip.delayedTag")
+        case .noPrice: return nil
         }
     }
 

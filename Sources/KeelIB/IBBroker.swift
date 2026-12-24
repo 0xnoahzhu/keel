@@ -149,6 +149,8 @@ public actor IBBroker: KeelBroker {
     var nightlyRestartMinute: Int?
     var budget = BrokerDataBudget()
     var delayedSymbols: Set<String> = []
+    /// What the lines of this connection have brought.
+    var dataSeen = IBDataSeen()
     var outage: Outage?
     var isLoaded = false
     /// What was loaded has been told. Until then no single figure of the account goes out ahead of the news that it is shown.
@@ -366,6 +368,7 @@ public actor IBBroker: KeelBroker {
         isLoaded = false
         isAnnounced = false
         connection = .disconnected
+        dataSeen = IBDataSeen()
         for flush in flushes.values { flush.cancel() }
         flushes = [:]
         loseOrderAnswers()
@@ -544,14 +547,13 @@ public actor IBBroker: KeelBroker {
 
     func makeGatewayInfo() -> GatewayInfoSnapshot {
         let version = session.map { Int($0.serverVersion.rawValue) } ?? 0
-        let permission: BrokerMarketDataPermission = isPausedByCompetingSession ? .competingSessionPaused
-            : connection.isConnected ? .streaming : .unknown
         return GatewayInfoSnapshot(
             host: configuration.host, port: configuration.port, clientId: Int(clamping: session?.clientId ?? 0),
             accountId: account?.accountId, serverVersion: version,
             gatewayVersionLabel: version > 0 ? "IB Gateway, API version \(version)" : "IB Gateway",
             isReadOnlyAPI: isGatewayReadOnly, nightlyRestartMinuteET: nightlyRestartMinute, nightlyRestartLabel: nil,
-            autoReconnect: configuration.autoReconnect, usEquitiesPermission: permission, usOptionsPermission: permission,
+            autoReconnect: configuration.autoReconnect, usEquitiesPermission: permission(of: .stocks),
+            usOptionsPermission: permission(of: .options),
             delayedSymbols: delayedSymbols.sorted(), farms: farms, budget: budget,
             unreadMessages: skippedMessages, readOnlyReasons: readOnlyReasons, problem: problem, showsOrders: canReadOrders
         )
@@ -580,6 +582,8 @@ public actor IBBroker: KeelBroker {
         abandonWaits()
         clearBooks()
         expectBarHistories()
+        // The next login may see something else.
+        if isTransport { dataSeen = IBDataSeen() }
         connection = .reconnecting(lostAt: outage?.lostAt ?? lostAt, attempt: max(1, outage?.attempts ?? 1))
         hub.publish([.connectionChanged(connection), .gatewayInfoUpdated(makeGatewayInfo())])
         if isTransport {
@@ -588,7 +592,7 @@ public actor IBBroker: KeelBroker {
         }
     }
 
-    private func startReconnecting() {
+    func startReconnecting() {
         guard configuration.autoReconnect, reconnector == nil, outage != nil else { return }
         reconnector = Task { [weak self] in
             var attempt = 0
@@ -605,6 +609,11 @@ public actor IBBroker: KeelBroker {
         guard let last = pauses.last else { return false }
         guard (try? await clock.sleep(seconds: attempt < pauses.count ? pauses[attempt] : last)) != nil, let lostAt = outage?.lostAt
         else { return false }
+        // Switched off while this one waited.
+        guard configuration.autoReconnect else {
+            reconnector = nil
+            return false
+        }
         let hasNoLines = outage?.hasNoLines == true
         outage?.attempts = attempt + 1
         log.write(.gateway, "coming-back", ["attempt": attempt + 1, "lostAt": lostAt, "pause": attempt < pauses.count ? pauses[attempt] : last])
@@ -767,7 +776,8 @@ public actor IBBroker: KeelBroker {
         case .disconnected(let reason):
             abandonWaits()
             guard isLoaded, reason != .clientRequested, outage?.isTransport != true || connection.isConnected else { return }
-            problem = reason.flatMap { Self.problem(of: $0) }
+            // This one stood: that it ended "at once" is said only of an attempt.
+            problem = reason.flatMap { Self.problem(of: $0) }.flatMap { $0 == .endedAtOnce ? nil : $0 }
             // Final, also in the middle of a session: no attempt follows by itself.
             guard reason != .notPaper else { return await disconnect() }
             connectionLost(isTransport: true, at: clock.now)
@@ -843,7 +853,7 @@ public actor IBBroker: KeelBroker {
             answerOrder(event.orderId, clientId: event.clientId ?? clientId, status: event.status)
         case .completedOrder(let event):
             guard !isExercise(event.order.orderId ?? 0, clientId: event.order.clientId), !isExercise(permId: event.order.permId) else { return }
-            publish(registry.apply(event, at: now, book: book))
+            publish(registry.apply(event, at: now, book: book), isFromFinishedList: true)
         case .executionDetails(let event): fillCame(event)
         case .commissionAndFeesReport(let event): commissionCame(event.report)
         case .newsBulletin(let event): bulletinCame(event)

@@ -159,17 +159,49 @@ extension KeelStore {
 
     /// Another address, while this run has no connection: the next attempt takes it. One that is on its way begins anew.
     private func useNewPlace() async {
-        guard let control = gatewayDesk.control, let place = gatewayDesk.choice.gatewayAtStart, place != gatewayDesk.placeInUse,
-              !connectionState.isConnected, !firstConnectionDesk.isTakingOver else { return }
-        let wasAsking = firstConnectionDesk.isAsking
-        if wasAsking {
+        guard hasOtherPlace, !connectionState.isConnected, !firstConnectionDesk.isTakingOver else { return }
+        if firstConnectionDesk.isAsking {
             firstConnectionDesk.endAttempt()
             await broker.disconnect()
         }
+        await takeTypedPlace()
+        // After Reset Keel the person connects.
+        guard !isAwaitingConnectionAfterReset, firstConnectionDesk.state != .afterReset else { return }
+        // What was refused was the other place: nothing of it is said of this one, not for a moment.
+        if isAwaitingFirstConnection { firstConnectionDesk.state = .connecting }
+        Task { [weak self] in await self?.reconnectNow() }
+    }
+
+    /// Another place was typed than the one this run looks at.
+    private var hasOtherPlace: Bool {
+        gatewayDesk.control != nil && gatewayDesk.choice.gatewayAtStart.map { $0 != gatewayDesk.placeInUse } == true
+    }
+
+    /// Every attempt goes to the place that stands in Settings, also when it was typed at a moment that could not take it.
+    func takeTypedPlace() async {
+        guard hasOtherPlace, let control = gatewayDesk.control, let place = gatewayDesk.choice.gatewayAtStart else { return }
         let isTaken: Void? = await log.attempt("use the new address") { try await control.use(place) }
         if isTaken != nil { gatewayDesk.placeInUse = place }
-        if wasAsking { Task { [weak self] in await self?.connect() } }
     }
+
+    // MARK: - Reconnect Automatically
+
+    /// The switch counts at once: for the first connection here, for a lost one at the broker.
+    func followAutoReconnect() {
+        let isOn = settings.autoReconnect
+        // Pressed twice in a row, the last word counts.
+        if let control = gatewayDesk.control { Task { [weak self] in if let self { await control.setAutoReconnect(self.settings.autoReconnect) } } }
+        guard case .refused(let error) = firstConnectionDesk.state else { return }
+        if !isOn {
+            firstConnectionDesk.retry?.cancel()
+            firstConnectionDesk.retry = nil
+        } else if Self.isWorthAnotherAttempt(error), firstConnectionDesk.retry == nil, !firstConnectionDesk.isAsking {
+            Task { [weak self] in await self?.connect() }
+        }
+    }
+
+    /// Somebody looks for a lost connection: Keel, or the invented market, which has no such switch.
+    var isLookingForConnection: Bool { !isOnGateway || settings.autoReconnect }
 
     /// Reset Keel has deleted the file: the next start is in the simulated market, and until then this run reads only.
     func forgetGatewayChoice() async {
@@ -181,10 +213,30 @@ extension KeelStore {
     // MARK: - Why There Is No Connection
 
     /// One sentence for each reason, in the language of the person.
-    public func sentence(for problem: GatewayProblem) -> String {
-        let key = "gateway.problem.\(problem)"
+    public func sentence(for problem: GatewayProblem) -> String { sentence(for: problem, isInSettings: false) }
+
+    /// In Settings itself no sentence sends anybody to Settings.
+    func sentence(for problem: GatewayProblem, isInSettings: Bool) -> String {
+        let hasOwnWords = [.refused, .unknownName, .clientNumberInUse].contains(problem)
+        let key = "gateway.problem.\(problem)" + (isInSettings && hasOwnWords ? ".here" : "")
         guard problem == .clientNumberInUse else { return localizer.string(key) }
         return localizer.format(key, String(gatewayDesk.placeInUse?.clientId ?? gatewayDesk.choice.clientId))
+    }
+
+    func whyNotConnected(isInSettings: Bool) -> String? {
+        firstConnectionSentence(isInSettings: isInSettings)
+            ?? gatewayInfo?.problem.map { sentence(for: $0, isInSettings: isInSettings) }
+    }
+
+    /// The account in the title. A Gateway that is signed in to something Keel does not take is not the one of the last time.
+    var titledAccount: AccountNumber? {
+        guard isOnGateway, !connectionState.isConnected else { return shownAccount }
+        let problem: GatewayProblem? = switch firstConnectionDesk.state {
+        case .refused(.gatewayProblem(let problem)): problem
+        case .refused(.accountNotInDollars): .notInDollars
+        default: gatewayInfo?.problem
+        }
+        return problem == .notPaper || problem == .notInDollars ? nil : shownAccount
     }
 
     /// The line above the pages when a connection to a real Gateway has ended for good: the broker does not look for it any more.
