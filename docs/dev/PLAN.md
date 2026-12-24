@@ -1722,6 +1722,77 @@ From `READ-2.md`, area "What comes from the Gateway"; each point has its entry t
 - **Not yours:** the display of the connection and of the farms (`A94`), new ticks (`A92`), orders (`A83`), the candle under the price of the moment (`A91`).
 - **Tests:** a failing test first for every point, named after it. The suites of `KeelIB`, `KeelGateway`, `MarketHub` and the alerts pass whole.
 
+### A97 Who Gets a Line (`ui`, after `A82`)
+From `REHEARSAL-1.md`, second half, on the app that holds `A82`: with a list, the strip, the positions and one option chain open, Keel's fifty lines are used up, and the stock of the page itself loses its line to a far strike. Look at each in the code first.
+
+1. **One order decides who has a line** (`REH-V1`, `REH-V6`, `REH-X1`, `REH-X2`): first the contract of an open order window or review and the legs of the strategy that is being built; then the stock of the page in front, the stock of the open chain included; positions, working orders and price alerts; the strip; the rows of a list and the tiles in sight; the strikes in sight, nearest to the money first; last what has just left the sight. A line is never taken from a higher place for a lower one; within a place the older one gives way. What a page needs is handed over as an ordered list, not as a set. The hub reckons with the ceiling that holds, not with a hundred.
+2. The chain asks for no more strikes than lines are left, from the money outwards. The others are renewed by one-time quotes in turn, stand dim with their time, and one line of the page says how many are live and why.
+3. The legs of a strategy have lines of their own as long as it is open, those of another expiry too (`REH-V2`).
+4. **The strikes stand there as soon as the contracts are known**; the prices come with the lines (`REH-V7`). The mock ends a one-time quote as late as IB does, up to eleven seconds (`REH-V30`).
+5. Another expiry replaces the table only: the row of expiries stays in use, no key is lost, the question for the expiry that was left is taken back (`REH-V8`). Coming back within some minutes loads nothing again (`REH-V19`).
+6. After a reconnect the lines come back in the same order (`REH-V3`, `REH-X1`).
+7. One margin preview for a template, not two (`REH-V9`). The log names the whole option (`REH-V24`) and writes a refused preview of a chain once, not at every drawing (`REH-V25`, `REH-X12`).
+
+- **Not yours:** the marks on prices that stand still (`A98`), the filters and columns of the chain (`A93`), the words of the connection (`A94`).
+- **Tests:** over the mock gateway with a ceiling of fifty lines: list, strip, positions, chain and a strategy with a leg of another expiry; the stock, the strip, the positions and the legs go on moving while the chain is scrolled and the expiry is changed, and after a reconnect.
+
+### A98 What Stands Still Says So (`ui`, after `A82`)
+From `REHEARSAL-1.md`, second half. A price that no longer moves must never look like one that does.
+
+1. **One truth for every quote, kept in the hub:** live, or standing since the time of its last tick, with the reason: no line, a broken farm (`2103`, stocks and options apart), a lost connection, another session on the login, nothing yet on this visit. The mark goes with the first new tick of that very quote, never with the connection (`REH-V3`) and never because a page was opened again (`REH-V4`).
+2. **Every place that shows a price reads it** (`REH-X1`, `REH-X8`, `REH-C9`): the head of Trade and of the chain, the row at the price, the strikes; the list, the strip, positions and account figures; the tiles; the order window and the review (`REH-X10`); the preview, which names the time of the price and not of now (`REH-X21`); the lock screen (`REH-C17`). It looks like the dim rows of the chain today, with the time in the help tag and for VoiceOver. The green `Live` of the day strip goes out (`REH-X15`).
+3. A strategy with a leg that stands says so at the leg, at the net price and at its figures, and `Review` waits for a fresh price instead of taking the old one (`REH-V2`). Delayed legs bear the tag (`REH-V15`). The review of a strategy shows bid, mid and ask of the legs together, not the market of the stock (`REH-V10`).
+4. The order book after an outage is empty until its first row (`REH-X3`).
+5. Without any price the chain has no row at the price, begins at the last close, and its templates name the true reason (`REH-V13`).
+
+- **Not yours:** who gets a line (`A97`), the banner and the words about farms and permissions (`A94`), the mark price of an option from the last visit (`A96`, point 6), the hang of a Gateway (`A99`).
+- **Tests:** over the mock gateway: ceiling reached, farm broken and back, server away and back, another session; every place of point 2 in the real window.
+
+### A99 A Gateway That Hangs, and What Is Said After an Outage (`ui`, after `A82`)
+From `REHEARSAL-1.md`, second half.
+
+1. **A line on which nothing comes is asked at once** (`REH-R1`, `REH-X5`): when nothing at all has come for ten seconds although lines are open and a market is open, or when a question has run out of time, the heartbeat goes out at once with a wait of five seconds; without an answer it is an outage. In quiet hours the thirty seconds stay.
+2. A heartbeat counts as missed only when nothing at all has come since (`REH-X19`): a busy connection is never cut.
+3. **An outage begins with the last message that came** (`REH-R2`, `REH-X5`): in the banner, on the marks, for the search of candles and of missed alerts.
+4. IBKR's servers away (`1100`, `2110`) is said as that, in the banner and in Settings, without a button to reconnect (`REH-X6`).
+5. "Nothing was missed" is said only when everything has been looked through and nothing was found; the counts are right, and one is one (`REH-X9`, `REH-C11`).
+6. **A missed alert is found in the minute in which the outage began as well** (`REH-C10`, `REH-X4`): the search starts from the last value the alert saw and takes every candle that ends after it. The same function serves the time while Keel was closed.
+7. `Reconnect Now` shows that a try is running and does not begin the count anew (`REH-X20`).
+8. No line is ended twice, and nothing is cancelled that was never asked for (`REH-X11`, `REH-C7`).
+9. The lock screen keeps its candles during an outage (`REH-X22`).
+10. The mock: with the farm off prices stop, with the servers away nothing is filled (`REH-X18`).
+
+- **Not yours:** the marks on prices (`A98`), orders and previews without an answer (`A95`), addresses and permissions (`A94`), the first position after an outage (`A96`).
+- **Tests:** over the mock gateway behind a socket, on the test clock: a hang of 8, 40 and 200 seconds, a slow but busy Gateway, an alert crossed and left again within the first minute of an outage.
+
+### A100 Candles Are Asked for Once (`logic`, after `A82`)
+From `REHEARSAL-1.md`, second half. Three minutes of going back and forth between the pages use up Keel's own ceiling for history, and then a new chart is empty for seven minutes.
+
+1. **A running series stays for some minutes after its page was left** (`REH-C1`): it costs neither a line nor a question. IB allows fifty open questions for history at a time: the oldest one out of sight ends first, well below that number.
+2. **After a reconnect only the gap is asked for**, from the last candle Keel has; what is out of sight is asked when it comes into sight; the search for missed alerts goes first (`REH-X7`).
+3. A replay reads the candles that are there, and the live series stay while today is replayed (`REH-T6`).
+4. The hour of `EARLY` is asked once a trade date (`REH-C1`).
+5. A share of the ceiling is kept for what is in front. When Keel itself is waiting, the place says so and for how long, never that IBKR does not answer (`REH-C1`, `REH-X7`).
+6. At weekends and in the early hour the running candle comes from `EARLY`, with its opening and its volume whole (`REH-C18`).
+
+- **Not yours:** sessions and shades of past days (`A101`), the candle under the price of the moment on Trade (`A91`), lines for quotes (`A97`).
+- **Tests:** over the mock gateway: ten rounds through Charts, Trade and Portfolio within three minutes and ten short outages within five minutes, with the number of questions written down before and after; a new chart afterwards stands within two seconds.
+
+### A101 The Hours of a Day That Is Over (`ui`, after `A82`)
+From `REHEARSAL-1.md`, second half.
+
+1. **The answer for regular hours gives the regular session and nothing else** (`REH-C2`, `REH-T1`, `REH-R4`): the trading hours of a past day come from the answer for all hours, or stay empty, so that the standard hours of `HOURS-SPEC.md` hold. After 8 PM the day that has just ended keeps its hours.
+2. Candles that were kept as closed are named again when they are read, once, without a new question to IBKR; nothing is lost. Alerts, counts and previews with extended hours take them in.
+3. Night, pre-market and after hours are shaded and named on past days: Trade, tiles, preview, replay. A fill of the evening is called After-hours the next day too.
+4. **After the close, at the weekend and on a half day the sentence of an order names the session in which it works, with its day** (`REH-V5`, `REH-R6`): form, review, note, the line under `DAY`, for one contract and for strategies.
+5. A replayed day that has reached its end keeps its last prices (`REH-C6`).
+6. The lock screen shows the candles of the early hour and of the weekend, and the last price closes a candle only while that candle runs (`REH-C15`).
+7. An option whose time is over is expired: chance 0 or 100 percent, no templates, no warning of today (`REH-V12`).
+8. "Candles until" names the time when the day is today (`REH-T11`, `REH-X14`).
+
+- **Not yours:** the questions for history (`A100`), the marks on prices (`A98`).
+- **Tests:** over the mock gateway on a day that is over, after 8 PM, on Saturday, on December 24 after 1 PM; a kept file of the older version is read right.
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 - **Added while the step was being built** (from the walk of the second session of `A77` through the opened app; its report has the places in the code). Whoever builds or checks this step does these too, the first one before all others:
   - **Connected again means connected.** After a lost connection, while the questions for history are used up, Keel stays on "Not connected, prices are frozen" with Buy and Sell disabled although the session stands again: `replayAllActiveSubscriptions` in `IBClient.swift` waits for the turn of a history question, so `reconnect()` does not return, by the code for up to ten minutes. The return of the connection waits for nothing of the market: account, positions, orders and quotes go first, everything for history follows in the background. A test with the ten minutes used up, and by hand with `gateway.sh NAME drop` and `restart`.
