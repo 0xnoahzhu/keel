@@ -248,7 +248,9 @@ struct LateStopTests {
                 try await broker.cancelOrder(id: order.id, in: order.accountId)
                 for _ in 0..<3 { await broker.stepTick() }
                 await store.flushBrokerEvents()
+                await Fixture.settle { store.notificationEntries.contains { $0.id.hasPrefix("ord-end-\(order.id)-") } }
             }
+            await Fixture.settle { store.undoSnapshot.note(for: KeelStore.orderNotes)?.text.contains("Buy limit 100.00") == true }
             var note = try #require(store.undoSnapshot.note(for: KeelStore.orderNotes))
             #expect(note.kind == .warning && note.text.hasSuffix("NVDA has no stop."), "\(note.text)")
             #expect(note.text.contains("Sell stop") && note.text.contains("Buy limit 100.00"), "\(note.text)")

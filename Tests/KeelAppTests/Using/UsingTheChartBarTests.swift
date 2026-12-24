@@ -156,7 +156,7 @@ struct UsingTheChartBarTests {
                 try await user.hover(over: .view(head).part(x / head.bounds.width, 0.5))
                 if let text = head.toolTip { texts.insert(text) }
             }
-            #expect(texts.contains("Bid × ask, sizes in hundreds of shares"), "\(texts)")
+            #expect(texts.contains("Bid × ask, sizes in shares"), "\(texts)")
             let name = try #require(head.displayModel?.name)
             #expect(texts.contains(name), "\(texts)")
             #expect(head.optionsButton.toolTip == "Show the option chain")

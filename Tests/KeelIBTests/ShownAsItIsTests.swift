@@ -114,7 +114,12 @@ struct ShownAsItIsTests {
         try await rig.until("the reason is there") {
             if case .refused(.gatewayError(354, let message)) = hub.quote(Self.apple) { message.contains("not subscribed") } else { false }
         }
+        // Refused live and delayed, the question is over at IBKR: the price comes with the one that the next opening asks (A113).
+        hub.setNeeds([], for: .watchlist)
+        let asked = await rig.gateway.requests(named: "MarketDataRequest").count
         await rig.gateway.setAccess("AAPL", .live)
+        hub.setNeeds([.quote(Self.apple)], for: .watchlist)
+        try await rig.until("the question is asked again") { await rig.gateway.requests(named: "MarketDataRequest").count > asked }
         let number = try await Self.quoteNumber(rig, "AAPL")
         await rig.gateway.say(Self.price(number, 4, 221.30, size: 100))
         try await rig.until("the price is there") { hub.quote(Self.apple).value?.last == 221.30 }
