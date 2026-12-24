@@ -4345,7 +4345,6 @@
 "history.tile.diluted" = "%@ 股的摊薄成本";
 "history.tile.diluted.tip" = "付出的总额减去收回的总额，再平摊到现在持有的每一股";
 "history.card.tip" = "把这里选中的内容做成一张图片（⇧⌘K）";
-"history.tile.held.pastDay" = "回放过去的日子时无法得知";
 "history.tile.held.notConnected" = "没有连接这个账户时无法得知";
 "history.noTrades" = "这段时间没有交易。";
 "history.curve.label" = "已实现盈亏走势";
@@ -4793,3 +4792,22 @@
 "review.exercise.contracts" = "张数";
 "review.exercise.ofHeld" = "共持有 %@ 张";
 "review.exercise.noMoney" = "这需要 %@，而你的购买力为 %@：IBKR 可能拒绝行权，或卖出持仓来支付。";
+
+/* A89 */
+"portfolio.figure.help.netLiq" = "现在把持仓全部平掉，账户值多少钱（IB：净清算价值）。";
+"portfolio.figure.help.dayPnl" = "账户今天赚了或亏了多少，从昨天收盘算起（IB：当日盈亏）。";
+"portfolio.figure.help.unrealized" = "仍然持有的仓位相对于买入成本的盈亏（IB：未实现盈亏）。";
+"portfolio.figure.help.realized" = "今天的平仓交易已经落袋的盈亏，已扣除佣金（IB：已实现盈亏）。";
+"portfolio.figure.help.excessLiquidity" = "账户比维持保证金高出多少；降到零时，IB 会开始平掉持仓。";
+"portfolio.figure.help.buyingPower" = "现在用保证金还能再买多少股票。";
+"portfolio.figure.help.initMargin" = "IB 为建立现有持仓所要求的保证金（IB：初始保证金要求）。";
+"portfolio.figure.help.maintMargin" = "为继续持有现有仓位必须保留的保证金（IB：维持保证金要求）。";
+"portfolio.figure.help.cash" = "账户里的现金；低于零时是要付利息的融资借款（IB：现金总额）。";
+"portfolio.figure.help.stockValue" = "股票按最新价计算的市值（IB：股票市值）。";
+"portfolio.figure.help.optionValue" = "期权按标记价计算的市值；卖出的期权计为负数（IB：期权市值）。";
+"portfolio.figure.help.leverage" = "多头与空头的全部持仓除以净清算价值（IB：总持仓价值除以净清算价值）。";
+"portfolio.figure.help.accruedDividends" = "已经应得、IB 还没有入账的股息（IB：应计股息）。";
+"portfolio.figure.help.sma" = "T 条例下的信用额度，持仓上涨时会增加（IB：特别备忘账户）。";
+"portfolio.figure.help.cushion" = "剩余流动性占净清算价值的比例：离追加保证金还有多少余地。";
+"portfolio.figure.help.dayTradesLeft" = "在受到典型日内交易者规则限制之前，五天内还能做几次日内交易（IB：剩余日内交易次数）。";
+"portfolio.figure.help.click" = "点按可查看保证金展望。";

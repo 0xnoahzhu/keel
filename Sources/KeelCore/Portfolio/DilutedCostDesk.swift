@@ -64,32 +64,35 @@ final class DilutedCostDesk {
 
     func fillsChanged() { fillsRevision += 1 }
 
-    /// `nil` for an option.
-    func cost(of position: Position) -> DilutedCost? {
+    /// `nil` for an option. `isOfNow`: what a replay does not change, for the page History.
+    func cost(of position: Position, isOfNow: Bool = false) -> DilutedCost? {
         guard position.contract.kind != .option, position.quantity != 0, let store else { return nil }
-        let history = store.tradeHistory, fills = store.shownFills
+        let isReplaying = store.replayEngine.isReplaying && !isOfNow
+        let history = store.tradeHistory, fills = isOfNow ? store.historyFills : store.shownFills
+        // In a replay the page and the panels beside it each keep their own.
+        let place = isOfNow && store.replayEngine.isReplaying ? "\(position.id)|now" : position.id
         let key = Key(
             account: store.shownAccount, history: history.revision, fills: fillsRevision, fillCount: fills.count,
-            held: position.quantity, isReplaying: store.replayEngine.isReplaying
+            held: position.quantity, isReplaying: isReplaying
         )
-        let last = entries[position.id]
+        let last = entries[place]
         if let last, last.key == key { return last.shown }
 
-        let found = workOut(position, history: history, fills: fills, store: store)
+        let found = workOut(position, history: history, fills: fills, isReplaying: isReplaying, store: store)
         var entry = Entry(key: key, shown: found)
         if found.isIncomplete, let last, last.shown.cost != nil, last.key.account == key.account, last.key.history == key.history,
            !key.isReplaying, !last.key.isReplaying {
             // The other half of the change is on its way.
             entry.shown = last.shown
-            entry.wait = last.wait ?? wait(for: position.id, on: store.clock)
+            entry.wait = last.wait ?? wait(for: place, on: store.clock)
         } else {
             last?.wait?.cancel()
         }
         if last == nil {
-            let held = Set(store.livePositions.map(\.id))
+            let held = Set(store.livePositions.flatMap { [$0.id, "\($0.id)|now"] })
             for id in entries.keys where !held.contains(id) { entries.removeValue(forKey: id)?.wait?.cancel() }
         }
-        entries[position.id] = entry
+        entries[place] = entry
         note(entry.shown, of: position, in: store)
         return entry.shown
     }
@@ -103,7 +106,7 @@ final class DilutedCostDesk {
         }
     }
 
-    private func workOut(_ position: Position, history: TradeHistory, fills: [OrderExecution], store: KeelStore) -> DilutedCost {
+    private func workOut(_ position: Position, history: TradeHistory, fills: [OrderExecution], isReplaying: Bool, store: KeelStore) -> DilutedCost {
         let content = history.content
         if content.isUnreadable { return .unreadable }
         guard let account = store.shownAccount, content.account == account else { return .reading }
@@ -113,7 +116,7 @@ final class DilutedCostDesk {
         let today = fills.filter { $0.accountId == account && Self.isSame(position.contract, $0.contract) }
             .sorted { ($0.timestamp, $0.id) < ($1.timestamp, $1.id) }
         let recorded = trades(of: position.contract, in: history).filter { today.isEmpty || $0.time < midnight }
-        let isShown: (RecordedTrade) -> Bool = { !store.replayEngine.isReplaying || $0.time <= store.replayEngine.moment.timestamp }
+        let isShown: (RecordedTrade) -> Bool = { !isReplaying || $0.time <= store.replayEngine.moment.timestamp }
         switch TrueCost.outcome(of: recorded.filter(isShown).map(TrueCostTrade.init) + today.map(TrueCostTrade.init), held: position.quantity) {
         case .cost(let cost): return .number(cost)
         case .mismatch(let sum, let held): return content.statements.isEmpty ? .nothingImported : .mismatch(sum: sum, held: held)

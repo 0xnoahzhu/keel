@@ -102,11 +102,11 @@ public final class MarginOutlookPopover: KeelFlippedView, KeelThemeable {
 @MainActor
 private final class MarginOutlookBodyView: KeelFlippedView, KeelThemeable {
     var viewModel: MarginOutlookPopoverViewModel {
-        didSet { needsDisplay = true }
+        didSet { needsDisplay = true; needsLayout = true }
     }
 
     var localizer: Localizer {
-        didSet { needsDisplay = true }
+        didSet { needsDisplay = true; needsLayout = true }
     }
 
     var theme: KeelTheme {
@@ -135,6 +135,33 @@ private final class MarginOutlookBodyView: KeelFlippedView, KeelThemeable {
 
     private func wrappedSubHeight(_ text: String, width: CGFloat) -> CGFloat {
         PortfolioLook.wrappedHeight(text, style: .subheadline, width: width)
+    }
+
+    /// The two rows with a figure and no words about it: the pointer finds the explanation, and so does VoiceOver.
+    private lazy var explainedRows: [NSView] = (0..<2).map { _ in
+        let view = NSView()
+        view.setAccessibilityElement(true)
+        view.setAccessibilityRole(.staticText)
+        addSubview(view)
+        return view
+    }
+
+    override func layout() {
+        super.layout()
+        // The last lines of the popover, as `measuredHeight` counts them.
+        let end = measuredHeight(forWidth: bounds.width)
+        let rows = [
+            (explainedRows[0], end - 84, "portfolio.margin.cushion", viewModel.cushionText, viewModel.cushionHelpText),
+            (explainedRows[1], end - 60, "portfolio.margin.dayTradesLeft", viewModel.dayTradesLeftText, viewModel.dayTradesHelpText)
+        ]
+        for (view, y, key, value, help) in rows {
+            view.frame = CGRect(x: 0, y: y - 4, width: bounds.width, height: 24)
+            // Set again with every price it would close under the pointer.
+            if view.toolTip != help { view.toolTip = help }
+            view.setAccessibilityLabel(localizer.string(key))
+            view.setAccessibilityValue(value)
+            view.setAccessibilityHelp(help)
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {

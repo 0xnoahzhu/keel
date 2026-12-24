@@ -219,8 +219,6 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             return "\(String(format: "%.1f", abs(d)))% \(d >= 0 ? "above" : "below")"
         }
 
-        let nightLo = b5.map(\.low).min() ?? regLow
-        let nightHi = b5.map(\.high).max() ?? regHigh
         let regSessionVol = context.regularSessionVolume(sym)
         let exchangeName = inst?.primaryExchange.map(PeekStageBuilder.displayExchangeName) ?? KeelFormat.emDash
         let divText = PeekStageBuilder.dividendText(inst)
@@ -243,7 +241,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                     PeekStageBuilder.textFact(id: "dq-prev", label: "Previous close", value: KeelFormat.price(prevClose)),
                     PeekStageBuilder.textFact(id: "dq-open", label: "Open", value: KeelFormat.price(openPx)),
                     PeekStageBuilder.textFact(id: "dq-reg", label: "Regular range", value: "\(KeelFormat.price(regLow)) \u{2013} \(KeelFormat.price(regHigh))"),
-                    PeekStageBuilder.textFact(id: "dq-night", label: "Since 8:00 PM", value: "\(KeelFormat.price(nightLo)) \u{2013} \(KeelFormat.price(nightHi))"),
+                    PeekStageBuilder.textFact(id: "dq-night", label: "Since 8:00 PM", value: PeekStageBuilder.rangeSinceEvening(of: sym, context: context)),
                     PeekStageBuilder.textFact(id: "dq-vwap", label: "VWAP", value: KeelFormat.averagePrice(vwapPx)),
                     PeekStageBuilder.textFact(id: "dq-lsz", label: "Last size", value: KeelFormat.integer(q.lastSize))
                 ]

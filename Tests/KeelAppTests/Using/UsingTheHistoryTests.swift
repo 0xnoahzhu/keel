@@ -75,13 +75,14 @@ struct UsingTheHistoryTests {
         }
     }
 
-    @Test("Replay This Moment in the menu of a trade: the replay stands at it, Portfolio says one sentence, and Still held is a dash with its reason")
+    @Test("Replay This Moment in the menu of a trade: the replay stands at it, Portfolio says one sentence, and History stays as it was")
     func replayFromTheMenu() async throws {
         try await AppUser.opensKeel { user in
             try await user.click("History")
             // The first one is of today.
             let row = Spot.row("AMD", number: 2, in: HistoryTableView.self)
             try await user.click(row.part(0.3, 0.5))
+            let before = try #require(Self.page(user).model)
             let selection = try #require(user.store.selection)
             #expect(await user.waits { user.store.replayRefusal(of: selection) == nil })
             try await user.rightClick(row)
@@ -91,8 +92,9 @@ struct UsingTheHistoryTests {
             try await user.click("Portfolio")
             #expect(await user.waits { !user.store.isPortfolioKnown })
             try await user.click("History")
-            #expect(await user.waits { (try? Self.page(user))?.tiles.tiles.last?.value == KeelFormat.emDash })
-            #expect(try Self.page(user).tiles.tiles.last?.help == "Not known while a past day is replayed")
+            // It always shows all fills, those of today too, and the shares held now (REH-P22).
+            #expect(await user.waits { (try? Self.page(user))?.model?.rowCount == before.rowCount })
+            #expect(try Self.page(user).tiles.tiles.last?.value == before.tiles.last?.value && before.tiles.last?.value != KeelFormat.emDash)
         }
     }
 

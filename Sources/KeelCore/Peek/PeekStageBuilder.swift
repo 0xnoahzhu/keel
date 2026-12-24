@@ -1116,6 +1116,13 @@ public enum PeekStageBuilder: Sendable {
     /// Headlines on the News tab.
     static let newsLimit = 6
 
+    /// Low and high since the trade date began the evening before; a dash until its candles are there: the Regular range is another figure.
+    internal static func rangeSinceEvening(of symbol: String, context: PeekBuildContext) -> String {
+        let bars = context.fiveMinuteBars(for: symbol).filter { context.clock.schedule.tradeDate(at: $0.timestamp) == context.clock.tradeDate }
+        guard let low = bars.map(\.low).min(), let high = bars.map(\.high).max() else { return KeelFormat.emDash }
+        return "\(KeelFormat.price(low)) \u{2013} \(KeelFormat.price(high))"
+    }
+
     internal static func buildBookTab(symbol: String, context: PeekBuildContext) -> PeekBookTabViewModel {
         let clock = context.clock
         let norm = PeekBuildContext.normalized(symbol)

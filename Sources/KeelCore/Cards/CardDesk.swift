@@ -90,7 +90,9 @@ public final class CardDesk {
     /// The history with the fills of today, which are in no statement yet.
     var book: CardBook {
         let history = history, isOther = isOfOtherAccount
-        let fills = store.replayEngine.isReplaying || isOther ? [] : store.liveExecutions.filter { store.shownAccount == nil || $0.accountId == store.shownAccount }
+        // A replay does not change the page History (`A89`): a card made there counts what the page counts.
+        let isInReplay = store.replayEngine.isReplaying && store.navigation.page != .history
+        let fills = isInReplay || isOther ? [] : store.liveExecutions.filter { store.shownAccount == nil || $0.accountId == store.shownAccount }
         let turned = fills.isEmpty ? [:] : CardClosings.turning(fills: fills, positions: store.livePositions)
         let key = BookKey(
             revision: store.tradeHistory.revision, fills: fills.map { "\($0.id)|\($0.realizedPnL ?? 0)|\($0.commission ?? 0)" }, turned: turned,
@@ -122,6 +124,7 @@ public final class CardDesk {
         return CardAccount(
             positions: store.livePositions, dayResult: store.knownDayPnL.flatMap(Self.decimal),
             netLiquidation: figures.flatMap { Self.decimal($0.netLiquidation) },
+            dilutedCosts: store.livePositions.reduce(into: [:]) { $0[$1.id] = store.dilutedCost(of: $1)?.cost?.perShare },
             previousCloses: Dictionary(closes) { first, _ in first }
         )
     }

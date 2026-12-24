@@ -2299,10 +2299,10 @@ extension KeelStore {
 
     // MARK: - Private Peek Resolution, Walk, & Action Helpers
 
-    /// The fills of today, as they are known at the moment on show; the latest first.
+    /// The fills of today, as they are known at the moment on show, on History all of them; the latest first.
     internal func resolvedAllExecutionsForPeek() -> [OrderExecution] {
         var seenExecIds = Set<String>()
-        return shownFills.filter { seenExecIds.insert($0.execId).inserted }.sorted { $0.timestamp > $1.timestamp }
+        return (navigation.page == .history ? historyFills : shownFills).filter { seenExecIds.insert($0.execId).inserted }.sorted { $0.timestamp > $1.timestamp }
     }
 
     /// Whether the open preview panel does something with a key; the chain below then leaves it alone.

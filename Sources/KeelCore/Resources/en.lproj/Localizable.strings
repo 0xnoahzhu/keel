@@ -4345,7 +4345,6 @@
 "history.tile.diluted" = "Diluted cost of %@";
 "history.tile.diluted.tip" = "All you paid minus all you received, for each share you hold now";
 "history.card.tip" = "Make a picture of what is chosen here (⇧⌘K)";
-"history.tile.held.pastDay" = "Not known while a past day is replayed";
 "history.tile.held.notConnected" = "Not known without a connection to this account";
 "history.noTrades" = "No trades here in this period.";
 "history.curve.label" = "Realized P&L over time";
@@ -4793,3 +4792,22 @@
 "review.exercise.contracts" = "Contracts";
 "review.exercise.ofHeld" = "of %@ held";
 "review.exercise.noMoney" = "This takes %@, and your buying power is %@: IBKR may refuse the exercise, or sell positions to pay for it.";
+
+/* A89 */
+"portfolio.figure.help.netLiq" = "What the account would be worth if you closed everything now (IB: Net Liquidation Value).";
+"portfolio.figure.help.dayPnl" = "What the account made or lost today, counted from yesterday’s close (IB: Daily P&L).";
+"portfolio.figure.help.unrealized" = "Gain or loss on what you still hold, against what you paid for it (IB: Unrealized P&L).";
+"portfolio.figure.help.realized" = "Gain or loss locked in by today’s closing trades, after commission (IB: Realized P&L).";
+"portfolio.figure.help.excessLiquidity" = "How far the account is above its maintenance margin: at zero IB starts closing positions.";
+"portfolio.figure.help.buyingPower" = "How much more stock you could buy on margin right now.";
+"portfolio.figure.help.initMargin" = "The margin IB asks for to open what you hold (IB: Initial Margin Requirement).";
+"portfolio.figure.help.maintMargin" = "The margin you must keep to hold what you have (IB: Maintenance Margin Requirement).";
+"portfolio.figure.help.cash" = "Cash in the account; below zero it is a margin loan you pay interest on (IB: Total Cash Value).";
+"portfolio.figure.help.stockValue" = "What your shares are worth at the last price (IB: Stock Market Value).";
+"portfolio.figure.help.optionValue" = "What your options are worth at their marks; short options count against you (IB: Option Market Value).";
+"portfolio.figure.help.leverage" = "Everything you hold, long and short, divided by net liquidation (IB: Gross Position Value over Net Liquidation).";
+"portfolio.figure.help.accruedDividends" = "Dividends you have earned that IB has not paid in yet (IB: Accrued Dividend).";
+"portfolio.figure.help.sma" = "A Reg T credit line that grows when your positions gain (IB: Special Memorandum Account).";
+"portfolio.figure.help.cushion" = "Excess liquidity as a share of net liquidation: the room before a margin call.";
+"portfolio.figure.help.dayTradesLeft" = "Day trades you can still make in five days before the pattern day trader rule applies (IB: Day Trades Remaining).";
+"portfolio.figure.help.click" = "Click for the margin outlook.";

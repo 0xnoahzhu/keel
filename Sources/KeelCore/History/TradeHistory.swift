@@ -57,7 +57,7 @@ public final class TradeHistory {
         let own = content.account
         return (hasOwnTrades ? [own].compactMap(\.self) : []) + accounts.filter { $0 != own }
     }
-    private var hasOwnTrades: Bool { Self.hasTrades(content, fills: store?.todaysFills) }
+    private var hasOwnTrades: Bool { Self.hasTrades(content, fills: store?.historyFills) }
 
     private static func hasTrades(_ content: Content, fills: [OrderExecution]?) -> Bool {
         !content.trades.isEmpty || !content.statements.isEmpty || fills?.contains { $0.accountId == content.account } == true
@@ -137,7 +137,7 @@ public final class TradeHistory {
         let number = loadNumber
         let (next, accounts) = await read(nil)
         let others = (accounts ?? self.accounts).filter { $0 != next.account }
-        let other = others.first { $0 == chosenAccount } ?? (Self.hasTrades(next, fills: store?.todaysFills) ? nil : others.first)
+        let other = others.first { $0 == chosenAccount } ?? (Self.hasTrades(next, fills: store?.historyFills) ? nil : others.first)
         let looked: Content? = if let other { await read(other).0 } else { nil }
         guard number == loadNumber else { return }
         content = next
@@ -258,10 +258,10 @@ public final class TradeHistory {
         return model
     }
 
-    /// Those of the account whose statements are shown, at the moment on show.
+    /// Those of the account whose statements are shown. A replay does not change the page.
     private var todaysFills: [OrderExecution] {
         guard let account = shown.account, account == store?.shownAccount else { return [] }
-        return store?.shownFills.filter { $0.accountId == account } ?? []
+        return store?.historyFills.filter { $0.accountId == account } ?? []
     }
 
     /// What the page shows is not of the account on show.
@@ -272,15 +272,14 @@ public final class TradeHistory {
         if isOfAnotherAccount, store?.connectionState.isConnected == true { return .otherAccount }
         guard let store, let account = shown.account, account == store.shownAccount, !store.isAccountUnknownWithoutConnection,
               !store.isAwaitingFirstConnection else { return .notConnected }
-        guard store.isPortfolioKnown else { return .pastDay }
-        let shares = store.effectivePositions.filter { $0.contract.kind != .option && $0.quantity != 0 }
+        let shares = store.livePositions.filter { $0.contract.kind != .option && $0.quantity != 0 }
         return .known(Dictionary(shares.map { ($0.contract.symbol, $0.quantity) }, uniquingKeysWith: +))
     }
 
     private var dilutedCost: DilutedCost? {
         guard let store, let stock = page.stock, case .known = holdings else { return nil }
-        return store.effectivePositions.first { $0.contract.symbol == stock && $0.contract.kind != .option && $0.quantity != 0 }
-            .flatMap(store.dilutedCost)
+        return store.livePositions.first { $0.contract.symbol == stock && $0.contract.kind != .option && $0.quantity != 0 }
+            .flatMap { store.dilutedCostDesk.cost(of: $0, isOfNow: true) }
     }
 
     /// The rows of the trades in their order, for the preview and its arrow keys.
@@ -297,6 +296,11 @@ public final class TradeHistory {
         query = ""
         (page.period, page.marked, page.stock, page.fields) = (.allTime, nil, nil, nil)
         loggedMark = nil
+    }
+
+    /// Typed over the stock that the field Symbol names, or its x: all of them again, or those that begin like `text`.
+    public func setQueryInsteadOfStock(_ text: String) {
+        if text == query { choose(stock: nil) } else { setQuery(text) }
     }
 
     public func setQuery(_ text: String) {

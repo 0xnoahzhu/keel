@@ -39,8 +39,6 @@ public struct HistoryPageState: Sendable, Hashable {
 /// The shares that the account holds, as far as anybody knows.
 enum HistoryHoldings: Sendable, Hashable {
     case known([String: Decimal])
-    /// Another day is replayed.
-    case pastDay
     /// Nobody is connected to this account.
     case notConnected
     /// IB Gateway is signed in to another account.
@@ -176,6 +174,8 @@ public struct HistoryViewModel: Sendable {
     /// The trades on the right in their order: places in `trades`.
     private let places: [Int]
     private let rowByPlace: [Int: Int]
+    /// The widest text of the column Qty.
+    public let longestQuantity: String
     public let steps: [Step]
     private let totals: [Decimal]
     private let stepDays: [TradeDate]
@@ -267,6 +267,10 @@ public struct HistoryViewModel: Sendable {
         let own = state.stock.map { stock in found.filter { sums.stocks[$0] == stock } } ?? found
         places = Self.sorted(own, of: sums, by: state.tradeOrder, words: words)
         rowByPlace = Dictionary(uniqueKeysWithValues: places.enumerated().map { ($0.element, $0.offset) })
+        // Few are fractions, and each is written once.
+        let quantities = Set(own.map { sums.trades[$0].quantity }), whole = quantities.filter { $0.exponent >= 0 }.max()
+        longestQuantity = (quantities.filter { $0.exponent < 0 } + [whole].compactMap(\.self)).map { KeelFormat.exact($0, digits: 0...4) }
+            .max { $0.count < $1.count } ?? ""
         let sum = sums.sum(of: own)
         tiles = [
             Tile(
@@ -339,7 +343,6 @@ public struct HistoryViewModel: Sendable {
             Tile(id: "held", title: title ?? localizer.string("history.tile.held"), value: value, tone: .neutral, help: help)
         }
         switch key.holdings {
-        case .pastDay: return tile(KeelFormat.emDash, help: localizer.string("history.tile.held.pastDay"))
         case .notConnected: return tile(KeelFormat.emDash, help: localizer.string("history.tile.held.notConnected"))
         case .otherAccount: return tile(KeelFormat.emDash, help: localizer.string("history.tile.held.otherAccount"))
         case .known(let shares):

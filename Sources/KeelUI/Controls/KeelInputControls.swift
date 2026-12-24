@@ -811,6 +811,8 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         set {
             if inputField.stringValue != newValue {
                 inputField.stringValue = newValue
+                // The cross needs its room at the end, or the field takes its click.
+                needsLayout = true
                 needsDisplay = true
             }
         }

@@ -482,9 +482,10 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
             extraTipSuffix: String? = nil
         ) -> AccountHeroTileViewModel {
             let entry = heroById[id]
-            let baseHelp = entry?.helpText ?? id.helpText()
             let note = entry?.scenarioProjectionText == nil ? nil : scenario?.note(localizer: localizer)
-            let help = [baseHelp, extraTipSuffix, note].compactMap(\.self).joined(separator: " ")
+            let gap = localizer.language == .simplifiedChinese ? "" : " "
+            let help = ([Self.help(id, localizer)] + [opensMargin ? localizer.string("portfolio.figure.help.click") : nil, extraTipSuffix, note].compactMap { $0 })
+                .joined(separator: gap)
             return AccountHeroTileViewModel(
                 id: id,
                 caption: localizer.string(captionKey),
@@ -576,7 +577,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
                 id: id,
                 caption: localizer.string(key),
                 formattedValue: shown(entry?.formattedValue),
-                helpTooltip: entry?.helpText ?? id.helpText(),
+                helpTooltip: Self.help(id, localizer),
                 isMarginLoan: id == .cash && projected.isMarginLoan
             )
         }
@@ -616,12 +617,12 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
             cushionText: shown(rawOutlook.cushionText),
             cushionBand: rawOutlook.cushionBand,
             cushionTone: SemanticValueTone.forCushionBand(rawOutlook.cushionBand),
-            cushionHelpText: rawOutlook.cushionHelpText,
+            cushionHelpText: Self.help(.cushion, localizer),
             smaText: shown(rawOutlook.smaText),
-            smaHelpText: rawOutlook.smaHelpText,
+            smaHelpText: Self.help(.sma, localizer),
             dayTradesLeftText: shown(rawOutlook.dayTradesTodayText),
             upcomingDayTrades: upcomingTrades,
-            dayTradesHelpText: rawOutlook.dayTradesHelpText,
+            dayTradesHelpText: Self.help(.dayTradesLeft, localizer),
             freshnessStamp: localizer.format("account.marginOutlookStamp", asOf)
         )
 
@@ -826,4 +827,9 @@ extension StressScenario {
         ].compactMap(\.self)
         return sentences.isEmpty ? nil : sentences.joined(separator: "\n")
     }
+}
+
+extension AccountHeaderViewModel {
+    /// What a figure of the account means, in the language on show.
+    static func help(_ id: AccountFigureId, _ localizer: Localizer) -> String { localizer.string("portfolio.figure.help.\(id.rawValue)") }
 }

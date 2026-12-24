@@ -381,6 +381,10 @@ public final class PeekContainerController: NSViewController {
                 _ = await self.store.activatePeekOpen(windowWidth: ws.width)
             }
         }
+        headerAndTabsView.onShowSection = { [weak self] section in
+            self?.headerAndTabsView.onSelectTab?(.details)
+            self?.detailsScrollView.scroll(toSection: section)
+        }
         headerAndTabsView.onSelectTab = { [weak self] tab in
             self?.store.selectPeekTab(tab)
         }
@@ -464,6 +468,7 @@ public final class PeekContainerController: NSViewController {
         bookAndNewsView.newsSourceCaption = nextVM.newsSourceCaption
         bookAndNewsView.isHidden = !(nextVM.isBookVisible || nextVM.isNewsVisible)
 
+        detailsScrollView.subject = nextVM.target
         detailsScrollView.groups = nextVM.detailGroups
         detailsScrollView.isHidden = !nextVM.isDetailsVisible
 

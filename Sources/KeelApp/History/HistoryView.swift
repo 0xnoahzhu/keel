@@ -44,6 +44,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
     var onLastDay: ((TradeDate) -> Void)?
     var onStatements: ((CGRect) -> Void)?
     var onQuery: ((String) -> Void)?
+    var onQueryInsteadOfStock: ((String) -> Void)?
     var onCloseNote: (() -> Void)?
     var onUndoNote: ((Int) -> Void)?
     /// An account was chosen with the keys of the pop-up button.
@@ -81,6 +82,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
     private var toRect = CGRect.zero, footRect = CGRect.zero
     private var bodyTop: CGFloat = 0
     private(set) var showsStocks = true
+    private var typedQuery = ""
 
     init(localizer: Localizer, theme: KeelTheme) {
         self.localizer = localizer
@@ -141,7 +143,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
     }
 
     private func connect() {
-        search.onTextChanged = { [weak self] in self?.onQuery?($0) }
+        search.onTextChanged = { [weak self] in self?.query($0) }
         search.onCancel = { [weak self] in self?.clearSearch() }
         search.onSubmit = { [weak self] _ in self?.takeKeyboardFromSearch() }
         search.onMoveInResults = { [weak self] step in
@@ -203,11 +205,26 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
 
     private func takeKeyboardFromSearch() { (showsStocks ? stocks : table).takeKeyboard() }
 
+    /// Without the list of stocks the field says whose figures the page shows; its x leads back to all of them.
+    private var stockInField: String? {
+        guard !showsStocks, content == .trades, let model, let stock = model.state.stock else { return nil }
+        return model.stocks.first { $0.symbol == stock }?.name ?? stock
+    }
+
+    private func query(_ text: String) {
+        if stockInField != nil { onQueryInsteadOfStock?(text) } else { onQuery?(text) }
+    }
+
+    private func syncSearch() {
+        let text = stockInField ?? typedQuery
+        if search.text != text { search.text = text }
+    }
+
     /// Esc in the field: first the text goes, then the keyboard goes to the trades.
     private func clearSearch() {
         if !search.text.isEmpty {
             search.text = ""
-            onQuery?("")
+            query("")
         } else {
             table.takeKeyboard()
         }
@@ -226,7 +243,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
 
         search.placeholder = localizer.string("history.search")
         search.setAccessibilityLabel(localizer.string("history.search.label"))
-        if search.text != history.query { search.text = history.query }
+        typedQuery = history.query
         importButton.title = localizer.string("import.button")
         cardButton.title = localizer.string("cards.menu")
         cardButton.toolTip = localizer.string("history.card.tip")
@@ -245,12 +262,14 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         curve.show(next, isNew: isNew)
         let stock = history.page.stock
         stocks.show(count: next.stocks.count, note: nil, isNew: isNew, chosen: next.stocks.firstIndex { $0.symbol == stock })
+        table.longestQuantity = next.longestQuantity
         table.show(count: next.rowCount, note: next.missingText, isNew: isNew, chosen: store.selection.flatMap(next.row))
         // What IB has said about a symbol meanwhile.
         for list in [stocks, table] as [NSView] { list.needsDisplay = true }
 
         content = history.shown.isUnreadable ? .unreadable : history.revision == 0 ? .nothingYet : next.hasNothing ? .empty : .trades
         let hasTrades = content == .trades
+        syncSearch()
         for part in [search, periodButton, importButton, cardButton, tiles, curve, stockHead, tradeHead, stockScroll, tradeScroll] as [NSView] { part.hide(!hasTrades) }
         for field in [firstDay, lastDay] { field.hide(!hasTrades || next.dates == nil) }
         showAccount(history.accountViewModel(localizer: localizer), hasTrades: hasTrades)
@@ -406,10 +425,11 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
 
     private func layBody(_ body: CGRect) {
         // The stocks and the column Amount give way first when it gets narrow; the figures stay whole.
-        let gap: CGFloat = 26, least = HistoryTableView.smallestWidth(withAmount: false, localizer: localizer) + 2, usual = KeelTypography.columnWidth(326)
+        let gap: CGFloat = 26, least = table.smallestWidth(withAmount: false, localizer: localizer) + 2, usual = KeelTypography.columnWidth(326)
         let left = min(usual, body.width - gap - least)
         showsStocks = left >= HistoryStocksTableView.smallestWidth
         for part in [stockHead, stockScroll] as [NSView] { part.hide(!showsStocks) }
+        syncSearch()
         var right = body
         let headHeight = KeelTypography.lineHeight(26)
         if showsStocks {

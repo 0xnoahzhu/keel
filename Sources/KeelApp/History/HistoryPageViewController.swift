@@ -87,6 +87,7 @@ final class HistoryPageViewController: NSViewController {
         view.onImport = { [weak self] in self?.openImport() }
         view.onMakeCard = { [weak store] in Task { _ = await store?.dispatchCommand(.makeCard) } }
         view.onQuery = { history.setQuery($0) }
+        view.onQueryInsteadOfStock = { history.setQueryInsteadOfStock($0) }
         view.onPeriod = { [weak self] in self?.choosePeriod($0) }
         view.onPeriodMenu = { [weak self] in self?.toggle(HistoryView.periodPopoverId, at: $0) }
         view.onAccount = { [weak self] in self?.chooseAccount($0) }
@@ -117,7 +118,7 @@ final class HistoryPageViewController: NSViewController {
         view.table.onSelect = { [weak self] row in self?.selection(at: row).map { self?.store.setSelection($0) } }
         view.table.onWalk = { [weak self] row in self?.selection(at: row).map { self?.store.walkPortfolioList(to: $0) } }
         view.table.onOpen = { [weak self] row in
-            guard let self, let selection = self.selection(at: row), self.store.replayRefusal(of: selection) == nil,
+            guard let self, let selection = self.selection(at: row),
                   let stock = self.store.historyStock(of: selection) else { return }
             self.open(stock)
         }

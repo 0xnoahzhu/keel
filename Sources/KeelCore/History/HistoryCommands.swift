@@ -12,7 +12,7 @@ extension KeelStore {
     func historyTrade(_ selection: WorkspaceSelection) -> RecordedTrade? {
         switch selection {
         case .trade(let id): tradeHistory.trade(id)
-        case .fill(let id): shownFills.first { $0.id == id }.map { RecordedTrade(fill: $0) }
+        case .fill(let id): historyFills.first { $0.id == id }.map { RecordedTrade(fill: $0) }
         default: nil
         }
     }
@@ -83,7 +83,7 @@ extension KeelStore {
             item("ql", localizer.string("portfolio.menu.quickLook")),
             ContextMenuItemSpec(id: "sep-1", title: "-"),
             item("replay", localizer.string("portfolio.action.replayThisMoment"), unless: refusal),
-            item("chart", localizer.string("portfolio.action.showOnChart"), unless: refusal),
+            item("chart", localizer.string("portfolio.action.showOnChart"), unless: self.refusal(ofStock: historyStock(of: selection) ?? symbol)),
             ContextMenuItemSpec(id: "sep-2", title: "-"),
             tradeHistory.page.stock != nil
                 ? item("all", localizer.string("history.showAll"))

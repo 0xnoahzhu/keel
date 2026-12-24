@@ -392,11 +392,11 @@ final class HistoryTableView: HistoryRowsTableView {
     /// The words of the heads and the widths, beside the stocks and without them. What is free goes to the symbols: a long name of an
     /// option is shortened before any figure is.
     private static func kinds(
-        _ localizer: Localizer
+        _ localizer: Localizer, quantity: CGFloat
     ) -> [(id: HistoryPageState.TradeColumn, title: String, wide: CGFloat, narrow: CGFloat, isNumber: Bool)] { [
         // The day of the longest time in Chinese is wider than in English.
         (.date, "history.col.date", localizer.language == .english ? 130 : 142, localizer.language == .english ? 122 : 138, false), (.symbol, "history.col.symbol", 120, 66, false), (.side, "history.col.side", 64, 60, false),
-        (.quantity, "history.col.quantity", 52, 46, true), (.price, "history.col.price", 80, 68, true), (.amount, "history.col.amount", 100, 0, true),
+        (.quantity, "history.col.quantity", max(52, quantity), max(46, quantity), true), (.price, "history.col.price", 80, 68, true), (.amount, "history.col.amount", 100, 0, true),
         (.commission, "history.col.commission", 84, 80, true), (.realized, "history.stocks.realized", 98, 88, true)
     ] }
 
@@ -406,23 +406,34 @@ final class HistoryTableView: HistoryRowsTableView {
     ]
 
     /// With the column Amount, or the narrow list without it.
-    static func smallestWidth(withAmount hasAmount: Bool, localizer: Localizer) -> CGFloat {
-        KeelTypography.columnWidth(kinds(localizer).map { hasAmount ? $0.wide : $0.narrow }.reduce(0, +)) + HistoryColumn.margin * 2
+    func smallestWidth(withAmount hasAmount: Bool, localizer: Localizer) -> CGFloat {
+        KeelTypography.columnWidth(Self.kinds(localizer, quantity: quantityWidth).map { hasAmount ? $0.wide : $0.narrow }.reduce(0, +)) + HistoryColumn.margin * 2
+    }
+
+    /// The longest quantity of the trades on show: a fraction of a share is shown whole.
+    var longestQuantity = ""
+
+    /// What the column needs for it, in the measure of the widths above, which grow with the size of the text.
+    private var quantityWidth: CGFloat {
+        let font = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        return ceil((KeelTypography.measureSingleLine(longestQuantity, font: font).width + 12) * 100 / KeelTypography.columnWidth(100))
     }
 
     init() { super.init(rowHeight: KeelTypography.lineHeight(Self.height)) }
 
     func fit(width: CGFloat, localizer: Localizer) {
-        let hasAmount = width >= Self.smallestWidth(withAmount: true, localizer: localizer)
+        let quantity = quantityWidth
+        let hasAmount = width >= smallestWidth(withAmount: true, localizer: localizer)
         // Beside the preview in the smallest window: what the preview says anyway goes, one after the other.
-        var kinds = Self.kinds(localizer).filter { hasAmount || $0.id != .amount }
+        var kinds = Self.kinds(localizer, quantity: quantity).filter { hasAmount || $0.id != .amount }
         for next in [HistoryPageState.TradeColumn.commission, .side, .price] where !hasAmount {
             guard KeelTypography.columnWidth(kinds.map(\.narrow).reduce(0, +)) + HistoryColumn.margin * 2 > width else { break }
             kinds.removeAll { $0.id == next }
         }
         let isRoomy = width >= KeelTypography.columnWidth(Self.roomy.values.reduce(0, +)) + HistoryColumn.margin * 2
         lay(HistoryColumn.placed(kinds.map {
-            let own = (isRoomy ? Self.roomy[$0.id] : nil) ?? (hasAmount ? $0.wide : $0.narrow)
+            let usual = (isRoomy ? Self.roomy[$0.id] : nil) ?? (hasAmount ? $0.wide : $0.narrow)
+            let own = $0.id == .quantity ? max(usual, quantity) : usual
             return ($0.id.rawValue, localizer.string($0.title), own, $0.id == .symbol ? 1 : 0, $0.isNumber)
         }, in: width), width: width)
     }

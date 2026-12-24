@@ -915,7 +915,19 @@ public enum PeekOrderAndFillKinds: Sendable {
         let dp = PeekStageBuilder.priceDecimals(forPrice: q.last)
         let lastPx = q.last ?? .nan
         let companyName = context.instrument(sym)?.name ?? ord.contract.name ?? sym
-        let stockPos = context.positions.first { $0.contract.symbol == sym && $0.contract.kind != .option }
+        // The price of an option or of a combination is no level of the stock and has no distance from its price.
+        let isOptionOrCombo = ord.contract.kind == .option || ord.isCombo
+        let mult = ord.isCombo ? (ord.comboLegs.lazy.compactMap { $0.contract?.option?.multiplier }.first ?? 100) : ord.contract.multiplier
+        let traded = ord.isCombo
+            ? "\(sym) \(TradingPhrases(localizer: context.localizer, now: context.clock.timestamp).comboName(ord.strategyName))"
+            : ord.contract.displayLabel
+        let heldPos = ord.isCombo ? nil : context.positions.first {
+            isOptionOrCombo ? $0.contract.id == ord.contract.id : $0.contract.symbol == sym && $0.contract.kind != .option
+        }
+        func units(_ count: Decimal) -> String {
+            guard !ord.isCombo else { return KeelFormat.quantity(count) }
+            return "\(KeelFormat.quantity(count)) \(isOptionOrCombo ? (abs(count) == 1 ? "contract" : "contracts") : "shares")"
+        }
 
         let endTimestamp = completed.completedAt ?? context.clock.timestamp
         let endWall = EasternWallTime(date: endTimestamp)
@@ -942,7 +954,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         let extremeSuperlative = waitedForLower ? "Lowest" : "Highest"
 
         let pxClause = PeekPositionKinds.titlePrice(ord).map { " \(KeelFormat.price($0, isOption: ord.contract.kind == .option))" } ?? ""
-        let sentence = "\(sideWord) \(KeelFormat.quantity(ord.totalQuantity)) \(sym), \(typeWord)\(pxClause), \(ord.tif.label.lowercased())."
+        let sentence = "\(sideWord) \(KeelFormat.quantity(ord.totalQuantity)) \(traded), \(typeWord)\(pxClause), \(ord.tif.label.lowercased())."
 
         // The trade date begins the evening before: 8:00 PM, or Sunday 6:00 PM for a Monday.
         let tdStart = context.clock.schedule.segments(for: cancelTD).first(where: { $0.kind != .closed })?.start
@@ -994,7 +1006,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                 line2: lastL2Time
             )
         ]
-        if let px = orderPx {
+        if let px = orderPx, !isOptionOrCombo {
             levels.append(
                 PeekStageLevelSpec(
                     id: "cancel-px",
@@ -1031,7 +1043,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             levels: levels,
             markers: markers,
             isPastTradeDate: (range == .oneDay && isPast),
-            cancelledStartNoteTime: orderPx != nil && !isRejected ? tdStartTimeText : nil,
+            cancelledStartNoteTime: orderPx != nil && !isRejected && !isOptionOrCombo ? tdStartTimeText : nil,
             statusText: rawSeries.statusText,
             currentTradeDate: context.clock.tradeDate,
             decimals: dp
@@ -1074,8 +1086,20 @@ public enum PeekOrderAndFillKinds: Sendable {
             )
         }
 
-        let notionalBase = orderPx ?? pxAtCancel
-        let overviewFacts = PeekStageBuilder.placeFactTooltips([
+        let notionalBase = orderPx ?? (isOptionOrCombo ? .nan : pxAtCancel)
+        let priceText = orderPx.map { ord.isCombo ? KeelFormat.priceDistance($0) : KeelFormat.price($0, isOption: ord.contract.kind == .option) }
+        let underlyingFact = PeekStageBuilder.textFact(
+            id: "f-undthen", label: "\(sym) then", value: KeelFormat.price(pxAtCancel), tooltip: "The underlying\u{2019}s price at \(whenText)"
+        )
+        let marketFacts = isOptionOrCombo ? [
+            PeekStageBuilder.textFact(id: "f-px", label: "Price", value: priceText ?? "Market", tooltip: "The order\u{2019}s price for the option"),
+            PeekStageBuilder.textFact(id: "f-tif", label: "Time in force", value: ord.tif.label, tooltip: ord.tif.note),
+            underlyingFact,
+            PeekStageBuilder.textFact(
+                id: "f-filled", label: "Filled",
+                value: "\(KeelFormat.quantity(ord.filledQuantity)) of \(KeelFormat.quantity(ord.totalQuantity))"
+            )
+        ] : [
             PeekStageBuilder.textFact(
                 id: "f-pxcancel",
                 label: isRejected ? "Price when rejected" : "Price at the cancel",
@@ -1089,28 +1113,30 @@ public enum PeekOrderAndFillKinds: Sendable {
                 value: KeelFormat.price(beforeVal),
                 tooltip: isRejected ? "" : "\(extremeSuperlative) price on this trade date, from \(tdStartTimeText) the evening before to the cancel, at \(KeelFormat.timeOfDay(minute: beforeMin)): \(gapPhrase(beforeVal))"
             ),
-            afterFact,
+            afterFact
+        ]
+        let overviewFacts = PeekStageBuilder.placeFactTooltips(marketFacts + [
             PeekStageBuilder.textFact(
                 id: "f-notional",
                 label: "\(isSell ? "Proceeds at the " : "Cost at the ")\(orderPx != nil ? priceKindWord : "cancel")",
-                value: KeelFormat.decimal(notionalBase * Double(ord.totalQuantity), decimals: 2)
+                value: KeelFormat.decimal(notionalBase * Double(ord.totalQuantity) * Double(mult), decimals: 2)
             ),
             PeekStageBuilder.textFact(
                 id: "f-held",
                 label: "Held now",
-                value: stockPos.map { "\(KeelFormat.quantity($0.quantity)) shares" } ?? "None",
-                tooltip: stockPos != nil ? "The \(sym) position at \(context.clock.formattedTime)" : "No \(sym) position now"
+                value: heldPos.map { units($0.quantity) } ?? (ord.isCombo ? KeelFormat.emDash : "None"),
+                tooltip: ord.isCombo ? "" : heldPos != nil ? "The \(traded) position at \(context.clock.formattedTime)" : "No \(traded) position now"
             )
         ])
 
         var orderGroupRows: [PeekFactRowViewModel] = [
             PeekStageBuilder.sentenceFact(id: "do-sent", text: sentence),
             PeekStageBuilder.textFact(id: "do-type", label: "Type", value: String(typeTitle)),
-            PeekStageBuilder.textFact(id: "do-qty", label: "Quantity", value: "\(KeelFormat.quantity(ord.totalQuantity)) shares")
+            PeekStageBuilder.textFact(id: "do-qty", label: "Quantity", value: units(ord.totalQuantity))
         ]
-        if let px = orderPx {
+        if let priceText {
             orderGroupRows.append(
-                PeekStageBuilder.textFact(id: "do-px", label: isStop ? "Stop" : "Limit", value: KeelFormat.price(px, isOption: ord.contract.kind == .option))
+                PeekStageBuilder.textFact(id: "do-px", label: isStop ? "Stop" : "Limit", value: priceText)
             )
         }
         orderGroupRows.append(PeekStageBuilder.textFact(id: "do-tif", label: "Time in force", value: ord.tif.label, tooltip: ord.tif.note))
@@ -1136,8 +1162,8 @@ public enum PeekOrderAndFillKinds: Sendable {
                 rows: [
                     PeekStageBuilder.textFact(id: "dh-when", label: isRejected ? "Rejected" : "Cancelled", value: "\(endWall.calendarDate.label), \(whenText) ET", isWide: true),
                     PeekStageBuilder.textFact(id: "dh-reason", label: "Reason", value: reasonWords, isWide: true),
-                    PeekStageBuilder.textFact(id: "dh-px", label: isRejected ? "Price when rejected" : "Price at the cancel", value: KeelFormat.price(pxAtCancel), note: gapPhrase(pxAtCancel), isWide: true)
-                ] + (isRejected ? [] : [
+                    isOptionOrCombo ? underlyingFact : PeekStageBuilder.textFact(id: "dh-px", label: isRejected ? "Price when rejected" : "Price at the cancel", value: KeelFormat.price(pxAtCancel), note: gapPhrase(pxAtCancel), isWide: true)
+                ] + (isRejected || isOptionOrCombo ? [] : [
                     PeekStageBuilder.textFact(
                         id: "dh-before",
                         label: "\(extremeWord) this trade date to \(whenText)",
@@ -1163,14 +1189,14 @@ public enum PeekOrderAndFillKinds: Sendable {
         let tabs: [PeekTabId] = [.overview, .details]
         let tabRow = context.makeTabRow(tabs: tabs, chartTabs: [.overview], rangeMode: .chartRange(selected: range))
 
-        let ansPxSuffix = orderPx.map { " @ \(KeelFormat.price($0, isOption: ord.contract.kind == .option))" } ?? ""
+        let ansPxSuffix = priceText.map { " @ \($0)" } ?? ""
         let shortReason = completed.statusText.isEmpty ? "Cancelled" : completed.statusText
         let includeSourceInSay = (shortReason.count + sourceLabel.count) <= 36
         let sayLine = "\(shortReason) \u{00B7} \(whenText)\(includeSourceInSay ? " \u{00B7} \(sourceLabel)" : "")"
 
         let head = context.makeHead(
             eyebrowBold: sym,
-            eyebrowMuted: companyName,
+            eyebrowMuted: isOptionOrCombo ? traded : companyName,
             answerValue: "\(sideWord) \(KeelFormat.quantity(ord.totalQuantity))\(ansPxSuffix)",
             answerTone: .plain,
             answerWord: typeWord,
@@ -1207,12 +1233,12 @@ public enum PeekOrderAndFillKinds: Sendable {
 
         return PeekKindPayload(
             kind: .cancelledOrder,
-            accessibilityLabel: "Preview: \(sym), \(isRejected ? "rejected" : "cancelled") order",
+            accessibilityLabel: "Preview: \(traded), \(isRejected ? "rejected" : "cancelled") order",
             bodyHeight: PeekPanelMetrics.bodyHeight,
             usesScrollShadowOnActiveTab: tabRow.activeTab == .details,
             titleBar: context.makeTitleBar(
                 glyphName: "xmark",
-                title: sym,
+                title: traded,
                 kindLabel: isRejected ? "Rejected order" : "Cancelled order",
                 openTooltip: isRejected ? "Show this order on Orders" : "Show this order on Cancelled"
             ),

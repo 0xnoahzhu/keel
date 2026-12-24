@@ -10,13 +10,77 @@ internal enum PeekFactGridRenderer {
     struct PlacedFactItem {
         let row: PeekFactRowViewModel
         let frame: CGRect
+        /// The value stands in two lines, on the right as ever.
+        var isWrapped = false
+    }
+
+    /// The parts of a value that is too long for one line beside its label: the figure, then its addition.
+    private static func wrappedLines(of row: PeekFactRowViewModel) -> [(text: String, isNote: Bool)] {
+        guard case .text(let value, _, _, let note, _) = row.kind else { return [] }
+        return [(value, false)] + (note.flatMap { $0.isEmpty ? nil : [($0, true)] } ?? [])
+    }
+
+    private static func labelWidth(of row: PeekFactRowViewModel) -> CGFloat {
+        guard row.hasLabel else { return 0 }
+        return KeelTypography.measureSingleLine(row.label, font: KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)).width + 2
+    }
+
+    /// Whether label, value and note stand whole in one line.
+    private static func fitsInOneLine(_ row: PeekFactRowViewModel, width: CGFloat) -> Bool {
+        guard case .text(let value, _, _, let note, _) = row.kind, !row.isTall else { return true }
+        let label = labelWidth(of: row)
+        guard label <= width * 0.58 else { return false }
+        let room = width - (row.hasLabel ? label + 10 : 0)
+        let words = KeelTypography.measureSingleLine(value, font: KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)).width + 1
+        guard let note, !note.isEmpty else { return words <= room }
+        let addition = KeelTypography.measureSingleLine(note, font: KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)).width + 1
+        return addition <= room * 0.62 && words + 7 + addition <= room
+    }
+
+    private static func wrappedAttributes(isNote: Bool, color: NSColor) -> [NSAttributedString.Key: Any] {
+        var attributes = KeelTypography.attributes(style: .body, color: color, alignment: .right, lineBreakMode: .byWordWrapping)
+        attributes[.font] = KeelTypography.systemFont(ofSize: isNote ? 12 : 13, weight: .regular, tabularDigits: true)
+        return attributes
+    }
+
+    /// The height of each part of a value, and whether every line has room.
+    private static func wrappedHeights(of row: PeekFactRowViewModel, width: CGFloat) -> (heights: [CGFloat], lines: Int) {
+        let room = max(40, width - (row.hasLabel ? min(width * 0.58, labelWidth(of: row)) + 10 : 0))
+        var lines = 0
+        let heights = wrappedLines(of: row).map { part in
+            let attributes = wrappedAttributes(isNote: part.isNote, color: .black)
+            let height = ceil((part.text as NSString).boundingRect(
+                with: CGSize(width: room, height: 400), options: [.usesLineFragmentOrigin], attributes: attributes
+            ).height)
+            let one = ceil(("0" as NSString).size(withAttributes: attributes).height)
+            lines += max(1, Int((height / max(1, one)).rounded()))
+            // A word that is longer than the line would be broken inside.
+            let longest = part.text.split(separator: " ").map { ceil((String($0) as NSString).size(withAttributes: attributes).width) }.max() ?? 0
+            if longest > room { lines += 10 }
+            return height
+        }
+        return (heights, lines)
+    }
+
+    private static func drawWrappedValue(of row: PeekFactRowViewModel, in rect: CGRect, theme: KeelTheme) {
+        guard case .text(_, let tone, let colorRole, _, _) = row.kind else { return }
+        let labelRoom = row.hasLabel ? min(rect.width * 0.58, labelWidth(of: row)) + 10 : 0
+        var y = rect.minY + 7
+        for (part, height) in zip(wrappedLines(of: row), wrappedHeights(of: row, width: rect.width).heights) {
+            let place = CGRect(x: rect.minX + labelRoom, y: y, width: rect.width - labelRoom, height: height)
+            let color = part.isNote ? theme.muted : PeekThemePalette.foreground(for: tone, colorRole: colorRole, theme: theme)
+            DrawnTextRecorder.note(DrawnText(text: part.text, availableSize: place.size, neededSize: place.size, isWrapped: true))
+            (part.text as NSString).draw(with: place, options: [.usesLineFragmentOrigin], attributes: wrappedAttributes(isNote: part.isNote, color: color))
+            y += height
+        }
     }
 
     static func layoutRows(
         _ rows: [PeekFactRowViewModel],
         originX: CGFloat,
         startY: CGFloat,
-        totalWidth: CGFloat
+        totalWidth: CGFloat,
+        wraps: Bool = false
     ) -> (placed: [PlacedFactItem], endY: CGFloat) {
         guard !rows.isEmpty else { return ([], startY) }
         let colGap: CGFloat = 24.0
@@ -26,11 +90,18 @@ internal enum PeekFactGridRenderer {
         var cursorY = startY
         var pendingLeft: PeekFactRowViewModel?
 
+        func isWrapped(_ row: PeekFactRowViewModel, _ width: CGFloat) -> Bool { wraps && !fitsInOneLine(row, width: width) }
+
+        func height(of row: PeekFactRowViewModel, _ width: CGFloat) -> CGFloat {
+            isWrapped(row, width) ? wrappedHeights(of: row, width: width).heights.reduce(14, +) : measuredRowHeight(for: row, columnWidth: width)
+        }
+
         func flushPendingSingleRow(_ leftRow: PeekFactRowViewModel) {
-            let h = measuredRowHeight(for: leftRow, columnWidth: colWidth)
+            let h = height(of: leftRow, colWidth)
             placed.append(PlacedFactItem(
                 row: leftRow,
-                frame: CGRect(x: originX, y: cursorY, width: colWidth, height: h)
+                frame: CGRect(x: originX, y: cursorY, width: colWidth, height: h),
+                isWrapped: isWrapped(leftRow, colWidth)
             ))
             cursorY += h
         }
@@ -42,7 +113,8 @@ internal enum PeekFactGridRenderer {
             } else if case .sentence = row.kind {
                 spansBoth = true
             } else {
-                spansBoth = false
+                // Two lines beside its label at most; what is longer has the whole width.
+                spansBoth = isWrapped(row, colWidth) && (labelWidth(of: row) > colWidth * 0.58 || wrappedHeights(of: row, width: colWidth).lines > 2)
             }
 
             if spansBoth {
@@ -50,23 +122,26 @@ internal enum PeekFactGridRenderer {
                     flushPendingSingleRow(left)
                     pendingLeft = nil
                 }
-                let h = measuredRowHeight(for: row, columnWidth: totalWidth)
+                let h = height(of: row, totalWidth)
                 placed.append(PlacedFactItem(
                     row: row,
-                    frame: CGRect(x: originX, y: cursorY, width: totalWidth, height: h)
+                    frame: CGRect(x: originX, y: cursorY, width: totalWidth, height: h),
+                    isWrapped: isWrapped(row, totalWidth)
                 ))
                 cursorY += h
             } else if let left = pendingLeft {
-                let hLeft = measuredRowHeight(for: left, columnWidth: colWidth)
-                let hRight = measuredRowHeight(for: row, columnWidth: colWidth)
+                let hLeft = height(of: left, colWidth)
+                let hRight = height(of: row, colWidth)
                 let pairH = max(hLeft, hRight)
                 placed.append(PlacedFactItem(
                     row: left,
-                    frame: CGRect(x: originX, y: cursorY, width: colWidth, height: pairH)
+                    frame: CGRect(x: originX, y: cursorY, width: colWidth, height: pairH),
+                    isWrapped: isWrapped(left, colWidth)
                 ))
                 placed.append(PlacedFactItem(
                     row: row,
-                    frame: CGRect(x: originX + colWidth + colGap, y: cursorY, width: colWidth, height: pairH)
+                    frame: CGRect(x: originX + colWidth + colGap, y: cursorY, width: colWidth, height: pairH),
+                    isWrapped: isWrapped(row, colWidth)
                 ))
                 cursorY += pairH
                 pendingLeft = nil
@@ -152,8 +227,9 @@ internal enum PeekFactGridRenderer {
         var valueMinX = rect.minX
         if row.hasLabel {
             let lw = min(rect.width * 0.58, KeelTypography.measureSingleLine(row.label, font: labelFont).width + 2.0)
-            let ly = row.isTall ? (rect.minY + 7.0) : rect.minY
-            let lh = row.isTall ? 16.0 : rect.height
+            let isHigh = row.isTall || item.isWrapped
+            let ly = isHigh ? (rect.minY + 7.0) : rect.minY
+            let lh = isHigh ? 16.0 : rect.height
             KeelTypography.drawSingleLine(
                 row.label,
                 in: CGRect(x: rect.minX, y: ly, width: lw, height: lh),
@@ -162,6 +238,8 @@ internal enum PeekFactGridRenderer {
             )
             valueMinX = rect.minX + lw + 10.0
         }
+
+        if item.isWrapped { return drawWrappedValue(of: row, in: rect, theme: theme) }
 
         let valueMaxX = rect.maxX
         let availW = max(0, valueMaxX - valueMinX)
@@ -840,7 +918,41 @@ public final class PeekDetailsScrollView: KeelFlippedView, KeelThemeable {
         documentView.measuredHeight
     }
 
+    /// The section with the rounds of the diluted cost.
+    static let dilutedCostSection = "g-diluted"
+
+    /// What the rows are about. Another one is read from its beginning.
+    var subject: PeekResolvedTarget? {
+        didSet {
+            guard subject != oldValue else { return }
+            section = nil
+            scroll(toY: 0)
+        }
+    }
+
+    /// Asked for with a click in the head, until the section can be seen.
+    private var section: String?
+
+    func scroll(toSection id: String) {
+        section = id
+        scrollToSection()
+    }
+
+    private func scrollToSection() {
+        guard let section, let y = documentView.top(ofSection: section) else { return }
+        scroll(toY: y)
+        // Never opened, it has no size of its own yet.
+        if bounds.height > 0 { self.section = nil }
+    }
+
+    private func scroll(toY y: CGFloat) {
+        let clip = scrollView.contentView
+        clip.scroll(to: CGPoint(x: clip.bounds.minX, y: min(y, max(0, documentView.frame.height - clip.bounds.height))))
+        scrollView.reflectScrolledClipView(clip)
+    }
+
     private func updateDocumentSize() {
+        defer { scrollToSection() }
         scrollView.fitDocument { width in
             // The bar of the scroller lies in the margin: the figures end where those of the head do.
             documentView.recomputeLayout(forWidth: min(bounds.width, max(200.0, width) + CGFloat(PeekPanelMetrics.contentInsetX) - 1))
@@ -914,6 +1026,8 @@ private final class PeekDetailsDocumentView: KeelFlippedView, KeelThemeable {
         }.compactMap { $0.element(in: self) }
     }
 
+    func top(ofSection id: String) -> CGFloat? { placedGroups.first { $0.group.id == id }?.headingRect.minY }
+
     func recomputeLayout(forWidth rawWidth: CGFloat) {
         let totalW = rawWidth > 0 ? rawWidth : CGFloat(PeekPanelMetrics.panelWidth)
         let insetX = CGFloat(PeekPanelMetrics.contentInsetX)
@@ -946,7 +1060,8 @@ private final class PeekDetailsDocumentView: KeelFlippedView, KeelThemeable {
                 group.rows,
                 originX: insetX,
                 startY: cursorY,
-                totalWidth: contentW
+                totalWidth: contentW,
+                wraps: true
             )
             for item in laidOut.placed {
                 if let t = item.row.tooltip, !t.isEmpty {

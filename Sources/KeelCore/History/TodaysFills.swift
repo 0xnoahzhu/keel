@@ -122,6 +122,9 @@ extension KeelStore {
         return liveExecutions.filter { EasternWallTime(date: $0.timestamp).calendarDate >= day }
     }
 
+    /// The fills of today on the page History, which a replay does not change (`A89`): it always shows all trades.
+    var historyFills: [OrderExecution] { isAwaitingFirstConnection ? [] : liveExecutions }
+
     /// At midnight in New York IB begins its lists of fills and of ended orders anew. Keel asks for them again then, whether or
     /// not the trade date changes: that one begins at 8:00 PM.
     func beginNewDayAtMidnight() {

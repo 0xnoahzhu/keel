@@ -225,6 +225,8 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
     public var onClose: (() -> Void)?
     public var onOpen: (() -> Void)?
     public var onSelectTab: ((PeekTabId) -> Void)?
+    /// A figure of the head with a section of its own in `Details`.
+    var onShowSection: ((String) -> Void)?
     public var onSelectRange: ((PeekChartRange) -> Void)?
     public var onSelectPictureMode: ((PeekContractPictureMode) -> Void)?
     public var onBeginTitleDrag: (() -> Void)?
@@ -319,7 +321,9 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
             .text(head.sentence, rect: dilutedCostPlace?.sentenceRect ?? CGRect(x: inset, y: top + 68, width: leftWidth, height: 18))
         ]
         if let place = dilutedCostPlace, let cost = head.dilutedCost {
-            parts.append(.button(cost.spoken, rect: place.buttonRect, help: dilutedCostHelp) { [weak self] in self?.onSelectTab?(.details) })
+            parts.append(.button(cost.spoken, rect: place.buttonRect, help: dilutedCostHelp) { [weak self] in
+                self?.onShowSection?(PeekDetailsScrollView.dilutedCostSection)
+            })
         }
         if let quote {
             parts += spokenQuote(quote, x: inset + leftWidth, width: width - leftWidth, top: top)
@@ -620,7 +624,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
         case .rightSegment(let segId):
             chooseSegment(segId)
         case .dilutedCost:
-            onSelectTab?(.details)
+            onShowSection?(PeekDetailsScrollView.dilutedCostSection)
         case .titleBar, .sessionBadge, .none:
             break
         }
@@ -841,8 +845,20 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
     }
 
     private func drawAnswerLine(atY ansY: CGFloat, minX: CGFloat, maxX: CGFloat) {
-        let valFont = KeelTypography.systemFont(ofSize: 26, weight: .semibold, tabularDigits: true)
-        let wordFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        // `Bought 1,200.5 @ 177.20 Sep 15 9:31 AM` stands there whole, and smaller where it has to be.
+        var sizes: (value: CGFloat, word: CGFloat) = (26, 13)
+        func fonts() -> (value: NSFont, word: NSFont) {
+            (KeelTypography.systemFont(ofSize: sizes.value, weight: .semibold, tabularDigits: true),
+             KeelTypography.systemFont(ofSize: sizes.word, weight: .regular, tabularDigits: true))
+        }
+        func fits() -> Bool {
+            let fonts = fonts(), word = head.answerWord.isEmpty ? 0 : 9 + ceil((head.answerWord as NSString).size(withAttributes: [.font: fonts.word]).width)
+            return ceil((head.answerValue as NSString).size(withAttributes: [.font: fonts.value]).width) + word <= maxX - minX
+        }
+        while !fits(), sizes.value > 17 {
+            sizes = (sizes.value - 1, max(11, sizes.word - 0.5))
+        }
+        let (valFont, wordFont) = fonts()
         let pillFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: true)
 
         // Beside the side column the answer is the price itself.

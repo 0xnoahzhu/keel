@@ -297,9 +297,6 @@ public enum PeekPositionKinds: Sendable {
         ])
 
         // Details groups
-        let b5 = context.fiveMinuteBars(for: sym)
-        let nightLo = b5.map(\.low).min() ?? regLow
-        let nightHi = b5.map(\.high).max() ?? regHigh
         let exchangeName = (inst?.primaryExchange ?? position.contract.primaryExchange)
             .map(PeekStageBuilder.displayExchangeName) ?? KeelFormat.emDash
 
@@ -350,7 +347,7 @@ public enum PeekPositionKinds: Sendable {
                 PeekStageBuilder.textFact(id: "d-open", label: "Open", value: KeelFormat.price(q.open)),
                 PeekStageBuilder.textFact(id: "d-prev", label: "Previous close", value: KeelFormat.price(q.previousClose)),
                 PeekStageBuilder.textFact(id: "d-reg", label: "Regular range", value: "\(KeelFormat.price(regLow)) \u{2013} \(KeelFormat.price(regHigh))"),
-                PeekStageBuilder.textFact(id: "d-night", label: "Since 8:00 PM", value: "\(KeelFormat.price(nightLo)) \u{2013} \(KeelFormat.price(nightHi))"),
+                PeekStageBuilder.textFact(id: "d-night", label: "Since 8:00 PM", value: PeekStageBuilder.rangeSinceEvening(of: sym, context: context)),
                 PeekStageBuilder.textFact(id: "d-vwap", label: "VWAP", value: KeelFormat.averagePrice(q.vwap)),
                 PeekStageBuilder.textFact(id: "d-lsz", label: "Last size", value: KeelFormat.integer(q.lastSize))
             ]
