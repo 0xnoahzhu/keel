@@ -328,12 +328,14 @@ public struct TradingPhrases: Sendable, Hashable {
             parts.append(t("notifications.order.sentence", whole))
         }
         if let said = notice.brokerWords {
-            parts.append(t("notifications.order.ibkrSaid", notice.detail.isEmpty ? said : Self.withStop(said)))
+            parts.append(t("notifications.order.ibkrSaid", reason(notice.detail.isEmpty ? said : Self.withStop(said))))
         }
         if let filled = notice.filled, let part = OrderTally(total: notice.quantity, filled: filled).hadFilled(localizer) { parts.append(part) }
         if !notice.detail.isEmpty {
-            var words = line(notice.detail)
-            if words == notice.detail, words.hasSuffix(".") {
+            // Why an order ended is one of Keel's sentences or IBKR's words, and so is what an older notice has behind "IBKR: ".
+            let isReason = [.cancelled, .expired].contains(notice.news) || notice.detail.hasPrefix("IBKR: ")
+            var words = isReason ? reason(notice.detail) : line(notice.detail)
+            if !isReason, words == notice.detail, words.hasSuffix(".") {
                 // Why an order ended stands without a full stop in its row, and is known that way.
                 let known = line(String(words.dropLast()))
                 if known != String(words.dropLast()) { words = t("notifications.order.sentence", known) }
@@ -823,6 +825,15 @@ public struct TradingPhrases: Sendable, Hashable {
         return shown.count == causes.count ? t("notifications.order.sentence", localizer.sentenceList(shown)) : nil
     }
 
+    /// Why an order was refused or ended. A sentence of Keel's own is known as a whole; anything else is IBKR's and stays letter for letter:
+    /// no text with gaps is tried on it.
+    public func reason(_ english: String) -> String {
+        guard !isEnglish else { return english }
+        if let key = Self.book.exact[english] { return localizer.string(key) }
+        guard english.hasSuffix("."), let key = Self.book.exact[String(english.dropLast())] else { return english }
+        return t("notifications.order.sentence", localizer.string(key))
+    }
+
     /// A line that joins short parts with middle dots, each part explained on its own: `"9:35 AM · Rejected"`.
     public func line(_ english: String) -> String {
         guard !isEnglish, english.contains(where: \.isLetter) else { return english }
@@ -868,8 +879,9 @@ public struct TradingPhrases: Sendable, Hashable {
             guard let captures = template.captures(in: english) else { continue }
             // Inside a value a list is read item by item: `"Dec 3, trading day"` is no number of days.
             if depth > 0, template.pieces[0].isEmpty, captures[0].contains(", ") { continue }
-            let values = captures.map { value in
-                word(String(value), depth: depth + 1)
+            let quoted = Self.gapsOfIBKR[template.key]
+            let values = captures.enumerated().map { place, value in
+                place == quoted ? reason(String(value)) : word(String(value), depth: depth + 1)
             }
             // A short template around words nobody translated is an accident: IB's own sentences stay as IB wrote them.
             if template.literalLength < 12, zip(captures, values).contains(where: { $0 == $1 && Self.isProse($0) }) { continue }
@@ -1006,6 +1018,14 @@ public struct TradingPhrases: Sendable, Hashable {
         var types: [String: OrderMenuEntryId] = [:]
     }
 
+    /// The gap of a text that holds IBKR's own words, by its place: what stands there is not written anew.
+    private static let gapsOfIBKR = [
+        "review.fact.changeRefused": 0, "review.fact.closeStoppedBecause": 1, "review.fact.errorCode": 1, "peek.fact.o.rejectedBecause": 0
+    ]
+
+    /// Texts that are filled where they are needed and never looked for in a finished line: nearly every line has room for them.
+    static let filledInPlace: Set<String> = ["peek.fact.w.dividendOn", "peek.fact.o.filledOf"]
+
     /// Keys of earlier steps whose English text the domain and the broker also use.
     private static let sharedKeys = [
         "phrase.indexNotTradable", "phrase.heldAtIB", "phrase.outsideKeel", "phrase.cancelling", "phrase.arming",
@@ -1023,7 +1043,7 @@ public struct TradingPhrases: Sendable, Hashable {
         for key in Localizer.allKeys(for: .english).sorted() {
             let parts = key.split(separator: ".")
             let isShared = sharedKeys.contains(key)
-            guard parts.count >= 3 || isShared else { continue }
+            guard parts.count >= 3 || isShared, !filledInPlace.contains(key) else { continue }
             let text = english.string(key)
             if parts[1] == "term" {
                 book.terms[text] = key

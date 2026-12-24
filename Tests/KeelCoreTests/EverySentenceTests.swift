@@ -388,7 +388,6 @@ struct EverySentenceTests {
         Regular or Extended hours
         Review position sizing in Portfolio or hedge on the chart.
         Shares to borrow
-        Show in Positions
         Waiting for the IB preview
         While Keel was closed
         While the connection was down

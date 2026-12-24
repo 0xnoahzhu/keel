@@ -108,7 +108,10 @@ extension KeelStore {
 
     /// The page without a position: there is none, or IB Gateway has not named them yet.
     var noPositionsText: String {
-        let isAwaited = connectionState.isConnected && !alertWatch.hasLivePositions && !replayEngine.isReplaying
+        if replayEngine.isReplaying {
+            return localizer.string(replayEngine.arePositionsKnown ? "portfolio.emptyPositionsThen" : "portfolio.positionsThenUnknown")
+        }
+        let isAwaited = connectionState.isConnected && !alertWatch.hasLivePositions
         return localizer.string(isAwaited ? "portfolio.positionsAwaited" : "portfolio.emptyPositionsNone")
     }
 

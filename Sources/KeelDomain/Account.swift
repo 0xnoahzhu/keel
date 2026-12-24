@@ -6,19 +6,20 @@ public struct MarginLookAhead: Sendable, Hashable, Codable {
     public let atLabel: String?
     public let atMinute: Int?
     public let atTimestamp: Date?
-    public let initialMargin: Double
-    public let maintenanceMargin: Double
-    public let excessLiquidity: Double
-    public let availableFunds: Double
+    /// `nil` for a part that IBKR has not sent: the figure of today is no outlook (`A108`).
+    public let initialMargin: Double?
+    public let maintenanceMargin: Double?
+    public let excessLiquidity: Double?
+    public let availableFunds: Double?
 
     public init(
         atLabel: String?,
         atMinute: Int? = nil,
         atTimestamp: Date? = nil,
-        initialMargin: Double,
-        maintenanceMargin: Double,
-        excessLiquidity: Double,
-        availableFunds: Double
+        initialMargin: Double?,
+        maintenanceMargin: Double?,
+        excessLiquidity: Double?,
+        availableFunds: Double?
     ) {
         self.atLabel = atLabel
         self.atTimestamp = atTimestamp
@@ -41,10 +42,10 @@ public struct MarginLookAhead: Sendable, Hashable, Codable {
             atLabel: try container.decodeIfPresent(String.self, forKey: .atLabel),
             atMinute: try container.decodeIfPresent(Int.self, forKey: .atMinute),
             atTimestamp: try container.decodeIfPresent(Date.self, forKey: .atTimestamp),
-            initialMargin: try container.decode(Double.self, forKey: .initialMargin),
-            maintenanceMargin: try container.decode(Double.self, forKey: .maintenanceMargin),
-            excessLiquidity: try container.decode(Double.self, forKey: .excessLiquidity),
-            availableFunds: try container.decode(Double.self, forKey: .availableFunds)
+            initialMargin: try container.decodeIfPresent(Double.self, forKey: .initialMargin),
+            maintenanceMargin: try container.decodeIfPresent(Double.self, forKey: .maintenanceMargin),
+            excessLiquidity: try container.decodeIfPresent(Double.self, forKey: .excessLiquidity),
+            availableFunds: try container.decodeIfPresent(Double.self, forKey: .availableFunds)
         )
     }
 
@@ -56,14 +57,15 @@ public struct MarginLookAhead: Sendable, Hashable, Codable {
 public struct PostExpirationOutlook: Sendable, Hashable, Codable {
     public let expiryLabel: String
     public let expiryDate: TradeDate?
-    public let margin: Double
-    public let excessLiquidity: Double
+    /// `nil` for a part that IBKR has not sent.
+    public let margin: Double?
+    public let excessLiquidity: Double?
 
     public init(
         expiryLabel: String,
         expiryDate: TradeDate? = nil,
-        margin: Double,
-        excessLiquidity: Double
+        margin: Double?,
+        excessLiquidity: Double?
     ) {
         self.expiryLabel = expiryLabel
         self.expiryDate = expiryDate
@@ -77,8 +79,8 @@ public struct PostExpirationOutlook: Sendable, Hashable, Codable {
         self.init(
             expiryLabel: try container.decode(String.self, forKey: .expiryLabel),
             expiryDate: try container.decodeIfPresent(TradeDate.self, forKey: .expiryDate),
-            margin: try container.decode(Double.self, forKey: .margin),
-            excessLiquidity: try container.decode(Double.self, forKey: .excessLiquidity)
+            margin: try container.decodeIfPresent(Double.self, forKey: .margin),
+            excessLiquidity: try container.decodeIfPresent(Double.self, forKey: .excessLiquidity)
         )
     }
 }

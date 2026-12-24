@@ -605,6 +605,8 @@ public struct PeekFactRowViewModel: Sendable, Hashable, Codable, Identifiable {
     public let isTall: Bool
     public internal(set) var tooltip: String?
     public let tooltipAlignment: PeekTooltipAlignment
+    /// The value is in the user's language already, or it is somebody's own words: it is not written anew.
+    var isValueWorded = false
 
     public init(
         id: String,
@@ -807,6 +809,11 @@ public enum PeekStageBuilder: Sendable {
         return "\(String(format: "%.1f", ratio * 100.0))%"
     }
 
+    /// A share of the account that is a percentage already, `—` when it is not known.
+    static func shareText(_ percent: Double) -> String {
+        percent.isFinite ? "\(KeelFormat.decimal(percent, decimals: 1))%" : KeelFormat.emDash
+    }
+
     /// A change with its arrow (`"▲ +1.20"`), `—` when it is not known.
     static func changeText(_ change: Double, decimals: Int) -> String {
         guard change.isFinite else { return KeelFormat.emDash }
@@ -830,13 +837,15 @@ public enum PeekStageBuilder: Sendable {
     }
 
     /// The next dividend out of IB's facts; `—` as long as they have not arrived.
-    static func dividendText(_ instrument: PeekInstrument?) -> String {
+    static func dividendText(_ instrument: PeekInstrument?, _ phrases: TradingPhrases) -> String {
         guard let instrument else { return KeelFormat.emDash }
         guard let dividend = instrument.dividend else {
             // IBKR has not said anything yet: a dash. "No dividend" is its own word (`A92`).
             return instrument.expectsNoDividend ? "No dividend" : KeelFormat.emDash
         }
-        return "\(KeelFormat.decimal(dividend.nextAmount, decimals: 2)) on \(dividend.nextExDate)"
+        return phrases.localizer.format(
+            "peek.fact.w.dividendOn", KeelFormat.decimal(dividend.nextAmount, decimals: 2), phrases.dayText(dividend.nextExDate)
+        )
     }
 
     /// The date a bar stands for: daily bars carry it in their own time.
@@ -1020,7 +1029,7 @@ public enum PeekStageBuilder: Sendable {
                 col = 0
             }
             guard row.tooltip != nil else { return row }
-            return PeekFactRowViewModel(
+            var placed = PeekFactRowViewModel(
                 id: row.id,
                 label: row.label,
                 kind: row.kind,
@@ -1029,6 +1038,8 @@ public enum PeekStageBuilder: Sendable {
                 tooltip: row.tooltip,
                 tooltipAlignment: alignment
             )
+            placed.isValueWorded = row.isValueWorded
+            return placed
         }
     }
 

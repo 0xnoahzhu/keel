@@ -522,7 +522,8 @@ extension KeelStore {
                 destination: "positions",
                 actionLabel: "Show in Positions",
                 needsAction: isRefused,
-                isUnread: true
+                isUnread: true,
+                brokerWrote: .body
             )
         )
     }
@@ -540,7 +541,8 @@ extension KeelStore {
                 title: Localizer.english.string("notifications.fact.marginWarning"),
                 body: message.trimmingCharacters(in: .whitespacesAndNewlines),
                 needsAction: true,
-                isUnread: true
+                isUnread: true,
+                brokerWrote: .body
             )
         )
     }

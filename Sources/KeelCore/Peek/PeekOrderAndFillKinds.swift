@@ -252,7 +252,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             sixthFact = PeekStageBuilder.textFact(
                 id: "f-filled",
                 label: "Filled",
-                value: "\(KeelFormat.quantity(order.filledQuantity)) of \(KeelFormat.quantity(order.totalQuantity))"
+                value: context.localizer.format("peek.fact.o.filledOf", KeelFormat.quantity(order.filledQuantity), KeelFormat.quantity(order.totalQuantity))
             )
         } else {
             sixthFact = PeekStageBuilder.textFact(
@@ -464,7 +464,8 @@ public enum PeekOrderAndFillKinds: Sendable {
             pillTone: .accent,
             sentence: "\(waiting.flatMap { $0.isHeldInItsHours ? "\($0.text.dropLast()) \u{00B7} " : nil } ?? "")\(TradingPhrases.timeInForceLabel(of: order, schedule: orderSchedule, now: context.clock.timestamp)) \u{00B7} \(desc.hoursText) \u{00B7} \(KeelFormat.quantity(order.filledQuantity)) of \(KeelFormat.quantity(order.totalQuantity)) filled",
             rightColumnMode: .quote,
-            quotedSymbol: sym
+            quotedSymbol: sym,
+            isMutedAName: true
         )
 
         let cmdBar = context.makeCommandBar(
@@ -883,7 +884,8 @@ public enum PeekOrderAndFillKinds: Sendable {
             pillText: nil,
             sentence: "\(sayPrefix)\(execution.venue) \u{00B7} commission \(KeelFormat.decimal(commission, decimals: 2))",
             rightColumnMode: .quote,
-            quotedSymbol: sym
+            quotedSymbol: sym,
+            isMutedAName: true
         )
 
         return PeekKindPayload(
@@ -1111,7 +1113,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             underlyingFact,
             PeekStageBuilder.textFact(
                 id: "f-filled", label: "Filled",
-                value: "\(KeelFormat.quantity(ord.filledQuantity)) of \(KeelFormat.quantity(ord.totalQuantity))"
+                value: context.localizer.format("peek.fact.o.filledOf", KeelFormat.quantity(ord.filledQuantity), KeelFormat.quantity(ord.totalQuantity))
             )
         ] : [
             PeekStageBuilder.textFact(
@@ -1166,7 +1168,10 @@ public enum PeekOrderAndFillKinds: Sendable {
             )
         )
 
-        let reasonWords = completed.statusText.isEmpty ? "IBKR gave no reason" : completed.statusText
+        // Keel's own sentence, or IBKR's words letter for letter.
+        let reasonWords = completed.statusText.isEmpty ? context.phrases.line("IBKR gave no reason") : context.phrases.reason(completed.statusText)
+        var reasonRow = PeekStageBuilder.textFact(id: "dh-reason", label: "Reason", value: reasonWords, isWide: true)
+        reasonRow.isValueWorded = true
         let sourceLabel = todaysSource
         let detailGroups: [PeekDetailGroupViewModel] = [
             PeekDetailGroupViewModel(id: "g-order", title: "Order", rows: orderGroupRows),
@@ -1176,7 +1181,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                 trailingNote: "at \(context.clock.formattedTime)",
                 rows: [
                     PeekStageBuilder.textFact(id: "dh-when", label: isRejected ? "Rejected" : "Cancelled", value: "\(endWall.calendarDate.label), \(whenText) ET", isWide: true),
-                    PeekStageBuilder.textFact(id: "dh-reason", label: "Reason", value: reasonWords, isWide: true),
+                    reasonRow,
                     isOptionOrCombo ? underlyingFact : PeekStageBuilder.textFact(id: "dh-px", label: isRejected ? "Price when rejected" : "Price at the cancel", value: KeelFormat.price(pxAtCancel), note: gapPhrase(pxAtCancel), isWide: true)
                 ] + (isRejected || isOptionOrCombo ? [] : [
                     PeekStageBuilder.textFact(
@@ -1207,7 +1212,9 @@ public enum PeekOrderAndFillKinds: Sendable {
         let ansPxSuffix = priceText.map { " @ \($0)" } ?? ""
         let shortReason = completed.statusText.isEmpty ? "Cancelled" : completed.statusText
         let includeSourceInSay = (shortReason.count + sourceLabel.count) <= 36
-        let sayLine = "\(shortReason) \u{00B7} \(whenText)\(includeSourceInSay ? " \u{00B7} \(sourceLabel)" : "")"
+        let sayRest = "\(whenText)\(includeSourceInSay ? " \u{00B7} \(sourceLabel)" : "")"
+        let sayLine = (completed.statusText.isEmpty ? context.phrases.line(shortReason) : context.phrases.reason(shortReason))
+            + " \u{00B7} " + context.phrases.line(sayRest)
 
         let head = context.makeHead(
             eyebrowBold: sym,
@@ -1219,7 +1226,9 @@ public enum PeekOrderAndFillKinds: Sendable {
             pillTone: .plain,
             sentence: sayLine,
             rightColumnMode: .quote,
-            quotedSymbol: sym
+            quotedSymbol: sym,
+            isMutedAName: !isOptionOrCombo,
+            isSentenceWorded: true
         )
 
         let placeAgainAction = PeekCommandAction.placeCancelledAgain(

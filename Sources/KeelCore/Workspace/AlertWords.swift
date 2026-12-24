@@ -64,9 +64,10 @@ enum BulletinNotice {
         // The Gateway sends no title: Keel's is the beginning of the text, or the exchange.
         let isOfText = head.isEmpty || head == bulletin.originatingExchange
             || text.hasPrefix(head.trimmingCharacters(in: CharacterSet(charactersIn: ".\u{2026}")))
+        let hasTitle = !isOfText && !text.isEmpty
         return NotificationItem(
             id: "\(prefix)\(bulletin.id)", timestamp: bulletin.timestamp, kind: .system,
-            title: isOfText || text.isEmpty ? title : head, body: text.isEmpty ? head : text, isUnread: true
+            title: hasTitle ? head : title, body: text.isEmpty ? head : text, isUnread: true, brokerWrote: hasTitle ? .all : .body
         )
     }
 

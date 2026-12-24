@@ -46,7 +46,7 @@ extension KeelStore {
                 timestamp: clock.now,
                 kind: .system,
                 title: english.string("notifications.text.belowZero"),
-                body: english.format("notifications.text.belowZeroBody", KeelFormat.decimal(account.excessLiquidity, decimals: 2)),
+                body: english.slotted("notifications.text.belowZeroBody", ["v": KeelFormat.decimal(account.excessLiquidity, decimals: 2)]),
                 needsAction: true,
                 isUnread: true
             )

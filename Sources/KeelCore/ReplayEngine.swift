@@ -574,7 +574,10 @@ public final class ReplayEngine {
         )
     }
 
-    /// The positions at the playhead; none when they are not known (`replayedAccount().isKnown` tells the two apart).
+    /// Whether the fills say what was held at the playhead. A price that is missing changes nothing about it (`A108`).
+    public var arePositionsKnown: Bool { source?.replayPositions(at: moment) != nil }
+
+    /// The positions at the playhead; none when they are not known (`arePositionsKnown` tells the two apart). One without a price has none.
     public func replayedPositions() -> [Position] {
         source?.replayPositions(at: moment) ?? []
     }

@@ -86,6 +86,8 @@ struct StringCoverageAuditTests {
         for key in Localizer.allKeys(for: .english).sorted() where key.split(separator: ".").dropFirst().first == "fact" {
             let english = Localizer.english.string(key)
             guard english.contains("%@"), key.split(separator: ".").count > 2 else { continue }
+            // Written in the user's language where it is made, and never read back (`A108`).
+            guard !TradingPhrases.filledInPlace.contains(key) else { continue }
             let filled = english.replacingOccurrences(of: "%@", with: "12").replacingOccurrences(of: "%%", with: "%")
             if !Self.hasChinese(Self.phrases.text(filled)), Self.hasChinese(Self.chinese.string(key)) { lost.append("\(key): \(filled)") }
         }

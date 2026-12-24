@@ -45,6 +45,8 @@ extension OrderReviewViewModel {
     var moneyForSharesWarning: [ReviewWarning] {
         guard let exercise, exercise.action == .exercise, let option = exercise.contract.option, option.right == .call else { return [] }
         let cost = Double(exercise.quantity * option.multiplier) * option.strike
+        // What IBKR has not said is not named, and nothing is compared with it (`A108`).
+        guard !environment.account.missing.contains(.buyingPower) else { return [] }
         let there = environment.account.buyingPower
         guard there.isFinite, cost > there else { return [] }
         return [ReviewWarning(

@@ -195,7 +195,8 @@ extension PeekOrderAndFillKinds {
                 pillText: nil,
                 sentence: "\(profit)commission \(commission)",
                 rightColumnMode: .quote,
-                quotedSymbol: refusal == nil ? symbol : nil
+                quotedSymbol: refusal == nil ? symbol : nil,
+                isMutedAName: option == nil
             ),
             tabRow: tabRow,
             stage: stage,

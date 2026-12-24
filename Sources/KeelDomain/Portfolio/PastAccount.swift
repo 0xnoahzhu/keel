@@ -77,6 +77,13 @@ public enum PastAccountEvaluation: Sendable, Hashable {
     }
 }
 
+/// What the fills alone say of a moment, whatever prices are missing (`A108`).
+public struct PastHoldings: Sendable, Hashable {
+    /// Every holding with its quantity. What hangs on a price that has not come is `nil`.
+    public let positions: [Position]
+    public let realizedPnL: Double
+}
+
 /// Pure historical portfolio and account reconstructor (`PLAN.md` `T26`).
 ///
 /// Computes positions, trade-date daily P&L, realized P&L, and net liquidation at any past moment strictly out of:
@@ -217,6 +224,28 @@ public struct PastAccount: Sendable {
         priceAt: (Contract, Date) -> Double?,
         greeksAt: ((Contract, Date) -> OptionGreeks?)? = nil
     ) -> PastAccountEvaluation {
+        var holdings: PastHoldings?
+        return evaluate(at: moment, priceAt: priceAt, greeksAt: greeksAt, holdings: &holdings, needsHoldings: false)
+    }
+
+    /// The holdings at `moment` also when a price is missing; `nil` only while the fills of its trade date are not known.
+    public func holdings(
+        at moment: Date,
+        priceAt: (Contract, Date) -> Double?,
+        greeksAt: ((Contract, Date) -> OptionGreeks?)? = nil
+    ) -> PastHoldings? {
+        var holdings: PastHoldings?
+        _ = evaluate(at: moment, priceAt: priceAt, greeksAt: greeksAt, holdings: &holdings, needsHoldings: true)
+        return holdings
+    }
+
+    private func evaluate(
+        at moment: Date,
+        priceAt: (Contract, Date) -> Double?,
+        greeksAt: ((Contract, Date) -> OptionGreeks?)?,
+        holdings: inout PastHoldings?,
+        needsHoldings: Bool
+    ) -> PastAccountEvaluation {
         let clampedMoment = min(moment, now)
         let currentToday = today
         let targetTradeDate = schedule.tradeDate(at: clampedMoment)
@@ -247,7 +276,7 @@ public struct PastAccount: Sendable {
             }
             positionValueNow += Double(pos.quantity) * Double(pos.multiplier) * pxNow
         }
-        if !missingAtNow.isEmpty {
+        if !missingAtNow.isEmpty, !needsHoldings {
             return .missingPrices(deduplicateContracts(missingAtNow))
         }
         let nonPositionBalanceNow = accountNow.netLiquidation - positionValueNow
@@ -363,7 +392,7 @@ public struct PastAccount: Sendable {
             }
         }
 
-        if !missingContracts.isEmpty {
+        if !missingContracts.isEmpty, !needsHoldings {
             return .missingPrices(deduplicateContracts(missingContracts))
         }
 
@@ -385,8 +414,10 @@ public struct PastAccount: Sendable {
             }
 
             let mult = contract.multiplier
-            let markPrice = pricesAtMoment[cid] ?? 0.0
+            let knownPrice = pricesAtMoment[cid]
+            let markPrice = knownPrice ?? 0.0
             let prevClose = previousCloses[cid]
+            let isDayKnown = (qty == 0 || knownPrice != nil) && (carriedQty == 0 || prevClose != nil)
             let netFillCost = activeFills.reduce(0.0) { acc, f in
                 let sq = Double(f.side == .buy ? f.quantity : -f.quantity)
                 return acc + sq * f.price
@@ -441,10 +472,10 @@ public struct PastAccount: Sendable {
                 contract: contract,
                 quantity: qty,
                 averagePrice: avgPrice,
-                marketPrice: markPrice,
+                marketPrice: knownPrice,
                 previousClose: prevClose,
-                dayPnL: contractDayPnL,
-                unrealizedPnL: unrealized,
+                dayPnL: isDayKnown ? contractDayPnL : nil,
+                unrealizedPnL: knownPrice == nil ? nil : unrealized,
                 realizedPnL: contractRealized,
                 greeks: resolvedGreeks
             ) {
@@ -458,6 +489,10 @@ public struct PastAccount: Sendable {
         } else {
             totalRealized = BarStatistics.roundHalfUp(realizedByContract.values.reduce(0.0, +), decimals: 2)
         }
+
+        if needsHoldings { holdings = PastHoldings(positions: reconstructedPositions, realizedPnL: totalRealized) }
+        let missing = missingAtNow.isEmpty ? missingContracts : missingAtNow
+        guard missing.isEmpty else { return .missingPrices(deduplicateContracts(missing)) }
 
         let wall = EasternWallTime(date: clampedMoment)
         let point = PastAccountPoint(

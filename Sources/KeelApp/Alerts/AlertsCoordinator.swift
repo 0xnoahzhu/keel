@@ -50,6 +50,8 @@ public final class AlertsCoordinator {
             store.selectPortfolioTab(.filled)
         case .orders:
             store.selectPortfolioTab(.orders)
+        case .positions:
+            store.selectPortfolioTab(.positions)
         case .none, .stopTicket, .optionChain, .chart, .notificationsPage, .dataBudget:
             break
         }

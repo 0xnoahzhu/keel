@@ -535,12 +535,14 @@ public struct AlertSubjectContext: Sendable, Hashable {
     }
 
     /// Computed option breakeven price (`strike - premium` for Put, `strike + premium` for Call, `ALERTS2.md` §Defaults).
+    /// `nil` while nobody has said what the option costs: the strike alone is no breakeven.
     public var optionBreakevenPrice: Double? {
         guard case .option(let contract, let pos) = subject,
               let opt = contract.option else {
             return nil
         }
-        let premium = pos?.averagePrice ?? optionQuote?.midpoint ?? optionQuote?.markPrice ?? optionQuote?.last ?? 0.0
+        guard let premium = pos?.averagePrice ?? optionQuote?.midpoint ?? optionQuote?.markPrice ?? optionQuote?.last,
+              premium.isFinite else { return nil }
         let raw = (opt.right == .put) ? (opt.strike - premium) : (opt.strike + premium)
         return (raw * 100.0).rounded() / 100.0
     }

@@ -124,6 +124,7 @@ public struct NotificationReader: Sendable, Hashable, Identifiable {
 public enum NotificationDestination: String, Sendable, Hashable {
     case none
     case stopTicket = "ticketStop"
+    case positions
     case optionChain = "chain"
     case filled
     case orders
@@ -694,7 +695,9 @@ public final class NotificationsViewModel {
         case .system:
             return systemTimeline(of: item, time: time, title: title)
         case .reject:
-            var steps = [step(time, "sent"), NotificationTimelineStep(timeText: time, text: engine.body(of: item))]
+            // A closing order can be stopped before it leaves: nothing was sent then.
+            let wasSent = item.order?.news != .notArrived
+            var steps = [step(time, wasSent ? "sent" : "notArrived"), NotificationTimelineStep(timeText: time, text: engine.body(of: item))]
             if entry.activeNeedsAction {
                 steps.append(step(localizer.string("notifications.step.now"), "notSent"))
             } else if entry.isHandled {
@@ -970,7 +973,7 @@ public final class NotificationsViewModel {
             return nil
         case .chart:
             return symbol.map { localizer.slotted("notifications.go.chart", ["sym": $0]) }
-        case .stopTicket, .optionChain, .filled, .orders:
+        case .stopTicket, .optionChain, .filled, .orders, .positions:
             return localizer.string("notifications.go.\(destination.rawValue)")
         case .dataBudget:
             return localizer.string("notifications.go.budget")
@@ -1088,6 +1091,9 @@ public final class NotificationsViewModel {
             }
         case .filled:
             await store.navigate(to: .portfolio)
+        case .positions:
+            await store.showPosition(namedBy: item)
+            return destination
         case .orders:
             await store.navigate(to: .portfolio)
             store.setPortfolioOrderSymbolFilter(nil)

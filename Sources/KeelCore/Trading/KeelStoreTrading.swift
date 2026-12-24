@@ -1051,8 +1051,10 @@ extension KeelStore {
         guard let order = failed.order else { return }
         let phrases = TradingPhrases(localizer: .english, now: clock.now)
         let gone = failed.error.cancelledByClosing.map(OrderTicketViewModel.draft(for:))
+        var brokerWords: String?
+        if case .closeRefused(_, let reason, _) = failed.error { brokerWords = "\(OrderReviewViewModel.withoutStop(reason))." }
         let (news, detail): (OrderNotice.News, String) = switch failed.error {
-        case .closeRefused(_, let reason, _): (.rejected, "IBKR: \(OrderReviewViewModel.withoutStop(reason)).")
+        case .closeRefused: (.rejected, "")
         case .closeNotSent(.anotherAccount, _): (.notArrived, Localizer.english.string("review.fact.orderNotArrived"))
         case .closeNotSent(let why, _): (.notArrived, OrderReviewViewModel.message(for: why, phrases: phrases))
         case .closeStopped(let blocking, let reason, _):
@@ -1064,7 +1066,7 @@ extension KeelStore {
             ))
         default: (.notArrived, OrderReviewViewModel.message(for: failed.error, phrases: phrases))
         }
-        let notice = OrderNotice(news, order, detail: detail, cancelledBefore: gone)
+        let notice = OrderNotice(news, order, detail: detail, cancelledBefore: gone, brokerWords: brokerWords)
         await deliverCategoryNotification(
             preferenceKind: .reject,
             soundCue: .reject,

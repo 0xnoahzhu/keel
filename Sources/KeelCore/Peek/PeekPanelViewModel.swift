@@ -167,6 +167,10 @@ public struct PeekHeadViewModel: Sendable, Hashable, Codable {
     public internal(set) var dilutedCost: DilutedCostViewModel?
     public let answerPixelBudget: Double
     public let estimatedAnswerPixelWidth: Double
+    /// The grey words beside the symbol are the name of a company. A name is not a sentence: it stays letter for letter.
+    var isMutedAName = false
+    /// The sentence is in the user's language already, with IBKR's own words in it.
+    var isSentenceWorded = false
 
     public var fitsAnswerWidthBudget: Bool {
         estimatedAnswerPixelWidth <= answerPixelBudget
@@ -358,6 +362,8 @@ internal struct PeekKindPayload: Sendable {
     var commandBar: PeekCommandBarViewModel
     var footer: PeekFooterViewModel
     let openReturnAction: PeekCommandAction
+    /// The builder wrote it in the user's language already: nothing in it is read again.
+    var isWorded = false
 }
 
 internal struct PeekBuildContext: Sendable {
@@ -491,7 +497,9 @@ internal struct PeekBuildContext: Sendable {
         pillTone: PeekSemanticTone = .plain,
         sentence: String,
         rightColumnMode: PeekHeadRightColumnMode,
-        quotedSymbol: String?
+        quotedSymbol: String?,
+        isMutedAName: Bool = false,
+        isSentenceWorded: Bool = false
     ) -> PeekHeadViewModel {
         let resolvedMode: PeekHeadRightColumnMode = (quotedSymbol == nil && rightColumnMode != .none)
             ? .none
@@ -623,7 +631,9 @@ internal struct PeekBuildContext: Sendable {
             rightColumnMode: resolvedMode,
             quoteColumn: quoteColumn,
             answerPixelBudget: budget,
-            estimatedAnswerPixelWidth: estimatedWidth
+            estimatedAnswerPixelWidth: estimatedWidth,
+            isMutedAName: isMutedAName,
+            isSentenceWorded: isSentenceWorded
         )
     }
 
@@ -753,6 +763,7 @@ internal struct PeekBuildContext: Sendable {
         )
     }
 
+    var phrases: TradingPhrases { TradingPhrases(localizer: localizer, now: clock.timestamp) }
     private var wording: PeekWording { PeekWording(localizer: localizer, now: clock.timestamp) }
 
     func translatePeekTerm(_ english: String) -> String {
@@ -837,7 +848,7 @@ internal struct PeekBuildContext: Sendable {
 
     func localizedPayload(_ payload: PeekKindPayload) -> PeekKindPayload {
         let complete = payload.withoutHalfEmptyTexts()
-        guard localizer.language != .english else { return complete }
+        guard localizer.language != .english, !complete.isWorded else { return complete }
         return wording.payload(complete)
     }
 
@@ -2980,6 +2991,14 @@ extension KeelStore {
                let latestFill = resolvedAllExecutionsForPeek().first(where: { $0.contract.symbol == sym }) {
                 setSelection(.fill(id: latestFill.id))
             }
+            return true
+
+        case NotificationDestination.positions.rawValue:
+            await showPosition(namedBy: n)
+            return true
+
+        case NotificationDestination.dataBudget.rawValue:
+            openSettings(pane: .dataBudget)
             return true
 
         case "chain":

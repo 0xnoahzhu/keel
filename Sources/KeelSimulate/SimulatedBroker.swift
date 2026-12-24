@@ -78,6 +78,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     /// Contracts whose last prints were already sent once: a stream that is asked for again goes on where it is.
     private var contractsWithPrintHistory: Set<String> = []
     private var priceOverrides: [String: Double] = [:]
+    private var contractsWithoutHistory: Set<String> = []
 
     /// The account on show, and those a test has signed the Gateway in to before (`signIn`).
     private var book: SimulatedAccountBook
@@ -276,6 +277,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         catchUpAutomaticClockIfDue()
         return resolveQuote(for: contract, atTick: effectiveQuoteTick)
     }
+
+    /// From now on there is no history of this contract, as with one that IBKR has no candles of.
+    public func refuseHistory(of contract: Contract) { contractsWithoutHistory.insert(contract.id) }
 
     /// Sets or clears an explicit price override for deterministic scenario testing (automatically cleared by `resetToCanonicalMoment()`).
     public func setPriceOverride(_ price: Double?, for contract: Contract) {
@@ -631,6 +635,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             throw BrokerError.unknownSymbol(contract.symbol)
         }
         guard interval.composition == nil else { throw BrokerError.noBars(of: interval) }
+        guard !contractsWithoutHistory.contains(contract.id) else { throw BrokerError.noBars(of: interval) }
 
         let now = currentSimulationTimestamp(forTick: currentTick)
         let supportsLiveBars = !(contract.kind == .option && !interval.isIntraday)
@@ -3412,15 +3417,15 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
         // At the next change the margins grow by the same part as at the start; what expires next gives its margin back.
         let lookAhead = base.lookAhead.map { start in
-            let nextInit = KDMath.r2(initMargin * start.initialMargin / base.initialMargin)
-            let nextMaint = KDMath.r2(maintMargin * start.maintenanceMargin / base.maintenanceMargin)
+            let nextInit = start.initialMargin.map { KDMath.r2(initMargin * $0 / base.initialMargin) }
+            let nextMaint = start.maintenanceMargin.map { KDMath.r2(maintMargin * $0 / base.maintenanceMargin) }
             return MarginLookAhead(
                 atLabel: start.atLabel,
                 atMinute: start.atMinute,
                 initialMargin: nextInit,
                 maintenanceMargin: nextMaint,
-                excessLiquidity: KDMath.r2(netLiq - nextMaint),
-                availableFunds: KDMath.r2(ewl - nextInit)
+                excessLiquidity: nextMaint.map { KDMath.r2(netLiq - $0) },
+                availableFunds: nextInit.map { KDMath.r2(ewl - $0) }
             )
         }
         let nextExpiry = held.compactMap { $0.contract.option.flatMap { TradeDate(yyyymmdd: $0.expiry) } }.min()

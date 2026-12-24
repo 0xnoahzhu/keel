@@ -1764,8 +1764,9 @@ extension KeelStore {
             let ord = comp.order
             let px = ord.relevantStopPrice ?? ord.relevantLimitPrice
             let pxClause = px.map { " \(KeelFormat.price($0, isOption: ord.contract.kind == .option))" } ?? ""
+            // Keel's own sentence, or IBKR's words letter for letter (`A108`).
             let reason = !comp.statusText.isEmpty
-                ? comp.statusText
+                ? TradingPhrases(localizer: localizer, now: clock.now).reason(comp.statusText)
                 : localizer.string(comp.outcome == .expired ? "tradeDetail.activity.expired" : "tradeDetail.activity.cancelled")
             let sideWord = localizer.string(ord.side == .buy ? "trade.buy" : "trade.sell")
             entries.append(
@@ -1777,7 +1778,7 @@ extension KeelStore {
                     day: wall?.calendarDate ?? currentTradeDate,
                     minuteET: wall?.minuteOfDay,
                     kindWord: localizer.string(comp.outcome == .rejected ? "portfolio.rejectedState" : "tradeDetail.activity.cancelled"),
-                    summaryText: "\(sideWord) \(KeelFormat.quantity(ord.totalQuantity)) \(ord.orderType)\(pxClause) \u{00B7} \(explained(reason))",
+                    summaryText: "\(sideWord) \(KeelFormat.quantity(ord.totalQuantity)) \(ord.orderType)\(pxClause) \u{00B7} \(reason)",
                     sourceLabel: phraseBook.ibGateway,
                     tooltip: localizer.string("portfolio.filledTip"),
                     selectionTarget: .cancelledOrder(id: ord.id)

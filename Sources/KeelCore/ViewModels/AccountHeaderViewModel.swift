@@ -461,8 +461,9 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
         case .low: bandWord = localizer.string("account.band.low")
         case .belowZero: bandWord = localizer.string("account.band.belowZero")
         }
-        let isBelowZero = projected.cushionBand == .belowZero && !isReplay
-        let bandTip = layout == .line && !isReplay ? localizer.format("account.bandNow", bandWord) : nil
+        let isBandKnown = !isReplay && !projected.figures.missing.contains(.excessLiquidity)
+        let isBelowZero = projected.cushionBand == .belowZero && isBandKnown
+        let bandTip = layout == .line && isBandKnown ? localizer.format("account.bandNow", bandWord) : nil
 
         let heroById = Dictionary(uniqueKeysWithValues: projected.heroTiles.map { ($0.id, $0) })
 
@@ -513,10 +514,12 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
             )
         }
 
-        let missing = projected.isReplay ? [] : projected.figures.missing
+        let missing = projected.figures.missing
+        // Without IBKR's figure there is no band to name and no bar to draw.
+        let hasBand = !isReplay && layout != .line && !missing.contains(.excessLiquidity)
         let dayTone = missing.contains(.dayPnL) ? .neutral : SemanticValueTone.forSignedNumber(projected.figures.dayPnL)
-        let unrTone = SemanticValueTone.forSignedNumber(projected.figures.unrealizedPnL)
-        let realTone = SemanticValueTone.forSignedNumber(projected.figures.realizedPnL)
+        let unrTone = missing.contains(.unrealizedPnL) ? .neutral : SemanticValueTone.forSignedNumber(projected.figures.unrealizedPnL)
+        let realTone = missing.contains(.realizedPnL) ? .neutral : SemanticValueTone.forSignedNumber(projected.figures.realizedPnL)
 
         let fullSixTiles: [AccountHeroTileViewModel] = [
             makeTile(
@@ -549,9 +552,9 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
                 captionKey: layout == .line ? "account.excessLiqShort" : "account.excessLiquidity",
                 tone: isBelowZero ? .critical : .neutral,
                 opensMargin: true,
-                band: (isReplay || layout == .line) ? nil : projected.cushionBand,
-                word: (isReplay || layout == .line) ? nil : bandWord,
-                barPct: (isReplay || layout == .line) ? nil : projected.cushionBarPercent,
+                band: !hasBand ? nil : projected.cushionBand,
+                word: !hasBand ? nil : bandWord,
+                barPct: !hasBand ? nil : projected.cushionBarPercent,
                 extraTipSuffix: isBelowZero ? localizer.string("account.belowZero.help") : bandTip
             ),
             makeTile(
@@ -592,12 +595,15 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
 
         // Margin Outlook Popover (`account.margin`)
         let rawOutlook = projected.marginOutlook
+        /// A negative number of day trades is IBKR's word for "as many as you like".
+        func dayTrades(_ count: Int) -> String { count < 0 ? localizer.string("account.dayTrades.unlimited") : String(count) }
+        let dayTradesToday = rawOutlook.dayTradesTodayText.map { _ in dayTrades(projected.figures.dayTradesRemaining) }
         let upcomingTrades: [MarginDayTradeForecastItem] = upcomingTradingDays.enumerated().map { idx, day in
             let countString: String
             if rawOutlook.upcomingDayTrades.indices.contains(idx) {
-                countString = String(rawOutlook.upcomingDayTrades[idx])
+                countString = dayTrades(rawOutlook.upcomingDayTrades[idx])
             } else {
-                countString = rawOutlook.dayTradesTodayText ?? KeelFormat.emDash
+                countString = dayTradesToday ?? KeelFormat.emDash
             }
             return MarginDayTradeForecastItem(
                 id: "ac-dt\(idx)",
@@ -624,11 +630,11 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
             postExpirationHelpText: engineText.explained(rawOutlook.postExpirationHelpText),
             cushionText: shown(rawOutlook.cushionText),
             cushionBand: rawOutlook.cushionBand,
-            cushionTone: SemanticValueTone.forCushionBand(rawOutlook.cushionBand),
+            cushionTone: isBandKnown || isReplay ? SemanticValueTone.forCushionBand(rawOutlook.cushionBand) : .neutral,
             cushionHelpText: Self.help(.cushion, localizer),
             smaText: shown(rawOutlook.smaText),
             smaHelpText: Self.help(.sma, localizer),
-            dayTradesLeftText: shown(rawOutlook.dayTradesTodayText),
+            dayTradesLeftText: shown(dayTradesToday),
             upcomingDayTrades: upcomingTrades,
             dayTradesHelpText: Self.help(.dayTradesLeft, localizer),
             freshnessStamp: localizer.format("account.marginOutlookStamp", asOf)
@@ -640,6 +646,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
             accountState: accountState,
             isReplay: isReplay,
             isBuyingPowerMissing: missing.contains(.buyingPower),
+            isExcessMissing: missing.contains(.excessLiquidity),
             riseAndFall: riseAndFall,
             localizer: localizer,
             engineText: engineText
@@ -664,6 +671,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
         accountState: AccountWorkspaceState,
         isReplay: Bool,
         isBuyingPowerMissing: Bool,
+        isExcessMissing: Bool,
         riseAndFall: RiseAndFallColorChoice,
         localizer: Localizer,
         engineText: EngineText
@@ -782,7 +790,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
             WhatIfAfterMetricViewModel(
                 id: "ex",
                 caption: localizer.string("account.excessLiquidity"),
-                formattedValue: marked(scenario.excessLiquidityAfter, plain)
+                formattedValue: isExcessMissing ? KeelFormat.emDash : marked(scenario.excessLiquidityAfter, plain)
             ),
             WhatIfAfterMetricViewModel(
                 id: "bp",

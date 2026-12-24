@@ -215,6 +215,8 @@ public struct AlertTexts: Sendable, Hashable {
         switch kind {
         case .nearMyStop:
             return localizer.slotted("alertwin.off.stop", ["sym": context.subject.underlyingSymbol ?? ""])
+        case .stockCrossesBreakeven:
+            return localizer.string("alertwin.off.breakeven")
         default:
             return localizer.string("alertwin.off.news")
         }
@@ -918,7 +920,13 @@ public final class AlertWindowViewModel {
         sentence.lazy.compactMap { part in
             if case .number(let field) = part, !field.isValid { return field.tooltip }
             return nil
-        }.first
+        }.first ?? unknownBreakevenText
+    }
+
+    /// A breakeven without a premium is no price to watch.
+    private var unknownBreakevenText: String? {
+        guard kind == .stockCrossesBreakeven, makeContext().optionBreakevenPrice == nil else { return nil }
+        return localizer.string("alertwin.off.breakeven")
     }
 
     /// What stands in the place of the line about the market: a field that cannot be read, or that the alert could not be written.

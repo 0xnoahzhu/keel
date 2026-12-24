@@ -2515,7 +2515,7 @@ public enum AlertEvaluator: Sendable {
             )
 
         case .marginCushionBelow:
-            guard let acct = snapshot.account,
+            guard let acct = snapshot.account, !acct.missing.contains(.excessLiquidity),
                   let threshold = v.number(for: .value) else { return notReady }
             let cushionPct = acct.computedCushionPercent
             let met = cushionPct <= threshold

@@ -119,7 +119,7 @@ public enum PeekPositionKinds: Sendable {
         let partReason = OrderDescriber.lessThanOneShareText(held: position.quantity, contract: position.contract)
 
         let mv = row?.marketValue ?? position.marketValue ?? (Double(position.quantity) * lastPx * Double(position.multiplier))
-        let netLiq = context.account.netLiquidation > 0 ? context.account.netLiquidation : Double.nan
+        let netLiq = context.knownNetLiquidation
         let pctNetLiq = row?.percentOfNetLiquidation ?? ((mv / netLiq) * 100.0)
         let unrealized = row?.unrealizedPnL
             ?? position.unrealizedPnL
@@ -254,7 +254,7 @@ public enum PeekPositionKinds: Sendable {
             PeekStageBuilder.meterFact(
                 id: "f-share",
                 label: "Share of net liq.",
-                valueText: "\(KeelFormat.decimal(pctNetLiq, decimals: 1))%",
+                valueText: PeekStageBuilder.shareText(pctNetLiq),
                 percent: abs(pctNetLiq)
             ),
             PeekStageBuilder.textFact(
@@ -367,7 +367,7 @@ public enum PeekPositionKinds: Sendable {
                     ),
                     PeekStageBuilder.textFact(id: "ds-iv", label: "Implied volatility", value: PeekStageBuilder.percentText(q.optionImpliedVolatility ?? inst?.impliedVolatility)),
                     PeekStageBuilder.textFact(id: "ds-hv", label: "Historical volatility", value: PeekStageBuilder.percentText(q.historicalVolatility ?? inst?.historicalVolatility)),
-                    PeekStageBuilder.textFact(id: "ds-div", label: "Next dividend", value: PeekStageBuilder.dividendText(inst)),
+                    PeekStageBuilder.textFact(id: "ds-div", label: "Next dividend", value: PeekStageBuilder.dividendText(inst, context.phrases)),
                     PeekStageBuilder.textFact(id: "ds-earn", label: "Earnings", value: earnText),
                     PeekStageBuilder.textFact(id: "ds-short", label: "Shortable shares", value: KeelFormat.volume(q.shortableShares ?? inst?.shortableShares)),
                     PeekStageBuilder.textFact(id: "ds-ex", label: "Exchange", value: exchangeName)
@@ -485,7 +485,8 @@ public enum PeekPositionKinds: Sendable {
             pillTone: PeekSemanticTone.directional(unrealizedPct),
             sentence: "\(heldWord) \(qtyStr) @ \(KeelFormat.averagePrice(position.averagePrice))",
             rightColumnMode: .quote,
-            quotedSymbol: sym
+            quotedSymbol: sym,
+            isMutedAName: true
         )
         head.dilutedCost = context.dilutedCost
         head.isAnswerStanding = context.isPositionStanding
@@ -909,7 +910,8 @@ public enum PeekPositionKinds: Sendable {
             pillTone: PeekSemanticTone.directional(unrealizedPct),
             sentence: "\(sideWord) \(absContracts) @ \(KeelFormat.averagePrice(position.averagePrice, isOption: true)) \u{00B7} mark \(KeelFormat.price(mark, isOption: true)) \u{00B7} \(dte) \(dte == 1 ? "day" : "days") left",
             rightColumnMode: .quote,
-            quotedSymbol: und
+            quotedSymbol: und,
+            isMutedAName: true
         )
         head.isAnswerStanding = context.isPositionStanding
 
@@ -1064,7 +1066,7 @@ public enum PeekPositionKinds: Sendable {
             decimals: 2
         )
 
-        let netLiq = context.account.netLiquidation > 0 ? context.account.netLiquidation : Double.nan
+        let netLiq = context.knownNetLiquidation
         var totalDayPnL = 0.0
         var totalUnrealized = 0.0
         var totalMarketValue = 0.0
@@ -1104,7 +1106,7 @@ public enum PeekPositionKinds: Sendable {
                 unrealizedTone: unrTone,
                 unrealizedColorRole: unrTone.colorRole(riseAndFall: context.riseAndFall),
                 marketValueText: KeelFormat.decimal(mv, decimals: 2),
-                netLiqShareText: "\(KeelFormat.decimal(pctShare, decimals: 1))%"
+                netLiqShareText: PeekStageBuilder.shareText(pctShare)
             )
         }
 
@@ -1165,7 +1167,7 @@ public enum PeekPositionKinds: Sendable {
             answerValue: KeelFormat.signed(totalDayPnL, decimals: 2),
             answerTone: PeekSemanticTone.directional(totalDayPnL),
             answerWord: "day P&L",
-            pillText: "\(KeelFormat.decimal(totalPctNetLiq, decimals: 1))% of net liq.",
+            pillText: "\(PeekStageBuilder.shareText(totalPctNetLiq)) of net liq.",
             pillTone: .plain,
             sentence: "\(count) positions \u{00B7} unrealized \(KeelFormat.signed(totalUnrealized, decimals: 2)) \u{00B7} value \(KeelFormat.decimal(totalMarketValue, decimals: 2))",
             rightColumnMode: .none,

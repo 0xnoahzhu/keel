@@ -155,6 +155,8 @@ public final class CardDesk {
     /// Why a fill has no card; `nil` when it has one. Asked for every row at every price, so it looks at the fill alone.
     func refusal(of fill: OrderExecution) -> String? {
         if store.replayEngine.isReplaying { return store.localizer.string("cards.refused.replay") }
+        // The commission report brings both; one that names no result belongs to a trade that opened something.
+        if fill.realizedPnL == nil, fill.commission == nil { return store.localizer.string("cards.refused.noResultYet") }
         return (fill.realizedPnL ?? 0) == 0 ? store.localizer.string("cards.refused.opensOnly") : nil
     }
 

@@ -3480,8 +3480,8 @@ public final class KeelStore {
             var notice = rejected.map { order in
                 OrderNotice(
                     .rejected, OrderTicketViewModel.draft(for: order), quote: quote(for: order.contract), tellsOrder: false,
-                    detail: reason == BrokerError.partNeverArrived ? "\(reason)." : "IBKR: \(reason).", cancelledBefore: gone.map(OrderTicketViewModel.draft(for:)),
-                    orderQuantity: order.totalQuantity
+                    detail: reason == BrokerError.partNeverArrived ? "\(reason)." : "", cancelledBefore: gone.map(OrderTicketViewModel.draft(for:)),
+                    orderQuantity: order.totalQuantity, brokerWords: reason == BrokerError.partNeverArrived ? nil : "\(reason)."
                 )
             }
             notice?.entry = entry.map(OrderTicketViewModel.draft(for:))
@@ -3504,7 +3504,8 @@ public final class KeelStore {
                     facts: Self.orderIdFacts(entry.flatMap { $0.status.isWorking ? $0 : nil } ?? rejected),
                     needsAction: true,
                     isUnread: true,
-                    order: notice
+                    order: notice,
+                    brokerWrote: notice == nil && gone.isEmpty ? .body : nil
                 )
             )
 
@@ -3529,7 +3530,11 @@ public final class KeelStore {
                     destination: "filled",
                     actionLabel: "Show in Filled",
                     needsAction: false,
-                    isUnread: true
+                    isUnread: true,
+                    alertedLevel: AlertedLevel(
+                        price: execution.price,
+                        optionContract: [.stock, .etf].contains(execution.contract.kind) ? nil : execution.contract
+                    )
                 )
             )
 

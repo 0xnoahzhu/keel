@@ -235,6 +235,8 @@ public struct MarginOutlookView: Sendable, Hashable, Codable {
 /// Complete projected view of the 18 account figures, combining IB's 3-minute `asOf` snapshot with live `reqPnL`, cushion bands, margin outlook, and optional What-If scenario overlays (`PLAN.md` T05, `account.js`).
 public struct AccountView: Sendable, Hashable, Codable {
     public static let accountResettingNotice = "IB is resetting account values"
+    /// What -1 of IBKR means: no limit, and not "not known".
+    public static let unlimitedDayTrades = "Unlimited"
 
     /// Projected `AccountFigures` (3-minute `asOf` balances preserved, live P&L applied).
     public let figures: AccountFigures
@@ -553,10 +555,10 @@ public enum AccountProjection: Sendable {
                 atLabel: formattedAt,
                 atMinute: laMinute,
                 atTimestamp: parsedNext?.timestamp,
-                initialMargin: laInit ?? initMargin,
-                maintenanceMargin: laMaint ?? maintMargin,
-                excessLiquidity: laExcess ?? excessLiq,
-                availableFunds: laAvail ?? availFunds
+                initialMargin: laInit,
+                maintenanceMargin: laMaint,
+                excessLiquidity: laExcess,
+                availableFunds: laAvail
             )
         } else {
             lookAhead = nil
@@ -569,8 +571,8 @@ public enum AccountProjection: Sendable {
             postExpiration = PostExpirationOutlook(
                 expiryLabel: postExpirationLabel,
                 expiryDate: postExpirationDate,
-                margin: peMargin ?? maintMargin,
-                excessLiquidity: peExcess ?? excessLiq
+                margin: peMargin,
+                excessLiquidity: peExcess
             )
         } else {
             postExpiration = nil
@@ -608,6 +610,9 @@ public enum AccountProjection: Sendable {
         )
         var missing: Set<AccountFigureId> = []
         if doubleValue("BuyingPower") == nil { missing.insert(.buyingPower) }
+        if doubleValue("ExcessLiquidity", "ExcessLiquidity-S") == nil { missing.insert(.excessLiquidity) }
+        // -1 is IBKR's word for "as many as you like"; without the tag nobody has said anything.
+        if intValue("DayTradesRemaining") == nil { missing.insert(.dayTradesLeft) }
         if doubleValue("SMA", "SMA-S") == nil { missing.insert(.sma) }
         if doubleValue("StockMarketValue") == nil { missing.insert(.stockValue) }
         if doubleValue("OptionMarketValue") == nil { missing.insert(.optionValue) }
@@ -741,23 +746,25 @@ public enum AccountProjection: Sendable {
         )
         let isReplay = (replayDayLabel != nil)
         let isAccountReady = isAccountReady && snapshot.isAccountReady
-        func lacks(_ id: AccountFigureId) -> Bool { !isReplay && active.missing.contains(id) }
+        func lacks(_ id: AccountFigureId) -> Bool { active.missing.contains(id) }
+        /// The margin of a moment: not known in a replay, nor without the two figures it is made of.
+        let lacksCushion = isReplay || lacks(.excessLiquidity) || lacks(.netLiquidation)
         let isFrozen = !isConnected && !isReplay
         let effectiveScenario = isReplay ? nil : stressScenario
 
         let nl = active.netLiquidation
         let priorCloseNL = PortfolioCalculator.subtractMoney(nl, active.dayPnL)
-        let dayPct: Double? = (!lacks(.dayPnL) && nl.isFinite && nl > 0 && abs(priorCloseNL) > 1e-9)
+        let dayPct: Double? = (!lacks(.dayPnL) && !lacks(.netLiquidation) && nl.isFinite && nl > 0 && abs(priorCloseNL) > 1e-9)
             ? PortfolioCalculator.cleanDecimal((active.dayPnL / priorCloseNL) * 100.0, decimals: 2)
             : nil
 
-        let cushionBand: MarginCushionBand = isReplay
+        let cushionBand: MarginCushionBand = lacksCushion
             ? .low
             : MarginCushionBand.classify(
                 excessLiquidity: active.excessLiquidity,
                 netLiquidation: nl
             )
-        let rawBarPct = (!isReplay && nl > 0 && active.excessLiquidity.isFinite)
+        let rawBarPct = (!lacksCushion && nl > 0 && active.excessLiquidity.isFinite)
             ? (active.excessLiquidity / nl) * 100.0
             : 0.0
         let cushionBarPercent = min(100.0, max(0.0, PortfolioCalculator.cleanDecimal(rawBarPct, decimals: 1)))
@@ -794,9 +801,9 @@ public enum AccountProjection: Sendable {
         let heroNetLiq = AccountFigureEntry(
             id: .netLiquidation,
             caption: "Net liquidation",
-            formattedValue: KeelFormat.decimal(nl, decimals: 2),
-            rawValue: nl,
-            scenarioProjectionText: scenarioArrow(effectiveScenario?.netLiquidationAfter),
+            formattedValue: lacks(.netLiquidation) ? KeelFormat.emDash : KeelFormat.decimal(nl, decimals: 2),
+            rawValue: lacks(.netLiquidation) ? nil : nl,
+            scenarioProjectionText: lacks(.netLiquidation) ? nil : scenarioArrow(effectiveScenario?.netLiquidationAfter),
             helpText: AccountFigureId.netLiquidation.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
@@ -838,10 +845,10 @@ public enum AccountProjection: Sendable {
         let heroExcess = AccountFigureEntry(
             id: .excessLiquidity,
             caption: "Excess liquidity",
-            formattedValue: isReplay ? KeelFormat.emDash : KeelFormat.decimal(active.excessLiquidity, decimals: 2),
-            rawValue: isReplay ? nil : active.excessLiquidity,
-            subtitle: isReplay ? nil : cushionBand.label,
-            scenarioProjectionText: scenarioArrow(effectiveScenario?.excessLiquidityAfter),
+            formattedValue: isReplay || lacks(.excessLiquidity) ? KeelFormat.emDash : KeelFormat.decimal(active.excessLiquidity, decimals: 2),
+            rawValue: isReplay || lacks(.excessLiquidity) ? nil : active.excessLiquidity,
+            subtitle: lacksCushion ? nil : cushionBand.label,
+            scenarioProjectionText: lacks(.excessLiquidity) ? nil : scenarioArrow(effectiveScenario?.excessLiquidityAfter),
             helpText: AccountFigureId.excessLiquidity.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel) + " Click for the margin outlook.",
             isLivePnL: false
         )
@@ -917,17 +924,18 @@ public enum AccountProjection: Sendable {
         let detailItems = [detailCash, detailStock, detailOption, detailIM, detailMM, detailLev, detailDiv]
 
         let normalizedCushion = computeCushion(excessLiquidity: active.excessLiquidity, netLiquidation: nl)
-        let cushionPctText = isReplay
+        let cushionPctText = lacksCushion
             ? KeelFormat.emDash
             : KeelFormat.decimal(normalizedCushion * 100.0, decimals: 1) + "%"
         let smaText = isReplay || lacks(.sma)
             ? KeelFormat.emDash
             : KeelFormat.decimal(active.sma, decimals: 2)
-        let dayTradesText: String? = (!isReplay && active.dayTradesRemaining >= 0)
-            ? String(active.dayTradesRemaining)
-            : nil
+        let lacksDayTrades = isReplay || lacks(.dayTradesLeft)
+        let dayTradesText: String? = lacksDayTrades
+            ? nil
+            : active.dayTradesRemaining >= 0 ? String(active.dayTradesRemaining) : AccountView.unlimitedDayTrades
         let upcomingTrades: [Int]
-        if isReplay || active.dayTradesRemaining < 0 {
+        if lacksDayTrades || active.dayTradesRemaining < 0 {
             upcomingTrades = []
         } else if !active.dayTradesRemainingWindow.isEmpty {
             upcomingTrades = Array(active.dayTradesRemainingWindow.prefix(4))
@@ -950,15 +958,15 @@ public enum AccountProjection: Sendable {
             id: .cushion,
             caption: "Cushion",
             formattedValue: cushionPctText,
-            rawValue: isReplay ? nil : normalizedCushion,
-            subtitle: isReplay ? nil : cushionBand.label,
+            rawValue: lacksCushion ? nil : normalizedCushion,
+            subtitle: lacksCushion ? nil : cushionBand.label,
             helpText: AccountFigureId.cushion.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
         let entryDayTrades = AccountFigureEntry(
             id: .dayTradesLeft,
             caption: "Day trades left",
-            formattedValue: isReplay ? KeelFormat.emDash : (dayTradesText ?? "Unlimited"),
+            formattedValue: dayTradesText ?? KeelFormat.emDash,
             rawValue: dayTradesText == nil ? nil : Double(active.dayTradesRemaining),
             helpText: AccountFigureId.dayTradesLeft.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
@@ -966,7 +974,7 @@ public enum AccountProjection: Sendable {
         let entryLookAhead = AccountFigureEntry(
             id: .lookAhead,
             caption: "Next margin change (IB look-ahead)",
-            formattedValue: effectiveLookAhead.map { KeelFormat.decimal($0.excessLiquidity, decimals: 2) } ?? KeelFormat.emDash,
+            formattedValue: KeelFormat.decimal(effectiveLookAhead?.excessLiquidity, decimals: 2),
             rawValue: effectiveLookAhead?.excessLiquidity,
             subtitle: effectiveLookAhead?.atLabel.map { "at \($0) ET" },
             helpText: AccountFigureId.lookAhead.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
@@ -975,7 +983,7 @@ public enum AccountProjection: Sendable {
         let entryPostExp = AccountFigureEntry(
             id: .postExpiration,
             caption: postExpirationTitle,
-            formattedValue: effectivePostExpiration.map { KeelFormat.decimal($0.excessLiquidity, decimals: 2) } ?? KeelFormat.emDash,
+            formattedValue: KeelFormat.decimal(effectivePostExpiration?.excessLiquidity, decimals: 2),
             rawValue: effectivePostExpiration?.excessLiquidity,
             helpText: AccountFigureId.postExpiration.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
@@ -1006,14 +1014,14 @@ public enum AccountProjection: Sendable {
         let outlook = MarginOutlookView(
             lookAheadTitle: "Next margin change (IB look-ahead)",
             lookAheadWhenLabel: effectiveLookAhead?.atLabel.map { "at \($0) ET" } ?? "",
-            lookAheadInitialMarginText: effectiveLookAhead.map { KeelFormat.decimal($0.initialMargin, decimals: 2) } ?? KeelFormat.emDash,
-            lookAheadMaintenanceMarginText: effectiveLookAhead.map { KeelFormat.decimal($0.maintenanceMargin, decimals: 2) } ?? KeelFormat.emDash,
-            lookAheadExcessLiquidityText: effectiveLookAhead.map { KeelFormat.decimal($0.excessLiquidity, decimals: 2) } ?? KeelFormat.emDash,
-            lookAheadAvailableFundsText: effectiveLookAhead.map { KeelFormat.decimal($0.availableFunds, decimals: 2) } ?? KeelFormat.emDash,
+            lookAheadInitialMarginText: KeelFormat.decimal(effectiveLookAhead?.initialMargin, decimals: 2),
+            lookAheadMaintenanceMarginText: KeelFormat.decimal(effectiveLookAhead?.maintenanceMargin, decimals: 2),
+            lookAheadExcessLiquidityText: KeelFormat.decimal(effectiveLookAhead?.excessLiquidity, decimals: 2),
+            lookAheadAvailableFundsText: KeelFormat.decimal(effectiveLookAhead?.availableFunds, decimals: 2),
             lookAheadHelpText: AccountFigureId.lookAhead.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             postExpirationTitle: postExpirationTitle,
-            postExpirationMarginText: effectivePostExpiration.map { KeelFormat.decimal($0.margin, decimals: 2) } ?? KeelFormat.emDash,
-            postExpirationExcessLiquidityText: effectivePostExpiration.map { KeelFormat.decimal($0.excessLiquidity, decimals: 2) } ?? KeelFormat.emDash,
+            postExpirationMarginText: KeelFormat.decimal(effectivePostExpiration?.margin, decimals: 2),
+            postExpirationExcessLiquidityText: KeelFormat.decimal(effectivePostExpiration?.excessLiquidity, decimals: 2),
             postExpirationHelpText: AccountFigureId.postExpiration.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             cushionText: cushionPctText,
             cushionBand: cushionBand,

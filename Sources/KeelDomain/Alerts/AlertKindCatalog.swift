@@ -535,6 +535,8 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
                 return "No news subscription in IB for headlines."
             }
             return nil
+        case .stockCrossesBreakeven:
+            return context.optionBreakevenPrice == nil ? "IBKR has sent no price of this option yet." : nil
         default:
             return nil
         }
@@ -719,7 +721,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             return [.value: .number(max(minTick, Self.snapToTick(base / 2.0, minTick: minTick)))]
 
         case .accountDayPnLAbove:
-            guard let account = context.account else { return [:] }
+            guard let account = context.account, !account.missing.contains(.dayPnL) else { return [:] }
             let dayPnL = account.dayPnL
             let netLiq = account.netLiquidation
             let target = max(1_000.0, ((dayPnL + netLiq * 0.02) / 5_000.0).rounded() * 5_000.0)
@@ -731,7 +733,8 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             return [.value: .number(-max(500.0, loss))]
 
         case .marginCushionBelow:
-            guard let cushionPct = context.account?.computedCushionPercent else { return [:] }
+            guard let account = context.account, !account.missing.contains(.excessLiquidity) else { return [:] }
+            let cushionPct = account.computedCushionPercent
             let target = max(5.0, ((cushionPct - 20.0) / 5.0).rounded() * 5.0)
             return [.value: .number(target)]
 
@@ -1183,7 +1186,9 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             return "now \(KeelFormat.decimal((last / low - 1.0) * 100.0, decimals: 1))% above the low"
         case .volumeAbove:
             guard let vol = context.quote?.volume else { return "" }
-            let avg = Double(context.quote?.averageVolume ?? 0)
+            guard let avg = context.quote?.averageVolume.map(Double.init), avg > 0 else {
+                return "now \(Self.formatBigReading(Double(vol)))"
+            }
             return "now \(Self.formatBigReading(Double(vol))), usual \(Self.formatBigReading(avg))"
         case .usualFiveMinVolume:
             return "usual: the same 5 minutes on the 9 days before"
@@ -1280,7 +1285,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             guard let acct = context.account, !acct.missing.contains(.dayPnL) else { return "" }
             return "now \(Self.formatUSD(acct.dayPnL, signed: true))"
         case .marginCushionBelow:
-            guard let acct = context.account else { return "" }
+            guard let acct = context.account, !acct.missing.contains(.excessLiquidity) else { return "" }
             return "now \(KeelFormat.decimal(acct.computedCushionPercent, decimals: 0))%"
         case .haltedOrResumed:
             return (context.quote?.isHalted == true) ? "halted now" : "trading now"

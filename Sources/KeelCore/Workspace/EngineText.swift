@@ -283,7 +283,7 @@ public struct EngineText: Sendable, Hashable {
 
     /// The title of a notification that Keel wrote itself. IB's bulletins and their titles stay as they are.
     public func title(of item: NotificationItem) -> String {
-        guard localizer.language != .english else { return item.title }
+        guard localizer.language != .english, !item.hasBrokersTitle else { return item.title }
         if let order = item.order { return TradingPhrases(localizer: localizer, now: item.timestamp).title(of: order) }
         let known = knownTitle(of: item)
         // The note of an alert is the person's own text and is never rewritten.
@@ -299,13 +299,11 @@ public struct EngineText: Sendable, Hashable {
         case .priceAlert:
             return alertTitle(item)
         case .fill:
-            return translated(item.title, from: ["bought", "sold"].map { "notifications.text.\($0)" }) ?? lockedTitle(item)
+            return translated(item.title, from: Self.fillTitleKeys) ?? lockedTitle(item)
         case .reject:
-            return translated(item.title, from: ["rejectedFor", "rejected", "exerciseRefused", "lapseRefused"].map { "notifications.text.\($0)" }) ?? lockedTitle(item)
+            return translated(item.title, from: Self.rejectTitleKeys) ?? lockedTitle(item)
         case .connection, .system:
-            let keys = ["lostFor", "lost", "lostTimes", "serversLostFor", "serversLost", "serversLostTimes", "restarted", "noLine", "files", "belowZero", "bulletin"]
-                .map { "notifications.text.\($0)" }
-            return translated(item.title, from: keys) ?? lockedTitle(item)
+            return translated(item.title, from: Self.systemTitleKeys) ?? lockedTitle(item)
         case .optionRisk:
             return translated(item.title, from: Self.riskTitleKeys + ["notifications.text.riskOutside"]) ?? lockedTitle(item)
         case .order:
@@ -315,7 +313,7 @@ public struct EngineText: Sendable, Hashable {
 
     /// An exercise is no order and has no values of its own: its title ends with what is exercised.
     private func exerciseTitle(_ item: NotificationItem) -> String? {
-        for key in ["exerciseWords", "lapseWords", "exerciseLost", "lapseLost"].map({ "notifications.fact.\($0)" }) {
+        for key in Self.exerciseTitleKeys {
             let start = Localizer.english.string(key).replacingOccurrences(of: "%@", with: "")
             guard item.title.hasPrefix(start) else { continue }
             let phrases = TradingPhrases(localizer: localizer, now: item.timestamp)
@@ -326,7 +324,7 @@ public struct EngineText: Sendable, Hashable {
 
     /// The second line of a notification. The reason IB gives for a rejection stays in IB's words.
     public func body(of item: NotificationItem) -> String {
-        guard localizer.language != .english else { return item.body }
+        guard localizer.language != .english, !item.isBulletin, item.brokerWrote == nil else { return item.body }
         if let order = item.order, order.hasText { return TradingPhrases(localizer: localizer, now: item.timestamp).body(of: order, at: item.timestamp) }
         let known = knownBody(of: item)
         // An alert starts with the person's own note.
@@ -349,10 +347,8 @@ public struct EngineText: Sendable, Hashable {
         case .fill:
             return translated(item.body, from: ["notifications.text.filledOn"]) ?? item.body
         case .connection, .system:
-            let keys = ["frozenSince", "backSince", "backAgain", "reconnectedAfter", "noLineBody", "belowZeroBody"].map { "notifications.text.\($0)" }
-            let ofFiles = ["filesDamaged", "historyDamaged", "filesNewer", "filesUnreadable"].map { "notifications.text.\($0)" }
-            return translated(item.body, from: keys)
-                ?? item.body.components(separatedBy: "\n").map { translated($0, from: ofFiles) ?? $0 }.joined(separator: "\n")
+            return translated(item.body, from: Self.systemBodyKeys)
+                ?? item.body.components(separatedBy: "\n").map { translated($0, from: Self.filesBodyKeys) ?? $0 }.joined(separator: "\n")
         case .optionRisk:
             return translated(item.body, from: Self.riskTextKeys + ["notifications.text.riskOutsideBody"]) ?? item.body
         case .order, .reject:
@@ -363,12 +359,13 @@ public struct EngineText: Sendable, Hashable {
     /// The text above the quoted line: the note of an alert as it was typed, or the whole report of missed alerts.
     public func lead(of item: NotificationItem) -> String {
         guard item.lead != item.body else { return body(of: item) }
+        guard item.lead != item.typedNote else { return item.lead }
         // A sentence of Keel ends with a full stop; anything else is the person's own note.
         return item.lead.hasSuffix(".") ? explained(item.lead, in: item) : item.lead
     }
 
     public func guidance(of item: NotificationItem) -> String {
-        translated(item.actionGuidance, from: ["notifications.text.retrying", "outage.serversComeBack", "notifications.text.resend", "notifications.text.riskGuide"]) ?? explained(item.actionGuidance, in: item)
+        translated(item.actionGuidance, from: Self.guidanceKeys) ?? explained(item.actionGuidance, in: item)
     }
 
     /// One line of `Details`.
@@ -384,6 +381,14 @@ public struct EngineText: Sendable, Hashable {
             value = sentence == fact.value ? explained(sentence) : sentence
         case "Gap":
             value = translated(fact.value, from: ["notifications.window"]) ?? fact.value
+        case NotificationFact.noteLabel, "Kept as":
+            // The person's own words, and the name of a file.
+            value = fact.value
+        case "IBKR said":
+            let phrases = TradingPhrases(localizer: localizer, today: today)
+            let parts = fact.value.components(separatedBy: " \u{00B7} ")
+            value = parts.enumerated().map { $0.offset == 0 && parts.count > 1 ? phrases.line($0.element) : phrases.reason($0.element) }
+                .joined(separator: " \u{00B7} ")
         default:
             let isSound = fact.label == "Triggered" || fact.label.hasPrefix("Sound ")
             value = translated(fact.value, from: Self.factValueKeys + (isSound ? ["notifications.fact.eventAt"] : []) + Self.missedClauseKeys)

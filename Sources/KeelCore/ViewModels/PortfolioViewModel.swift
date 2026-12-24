@@ -1810,25 +1810,36 @@ extension KeelStore {
         guard let base = liveAccount else { return AccountHeaderViewModel.figuresBeforeArrival }
         if replayEngine.isReplaying {
             let rp = replayEngine.replayedAccount()
-            // Of a day before today IBKR knows no account; the page says so instead of showing figures.
-            guard rp.isKnown else { return base }
+            // What the fills or the prices of the moment do not say is missing, and never the figure of now (`A108`).
+            let rowsAreThere = !positionRows.isEmpty || (replayEngine.arePositionsKnown && replayEngine.replayedPositions().isEmpty)
+            let stocks = positionRows.filter { !$0.isOption }, options = positionRows.filter(\.isOption)
+            var unknown = base.missing.subtracting([.netLiquidation, .dayPnL, .unrealizedPnL, .realizedPnL, .stockValue, .optionValue])
+            if !rp.netLiquidation.isFinite { unknown.insert(.netLiquidation) }
+            if !rp.dayPnL.isFinite { unknown.insert(.dayPnL) }
+            if !rp.realizedPnL.isFinite { unknown.insert(.realizedPnL) }
+            if !rowsAreThere || positionRows.contains(where: { $0.unrealizedPnL == nil }) { unknown.insert(.unrealizedPnL) }
+            if !rowsAreThere || stocks.contains(where: { $0.marketValue == nil }) { unknown.insert(.stockValue) }
+            if !rowsAreThere || options.contains(where: { $0.marketValue == nil }) { unknown.insert(.optionValue) }
+            func sum(_ rows: [PositionRow]) -> Double {
+                (rows.reduce(0.0) { $0 + ($1.marketValue ?? 0.0) } * 100).rounded() / 100
+            }
             let asOfMinute = EasternWallTime(date: replayEngine.moment.timestamp).minuteOfDay
             let summedUnr = positionRows.reduce(0.0) { $0 + ($1.unrealizedPnL ?? 0.0) }
             if let replayed = (log.attempt("build account figures") { try AccountFigures(
                 accountId: base.accountId,
                 mode: base.mode,
                 currency: base.currency,
-                netLiquidation: rp.netLiquidation,
-                dayPnL: rp.dayPnL,
+                netLiquidation: rp.netLiquidation.isFinite ? rp.netLiquidation : 0,
+                dayPnL: rp.dayPnL.isFinite ? rp.dayPnL : 0,
                 unrealizedPnL: summedUnr,
-                realizedPnL: rp.realizedPnL,
+                realizedPnL: rp.realizedPnL.isFinite ? rp.realizedPnL : 0,
                 excessLiquidity: base.excessLiquidity,
                 buyingPower: base.buyingPower,
                 initialMargin: base.initialMargin,
                 maintenanceMargin: base.maintenanceMargin,
                 cash: base.cash,
-                stockMarketValue: base.stockMarketValue,
-                optionMarketValue: base.optionMarketValue,
+                stockMarketValue: sum(stocks),
+                optionMarketValue: sum(options),
                 equityWithLoan: base.equityWithLoan,
                 availableFunds: base.availableFunds,
                 leverage: base.leverage,
@@ -1844,9 +1855,9 @@ extension KeelStore {
                 lookAhead: nil,
                 postExpiration: nil
             ) }) {
-                return replayed.marked(missing: base.missing.subtracting([.dayPnL, .unrealizedPnL, .realizedPnL]), isAccountReady: true)
+                return replayed.marked(missing: unknown, isAccountReady: true)
             }
-            return base
+            return base.marked(missing: Set(AccountFigureId.allCases), isAccountReady: true)
         }
         return AccountProjection.mergingLivePnL(
             snapshot: base,
@@ -2052,13 +2063,15 @@ extension KeelStore {
             .filled: fillGroups.reduce(0) { $0 + $1.rows.count },
             .cancelled: cancelledCompleted.count
         ]
+        let isPositionsCountKnown = !replayEngine.isReplaying || replayEngine.arePositionsKnown
         let tabs: [PortfolioTabButtonViewModel] = PortfolioTabId.allCases.map { tab in
             let c = counts[tab] ?? 0
             return PortfolioTabButtonViewModel(
                 id: tab,
                 title: tab.localizedTitle(using: localizer),
                 count: c,
-                countText: isAccountUnknownWithoutConnection ? KeelFormat.emDash : isPortfolioKnown ? String(c) : "",
+                countText: isAccountUnknownWithoutConnection || (tab == .positions && isPortfolioKnown && !isPositionsCountKnown)
+                    ? KeelFormat.emDash : isPortfolioKnown ? String(c) : "",
                 isSelected: portfolioState.activeTab == tab
             )
         }
@@ -2441,7 +2454,7 @@ extension KeelStore {
                             isSelected: false,
                             isMultiSelected: false,
                             isDelayed: false,
-                            workingOrderChipText: "pending",
+                            workingOrderChipText: localizer.string("portfolio.draft.chip"),
                             workingOrderMoreBadge: nil,
                             workingOrderChipTooltip: nil,
                             primaryWorkingOrderId: nil,
@@ -2603,7 +2616,8 @@ extension KeelStore {
                                 orderId: ord.id,
                                 draftKey: nil,
                                 underlyingSymbol: row.underlyingSymbol,
-                                symbolTitle: formatShortOrderSentence(ord, description: desc),
+                                symbolTitle: localizer.language == .english
+                                    ? formatShortOrderSentence(ord, description: desc) : orderTitle(ord, description: desc, quote: q),
                                 subtitleName: orderSentence(ord, quote: q, now: nowRef),
                                 isChildOfMultiRowGroup: true,
                                 isSelected: selection == .order(id: ord.id),
@@ -2720,7 +2734,7 @@ extension KeelStore {
                             isSelected: selection == .order(id: ord.id),
                             isMultiSelected: false,
                             isDelayed: false,
-                            workingOrderChipText: desc.title,
+                            workingOrderChipText: orderTitle(ord, description: desc, quote: q),
                             workingOrderMoreBadge: nil,
                             workingOrderChipTooltip: nil,
                             primaryWorkingOrderId: ord.id,
@@ -2886,7 +2900,7 @@ extension KeelStore {
                     let q = equityOrIndexQuote(forSymbol: row.underlyingSymbol)
                     let d = OrderDescriber.describe(firstOrd, context: OrderDescriptionContext(quote: q, now: nowRef))
                     let more = legOrders.count > 1 ? localizer.format("portfolio.andMore", KeelFormat.integer(legOrders.count - 1)) : ""
-                    tip = "\(d.title) \u{00D7} \(KeelFormat.quantity(firstOrd.remainingQuantity))\(more)"
+                    tip = "\(orderTitle(firstOrd, description: d, quote: q)) \u{00D7} \(KeelFormat.quantity(firstOrd.remainingQuantity))\(more)"
                 } else {
                     tip = localizer.string("portfolio.addOrderTip.\(editCol.rawValue)")
                 }
@@ -3253,6 +3267,12 @@ extension KeelStore {
             .sentence(for: order, quote: quote, schedule: .usEquities, now: now, wording: settings.orderWording)
     }
 
+    /// The kind of an order and its price, in the language of the app.
+    private func orderTitle(_ order: Order, description: OrderDescription, quote: Quote?) -> String {
+        guard localizer.language != .english else { return description.title }
+        return TradingPhrases(localizer: localizer, now: clock.now).title(of: OrderTicketViewModel.draft(for: order), quote: quote)
+    }
+
     private func formatShortOrderSentence(_ order: Order, description: OrderDescription) -> String {
         let upper = order.orderType.uppercased()
         let word: String
@@ -3465,7 +3485,7 @@ extension KeelStore {
                         priceText: pxStr,
                         summaryLine: "\(compTitle) \(qtyStr) \(compInst)\(atSuffix)",
                         stateLabel: compState,
-                        stateDetail: [comp.statusText.isEmpty ? compState : explained(comp.statusText), tally.hadFilled(localizer)]
+                        stateDetail: [comp.statusText.isEmpty ? compState : phrases.reason(comp.statusText), tally.hadFilled(localizer)]
                             .compactMap(\.self).joined(separator: " \u{00B7} "),
                         timeLabel: wall?.timeLabel,
                         happenedAt: comp.completedAt,
@@ -3487,7 +3507,7 @@ extension KeelStore {
             let words = rej.rejectReason ?? refused.statusText
             let reason = words.isEmpty || words == "Rejected by IBKR"
                 ? localizer.string("portfolio.rejectedByIBKR")
-                : localizer.format("portfolio.rejectedByIBKRFor", explained(words.hasSuffix(".") ? String(words.dropLast()) : words))
+                : localizer.format("portfolio.rejectedByIBKRFor", phrases.reason(words.hasSuffix(".") ? String(words.dropLast()) : words))
             let rejTitle = localizer.language == .english
                 ? desc.title
                 : phrases.title(of: OrderTicketViewModel.draft(for: rej), quote: q)
@@ -3748,7 +3768,7 @@ extension KeelStore {
                 orderSummaryText: summary,
                 quantityText: tally.quantityText,
                 tifText: ord.tif.rawValue,
-                reasonText: [explained(comp.statusText), tally.hadFilled(localizer)].compactMap(\.self).joined(separator: " \u{00B7} "),
+                reasonText: [phrases.reason(comp.statusText), tally.hadFilled(localizer)].compactMap(\.self).joined(separator: " \u{00B7} "),
                 happenedAt: comp.completedAt,
                 isSelected: selection == .cancelledOrder(id: ord.id),
                 contextMenuItems: buildCancelledOrderContextMenu(comp)
@@ -4292,12 +4312,12 @@ extension KeelStore {
                             PortfolioGalleryTileLineViewModel(
                                 id: "pk-t-\(ord.id)-why",
                                 timePrefix: nil,
-                                text: comp.statusText.isEmpty ? localizer.string("portfolio.noReasonFromIBKR") : explained(comp.statusText),
+                                text: comp.statusText.isEmpty ? localizer.string("portfolio.noReasonFromIBKR") : phrases.reason(comp.statusText),
                                 rightValueText: nil,
                                 tone: .neutral,
                                 hasOrderMarker: false,
                                 isStopMarker: false,
-                                tooltip: comp.statusText.isEmpty ? nil : explained(comp.statusText)
+                                tooltip: comp.statusText.isEmpty ? nil : phrases.reason(comp.statusText)
                             )
                         ],
                         footerLeftText: localizer.string("phrase.ibGateway"),

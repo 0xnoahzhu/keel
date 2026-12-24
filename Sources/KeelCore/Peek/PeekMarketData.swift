@@ -17,13 +17,22 @@ internal struct PeekInstrument: Sendable {
     let averageVolume: Int?
     var impliedVolatility: Double?
     var historicalVolatility: Double?
-    let shortableShares: Int?
+    private(set) var shortableShares: Int?
     let week52: Week52Range?
     let proxyETFSymbol: String?
     /// IBKR has said that no dividend is expected (`A92`).
     let expectsNoDividend: Bool
     /// IB's facts have arrived, so that a value they leave out does not exist.
     let hasFacts: Bool
+
+    /// For a replay: IBKR says these for this moment only, and they are not shown under the clock of another one (`A108`).
+    func withoutFiguresOfNow() -> PeekInstrument {
+        var past = self
+        past.impliedVolatility = nil
+        past.historicalVolatility = nil
+        past.shortableShares = nil
+        return past
+    }
 
     init(symbol: String, contract: Contract?, facts: ContractMetadata?, today: TradeDate?) {
         let source = facts?.contract ?? contract
@@ -303,8 +312,15 @@ internal struct PeekMarketData: Sendable {
 // MARK: - Reading Bars for the Panel
 
 extension PeekBuildContext {
+    /// Not a number while nobody knows it: then a share of it is `—`, also in a replay (`A108`).
+    var knownNetLiquidation: Double {
+        account.netLiquidation > 0 && !account.missing.contains(.netLiquidation) ? account.netLiquidation : .nan
+    }
+
     /// What is known about `symbol`, `nil` when neither its facts nor its contract have arrived.
-    func instrument(_ symbol: String) -> PeekInstrument? { market.instrument(symbol) }
+    func instrument(_ symbol: String) -> PeekInstrument? {
+        clock.isLive ? market.instrument(symbol) : market.instrument(symbol)?.withoutFiguresOfNow()
+    }
 
     /// The quote at this moment. In a replay it is made from the bars that had ended by then. What has not arrived is `nil` in it.
     func quote(forSymbol rawSymbol: String) -> Quote {
@@ -313,7 +329,7 @@ extension PeekBuildContext {
             return market.quote(symbol).value ?? Quote(symbol: symbol)
         }
         let schedule = market.schedule(symbol)
-        let known = market.instrument(symbol)
+        let known = instrument(symbol)
         let ended = fiveMinuteBars(for: symbol)
         let past = market.bars(.minutes, symbol).value.flatMap { minuteBars in
             MarketHub.pastQuote(

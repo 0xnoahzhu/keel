@@ -61,12 +61,12 @@ struct PeekWording: Sendable {
         return panel
     }
 
-    private func head(_ english: PeekHeadViewModel) -> PeekHeadViewModel {
+    func head(_ english: PeekHeadViewModel) -> PeekHeadViewModel {
         var head = english
         head.eyebrowBold = text(head.eyebrowBold)
-        head.eyebrowMuted = text(head.eyebrowMuted)
+        if !head.isMutedAName { head.eyebrowMuted = text(head.eyebrowMuted) }
         head.answerValue = text(head.answerValue)
-        head.sentence = text(head.sentence)
+        if !head.isSentenceWorded { head.sentence = text(head.sentence) }
         head.quoteColumn = head.quoteColumn.map { column in
             var column = column
             column.sessionTooltip = text(column.sessionTooltip)
@@ -75,7 +75,7 @@ struct PeekWording: Sendable {
         return head
     }
 
-    private func stage(_ english: PeekStageViewModel) -> PeekStageViewModel {
+    func stage(_ english: PeekStageViewModel) -> PeekStageViewModel {
         var stage = english
         stage.sessionHeaders = stage.sessionHeaders.map { mark in
             var mark = mark
@@ -114,10 +114,11 @@ struct PeekWording: Sendable {
         return stage
     }
 
-    private func fact(_ english: PeekFactRowViewModel) -> PeekFactRowViewModel {
+    func fact(_ english: PeekFactRowViewModel) -> PeekFactRowViewModel {
         var fact = english
         fact.label = text(fact.label)
         fact.tooltip = fact.tooltip.map(text)
+        guard !fact.isValueWorded else { return fact }
         switch fact.kind {
         case .text(let value, let tone, let colorRole, let note, let mark):
             fact.kind = .text(
@@ -137,7 +138,7 @@ struct PeekWording: Sendable {
         return fact
     }
 
-    private func detailGroup(_ english: PeekDetailGroupViewModel) -> PeekDetailGroupViewModel {
+    func detailGroup(_ english: PeekDetailGroupViewModel) -> PeekDetailGroupViewModel {
         guard english.dilutedCost == nil else { return english }
         var group = english
         group.title = text(group.title)
@@ -175,7 +176,7 @@ struct PeekWording: Sendable {
     }
 
     /// The titles are already in the user's language: the panel names each command by what it does.
-    private func commandBar(_ english: PeekCommandBarViewModel) -> PeekCommandBarViewModel {
+    func commandBar(_ english: PeekCommandBarViewModel) -> PeekCommandBarViewModel {
         var bar = english
         bar.buttons = bar.buttons.map { button in
             var button = button
@@ -246,6 +247,8 @@ extension PeekKindPayload {
     private static func complete(_ row: PeekFactRowViewModel) -> PeekFactRowViewModel? {
         var row = row
         row.tooltip = row.tooltip.flatMap(complete)
+        // A dash in somebody's own words is punctuation, and no number that is missing (`A108`).
+        guard !row.isValueWorded else { return row }
         switch row.kind {
         case .text(let words, let tone, let colorRole, let note, let mark):
             row.kind = .text(value: value(words), tone: tone, colorRole: colorRole, note: note.flatMap(complete), mark: mark)

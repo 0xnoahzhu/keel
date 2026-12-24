@@ -230,7 +230,7 @@ public struct AlertedLevel: Sendable, Hashable, Codable {
 
 /// The order that a notification tells of, with all that its title and its text are written from.
 public struct OrderNotice: Sendable, Hashable, Codable {
-    public enum News: String, Sendable, Hashable, Codable {
+    public enum News: String, Sendable, Hashable, Codable, CaseIterable {
         case placed, changed, cancelled, expired, changeRefused, rejected, notArrived, answerLost, cancelRefused, message, partsDiffer, unconfirmed, notWrittenDown
         /// The stop of an entry ended with it, and a closing order ended while nobody looked (A106).
         case stopGone, endedUnseen
@@ -287,8 +287,19 @@ public struct OrderNotice: Sendable, Hashable, Codable {
 
 /// A persisted notification entry retained for up to 90 days.
 public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
-    /// Where an alert stood when it sounded. What becomes of the alert later does not change it.
+    /// The price a notification tells of: where an alert stood when it sounded, what a fill was paid. What becomes of the alert later does
+    /// not change it.
     public let alertedLevel: AlertedLevel?
+    /// What of it IBKR wrote. It is shown letter for letter in every language.
+    public let brokerWrote: BrokerPart?
+
+    public enum BrokerPart: String, Sendable, Hashable, Codable {
+        /// The text below a title of Keel's own.
+        case body
+        /// A bulletin: title and text.
+        case all
+    }
+
     public let id: String
     public let timestamp: Date
     public let kind: NotificationKind
@@ -320,9 +331,11 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
         needsAction: Bool = false,
         isUnread: Bool = true,
         alertedLevel: AlertedLevel? = nil,
-        order: OrderNotice? = nil
+        order: OrderNotice? = nil,
+        brokerWrote: BrokerPart? = nil
     ) {
         self.alertedLevel = alertedLevel
+        self.brokerWrote = brokerWrote
         self.id = id
         self.timestamp = timestamp
         self.kind = kind
@@ -361,7 +374,8 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
             isUnread: try container.decodeIfPresent(Bool.self, forKey: .isUnread) ?? true,
             alertedLevel: try container.decodeIfPresent(AlertedLevel.self, forKey: .alertedLevel),
             // The words of the notification are worth more than the order behind them.
-            order: try? container.decodeIfPresent(OrderNotice.self, forKey: .order)
+            order: try? container.decodeIfPresent(OrderNotice.self, forKey: .order),
+            brokerWrote: try? container.decodeIfPresent(BrokerPart.self, forKey: .brokerWrote)
         )
     }
 
@@ -370,7 +384,7 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
         NotificationItem(
             id: newId, timestamp: timestamp, kind: kind, symbol: symbol, title: title, body: body, lead: lead, actionGuidance: actionGuidance,
             destination: destination, actionLabel: actionLabel, facts: facts, needsAction: needsAction, isUnread: isUnread,
-            alertedLevel: alertedLevel, order: order
+            alertedLevel: alertedLevel, order: order, brokerWrote: brokerWrote
         )
     }
 

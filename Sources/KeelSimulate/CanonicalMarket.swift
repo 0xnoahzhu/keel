@@ -1588,7 +1588,8 @@ public enum CanonicalMarket: Sendable {
                     fact("Realized", "+412.60")
                 ],
                 needsAction: false,
-                isUnread: true
+                isUnread: true,
+                alertedLevel: AlertedLevel(price: 222.80)
             ),
             NotificationItem(
                 id: "n3",
@@ -1607,7 +1608,8 @@ public enum CanonicalMarket: Sendable {
                     fact("Watched by", "Keel (stops when Keel quits)")
                 ],
                 needsAction: false,
-                isUnread: false
+                isUnread: false,
+                alertedLevel: AlertedLevel(price: 183)
             ),
             NotificationItem(
                 id: "n4",
@@ -1662,7 +1664,8 @@ public enum CanonicalMarket: Sendable {
                     fact("Position", "600 @ 176.20")
                 ],
                 needsAction: false,
-                isUnread: false
+                isUnread: false,
+                alertedLevel: AlertedLevel(price: 181.20)
             ),
             NotificationItem(
                 id: "n9",
@@ -1695,7 +1698,8 @@ public enum CanonicalMarket: Sendable {
                     fact("Realized", "+904.00")
                 ],
                 needsAction: false,
-                isUnread: false
+                isUnread: false,
+                alertedLevel: AlertedLevel(price: 448.20)
             ),
             NotificationItem(
                 id: "n10",
@@ -1712,7 +1716,8 @@ public enum CanonicalMarket: Sendable {
                     fact("Triggered", "10:40 AM at 349.96")
                 ],
                 needsAction: false,
-                isUnread: false
+                isUnread: false,
+                alertedLevel: AlertedLevel(price: 350)
             )
         ]
     }()

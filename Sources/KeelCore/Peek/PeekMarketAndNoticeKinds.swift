@@ -221,7 +221,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
 
         let regSessionVol = context.regularSessionVolume(sym)
         let exchangeName = inst?.primaryExchange.map(PeekStageBuilder.displayExchangeName) ?? KeelFormat.emDash
-        let divText = PeekStageBuilder.dividendText(inst)
+        let divText = PeekStageBuilder.dividendText(inst, context.phrases)
         let alertSummaryText: String
         if let firstAlert = priceAlerts.first {
             let extra = priceAlerts.count > 1 ? " +\(priceAlerts.count - 1)" : ""
@@ -329,7 +329,8 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             pillTone: PeekSemanticTone.directional(chgPct),
             sentence: "\(heldClause)\(listsClause)",
             rightColumnMode: .side,
-            quotedSymbol: sym
+            quotedSymbol: sym,
+            isMutedAName: true
         )
 
         let cmdBar = context.makeCommandBar(
@@ -741,7 +742,8 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             pillTone: .accent,
             sentence: "Breakeven \(KeelFormat.averagePrice(breakeven)) at expiry \u{00B7} \u{0394} \(KeelFormat.decimal(delta, decimals: 2)) \u{00B7} \(dte) \(dte == 1 ? "day" : "days") left",
             rightColumnMode: .quote,
-            quotedSymbol: und
+            quotedSymbol: und,
+            isMutedAName: true
         )
 
         return PeekKindPayload(
@@ -824,18 +826,6 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         }
     }
 
-    private static func notificationFallbackShortAnswer(_ kind: NotificationKind) -> String {
-        switch kind {
-        case .order: return "Order placed"
-        case .connection: return "Connection lost"
-        case .system: return "Keel restart"
-        case .optionRisk: return "Option risk"
-        case .priceAlert: return "Price alert"
-        case .fill: return "Fill"
-        case .reject: return "Rejected"
-        }
-    }
-
     private static func notificationGlyph(_ kind: NotificationKind) -> (name: String, tone: PeekSemanticTone) {
         switch kind {
         case .fill: return ("check", .plain)
@@ -849,50 +839,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
     }
 
     private static func extractFirstDecimal(in text: String) -> Double? {
-        var buffer = ""
-        var seenDigit = false
-        var seenDot = false
-        for ch in text {
-            if ch.isASCII && ch.isNumber {
-                buffer.append(ch)
-                seenDigit = true
-            } else if ch == "," && seenDigit && !seenDot {
-                continue
-            } else if ch == "." && seenDigit && !seenDot {
-                buffer.append(ch)
-                seenDot = true
-            } else if seenDigit {
-                if seenDot {
-                    return Double(buffer)
-                }
-                buffer = ""
-                seenDigit = false
-                seenDot = false
-            }
-        }
-        return (seenDigit && seenDot) ? Double(buffer) : nil
-    }
-
-    private static func parseRejectedStopTitle(_ title: String) -> (side: String, quantity: Int, symbol: String, stopPrice: Double)? {
-        // Matches e.g. "Order rejected · Sell 50 AAPL stop 220.00"
-        let tokens = title.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
-        guard tokens.count >= 5 else { return nil }
-        for idx in 0...(tokens.count - 5) {
-            let side = tokens[idx]
-            guard side.caseInsensitiveCompare("Buy") == .orderedSame
-                    || side.caseInsensitiveCompare("Sell") == .orderedSame,
-                  let qty = Int(tokens[idx + 1]),
-                  tokens[idx + 3].caseInsensitiveCompare("stop") == .orderedSame else {
-                continue
-            }
-            let sym = tokens[idx + 2].uppercased()
-            let cleanedPx = tokens[idx + 4].replacingOccurrences(of: ",", with: "")
-            if let stopPx = Double(cleanedPx), stopPx > 0 {
-                let normalizedSide = side.prefix(1).uppercased() + side.dropFirst().lowercased()
-                return (side: String(normalizedSide), quantity: qty, symbol: sym, stopPrice: stopPx)
-            }
-        }
-        return nil
+        text.firstMatch(of: /[0-9][0-9,]*\.[0-9]+/).flatMap { Double($0.output.replacingOccurrences(of: ",", with: "")) }
     }
 
     internal static func buildNotification(
@@ -913,6 +860,9 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         let dp = PeekStageBuilder.priceDecimals(forPrice: q.last)
         let lastPx = q.last ?? .nan
         let companyName = context.instrument(chartSym)?.name ?? chartSym
+        // Every text of this preview is written here in the user's language, from what the bell and the page have; nothing is read again.
+        let wording = PeekWording(localizer: context.localizer, now: context.clock.timestamp)
+        let w = wording.text
 
         let nWall = EasternWallTime(date: n.timestamp)
         let nMinute = nWall.minuteOfDay
@@ -930,10 +880,10 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             ? context.openOrders.filter { $0.contract.symbol == chartSym && $0.isOnShares && $0.status.isWorking }
             : []
 
-        // What tells of an order is written from the order itself, in the user's language.
-        let engine = EngineText(localizer: context.localizer, now: n.timestamp)
-        let shownTitle = n.order == nil ? n.title : engine.title(of: n)
-        let shownBody = n.order == nil ? n.body : engine.body(of: n)
+        let engine = EngineText(localizer: context.localizer, now: context.clock.timestamp)
+        let told = PeekNoticeWords(n, engine: engine)
+        let shownTitle = told.title
+        let shownBody = told.body
         let headParts = shownTitle.components(separatedBy: " \u{00B7} ")
         let headFirst = headParts.first ?? shownTitle
         let needsActionNow = n.needsAction && !entry.isHandled
@@ -958,6 +908,34 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         let tabs: [PeekTabId] = [.overview, .details]
         let tabRow = context.makeTabRow(tabs: tabs, chartTabs: [.overview], rangeMode: .chartRange(selected: range))
 
+        /// A row whose value is written already; label and note are Keel's.
+        func written(_ row: PeekFactRowViewModel) -> PeekFactRowViewModel {
+            var row = row
+            row.isValueWorded = true
+            return row
+        }
+        /// The words on the mark are there already when the chart is laid out; everything else on it is Keel's English.
+        func worded(_ stage: PeekStageViewModel) -> PeekStageViewModel {
+            var shown = wording.stage(stage)
+            shown.markers = zip(shown.markers, stage.markers).map { marker, original in
+                var marker = marker
+                marker.label = original.label
+                return marker
+            }
+            return shown
+        }
+        func mark(_ when: String) -> String { context.localizer.format(told.markKey, when) }
+        let markDay = isToday ? w("today") : engine.dayNames.date(nWall.calendarDate)
+        // What stands in the notice, as the page has it.
+        let factsGroup = PeekDetailGroupViewModel(
+            id: "g-facts",
+            title: "Facts",
+            rows: told.facts.enumerated().map { idx, f in
+                written(PeekStageBuilder.textFact(id: "df-\(idx)", label: f.label, value: f.value, isWide: true))
+            }
+        )
+        func sentence(_ id: String, _ text: String) -> PeekFactRowViewModel { written(PeekStageBuilder.sentenceFact(id: id, text: text)) }
+
         let noticeGroup = PeekDetailGroupViewModel(
             id: "g-notice",
             title: "Notification",
@@ -974,16 +952,15 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         let replayRelativeMinute = nWall.calendarDate.calendarDays(from: nTradeDate) * 1_440 + nMinute
 
         // Special rejected-stop visualization (`n1`, `notification.js` lines 38-78): ghost stop + vertical gap bracket (`qx-gap`)
-        if n.kind == .reject, hasOwnSymbol, let rj = parseRejectedStopTitle(n.title) {
+        if hasOwnSymbol, let rj = n.refusedStop {
             let workingStops = workingOrdersOnSym.filter { $0.isProtectiveStopOrder }
             let otherWorking = workingOrdersOnSym.filter { !$0.isProtectiveStopOrder }
             let thenPx = extractFirstDecimal(in: factValue("Last price then"))
                 ?? context.price(chartSym, at: n.timestamp)
                 ?? .nan
-            let said = factValue("IBKR said")
-            let saidParts = said.components(separatedBy: " \u{00B7} ")
-            let errorCode = saidParts.first ?? "Error 201"
-            let rawWhy = saidParts.count > 1 ? saidParts.dropFirst().joined(separator: " \u{00B7} ") : shownBody
+            let refusal = n.refusal(in: engine)
+            let errorCode = refusal.code
+            let rawWhy = refusal.words
             let capitalizedWhy = rawWhy.prefix(1).uppercased() + rawWhy.dropFirst()
             let gapAmt = abs(rj.stopPrice - thenPx)
             let gapDirection = rj.stopPrice >= thenPx ? "above" : "below"
@@ -1011,8 +988,8 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                     moment: noticeMoment,
                     price: thenPx,
                     tone: .warn,
-                    label: "Rejected \(whenText)",
-                    dayLabel: "Rejected \(isToday ? "today" : nWall.calendarDate.shortLabel)"
+                    label: mark(whenText),
+                    dayLabel: mark(markDay)
                 )
             ]
 
@@ -1072,23 +1049,23 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 }.joined(separator: ", ")
 
             let overviewFacts = PeekStageBuilder.placeFactTooltips([
-                PeekStageBuilder.textFact(
+                written(PeekStageBuilder.textFact(
                     id: "f-said",
                     label: "IBKR said",
                     value: String(capitalizedWhy),
                     tone: .warn,
                     riseAndFall: context.riseAndFall,
-                    note: errorCode,
-                    tooltip: "\(dayWord) \(whenText) ET \u{00B7} IBKR \(errorCode.lowercased())",
+                    note: errorCode.map(w),
+                    tooltip: "\(dayWord) \(whenText) ET" + (errorCode.map { " \u{00B7} IBKR \($0.lowercased())" } ?? ""),
                     isWide: true
-                ),
+                )),
                 PeekStageBuilder.chipFact(
                     id: "f-ord",
                     label: "Order",
                     text: orderChip,
                     tone: .plain,
                     iconName: rj.side == "Sell" ? "arrow-down-right" : "arrow-up-right",
-                    tooltip: "\(factValue("Order")) \u{00B7} never went live"
+                    tooltip: [factValue("Order"), "never went live"].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
                 ),
                 PeekStageBuilder.textFact(id: "f-then", label: "Last price then", value: KeelFormat.price(thenPx)),
                 PeekStageBuilder.textFact(
@@ -1112,20 +1089,10 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                     id: "g-what",
                     title: "What happened",
                     trailingNote: "\(dayWord), \(whenText) ET",
-                    rows: [PeekStageBuilder.sentenceFact(id: "dw-lead", text: n.lead.isEmpty ? shownBody : n.lead)]
+                    rows: [sentence("dw-lead", told.lead.isEmpty ? shownBody : told.lead)]
                 ),
-                PeekDetailGroupViewModel(
-                    id: "g-todo",
-                    title: "What to do",
-                    rows: [PeekStageBuilder.sentenceFact(id: "dt-todo", text: n.actionGuidance)]
-                ),
-                PeekDetailGroupViewModel(
-                    id: "g-facts",
-                    title: "Facts",
-                    rows: n.facts.enumerated().map { idx, f in
-                        PeekStageBuilder.textFact(id: "df-\(idx)", label: f.label, value: f.value, isWide: true)
-                    }
-                ),
+                PeekDetailGroupViewModel(id: "g-todo", title: "What to do", rows: [sentence("dt-todo", told.guidance)]),
+                factsGroup,
                 PeekDetailGroupViewModel(
                     id: "g-now",
                     title: "Now",
@@ -1199,7 +1166,11 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             let otherClause = otherWorking.first.map {
                 "; \(PeekPositionKinds.orderTitle($0)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity)) is working."
             } ?? "."
-            let footText = "Held \(heldCountStr) \(chartSym) with no stop at IB\(otherClause)"
+            // Another stop may work: then the position has one, whatever became of this order.
+            let footText = workingStops.isEmpty
+                ? "Held \(heldCountStr) \(chartSym) with no stop at IB\(otherClause)"
+                : context.localizer.format("peek.notice.stopStands", heldCountStr, chartSym, stopsText)
+            let said = headParts.dropFirst() + [w(whenText)] + (errorCode.map { [w("IBKR \($0.lowercased())")] } ?? [])
 
             let head = context.makeHead(
                 eyebrowBold: chartSym,
@@ -1209,14 +1180,15 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 answerWord: "",
                 pillText: n.isUnread ? "Unread" : nil,
                 pillTone: .accent,
-                sentence: "\(headParts.dropFirst().joined(separator: " \u{00B7} ")) \u{00B7} \(whenText) \u{00B7} IBKR \(errorCode.lowercased())",
+                sentence: said.joined(separator: " \u{00B7} "),
                 rightColumnMode: .none,
-                quotedSymbol: nil
+                quotedSymbol: nil,
+                isMutedAName: true
             )
 
             return PeekKindPayload(
                 kind: .notification,
-                accessibilityLabel: "Preview: notification, \(shownTitle)",
+                accessibilityLabel: context.localizer.slotted("peek.notice.preview", ["title": shownTitle]),
                 bodyHeight: PeekPanelMetrics.bodyHeight,
                 usesScrollShadowOnActiveTab: tabRow.activeTab == .details,
                 titleBar: context.makeTitleBar(
@@ -1224,59 +1196,34 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                     glyphTone: glyph.tone,
                     title: headFirst,
                     kindLabel: "Notification",
-                    openTooltip: "\(primaryLabel.replacingOccurrences(of: "\u{2026}", with: "")) in the order window"
+                    openTooltip: w("\(primaryLabel.replacingOccurrences(of: "\u{2026}", with: "")) in the order window")
                 ),
                 head: head,
                 tabRow: tabRow,
-                stage: stage,
+                stage: worded(stage),
                 optionTimeLeftStrip: nil,
-                overviewFacts: overviewFacts,
+                overviewFacts: overviewFacts.map(wording.fact),
                 severalTable: nil,
                 bookTab: nil,
                 newsItems: [],
                 newsSourceCaption: nil,
-                detailGroups: detailGroups,
-                commandBar: cmdBar,
-                footer: PeekFooterViewModel(isVisible: true, text: footText, iconName: "warning"),
-                openReturnAction: .notificationPrimary(notificationId: n.id)
+                detailGroups: detailGroups.map(wording.detailGroup),
+                commandBar: wording.commandBar(cmdBar),
+                footer: PeekFooterViewModel(isVisible: true, text: w(footText), iconName: "warning"),
+                openReturnAction: .notificationPrimary(notificationId: n.id),
+                isWorded: true
             )
         }
 
         // General notifications (`fill`, `order`, `priceAlert`, `optionRisk`, `connection`, `system`)
         let pxAtMoment = context.price(chartSym, at: n.timestamp) ?? .nan
-        let extractedLevelPrice: Double? = {
-            guard hasOwnSymbol else { return nil }
-            switch n.kind {
-            case .fill:
-                if let atSplit = headFirst.components(separatedBy: "@").dropFirst().first {
-                    return extractFirstDecimal(in: atSplit)
-                }
-                return nil
-            case .order:
-                return extractFirstDecimal(in: factValue("Order"))
-            case .priceAlert:
-                return extractFirstDecimal(in: factValue("Alert")) ?? extractFirstDecimal(in: n.title)
-            case .optionRisk:
-                // Parse option strike from "Position" fact e.g. "Short 2 · TSLA Dec 18 340 P"
-                let posFact = factValue("Position")
-                let parts = posFact.split(separator: " ").map(String.init)
-                if parts.count >= 2,
-                   let lastPart = parts.last,
-                   (lastPart == "P" || lastPart == "C" || lastPart == "Put" || lastPart == "Call"),
-                   let strikeVal = Double(parts[parts.count - 2].replacingOccurrences(of: ",", with: "")) {
-                    return strikeVal
-                }
-                return nil
-            case .reject, .connection, .system:
-                return nil
-            }
-        }()
+        let levelPrice = hasOwnSymbol ? n.stockLevel : nil
 
         let isSoldTitle = n.title.hasPrefix("Sold ")
         let markerAndLevelTone: PeekRailTone = {
             switch n.kind {
             case .fill: return isSoldTitle ? .down : .up
-            case .order: return n.title.hasPrefix("Sell ") ? .down : .up
+            case .order: return n.order?.draft.side == .sell ? .down : .up
             case .optionRisk: return .plain
             default: return .warn
             }
@@ -1287,17 +1234,6 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             case .down: return .down
             case .warn: return .warn
             default: return .plain
-            }
-        }()
-        let markerVerb: String = {
-            switch n.kind {
-            case .fill: return isSoldTitle ? "Sold" : "Bought"
-            case .order: return "Placed"
-            case .priceAlert: return "Triggered"
-            case .optionRisk: return "Noticed"
-            case .connection: return "Lost"
-            case .system: return "Restart"
-            case .reject: return "Rejected"
             }
         }()
         let levelLabel: String = {
@@ -1312,7 +1248,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         }()
 
         var levels: [PeekStageLevelSpec] = [lastLevel]
-        if let lvPx = extractedLevelPrice {
+        if let lvPx = levelPrice {
             let span: PeekLevelTimeSpan? = (n.kind == .optionRisk)
                 ? nil
                 : PeekLevelTimeSpan(from: noticeMoment, to: nil)
@@ -1330,15 +1266,15 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             )
         }
 
-        let markerPx = (n.kind == .fill && extractedLevelPrice != nil) ? (extractedLevelPrice ?? pxAtMoment) : pxAtMoment
+        let markerPx = n.kind == .fill ? levelPrice ?? pxAtMoment : pxAtMoment
         let markers: [PeekStageMarkerSpec] = [
             PeekStageMarkerSpec(
                 id: "mk-note",
                 moment: noticeMoment,
                 price: markerPx,
                 tone: markerSemanticTone,
-                label: "\(markerVerb) \(whenText)",
-                dayLabel: "\(markerVerb) \(isToday ? "today" : nWall.calendarDate.shortLabel)"
+                label: mark(whenText),
+                dayLabel: mark(markDay)
             )
         ]
 
@@ -1359,7 +1295,9 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         )
 
         // Pack Overview facts into at most 3 rows (`R9`), widening orphaned single-column cells (`notification.js` lines 90-98)
+        // The room is measured with the English words: the rows are the same in both languages.
         var candidates: [(key: String, value: String, tip: String?)] = n.facts.map { ($0.label, $0.value, nil) }
+        var shownFacts = told.facts.map { (key: $0.label, value: $0.value) }
         if hasOwnSymbol {
             if n.kind != .optionRisk {
                 let heldVal = stockPos.map { "\(KeelFormat.quantity($0.quantity)) @ \(KeelFormat.averagePrice($0.averagePrice))" } ?? "None"
@@ -1370,6 +1308,8 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             candidates.append(("Time", "\(dayWord), \(whenText)", nil))
         }
 
+        shownFacts += candidates.dropFirst(shownFacts.count).map { (key: w($0.key), value: w($0.value)) }
+
         struct PackedFact {
             let key: String
             let value: String
@@ -1379,7 +1319,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         var packed: [PackedFact] = []
         var col = 0
         var usedRows = 0
-        for item in candidates {
+        for (place, item) in candidates.enumerated() {
             let wide = (item.key.count + item.value.count) > 30
             let nextRows = wide ? (col > 0 ? usedRows + 2 : usedRows + 1) : (col > 0 ? usedRows : usedRows + 1)
             if nextRows > 3 {
@@ -1394,7 +1334,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 }
                 col = (col > 0) ? 0 : 1
             }
-            packed.append(PackedFact(key: item.key, value: item.value, isWide: wide, tip: item.tip))
+            packed.append(PackedFact(key: shownFacts[place].key, value: shownFacts[place].value, isWide: wide, tip: item.tip.map(w)))
         }
         var openHalfIdx: Int?
         for idx in packed.indices {
@@ -1429,27 +1369,19 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 id: "g-what",
                 title: "What happened",
                 trailingNote: "\(dayWord), \(whenText) ET",
-                rows: [PeekStageBuilder.sentenceFact(id: "dw-lead", text: !n.lead.isEmpty ? n.lead : (!shownBody.isEmpty ? shownBody : shownTitle))]
+                rows: [sentence("dw-lead", !told.lead.isEmpty ? told.lead : (!shownBody.isEmpty ? shownBody : shownTitle))]
             )
         ]
-        if !n.actionGuidance.isEmpty {
+        if !told.guidance.isEmpty {
             detailGroups.append(
                 PeekDetailGroupViewModel(
                     id: "g-todo",
                     title: "What to do",
-                    rows: [PeekStageBuilder.sentenceFact(id: "dt-todo", text: n.actionGuidance)]
+                    rows: [sentence("dt-todo", told.guidance)]
                 )
             )
         }
-        detailGroups.append(
-            PeekDetailGroupViewModel(
-                id: "g-facts",
-                title: "Facts",
-                rows: n.facts.enumerated().map { idx, f in
-                    PeekStageBuilder.textFact(id: "df-\(idx)", label: f.label, value: f.value, isWide: true)
-                }
-            )
-        )
+        detailGroups.append(factsGroup)
         if hasOwnSymbol {
             var nowRows: [PeekFactRowViewModel] = [
                 PeekStageBuilder.textFact(id: "dnow-last", label: "Last", value: KeelFormat.price(lastPx)),
@@ -1459,7 +1391,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                     value: stockPos.map { "\(KeelFormat.quantity($0.quantity)) @ \(KeelFormat.averagePrice($0.averagePrice))" } ?? "None"
                 )
             ]
-            if let lvPx = extractedLevelPrice {
+            if let lvPx = levelPrice {
                 nowRows.append(
                     PeekStageBuilder.textFact(
                         id: "dnow-lv",
@@ -1492,19 +1424,15 @@ public enum PeekMarketAndNoticeKinds: Sendable {
 
         let pillText: String? = n.isUnread ? "Unread" : (needsActionNow ? "Needs action" : nil)
         let maxAnsChars = pillText.map { 32 - $0.count } ?? 32
-        let fitsInAnswer = headFirst.count <= maxAnsChars
-        let resolvedAnswer = fitsInAnswer ? headFirst : notificationFallbackShortAnswer(n.kind)
+        let answer = told.answer(fitting: maxAnsChars)
 
-        let lostForSuffix: String = {
-            guard !fitsInAnswer, n.kind == .connection,
-                  let rangeFor = headFirst.range(of: "for ", options: .backwards) else {
-                return ""
-            }
-            return "for " + headFirst[rangeFor.upperBound...]
-        }()
+        // "Connection lost", and how long beside it.
+        let span = n.kind == .connection && !answer.isWholeTitle
+            ? EngineText.englishTemplate("notifications.text.lostFor").slots(in: n.title)?["span"] : nil
+        let lostForSuffix = span.map { "for \($0)" } ?? ""
 
         let sayPrefix: String
-        if !fitsInAnswer {
+        if !answer.isWholeTitle {
             sayPrefix = "\(headFirst) \u{00B7} "
         } else if headParts.count > 1 {
             sayPrefix = "\(headParts.dropFirst().joined(separator: " \u{00B7} ")) \u{00B7} "
@@ -1512,7 +1440,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             sayPrefix = ""
         }
         let timeClause = isToday ? whenText : "\(nWall.calendarDate.shortLabel) \(whenText)"
-        let sayText = "\(sayPrefix)\(timeClause) \u{00B7} \(notificationSingularWord(n.kind))"
+        let sayText = sayPrefix + w("\(timeClause) \u{00B7} \(notificationSingularWord(n.kind))")
 
         var buttons: [PeekCommandButtonViewModel] = []
         if let goLabel = goButtonTitle {
@@ -1521,6 +1449,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             case "chart": tip = "Open \(chartSym) on Trade"
             case "filled": tip = "Show it in Portfolio \u{203A} Filled"
             case "orders": tip = "Show it in Portfolio \u{203A} Orders"
+            case NotificationDestination.positions.rawValue: tip = context.localizer.string("peek.notice.showPositionTip")
             case "chain": tip = "Open the \(chartSym) option chain"
             default: tip = goLabel
             }
@@ -1571,7 +1500,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         )
 
         let eyebrowBold = hasOwnSymbol ? chartSym : ((n.kind == .connection || n.kind == .system) ? "IB Gateway" : "Keel")
-        let eyebrowMuted = hasOwnSymbol ? companyName : "no symbol \u{00B7} \(chartSym)\u{2019}s chart shows the time"
+        let eyebrowMuted = hasOwnSymbol ? companyName : w("no symbol \u{00B7} \(chartSym)\u{2019}s chart shows the time")
 
         let footText: String
         let footIcon: String
@@ -1589,41 +1518,43 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         let head = context.makeHead(
             eyebrowBold: eyebrowBold,
             eyebrowMuted: eyebrowMuted,
-            answerValue: resolvedAnswer,
+            answerValue: answer.text,
             answerTone: .plain,
             answerWord: lostForSuffix,
             pillText: pillText,
             pillTone: needsActionNow ? .warn : .accent,
             sentence: sayText,
             rightColumnMode: .none,
-            quotedSymbol: nil
+            quotedSymbol: nil,
+            isMutedAName: true
         )
 
         return PeekKindPayload(
             kind: .notification,
-            accessibilityLabel: "Preview: notification, \(shownTitle)",
+            accessibilityLabel: context.localizer.slotted("peek.notice.preview", ["title": shownTitle]),
             bodyHeight: PeekPanelMetrics.bodyHeight,
             usesScrollShadowOnActiveTab: tabRow.activeTab == .details,
             titleBar: context.makeTitleBar(
                 glyphName: glyph.name,
                 glyphTone: glyph.tone,
-                title: fitsInAnswer ? headFirst : resolvedAnswer,
+                title: answer.text,
                 kindLabel: "Notification",
-                openTooltip: goButtonTitle?.replacingOccurrences(of: "\u{2026}", with: "") ?? "Close the preview"
+                openTooltip: w(goButtonTitle?.replacingOccurrences(of: "\u{2026}", with: "") ?? "Close the preview")
             ),
             head: head,
             tabRow: tabRow,
-            stage: stage,
+            stage: worded(stage),
             optionTimeLeftStrip: nil,
             overviewFacts: overviewFacts,
             severalTable: nil,
             bookTab: nil,
             newsItems: [],
             newsSourceCaption: nil,
-            detailGroups: detailGroups,
-            commandBar: context.makeCommandBar(buttons: buttons, moreItems: moreItems),
-            footer: PeekFooterViewModel(isVisible: true, text: footText, iconName: footIcon),
-            openReturnAction: .notificationPrimary(notificationId: n.id)
+            detailGroups: detailGroups.map(wording.detailGroup),
+            commandBar: wording.commandBar(context.makeCommandBar(buttons: buttons, moreItems: moreItems)),
+            footer: PeekFooterViewModel(isVisible: true, text: w(footText), iconName: footIcon),
+            openReturnAction: .notificationPrimary(notificationId: n.id),
+            isWorded: true
         )
     }
 
@@ -1793,7 +1724,8 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             pillTone: pillTone,
             sentence: proxySymbol.map { "View only \u{00B7} \($0) follows this index" } ?? "View only \u{00B7} no ETF in Keel follows it",
             rightColumnMode: .side,
-            quotedSymbol: sym
+            quotedSymbol: sym,
+            isMutedAName: true
         )
 
         let openAction = PeekCommandAction.openSymbolOnTrade(symbol: targetSym)

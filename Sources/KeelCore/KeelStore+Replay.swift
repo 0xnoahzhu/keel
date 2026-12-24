@@ -22,7 +22,7 @@ public final class ReplayHistorySource: ReplayDataSource {
     private var curve = ReplayCurveMemory()
     /// The same minute by minute, for the words at the pointer.
     private var minuteCurve = ReplayCurveMemory()
-    private var evaluated: (stamp: Int, evaluation: PastAccountEvaluation)?
+    private var evaluated: (stamp: Int, evaluation: PastAccountEvaluation, holdings: PastHoldings?)?
     private var quotes: (stamp: Int, values: [String: Quote]) = (0, [:])
     private var schedules: (stamp: Int, schedule: SessionSchedule)?
     private var events: (stamp: Int, values: [ReplayTimelineEvent])?
@@ -228,7 +228,10 @@ public final class ReplayHistorySource: ReplayDataSource {
         )
     }
 
-    private func snapshot(at moment: ReplayMoment) -> PastAccountSnapshot? {
+    private func snapshot(at moment: ReplayMoment) -> PastAccountSnapshot? { evaluation(at: moment)?.evaluation.snapshot }
+
+    /// The account at the moment and, where a price is missing for it, what the fills alone say (`A108`).
+    private func evaluation(at moment: ReplayMoment) -> (evaluation: PastAccountEvaluation, holdings: PastHoldings?)? {
         // Before midnight IB's fills are missing.
         guard let store, moment.timestamp >= midnight(store) else { return nil }
         var hasher = Hasher()
@@ -236,11 +239,13 @@ public final class ReplayHistorySource: ReplayDataSource {
         hasher.combine(pricesStamp(on: moment.tradeDate))
         hasher.combine(store.liveAccount?.netLiquidation)
         let stamp = hasher.finalize()
-        if let evaluated, evaluated.stamp == stamp { return evaluated.evaluation.snapshot }
+        if let evaluated, evaluated.stamp == stamp { return (evaluated.evaluation, evaluated.holdings) }
         guard let past else { return nil }
-        let evaluation = past.evaluate(at: moment.timestamp, priceAt: priceLookup(on: moment.tradeDate, moment: moment.timestamp))
-        evaluated = (stamp, evaluation)
-        return evaluation.snapshot
+        let prices = priceLookup(on: moment.tradeDate, moment: moment.timestamp)
+        let evaluation = past.evaluate(at: moment.timestamp, priceAt: prices)
+        let holdings = evaluation.snapshot == nil ? past.holdings(at: moment.timestamp, priceAt: prices) : nil
+        evaluated = (stamp, evaluation, holdings)
+        return (evaluation, holdings)
     }
 
     /// Prices of `tradeDate` at `moment`, and the closes of the days before for every earlier instant.
@@ -251,7 +256,20 @@ public final class ReplayHistorySource: ReplayDataSource {
     }
 
     public func replayAccount(at moment: ReplayMoment) -> ReplayAccountPoint? {
-        guard let account = snapshot(at: moment)?.account else { return nil }
+        guard let account = snapshot(at: moment)?.account else {
+            // Without every price there is no net liquidation and no day; what was realized stands in the fills.
+            guard let holdings = evaluation(at: moment)?.holdings, let store else { return nil }
+            return ReplayAccountPoint(
+                dayOffset: moment.calendarDayOffset,
+                minuteET: moment.calendarMinuteET,
+                tradeDayOffset: moment.tradeDayOffset,
+                timestamp: moment.timestamp,
+                netLiquidation: .nan,
+                dayPnL: .nan,
+                realizedPnL: holdings.realizedPnL,
+                isTradingDay: replaySchedule.isTradingDay(store.newYorkDay)
+            )
+        }
         return ReplayAccountPoint(
             dayOffset: moment.calendarDayOffset,
             minuteET: moment.calendarMinuteET,
@@ -265,7 +283,8 @@ public final class ReplayHistorySource: ReplayDataSource {
     }
 
     public func replayPositions(at moment: ReplayMoment) -> [Position]? {
-        snapshot(at: moment)?.positions
+        let known = evaluation(at: moment)
+        return known?.evaluation.snapshot?.positions ?? known?.holdings?.positions
     }
 
     public func replayDayPnLCurve(on tradeDate: TradeDate, minutes: [Int]) -> [Double?] {
@@ -504,7 +523,7 @@ extension KeelStore {
             text = HistoryWords(localizer: localizer).sentence(trade)
         } else if let completed = liveCompletedOrders.first(where: { $0.id == event.referenceId }) {
             let order = completed.order
-            text = "\(phrases.line(completed.statusText)) \u{00B7} "
+            text = "\(phrases.reason(completed.statusText)) \u{00B7} "
                 + "\(phrases.title(of: OrderTicketViewModel.draft(for: order))) \u{00D7} \(KeelFormat.quantity(order.totalQuantity)) \(order.contract.symbol)"
         } else {
             text = phrases.line(phrases.withDays(ofContractsIn: event.text))
