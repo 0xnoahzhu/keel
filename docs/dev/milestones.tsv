@@ -109,6 +109,8 @@ A77	test(app): use the whole app over a mock gateway behind a real socket	ui
 A78	fix(ui): make what all pages share look the same everywhere	ui
 A79	fix(app): bring Trade, Charts, options and alerts in line after a second look	ui
 A80	fix(app): bring orders, Settings, History and the cards in line after a second look	ui
+A81	fix(app): correct the words of both languages	ui
+A82	fix(ib): keep to the limits of IB at the start and while looking around	logic
 A23	refactor(app): take out the mirrored layout of the languages that are gone	ui
 A10	feat(app): complete both languages, accessibility, and the consistency pass	ui
 A11	feat(app): finalize Keel.app packaging, layered icon pipeline, and bundle checks	ui
