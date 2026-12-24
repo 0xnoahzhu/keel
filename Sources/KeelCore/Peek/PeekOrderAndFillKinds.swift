@@ -889,7 +889,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         // Kind 5 explicitly omits any pill so the answer line stays within the 368 pt width budget (`PANEL.md` §W.5 & §3.2 row 5).
         let head = context.makeHead(
             eyebrowBold: sym,
-            eyebrowMuted: companyName,
+            eyebrowMuted: isOption ? context.contractWithoutSymbol(execution.contract) : companyName,
             answerValue: "\(verb) \(KeelFormat.quantity(execution.quantity)) @ \(KeelFormat.price(execution.price, isOption: isOption))",
             answerTone: .plain,
             answerWord: wordTime,
@@ -941,6 +941,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         let companyName = context.instrument(sym)?.name ?? ord.contract.name ?? sym
         // The price of an option or of a combination is no level of the stock and has no distance from its price.
         let isOptionOrCombo = ord.contract.kind == .option || ord.isCombo
+        let combination = ord.isCombo ? PeekCombination(ord, context: context) : nil
         let mult = ord.isCombo ? (ord.comboLegs.lazy.compactMap { $0.contract?.option?.multiplier }.first ?? 100) : ord.contract.multiplier
         let traded = ord.isCombo
             ? "\(sym) \(TradingPhrases(localizer: context.localizer, now: context.clock.timestamp).comboName(ord.strategyName))"
@@ -1143,7 +1144,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             ),
             afterFact
         ]
-        let overviewFacts = PeekStageBuilder.placeFactTooltips(marketFacts + [
+        let ownFacts = marketFacts + [
             PeekStageBuilder.textFact(
                 id: "f-notional",
                 label: "\(isSell ? "Proceeds at the " : "Cost at the ")\(orderPx != nil ? priceKindWord : isRejected ? "refusal" : "cancel")",
@@ -1155,7 +1156,16 @@ public enum PeekOrderAndFillKinds: Sendable {
                 value: heldPos.map { units($0.quantity) } ?? (ord.isCombo ? KeelFormat.emDash : "None"),
                 tooltip: ord.isCombo ? "" : heldPos != nil ? "The \(traded) position at \(context.clock.formattedTime)" : "No \(traded) position now"
             )
-        ])
+        ]
+        // The legs say what a combination was, as in the preview of the working order (`PRF-strategies-5`, A122): after its price and its cost.
+        var shownFacts = ownFacts
+        if let combination {
+            let others = ownFacts.dropFirst()
+            shownFacts = Array((
+                ownFacts.prefix(1) + others.filter { $0.id == "f-notional" } + combination.legFacts + others.filter { $0.id != "f-notional" }
+            ).prefix(6))
+        }
+        let overviewFacts = PeekStageBuilder.placeFactTooltips(shownFacts)
 
         let placedAt = context.orderPlacedAtById[ord.id]
         var orderGroupRows: [PeekFactRowViewModel] = [
@@ -1169,6 +1179,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             )
         }
         orderGroupRows.append(PeekStageBuilder.textFact(id: "do-tif", label: "Time in force", value: tifLabel, tooltip: ord.tif.note))
+        if let combination { orderGroupRows.insert(contentsOf: combination.legRows, at: 1) }
         orderGroupRows.append(
             PeekStageBuilder.textFact(
                 id: "do-placed",
@@ -1232,7 +1243,7 @@ public enum PeekOrderAndFillKinds: Sendable {
 
         let head = context.makeHead(
             eyebrowBold: sym,
-            eyebrowMuted: isOptionOrCombo ? traded : companyName,
+            eyebrowMuted: combination?.name ?? (isOptionOrCombo ? context.contractWithoutSymbol(ord.contract) : companyName),
             answerValue: "\(sideWord) \(KeelFormat.quantity(ord.totalQuantity))\(ansPxSuffix)",
             answerTone: .plain,
             answerWord: typeWord,
@@ -1241,7 +1252,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             sentence: sayLine,
             rightColumnMode: .quote,
             quotedSymbol: sym,
-            isMutedAName: !isOptionOrCombo,
+            isMutedAName: true,
             isSentenceWorded: true
         )
 

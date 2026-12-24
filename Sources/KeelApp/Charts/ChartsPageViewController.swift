@@ -236,7 +236,8 @@ public final class ChartsPageViewController: NSViewController {
 
     func open(_ symbol: String) {
         store.unpinChartsLens()
-        perform { await $0.selectSymbol(symbol, page: .trade) }
+        store.setDisplayMode(.list, for: .trade)
+        perform { await $0.selectSymbol(symbol, page: .trade, tradeSubView: .chart) }
     }
 
     public func toggleAddPopover() {

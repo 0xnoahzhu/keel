@@ -75,14 +75,14 @@ extension KeelStore {
     /// row and the preview have it (A87). On Trade and Charts they are about the symbol in sight.
     var optionForTradeMenu: Contract? {
         guard navigation.page == .portfolio else { return nil }
-        guard case .position(let id)? = selection else { return optionOfSelectedRow }
+        guard case .position(let id)? = markedSelection else { return optionOfSelectedRow }
         let held = effectivePositions.first { $0.id == id }?.contract
         return held?.kind == .option ? held : nil
     }
 
     /// The option that the selected row of an order or a fill is about.
     var optionOfSelectedRow: Contract? {
-        let contract: Contract? = switch selection {
+        let contract: Contract? = switch markedSelection {
         case .order(let id)?: effectiveOpenOrders.first { $0.id == id && !$0.isCombo }?.contract
         case .cancelledOrder(let id)?: effectiveCompletedOrders.first { $0.order.id == id && !$0.order.isCombo }?.order.contract
         case .fill(let id)?: resolvedAllExecutionsForPeek().first { $0.id == id || $0.execId == id }?.contract

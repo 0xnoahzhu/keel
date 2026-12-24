@@ -565,6 +565,8 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
 
     /// The figures that had room in the last drawing (for tests).
     private(set) var shownFigures: [String] = []
+    /// The badges as they were drawn last (for tests).
+    private(set) var shownBadges: [String] = []
     /// The change beside the price as it was drawn last (for tests).
     private(set) var shownChange = ""
     private(set) var drawnEnd: CGFloat = 0
@@ -609,7 +611,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
 
         // The price stands in the middle with its change on its base line; name and figures have the middle of their own type.
         let lastFont = KeelTypography.systemFont(ofSize: 20, weight: .semibold, tabularDigits: true)
-        let baseline = ((h + lastFont.ascender + lastFont.descender) * 0.5).rounded()
+        var baseline = ((h + lastFont.ascender + lastFont.descender) * 0.5).rounded()
         func width(_ text: String, _ font: NSFont) -> CGFloat { KeelTypography.measureSingleLine(text, font: font).width }
         func put(_ text: String, at left: CGFloat, width: CGFloat, font: NSFont, color: NSColor, raisedBy raise: CGFloat = 0) {
             let rect = CGRect(x: left, y: baseline - raise - font.ascender, width: width, height: font.ascender - font.descender)
@@ -624,7 +626,6 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         let idStart = x
         let symFont = KeelTypography.font(.title3, emphasized: true, tabularDigits: false)
         let symW = width(vm.symbol, symFont)
-        put(vm.symbol, at: x, width: symW, font: symFont, color: theme.text, raisedBy: 2)
         x += symW
         // Bid and ask come before the end of a long name, and the figures after them go in one order (`A102`).
         let quoteText = vm.isReadOnlyIndex || !vm.hasOrderBookQuote ? nil : vm.bidAskText
@@ -634,8 +635,18 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         let priceRoom = width(HeadFigures.widest(vm.lastText), lastFont) + 8 + 16
             + width(HeadFigures.widest("\(vm.changeText) \(vm.changePercentText)"), numberFont) + 12
         let needsQuote = !isDockedPeekOpen && quoteText != nil
-        let haltedRoom = vm.haltedText.map { KeelTagView.measuredSize(for: KeelTagModel(text: $0, tone: .danger, isCompact: false)).width + 12 } ?? 0
-        let maxNameW = max(0, min(220 - symW - 6, maxContentX - x - 146 - haltedRoom, needsQuote ? maxContentX - x - 18 - priceRoom - haltedRoom - 6 - quoteLabelRoom - quoteRoom : .infinity))
+        // Halted and Delayed always stand, beside the docked preview too: the name gives way first, then the words of the change (A122).
+        let stateBadges = [vm.haltedText, vm.isDelayed ? loc.string("trade.delayedBadge") : nil].compactMap(\.self)
+        let badgeRoom = stateBadges.isEmpty ? 0 : stateBadges.reduce(6) {
+            $0 + KeelTagView.measuredSize(for: KeelTagModel(text: $1, tone: .warning, isCompact: false)).width + 6
+        }
+        // Beside the preview in the narrowest window they have a line of their own below the symbol and the price.
+        let isStacked = badgeRoom > 0 && x + 12 + 40 + badgeRoom > maxContentX
+        let stateRoom = isStacked ? 0 : badgeRoom
+        if isStacked { baseline -= 9 }
+        put(vm.symbol, at: idStart, width: symW, font: symFont, color: theme.text, raisedBy: 2)
+        let nameLimit = maxContentX - x - 18 - priceRoom - stateRoom
+        let maxNameW = max(0, min(220 - symW - 6, nameLimit, needsQuote ? nameLimit - 6 - quoteLabelRoom - quoteRoom : .infinity))
         if maxNameW >= 32, !vm.name.isEmpty, vm.name != vm.symbol { // the symbol stands in for a name that is not known yet
             let nameW = min(maxNameW, width(vm.name, textFont))
             put(vm.name, at: x + 6, width: nameW, font: textFont, color: theme.muted, raisedBy: 2.5)
@@ -646,8 +657,9 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
 
         // 2. Live Price (`20 pt` semibold tabular) + Arrow & Signed Change
         // Beside the docked preview a long price is written smaller rather than going on behind a button.
-        let priceFont = x + width(vm.lastText, lastFont) <= maxContentX
-            ? lastFont : PeekFittingText.font(for: vm.lastText, size: 20, smallest: 9, weight: .semibold, width: maxContentX - x)
+        let priceEnd = max(x + 40, maxContentX - stateRoom)
+        let priceFont = x + width(vm.lastText, lastFont) <= priceEnd
+            ? lastFont : PeekFittingText.font(for: vm.lastText, size: 20, smallest: 9, weight: .semibold, width: priceEnd - x)
         let lastW = width(vm.lastText, priceFont)
         put(vm.lastText, at: x, width: lastW, font: priceFont, color: vm.isFrozen ? theme.muted : theme.text, raisedBy: 0.5)
         addTip(vm.lastTradeTooltip, from: x, to: x + lastW)
@@ -665,7 +677,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         let arrowRoom = vm.directionArrow.isEmpty ? 0 : width(vm.directionArrow, arrFont) + 4
         // Beside the docked preview, which has it too, the change is written shorter or not at all: never half behind a button.
         let changeWords = hasChange ? ["\(vm.changeText) \(vm.changePercentText)", vm.changePercentText] : [KeelFormat.emDash]
-        let deltaStr = changeWords.first { x + arrowRoom + width($0, numberFont) <= maxContentX } ?? ""
+        let deltaStr = changeWords.first { x + arrowRoom + width($0, numberFont) <= maxContentX - (stateRoom == 0 ? 0 : stateRoom + 6) } ?? ""
         if !vm.directionArrow.isEmpty, !deltaStr.isEmpty {
             let arrW = width(vm.directionArrow, arrFont)
             put(vm.directionArrow, at: x, width: arrW, font: arrFont, color: chgColor, raisedBy: 1.5)
@@ -674,36 +686,49 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         let deltaW = width(deltaStr, numberFont)
         (shownChange, drawnEnd) = (deltaStr, deltaStr.isEmpty ? x - 8 : x + deltaW)
         put(deltaStr, at: x, width: deltaW, font: numberFont, color: chgColor, raisedBy: hasChange ? 1.5 : 2.5)
-        x += deltaW + 12
+        x += deltaStr.isEmpty ? 0 : deltaW + 12
 
         // 3. Status badges (`Session`, `Delayed 15–20 min`, `Frozen`)
         func drawBadge(_ text: String, tone: KeelTagTone, tip: String? = nil) {
             let tagModel = KeelTagModel(text: text, tone: tone, isCompact: false)
             let size = KeelTagView.measuredSize(for: tagModel)
             guard x + size.width <= maxContentX else { return }
-            let rect = CGRect(x: x, y: (h - size.height) * 0.5 + 0.5, width: size.width, height: size.height)
+            let rect = CGRect(x: x, y: isStacked ? h - size.height - 3 : (h - size.height) * 0.5 + 0.5, width: size.width, height: size.height)
             KeelTagView.draw(model: tagModel, in: rect, theme: theme)
             addTip(tip, from: rect.minX, to: rect.maxX)
+            shownBadges.append(text)
             x += size.width + 6
         }
+        /// As much of a badge as has room, with `reserved` left for what comes after it.
+        func cut(_ whole: String, before reserved: CGFloat = 0) -> String {
+            var text = whole
+            func fits() -> Bool {
+                x + KeelTagView.measuredSize(for: KeelTagModel(text: text, tone: .warning, isCompact: false)).width <= maxContentX - reserved
+            }
+            while text.count > 3, !fits() { text = text.dropLast(text.hasSuffix("\u{2026}") ? 2 : 1).trimmingCharacters(in: .whitespaces) + "\u{2026}" }
+            return text
+        }
 
+        let endOfPrice = x
+        if isStacked { x = idStart }
         let badgesStart = x
-        if let halted = vm.haltedText { drawBadge(halted, tone: .danger, tip: vm.haltedTooltip) }
+        shownBadges = []
+        if let halted = vm.haltedText { drawBadge(cut(halted, before: vm.isDelayed ? min(badgeRoom - 6, maxContentX - x) * 0.5 : 0), tone: .danger, tip: vm.haltedTooltip) }
+        let delayedRoom = vm.isDelayed ? KeelTagView.measuredSize(for: KeelTagModel(text: loc.string("trade.delayedBadge"), tone: .warning, isCompact: false)).width + 6 : 0
         if let ses = vm.sessionTag, !ses.isEmpty,
+           x + KeelTagView.measuredSize(for: KeelTagModel(text: ses, tone: .info, isCompact: false)).width + delayedRoom <= maxContentX,
            !needsQuote || x + KeelTagView.measuredSize(for: KeelTagModel(text: ses, tone: .info, isCompact: false)).width + 12 + quoteLabelRoom + quoteRoom <= maxContentX {
             drawBadge(ses, tone: .info, tip: vm.sessionTooltip)
         }
         if vm.isDelayed {
-            drawBadge(loc.string("trade.delayedBadge"), tone: .warning, tip: loc.string("tradeDetail.tip.delayed"))
+            drawBadge(cut(loc.string("trade.delayedBadge")), tone: .warning, tip: loc.string("tradeDetail.tip.delayed"))
         }
         if vm.isFrozen, let frozenText = vm.frozenText, !frozenText.isEmpty {
             // Why the price stands still is never left out: in a narrow window it is cut, and its help has the whole sentence.
-            var text = frozenText
-            func fits() -> Bool { x + KeelTagView.measuredSize(for: KeelTagModel(text: text, tone: .warning, isCompact: false)).width <= maxContentX }
-            while text.count > 3, !fits() { text = text.dropLast(text.hasSuffix("\u{2026}") ? 2 : 1).trimmingCharacters(in: .whitespaces) + "\u{2026}" }
-            drawBadge(text, tone: .warning, tip: vm.frozenTooltip)
+            drawBadge(cut(frozenText), tone: .warning, tip: vm.frozenTooltip)
         }
         x += x > badgesStart ? 6 : 12
+        if isStacked { x = max(x, endOfPrice) }
 
         // 4. Read-only index explanation or quote figures (`Bid × Ask`, `Range`, `Vol`)
         if vm.isReadOnlyIndex, let idxText = vm.readOnlyIndexExplanation, !idxText.isEmpty {
@@ -731,13 +756,13 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         // What has no room is left out from the end, and what would come after it too: nothing comes and goes with a tick.
         var isFull = false
         /// One figure, `label value`, and what belongs to the value; left out where it does not fit as a whole.
-        func putFigure(label: String? = nil, value: String, valueColor: NSColor, more: String? = nil, tip: String? = nil) {
+        func putFigure(label: String? = nil, value: String, valueColor: NSColor, more: String? = nil, widestMore: String = "", tip: String? = nil) {
             guard !isFull else { return }
             let space: CGFloat = 4
             let labelW = label.map { width($0, textFont) + space } ?? 0
             let valueW = width(value, numberFont), slot = width(HeadFigures.widest(value), numberFont)
             var more = more.flatMap { $0.isEmpty ? nil : $0 }
-            var whole = labelW + slot + (more.map { width(HeadFigures.widest($0), numberFont) + space } ?? 0)
+            var whole = labelW + slot + (more.map { max(width(widestMore, numberFont), width(HeadFigures.widest($0), numberFont)) + space } ?? 0)
             if more != nil, x + whole > maxContentX { (more, whole, isFull) = (nil, labelW + slot, true) }
             guard x + whole <= maxContentX else {
                 isFull = true
@@ -760,6 +785,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         if let quoteText {
             putFigure(
                 label: x + quoteLabelRoom + quoteRoom <= maxContentX ? loc.string("trade.bidAskLabel") : nil, value: quoteText, valueColor: theme.text, more: vm.bidAskSizesText,
+                widestMore: HeadFigures.widestSizes,
                 tip: loc.string("trade.tip.bidAsk")
             )
         }
@@ -807,6 +833,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
             measureButton.theme = theme
             patternsButton.theme = theme
             extendedHoursButton.theme = theme
+            overflowButton.theme = theme
             clearToolButton.theme = theme
             needsLayout = true
             needsDisplay = true
@@ -820,6 +847,8 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
     public let patternsButton: CompactToolbarPullDownButton
     public let extendedHoursButton: CompactToolbarToggleButton
     public let clearToolButton: KeelButton
+    /// What has no room in the row, beside the docked preview for one, stands in its menu (`PRF-trade-10`, A122).
+    public let overflowButton: CompactToolbarPullDownButton
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
@@ -831,6 +860,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         self.measureButton = CompactToolbarPullDownButton(title: loc.string("trade.measure"), theme: theme)
         self.patternsButton = CompactToolbarPullDownButton(title: loc.string("trade.patterns"), theme: theme)
         self.extendedHoursButton = CompactToolbarToggleButton(title: loc.string("trade.extendedHours"), theme: theme)
+        self.overflowButton = CompactToolbarPullDownButton(title: "\u{00BB}", theme: theme)
         self.clearToolButton = KeelButton(
             title: loc.string("trade.clear"),
             role: .standard,
@@ -847,7 +877,10 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         addSubview(measureButton)
         addSubview(patternsButton)
         addSubview(extendedHoursButton)
+        addSubview(overflowButton)
         addSubview(clearToolButton)
+        overflowButton.isHidden = true
+        overflowButton.onPress = { [weak self] in self?.presentOverflowMenu() }
 
         pinnedStripView.onSelectInterval = { [weak self] intervalId in
             self?.store.selectTradeChartInterval(intervalId)
@@ -887,7 +920,28 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         store.toggleTradeChartIntervalPopover(anchor: PageOverlaySupport.anchor(for: moreButton.frame, of: self))
     }
 
-    public func presentIndicatorsMenu() {
+    public func presentIndicatorsMenu() { presentMenuBelow(button: indicatorsButton, items: indicatorItems()) }
+
+    public func presentMeasureMenu() { presentMenuBelow(button: measureButton, items: measureItems()) }
+
+    public func presentPatternsMenu() { presentMenuBelow(button: patternsButton, items: patternItems()) }
+
+    /// The menus of the buttons without room, each beside its name, so that the menu is not higher than the lowest window; and Extended Hours.
+    public func presentOverflowMenu() {
+        let groups = [(indicatorsButton, indicatorItems()), (measureButton, measureItems()), (patternsButton, patternItems())]
+        var items = groups.filter(\.0.isHidden).enumerated().map { index, group in
+            TradeMenuSpecCodec.submenuParent(actionId: "ch-more:\(index)", title: group.0.title, submenu: group.1)
+        }
+        if extendedHoursButton.isHidden {
+            if !items.isEmpty { items.append(TradeMenuSpecCodec.separator(1)) }
+            items.append(TradeMenuSpecCodec.checkable(
+                actionId: "ch-ext", title: extendedHoursButton.title, isChecked: displayModel?.isExtendedHoursEnabled ?? true
+            ))
+        }
+        presentMenuBelow(button: overflowButton, items: items)
+    }
+
+    private func indicatorItems() -> [ContextMenuItemSpec] {
         let loc = store.localizer
         let enabledMAs = store.settings.showMovingAverages ? store.tradeChartState.enabledMovingAverages : []
         var items: [ContextMenuItemSpec] = [
@@ -917,23 +971,22 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
                 isChecked: store.settings.showVolumeProfile
             )
         )
-        presentMenuBelow(button: indicatorsButton, items: items)
+        return items
     }
 
-    public func presentMeasureMenu() {
+    private func measureItems() -> [ContextMenuItemSpec] {
         let loc = store.localizer
         let active = displayModel?.activeTool
-        let items: [ContextMenuItemSpec] = MeasureKind.allCases.map { kind in
+        return MeasureKind.allCases.map { kind in
             TradeMenuSpecCodec.checkable(
                 actionId: "ch-meas:\(kind.rawValue)",
                 title: kind.localizedTitle(using: loc),
                 isChecked: active == .measure(kind)
             )
         }
-        presentMenuBelow(button: measureButton, items: items)
     }
 
-    public func presentPatternsMenu() {
+    private func patternItems() -> [ContextMenuItemSpec] {
         let loc = store.localizer
         let active = displayModel?.activeTool
         func patItem(_ kind: PatternKind) -> ContextMenuItemSpec {
@@ -943,7 +996,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
                 isChecked: active == .pattern(kind)
             )
         }
-        let items: [ContextMenuItemSpec] = [
+        return [
             patItem(.triangle),
             patItem(.wedge),
             patItem(.channel),
@@ -956,7 +1009,6 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
             patItem(.doubleTop),
             patItem(.doubleBottom)
         ]
-        presentMenuBelow(button: patternsButton, items: items)
     }
 
     private func presentMenuBelow(button: NSView, items: [ContextMenuItemSpec]) {
@@ -987,10 +1039,14 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         patternsButton.isTintedActive = (vm.activeTool?.isPattern == true)
         extendedHoursButton.isOn = vm.isExtendedHoursEnabled
         extendedHoursButton.toolTip = vm.extendedHoursTooltip
+        overflowButton.toolTip = loc.string("trade.moreTools")
+        overflowButton.setAccessibilityLabel(loc.string("trade.moreTools"))
         clearToolButton.isHidden = (vm.activeTool == nil)
     }
 
     private var separatorX: CGFloat = 0
+    /// Where the last button of the row ends.
+    private var toolsEnd: CGFloat = 0
 
     /// `Replaying Thu, Dec 3`, where the buttons leave room for all of it. The replay bar below the chart says the day in any case.
     private var replayBadge: (tag: KeelTagModel, size: CGSize)? {
@@ -998,7 +1054,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         let tag = KeelTagModel(text: text, tone: .info, isCompact: false)
         let size = KeelTagView.measuredSize(for: tag)
         let clear = clearToolButton.isHidden ? 0 : clearToolButton.intrinsicContentSize.width + 8
-        return extendedHoursButton.frame.maxX + 8 + clear + size.width <= bounds.width - 10 ? (tag, size) : nil
+        return toolsEnd + 8 + clear + size.width <= bounds.width - 10 ? (tag, size) : nil
     }
 
     override public func layout() {
@@ -1017,14 +1073,31 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         separatorX = x
         x += 9
 
-        for btn in [indicatorsButton, measureButton, patternsButton] {
-            let s = btn.intrinsicContentSize
-            btn.frame = CGRect(x: x, y: cy - s.height * 0.5, width: s.width, height: s.height)
-            x += s.width + 6
+        // From the end what has no room as a whole goes into the menu of the last button.
+        let tools: [NSView] = [indicatorsButton, measureButton, patternsButton, extendedHoursButton]
+        let widths = tools.map(\.intrinsicContentSize.width)
+        let limit = bounds.width - 10 - (clearToolButton.isHidden ? 0 : clearToolButton.intrinsicContentSize.width + 8)
+        func end(of count: Int) -> CGFloat { x + widths.prefix(count).reduce(0) { $0 + $1 + 6 } }
+        var shown = tools.count
+        if end(of: shown) - 6 > limit {
+            let more = overflowButton.intrinsicContentSize.width
+            while shown > 0, end(of: shown) + more > limit { shown -= 1 }
         }
-
-        let extSize = extendedHoursButton.intrinsicContentSize
-        extendedHoursButton.frame = CGRect(x: x, y: cy - extSize.height * 0.5, width: extSize.width, height: extSize.height)
+        for (index, tool) in tools.enumerated() {
+            let size = tool.intrinsicContentSize
+            tool.hide(index >= shown)
+            guard index < shown else { continue }
+            tool.frame = CGRect(x: x, y: cy - size.height * 0.5, width: size.width, height: size.height)
+            x += size.width + 6
+        }
+        overflowButton.hide(shown == tools.count)
+        overflowButton.isTintedActive = [measureButton, patternsButton].contains { $0.isHidden && $0.isTintedActive }
+        if !overflowButton.isHidden {
+            let size = overflowButton.intrinsicContentSize
+            overflowButton.frame = CGRect(x: x, y: cy - size.height * 0.5, width: size.width, height: size.height)
+            x += size.width + 6
+        }
+        toolsEnd = x - 6
 
         var rightX = bounds.width - 10
         if let badge = replayBadge { rightX -= badge.size.width + 8 }
@@ -1062,7 +1135,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         }
 
         if let banner = vm.toolBannerText, !banner.isEmpty {
-            let leftLimit = extendedHoursButton.frame.maxX + 12
+            let leftLimit = toolsEnd + 12
             let availW = max(0, rightCursor - leftLimit)
             if availW >= 60 {
                 KeelTypography.drawSingleLine(

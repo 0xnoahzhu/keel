@@ -5355,3 +5355,8 @@
 "notifications.step.silenced" = "Silent: Do Not Disturb was on";
 "outage.alertNotChecked" = "{n} alert could not be checked for that time.";
 "outage.alertsNotChecked" = "{n} alerts could not be checked for that time.";
+
+/* A122: what the testers found on Trade, in the gallery and in the strategies */
+"detail.tapeOfNow" = "Not replayed: these are the trades of now.";
+"detail.tapeNotRecordedReplay" = "Keel does not record the trades. These are today’s.";
+"trade.moreTools" = "More chart tools";

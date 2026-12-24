@@ -37,14 +37,17 @@ public enum TradeMenuSpecCodec {
         actionId: String,
         title: String,
         isEnabled: Bool = true,
-        disabledReason: String? = nil
+        disabledReason: String? = nil,
+        submenu: [ContextMenuItemSpec]? = nil
     ) -> ContextMenuItemSpec {
-        ContextMenuItemSpec(
+        var parent = ContextMenuItemSpec(
             id: "sub:\(actionId)",
             title: title,
             isEnabled: isEnabled,
             disabledReason: disabledReason
         )
+        parent.submenu = submenu
+        return parent
     }
 
     public static func withShortcut(
@@ -114,7 +117,8 @@ public enum TradeMenuSpecCodec {
                     isEnabled: spec.isEnabled,
                     isDestructive: spec.isDestructive,
                     hasSubmenu: hasSubmenu,
-                    disabledReason: spec.disabledReason
+                    disabledReason: spec.disabledReason,
+                    submenuRows: spec.submenu.map(toMenuRows)
                 )
             )
         }

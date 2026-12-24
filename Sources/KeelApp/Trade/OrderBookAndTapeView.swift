@@ -688,7 +688,7 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
         if vm.isDelayed { tags.append(KeelTagModel(text: localizer.string("tradeDetail.delayed"), tone: .warning)) }
         if vm.isHalted { tags.append(KeelTagModel(text: localizer.string("tradeDetail.halted"), tone: .danger)) }
         BookTabParts.drawHead(title: localizer.string("tradeDetail.timeAndSales"), tags: tags, place: place, theme: theme)
-        drawCaption(vm, place: place)
+        drawCaption(vm, tags: tags, place: place)
 
         let top = BookTabParts.drawNotes(vm.bannerNotes, place: place, theme: theme)
         if vm.isUnavailable {
@@ -739,13 +739,22 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    private func drawCaption(_ vm: TradeTapeViewModel, place: PageLeadingLayout) {
+    /// The caption as it was drawn last; empty when it had no room (for tests).
+    private(set) var shownCaption = ""
+
+    private func drawCaption(_ vm: TradeTapeViewModel, tags stateTags: [KeelTagModel], place: PageLeadingLayout) {
         let height = BookTabParts.headHeight
         let title = localizer.string("tradeDetail.timeAndSales")
         let titleEnd = BookTabParts.padding + KeelTypography.measureSingleLine(title, font: KeelTypography.font(.headline, emphasized: true)).width
+            + stateTags.reduce(0) { $0 + KeelTagView.measuredSize(for: $1).width + 6 } + (stateTags.isEmpty ? 0 : 2)
+        shownCaption = ""
         guard vm.isPausedOnHover else {
             let room = max(0, bounds.width - titleEnd - 8 - BookTabParts.padding)
-            let fits = KeelTypography.measureSingleLine(vm.caption, font: KeelTypography.font(.callout)).width <= room
+            func width(_ font: NSFont) -> CGFloat { KeelTypography.measureSingleLine(vm.caption, font: font).width }
+            let fits = width(KeelTypography.font(.callout)) <= room
+            // Beside Delayed or Halted there is room for the caption or there is none: it is never written across them (A122).
+            guard !vm.caption.isEmpty, fits || width(KeelTypography.systemFont(ofSize: 11)) <= room else { return }
+            shownCaption = vm.caption
             place.draw(
                 vm.caption,
                 in: CGRect(x: titleEnd + 8, y: 0, width: room, height: height),
@@ -762,6 +771,7 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
         var end = bounds.width - BookTabParts.padding
         for tag in tags {
             let size = KeelTagView.measuredSize(for: tag)
+            guard end - size.width >= titleEnd + 6 else { break }
             KeelTagView.draw(
                 model: tag,
                 in: place.rect(x: end - size.width, y: (height - size.height) * 0.5, width: size.width, height: size.height),

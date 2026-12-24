@@ -959,6 +959,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             watchlistPickerPopoverView = nil
             addSymbolPopoverView?.removeFromSuperview()
             addSymbolPopoverView = nil
+            for pane in [sidebarViewController.listPaneView, tradePageViewController.listPaneView] { pane.endOfAddResults = nil }
             chartIntervalPopoverView?.removeFromSuperview()
             chartIntervalPopoverView = nil
             return
@@ -971,6 +972,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         if popover.id != WatchlistAddResultsPopoverViewModel.popoverId {
             addSymbolPopoverView?.removeFromSuperview()
             addSymbolPopoverView = nil
+            for pane in [sidebarViewController.listPaneView, tradePageViewController.listPaneView] { pane.endOfAddResults = nil }
         }
         if popover.id != TradeChartToolbarViewModel.intervalPopoverId {
             chartIntervalPopoverView?.removeFromSuperview()
@@ -1153,7 +1155,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             }
             return menuView
         } else if let ctx = store.overlays.contextMenu, !ctx.items.isEmpty {
-            let byId = Dictionary(uniqueKeysWithValues: ctx.items.map { ($0.id, $0) })
+            let inSubmenus = ctx.items.flatMap { $0.submenu ?? [] }.filter { $0.title != "-" }
+            let byId = Dictionary(uniqueKeysWithValues: (ctx.items + inSubmenus).map { ($0.id, $0) })
             let rows = TradeMenuSpecCodec.toMenuRows(ctx.items).map { row -> KeelMenuView.Row in
                 guard case .item(let item) = row else { return row }
                 let actionId = TradeMenuSpecCodec.actionIdentifier(from: item.id)
@@ -1337,6 +1340,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                 CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
             } ?? activeListPane.addFieldAnchorInRoot(rootView)
             addPop.place(at: anchor, within: bounds)
+            let results = activeListPane.convert(addPop.convert(addPop.popoverCardFrame, to: nil), from: nil)
+            activeListPane.endOfAddResults = results.minX < activeListPane.bounds.maxX ? results.maxY : nil
         }
 
         if let ivPop = chartIntervalPopoverView {
@@ -1452,6 +1457,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                 }
             } else if actionId == "ch-vol" {
                 store.setTradeChartShowVolume(!store.tradeChartState.showVolume)
+            } else if actionId == "ch-ext" {
+                store.setTradeChartExtendedHours(!store.tradeChartState.showExtendedHours)
             } else if actionId == "ch-vap" {
                 _ = await store.dispatchCommand(.vap)
             } else if actionId.hasPrefix("ch-meas:") {

@@ -1519,12 +1519,14 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
 
         let lastW = measured(header.lastText, lastFont)
         let changeW = header.changeText.isEmpty ? 0 : measured(header.changeText, figureFont) + 8
-        let nameRoom = limit - x - lastW - changeW
+        // Halted stands beside the price at every width: the name gives way first, then the change (A122).
+        let haltedRoom = inlineRow1Notices.filter(\.isRefusal).reduce(0) { $0 + OptionsLook.tagWidth($1.text) + 8 }
+        let nameRoom = limit - x - lastW - changeW - haltedRoom
         let nameW = min(measured(header.name, nameFont), max(36, min(220, nameRoom - 16)))
         if nameW > 20, nameW + 8 <= nameRoom { add(header.name, nameFont, theme.muted, width: nameW) }
 
         add(header.lastText, lastFont, theme.text.withAlphaComponent(alpha), width: lastW)
-        if !header.changeText.isEmpty, x + 30 < limit {
+        if !header.changeText.isEmpty, x + (haltedRoom > 0 ? changeW - 9 : 30) < limit - haltedRoom {
             let color: NSColor = switch header.changeTone {
             case .up: theme.rise
             case .down: theme.fall
@@ -1550,7 +1552,10 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
         for word in line.words {
             KeelTypography.drawSingleLine(word.text, in: word.rect, font: word.font, color: word.color, alignment: .left)
         }
-        for tag in line.tags { OptionsLook.drawTag(tag.text, in: tag.rect, fill: theme.warningSoft, ink: theme.warning) }
+        for tag in line.tags {
+            let isRefusal = header.notices.contains { $0.isRefusal && $0.text == tag.text }
+            OptionsLook.drawTag(tag.text, in: tag.rect, fill: isRefusal ? theme.dangerSoft : theme.warningSoft, ink: isRefusal ? theme.danger : theme.warning)
+        }
 
         var y = figuresTop
         if isLiveChain {

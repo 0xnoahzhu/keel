@@ -862,6 +862,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
     /// `Delayed`, `Index` and `Frozen`, below the head of a small tile and in the head of a tile with candles.
     private var markTexts: [(String, KeelTagTone, String)] {
         var texts: [(String, KeelTagTone, String)] = []
+        if let halted = tile.haltedTooltip { texts.append((localizer.string("trade.halted"), .danger, halted)) }
         if showsCandles {
             if let session = content.context.sessionTag { texts.append((session, .info, "")) }
             if tile.isFrozen { texts.append((localizer.string("phrase.frozen"), .warning, tile.frozenTooltip)) }
@@ -917,7 +918,8 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         if !tile.bars.isEmpty || tile.messageText == nil {
             MiniLineDrawing(
                 frame: tile.frame,
-                isRising: tile.tone != .negative,
+                isRising: tile.lineTone != .negative,
+                isNeutral: tile.lineTone == .neutral,
                 lineWidth: 1.4,
                 showsArea: true,
                 baseDash: [3, 3],

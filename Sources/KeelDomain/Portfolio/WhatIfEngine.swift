@@ -263,17 +263,48 @@ public enum WhatIfEngine: Sendable {
             let left = OptionExpiryTime.yearsLeft(until: expiry, at: now)
             years = left
             let own = row.greeks?.impliedVolatility ?? row.impliedVolatility
-            let solved = (row.valuationPrice ?? row.lastPrice).flatMap { price in
-                [BlackScholes.defaultRiskFreeRate, 0].lazy.compactMap { rate in
+            let known = own.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+            let spot = row.underlyingLastPrice ?? 0
+            let price = row.valuationPrice ?? row.lastPrice
+            let speaks = Self.whatThePriceSays(option, price: price, spot: spot, years: left, volatility: known)
+            if let known, speaks.weight == 0 {
+                (isSolved, rate, volatility) = (true, speaks.rates[0], known)
+                return
+            }
+            let solved = price.flatMap { price in
+                speaks.rates.lazy.compactMap { rate in
                     BlackScholes.impliedVolatility(
-                        targetPrice: price, spot: row.underlyingLastPrice ?? 0, strike: option.strike, timeToExpiryYears: left,
-                        right: option.right, riskFreeRate: rate
+                        targetPrice: price, spot: spot, strike: option.strike, timeToExpiryYears: left, right: option.right, riskFreeRate: rate
                     ).map { (volatility: $0, rate: rate) }
                 }.first
             }
             isSolved = solved != nil
-            rate = solved?.rate ?? BlackScholes.defaultRiskFreeRate
-            volatility = solved?.volatility ?? own.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+            rate = solved?.rate ?? speaks.rates[0]
+            volatility = solved.map { $0.volatility * speaks.weight + (known ?? 0) * (1 - speaks.weight) } ?? known
+        }
+
+        /// How far the price of an option speaks of its volatility, from 0 to 1, and the rates of interest to try, the likelier one first.
+        /// A deep option costs what it is worth at once: a price and a stock price that are one tick apart would solve another volatility,
+        /// or another rate, every second (`PRF-strategies-3`, A122). So the volatility that IBKR names says which rate its price is nearer
+        /// to, once the interest is worth more than two points of volatility. It stands for the volatility too where the price says little
+        /// of it: the price counts in full where the two hundredths of a percent by which the two can be apart are a quarter of a point
+        /// of volatility, and not at all from one point on.
+        private static func whatThePriceSays(
+            _ option: OptionSpec, price: Double?, spot: Double, years: Double, volatility: Double?
+        ) -> (weight: Double, rates: [Double]) {
+            let usual = [BlackScholes.defaultRiskFreeRate, 0]
+            guard let volatility, let price, spot > 0, years > 0 else { return (1, usual) }
+            let models = usual.map { rate in
+                BlackScholes.evaluate(
+                    spot: spot, strike: option.strike, timeToExpiryYears: years, volatility: volatility, right: option.right, riskFreeRate: rate
+                )
+            }
+            let isInterestLarge = abs(models[0].price - models[1].price) > 2 * models[0].vega
+            let isWithout = isInterestLarge && abs(models[1].price - price) < abs(models[0].price - price)
+            let model = isWithout ? models[1] : models[0], rates: [Double] = isWithout ? usual.reversed() : usual
+            guard model.vega > 0 else { return (0, rates) }
+            let points = (abs(model.delta) * spot * 0.0002 + 0.01) / model.vega
+            return (min(1, max(0, (1 - points) / 0.75)), rates)
         }
 
         func profit(movePercent: Double, ivShiftPoints: Double, daysElapsed: Double) -> Double? {

@@ -350,6 +350,8 @@ public struct ChartsGridTileViewModel: Sendable, Hashable, Codable, Identifiable
     public var barsBefore: [Bar] = []
     /// What `Halted` in the tag of the price means (`A102`).
     public var haltedTooltip: String?
+    /// The colour of the line: the change of the quote, or of the candles while no quote says one (A122).
+    public var lineTone: SemanticValueTone = .neutral
 }
 
 /// Search candidate row in the `+ Add symbol` popover (`grid.js` `addVals`).
@@ -1651,9 +1653,8 @@ extension KeelStore {
         }
 
         let tone = SemanticValueTone.forChange(quote?.change, ofSymbol: symbol)
-        let isTileSelected = (chartsGridState.selectedTileSymbol == symbol)
-            || (selection == .symbol(symbol))
-            || (selection == .index(symbol))
+        // One tile at the most has the ring, and the keys act on it (A122).
+        let isTileSelected = markedSymbol == symbol
         let canRemove = (set?.canEditSymbols == true)
         let removeTip: String
         if let set {
@@ -1703,7 +1704,11 @@ extension KeelStore {
             endsNow: series.endsNow,
             closeBefore: series.closeBefore,
             barsBefore: series.barsBefore,
-            haltedTooltip: !tileFrozen && isTradingHalted(contract) ? localizer.haltedHelp(symbol) : nil
+            haltedTooltip: !tileFrozen && isTradingHalted(contract) ? localizer.haltedHelp(symbol) : nil,
+            lineTone: quote?.change != nil ? tone : GalleryDay(
+                of: bars, closeBefore: series.closeBefore, lacksEnd: false, today: chartSchedule(forSymbol: symbol).tradeDate(at: clock.now),
+                message: nil, schedule: chartSchedule(forSymbol: symbol)
+            ).tone(previousClose: quote?.previousClose, symbol: symbol)
         )
     }
 

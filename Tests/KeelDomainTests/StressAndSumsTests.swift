@@ -68,6 +68,61 @@ struct StressAndSumsTests {
         #expect(abs(profit(known, -10) - profit(solved, -10)) < 5)
     }
 
+    @Test("PRF-strategies-3: the scenario of a deep call moves as much as the prices do, whatever two prices one tick apart would solve",
+          arguments: [620.0, 630])
+    func deepCall(strike: Double) throws {
+        let now = TradeDate(year: 2026, month: 12, day: 22).easternDate(minuteOfDay: 630)
+        let contract = try Contract.option(underlying: "SPY", expiry: "20270115", strike: strike, right: .call)
+        var after: [Double] = [], sums: [Double] = []
+        for spot in [719.3, 719.5, 719.7] {
+            for beyond in [-0.6, -0.1, 0, 0.2, 0.7, 1.4] {
+                let price = spot - strike + beyond
+                let greeks = OptionGreeks(impliedVolatility: 0.19, delta: 0.99, gamma: 0.001, theta: -0.05, vega: 0.02, optionPrice: price, underlyingPrice: spot)
+                let position = try Position(contract: contract, quantity: 1, averagePrice: 5, marketPrice: price, greeks: greeks)
+                let row = try #require(PortfolioCalculator.positionRows(
+                    positions: [position], quotesBySymbol: ["SPY": Quote(symbol: "SPY", last: spot)], betasBySymbol: ["SPY": 1],
+                    referenceTradeDate: TradeDate(year: 2026, month: 12, day: 22), now: now, usesStoredValuation: true
+                ).first)
+                let change = try #require(WhatIfEngine.rawPositionShockPnL(for: row, movePercent: -10, now: now)) / 100
+                after.append(price + change)
+                sums.append(change)
+            }
+        }
+        let prices = 0.4 + 2.0  // how far the prices themselves lie apart
+        let spread = try #require(after.max()) - (try #require(after.min()))
+        #expect(spread <= prices + 0.3, "\(after)")
+        #expect(try #require(sums.max()) - (try #require(sums.min())) < 0.3 * prices, "\(sums)")
+    }
+
+    @Test("The scenario of a call holds still on the way into the money too, whether or not its price has interest in it", arguments: [0, 0.04])
+    func callOnItsWay(rate: Double) throws {
+        let now = TradeDate(year: 2026, month: 12, day: 22).easternDate(minuteOfDay: 630)
+        let expiry = TradeDate(year: 2027, month: 1, day: 15)
+        for strike in stride(from: 560.0, through: 720, by: 10) {
+            func model(_ spot: Double) -> Double {
+                BlackScholes.evaluate(
+                    spot: spot, strike: strike, timeToExpiryYears: OptionExpiryTime.yearsLeft(until: expiry, at: now), volatility: 0.19,
+                    right: .call, riskFreeRate: rate
+                ).price
+            }
+            let contract = try Contract.option(underlying: "SPY", expiry: "20270115", strike: strike, right: .call)
+            var after: [Double] = []
+            // The price of the stock and that of the option are never of the same instant.
+            for (spot, beyond) in [(679.86, -0.12), (679.86, 0.12), (680, 0), (680.14, -0.12), (680.14, 0.12)] {
+                let price = max(0.01, model(680) + beyond)
+                let greeks = OptionGreeks(impliedVolatility: 0.19, delta: 0.8, gamma: 0.001, theta: -0.05, vega: 0.02, optionPrice: price, underlyingPrice: spot)
+                let position = try Position(contract: contract, quantity: 1, averagePrice: 5, marketPrice: price, greeks: greeks)
+                let row = try #require(PortfolioCalculator.positionRows(
+                    positions: [position], quotesBySymbol: ["SPY": Quote(symbol: "SPY", last: spot)], betasBySymbol: ["SPY": 1],
+                    referenceTradeDate: TradeDate(year: 2026, month: 12, day: 22), now: now, usesStoredValuation: true
+                ).first)
+                after.append(price + (try #require(WhatIfEngine.rawPositionShockPnL(for: row, movePercent: -10, now: now))) / 100)
+            }
+            #expect(try #require(after.max()) - (try #require(after.min())) < 1, "\(strike): \(after)")
+            #expect(abs(after[2] - max(0.01, model(680)) - (model(612) - model(680))) < 0.25, "\(strike): \(after[2])")
+        }
+    }
+
     @Test("A sum counts the figures it lacks, and is unknown without any")
     func sums() throws {
         let stock = try Position(contract: .stock("NVDA"), quantity: 100, averagePrice: 180)

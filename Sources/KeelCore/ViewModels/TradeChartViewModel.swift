@@ -745,6 +745,8 @@ public struct TradeGalleryTileViewModel: Sendable, Hashable, Codable, Identifiab
     public var frozenHelp: String?
     /// The colour of the line: the change of the quote, or of the candles while no quote has come (`A102`).
     public var lineTone: SemanticValueTone = .neutral
+    /// What the mark Halted means, while IBKR has halted trading in it (A122).
+    public var haltedHelp: String?
 }
 
 /// Gallery presentation for the `Trade` page showing the selected watchlist's symbols as sparkline tiles (`Q-Peek.src.html` line 1007).
@@ -1747,8 +1749,8 @@ extension KeelStore {
     public func activateSelectedTradeGalleryTile() async -> Bool {
         let act = LoggedAct(log, "activate-selected-trade-gallery-tile"); defer { act.end() }
         let vm = await tradeChartViewModel()
-        guard let selected = vm.gallery.tiles.first(where: \.isSelected) ?? vm.gallery.tiles.first else {
-            return act.no("let selected = vm.gallery.tiles.first(where: .isSelected) ?? vm.gallery.tiles.first")
+        guard let selected = vm.gallery.tiles.first(where: \.isSelected) else {
+            return act.no("let selected = vm.gallery.tiles.first(where: .isSelected)")
         }
         setDisplayMode(.list, for: .trade)
         await selectSymbol(selected.symbol, page: .trade, tradeSubView: .chart)
@@ -3429,13 +3431,8 @@ extension KeelStore {
             ?? resolvedLists.first
             ?? WatchlistSet(id: WatchlistSet.defaultSelectedId, name: "Mine", symbols: [])
 
-        let selectedSym: String?
-        switch selection {
-        case .symbol(let s), .index(let s):
-            selectedSym = s
-        default:
-            selectedSym = navigation.activeSymbol
-        }
+        // The tile that the keys act on has the ring; when the list has no tile of it, none has (A122).
+        let marked = markedSymbol ?? navigation.activeSymbol
 
         let scannerRows = activeList.scannerPreset.flatMap { watchlistUIState.scannerRowsByCode[$0.rawValue] } ?? []
         let symbols = arrangeDisplaySymbols(
@@ -3445,7 +3442,7 @@ extension KeelStore {
             sortState: watchlistArrangement.sortByListId[activeList.id] ?? WatchlistSortState(field: .myOrder),
             scannerRowBySymbol: Dictionary(scannerRows.map { ($0.symbol, $0) }, uniquingKeysWith: { first, _ in first })
         )
-        let tiles: [TradeGalleryTileViewModel] = symbols.enumerated().map { idx, sym in
+        let tiles: [TradeGalleryTileViewModel] = symbols.map { sym in
             let isIdx = chartContract(forSymbol: sym)?.kind == .index
             let q = chartQuote(forSymbol: sym)
             let chgPct = q?.changePercent
@@ -3468,12 +3465,6 @@ extension KeelStore {
             let alertCount = alertEngineState.rules.filter {
                 $0.isEnabled && $0.subject.underlyingSymbol == sym
             }.count
-            let isTileSelected: Bool
-            if let selectedSym, activeList.symbols.contains(selectedSym) {
-                isTileSelected = (sym == selectedSym)
-            } else {
-                isTileSelected = (idx == 0)
-            }
             return TradeGalleryTileViewModel(
                 symbol: sym,
                 name: chartName(forSymbol: sym),
@@ -3486,10 +3477,11 @@ extension KeelStore {
                 sparkline: spark,
                 heldPositionBadge: posBadge,
                 activeAlertCount: alertCount,
-                isSelected: isTileSelected,
+                isSelected: sym == marked,
                 chartMessage: day.message,
                 frozenHelp: standingHelp(q),
-                lineTone: chgPct == nil ? day.tone(previousClose: q?.previousClose, symbol: sym) : tone
+                lineTone: chgPct == nil ? day.tone(previousClose: q?.previousClose, symbol: sym) : tone,
+                haltedHelp: !isFrozen && isTradingHalted(chartContract(forSymbol: sym)) ? localizer.haltedHelp(sym) : nil
             )
         }
 

@@ -104,6 +104,11 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     private var addSymbolField: KeelTextField?
     private var headerButtons: [WatchlistColumnHeaderButtonView] = []
     private var noteBarView: KeelNoteBarView?
+    /// Where the results under the add field end in this view: the note about what was added stands below them (`PRF-trade-9`, A122).
+    var endOfAddResults: CGFloat? {
+        didSet { if endOfAddResults != oldValue { needsLayout = true } }
+    }
+    var noteFrame: CGRect? { noteBarView?.frame }
     private let scrollView = KeelScrollView()
     private let rowsView: ListRowsContentView
     /// Whether the row of the selected symbol is marked because the preview panel shows it.
@@ -229,6 +234,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
                 let sym = self.rowsView.rows[rowIndex].symbol
                 self.gestures.add {
                     await self.store.endWatchlistReorderDrag(cancelled: true)
+                    self.store.setDisplayMode(.list, for: .trade)
                     await self.store.selectSymbol(sym, page: .trade, tradeSubView: .chart)
                     await self.refreshAsyncState()
                 }
@@ -334,7 +340,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             if column == .changePercent { parts.append(row.formattedChangePercent) }
         }
         let marks: [(Bool, String)] = [
-            (row.isHeld, "watchlist.a11y.held"), (row.hasActiveAlert, "watchlist.a11y.alert"),
+            (row.isHeld, "watchlist.a11y.held"), (row.isHalted, "trade.halted"), (row.hasActiveAlert, "watchlist.a11y.alert"),
             (row.hasParkedDraft, "watchlist.a11y.draft"), (row.isDelayed, "watchlist.a11y.delayed")
         ]
         parts += marks.filter(\.0).map { store.localizer.string($0.1) }
@@ -345,6 +351,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     private func tip(of mark: ListRowMark, for symbol: String) -> String {
         switch mark {
         case .held: store.localizer.format("watchlist.youHoldTip", symbol)
+        case .halted: store.localizer.haltedHelp(symbol)
         case .alert: store.localizer.format("watchlist.alertSetTip", symbol)
         case .draft: store.localizer.string("watchlist.draftTip")
         case .delayed: store.localizer.string("watchlist.delayedTip")
@@ -1167,11 +1174,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         ).first(where: { $0.id == list.id })
         baseSymbols = resolvedList?.symbols ?? list.symbols
 
-        let selectedSym: String?
-        switch store.selection {
-        case .symbol(let s), .index(let s): selectedSym = s
-        default: selectedSym = nil
-        }
+        let selectedSym = store.markedSymbol
 
         let scannerRows: [String: ScannerRow]
         if let code = list.scannerCode {
@@ -1246,6 +1249,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
                 isDelayed: quote?.feedKind.isDelayed == true,
                 standing: store.localizer.closeHelp(quote, symbol: sym) ?? store.standingHelp(quote),
                 closeTag: namesCloseInChange || namesCloseInPercent ? nil : closeWord,
+                isHalted: isLiveConnected && quote?.isHaltedNow == true,
                 refusal: store.refusal(ofSymbol: sym),
                 isSelected: selectedSym == sym,
                 isLiftedForDrag: false,
@@ -1460,8 +1464,10 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
 
         var yCursor: CGFloat = 60
         if let noteBarView {
-            noteBarView.frame = CGRect(x: 10, y: yCursor, width: max(0, bounds.width - 20), height: noteHeight)
-            yCursor += noteHeight
+            let height = noteHeight, below = endOfAddResults.map { $0 + 6 }.flatMap { $0 + height + 6 <= bounds.height ? $0 : nil }
+            noteBarView.frame = CGRect(x: 10, y: max(yCursor, below ?? 0), width: max(0, bounds.width - 20), height: height)
+            // Below the results it lies over the rows, as they do; its own place stays free, so that the list stands still meanwhile.
+            yCursor += height
         }
         if isShowingFrozenLine || isShowingReplayLine {
             stateLine.frame = CGRect(x: 10, y: yCursor + 2, width: max(0, bounds.width - 20), height: 21)
@@ -2000,7 +2006,7 @@ final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemeable {
 // MARK: - Internal Watchlist Rows Document View
 
 /// The small marks beside a symbol, in their order.
-enum ListRowMark { case held, alert, draft, delayed, close }
+enum ListRowMark { case held, halted, alert, draft, delayed, close }
 
 struct ListRowDisplayItem: Sendable, Hashable {
     let symbol: String
@@ -2023,6 +2029,8 @@ struct ListRowDisplayItem: Sendable, Hashable {
     var standing: String?
     /// The word for the close where nothing has traded today and no column of the change says it (`A116`).
     var closeTag: String?
+    /// IBKR has halted trading in it (A122).
+    var isHalted = false
     /// One sentence when IB Gateway refuses the symbol or its quotes.
     let refusal: String?
     let isSelected: Bool
@@ -2279,6 +2287,7 @@ private final class ListRowsContentView: NSView, KeelThemeable {
         return tip.refusal ?? tip.mark.flatMap { markTip?($0, tip.symbol) } ?? ""
     }
 
+    private static let haltedTag = KeelTagModel(text: "H", tone: .danger, isCompact: true)
     private static let delayedTag = KeelTagModel(text: "D", tone: .warning, isCompact: true)
     private static func closeTag(_ word: String) -> KeelTagModel { KeelTagModel(text: word, tone: .neutral, isCompact: true) }
 
@@ -2298,6 +2307,7 @@ private final class ListRowsContentView: NSView, KeelThemeable {
             marks.append((mark, CGRect(x: x, y: cell.midY - size.height * 0.5, width: size.width, height: size.height)))
             x += size.width + 3
         }
+        if row.isHalted { add(.halted, KeelTagView.measuredSize(for: Self.haltedTag)) }
         if row.hasActiveAlert { add(.alert, CGSize(width: 12, height: 12)) }
         if row.hasParkedDraft { add(.draft, CGSize(width: 12, height: 12)) }
         if row.isDelayed { add(.delayed, KeelTagView.measuredSize(for: Self.delayedTag)) }
@@ -2378,6 +2388,8 @@ private final class ListRowsContentView: NSView, KeelThemeable {
                                 KeelDrawing.drawSymbol(named: "bell", in: rect, pointSize: 10.5, weight: .regular, color: rowSecondary)
                             case .draft:
                                 KeelDrawing.drawSymbol(named: KeelDrawing.pencilSymbolName, in: rect, pointSize: 10.5, weight: .regular, color: rowSecondary)
+                            case .halted:
+                                KeelTagView.draw(model: Self.haltedTag, in: rect, theme: theme, isOnFocusedSelectedRow: showStrongSelection)
                             case .delayed:
                                 KeelTagView.draw(model: Self.delayedTag, in: rect, theme: theme, isOnFocusedSelectedRow: showStrongSelection)
                             case .close:

@@ -959,6 +959,7 @@ public final class NotificationsViewModel {
         if action == .moveLevel {
             guard rule.chartLevelPrice != nil else { return }
             if let symbol = rule.subject.underlyingSymbol {
+                store.setDisplayMode(.list, for: .trade)
                 await store.selectSymbol(symbol, page: .trade, tradeSubView: .chart)
             }
             showAlerts(on: nil)
@@ -1108,6 +1109,7 @@ public final class NotificationsViewModel {
             if destination == .optionChain {
                 await store.openOptionChain(of: symbol, at: store.optionContract(named: item))
             } else {
+                store.setDisplayMode(.list, for: .trade)
                 await store.selectSymbol(symbol, page: .trade, tradeSubView: .chart)
             }
             if destination == .stopTicket {
@@ -1320,6 +1322,7 @@ public final class NotificationsViewModel {
         switch command {
         case .showChart:
             guard let symbol = rule.subject.underlyingSymbol else { return }
+            store.setDisplayMode(.list, for: .trade)
             await store.selectSymbol(symbol, page: .trade, tradeSubView: .chart)
         case .edit:
             store.closePopover()
@@ -1469,6 +1472,7 @@ public final class NotificationsViewModel {
             let contract = store.effectivePositions.first { $0.id == risk.positionId }?.contract
             await store.openOptionChain(of: risk.underlyingSymbol, at: contract)
         } else {
+            store.setDisplayMode(.list, for: .trade)
             await store.selectSymbol(risk.underlyingSymbol, page: .trade, tradeSubView: .chart)
         }
         changed()

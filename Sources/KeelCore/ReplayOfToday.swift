@@ -7,6 +7,11 @@ extension KeelStore {
         guard replayEngine.moment.tradeDate == replayEngine.liveTradeDate else { return localizer.string("detail.bookNotRecordedReplay") }
         return localizer.format("detail.bookOfNow", KeelFormat.timeOfDay(minute: EasternWallTime(date: clock.now).minuteOfDay))
     }
+
+    /// The same over Time & Sales, which has trades and no book (A122).
+    public var replayedTapeNote: String {
+        localizer.string(replayEngine.moment.tradeDate == replayEngine.liveTradeDate ? "detail.tapeOfNow" : "detail.tapeNotRecordedReplay")
+    }
 }
 
 extension WorkspaceDayNames {

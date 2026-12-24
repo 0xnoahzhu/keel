@@ -614,6 +614,11 @@ extension OptionChainViewModel {
         let change = quote?.change
         var notices: [TicketNotice] = []
         var noticeHelps: [String: String] = [:]
+        // First of all, and so the last to lose its room (A122).
+        if environment.frozenSince == nil, !environment.isReplaying, quote?.isHaltedNow == true {
+            notices.append(TicketNotice(t("trade.halted"), isRefusal: true))
+            noticeHelps[t("trade.halted")] = environment.localizer.haltedHelp(underlying.symbol)
+        }
         if let since = environment.frozenSince {
             let time = PhraseBook.easternClockLabel(for: since)
             let text = t("phrase.frozenSince", t("ticket.when.time", time))

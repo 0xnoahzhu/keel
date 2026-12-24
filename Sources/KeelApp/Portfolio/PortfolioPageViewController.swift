@@ -399,6 +399,7 @@ public final class PortfolioPageViewController: NSViewController {
         tableView.onOpenSymbolOnTrade = { [weak self] sym, openChain in
             guard let self else { return }
             self.store.keyAnswers.answer {
+                self.store.setDisplayMode(.list, for: .trade)
                 await self.store.selectSymbol(
                     sym,
                     page: .trade,
@@ -586,7 +587,8 @@ public final class PortfolioPageViewController: NSViewController {
             guard let self, !tile.underlyingSymbol.isEmpty else { return }
             let sym = tile.underlyingSymbol
             self.store.keyAnswers.answer {
-                await self.store.selectSymbol(sym, page: .trade)
+                self.store.setDisplayMode(.list, for: .trade)
+                await self.store.selectSymbol(sym, page: .trade, tradeSubView: .chart)
             }
         }
         galleryView.onSelectFillLine = { [weak self] fillId in

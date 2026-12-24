@@ -1392,11 +1392,7 @@ extension KeelStore {
         let vm = await watchlistViewModel()
         guard let listId = vm.listId else { return false }
         let rows = vm.rows
-        let selectedSym: String? = {
-            if case .symbol(let s) = selection { return s }
-            if case .index(let s) = selection { return s }
-            return nil
-        }()
+        let selectedSym = markedSymbol
         let curIdx = selectedSym.flatMap { sym in rows.firstIndex(where: { $0.symbol == sym }) } ?? -1
 
         // `Option-Up` / `Option-Down` moves the selected symbol
@@ -1466,6 +1462,7 @@ extension KeelStore {
 
         // `Return` opens selected symbol on the Trade page
         if event.key == .return, let selectedSym {
+            setDisplayMode(.list, for: .trade)
             await selectSymbol(selectedSym, page: .trade, tradeSubView: .chart)
             return true
         }
@@ -1702,12 +1699,7 @@ extension KeelStore {
         let symDrag = (watchlistUIState.reorderDrag?.kind == .symbolRow && watchlistUIState.reorderDrag?.listId == list.id)
             ? watchlistUIState.reorderDrag
             : nil
-        let selectedSym: String? = {
-            switch selection {
-            case .symbol(let s), .index(let s): return s
-            default: return nil
-            }
-        }()
+        let selectedSym = markedSymbol
         let userEditableTargets = resolvedAll.filter { $0.canEditSymbols && $0.id != list.id }
 
         let rowVMs: [WatchlistSymbolRowViewModel] = orderedSymbols.enumerated().map { idx, sym in

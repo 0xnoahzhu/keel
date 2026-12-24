@@ -1188,6 +1188,8 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
     private static let impactTitleWidth: CGFloat = 62
     private static let footerHeight: CGFloat = 112
     private var impactLayout = ImpactLayout(cells: [], width: 0)
+    /// A review without figures of what comes after the fill has the buttons only: the room goes to its table (`PRF-strategies-10`, A122).
+    private var footHeight: CGFloat { isReviewMode && !showsImpactRow ? 56 : Self.footerHeight + impactLayout.extraHeight }
 
     /// What stood in the head and at the foot when they were drawn last.
     private struct Strips {
@@ -1225,7 +1227,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         impactLayout = ImpactLayout(
             cells: showsImpactRow ? impactCells : [], width: max(0, card.width - 40 - Self.impactTitleWidth)
         )
-        let footerH = Self.footerHeight + impactLayout.extraHeight
+        let footerH = footHeight
         let bodyY = card.minY + headerH
         let bodyH = max(0, card.height - headerH - footerH)
         let leftW = min(OrderLeftChartAndBookView.columnWidth, floor(card.width * 0.44))
@@ -1299,7 +1301,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         KeelLayerCard.draw(card, radius: KeelMetrics.sheetCornerRadius, theme: theme)
 
         drawHeader(in: CGRect(x: card.minX, y: card.minY, width: card.width, height: 56))
-        let footerH = Self.footerHeight + impactLayout.extraHeight
+        let footerH = footHeight
         drawFooter(in: CGRect(x: card.minX, y: card.maxY - footerH, width: card.width, height: footerH))
     }
 

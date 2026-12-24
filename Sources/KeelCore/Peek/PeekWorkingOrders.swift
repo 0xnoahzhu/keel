@@ -60,11 +60,12 @@ struct PeekCombination {
     /// The six places of the overview: the price, the middle of now, then the legs, and what else has room.
     func overview(price: PeekFactRowViewModel, others: [PeekFactRowViewModel]) -> [PeekFactRowViewModel] {
         let mid = PeekStageBuilder.textFact(id: "f-mid", label: "Mid of the legs", value: KeelFormat.decimal(market.mid))
-        let shown = legs.enumerated().map { index, leg in
-            PeekStageBuilder.textFact(id: "f-leg-\(index)", label: leg.side, value: leg.name)
-        }
-        // What has more than four legs has them all in the details.
-        return Array(([price, mid] + shown.prefix(4) + others).prefix(6))
+        return Array(([price, mid] + legFacts + others).prefix(6))
+    }
+
+    /// The legs in the overview. What has more than four has them all in the details.
+    var legFacts: [PeekFactRowViewModel] {
+        legs.prefix(4).enumerated().map { index, leg in PeekStageBuilder.textFact(id: "f-leg-\(index)", label: leg.side, value: leg.name) }
     }
 
     var legRows: [PeekFactRowViewModel] {
@@ -89,6 +90,12 @@ struct PeekCombination {
 }
 
 extension PeekBuildContext {
+    /// `Dec 31 187.5 C` behind the symbol of the head, in the language of the app (`PRF-strategies-6`, A122).
+    func contractWithoutSymbol(_ contract: Contract) -> String {
+        let label = TradingPhrases(localizer: localizer, now: clock.timestamp).contractLabel(contract)
+        return label.hasPrefix(contract.symbol + " ") ? String(label.dropFirst(contract.symbol.count + 1)) : label
+    }
+
     /// The quote of a leg: the option's own, or that of the stock.
     func quoteOfLeg(_ contract: Contract) -> Quote? {
         contract.kind == .option ? market.optionQuote(contract).value : quote(forSymbol: contract.symbol)

@@ -59,6 +59,12 @@ struct MiniLineDrawing {
             points.dropFirst().forEach { line.line(to: $0) }
             (isNeutral ? theme.muted : isRising ? theme.riseFill : theme.fallFill).withAlphaComponent(alpha).setStroke()
             line.stroke()
+        } else if let only = points.first {
+            // The first candle of a new trade date is a point, not nothing (A122).
+            let radius: CGFloat = 2.5
+            let center = CGPoint(x: min(max(only.x, rect.minX + radius), rect.maxX - radius), y: min(max(only.y, rect.minY + radius), rect.maxY - radius))
+            (isNeutral ? theme.muted : isRising ? theme.riseFill : theme.fallFill).withAlphaComponent(alpha).setFill()
+            NSBezierPath(ovalIn: CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius)).fill()
         }
 
         if let crosshairBar, frame.fromIndex...max(frame.fromIndex, frame.toIndex) ~= crosshairBar {

@@ -627,7 +627,7 @@ extension KeelStore {
     /// the symbol which the menu names. Nil: the menu dims both.
     public var positionForTradeMenu: Position? {
         let held = effectivePositions.filter { $0.quantity != 0 }
-        if case .position(let id)? = selection, let selected = held.first(where: { $0.id == id }) { return selected }
+        if case .position(let id)? = markedSelection, let selected = held.first(where: { $0.id == id }) { return selected }
         // The row of an order or a fill of an option names its contract too: never the shares, and never another option.
         if let contract = optionOfSelectedRow { return held.first { $0.contract.id == contract.id } }
         return heldPosition(ofSymbol: effectiveTradeSymbol, in: held)
@@ -1215,6 +1215,7 @@ extension KeelStore {
         let act = LoggedAct(log, "open-from-search", ["symbol": contract.symbol]); defer { act.end() }
         if let popover = overlays.popover, popover.id == "palette" { togglePopover(popover.id, anchor: popover.anchor) }
         addKnownContract(contract)
+        setDisplayMode(.list, for: .trade)
         await selectSymbol(contract.symbol, page: .trade, tradeSubView: .chart)
         await loadFacts(for: contract)
         act.done()

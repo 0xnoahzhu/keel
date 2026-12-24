@@ -695,7 +695,7 @@ extension KeelStore {
                 quote: quote,
                 decimals: dp,
                 tapeHeight: tapeHeight,
-                bannerNotes: bannerNotes
+                bannerNotes: replayEngine.isReplaying ? [replayedTapeNote] : bannerNotes
             )
         } else {
             bookVM = Self.emptyBookTab
@@ -984,7 +984,8 @@ extension KeelStore {
         if isIndex {
             return TradeTapeViewModel(
                 isPausedOnHover: paused,
-                caption: caption,
+                // An index has no trades, so no lines of them either (A122).
+                caption: "",
                 queuedPrintsCount: 0,
                 isHalted: isHalted,
                 isDelayed: isDelayed,

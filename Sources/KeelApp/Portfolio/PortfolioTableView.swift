@@ -582,6 +582,26 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         }.map { KeelTypography.measureSingleLine($0, font: font).width + 12 }.max()?.rounded(.up) ?? 0
     }
 
+    /// Strike and right of a fill are read before anything else has more room than it needs (`PRF-strategies-7`, A122): the contract first gets
+    /// what is free beside the button of the row, then what the time and the side do not use. `room` is there for these three and the button.
+    private func roomForFilledNames(in room: CGFloat, time: CGFloat, symbol: CGFloat, side: CGFloat) -> (time: CGFloat, symbol: CGFloat, side: CGFloat, more: CGFloat) {
+        let rows = portfolioViewModel.filledTab.daySections.flatMap(\.rows)
+        func widest(_ texts: [String], _ head: String, _ weight: NSFont.Weight) -> CGFloat {
+            let font = KeelTypography.systemFont(ofSize: 13, weight: weight, tabularDigits: true)
+            return (Set(texts + [localizer.string(head)]).map { KeelTypography.measureSingleLine($0, font: font).width }.max() ?? 0).rounded(.up) + 12
+        }
+        let wanted = widest(rows.map(\.instrumentLabel), "portfolio.col.symbol", .semibold)
+        guard wanted > symbol else { return (time, symbol, side, 0) }
+        let button = ceil(KeelTypography.measureSingleLine(
+            localizer.string("portfolio.action.replayThisMoment"), font: KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
+        ).width) + 22
+        let more = min(wanted - symbol, max(0, room - button - time - symbol - side))
+        let short = wanted - symbol - more
+        let fromTime = min(short, max(0, time - widest(rows.map(\.timeLabel), "portfolio.col.timeET", .regular)))
+        let fromSide = min(short - fromTime, max(0, side - widest(rows.map(\.sideWord), "portfolio.col.side", .regular)))
+        return (time - fromTime, symbol + more + fromTime + fromSide, side - fromSide, more)
+    }
+
     // Prices of one column stand with their points under each other, also where one has four decimals and the others two (G05).
 
     /// The digits behind the point at the end of a figure: 4 of `0.4567`, 2 of `Mid \u{2264} 185.00`, none of a word.
@@ -842,21 +862,26 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         let filledPrice = max(KeelTypography.columnWidth(isDockedCompact ? 68 : 70), Self.priceRoom(filledPrices))
         let filledDecimals = Self.priceDecimals(filledPrices)
         let filledQuantity = max(KeelTypography.columnWidth(isDockedCompact ? 50 : 52), filledRoom)
+        let filledNames = roomForFilledNames(
+            in: availW - 8 - filledQuantity - filledPrice - KeelTypography.columnWidth(isDockedCompact ? 84 : 110 + 110 + 90),
+            time: KeelTypography.columnWidth(isDockedCompact ? 92 : 96), symbol: KeelTypography.columnWidth((isDockedCompact ? 128 : 130) + contractNameRoom),
+            side: KeelTypography.columnWidth(isDockedCompact ? 58 : 56)
+        )
         if isDockedCompact {
             let fixedSum: CGFloat = 92 + 128 + contractNameRoom + 58 + 136
-            let realW = max(84, availW - 8 - KeelTypography.columnWidth(fixedSum) - filledQuantity - filledPrice)
-            addSimpleTrack(to: &fTracks, x: &fx, id: "time", title: localizer.string("portfolio.col.timeET"), width: KeelTypography.columnWidth(92))
-            addSimpleTrack(to: &fTracks, x: &fx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: KeelTypography.columnWidth(128 + contractNameRoom))
-            addSimpleTrack(to: &fTracks, x: &fx, id: "side", title: localizer.string("portfolio.col.side"), width: KeelTypography.columnWidth(58))
+            let realW = max(84, availW - 8 - KeelTypography.columnWidth(fixedSum) - filledQuantity - filledPrice - filledNames.more)
+            addSimpleTrack(to: &fTracks, x: &fx, id: "time", title: localizer.string("portfolio.col.timeET"), width: filledNames.time)
+            addSimpleTrack(to: &fTracks, x: &fx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: filledNames.symbol)
+            addSimpleTrack(to: &fTracks, x: &fx, id: "side", title: localizer.string("portfolio.col.side"), width: filledNames.side)
             addSimpleTrack(to: &fTracks, x: &fx, id: "qty", title: localizer.string("portfolio.col.qty"), width: filledQuantity, numeric: true)
             addSimpleTrack(to: &fTracks, x: &fx, id: "px", title: localizer.string("portfolio.col.price"), width: filledPrice, numeric: true, decimals: filledDecimals)
             addSimpleTrack(to: &fTracks, x: &fx, id: "real", title: localizer.string("portfolio.col.realizedPnL"), width: realW, numeric: true)
         } else {
             let fixedSum: CGFloat = 96 + 130 + contractNameRoom + 56 + 110 + 90 + 150
-            let venueW = max(110, availW - 8 - KeelTypography.columnWidth(fixedSum) - filledQuantity - filledPrice)
-            addSimpleTrack(to: &fTracks, x: &fx, id: "time", title: localizer.string("portfolio.col.timeET"), width: KeelTypography.columnWidth(96))
-            addSimpleTrack(to: &fTracks, x: &fx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: KeelTypography.columnWidth(130 + contractNameRoom))
-            addSimpleTrack(to: &fTracks, x: &fx, id: "side", title: localizer.string("portfolio.col.side"), width: KeelTypography.columnWidth(56))
+            let venueW = max(110, availW - 8 - KeelTypography.columnWidth(fixedSum) - filledQuantity - filledPrice - filledNames.more)
+            addSimpleTrack(to: &fTracks, x: &fx, id: "time", title: localizer.string("portfolio.col.timeET"), width: filledNames.time)
+            addSimpleTrack(to: &fTracks, x: &fx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: filledNames.symbol)
+            addSimpleTrack(to: &fTracks, x: &fx, id: "side", title: localizer.string("portfolio.col.side"), width: filledNames.side)
             addSimpleTrack(to: &fTracks, x: &fx, id: "qty", title: localizer.string("portfolio.col.qty"), width: filledQuantity, numeric: true)
             addSimpleTrack(to: &fTracks, x: &fx, id: "px", title: localizer.string("portfolio.col.price"), width: filledPrice, numeric: true, decimals: filledDecimals)
             addSimpleTrack(to: &fTracks, x: &fx, id: "venue", title: localizer.string("portfolio.col.sessionAndVenue"), width: venueW)

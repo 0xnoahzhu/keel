@@ -199,6 +199,8 @@ public struct ContextMenuItemSpec: Sendable, Hashable, Codable, Identifiable {
     public let isEnabled: Bool
     public let isDestructive: Bool
     public let disabledReason: String?
+    /// What opens beside the line; nil for one that does something itself (A122).
+    public var submenu: [ContextMenuItemSpec]?
 
     public init(
         id: String,
@@ -1155,31 +1157,10 @@ public final class KeelStore {
         navigation.activeSymbol
     }
 
-    /// Resolves the symbol targeted by `Trade › Buy` / `Sell` (selected tradable symbol/row first, else `navigation.activeSymbol`, `chrome.js` `tradeSym`).
+    /// The symbol of `Trade › Buy` / `Sell` and of their keys: that of what the page in front marks, an index too (it cannot be traded, and
+    /// then neither command acts on another stock); without a mark the symbol of the page (`PeekSelection.swift`, A122).
     public var effectiveTradeSymbol: String {
-        let candidate: String?
-        switch selection {
-        case .symbol(let sym), .index(let sym):
-            candidate = sym
-        case .position(let id):
-            candidate = effectivePositions.first(where: { $0.id == id })?.contract.symbol
-        case .order(let id):
-            candidate = liveOpenOrders.first(where: { $0.id == id })?.contract.symbol
-        case .fill(let id):
-            candidate = liveExecutions.first(where: { $0.id == id })?.contract.symbol
-        case .cancelledOrder(let id):
-            candidate = liveCompletedOrders.first(where: { $0.order.id == id })?.order.contract.symbol
-        case .alert(let id):
-            candidate = alertEngineState.rules.first(where: { $0.id == id })?.subject.underlyingSymbol
-        case .trade(let id):
-            candidate = id.symbol
-        case .notification, .tradeDay, .timelineEvent, .none:
-            candidate = nil
-        }
-        if let candidate, let contract = knownContract(forSymbol: candidate), contract.kind != .index {
-            return contract.symbol
-        }
-        return navigation.activeSymbol
+        markedSelection.flatMap(symbolOfKeys) ?? navigation.activeSymbol
     }
 
     /// Active global trade gate (`isAllowed == false` when locked, replaying, disconnected, or Read-Only API).
@@ -1385,7 +1366,7 @@ public final class KeelStore {
     public func commandMenuState() -> CommandMenuState {
         let sym = effectiveTradeSymbol
         let isTradable = !sym.isEmpty && knownContract(forSymbol: sym)?.kind != .index
-        let canAlert = isTradable || settings.alertConfiguration.allowIndexAlerts
+        let canAlert = isTradable || (!sym.isEmpty && settings.alertConfiguration.allowIndexAlerts)
         let hasPos = positionForTradeMenu != nil
         let hasWorking = !ordersOfCancelAll.isEmpty
         let modalBusy = (overlays.sheet != nil) || (overlays.confirmationAlert != nil) || isOrderReviewOpen
@@ -2204,6 +2185,7 @@ public final class KeelStore {
         } else {
             targetSymbol = item.displaySymbol
         }
+        setDisplayMode(.list, for: .trade)
         await selectSymbol(targetSymbol, page: .trade, tradeSubView: .chart)
     }
 

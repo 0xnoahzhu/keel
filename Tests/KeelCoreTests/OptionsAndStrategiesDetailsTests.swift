@@ -181,6 +181,20 @@ struct OptionsAndStrategiesDetailsTests {
         #expect(try caption(after: .notConnected) != preview)
     }
 
+    @Test("PRF-strategies-9: after IBKR refused a strategy the line of its preview is gone; a connection that broke keeps it")
+    func previewLineAfterRefusal() throws {
+        let subject = try #require(try builder([(.call, 185, 1), (.call, 195, -1)]).reviewSubject)
+        for (error, isKept) in [(BrokerError.orderRejected(code: 201, reason: "Margin"), false), (.notConnected, true)] {
+            var review = try Fixture.ready(OrderReviewViewModel.combination(subject, environment: Fixture.environment(subject.draft.contract)))
+            review.receive(preview: Fixture.preview(warning: "If your order is not immediately executable, it may be rejected later."))
+            #expect(review.warnings.contains { $0.id == OrderReviewViewModel.previewWarningId })
+            for id in review.warnings.filter(\.mustTick).map(\.id) { review.toggleWarning(id) }
+            _ = review.confirm()
+            review.sendingFailed(error)
+            #expect(review.warnings.contains { $0.id == OrderReviewViewModel.previewWarningId } == isKept, "\(error)")
+        }
+    }
+
     // MARK: 4: the note about the legs
 
     @Test("A note that is forgotten takes its Undo with it; one that is closed keeps it")

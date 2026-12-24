@@ -182,7 +182,7 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
     public init(environment: OptionChainEnvironment, expiryId: String?, draft: StrategyDraft? = nil) {
         self.environment = environment
         self.expiryId = expiryId
-        self.draft = draft ?? StrategyDraft(tif: environment.settings.defaultTimeInForce == .gtc ? .gtc : .day)
+        self.draft = draft ?? StrategyDraft(tif: Self.firstTimeInForce(environment))
         refresh()
     }
 
@@ -401,7 +401,13 @@ extension StrategyBuilderViewModel {
         )
     }
 
+    private static func firstTimeInForce(_ environment: OptionChainEnvironment) -> TimeInForce {
+        environment.settings.defaultTimeInForce == .gtc ? .gtc : .day
+    }
+
     private mutating func changeLegs(_ legs: [StrategyLeg]) {
+        // GTC was chosen for the strategy that stood there: the next one starts as Settings say (`PRF-strategies-8`, A122).
+        if !hasLegs || legs.isEmpty { draft.tif = Self.firstTimeInForce(environment) }
         draft.legs = legs
         draft.templateId = nil
         // A typed price belongs to the legs it was typed for.

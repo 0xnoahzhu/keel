@@ -5355,3 +5355,8 @@
 "notifications.step.silenced" = "未响：勿扰模式已开启";
 "outage.alertNotChecked" = "有 {n} 个提醒在这段时间无法检查。";
 "outage.alertsNotChecked" = "有 {n} 个提醒在这段时间无法检查。";
+
+/* A122: what the testers found on Trade, in the gallery and in the strategies */
+"detail.tapeOfNow" = "逐笔成交不回放：这是现在的成交。";
+"detail.tapeNotRecordedReplay" = "Keel 不记录历史逐笔成交，此处显示今日数据。";
+"trade.moreTools" = "更多图表工具";

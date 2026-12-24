@@ -136,7 +136,8 @@ struct PositionsPreviewsAndHistoryTests {
             store.setSelection(.cancelledOrder(id: "a89"))
             store.openPeek()
             let panel = await store.settledPeekPanel()
-            #expect(panel.kind == .cancelledOrder && panel.titleBar.title == put.displayLabel && panel.head.eyebrowMuted == put.displayLabel)
+            #expect(panel.kind == .cancelledOrder && panel.titleBar.title == put.displayLabel)
+            #expect(panel.head.eyebrowBold == "TSLA" && "TSLA \(panel.head.eyebrowMuted)" == put.displayLabel, "the symbol once: \(panel.head.eyebrowMuted)")
             #expect(panel.stage.rail.count == 1, "only the last price of the stock")
             #expect(panel.head.answerValue == "Buy 2 @ 1.50")
             let facts = Self.values(panel.overviewFacts), held = store.livePositions.first { $0.contract.id == put.id }

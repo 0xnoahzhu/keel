@@ -71,6 +71,31 @@ extension KeelStore {
         }
     }
 
+    /// What the page in front marks with a ring or as its chosen row: the keys and the menu Trade are about this and nothing else
+    /// (A122). What was selected on another page, or stands in a row that is not on show, is not it. On Portfolio and History
+    /// nothing is marked then; the other pages have a symbol or a notification of their own.
+    var markedSelection: WorkspaceSelection? {
+        let hasRows = navigation.page == .portfolio || navigation.page == .history
+        if let selection, countsInFront(selection), !(hasRows && isHiddenRow(selection)) { return selection }
+        return hasRows ? nil : selectionOfPageInFront
+    }
+
+    /// The symbol that a list or a grid of symbols marks. Nil: the page marks something else, or nothing.
+    public var markedSymbol: String? {
+        switch markedSelection {
+        case .symbol(let symbol)?, .index(let symbol)?: symbol
+        default: nil
+        }
+    }
+
+    /// The symbol that the keys act on, for something marked. Empty: a day with trades in several stocks names none.
+    func symbolOfKeys(for marked: WorkspaceSelection) -> String? {
+        guard case .tradeDay(let id) = marked, let date = peekTradeDate(from: id) else { return symbolOfSelection(marked) }
+        let ofDay = resolvedAllExecutionsForPeek().filter { SessionSchedule.usEquities.tradeDate(at: $0.timestamp) == date }
+        let symbols = Set(ofDay.map(\.contract.symbol))
+        return symbols.count == 1 ? symbols.first : ""
+    }
+
     private func selection(ofSymbol symbol: String) -> WorkspaceSelection {
         isPeekIndex(symbol) ? .index(symbol) : .symbol(symbol)
     }

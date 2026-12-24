@@ -280,7 +280,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
                 onUndo: { [weak self] in self?.onUndoNote?(note) },
                 onDismiss: { [weak self] in self?.onDismissNote?(note) }
             )
-            documentView.addSubview(bar)
+            (builder.hasLegs ? footView : documentView).addSubview(bar)
             noteBarView = bar
         }
     }
@@ -358,6 +358,8 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
         footView.isHidden = !hasLegs
         let paneW = bounds.width > 0 ? bounds.width : Self.paneWidth
         let footH = hasLegs ? layOutFoot(width: paneW) : 0
+        // Above the order part: what comes and goes there moves no + and no - of a leg from under the pointer (`PRF-strategies-2`, A122).
+        if let noteBarView, noteBarView.superview !== (hasLegs ? footView : documentView) { (hasLegs ? footView : documentView).addSubview(noteBarView) }
         let isPinned = hasLegs && bounds.height - footH >= Self.leastScrolledHeight
         let place: NSView = isPinned || !hasLegs ? self : documentView
         if footView.superview !== place { place.addSubview(footView) }
@@ -389,8 +391,8 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
         let headerRect = CGRect(x: 14, y: y, width: width - 28, height: 24)
         y += 24 + gap
 
-        // 2. Inline Undo note (`options.<sym>`), as wide as the pane
-        if let noteBar = noteBarView {
+        // 2. Inline Undo note (`options.<sym>`), as wide as the pane; beside legs it stands in the foot
+        if let noteBar = noteBarView, !builder.hasLegs {
             noteBar.frame = CGRect(x: 0, y: y, width: width, height: 28)
             y += 28 + gap
         }
@@ -557,6 +559,10 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
         let sideW = width - sideX * 2
         let gap: CGFloat = 6
         var y: CGFloat = 10
+        if let noteBarView {
+            noteBarView.frame = CGRect(x: 0, y: 4, width: width, height: 28)
+            y = noteBarView.frame.maxY + gap
+        }
 
         var blockedRect: CGRect?
         if !builder.environment.gate.isAllowed {

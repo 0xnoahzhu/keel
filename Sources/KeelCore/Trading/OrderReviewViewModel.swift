@@ -992,6 +992,8 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         case .orderRejected, .closeRefused:
             wasRefusedAsSent = true
             isRefusalComplete = true
+            // What the preview said of an order that has its answer says nothing more (`PRF-strategies-9`, A122).
+            arming.warnings.removeAll { $0.id == Self.previewWarningId }
         default:
             break
         }
