@@ -584,6 +584,10 @@ static void key(NSString *spec) {
         @"pagedown" : @[ @"\uF72D", @121 ]
     };
     NSArray *n = names[k];
+    if (!n && k.length != 1) {  // a wrong name would arrive as a letter of its own, on the lock screen as a character of the PIN
+        say(@"  no key has the name %@: %@, or one character", k, [[names.allKeys sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@" "]);
+        return;
+    }
     NSString *c = n ? n[0] : k;
     NSString *shown = c;
     int code = n ? [n[1] intValue] : 0;
