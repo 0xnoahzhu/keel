@@ -9,7 +9,8 @@ extension MarketHub {
         for contract: Contract,
         kind: MarketVolatilityKind,
         lastDays: Int
-    ) async throws -> [MarketVolatilitySample] {
+    ) async throws -> (samples: [MarketVolatilitySample], missing: BrokerError?) {
+        var missing: BrokerError?
         do {
             let points = try await broker.volatilityHistory(
                 for: contract,
@@ -17,19 +18,21 @@ extension MarketHub {
                 lastDays: lastDays
             )
             if !points.isEmpty {
-                return points
-                    .sorted { $0.tradeDate < $1.tradeDate }
-                    .map { MarketVolatilitySample(tradeDate: $0.tradeDate, value: $0.value) }
+                return (
+                    points.sorted { $0.tradeDate < $1.tradeDate }.map { MarketVolatilitySample(tradeDate: $0.tradeDate, value: $0.value) },
+                    nil
+                )
             }
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            // Without a history the figure of this moment still stands in the facts; a refusal of both is passed on.
+            // Without a history the figure of this moment still stands in the facts; the reason goes with it (`A96`).
+            missing = Self.asBrokerError(error)
         }
         let facts = try await broker.contractMetadata(for: contract)
         let figure = kind == .implied ? facts.optionImpliedVolatility : facts.historicalVolatility
-        guard let figure, figure.isFinite, figure > 0 else { return [] }
-        return [MarketVolatilitySample(tradeDate: facts.schedule.tradeDate(at: clock.now), timestamp: clock.now, value: figure)]
+        guard let figure, figure.isFinite, figure > 0 else { return ([], missing) }
+        return ([MarketVolatilitySample(tradeDate: facts.schedule.tradeDate(at: clock.now), timestamp: clock.now, value: figure)], missing)
     }
 }
 

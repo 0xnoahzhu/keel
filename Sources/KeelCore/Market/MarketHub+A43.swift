@@ -133,10 +133,17 @@ extension MarketHub {
         _ key: MarketBarSeriesKey, on line: LiveBarLine, _ query: BarQuery, keepsUpToDate: Bool = true
     ) async throws -> BarAnswer {
         if key.isLive, keepsUpToDate { line.isAsked = true }
-        let answer = try await broker.barAnswer(
-            contract: key.contract, interval: key.interval, query: query, extendedHours: key.extendedHours,
-            keepUpToDate: key.isLive && keepsUpToDate
-        )
+        let answer: BarAnswer
+        do {
+            answer = try await broker.barAnswer(
+                contract: key.contract, interval: key.interval, query: query, extendedHours: key.extendedHours,
+                keepUpToDate: key.isLive && keepsUpToDate
+            )
+        } catch {
+            // Whoever gets no answer has no reader at the broker: there is nothing to end (`A96`).
+            if key.isLive, keepsUpToDate { line.isAsked = false }
+            throw error
+        }
         if historySilence != nil { historyCameBack(asked: key) }
         return answer
     }
@@ -147,7 +154,13 @@ extension MarketHub {
         // One day more: a Monday begins on Sunday, two hours early, and after a short day as many candles reach farther back.
         let count = isIntraday ? (days + 1) * candlesPerDay(key) : days
         // The reader ends the running series itself, so nobody has to remember here that it was asked for.
-        guard let bars = try await askForBars(key, count: count, isTrial: false, line: LiveBarLine(), isCurrent: { true })?.bars else { return nil }
+        let line = LiveBarLine()
+        let answer: AnsweredBars?
+        do { answer = try await askForBars(key, count: count, isTrial: false, line: line, isCurrent: { true }) } catch {
+            await takeBackReader(of: line, key)
+            throw error
+        }
+        guard let bars = answer?.bars else { return nil }
         guard isIntraday else { return bars }
         let schedule = schedule(for: key.contract)
         let dates = bars.map { schedule.tradeDate(at: $0.timestamp) }
@@ -289,6 +302,11 @@ extension MarketHub {
             } else {
                 seriesStore.storeFailure(error, for: key, preserveExistingReadyOnDisconnect: !connectionState.isConnected)
             }
+            // It is refused, so the history answers: the others need not wait for this one (`A96`).
+            if connectionState.isConnected, historySilence != nil, Self.isAnswerOfHistory(error) {
+                historySilence?.waiting.removeAll { $0.key == key }
+                historyCameBack(asked: key)
+            }
             return
         }
         seriesStore.storeSilence(error, for: key)
@@ -302,6 +320,9 @@ extension MarketHub {
         historySilence = silence
         if isNew { startTrials() }
     }
+
+    /// Whether a question is on its way.
+    func isAsking(_ genKey: String) -> Bool { activeTaskByGenerationKey[genKey] != nil }
 
     private func startTrials() {
         historySilence?.timer = Task { @MainActor [weak self, clock] in
@@ -334,7 +355,7 @@ extension MarketHub {
     private func fetchAgain(_ key: MarketBarSeriesKey, count: Int, isTrial: Bool = false) {
         guard let lease = barLeasesByKey[key] else { return }
         // Where no answer came, the broker has no reader of it.
-        if lease.isLiveSubscribed, seriesStore.reading(for: key).isReady { stopLiveBars(key) }
+        if lease.isLiveSubscribed, liveBarLines[key]?.isAsked == true { stopLiveBars(key) }
         fetchBarSeries(key: key, count: max(count, lease.requestedCount), isTrial: isTrial)
     }
 
@@ -343,6 +364,7 @@ extension MarketHub {
         let waiting = historySilence?.waiting ?? []
         endHistorySilence()
         for one in waiting where one.key != asked && isBarSeriesNeededNow(one.key) { fetchAgain(one.key, count: one.count) }
+        askHistoryQuestionsAgain()
     }
 
     func endHistorySilence() {

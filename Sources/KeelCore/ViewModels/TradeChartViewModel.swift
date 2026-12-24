@@ -787,6 +787,8 @@ public struct TradeChartViewModel: Sendable, Hashable, Codable {
     var closeBefore: Double?
     /// Why the candles end in the past.
     public internal(set) var historyNote: String?
+    /// Why the volume profile that is switched on is missing.
+    public internal(set) var volumeProfileNote: String?
 
     /// Computes the Trade chart container height for `viewportHeight`, expanding into the lower half when `Hide Details` (`⇧⌘Y`) is active (`Q-Peek.src.html` line 522).
     public static func recommendedChartHeight(
@@ -2296,6 +2298,7 @@ extension KeelStore {
         model.scalePrices = computed.scalePrices
         model.closeBefore = computed.series.closeBefore
         model.historyNote = computed.bars.isEmpty ? nil : seriesMessage
+        model.volumeProfileNote = computed.bars.isEmpty ? nil : contract.flatMap(missingVolumeByPriceNote(for:))
         return model
     }
 

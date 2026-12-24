@@ -173,10 +173,13 @@ extension IBClient {
     }
 
     /// Asks for a running candle series again under a new number, after an error has ended it. `false` when it has no line of its own.
+    /// Of a question that was never answered the Gateway may still know: its end leaves first, and only as long as it is open.
     func renewLiveBars(streamKey: IBLiveBarStreamKey) async throws -> Bool {
         guard state.isConnectedToGateway else { throw IBClientError.notConnected }
+        let old = marketDataBudget.lineNumbers[.bars(streamKey)] ?? nil
         guard let request = marketDataBudget.renewLiveBars(streamKey: streamKey, allocateReqId: { self.allocateRequestId() }) else { return false }
-        try await sendRenewed([request])
+        let end = old.flatMap { limits.isOpenHistory($0) ? $0 : nil }.map { IBRequest.cancelHistoricalData(IBCancelHistoricalDataRequest(reqId: $0)) }
+        try await sendRenewed((end.map { [$0] } ?? []) + [request])
         return true
     }
 

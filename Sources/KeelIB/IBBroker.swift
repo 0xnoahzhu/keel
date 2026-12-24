@@ -79,6 +79,8 @@ public actor IBBroker: KeelBroker {
         var isUnloaded = false
         /// Whether the lines the app reads were never opened.
         var hasNoLines = false
+        /// Whether IBKR had named all positions before (`A96`): lines that were kept bring no second list.
+        var hadPositions = false
     }
 
     struct Fill {
@@ -551,7 +553,8 @@ public actor IBBroker: KeelBroker {
             host: configuration.host, port: configuration.port, clientId: Int(clamping: session?.clientId ?? 0),
             accountId: account?.accountId, serverVersion: version,
             gatewayVersionLabel: version > 0 ? "IB Gateway, API version \(version)" : "IB Gateway",
-            isReadOnlyAPI: isGatewayReadOnly, nightlyRestartMinuteET: nightlyRestartMinute, nightlyRestartLabel: nil,
+            isReadOnlyAPI: isGatewayReadOnly, nightlyRestartMinuteET: nightlyRestartMinute,
+            nightlyRestartLabel: nightlyRestartMinute.map { KeelFormat.timeOfDay(minute: $0) },
             autoReconnect: configuration.autoReconnect, usEquitiesPermission: permission(of: .stocks),
             usOptionsPermission: permission(of: .options),
             delayedSymbols: delayedSymbols.sorted(), farms: farms, budget: budget,
@@ -572,7 +575,7 @@ public actor IBBroker: KeelBroker {
         outage = Outage(
             lostAt: outage?.lostAt ?? lostAt, attempts: outage?.attempts ?? 0, isTransport: isTransport,
             knownFills: outage?.knownFills ?? Set(fills.keys), isUnloaded: outage?.isUnloaded ?? false,
-            hasNoLines: outage?.hasNoLines ?? false
+            hasNoLines: outage?.hasNoLines ?? false, hadPositions: outage?.hadPositions == true || hasReached(.positions)
         )
         forget(.positions)
         forget(.account)
@@ -665,6 +668,8 @@ public actor IBBroker: KeelBroker {
             for milestone in [Milestone.positions, .account] where clientState.isUpstreamHealthy {
                 await reach(milestone, within: configuration.loadSeconds)
             }
+        } else {
+            await askForPositionsAgain()
         }
         await readOrdersAndFills()
         await catchUp()
@@ -689,6 +694,7 @@ public actor IBBroker: KeelBroker {
         if !preserved { await waitForBarHistories() }
         guard let ended = outage, connection.isConnected else { return }
         outage = nil
+        askForBarsThatWereNotKept(preserved: preserved)
         let now = clock.now
         let missed = fills.keys.filter { !ended.knownFills.contains($0) }.count
         var events: [BrokerEvent] = [
@@ -707,8 +713,7 @@ public actor IBBroker: KeelBroker {
     /// The Gateway closes its connections when it restarts, at the minute its settings name.
     func isNightlyRestart(_ lostAt: Date) -> Bool {
         guard let minute = nightlyRestartMinute else { return false }
-        let distance = abs(EasternWallTime(date: lostAt).minuteOfDay - minute)
-        return min(distance, 1_440 - distance) <= 5
+        return Self.isRestart(at: lostAt, minute: minute, thisMac: .current)
     }
 
     // MARK: - Reading the client
@@ -731,6 +736,9 @@ public actor IBBroker: KeelBroker {
             if summary.subscriptionsPreservedByGateway {
                 positionBook.keepList()
                 account?.keepList()
+                keepPositions()
+            } else {
+                outage?.hadPositions = false
             }
             await upstreamRestored(summary)
         case .farmStatusUpdated(let status):
@@ -766,6 +774,7 @@ public actor IBBroker: KeelBroker {
         switch state {
         case .connecting:
             beginLists()
+            outage?.hadPositions = false
         case .connected(let snapshot):
             // Back after an outage of IB's servers: the client asks for the positions anew when the Gateway forgot them.
             if !wasHealthy { beginLists() }
@@ -872,6 +881,8 @@ public actor IBBroker: KeelBroker {
     func isAwaited(_ milestone: Milestone) -> Bool { milestoneWaiters[milestone]?.isEmpty == false }
 
     func forget(_ milestone: Milestone) { reached.remove(milestone) }
+
+    func hasReached(_ milestone: Milestone) -> Bool { reached.contains(milestone) }
 
     func reach(_ milestone: Milestone, within seconds: TimeInterval, after start: (@Sendable () async -> Void)? = nil) async {
         guard !reached.contains(milestone), !Task.isCancelled else { return }

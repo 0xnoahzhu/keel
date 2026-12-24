@@ -20,6 +20,8 @@ struct IBLimitsBook {
         let leftAt: Date
 
         var number: Int32? { if case .request(let number) = key { number } else { nil } }
+        /// The line it ends.
+        var ended: Int32? { IBClient.marketLineEnded(by: request) }
     }
 
     private(set) var unanswered: [Question] = []
@@ -29,6 +31,8 @@ struct IBLimitsBook {
     private var named: Set<Int32> = []
     /// Asked again under their old number. Was the first one heard after all, IB answers the second one with 322.
     private var secondTime: Set<Int32> = []
+    /// Lines whose end was said a second time. Was it heard the first time, IB knows no such line any more.
+    private var endedTwice: Set<Int32> = []
     /// Questions for history that the Gateway has and has not finished, and whether each of them runs on after its first answer.
     private var openHistory: [Int32: Bool] = [:]
     /// The turn of a question with a waiter of its own is waited for in one of these.
@@ -60,6 +64,8 @@ struct IBLimitsBook {
         case .startApi, .reqCurrentTime, .reqCurrentTimeInMillis, .reqIds, .cancelNewsBulletins, .cancelPositions: return false
         case .reqAcctData(let data): return data.subscribe
         case .reqMarketDataType, .reqNewsBulletins: return true
+        // Nobody answers the end of a market data line: was it turned away, the line would stay open for good.
+        case .cancelMktData, .cancelMktDepth, .cancelTickByTickData, .cancelHistoricalData: return true
         // Everything else that ends something has no key.
         default: return IBQuestionBook.key(of: request) != nil
         }
@@ -95,7 +101,10 @@ struct IBLimitsBook {
         case .errorMessage(let error): error.errorCode == 100 || error.id == IBWireSentinels.noValidId ? nil : .request(error.id)
         default: IBQuestionBook.key(answeredBy: event)?.0
         }
-        if let key { unanswered.removeAll { $0.key == key } }
+        guard let key, let place = unanswered.firstIndex(where: { $0.key == key }) else { return }
+        // The Gateway reads in turn: what left before an answered question and was not turned away was heard, the ends of lines too.
+        let isHeard = refused == nil && named.isEmpty
+        unanswered = unanswered.enumerated().filter { $0.element.key != key && !(isHeard && $0.offset < place && $0.element.ended != nil) }.map(\.element)
     }
 
     /// Notes an error `100`. Returns whether something may be asked again because of it.
@@ -110,19 +119,21 @@ struct IBLimitsBook {
     }
 
     /// Whether the question with this number is one that is asked again.
-    func isRepeatable(_ number: Int32) -> Bool { unanswered.contains { $0.number == number && !$0.isRepeat } }
+    func isRepeatable(_ number: Int32) -> Bool { unanswered.contains { ($0.number ?? $0.ended) == number && !$0.isRepeat } }
 
     /// What is asked again now, what is on show first. The kind of the prices goes before all of them.
     mutating func takeDoubtful() -> [Question] {
         defer { (refused, named, unanswered) = (nil, [], []) }
         let doubtful = unanswered.filter { question in
             guard !question.isRepeat else { return false }
-            if let number = question.number, named.contains(number) { return true }
+            if let number = question.number ?? question.ended, named.contains(number) { return true }
             guard let refused else { return false }
             return question.leftAt >= refused.first.addingTimeInterval(-Self.doubtSeconds) && question.leftAt <= refused.last
         }
         func place(_ question: Question) -> Int {
             if case .reqMarketDataType = question.request { return -1 }
+            // What gives a line back makes room for the others.
+            if question.ended != nil { return -1 }
             return (question.attention?.rank ?? .inSight).rawValue
         }
         return doubtful.enumerated().sorted { (place($0.element), $0.offset) < (place($1.element), $1.offset) }.map(\.element)
@@ -130,7 +141,13 @@ struct IBLimitsBook {
 
     mutating func asksASecondTime(_ number: Int32) { secondTime.insert(number) }
 
-    func forgives(_ error: IBErrorMessageEvent) -> Bool { error.errorCode == 322 && secondTime.contains(error.id) }
+    func isEndedAgain(_ number: Int32) -> Bool { endedTwice.contains(number) }
+
+    mutating func endsASecondTime(_ number: Int32) { endedTwice.insert(number) }
+
+    func forgives(_ error: IBErrorMessageEvent) -> Bool {
+        (error.errorCode == 322 && secondTime.contains(error.id)) || ([300, 310, 366].contains(error.errorCode) && endedTwice.contains(error.id))
+    }
 
     /// The connection is gone.
     mutating func end() {
@@ -144,7 +161,17 @@ struct IBLimitsBook {
 extension IBClient {
     /// The end of a question for history leaves only as long as that question is open: IB answers 366 otherwise.
     func isWorthSending(_ request: IBRequest) -> Bool {
-        if case .cancelHistoricalData(let cancel) = request { limits.isOpenHistory(cancel.reqId) } else { true }
+        if case .cancelHistoricalData(let cancel) = request { limits.isEndedAgain(cancel.reqId) || limits.isOpenHistory(cancel.reqId) } else { true }
+    }
+
+    static func marketLineEnded(by request: IBRequest) -> Int32? {
+        switch request {
+        case .cancelMktData(let line): line.reqId
+        case .cancelMktDepth(let line): line.reqId
+        case .cancelTickByTickData(let line): line.reqId
+        case .cancelHistoricalData(let line): line.reqId
+        default: nil
+        }
     }
 
     static func asksForCandles(_ request: IBRequest) -> Bool {
@@ -222,6 +249,7 @@ extension IBClient {
                 return try await sendRenewed([.cancelHistoricalData(IBCancelHistoricalDataRequest(reqId: ask.reqId)), request])
             default: break
             }
+            if let ended = question.ended { limits.endsASecondTime(ended) }
             if let number = question.number {
                 guard isStillAwaited(number) else { return }
                 limits.asksASecondTime(number)

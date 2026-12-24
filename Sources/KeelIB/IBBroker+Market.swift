@@ -199,6 +199,7 @@ extension IBBroker {
             guard depthLines[id] != nil else { return }
             depthLines[id]?.note = message
             publishBook(id)
+            hub.publish(.marketLineRefused(contractId: id, line: .book, code: code, message: message))
         case .tape(let id):
             guard tapeLines[id] != nil else { return }
             hub.publish(.marketLineRefused(contractId: id, line: .trades, code: code, message: message))
@@ -393,6 +394,7 @@ extension IBBroker {
             depthLines[id]?.asks = []
             depthLines[id]?.note = error.message
             publishBook(id)
+            hub.publish(.marketLineRefused(contractId: id, line: .book, code: error.code, message: error.message))
         case .tape(let target):
             guard let id = tapeLines.first(where: { $0.value.target?.key == target.key })?.key else { return }
             tapeLines[id]?.isHeld = false

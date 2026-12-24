@@ -67,7 +67,7 @@ extension IBBroker {
         let lookup = Task { () throws -> Contract in
             do {
                 let answers = try await client.fetchContractDetails(wire).filter { Self.isAnswer($0.contract, to: wanted) }
-                let best = answers.first { primaryExchange != nil && $0.contract.primaryExch == primaryExchange } ?? answers.first
+                let best = answers.first { primaryExchange != nil && $0.contract.primaryExch == primaryExchange } ?? Self.best(of: answers, for: wanted)
                 guard let best else { throw BrokerError.unknownSymbol(wire.symbol) }
                 let contract = try IBContractMapper.contract(from: best.contract, details: best.contractDetails)
                 self.book.learn(contract, details: best.contractDetails)
@@ -453,7 +453,7 @@ extension IBBroker {
         )
     }
 
-    private static func isAdjusted(_ contract: Contract) -> Bool {
+    static func isAdjusted(_ contract: Contract) -> Bool {
         contract.isAdjustedOption
     }
 

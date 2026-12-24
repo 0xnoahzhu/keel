@@ -52,11 +52,12 @@ struct HistoryPacing {
 
     /// The answer has come, whole or as an error, or nobody waits for it any more. Returns whether a place became free.
     mutating func ended(_ request: Int32, isAnswered: Bool) -> Bool {
-        guard let place = asked.lastIndex(where: { $0.request == request }) else { return false }
-        asked[place].isAnswered = asked[place].isAnswered || isAnswered
-        guard asked[place].isOpen else { return false }
-        asked[place].isOpen = false
-        return true
+        guard let last = asked.lastIndex(where: { $0.request == request }) else { return false }
+        asked[last].isAnswered = asked[last].isAnswered || isAnswered
+        // Asked again after an error 100 it stands here twice under one number, and the answer ends both.
+        let open = asked.indices.filter { asked[$0].request == request && asked[$0].isOpen }
+        for place in open { asked[place].isOpen = false }
+        return !open.isEmpty
     }
 
     /// Of a connection that is gone nothing is open. What was asked over it still counts, for the ten minutes and for the rules of 15 and
@@ -84,6 +85,9 @@ struct HistoryPacing {
     }
 
     mutating func prune(asOf now: Date) {
+        // The clock was set back: what lies later than now is taken for now.
+        for place in asked.indices { asked[place].leftAt = asked[place].leftAt.map { min($0, now) } }
+        pausesUntil = pausesUntil.map { min($0, now.addingTimeInterval(configuration.historicalViolationBackoffSeconds)) }
         let kept = max(window, seconds(configuration.identicalHistoryCooldownSeconds), seconds(configuration.sameTargetHistoryWindowSeconds))
         asked.removeAll { $0.leftAt.map { Self.isOver($0.addingTimeInterval(kept), at: now) } ?? false }
         if let until = pausesUntil, Self.isOver(until, at: now) { pausesUntil = nil }

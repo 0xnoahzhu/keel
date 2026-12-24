@@ -733,7 +733,7 @@ public final class TradePageViewController: NSViewController {
             visibleRange: visibleRange,
             gapRightBars: 3.0,
             includePrices: vm.scalePrices,
-            cornerNote: vm.historyNote ?? cornerNote,
+            cornerNote: vm.historyNote ?? cornerNote ?? vm.volumeProfileNote,
             emptyState: emptySpec,
             accessibilitySummary: "\(vm.symbol) \(vm.toolbar.activeIntervalShortLabel)"
         )

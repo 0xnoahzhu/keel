@@ -1724,6 +1724,7 @@ From `READ-2.md`, area "What comes from the Gateway"; each point has its entry t
 10. Volume by price is renewed while it is in sight, about every fifteen minutes and on a new trade date (`IN2-X2`).
 11. The time of the Gateway's daily restart is shown as the Gateway gives it, without a time zone, until the first contact has told whose time it is; a loss at that minute in New York time or in the time of this Mac counts as the restart (`IN2-X3`). `HOOKUP.md` gets the point to compare.
 12. Left open by `A82` and `A76`, in the same code: a cancel for a market line that IB turned away with a `100` is sent once more, so that no line stays open; after a reconnect the same tape is not asked for twice within fifteen seconds.
+13. **After `1100` and `1102` the running line of the candles is open again** (weight 3): `LinesAndFiguresTests` `everythingOnce(.kept)` once found it gone for two minutes. The way there is found and has a test that goes it for certain.
 
 - **Not yours:** the display of the connection and of the farms (`A94`), new ticks (`A92`), orders (`A83`), the candle under the price of the moment (`A91`).
 - **Tests:** a failing test first for every point, named after it. The suites of `KeelIB`, `KeelGateway`, `MarketHub` and the alerts pass whole.

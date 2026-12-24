@@ -577,8 +577,8 @@ struct IBClientSessionTests {
         }
 
         await sink.waitForCount(22)
-        // Wait for heartbeat sleeper + general pacing 1 s sleeper.
-        await clock.waitForSleepers(atLeast: 2)
+        // The heartbeat, the patience before the second question, and the pacing: with two of them the clock could move before the third sleeps.
+        await clock.waitForSleepers(atLeast: 3)
         #expect(await sink.count() == 22)
         #expect(await client.pacing.queuedGeneralMessageCount == 3)
 
@@ -780,6 +780,8 @@ struct IBClientSessionTests {
         let pair = MockTransportPair()
         var pacingConfig = IBPacingConfiguration()
         pacingConfig.initialMaxMessagesPerSecond = 200
+        // The pause of the same tape has its own test (`A96`, `tapeAfterTheSocket`).
+        pacingConfig.sameTapeSeconds = 0
         let client = IBClient(
             transport: pair.client,
             configuration: IBClientConfiguration(

@@ -4930,3 +4930,7 @@
 "gateway.problem.refused.here" = "IB Gateway refused the connection. Check that it is open, and the port above.";
 "gateway.problem.unknownName.here" = "No computer with this host name was found. Check the host above.";
 "gateway.problem.clientNumberInUse.here" = "Another program is connected to IB Gateway under client ID %@. Close it, or give Keel another number above.";
+/* A96 */
+"options.rank.missing" = "No IV rank: %@";
+"chart.note.noVolumeProfile" = "No volume profile: %@";
+"settings.gateway.restart.help.asGiven" = "Auto restart at {t}, as IB Gateway’s Lock and Exit settings give it. They name no time zone.";

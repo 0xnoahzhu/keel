@@ -779,6 +779,8 @@ public actor IBClient {
     private var waitingLineRequests: [Int32: Task<Void, any Error>] = [:]
     /// What left in the last two seconds without an answer, and the questions for history that are open (`IBClient+Limits.swift`).
     var limits = IBLimitsBook()
+    /// What brings the lines through an outage (`A96`).
+    var outages = IBOutageBook()
     /// The books that had a row since they were asked for.
     private var startedDepthLines: Set<Int32> = []
 
@@ -1510,6 +1512,7 @@ public actor IBClient {
             throw CancellationError()
         }
         logbook.leaves(request, question: question, now: clock.now)
+        noteTape(request)
         limits.leaves(request, attention: BrokerAsker.attention, isRepeat: IBLimitsBook.asksAgain, isHeard: state.isUpstreamHealthy, now: clock.now)
         do {
             try await liveConnection.sendRequest(request, serverVersion: serverVersion)
@@ -1541,7 +1544,7 @@ public actor IBClient {
         try await Task { for request in requests { try await self.sendLine(request) } }.value
     }
 
-    private func sendLine(_ request: IBRequest) async throws {
+    func sendLine(_ request: IBRequest) async throws {
         if let ended = Self.lineEnded(by: request) {
             // Nobody has to end what was never asked for.
             guard writtenLines.remove(ended) != nil else {
@@ -1551,7 +1554,7 @@ public actor IBClient {
             if !state.isUpstreamHealthy { endedInOutage.append(request) }
             try await send(request)
         } else if let number = Self.lineOpened(by: request) {
-            guard isStillWanted(request) else { return }
+            guard isStillWanted(request), !postponesTape(request) else { return }
             let sending = Task { try await self.send(request, asLine: number, question: self.ask(request, by: "line")) }
             waitingLineRequests[number] = sending
             defer { waitingLineRequests[number] = nil }
@@ -2006,7 +2009,8 @@ public actor IBClient {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 configWaiters[reqId] = continuation
-                Task {
+                limits.sending[reqId] = Task {
+                    defer { self.limits.sending[reqId] = nil }
                     do {
                         try await self.send(.reqConfig(IBConfigRequest(reqId: reqId)))
                         self.limitWait(.request(reqId), configuration.requestAnswerSeconds) { client, late in
@@ -2252,7 +2256,8 @@ public actor IBClient {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 symbolSearchWaiters[reqId] = continuation
-                Task {
+                limits.sending[reqId] = Task {
+                    defer { self.limits.sending[reqId] = nil }
                     do {
                         try await self.send(
                             .reqMatchingSymbols(IBMatchingSymbolsRequest(reqId: reqId, pattern: normalizedPattern))
@@ -2283,7 +2288,8 @@ public actor IBClient {
         let rows: [IBScannerDataElement] = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 scannerSnapshotWaiters[reqId] = continuation
-                Task {
+                limits.sending[reqId] = Task {
+                    defer { self.limits.sending[reqId] = nil }
                     do {
                         try await self.send(
                             .reqScannerSubscription(
@@ -2868,6 +2874,8 @@ public actor IBClient {
             emit(.connectivityLost(code: classified.code, lostAt: lostInstant, message: classified.message))
             // What was asked before the loss gets no answer any more (`GATEWAY-FACTS.md`): nobody waits for it.
             failAllOneShotWaiters(with: IBClientError.classifiedGatewayError(classified))
+            outages.serversLost()
+            await pacing.forgetOpenHistory()
 
         case .connectivityRestoredDataLost:
             // `1101`: upstream IBKR link restored, subscriptions were wiped -> full restore replay!
@@ -2996,7 +3004,10 @@ public actor IBClient {
         return true
     }
 
-    private func handleUpstreamRestored(subscriptionsPreservedByGateway: Bool) async {
+    private func handleUpstreamRestored(subscriptionsPreservedByGateway keptByGateway: Bool) async {
+        // The lines were being asked for again when the servers went away once more: nobody has kept what was never asked for.
+        let wasBrokenOff = outages.serversBack()
+        let subscriptionsPreservedByGateway = keptByGateway && !wasBrokenOff
         let restoredAt = clock.now
         let lostAt = outageLostAt ?? restoredAt
         let attempts = max(1, outageRetryAttempts == 0 ? 1 : outageRetryAttempts)
@@ -3004,7 +3015,8 @@ public actor IBClient {
         upstreamLoss = nil
         outageRetryAttempts = 0
         log.write(.gateway, "ibkr-back", [
-            "connection": logbook.connection, "lostAt": lostAt, "away": restoredAt.timeIntervalSince(lostAt), "keptTheLines": subscriptionsPreservedByGateway
+            "connection": logbook.connection, "lostAt": lostAt, "away": restoredAt.timeIntervalSince(lostAt), "keptTheLines": subscriptionsPreservedByGateway,
+            "brokeOffAReplay": wasBrokenOff
         ])
 
         if var snap = state.session {
@@ -3023,8 +3035,10 @@ public actor IBClient {
         restoreReplayTask?.cancel()
         let ended = endedInOutage
         endedInOutage = []
+        if keptByGateway, !ended.isEmpty { Task { [weak self] in for request in ended { try? await self?.send(request) } } }
         guard !subscriptionsPreservedByGateway else {
-            if !ended.isEmpty { Task { [weak self] in for request in ended { try? await self?.send(request) } } }
+            // Nobody answers any more what was asked before the loss: its places are free.
+            await pacing.forgetOpenHistory()
             // `1102`: Gateway maintained all market-data, depth, tick-by-tick, live-bar, and scanner subscriptions!
             restoreReplayTask = nil
             lastReplayRequestCount = 0
@@ -3035,16 +3049,21 @@ public actor IBClient {
         // `1101`: Gateway lost market-data and streaming subscriptions -> clear duplicate cooldowns and replay everything with fresh
         // `reqId`s. The pacing can hold that up for seconds, so it runs beside the loop that reads: the answers are read at once.
         let generation = connectionGeneration
+        // Of a replay that was broken off some lines run already, under numbers that are given up now.
+        let running = keptByGateway ? endsOfLines { writtenLines.contains($0) } : []
+        writtenLines.removeAll()
+        let replay = outages.beginReplay()
         restoreReplayTask = Task { [weak self] in
-            await self?.replayAfterDataLoss(summary, generation: generation)
+            for request in running { try? await self?.send(request) }
+            await self?.replayAfterDataLoss(summary, generation: generation, replay: replay)
         }
     }
 
-    private func replayAfterDataLoss(_ summary: BrokerOutageRecoverySummary, generation: UInt64) async {
+    private func replayAfterDataLoss(_ summary: BrokerOutageRecoverySummary, generation: UInt64, replay: Int) async {
         guard !Task.isCancelled, generation == connectionGeneration else { return }
         await pacing.forgetOpenHistory()
         guard !Task.isCancelled, generation == connectionGeneration else { return }
-        let replayedRequests = (try? await replayAllActiveSubscriptions(onSameConnection: true)) ?? []
+        let replayedRequests = (try? await replayAllActiveSubscriptions(onSameConnection: true, replay: replay)) ?? []
         guard !Task.isCancelled, generation == connectionGeneration else { return }
         emit(.connectivityRestored(summary: summary, replayedRequests: replayedRequests))
         await emitBudgetSnapshot()
@@ -3075,7 +3094,8 @@ public actor IBClient {
     ///
     /// `onSameConnection`: after `1101` the lines of the account may run on, for IB names only the market data as lost. Each of them is
     /// ended before it is asked for under its new number: IB allows two summaries at a time.
-    private func replayAllActiveSubscriptions(onSameConnection: Bool = false) async throws -> [IBRequest] {
+    private func replayAllActiveSubscriptions(onSameConnection: Bool = false, replay: Int? = nil) async throws -> [IBRequest] {
+        let replay = replay ?? outages.beginReplay()
         var requests: [IBRequest] = []
 
         if let mdType = desiredMarketDataType {
@@ -3151,12 +3171,18 @@ public actor IBClient {
         // Whoever is connected again waits for nothing of the history: its turn can be minutes away.
         func isHistory(_ request: IBRequest) -> Bool { if case .reqHistoricalData = request { true } else { false } }
         for request in requests where !isHistory(request) && isStillWanted(request) { try await sendLine(request) }
-        for request in requests where isHistory(request) {
+        let candles = requests.filter(isHistory).map { request in
             // One after the other would let the first one hold up the rest. A number of a session before is not wanted any more.
             Task { await log.attempt("ask for running candles again") { if isStillWanted(request) { try await sendLine(request) } } }
         }
+        Task { [weak self] in
+            for question in candles { await question.value }
+            await self?.outagesEndReplay(replay)
+        }
         return requests
     }
+
+    private func outagesEndReplay(_ number: Int) { outages.endReplay(number) }
 
     // MARK: - Session Metadata & Teardown Helpers
 
@@ -3313,6 +3339,7 @@ public actor IBClient {
         limits.end()
         writtenLines.removeAll()
         endedInOutage = []
+        outages.connectionEnded()
 
         let closeErr = IBClientError.sessionClosed(reason)
         failAllOneShotWaiters(with: closeErr)
@@ -3342,6 +3369,8 @@ public actor IBClient {
 
     private func failAllOneShotWaiters(with error: any Error) {
         failAllAnswers(with: error)
+        // What still waits for its turn would leave for nobody, in front of what is asked anew.
+        for sending in limits.sending.values { sending.cancel() }
 
         let configs = configWaiters
         configWaiters.removeAll()
@@ -3453,6 +3482,7 @@ public actor IBClient {
 
     private func failSymbolSearchWaiter(reqId: Int32, error: any Error) {
         if let waiter = symbolSearchWaiters.removeValue(forKey: reqId) {
+            limits.sending[reqId]?.cancel()
             waiter.resume(throwing: error)
         }
     }
@@ -3465,6 +3495,7 @@ public actor IBClient {
 
     private func cancelScannerSnapshotWaiter(reqId: Int32) async {
         guard let waiter = scannerSnapshotWaiters.removeValue(forKey: reqId) else { return }
+        limits.sending[reqId]?.cancel()
         waiter.resume(throwing: CancellationError())
         if state.isConnectedToGateway {
             try? await send(.cancelScannerSubscription(IBCancelScannerSubscriptionRequest(reqId: reqId)))

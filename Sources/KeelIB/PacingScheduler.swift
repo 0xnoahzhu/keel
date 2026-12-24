@@ -45,6 +45,9 @@ public struct IBPacingConfiguration: Sendable, Equatable {
     /// After so long a question no longer counts as open, whatever became of its answer.
     public var openHistorySeconds: TimeInterval = 60
 
+    /// The tape of one contract may be asked for once in so many seconds.
+    public var sameTapeSeconds: TimeInterval = 15
+
     /// Maximum weighted historical requests permitted in any 10-minute rolling window (`60`; `BID_ASK` counts `2×`): bars of 30 seconds or
     /// less, ticks of the past and questions for the earliest date.
     public var maxHistoryWeightPer10Min: Int
@@ -661,7 +664,16 @@ public actor PacingScheduler {
         return id
     }
 
+    /// The clock was set back: what lies later than now is taken for now, or everything would wait until the clock has caught up.
+    private func followClock(to now: Date) {
+        for place in generalPlaces.indices { generalPlaces[place].leftAt = generalPlaces[place].leftAt.map { min($0, now) } }
+        rateChangedAt = rateChangedAt.map { min($0, now) }
+        rateHalvedAt = rateHalvedAt.map { min($0, now) }
+        lastSymbolSearchAt = lastSymbolSearchAt.map { min($0, now) }
+    }
+
     private func recoverMessageRate(asOf now: Date) {
+        followClock(to: now)
         while let since = rateChangedAt, now.timeIntervalSince(since) >= configuration.rateRecoverySeconds {
             currentMaxMessagesPerSecond = max(currentMaxMessagesPerSecond, min(fullRate, currentMaxMessagesPerSecond * 2))
             let isFull = currentMaxMessagesPerSecond >= fullRate
@@ -857,6 +869,7 @@ public actor PacingScheduler {
 
     private func drainSymbolSearchAndScheduleWake(timerFired: Bool) {
         let now = clock.now
+        followClock(to: now)
         if !symbolSearchWaiters.isEmpty && isSymbolSearchReady(at: now) {
             let next = symbolSearchWaiters.removeFirst()
             if next.leavesAtOnce { lastSymbolSearchAt = now } else { searchOnItsWay = next.id }

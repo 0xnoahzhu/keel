@@ -32,6 +32,8 @@ public struct OptionChainEnvironment: Sendable, Hashable {
     public var chainRefusals: [String: String] = [:]
     /// The history that ranks the volatility is there. Without it there is no rank.
     public var isVolatilityRanked = true
+    /// Why there is no history to rank it by, in one sentence.
+    public var volatilityRefusal: String?
     /// The price steps that IBKR has named, by `Contract.id`: for an order of a single leg.
     public var priceRules: [String: PriceIncrementRule] = [:]
     /// The estimated day of the next earnings, which may come after the expiries (`A92`).
@@ -583,6 +585,7 @@ extension OptionChainViewModel {
         if environment.isReplaying { notices.append(TicketNotice(t("options.replay"), isRefusal: false)) }
         let isTradable = underlying.isTradable
         let ranked = environment.isVolatilityRanked ? chain : nil
+        if ranked == nil, let why = environment.volatilityRefusal { notices.append(TicketNotice(t("options.rank.missing", why), isRefusal: false)) }
         // No figure yet is no figure of zero (`A82`).
         let implied = chain.flatMap { $0.impliedVolatility > 0 ? "\(KeelFormat.decimal($0.impliedVolatility * 100, decimals: 1))%" : nil }
         let historical = snapshot?.historicalVolatility.map { "\(KeelFormat.decimal($0 * 100, decimals: 1))%" }

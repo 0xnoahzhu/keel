@@ -488,6 +488,8 @@ public struct MarketHubConfiguration: Sendable, Equatable {
     public var searchSpacingSeconds: Double
     /// How often the ranking of a scanner list in sight is asked for again (`60 s`).
     public var scanRepeatSeconds: Double
+    /// How long the first rows of a book that was left are waited for before it is ended without them. A real Gateway took six seconds.
+    public var emptyBookSeconds: Double = 10
     /// Default bar count requested when a bar series specifies no explicit count (`120`).
     public var defaultBarCount: Int
 

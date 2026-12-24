@@ -1196,6 +1196,7 @@ extension KeelStore {
         environment.earnings = market.facts(contract.symbol).value?.earnings
         environment.expiriesOnThirtyDays = Set(expirations.map(\.id)).subtracting(own)
         environment.isVolatilityRanked = BarStatistics.ivRank(values: history) != nil
+        environment.volatilityRefusal = market.volatilityRefusal(contract, kind: .implied).map { refusalText(for: $0) }
         environment.priceRules = trading.facts.values.reduce(into: [:]) { rules, facts in
             if facts.contract.symbol == contract.symbol { rules[facts.contract.id] = facts.priceIncrementRule }
         }

@@ -56,6 +56,10 @@ public final class MarketHub {
         var pendingUnsubscribeOnFirstRows: Bool
         var isInGracePeriod: Bool
         var graceTask: Task<Void, Never>?
+        /// IBKR refuses this book: there is nothing to end, and whoever opens it anew asks again.
+        var isRefused = false
+        /// Since when its first rows are waited for only to end it.
+        var pendingSince: Date?
     }
 
     private struct TradesSlot {
@@ -136,7 +140,10 @@ public final class MarketHub {
         /// The candles its question asks for.
         var count = 0
     }
-    private var liveBarLines: [MarketBarSeriesKey: LiveBarLine] = [:]
+    var liveBarLines: [MarketBarSeriesKey: LiveBarLine] = [:]
+    /// What failed for the moment and is asked again (`MarketHub+A96.swift`).
+    var questions = QuestionsAgain()
+    var volatilityRefusals: [String: BrokerError] = [:]
     /// How near the last question for a series is to the person (`MarketHub+A82.swift`).
     var barAttention: [MarketBarSeriesKey: BrokerAttention] = [:]
     /// Questions that everybody has left, and whose answer is on its way all the same.
@@ -173,6 +180,8 @@ public final class MarketHub {
 
     private var quotesByContractId: [String: MarketReading<Quote>] = [:]
     private var greeksByContractId: [String: MarketReading<OptionGreeks>] = [:]
+    /// Greeks of a line that was left or lost: they stay readable with their time, and say nothing about a new quote (`A96`).
+    private var greeksOfBefore: Set<String> = []
     private var booksByContractId: [String: MarketReading<OrderBookSnapshot>] = [:]
     private var volumeByPriceReadings: [VolumeByPriceKey: MarketReading<[VolumePriceBucket]>] = [:]
     private var pastSessionsReadings: [String: MarketReading<[HistoricalDaySchedule]>] = [:]
@@ -295,6 +304,7 @@ public final class MarketHub {
         cancelAllGraceTasks()
         cancelAllInFlightTasks()
         endHistorySilence()
+        forgetQuestions()
 
         quoteSlotsByContractId.removeAll()
         bookSlotsByContractId.removeAll()
@@ -383,6 +393,7 @@ public final class MarketHub {
             quotesByContractId[contractId] = .ready(mergedQuote, asOf: now)
             if let g = mergedQuote.greeks {
                 greeksByContractId[contractId] = .ready(g, asOf: now)
+                greeksOfBefore.remove(contractId)
             }
             _ = seriesStore.applyQuoteToNonLiveSeries(
                 contractId: contractId,
@@ -455,6 +466,7 @@ public final class MarketHub {
         case .optionGreeksUpdated(let contract, let greeks):
             symbolDirectory.registerContract(contract, asOf: now)
             greeksByContractId[contract.id] = .ready(greeks, asOf: now)
+            greeksOfBefore.remove(contract.id)
             if case .ready(let existingQuote, _) = quotesByContractId[contract.id] {
                 let updatedQuote = Self.replacingGreeks(on: existingQuote, with: greeks)
                 quotesByContractId[contract.id] = .ready(updatedQuote, asOf: now)
@@ -468,6 +480,7 @@ public final class MarketHub {
 
         case .gatewayInfoUpdated(let info):
             historyFarmChanged(info.farms)
+            questionFarmsChanged(info.farms)
 
         case .dataBudgetUpdated(let budget):
             marketDataLinesLimit = budget.marketDataLinesLimit
@@ -549,7 +562,14 @@ public final class MarketHub {
         case .quote:
             quoteRefusals[contractId] = quoteSlotsByContractId[contractId] == nil ? nil : error
         case .book:
-            break
+            guard let slot = bookSlotsByContractId[contractId], slot.isSubscribedOnWire else { return }
+            bookSlotsByContractId[contractId]?.isRefused = error != nil
+            guard error != nil else { return }
+            if slot.pendingUnsubscribeOnFirstRows {
+                giveBackPendingBook(slot.contract)
+            } else if !isBookNeededNow(contractId: contractId) {
+                reconcileBooks()
+            }
         case .trades:
             guard tradesSlotsByContractId[contractId] != nil else { return }
             // It is asked for again when somebody opens the trades anew.
@@ -562,12 +582,13 @@ public final class MarketHub {
     public func quoteRefusal(contractId: String) -> BrokerError? { quoteRefusals[contractId] }
 
     /// Ends a book nobody needs any more, now that the Gateway accepts the end of it.
-    private func giveBackPendingBook(_ contract: Contract) {
-        bookSlotsByContractId.removeValue(forKey: contract.id)
+    private func giveBackPendingBook(_ contract: Contract, reconciles: Bool = true) {
+        bookSlotsByContractId.removeValue(forKey: contract.id)?.graceTask?.cancel()
         contractIdsWithoutLine[.book]?.remove(contract.id)
         launchLineOperation(.book, of: contract.id) { [broker] in
             await broker.unsubscribeDepth(contract)
         }
+        guard reconciles else { return }
         // Freeing a depth slot may allow a queued winning book to subscribe immediately.
         reconcileBooks()
         notifyChanged()
@@ -1107,7 +1128,12 @@ public final class MarketHub {
 
     private func handleConnectionLost() {
         // Cached `.ready(value, asOf)` stays readable. Quotes, books and tapes stay subscribed: the broker opens their lines again.
+        let requests = activeTaskByGenerationKey.mapValues(\.task)
         cancelAllInFlightTasks()
+        forgetQuestions()
+        greeksOfBefore.formUnion(greeksByContractId.keys)
+        // The first rows of a book that was left never come over a lost line.
+        for slot in bookSlotsByContractId.values where slot.pendingUnsubscribeOnFirstRows { giveBackPendingBook(slot.contract, reconciles: false) }
         inFlightFactsKeys.removeAll()
         inFlightLoadOlderKeys.removeAll()
         inFlightArticleKeys.removeAll()
@@ -1116,7 +1142,7 @@ public final class MarketHub {
 
         for (key, var lease) in barLeasesByKey {
             // The broker counts the readers of a running series, and the one after the outage counts anew.
-            if lease.isLiveSubscribed { stopLiveBars(lease.key) }
+            if lease.isLiveSubscribed { stopLiveBars(lease.key, after: requests[Self.barsGenKey(for: key)]) }
             lease.isLiveSubscribed = false
             barLeasesByKey[key] = lease
         }
@@ -1344,6 +1370,7 @@ public final class MarketHub {
         guard let expiring = quoteSlotsByContractId.removeValue(forKey: cid) else { return }
         quoteWasReleased?(cid)
         quoteRefusals[cid] = nil
+        greeksOfBefore.insert(cid)
         legStandsStill(contractId: cid)
         guard let role = expiring.subscribedRole else { return }
         contractIdsWithoutLine[.quote]?.remove(cid)
@@ -1473,7 +1500,7 @@ public final class MarketHub {
 
         for cid in unneededIds.sorted() {
             guard var slot = bookSlotsByContractId[cid] else { continue }
-            let mustReclaimImmediately = (wireCount + unsubscribedWinnerCount > maxBooks)
+            let mustReclaimImmediately = (wireCount + unsubscribedWinnerCount > maxBooks || slot.isRefused)
                 && slot.isSubscribedOnWire
                 && !slot.pendingUnsubscribeOnFirstRows
             if mustReclaimImmediately {
@@ -1551,6 +1578,7 @@ public final class MarketHub {
             if slot.isSubscribedOnWire && slot.pendingUnsubscribeOnFirstRows {
                 // Rescued before first rows arrived: wire subscription is still live!
                 slot.pendingUnsubscribeOnFirstRows = false
+                slot.pendingSince = nil
                 bookSlotsByContractId[cid] = slot
                 continue
             }
@@ -1561,6 +1589,8 @@ public final class MarketHub {
                     slot.isSubscribedOnWire = true
                     slot.hasReceivedFirstRows = false
                     slot.pendingUnsubscribeOnFirstRows = false
+                    slot.isRefused = false
+                    slot.pendingSince = nil
                     bookSlotsByContractId[cid] = slot
                     // Nothing kept the rows of the visit before up to date: they are not the book of now (`A82`).
                     if case .ready = booksByContractId[cid] {
@@ -1589,7 +1619,7 @@ public final class MarketHub {
 
     private func releaseWireBookSlot(_ slot: inout BookSlot, contractId: String) {
         guard slot.isSubscribedOnWire else { return }
-        if slot.hasReceivedFirstRows || isWithoutLine(.book, contractId) {
+        if slot.hasReceivedFirstRows || slot.isRefused || isWithoutLine(.book, contractId) {
             slot.isSubscribedOnWire = false
             slot.pendingUnsubscribeOnFirstRows = false
             contractIdsWithoutLine[.book]?.remove(contractId)
@@ -1600,6 +1630,18 @@ public final class MarketHub {
         } else {
             // IB ignores cancelMktDepth before first rows arrive and keeps the depth slot occupied.
             slot.pendingUnsubscribeOnFirstRows = true
+            // A book can stay empty, at night above all: then nothing ends the waiting but the time.
+            let since = slot.pendingSince ?? clock.now
+            slot.pendingSince = since
+            let end = since.addingTimeInterval(configuration.emptyBookSeconds)
+            let clock = self.clock
+            slot.graceTask?.cancel()
+            slot.graceTask = Task { @MainActor [weak self] in
+                do { try await clock.sleep(until: end) } catch { return }
+                guard !Task.isCancelled, let self, self.isStarted, let slot = self.bookSlotsByContractId[contractId],
+                      slot.pendingUnsubscribeOnFirstRows else { return }
+                self.giveBackPendingBook(slot.contract)
+            }
         }
     }
 
@@ -1916,8 +1958,9 @@ public final class MarketHub {
 
     /// Ends the running series that was asked for last. The request may still be on its way: a stop that overtakes it ends nothing,
     /// and the series would keep its line for good.
-    func stopLiveBars(_ key: MarketBarSeriesKey) {
-        let request = activeTaskByGenerationKey[Self.barsGenKey(for: key)]?.task
+    /// A question that was cancelled takes its own reader back; `cancelled` is waited for, or the reader of an alert would be taken too.
+    func stopLiveBars(_ key: MarketBarSeriesKey, after cancelled: Task<Void, Never>? = nil) {
+        let request = cancelled ?? activeTaskByGenerationKey[Self.barsGenKey(for: key)]?.task
         let line = liveBarLines.removeValue(forKey: key)
         launchTrackedOperation { [broker] in
             await request?.value
@@ -1954,6 +1997,7 @@ public final class MarketHub {
                     answer = try await self?.askForBars(key, count: count, isTrial: isTrial, line: line, isCurrent: isCurrent)
                 } catch is CancellationError where isCurrent() && !Task.isCancelled {
                     // Somebody else took the question back. Here it is still wanted.
+                    await self?.takeBackReader(of: line, key)
                     answer = try await self?.askForBars(key, count: count, isTrial: isTrial, line: line, isCurrent: isCurrent)
                 }
                 guard let answer, let self, isCurrent() else { return }
@@ -1985,6 +2029,20 @@ public final class MarketHub {
 
     // MARK: 6. Volume by Price, Past Sessions, Volatility, Options, News, Scanners
 
+    func isVolumeByPriceLeased(_ genKey: String) -> Bool {
+        volumeByPriceLeases.keys.contains { Self.volumeByPriceGenKey($0.contractId, $0.regularHoursOnly) == genKey }
+    }
+
+    /// The questions of the pages, once more (`MarketHub+A96.swift` says which).
+    func reconcileQuestions() {
+        reconcileVolumeByPrice(forceAfterReconnect: false)
+        reconcilePastSessions(forceAfterReconnect: false)
+        reconcileVolatility(forceAfterReconnect: false)
+        reconcileExpirations(forceAfterReconnect: false)
+        reconcileChains(forceAfterReconnect: false)
+        reconcileHeadlines(forceAfterReconnect: false)
+    }
+
     private func reconcileVolumeByPrice(forceAfterReconnect: Bool) {
         var desired: [VolumeByPriceKey: Contract] = [:]
         for needs in needsBySurface.values {
@@ -1997,12 +2055,12 @@ public final class MarketHub {
         }
 
         for (key, contract) in desired {
-            let genKey = "vap|\(key.contractId)|\(key.regularHoursOnly)"
+            let genKey = Self.volumeByPriceGenKey(key.contractId, key.regularHoursOnly)
             if var lease = volumeByPriceLeases[key] {
                 lease.graceTask?.cancel()
                 lease.graceTask = nil
                 volumeByPriceLeases[key] = lease
-                if !forceAfterReconnect { continue }
+                if !forceAfterReconnect && !isAskedAgain(genKey) { continue }
             } else {
                 volumeByPriceLeases[key] = QueryLease(key: key, parameter: 0, graceTask: nil)
                 if let existing = volumeByPriceReadings[key], case .refused = existing {
@@ -2010,17 +2068,23 @@ public final class MarketHub {
                 }
             }
 
-            launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
+            // What is renewed waits behind everything else.
+            let attention = volumeByPriceReadings[key]?.isReady == true && isAskedAgain(genKey) ? BrokerAttention(.outOfSight) : nil
+            launchGenerationGuardedOperation(key: genKey, attention: attention) { [weak self, broker] isCurrent in
                 do {
                     let buckets = try await broker.volumeProfile(
                         contract: contract,
                         regularHoursOnly: key.regularHoursOnly
                     )
                     guard let self, isCurrent() else { return }
+                    self.questionCame(genKey)
                     self.volumeByPriceReadings[key] = .ready(buckets, asOf: self.clock.now)
                     self.notifyChanged()
                 } catch {
                     guard let self, isCurrent() else { return }
+                    self.questionFailed(genKey, error)
+                    // An answer that could not be renewed for the moment stays.
+                    if self.volumeByPriceReadings[key]?.isReady == true, Self.isForNow(Self.asBrokerError(error)) { return self.didNotCome(error) }
                     self.storeQueryFailure(error, into: \.volumeByPriceReadings, key: key)
                 }
             }
@@ -2057,7 +2121,7 @@ public final class MarketHub {
                 let needsWiderRange = item.days > lease.parameter
                 lease.parameter = max(lease.parameter, item.days)
                 pastSessionsLeases[cid] = lease
-                if !forceAfterReconnect && !needsWiderRange { continue }
+                if !forceAfterReconnect && !needsWiderRange && !isAskedAgain(genKey) { continue }
             } else {
                 pastSessionsLeases[cid] = QueryLease(key: cid, parameter: item.days, graceTask: nil)
                 if let existing = pastSessionsReadings[cid], case .refused = existing {
@@ -2085,10 +2149,12 @@ public final class MarketHub {
                         )
                     }
                     guard let self, isCurrent() else { return }
+                    self.questionCame(genKey)
                     self.pastSessionsReadings[cid] = .ready(schedules, asOf: self.clock.now)
                     self.notifyChanged()
                 } catch {
                     guard let self, isCurrent() else { return }
+                    self.questionFailed(genKey, error)
                     self.storeQueryFailure(error, into: \.pastSessionsReadings, key: cid)
                 }
             }
@@ -2126,7 +2192,7 @@ public final class MarketHub {
                 let needsWiderRange = item.days > lease.parameter
                 lease.parameter = max(lease.parameter, item.days)
                 volatilityLeases[key] = lease
-                if !forceAfterReconnect && !needsWiderRange { continue }
+                if !forceAfterReconnect && !needsWiderRange && !isAskedAgain(genKey) { continue }
             } else {
                 volatilityLeases[key] = QueryLease(key: key, parameter: item.days, graceTask: nil)
                 if let existing = volatilityReadings[key], case .refused = existing {
@@ -2138,7 +2204,8 @@ public final class MarketHub {
             let targetDays = volatilityLeases[key]?.parameter ?? item.days
             launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
                 do {
-                    let samples: [MarketVolatilitySample]
+                    var samples: [MarketVolatilitySample] = []
+                    var missing: BrokerError?
                     if let ext = broker as? any MarketExtendedBroker {
                         samples = try await ext.volatilitySeries(
                             for: targetContract,
@@ -2147,13 +2214,24 @@ public final class MarketHub {
                         )
                     } else {
                         guard let self else { return }
-                        samples = try await self.volatilitySamples(for: targetContract, kind: key.kind, lastDays: targetDays)
+                        (samples, missing) = try await self.volatilitySamples(for: targetContract, kind: key.kind, lastDays: targetDays)
                     }
                     guard let self, isCurrent() else { return }
+                    self.volatilityRefusals[genKey] = missing
+                    if let missing {
+                        if samples.isEmpty { throw missing }
+                        // The figure of the moment stands there, and the days that came before stay.
+                        self.questionFailed(genKey, missing)
+                        if self.volatilityReadings[key]?.value.map({ $0.count > samples.count }) == true { return self.notifyChanged() }
+                    } else {
+                        self.questionCame(genKey)
+                    }
                     self.volatilityReadings[key] = .ready(samples, asOf: self.clock.now)
                     self.notifyChanged()
                 } catch {
                     guard let self, isCurrent() else { return }
+                    self.volatilityRefusals[genKey] = Self.asBrokerError(error)
+                    self.questionFailed(genKey, error)
                     self.storeQueryFailure(error, into: \.volatilityReadings, key: key)
                 }
             }
@@ -2185,7 +2263,7 @@ public final class MarketHub {
                 lease.graceTask?.cancel()
                 lease.graceTask = nil
                 expirationsLeases[sym] = lease
-                if !forceAfterReconnect { continue }
+                if !forceAfterReconnect && !isAskedAgain(genKey) { continue }
             } else {
                 expirationsLeases[sym] = QueryLease(key: sym, parameter: 0, graceTask: nil)
                 if let existing = expirationsReadings[sym], case .refused = existing {
@@ -2197,10 +2275,12 @@ public final class MarketHub {
                 do {
                     let specs = try await broker.optionExpirations(underlying: sym)
                     guard let self, isCurrent() else { return }
+                    self.questionCame(genKey)
                     self.expirationsReadings[sym] = .ready(specs, asOf: self.clock.now)
                     self.notifyChanged()
                 } catch {
                     guard let self, isCurrent() else { return }
+                    self.questionFailed(genKey, error)
                     self.storeQueryFailure(error, into: \.expirationsReadings, key: sym)
                 }
             }
@@ -2233,7 +2313,7 @@ public final class MarketHub {
                 lease.graceTask?.cancel()
                 lease.graceTask = nil
                 chainLeases[key] = lease
-                if !forceAfterReconnect { continue }
+                if !forceAfterReconnect && !isAskedAgain(genKey) { continue }
             } else {
                 chainLeases[key] = QueryLease(key: key, parameter: 0, graceTask: nil)
                 if let existing = chainReadings[key], case .refused = existing {
@@ -2248,11 +2328,13 @@ public final class MarketHub {
                     let now = self.clock.now
                     self.registerOptionChainContracts(from: snap, asOf: now)
                     // The figures of a chain are asked for once. What a line of its own keeps up to date is filled in after it.
+                    self.questionCame(genKey)
                     self.chainReadings[key] = .ready(snap.standing(since: now), asOf: now)
                     self.fillChainFromOpenLines(key, asOf: now)
                     self.notifyChanged()
                 } catch {
                     guard let self, isCurrent() else { return }
+                    self.questionFailed(genKey, error)
                     self.storeQueryFailure(error, into: \.chainReadings, key: key)
                 }
             }
@@ -2285,7 +2367,7 @@ public final class MarketHub {
                 let needsMore = limit > lease.parameter
                 lease.parameter = max(lease.parameter, limit)
                 headlinesLeases[key] = lease
-                if !forceAfterReconnect && !needsMore { continue }
+                if !forceAfterReconnect && !needsMore && !isAskedAgain(genKey) { continue }
             } else {
                 headlinesLeases[key] = QueryLease(key: key, parameter: limit, graceTask: nil)
                 if let existing = headlinesReadings[key], case .refused = existing {
@@ -2298,10 +2380,12 @@ public final class MarketHub {
                 do {
                     let items = try await broker.headlines(symbol: key, limit: targetLimit)
                     guard let self, isCurrent() else { return }
+                    self.questionCame(genKey)
                     self.headlinesReadings[key] = .ready(items, asOf: self.clock.now)
                     self.notifyChanged()
                 } catch {
                     guard let self, isCurrent() else { return }
+                    self.questionFailed(genKey, error)
                     self.storeQueryFailure(error, into: \.headlinesReadings, key: key)
                 }
             }
@@ -2905,11 +2989,11 @@ public final class MarketHub {
     }
 
     private func mergeExistingGreeksIfNeeded(into incoming: Quote, contractId: String) -> Quote {
-        guard incoming.greeks == nil,
+        guard incoming.greeks == nil, !greeksOfBefore.contains(contractId),
               case .ready(let existingGreeks, _) = greeksByContractId[contractId] else {
             return incoming
         }
-        return Self.replacingGreeks(on: incoming, with: existingGreeks)
+        return Self.replacingGreeks(on: incoming, with: existingGreeks, keepsMark: true)
     }
 
     private func applyNotice2152IfNeeded(to snapshot: OrderBookSnapshot) -> OrderBookSnapshot {
@@ -3087,7 +3171,8 @@ public final class MarketHub {
         ).standing(since: leg.standingSince)
     }
 
-    private static func replacingGreeks(on quote: Quote, with greeks: OptionGreeks) -> Quote {
+    /// `keepsMark`: the greeks are older than the quote, and its own mark is the newer one.
+    private static func replacingGreeks(on quote: Quote, with greeks: OptionGreeks, keepsMark: Bool = false) -> Quote {
         Quote(
             symbol: quote.symbol,
             last: quote.last,
@@ -3101,7 +3186,7 @@ public final class MarketHub {
             low: quote.low,
             previousClose: quote.previousClose,
             regularClose: quote.regularClose,
-            markPrice: greeks.optionPrice ?? quote.markPrice,
+            markPrice: keepsMark ? quote.markPrice ?? greeks.optionPrice : greeks.optionPrice ?? quote.markPrice,
             vwap: quote.vwap,
             volume: quote.volume,
             averageVolume: quote.averageVolume,

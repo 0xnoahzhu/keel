@@ -1088,10 +1088,12 @@ public final class SettingsViewModel {
         }
         if let minute = info?.nightlyRestartMinuteET {
             let time = KeelFormat.timeOfDay(minute: minute)
+            // A Gateway gives its time without saying whose it is (`A96`).
+            let hasZone = info?.nightlyRestartLabel?.hasSuffix("ET") != false
             gateway.append(row(
                 "gateway.restart",
-                .info(text("gateway.restart.value", ["t": time])),
-                help: text("gateway.restart.help", ["t": time])
+                .info(hasZone ? text("gateway.restart.value", ["t": time]) : time),
+                help: text(hasZone ? "gateway.restart.help" : "gateway.restart.help.asGiven", ["t": time])
             ))
         }
         return [section("market", marketRows)] + (gateway.isEmpty ? [] : [section("gateway", gateway)]) + [section("data", dataRows(info, isConnected: isConnected))]

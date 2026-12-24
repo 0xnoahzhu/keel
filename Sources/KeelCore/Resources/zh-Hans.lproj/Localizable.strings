@@ -4932,3 +4932,7 @@
 "gateway.problem.refused.here" = "IB Gateway 拒绝了连接。请确认它已打开，并检查上面的端口。";
 "gateway.problem.unknownName.here" = "找不到这个主机名对应的电脑。请检查上面的主机。";
 "gateway.problem.clientNumberInUse.here" = "另一个程序正以客户端 ID %@ 连接 IB Gateway。请关闭它，或在上面为 Keel 换一个编号。";
+/* A96 */
+"options.rank.missing" = "暂无 IV 排名：%@";
+"chart.note.noVolumeProfile" = "暂无成交量分布：%@";
+"settings.gateway.restart.help.asGiven" = "{t} 自动重启，时间按 IB Gateway 的 Lock and Exit 设置显示，该设置不注明时区。";
