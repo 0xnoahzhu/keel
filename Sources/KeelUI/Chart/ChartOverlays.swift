@@ -1720,6 +1720,9 @@ internal enum ChartOverlays {
         case .draftEntry:
             color = theme.text
             dashes = [6, 3]
+        case .draftBuy, .draftSell:
+            color = tone == .draftBuy ? theme.riseFill : theme.fallFill
+            dashes = [6, 3]
         case .draftStop:
             color = theme.fallFill
             dashes = []
@@ -1773,9 +1776,9 @@ internal enum ChartOverlays {
             (fill, ring, ink) = (theme.panel, theme.warningFill, theme.warning)
         case .draftEntry:
             (fill, ring, ink) = (theme.text, nil, theme.background)
-        case .draftStop, .draftTrigger:
+        case .draftStop, .draftTrigger, .draftSell:
             (fill, ring, ink) = (theme.fallFill, nil, .white)
-        case .draftTarget:
+        case .draftTarget, .draftBuy:
             (fill, ring, ink) = (theme.riseFill, nil, .white)
         case .draftPegged, .neutral, .lastPrice:
             (fill, ring, ink) = (theme.panel, theme.line, theme.text)
@@ -2474,7 +2477,7 @@ internal enum ChartOverlays {
 
     private static func lineTagPriority(_ line: ChartTaggedLine) -> Int {
         switch line.tone {
-        case .draftEntry, .draftStop, .draftTrigger, .draftTarget, .draftPegged:
+        case .draftEntry, .draftStop, .draftTrigger, .draftTarget, .draftPegged, .draftBuy, .draftSell:
             return 50
         case .buyOrder, .sellOrder:
             return 40
@@ -2495,7 +2498,7 @@ internal enum ChartOverlays {
             return .order
         case .alert:
             return .alert
-        case .draftEntry, .draftStop, .draftTrigger, .draftTarget, .draftPegged:
+        case .draftEntry, .draftStop, .draftTrigger, .draftTarget, .draftPegged, .draftBuy, .draftSell:
             return .draft
         case .lastPrice:
             return .last
@@ -2508,9 +2511,9 @@ internal enum ChartOverlays {
         switch tone {
         case .lastPrice:
             return .last
-        case .buyOrder, .draftTarget:
+        case .buyOrder, .draftTarget, .draftBuy:
             return .up
-        case .sellOrder, .draftStop, .draftTrigger:
+        case .sellOrder, .draftStop, .draftTrigger, .draftSell:
             return .down
         case .alert:
             return .warn

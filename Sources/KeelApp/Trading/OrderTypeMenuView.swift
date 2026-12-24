@@ -37,6 +37,7 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
         didSet {
             if oldValue != highlightedRowIndex {
                 needsDisplay = true
+                speakHighlight()
             }
         }
     }
@@ -109,6 +110,7 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
                 built.append(.entry(entry))
             }
         }
+        if rows != built { spokenRows = nil }
         self.rows = built
 
         if let highlightedType,
@@ -188,6 +190,48 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
         updateReasonTooltipPlacement()
         menuCardView.needsDisplay = true
         needsDisplay = true
+    }
+
+    // MARK: - VoiceOver
+
+    private var spokenRows: [(row: Int, element: KeelChoiceElement)]?
+
+    /// The rows are drawn; VoiceOver gets one element for each group and each type: its name, its tick and why it is dimmed.
+    override public func accessibilityChildren() -> [Any]? { speakableRows().map(\.element) }
+
+    override public func accessibilitySelectedChildren() -> [Any]? {
+        speakableRows().filter { $0.row == highlightedRowIndex }.map(\.element)
+    }
+
+    private func speakableRows() -> [(row: Int, element: KeelChoiceElement)] {
+        let rects = rowRectsInCard()
+        if let spokenRows {
+            for (row, element) in spokenRows { element.place(at: rects[row], in: menuCardView) }
+            return spokenRows
+        }
+        let made = rows.indices.compactMap { idx -> (row: Int, element: KeelChoiceElement)? in
+            switch rows[idx] {
+            case .separator:
+                return nil
+            case .header(_, let title):
+                return (idx, KeelChoiceElement.text(title, rect: rects[idx], in: menuCardView))
+            case .entry(let entry):
+                return (idx, KeelChoiceElement.make(
+                    label: entry.title, help: entry.disabledReason, role: .menuItem, rect: rects[idx], in: menuCardView,
+                    isSelected: entry.isSelected, isEnabled: entry.isEnabled,
+                    onPress: { [weak self] in _ = self?.activateRow(at: idx, entry: entry) }
+                ))
+            }
+        }
+        spokenRows = made
+        return made
+    }
+
+    /// Tells VoiceOver where the arrow keys have gone.
+    private func speakHighlight() {
+        guard NSWorkspace.shared.isVoiceOverEnabled,
+              let element = speakableRows().first(where: { $0.row == highlightedRowIndex })?.element else { return }
+        NSAccessibility.post(element: element, notification: .focusedUIElementChanged)
     }
 
     // MARK: - Inspection & Programmatic Helpers (for Unit & Accessibility Testing)

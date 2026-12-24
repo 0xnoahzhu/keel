@@ -1443,7 +1443,7 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
 
     // MARK: - Internal Boundary Search & NYSE Calendar Rules
 
-    private func relativeTimePhrase(
+    func relativeTimePhrase(
         fromDay anchorDay: TradeDate,
         to target: EasternWallTime,
         atPrefix: String

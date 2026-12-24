@@ -534,6 +534,9 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
     public var allConditions: (conditions: [OrderConditionSpec], isCancel: Bool) {
         cancelCondition.map { ([$0] + furtherCancelConditions, true) } ?? (conditions, false)
     }
+    /// Settings decide whether stop and target are attached: they are as long as the order opens a position or adds to one (`REH-O21`).
+    /// False once the user has switched them, and in a draft that did not start from the defaults of Settings.
+    public var takesBracketFromSettings = false
     /// `Good after` time label in Eastern time (e.g. `"10:00 AM"`).
     public var goodAfterTime: String?
     /// `Show only` iceberg display size.
@@ -696,6 +699,7 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
             proposedPrices: try container.decodeIfPresent(Set<ProposedPrice>.self, forKey: .proposedPrices) ?? []
         )
         furtherCancelConditions = try container.decodeIfPresent([OrderConditionSpec].self, forKey: .furtherCancelConditions) ?? []
+        takesBracketFromSettings = try container.decodeIfPresent(Bool.self, forKey: .takesBracketFromSettings) ?? false
     }
 
     public var isOption: Bool { contract.kind == .option }
@@ -822,12 +826,9 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
         }
         guard !isTouched else { return updated }
         if entry.fields.contains(.trailing), let last = quote.last, last > 0 {
-            let tick = OrderPriceGrid.increment(forPrice: last, contract: contract, rule: rule)
-            if updated.trailing?.mode == .percent {
-                updated.trailing = .percent(1.0)
-            } else {
-                updated.trailing = .amount(max(tick, OrderPriceGrid.snap(last * 0.01, increment: tick)))
-            }
+            updated.trailing = Self.defaultTrailing(
+                isPercent: updated.trailing?.mode == .percent, side: side, quote: quote, contract: contract, rule: rule
+            )
         }
         if entry.fields.contains(.limitOffset), let last = quote.last, last > 0 {
             let tick = OrderPriceGrid.increment(forPrice: last, contract: contract, rule: rule)
@@ -983,12 +984,8 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
 
         if targetEntry.fields.contains(.trailing) {
             if next.trailing == nil || (next.trailing?.value ?? 0) <= 0 {
-                if let last = quote?.last, last > 0 {
-                    let tick = OrderPriceGrid.increment(forPrice: last, contract: contract, rule: rule)
-                    next.trailing = .amount(max(tick, OrderPriceGrid.snap(last * 0.01, increment: tick)))
-                } else {
-                    next.trailing = .percent(1.0)
-                }
+                let hasPrice = quote?.last.map { $0 > 0 } ?? false
+                next.trailing = Self.defaultTrailing(isPercent: !hasPrice, side: side, quote: quote, contract: contract, rule: rule)
             }
         }
 
@@ -1238,7 +1235,30 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
         return OrderPriceGrid.snap(raw, contract: contract, rule: rule)
     }
 
-    /// Stops default 1% from `last` and at least 3 price steps away from it, rounded away from the market (`D11`).
+    /// How far from `last` a stop, a trigger or a trail stands that Keel proposes: 1 %. An option moves more and has a wider spread: 10 %,
+    /// and at least three times the spread (`REH-O34`).
+    private static func proposedDistance(from last: Double, quote: Quote?, contract: Contract) -> Double {
+        guard contract.kind == .option else { return last * 0.01 }
+        guard let bid = quote?.bid, let ask = quote?.ask, bid >= 0, ask > bid else { return last * 0.1 }
+        return max(last * 0.1, 3.0 * (ask - bid))
+    }
+
+    /// The trail of a new order. An option's is rounded up to a step; the stop of a sell always stays above zero.
+    private static func defaultTrailing(
+        isPercent: Bool, side: OrderSide, quote: Quote?, contract: Contract, rule: PriceIncrementRule?
+    ) -> TrailingDistance {
+        let isOption = contract.kind == .option
+        guard let last = quote?.last, last > 0 else { return .percent(isOption ? 10 : 1) }
+        let wanted = proposedDistance(from: last, quote: quote, contract: contract)
+        if isPercent { return .percent(isOption ? min(90, (wanted / last * 100 - 1e-9).rounded(.up)) : 1) }
+        let tick = OrderPriceGrid.increment(forPrice: last, contract: contract, rule: rule)
+        guard isOption else { return .amount(max(tick, OrderPriceGrid.snap(wanted, increment: tick))) }
+        let steps = max(1, (wanted / tick - 1e-9).rounded(.up))
+        let most = side == .sell ? max(1, (last / tick + 1e-9).rounded(.down) - 1) : steps
+        return .amount(OrderPriceGrid.snap(min(steps, most) * tick, increment: tick))
+    }
+
+    /// Stops default 1% from `last` (an option's 10%) and at least 3 price steps away from it, rounded away from the market (`D11`).
     public static func defaultStopPrice(
         side: OrderSide,
         quote: Quote?,
@@ -1248,15 +1268,15 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
         guard let last = quote?.last, last > 0 else { return nil }
         let tick = OrderPriceGrid.increment(forPrice: last, contract: contract, rule: rule)
         if side == .buy {
-            let candidate = max(last * 1.01, last + 3.0 * tick)
+            let candidate = last + max(proposedDistance(from: last, quote: quote, contract: contract), 3.0 * tick)
             return OrderPriceGrid.snapUp(candidate, contract: contract, rule: rule)
         } else {
-            let candidate = max(tick, min(last * 0.99, last - 3.0 * tick))
+            let candidate = max(tick, last - max(proposedDistance(from: last, quote: quote, contract: contract), 3.0 * tick))
             return OrderPriceGrid.snapDown(candidate, contract: contract, rule: rule)
         }
     }
 
-    /// Touched triggers default 1% on the near side of `last` and at least 3 price steps away from it, rounded away from the market (`D11`).
+    /// Touched triggers default 1% (an option's 10%) on the near side of `last` and at least 3 price steps away from it, rounded away from the market (`D11`).
     public static func defaultTriggerPrice(
         side: OrderSide,
         quote: Quote?,
@@ -1266,10 +1286,10 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
         guard let last = quote?.last, last > 0 else { return nil }
         let tick = OrderPriceGrid.increment(forPrice: last, contract: contract, rule: rule)
         if side == .buy {
-            let candidate = max(tick, min(last * 0.99, last - 3.0 * tick))
+            let candidate = max(tick, last - max(proposedDistance(from: last, quote: quote, contract: contract), 3.0 * tick))
             return OrderPriceGrid.snapDown(candidate, contract: contract, rule: rule)
         } else {
-            let candidate = max(last * 1.01, last + 3.0 * tick)
+            let candidate = last + max(proposedDistance(from: last, quote: quote, contract: contract), 3.0 * tick)
             return OrderPriceGrid.snapUp(candidate, contract: contract, rule: rule)
         }
     }

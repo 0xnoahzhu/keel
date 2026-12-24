@@ -4130,7 +4130,7 @@ extension KeelStore {
                                 tooltip: levelTip
                             )
                         ],
-                        footerLeftText: "\(phrases.text(ord.tif.label)) \u{00B7} \(phrases.text(desc.hoursText))",
+                        footerLeftText: "\(phrases.timeInForceText(of: ord, schedule: ord.contract.sessionSchedule())) \u{00B7} \(phrases.text(desc.hoursText))",
                         footerRightText: nil,
                         isFrozen: isFrozen,
                         isSelected: selection == .order(id: ord.id),

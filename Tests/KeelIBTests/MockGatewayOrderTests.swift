@@ -290,6 +290,24 @@ struct MockGatewayOrderTests {
         await rig.end()
     }
 
+    @Test("REH-O22: an order with a condition that is not met, or with a time still to come, is held and fills only afterwards")
+    func heldByConditionOrTime() async throws {
+        let rig = try await connected()
+        _ = try await rig.heard { try await rig.client.subscribePositions() }
+        var conditional = Self.limit("BUY", 100, 90)
+        conditional.conditions = [IBWireOrderCondition(type: .price, isConjunctionConnection: true, isMore: true, conId: 910_000_001, exchange: "SMART", price: 72)]
+        var later = Self.limit("BUY", 100, 90)
+        later.goodAfterTime = "20991231 14:30:00 US/Eastern"
+        let placed = try await rig.heard {
+            try await rig.client.send(Self.place(5_000, Self.coke, conditional))
+            try await rig.client.send(Self.place(5_001, Self.coke, later))
+        }
+        #expect(placed.statuses.map(\.status) == ["PreSubmitted", "PreSubmitted"])
+        let met = try await rig.heard { await rig.gateway.trade("KO", price: 72.50) }
+        #expect(met.statuses.filter { $0.status == "Filled" }.map(\.orderId) == [5_000])
+        await rig.end()
+    }
+
     /// The owner's sell order of Dec 22 2026: placed at night without a word, filled eleven seconds after the bell.
     @Test("The recorded market order that waited for the open")
     func recordedMarketOrder() async throws {

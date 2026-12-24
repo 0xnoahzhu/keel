@@ -240,6 +240,21 @@ public struct TradingPhrases: Sendable, Hashable {
         )
     }
 
+    /// The bar of an order: of the trade date that runs, or for an order for an auction the day of the auction, which alone is marked.
+    public func coverageBar(of draft: OrderDraft, hours: TradingHoursChoice, schedule: SessionSchedule, now: Date) -> TicketCoverageBar {
+        guard let auction = OrderDescriber.auctionTiming(of: draft, schedule: schedule, now: now) else {
+            return coverageBar(schedule.coverage(for: hours, tif: draft.tif, now: now))
+        }
+        let day = schedule.coverage(for: hours, tif: draft.tif, tradeDate: auction.tradeDate, now: now)
+        guard let regular = day.segments.first(where: { $0.kind == .regular }) else { return coverageBar(day) }
+        let bar = coverageBar(day)
+        return TicketCoverageBar(
+            segments: bar.segments.map { .init(kind: $0.kind, title: $0.title, from: $0.from, to: $0.to, isCovered: false, help: $0.help) },
+            ticks: bar.ticks, nowPosition: bar.nowPosition, nowLabel: bar.nowLabel,
+            auctionPosition: auction.kind == .opening ? regular.from : regular.to
+        )
+    }
+
     /// `"Fri 8:00 PM"` with its day in the user's language; a time alone stays.
     private func edge(_ english: String) -> String {
         guard let match = english.wholeMatch(of: #/(Sun|Mon|Tue|Wed|Thu|Fri|Sat)( \d{1,2}(?::\d{2})? [AP]M)?/#) else { return english }
@@ -490,6 +505,28 @@ public struct TradingPhrases: Sendable, Hashable {
         )
     }
 
+    /// Behind the tag of an order on a chart: `" · EXT"`, or `" · 24/7"`; empty for an order in regular hours.
+    public func hoursSuffix(of order: Order) -> String {
+        let hours = order.effectiveTradingHoursChoice
+        if hours.reachesEarlyVenue { return " \u{00B7} \(hours.badgeMark)" }
+        return order.outsideRth ? t("trade.extSuffix") : ""
+    }
+
+    /// `"Good till Dec 30, 4:00 PM ET"`, or the name of another time in force; in English, as the domain writes it (`REH-O7`).
+    static func timeInForceLabel(of order: Order, schedule: SessionSchedule, now: Date) -> String {
+        let phrases = TradingPhrases(localizer: .english, now: now)
+        guard order.tif == .gtd, let raw = order.goodTillDate, let day = phrases.parsedDay(raw) else { return order.tif.label }
+        let end = order.effectiveTradingHoursChoice.closingMinute(on: day, schedule: schedule)
+        return "Good till \(phrases.shortDay(day)), \(KeelFormat.timeOfDay(minute: end)) ET"
+    }
+
+    /// The same in the user's language.
+    func timeInForceText(of order: Order, schedule: SessionSchedule) -> String {
+        guard order.tif == .gtd, let raw = order.goodTillDate, let day = parsedDay(raw) else { return text(order.tif.label) }
+        let end = order.effectiveTradingHoursChoice.closingMinute(on: day, schedule: schedule)
+        return t("ticket.tif.goodTill", shortDay(day), KeelFormat.timeOfDay(minute: end))
+    }
+
     /// The order as traders write it: `"Buy 100 NVDA LMT 184.30 DAY"`. The type, the time in force and the hours stand in IBKR's own
     /// abbreviations, the same in both languages, and whatever was set is there.
     private func shortSentence(for draft: OrderDraft, quantity: Decimal) -> String {
@@ -544,7 +581,7 @@ public struct TradingPhrases: Sendable, Hashable {
             codes.append(isCancel ? "CANCEL IF" : "IF")
             codes.append(conditions.enumerated().map { index, condition in
                 (index == 0 ? "" : conditions[index - 1].conjunctionIsAnd ? "AND " : "OR ")
-                    + "\(condition.symbol ?? "") \(condition.operator == .above ? ">" : "<") \(number(condition.threshold))"
+                    + conditionCode(condition, price: number(condition.threshold))
             }.joined(separator: " "))
         }
         let name = draft.isCombo
@@ -554,6 +591,22 @@ public struct TradingPhrases: Sendable, Hashable {
             isBuying ? "ticket.short.buy" : "ticket.short.sell",
             KeelFormat.quantity(quantity), name, codes.filter { !$0.isEmpty }.joined(separator: " ")
         )
+    }
+
+    /// `"SPY > 615.00"`, `"SPY VOLUME > 1,000,000"`, `"TIME > 10:00 AM Dec 22"`.
+    private func conditionCode(_ condition: OrderConditionSpec, price: String) -> String {
+        let sign = condition.operator == .above ? ">" : "<"
+        let name = condition.symbol ?? "?"
+        switch condition.kind {
+        case .price: return "\(name) \(sign) \(price)"
+        case .percent: return "\(name) CHANGE \(sign) \(condition.valueLabel)"
+        case .volume: return "\(name) VOLUME \(sign) \(condition.valueLabel)"
+        case .margin: return "MARGIN CUSHION \(sign) \(condition.valueLabel)"
+        case .time:
+            let time = condition.watchedTime
+            return (["TIME", sign, time.map { KeelFormat.timeOfDay(minute: $0.minute) } ?? KeelFormat.emDash] + [time?.day.map(shortDay)].compactMap(\.self))
+                .joined(separator: " ")
+        }
     }
 
     /// `"day order"`, `"good till cancelled"`, `"good till Dec 18"`.
@@ -579,8 +632,17 @@ public struct TradingPhrases: Sendable, Hashable {
     /// `"SPY is above 615.00"`, or `"SPY rises above 615.00"` for a cancel condition.
     public func condition(_ condition: OrderConditionSpec, isCancel: Bool) -> String {
         let isAbove = condition.operator == .above
-        let key = isCancel ? (isAbove ? "risesAbove" : "fallsBelow") : (isAbove ? "isAbove" : "isBelow")
-        return t("ticket.condition.\(key)", condition.symbol ?? "", KeelFormat.price(condition.threshold ?? 0))
+        let name = condition.symbol ?? t("ticket.condition.anotherSymbol")
+        if condition.kind == .time {
+            let time = condition.watchedTime.map { time in
+                let clock = KeelFormat.timeOfDay(minute: time.minute)
+                return time.day.map { t("ticket.condition.timeOnDay", clock, shortDay($0)) } ?? t("ticket.condition.timeOfDay", clock)
+            }
+            return t(isAbove ? "ticket.condition.timeAfter" : "ticket.condition.timeBefore", time ?? KeelFormat.emDash)
+        }
+        let isPrice = condition.kind == .price
+        let key = isCancel && isPrice ? (isAbove ? "risesAbove" : "fallsBelow") : (isAbove ? "isAbove" : "isBelow")
+        return t("ticket.condition.\(key)", isPrice ? name : t("ticket.condition.what.\(condition.kind.rawValue)", name), condition.valueLabel)
     }
 
     /// `"regular hours (until 4:00 PM ET)"`, or its hours of every day: `"extended hours (9:00 PM to 8:00 PM ET)"`. The times come from the
@@ -726,7 +788,8 @@ public struct TradingPhrases: Sendable, Hashable {
         let parts = english.components(separatedBy: separator)
         let shown = parts.map { part in
             // The sentence of an order is a list of clauses and ends with its hours; the full stop belongs to none of them.
-            let isOrder = part.hasSuffix(" ET).")
+            // "Waits for the closing auction (4:00 PM ET)." is a sentence of its own.
+            let isOrder = part.hasSuffix(" ET).") && !part.hasPrefix("Waits for ")
             let clauses = isOrder ? String(part.dropLast()) : part
             let explained = text(clauses)
             let shown = explained == clauses ? term(clauses) : explained

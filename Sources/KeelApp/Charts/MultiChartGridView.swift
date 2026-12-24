@@ -576,7 +576,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         case .averageCost: tone = .averageCost
         case .order: tone = line.side == .sell ? .sellOrder : .buyOrder
         case .alert: tone = .alert
-        case .draft: tone = .draftEntry
+        case .draft: tone = line.side == .sell ? .draftSell : .draftBuy
         case .last: tone = .lastPrice
         case .mark: tone = .neutral
         }

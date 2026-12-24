@@ -136,6 +136,9 @@ extension OrderTicketViewModel {
 
     public var size: TicketSizeSection {
         let modes: [OrderSizeMode] = isOption ? [] : OrderSizeMode.allCases
+        // A part of a share that fell away begins the line below, so that no row moves when it is said: `Whole shares only: 10 = $1,843.00 at 184.30`.
+        let note = fieldNotes[.size] ?? "", line = sizeLine
+        let isJoined = line?.isRefusal == false && note == t("ticket.size.roundedDown", KeelFormat.integer(draft.quantity))
         return TicketSizeSection(
             modes: modes.map {
                 TicketOption(id: $0.rawValue, title: t("ticket.size.mode.\($0.rawValue)"), isSelected: $0 == draft.sizeMode)
@@ -144,11 +147,12 @@ extension OrderTicketViewModel {
                 id: .size,
                 label: sizeLabel,
                 text: typedText[.size] ?? sizeText,
-                help: fieldNotes[.size] ?? "",
-                error: error(for: .size),
+                help: isJoined ? "" : note,
+                // The line below says what is missing, with the button that adds it.
+                error: isRiskWithoutStop ? fieldErrors[.size] : error(for: .size),
                 quickPicks: sizePicks
             ),
-            line: sizeLine,
+            line: isJoined ? line.map { TicketNotice("\(note) \($0.text)") } : line,
             addStopTitle: needsStopForRisk ? t("ticket.size.addStop") : nil
         )
     }
@@ -173,12 +177,14 @@ extension OrderTicketViewModel {
         return [("25", "25%"), ("50", "50%"), ("100", t("ticket.size.all"))].map { TicketOption(id: $0.0, title: $0.1) }
     }
 
-    private var needsStopForRisk: Bool {
-        draft.sizeMode == .riskDollars && (!draft.hasBracket || draft.bracketStopPrice == nil) && bracketReason == nil
+    private var isRiskWithoutStop: Bool {
+        draft.sizeMode == .riskDollars && (!draft.hasBracket || draft.bracketStopPrice == nil)
     }
 
+    private var needsStopForRisk: Bool { isRiskWithoutStop && bracketReason == nil }
+
     private var sizeLine: TicketNotice? {
-        if draft.sizeMode == .riskDollars, !draft.hasBracket || draft.bracketStopPrice == nil {
+        if isRiskWithoutStop {
             return TicketNotice(bracketReason ?? t("ticket.size.riskNeedsStop"), isRefusal: true)
         }
         guard !hasPriceProblem, error(for: .size) == nil else { return nil }
@@ -473,7 +479,7 @@ extension OrderTicketViewModel {
                 isSelected: choice == draft.tradingHours,
                 disabledReason: reason,
                 help: reason ?? phrases.text(schedule.hint(for: choice)),
-                bar: phrases.coverageBar(schedule.coverage(for: choice, tif: draft.tif, now: now))
+                bar: phrases.coverageBar(of: draft, hours: choice, schedule: schedule, now: now)
             )
         }
         var notices = validation.problems.filter { $0.field == "hours" }
@@ -486,13 +492,14 @@ extension OrderTicketViewModel {
         if isModifying {
             notices.append(TicketNotice(phrases.text(HoursSentences.workingOrderKeepsHours)))
         }
+        let day = OrderDescriber.auctionTiming(of: draft, schedule: schedule, now: now)?.tradeDate ?? schedule.tradeDate(at: now)
         // A stock that is not traded 24/7 has its reason as the problem; the status does not say it a second time.
         let status = phrases.text(OrderDescriber.timing(of: draft, schedule: schedule, now: now).sentence)
         return TicketHoursSection(
             title: t("ticket.hours.title"),
-            tradeDateText: t("ticket.hours.tradeDate", phrases.day(schedule.tradeDate(at: now))),
+            tradeDateText: t("ticket.hours.tradeDate", phrases.day(day)),
             rows: isOption && !schedule.hasExtendedSessions ? [] : rows,
-            bar: isOption ? nil : phrases.coverageBar(schedule.coverage(for: draft.tradingHours, tif: draft.tif, now: now)),
+            bar: isOption ? nil : phrases.coverageBar(of: draft, hours: draft.tradingHours, schedule: schedule, now: now),
             status: notices.contains { $0.text == status } ? "" : status,
             notices: notices.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
         )
@@ -611,7 +618,7 @@ extension OrderTicketViewModel {
             symbolText: editor.symbolText,
             priceText: editor.priceText,
             // A price that is still to be typed is no mistake: the button says what is missing.
-            note: problem.flatMap { hasPrice ? TicketNotice($0, isRefusal: true) : nil }
+            note: problem.flatMap { hasPrice ? TicketNotice($0, isRefusal: !isLookingUpCondition(editor)) : nil }
                 ?? TicketNotice(last.map { t("ticket.condition.last", phrases.price($0)) } ?? ""),
             commitReason: problem
         )
@@ -642,6 +649,7 @@ extension OrderTicketViewModel {
             notices: notices.reduce(into: []) { if !$0.contains($1) { $0.append($1) } },
             reviewTitle: t(isModifying ? "ticket.action.reviewChange" : "ticket.action.review"),
             reviewDisabledReason: reviewDisabledReason,
+            isReasonAtField: isRiskWithoutStop && fieldErrors[.size] == nil && reviewDisabledReason == error(for: .size),
             clearTitle: isModifying ? nil : t("ticket.action.clear"),
             closeTitle: t(isModifying ? "ticket.action.discardChange" : "ticket.action.close")
         )
@@ -701,7 +709,8 @@ extension OrderTicketViewModel {
         var cells = [
             cell("amount", KeelFormat.usd(metrics.notional), isOption
                 ? "\(phrases.price(metrics.price)) \u{00D7} \(draft.contract.multiplier) \u{00D7} \(KeelFormat.integer(metrics.shares))"
-                : t("ticket.impact.ofNetLiquidation", KeelFormat.percent(metrics.percentOfNetLiquidation, decimals: 1, signed: false))),
+                : t("ticket.impact.ofNetLiquidation", environment.account.netLiquidation > 0
+                    ? KeelFormat.percent(metrics.percentOfNetLiquidation, decimals: 1, signed: false) : KeelFormat.emDash)),
             cell("position", after.quantity == 0 ? t("ticket.impact.flat") : afterText,
                  after.quantity == 0 ? "" : t("ticket.impact.average", KeelFormat.averagePrice(after.averagePrice, isOption: isOption)))
         ]
@@ -738,9 +747,6 @@ extension OrderTicketViewModel {
         }
         cells.append(cell("commission", commissionText, t("phrase.estimate")))
         cells.append(cell("margin", KeelFormat.signed(metrics.marginChange), t("phrase.estimate")))
-        if draft.tradingHours != .regular {
-            cells.append(cell("outsideMargin", t("ticket.impact.inReview"), t("ticket.impact.withPreview")))
-        }
         return cells
     }
 
@@ -838,6 +844,7 @@ extension OrderTicketViewModel {
 
         // Without the price of the entry there is nothing at stake yet that could be counted.
         let hasEntry = !isUnread(.entry) && !isUnread(.trailing)
+            && !TicketCalculator.reducesPosition(side: draft.side, held: environment.heldQuantity)
         if draft.hasBracket, metrics.price > 0 {
             let entry = metrics.price
             if let stop = draft.bracketStopPrice, stop > 0, !isUnread(.bracketStop) {

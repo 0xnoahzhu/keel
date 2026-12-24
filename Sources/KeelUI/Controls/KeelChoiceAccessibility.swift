@@ -63,7 +63,7 @@ public final class KeelChoiceElement: NSAccessibilityElement {
     }
 
     @MainActor
-    func place(at rect: CGRect, in view: NSView) {
+    public func place(at rect: CGRect, in view: NSView) {
         let frame = view.isFlipped
             ? CGRect(x: rect.minX, y: view.bounds.height - rect.maxY, width: rect.width, height: rect.height)
             : rect

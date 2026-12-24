@@ -211,14 +211,14 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
-    /// The rows stand 8 apart. The last-price line stays free while there is nothing to say, so that no row moves while the user types.
+    /// The rows stand 8 apart. The last-price line and the sentence keep their room while there is nothing to say, so that neither a row nor
+    /// a button moves while the user types (`REH-O35`).
     private var rows: (symbol: CGFloat, price: CGFloat, note: CGFloat, preview: CGFloat, buttons: CGFloat) {
         let symbol = KeelControlSize.small.height + 8
         let price = symbol + 24 + 8
         let note = price + 24 + 8
         let preview = note + 14 + 8
-        // The empty line for the sentence keeps its gap.
-        return (symbol, price, note, preview, preview + (previewText.isEmpty ? 8 : 16 + 8))
+        return (symbol, price, note, preview, preview + 16 + 8)
     }
 
     var preferredHeight: CGFloat { rows.buttons + KeelControlSize.small.height }

@@ -156,6 +156,20 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
+    /// In the small chart only the two working orders nearest to the draft are written out. The others have their price alone, so that
+    /// their tags leave the candles free; the help tag of each says the whole order (`REH-O11`).
+    static func shorteningOrders(_ lines: [ChartTaggedLine], near price: Double, price written: (Double) -> String) -> [ChartTaggedLine] {
+        let orders = lines.filter { $0.id.hasPrefix("order.") }.sorted { abs($0.price - price) < abs($1.price - price) }
+        let short = Set(orders.dropFirst(2).map(\.id))
+        return lines.map { line in
+            guard short.contains(line.id) else { return line }
+            var line = line
+            line.tooltip = [line.label, line.tooltip].compactMap(\.self).joined(separator: "\n")
+            line.label = written(line.price)
+            return line
+        }
+    }
+
     // MARK: - Configuration
 
     public func configure(
@@ -287,7 +301,8 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             }
             guard let orderPrice = px, orderPrice.isFinite, orderPrice > 0 else { continue }
             let rem = max(0, order.totalQuantity - order.filledQuantity)
-            let label = TradingPhrases(localizer: localizer, now: store.clock.now).chartLabel(of: order, price: KeelFormat.decimal(orderPrice, decimals: dp), quantity: rem)
+            let phrases = TradingPhrases(localizer: localizer, now: store.clock.now)
+            let label = phrases.chartLabel(of: order, price: KeelFormat.decimal(orderPrice, decimals: dp), quantity: rem) + phrases.hoursSuffix(of: order)
             taggedLines.append(
                 ChartTaggedLine(
                     id: "order.\(order.id)",
@@ -331,14 +346,12 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             switch line.id {
             case .bracketStop:
                 tone = .draftStop
-            case .trailing, .trigger:
-                tone = .draftTrigger
             case .bracketTarget:
                 tone = .draftTarget
             case .marker:
                 tone = .draftPegged
-            case .entry, .limit, .priceCap:
-                tone = .draftEntry
+            case .entry, .trigger, .limit, .trailing, .priceCap:
+                tone = line.side == .sell ? .draftSell : .draftBuy
             }
             // The scale stays that of the candles for an order whose price was not touched: its line may stand outside.
             let isInScale = changedOrder?.movesPrice != false
@@ -357,6 +370,10 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             )
             if isInScale { includePrices.append(line.price) }
         }
+        let spokenLines = taggedLines.map(\.label)
+        taggedLines = Self.shorteningOrders(
+            taggedLines, near: ticketChart?.lines.first?.price ?? lastPrice, price: { KeelFormat.decimal($0, decimals: dp) }
+        )
 
         let shadedZones: [ChartShadedZone] = (ticketChart?.zones ?? []).enumerated().map { idx, zone in
             let zoneTone: ChartZoneTone
@@ -410,7 +427,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             pinnedBar: pinnedBarIndex.map { ChartPinnedBar(barIndex: $0) },
             includePrices: includePrices,
             cornerNote: seriesNote ?? ticketChart?.cornerNote ?? fallbackCornerNote,
-            accessibilitySummary: ([underlyingSymbol] + taggedLines.map(\.label)).filter { !$0.isEmpty }.joined(separator: ", ")
+            accessibilitySummary: ([underlyingSymbol] + spokenLines).filter { !$0.isEmpty }.joined(separator: ", ")
         ).withDates(inLocale: localizer.language.localeIdentifier)
 
         // 3. Configure chart header & OHLC readout

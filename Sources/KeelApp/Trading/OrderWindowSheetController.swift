@@ -285,10 +285,12 @@ public final class OrderWindowSheetController: NSViewController {
             conditionsPopover.isHidden = true
             goodTillDatePopover.isHidden = true
             overlayRootView.forgetSpokenReview()
+            store.watchConditionSymbol(nil)
             return
         }
 
         syncActiveTicketFromStore()
+        if activeTicket?.conditionEditor == nil { store.watchConditionSymbol(nil) }
         let reviewSession = store.isOrderReviewOpen ? store.openedReview() : nil
         if let reviewSession, observedReviewSession !== reviewSession {
             observedReviewSession = reviewSession
@@ -310,7 +312,7 @@ public final class OrderWindowSheetController: NSViewController {
             leftColumnView.configure(
                 store: store,
                 contract: contract,
-                ticketChart: reviewTicket?.chart,
+                ticketChart: review.chart,
                 fallbackCornerNote: contract.kind == .option ? localizer.string("ticket.chart.optionNote") : nil,
                 optionQuote: review.optionQuote,
                 optionDisplayTitle: review.environment.phrases.contractNameWithYear(contract),
@@ -456,6 +458,7 @@ public final class OrderWindowSheetController: NSViewController {
             store.updateOrderDraft(vm.draft)
         }
         store.setUnreadDraftFields(of: vm)
+        store.watchConditionSymbol(vm.conditionEditor?.symbolText)
         reloadFromStore()
     }
 
@@ -980,7 +983,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
 
         // That nothing was changed yet stands above already; the order as it works is said here.
         if let blocking = foot.reviewDisabledReason, !blocking.isEmpty, blocking != foot.emptyText {
-            footerSentenceText = blocking
+            footerSentenceText = foot.isReasonAtField ? "" : blocking
             footerSentenceIsError = true
         } else {
             footerSentenceText = foot.sentence

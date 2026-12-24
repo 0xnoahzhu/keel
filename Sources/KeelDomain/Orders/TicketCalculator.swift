@@ -458,8 +458,10 @@ public enum TicketCalculator: Sendable {
             appendProblem(insufficientBuyingPowerMessage)
         }
 
-        let riskUsd = protectiveStop.map { round2(unitMultiplier * abs(refPrice - $0)) }
-        let rewardUsd = bracketTarget.map { round2(unitMultiplier * abs($0 - refPrice)) }
+        // Behind an order that reduces a position the stop loses nothing and the target gains nothing: both open a new position.
+        let opensOrAdds = !reducesPosition(side: draft.side, held: held)
+        let riskUsd = opensOrAdds ? protectiveStop.map { round2(unitMultiplier * abs(refPrice - $0)) } : nil
+        let rewardUsd = opensOrAdds ? bracketTarget.map { round2(unitMultiplier * abs($0 - refPrice)) } : nil
         let rMultiple: Double?
         if let r = riskUsd, let rw = rewardUsd, r > 0 {
             rMultiple = round2(rw / r)
@@ -478,6 +480,9 @@ public enum TicketCalculator: Sendable {
         if isIndex {
             diagnostics.append(TicketDiagnostic(level: .block, text: OrderValidator.indexNotTradableReason))
         } else if !isCombo {
+            if !context.isWorkingOrder, let text = reenteringBracketText(of: draft, units: rest, held: held) {
+                diagnostics.append(TicketDiagnostic(level: .warning, text: text))
+            }
             if !isOption {
                 if !buy && !draft.isClosingPosition && Decimal(rest) > max(0, held) {
                     let text = held > 0
@@ -945,11 +950,37 @@ public enum TicketCalculator: Sendable {
 
     // MARK: - Prices Against the Market
 
+    /// How far a limit lies through the market, as a share of the price it would fill at; negative while it waits.
+    private static func shareThroughTheMarket(side: OrderSide, limit: Double, quote: Quote?) -> Double? {
+        guard let near = side == .buy ? quote?.ask : quote?.bid, near > 0 else { return nil }
+        return side == .buy ? limit / near - 1.0 : 1.0 - limit / near
+    }
+
+    /// Whether a limit lies more than 10 % through the market, as one with a slipped decimal point does.
+    static func isFarThroughTheMarket(side: OrderSide, limit: Double, quote: Quote?) -> Bool {
+        shareThroughTheMarket(side: side, limit: limit, quote: quote).map { $0 > 0.10 + 1e-9 } ?? false
+    }
+
+    /// Whether an order of this side takes from the position that is held, or closes it, instead of opening one or adding to it.
+    public static func reducesPosition(side: OrderSide, held: Decimal) -> Bool {
+        held != 0 && (side == .sell) == (held > 0)
+    }
+
+    /// What stop and target do behind an order that reduces a position: they trade the shares back, days later perhaps (`REH-O21`).
+    static func reenteringBracketText(of draft: OrderDraft, units: Int, held: Decimal) -> String? {
+        guard draft.hasBracket, !draft.isCombo, !draft.isOption, !draft.isClosingPosition, units > 0,
+              draft.bracketStopPrice != nil || draft.bracketTargetPrice != nil,
+              reducesPosition(side: draft.side, held: held) else { return nil }
+        let count = KeelFormat.integer(units)
+        return draft.side == .sell
+            ? "This order sells shares you hold. The orders attached to it buy \(count) shares back when their price comes."
+            : "This order buys back shares you are short. The orders attached to it sell \(count) shares again when their price comes."
+    }
+
     /// The words for a limit that lies more than 3 % through the market; nil for every other limit.
     static func throughTheMarketText(side: OrderSide, limit: Double, quote: Quote?) -> String? {
-        guard let near = side == .buy ? quote?.ask : quote?.bid, near > 0 else { return nil }
-        let through = side == .buy ? limit / near - 1.0 : 1.0 - limit / near
-        guard through > 0.03 else { return nil }
+        guard let near = side == .buy ? quote?.ask : quote?.bid, let through = shareThroughTheMarket(side: side, limit: limit, quote: quote),
+              through > 0.03 else { return nil }
         let share = KeelFormat.decimal(through * 100.0, decimals: 1)
         return "Limit is \(share)% through the market: it would fill at once near \(KeelFormat.price(near))."
     }

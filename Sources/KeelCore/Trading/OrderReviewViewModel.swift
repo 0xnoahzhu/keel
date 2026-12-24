@@ -580,7 +580,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
             arming.warnings.append(ReviewWarning(
                 id: Self.previewWarningId,
                 text: t(isDemo ? "review.preview.demo.warning" : "review.warning.preview", phrases.text(text)),
-                mustTick: true
+                mustTick: !Self.isRoutine(text)
             ))
         }
     }
@@ -589,6 +589,19 @@ public struct OrderReviewViewModel: Sendable, Hashable {
 
     /// A change, or a closing order that cancels others first: IBKR previews both beside the orders they take the place of.
     private var countsWhatItReplaces: Bool { kind == .modify || kind == .close && !cancelledOrders.isEmpty }
+
+    /// The note that comes with every order that waits for its time, sentence by sentence as IBKR begins them. It says nothing about this
+    /// order, so it is shown without a box to tick (`REH-O18`). With one more sentence that is not here the text keeps its box.
+    private static let routineNote = [
+        "If your order is not immediately executable, ", "If this happens, you will not receive a fill",
+        "This is a control designed to ensure that we comply with our regulatory obligations"
+    ]
+
+    static func isRoutine(_ warning: String) -> Bool {
+        let sentences = warning.replacingOccurrences(of: "\n", with: ". ").components(separatedBy: ". ")
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ". ")) }.filter { !$0.isEmpty }
+        return sentences.contains { $0.hasPrefix(routineNote[0]) } && sentences.allSatisfy { sentence in routineNote.contains(where: sentence.hasPrefix) }
+    }
 
     /// IBKR previews a change as a new order beside the one that works, so it can refuse for its margin or its shares what it would
     /// take as a change. A closing order is previewed beside the stop that it cancels first, as a second sale of the same shares.
@@ -1031,13 +1044,30 @@ extension OrderReviewViewModel {
     /// The rows an order type adds: what it does now, what follows, what triggers it (`ORDER-WINDOW-TYPES.md` §4.2).
     public var details: [OrderReviewRow] {
         guard let draft = reviewedDraft, kind == .place || kind == .modify else { return [] }
-        return OrderDescriber.reviewRows(
-            draft,
-            context: OrderDescriptionContext(quote: quoteAtReview, now: environment.now, schedule: environment.schedule),
-            rule: environment.priceIncrementRule
-        ).enumerated().map { index, row in
+        func rows(_ quote: Quote?) -> [ReviewDetailRow] {
+            OrderDescriber.reviewRows(
+                draft,
+                context: OrderDescriptionContext(quote: quote, now: environment.now, schedule: environment.schedule),
+                rule: environment.priceIncrementRule
+            )
+        }
+        // What says `Now` follows the quote; the rest is the order as it was written.
+        let now = liveQuote.flatMap { rows($0).first { $0.label == "Now" } }
+        return rows(quoteAtReview).map { $0.label == "Now" ? now ?? $0 : $0 }.enumerated().map { index, row in
             OrderReviewRow(id: "detail-\(index)", label: phrases.text(row.label), value: phrases.text(row.value))
         }
+    }
+
+    /// The lines of the order on the chart. A mark at the market follows the quote; the lines of the order stand where it was written.
+    public var chart: TicketChartSection? {
+        guard let ticket else { return nil }
+        let chart = ticket.chart
+        guard let liveQuote, chart.line(.marker) != nil else { return chart }
+        var market = ticket, environment = ticket.environment
+        environment.quote = liveQuote
+        market.receive(environment, isUnderReview: true)
+        guard let mark = market.chart.line(.marker) else { return chart }
+        return TicketChartSection(lines: chart.lines.map { $0.id == .marker ? mark : $0 }, zones: chart.zones, cornerNote: chart.cornerNote)
     }
 
     /// What a change changes. Empty for everything else.
@@ -1186,7 +1216,7 @@ extension OrderReviewViewModel {
         } ?? false
         let timing = OrderDescriber.timing(of: draft, schedule: schedule, now: environment.now)
         return OrderReviewHoursSection(
-            bar: draft.isOption ? nil : phrases.coverageBar(coverage),
+            bar: draft.isOption ? nil : phrases.coverageBar(of: draft, hours: draft.tradingHours, schedule: schedule, now: environment.now),
             status: phrases.text(timing.sentence),
             isWaiting: !isOpen || timing.waitsForTime || draft.tif == .opg
         )
@@ -1243,7 +1273,6 @@ extension OrderReviewViewModel {
             }
             if kind != .combo, let draft = reviewedDraft, !draft.isOption, draft.tradingHours != .regular {
                 outside = preview.initMarginAfterOutsideRth.map { t("review.preview.outside", KeelFormat.usd($0)) }
-                    ?? t("review.preview.noOutside")
             }
             if kind == .modify, !marginRows.isEmpty {
                 outside = Self.sentences([outside, t("review.preview.countsTwice")].compactMap(\.self), environment.localizer)
@@ -1291,13 +1320,11 @@ extension OrderReviewViewModel {
             )
         }
         let change = preview.flatMap { OrderEstimates.change($0.initMarginChange, $0.initMarginBefore, $0.initMarginAfter) }
-        return cells.map { cell in
+        let shown = cells.map { cell in
             switch cell.id {
             case "margin":
                 guard change != nil || cell.value == t("ticket.impact.inReview") else { return cell }
                 return filled(cell, change.map { KeelFormat.signed($0) })
-            case "outsideMargin":
-                return filled(cell, preview?.initMarginAfterOutsideRth.map { KeelFormat.usd($0) })
             case "buyingPower":
                 // Without an answer Keel's own estimate stays. With one it goes, also when IBKR left out what it could be reckoned from.
                 guard let preview else { return cell }
@@ -1310,6 +1337,11 @@ extension OrderReviewViewModel {
                 return cell
             }
         }
+        // IBKR sends it for few orders: the line comes with the figure, and before that nothing promises one (`REH-O16`).
+        guard let ticket, ticket.draft.tradingHours != .regular, !cells.isEmpty, let outside = preview?.initMarginAfterOutsideRth else { return shown }
+        return shown + [TicketImpactCell(
+            id: "outsideMargin", title: t("ticket.impact.outsideMargin"), value: KeelFormat.usd(outside), detail: environment.previewName, tone: .neutral
+        )]
     }
 
     private func marginRows(_ preview: OrderWhatIfPreview) -> [OrderReviewMarginRow] {

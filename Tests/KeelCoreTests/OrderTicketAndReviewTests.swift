@@ -1479,13 +1479,13 @@ struct OrderReviewTests {
         #expect(bare.preview.lines.map(\.value) == ["Est. $1.00", "IBKR sent no margin change for this order"])
     }
 
-    @Test("Outside regular hours the sheet shows the margin IBKR sent for them, or that it sent none")
+    @Test("Outside regular hours the sheet shows the margin IBKR sent for them, and no line when it sent none")
     func outsideHoursMargin() throws {
         var review = try review { $0.chooseHours(.extended) }
         review.receive(preview: Fixture.preview(outsideInitial: 96_904.5))
         #expect(review.preview.outsideHoursText == "Margin outside regular hours (IBKR estimate): $96,904.50 initial")
         review.receive(preview: Fixture.preview())
-        #expect(review.preview.outsideHoursText == "IBKR sent no outside-hours margin for this order.")
+        #expect(review.preview.outsideHoursText == nil)
     }
 
     @Test("24/7 is refused with 10378; Extended hours repair it, and the preview is asked again")

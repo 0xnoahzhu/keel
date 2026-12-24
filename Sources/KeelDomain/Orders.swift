@@ -764,6 +764,16 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
         }
     }
 
+    /// Whether it waits for conditions, a time or an auction: it does not work then, though its hours are open.
+    public var isHeldInItsHours: Bool {
+        causes.contains {
+            switch $0 {
+            case .condition, .goodAfterTime, .auction: true
+            default: false
+            }
+        }
+    }
+
     public var triggerPrice: Double? {
         for cause in causes {
             if case .triggerPrice(let px) = cause {
@@ -814,7 +824,10 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
 
         let tokens = parseWhyHeldTokens(order.whyHeld)
         if order.status == .submitted && tokens.isEmpty {
-            return nil
+            // A Day order whose time is still to come does not work yet, whatever its status says.
+            guard order.tif == .day, let time = order.goodAfterTime, TypedTime.moment(of: time, now: now).map({ $0 > now }) == true else {
+                return nil
+            }
         }
 
         let resolvedSchedule = schedule ?? order.contract.sessionSchedule()
@@ -856,7 +869,7 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
             }
             return OrderWaitingReason(
                 causes: causes,
-                text: formatText(for: causes, isOption: order.contract.kind == .option, now: now, schedule: resolvedSchedule)
+                text: formatText(for: causes, of: order, now: now, schedule: resolvedSchedule)
             )
         }
 
@@ -865,7 +878,7 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
             let causes: [OrderWaitingCause] = [.sending]
             return OrderWaitingReason(
                 causes: causes,
-                text: formatText(for: causes, isOption: order.contract.kind == .option, now: now, schedule: resolvedSchedule)
+                text: formatText(for: causes, of: order, now: now, schedule: resolvedSchedule)
             )
         }
 
@@ -873,7 +886,7 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
             let causes: [OrderWaitingCause] = [order.hasUnshownCondition ? .unshownCondition : .condition]
             return OrderWaitingReason(
                 causes: causes,
-                text: formatText(for: causes, isOption: order.contract.kind == .option, now: now, schedule: resolvedSchedule)
+                text: formatText(for: causes, of: order, now: now, schedule: resolvedSchedule)
             )
         }
 
@@ -881,7 +894,7 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
             let causes: [OrderWaitingCause] = [.goodAfterTime(gat)]
             return OrderWaitingReason(
                 causes: causes,
-                text: formatText(for: causes, isOption: order.contract.kind == .option, now: now, schedule: resolvedSchedule)
+                text: formatText(for: causes, of: order, now: now, schedule: resolvedSchedule)
             )
         }
 
@@ -892,7 +905,7 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
             let causes: [OrderWaitingCause] = [.auction(auctionTiming.kind, wall)]
             return OrderWaitingReason(
                 causes: causes,
-                text: formatText(for: causes, isOption: order.contract.kind == .option, now: now, schedule: resolvedSchedule)
+                text: formatText(for: causes, of: order, now: now, schedule: resolvedSchedule)
             )
         }
 
@@ -906,7 +919,7 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
                 let causes: [OrderWaitingCause] = [.nextOpen(openWall)]
                 return OrderWaitingReason(
                     causes: causes,
-                    text: formatText(for: causes, isOption: order.contract.kind == .option, now: now, schedule: resolvedSchedule)
+                    text: formatText(for: causes, of: order, now: now, schedule: resolvedSchedule)
                 )
             }
         } else if !choice.covers(currentSession) {
@@ -914,7 +927,7 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
             let causes: [OrderWaitingCause] = [.nextOpen(openWall)]
             return OrderWaitingReason(
                 causes: causes,
-                text: formatText(for: causes, isOption: order.contract.kind == .option, now: now, schedule: resolvedSchedule)
+                text: formatText(for: causes, of: order, now: now, schedule: resolvedSchedule)
             )
         }
 
@@ -922,23 +935,24 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
             let causes: [OrderWaitingCause] = [.triggerPrice(order.primaryTriggerLevel)]
             return OrderWaitingReason(
                 causes: causes,
-                text: formatText(for: causes, isOption: order.contract.kind == .option, now: now, schedule: resolvedSchedule)
+                text: formatText(for: causes, of: order, now: now, schedule: resolvedSchedule)
             )
         }
 
         let causes: [OrderWaitingCause] = [.other(order.status.rawValue)]
         return OrderWaitingReason(
             causes: causes,
-            text: formatText(for: causes, isOption: order.contract.kind == .option, now: now, schedule: resolvedSchedule)
+            text: formatText(for: causes, of: order, now: now, schedule: resolvedSchedule)
         )
     }
 
     private static func formatText(
         for causes: [OrderWaitingCause],
-        isOption: Bool,
+        of order: Order,
         now: Date,
         schedule: SessionSchedule
     ) -> String {
+        let isOption = order.contract.kind == .option
         let nowDay = EasternWallTime(date: now).calendarDate
         func openPhrase(_ target: EasternWallTime) -> String {
             if target.calendarDate == nowDay {
@@ -959,8 +973,14 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
             return "Waits for the entry to fill, then for its trigger price."
         }
 
-        let parts = causes.map { cause -> String in
+        // Conditions and a time say together what the order waits for (`REH-O22`).
+        let conditions = order.conditions.isEmpty || !causes.contains(.condition) ? nil : OrderDescriber.awaited(by: order, now: now)
+        let parts = causes.compactMap { cause -> String? in
             switch cause {
+            case .condition where conditions != nil:
+                return conditions.map { "Waits for \($0)" }
+            case .goodAfterTime where conditions != nil:
+                return nil
             case .entryFill:
                 return "Waits for the entry to fill"
             case .triggerPrice(let px):
@@ -977,7 +997,7 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
             case .unshownCondition:
                 return "Waits for a condition Keel does not show"
             case .goodAfterTime(let gat):
-                return gat.isEmpty ? "Waits for its start time" : "Waits until \(gat)"
+                return gat.isEmpty ? "Waits for its start time" : "Waits until \(gat) ET"
             case .auction(let kind, let wall):
                 let name = (kind == .opening) ? "opening" : "closing"
                 return "Waits for the \(name) auction (\(openPhrase(wall)))"

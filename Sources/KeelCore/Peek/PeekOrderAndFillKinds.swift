@@ -305,13 +305,11 @@ public enum PeekOrderAndFillKinds: Sendable {
                 schedule: orderSchedule,
                 clock: context.clock
             )
-        let statusSentence = orderSchedule.statusSentence(
-            choice: desc.hoursChoice,
-            tif: order.tif,
-            now: context.clock.timestamp
-        )
-
         let waiting = order.waitingReason(now: context.clock.timestamp, schedule: orderSchedule)
+        // An order that waits for its auction, its time or its conditions does not work, though its hours are open (`REH-O22`).
+        let statusSentence = waiting?.isHeldInItsHours == true
+            ? OrderDescriber.timing(of: OrderTicketViewModel.draft(for: order), schedule: orderSchedule, now: context.clock.timestamp).sentence
+            : orderSchedule.statusSentence(choice: desc.hoursChoice, tif: order.tif, now: context.clock.timestamp)
         let groups = OrderGroup.group(context.openOrders, now: context.clock.timestamp)
         let stopGap = groups
             .flatMap(\.members)
@@ -322,7 +320,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             PeekStageBuilder.sentenceFact(id: "do-sent", text: context.orderSentence(order, quote: q, schedule: orderSchedule)),
             PeekStageBuilder.textFact(id: "do-id", label: "IB order id", value: order.orderId > 0 ? String(order.orderId) : "Not yet"),
             PeekStageBuilder.textFact(id: "do-placed", label: "Placed", value: placedDisplayValue, tone: placedTone),
-            PeekStageBuilder.textFact(id: "do-tif", label: "Time in force", value: order.tif.label, tooltip: order.tif.note),
+            PeekStageBuilder.textFact(id: "do-tif", label: "Time in force", value: TradingPhrases.timeInForceLabel(of: order, schedule: orderSchedule, now: context.clock.timestamp), tooltip: order.tif.note),
             PeekStageBuilder.textFact(id: "do-state", label: "State", value: desc.state, tooltip: desc.stateNote)
         ]
         let isForeign = !order.isPlacedByKeel(clientId: context.ownClientId)
@@ -461,7 +459,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             answerWord: typeWord,
             pillText: desc.state,
             pillTone: .accent,
-            sentence: "\(order.tif.label) \u{00B7} \(desc.hoursText) \u{00B7} \(KeelFormat.quantity(order.filledQuantity)) of \(KeelFormat.quantity(order.totalQuantity)) filled",
+            sentence: "\(waiting.flatMap { $0.isHeldInItsHours ? "\($0.text.dropLast()) \u{00B7} " : nil } ?? "")\(TradingPhrases.timeInForceLabel(of: order, schedule: orderSchedule, now: context.clock.timestamp)) \u{00B7} \(desc.hoursText) \u{00B7} \(KeelFormat.quantity(order.filledQuantity)) of \(KeelFormat.quantity(order.totalQuantity)) filled",
             rightColumnMode: .quote,
             quotedSymbol: sym
         )
@@ -957,7 +955,11 @@ public enum PeekOrderAndFillKinds: Sendable {
         let extremeSuperlative = waitedForLower ? "Lowest" : "Highest"
 
         let pxClause = PeekPositionKinds.titlePrice(ord).map { " \(KeelFormat.price($0, isOption: ord.contract.kind == .option))" } ?? ""
-        let sentence = "\(sideWord) \(KeelFormat.quantity(ord.totalQuantity)) \(traded), \(typeWord)\(pxClause), \(ord.tif.label.lowercased())."
+        let tifLabel = TradingPhrases.timeInForceLabel(of: ord, schedule: context.market.schedule(of: ord.contract), now: context.clock.timestamp)
+        // The day alone in the sentence: its hour stands in the row `Time in force`.
+        let tifClause = ord.tif == .gtd && tifLabel != ord.tif.label
+            ? "good till \(tifLabel.dropFirst("Good till ".count).prefix { $0 != "," })" : ord.tif.label.lowercased()
+        let sentence = "\(sideWord) \(KeelFormat.quantity(ord.totalQuantity)) \(traded), \(typeWord)\(pxClause), \(tifClause)."
 
         // The trade date begins the evening before: 8:00 PM, or Sunday 6:00 PM for a Monday.
         let tdStart = context.clock.schedule.segments(for: cancelTD).first(where: { $0.kind != .closed })?.start
@@ -1109,7 +1111,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                 value: KeelFormat.price(pxAtCancel),
                 tooltip: "At \(whenText): \(gapPhrase(pxAtCancel))"
             ),
-            PeekStageBuilder.textFact(id: "f-tif", label: "Time in force", value: ord.tif.label, tooltip: ord.tif.note),
+            PeekStageBuilder.textFact(id: "f-tif", label: "Time in force", value: tifLabel, tooltip: ord.tif.note),
             PeekStageBuilder.textFact(
                 id: "f-before",
                 label: "\(extremeWord) to \(whenText)",
@@ -1142,7 +1144,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                 PeekStageBuilder.textFact(id: "do-px", label: isStop ? "Stop" : "Limit", value: priceText)
             )
         }
-        orderGroupRows.append(PeekStageBuilder.textFact(id: "do-tif", label: "Time in force", value: ord.tif.label, tooltip: ord.tif.note))
+        orderGroupRows.append(PeekStageBuilder.textFact(id: "do-tif", label: "Time in force", value: tifLabel, tooltip: ord.tif.note))
         orderGroupRows.append(
             PeekStageBuilder.textFact(
                 id: "do-placed",

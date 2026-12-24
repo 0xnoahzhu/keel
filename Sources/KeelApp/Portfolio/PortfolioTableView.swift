@@ -930,7 +930,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         func columns(_ needed: OrderColumns, _ usual: OrderColumns) -> OrderColumns {
             fitted(
                 needed: needed, usual: usual, in: width, options: isDockedCompact ? [] : [distance, times],
-                behind: behind, buttons: buttons, leastLast: leastLast
+                behind: behind, buttons: buttons, leastLast: leastLast, keepsTimes: true
             )
         }
         func isCut(_ columns: OrderColumns) -> Bool { columns.named + columns.last > width || columns.order < needed.order }
@@ -980,7 +980,8 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
 
     /// `options` are the widths of the columns that can go, the first one first.
     private func fitted(
-        needed: OrderColumns, usual: OrderColumns, in width: CGFloat, options: [CGFloat], behind: CGFloat, buttons: CGFloat, leastLast: CGFloat
+        needed: OrderColumns, usual: OrderColumns, in width: CGFloat, options: [CGFloat], behind: CGFloat, buttons: CGFloat, leastLast: CGFloat,
+        keepsTimes: Bool = false
     ) -> OrderColumns {
         func scaled(_ usual: CGFloat, _ needed: CGFloat) -> CGFloat { max(KeelTypography.columnWidth(usual), needed) }
         var columns = OrderColumns(
@@ -993,7 +994,10 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         var shown = options
         func left() -> CGFloat { width - behind - columns.named - shown.reduce(0, +) }
         // With the usual widths the columns stay as they are, in a narrow window too.
-        while isWider, !shown.isEmpty, left() < leastLast { shown.removeFirst() }
+        // How long an order works and in which hours does not go for one long name (`REH-O6`): that breaks into two lines or is shortened
+        // first. It goes only where the state could not be read even then, as in the smallest window.
+        let spare = keepsTimes ? max(0, columns.order - KeelTypography.columnWidth(usual.order)) : 0
+        while isWider, !shown.isEmpty, left() + (shown.count == 1 ? spare : 0) < leastLast { shown.removeFirst() }
         if left() < leastLast, isWider {
             // The words of the order break into two lines before a contract or a price is cut.
             columns.order = max(KeelTypography.columnWidth(usual.order), columns.order - (leastLast - left()))
@@ -2171,7 +2175,13 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                     return (action.isEnabled ? rect : nil, action.disabledReason)
                 }
                 if rects.chart.contains(point) { return (rects.chart, localizer.string("portfolio.action.showOnChart")) }
-                if isIn("ord", owner.ordersTracks) { return (nil, order.placedInAnotherAppNote ?? order.detailText) }
+                if let track = owner.ordersTracks.first(where: { $0.id == "ord" }), isIn("ord", owner.ordersTracks) {
+                    let note = order.placedInAnotherAppNote ?? order.detailText
+                    // A name that is shortened or broken stands whole here.
+                    let font = KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: true)
+                    let isWhole = KeelTypography.fits(order.titleText, font: font, width: track.width - 8)
+                    return (nil, isWhole || note.contains(order.titleText) ? note : "\(order.titleText)\n\(note)")
+                }
                 if isIn("qty", owner.ordersTracks) { return (nil, order.partialFillTooltip) }
                 if isIn("dist", owner.ordersTracks) { return (nil, order.distanceTooltip) }
                 if isIn("hrs", owner.ordersTracks) { return (nil, order.hoursBadgeText == nil ? nil : order.hoursTooltip) }

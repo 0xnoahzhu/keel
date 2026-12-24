@@ -496,7 +496,7 @@ public struct ChartResolvedLayout: Sendable, Hashable {
             case .stage, .alert:
                 out.append(line.price)
             case .full, .tile, .order:
-                if [.draftEntry, .draftStop, .draftTrigger, .draftTarget, .draftPegged].contains(line.tone) {
+                if [.draftEntry, .draftStop, .draftTrigger, .draftTarget, .draftPegged, .draftBuy, .draftSell].contains(line.tone) {
                     out.append(line.price)
                 } else if let refPrice, refPrice > 0, abs(line.price - refPrice) / refPrice < 0.035 {
                     out.append(line.price)

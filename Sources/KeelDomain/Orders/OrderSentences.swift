@@ -362,13 +362,16 @@ public enum OrderDescriber: Sendable {
         position: Position?,
         context: ReviewWarningContext
     ) -> [ReviewWarning] {
-        evaluateWarnings(
+        let warnings = evaluateWarnings(
             descriptorInput(from: draft, quote: quoteAtReview, rule: context.priceIncrementRule),
             quoteAtReview: quoteAtReview,
             position: position,
             isClosingPosition: draft.isClosingPosition,
             context: context
         )
+        let held = position?.contract.id == draft.contract.id ? position?.quantity ?? 0 : 0
+        guard let text = TicketCalculator.reenteringBracketText(of: draft, units: draft.quantity, held: held) else { return warnings }
+        return [ReviewWarning(id: "reenter", text: text, mustTick: true)] + warnings
     }
 
     /// Produces the full `OrderDescription` (`title`, `detail`, `chip`, `tileFootLabel`, `sentence`, `distanceText`, `state`, `stateNote`) for `order`.
@@ -854,9 +857,14 @@ public enum OrderDescriber: Sendable {
         } else {
             waitingSessionChoice = nil
         }
+        let goodAfter = input.goodAfterTime.flatMap { TypedTime.moment(of: $0, now: context.now) }.flatMap { $0 > context.now ? input.goodAfterTime : nil }
+        let waitsForTime = goodAfter != nil && input.filledQuantity == 0
         let stateLabel: String
         if isPartiallyFilled && input.status.isWorking && !isCancelling {
             stateLabel = "Partial \(KeelFormat.quantity(input.filledQuantity)) / \(KeelFormat.quantity(input.quantity))"
+        } else if input.status == .submitted, input.tif == .day, waitsForTime {
+            // Its time is still to come, whatever its status says.
+            stateLabel = IBOrderStatus.preSubmitted.displayLabel
         } else {
             stateLabel = input.status.displayLabel
         }
@@ -884,7 +892,9 @@ public enum OrderDescriber: Sendable {
             stateNote = stateLabel
         } else if input.status == .preSubmitted && !conditionDescriptions.isEmpty && !input.conditionsCancelOrder {
             // A condition that cancels the order does not hold it: the sentence says "cancel if", and below stands what holds it.
-            stateNote = "Held at IB until \(joined(conditionDescriptions, input.conditions))"
+            stateNote = "Held at IB until \(joined(conditionDescriptions, input.conditions))" + (goodAfter.map { " and \($0) ET" } ?? "")
+        } else if waitsForTime, input.status == .preSubmitted || (input.status == .submitted && input.tif == .day), let goodAfter {
+            stateNote = "Waits until \(goodAfter) ET"
         } else if let waitingSessionChoice {
             stateNote = "Waits for \(schedule.nextOpenPhrase(for: waitingSessionChoice, from: context.now))"
         } else if input.status == .preSubmitted, let waitPrice {
@@ -1307,7 +1317,11 @@ public enum OrderDescriber: Sendable {
 
         if input.comboLegs.isEmpty, input.menuEntryId == .limit, let limit = input.limitPrice,
            let text = TicketCalculator.throughTheMarketText(side: input.side, limit: limit, quote: quoteAtReview) {
-            out.append(ReviewWarning(id: "through", text: text, mustTick: false))
+            // Far beyond it, somebody has typed another number than the one meant (`REH-O25`).
+            out.append(ReviewWarning(
+                id: "through", text: text,
+                mustTick: TicketCalculator.isFarThroughTheMarket(side: input.side, limit: limit, quote: quoteAtReview)
+            ))
         }
 
         // Large order (> 25% of net liquidation).
@@ -1500,10 +1514,37 @@ public enum OrderDescriber: Sendable {
         "A Day order ends before \(time) ET: choose GTC to let it wait that long."
     }
 
+    /// The auction that an order takes part in; `nil` for every other order.
+    public static func auctionTiming(of draft: OrderDraft, schedule: SessionSchedule, now: Date) -> OrderAuctionTiming? {
+        draft.menuEntryId.flatMap { auctionTiming(for: $0, now: now, schedule: schedule) }
+    }
+
     /// When an order works: what the schedule says about its hours, and before that the time it is not to work before.
     public static func timing(of draft: OrderDraft, schedule: SessionSchedule, now: Date) -> (sentence: String, waitsForTime: Bool) {
+        // Accepted at once, but it waits for the auction like the opening ones, which their time in force tells (`REH-O5`).
+        if draft.tradingHours == .regular, let auction = auctionTiming(of: draft, schedule: schedule, now: now), auction.kind == .closing {
+            let minute = schedule.regularCloseMinute(on: auction.tradeDate) ?? 960
+            let when = schedule.relativeTimePhrase(
+                fromDay: EasternWallTime(date: now).calendarDate,
+                to: EasternWallTime(calendarDate: auction.tradeDate, minuteOfDay: minute), atPrefix: "at "
+            )
+            return ("Waits for the closing auction \(when).", true)
+        }
         func status(at moment: Date) -> String { schedule.statusSentence(choice: draft.tradingHours, tif: draft.tif, now: moment) }
-        guard let time = draft.goodAfterTime, let start = TypedTime.moment(of: time, now: now), start > now else {
+        let start = draft.goodAfterTime.flatMap { TypedTime.moment(of: $0, now: now) }.flatMap { $0 > now ? $0 : nil }
+        // Conditions hold an order back in its hours too, each with its number (`REH-O22`).
+        if !draft.conditions.isEmpty, !draft.allConditions.isCancel, let awaited = awaited(by: draft, now: now) {
+            if let time = draft.goodAfterTime, start != nil, draft.tif == .day,
+               endsBefore(goodAfterTime: time, hours: draft.tradingHours, of: draft.contract, at: now) {
+                return (dayEndsText(time), true)
+            }
+            let hours = status(at: start ?? now)
+            if let daily = hours.dropping(prefix: "Working now, and ") { return ("Waits for \(awaited), then \(daily)", true) }
+            if let end = hours.dropping(prefix: "Working now. ") { return ("Waits for \(awaited). \(end)", true) }
+            // The other sentences of its hours say that it works: nothing of that is true yet.
+            return (hours.hasPrefix("Work") ? "Waits for \(awaited)." : "Waits for \(awaited). \(hours)", true)
+        }
+        guard let time = draft.goodAfterTime, let start else {
             return (status(at: now), false)
         }
         if draft.tif == .day, endsBefore(goodAfterTime: time, hours: draft.tradingHours, of: draft.contract, at: now) {
@@ -1605,14 +1646,7 @@ public enum OrderDescriber: Sendable {
     }
 
     private static func formatCondition(_ condition: OrderConditionSpec, isCancel: Bool) -> String {
-        let sym = condition.symbol ?? "SYMBOL"
-        let px = KeelFormat.price(condition.threshold ?? 0.0)
-        if isCancel {
-            let verb = (condition.operator == .above) ? "rises above" : "falls below"
-            return "\(sym) \(verb) \(px)"
-        }
-        let opWord = (condition.operator == .above) ? "above" : "below"
-        return "\(sym) is \(opWord) \(px)"
+        condition.words(isCancel: isCancel)
     }
 }
 

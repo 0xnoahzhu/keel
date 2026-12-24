@@ -165,7 +165,13 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
     private var showsInitialPriceHighlight: Bool = true
     /// Between two rows, and the first row that can be typed in.
     private static let gap: CGFloat = 8
-    private static let firstRow: CGFloat = 16 + gap + 15 + gap
+    private var firstRow: CGFloat { 16 + Self.gap + detailHeight + Self.gap }
+    /// The order in one line, in two when it has a time, conditions and more.
+    private var detailHeight: CGFloat {
+        let width = bounds.width > 40 ? bounds.width : ModifyOrderPopover.bodyWidth - 28
+        let font = KeelTypography.font(.callout, tabularDigits: true)
+        return KeelTypography.measureSingleLine(viewModel.detailText, font: font).width > width ? 30 : 15
+    }
     private static let marketNoteHeight: CGFloat = 30
     private var rowHeight: CGFloat { KeelControlSize.small.height }
 
@@ -251,18 +257,22 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
 
     var preferredHeight: CGFloat {
         let priceRow = viewModel.showsPriceField ? rowHeight : Self.marketNoteHeight
-        return Self.firstRow + priceRow + Self.gap + rowHeight + Self.gap + max(28, textsHeight) + Self.gap + rowHeight
+        return firstRow + priceRow + Self.gap + rowHeight + Self.gap + textsHeight + Self.gap + rowHeight
     }
 
     /// What is wrong with the typed value, or how it was read, above the sentence that nothing is sent yet.
     private var texts: [(text: String, isRefusal: Bool)] {
-        let note = viewModel.fieldNote.map { [(text: $0.text, isRefusal: $0.isRefusal)] } ?? []
-        return note + [(text: viewModel.footerLine, isRefusal: false)]
+        let footer = (text: viewModel.footerLine, isRefusal: false)
+        guard let note = viewModel.fieldNote, !note.text.isEmpty else { return [footer] }
+        let first = (text: note.text, isRefusal: note.isRefusal)
+        return height(of: note.text) + Self.noteGap + height(of: footer.text) > textsHeight ? [first] : [first, footer]
     }
 
-    private var textsHeight: CGFloat {
-        texts.reduce(CGFloat(texts.count - 1) * 4) { $0 + height(of: $1.text) }
-    }
+    private static let noteGap: CGFloat = 4
+
+    /// The room of both from the start, so that the buttons stay where they are while somebody types (`REH-O35`): one line for the note,
+    /// and a longer note takes the place of the sentence.
+    private var textsHeight: CGFloat { max(28, height(of: "0") + Self.noteGap + height(of: viewModel.footerLine)) }
 
     private func height(of text: String) -> CGFloat {
         let width = bounds.width > 40 ? bounds.width : ModifyOrderPopover.bodyWidth - 28
@@ -294,7 +304,7 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
         super.layout()
         let w = bounds.width
         let fieldW: CGFloat = 96
-        var y = Self.firstRow
+        var y = firstRow
 
         if viewModel.showsPriceField {
             priceField.frame = CGRect(x: w - fieldW, y: y, width: fieldW, height: rowHeight)
@@ -325,15 +335,25 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
             color: theme.glassInk,
             alignment: .left
         )
-        KeelTypography.drawSingleLine(
-            viewModel.detailText,
-            in: CGRect(x: 0, y: 16 + Self.gap, width: w, height: 15),
-            font: calloutFont,
-            color: theme.glassSecondaryInk,
-            alignment: .left
-        )
+        if detailHeight > 15 {
+            KeelTypography.drawWrapped(
+                viewModel.detailText,
+                in: CGRect(x: 0, y: 16 + Self.gap, width: w, height: detailHeight + 2),
+                style: .callout,
+                color: theme.glassSecondaryInk,
+                alignment: .left
+            )
+        } else {
+            KeelTypography.drawSingleLine(
+                viewModel.detailText,
+                in: CGRect(x: 0, y: 16 + Self.gap, width: w, height: 15),
+                font: calloutFont,
+                color: theme.glassSecondaryInk,
+                alignment: .left
+            )
+        }
 
-        var y = Self.firstRow
+        var y = firstRow
         if viewModel.showsPriceField {
             KeelTypography.drawSingleLine(
                 viewModel.priceFieldLabel,
@@ -377,7 +397,7 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
                 color: isRefusal ? theme.danger : theme.glassSecondaryInk,
                 alignment: .left
             )
-            y += height + 4
+            y += height + Self.noteGap
         }
     }
 }

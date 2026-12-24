@@ -139,6 +139,20 @@ struct IBMapperTests {
         #expect(strange.conditions.count == 5 && strange.hasUnshownCondition)
     }
 
+    @Test("A condition whose number or time did not come is counted as one Keel does not show, not told as zero")
+    func conditionsWithoutANumber() throws {
+        let request = BrokerOrderRequest(contract: Self.apple, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 200)
+        for condition in [
+            IBWireOrderCondition(type: .volume, isConjunctionConnection: true, isMore: true),
+            IBWireOrderCondition(type: .time, isConjunctionConnection: true, isMore: true)
+        ] {
+            var order = try Self.wire(request)
+            order.conditions = [condition]
+            let read = try Self.read(order)
+            #expect(read.conditions.isEmpty && read.hasUnshownCondition, "\(condition)")
+        }
+    }
+
     @Test("A combination sold for a credit goes out with its legs turned round, one bought goes out as it is, and both come back", arguments: [OrderSide.sell, .buy])
     func combinations(_ side: OrderSide) throws {
         let legs = [

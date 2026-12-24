@@ -182,6 +182,9 @@ public enum ChartLineTone: String, Sendable, Hashable, Codable, CaseIterable {
     case draftTrigger
     case draftTarget
     case draftPegged
+    /// A price of the draft itself, in the colour of its side: filled, where a working order has an outline (`REH-O13`).
+    case draftBuy
+    case draftSell
     case lastPrice
     case neutral
 }

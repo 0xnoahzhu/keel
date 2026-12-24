@@ -308,6 +308,8 @@ public enum IBOrderMapper {
         case .time: kind = .time
         case .execution, .unknown: return nil
         }
+        // Without its number or its time it says nothing: it counts as one that Keel cannot show.
+        guard kind == .time ? wire.time.flatMap(IBTimeText.moment) != nil : threshold?.isFinite == true else { return nil }
         let conId = wire.conId.flatMap { $0 > 0 ? Int($0) : nil }
         return OrderConditionSpec(
             kind: kind, operator: wire.isMore == false ? .below : .above,

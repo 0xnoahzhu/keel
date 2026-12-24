@@ -2803,9 +2803,7 @@ extension KeelStore {
             let remainingQty = max(0, order.totalQuantity - order.filledQuantity)
             let phrases = TradingPhrases(localizer: localizer, now: replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now)
             var lineLabel = phrases.chartLabel(of: order, price: KeelFormat.price(mainPrice), quantity: remainingQty, quote: quote)
-            if order.outsideRth {
-                lineLabel += localizer.string("trade.extSuffix")
-            }
+            lineLabel += phrases.hoursSuffix(of: order)
 
             let isOwnOrder = order.isPlacedByKeel(clientId: ownClientId)
             let canModifyOrder = gate.isAllowed

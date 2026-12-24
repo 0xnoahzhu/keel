@@ -450,9 +450,9 @@ struct OrderValidationTests {
         // Option 3-tick minimum distance & MarketRule tier snapping (`0.01` below 3.00, `0.05` from 3.00; SPY `0.01`)
         let nvdaOpt = try Contract.option(underlying: "NVDA", expiry: "20261211", strike: 185, right: .call)
         let optQuote = Quote(symbol: "NVDA", last: 4.60, bid: 4.55, ask: 4.65)
-        // 1% of 4.60 is 0.046 (< 1 tick of 0.05); 3 ticks is 0.15 -> buy stop defaults to 4.75
+        // Ten percent of 4.60 is 0.46 and more than three spreads (0.30) or three ticks (0.15): 5.06 goes up to 5.10 (`REH-O34`)
         let optStopDraft = OrderDraft.fresh(contract: nvdaOpt, side: .buy, menuType: .stop, quote: optQuote)
-        #expect(optStopDraft.stopPrice == 4.75)
+        #expect(optStopDraft.stopPrice == 5.10)
 
         let optRule = try PriceIncrementRule(
             ruleId: 110,
@@ -1088,21 +1088,21 @@ struct OrderValidationTests {
     @Test("Option >= 3.00 TRAIL/TRAIL LIMIT defaults snap to 0.05, sub-dollar TRAIL LIMIT keeps 4-decimal ticks, and priceCap stays isolated")
     func optionTickDefaultsTierBoundariesAndSubDollarTrailLimit() throws {
         let nvdaCall = try Contract.option(underlying: "NVDA", expiry: "20261211", strike: 175, right: .call)
-        let opt12 = Quote(symbol: "NVDA", last: 12.00, bid: 11.95, ask: 12.05)
+        let opt12 = Quote(symbol: "NVDA", last: 12.30, bid: 12.25, ask: 12.35)
         let opt80 = Quote(symbol: "NVDA", last: 80.00, bid: 79.90, ask: 80.10)
 
-        // 1% of 12.00 is 0.12 -> snaps to active 0.05 option tick (0.10, never 0.12!)
+        // Ten percent of 12.30 is 1.23 -> goes up to the active 0.05 option tick (1.25, never 1.23!)
         let freshOptTrail = OrderDraft.fresh(contract: nvdaCall, side: .sell, menuType: .trailingStopLimit, quote: opt12)
-        #expect(freshOptTrail.trailing == .amount(0.10))
+        #expect(freshOptTrail.trailing == .amount(1.25))
         #expect(freshOptTrail.limitOffset == 0.05)
 
         // Following a quote at 80.00: 0.1% of 80.00 is 0.08 -> snaps to 0.10 on the 0.05 grid (never 0.08!)
         let followed80 = freshOptTrail.followingQuote(opt80)
-        #expect(followed80.trailing == .amount(0.80))
+        #expect(followed80.trailing == .amount(8))
         #expect(followed80.limitOffset == 0.10)
         let levels80 = TicketCalculator.levels(for: followed80, quote: opt80)
-        #expect(levels80.start == 79.20)
-        #expect(levels80.limit == 79.10)
+        #expect(levels80.start == 72)
+        #expect(levels80.limit == 71.90)
 
         // Sub-dollar stock with 0.0001 tick rule keeps 4-decimal TRAIL LIMIT limit price
         let pennyStock = try Contract.stock("INTC", minTick: 0.0001)

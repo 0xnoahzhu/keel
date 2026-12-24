@@ -1179,12 +1179,18 @@ private final class LockPickerDropdownView: KeelFlippedView, KeelThemeable {
         scrollView.fitDocument { _ in rowsView.preferredHeight }
     }
 
+    /// The rows are drawn: VoiceOver gets one element for each stock.
+    override func accessibilityChildren() -> [Any]? { rowsView.spokenRows() }
 }
 
 @MainActor
 private final class LockPickerMenuRowsView: KeelFlippedView, KeelThemeable {
     var items: [LockPickerItem] {
-        didSet { needsDisplay = true }
+        didSet {
+            guard items != oldValue else { return }
+            needsDisplay = true
+            spoken = nil
+        }
     }
 
     var theme: KeelTheme {
@@ -1242,6 +1248,26 @@ private final class LockPickerMenuRowsView: KeelFlippedView, KeelThemeable {
         )
         addTrackingArea(area)
         trackingAreaRef = area
+    }
+
+    /// Kept while the menu shows the same stocks: VoiceOver stays on the one it reads.
+    private var spoken: [KeelChoiceElement]?
+
+    func spokenRows() -> [KeelChoiceElement] {
+        if let spoken {
+            for (index, element) in spoken.enumerated() { element.place(at: itemFrame(at: index), in: self) }
+            return spoken
+        }
+        let made = items.indices.map { index in
+            let item = items[index]
+            return KeelChoiceElement.make(
+                label: [item.symbol, item.name].filter { !$0.isEmpty }.joined(separator: ", "), role: .menuItem,
+                rect: itemFrame(at: index), in: self, isSelected: item.isChecked,
+                onPress: { [weak self] in self?.onSelectSymbol(item.symbol) }
+            )
+        }
+        spoken = made
+        return made
     }
 
     override func mouseMoved(with event: NSEvent) {

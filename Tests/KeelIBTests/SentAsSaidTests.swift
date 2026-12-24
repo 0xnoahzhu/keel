@@ -85,12 +85,12 @@ struct SentAsSaidTests {
         "option LMT: lmtPrice=15.05 orderType=LMT outsideRth=false tif=DAY",
         "option MKT: orderType=MKT outsideRth=false tif=DAY",
         "option MTL: orderType=MTL outsideRth=false tif=DAY",
-        "option STP: auxPrice=15.15 orderType=STP outsideRth=false tif=DAY",
-        "option STP LMT: auxPrice=15.15 lmtPrice=15.15 orderType=STP LMT outsideRth=false tif=DAY",
-        "option TRAIL: auxPrice=0.15 orderType=TRAIL outsideRth=false tif=DAY",
-        "option TRAIL LIMIT: auxPrice=0.15 lmtPriceOffset=0.05 orderType=TRAIL LIMIT outsideRth=false tif=DAY",
-        "option MIT: auxPrice=14.85 orderType=MIT outsideRth=false tif=DAY",
-        "option LIT: auxPrice=14.85 lmtPrice=15.05 orderType=LIT outsideRth=false tif=DAY",
+        "option STP: auxPrice=16.5 orderType=STP outsideRth=false tif=DAY",
+        "option STP LMT: auxPrice=16.5 lmtPrice=16.5 orderType=STP LMT outsideRth=false tif=DAY",
+        "option TRAIL: auxPrice=1.5 orderType=TRAIL outsideRth=false tif=DAY",
+        "option TRAIL LIMIT: auxPrice=1.5 lmtPriceOffset=0.05 orderType=TRAIL LIMIT outsideRth=false tif=DAY",
+        "option MIT: auxPrice=13.5 orderType=MIT outsideRth=false tif=DAY",
+        "option LIT: auxPrice=13.5 lmtPrice=15.05 orderType=LIT outsideRth=false tif=DAY",
         "option REL: auxPrice=0.05 orderType=REL outsideRth=false tif=DAY"
     ]
 

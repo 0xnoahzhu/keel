@@ -336,8 +336,12 @@ struct UsingOrdersTests {
         try await AppUser.opensKeel(width: width, height: width == 960 ? 600 : 900) { user in
             try await user.opensOrder(.init(.buy, 100, "NVDA", limit: 180, hours: .extended))
             #expect(await user.nowSees("Buy NVDA"))
-            let cells = try #require(user.store.orderTicket()).footer.cells
-            #expect(cells.contains { $0.title.hasPrefix("Margin outside regular hours") })
+            // The longest title comes with a figure of IBKR, in the review alone (`REH-O16`).
+            let formCells = try #require(user.store.orderTicket()).footer.cells
+            #expect(!formCells.contains { $0.id == "outsideMargin" })
+            let cells = formCells + [TicketImpactCell(
+                id: "outsideMargin", title: "Margin outside regular hours (IBKR estimate)", value: "$96,904.50", detail: "Preview", tone: .neutral
+            )]
             let window = try await user.frame(of: "Buy NVDA").width
             let room = min(1040, window - 24) - 40 - 62
             let layout = ImpactLayout(cells: cells, width: room)
@@ -994,9 +998,11 @@ struct UsingOrdersTests {
                 #expect(await user.nowSees("Buy QQQ"))
                 try await user.click(user.button("Review…"))
                 #expect(await user.waits { user.store.openedReview()?.review.preview.marginRows.isEmpty == false })
-                let cell = try #require(user.store.openedReview()?.review.impactCells.first { $0.id == "outsideMargin" }, "\(line)")
-                #expect(cell.value.contains { $0.isNumber } == figure, "\(line): \(cell.value)")
-                #expect(!cell.value.contains("In the review"))
+                // Where IBKR gives no figure the line is left out (`REH-O16`).
+                let cell = try #require(user.store.openedReview()?.review).impactCells.first { $0.id == "outsideMargin" }
+                #expect((cell != nil) == figure, "\(line)")
+                #expect(cell?.value.contains { $0.isNumber } != false, "\(line): \(cell?.value ?? "")")
+                #expect(cell?.value.contains("In the review") != true)
                 await user.press(.escape)
                 await user.press(.escape)
                 #expect(await user.nowMisses(.kind(OrderFormView.self)))

@@ -49,6 +49,7 @@ enum OrderCoverageBarRenderer {
             }
         }
 
+        if !isDimmed { drawAuction(of: bar, in: rect, theme: theme) }
         if let now = bar.nowPosition, now.isFinite {
             let clamped = min(1.0, max(0.0, CGFloat(now)))
             let nx = rect.minX + clamped * rect.width
@@ -56,6 +57,14 @@ enum OrderCoverageBarRenderer {
             KeelDrawing.fillRoundedRect(needle.insetBy(dx: -0.75, dy: -0.5), radius: 1.2, color: theme.panel)
             KeelDrawing.fillRoundedRect(needle, radius: 1.0, color: theme.text.withAlphaComponent(alphaFactor))
         }
+    }
+
+    /// The moment of the auction that the order waits for, in the colour of the hours it works in.
+    private static func drawAuction(of bar: TicketCoverageBar, in rect: CGRect, theme: KeelTheme) {
+        guard let place = bar.auctionPosition else { return }
+        let width: CGFloat = 5
+        let x = min(max(rect.minX, rect.minX + CGFloat(place) * rect.width - width / 2), rect.maxX - width)
+        KeelDrawing.fillRoundedRect(CGRect(x: x, y: rect.minY, width: width, height: rect.height), radius: 2, color: theme.accent)
     }
 
     /// Total height consumed by `drawLarge` (`13 pt` Now label + `10 pt` bar + `3 pt` gap + `13 pt` ticks = `39 pt`).
@@ -95,6 +104,7 @@ enum OrderCoverageBarRenderer {
             NSGraphicsContext.restoreGraphicsState()
         }
 
+        drawAuction(of: bar, in: barRect, theme: theme)
         if let now = bar.nowPosition, now.isFinite {
             let clamped = min(1.0, max(0.0, CGFloat(now)))
             let nx = barRect.minX + clamped * barRect.width

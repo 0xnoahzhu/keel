@@ -113,10 +113,28 @@ public struct OrderTicketViewModel: Sendable, Hashable {
         if let entry = entryPrice(of: draft, environment: environment), draft.sizeMode == .dollars {
             draft.dollarAmount = (Double(draft.quantity) * entry * 100).rounded() / 100
         }
-        if settings.attachBracketByDefault, !isExit(menuType) {
-            attachDefaultBracket(to: &draft, environment: environment)
+        draft.takesBracketFromSettings = settings.attachBracketByDefault && !isExit(menuType)
+        return withBracketOfSettings(draft, in: environment)
+    }
+
+    /// Stop and target that Keel attaches by itself belong to an order that opens a position or adds to one; behind one that reduces a
+    /// position they would buy or sell the shares back. Side, quantity, account and position can change while the draft is written, so the
+    /// question is asked anew each time (`REH-O21`).
+    private static func withBracketOfSettings(_ draft: OrderDraft, in environment: OrderTicketEnvironment) -> OrderDraft {
+        guard draft.takesBracketFromSettings else { return draft }
+        let opensOrAdds = !TicketCalculator.reducesPosition(side: draft.side, held: environment.heldQuantity)
+        guard opensOrAdds != draft.hasBracket else { return draft }
+        var next = draft
+        if opensOrAdds {
+            guard OrderValidator.check(draft, context: environment.validationContext(isWorkingOrder: false)).inert.bracket == nil,
+                  attachDefaultBracket(to: &next, environment: environment) else { return draft }
+            next.proposedPrices.formUnion([.bracketStop, .bracketTarget])
+        } else if draft.follows(.bracketStop), draft.follows(.bracketTarget) {
+            next.hasBracket = false
+            next.bracketStopPrice = nil
+            next.bracketTargetPrice = nil
         }
-        return draft
+        return next
     }
 
     private static func isExit(_ type: OrderMenuEntryId) -> Bool {
@@ -167,7 +185,8 @@ public struct OrderTicketViewModel: Sendable, Hashable {
     // MARK: - Updates From Outside
 
     /// The draft with the prices that Keel proposed at the market of this moment; what the user set stays.
-    static func following(_ draft: OrderDraft, in environment: OrderTicketEnvironment) -> OrderDraft {
+    static func following(_ written: OrderDraft, in environment: OrderTicketEnvironment) -> OrderDraft {
+        let draft = withBracketOfSettings(written, in: environment)
         guard let quote = environment.quote else { return draft }
         var next = draft.followingQuote(quote, rule: environment.priceIncrementRule)
         guard next.hasBracket, draft.follows(.bracketStop) || draft.follows(.bracketTarget) else { return next }
@@ -184,6 +203,7 @@ public struct OrderTicketViewModel: Sendable, Hashable {
         if !isModifying, !isUnderReview {
             draft = Self.following(draft, in: environment)
         }
+        conditionEditor = conditionEditor.map { Self.withPrice($0, last: conditionQuote($0.symbolText)?.last) }
         refresh()
     }
 
@@ -530,7 +550,10 @@ public struct OrderTicketViewModel: Sendable, Hashable {
     public mutating func setBracket(_ isOn: Bool) {
         guard isOn != draft.hasBracket else { return }
         guard isOn else {
-            edit { $0.hasBracket = false }
+            edit {
+                $0.hasBracket = false
+                $0.takesBracketFromSettings = false
+            }
             forgetTypedText([.bracketStop, .bracketTarget])
             return
         }
@@ -549,6 +572,7 @@ public struct OrderTicketViewModel: Sendable, Hashable {
         let isProposal = draft.bracketStopPrice == nil && draft.bracketTargetPrice == nil
         edit { draft in
             draft.hasBracket = true
+            draft.takesBracketFromSettings = false
             draft.bracketStopPrice = next.bracketStopPrice
             draft.bracketTargetPrice = next.bracketTargetPrice
         }
@@ -649,10 +673,20 @@ public struct OrderTicketViewModel: Sendable, Hashable {
         change(&editor)
         editor.symbolText = editor.symbolText.uppercased()
         if !editor.priceText.isEmpty { editor.hadPrice = true }
-        if editor.symbolText != symbol, !price.isEmpty, editor.priceText == price, let last = conditionQuote(editor.symbolText)?.last {
-            editor.priceText = KeelFormat.decimal(last)
+        if editor.priceText != price {
+            editor.awaitsPrice = nil
+        } else if editor.symbolText != symbol, !price.isEmpty {
+            editor.awaitsPrice = true
         }
-        conditionEditor = editor
+        conditionEditor = Self.withPrice(editor, last: conditionQuote(editor.symbolText)?.last)
+    }
+
+    private static func withPrice(_ editor: TicketConditionEditor, last: Double?) -> TicketConditionEditor {
+        guard editor.awaitsPrice == true, let last else { return editor }
+        var editor = editor
+        editor.priceText = KeelFormat.decimal(last)
+        editor.awaitsPrice = nil
+        return editor
     }
 
     public mutating func closeConditionEditor() {
@@ -683,7 +717,7 @@ public struct OrderTicketViewModel: Sendable, Hashable {
     }
 
     func conditionContract(_ symbol: String) -> Contract? {
-        let wanted = symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let wanted = SymbolDirectory.normalizeSymbol(symbol)
         return environment.conditionContracts.first { $0.symbol == wanted && $0.kind != .option }
     }
 
@@ -701,6 +735,13 @@ public struct OrderTicketViewModel: Sendable, Hashable {
         )
     }
 
+    /// IBKR has not said yet whether it knows the symbol that stands in the editor now.
+    func isLookingUpCondition(_ editor: TicketConditionEditor) -> Bool {
+        let symbol = SymbolDirectory.normalizeSymbol(editor.symbolText)
+        guard !symbol.isEmpty, conditionContract(symbol) == nil, let lookup = environment.conditionLookup else { return false }
+        return lookup.symbol != symbol || lookup.answer == .waiting
+    }
+
     /// What is wrong with the condition being written; nil when it can be used.
     func conditionProblem(_ editor: TicketConditionEditor) -> String? {
         let inert = metrics.validation.inert
@@ -708,6 +749,10 @@ public struct OrderTicketViewModel: Sendable, Hashable {
             return environment.phrases.text(reason)
         }
         if conditionContract(editor.symbolText) == nil {
+            let symbol = SymbolDirectory.normalizeSymbol(editor.symbolText)
+            if symbol.isEmpty { return environment.localizer.string("ticket.condition.enterSymbol") }
+            if isLookingUpCondition(editor) { return environment.localizer.format("ticket.condition.lookingUp", symbol) }
+            if case .refused(let reason)? = environment.conditionLookup?.answer { return reason }
             return environment.localizer.string("ticket.condition.unknownSymbol")
         }
         guard let price = Self.number(editor.priceText) else {
@@ -906,7 +951,6 @@ extension OrderTicketViewModel {
             }
             return .success(FieldInput(value: value, note: ""))
         case .limitOffset, .offset:
-            if trimmed.isEmpty { return .success(FieldInput(value: 0, note: "")) }
             guard let value = Self.number(trimmed) else {
                 return .failure(TicketInputProblem(text: phrases.text(
                     field == .limitOffset ? "Enter a limit offset of 0 or more." : "Enter an offset of 0 or more."
@@ -1017,6 +1061,7 @@ extension OrderTicketViewModel {
             let whole = value.rounded(.down)
             guard whole >= 1 else { return problem("ticket.size.belowOne") }
             guard whole <= 1_000_000_000 else { return problem("ticket.size.unreadable") }
+            if note.isEmpty, whole != value { note = localizer.format("ticket.size.roundedDown", KeelFormat.integer(Int(whole))) }
             return .success(FieldInput(value: whole, note: note))
         }
         let cents = (value * 100).rounded() / 100

@@ -45,6 +45,8 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
     public var conditionContracts: [Contract]
     /// Quotes for `conditionContracts`, by `Contract.id`.
     public var conditionQuotes: [String: Quote]
+    /// The symbol of the condition editor that IBKR is asked about, with its answer; `nil` when nobody can be asked.
+    public var conditionLookup: TicketSymbolLookup?
     public var localizer: Localizer
     /// How many of these contracts Keel has asked IBKR to exercise or to let lapse, and IBKR has not worked on yet.
     public var exercisesSentToday = 0
@@ -327,6 +329,8 @@ public struct TicketCoverageBar: Sendable, Hashable, Codable {
     /// Position of now from 0 to 1; nil when now lies outside this trade date.
     public let nowPosition: Double?
     public let nowLabel: String
+    /// Where the auction stands that the order waits for: it works then, and in no session (A88).
+    public var auctionPosition: Double?
 }
 
 public struct TicketHoursRow: Sendable, Hashable, Codable, Identifiable {
@@ -354,6 +358,25 @@ public struct TicketHoursSection: Sendable, Hashable, Codable {
     public let notices: [TicketNotice]
 }
 
+/// What IBKR said about the symbol typed into the condition editor (`A88`). An answer about an earlier text says nothing about this one.
+public struct TicketSymbolLookup: Sendable, Hashable {
+    public enum Answer: Sendable, Hashable {
+        case waiting
+        /// IBKR knows no such symbol.
+        case unknown
+        /// It could not be asked, or did not answer; in one sentence.
+        case refused(String)
+    }
+
+    public let symbol: String
+    public let answer: Answer
+
+    public init(symbol: String, answer: Answer) {
+        self.symbol = symbol
+        self.answer = answer
+    }
+}
+
 public struct TicketConditionEditor: Sendable, Hashable, Codable {
     public enum Kind: String, Sendable, Hashable, Codable, CaseIterable {
         case sendOnlyWhen
@@ -366,6 +389,8 @@ public struct TicketConditionEditor: Sendable, Hashable, Codable {
     public var priceText: String
     /// Whether a price has stood there: an empty field is asked for only then.
     var hadPrice: Bool?
+    /// The price belongs to the symbol before: the last price of this one takes its place as soon as it is known.
+    var awaitsPrice: Bool?
 }
 
 public struct TicketConditionEditorSection: Sendable, Hashable, Codable {
@@ -428,6 +453,8 @@ public struct TicketFooterSection: Sendable, Hashable, Codable {
     public let notices: [TicketNotice]
     public let reviewTitle: String
     public let reviewDisabledReason: String?
+    /// The reason stands at its field in full, with the button that helps: the foot does not say it again (`REH-O15`).
+    public var isReasonAtField = false
     /// Nothing for a working order: its change is discarded instead.
     public let clearTitle: String?
     /// `Close`, or `Discard Change` for a working order.

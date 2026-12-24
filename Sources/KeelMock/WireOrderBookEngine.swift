@@ -252,7 +252,29 @@ public struct WireOrderBookEngine: Sendable {
         let waitsForPrice = Self.triggered.contains(booked.type)
         booked.whyHeld = [isChild ? "child" : nil, waitsForPrice ? "trigger" : nil].compactMap { $0 }.joined(separator: ",")
         let isOpen = canTradeNow(booked.order, booked.contract, booked.legs.first?.conId ?? booked.conId, in: market, at: now)
-        booked.status = isChild || waitsForPrice || !isOpen ? "PreSubmitted" : "Submitted"
+        let isHeld = Self.isHeld(booked.order, in: market, at: now)
+        booked.status = isChild || waitsForPrice || !isOpen || isHeld ? "PreSubmitted" : "Submitted"
+    }
+
+    /// Whether the conditions of an order or its `goodAfterTime` still hold it back. The mock knows the price of a stock; every other
+    /// condition stays open. Not seen at a real Gateway: IB's documentation calls such an order `PreSubmitted`.
+    static func isHeld(_ order: WireMessage, in market: WireScenario, at now: Date) -> Bool {
+        // `20261222 14:30:00 US/Eastern`, as Keel writes it.
+        let time = order.text("goodAfterTime").split(separator: " ").map(String.init)
+        if time.count > 1, let day = TradeDate(yyyymmdd: time[0]), let minute = TypedTime.minuteOfDay(time[1]),
+           day.easternDate(minuteOfDay: minute) > now { return true }
+        let conditions = order.groups("conditions")
+        guard !conditions.isEmpty, !order.flag("conditionsCancelOrder") else { return false }
+        var isMet = true, joinsWithAnd = true
+        for condition in conditions {
+            let last = condition.integer("conId").flatMap { market.instrument($0, at: now)?.quote.last }
+            let isTrue = last.flatMap { last in
+                condition.real("price").map { condition.integer("type") == 1 && (condition.flag("isMore") ? last >= $0 : last <= $0) }
+            } ?? false
+            isMet = joinsWithAnd ? isMet && isTrue : isMet || isTrue
+            joinsWithAnd = condition.flag("isConjunctionConnection")
+        }
+        return !isMet
     }
 
     static let triggered: Set<String> = ["STP", "STP LMT", "TRAIL", "TRAIL LIMIT", "TRAIL MIT", "TRAIL LIT", "MIT", "LIT"]
@@ -740,7 +762,8 @@ public struct WireOrderBookEngine: Sendable {
         for permId in working.filter({ $0.conId == conId }).map(\.permId) {
             guard let place = working.firstIndex(where: { $0.permId == permId }) else { continue }
             if let price, working[place].status == "PreSubmitted", working[place].whyHeld == "trigger",
-               canTradeNow(working[place].order, working[place].contract, conId, in: market, at: now) {
+               canTradeNow(working[place].order, working[place].contract, conId, in: market, at: now),
+               !Self.isHeld(working[place].order, in: market, at: now) {
                 effects += wake(place, at: price)
             } else if working[place].status == "PreSubmitted" {
                 // The bell: an order that waited for its hours goes to work.

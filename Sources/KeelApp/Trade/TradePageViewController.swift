@@ -761,8 +761,7 @@ public final class TradePageViewController: NSViewController {
             if level.isFixedQuoteMark { return .draftPegged }
             if level.id == "d:target" { return .draftTarget }
             if level.id == "d:stop" { return .draftStop }
-            if ["d:stopPrice", "d:trigger", "d:trail"].contains(level.id) { return .draftTrigger }
-            return .draftEntry
+            return level.side == .sell ? .draftSell : .draftBuy
         case .mark, .last:
             return .neutral
         }

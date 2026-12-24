@@ -55,6 +55,10 @@ public struct TradingWorkspace: Sendable {
     /// The closing order in the open review that failed after it had cancelled others. Its words stand in that review alone: when the
     /// account goes, they go out as a notification.
     var failedClose: FailedClose?
+    /// The symbol in the condition editor, the one IBKR is asked about, and the pause between them while somebody types (A88).
+    var conditionSymbol: String?
+    var askedConditionSymbol: String?
+    var conditionSymbolPause: Task<Void, Never>?
 }
 
 struct FailedClose: Sendable {
@@ -136,11 +140,48 @@ extension KeelStore {
             conditionQuotes: quotes(for: known),
             localizer: localizer
         )
+        environment.conditionLookup = conditionLookup
         let held = environment.position?.quantity ?? 0
         let sent = openExercises(of: shownAccount) { $0.id == contract.id ? held : nil }.filter { $0.request.contract.id == contract.id }
         environment.exercisesSentToday = sent.reduce(0) { $0 + $1.request.quantity }
         environment.areExercisesOfToday = sent.allSatisfy { EasternWallTime(date: $0.sentAt).calendarDate == EasternWallTime(date: clock.now).calendarDate }
         return environment
+    }
+
+    /// How long the condition editor waits for the next letter before IBKR is asked about a symbol Keel has not met.
+    static let pauseBeforeSymbolQuestion: Duration = .milliseconds(400)
+
+    /// The condition editor stands on `text`; `nil` when it is closed. A symbol that Keel has not met is looked up at IBKR: when the editor
+    /// opens at once, while somebody types after a short pause.
+    public func watchConditionSymbol(_ text: String?) {
+        let symbol = text.map(SymbolDirectory.normalizeSymbol)
+        guard symbol != trading.conditionSymbol else { return }
+        let isOpening = trading.conditionSymbol == nil
+        trading.conditionSymbol = symbol
+        trading.conditionSymbolPause?.cancel()
+        trading.conditionSymbolPause = nil
+        guard let symbol, !isOpening, knownContract(forSymbol: symbol) == nil else {
+            trading.askedConditionSymbol = symbol
+            return symbol == nil ? updateMarketNeeds() : tradingDidChange()
+        }
+        trading.conditionSymbolPause = Task { [weak self, clock] in
+            do { try await clock.sleep(for: Self.pauseBeforeSymbolQuestion) } catch { return }
+            guard let self, !Task.isCancelled, self.trading.conditionSymbol == symbol else { return }
+            self.trading.askedConditionSymbol = symbol
+            self.tradingDidChange()
+        }
+    }
+
+    /// What IBKR said about the symbol of the condition editor, as far as it has been asked.
+    private var conditionLookup: TicketSymbolLookup {
+        let symbol = trading.conditionSymbol ?? ""
+        guard symbol == trading.askedConditionSymbol, case .refused(let error) = market.facts(symbol) else {
+            return TicketSymbolLookup(symbol: symbol, answer: .waiting)
+        }
+        return switch error {
+        case .unknownSymbol, .scopeViolation: TicketSymbolLookup(symbol: symbol, answer: .unknown)
+        default: TicketSymbolLookup(symbol: symbol, answer: .refused(refusalSentence(error)))
+        }
     }
 
     /// The id of the working order that the open window or the open review changes, whether it still works or not.

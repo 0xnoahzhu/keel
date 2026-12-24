@@ -13,6 +13,8 @@ extension MarketSurface {
     static let question = MarketSurface("store.question")
     /// The set on the Charts page: the sets are the lists of the sidebar.
     static let chartsSet = MarketSurface("store.chartsSet")
+    /// The symbols that the condition of an order watches.
+    static let condition = MarketSurface("store.condition")
     /// While a past moment is on screen: the bars of that day for everything that has a quote on screen.
     static let past = MarketSurface("store.past")
 }
@@ -95,6 +97,13 @@ extension KeelStore {
         if !isLocked {
             plan.add(symbol: navigation.activeSymbol, to: .activeSymbol)
             if let draft = activeOrderDraft { plan.add(draft.contract, to: .activeSymbol) }
+        }
+        if !isLocked {
+            // The symbols of conditions: the one being written, and those of the draft.
+            let conditions = activeOrderDraft.map { $0.allConditions.conditions } ?? []
+            for symbol in Set(conditions.compactMap(\.symbol) + [trading.askedConditionSymbol].compactMap(\.self)) {
+                plan.add(symbol: symbol, to: .condition)
+            }
         }
         if isStripOnScreen { addStrip(to: &plan) }
         if isListOnScreen { addList(to: &plan) }
@@ -330,7 +339,7 @@ extension Localizer {
 struct MarketNeedPlan {
     static let surfaces: [MarketSurface] = [
         .positions, .orders, .alerts, .activeSymbol, .marketStrip, .watchlist, .portfolio, .portfolioGallery,
-        .chartsSet, .addSymbol
+        .chartsSet, .addSymbol, .condition
     ]
 
     private let store: KeelStore
