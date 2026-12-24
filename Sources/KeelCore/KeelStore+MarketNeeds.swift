@@ -122,6 +122,7 @@ extension KeelStore {
                 market.release(surface)
             }
         }
+        rankRowsInSight()
         symbolsWithoutContract = plan.unresolved
         updatePastNeeds()
     }
@@ -130,9 +131,17 @@ extension KeelStore {
     public func setListRowsInSight(_ symbols: [String]) {
         guard symbols != listRowsInSight else { return }
         listRowsInSight = symbols
+        rankRowsInSight()
         guard isStarted, replayEngine.isReplaying else { return }
         updatePastNeeds()
         refreshReplayNeeds()
+    }
+
+    /// The rows that cannot be seen give their lines up before those that can. While the list has not said which it shows, all count.
+    private func rankRowsInSight() {
+        let shown = Set(listRowsInSight)
+        let rows = Set(listOnScreen?.symbols ?? [])
+        market.setOutOfSight(shown.isDisjoint(with: rows) ? [] : rows.subtracting(shown), for: .watchlist)
     }
 
     /// The contracts with a price in sight. A list and a set keep the quotes of all their members; the past of a member costs
@@ -344,7 +353,8 @@ struct MarketNeedPlan {
     ]
 
     private let store: KeelStore
-    private(set) var needs: [MarketSurface: Set<MarketNeed>] = [:]
+    /// The first quote of a surface keeps its line longest (`A97`).
+    private(set) var needs: [MarketSurface: [MarketNeed]] = [:]
     private(set) var unresolved: Set<String> = []
 
     init(store: KeelStore) {
@@ -352,7 +362,7 @@ struct MarketNeedPlan {
     }
 
     mutating func add(_ need: MarketNeed, to surface: MarketSurface) {
-        needs[surface, default: []].insert(need)
+        needs[surface, default: []].append(need)
     }
 
     /// The facts and the quote of a symbol; only the facts while nobody knows whether it is a stock, an ETF or an index.

@@ -346,6 +346,7 @@ public struct IBMarketDataBudgetConfiguration: Sendable, Equatable {
 /// - Sheds `.alert`-only quote streams first when opening a `96th` line (or when IB Gateway sends error `101`), then the quote on
 ///   screen that was asked for longest ago, and never the one an order is written on.
 /// - Enforces `<= 3` depth lines, `<= 5` tick-by-tick streams, and `<= 10` scanners (`<= 50` rows).
+/// - Between quotes the places of `A97` decide (`QuotePlace`, `place(_:)`): no line is taken from a higher place for a lower one.
 /// - Whoever loses a line waits with all its readers and gets one again as soon as one is free. `lineNumbers` tells who has one.
 public struct MarketDataBudget: Sendable {
     public let configuration: IBMarketDataBudgetConfiguration
@@ -373,6 +374,8 @@ public struct MarketDataBudget: Sendable {
     public private(set) var dynamicError101Ceiling: Int?
     /// The lines that were asked for above the ceiling, to see whether there are more by now.
     private var tries: Set<Int32> = []
+    /// The place of a quote by the key of its target, as the app gave it.
+    private var places: [String: QuotePlace] = [:]
 
     public init(configuration: IBMarketDataBudgetConfiguration = IBMarketDataBudgetConfiguration()) {
         self.configuration = configuration
@@ -456,8 +459,7 @@ public struct MarketDataBudget: Sendable {
         var shed: [IBShedQuoteRecord] = []
         entry.reqId = nil
         if activeSharedLineCount >= effectiveSharedLineCeiling {
-            // An alert never takes the line of anybody.
-            guard !entry.isAlertOnly, freeOneLine(reason: reason, requests: &requests, shed: &shed) else {
+            guard freeOneLine(for: entry, reason: reason, requests: &requests, shed: &shed) else {
                 waitingQuoteLines.append(entry)
                 return IBQuoteAcquireOutcome(entry: entry, wasSharedExistingWireLine: false, wireRequests: [], shedLines: [])
             }
@@ -469,28 +471,69 @@ public struct MarketDataBudget: Sendable {
         return IBQuoteAcquireOutcome(entry: entry, wasSharedExistingWireLine: false, wireRequests: requests, shedLines: shed)
     }
 
-    /// Takes the line of whoever can do without it best: a quote that only alerts read, then the quote on screen that was asked for
-    /// longest ago, then the oldest running bars. Returns `false` when orders are being written on everything that is left.
+    /// The app has new places for the quotes. The lines go to the highest of them; the requests carry that out.
+    mutating func rank(
+        _ newPlaces: [String: QuotePlace], allocateReqId: () -> Int32
+    ) -> (requests: [IBRequest], shed: [IBShedQuoteRecord]) {
+        guard newPlaces != places else { return ([], []) }
+        places = newPlaces
+        var shed: [IBShedQuoteRecord] = []
+        let requests = serveWaitingLines(shed: &shed, allocateReqId: allocateReqId)
+        return (requests, shed)
+    }
+
+    /// The place the app gave a quote. Without one its readers say it: an order, the screen, an alert.
+    func place(_ entry: IBQuoteLineEntry) -> QuotePlace {
+        if let place = places[entry.target.key] { return entry.isPinned ? min(place, QuotePlace(.order)) : place }
+        return QuotePlace(entry.isPinned ? .order : entry.isAlertOnly ? .left : .rows)
+    }
+
+    /// The quote that gives its line up first: the lowest place, and of equal ones the one that was asked for longest ago.
+    private var lowestQuote: Int? {
+        var lowest: (index: Int, place: QuotePlace)?
+        for (index, entry) in activeQuoteLines.enumerated() where !entry.isPinned {
+            let place = place(entry)
+            if lowest.map({ $0.place < place }) ?? true { lowest = (index, place) }
+        }
+        return lowest?.index
+    }
+
+    /// The quote that gets the next line: the highest place, and of equal ones the one that waits longest.
+    private var highestWaitingQuote: Int? {
+        waitingQuoteLines.indices.min { place(waitingQuoteLines[$0]) < place(waitingQuoteLines[$1]) }
+    }
+
+    /// Takes a line for `claimant`, `nil` for the running bars of a chart: from the lowest quote, and when only quotes with an order
+    /// are left, from the oldest running bars. Returns `false` when nobody may lose one for it.
     private mutating func freeOneLine(
-        reason: IBLineShedReason, requests: inout [IBRequest], shed: inout [IBShedQuoteRecord]
+        for claimant: IBQuoteLineEntry?, reason: IBLineShedReason, requests: inout [IBRequest], shed: inout [IBShedQuoteRecord]
     ) -> Bool {
-        if let place = activeQuoteLines.firstIndex(where: \.isAlertOnly) ?? activeQuoteLines.firstIndex(where: { !$0.isPinned }) {
-            var loser = activeQuoteLines.remove(at: place)
-            if let reqId = loser.reqId {
-                requests.append(.cancelMktData(IBCancelMarketDataRequest(reqId: reqId)))
-                shed.append(IBShedQuoteRecord(
-                    target: loser.target, cancelledReqId: reqId, wasAlertOnly: loser.isAlertOnly, reason: reason
-                ))
+        if let place = lowestQuote {
+            // Somebody has just opened the claimant: of equal places the older one gives way. An alert takes no line of an equal.
+            if let claimant {
+                let (its, lowest) = (self.place(claimant), self.place(activeQuoteLines[place]))
+                guard its < lowest || (its == lowest && !claimant.isAlertOnly) else { return false }
             }
-            loser.reqId = nil
-            waitingQuoteLines.append(loser)
+            takeLine(ofQuoteAt: place, reason: reason, requests: &requests, shed: &shed)
             return true
         }
-        guard !activeLiveBarLines.isEmpty else { return false }
+        guard claimant?.isAlertOnly != true, !activeLiveBarLines.isEmpty else { return false }
         let loser = activeLiveBarLines.removeFirst()
         requests.append(.cancelHistoricalData(IBCancelHistoricalDataRequest(reqId: loser.reqId)))
         waitingLiveBarLines.append(loser)
         return true
+    }
+
+    private mutating func takeLine(
+        ofQuoteAt place: Int, reason: IBLineShedReason, requests: inout [IBRequest], shed: inout [IBShedQuoteRecord]
+    ) {
+        var loser = activeQuoteLines.remove(at: place)
+        if let reqId = loser.reqId {
+            requests.append(.cancelMktData(IBCancelMarketDataRequest(reqId: reqId)))
+            shed.append(IBShedQuoteRecord(target: loser.target, cancelledReqId: reqId, wasAlertOnly: loser.isAlertOnly, reason: reason))
+        }
+        loser.reqId = nil
+        waitingQuoteLines.append(loser)
     }
 
     /// Releases one reader lease for `target` under `role`, closing the wire line only when the last reader leaves
@@ -843,7 +886,7 @@ public struct MarketDataBudget: Sendable {
         }
         if activeSharedLineCount >= effectiveSharedLineCeiling {
             // Even an order goes on without the running bars of a chart; a chart whose line cannot be paid for is refused by IB.
-            _ = freeOneLine(reason: .softCeilingReached, requests: &wireRequests, shed: &shedRecords)
+            _ = freeOneLine(for: nil, reason: .softCeilingReached, requests: &wireRequests, shed: &shedRecords)
         }
         entry.reqId = allocateReqId()
         activeLiveBarLines.append(entry)
@@ -971,7 +1014,8 @@ public struct MarketDataBudget: Sendable {
 
         var requests: [IBRequest] = []
 
-        for idx in activeQuoteLines.indices {
+        // What is looked at is asked for first; the order of age stays as it is.
+        for idx in activeQuoteLines.indices.sorted(by: { place(activeQuoteLines[$0]) < place(activeQuoteLines[$1]) }) {
             let newReqId = allocateReqId()
             activeQuoteLines[idx].reqId = newReqId
             requests.append(Self.makeQuoteRequest(for: activeQuoteLines[idx], reqId: newReqId))
@@ -1029,7 +1073,8 @@ public struct MarketDataBudget: Sendable {
     ) -> BrokerDataBudget {
         BrokerDataBudget(
             marketDataLinesUsed: min(configuration.hardMarketDataLinesLimit, activeSharedLineCount),
-            marketDataLinesLimit: configuration.hardMarketDataLinesLimit,
+            // The ceiling that holds: whoever plans the lines reckons with it (`A97`).
+            marketDataLinesLimit: effectiveSharedLineCeiling,
             depthLinesUsed: activeDepthLines.count,
             depthLinesLimit: configuration.depthLinesLimit,
             tickByTickStreamsUsed: activeTickByTickLines.count,
@@ -1063,31 +1108,37 @@ public struct MarketDataBudget: Sendable {
 
     // MARK: - Private Helpers
 
-    /// Gives free lines to those who wait: first what an order is written on, then what is on screen, then running bars, then alerts.
-    /// Something on screen also takes the line of an alert.
+    /// Gives free lines to those who wait: to the quotes by their places, to running bars after what is in sight and before the
+    /// strikes of a chain. With no line free a quote takes that of a lower place, and running bars that of a strike or of less.
     private mutating func serveWaitingLines(allocateReqId: () -> Int32) -> [IBRequest] {
+        var shed: [IBShedQuoteRecord] = []
+        return serveWaitingLines(shed: &shed, allocateReqId: allocateReqId)
+    }
+
+    private mutating func serveWaitingLines(shed: inout [IBShedQuoteRecord], allocateReqId: () -> Int32) -> [IBRequest] {
         var requests: [IBRequest] = []
+        let placeOfBars = QuotePlace(.strikes, order: .max)
         while true {
-            let isFull = activeSharedLineCount >= effectiveSharedLineCeiling
-            let quote = waitingQuoteLines.firstIndex(where: \.isPinned) ?? waitingQuoteLines.firstIndex { !$0.isAlertOnly }
-            if isFull {
-                guard quote != nil || !waitingLiveBarLines.isEmpty, activeQuoteLines.contains(where: \.isAlertOnly) else { break }
-                var shed: [IBShedQuoteRecord] = []
-                _ = freeOneLine(reason: .softCeilingReached, requests: &requests, shed: &shed)
+            let next = highestWaitingQuote
+            let nextPlace = next.map { place(waitingQuoteLines[$0]) }
+            let areBarsNext = !waitingLiveBarLines.isEmpty && nextPlace.map { placeOfBars < $0 } ?? true
+            guard next != nil || areBarsNext else { break }
+            if activeSharedLineCount >= effectiveSharedLineCeiling {
+                guard let lowest = lowestQuote,
+                      (areBarsNext ? placeOfBars : nextPlace ?? placeOfBars) < place(activeQuoteLines[lowest]) else { break }
+                takeLine(ofQuoteAt: lowest, reason: .softCeilingReached, requests: &requests, shed: &shed)
             }
-            if quote == nil, !waitingLiveBarLines.isEmpty {
+            if areBarsNext {
                 var bars = waitingLiveBarLines.removeFirst()
                 bars.reqId = allocateReqId()
                 activeLiveBarLines.append(bars)
                 requests.append(Self.makeLiveBarsRequest(for: bars))
-            } else if let place = quote ?? waitingQuoteLines.indices.first {
-                var next = waitingQuoteLines.remove(at: place)
+            } else if let next {
+                var quote = waitingQuoteLines.remove(at: next)
                 let reqId = allocateReqId()
-                next.reqId = reqId
-                activeQuoteLines.append(next)
-                requests.append(Self.makeQuoteRequest(for: next, reqId: reqId))
-            } else {
-                break
+                quote.reqId = reqId
+                activeQuoteLines.append(quote)
+                requests.append(Self.makeQuoteRequest(for: quote, reqId: reqId))
             }
         }
         return requests

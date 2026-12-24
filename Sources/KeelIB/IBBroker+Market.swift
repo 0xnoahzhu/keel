@@ -133,6 +133,29 @@ extension IBBroker {
         await settle(contracts.map { .quote($0.id) })
     }
 
+    // MARK: Who gets a line (`A97`)
+
+    public func rankQuotes(_ places: [String: QuotePlace]) async {
+        quotePlaces = places
+        await tellPlaces()
+    }
+
+    /// The client knows a line by its target: that is known once the contract has been looked up.
+    private func tellPlaces() async {
+        var byTarget: [String: QuotePlace] = [:]
+        for (id, line) in quoteLines {
+            guard let key = line.target?.key, let place = quotePlaces[id] else { continue }
+            byTarget[key] = byTarget[key].map { min($0, place) } ?? place
+        }
+        try? await client.rankMarketData(byTarget)
+    }
+
+    /// The highest place first, for what is opened together.
+    private func quotesByPlace() -> [LineKey] {
+        let last = QuotePlace(.left, order: .min)
+        return quoteLines.keys.sorted { (quotePlaces[$0] ?? last, $0) < (quotePlaces[$1] ?? last, $1) }.map { .quote($0) }
+    }
+
     private static func consumer(_ role: QuoteReaderRole) -> IBQuoteConsumerRole {
         switch role {
         case .foreground: .foreground
@@ -144,7 +167,8 @@ extension IBBroker {
     /// Brings lines in step and returns when they are. Each line has one task that works on it, so two readers never open it twice; the
     /// task belongs to none of them, so a reader that leaves cannot stop it halfway.
     func settle(_ keys: [LineKey]) async {
-        for key in Set(keys) {
+        // In the order given: the first of them asks first.
+        for key in keys {
             unsettled.insert(key)
             if settlers[key] == nil { settlers[key] = Task { await self.work(on: key) } }
         }
@@ -278,6 +302,8 @@ extension IBBroker {
         }
         guard let target = quoteLines[id]?.target else { return }
         let ticks = target.isIndex ? "" : target.isOption ? Self.optionTicks : Self.stockTicks
+        // Before the line is asked for: it may cost another quote its own only by its place.
+        if quoteLines[id]?.held.isEmpty == true, quotePlaces[id] != nil { await tellPlaces() }
         for role in IBQuoteConsumerRole.allCases {
             guard let now = quoteLines[id], now.readers[role, default: 0] > 0, !now.held.contains(role) else { continue }
             do {
@@ -788,7 +814,7 @@ extension IBBroker {
             isAskingForDelayed = false
         }
         for id in quoteLines.keys { quoteLines[id]?.hasAskedForDelayed = false }
-        await settle(quoteLines.keys.map { .quote($0) } + depthLines.keys.map { .book($0) } + tapeLines.keys.map { .tape($0) })
+        await settle(quotesByPlace() + depthLines.keys.map { .book($0) } + tapeLines.keys.map { .tape($0) })
         if all { await openBarsAgain() }
         planQuoteVenues()
     }

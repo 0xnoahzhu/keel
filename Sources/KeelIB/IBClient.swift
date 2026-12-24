@@ -1694,6 +1694,16 @@ public actor IBClient {
         await emitBudgetSnapshot()
     }
 
+    /// Who keeps a line when there are too few (`A97`): the lines go to the highest places at once.
+    func rankMarketData(_ places: [String: QuotePlace]) async throws {
+        let (requests, shed) = marketDataBudget.rank(places, allocateReqId: { self.allocateRequestId() })
+        guard !requests.isEmpty else { return }
+        for record in shed { emit(.quoteLineShed(record)) }
+        guard state.isConnectedToGateway else { return }
+        try await carryOut(requests)
+        await emitBudgetSnapshot()
+    }
+
     /// Releases one reader lease on `target`'s quote subscription, sending `cancelMktData` only when the last reader leaves.
     public func unsubscribeMarketData(
         target: IBSubscriptionTarget,

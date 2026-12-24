@@ -35,12 +35,12 @@ public final class MarketHub {
         let kind: MarketVolatilityKind
     }
 
-    private struct OptionChainKey: Hashable {
+    struct OptionChainKey: Hashable {
         let symbol: String
         let expiry: String
     }
 
-    private struct QuoteSlot {
+    struct QuoteSlot {
         var contract: Contract
         var subscribedRole: MarketQuoteRole?
         var graceTask: Task<Void, Never>?
@@ -117,11 +117,18 @@ public final class MarketHub {
 
     // MARK: - Subscriptions & Query Leases
 
-    private var quoteSlotsByContractId: [String: QuoteSlot] = [:]
+    var quoteSlotsByContractId: [String: QuoteSlot] = [:]
     /// Market data lines of this IB login, as the broker counts them.
-    private var marketDataLinesLimit = BrokerDataBudget.defaultMarketDataLinesLimit
+    private(set) var marketDataLinesLimit = BrokerDataBudget.defaultMarketDataLinesLimit
+    /// The place of every quote, and the strikes that have no line (`A97`).
+    var linePlan = LinePlan()
+    /// When a chain and the expiries of a symbol came last.
+    private var chainsCameAt: [OptionChainKey: Date] = [:]
+    private var expirationsCameAt: [String: Date] = [:]
     /// Lines of the running bars that the alerts watch; the store asks for those itself.
-    var linesOfAlertBars = 0
+    var linesOfAlertBars = 0 {
+        didSet { if linesOfAlertBars != oldValue { roomForStrikesChanged() } }
+    }
     /// Finished candles on the disk (`A43`); `nil` in tests of the hub alone.
     let candles: CandleStore?
     /// The history of IBKR does not answer at the moment, and what waits for it.
@@ -187,7 +194,7 @@ public final class MarketHub {
     private var pastSessionsReadings: [String: MarketReading<[HistoricalDaySchedule]>] = [:]
     private var volatilityReadings: [VolatilityKey: MarketReading<[MarketVolatilitySample]>] = [:]
     private var expirationsReadings: [String: MarketReading<[OptionExpirationSpec]>] = [:]
-    private var chainReadings: [OptionChainKey: MarketReading<OptionChainSnapshot>] = [:]
+    private(set) var chainReadings: [OptionChainKey: MarketReading<OptionChainSnapshot>] = [:]
     private var headlinesReadings: [String?: MarketReading<[NewsHeadline]>] = [:]
     private var scanReadings: [String: MarketReading<[ScannerRow]>] = [:]
     private var scannerDescriptorsReading: MarketReading<[ScannerDescriptor]> = .waiting
@@ -305,6 +312,8 @@ public final class MarketHub {
         cancelAllInFlightTasks()
         endHistorySilence()
         forgetQuestions()
+        endTurns()
+        linePlan.places = [:]
 
         quoteSlotsByContractId.removeAll()
         bookSlotsByContractId.removeAll()
@@ -481,9 +490,10 @@ public final class MarketHub {
         case .gatewayInfoUpdated(let info):
             historyFarmChanged(info.farms)
             questionFarmsChanged(info.farms)
+            ceilingIs(info.budget.marketDataLinesLimit)
 
         case .dataBudgetUpdated(let budget):
-            marketDataLinesLimit = budget.marketDataLinesLimit
+            ceilingIs(budget.marketDataLinesLimit)
 
         case .brokerNotice(let code, let message, _):
             if code == 2_152 {
@@ -507,6 +517,13 @@ public final class MarketHub {
         default:
             break
         }
+    }
+
+    /// The broker keeps to another number of lines: fewer or more strikes of a chain fit.
+    private func ceilingIs(_ lines: Int) {
+        guard lines != marketDataLinesLimit else { return }
+        marketDataLinesLimit = lines
+        reconcileLines()
     }
 
     // MARK: - Lines the broker has lost or found again
@@ -632,7 +649,7 @@ public final class MarketHub {
         askingSurface = surface.rawValue
         defer { askingSurface = nil }
         reconcileAllNeeds(forceAfterReconnect: false)
-        claimLines(for: needs.subtracting(previous), isOrder: surface.keepsItsLines)
+        claimLines(for: needs.subtracting(previous), isOrder: surface == .orderWindow)
     }
 
     /// Releases all `MarketNeed`s held by `surface` (for example when `surface` is hidden or closed).
@@ -640,6 +657,7 @@ public final class MarketHub {
         guard needsBySurface.removeValue(forKey: surface) != nil else {
             return
         }
+        linePlan.order[surface] = nil
         bookOrderBySurfaceAndContract.removeValue(forKey: surface)
         tradesOrderBySurfaceAndContract.removeValue(forKey: surface)
 
@@ -1127,6 +1145,7 @@ public final class MarketHub {
     }
 
     private func handleConnectionLost() {
+        endTurns()
         // Cached `.ready(value, asOf)` stays readable. Quotes, books and tapes stay subscribed: the broker opens their lines again.
         let requests = activeTaskByGenerationKey.mapValues(\.task)
         cancelAllInFlightTasks()
@@ -1146,7 +1165,30 @@ public final class MarketHub {
             lease.isLiveSubscribed = false
             barLeasesByKey[key] = lease
         }
+
+        // What nobody reads any more is struck out now: after the outage it would be opened first and ended afterwards (`REH-X24`).
+        for (id, slot) in quoteSlotsByContractId where slot.graceTask != nil {
+            slot.graceTask?.cancel()
+            quoteSlotsByContractId[id]?.graceTask = nil
+        }
+        for (id, slot) in bookSlotsByContractId where slot.isInGracePeriod {
+            slot.graceTask?.cancel()
+            bookSlotsByContractId[id]?.graceTask = nil
+            bookSlotsByContractId[id]?.isInGracePeriod = false
+        }
+        for (id, slot) in tradesSlotsByContractId where slot.isInGracePeriod {
+            slot.graceTask?.cancel()
+            tradesSlotsByContractId[id]?.graceTask = nil
+            tradesSlotsByContractId[id]?.isInGracePeriod = false
+        }
+        guard isStarted else { return }
+        reconcileQuotes()
+        reconcileBooks()
+        reconcileTrades()
     }
+
+    /// How long a line outlives its last reader. Without a connection there is no line to keep for him.
+    private var graceForLines: Double { connectionState.isConnected ? configuration.releaseGraceSeconds : 0 }
 
     private func handleConnectionRestored() {
         endHistorySilence()
@@ -1273,30 +1315,18 @@ public final class MarketHub {
 
     // MARK: 2. Quotes (`.quote` foreground + `.alertQuote` alert role)
 
-    private func reconcileQuotes() {
-        var desiredByContractId: [String: (contract: Contract, role: MarketQuoteRole)] = [:]
-
-        for (surface, needs) in needsBySurface {
-            for need in needs {
-                switch need {
-                case .quote(let c):
-                    let best = symbolDirectory.knownContract(id: c.id) ?? c
-                    let isOrder = surface.keepsItsLines || desiredByContractId[c.id]?.role == .order
-                    desiredByContractId[c.id] = (best, isOrder ? .order : .foreground)
-                case .alertQuote(let c):
-                    let best = symbolDirectory.knownContract(id: c.id) ?? c
-                    desiredByContractId[c.id] = (best, desiredByContractId[c.id]?.role ?? .alert)
-                default:
-                    break
-                }
-            }
-        }
+    func reconcileQuotes() {
+        defer { takeTurns() }
+        let desired = planQuotes()
+        let desiredByContractId = Dictionary(desired.map { ($0.contract.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         // The broker must have the lines back before it is asked for new ones: else it takes the oldest price's line for them.
         giveBackLinesNobodyReads(toMakeRoomFor: Set(desiredByContractId.keys))
-        let room = linesOnTheirWayBack
+        let room = QueueForLines(after: linesOnTheirWayBack + [placesOnTheirWay].compactMap { $0 })
 
-        for (cid, desired) in desiredByContractId {
+        // The highest place first: it asks first.
+        for desired in desired {
+            let cid = desired.contract.id
             var slot = quoteSlotsByContractId[cid] ?? QuoteSlot(
                 contract: desired.contract,
                 subscribedRole: nil,
@@ -1330,7 +1360,7 @@ public final class MarketHub {
                 let targetContract = desired.contract
                 let role = desired.role
                 launchLineOperation(.quote, of: cid) { [broker, replacedRole] in
-                    for line in room { await line.value }
+                    await room.wait()
                     if let ext = broker as? any MarketExtendedBroker {
                         await ext.subscribeQuotes([targetContract], forRole: role)
                     } else {
@@ -1346,7 +1376,7 @@ public final class MarketHub {
         for cid in Array(quoteSlotsByContractId.keys) where desiredByContractId[cid] == nil {
             guard var slot = quoteSlotsByContractId[cid] else { continue }
             guard slot.graceTask == nil else { continue }
-            let grace = configuration.releaseGraceSeconds
+            let grace = graceForLines
             let clock = self.clock
             let deadline = clock.now.addingTimeInterval(grace)
             slot.graceTask = Task { @MainActor [weak self] in
@@ -1388,9 +1418,7 @@ public final class MarketHub {
     private func giveBackLinesNobodyReads(toMakeRoomFor needed: Set<String>) {
         linesOnTheirWayBack = []
         let held = Set(quoteSlotsByContractId.keys)
-        var runningBars = Set(barLeasesByKey.values.filter(\.isLiveSubscribed).map(\.key))
-        for case .bars(let key, _) in needsBySurface.values.joined() where key.isLive { runningBars.insert(key) }
-        let surplus = held.union(needed).count + runningBars.count + linesOfAlertBars - marketDataLinesLimit
+        let surplus = held.union(needed).count + linesOfCandles - marketDataLinesLimit
         guard surplus > 0 else { return }
         let unread = held.subtracting(needed).sorted {
             (quoteSlotsByContractId[$0]?.releaseAt ?? .distantFuture, $0) < (quoteSlotsByContractId[$1]?.releaseAt ?? .distantFuture, $1)
@@ -1402,19 +1430,8 @@ public final class MarketHub {
         }
     }
 
-    private func isQuoteNeededNow(contractId: String) -> Bool {
-        for needs in needsBySurface.values {
-            for need in needs {
-                switch need {
-                case .quote(let c), .alertQuote(let c):
-                    if c.id == contractId { return true }
-                default:
-                    break
-                }
-            }
-        }
-        return false
-    }
+    /// A strike in sight for which no line is left does not count: its line goes to one nearer to the money.
+    private func isQuoteNeededNow(contractId: String) -> Bool { linePlan.lined.contains(contractId) }
 
     // MARK: 3. Order Books (`<= 3` limit, oldest loses slot with reason, cancel only after first rows)
 
@@ -1519,7 +1536,7 @@ public final class MarketHub {
                 }
             } else if slot.isSubscribedOnWire && !slot.pendingUnsubscribeOnFirstRows && !slot.isInGracePeriod {
                 slot.isInGracePeriod = true
-                let grace = configuration.releaseGraceSeconds
+                let grace = graceForLines
                 let clock = self.clock
                 let deadline = clock.now.addingTimeInterval(grace)
                 slot.graceTask = Task { @MainActor [weak self] in
@@ -1746,7 +1763,7 @@ public final class MarketHub {
                 }
             } else if slot.isSubscribedOnWire && !slot.isInGracePeriod {
                 slot.isInGracePeriod = true
-                let grace = slot.isRefused ? 0 : configuration.tradesGraceSeconds
+                let grace = slot.isRefused || !connectionState.isConnected ? 0 : configuration.tradesGraceSeconds
                 let clock = self.clock
                 let deadline = clock.now.addingTimeInterval(grace)
                 slot.graceTask = Task { @MainActor [weak self] in
@@ -1962,7 +1979,8 @@ public final class MarketHub {
     func stopLiveBars(_ key: MarketBarSeriesKey, after cancelled: Task<Void, Never>? = nil) {
         let request = cancelled ?? activeTaskByGenerationKey[Self.barsGenKey(for: key)]?.task
         let line = liveBarLines.removeValue(forKey: key)
-        launchTrackedOperation { [broker] in
+        launchTrackedOperation { [weak self, broker] in
+            defer { self?.roomForStrikesChanged() }
             await request?.value
             // Replaced before it had asked: there is nothing to end, and the broker would take the line from another reader, an alert.
             guard line?.isAsked != false else { return }
@@ -2266,6 +2284,9 @@ public final class MarketHub {
                 if !forceAfterReconnect && !isAskedAgain(genKey) { continue }
             } else {
                 expirationsLeases[sym] = QueryLease(key: sym, parameter: 0, graceTask: nil)
+                // New expiries come with a new day.
+                if !forceAfterReconnect, expirationsReadings[sym]?.value?.isEmpty == false, let came = expirationsCameAt[sym],
+                   SessionSchedule.usEquities.tradeDate(at: came) == SessionSchedule.usEquities.tradeDate(at: clock.now) { continue }
                 if let existing = expirationsReadings[sym], case .refused = existing {
                     expirationsReadings[sym] = .waiting
                 }
@@ -2277,6 +2298,7 @@ public final class MarketHub {
                     guard let self, isCurrent() else { return }
                     self.questionCame(genKey)
                     self.expirationsReadings[sym] = .ready(specs, asOf: self.clock.now)
+                    self.expirationsCameAt[sym] = self.clock.now
                     self.notifyChanged()
                 } catch {
                     guard let self, isCurrent() else { return }
@@ -2307,6 +2329,12 @@ public final class MarketHub {
             }
         }
 
+        // The question for an expiry that was left before its answer came is taken back at once.
+        for key in chainLeases.keys where !desiredKeys.contains(key) && chainReadings[key]?.value == nil {
+            chainLeases.removeValue(forKey: key)?.graceTask?.cancel()
+            cancelGenerationTask(for: "chain|\(key.symbol)|\(key.expiry)")
+        }
+
         for key in desiredKeys {
             let genKey = "chain|\(key.symbol)|\(key.expiry)"
             if var lease = chainLeases[key] {
@@ -2316,6 +2344,9 @@ public final class MarketHub {
                 if !forceAfterReconnect && !isAskedAgain(genKey) { continue }
             } else {
                 chainLeases[key] = QueryLease(key: key, parameter: 0, graceTask: nil)
+                // The strikes stand there with the time of their prices, and the lines bring the new ones.
+                if !forceAfterReconnect, chainReadings[key]?.value != nil, let came = chainsCameAt[key],
+                   clock.now.timeIntervalSince(came) < LinePlan.chainIsKept { continue }
                 if let existing = chainReadings[key], case .refused = existing {
                     chainReadings[key] = .waiting
                 }
@@ -2329,8 +2360,11 @@ public final class MarketHub {
                     self.registerOptionChainContracts(from: snap, asOf: now)
                     // The figures of a chain are asked for once. What a line of its own keeps up to date is filled in after it.
                     self.questionCame(genKey)
-                    self.chainReadings[key] = .ready(snap.standing(since: now), asOf: now)
+                    let new = snap.standing(since: now)
+                    self.chainReadings[key] = .ready(self.chainReadings[key]?.value.map(new.keepingFigures) ?? new, asOf: now)
+                    self.chainsCameAt[key] = now
                     self.fillChainFromOpenLines(key, asOf: now)
+                    self.takeTurns()
                     self.notifyChanged()
                 } catch {
                     guard let self, isCurrent() else { return }
@@ -2823,7 +2857,7 @@ public final class MarketHub {
         }
     }
 
-    private func launchLineOperation(
+    func launchLineOperation(
         _ line: MarketLineKind, of contractId: String, operation: @escaping @MainActor () async -> Void
     ) {
         let key = LineOperationKey(line: line, contractId: contractId)
@@ -3040,16 +3074,24 @@ public final class MarketHub {
         }
     }
 
-    private func updateCachedChainWithOptionQuote(contractId: String, quote: Quote, asOf: Date) {
+    /// The answer to a question for one quote: from now on it stands.
+    func fillChain(contractId: String, once quote: Quote, asOf: Date) {
+        updateCachedChainWithOptionQuote(contractId: contractId, quote: quote.standing, asOf: asOf, isAskedOnce: true)
+    }
+
+    private func updateCachedChainWithOptionQuote(contractId: String, quote: Quote, asOf: Date, isAskedOnce: Bool = false) {
         guard let optContract = symbolDirectory.knownContract(id: contractId), let spec = optContract.option else { return }
         let key = OptionChainKey(symbol: optContract.symbol, expiry: spec.expiry)
         guard case .ready(let snap, _) = chainReadings[key] else { return }
         // One row changes. The chain of a busy expiry has hundreds of them.
         guard let place = snap.chain.index(of: optContract) else { return }
         let row = snap.rows[place]
+        func filled(_ leg: OptionChainQuote) -> OptionChainQuote {
+            Self.mergingQuote(quote, into: isAskedOnce ? leg.standing(since: nil) : leg, asOf: asOf)
+        }
         let updated = row.replacing(
-            call: spec.right == .call ? Self.mergingQuote(quote, into: row.call, asOf: asOf) : nil,
-            put: spec.right == .put ? Self.mergingQuote(quote, into: row.put, asOf: asOf) : nil,
+            call: spec.right == .call ? filled(row.call) : nil,
+            put: spec.right == .put ? filled(row.put) : nil,
             spot: snap.spot,
             expectedMove: snap.expectedMove
         )

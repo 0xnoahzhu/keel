@@ -812,7 +812,7 @@ extension OptionChainRow {
         OptionChainRow(copying: self, call: call.standing(since: call.standingSince ?? moment), put: put.standing(since: put.standingSince ?? moment))
     }
 
-    private init(copying row: OptionChainRow, call: OptionChainQuote, put: OptionChainQuote) {
+    fileprivate init(copying row: OptionChainRow, call: OptionChainQuote, put: OptionChainQuote) {
         strike = row.strike
         self.call = call
         self.put = put
@@ -836,6 +836,45 @@ extension OptionChainSnapshot {
                 strikeStep: chain.strikeStep, rows: chain.rows.map { $0.standing(since: moment) }, atmIndex: chain.atmIndex
             ),
             historicalVolatility: historicalVolatility, feedKind: feedKind, asOfTimestamp: asOfTimestamp
+        )
+    }
+}
+
+// MARK: - A Chain That Is There Before Its Figures (`A97`)
+
+extension OptionChainQuote {
+    /// Whether anything is known of the price.
+    public var hasFigures: Bool { bid != nil || ask != nil || last != nil || mark != nil }
+
+    /// `old` in the place of nothing; what is held and ordered is that of now.
+    fileprivate func keepingFigures(of old: OptionChainQuote) -> OptionChainQuote {
+        guard !hasFigures, old.hasFigures else { return self }
+        return OptionChainQuote(
+            bid: old.bid, ask: old.ask, mid: old.mid, last: old.last, mark: old.mark, impliedVolatility: old.impliedVolatility,
+            delta: old.delta, gamma: old.gamma, theta: old.theta, vega: old.vega, openInterest: old.openInterest, volume: old.volume,
+            heldQuantity: heldQuantity, hasWorkingOrder: hasWorkingOrder, isAdjustedNonStandard: isAdjustedNonStandard
+        ).standing(since: old.standingSince)
+    }
+}
+
+extension OptionChainSnapshot {
+    /// The chain as it is listed now, with the figures of `old` where it has none itself. They keep the time they are from.
+    public func keepingFigures(of old: OptionChainSnapshot) -> OptionChainSnapshot {
+        let before = Dictionary(old.chain.rows.map { ($0.strike, $0) }, uniquingKeysWith: { first, _ in first })
+        return OptionChainSnapshot(
+            chain: OptionChain(
+                symbol: chain.symbol, expiryId: chain.expiryId, expiryDate: chain.expiryDate, expiryLabel: chain.expiryLabel, dte: chain.dte,
+                spot: chain.spot, impliedVolatility: chain.impliedVolatility, ivRank: chain.ivRank, expectedMove: chain.expectedMove,
+                strikeStep: chain.strikeStep,
+                rows: chain.rows.map { row in
+                    guard let known = before[row.strike], known.isAdjustedNonStandard == row.isAdjustedNonStandard else { return row }
+                    return OptionChainRow(
+                        copying: row, call: row.call.keepingFigures(of: known.call), put: row.put.keepingFigures(of: known.put)
+                    )
+                },
+                atmIndex: chain.atmIndex
+            ),
+            historicalVolatility: historicalVolatility ?? old.historicalVolatility, feedKind: feedKind, asOfTimestamp: asOfTimestamp
         )
     }
 }

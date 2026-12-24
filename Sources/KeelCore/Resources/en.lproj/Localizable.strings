@@ -4934,3 +4934,6 @@
 "options.rank.missing" = "No IV rank: %@";
 "chart.note.noVolumeProfile" = "No volume profile: %@";
 "settings.gateway.restart.help.asGiven" = "Auto restart at {t}, as IB Gateway’s Lock and Exit settings give it. They name no time zone.";
+/* A97 */
+"options.lines" = "%@ of %@ contracts live";
+"options.lines.help" = "Keel keeps at most %@ prices moving at a time, so that IBKR refuses none. The strikes nearest the money come first; the others are asked for again in turn, are dimmed and say from when they are.";

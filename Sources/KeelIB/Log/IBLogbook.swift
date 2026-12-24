@@ -430,10 +430,17 @@ final class IBLogbook {
         keeper?.keep(LastMinutesMessage(direction: direction, connection: connection, content: content))
     }
 
+    /// An option by IB's own name, or by its expiry, strike and right where that is not known.
+    private static func name(of contract: IBWireContract) -> String? {
+        if let name = contract.localSymbol, !name.isEmpty { return name }
+        guard contract.secType == "OPT", let strike = contract.strike else { return nil }
+        return [contract.lastTradeDateOrContractMonth, KeelFormat.decimal(strike), contract.right].compactMap { $0 }.joined(separator: " ")
+    }
+
     /// What a line about a contract of the wire says of it.
     static func fields(of contract: IBWireContract) -> LogFields {
         [
-            "symbol": contract.symbol, "contract": contract.secType == "STK" ? nil : contract.localSymbol, "conId": contract.conId,
+            "symbol": contract.symbol, "contract": contract.secType == "STK" ? nil : name(of: contract), "conId": contract.conId,
             // The Early hour and the weekend are asked for beside SMART, with the same contract.
             "exchange": contract.exchange == IBBroker.earlyVenue ? contract.exchange : nil
         ]

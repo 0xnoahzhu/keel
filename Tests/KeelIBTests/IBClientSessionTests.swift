@@ -675,7 +675,7 @@ struct IBClientSessionTests {
         await sink.waitForCount(95)
         let budgetAt95 = await client.currentDataBudget()
         #expect(budgetAt95.marketDataLinesUsed == 95)
-        #expect(budgetAt95.marketDataLinesLimit == 100)
+        #expect(budgetAt95.marketDataLinesLimit == 95, "The ceiling that holds: whoever plans the lines reckons with it (A97).")
 
         // 4. Open the 96th quote line (`.foreground`): MUST shed the oldest `.alert`-only stream (`ALRT2`), NEVER `NVDA` or `FG*`!
         await sink.clear()

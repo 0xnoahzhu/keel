@@ -3,15 +3,6 @@ import KeelDomain
 
 // A93: which volatility a stock and an expiry go by.
 
-extension MarketSurface {
-    /// The header of the option page: the price of the stock and the options at the money. The rows of a long chain want more lines
-    /// than IB gives, and a new one takes the line of the oldest price: that was the price of the stock (`A93`).
-    static let optionChainHead = MarketSurface("options.head")
-
-    /// Nobody takes a line away from what stands in the order window or in the header of the option page.
-    var keepsItsLines: Bool { self == .orderWindow || self == .optionChainHead }
-}
-
 extension MarketHub {
     /// The volatility of a stock or an ETF for 30 days: what its line says now, else the newest daily value of IB's history, else
     /// the figure in the contract's facts. The facts, the option chain and the previews all take it from here.

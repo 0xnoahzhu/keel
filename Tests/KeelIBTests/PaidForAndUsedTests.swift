@@ -133,7 +133,9 @@ struct PaidForAndUsedTests {
         let expirations = try await rig.broker.optionExpirations(underlying: "AAPL")
         let month = try #require(expirations.first { $0.dte >= 7 })
         let chain = try await rig.broker.optionChain(underlying: "AAPL", expiryId: month.id).chain
-        #expect(chain.rows.contains { $0.call.bid != nil } && chain.impliedVolatility > 0 && chain.expectedMove > 0)
+        let atTheMoney = try Contract.option(underlying: "AAPL", expiry: month.id, strike: chain.rows[chain.atmIndex].strike, right: .call)
+        let quote = try #require(await rig.broker.quoteOnce(of: atTheMoney))
+        #expect(quote.bid != nil && (quote.greeks?.impliedVolatility ?? 0) > 0)
         #expect(await rig.client.pacing.queuedHistoricalRequestCount == 0)
         #expect(await rig.gateway.requests(named: "HistoricalDataRequest").allSatisfy { $0.text("whatToShow") == "SCHEDULE" })
         await rig.end()

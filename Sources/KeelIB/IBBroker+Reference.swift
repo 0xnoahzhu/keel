@@ -309,7 +309,7 @@ extension IBBroker {
     private func marketLevel(of listing: Contract) async -> (spot: Double, volatility: Double) {
         var level = knownLevel(of: listing)
         if level.spot == 0 {
-            let quote = await snapshot(of: listing)
+            let quote = await snapshot(of: listing, isPriceEnough: true)
             level.spot = quote.last ?? quote.midpoint ?? quote.close ?? 0
         }
         return level
@@ -322,21 +322,21 @@ extension IBBroker {
         try await dailyPoints(IBContractMapper.wire(contract), show: show, days: days)
     }
 
-    /// How many strikes on each side of the price get a one-time quote. Every one costs two requests.
-    private static let quotedStrikesEachSide = 15
+    /// The strikes on each side of the price that tell the usual step.
+    private static let nearStrikesEachSide = 15
 
     /// One expiration with every strike it is listed at, from the contract details: the strikes of the option parameters are those of
-    /// all expirations together (`GATEWAY-FACTS.md`). One-time quotes, which take no market data line for long, are asked for the
-    /// strikes around the price and for what is held or ordered, wherever it lies. The others stay without figures until somebody
-    /// looks at them: then the app follows them like any other price.
+    /// all expirations together (`GATEWAY-FACTS.md`). It is there as soon as the contracts are known (`A97`): figures it has only
+    /// where a line is open. The app gives the strikes in sight their lines and asks for the others with `quoteOnce`.
     public func optionChain(underlying: String, expiryId: String) async throws -> OptionChainSnapshot {
         try requireConnected()
         let listing = try await resolved(listing: underlying)
         guard listing.kind != .index else { throw BrokerError.scopeViolation(.indexNotTradable(symbol: listing.symbol)) }
         guard let day = TradeDate(yyyymmdd: String(expiryId.prefix(8))) else { throw BrokerError.unknownSymbol(expiryId) }
+        async let level = marketLevel(of: listing)
         let contracts = try await contracts(of: listing, expiring: day)
         guard !contracts.isEmpty else { throw BrokerError.unknownSymbol("\(listing.symbol) \(day.fullLabel)") }
-        let market = await marketLevel(of: listing)
+        let market = await level
 
         var pairs: [Double: (call: Contract?, put: Contract?)] = [:]
         let own = ownContractIds()
@@ -355,11 +355,8 @@ extension IBBroker {
         }
         let strikes = pairs.keys.sorted()
         let center = strikes.indices.min { abs(strikes[$0] - market.spot) < abs(strikes[$1] - market.spot) } ?? 0
-        let near = strikes[max(0, center - Self.quotedStrikesEachSide)...min(strikes.count - 1, center + Self.quotedStrikesEachSide)]
-        let listed = strikes.flatMap { [pairs[$0]?.call, pairs[$0]?.put].compactMap { $0 } }
-        let wanted = near.flatMap { [pairs[$0]?.call, pairs[$0]?.put].compactMap { $0 } }
-            + listed.filter { own.contains($0.id) && !near.contains($0.option?.strike ?? 0) } + adjusted
-        let quotes = await oneTimeQuotes(of: wanted)
+        let near = strikes[max(0, center - Self.nearStrikesEachSide)...min(strikes.count - 1, center + Self.nearStrikesEachSide)]
+        let quotes = contracts.reduce(into: [String: OptionSnapshot]()) { $0[$1.id] = quoteOfOpenLine($1.id) }
 
         let schedule = await self.schedule(for: listing)
         let now = clock.now
@@ -417,30 +414,15 @@ extension IBBroker {
         )
     }
 
-    /// What the account holds or has an order for.
-    private func ownContractIds() -> Set<String> {
-        Set(currentPositions().filter { $0.quantity != 0 }.map(\.contract.id) + registry.open.flatMap { order in
-            [order.contract.id] + order.comboLegs.compactMap { $0.contract?.id }
-        })
-    }
-
-    /// One quote of each contract. An open line has it already; the others are asked for, never more than `quotesAtOnce` together.
-    private func oneTimeQuotes(of contracts: [Contract]) async -> [String: OptionSnapshot] {
-        var quotes: [String: OptionSnapshot] = [:]
-        for contract in contracts { quotes[contract.id] = quoteOfOpenLine(contract.id) }
-        var waiting = contracts.filter { quotes[$0.id] == nil }[...]
-        return await withTaskGroup(of: (String, OptionSnapshot).self) { group in
-            func askNext() {
-                guard let contract = waiting.popFirst() else { return }
-                group.addTask { (contract.id, await self.snapshot(of: contract)) }
-            }
-            for _ in 0..<max(1, configuration.quotesAtOnce) { askNext() }
-            for await (id, quote) in group {
-                quotes[id] = quote
-                askNext()
-            }
-            return quotes
-        }
+    public func quoteOnce(of contract: Contract) async -> Quote? {
+        guard connection.isConnected, let known = try? await resolved(contract) else { return nil }
+        let quote = await snapshot(of: known)
+        guard quote.hasAnything else { return nil }
+        return Quote(
+            symbol: known.symbol, last: quote.last, bid: quote.bid, ask: quote.ask, previousClose: quote.close,
+            markPrice: quote.greeks?.optionPrice, volume: quote.volume, optionImpliedVolatility: quote.greeks?.impliedVolatility,
+            greeks: quote.greeks, feedKind: quote.feedKind
+        )
     }
 
     /// The quote of an option that somebody follows at this moment, once it is complete.
@@ -492,6 +474,8 @@ extension IBBroker {
         var greeks: OptionGreeks?
         var feedKind = MarketDataFeedKind.live
 
+        var hasAnything: Bool { bid != nil || ask != nil || last != nil || close != nil || volume != nil || greeks != nil }
+
         var midpoint: Double? {
             guard let bid, let ask else { return nil }
             return (bid + ask) / 2
@@ -522,8 +506,8 @@ extension IBBroker {
     }
 
     /// Asks for a quote once. The Gateway takes up to eleven seconds to say that nothing more comes; what has come by then counts, and
-    /// an option with bid, ask and model is complete at once.
-    func snapshot(of contract: Contract) async -> OptionSnapshot {
+    /// an option with bid, ask and model is complete at once. `isPriceEnough`: so is whatever has a last price.
+    func snapshot(of contract: Contract, isPriceEnough: Bool = false) async -> OptionSnapshot {
         let reqId = await client.allocateRequestId()
         await takeSnapshotPlace(reqId)
         defer { snapshotAnswered() }
@@ -556,6 +540,7 @@ extension IBBroker {
             if case .tickSnapshotEnd = event { return .end }
             return box.quote.withLock { quote in
                 quote.apply(event)
+                if isPriceEnough, quote.last != nil { return .end }
                 return isOption && quote.bid != nil && quote.ask != nil && quote.greeks != nil && quote.volume != nil ? .end : .pass
             }
         } } catch IBClientError.answerTimedOut {} catch is CancellationError {} catch {

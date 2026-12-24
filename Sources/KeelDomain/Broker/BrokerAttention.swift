@@ -52,3 +52,42 @@ extension BrokerAsker {
     /// Set around a call of the broker, like `name`. `nil` is `inSight`.
     @TaskLocal public static var attention: BrokerAttention?
 }
+
+/// Who keeps a market data line when there are fewer lines than quotes (`A97`). The hub gives every quote it reads its place, and
+/// the broker never takes a line from a higher place for a lower one. The one order of the lines stands here.
+public struct QuotePlace: Sendable, Hashable, Comparable {
+    /// The highest place first.
+    public enum Tier: Int, Sendable, Hashable, Comparable, CaseIterable {
+        /// The contract of an open order window or review, and the legs of the strategy that is being built.
+        case order
+        /// The stock of the page in front, that of the open option chain included.
+        case page
+        /// Positions, working orders and price alerts.
+        case held
+        case strip
+        /// The rows of a list and the tiles in sight.
+        case rows
+        /// The strikes of an option chain in sight.
+        case strikes
+        /// Rows of a list that cannot be seen at the moment.
+        case outOfSight
+        /// What nobody reads any more: it is kept for a moment, because people come back.
+        case left
+
+        public static func < (one: Tier, other: Tier) -> Bool { one.rawValue < other.rawValue }
+    }
+
+    public let tier: Tier
+    /// Within a tier the higher number keeps its line: the one that was opened later, and of strikes the one nearer to the money.
+    public let order: Int
+
+    public init(_ tier: Tier, order: Int = 0) {
+        self.tier = tier
+        self.order = order
+    }
+
+    /// The place that keeps its line longer comes first.
+    public static func < (one: QuotePlace, other: QuotePlace) -> Bool {
+        one.tier == other.tier ? one.order > other.order : one.tier < other.tier
+    }
+}

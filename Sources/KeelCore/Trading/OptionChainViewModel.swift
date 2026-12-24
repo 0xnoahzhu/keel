@@ -30,6 +30,8 @@ public struct OptionChainEnvironment: Sendable, Hashable {
     /// Why IB gives no expiries, or no chain for an expiry, in the user's language.
     public var expirationsRefusal: String?
     public var chainRefusals: [String: String] = [:]
+    /// How many of the options in sight have a line; `nil` while none is in sight.
+    public var strikeLines: StrikeLines?
     /// The history that ranks the volatility is there. Without it there is no rank.
     public var isVolatilityRanked = true
     /// Why there is no history to rank it by, in one sentence.
@@ -370,6 +372,20 @@ public struct OptionChainViewModel: Sendable, Hashable {
         return .loading(text: t("options.loading"))
     }
 
+    /// Whether the row of expiries can be used: also while the strikes of the chosen one are on their way or were refused.
+    public var showsExpiries: Bool {
+        switch phase {
+        case .chain: true
+        case .loading, .unavailable: !environment.expirations.isEmpty
+        case .index: false
+        }
+    }
+
+    /// Only the strikes are missing: everything around them stays.
+    public var isWaitingForStrikes: Bool {
+        if case .loading = phase { showsExpiries } else { false }
+    }
+
     public var expiry: OptionExpirationSpec? { environment.expirations.first { $0.id == expiryId } }
     public var snapshot: OptionChainSnapshot? { expiryId.flatMap { environment.chains[$0] } }
     var chain: OptionChain? { snapshot?.chain }
@@ -581,6 +597,11 @@ extension OptionChainViewModel {
         if quote?.feedKind.isDelayed == true || snapshot?.feedKind.isDelayed == true {
             notices.append(TicketNotice(t("phrase.delayed"), isRefusal: false))
             noticeHelps[t("phrase.delayed")] = t("options.help.delayed")
+        }
+        if let lines = environment.strikeLines, lines.live < lines.wanted, !environment.isReplaying, environment.frozenSince == nil {
+            let text = t("options.lines", String(lines.live), String(lines.wanted))
+            notices.append(TicketNotice(text, isRefusal: false))
+            noticeHelps[text] = t("options.lines.help", String(lines.ceiling))
         }
         if environment.isReplaying { notices.append(TicketNotice(t("options.replay"), isRefusal: false)) }
         let isTradable = underlying.isTradable
@@ -956,7 +977,13 @@ extension OptionChainViewModel {
     /// ← → change the expiry, ⌥← ⌥→ the cell, ↑ ↓ the strike; Return adds the leg. B and S open the option ticket for the
     /// contract under the cursor.
     public mutating func handleKey(_ event: KeyInputEvent) -> KeyOutcome {
-        guard isFocused, !event.isEditingText, let chain, var next = currentCursor else { return .ignored }
+        guard isFocused, !event.isEditingText else { return .ignored }
+        if showsExpiries, event.modifiers.isEmpty, event.key == .arrowLeft || event.key == .arrowRight {
+            // Also while the strikes of the expiry before are still on their way.
+            stepExpiry(by: event.key == .arrowRight ? 1 : -1)
+            return .handled
+        }
+        guard let chain, var next = currentCursor else { return .ignored }
         if event.modifiers == [.option], event.key == .arrowLeft || event.key == .arrowRight {
             let index = next.cell.rawValue + (event.key == .arrowRight ? 1 : -1)
             next.cell = OptionChainCursor.Cell(rawValue: min(max(index, 0), 3)) ?? next.cell
@@ -965,9 +992,6 @@ extension OptionChainViewModel {
         }
         guard event.modifiers.isEmpty else { return .ignored }
         switch event.key {
-        case .arrowLeft, .arrowRight:
-            stepExpiry(by: event.key == .arrowRight ? 1 : -1)
-            return .handled
         case .arrowUp, .arrowDown:
             let index = chain.rows.firstIndex { $0.place == next.strike } ?? chain.atmIndex
             next.strike = chain.rows[min(max(index + (event.key == .arrowDown ? 1 : -1), 0), chain.rows.count - 1)].place

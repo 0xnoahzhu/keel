@@ -4936,3 +4936,6 @@
 "options.rank.missing" = "暂无 IV 排名：%@";
 "chart.note.noVolumeProfile" = "暂无成交量分布：%@";
 "settings.gateway.restart.help.asGiven" = "{t} 自动重启，时间按 IB Gateway 的 Lock and Exit 设置显示，该设置不注明时区。";
+/* A97 */
+"options.lines" = "%@/%@ 个合约实时";
+"options.lines.help" = "Keel 同时最多让 %@ 个价格保持实时，这样 IBKR 不会拒绝任何一个。最接近现价的行权价优先；其余的轮流刷新，显示为淡色，并标出价格的时间。";

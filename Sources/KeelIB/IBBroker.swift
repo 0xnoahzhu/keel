@@ -150,6 +150,8 @@ public actor IBBroker: KeelBroker {
     var isPausedByCompetingSession = false
     var nightlyRestartMinute: Int?
     var budget = BrokerDataBudget()
+    /// The place of every quote the app reads, by the id of its contract (`A97`).
+    var quotePlaces: [String: QuotePlace] = [:]
     var delayedSymbols: Set<String> = []
     /// What the lines of this connection have brought.
     var dataSeen = IBDataSeen()

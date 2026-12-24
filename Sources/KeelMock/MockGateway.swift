@@ -38,6 +38,8 @@ public actor MockGateway {
         public var restart = 0.0
         /// From a depth request to its first row. A cancel in between is ignored, as the real one does.
         public var depthStart = 0.0
+        /// From a one-time quote to the word that nothing more comes. The figures come at once; IB says up to eleven seconds.
+        public var snapshotEnd = 0.0
 
         public init() {}
 
@@ -54,6 +56,7 @@ public actor MockGateway {
             timing.cost = 0.04
             timing.restart = 20
             timing.depthStart = 6
+            timing.snapshotEnd = 11
             return timing
         }()
     }
@@ -274,6 +277,7 @@ public actor MockGateway {
     enum Action {
         case book(WireOrderBookEngine.Step)
         case startDepth(session: Int, reqId: Int)
+        case endSnapshot(session: Int, reqId: Int)
         case commission(WireFill)
     }
 
@@ -588,6 +592,8 @@ public actor MockGateway {
             carryOut(book.take(step, in: market, at: clock.now))
         case .startDepth(let session, let reqId):
             startDepth(reqId, on: session)
+        case .endSnapshot(let session, let reqId):
+            if sessions[session] != nil { send(WireMessage("TickSnapshotEnd", ["reqId": reqId]), to: session) }
         case .commission(let fill):
             tellCommission(fill)
         }

@@ -296,7 +296,7 @@ struct IBBrokerConformanceTests {
         await bench.end()
     }
 
-    @Test("Option expirations and one chain with its quotes and greeks", arguments: Subject.allCases)
+    @Test("Option expirations and one chain, with the quotes and greeks of a strike", arguments: Subject.allCases)
     func chain(_ subject: Subject) async throws {
         let bench = try await Bench(subject)
         let broker = bench.broker
@@ -309,13 +309,16 @@ struct IBBrokerConformanceTests {
         #expect(chain.symbol == "AAPL" && chain.expiryDate == month.tradeDate && chain.spot > 0 && !chain.rows.isEmpty)
         #expect(zip(chain.rows, chain.rows.dropFirst()).allSatisfy { $0.strike < $1.strike })
         let atm = chain.rows[chain.atmIndex]
-        let (bid, ask) = (try #require(atm.call.bid), try #require(atm.call.ask))
-        #expect(abs(atm.strike - chain.spot) <= chain.strikeStep && bid > 0 && ask > bid)
-        let (delta, volatility) = (try #require(atm.call.delta), try #require(atm.call.impliedVolatility))
-        #expect(delta > 0.3 && delta < 0.7 && volatility > 0.05 && volatility < 2)
-        #expect((atm.put.delta ?? 1) < 0)
-
+        // The strikes come first; a price is a question of its own (`A97`).
         let option = try Contract.option(underlying: "AAPL", expiry: month.tradeDate.yyyymmdd, strike: atm.strike, right: .call)
+        let put = try Contract.option(underlying: "AAPL", expiry: month.tradeDate.yyyymmdd, strike: atm.strike, right: .put)
+        let quote = try #require(await broker.quoteOnce(of: option))
+        let (bid, ask) = (try #require(quote.bid), try #require(quote.ask))
+        #expect(abs(atm.strike - chain.spot) <= chain.strikeStep && bid > 0 && ask > bid)
+        let (delta, volatility) = (try #require(quote.greeks?.delta), try #require(quote.greeks?.impliedVolatility))
+        #expect(delta > 0.3 && delta < 0.7 && volatility > 0.05 && volatility < 2)
+        #expect((await broker.quoteOnce(of: put)?.greeks?.delta ?? 1) < 0)
+
         let model = try await broker.calculateOptionModel(contract: option, optionPrice: nil, impliedVol: 0.3, spot: chain.spot)
         #expect((model.optionPrice ?? 0) > 0 && model.impliedVolatility == 0.3)
 

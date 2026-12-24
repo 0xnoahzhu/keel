@@ -98,7 +98,7 @@ extension MockGateway {
         }
         send(WireMessage("MarketDataType", ["reqId": reqId, "marketDataType": line.isDelayed ? 3 : 1]), to: id)
         sendQuote(reqId, line, to: id, parts: QuotePart.all)
-        if isSnapshot { send(WireMessage("TickSnapshotEnd", ["reqId": reqId]), to: id) }
+        if isSnapshot { later(timing.snapshotEnd, .endSnapshot(session: id, reqId: reqId)) }
     }
 
     /// The instrument behind a line. A combination is a made-up one whose prices are the sum of its legs.

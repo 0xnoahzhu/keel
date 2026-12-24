@@ -8,7 +8,7 @@ extension MarketSurface {
     /// named here.
     var rank: BrokerAttention.Rank {
         switch self {
-        case .tradeChart, .tradeQuoteHeader, .tradeBook, .replay, .peek, .orderWindow, .alertWindow, .chartsGrid, .activeSymbol, .question, .lockScreen, .optionChain: .inFront
+        case .tradeChart, .tradeQuoteHeader, .tradeBook, .replay, .peek, .orderWindow, .alertWindow, .chartsGrid, .activeSymbol, .question, .lockScreen, .optionChain, .strategyBuilder: .inFront
         case .alerts, .past, .replayBar, .notifications, .sidebarList, .chartsSet: .outOfSight
         default: rawValue.hasPrefix("charts.window.") || rawValue.hasPrefix("charts.popout.") ? .inFront : .inSight
         }

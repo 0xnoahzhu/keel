@@ -337,38 +337,42 @@ extension OptionChainSnapshot {
 // MARK: - A19: Needs of the Option Chain
 
 extension KeelStore {
-    /// Declares what the option chain on screen reads: quotes only for the options in `visibleContracts`. A nil symbol says
-    /// that the chain cannot be seen, and gives everything back.
+    /// Declares what the option chain on screen reads: quotes only for the options in `visibleContracts`, which get their lines from
+    /// the money outwards, and for the legs of the strategy, of whatever expiry (`A97`). A nil symbol says that the chain cannot be
+    /// seen, and gives everything back.
     public func syncOptionChainNeeds(
         symbol: String?,
         expiryIds: Set<String> = [],
-        visibleContracts: [Contract] = []
+        visibleContracts: [Contract] = [],
+        legs: [Contract] = []
     ) {
         guard let symbol, isStarted else {
             market.release(.optionChain)
-            market.release(.optionChainHead)
+            market.release(.strategyBuilder)
             return
         }
-        var needs: Set<MarketNeed> = [.facts(symbol)]
-        var head: Set<MarketNeed> = []
+        var needs: [MarketNeed] = [.facts(symbol)]
+        var hasLegs = false
         if let contract = brokerContract(forSymbol: symbol) {
-            head.insert(.quote(contract))
+            needs.append(.quote(contract))
             if contract.isTradable {
-                needs.insert(.expirations(contract.symbol))
-                if contract.kind == .stock { needs.insert(.earnings(contract.symbol)) }
-                needs.insert(.volatility(contract, kind: .implied, lastDays: 252))
+                needs.append(.expirations(contract.symbol))
+                if contract.kind == .stock { needs.append(.earnings(contract.symbol)) }
+                needs.append(.volatility(contract, kind: .implied, lastDays: 252))
                 // The same source as in the facts: IB's tick for it stops outside regular hours (`A93`).
-                needs.insert(.volatility(contract, kind: .realized, lastDays: 252))
-                for id in expiryIds {
-                    needs.insert(.chain(contract.symbol, expiry: id))
-                    // The header speaks of the options at the money, wherever the chain was scrolled to.
-                    if let option = optionAtTheMoney(of: contract, expiry: id) { head.insert(.quote(option)) }
+                needs.append(.volatility(contract, kind: .realized, lastDays: 252))
+                for id in expiryIds.sorted() {
+                    needs.append(.chain(contract.symbol, expiry: id))
+                    // The header speaks of the options at the money, wherever the chain was scrolled to: the first line after the stock.
+                    if let option = optionAtTheMoney(of: contract, expiry: id) { needs.append(.quote(option)) }
                 }
-                for option in visibleContracts { needs.insert(.quote(option)) }
+                needs += market.fromTheMoney(visibleContracts, spot: liveQuote(for: contract)?.last).map { .quote($0) }
+                hasLegs = !legs.isEmpty
             }
         }
-        market.setNeeds(head, for: .optionChainHead)
-        market.setNeeds(needs.union(head), for: .optionChain)
+        // The legs first: what a new strategy takes goes to it at once.
+        if hasLegs { market.setNeeds(legs.map { .quote($0) }, for: .strategyBuilder) } else { market.release(.strategyBuilder) }
+        market.setNeeds(needs, for: .optionChain)
     }
 }
 
@@ -412,7 +416,8 @@ extension KeelStore {
             needs.insert(.bars(replayMinutesKey(underlying), count: 1_560))
             if !bars.key.interval.isIntraday { needs.insert(.bars(replayDailyKey(underlying), count: 300)) }
         }
-        market.setNeeds(needs, for: .orderWindow)
+        // What the order is written on comes first, then its stock, then what its conditions watch.
+        market.setNeeds([.quote(contract), .quote(underlying)] + needs, for: .orderWindow)
     }
 
     private func orderChartSeries(of underlying: Contract) -> (key: MarketBarSeriesKey, count: Int) {

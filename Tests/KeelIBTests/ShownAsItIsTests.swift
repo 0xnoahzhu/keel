@@ -221,7 +221,8 @@ struct ShownAsItIsTests {
     func bookAfterShortLoss() async throws {
         let rig = try await BrokerRig.connected()
         await rig.broker.subscribeDepth(Self.apple, rows: 10)
-        try await rig.until("the book is whole") { (await Self.lastBook(rig, Self.apple)?.bids.count ?? 0) >= 5 }
+        // Row after row, ten on each side.
+        try await rig.until("the book is whole") { (await Self.lastBook(rig, Self.apple)).map { $0.bids.count == 10 && $0.asks.count == 10 } ?? false }
         let whole = try #require(await Self.lastBook(rig, Self.apple))
         let old = try #require(await rig.gateway.requests(named: "MarketDepthRequest").last?.integer("reqId"))
         await rig.gateway.loseServer()

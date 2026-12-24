@@ -51,12 +51,17 @@ public final class OptionChainViewController: NSViewController {
     private var observerToken: UUID?
     private var isSyncingStore = false
     private var activePreviewKey: String?
+    /// The strategy whose preview IBKR refused last, and when: the same question again at every price would be refused as often (`A97`).
+    private var refusedPreview: (key: String, at: Date)?
+    private static let secondsUntilPreviewIsAskedAgain: TimeInterval = 30
     /// The row of the contract the page was opened at still has to be brought into view.
     private var bringsCursorIntoView = false
     /// While the chain is scrolled the prices stay with the rows it stood on. Those that come to rest in view are asked for then:
     /// a quick pull across a hundred strikes asks for none of them.
     private static let restAfterScrolling: Duration = .milliseconds(250)
     private var scrollRest: Task<Void, Never>?
+    private var isPlacingRows = false
+    private var haveRowsMoved = false
     private var restingStrikes: (chain: String, strikes: [Double]) = ("", [])
 
     private var laidOutChainWidth: CGFloat = 0
@@ -162,6 +167,7 @@ public final class OptionChainViewController: NSViewController {
     /// Cancels in-flight option chain and combo preview tasks and unregisters the store observer on teardown.
     public func stop() {
         store.market.release(.optionChain)
+        store.market.release(.strategyBuilder)
         comboPreviewTask?.cancel()
         comboPreviewTask = nil
         activePreviewKey = nil
@@ -201,15 +207,15 @@ public final class OptionChainViewController: NSViewController {
         }
         let legs = viewModel.builder.legs
         let strikes = viewModel.phase == .chain ? strikesAtRest() : []
-        var visible = strikes.flatMap { strike in
+        let visible = strikes.flatMap { strike in
             [OptionRight.call, .put].compactMap { viewModel.contract(strike: strike, right: $0) }
         }
-        visible += viewModel.builder.legContracts
         loadPriceSteps()
         store.syncOptionChainNeeds(
             symbol: store.navigation.activeSymbol,
             expiryIds: Set(legs.compactMap(\.expiryId) + [viewModel.expiryId].compactMap { $0 }),
-            visibleContracts: visible
+            visibleContracts: visible,
+            legs: viewModel.builder.legContracts
         )
     }
 
@@ -232,7 +238,23 @@ public final class OptionChainViewController: NSViewController {
         return restingStrikes.strikes
     }
 
+    /// Puts the rows of a chain in their place. On the way they stand for a moment where nobody sees them, such as at the first strike:
+    /// what is asked for is decided afterwards (`A97`).
+    private func placeRows(_ work: () -> Void) {
+        let isWithin = isPlacingRows
+        isPlacingRows = true
+        work()
+        isPlacingRows = isWithin
+        guard !isWithin, haveRowsMoved else { return }
+        haveRowsMoved = false
+        visibleRowsChanged(isScrolling: false)
+    }
+
     private func visibleRowsChanged(isScrolling: Bool) {
+        guard !isPlacingRows else {
+            haveRowsMoved = true
+            return
+        }
         scrollRest?.cancel()
         scrollRest = nil
         guard isScrolling else {
@@ -342,6 +364,8 @@ public final class OptionChainViewController: NSViewController {
         guard store.isStarted, let subject = viewModel.builder.previewSubject else { return }
         let key = "\(subject.draft.contract.symbol):\(subject.legs.map { "\($0.mergeKey)=\($0.quantity)" }.joined(separator: ","))"
         guard activePreviewKey != key else { return }
+        if let refusedPreview, refusedPreview.key == key,
+           store.clock.now.timeIntervalSince(refusedPreview.at) < Self.secondsUntilPreviewIsAskedAgain { return }
         comboPreviewTask?.cancel()
         activePreviewKey = key
         comboPreviewTask = Task { @MainActor [weak self] in
@@ -351,29 +375,33 @@ public final class OptionChainViewController: NSViewController {
                     self.activePreviewKey = nil
                 }
             }
-            await self.refreshComboPreviewIfNeeded()
+            let hasAnswer = await self.refreshComboPreviewIfNeeded()
             guard !Task.isCancelled, self.store.isStarted else { return }
+            self.refusedPreview = hasAnswer ? nil : (key, self.store.clock.now)
             self.syncViews()
         }
     }
 
-    private func refreshComboPreviewIfNeeded() async {
+    /// Returns `false` when the question was refused, and `true` also when there was nothing to ask.
+    private func refreshComboPreviewIfNeeded() async -> Bool {
         guard !Task.isCancelled,
               store.isStarted,
               let subject = viewModel.builder.previewSubject,
               let ticketEnv = store.orderTicketEnvironment(for: subject.draft.contract) else {
-            return
+            return true
         }
         let reviewVM = OrderReviewViewModel.combination(subject, environment: ticketEnv)
-        guard let request = reviewVM.previewRequest else { return }
+        guard let request = reviewVM.previewRequest else { return true }
         do {
             let preview = try await store.previewOrder(request)
-            guard !Task.isCancelled, store.isStarted else { return }
+            guard !Task.isCancelled, store.isStarted else { return true }
             viewModel.builder.receive(preview: preview, for: subject)
+            return true
         } catch {
             // The store has written it into the thread of the order.
-            guard !Task.isCancelled, store.isStarted else { return }
+            guard !Task.isCancelled, store.isStarted else { return true }
             viewModel.builder.receive(previewFailure: error, for: subject, in: request.accountId)
+            return false
         }
     }
 
@@ -819,11 +847,6 @@ public final class OptionChainViewController: NSViewController {
         return isSplitVisible ? totalW - StrategyBuilderView.paneWidth : max(Self.narrowestChainWidth, totalW)
     }
 
-    private var showsStripWithoutChain: Bool {
-        if case .unavailable = viewModel.phase { return !viewModel.environment.expirations.isEmpty }
-        return false
-    }
-
     private func syncViews() {
         shareContractWithPreview()
         viewModel.builder.receive(models: store.optionModels(
@@ -835,11 +858,12 @@ public final class OptionChainViewController: NSViewController {
         let chainW = Double(currentChainColumnWidth)
         let phase = viewModel.phase
 
+        headerView.isWaitingForStrikes = viewModel.isWaitingForStrikes
         headerView.configure(
             header: viewModel.header,
             isTradable: viewModel.environment.underlying.isTradable,
             isFrozen: viewModel.environment.frozenSince != nil,
-            isLiveChain: phase == .chain,
+            isLiveChain: phase == .chain || viewModel.isWaitingForStrikes,
             buySharesHelp: loc.format("options.ui.buySharesHelp", sym),
             sellSharesHelp: loc.format("options.ui.sellSharesHelp", sym)
         )
@@ -852,29 +876,20 @@ public final class OptionChainViewController: NSViewController {
             indexEmptyStateView.isHidden = true
             statusMessageView.isHidden = true
 
-            expiryStripView.earningsBadgeText = loc.string("options.ui.earningsBadge")
-            expiryStripView.earlierExpiriesHelp = loc.string("options.ui.earlierExpiries")
-            expiryStripView.laterExpiriesHelp = loc.string("options.ui.laterExpiries")
-            expiryStripView.strip = viewModel.expiryStrip(width: chainW)
-
-            groupBarView.configure(
-                callsTitle: loc.string("options.ui.calls"),
-                expiryLine: viewModel.expiryLine ?? "",
-                putsTitle: loc.string("options.ui.puts"),
-                columnsTitle: loc.string("options.ui.columns"),
-                columnsHelp: loc.string("options.ui.columnsHelp")
-            )
-            groupBarView.expiryHelp = loc.string("options.expiry.lineHelp")
+            configureStrip(width: chainW)
+            configureGroupBar()
 
             chainTableView.isFrozen = (viewModel.environment.frozenSince != nil)
             chainTableView.strikeHelpText = loc.string("options.column.help.strike")
             chainTableView.spotHelpText = loc.string("options.ui.spotHelp")
             chainTableView.addBuySharesHelpText = loc.format("options.ui.addBuySharesHelp", sym)
             chainTableView.addSellSharesHelpText = loc.format("options.ui.addSellSharesHelp", sym)
-            chainTableView.columnHeads = viewModel.columnHeads(width: chainW)
-            chainTableView.rows = viewModel.rows(width: chainW)
+            placeRows {
+                chainTableView.columnHeads = viewModel.columnHeads(width: chainW)
+                chainTableView.rows = viewModel.rows(width: chainW)
 
-            scrollChain()
+                scrollChain()
+            }
 
         case .index(let text, let buttonTitle, let proxySymbol):
             expiryStripView.isHidden = true
@@ -893,11 +908,14 @@ public final class OptionChainViewController: NSViewController {
             }
 
         case .loading(let text), .unavailable(let text):
-            // An expiry whose chain IB refuses leaves the way to the others open.
-            expiryStripView.isHidden = !showsStripWithoutChain
-            if showsStripWithoutChain { expiryStripView.strip = viewModel.expiryStrip(width: chainW) }
-            groupBarView.isHidden = true
-            showChainTable(false)
+            // Only the strikes are missing or refused: the way to the other expiries stays open, and the keyboard stays on the chain.
+            let showsExpiries = viewModel.showsExpiries
+            expiryStripView.isHidden = !showsExpiries
+            if showsExpiries { configureStrip(width: chainW) }
+            groupBarView.isHidden = !viewModel.isWaitingForStrikes
+            if viewModel.isWaitingForStrikes { configureGroupBar() }
+            showChainTable(showsExpiries)
+            if showsExpiries { chainTableView.rows = viewModel.rows(width: chainW) }
             indexEmptyStateView.isHidden = true
             statusMessageView.isHidden = false
             statusMessageView.text = text
@@ -916,6 +934,26 @@ public final class OptionChainViewController: NSViewController {
         surfaceView.needsLayout = true
         surfaceView.needsDisplay = true
         syncPopoverAndMenuOverlays()
+    }
+
+    private func configureStrip(width: Double) {
+        let loc = store.localizer
+        expiryStripView.earningsBadgeText = loc.string("options.ui.earningsBadge")
+        expiryStripView.earlierExpiriesHelp = loc.string("options.ui.earlierExpiries")
+        expiryStripView.laterExpiriesHelp = loc.string("options.ui.laterExpiries")
+        expiryStripView.strip = viewModel.expiryStrip(width: width)
+    }
+
+    private func configureGroupBar() {
+        let loc = store.localizer
+        groupBarView.configure(
+            callsTitle: loc.string("options.ui.calls"),
+            expiryLine: viewModel.expiryLine ?? "",
+            putsTitle: loc.string("options.ui.puts"),
+            columnsTitle: loc.string("options.ui.columns"),
+            columnsHelp: loc.string("options.ui.columnsHelp")
+        )
+        groupBarView.expiryHelp = loc.string("options.expiry.lineHelp")
     }
 
     // MARK: - Layout & Root Overlays (`OptionColumnChooserPopover` & Contract `KeelMenuView`)
@@ -956,9 +994,11 @@ public final class OptionChainViewController: NSViewController {
             y += OptionGroupBarView.barHeight
 
             let tableH = max(0, bounds.height - y)
-            chainTableView.frame = CGRect(x: mainX, y: y, width: mainW, height: tableH)
-            chainTableView.layoutSubtreeIfNeeded()
-            scrollChain()
+            placeRows {
+                chainTableView.frame = CGRect(x: mainX, y: y, width: mainW, height: tableH)
+                chainTableView.layoutSubtreeIfNeeded()
+                scrollChain()
+            }
 
             // Re-sync width-responsive columns and chips if `mainW` changed
             let heads = viewModel.columnHeads(width: Double(mainW))
@@ -974,10 +1014,15 @@ public final class OptionChainViewController: NSViewController {
             indexEmptyStateView.layoutSubtreeIfNeeded()
 
         case .loading, .unavailable:
-            if showsStripWithoutChain {
+            if viewModel.showsExpiries {
                 expiryStripView.frame = CGRect(x: mainX, y: y, width: mainW, height: OptionExpiryStripView.stripHeight)
                 y += OptionExpiryStripView.stripHeight
             }
+            if viewModel.isWaitingForStrikes {
+                groupBarView.frame = CGRect(x: mainX, y: y, width: mainW, height: OptionGroupBarView.barHeight)
+                y += OptionGroupBarView.barHeight
+            }
+            if viewModel.showsExpiries { chainTableView.frame = CGRect(x: mainX, y: y, width: mainW, height: max(0, bounds.height - y)) }
             statusMessageView.frame = CGRect(x: mainX, y: y, width: mainW, height: max(120, bounds.height - y))
         }
 
@@ -1068,6 +1113,9 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
     var isTradable: Bool
     var isFrozen: Bool
     var isLiveChain: Bool
+    /// Another expiry is on its way: the head keeps its height, so that the expiries stay under the pointer.
+    var isWaitingForStrikes = false
+    private var heightOfFigures: (width: CGFloat, height: CGFloat) = (0, 0)
 
     var theme: KeelTheme {
         didSet {
@@ -1162,10 +1210,13 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
         sellSharesButton.disabledReason = header.tradeDisabledReason
     }
 
+    private static let longestTag = 24
+
     private var inlineRow1Notices: [TicketNotice] {
         guard !header.notices.isEmpty else { return [] }
         if header.notices.count > 1 {
-            return Array(header.notices.dropLast())
+            // Only a sentence needs a line of its own.
+            return (header.notices.last?.text.count ?? 0) <= Self.longestTag ? header.notices : Array(header.notices.dropLast())
         }
         // Single notice: if frozen or delayed, show as inline tag on Row 1; if replay sentence, show on Row 3 banner.
         let text = header.notices[0].text
@@ -1190,9 +1241,16 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
 
     func preferredHeight(forWidth width: CGFloat) -> CGFloat {
         var h = Self.topPadding + Self.lineHeight + buttonLineHeight(forWidth: width) + 4
-        if isLiveChain { h += 2 + figureLayout(forWidth: width).height }
+        if isLiveChain { h += 2 + figuresHeight(forWidth: width) }
         if bannerNotice != nil { h += 2 + 3 + Self.bannerHeight }
         return h
+    }
+
+    private func figuresHeight(forWidth width: CGFloat) -> CGFloat {
+        let own = figureLayout(forWidth: width).height
+        if isWaitingForStrikes, heightOfFigures.width == width { return max(own, heightOfFigures.height) }
+        heightOfFigures = (width, own)
+        return own
     }
 
     /// The buttons get a line of their own when they would cover the price or its change.
@@ -1269,7 +1327,7 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
     private func figureLayout(forWidth width: CGFloat) -> (origins: [CGPoint], greeks: CGRect, height: CGFloat) {
         let left = Self.sideMargin, right = width - Self.sideMargin
         let gap: CGFloat = 14, line: CGFloat = 16, pitch: CGFloat = 18
-        let greeksW = ceil(KeelTypography.measureSingleLine(header.greeksText, font: captionFont).width) + 1
+        let greeksW = ceil(KeelTypography.measureSingleLine(caption.text, font: captionFont).width) + 1
         var at = CGPoint(x: left, y: 0)
         var origins: [CGPoint] = []
         for figure in figures {
@@ -1287,6 +1345,14 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
         return (origins.map { CGPoint(x: $0.x, y: $0.y + top) }, greeks.offsetBy(dx: 0, dy: top), height)
     }
 
+    /// Where the Greeks come from, and what the first line has no room for: a narrow window says it too.
+    private var caption: (text: String, help: String?) {
+        let shown = Set(headLine().tags.map(\.text))
+        let left = inlineRow1Notices.map(\.text).filter { !shown.contains($0) }
+        let helps = [header.greeksHelp as String?] + left.map { header.noticeHelps[$0] }
+        return (([header.greeksText] + left).joined(separator: " \u{00B7} "), helps.compactMap { $0 }.joined(separator: "\n"))
+    }
+
     private var figuresTop: CGFloat { Self.topPadding + Self.lineHeight + buttonLineHeight(forWidth: bounds.width) + 2 }
 
     /// The figures and the caption with what they mean.
@@ -1296,7 +1362,7 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
         let places = zip(figures, layout.origins).map { figure, origin in
             (CGRect(x: origin.x, y: top + origin.y, width: width(of: figure), height: 16), figure.text, figure.help)
         }
-        return places + [(layout.greeks.offsetBy(dx: 0, dy: top), header.greeksText, header.greeksHelp)]
+        return places + [(layout.greeks.offsetBy(dx: 0, dy: top), caption.text, caption.help)]
     }
 
     override func accessibilityChildren() -> [Any]? {
@@ -1401,9 +1467,9 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
                 draw(figure, at: CGPoint(x: origin.x, y: y + origin.y))
             }
             KeelTypography.drawSingleLine(
-                header.greeksText, in: layout.greeks.offsetBy(dx: 0, dy: y), font: captionFont, color: theme.muted, alignment: .left
+                caption.text, in: layout.greeks.offsetBy(dx: 0, dy: y), font: captionFont, color: theme.muted, alignment: .left
             )
-            y += layout.height + 2
+            y += figuresHeight(forWidth: bounds.width) + 2
         }
 
         // The sentence about a replay (`.op-line`)

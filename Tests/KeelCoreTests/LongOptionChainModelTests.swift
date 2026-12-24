@@ -35,6 +35,59 @@ struct LongOptionChainModelTests {
         page.rows(width: 1_000).compactMap { if case .strike(let row) = $0 { row } else { nil } }
     }
 
+    @Test("One line of the page says how many contracts are live and why, and only when some are not")
+    func linesOfTheStrikes() async throws {
+        try await Self.withPage { _, page in
+            var page = page
+            func words() -> [String] { page.header.notices.map(\.text) }
+            var environment = page.environment
+            environment.strikeLines = StrikeLines(live: 24, wanted: 48, ceiling: 50)
+            page.receive(environment)
+            #expect(words() == ["24 of 48 contracts live"])
+            #expect(page.header.noticeHelps["24 of 48 contracts live"]?.contains("50") == true)
+            environment.strikeLines = StrikeLines(live: 48, wanted: 48, ceiling: 50)
+            page.receive(environment)
+            #expect(words() == [])
+        }
+    }
+
+    @Test("While the strikes of another expiry are on their way the expiries stay in use, and the keys go on from the one just chosen")
+    func keysWhileLoading() async throws {
+        try await Self.withPage { _, page in
+            var page = page
+            var environment = page.environment
+            environment.chains = [:]
+            page.receive(environment)
+            page.setFocused(true)
+            let expiries = environment.expirations.map(\.id)
+            _ = page.chooseExpiry(expiries[0])
+            #expect(page.showsExpiries && page.isWaitingForStrikes && page.phase != .chain)
+            for next in expiries.dropFirst().prefix(3) {
+                _ = page.handleKey(KeyInputEvent(key: .arrowRight))
+                #expect(page.expiryId == next)
+            }
+            _ = page.handleKey(KeyInputEvent(key: .arrowLeft))
+            #expect(page.expiryId == expiries[2])
+        }
+    }
+
+    @Test("The contract under the cursor is one act in the log, however often the page is drawn, and a refused one too")
+    func chainContractInTheLog() async throws {
+        let clock = TestClock()
+        let root = FileManager.default.temporaryDirectory.appending(path: "keel-a97-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let writer = LogWriter(rootDirectory: root, about: LogAbout(version: "1", commit: "test", system: "macOS", language: "en"), macClock: clock)
+        let (store, folder) = try await KeelStore.makeInMemoryTestStore(clock: clock, logWriter: writer)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await store.start()
+        let contracts = try [180.0, 185].map { try Contract.option(underlying: "NVDA", expiry: "20270115", strike: $0, right: .call) }
+        for contract in contracts { for _ in 0..<5 { store.previewChainContract(contract) } }
+        writer.writeWhatWaits()
+        #expect(LogReader(rootDirectory: root).lines(kind: .do, event: "preview-chain-contract").count == 2)
+        await store.shutdown()
+        writer.end(why: "test")
+    }
+
     // MARK: Rows
 
     @Test("A row for every strike, and the marks of the expected move, of what is held and of what is ordered on their strikes")

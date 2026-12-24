@@ -42,33 +42,40 @@ struct LongOptionChainTests {
         }
     }
 
-    @Test("Every strike has a row; quotes are asked for the nearest ones and for what is held or ordered far away")
+    @Test("Every strike has a row as soon as the contracts are known, and no quote was asked for: that is the page's to do")
     func everyStrike() async throws {
         let (scenario, expiry) = try Self.scenario()
         let rig = try await BrokerRig.connected(scenario)
+        // The page of the stock is open: the chain takes the price from its line.
+        await rig.broker.subscribeQuotes([BrokerRig.apple])
+        try await rig.until("the stock has a price") { await rig.log.all.contains { if case .quoteUpdated(BrokerRig.apple.id, let quote) = $0 { quote.last != nil } else { false } } }
         let listed = try await rig.broker.optionExpirations(underlying: "AAPL")
         #expect(listed.contains { $0.id == expiry })
         let chain = try await rig.broker.optionChain(underlying: "AAPL", expiryId: expiry).chain
         #expect(chain.rows.map(\.strike) == Self.strikes.map(Double.init))
         #expect(chain.strikeStep == 1 && chain.rows[chain.atmIndex].strike == 221)
-
-        let quoted = chain.rows.filter { $0.call.bid != nil && $0.put.bid != nil }.map(\.strike)
-        #expect(quoted == (206...236).map(Double.init), "Fifteen on each side of the price, as before.")
-        let held = try #require(chain.quote(strike: Self.heldStrike, right: .call))
-        #expect(held.heldQuantity == 3 && held.ask != nil && held.delta != nil)
-        let ordered = try #require(chain.quote(strike: Self.orderedStrike, right: .put))
-        #expect(ordered.hasWorkingOrder && ordered.ask != nil)
-        let empty = try #require(chain.quote(strike: 299, right: .call))
-        #expect(empty.bid == nil && empty.ask == nil && empty.last == nil && empty.delta == nil && empty.volume == nil)
-
-        let once = await Self.asked(rig, once: true)
-        #expect(once.count == 64 && Set(once).count == 64, "31 strikes with two sides, and the two far away")
+        #expect(chain.rows.allSatisfy { !$0.call.hasFigures && !$0.put.hasFigures })
+        #expect(chain.quote(strike: Self.heldStrike, right: .call)?.heldQuantity == 3)
+        #expect(chain.quote(strike: Self.orderedStrike, right: .put)?.hasWorkingOrder == true)
+        #expect(await Self.asked(rig, once: true).isEmpty)
         #expect(await Self.asked(rig, once: false).isEmpty)
-        #expect(await rig.client.currentDataBudget().marketDataLinesUsed == 0)
+        #expect(await rig.client.currentDataBudget().marketDataLinesUsed == 1)
         await rig.end()
     }
 
-    @Test("A contract that somebody follows already is not asked for once more")
+    @Test("The quote of one contract is asked for once and takes no standing line")
+    func quoteOnce() async throws {
+        let (scenario, expiry) = try Self.scenario()
+        let rig = try await BrokerRig.connected(scenario)
+        let contract = try Contract.option(underlying: "AAPL", expiry: expiry, strike: Self.heldStrike, right: .call)
+        let quote = try #require(await rig.broker.quoteOnce(of: contract))
+        #expect(quote.bid != nil && quote.ask != nil && quote.greeks != nil)
+        #expect(await Self.asked(rig, once: true).count == 1)
+        #expect(await Self.asked(rig, once: false).isEmpty)
+        await rig.end()
+    }
+
+    @Test("The chain has the figures of a contract that somebody follows already")
     func openLineIsUsed() async throws {
         let (scenario, expiry) = try Self.scenario()
         let rig = try await BrokerRig.connected(scenario)
@@ -81,7 +88,7 @@ struct LongOptionChainTests {
         }
         let chain = try await rig.broker.optionChain(underlying: "AAPL", expiryId: expiry).chain
         #expect(chain.quote(strike: Self.heldStrike, right: .call)?.ask != nil)
-        #expect(await Self.asked(rig, once: true).count == 63)
+        #expect(await Self.asked(rig, once: true).isEmpty)
         #expect(await Self.asked(rig, once: false).count == 1)
         await rig.end()
     }

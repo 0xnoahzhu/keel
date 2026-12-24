@@ -1195,6 +1195,7 @@ extension KeelStore {
         environment.chainRefusals = refusals
         environment.earnings = market.facts(contract.symbol).value?.earnings
         environment.expiriesOnThirtyDays = Set(expirations.map(\.id)).subtracting(own)
+        environment.strikeLines = connectionState.isConnected ? market.strikeLines : nil
         environment.isVolatilityRanked = BarStatistics.ivRank(values: history) != nil
         environment.volatilityRefusal = market.volatilityRefusal(contract, kind: .implied).map { refusalText(for: $0) }
         environment.priceRules = trading.facts.values.reduce(into: [:]) { rules, facts in
@@ -1261,8 +1262,9 @@ extension KeelStore {
 
     /// The contract under the cursor of the chain: Quick Look shows it as long as that chain is on the page.
     public func previewChainContract(_ contract: Contract?) {
+        // The chain says it at every drawing: only another contract is an act.
+        guard contract?.id != peekState.previewedOptionContract?.id else { return }
         let act = LoggedAct(log, "preview-chain-contract", ["contract": contract]); defer { act.end() }
-        guard contract?.id != peekState.previewedOptionContract?.id else { act.no("contract?.id != peekState.previewedOptionContract?.id"); return }
         peekState.isPreviewOfChain = contract != nil
         if overlays.isPeekOpen {
             previewOptionContract(contract)

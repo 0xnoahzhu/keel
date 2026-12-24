@@ -525,6 +525,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         publishInitialQuotes(for: promoted, at: now)
     }
 
+    public func quoteOnce(of contract: Contract) async -> Quote? {
+        isConnectionUp ? quote(for: contract) : nil
+    }
+
     public func unsubscribeQuotes(_ contracts: [Contract], for role: QuoteReaderRole) async {
         catchUpAutomaticClockIfDue()
         guard !contracts.isEmpty else { return }
