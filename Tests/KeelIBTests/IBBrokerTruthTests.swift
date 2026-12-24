@@ -253,7 +253,7 @@ struct IBBrokerTruthTests {
     // MARK: - The connection has one state (client-4, messages-2)
 
     @Test("The connection breaks while the broker loads: connecting fails", arguments: [
-        "AllOpenOrdersRequest", "CompletedOrdersRequest", "ExecutionRequest", "NewsProvidersRequest"
+        "AllOpenOrdersRequest", "CompletedOrdersRequest", "ExecutionRequest"
     ])
     func brokenWhileLoading(_ request: String) async throws {
         let rig = await BrokerRig()

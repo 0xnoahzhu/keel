@@ -672,12 +672,12 @@ public final class AlertWindowViewModel {
     /// Last price of the stock or of the contract, live, with its change today.
     public var lastPriceText: String? {
         // An option that has not traded today has a midpoint, and it is what these alerts look at.
-        (shownQuote?.last ?? (isOption ? shownQuote?.midpoint : nil)).map { KeelFormat.decimal($0, decimals: isOption ? 2 : subject.priceDecimals) }
+        (shownQuote?.last ?? (isOption ? shownQuote?.midpoint : nil)).map { subject.priceText($0) }
     }
 
     public var changeText: String? {
         guard let quote = shownQuote, let change = quote.change, let percent = quote.changePercent else { return nil }
-        return "\(KeelFormat.signed(change)) (\(KeelFormat.percent(percent)))"
+        return "\(KeelFormat.priceChange(change, of: quote.last ?? quote.midpoint, isOption: isOption)) (\(KeelFormat.percent(percent)))"
     }
 
     public var isRising: Bool { (liveQuote?.change ?? 0) >= 0 }
@@ -1290,9 +1290,14 @@ public final class AlertWindowViewModel {
         }
     }
 
+    /// The decimals of the scale and the tags: what the newest price of the chart is written with.
+    private func shownDecimals(of bars: [Bar]) -> Int {
+        KeelFormat.priceDecimals(shownQuote?.last ?? bars.last?.close, isOption: isOption)
+    }
+
     private func chartParts(result: AlertPreviewResult, dataset: AlertPreviewDataset, days: WorkspaceDayNames) -> ChartParts {
         let bars = dataset.displayedOneHourBars
-        let decimals = subject.priceDecimals
+        let decimals = shownDecimals(of: bars)
         let context = makeContext()
         let parameters = parameters(for: kind)
         let level = catalog.chartLevelPrice(for: kind, parameters: parameters, context: openingContext)
@@ -1461,7 +1466,7 @@ extension AlertWindowViewModel {
             .flatMap { Self.partWithinReach(of: $0, bars: bars) }
         return AlertPreviewSeries(
             bars: bars,
-            decimals: subject.priceDecimals,
+            decimals: shownDecimals(of: bars),
             schedule: data.schedule,
             dayLabels: Dictionary(
                 Self.dayLabels(of: bars, schedule: data.schedule, days: days),

@@ -17,7 +17,7 @@ extension KeelStore {
 
     /// "2.1M at 243.05 · imbalance 310K": the parts that have come.
     func auctionWords(_ auction: AuctionFigures, decimals: Int) -> String {
-        let price = auction.price.map { KeelFormat.decimal($0, decimals: decimals) }
+        let price = auction.price.map { KeelFormat.price($0, upTo: decimals) }
         var parts: [String] = switch (auction.matchedShares.map { KeelFormat.volume($0) }, price) {
         case (let shares?, let price?): [localizer.format("tradeDetail.auction.sharesAt", shares, price)]
         case (let shares?, nil): [localizer.format("tradeDetail.auction.shares", shares)]

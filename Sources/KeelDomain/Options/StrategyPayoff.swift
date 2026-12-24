@@ -1477,7 +1477,8 @@ extension ChartGeometry {
                 max: hi - (6.0 - pad) / ky,
                 pixelsPerUnit: ky,
                 targetCount: max(1, targetYTicks),
-                minPixelsApart: 24.0
+                minPixelsApart: 24.0,
+                maxDecimals: 2
             )
             let yDp = stepDecimals(yScale.step)
             yTicks = yScale.ticks.map { v in
@@ -1496,7 +1497,8 @@ extension ChartGeometry {
                 max: p1 - 12.0 / kx,
                 pixelsPerUnit: kx,
                 targetCount: max(1, targetXTicks),
-                minPixelsApart: 56.0
+                minPixelsApart: 56.0,
+                maxDecimals: 2
             )
             let xDp = stepDecimals(xScale.step)
             xTicks = xScale.ticks.map { px in

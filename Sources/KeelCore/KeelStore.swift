@@ -568,6 +568,7 @@ public final class KeelStore {
     private var collectedFlushTask: Task<Void, Never>?
     /// Waits for midnight in New York (`beginNewDayAtMidnight`).
     var midnightTask: Task<Void, Never>?
+    var quietPrices = QuietPricesDesk()
     private var hasPendingCollectedChanges: Bool = false
     private var isProcessingBrokerEvent: Bool = false
     private var processedBrokerEventCount: UInt64 = 0
@@ -688,6 +689,7 @@ public final class KeelStore {
         replayPlaybackTask?.cancel()
         collectedFlushTask?.cancel()
         midnightTask?.cancel()
+        quietPrices.watch?.cancel()
     }
 
     // MARK: - Lifecycle (`start`, `shutdown`, `addObserver`)
@@ -729,6 +731,7 @@ public final class KeelStore {
         firstConnectionDesk.place = (navigation.activeSymbol, selection)
         isStarted = true
         beginNewDayAtMidnight()
+        watchForQuietPrices()
         market.track { [weak self] in await self?.tradeHistory.load() }
         updateMarketNeeds()
         await refreshNotificationsAndUndoState()
@@ -750,6 +753,7 @@ public final class KeelStore {
 
         await keepMarketsApart()
         await log.attempt("cleanup interrupted writes") { try await diskStore.cleanupInterruptedWrites() }
+        await takeBackNoticesOfTheDemo()
         if useIsolatedSampleDayFolder {
             _ = await reading(diskStore.sampleDayDirectory) { try await diskStore.resetSampleDayDirectory() }
         }
@@ -817,6 +821,7 @@ public final class KeelStore {
         }
         await beginWithConnectedAccount()
         beginNewDayAtMidnight()
+        watchForQuietPrices()
         liveBulletins = await broker.bulletins()
         await log.attempt("set gateway connected") { try await lockSymbolList.setGatewayConnected(connectionState.isConnected) }
         await startT27MarketHub()
@@ -913,6 +918,7 @@ public final class KeelStore {
         _ = replayEngine.pause()
 
         midnightTask?.cancel()
+        quietPrices.watch?.cancel()
         midnightTask = nil
         eventStreamTask?.cancel()
         eventStreamTask = nil
@@ -1289,6 +1295,7 @@ public final class KeelStore {
             lostConnectionTimeText: lostText,
             isPeekOpen: overlays.isPeekOpen,
             peekSelectedIndexSymbol: peekIdx,
+            noPricesSince: m.isLive ? quietPrices.toldSince : nil,
             schedule: marketSchedule,
             localizer: localizer
         )
@@ -3385,7 +3392,8 @@ public final class KeelStore {
             dataBudget = info.budget
             if listsMayBeWhole() {
                 await runLiveAlertEvaluation()
-                _ = await optionRisksMayHaveChanged()
+                // The list itself comes right after the word that it is whole: until then no notice is over (`JN4-S-X1`).
+                if previous?.knowsPositions != false || !info.knowsPositions { _ = await optionRisksMayHaveChanged() }
             }
             let onlyBudgetChanged: Bool
             if let previous {
@@ -3619,6 +3627,7 @@ public final class KeelStore {
                 return
             }
             liveQuotesByContractId[contractId] = quote
+            if quote.hasPrice { priceCame() }
             alertWatch.contractsWithLiveQuote.insert(contractId)
             if activeOrderDraft?.contract.id == contractId, !isOrderReviewOpen {
                 orderThreads.isFollowingMarket = true
@@ -3703,6 +3712,8 @@ public final class KeelStore {
 
         case .headlineReceived(let headline):
             liveHeadlines.insert(headline, at: 0)
+            // The newest 500 are enough: a day at a busy provider would fill the memory (`JN4-L8`).
+            if liveHeadlines.count > 500 { liveHeadlines.removeLast() }
             for symbol in Set(headline.relatedSymbols).sorted() {
                 _ = await runLiveAlertEvaluation(onlySymbol: symbol, incomingHeadlines: [AlertHeadlineEvent(
                     id: headline.id, symbol: symbol, provider: headline.providerCode, headline: headline.headline, timestamp: headline.timestamp
@@ -4724,6 +4735,8 @@ public final class KeelStore {
     private var unwatchedContractIds: Set<String> = []
     private var isCheckingAlertLines = false
     private var nextAlertBarRequests: [AlertBarSeriesKey: Date] = [:]
+    /// How often in a row IB refused them.
+    private var alertBarRefusals: [AlertBarSeriesKey: Int] = [:]
     private var isFeedingAlerts = false
 
     /// Whether `feedAlertsWithBars()` has something to do.
@@ -4740,13 +4753,14 @@ public final class KeelStore {
     /// no alert needs.
     ///
     /// The engine reads them from `liveBarsBySeries`; without them such an alert never comes true. A lost connection ends
-    /// every series. A request that IB refuses is repeated after a minute.
+    /// every series. A request that IB refuses is repeated after one minute, two, then every five.
     public func feedAlertsWithBars() async {
         guard !isFeedingAlerts, needsAlertBarChange else { return }
         isFeedingAlerts = true
         defer { isFeedingAlerts = false }
         if !connectionState.isConnected {
             nextAlertBarRequests.removeAll()
+            alertBarRefusals.removeAll()
         }
         let wanted = connectionState.isConnected ? wantedAlertBars : []
         for (key, contract) in alertBarFeeds where !wanted.contains(key) {
@@ -4759,10 +4773,13 @@ public final class KeelStore {
                 ofDays: key.interval == .day1 ? 120 : 10,
                 MarketBarSeriesKey(contract: contract, interval: key.interval, extendedHours: key.interval != .day1, isLive: true)
             ) else {
-                nextAlertBarRequests[key] = clock.now.addingTimeInterval(60)
+                let refusals = alertBarRefusals[key, default: 0]
+                alertBarRefusals[key] = refusals + 1
+                nextAlertBarRequests[key] = clock.now.addingTimeInterval(refusals == 0 ? 60 : refusals == 1 ? 120 : 300)
                 continue
             }
             nextAlertBarRequests[key] = nil
+            alertBarRefusals[key] = nil
             alertBarFeeds[key] = contract
             liveBarsBySeries[key] = bars
             if key.interval == .minute5 {
@@ -5499,6 +5516,18 @@ public final class KeelStore {
         }
     }
 
+    /// Notices of fills on Keel's own market stand in Notification Center until somebody takes them away, also beside a real account
+    /// (`JN4-F5`). What it told of last stands in its folder until the next start on that market.
+    private func takeBackNoticesOfTheDemo() async {
+        let folder = diskStore.sampleDayDirectory
+        guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) else { return }
+        await log.attempt("take back the notices of the simulated market") {
+            let store = NotificationStore(diskStore: try DiskStore(rootDirectory: folder, clock: clock, log: diskStore.log))
+            let ids = try await store.allIdentifiers()
+            if !ids.isEmpty { takeBackNotifications(ids: ids.flatMap(SystemNotificationIds.deliveredIdentifiers(forInAppId:))) }
+        }
+    }
+
     private func takeBackNotifications(ids: [String]) {
         effectsDesk.notify { await $0.removeDelivered(ids: ids) }
     }
@@ -5515,7 +5544,7 @@ public final class KeelStore {
         if multiSelectedPositionIds.count > 1 {
             let lines = multiSelectedPositionIds.compactMap { pid -> String? in
                 guard let pos = effectivePositions.first(where: { $0.id == pid }) else { return nil }
-                return "\(explained(pos.contract.displayLabel)) \(KeelFormat.exact(pos.quantity, digits: 0...4, signed: true)) @ \(KeelFormat.decimal(pos.marketPrice, decimals: 2))"
+                return "\(explained(pos.contract.displayLabel)) \(KeelFormat.exact(pos.quantity, digits: 0...4, signed: true)) @ \(KeelFormat.price(pos.marketPrice, isOption: pos.contract.kind == .option))"
             }
             if !lines.isEmpty {
                 return lines.joined(separator: "\n")
@@ -5524,14 +5553,14 @@ public final class KeelStore {
         switch selection {
         case .position(let id):
             if let pos = effectivePositions.first(where: { $0.id == id }) {
-                return "\(explained(pos.contract.displayLabel)) \(KeelFormat.exact(pos.quantity, digits: 0...4, signed: true)) @ \(KeelFormat.decimal(pos.marketPrice, decimals: 2))"
+                return "\(explained(pos.contract.displayLabel)) \(KeelFormat.exact(pos.quantity, digits: 0...4, signed: true)) @ \(KeelFormat.price(pos.marketPrice, isOption: pos.contract.kind == .option))"
             }
             return id
         case .order(let id):
             if let ord = effectiveOpenOrders.first(where: { $0.id == id }) {
                 let sideText = copiedSide(ord.side, english: "BUY", "SELL")
                 if let px = ord.limitPrice ?? ord.auxPrice {
-                    return "\(sideText) \(KeelFormat.quantity(ord.totalQuantity)) \(explained(ord.contract.displayLabel)) \(ord.orderType) \(KeelFormat.decimal(px, decimals: 2))"
+                    return "\(sideText) \(KeelFormat.quantity(ord.totalQuantity)) \(explained(ord.contract.displayLabel)) \(ord.orderType) \(KeelFormat.price(px, isOption: ord.contract.kind == .option))"
                 }
                 return "\(sideText) \(KeelFormat.quantity(ord.totalQuantity)) \(explained(ord.contract.displayLabel)) \(ord.orderType)"
             }
@@ -5539,7 +5568,7 @@ public final class KeelStore {
         case .fill(let id):
             if let fill = liveExecutions.first(where: { $0.id == id }) {
                 let verb = copiedSide(fill.side, english: "BOT", "SLD")
-                return "\(verb) \(KeelFormat.quantity(fill.quantity)) \(explained(fill.contract.displayLabel)) @ \(KeelFormat.decimal(fill.price, decimals: 2))"
+                return "\(verb) \(KeelFormat.quantity(fill.quantity)) \(explained(fill.contract.displayLabel)) @ \(KeelFormat.price(fill.price, isOption: fill.contract.kind == .option))"
             }
             return id
         case .cancelledOrder(let id):
@@ -5563,7 +5592,7 @@ public final class KeelStore {
             return id
         case .symbol(let sym), .index(let sym):
             if let q = equityOrIndexQuote(forSymbol: sym) {
-                return "\(sym) \(KeelFormat.decimal(q.last, decimals: 2))"
+                return "\(sym) \(KeelFormat.price(q.last))"
             }
             return sym
         case .trade(let id):

@@ -431,11 +431,11 @@ public final class ReplayHistorySource: ReplayDataSource {
         let today = store.replayEngine.liveTradeDate
         var found: [ReplayTimelineEvent] = []
         func add(
-            _ timestamp: Date, _ kind: ReplayTimelineEventKind, _ symbol: String?, _ text: String, _ id: String, _ gaps: [DateInterval] = []
+            _ timestamp: Date, _ kind: ReplayTimelineEventKind, _ symbol: String?, _ text: String, _ id: String
         ) {
             guard SessionSchedule.usEquities.tradeDate(at: timestamp) == tradeDate else { return }
             let wall = EasternWallTime(date: timestamp)
-            var event = ReplayTimelineEvent(
+            found.append(ReplayTimelineEvent(
                 dayOffset: wall.calendarDate.calendarDays(from: today),
                 minuteET: wall.minuteOfDay,
                 timestamp: timestamp,
@@ -443,9 +443,7 @@ public final class ReplayHistorySource: ReplayDataSource {
                 symbol: symbol,
                 text: text,
                 referenceId: id
-            )
-            event.interruptions = gaps
-            found.append(event)
+            ))
         }
         for fill in ibFills(on: tradeDate) {
             let verb = fill.side == .buy ? "Bought" : "Sold"
@@ -466,7 +464,7 @@ public final class ReplayHistorySource: ReplayDataSource {
             switch item.kind {
             case .reject, .order: add(item.timestamp, .order, item.symbol, item.title, item.id)
             case .priceAlert, .optionRisk: add(item.timestamp, .alert, item.symbol, item.title, item.id)
-            case .connection, .system: add(item.timestamp, .connection, item.symbol, item.title, item.id, item.interruptions)
+            case .connection, .system: add(item.timestamp, .connection, item.symbol, item.title, item.id)
             case .fill: break
             }
         }
@@ -480,6 +478,8 @@ public final class ReplayHistorySource: ReplayDataSource {
         events = (stamp, sorted)
         return sorted
     }
+
+    public func replayInterruptions() -> [DateInterval] { store?.notificationEntries.flatMap(\.item.interruptions) ?? [] }
 
     func fill(_ id: String) -> OrderExecution? {
         fills.first { $0.id == id }

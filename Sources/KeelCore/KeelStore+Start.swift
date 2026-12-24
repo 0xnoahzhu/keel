@@ -126,8 +126,15 @@ extension KeelStore {
             let pause = Self.connectionPauses[min(firstConnectionDesk.refusals, Self.connectionPauses.count - 1)]
             firstConnectionDesk.refusals += 1
             let number = firstConnectionDesk.number
-            firstConnectionDesk.retry = Task { [weak self, clock] in
-                do { try await clock.sleep(for: .seconds(pause)) } catch { return }
+            // The broker loads by itself when IBKR is back: that is looked for sooner than the next attempt comes (`JN4-F-X1`).
+            let looksBetween = error == Self.serversAway
+            firstConnectionDesk.retry = Task { [weak self, clock, broker] in
+                let end = clock.now.addingTimeInterval(pause)
+                repeat {
+                    let left = max(0, end.timeIntervalSince(clock.now))
+                    do { try await clock.sleep(for: .seconds(looksBetween ? min(left, 2) : left)) } catch { return }
+                    if looksBetween, await broker.connectionState().isConnected { break }
+                } while clock.now < end
                 guard let self, !Task.isCancelled, number == self.firstConnectionDesk.number else { return }
                 self.firstConnectionDesk.retry = nil
                 await self.attemptConnection(number)
@@ -148,7 +155,10 @@ extension KeelStore {
         }
     }
 
-    private func triesAgain(after error: BrokerError) -> Bool { settings.autoReconnect && Self.isWorthAnotherAttempt(error) }
+    private func triesAgain(after error: BrokerError) -> Bool {
+        // While only IBKR is away Keel connects to nothing anew: it waits for what the line above the pages promises (`JN4-F2`).
+        error == Self.serversAway || settings.autoReconnect && Self.isWorthAnotherAttempt(error)
+    }
 
     // MARK: - What Is Said
 

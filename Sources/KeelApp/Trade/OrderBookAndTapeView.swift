@@ -395,12 +395,18 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
         )
     }
 
+    private var venueRoom: CGFloat {
+        let rows = (viewModel?.bids ?? []) + (viewModel?.asksTop ?? [])
+        return BookTabParts.width(ofLongest: rows.map(\.venueName), font: BookTabParts.noteFont)
+    }
+
     /// Column boxes of a rung in `frame`, measured inside that frame. Price and size share the room; a price over
     /// `1,000` takes from the size what that can spare.
     private func columns(in frame: CGRect, side: TradeOrderBookRowViewModel.Side) -> Columns {
         let pad = BookTabParts.padding
         let gap: CGFloat = 6
-        let venueWidth: CGFloat = isTwoSided ? 56 : 64
+        // The name of an exchange is never cut: `DRCTEDGE` is wider than the room of the design.
+        let venueWidth = max(isTwoSided ? 56 : 64, venueRoom)
         let half = max(0, (frame.width - pad * 2 - venueWidth - gap * 2) * 0.5)
         let needed = figureWidths
         let price = min(max(half, needed.price), max(half, half * 2 - needed.size))

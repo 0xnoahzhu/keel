@@ -82,7 +82,7 @@ struct PricesAsTheyAreTests {
             }
             try #expect(text("ZZTA", .last) == "0.4567")
             try #expect(text("ZZTA", .averageCost) == "0.4126")
-            try #expect(text("QRNX", .last) == "184.3550")
+            try #expect(text("QRNX", .last) == "184.36")
             try #expect(text("QRNX", .averageCost) == "176.20")
             try #expect(text("ZZTA", .marketValue) == "456.70")
             try #expect(text("calm", .impliedVolatility) == "45.0%")
@@ -148,27 +148,27 @@ struct PricesAsTheyAreTests {
             await store.flushBrokerEvents()
             store.selectPortfolioTab(.filled)
             let page = await store.portfolioViewModel()
-            #expect(page.filledTab.daySections.first?.rows.first?.priceText == "184.3550")
+            #expect(page.filledTab.daySections.first?.rows.first?.priceText == "184.36")
             #expect(page.filledTab.daySections.first?.rows.first?.commissionText == "1.00")
-            #expect(page.ordersTab.doneTodayRows.first?.summaryLine.contains("184.3550") == true)
+            #expect(page.ordersTab.doneTodayRows.first?.summaryLine.contains("184.36") == true)
 
             store.setDisplayMode(.gallery, for: .portfolio)
             let tile = try #require(await store.portfolioViewModel().gallery.tiles.first)
-            #expect(tile.lines.first?.rightValueText == "184.3550")
+            #expect(tile.lines.first?.rightValueText == "184.36")
 
             let notice = try #require(store.notificationEntries.first { $0.id.hasPrefix("fill-f1-") })
-            #expect(notice.item.title.contains("184.3550"), "\(notice.item.title)")
+            #expect(notice.item.title.contains("184.36"), "\(notice.item.title)")
 
             store.setSelection(.fill(id: "f1"))
             store.openPeek()
             let panel = String(describing: await store.settledPeekPanel())
-            #expect(panel.contains("184.3550") && panel.firstMatch(of: /184\.3[56]\b/) == nil, "the preview rounds the price")
+            #expect(panel.contains("184.36") && !panel.contains("184.355"), "the preview has a third decimal")
             store.closePeek()
 
             await store.selectSymbol("QRNX", page: .trade)
             store.selectTradeDetailTab(.activity)
             let activity = String(describing: await store.tradeDetailViewModel().activity)
-            #expect(activity.contains("184.3550"), "\(activity)")
+            #expect(activity.contains("184.36"), "\(activity)")
         }
     }
 
@@ -178,7 +178,7 @@ struct PricesAsTheyAreTests {
             market.store.setSelection(.position(id: "QRNX"))
             market.store.openPeek()
             let dear = String(describing: await market.store.settledPeekPanel())
-            #expect(dear.contains("184.3550") && dear.contains("176.20") && !dear.contains("176.2033"))
+            #expect(dear.contains("184.36") && dear.contains("176.20") && !dear.contains("176.2033"))
             market.store.setSelection(.position(id: "ZZTA"))
             let cheap = String(describing: await market.store.settledPeekPanel())
             #expect(cheap.contains("0.4567") && cheap.contains("0.4126"))
@@ -191,7 +191,7 @@ struct PricesAsTheyAreTests {
             market.store.setDisplayMode(.gallery, for: .portfolio)
             let tiles = await market.store.portfolioViewModel().gallery.tiles
             let alone = try #require(tiles.first { $0.underlyingSymbol == "QRNX" })
-            #expect(alone.headerRightText == "184.3550" && alone.averageCostLabel == "176.20")
+            #expect(alone.headerRightText == "184.36" && alone.averageCostLabel == "176.20")
             #expect(alone.statusOrPnLText.wholeMatch(of: /\+[\d,.]+ \+4\.63%/) != nil, "\(alone.statusOrPnLText)")
             let options = try #require(tiles.first { $0.underlyingSymbol == "KLYR" })
             #expect(!options.statusOrPnLText.contains("%"), "\(options.statusOrPnLText)")
@@ -205,7 +205,7 @@ struct PricesAsTheyAreTests {
             id: "a", orderId: 1, contract: OtherMarketBroker.contract(for: "QRNX"), side: .buy, orderType: "MKT", totalQuantity: 10,
             averageFillPrice: 184.355, status: .filled
         ))
-        #expect(note.text(.english).contains("184.3550"))
+        #expect(note.text(.english).contains("184.36"))
     }
 
     // MARK: - Before a Connection

@@ -1132,7 +1132,7 @@ public enum OrderDescriber: Sendable {
             addRow("Then", "what does not fill at once waits as a limit at its first price")
         case .midPrice:
             if let mid = levels.midpoint {
-                addRow("Now", "midpoint \(KeelFormat.decimal(mid, decimals: midpointDecimals(mid)))")
+                addRow("Now", "midpoint \(KeelFormat.price(mid, isOption: isOpt))")
             }
             addRow("Price cap", capText)
         case .stop:
@@ -1438,14 +1438,11 @@ public enum OrderDescriber: Sendable {
                let quoteAtReview {
                 let benchmark: Double?
                 let benchmarkWords: String
-                let benchmarkDecimals: Int
                 if entryId == .relative {
                     benchmark = buy ? quoteAtReview.bid : quoteAtReview.ask
                     benchmarkWords = buy ? "the bid" : "the ask"
-                    benchmarkDecimals = KeelFormat.priceDecimals(benchmark, isOption: isOpt)
                 } else {
-                    benchmarkDecimals = midpointDecimals(quoteAtReview.midpoint)
-                    benchmark = quoteAtReview.midpoint.map { OrderPriceGrid.cleanDecimal($0, decimals: benchmarkDecimals) }
+                    benchmark = quoteAtReview.midpoint.map { OrderPriceGrid.cleanDecimal($0, decimals: 4) }
                     benchmarkWords = "the midpoint"
                 }
                 if let benchmark, benchmark > 0, (buy ? cap < benchmark : cap > benchmark) {
@@ -1454,7 +1451,7 @@ public enum OrderDescriber: Sendable {
                     out.append(
                         ReviewWarning(
                             id: "W8",
-                            text: "The price cap \(KeelFormat.price(cap, isOption: isOpt)) is \(sideDir) \(benchmarkWords) (\(KeelFormat.decimal(benchmark, decimals: benchmarkDecimals))): it waits until \(benchmarkWords) \(moveVerb) to it.",
+                            text: "The price cap \(KeelFormat.price(cap, isOption: isOpt)) is \(sideDir) \(benchmarkWords) (\(KeelFormat.price(benchmark, isOption: isOpt))): it waits until \(benchmarkWords) \(moveVerb) to it.",
                             mustTick: false
                         )
                     )
@@ -1591,11 +1588,6 @@ public enum OrderDescriber: Sendable {
         case .limit, .limitOnOpen, .limitOnClose:
             return input.limitPrice
         }
-    }
-
-    /// The middle between bid and ask stands between two cents; below a dollar between two steps of 0.0001.
-    private static func midpointDecimals(_ midpoint: Double?) -> Int {
-        KeelFormat.averagePriceDecimals(midpoint) == 4 ? 4 : 3
     }
 
     private static func tifWords(for tif: TimeInForce, until date: String?) -> String {

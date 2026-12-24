@@ -974,7 +974,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         if ticket.isOption {
             let sym = ticket.draft.contract.symbol
             let stockPrice = ticket.environment.conditionQuotes.values.first { $0.symbol == sym }?.last
-            changeOrSpotText = "\(sym) \(KeelFormat.decimal(stockPrice, decimals: 2))"
+            changeOrSpotText = "\(sym) \(KeelFormat.price(stockPrice))"
             changeTone = .neutral
         } else {
             changeOrSpotText = head.changeText
@@ -1060,12 +1060,12 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         lastPriceText = comboMarket.map { "\(localizer.string("ticket.word.mid")) \(KeelFormat.decimal($0.mid, decimals: 2))" }
             ?? quote?.last.map(phrases.price) ?? KeelFormat.emDash
         if comboMarket != nil {
-            changeOrSpotText = "\(contract.symbol) \(KeelFormat.decimal(quote?.last, decimals: 2))"
+            changeOrSpotText = "\(contract.symbol) \(KeelFormat.price(quote?.last))"
             changeTone = .neutral
         } else if contract.kind == .option {
             let sym = contract.symbol
             let stockPrice = store.equityOrIndexContract(forSymbol: sym).flatMap { store.quote(for: $0)?.last }
-            changeOrSpotText = "\(sym) \(KeelFormat.decimal(stockPrice, decimals: 2))"
+            changeOrSpotText = "\(sym) \(KeelFormat.price(stockPrice))"
             changeTone = .neutral
         } else {
             var chgText = ""

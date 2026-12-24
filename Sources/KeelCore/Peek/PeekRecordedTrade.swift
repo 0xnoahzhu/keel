@@ -11,7 +11,7 @@ extension PeekOrderAndFillKinds {
         let name = words.instrument(trade)
         let last = context.quote(forSymbol: symbol).last ?? .nan
         let price = NSDecimalNumber(decimal: trade.price).doubleValue
-        let decimals = max(PeekStageBuilder.priceDecimals(forPrice: price), PeekStageBuilder.priceDecimals(forPrice: last))
+        let decimals = PeekStageBuilder.priceDecimals(forPrice: last.isFinite ? last : price)
         let isSold = trade.side == .sell, isEnd = trade.optionEnd != nil
         // English here: the panel writes its texts anew in the language on show.
         let verb = HistoryWords(localizer: .english).side(trade)

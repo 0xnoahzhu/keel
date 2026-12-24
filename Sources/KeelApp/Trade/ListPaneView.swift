@@ -1226,7 +1226,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
                 lastPrice: last,
                 thirdValue: thirdSortValue,
                 changePercent: chgPct,
-                formattedLast: KeelFormat.decimal(last, decimals: decimals),
+                formattedLast: KeelFormat.price(last, upTo: decimals),
                 formattedThird: changeColText,
                 formattedChangePercent: KeelFormat.percent(chgPct, decimals: 2),
                 isScannerFigureColumn: isCustomScannerFigure(scannerCode: list.scannerCode),
@@ -1320,7 +1320,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         decimals: Int
     ) -> String {
         guard let code = scannerCode, let preset = WatchlistScannerPreset(rawValue: code), preset.usesScannerFigureColumn else {
-            return KeelFormat.signed(change, decimals: decimals)
+            return KeelFormat.signed(change, decimals: KeelFormat.decimals(of: change, upTo: decimals))
         }
         // Until the quote of the row has come there is no figure.
         guard let metric = scannerMetricValue, metric.isFinite else { return KeelFormat.emDash }
@@ -1335,7 +1335,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             let pct = metric <= 3.0 ? (metric * 100.0).rounded() : metric.rounded()
             return "\(Int(pct))%"
         case .topPercentGainers, .topPercentLosers:
-            return KeelFormat.signed(change, decimals: decimals)
+            return KeelFormat.signed(change, decimals: KeelFormat.decimals(of: change, upTo: decimals))
         }
     }
 

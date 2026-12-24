@@ -356,9 +356,10 @@ extension MockGateway {
         line.hasStarted = true
         sessions[id]?.depths[reqId] = line
         if line.isSmart, !market.missingDepth.isEmpty {
-            // A note, not an error: the rows of the other exchanges follow.
-            refuse(id, reqId, 2152, "Exchanges - Depth: \(market.missingDepth.joined(separator: "; ")) "
-                + "Additional market data subscriptions are required")
+            // A note, not an error: the rows of the other exchanges follow. Word for word as the paper Gateway sent it on 2026-12-24.
+            refuse(id, reqId, 2152, "Exchanges - Depth: IEX; Top: BYX; PEARL; AMEX; T24X; MEMX; EARLY; EDGEA; TXSE; CHX; IBEOS; NYSENAT; "
+                + "PSX; LTSE; ISE; DRCTEDGE; Need additional market data permissions - Depth: "
+                + market.missingDepth.map { "\($0); " }.joined())
         }
         if !hasCompetitor { refreshDepth(reqId, on: id) }
     }

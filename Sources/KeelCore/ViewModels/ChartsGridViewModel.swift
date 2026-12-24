@@ -1569,7 +1569,7 @@ extension KeelStore {
                     ChartPriceLevel(
                         id: "avg",
                         price: pos.averagePrice,
-                        label: localizer.format("trade.chartAvgOnly", KeelFormat.decimal(pos.averagePrice, decimals: dp)),
+                        label: localizer.format("trade.chartAvgOnly", KeelFormat.price(pos.averagePrice, upTo: dp)),
                         kind: .averageCost
                     )
                 )
@@ -1581,7 +1581,7 @@ extension KeelStore {
                         ChartPriceLevel(
                             id: "o:\(ord.id)",
                             price: px,
-                            label: "\(sideWord) \(KeelFormat.decimal(px, decimals: dp))",
+                            label: "\(sideWord) \(KeelFormat.price(px, upTo: dp))",
                             kind: .order
                         )
                     )
@@ -1593,7 +1593,7 @@ extension KeelStore {
                         ChartPriceLevel(
                             id: "a:\(rule.id)",
                             price: lvl,
-                            label: localizer.format("trade.chartAlertPrice", KeelFormat.decimal(lvl, decimals: dp)),
+                            label: localizer.format("trade.chartAlertPrice", KeelFormat.price(lvl, upTo: dp)),
                             kind: .alert
                         )
                     )
@@ -1686,7 +1686,7 @@ extension KeelStore {
             intervalTooltip: chartsGridState.isIntervalSynced
                 ? localizer.string("charts.intervalSyncedTip")
                 : localizer.string("charts.nextIntervalTip"),
-            lastText: KeelFormat.decimal(quote?.last, decimals: dp),
+            lastText: KeelFormat.price(quote?.last, upTo: dp),
             changePercentText: KeelFormat.percent(quote?.changePercent, decimals: 2, signed: true),
             tone: tone,
             colorRole: tone.colorRole(riseAndFall: settings.riseAndFall),

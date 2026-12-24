@@ -825,7 +825,7 @@ struct OrderValidationTests {
         #expect(w8Mid == [
             ReviewWarning(
                 id: "W8",
-                text: "The price cap 183.00 is under the midpoint (184.355): it waits until the midpoint falls to it.",
+                text: "The price cap 183.00 is under the midpoint (184.36): it waits until the midpoint falls to it.",
                 mustTick: false
             )
         ])

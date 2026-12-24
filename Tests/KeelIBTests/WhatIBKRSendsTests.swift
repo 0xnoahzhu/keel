@@ -166,7 +166,7 @@ struct WhatIBKRSendsTests {
             guard case .depthUpdated(_, let book) = event, book.bids.count == 2, book.asks.count == 2, book.note != nil else { return nil }
             return book
         })
-        #expect(book.note == "Without the depth of NYSE, ARCA, NASDAQ.")
+        #expect(book.note == "Without the depth of NYSE, ARCA, NASDAQ. Best bid and ask only: 15 more.")
         #expect(Set(book.bids.map(\.marketMaker)) == ["IEX", "BATS"])
         await rig.end()
     }

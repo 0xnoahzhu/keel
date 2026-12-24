@@ -1354,7 +1354,7 @@ public final class NotificationsViewModel {
         levelEditor = AlertLevelEditor(
             ruleId: id,
             sentence: engine.alertSentence(rule).withSignsKept,
-            text: KeelFormat.decimal(level, decimals: rule.subject.priceDecimals),
+            text: KeelFormat.typedPrice(level, isOption: rule.subject.contract?.kind == .option),
             isValid: true
         )
         changed()

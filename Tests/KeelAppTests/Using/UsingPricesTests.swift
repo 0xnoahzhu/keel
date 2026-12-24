@@ -4,6 +4,7 @@ import Testing
 @testable import KeelCore
 @testable import KeelDomain
 @testable import KeelSimulate
+@testable import KeelStorage
 @testable import KeelUI
 import KeelTestSupport
 
@@ -11,7 +12,7 @@ import KeelTestSupport
 @Suite("Using the app: prices as they are")
 @MainActor
 struct UsingPricesTests {
-    @Test("0.4567 and 184.3550 are read whole, the points of a column stand under each other, and 2,000% is not cut", arguments: [1_440.0, 960])
+    @Test("0.4567 and 184.355 are read as 0.4567 and 184.36, the points of a column stand under each other, and 2,000% is not cut", arguments: [1_440.0, 960])
     func table(width: CGFloat) async throws {
         let app = try await WholeWorkspace()
         let held: [(symbol: String, quantity: Decimal, price: Double)] = [
@@ -39,24 +40,24 @@ struct UsingPricesTests {
         }
         let rows = table.portfolioViewModel.positionsTab.rows.map(\.cells)
         let share = try #require(rows.flatMap { $0 }.first { $0.columnKey == PortfolioColumnId.percentOfNetLiq.rawValue && $0.text.contains(",") })
-        let dear = try place("184.3550"), cheap = try place("0.4567"), cents = try place("52.31")
+        let dear = try place("184.36"), cheap = try place("0.4567"), cents = try place("52.31")
         // The narrow window has no room for this column.
         for one in try [dear, cheap, cents] + (width > 1_000 ? [place(share.text)] : []) {
             #expect(one.neededSize.width <= one.availableSize.width + 0.5, "\(one.text) is cut: \(one.availableSize)")
         }
-        // Two digits fewer stand behind the point: that much earlier the other price ends.
+        // Two digits more stand behind the point below a dollar: that much earlier the other prices end.
         let digits = KeelTypography.measureSingleLine("00", font: KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)).width
-        #expect(abs(dear.availableSize.width - cents.availableSize.width - digits) < 1.5, "\(dear.availableSize) \(cents.availableSize)")
+        #expect(abs(cheap.availableSize.width - cents.availableSize.width - digits) < 1.5, "\(cheap.availableSize) \(cents.availableSize)")
         // The next trade is at a whole cent: the columns stay where they are.
         try await hold([("ZZTA", 1_000, 1.02), ("QRNX", 100, 184.36), ("KLYR", 100, 52.31), ("BRMX", 400_000, 400)])
         await app.settle()
         let next = try drawnTexts(of: table)
-        #expect(next.contains { $0.text == "184.36" } && !next.contains { $0.text == "184.3550" })
+        #expect(next.contains { $0.text == "1.02" } && !next.contains { $0.text == "0.4567" })
         #expect(next.first { $0.text == "52.31" }?.availableSize == cents.availableSize)
         await app.close()
     }
 
-    @Test("No price with four decimals is cut in the list at the side, the chart, the preview, the tiles and the notifications", arguments: [1_440.0, 960])
+    @Test("A115: from a dollar on no page shows a third decimal, and none of the four below it is cut: the list at the side, the chart, the preview, the tiles and the notifications", arguments: [1_440.0, 960])
     func nothingIsCut(width: CGFloat) async throws {
         let app = try await WholeWorkspace()
         let held = [("ZZTA", 0.4567), ("QRNX", 184.355), ("BRMX", 1_184.3551)]
@@ -78,18 +79,22 @@ struct UsingPricesTests {
         app.window.workspaceRootView.frame = CGRect(x: 0, y: 0, width: width, height: width == 960 ? 600 : 900)
         let price = /\.\d{4}\b/
         var seen = 0
-        func look(_ place: String) async throws {
+        // The owner, 2026-12-24: "For amounts it is enough to show two decimals."
+        let tooFine = /[1-9][\d,]*\.\d{3,}/
+        func look(_ place: String, isAlwaysCheap: Bool = true) async throws {
             await app.settle()
-            let texts = try drawnTexts(of: app.window.workspaceRootView).filter { $0.text.contains(price) }
+            let all = try drawnTexts(of: app.window.workspaceRootView)
+            for one in all where one.text.contains(tooFine) { Issue.record("\(place): \(one.text) has more than two decimals") }
+            let texts = all.filter { $0.text.contains(price) }
             seen += texts.count
             for one in texts { #expect(!one.isCutOff, "\(place): \(one.text) needs \(one.neededSize), has \(one.availableSize)") }
-            #expect(!texts.isEmpty, "\(place)")
+            #expect(!texts.isEmpty || !isAlwaysCheap, "\(place)")
         }
         for (contract, _) in contracts {
             await app.store.selectSymbol(contract.symbol, page: .trade, tradeSubView: .chart)
             for tab in [TradeDetailTabId.facts, .activity] {
                 app.store.selectTradeDetailTab(tab)
-                try await look("trade \(contract.symbol) \(tab)")
+                try await look("trade \(contract.symbol) \(tab)", isAlwaysCheap: contract.symbol == "ZZTA")
             }
         }
         await app.store.navigate(to: .portfolio)
@@ -104,12 +109,17 @@ struct UsingPricesTests {
         app.store.setDisplayMode(.list, for: .portfolio)
         app.store.setSelection(.position(id: "BRMX"))
         app.store.openPeek()
-        for _ in 0..<20 where try !drawnTexts(of: app.window.workspaceRootView).contains(where: { $0.text.contains("1,184.3562 \u{00D7}") }) {
+        for _ in 0..<20 where try !drawnTexts(of: app.window.workspaceRootView).contains(where: { $0.text.contains("1,184.36 \u{00D7}") }) {
             await app.settle()
         }
-        #expect(try drawnTexts(of: app.window.workspaceRootView).contains { $0.text.contains("1,184.3562 \u{00D7}") })
-        try await look("preview")
-        #expect(seen > 30)
+        #expect(try drawnTexts(of: app.window.workspaceRootView).contains { $0.text.contains("1,184.36 \u{00D7}") })
+        try await look("preview", isAlwaysCheap: false)
+        app.store.closePeek()
+        for page in [WorkspacePageId.charts, .notifications, .portfolio] {
+            await app.store.navigate(to: page)
+            try await look("\(page)", isAlwaysCheap: false)
+        }
+        #expect(seen > 10)
         await app.close()
     }
 

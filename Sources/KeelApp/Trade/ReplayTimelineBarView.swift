@@ -849,19 +849,11 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
     /// A lost connection covers the time it lasted. One entry can stand for several interruptions (`A102`).
     func connectionGaps(in track: CGRect) -> [CGRect] {
         let (axis, width) = (viewModel.axis, track.width)
-        var places: [CGRect] = []
-        for pin in viewModel.eventPins {
-            func x(_ instant: Date) -> CGFloat {
-                let minute = Double(pin.relativeMinuteET) + instant.timeIntervalSince(pin.event.minuteStart) / 60
-                return CGFloat(axis.xPosition(forRelativeMinute: Int(minute.rounded(.down)), trackWidth: Double(width)))
-            }
-            for gap in pin.event.interruptions {
-                let (from, to) = (max(0, x(gap.start)), min(width, x(gap.end)))
-                guard to >= from else { continue }
-                places.append(CGRect(x: track.minX + from, y: track.minY, width: max(3, to - from), height: track.height))
-            }
+        func x(_ minute: Int) -> CGFloat { CGFloat(axis.xPosition(forRelativeMinute: minute, trackWidth: Double(width))) }
+        return viewModel.interruptions.map { gap in
+            let (from, to) = (max(0, x(gap.lowerBound)), min(width, x(gap.upperBound)))
+            return CGRect(x: track.minX + from, y: track.minY, width: max(3, to - from), height: track.height)
         }
-        return places
     }
 
     private func drawZeroLine(in track: CGRect) {

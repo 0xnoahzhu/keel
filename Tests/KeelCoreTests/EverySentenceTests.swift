@@ -373,6 +373,7 @@ struct EverySentenceTests {
     private static let notShownLikeThis = [
         // Half a sentence: the whole one, with what follows, has a key of its own.
         """
+        Need additional market data permissions
         If your order is not immediately executable,
         If this happens, you will not receive a fill
         This is a control designed to ensure that we comply with our regulatory obligations

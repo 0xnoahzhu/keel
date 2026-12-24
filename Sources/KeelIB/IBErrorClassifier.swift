@@ -509,36 +509,32 @@ public enum IBErrorClassifier: Sendable {
             + names(after: "farms are not connected:").map { BrokerDataFarmStatus(name: $0, connectivity: .broken) }
     }
 
-    /// Extracts exchange tokens from `2152` depth notices (e.g. `"Exchanges - Depth: NYSE; ARCA; ISLAND Additional market data subscriptions are required"`).
+    /// What stands behind the names that are there in a `2152`: `Exchanges - Depth: IEX; Top: BYX; PEARL; Need additional market data
+    /// permissions - Depth: BATS; NYSE; ` (`GATEWAY-FACTS.md`, "The App Itself on the Paper Gateway").
+    private static let missingDepthWords = "Need additional market data permissions"
+
+    /// The exchanges of a `2152` whose depth is missing: only those behind "Need additional market data permissions".
     public static func parseDepthExchanges(from message: String) -> [String] {
-        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return [] }
+        guard let words = message.range(of: missingDepthWords, options: .caseInsensitive) else { return [] }
+        return exchangeNames(in: message[words.upperBound...])
+    }
 
-        let workingSlice: Substring
-        if let colonIdx = trimmed.firstIndex(of: ":") {
-            workingSlice = trimmed[trimmed.index(after: colonIdx)...]
-        } else {
-            workingSlice = trimmed[...]
-        }
+    /// The exchanges of a `2152` that give their best bid and ask, but no depth: those behind "Top:".
+    public static func parseTopOfBookExchanges(from message: String) -> [String] {
+        let there = message.range(of: missingDepthWords, options: .caseInsensitive).map { message[..<$0.lowerBound] } ?? message[...]
+        guard let top = there.range(of: "Top:", options: .caseInsensitive) else { return [] }
+        // IB could name them before the others as well.
+        let end = there.range(of: "Depth:", options: .caseInsensitive, range: top.upperBound..<there.endIndex)?.lowerBound ?? there.endIndex
+        return exchangeNames(in: there[top.upperBound..<end])
+    }
 
-        let stopMarkerRange = workingSlice.range(of: "Additional", options: .caseInsensitive)
-            ?? workingSlice.range(of: "need", options: .caseInsensitive)
-        let exchangeRegion = stopMarkerRange.map { workingSlice[..<$0.lowerBound] } ?? workingSlice
-
+    /// Each name once, in the order of the message. The words between them have small letters.
+    private static func exchangeNames(in region: Substring) -> [String] {
         var seen = Set<String>()
-        var result: [String] = []
-        for rawToken in exchangeRegion.split(whereSeparator: { $0 == ";" || $0 == "," || $0.isWhitespace }) {
-            let cleaned = rawToken.trimmingCharacters(in: .punctuationCharacters)
-            guard cleaned.count >= 2,
-                  cleaned.count <= 12,
-                  cleaned.allSatisfy({ $0.isUppercase || $0.isNumber })
-            else {
-                continue
-            }
-            if seen.insert(cleaned).inserted {
-                result.append(cleaned)
-            }
+        return region.split(whereSeparator: { ";,:".contains($0) || $0.isWhitespace }).compactMap { raw in
+            let name = raw.trimmingCharacters(in: .punctuationCharacters)
+            guard (2...12).contains(name.count), name.allSatisfy({ $0.isUppercase || $0.isNumber }) else { return nil }
+            return seen.insert(name).inserted ? name : nil
         }
-        return result
     }
 }

@@ -368,7 +368,7 @@ public final class ChartsPageViewController: NSViewController {
             rows.append(.separator)
         }
         if canCarryAlert, alertPrice > 0 {
-            let price = KeelFormat.decimal(alertPrice, decimals: tile.frame.decimals)
+            let price = KeelFormat.price(alertPrice, upTo: tile.frame.decimals)
             rows.append(.item(.init(id: "alertAt", title: loc.format("trade.alertAtPrice", price))))
         }
         rows += [

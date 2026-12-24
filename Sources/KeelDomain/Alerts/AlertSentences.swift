@@ -20,8 +20,8 @@ enum AlertSentences {
     }
 
     /// `"NVDA is above 188.50 now. Sounds after a dip to 188.40 and a new rise."`
-    static func beyondNow(_ symbol: String, level: Double, decimals: Int, isUp: Bool, dipPhrase: String) -> String {
-        let value = KeelFormat.decimal(level, decimals: decimals)
+    static func beyondNow(_ symbol: String, level: Double, isUp: Bool, dipPhrase: String) -> String {
+        let value = KeelFormat.price(level)
         return isUp ? "\(symbol) is above \(value) now. Sounds after \(dipPhrase) and a new rise."
             : "\(symbol) is below \(value) now. Sounds after \(dipPhrase) and a new fall."
     }
@@ -31,8 +31,7 @@ enum AlertSentences {
         guard rule.condition.kind == .entersRange, let value, let symbol = rule.subject.underlyingSymbol,
               let one = rule.condition.parameters.number(for: .low), let other = rule.condition.parameters.number(for: .high),
               value < min(one, other) || value > max(one, other) else { return nil }
-        let decimals = rule.subject.priceDecimals
-        return "\(symbol) passed through \(KeelFormat.decimal(min(one, other), decimals: decimals)) to \(KeelFormat.decimal(max(one, other), decimals: decimals))"
+        return "\(symbol) passed through \(rule.subject.priceText(min(one, other))) to \(rule.subject.priceText(max(one, other)))"
     }
 
     /// The first sentence of an entry: `"185.02 at 1:53 PM ET. "`, a headline with its time, or what happened to the trading.

@@ -321,7 +321,8 @@ extension KeelStore {
 }
 
 extension Contract {
-    /// Decimals of its prices: four below a tick of a cent.
+    /// Decimals of the prices under which its volume is gathered: four below a tick of a cent. How a price is shown is decided by
+    /// `KeelFormat.priceDecimals`.
     var priceDecimals: Int { minTick > 0.0 && minTick < 0.009 ? 4 : 2 }
 }
 

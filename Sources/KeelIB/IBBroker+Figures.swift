@@ -11,6 +11,8 @@ extension IBBroker {
         var names: [String: String] = [:]
         /// When it was asked for last.
         var askedAt: Date?
+        /// How often in a row it did not come.
+        var trials = 0
     }
 
     /// A map that did not come is asked for again with a tick that needs it, at most once in this many seconds.
@@ -28,8 +30,8 @@ extension IBBroker {
     private func askForLetters(_ code: String) {
         let known = venueLetters[code]
         guard known?.names.isEmpty != false, connection.isConnected else { return }
-        if let asked = known?.askedAt, clock.now.timeIntervalSince(asked) < Self.letterPause { return }
-        venueLetters[code] = VenueLetters(askedAt: clock.now)
+        if let asked = known?.askedAt, clock.now.timeIntervalSince(asked) < Self.letterPause * Double(min(5, max(1, known?.trials ?? 1))) { return }
+        venueLetters[code] = VenueLetters(askedAt: clock.now, trials: (known?.trials ?? 0) + 1)
         Task { [weak self] in await self?.fetchLetters(code) }
     }
 

@@ -241,12 +241,15 @@ public final class MarketHub {
     private var generationCounter: UInt64 = 0
     private var currentGenerationByKey: [String: UInt64] = [:]
     internal var activeTaskByGenerationKey: [String: (token: UInt64, task: Task<Void, Never>)] = [:]
-    private var inFlightFactsKeys: Set<String> = []
+    var inFlightFactsKeys: Set<String> = []
     /// The contracts whose figures the broker follows, and the searches for earnings by symbol (`A92`).
     var followedFigures: Set<String> = []
     var earningsSearches: [String: Task<Void, Never>] = [:]
     var lateFactsTask: Task<Void, Never>?
     var openFactsTask: Task<Void, Never>?
+    var openFactsTrials = 0
+    /// How often in a row a ranking did not come.
+    var scanFailures: [String: Int] = [:]
     /// What IB said of contracts and is not on the disk yet (`A74`).
     private var factsToKeep: (contracts: [CachedContractRecord], rules: [CachedMarketRuleRecord]) = ([], [])
     var inFlightLoadOlderKeys: Set<MarketBarSeriesKey> = []
@@ -1121,13 +1124,14 @@ public final class MarketHub {
                 )
                 guard let self else { return }
                 self.inFlightOptionModelKeys.remove(key)
-                guard isCurrent() else { return }
+                // Forgotten on its way: nobody would take it out again (`JN4-L8`).
+                guard isCurrent(), self.optionModelReadings[key] != nil else { return }
                 self.optionModelReadings[key] = .ready(model, asOf: self.clock.now)
                 self.notifyChanged()
             } catch {
                 guard let self else { return }
                 self.inFlightOptionModelKeys.remove(key)
-                guard isCurrent() else { return }
+                guard isCurrent(), self.optionModelReadings[key] != nil else { return }
                 self.didNotCome(error)
                 self.optionModelReadings[key] = .refused(Self.asBrokerError(error))
                 self.notifyChanged()
@@ -1287,6 +1291,7 @@ public final class MarketHub {
         for sym in requestedSymbols {
             let factsKey = SymbolDirectory.symbolFactsKey(for: sym)
             guard !inFlightFactsKeys.contains(factsKey),
+                  !waitsToAskAgain("facts|\(factsKey)"),
                   symbolDirectory.shouldFetchFacts(forKey: factsKey, currentTradeDate: today, now: clock.now) else {
                 if symbolDirectory.isBorrowFeeOpen(forKey: factsKey) { askLaterForOpenFacts() }
                 continue
@@ -1308,6 +1313,7 @@ public final class MarketHub {
         for (cid, contract) in requestedContracts {
             let factsKey = SymbolDirectory.contractIdFactsKey(cid)
             guard !inFlightFactsKeys.contains(factsKey),
+                  !waitsToAskAgain("facts|\(factsKey)"),
                   symbolDirectory.shouldFetchFacts(forKey: factsKey, currentTradeDate: today, now: clock.now) else {
                 if symbolDirectory.isBorrowFeeOpen(forKey: factsKey) { askLaterForOpenFacts() }
                 continue
@@ -1339,6 +1345,7 @@ public final class MarketHub {
                 }
                 let metadata = try await broker.contractMetadata(for: probeContract)
                 guard let self else { return }
+                self.questionCame(genKey)
                 self.inFlightFactsKeys.remove(factsKey)
                 guard isCurrent() else { return }
                 let now = self.clock.now
@@ -1366,8 +1373,10 @@ public final class MarketHub {
                     Self.asBrokerError(error),
                     forFactsKey: factsKey,
                     requestedSymbol: requestedSymbol,
-                    preserveReadyOnDisconnect: !self.connectionState.isConnected
+                    preserveReadyOnDisconnect: !self.connectionState.isConnected,
+                    at: self.clock.now
                 )
+                self.questionFailed(genKey, error)
                 self.notifyChanged()
             }
         }
@@ -2167,6 +2176,8 @@ public final class MarketHub {
         reconcileExpirations(forceAfterReconnect: false)
         reconcileChains(forceAfterReconnect: false)
         reconcileHeadlines(forceAfterReconnect: false)
+        if isAskedAgain("newsProviders") { reconcileNewsProviders(forceAfterReconnect: false) }
+        if questions.due.contains(where: { $0.hasPrefix("facts|") }) { reconcileFacts() }
     }
 
     private func reconcileVolumeByPrice(forceAfterReconnect: Bool) {
@@ -2644,9 +2655,12 @@ public final class MarketHub {
                 try self?.historyMustBeThere()
                 let rows = try await broker.runScanner(code: code, limit: limit)
                 guard let self, isCurrent() else { return }
+                self.scanFailures[code] = nil
                 self.takeScan(rows, for: code)
             } catch {
                 guard let self, isCurrent() else { return }
+                self.scanAskedAt[code] = self.clock.now
+                self.scanFailures[code, default: 0] += 1
                 guard self.scanReadings[code]?.value?.isEmpty != false else { return self.didNotCome(error) }
                 self.storeQueryFailure(Self.ofHistory(error), into: \.scanReadings, key: code)
             }
@@ -2683,9 +2697,12 @@ public final class MarketHub {
         let codes = Set(needsBySurface.filter { isScanInSight($0.key) }.values.joined().compactMap { need -> String? in
             if case .scan(let code, _) = need { MarketNeed.cleanCode(code) } else { nil }
         })
-        return codes.compactMap { code in
+        return codes.compactMap { code -> (code: String, limit: Int, due: Date)? in
             guard let lease = scanLeases[code], let asked = scanAskedAt[code] else { return nil }
-            return (code, lease.parameter, asked.addingTimeInterval(configuration.scanRepeatSeconds))
+            // After a failure: one minute, two, then every five.
+            let failures = scanFailures[code] ?? 0
+            let pause: TimeInterval = failures == 0 ? 0 : failures == 1 ? 60 : failures == 2 ? 120 : 300
+            return (code, lease.parameter, asked.addingTimeInterval(max(configuration.scanRepeatSeconds, pause)))
         }.min { ($0.due, $0.code) < ($1.due, $1.code) }
     }
 
@@ -2751,13 +2768,14 @@ public final class MarketHub {
         if needed {
             newsProvidersLeaseGraceTask?.cancel()
             newsProvidersLeaseGraceTask = nil
-            if !isNewsProvidersLeased || forceAfterReconnect {
+            if !isNewsProvidersLeased || forceAfterReconnect || isAskedAgain("newsProviders") {
                 isNewsProvidersLeased = true
                 launchGenerationGuardedOperation(key: "newsProviders") { [weak self, broker] isCurrent in
                     let answer = await broker.newsProvidersAnswer()
                     guard let self, isCurrent() else { return }
-                    // Not answered is not none. It is asked again with the next change of what is needed.
-                    guard let providers = answer else { return self.isNewsProvidersLeased = false }
+                    // Not answered is not none. It is asked again after a pause that grows (`JN4-L6`).
+                    guard let providers = answer else { return self.questionFailed("newsProviders", BrokerError.noAnswerInTime) }
+                    self.questionCame("newsProviders")
                     self.newsProvidersReading = .ready(providers, asOf: self.clock.now)
                     self.notifyChanged()
                 }
@@ -3042,6 +3060,8 @@ public final class MarketHub {
             }
             if self.activeTaskByGenerationKey[key]?.token == token {
                 self.activeTaskByGenerationKey.removeValue(forKey: key)
+                // Every calculation of an option has a key of its own (`JN4-L8`); the others come again.
+                if key.hasPrefix("optModel|") { self.currentGenerationByKey.removeValue(forKey: key) }
             }
             self.endInFlightOperation(token: token)
         }

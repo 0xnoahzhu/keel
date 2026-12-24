@@ -104,10 +104,7 @@ public enum PeekPositionKinds: Sendable {
         let q = context.quote(forSymbol: sym)
         // What has not arrived is not a number: every text made of it is `—`.
         let lastPx = row?.lastPrice ?? position.marketPrice ?? q.last ?? .nan
-        let dp = max(
-            KeelFormat.averagePriceDecimals(position.averagePrice),
-            PeekStageBuilder.priceDecimals(forPrice: lastPx)
-        )
+        let dp = PeekStageBuilder.priceDecimals(forPrice: lastPx)
         let inst = context.instrument(sym)
         let companyName = position.contract.name ?? inst?.name ?? sym
         let isLong = position.quantity >= 0
@@ -177,7 +174,7 @@ public enum PeekPositionKinds: Sendable {
             PeekStageLevelSpec(
                 id: "avg",
                 price: position.averagePrice,
-                priceText: KeelFormat.averagePrice(position.averagePrice),
+                priceText: KeelFormat.price(position.averagePrice),
                 tone: .avg,
                 label: "Average cost",
                 line2: PeekStageBuilder.awayText(price: position.averagePrice, from: lastPx)
@@ -290,7 +287,7 @@ public enum PeekPositionKinds: Sendable {
             PeekStageBuilder.textFact(
                 id: "d-avg",
                 label: "Average cost",
-                value: KeelFormat.averagePrice(position.averagePrice)
+                value: KeelFormat.price(position.averagePrice)
             ),
             PeekStageBuilder.textFact(
                 id: "d-basis",
@@ -329,7 +326,7 @@ public enum PeekPositionKinds: Sendable {
                 PeekStageBuilder.textFact(id: "d-prev", label: "Previous close", value: KeelFormat.price(q.previousClose)),
                 PeekStageBuilder.textFact(id: "d-reg", label: "Regular range", value: "\(KeelFormat.price(regLow)) \u{2013} \(KeelFormat.price(regHigh))"),
                 PeekStageBuilder.textFact(id: "d-night", label: "Since 8:00 PM", value: PeekStageBuilder.rangeSinceEvening(of: sym, context: context)),
-                PeekStageBuilder.textFact(id: "d-vwap", label: "VWAP", value: KeelFormat.averagePrice(q.vwap)),
+                PeekStageBuilder.textFact(id: "d-vwap", label: "VWAP", value: KeelFormat.price(q.vwap)),
                 PeekStageBuilder.textFact(id: "d-lsz", label: "Last size", value: KeelFormat.integer(q.lastSize))
             ]
         )
@@ -483,7 +480,7 @@ public enum PeekPositionKinds: Sendable {
             answerWord: "unrealized",
             pillText: unrealizedPct.isFinite ? KeelFormat.percent(unrealizedPct, decimals: 2) : nil,
             pillTone: PeekSemanticTone.directional(unrealizedPct),
-            sentence: "\(heldWord) \(qtyStr) @ \(KeelFormat.averagePrice(position.averagePrice))",
+            sentence: "\(heldWord) \(qtyStr) @ \(KeelFormat.price(position.averagePrice))",
             rightColumnMode: .quote,
             quotedSymbol: sym,
             isMutedAName: true
@@ -634,7 +631,7 @@ public enum PeekPositionKinds: Sendable {
             PeekStageLevelSpec(
                 id: "be",
                 price: breakeven,
-                priceText: KeelFormat.averagePrice(breakeven),
+                priceText: KeelFormat.price(breakeven),
                 tone: .avg,
                 label: "Breakeven",
                 line2: PeekStageBuilder.awayText(price: breakeven, from: undLast),
@@ -763,7 +760,7 @@ public enum PeekPositionKinds: Sendable {
             PeekStageBuilder.textFact(id: "de-exp", label: "Expires", value: expLabel, note: "\(dte) \(dte == 1 ? "day" : "days")"),
             PeekStageBuilder.textFact(id: "de-td", label: "Trading days left", value: String(tradingDaysCount), note: "today included"),
             PeekStageBuilder.textFact(id: "de-k", label: "Strike", value: strikeText),
-            PeekStageBuilder.textFact(id: "de-be", label: "Breakeven at expiry", value: KeelFormat.averagePrice(breakeven),
+            PeekStageBuilder.textFact(id: "de-be", label: "Breakeven at expiry", value: KeelFormat.price(breakeven),
                 note: isAdjusted ? context.localizer.format("peek.adjusted", KeelFormat.integer(mult)) : nil),
             PeekStageBuilder.textFact(
                 id: "de-otm",
@@ -795,7 +792,7 @@ public enum PeekPositionKinds: Sendable {
                 title: "Position",
                 rows: [
                     PeekStageBuilder.textFact(id: "dp-qty", label: "Quantity", value: "\(sideWord) \(contractsWord)"),
-                    PeekStageBuilder.textFact(id: "dp-avg", label: "Average price", value: KeelFormat.averagePrice(position.averagePrice, isOption: true)),
+                    PeekStageBuilder.textFact(id: "dp-avg", label: "Average price", value: KeelFormat.price(position.averagePrice, isOption: true)),
                     PeekStageBuilder.textFact(id: "dp-mk", label: "Mark", value: KeelFormat.price(mark, isOption: true)),
                     PeekStageBuilder.textFact(id: "dp-mv", label: "Market value", value: KeelFormat.decimal(mv, decimals: 2)),
                     PeekStageBuilder.signedFact(id: "dp-unr", label: "Unrealized", value: unrealized, decimals: 2, percent: unrealizedPct, riseAndFall: context.riseAndFall),
@@ -911,7 +908,7 @@ public enum PeekPositionKinds: Sendable {
             answerWord: "unrealized",
             pillText: unrealizedPct.isFinite ? KeelFormat.percent(unrealizedPct, decimals: 2) : nil,
             pillTone: PeekSemanticTone.directional(unrealizedPct),
-            sentence: "\(sideWord) \(absContracts) @ \(KeelFormat.averagePrice(position.averagePrice, isOption: true)) \u{00B7} mark \(KeelFormat.price(mark, isOption: true)) \u{00B7} \(dte) \(dte == 1 ? "day" : "days") left"
+            sentence: "\(sideWord) \(absContracts) @ \(KeelFormat.price(position.averagePrice, isOption: true)) \u{00B7} mark \(KeelFormat.price(mark, isOption: true)) \u{00B7} \(dte) \(dte == 1 ? "day" : "days") left"
                 + (isAdjusted ? " \u{00B7} \(context.localizer.format("peek.adjusted", KeelFormat.integer(mult)))" : ""),
             rightColumnMode: .quote,
             quotedSymbol: und,

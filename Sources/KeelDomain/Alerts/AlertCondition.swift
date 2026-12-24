@@ -111,13 +111,9 @@ public enum AlertSubject: Sendable, Hashable, Codable {
         return (tick.isFinite && tick > 0) ? tick : 0.01
     }
 
-    /// Decimal places used when formatting prices of this subject (`2` by default).
-    public var priceDecimals: Int {
-        let tick = minTick
-        if tick < 0.009 {
-            return 4
-        }
-        return 2
+    /// A price of this subject as Keel shows it. The price decides, not the step of the contract (`A115`).
+    public func priceText(_ price: Double?) -> String {
+        KeelFormat.price(price, isOption: contract?.kind == .option)
     }
 
     /// Header title in the `New Alert` sheet (`"NVDA"`, `"My NVDA Position"`, `"TSLA Dec 18 340 P"`, `"My Account"`).

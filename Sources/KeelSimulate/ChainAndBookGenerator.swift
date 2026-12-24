@@ -977,7 +977,7 @@ public enum ChainAndBookGenerator: Sendable {
             switch side {
             case .buy: px = ask
             case .sell: px = bid
-            case .mid: px = KDMath.r2((bid + ask) / 2.0)
+            case .mid, .unknown: px = KDMath.r2((bid + ask) / 2.0)
             }
             let contractsSize = 1 + Int(floor(KDMath.hs(seed &+ 2, k0 - j) * 20.0))
             let venueIdx = Int(floor(KDMath.hs(seed &+ 3, k0 - j) * Double(optionVenues.count))) % optionVenues.count

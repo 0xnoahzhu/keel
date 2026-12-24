@@ -265,7 +265,7 @@ struct MessageSchemaTests {
             id: 302,
             errorTime: 1_766_400_011_000,
             errorCode: 2152,
-            errorMsg: "Exchanges - Depth: BATS; NYSE; ARCA; Additional subscription required: ISLAND"
+            errorMsg: "Exchanges - Depth: IEX; Top: BYX; PEARL; Need additional market data permissions - Depth: BATS; NYSE; ARCA; "
         )
         #expect(depthNoteErr.isDepthUnsubscribedExchangeNote)
         #expect(!depthNoteErr.isEmptyScannerResult)

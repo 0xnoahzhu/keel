@@ -162,7 +162,7 @@ struct UsingTradeTests {
         }
     }
 
-    @Test("JOIN2-X5: where IBKR's price steps are finer than a cent, the tag of a dragged line shows the whole price")
+    @Test("JOIN2-X5, A115: where IBKR's price steps are finer than a cent, the line keeps to them and its tag has two decimals")
     func draggedTagShowsFinePrice() async throws {
         try await AppUser.opensKeel { user in
             let store = user.store
@@ -172,11 +172,13 @@ struct UsingTradeTests {
             ))
             try await user.chooses("View", "Trade")
             let chart = user.controller.tradePageViewController.chartCanvasView
-            #expect(await user.waits { chart.model.priceStep == 0.0005 && chart.model.decimals == 4 })
+            #expect(await user.waits { chart.model.priceStep == 0.0005 && chart.model.decimals == 2 })
             try await user.holdMouse(on: .named("Sell stop 172", in: ChartCanvasView.self))
             await user.dragPointer(by: CGVector(dx: 0, dy: 20))
             let price = try #require(store.tradeChartState.tagDrag?.currentPrice)
-            #expect(await user.nowSees(.named(KeelFormat.decimal(price, decimals: 4), in: ChartCanvasView.self)))
+            // The owner, 2026-12-24: "For amounts it is enough to show two decimals." What is sent keeps the step of IBKR.
+            #expect(abs(price * 2_000 - (price * 2_000).rounded()) < 1e-6)
+            #expect(await user.nowSees(.named(KeelFormat.decimal(price, decimals: 2), in: ChartCanvasView.self)))
             await user.press(.escape)
             await user.letGo()
         }

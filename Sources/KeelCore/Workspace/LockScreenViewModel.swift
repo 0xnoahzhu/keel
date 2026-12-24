@@ -94,11 +94,11 @@ public struct LockChart: Sendable, Hashable {
         }
 
         let lastY = y(last)
-        self.lastPrice = Mark(position: lastY, text: KeelFormat.decimal(last, decimals: 2))
+        self.lastPrice = Mark(position: lastY, text: KeelFormat.price(last))
         let ticks = ChartGeometry.niceTicks(min: price(at: height - 12), max: price(at: 10), targetCount: max(2, Int((height - 22) / 72)))
         prices = ticks.ticks.map { tick in
             let position = y(tick)
-            return Mark(position: position, text: abs(position - lastY) < 15 ? "" : KeelFormat.decimal(tick, decimals: 2))
+            return Mark(position: position, text: abs(position - lastY) < 15 ? "" : KeelFormat.decimal(tick, decimals: KeelFormat.priceDecimals(last)))
         }
     }
 

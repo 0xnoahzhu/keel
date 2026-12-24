@@ -102,10 +102,15 @@ extension MarketHub {
     /// listings: those that came later than the first one start it again when it is over.
     func askLaterForOpenFacts() {
         guard openFactsTask == nil else { return }
+        // One minute, two, then every five; and never while the history that would answer is silent (`JN4-L-X1`).
+        let pause = SymbolDirectory.openFactsPause * (openFactsTrials == 0 ? 1 : openFactsTrials == 1 ? 2 : 5)
         openFactsTask = Task { [weak self, clock] in
-            guard (try? await clock.sleep(seconds: SymbolDirectory.openFactsPause)) != nil else { return }
-            self?.openFactsTask = nil
-            self?.reconcileFactsAgain()
+            guard (try? await clock.sleep(seconds: pause)) != nil, let self else { return }
+            openFactsTask = nil
+            guard historySilence == nil else { return askLaterForOpenFacts() }
+            openFactsTrials += 1
+            reconcileFactsAgain()
+            if openFactsTask == nil, inFlightFactsKeys.isEmpty { openFactsTrials = 0 }
         }
     }
 
@@ -117,6 +122,7 @@ extension MarketHub {
         lateFactsTask = nil
         openFactsTask?.cancel()
         openFactsTask = nil
+        openFactsTrials = 0
     }
 }
 

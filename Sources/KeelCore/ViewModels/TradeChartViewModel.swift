@@ -1371,8 +1371,7 @@ extension KeelStore {
         let updated = existing.movingLevel(to: snapped, currentPrice: currentLast)
         await act.attempt("keep the alert") { try await addOrReplaceAlertRule(updated) }
 
-        let dp = existing.subject.priceDecimals
-        let pxLabel = KeelFormat.decimal(snapped, decimals: dp)
+        let pxLabel = existing.subject.priceText(snapped)
         await undoStack.record(
             label: "Move Alert",
             area: .alerts,
@@ -1444,7 +1443,7 @@ extension KeelStore {
 
         await act.attempt("keep the alert") { try await addOrReplaceAlertRule(created) }
         let dp = chartPriceDecimals(forSymbol: sym)
-        let pxText = KeelFormat.decimal(snappedPrice, decimals: dp)
+        let pxText = KeelFormat.price(snappedPrice, upTo: dp)
         await undoStack.record(
             label: "Add Alert",
             area: .alerts,
@@ -1517,7 +1516,7 @@ extension KeelStore {
                 )
             )
             if snappedAlertPx > 0.0 {
-                let formattedPx = KeelFormat.decimal(snappedAlertPx, decimals: dp)
+                let formattedPx = KeelFormat.price(snappedAlertPx, upTo: dp)
                 items.append(
                     ContextMenuItemSpec(
                         id: "alertAt:\(formattedPx)",
@@ -2396,7 +2395,7 @@ extension KeelStore {
                 ChartReadoutMovingAverageViewModel(
                     period: period,
                     label: "MA \(period)",
-                    formattedValue: Self.average(of: bars, before: before, period: period, at: index).map { KeelFormat.decimal($0, decimals: decimals) } ?? ""
+                    formattedValue: Self.average(of: bars, before: before, period: period, at: index).map { KeelFormat.price($0, upTo: decimals) } ?? ""
                 )
             }
         )
@@ -2412,14 +2411,10 @@ extension KeelStore {
     // MARK: - Quote Header, Toolbar, Lines, Zones, Tool Overlay, & Gallery Builders
 
     func chartPriceDecimals(forSymbol symbol: String) -> Int {
-        let contract = chartContract(forSymbol: symbol), last = chartQuote(forSymbol: symbol)?.last
-        // IBKR's rule for this price can have finer steps than the one step of the contract (`JOIN2-X5`).
-        let hasFineSteps = contract.map { priceStep(of: $0, at: last) < 0.009 } ?? false
-        let decimals = max(contract?.priceDecimals ?? 2, hasFineSteps ? 4 : 2)
-        // IB can give a step of a cent for a share under a dollar, which trades in hundredths of one (`TRADE-4`). From a dollar on
-        // a single trade between two cents does not change the scale.
-        guard contract?.kind != .index, let last, abs(last) < 1 else { return decimals }
-        return max(decimals, KeelFormat.priceDecimals(last))
+        // The price alone decides, not the steps of the contract: from a dollar on two decimals, whatever IBKR sends (the owner,
+        // 2026-12-24); below it four, also when IB gives a step of a cent (`TRADE-4`).
+        guard chartContract(forSymbol: symbol)?.kind != .index, let quote = chartQuote(forSymbol: symbol) else { return 2 }
+        return KeelFormat.priceDecimals(quote.last ?? quote.previousClose)
     }
 
     /// The step for an alert made with one gesture in the chart: five cents, and the step of the price under a dollar.
@@ -2516,8 +2511,8 @@ extension KeelStore {
             } else {
                 bidAsk = "\(KeelFormat.emDash) \u{00D7} \(KeelFormat.emDash)"
             }
-            func lots(_ size: Int?) -> String { size.map { KeelFormat.integer(max(0, $0 / 100)) } ?? KeelFormat.emDash }
-            sizes = bidAsk == nil ? nil : "\(lots(quote?.bidSize)) \u{00D7} \(lots(quote?.askSize))"
+            // IBKR sends shares, 40 as well as 400 (`GATEWAY-FACTS.md`).
+            sizes = bidAsk == nil ? nil : "\(KeelFormat.integer(quote?.bidSize)) \u{00D7} \(KeelFormat.integer(quote?.askSize))"
             volText = quote?.volume.map(KeelFormat.volume) ?? KeelFormat.emDash
         }
 
@@ -2598,7 +2593,7 @@ extension KeelStore {
             name: name,
             assetKind: contract?.kind ?? .stock,
             lastText: KeelFormat.price(lastVal),
-            changeText: KeelFormat.signed(chgVal, decimals: dp),
+            changeText: KeelFormat.signed(chgVal, decimals: KeelFormat.decimals(of: chgVal, upTo: dp)),
             changePercentText: KeelFormat.percent(chgPctVal, decimals: 2, signed: true),
             directionArrow: chgVal.map { $0 >= 0.0 ? "\u{25B2}" : "\u{25BC}" } ?? "",
             tone: tone,
@@ -2785,7 +2780,7 @@ extension KeelStore {
                     basePrice: stockPos.averagePrice,
                     label: localizer.format(
                         "trade.chartAvgQty",
-                        KeelFormat.averagePrice(stockPos.averagePrice),
+                        KeelFormat.price(stockPos.averagePrice),
                         KeelFormat.quantity(stockPos.quantity)
                     ),
                     pendingChipText: nil,
@@ -3068,7 +3063,7 @@ extension KeelStore {
 
             case .midPrice:
                 if let mid = levels.midpoint {
-                    appendQuoteMark(idSuffix: "mid", price: mid, label: "Mid \u{2248} \(KeelFormat.decimal(mid, decimals: 3))")
+                    appendQuoteMark(idSuffix: "mid", price: mid, label: "Mid \u{2248} \(KeelFormat.price(mid))")
                 }
                 appendDraggableDraftLine(target: .draftPriceCap, fallbackPrice: draft.priceCap, tipFieldWord: "price cap") { px in
                     "Cap \(KeelFormat.price(px))"
@@ -3095,7 +3090,7 @@ extension KeelStore {
                     hasTrailingBand: true,
                     tipFieldWord: "trail"
                 ) { px in
-                    let gap = KeelFormat.priceDistance(abs(px - lastPx))
+                    let gap = KeelFormat.priceDistance(abs(px - lastPx), near: lastPx)
                     let dirSuffix = isMit ? (px > lastPx ? " above" : " below") : " behind"
                     let prefix = isMit ? "Trailing trigger " : "Trailing stop "
                     return "\(prefix)\(KeelFormat.price(px)) \u{00B7} \(gap)\(dirSuffix)"
@@ -3360,7 +3355,7 @@ extension KeelStore {
                 marks.append(
                     TradeChartToolMarkViewModel(
                         id: "neckline",
-                        label: "\(localizer.string("trade.necklinePrefix")) \(KeelFormat.decimal(neck, decimals: dp))",
+                        label: "\(localizer.string("trade.necklinePrefix")) \(KeelFormat.price(neck, upTo: dp))",
                         x: ChartGeometry.snap(frame.x(forBarAt: analysis.pivots[1].barIndex)),
                         y: ChartGeometry.snap(frame.y(forPrice: neck))
                     )
@@ -3370,7 +3365,7 @@ extension KeelStore {
                 marks.append(
                     TradeChartToolMarkViewModel(
                         id: "target",
-                        label: "\(localizer.string("trade.targetPrefix")) \(KeelFormat.decimal(target, decimals: dp))",
+                        label: "\(localizer.string("trade.targetPrefix")) \(KeelFormat.price(target, upTo: dp))",
                         x: ChartGeometry.snap(frame.x(forBarAt: lastPivot.barIndex)),
                         y: ChartGeometry.snap(frame.y(forPrice: target))
                     )

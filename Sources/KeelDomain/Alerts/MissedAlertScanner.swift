@@ -439,7 +439,6 @@ public enum MissedAlertScanner: Sendable {
         schedule: SessionSchedule,
         position: Position?
     ) -> MissedAlertCrossing? {
-        let dp = rule.subject.priceDecimals
         let resetsDaily = (rule.condition.kind == .upMoreThanPct
             || rule.condition.kind == .downMoreThanPct
             || rule.condition.kind == .losesMoreThanToday)
@@ -506,7 +505,7 @@ public enum MissedAlertScanner: Sendable {
                     wasNotMetConfirmed = false
                 } else if wasNotMetConfirmed, hit == nil {
                     let timeStr = KeelFormat.timeOfDay(minute: wall.minuteOfDay)
-                    let clause = "\(symbol) \(eval.verbPhrase(dp: dp)) \(isDay ? "on \(td.shortLabel)" : "at about \(timeStr)")"
+                    let clause = "\(symbol) \(eval.verbPhrase(of: rule.subject)) \(isDay ? "on \(td.shortLabel)" : "at about \(timeStr)")"
                     hit = MissedAlertCrossing(
                         alertId: rule.id,
                         symbol: symbol,
@@ -540,16 +539,16 @@ public enum MissedAlertScanner: Sendable {
         let displayLevel: Double
         let phrase: Phrase
 
-        func verbPhrase(dp: Int) -> String {
+        func verbPhrase(of subject: AlertSubject) -> String {
             switch phrase {
             case .roseAbove(let lvl):
-                return "rose above \(KeelFormat.decimal(lvl, decimals: dp))"
+                return "rose above \(subject.priceText(lvl))"
             case .fellBelow(let lvl):
-                return "fell below \(KeelFormat.decimal(lvl, decimals: dp))"
+                return "fell below \(subject.priceText(lvl))"
             case .enteredRange(let lo, let hi):
-                return "entered \(KeelFormat.decimal(lo, decimals: dp)) to \(KeelFormat.decimal(hi, decimals: dp))"
+                return "entered \(subject.priceText(lo)) to \(subject.priceText(hi))"
             case .crossed(let lvl):
-                return "crossed \(KeelFormat.decimal(lvl, decimals: dp))"
+                return "crossed \(subject.priceText(lvl))"
             case .movedPct(let up, let pct):
                 return "was \(up ? "up" : "down") more than \(KeelFormat.decimal(pct, decimals: 1))%"
             }

@@ -369,6 +369,12 @@ extension IBBroker {
         }
     }
 
+    func tellQuotesAgain() {
+        for (id, line) in quoteLines {
+            if let quote = line.published { hub.publish(.quoteUpdated(contractId: id, quote: quote)) }
+        }
+    }
+
     func publishQuote(_ id: String) {
         guard let line = quoteLines[id] else { return }
         let price = if let before = line.before {
@@ -749,10 +755,13 @@ extension IBBroker {
         line = changed
     }
 
-    /// IB names the exchanges whose depth the account does not get (`2152`).
-    func noteMissingDepth(_ target: IBSubscriptionTarget, exchanges: [String]) {
+    /// IB names the exchanges whose depth the account does not get, and those that give no more than their best price (`2152`).
+    func noteMissingDepth(_ target: IBSubscriptionTarget, exchanges: [String], topOnly: Int) {
         guard let id = depthLines.first(where: { $0.value.target?.key == target.key })?.key else { return }
-        depthLines[id]?.note = exchanges.isEmpty ? nil : "Without the depth of \(exchanges.joined(separator: ", "))."
+        let missing = exchanges.isEmpty ? nil : "Without the depth of \(exchanges.joined(separator: ", "))."
+        let top = topOnly == 0 ? nil : "Best bid and ask only: \(topOnly) more."
+        let words = [missing, top].compactMap(\.self)
+        depthLines[id]?.note = words.isEmpty ? nil : words.joined(separator: " ")
         publishBook(id)
     }
 
@@ -811,11 +820,16 @@ extension IBBroker {
         switch event {
         case .historicalTicksLast(let ticks):
             // Nobody knows the quote of that moment any more: these have no side.
-            for tick in ticks.ticks where tick.time > line.newest { publishPrint(tick, id: id, contract: line.contract, side: .mid) }
+            for tick in ticks.ticks where tick.time > line.newest { publishPrint(tick, id: id, contract: line.contract, side: .unknown) }
         case .tickByTick(let tick):
             guard case .trade(_, let trade) = tick.payload else { return }
             let quote = quoteLines[id]?.snapshot
-            let side: PrintSide = if let ask = quote?.ask, trade.price >= ask { .buy } else if let bid = quote?.bid, trade.price <= bid { .sell } else { .mid }
+            let side: PrintSide = switch (quote?.bid, quote?.ask) {
+            case (_, let ask?) where trade.price >= ask: .buy
+            case (let bid?, _) where trade.price <= bid: .sell
+            case (_?, _?): .mid
+            default: .unknown
+            }
             publishPrint(trade, id: id, contract: line.contract, side: side)
         case .errorMessage(let message): tellLineError(IBErrorClassifier.classify(message))
         default: break

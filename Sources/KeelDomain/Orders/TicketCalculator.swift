@@ -1107,13 +1107,13 @@ public enum TicketCalculator: Sendable {
             return "Fills at about \(KeelFormat.price(near, isOption: draft.isOption)) now (the \(sideWord)); what is left waits as a limit at its first price."
         case .midPrice:
             guard let mid = levels.midpoint else { return "" }
-            return "Midpoint now \(KeelFormat.decimal(mid, decimals: 3))."
+            return "Midpoint now \(KeelFormat.price(mid, isOption: draft.isOption))."
         case .trailingStop, .trailingStopLimit:
             guard let start = levels.start else { return "" }
             let motion = buy ? "falls with the price and never rises." : "rises with the price and never falls."
             var line = "Stop now \(KeelFormat.price(start, isOption: draft.isOption)); it \(motion)"
             if entryId == .trailingStopLimit, let lim = levels.limit {
-                let delta = KeelFormat.priceDistance(abs(lim - start))
+                let delta = KeelFormat.priceDistance(abs(lim - start), near: lim)
                 let dir = buy ? "over" : "under"
                 line += " Then a limit at \(KeelFormat.price(lim, isOption: draft.isOption)) (\(delta) \(dir) the stop)."
             }

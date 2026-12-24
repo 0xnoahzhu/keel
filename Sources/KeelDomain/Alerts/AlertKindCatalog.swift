@@ -830,22 +830,21 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
         context: AlertSubjectContext
     ) -> String {
         let v = parameters ?? defaultParameters(for: kind, context: context)
-        let dp = context.subject.priceDecimals
         switch kind {
         case .risesAbove:
-            return "Rises Above \(KeelFormat.decimal(v.number(for: .value), decimals: dp))"
+            return "Rises Above \(context.subject.priceText(v.number(for: .value)))"
         case .fallsBelow:
-            return "Falls Below \(KeelFormat.decimal(v.number(for: .value), decimals: dp))"
+            return "Falls Below \(context.subject.priceText(v.number(for: .value)))"
         case .upMoreThanPct:
             return "Up More Than \(Self.shortPercent(v.number(for: .value)))"
         case .downMoreThanPct:
             return "Down More Than \(Self.shortPercent(v.number(for: .value)))"
         case .breaksTodayHigh:
-            return "Breaks Today\u{2019}s High \(KeelFormat.decimal(context.quote?.high, decimals: dp))"
+            return "Breaks Today\u{2019}s High \(context.subject.priceText(context.quote?.high))"
         case .breaksTodayLow:
-            return "Breaks Today\u{2019}s Low \(KeelFormat.decimal(context.quote?.low, decimals: dp))"
+            return "Breaks Today\u{2019}s Low \(context.subject.priceText(context.quote?.low))"
         case .crossesPreviousClose:
-            return "Crosses Previous Close \(KeelFormat.decimal(context.quote?.previousClose, decimals: dp))"
+            return "Crosses Previous Close \(context.subject.priceText(context.quote?.previousClose))"
         case .fastRise:
             let w = v.int(for: .windowMinutes, default: 5) ?? 5
             return "Rises \(KeelFormat.decimal(v.number(for: .value), decimals: 1))% in \(w) min"
@@ -857,10 +856,10 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
         case .bounceFromLow:
             return "Bounces \(Self.shortPercent(v.number(for: .value))) From Its Low"
         case .backToMyCost:
-            return "Back to My Cost \(KeelFormat.decimal(context.position?.averagePrice, decimals: dp))"
+            return "Back to My Cost \(context.subject.priceText(context.position?.averagePrice))"
         case .nearMyStop:
             if let stop = context.workingStopPrice {
-                return "Near My Stop \(KeelFormat.decimal(stop, decimals: dp))"
+                return "Near My Stop \(context.subject.priceText(stop))"
             }
             return "Near My Stop"
         case .losesMoreThanToday:
@@ -880,7 +879,6 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
         let s = spec(for: kind)
         let v = resolvedParameters(for: kind, overrides: parameters, context: context)
         let sym = context.subject.underlyingSymbol ?? ""
-        let dp = context.subject.priceDecimals
         let optLabel = context.subject.contract?.displayLabel ?? sym
 
         func fieldToken(_ key: AlertFieldKey) -> AlertSentenceToken {
@@ -925,11 +923,11 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
         case .downMoreThanPct:
             return [.text("\(sym) is down more than "), fieldToken(.value), .text(" today")]
         case .breaksTodayHigh:
-            return [.text("\(sym) breaks today\u{2019}s high \(KeelFormat.decimal(context.quote?.high, decimals: dp))")]
+            return [.text("\(sym) breaks today\u{2019}s high \(context.subject.priceText(context.quote?.high))")]
         case .breaksTodayLow:
-            return [.text("\(sym) breaks today\u{2019}s low \(KeelFormat.decimal(context.quote?.low, decimals: dp))")]
+            return [.text("\(sym) breaks today\u{2019}s low \(context.subject.priceText(context.quote?.low))")]
         case .crossesPreviousClose:
-            return [.text("\(sym) crosses the previous close \(KeelFormat.decimal(context.quote?.previousClose, decimals: dp))")]
+            return [.text("\(sym) crosses the previous close \(context.subject.priceText(context.quote?.previousClose))")]
         case .fastRise:
             return [.text("\(sym) rises "), fieldToken(.value), .text(" within "), fieldToken(.windowMinutes)]
         case .fastFall:
@@ -964,13 +962,13 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             let avg = context.position?.averagePrice ?? 0.0
             let last = context.quote?.last ?? avg
             let verb = last >= avg ? "falls back to my cost" : "rises back to my cost"
-            return [.text("\(sym) \(verb) \(KeelFormat.decimal(avg, decimals: dp))")]
+            return [.text("\(sym) \(verb) \(context.subject.priceText(avg))")]
         case .positionPnLAbove:
             return [.text("My \(sym) P&L rises above "), fieldToken(.value)]
         case .positionPnLBelow:
             return [.text("My \(sym) P&L falls below "), fieldToken(.value)]
         case .nearMyStop:
-            let stopText = context.workingStopPrice.map { KeelFormat.decimal($0, decimals: dp) } ?? ""
+            let stopText = context.workingStopPrice.map { context.subject.priceText($0) } ?? ""
             return [.text("\(sym) comes within "), fieldToken(.value), .text(" of my stop \(stopText)")]
         case .losesMoreThanToday:
             return [.text("My \(sym) position loses more than "), fieldToken(.value), .text(" today")]
@@ -978,7 +976,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             let strikeText = context.subject.contract?.option?.strikeLabel ?? KeelFormat.decimal(context.subject.contract?.option?.strike, decimals: 0)
             return [.text("\(sym) comes within "), fieldToken(.value), .text(" of the \(strikeText) strike")]
         case .stockCrossesBreakeven:
-            return [.text("\(sym) crosses the breakeven \(KeelFormat.decimal(context.optionBreakevenPrice, decimals: dp))")]
+            return [.text("\(sym) crosses the breakeven \(context.subject.priceText(context.optionBreakevenPrice))")]
         case .deltaBeyond:
             return [.text("Delta of \(optLabel) goes beyond "), fieldToken(.value)]
         case .impliedVolAbove:
@@ -1015,31 +1013,30 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
     ) -> String {
         let v = Self.inOrder(resolvedParameters(for: kind, overrides: parameters, context: context))
         let sym = context.subject.underlyingSymbol ?? ""
-        let dp = context.subject.priceDecimals
         let optLabel = context.subject.contract?.displayLabel ?? sym
         let ivShort = (v.choice(for: .interval) == "5m") ? "5 min" : "1 hour"
 
         switch kind {
         case .risesAbove:
-            return "\(sym) rises above \(KeelFormat.decimal(v.number(for: .value), decimals: dp))"
+            return "\(sym) rises above \(context.subject.priceText(v.number(for: .value)))"
         case .fallsBelow:
-            return "\(sym) falls below \(KeelFormat.decimal(v.number(for: .value), decimals: dp))"
+            return "\(sym) falls below \(context.subject.priceText(v.number(for: .value)))"
         case .bidRisesAbove:
-            return "\(sym) bid rises above \(KeelFormat.decimal(v.number(for: .value), decimals: dp))"
+            return "\(sym) bid rises above \(context.subject.priceText(v.number(for: .value)))"
         case .askFallsBelow:
-            return "\(sym) ask falls below \(KeelFormat.decimal(v.number(for: .value), decimals: dp))"
+            return "\(sym) ask falls below \(context.subject.priceText(v.number(for: .value)))"
         case .entersRange:
-            return "\(sym) enters \(KeelFormat.decimal(v.number(for: .low), decimals: dp)) to \(KeelFormat.decimal(v.number(for: .high), decimals: dp))"
+            return "\(sym) enters \(context.subject.priceText(v.number(for: .low))) to \(context.subject.priceText(v.number(for: .high)))"
         case .upMoreThanPct:
             return "\(sym) is up more than \(KeelFormat.decimal(v.number(for: .value), decimals: 1))% today"
         case .downMoreThanPct:
             return "\(sym) is down more than \(KeelFormat.decimal(v.number(for: .value), decimals: 1))% today"
         case .breaksTodayHigh:
-            return "\(sym) breaks today\u{2019}s high \(KeelFormat.decimal(context.quote?.high, decimals: dp))"
+            return "\(sym) breaks today\u{2019}s high \(context.subject.priceText(context.quote?.high))"
         case .breaksTodayLow:
-            return "\(sym) breaks today\u{2019}s low \(KeelFormat.decimal(context.quote?.low, decimals: dp))"
+            return "\(sym) breaks today\u{2019}s low \(context.subject.priceText(context.quote?.low))"
         case .crossesPreviousClose:
-            return "\(sym) crosses the previous close \(KeelFormat.decimal(context.quote?.previousClose, decimals: dp))"
+            return "\(sym) crosses the previous close \(context.subject.priceText(context.quote?.previousClose))"
         case .fastRise:
             let w = v.int(for: .windowMinutes, default: 5) ?? 5
             return "\(sym) rises \(KeelFormat.decimal(v.number(for: .value), decimals: 1))% within \(w) minutes"
@@ -1082,20 +1079,20 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             let side = (v.choice(for: .direction) == "up") ? "above" : "below"
             return "\(sym) KDJ (\(ivShort)): K crosses \(side) D"
         case .backToMyCost:
-            return "\(sym) back to my cost \(KeelFormat.decimal(context.position?.averagePrice, decimals: dp))"
+            return "\(sym) back to my cost \(context.subject.priceText(context.position?.averagePrice))"
         case .positionPnLAbove:
             return "My \(sym) P&L rises above \(Self.formatUSD(v.number(for: .value) ?? 0, signed: true))"
         case .positionPnLBelow:
             return "My \(sym) P&L falls below \(Self.formatUSD(v.number(for: .value) ?? 0, signed: true))"
         case .nearMyStop:
-            return "\(sym) within \(KeelFormat.decimal(v.number(for: .value), decimals: 1))% of my stop \(KeelFormat.decimal(context.workingStopPrice, decimals: dp))"
+            return "\(sym) within \(KeelFormat.decimal(v.number(for: .value), decimals: 1))% of my stop \(context.subject.priceText(context.workingStopPrice))"
         case .losesMoreThanToday:
             return "My \(sym) position loses more than \(Self.formatUSD(v.number(for: .value) ?? 0, signed: false)) today"
         case .stockNearStrike:
             let strikeText = context.subject.contract?.option?.strikeLabel ?? KeelFormat.decimal(context.subject.contract?.option?.strike, decimals: 0)
             return "\(sym) within \(KeelFormat.decimal(v.number(for: .value), decimals: 1))% of the \(strikeText) strike"
         case .stockCrossesBreakeven:
-            return "\(sym) crosses the breakeven \(KeelFormat.decimal(context.optionBreakevenPrice, decimals: dp))"
+            return "\(sym) crosses the breakeven \(context.subject.priceText(context.optionBreakevenPrice))"
         case .deltaBeyond:
             let num = v.number(for: .value) ?? 0
             let sign = num < 0 ? KeelFormat.minusSign : ""
@@ -1135,20 +1132,19 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
         context: AlertSubjectContext
     ) -> String {
         let v = resolvedParameters(for: kind, overrides: parameters, context: context)
-        let dp = context.subject.priceDecimals
         let last = context.quote?.last
 
         func nearText(_ level: Double?) -> String {
             guard let level, let last, last > 0 else { return "" }
             let pct = abs((level / last - 1.0) * 100.0)
-            return "now \(KeelFormat.decimal(last, decimals: dp)), \(KeelFormat.decimal(pct, decimals: 1))% away"
+            return "now \(context.subject.priceText(last)), \(KeelFormat.decimal(pct, decimals: 1))% away"
         }
 
         // "Comes within 1.0% of" a price: how far it is from that price itself, not from the edge of the band around it.
         func bandText(around price: Double) -> String {
             guard let last, last > 0, price > 0 else { return "" }
             let pct = abs(last / price - 1.0) * 100.0
-            return "now \(KeelFormat.decimal(last, decimals: dp)), \(KeelFormat.decimal(pct, decimals: 1))% away"
+            return "now \(context.subject.priceText(last)), \(KeelFormat.decimal(pct, decimals: 1))% away"
         }
 
         switch kind {
@@ -1156,17 +1152,17 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             return nearText(v.number(for: .value))
         case .bidRisesAbove:
             guard let bid = context.quote?.bid else { return "" }
-            return "bid now \(KeelFormat.decimal(bid, decimals: dp))"
+            return "bid now \(context.subject.priceText(bid))"
         case .askFallsBelow:
             guard let ask = context.quote?.ask else { return "" }
-            return "ask now \(KeelFormat.decimal(ask, decimals: dp))"
+            return "ask now \(context.subject.priceText(ask))"
         case .entersRange:
             guard let last else { return "" }
             let lo = min(v.number(for: .low) ?? last, v.number(for: .high) ?? last)
             let hi = max(v.number(for: .low) ?? last, v.number(for: .high) ?? last)
             if last > hi { return nearText(hi) }
             if last < lo { return nearText(lo) }
-            return "now \(KeelFormat.decimal(last, decimals: dp)), inside"
+            return "now \(context.subject.priceText(last)), inside"
         case .upMoreThanPct, .downMoreThanPct:
             guard let chgPct = context.quote?.changePercent else { return "" }
             return "now \(KeelFormat.percent(chgPct, decimals: 2, signed: true))"
@@ -1211,7 +1207,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
                 forTradeDate: context.currentTradeDate
             ),
                   let last else { return "" }
-            return "average now \(KeelFormat.decimal(lvl, decimals: dp)), price \(KeelFormat.decimal(last, decimals: dp))"
+            return "average now \(context.subject.priceText(lvl)), price \(context.subject.priceText(last))"
         case .exponentialMovingAverage:
             let n = v.int(for: .period, default: 20) ?? 20
             guard let lvl = Self.liveDailyMovingAverageThreshold(
@@ -1221,7 +1217,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
                 forTradeDate: context.currentTradeDate
             ),
                   let last else { return "" }
-            return "EMA now \(KeelFormat.decimal(lvl, decimals: dp)), price \(KeelFormat.decimal(last, decimals: dp))"
+            return "EMA now \(context.subject.priceText(lvl)), price \(context.subject.priceText(last))"
         case .rsi:
             let bars = Self.indicatorBarsForNowText(intervalChoice: v.choice(for: .interval), context: context)
             guard !bars.isEmpty,
@@ -1234,7 +1230,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
         case .bollinger:
             let bars = Self.indicatorBarsForNowText(intervalChoice: v.choice(for: .interval), context: context)
             if let lastBB = Indicators.bollinger(bars, period: 20, width: 2.0, useSampleStdDev: false).compactMap({ $0 }).last {
-                return "band now \(KeelFormat.decimal(lastBB.lower, decimals: dp)) \u{2013} \(KeelFormat.decimal(lastBB.upper, decimals: dp))"
+                return "band now \(context.subject.priceText(lastBB.lower)) \u{2013} \(context.subject.priceText(lastBB.upper))"
             }
             return "Bollinger 20, 2"
         case .kdj:
@@ -1247,7 +1243,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             let pnl = (last - pos.averagePrice) * scale
             let target = v.number(for: .value) ?? 0.0
             let atPx = pos.averagePrice + target / scale
-            return "now \(Self.formatUSD(pnl, signed: true)), sounds at \(KeelFormat.decimal(atPx, decimals: dp))"
+            return "now \(Self.formatUSD(pnl, signed: true)), sounds at \(context.subject.priceText(atPx))"
         case .nearMyStop:
             return context.workingStopPrice.map(bandText) ?? ""
         case .losesMoreThanToday:
@@ -1259,7 +1255,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             let todayPnL = (last - prev) * scale
             let loss = v.number(for: .value) ?? 1_000.0
             let atPx = prev - loss / scale
-            return "today \(Self.formatUSD(todayPnL, signed: true)), sounds at \(KeelFormat.decimal(atPx, decimals: dp))"
+            return "today \(Self.formatUSD(todayPnL, signed: true)), sounds at \(context.subject.priceText(atPx))"
         case .stockNearStrike:
             return (context.subject.contract?.option?.strike).map(bandText) ?? ""
         case .stockCrossesBreakeven:

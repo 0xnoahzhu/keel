@@ -89,7 +89,7 @@ struct DilutedCostWords {
         history = HistoryWords(localizer: localizer)
     }
 
-    func price(_ value: Decimal) -> String { KeelFormat.averagePrice(Double(value)) }
+    func price(_ value: Decimal) -> String { KeelFormat.price(Double(value)) }
 
     func joined(_ sentences: [String]) -> String {
         sentences.joined(separator: localizer.language == .english ? " " : "")

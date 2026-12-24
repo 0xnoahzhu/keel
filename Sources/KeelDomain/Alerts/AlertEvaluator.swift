@@ -1455,12 +1455,11 @@ public enum AlertEvaluator: Sendable {
            let cur = statusPriceValue(for: rule, probe: probe, snapshot: snapshot),
            cur > 0,
            (spec.family == .priceLevel || spec.family == .dayMove || spec.family == .nearStrike || rule.condition.kind == .losesMoreThanToday || rule.condition.kind == .positionPnLAbove || rule.condition.kind == .positionPnLBelow) {
-            let dp = rule.subject.priceDecimals
             let sym = rule.subject.underlyingSymbol ?? rule.subject.title
             let isUp = isUpperDirection(for: rule, currentPrice: cur)
             let met = isUp ? (cur >= level) : (cur <= level)
             if !rule.isArmed && met {
-                return "On \u{00B7} " + AlertSentences.beyondNow(sym, level: level, decimals: dp, isUp: isUp, dipPhrase: probe.dipPhrase)
+                return "On \u{00B7} " + AlertSentences.beyondNow(sym, level: level, isUp: isUp, dipPhrase: probe.dipPhrase)
             }
             let rawPct = ((level / cur - 1.0) * 100.0 * 100.0).rounded() / 100.0
             let distStr = "\(KeelFormat.decimal(abs(rawPct), decimals: 1))% \(rawPct < 0 ? "below" : "above") the market"
@@ -1493,7 +1492,7 @@ public enum AlertEvaluator: Sendable {
         guard probe.isEvaluatable, probe.isMet else { return nil }
         if [.risesAbove, .fallsBelow, .bidRisesAbove, .askFallsBelow].contains(kind), let level = rule.condition.parameters.number(for: .value) {
             return AlertSentences.beyondNow(
-                rule.subject.underlyingSymbol ?? "", level: level, decimals: rule.subject.priceDecimals,
+                rule.subject.underlyingSymbol ?? "", level: level,
                 isUp: kind == .risesAbove || kind == .bidRisesAbove, dipPhrase: probe.dipPhrase
             )
         }
@@ -1706,7 +1705,6 @@ public enum AlertEvaluator: Sendable {
 
         let kind = rule.condition.kind
         let v = rule.condition.parameters
-        let dp = rule.subject.priceDecimals
         let minTick = rule.subject.minTick
         let sym = rule.subject.underlyingSymbol ?? rule.subject.title
         let quote = resolvePrimaryQuote(for: rule, snapshot: snapshot)
@@ -1741,7 +1739,7 @@ public enum AlertEvaluator: Sendable {
             guard let price, price > 0, let level, level.isFinite else { return notReady }
             let bd = AlertKindCatalog.priceRearmBand(forLevel: level, minTick: minTick)
             let rearmPx = AlertKindCatalog.snapToTick(up ? (level - bd) : (level + bd), minTick: minTick)
-            let rearmStr = KeelFormat.decimal(rearmPx, decimals: dp)
+            let rearmStr = rule.subject.priceText(rearmPx)
             let dipPhrase = up ? "a dip to \(rearmStr)" : "a rise to \(rearmStr)"
             let missing = "Silent: \(sym) had not \(up ? "dipped to" : "risen to") \(rearmStr)"
             let met = up ? (price >= level) : (price <= level)
@@ -1753,7 +1751,7 @@ public enum AlertEvaluator: Sendable {
                 wasPreviouslyMet: wasMet,
                 isClearlyBack: back,
                 currentValue: price,
-                formattedValue: KeelFormat.decimal(price, decimals: dp),
+                formattedValue: rule.subject.priceText(price),
                 rearmMissingReason: missing,
                 dipPhrase: dipPhrase,
                 barTimestamp: nil,
@@ -1785,9 +1783,9 @@ public enum AlertEvaluator: Sendable {
                     wasPreviouslyMet: false,
                     isClearlyBack: false,
                     currentValue: price,
-                    formattedValue: KeelFormat.decimal(price, decimals: dp),
+                    formattedValue: rule.subject.priceText(price),
                     rearmMissingReason: "",
-                    dipPhrase: "it clearly goes back past \(KeelFormat.decimal(level, decimals: dp))",
+                    dipPhrase: "it clearly goes back past \(rule.subject.priceText(level))",
                     barTimestamp: nil,
                     updatedCrossSide: currentSide,
                     updatedHigh: nil,
@@ -1807,9 +1805,9 @@ public enum AlertEvaluator: Sendable {
                 wasPreviouslyMet: false,
                 isClearlyBack: !swapped && farEnough,
                 currentValue: price,
-                formattedValue: KeelFormat.decimal(price, decimals: dp),
-                rearmMissingReason: "Silent: \(sym) had not moved away from \(KeelFormat.decimal(level, decimals: dp))",
-                dipPhrase: "it clearly goes back past \(KeelFormat.decimal(level, decimals: dp))",
+                formattedValue: rule.subject.priceText(price),
+                rearmMissingReason: "Silent: \(sym) had not moved away from \(rule.subject.priceText(level))",
+                dipPhrase: "it clearly goes back past \(rule.subject.priceText(level))",
                 barTimestamp: nil,
                 updatedCrossSide: currentSide,
                 updatedHigh: nil,
@@ -1861,9 +1859,9 @@ public enum AlertEvaluator: Sendable {
                 wasPreviouslyMet: wasMet,
                 isClearlyBack: back,
                 currentValue: price,
-                formattedValue: KeelFormat.decimal(price, decimals: dp),
-                rearmMissingReason: "Silent: \(sym) had not left \(KeelFormat.decimal(lo, decimals: dp))\u{2013}\(KeelFormat.decimal(hi, decimals: dp))",
-                dipPhrase: "leaving \(KeelFormat.decimal(lo, decimals: dp)) to \(KeelFormat.decimal(hi, decimals: dp))",
+                formattedValue: rule.subject.priceText(price),
+                rearmMissingReason: "Silent: \(sym) had not left \(rule.subject.priceText(lo))\u{2013}\(rule.subject.priceText(hi))",
+                dipPhrase: "leaving \(rule.subject.priceText(lo)) to \(rule.subject.priceText(hi))",
                 barTimestamp: nil,
                 updatedCrossSide: nil,
                 updatedHigh: nil,
@@ -1923,7 +1921,7 @@ public enum AlertEvaluator: Sendable {
                 wasPreviouslyMet: false,
                 isClearlyBack: back,
                 currentValue: price,
-                formattedValue: KeelFormat.decimal(price, decimals: dp),
+                formattedValue: rule.subject.priceText(price),
                 rearmMissingReason: "Silent: \(sym) had not pulled back from the extreme",
                 dipPhrase: up ? "a pullback from the high" : "a bounce from the low",
                 barTimestamp: nil,
@@ -1990,7 +1988,7 @@ public enum AlertEvaluator: Sendable {
                 wasPreviouslyMet: wasMet,
                 isClearlyBack: back,
                 currentValue: price,
-                formattedValue: KeelFormat.decimal(price, decimals: dp),
+                formattedValue: rule.subject.priceText(price),
                 rearmMissingReason: "Silent: \(sym) had not recovered halfway toward the \(fromHigh ? "high" : "low")",
                 dipPhrase: "recovering within \(KeelFormat.decimal(pct / 2.0, decimals: 1))% of the \(fromHigh ? "high" : "low")",
                 barTimestamp: nil,
@@ -2237,7 +2235,7 @@ public enum AlertEvaluator: Sendable {
                 wasPreviouslyMet: false,
                 isClearlyBack: back,
                 currentValue: px,
-                formattedValue: KeelFormat.decimal(px, decimals: dp),
+                formattedValue: rule.subject.priceText(px),
                 rearmMissingReason: "Silent: \(sym) stayed outside the Bollinger band",
                 dipPhrase: "moving back inside the band",
                 barTimestamp: lastBar.timestamp,
@@ -2392,9 +2390,9 @@ public enum AlertEvaluator: Sendable {
                 wasPreviouslyMet: rule.lastEvaluatedValue.map { abs($0 - strike) <= thresholdPoints + 1e-9 } ?? false,
                 isClearlyBack: distPoints >= rearmPoints - 1e-9,
                 currentValue: price,
-                formattedValue: KeelFormat.decimal(price, decimals: dp),
+                formattedValue: rule.subject.priceText(price),
                 rearmMissingReason: "Silent: \(sym) had not moved away from the \(KeelFormat.decimal(strike, decimals: 0)) strike",
-                dipPhrase: "moving at least \(KeelFormat.decimal(rearmPoints, decimals: dp)) away from \(KeelFormat.decimal(strike, decimals: 0))",
+                dipPhrase: "moving at least \(rule.subject.priceText(rearmPoints)) away from \(KeelFormat.decimal(strike, decimals: 0))",
                 barTimestamp: nil,
                 updatedCrossSide: nil,
                 updatedHigh: nil,

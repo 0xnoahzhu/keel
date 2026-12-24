@@ -39,7 +39,7 @@ extension KeelStore {
             let ended = NotificationItem(
                 id: item.id, timestamp: item.timestamp, kind: item.kind, title: item.title,
                 body: EngineText.englishTemplate("notifications.text.closedInOutage").filled(["t": PhraseBook.easternClockLabel(for: item.timestamp)]),
-                isUnread: item.isUnread
+                isUnread: item.isUnread, interruptions: item.interruptions
             )
             await log.attempt("end the entry of an outage") {
                 try await notificationStore.append(ended, of: entry.owner ?? .everyone, isHandled: entry.isHandled, asOf: clock.now)

@@ -18,6 +18,8 @@ public final class SymbolDirectory {
     private struct FactsEntry {
         var reading: MarketReading<ContractMetadata>
         var fetchedTradeDate: TradeDate?
+        /// When the broker refused it.
+        var refusedAt: Date?
     }
 
     private var contractsById: [String: ContractEntry] = [:]
@@ -189,7 +191,8 @@ public final class SymbolDirectory {
         _ error: BrokerError,
         forFactsKey key: String,
         requestedSymbol: String?,
-        preserveReadyOnDisconnect: Bool
+        preserveReadyOnDisconnect: Bool,
+        at time: Date? = nil
     ) {
         if preserveReadyOnDisconnect,
            case .notConnected = error,
@@ -199,13 +202,29 @@ public final class SymbolDirectory {
         if factsByKey[key]?.reading.isReady == true, case .notConnected = error {
             return
         }
-        factsByKey[key] = FactsEntry(reading: .refused(error), fetchedTradeDate: nil)
+        factsByKey[key] = FactsEntry(reading: .refused(error), fetchedTradeDate: nil, refusedAt: time)
         if let requestedSymbol {
             let norm = Self.normalizeSymbol(requestedSymbol)
             if nonOptionContractIdBySymbol[norm] == nil {
                 contractRefusalBySymbol[norm] = error
             }
         }
+    }
+
+    /// A new connection may know what the one before refused.
+    func forgetRefusals() {
+        for key in factsByKey.keys { factsByKey[key]?.refusedAt = nil }
+    }
+
+    /// What was refused is not asked for again with every change of a page (`JN4-L6`): a symbol that IBKR does not know once a trade
+    /// date, everything else after five minutes.
+    private static func isDue(_ error: BrokerError, refusedAt: Date, now: Date, today: TradeDate) -> Bool {
+        let isUnknown = switch error {
+        case .unknownSymbol, .gatewayError(code: 200, message: _): true
+        default: false
+        }
+        return isUnknown
+            ? SessionSchedule.usEquities.tradeDate(at: refusedAt) < today : now.timeIntervalSince(refusedAt) >= openFactsPause * 5
     }
 
     // MARK: - Synchronous Lookup
@@ -218,6 +237,9 @@ public final class SymbolDirectory {
     public func shouldFetchFacts(forKey key: String, currentTradeDate: TradeDate, now: Date? = nil) -> Bool {
         guard let entry = factsByKey[key] else {
             return true
+        }
+        if case .refused(let error) = entry.reading, let refusedAt = entry.refusedAt, let now {
+            return Self.isDue(error, refusedAt: refusedAt, now: now, today: currentTradeDate)
         }
         guard entry.reading.isReady, let fetchedDay = entry.fetchedTradeDate else {
             return true

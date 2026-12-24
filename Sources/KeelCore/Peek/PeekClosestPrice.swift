@@ -51,7 +51,7 @@ struct PeekClosestPrice: Equatable {
     /// `0.40 above`: on which side of the order's price it was, by its sign.
     func distance(from orderPrice: Double) -> String {
         let gap = price - orderPrice
-        return "\(KeelFormat.priceDistance(abs(gap))) \(gap < 0 ? "below" : "above")"
+        return "\(KeelFormat.priceDistance(abs(gap), near: price)) \(gap < 0 ? "below" : "above")"
     }
 }
 

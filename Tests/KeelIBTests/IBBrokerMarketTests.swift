@@ -82,7 +82,7 @@ struct IBBrokerMarketTests {
             if case .quoteUpdated(_, let quote) = $0 { quote.bid == 221.20 && quote.ask == 221.30 } else { false }
         } }
         let before = await rig.log.since(start).compactMap { if case .tradePrint(_, let print) = $0 { print } else { nil } }
-        #expect(before.allSatisfy { $0.side == .mid })
+        #expect(before.allSatisfy { $0.side == .unknown })
         for (price, side) in [(221.30, PrintSide.buy), (221.20, .sell), (221.25, .mid)] {
             let print: TradePrint = try await rig.after {
                 await rig.gateway.trade("AAPL", price: price, size: 0.5)

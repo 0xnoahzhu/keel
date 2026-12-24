@@ -878,7 +878,7 @@ struct OrderTicketTests {
         ticket.type("2", in: .size)
         #expect(ticket.commit(.size) == true)
         let quote = try #require(ticket.optionQuote)
-        #expect(quote.rows.map(\.value) == ["4.90", "5.10", "5.000", "4.95", "12,400", "8,120", "48.8%", "0.52"])
+        #expect(quote.rows.map(\.value) == ["4.90", "5.10", "5.00", "4.95", "12,400", "8,120", "48.8%", "0.52"])
         #expect(ticket.chart.cornerNote == "Option prices are not drawn on the stock chart.")
         #expect(ticket.hours.rows.isEmpty)
         #expect(ticket.hours.notices.contains { $0.text == "Options trade in regular hours only." })

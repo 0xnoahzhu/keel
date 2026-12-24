@@ -1621,15 +1621,7 @@ extension KeelStore {
         if portfolioState.pendingModificationsByOrderId[orderId] != nil {
             return act.said(openModifyOrderReview(orderId: orderId))
         }
-        let spec = PortfolioModifyFieldSpec.spec(for: order)
-        let initialPx: String
-        if let cur = spec.currentValue, spec.field != nil {
-            // A price below a dollar, and a trail in percent, can have more than two places.
-            let places = cur == (cur * 100).rounded() / 100 ? 2 : 4
-            initialPx = String(format: "%.\(places)f", locale: Locale(identifier: "en_US_POSIX"), cur)
-        } else {
-            initialPx = ""
-        }
+        let initialPx = Self.openingPriceText(of: order)
         portfolioState.modifyPopoverOrderId = orderId
         portfolioState.modifyPriceText = initialPx
         portfolioState.modifyQuantityText = String(order.totalQuantity.wholeShares)
@@ -1900,7 +1892,7 @@ extension KeelStore {
 
     /// A price in a field, without the commas of a printed one: what stands there is what is sent when nobody changes it.
     private static func typedPrice(_ price: Double, isOption: Bool) -> String {
-        String(format: "%.\(KeelFormat.priceDecimals(price, isOption: isOption))f", locale: Locale(identifier: "en_US_POSIX"), price)
+        KeelFormat.typedPrice(price, isOption: isOption)
     }
 
     func canOrderBeModified(_ order: Order) -> (allowed: Bool, reason: String) {
@@ -2857,7 +2849,7 @@ extension KeelStore {
                 case "pf-th-last":
                     text = row.lastPrice.map { KeelFormat.price($0, isOption: row.isOption) } ?? KeelFormat.emDash
                 case "pf-th-spx":
-                    text = scenarioRow?.scenarioPrice.map { KeelFormat.averagePrice($0, isOption: row.isOption) } ?? KeelFormat.emDash
+                    text = scenarioRow?.scenarioPrice.map { KeelFormat.price($0, isOption: row.isOption) } ?? KeelFormat.emDash
                 case "pf-th-spnl":
                     if let spnl = scenarioRow?.scenarioPnL {
                         text = KeelFormat.signed(spnl, decimals: 2)
@@ -2999,9 +2991,9 @@ extension KeelStore {
         case .quantity:
             return (formatPositionQuantity(row), .neutral)
         case .averageCost:
-            return (KeelFormat.averagePrice(row.averagePrice, isOption: row.isOption), .neutral)
+            return (KeelFormat.price(row.averagePrice, isOption: row.isOption), .neutral)
         case .dilutedCost:
-            return (row.dilutedCost.map { KeelFormat.averagePrice($0) } ?? dash, .neutral)
+            return (row.dilutedCost.map { KeelFormat.price($0) } ?? dash, .neutral)
         case .last:
             return (row.lastPrice.map { KeelFormat.price($0, isOption: row.isOption) } ?? dash, .neutral)
         case .dayPnL:
@@ -3023,10 +3015,7 @@ extension KeelStore {
             return (row.ask.map { KeelFormat.price($0, isOption: row.isOption) } ?? dash, .neutral)
         case .dayRange:
             guard let lo = row.dayLow, let hi = row.dayHigh else { return (dash, .neutral) }
-            let decimals = max(
-                KeelFormat.priceDecimals(lo, isOption: row.isOption), KeelFormat.priceDecimals(hi, isOption: row.isOption)
-            )
-            return ("\(KeelFormat.decimal(lo, decimals: decimals)) \(dash) \(KeelFormat.decimal(hi, decimals: decimals))", .neutral)
+            return ("\(KeelFormat.price(lo, isOption: row.isOption)) \(dash) \(KeelFormat.price(hi, isOption: row.isOption))", .neutral)
         case .volume:
             guard let vol = row.volume else { return (dash, .neutral) }
             return (KeelFormat.volume(vol), .neutral)
@@ -3932,6 +3921,13 @@ extension KeelStore {
         )
     }
 
+    /// What the field says when the popover opens. A price below a dollar, and a trail in percent, can have more than two places.
+    private static func openingPriceText(of order: Order) -> String {
+        let spec = PortfolioModifyFieldSpec.spec(for: order)
+        guard let now = spec.currentValue, spec.field != nil else { return "" }
+        return KeelFormat.typedDistance(now).replacingOccurrences(of: ",", with: "")
+    }
+
     /// Reads the popover the way the order window reads its fields: the same words for prices, the same price steps and the same
     /// checks. The note is the first thing that stands against the change, else what was made of the typed price and how far it
     /// is from the market.
@@ -3939,7 +3935,10 @@ extension KeelStore {
         guard let environment = orderTicketEnvironment(for: order.contract) else { return nil }
         var ticket = OrderTicketViewModel(modifying: order, environment: environment)
         let priceField = PortfolioModifyFieldSpec.spec(for: order).field?.ticketField
-        if let priceField { ticket.type(portfolioState.modifyPriceText, in: priceField) }
+        // The price that stands there already is IBKR's, whatever its step: only what is typed is brought onto one (`PRF-chinese-1`).
+        if let priceField, portfolioState.modifyPriceText != Self.openingPriceText(of: order) {
+            ticket.type(portfolioState.modifyPriceText, in: priceField)
+        }
         ticket.type(portfolioState.modifyQuantityText, in: .size)
         let isReadable = ticket.commitAll()
         if !isReadable || !ticket.patch.isEmpty, let reason = ticket.reviewDisabledReason {
@@ -4131,7 +4130,7 @@ extension KeelStore {
                         sparkline: spark,
                         dashedOrderLevelY: nil,
                         hasNoProtectiveStopWarning: !main.isOption && !hasStop && (areOrdersKnown || replayEngine.isReplaying),
-                        averageCostLabel: !main.isOption ? KeelFormat.averagePrice(main.averagePrice) : nil,
+                        averageCostLabel: !main.isOption ? KeelFormat.price(main.averagePrice) : nil,
                         lines: lines,
                         footerLeftText: nil,
                         footerRightText: nil,

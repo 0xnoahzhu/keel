@@ -24,7 +24,7 @@ extension OrderTicketViewModel {
         let change = quote?.change
         var changeText = ""
         if let change {
-            changeText = KeelFormat.signed(change)
+            changeText = KeelFormat.priceChange(change, of: quote?.last, isOption: isOption)
             if let percent = quote?.changePercent {
                 changeText += " (\(KeelFormat.percent(percent)))"
             }
@@ -212,7 +212,7 @@ extension OrderTicketViewModel {
             return TicketNotice(t(
                 "ticket.size.riskSum",
                 KeelFormat.usd(draft.riskDollars ?? 0),
-                phrases.offset(abs(price - stop)),
+                KeelFormat.priceDistance(abs(price - stop), near: price),
                 KeelFormat.integer(metrics.shares)
             ))
         }
@@ -314,9 +314,9 @@ extension OrderTicketViewModel {
     func storedText(for field: OrderTicketField) -> String {
         switch field {
         case .size: return sizeText
-        case .trailing: return draft.trailing.map { phrases.offset($0.value) } ?? ""
-        case .limitOffset: return phrases.offset(draft.limitOffset ?? 0)
-        case .offset: return phrases.offset(draft.offsetValue ?? 0)
+        case .trailing: return draft.trailing.map { KeelFormat.typedDistance($0.value) } ?? ""
+        case .limitOffset: return KeelFormat.typedDistance(draft.limitOffset ?? 0)
+        case .offset: return KeelFormat.typedDistance(draft.offsetValue ?? 0)
         case .goodAfterTime: return draft.goodAfterTime.map(phrases.timeWithDay) ?? ""
         case .displaySize: return draft.displaySize.map { KeelFormat.integer($0) } ?? ""
         default: return price(in: field).map(phrases.price) ?? ""
@@ -352,7 +352,7 @@ extension OrderTicketViewModel {
             guard abs(gap) >= 0.005 else { return t("ticket.price.atLast") }
             return t(
                 gap > 0 ? "ticket.price.aboveLast" : "ticket.price.belowLast",
-                phrases.offset(abs(gap)),
+                KeelFormat.priceDistance(abs(gap), near: last),
                 KeelFormat.percent(abs(gap / last) * 100, signed: false)
             )
         case .initialStop:
@@ -729,7 +729,7 @@ extension OrderTicketViewModel {
                 : t("ticket.impact.ofNetLiquidation", environment.account.netLiquidation > 0
                     ? KeelFormat.percent(metrics.percentOfNetLiquidation, decimals: 1, signed: false) : KeelFormat.emDash)),
             cell("position", after.quantity == 0 ? t("ticket.impact.flat") : afterText,
-                 after.quantity == 0 ? "" : t("ticket.impact.average", KeelFormat.averagePrice(after.averagePrice, isOption: isOption)))
+                 after.quantity == 0 ? "" : t("ticket.impact.average", KeelFormat.price(after.averagePrice, isOption: isOption)))
         ]
         let estimate = metrics.buyingPowerAfter == nil ? "" : t("phrase.estimate")
         if isOption {
@@ -826,7 +826,7 @@ extension OrderTicketViewModel {
         case .market, .marketToLimit:
             add(.marker, levels.referencePrice, "market", [phrases.price(levels.referencePrice)])
         case .midPrice:
-            add(.marker, levels.midpoint, "midpoint", [KeelFormat.decimal(levels.midpoint ?? 0, decimals: 3)])
+            add(.marker, levels.midpoint, "midpoint", [KeelFormat.price(levels.midpoint, isOption: isOption)])
             add(.priceCap, draft.priceCap, "cap", [phrases.price(draft.priceCap ?? 0)], help: drag("cap"))
         case .stop:
             add(.entry, draft.stopPrice, entryKey("stop"), [phrases.price(draft.stopPrice ?? 0), quantity], help: drag("stop"))
@@ -894,7 +894,7 @@ extension TicketOptionQuoteSection {
             rows: [
                 row("bid", quote?.bid.map(phrases.price)),
                 row("ask", quote?.ask.map(phrases.price)),
-                row("mid", quote?.midpoint.map { KeelFormat.decimal($0, decimals: 3) }),
+                row("mid", quote?.midpoint.map(phrases.price)),
                 row("last", quote?.last.map(phrases.price)),
                 row("volume", quote?.volume.map { KeelFormat.integer($0) }),
                 row("openInterest", quote?.openInterest.map { KeelFormat.integer($0) }),

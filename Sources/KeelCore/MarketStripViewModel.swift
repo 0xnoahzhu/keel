@@ -138,6 +138,7 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
         lostConnectionTimeText: String? = nil,
         isPeekOpen: Bool = false,
         peekSelectedIndexSymbol: String? = nil,
+        noPricesSince: Date? = nil,
         schedule: SessionSchedule = .usEquities,
         localizer: Localizer = .english
     ) -> MarketStripViewModel {
@@ -194,11 +195,13 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
             let proxySym = outsideRegular && isIndex ? own?.contract?.proxyETFSymbol : nil
             let displaySym = proxySym ?? code
             let shown = proxySym.map { instruments[$0] } ?? own
-            let isClosed = isIndex && outsideRegular && (proxySym == nil || session == .closed)
-
             let quote = shown?.quote
-            let last = quote?.last
-            let chgPct = quote?.changePercent
+            // Before the open IB Gateway says of an index no more than its close (NDX, `GATEWAY-FACTS.md`): it stands, as that of a
+            // closed market, without a change.
+            let isOnlyClose = quote.map { !$0.hasPrice && $0.previousClose != nil } ?? false
+            let last = quote?.last ?? (isOnlyClose ? quote?.previousClose : nil)
+            let chgPct = isOnlyClose ? nil : quote?.changePercent
+            let isClosed = isOnlyClose || isIndex && outsideRegular && (proxySym == nil || session == .closed)
             let isDelayed = !isReplaying && quote?.feedKind.isDelayed == true
             let isInverse = Contract.risesWithFear(code)
             let isRising = (chgPct ?? 0) >= 0
@@ -208,7 +211,7 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
             let tag: MarketStripCellTag?
             if why != nil, !isClosed {
                 tag = .noPrice
-            } else if proxySym != nil {
+            } else if proxySym != nil, !isOnlyClose {
                 tag = .etf
             } else if isClosed {
                 tag = .closed
@@ -285,13 +288,15 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
 
         // Nothing is frozen where no price has ever stood.
         let endText = sharedWhy.map(localizer.words) ?? (isFrozen && builtItems.contains { $0.lastPrice != nil } ? localizer.string("phrase.frozen") : nil)
+            ?? noPricesSince.map { _ in localizer.string("strip.noPrices") }
         var built = MarketStripViewModel(
             isVisible: true,
             showMiniCharts: settings.showMarketStripMiniChart,
             session: session,
             items: builtItems,
-            isFrozen: isFrozen || sharedWhy != nil,
-            frozenTooltip: sharedWhy.map { localizer.sentence($0, now: timestamp) } ?? frozenTip,
+            isFrozen: isFrozen || sharedWhy != nil || noPricesSince != nil,
+            frozenTooltip: sharedWhy.map { localizer.sentence($0, now: timestamp) } ?? frozenTip
+                ?? noPricesSince.map { localizer.format("strip.noPrices.help", PhraseBook.easternClockLabel(for: $0)) },
             editButtonTitle: localizer.string("strip.edit"),
             accessibilityLabel: [a11y.marketStripLabel(), sharedWhy.map(localizer.words)].compactMap(\.self).joined(separator: ", ")
         )

@@ -578,7 +578,7 @@ internal enum ChartOverlays {
                         )
                     )
                     if !layout.isCompactSparkTile {
-                        crosshairPricePillInput = (y: cy, label: KeelFormat.decimal(price, decimals: model.decimals))
+                        crosshairPricePillInput = (y: cy, label: KeelFormat.price(price, upTo: model.decimals))
                         if layout.timeAxisRect.height >= 16.0, model.bars.indices.contains(bIdx) {
                             let tText = explicitTime ?? defaultCrosshairTimeLabel(bar: model.bars[bIdx], model: model)
                             crosshairTimePill = makeTimeAxisCrosshairPill(text: tText, centerX: ChartMath.cg(cx), timeAxisRect: layout.timeAxisRect)
@@ -657,7 +657,7 @@ internal enum ChartOverlays {
                         // The price itself stands on the line, the countdown below it.
                         wantTop: ly - (layout.style == .lock ? 10.0 : 9.0),
                         height: pillH,
-                        primary: KeelFormat.decimal(lastPx, decimals: model.decimals),
+                        primary: KeelFormat.price(lastPx, upTo: model.decimals),
                         secondary: showCountdown ? model.countdownText : nil,
                         bell: false,
                         style: pillStyle,
@@ -671,7 +671,7 @@ internal enum ChartOverlays {
         if layout.priceAxisRect.width >= 28.0 {
             for line in priceAxisLines {
                 let ly = min(max(frame.y(forPrice: line.price), frame.plot.minY), frame.plot.maxY)
-                let pText = line.priceText ?? KeelFormat.decimal(line.price, decimals: model.decimals)
+                let pText = line.priceText ?? KeelFormat.price(line.price, upTo: model.decimals)
                 rawAxisPillSpecs.append((
                     id: "axis-line-\(line.id)",
                     wantTop: ly - 9.0,
@@ -877,7 +877,7 @@ internal enum ChartOverlays {
                 PeekRailLevel(
                     id: "stage-auto-last",
                     price: lastPx,
-                    priceText: KeelFormat.decimal(lastPx, decimals: model.decimals),
+                    priceText: KeelFormat.price(lastPx, upTo: model.decimals),
                     tone: .last,
                     label: model.lastRailBadgeText ?? "",
                     line2: model.countdownText ?? ""
@@ -889,7 +889,7 @@ internal enum ChartOverlays {
                 PeekRailLevel(
                     id: line.id,
                     price: line.price,
-                    priceText: line.priceText ?? KeelFormat.decimal(line.price, decimals: model.decimals),
+                    priceText: line.priceText ?? KeelFormat.price(line.price, upTo: model.decimals),
                     tone: mapPeekRailTone(line.tone),
                     label: line.label,
                     line2: line.detailLine ?? "",
@@ -2365,7 +2365,7 @@ internal enum ChartOverlays {
         let highest = model.bars[shown].map(\.high).filter(\.isFinite).max()
         let font = KeelTypography.systemFont(ofSize: 11, weight: .regular)
         func width(_ price: Double, lead: CGFloat) -> CGFloat {
-            KeelTypography.measureSingleLine(KeelFormat.decimal(price, decimals: model.decimals), font: font).width + lead
+            KeelTypography.measureSingleLine(KeelFormat.price(price, upTo: model.decimals), font: font).width + lead
         }
         var needed: CGFloat = 0
         for price in [highest, model.lastPrice ?? model.bars.last?.close].compactMap(\.self) where price.isFinite {

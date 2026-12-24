@@ -4001,7 +4001,7 @@
 "phrase.gateViewOnly.forced" = "这个 Keel 以只读方式打开，无法发送、修改或撤销订单。";
 "phrase.viewOnlyBody.keel" = "“Keel 仅查看”已开启：无法发送、修改或撤销订单。";
 "phrase.viewOnlyBody.forced" = "这个 Keel 以只读方式打开：无法发送、修改或撤销订单。";
-"gateway.problem.refused" = "IB Gateway 拒绝了连接。请确认它已打开，并检查设置中的端口。";
+"gateway.problem.refused" = "IB Gateway 拒绝了连接。请确认它已打开并已登录，并检查设置中的端口。";
 "gateway.problem.noAnswer" = "IB Gateway 没有及时响应。如果它自己的窗口在询问是否接受连接，请在那里接受。";
 "gateway.problem.unknownName" = "找不到这个主机名对应的电脑。请检查设置中的主机。";
 "gateway.problem.localNetwork" = "系统可能正在询问本地网络的权限：请点按“允许”。否则请检查网络。";
@@ -4349,7 +4349,7 @@
 "trade.tip.proxy" = "打开跟踪这个指数的 ETF";
 "trade.tip.newAlert" = "为 %@ 新建提醒：价格、涨跌、成交量、指标或事件（⌥⌘A）";
 "trade.tip.extendedLine" = "常规时段收盘价，以及常规时段外的最近一笔成交";
-"trade.tip.bidAsk" = "买价 × 卖价，数量以百股为单位";
+"trade.tip.bidAsk" = "买价 × 卖价，数量以股为单位";
 /* A65: Trade and the list in the sidebar */
 "watchlist.asTiles" = "以画廊显示此列表";
 "watchlist.backToOneSymbol" = "返回单只股票";
@@ -4918,7 +4918,7 @@
 "settings.data.unknown" = "尚不清楚";
 "settings.gateway.host.help" = "运行 IB Gateway 的电脑。127.0.0.1 就是这台 Mac。";
 "settings.gateway.reconnect.help" = "连接中断或被拒绝后，Keel 会自动重试。";
-"gateway.problem.refused.here" = "IB Gateway 拒绝了连接。请确认它已打开，并检查上面的端口。";
+"gateway.problem.refused.here" = "IB Gateway 拒绝了连接。请确认它已打开并已登录，并检查上面的端口。";
 "gateway.problem.unknownName.here" = "找不到这个主机名对应的电脑。请检查上面的主机。";
 "gateway.problem.clientNumberInUse.here" = "另一个程序正以客户端 ID %@ 连接 IB Gateway。请关闭它，或在上面为 Keel 换一个编号。";
 /* A96 */
@@ -5272,3 +5272,9 @@
 "became.note.delayedAsk" = "延迟行情的卖价为 %@（%@）。";
 "notifications.fact.keelTime" = "时间";
 "detail.book.loading" = "正在载入盘口…";
+
+/* A115: what the paper Gateway showed */
+"tradeDetail.fact.topOnly" = "另有 %@ 家只给最优买卖价。";
+"tradeDetail.beforeBidAsk" = "早于第一次买卖报价";
+"strip.noPrices" = "没有价格";
+"strip.noPrices.help" = "IB Gateway 已连接，但自 %@ 起没有发来任何代码的价格。";

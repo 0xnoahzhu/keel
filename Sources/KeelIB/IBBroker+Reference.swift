@@ -227,13 +227,37 @@ extension IBBroker {
     private func borrowFee(_ contract: Contract) async -> (percent: Double?, isOpen: Bool) {
         let today = SessionSchedule.usEquities.tradeDate(at: clock.now)
         if let known = borrowFees[contract.symbol], known.day == today { return (known.percent, false) }
-        guard !isHistoryAway, budget.historyRequestsLast10Min * 2 < budget.historyRequestsPer10MinLimit else { return (nil, true) }
-        if let asked = borrowFeesOnTheWay[contract.symbol] { return await asked.value }
-        let answer = Task { await askBorrowFee(contract, on: today) }
-        borrowFeesOnTheWay[contract.symbol] = answer
-        defer { borrowFeesOnTheWay[contract.symbol] = nil }
-        return await answer.value
+        guard !isHistoryAway else { return (nil, true) }
+        let answer: Task<(percent: Double?, isOpen: Bool), Never>
+        if let asked = borrowFeesOnTheWay[contract.symbol] { answer = asked } else {
+            // Counted where the fees are: with the candles of a minute and more (`JN4-L2`).
+            let used = await client.pacing.metrics().largerHistoryLast10Min
+            guard await used * 2 < client.configuration.pacing.maxLargerHistoryPer10Min else { return (nil, true) }
+            answer = borrowFeesOnTheWay[contract.symbol] ?? Task {
+                defer { borrowFeesOnTheWay[contract.symbol] = nil }
+                return await BrokerAsker.$attention.withValue(BrokerAttention(.outOfSight)) { await askBorrowFee(contract, on: today) }
+            }
+            borrowFeesOnTheWay[contract.symbol] = answer
+        }
+        // The name and the price of a stock do not wait for what it costs to borrow it (`JN4-L4`): what comes later is kept for the day,
+        // and the app asks for it again.
+        let (stream, gate) = AsyncStream.makeStream(of: Void.self)
+        let comes = Task {
+            _ = await answer.value
+            gate.finish()
+        }
+        let limit = Task { [clock] in
+            try? await clock.sleep(seconds: Self.secondsForBorrowFee)
+            gate.finish()
+        }
+        for await _ in stream {}
+        limit.cancel()
+        comes.cancel()
+        if let known = borrowFees[contract.symbol], known.day == today { return (known.percent, false) }
+        return (nil, true)
     }
+
+    private static let secondsForBorrowFee: Double = 1
 
     private func askBorrowFee(_ contract: Contract, on today: TradeDate) async -> (percent: Double?, isOpen: Bool) {
         let bars: [VolatilityPoint]
@@ -543,7 +567,8 @@ extension IBBroker {
     public func headlines(symbol: String?, limit: Int) async throws -> [NewsHeadline] {
         try requireConnected()
         guard limit > 0 else { return [] }
-        let codes = await newsProviders().map(\.code)
+        // An answer that did not come is no empty list: the page asks again (`JN4-L-X2`).
+        guard let codes = await newsProvidersAnswer()?.map(\.code) else { throw BrokerError.noAnswerInTime }
         guard !codes.isEmpty else { return [] }
         let asked = symbol.flatMap(IBContractMapper.text)
         var found: [String: NewsHeadline] = [:]
@@ -562,8 +587,12 @@ extension IBBroker {
                 default: .pass
                 }
             }
-            for case .historicalNews(let news) in answer {
-                guard let moment = Self.newsMoment(news.time) else { continue }
+            let told = answer.compactMap { event -> (news: IBHistoricalNewsEvent, moment: Date)? in
+                guard case .historicalNews(let news) = event, let moment = Self.newsMoment(news.time) else { return nil }
+                return (news, moment)
+            }
+            // The oldest first: the first feed that had a headline is the one it stands with.
+            for (news, moment) in told.sorted(by: { ($0.moment, $0.news.articleId) < ($1.moment, $1.news.articleId) }) {
                 let headline = headline(
                     article: news.articleId, provider: news.providerCode, text: news.cleanedHeadline, at: moment,
                     symbol: asked == nil ? nil : listing.symbol
@@ -581,7 +610,16 @@ extension IBBroker {
         return IBTimeText.moment("\(digits)-\(clock)") ?? IBTimeText.moment(raw)
     }
 
+    /// Several feeds of one publisher send the same headline within a second or two (`GATEWAY-FACTS.md`): it stands once, with the first
+    /// feed that Keel heard it from, and that one is asked for the article.
+    private static let sameHeadlineSeconds = 60.0
+    /// So many headlines are remembered at most (`JN4-L8`).
+    private static let mostHeadlines = 500
+
     private func headline(article: String, provider: String, text: String, at moment: Date, symbol: String?) -> NewsHeadline {
+        if let first = headlinesByText[text], first.articleId != article, abs(first.timestamp.timeIntervalSince(moment)) <= Self.sameHeadlineSeconds {
+            return headline(article: first.articleId, provider: first.providerCode, text: text, at: first.timestamp, symbol: symbol)
+        }
         let wall = EasternWallTime(date: moment)
         let today = EasternWallTime(date: clock.now).calendarDate
         let headline = NewsHeadline(
@@ -592,12 +630,27 @@ extension IBBroker {
             directlyMentionsQuerySymbol: symbol != nil
         )
         headlinesById[article] = headline
+        headlinesByText[text] = headline
+        forgetOldHeadlines()
         return headline
     }
 
+    private func forgetOldHeadlines() {
+        guard headlinesById.count > Self.mostHeadlines + 100 else { return }
+        let kept = headlinesById.values.sorted { $0.timestamp > $1.timestamp }.prefix(Self.mostHeadlines)
+        headlinesById = Dictionary(kept.map { ($0.id, $0) }) { first, _ in first }
+        headlinesByText = headlinesByText.filter { headlinesById[$0.value.id] != nil }
+    }
+
+    private func isToldAlready(_ news: IBTickNewsEvent, at moment: Date) -> Bool {
+        headlinesById[news.articleId] != nil || headlinesByText[news.cleanedHeadline].map {
+            abs($0.timestamp.timeIntervalSince(moment)) <= Self.sameHeadlineSeconds
+        } == true
+    }
+
     func headlineCame(_ news: IBTickNewsEvent, symbol: String) {
-        guard headlinesById[news.articleId] == nil else { return }
         let moment = Date(timeIntervalSince1970: TimeInterval(news.timestamp) / 1_000)
+        guard !isToldAlready(news, at: moment) else { return }
         hub.publish(.headlineReceived(headline(
             article: news.articleId, provider: news.providerCode, text: news.cleanedHeadline, at: moment, symbol: symbol
         )))
@@ -662,6 +715,7 @@ extension IBBroker {
             tradeDate: wall.calendarDate, dayOffset: 0, minuteET: wall.minuteOfDay, title: title, text: text, originatingExchange: exchange
         )
         bulletinList.insert(bulletin, at: 0)
+        if bulletinList.count > Self.mostHeadlines { bulletinList.removeLast() }
         if isLoaded { hub.publish(.bulletinReceived(bulletin)) }
     }
 

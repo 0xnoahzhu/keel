@@ -900,7 +900,7 @@ public enum ChartGeometry: Sendable {
             x: round1(snappedX),
             y: round1(clampedY),
             price: roundedPrice,
-            priceLabel: KeelFormat.decimal(roundedPrice, decimals: frame.decimals),
+            priceLabel: KeelFormat.price(roundedPrice, upTo: frame.decimals),
             isInsidePlot: insidePlot,
             isInsideVolume: insideVol
         )
@@ -961,12 +961,12 @@ public enum ChartGeometry: Sendable {
 
         return BarReadout(
             time: timeString,
-            open: KeelFormat.decimal(bar.open, decimals: dp),
-            high: KeelFormat.decimal(bar.high, decimals: dp),
-            low: KeelFormat.decimal(bar.low, decimals: dp),
-            close: KeelFormat.decimal(bar.close, decimals: dp),
+            open: KeelFormat.price(bar.open, upTo: dp),
+            high: KeelFormat.price(bar.high, upTo: dp),
+            low: KeelFormat.price(bar.low, upTo: dp),
+            close: KeelFormat.price(bar.close, upTo: dp),
             change: reference == nil ? KeelFormat.emDash
-                : isFlat ? KeelFormat.decimal(0.0, decimals: dp) : KeelFormat.signed(delta, decimals: dp),
+                : isFlat ? KeelFormat.price(0.0, upTo: dp) : KeelFormat.signed(delta, decimals: KeelFormat.decimals(of: delta, upTo: dp)),
             changePercent: reference == nil ? KeelFormat.emDash
                 : isFlat ? KeelFormat.percent(0.0, decimals: 2, signed: false) : KeelFormat.percent(pct, decimals: 2, signed: true),
             volume: KeelFormat.volume(bar.volume),
@@ -1625,7 +1625,8 @@ public enum ChartGeometry: Sendable {
         max maxVal: Double,
         pixelsPerUnit: Double,
         targetCount: Int,
-        minPixelsApart: Double
+        minPixelsApart: Double,
+        maxDecimals: Int = 8
     ) -> NiceTickScale {
         guard minVal.isFinite, maxVal.isFinite, maxVal > minVal, pixelsPerUnit.isFinite, pixelsPerUnit > 0 else {
             return NiceTickScale(step: 1.0, ticks: [])
@@ -1633,6 +1634,11 @@ public enum ChartGeometry: Sendable {
         var step = niceStep((maxVal - minVal) / Double(max(1, targetCount)), preferNearest: true)
         var guardCount = 0
         while step * pixelsPerUnit < minPixelsApart + 0.2 && guardCount < 99 {
+            step = niceStep(step * 1.01, preferNearest: false)
+            guardCount += 1
+        }
+        // A mark never stands between two prices that would be written alike: with cents no step of half a cent (`A115`).
+        while stepDecimals(step) > maxDecimals && guardCount < 99 {
             step = niceStep(step * 1.01, preferNearest: false)
             guardCount += 1
         }
@@ -2022,9 +2028,9 @@ public enum ChartGeometry: Sendable {
                 max: priceAt(plot.minY + 7.0),
                 pixelsPerUnit: ky,
                 targetCount: max(1, options.targetYTicks),
-                minPixelsApart: minPriceTickGap
+                minPixelsApart: minPriceTickGap,
+                maxDecimals: dp
             )
-            let tickDecimals = max(dp, stepDecimals(scale.step))
             let filteredTicks = hasNegativePriceInput
                 ? scale.ticks
                 : scale.ticks.filter { $0 >= -1e-12 }.map { $0 == 0.0 ? 0.0 : max(0.0, $0) }
@@ -2032,7 +2038,7 @@ public enum ChartGeometry: Sendable {
                 PriceTick(
                     y: round1(yAt(price)),
                     price: price,
-                    label: KeelFormat.decimal(price, decimals: tickDecimals)
+                    label: KeelFormat.price(price, upTo: dp)
                 )
             }
         }
@@ -2308,7 +2314,7 @@ public enum ChartGeometry: Sendable {
         }
 
         func makeExtremeMark(index: Int, price: Double) -> PriceExtremeMark {
-            let label = KeelFormat.decimal(price, decimals: dp)
+            let label = KeelFormat.price(price, upTo: dp)
             let xi = xAt(index)
             let fitsRight = xi + 16.0 + Double(label.count) * 7.0 <= plot.maxX
             return PriceExtremeMark(
@@ -2344,7 +2350,7 @@ public enum ChartGeometry: Sendable {
                 x: round1(xAt(toIndex)),
                 y: round1(yAt(lastBar.close)),
                 price: lastBar.close,
-                label: KeelFormat.decimal(lastBar.close, decimals: dp),
+                label: KeelFormat.price(lastBar.close, upTo: dp),
                 isUp: lastBar.close >= ref
             )
         } else {

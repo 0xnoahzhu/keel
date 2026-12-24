@@ -2,14 +2,15 @@ import Foundation
 import Testing
 @testable import KeelDomain
 
-/// One format for prices (`PLAN.md` G05).
+/// One format for prices (`PLAN.md` G05). Since `A115` two decimals from a dollar on: "For amounts it is enough to show two decimals." (the
+/// owner, 2026-12-24)
 @Suite("KeelDomain G05: prices as they are")
 struct PriceFormatTests {
-    @Test("Two decimals; four below a dollar and for more than cents", arguments: [
-        (184.35, "184.35"), (184.355, "184.3550"), (184.3, "184.30"), (0.4567, "0.4567"), (0.45, "0.4500"), (0.9999, "0.9999"), (1, "1.00"),
+    @Test("Two decimals; four below a dollar", arguments: [
+        (184.35, "184.35"), (184.355, "184.36"), (184.3, "184.30"), (0.4567, "0.4567"), (0.45, "0.4500"), (0.9999, "0.9999"), (1, "1.00"),
         (6_083.27, "6,083.27"), (2_890.25, "2,890.25"), (0, "0.00"), (-1.2, "\u{2212}1.20"), (-0.45, "\u{2212}0.4500"),
         // What is left of a binary fraction is not a part of the price.
-        (184.35000001, "184.35"), (0.1 + 0.2 + 184, "184.30"), (184.35499999999, "184.3550")
+        (184.35000001, "184.35"), (0.1 + 0.2 + 184, "184.30"), (184.35499999999, "184.36"), (0.99996, "1.00")
     ])
     func price(value: Double, text: String) {
         #expect(KeelFormat.price(value) == text)
@@ -17,11 +18,11 @@ struct PriceFormatTests {
 
     /// The option chain has always written them so; Portfolio, the preview and the order window said 0.4500 (`PLAN.md` G06).
     @Test("An option has two decimals below a dollar too, and more only when its price has more", arguments: [
-        (0.45, "0.45"), (0.05, "0.05"), (0.455, "0.455"), (0.4567, "0.4567"), (4.55, "4.55"), (4.555, "4.555"), (0.1 + 0.2, "0.30"), (0, "0.00")
+        (0.45, "0.45"), (0.05, "0.05"), (0.455, "0.455"), (0.4567, "0.4567"), (4.55, "4.55"), (4.555, "4.56"), (0.1 + 0.2, "0.30"), (0, "0.00")
     ])
     func option(value: Double, text: String) {
         #expect(KeelFormat.price(value, isOption: true) == text)
-        #expect(value > 1 || KeelFormat.averagePrice(value, isOption: true) == text)
+        #expect(value > 1 || KeelFormat.price(value, isOption: true) == text)
     }
 
     @Test("Title, sentence and warnings of an order for an option below a dollar")
@@ -37,20 +38,20 @@ struct PriceFormatTests {
 
     @Test("What is not known is a dash")
     func unknown() {
-        for text in [KeelFormat.price(nil), KeelFormat.price(.nan), KeelFormat.averagePrice(.infinity), KeelFormat.priceDistance(nil)] {
+        for text in [KeelFormat.price(nil), KeelFormat.price(.nan), KeelFormat.price(.infinity), KeelFormat.priceDistance(nil)] {
             #expect(text == KeelFormat.emDash)
         }
     }
 
-    @Test("An average cost keeps two decimals from a dollar on")
+    @Test("An average cost is a price like any other")
     func average() {
-        #expect(KeelFormat.averagePrice(176.2033) == "176.20")
-        #expect(KeelFormat.averagePrice(0.4567) == "0.4567")
-        #expect(KeelFormat.averagePrice(1.00333) == "1.00")
+        #expect(KeelFormat.price(176.2033) == "176.20")
+        #expect(KeelFormat.price(0.4567) == "0.4567")
+        #expect(KeelFormat.price(1.00333) == "1.00")
     }
 
     @Test("A trail and an offset have four decimals only when they have more than cents", arguments: [
-        (0.005, "0.0050"), (0.1, "0.10"), (3.69, "3.69"), (0, "0.00"), (0.0001, "0.0001"), (2.125, "2.1250")
+        (0.005, "0.0050"), (0.1, "0.10"), (3.69, "3.69"), (0, "0.00"), (0.0001, "0.0001"), (2.125, "2.13")
     ])
     func distance(value: Double, text: String) {
         #expect(KeelFormat.priceDistance(value) == text)
@@ -84,7 +85,7 @@ struct PriceFormatTests {
         #expect(trail.title == "Sell trailing stop 0.0050")
         #expect(trail.sentence.contains("trailing stop 0.0050 behind (now 0.4517)"), "\(trail.sentence)")
         let limit = OrderDescriber.describe(try order("LMT", limit: 184.355), context: context)
-        #expect(limit.title == "Sell limit 184.3550")
+        #expect(limit.title == "Sell limit 184.36")
 
         let draft = OrderDraft(
             contract: try .stock("PNNY", conId: 77, name: "Penny Works", minTick: 0.0001), side: .sell, orderType: "STP LMT", quantity: 100,

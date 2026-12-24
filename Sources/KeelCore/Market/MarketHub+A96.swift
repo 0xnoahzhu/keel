@@ -44,6 +44,9 @@ extension MarketHub {
     /// Whether the question is asked although its lease stands.
     func isAskedAgain(_ genKey: String) -> Bool { questions.due.contains(genKey) }
 
+    /// Whether it has failed and its pause is not over yet.
+    func waitsToAskAgain(_ genKey: String) -> Bool { questions.waiting[genKey] != nil && !isAskedAgain(genKey) }
+
     /// The answer is there.
     func questionCame(_ genKey: String) {
         questions.waiting.removeValue(forKey: genKey)?.timer?.cancel()
@@ -102,6 +105,7 @@ extension MarketHub {
         for renewal in questions.renewals.values { renewal.cancel() }
         questions.waiting = [:]
         questions.renewals = [:]
+        symbolDirectory.forgetRefusals()
     }
 
     // MARK: - Volume by price

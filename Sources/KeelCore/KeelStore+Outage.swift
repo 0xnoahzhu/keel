@@ -100,7 +100,7 @@ extension KeelStore {
             id: series.notificationId, timestamp: lostAt, kind: .connection, title: titleOfOutage(series, lasted: nil),
             body: "Prices are frozen since \(PhraseBook.easternClockLabel(for: lostAt)). Working orders stay live at IBKR.",
             actionGuidance: areServersAway ? "It comes back by itself." : "Keel keeps trying to reconnect.",
-            isUnread: true
+            isUnread: true, interruptions: series.gaps
         )
         await keepOutageEntry(item)
         await refreshNotificationsAndUndoState()

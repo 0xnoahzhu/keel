@@ -276,6 +276,9 @@ public actor IBBroker: KeelBroker {
     var unknownConIds: Set<Int32> = []
     var providers: [NewsProvider]?
     var headlinesById: [String: NewsHeadline] = [:]
+    var headlinesByText: [String: NewsHeadline] = [:]
+    private var lastReadOnlyQuestion = Date.distantPast
+    private static let readOnlyQuestionSeconds: TimeInterval = 30
     var bulletinList: [ExchangeBulletin] = []
 
     public init(client: IBClient, configuration: IBBrokerConfiguration, listingKeeper: (any OptionListingKeeper)? = nil) {
@@ -296,7 +299,12 @@ public actor IBBroker: KeelBroker {
 
     public nonisolated func events() -> AsyncStream<BrokerEvent> { hub.subscribe() }
 
-    public nonisolated func eventFeed() -> BrokerEventFeed { hub.feed() }
+    public nonisolated func eventFeed() -> BrokerEventFeed {
+        let feed = hub.feed()
+        // A price that came before this reader listened is not lost: an index sends none after its close (`PRF-loose-5`).
+        Task { [weak self] in await self?.tellQuotesAgain() }
+        return feed
+    }
 
     public func connectionState() async -> BrokerConnectionState { connection }
 
@@ -345,6 +353,8 @@ public actor IBBroker: KeelBroker {
         guard !connection.isConnected else { return }
         // IB Gateway is there and says by itself when IBKR is back. Another connection would only end this one.
         if wanted == nil, isWaitingForServers { return }
+        // IBKR has come back behind this connection, and what it has is being loaded: another connection would end that.
+        if wanted == nil, reconnector != nil, let outage, !outage.isTransport { return }
         reconnector?.cancel()
         reconnector = nil
         let isRecovery = outage != nil
@@ -484,7 +494,10 @@ public actor IBBroker: KeelBroker {
             (doubts, changeDoubts) = ([:], [:])
             (fills, fillOrder, positionLines, lastFigures, lastPositions) = ([:], [], [:], nil, [])
         }
-        let config = await log.attempt("read the settings of IB Gateway") { try await client.fetchConfig() }
+        // Without its answer Keel goes on with what it knows: 321 says it when the API is read-only.
+        let config = await withinLoadSeconds { [log, client] in
+            await log.attempt("read the settings of IB Gateway") { try await client.fetchConfig() }
+        }
         try requireLatest(number)
         if let config {
             isGatewayReadOnly = isGatewayReadOnly || config.api?.settings?.readOnlyApi == true
@@ -520,7 +533,6 @@ public actor IBBroker: KeelBroker {
                 if isNew { await self.later(.positions) }
             }
         }
-        if providers == nil, clientState.isUpstreamHealthy { _ = await newsProviders() }
         let latestBudget = await client.currentDataBudget()
         await catchUp()
         // Much time went by. Only the client knows whether this still is the connection that was loaded, and nothing waits between its
@@ -541,7 +553,7 @@ public actor IBBroker: KeelBroker {
             connection = .reconnecting(lostAt: outage?.lostAt ?? clock.now, attempt: max(1, outage?.attempts ?? 1))
             hub.publish([.connectionChanged(connection), .gatewayInfoUpdated(makeGatewayInfo())])
             // They were away for a moment only, and what was asked for in it got no answer.
-            if now.isUpstreamHealthy { startReconnecting() }
+            if now.isUpstreamHealthy { startReconnecting(isDue: true) }
             return
         }
         connection = state
@@ -551,6 +563,36 @@ public actor IBBroker: KeelBroker {
         guard number == loadNumber, connection.isConnected else { throw BrokerError.notConnected }
         publishEverything()
         startPolling()
+    }
+
+    /// The answer of one question of the load, or nil when it does not come in time: the rest goes on without it.
+    private func withinLoadSeconds<Answer: Sendable>(_ question: @escaping @Sendable () async -> Answer?) async -> Answer? {
+        let clock = self.clock, seconds = configuration.loadSeconds
+        return await withTaskGroup(of: Answer?.self) { group in
+            group.addTask { await question() }
+            group.addTask {
+                try? await clock.sleep(seconds: seconds)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    /// The Read-Only API of IB Gateway can be switched off while Keel is connected, and the Gateway does not say so (`JN4-F1`).
+    private func askWhetherStillReadOnly() async {
+        guard isGatewayReadOnly, connection.isConnected, clock.now.timeIntervalSince(lastReadOnlyQuestion) >= Self.readOnlyQuestionSeconds else { return }
+        lastReadOnlyQuestion = clock.now
+        let number = loadNumber
+        guard let config = try? await client.fetchConfig(), number == loadNumber, connection.isConnected,
+              config.api?.settings?.readOnlyApi == false else { return }
+        log.write(.gateway, "read-only-off", [:])
+        isGatewayReadOnly = false
+        canReadOrders = true
+        await readOrdersAndFills()
+        guard number == loadNumber, connection.isConnected else { return }
+        hub.publish([.gatewayInfoUpdated(makeGatewayInfo())] + orderLists)
     }
 
     /// Ends the lines of an account that is not shown any more.
@@ -675,13 +717,15 @@ public actor IBBroker: KeelBroker {
     }
 
     /// `afterAMiss`: the person has just tried, and nobody was there. The pauses go on where they were.
-    func startReconnecting(afterAMiss: Bool = false) {
-        guard configuration.autoReconnect, reconnector == nil, let outage else { return }
+    /// `isDue`: IBKR is back behind a connection that stands. One load is due then, whatever `Reconnect automatically` says: no
+    /// connection is made for it (`JN4-F2`).
+    func startReconnecting(afterAMiss: Bool = false, isDue: Bool = false) {
+        guard configuration.autoReconnect || isDue, reconnector == nil, let outage else { return }
         let first = afterAMiss ? outage.attempts : 0
         reconnector = Task { [weak self] in
             var step = first
             while !Task.isCancelled {
-                guard let self, await self.tryToReconnect(step: step) else { return }
+                guard let self, await self.tryToReconnect(step: step, isDue: isDue && step == first) else { return }
                 step += 1
             }
         }
@@ -702,13 +746,13 @@ public actor IBBroker: KeelBroker {
     }
 
     /// One attempt. Returns whether another one is needed.
-    private func tryToReconnect(step: Int) async -> Bool {
+    private func tryToReconnect(step: Int, isDue: Bool) async -> Bool {
         let pauses = configuration.reconnectPauses
         guard let last = pauses.last else { return false }
         let pause = step < pauses.count ? pauses[step] : last
         guard (try? await clock.sleep(seconds: pause)) != nil, let lostAt = outage?.lostAt else { return false }
         // Switched off while this one waited.
-        guard configuration.autoReconnect else {
+        guard configuration.autoReconnect || isDue else {
             reconnector = nil
             return false
         }
@@ -735,7 +779,7 @@ public actor IBBroker: KeelBroker {
         // Connected to a Gateway whose own connection is away: it says when that is back.
         guard connection.isConnected else {
             reconnector = nil
-            if clientState.isUpstreamHealthy { startReconnecting() }
+            if clientState.isUpstreamHealthy { startReconnecting(isDue: true) }
             return false
         }
         reconnector = nil
@@ -748,7 +792,7 @@ public actor IBBroker: KeelBroker {
     /// IB's servers came back behind a connection that held.
     private func upstreamRestored(_ summary: BrokerOutageRecoverySummary) async {
         guard let current = outage, !current.isTransport, !connection.isConnected else { return }
-        guard !current.isUnloaded else { return startReconnecting() }
+        guard !current.isUnloaded else { return startReconnecting(isDue: true) }
         // Beside the reading task: what is asked for here comes back through it.
         Task { [weak self] in await self?.recoverUpstream(preserved: summary.subscriptionsPreservedByGateway) }
     }
@@ -861,8 +905,10 @@ public actor IBBroker: KeelBroker {
             budget = next
             if isLoaded { hub.publish(.dataBudgetUpdated(next)) }
         case .classifiedError(let error): handle(error)
-        case .depthUnsubscribedExchangesNoted(_, let target, let exchanges, _):
-            if let target { noteMissingDepth(target, exchanges: exchanges) }
+        case .depthUnsubscribedExchangesNoted(_, let target, let exchanges, let message):
+            if let target {
+                noteMissingDepth(target, exchanges: exchanges, topOnly: IBErrorClassifier.parseTopOfBookExchanges(from: message).count)
+            }
         case .messageSkipped(let count, _):
             skippedMessages = count
             if isLoaded { hub.publish(.gatewayInfoUpdated(makeGatewayInfo())) }
@@ -1071,6 +1117,7 @@ public actor IBBroker: KeelBroker {
                 guard let self else { return }
                 await self.sweepOpenOrders()
                 await self.resolveLostAnswers()
+                await self.askWhetherStillReadOnly()
             }
         }
     }

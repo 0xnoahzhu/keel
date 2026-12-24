@@ -1095,7 +1095,7 @@ extension StrategyBuilderViewModel {
             readingText: pointer.map {
                 t(
                     "options.payoff.reading",
-                    environment.underlying.symbol, KeelFormat.decimal($0.price), signed($0.atExpiry), signed($0.today)
+                    environment.underlying.symbol, KeelFormat.price($0.price), signed($0.atExpiry), signed($0.today)
                 )
             } ?? t(
                 "options.payoff.idle",

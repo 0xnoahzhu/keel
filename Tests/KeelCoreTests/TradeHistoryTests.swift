@@ -116,10 +116,10 @@ struct TradeHistoryTests {
             #expect(sold.side == "Sold" && sold.realizedTone == .negative)
             #expect(evening.time.contains("8:30 PM") && evening.realized == "+37.65")
             #expect(option.quantity == "2" && option.amount == "250.00")
-            #expect(fraction.quantity == "2.3075" && fraction.price == "200.1235" && fraction.amount == "461.78" && fraction.commission == "0.01")
+            #expect(fraction.quantity == "2.3075" && fraction.price == "200.12" && fraction.amount == "461.78" && fraction.commission == "0.01")
             #expect(expired.noReplayReason == nil)
             #expect(HistoryWords(localizer: store.localizer).sentence(model.trade(0)) == "Expired 2 NVDA Nov 20 200 C")
-            #expect(HistoryWords(localizer: store.localizer).sentence(model.trade(4)) == "Bought 2.3075 AAPL @ 200.1235")
+            #expect(HistoryWords(localizer: store.localizer).sentence(model.trade(4)) == "Bought 2.3075 AAPL @ 200.12")
         }
     }
 

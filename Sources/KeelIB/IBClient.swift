@@ -2355,7 +2355,8 @@ public actor IBClient {
                             )
                         )
                         self.limitWait(.request(reqId), configuration.requestAnswerSeconds) { client, late in
-                            client.failScannerSnapshotWaiter(reqId: reqId, error: late)
+                            // IBKR keeps a scan that nobody ends, ten at most (`JN4-L1`).
+                            Task { await client.cancelScannerSnapshotWaiter(reqId: reqId, error: late) }
                         }
                     } catch {
                         self.failScannerSnapshotWaiter(reqId: reqId, error: error)
@@ -3647,17 +3648,19 @@ public actor IBClient {
 
     private func failScannerSnapshotWaiter(reqId: Int32, error: any Error) {
         if let waiter = scannerSnapshotWaiters.removeValue(forKey: reqId) {
+            limits.sending[reqId]?.cancel()
             waiter.resume(throwing: error)
         }
     }
 
-    private func cancelScannerSnapshotWaiter(reqId: Int32) async {
+    private func cancelScannerSnapshotWaiter(reqId: Int32, error: any Error = CancellationError()) async {
         guard let waiter = scannerSnapshotWaiters.removeValue(forKey: reqId) else { return }
         limits.sending[reqId]?.cancel()
-        waiter.resume(throwing: CancellationError())
+        // Before the waiter goes on: with it the number leaves the open questions, and an end for it would not be sent.
         if state.isConnectedToGateway {
             try? await send(.cancelScannerSubscription(IBCancelScannerSubscriptionRequest(reqId: reqId)))
         }
+        waiter.resume(throwing: error)
     }
 
     private func failOrderPreviewWaiter(orderId: Int32, error: any Error) {

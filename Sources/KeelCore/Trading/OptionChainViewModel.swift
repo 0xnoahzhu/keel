@@ -657,7 +657,7 @@ extension OptionChainViewModel {
         return OptionChainHeader(
             symbol: underlying.symbol,
             name: underlying.name ?? underlying.symbol,
-            lastText: KeelFormat.decimal(quote?.last),
+            lastText: KeelFormat.price(quote?.last),
             changeText: change.map { "\(KeelFormat.signed($0)) (\(KeelFormat.percent(quote?.changePercent)))" } ?? "",
             changeTone: change.map { $0 > 0 ? .up : $0 < 0 ? .down : .neutral } ?? .neutral,
             impliedVolatilityText: implied.map { t("options.iv", $0) },

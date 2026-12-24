@@ -1086,7 +1086,7 @@ struct IBClientSessionTests {
                 IBErrorMessageEvent(
                     id: depthEntry.reqId,
                     errorCode: 2_152,
-                    errorMsg: "Exchanges - Depth: NYSE; ARCA; NASDAQ Additional market data subscriptions are required"
+                    errorMsg: "Exchanges - Depth: IEX; Top: BYX; PEARL; Need additional market data permissions - Depth: NYSE; ARCA; NASDAQ; "
                 )
             )
         )

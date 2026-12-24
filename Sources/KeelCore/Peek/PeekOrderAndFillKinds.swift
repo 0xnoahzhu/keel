@@ -156,7 +156,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                 PeekStageLevelSpec(
                     id: "avg",
                     price: pos.averagePrice,
-                    priceText: KeelFormat.averagePrice(pos.averagePrice, isOption: pos.contract.kind == .option),
+                    priceText: KeelFormat.price(pos.averagePrice, isOption: pos.contract.kind == .option),
                     tone: .avg,
                     label: "Average cost",
                     line2: "\(PeekStageBuilder.awayText(price: pos.averagePrice, from: lastPx)) \u{00B7} held \(KeelFormat.quantity(pos.quantity))"
@@ -234,7 +234,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             firstFact = PeekStageBuilder.textFact(
                 id: "f-dist",
                 label: "\(marketSideWord) \(waitsForLower ? "above" : "below") the \(priceKindWord)",
-                value: KeelFormat.priceDistance(abs(marketSidePx - px)),
+                value: KeelFormat.priceDistance(abs(marketSidePx - px), near: marketSidePx),
                 tooltip: "\(marketSideWord) \(KeelFormat.price(marketSidePx)) at \(context.clock.formattedTime); it can \(isStopDriven ? "trigger" : "fill") once the \(marketSideWord.lowercased()) reaches \(KeelFormat.price(px))"
             )
         } else {
@@ -262,7 +262,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                 label: "After a fill",
                 value: sharesAfterFill == 0
                     ? "flat"
-                    : "\(KeelFormat.quantity(sharesAfterFill)) @ \(KeelFormat.averagePrice(avgAfterFill))",
+                    : "\(KeelFormat.quantity(sharesAfterFill)) @ \(KeelFormat.price(avgAfterFill))",
                 tooltip: "The position and its average cost if all \(KeelFormat.quantity(remainingQty)) fill at \(KeelFormat.price(fillRefPx, isOption: order.contract.kind == .option))"
             )
         }
@@ -377,7 +377,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                 PeekStageBuilder.textFact(
                     id: "da-from",
                     label: "From the last price",
-                    value: KeelFormat.priceDistance(abs(px - lastPx)),
+                    value: KeelFormat.priceDistance(abs(px - lastPx), near: lastPx),
                     note: PeekStageBuilder.awayText(price: px, from: lastPx),
                     isWide: true
                 )
@@ -412,7 +412,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         var ifFillsRows: [PeekFactRowViewModel] = []
         if !isOptionOrCombo {
             ifFillsRows.append(PeekStageBuilder.textFact(id: "dif-pos", label: "Position", value: "\(KeelFormat.quantity(sharesAfterFill)) shares"))
-            ifFillsRows.append(PeekStageBuilder.textFact(id: "dif-avg", label: "Average cost", value: KeelFormat.averagePrice(avgAfterFill)))
+            ifFillsRows.append(PeekStageBuilder.textFact(id: "dif-avg", label: "Average cost", value: KeelFormat.price(avgAfterFill)))
         }
         ifFillsRows.append(
             PeekStageBuilder.textFact(
@@ -564,7 +564,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         let fillName = isOption ? execution.contract.displayLabel : sym
         let q = context.quote(forSymbol: sym)
         let lastPx = q.last ?? .nan
-        let dp = max(PeekStageBuilder.priceDecimals(forPrice: execution.price), PeekStageBuilder.priceDecimals(forPrice: lastPx))
+        let dp = PeekStageBuilder.priceDecimals(forPrice: lastPx.isFinite ? lastPx : execution.price)
         let inst = context.instrument(sym)
         let companyName = isOption ? fillName : (inst?.name ?? execution.contract.name ?? sym)
 
@@ -655,7 +655,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                 PeekStageLevelSpec(
                     id: "avg",
                     price: pos.averagePrice,
-                    priceText: KeelFormat.averagePrice(pos.averagePrice, isOption: pos.contract.kind == .option),
+                    priceText: KeelFormat.price(pos.averagePrice, isOption: pos.contract.kind == .option),
                     tone: .avg,
                     label: "Average cost",
                     line2: "\(PeekStageBuilder.awayText(price: pos.averagePrice, from: lastPx)) \u{00B7} held \(KeelFormat.quantity(heldNow))"
@@ -695,7 +695,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         let realizedFact: PeekFactRowViewModel
         if let realized = execution.realizedPnL {
             let tip = (matchingPos != nil && !isOption)
-                ? "Against the average cost \(KeelFormat.averagePrice(matchingPos?.averagePrice, isOption: isOption)), after commission"
+                ? "Against the average cost \(KeelFormat.price(matchingPos?.averagePrice, isOption: isOption)), after commission"
                 : "Against the average cost, after commission"
             realizedFact = PeekStageBuilder.signedFact(
                 id: "f-real",
@@ -810,7 +810,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                     PeekStageBuilder.textFact(
                         id: "dp-avg",
                         label: "Average cost",
-                        value: matchingPos.map { KeelFormat.averagePrice($0.averagePrice, isOption: isOption) } ?? "None held"
+                        value: matchingPos.map { KeelFormat.price($0.averagePrice, isOption: isOption) } ?? "None held"
                     ),
                     execution.realizedPnL.map {
                         PeekStageBuilder.signedFact(id: "dp-real", label: "Realized on this fill", value: $0, decimals: 2, riseAndFall: context.riseAndFall)
@@ -880,7 +880,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         )
 
         let avgSuffix = (matchingPos != nil && heldAfter != 0)
-            ? ", average cost \(KeelFormat.averagePrice(matchingPos?.averagePrice, isOption: isOption))."
+            ? ", average cost \(KeelFormat.price(matchingPos?.averagePrice, isOption: isOption))."
             : "."
         let footText = "This \(isSold ? "sale" : "buy") left \(KeelFormat.quantity(heldAfter)) \(fillName) held\(avgSuffix)"
 
@@ -1010,7 +1010,7 @@ public enum PeekOrderAndFillKinds: Sendable {
 
         func gapPhrase(_ v: Double) -> String {
             if let px = orderPx {
-                return "\(KeelFormat.priceDistance(abs(px - v))) \(waitedForLower ? "above" : "below") the \(priceKindWord)"
+                return "\(KeelFormat.priceDistance(abs(px - v), near: v)) \(waitedForLower ? "above" : "below") the \(priceKindWord)"
             }
             return "at \(KeelFormat.price(v))"
         }

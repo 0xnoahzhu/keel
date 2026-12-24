@@ -767,7 +767,9 @@ public enum PeekStageBuilder: Sendable {
     /// Percentage of a usual whole trading day's average volume (`QP.usualPct`, `"94% of a usual day"`).
     public static func usualVolumePercent(volume: Int?, averageVolume: Int?) -> Int? {
         guard let volume, let averageVolume, averageVolume > 0 else { return nil }
-        return Int(((Double(volume) / Double(averageVolume)) * 100.0).rounded())
+        // The first shares of a day are no "0%".
+        let percent = Int(((Double(volume) / Double(averageVolume)) * 100.0).rounded())
+        return percent == 0 ? nil : percent
     }
 
     /// Applies non-breaking spaces before `AM`/`PM` and inside parenthetical time ranges (`QP.nb`).
@@ -1191,7 +1193,7 @@ public enum PeekStageBuilder: Sendable {
         if let bestBid, let bestAsk {
             let spread = max(0.0, bestAsk - bestBid)
             let mid = (bestAsk + bestBid) / 2.0
-            spreadSummary = "Spread \(KeelFormat.decimal(spread, decimals: dp)) \u{00B7} mid \(KeelFormat.decimal(mid, decimals: dp + 1))"
+            spreadSummary = "Spread \(KeelFormat.decimal(spread, decimals: dp)) \u{00B7} mid \(KeelFormat.decimal(mid, decimals: dp))"
         } else {
             spreadSummary = ""
         }
@@ -1226,6 +1228,7 @@ public enum PeekStageBuilder: Sendable {
             case .buy: sideAt = "Ask"
             case .sell: sideAt = "Bid"
             case .mid: sideAt = "Mid"
+            case .unknown: sideAt = ""
             }
             return PeekBookPrintRowViewModel(
                 id: "pr-\(idx)-\(pr.timestamp.timeIntervalSince1970)",

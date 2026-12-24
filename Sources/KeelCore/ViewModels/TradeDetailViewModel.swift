@@ -634,8 +634,8 @@ extension KeelStore {
         let underlying = isOption ? brokerContract(forSymbol: baseSymbol) : contract
         let facts = underlying.map(market.facts) ?? market.facts(baseSymbol)
         let isIndex = (underlying?.kind == .index)
-        let dp = (contract?.minTick ?? 0.01) < 0.009 ? 4 : 2
         let quote = underlying.flatMap { self.quote(for: $0) }
+        let dp = isIndex ? 2 : KeelFormat.priceDecimals(quote?.last ?? quote?.bid ?? quote?.previousClose)
 
         let isDisconnected = !connectionState.isConnected && !replayEngine.isReplaying
         let shownStanding = replayEngine.isReplaying ? nil : contract.flatMap { self.quote(for: $0) }?.standstill
@@ -849,7 +849,7 @@ extension KeelStore {
 
         func mapRow(_ row: DepthLadderRow, side: TradeOrderBookRowViewModel.Side, index: Int) -> TradeOrderBookRowViewModel {
             let flashKey = "\(side.rawValue)\(row.price)"
-            let pxText = KeelFormat.decimal(row.price, decimals: dp)
+            let pxText = KeelFormat.price(row.price, upTo: dp)
             let barPct = max(2, Int((row.normalizedWidth * 100.0).rounded()))
             let vName = TradeDetailViewModel.venueDisplayName(row.marketMaker)
             let tip: String
@@ -884,7 +884,7 @@ extension KeelStore {
             let spreadPct = (spread / mid) * 100.0
             spreadText = localizer.format(
                 "tradeDetail.spreadLine",
-                KeelFormat.decimal(spread, decimals: dp),
+                KeelFormat.price(spread, upTo: dp),
                 KeelFormat.decimal(spreadPct, decimals: 3)
             )
         } else {
@@ -1035,6 +1035,10 @@ extension KeelStore {
                 glyph = "\u{2022}"
                 word = localizer.string("tradeDetail.betweenBidAsk")
                 tone = .neutral
+            case .unknown:
+                glyph = ""
+                word = localizer.string("tradeDetail.beforeBidAsk")
+                tone = .neutral
             }
 
             let wall = EasternWallTime(date: p.timestamp)
@@ -1046,7 +1050,7 @@ extension KeelStore {
             } else {
                 timeWithSeconds = "\(hm):\(secPadded)"
             }
-            let pxFormatted = KeelFormat.decimal(p.price, decimals: dp)
+            let pxFormatted = KeelFormat.price(p.price, upTo: dp)
             let session = p.session.flatMap(SessionKind.init(rawValue:))
             let sessionSuffix = session.flatMap { $0 == .regular ? nil : " \u{00B7} \(phraseBook.sessionName($0))" } ?? ""
 
@@ -1054,7 +1058,7 @@ extension KeelStore {
                 id: "print:\(idx):\(p.timestamp.timeIntervalSince1970)",
                 timeText: timeWithSeconds,
                 price: p.price,
-                priceWithGlyphText: "\(glyph) \(pxFormatted)",
+                priceWithGlyphText: glyph.isEmpty ? pxFormatted : "\(glyph) \(pxFormatted)",
                 sideGlyph: glyph,
                 sideWord: word,
                 tone: tone,
@@ -1337,7 +1341,7 @@ extension KeelStore {
                         ),
                         makeRow(id: "opt:mult", label: localizer.string("tradeDetail.fact.multiplier"), value: localizer.format("tradeDetail.fact.sharesPerContract", "\(opt.multiplier)")),
                         makeRow(id: "opt:dte", label: localizer.string("portfolio.col.daysToExpiry"), value: String(dte)),
-                        makeRow(id: "opt:mark", label: localizer.string("tradeDetail.fact.mark"), value: KeelFormat.averagePrice(markVal, isOption: true), tooltip: localizer.string("tradeDetail.tip.mark")),
+                        makeRow(id: "opt:mark", label: localizer.string("tradeDetail.fact.mark"), value: KeelFormat.price(markVal, isOption: true), tooltip: localizer.string("tradeDetail.tip.mark")),
                         makeRow(id: "opt:greeks", label: "\(localizer.string("portfolio.col.delta")) \u{00B7} \(localizer.string("portfolio.col.theta").lowercased())", value: greeksText, tooltip: localizer.string("tradeDetail.tip.greeks")),
                         makeRow(id: "opt:step", label: localizer.string("tradeDetail.fact.priceStep"), value: priceStep)
                     ]
@@ -1357,12 +1361,12 @@ extension KeelStore {
                     id: "price:52w",
                     label: localizer.string("tradeDetail.fact.52wkRange"),
                     value: hasRange
-                        ? "\(KeelFormat.decimal(lo, decimals: dp)) \u{2013} \(KeelFormat.decimal(hi, decimals: dp))"
+                        ? "\(KeelFormat.price(lo, upTo: dp)) \u{2013} \(KeelFormat.price(hi, upTo: dp))"
                         : KeelFormat.emDash,
                     tooltip: localizer.string("tradeDetail.tip.52wkRange"),
                     isRange: hasRange,
-                    lo: hasRange ? KeelFormat.decimal(lo, decimals: dp) : nil,
-                    hi: hasRange ? KeelFormat.decimal(hi, decimals: dp) : nil,
+                    lo: hasRange ? KeelFormat.price(lo, upTo: dp) : nil,
+                    hi: hasRange ? KeelFormat.price(hi, upTo: dp) : nil,
                     markPct: markPosition
                 )
             ]
@@ -1389,8 +1393,9 @@ extension KeelStore {
                 let avgVol = quote?.averageVolume ?? meta?.averageVolume
                 let pctClause: String
                 if let vol, let avgVol, avgVol > 0, !replayEngine.isReplaying {
+                    // The first shares of a day are no "0% of usual".
                     let pct = Int(((Double(vol) / Double(avgVol)) * 100.0).rounded())
-                    pctClause = localizer.format("tradeDetail.fact.pctOfUsual", pct)
+                    pctClause = pct == 0 ? "" : localizer.format("tradeDetail.fact.pctOfUsual", pct)
                 } else {
                     pctClause = ""
                 }

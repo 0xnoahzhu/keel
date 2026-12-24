@@ -4001,7 +4001,7 @@
 "phrase.gateViewOnly.forced" = "This copy of Keel was opened for reading only. Orders cannot be sent, changed or cancelled.";
 "phrase.viewOnlyBody.keel" = "View only in Keel is on: orders cannot be sent, changed or cancelled.";
 "phrase.viewOnlyBody.forced" = "This copy of Keel was opened for reading only: orders cannot be sent, changed or cancelled.";
-"gateway.problem.refused" = "IB Gateway refused the connection. Check that it is open, and the port in Settings.";
+"gateway.problem.refused" = "IB Gateway refused the connection. Check that it is open and signed in, and the port in Settings.";
 "gateway.problem.noAnswer" = "IB Gateway did not answer in time. If its own window asks whether to accept the connection, accept it there.";
 "gateway.problem.unknownName" = "No computer with this host name was found. Check the host in Settings.";
 "gateway.problem.localNetwork" = "The system may be asking about the local network: click Allow. Otherwise check the network.";
@@ -4349,7 +4349,7 @@
 "trade.tip.proxy" = "Open the ETF that tracks this index";
 "trade.tip.newAlert" = "New Alert for %@: a price, a move, volume, an indicator or an event (⌥⌘A)";
 "trade.tip.extendedLine" = "Regular close and the latest trade outside regular hours";
-"trade.tip.bidAsk" = "Bid × ask, sizes in hundreds of shares";
+"trade.tip.bidAsk" = "Bid × ask, sizes in shares";
 /* A65: Trade and the list in the sidebar */
 "watchlist.asTiles" = "Show this list as tiles";
 "watchlist.backToOneSymbol" = "Back to one symbol";
@@ -4918,7 +4918,7 @@
 "settings.data.unknown" = "Not known yet";
 "settings.gateway.host.help" = "The computer that runs IB Gateway. 127.0.0.1 is this Mac.";
 "settings.gateway.reconnect.help" = "After a lost or refused connection Keel tries again by itself.";
-"gateway.problem.refused.here" = "IB Gateway refused the connection. Check that it is open, and the port above.";
+"gateway.problem.refused.here" = "IB Gateway refused the connection. Check that it is open and signed in, and the port above.";
 "gateway.problem.unknownName.here" = "No computer with this host name was found. Check the host above.";
 "gateway.problem.clientNumberInUse.here" = "Another program is connected to IB Gateway under client ID %@. Close it, or give Keel another number above.";
 /* A96 */
@@ -5272,3 +5272,9 @@
 "became.note.delayedAsk" = "The delayed ask was %@ at %@.";
 "notifications.fact.keelTime" = "Time";
 "detail.book.loading" = "Loading the order book…";
+
+/* A115: what the paper Gateway showed */
+"tradeDetail.fact.topOnly" = "Best bid and ask only: %@ more.";
+"tradeDetail.beforeBidAsk" = "Before the first bid and ask";
+"strip.noPrices" = "No prices";
+"strip.noPrices.help" = "IB Gateway is connected and has sent no price for any symbol since %@.";

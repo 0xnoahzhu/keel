@@ -241,6 +241,8 @@ public struct ReplayTimelineViewModel: Sendable, Hashable, Codable {
     public let sessionBands: [ReplaySessionBand]
     public let pnlCurvePoints: [ChartPoint]
     public let eventPins: [ReplayTimelineEventPin]
+    /// The parts of the shown trade date without a connection, in minutes like those of the axis (`JN4-S-X2`).
+    public var interruptions: [ClosedRange<Int>] = []
 }
 
 /// Serializable state slice of `ReplayEngine`.
@@ -308,8 +310,14 @@ public protocol ReplayDataSource: AnyObject {
     func replayDayPnLByMinute(on tradeDate: TradeDate, minutes: [Int]) -> [Double?]
     /// The marks of a trade date, oldest first.
     func replayEvents(on tradeDate: TradeDate) -> [ReplayTimelineEvent]
+    /// When the connection was away, whatever day the entries about it stand on.
+    func replayInterruptions() -> [DateInterval]
     /// The trades that Keel knows of a trade date: those of the history, and the fills of today.
     func replayTradeCount(on tradeDate: TradeDate) -> Int
+}
+
+extension ReplayDataSource {
+    public func replayInterruptions() -> [DateInterval] { [] }
 }
 
 /// Deterministic 24-hour Day Replay state machine (`FEATURE-SPEC.md` §3 & §8, `HOURS-SPEC.md` §1 & §3, `timeline.js`, `core.js`).
@@ -601,6 +609,19 @@ public final class ReplayEngine {
         }
     }
 
+    /// Each trade date has its own part of an interruption that reaches over its end.
+    private func interruptions(on day: TradeDate, axis: ReplayAxis) -> [ClosedRange<Int>] {
+        func minute(_ instant: Date) -> Int {
+            let wall = EasternWallTime(date: instant)
+            return wall.calendarDate.calendarDays(from: day) * 1_440 + wall.minuteOfDay
+        }
+        return (source?.replayInterruptions() ?? []).compactMap { gap in
+            let (start, end) = (max(axis.startMinute, minute(gap.start)), min(axis.endMinute, minute(gap.end)))
+            guard end >= start, minute(gap.start) < axis.endMinute, minute(gap.end) >= axis.startMinute else { return nil }
+            return start...end
+        }
+    }
+
     private func relativeMinute(of event: ReplayTimelineEvent, on day: TradeDate) -> Int {
         (event.dayOffset - day.calendarDays(from: liveTradeDate)) * 1_440 + event.minuteET
     }
@@ -715,7 +736,8 @@ public final class ReplayEngine {
             futureRegionStartX: futureStart,
             sessionBands: bands,
             pnlCurvePoints: curvePoints,
-            eventPins: pins
+            eventPins: pins,
+            interruptions: interruptions(on: day, axis: axis)
         )
     }
 

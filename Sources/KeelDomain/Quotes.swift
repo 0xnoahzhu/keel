@@ -488,6 +488,8 @@ public enum PrintSide: String, Sendable, Hashable, Codable, CaseIterable {
     case buy
     case sell
     case mid
+    /// The print came before the first bid and ask of its moment: nobody can say on which side it was (`A115`).
+    case unknown
 }
 
 /// Single stock trade print from `reqTickByTickData`.
