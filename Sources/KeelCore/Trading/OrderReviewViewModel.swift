@@ -1351,8 +1351,8 @@ extension OrderReviewViewModel {
         let timing = OrderDescriber.timing(of: draft, schedule: schedule, now: environment.now)
         return OrderReviewHoursSection(
             bar: draft.isOption ? nil : phrases.coverageBar(of: draft, hours: draft.tradingHours, schedule: schedule, now: environment.now),
-            status: phrases.text(timing.sentence),
-            isWaiting: !isOpen || timing.waitsForTime || draft.tif == .opg
+            status: environment.statusInHalt(phrases.text(timing.sentence), of: timing.sentence),
+            isWaiting: environment.isHalted || !isOpen || timing.waitsForTime || draft.tif == .opg
         )
     }
 

@@ -1013,6 +1013,7 @@ public final class KeelStore {
         await restartAlertWatch()
         symbolsWithoutContract = []
         heldReturn.end()
+        waitingAdds.end()
         chartsAddPointedSymbol = nil
         pastQuotes = [:]
         cachedPositionRowsEntry = nil
@@ -2993,6 +2994,7 @@ public final class KeelStore {
             return act.no("no PIN is set")
         }
         heldReturn.end()
+        waitingAdds.end()
         // The clock of the idle time may have seen the closed lock already, while this waited: the screen is put away once.
         await adoptLockState(await readLockState())
         return true
@@ -3311,7 +3313,7 @@ public final class KeelStore {
             if !newState.isConnected { ordersAreAnswered() }
             connectionState = newState
             ownTryIsOver()
-            if !newState.isConnected { heldReturn.end() }
+            if !newState.isConnected { heldReturn.end(); waitingAdds.end() }
             await log.attempt("set gateway connected") { try await lockSymbolList.setGatewayConnected(newState.isConnected) }
             if !wasConnected && !newState.isConnected { outageGoesOn() }
             if wasConnected && !newState.isConnected {

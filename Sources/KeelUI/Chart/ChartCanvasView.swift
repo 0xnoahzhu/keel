@@ -980,7 +980,9 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
         if let summary = model.accessibilitySummary, !summary.isEmpty {
-            setAccessibilityLabel(summary)
+            // An empty chart says aloud why it is empty (`A102`).
+            let why = model.bars.isEmpty ? model.emptyState?.message : nil
+            setAccessibilityLabel(why.map { "\(summary), \($0)" } ?? summary)
         }
     }
 }

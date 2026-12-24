@@ -481,6 +481,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
                     }
                     : isReplaying ? nil : stockQuote?.standstill.map { localizer.standingMark($0, now: store.clock.now) },
                 isReplaying: isReplaying,
+                replayBookNote: isReplaying ? store.replayedBookNote : nil,
                 replayAsOfText: isReplaying
                     ? localizer.format(
                         "phrase.asOf",
@@ -869,6 +870,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         isFrozen: Bool,
         frozenSinceText: String?,
         isReplaying: Bool,
+        replayBookNote: String? = nil,
         replayAsOfText: String?,
         depthUsed: Int,
         depthMax: Int,
@@ -888,7 +890,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         if isFrozen, let frozenSinceText {
             self.warningLineText = frozenSinceText
         } else if isReplaying {
-            self.warningLineText = localizer.string("detail.bookNotRecordedReplay")
+            self.warningLineText = replayBookNote ?? localizer.string("detail.bookNotRecordedReplay")
         } else {
             self.warningLineText = nil
         }

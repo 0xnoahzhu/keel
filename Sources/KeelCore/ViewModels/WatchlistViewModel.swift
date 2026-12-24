@@ -528,6 +528,7 @@ extension KeelStore {
 
         if navigation.page == .charts {
             chartsGridState.activeSetId = id
+            chartsGridState.isSetChosen = true
             letGoOfChartsLens()
         }
 
@@ -574,6 +575,7 @@ extension KeelStore {
         }
         if navigation.page == .charts {
             chartsGridState.activeSetId = created.id
+            chartsGridState.isSetChosen = true
             letGoOfChartsLens()
         }
         watchlistUIState.isAddFieldActive = false
@@ -598,6 +600,7 @@ extension KeelStore {
         }
         if navigation.page == .charts {
             chartsGridState.activeSetId = created.id
+            chartsGridState.isSetChosen = true
             letGoOfChartsLens()
         }
         await refreshT16UndoAndWatchlists()
@@ -799,7 +802,8 @@ extension KeelStore {
         heldReturn.end()
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         _ = market.search(trimmed)
-        if !trimmed.isEmpty {
+        waitingAdds.letterTyped()
+        if !trimmed.isEmpty || !waitingAdds.isQuiet {
             openT16Popover(WatchlistAddResultsPopoverViewModel.popoverId, anchor: anchor)
         } else {
             closeT16PopoverIfMatching(WatchlistAddResultsPopoverViewModel.popoverId)
@@ -811,6 +815,7 @@ extension KeelStore {
         let act = LoggedAct(log, "close-watchlist-add-symbol-field"); defer { act.end() }
         guard watchlistUIState.isAddFieldActive else { act.no("watchlistUIState.isAddFieldActive"); return }
         heldReturn.end()
+        waitingAdds.end()
         watchlistUIState.isAddFieldActive = false
         watchlistUIState.addQuery = ""
         closeT16PopoverIfMatching(WatchlistAddResultsPopoverViewModel.popoverId)
@@ -825,7 +830,11 @@ extension KeelStore {
     /// Return in the add field. What it takes is decided now: an answer or a refusal that comes a moment later changes nothing.
     /// - Parameter pointedAt: the row to which an arrow key or the pointer has moved the highlight.
     public func pressReturnInAddField(pointedAt: String?, thenRefresh refresh: @escaping @MainActor () async -> Void) {
-        guard let symbol = symbolForReturn(pointedAt: pointedAt) else { return }
+        guard let symbol = symbolForReturn(pointedAt: pointedAt) else {
+            // The next letter waits until the field is empty again.
+            if typedAddQuery.isEmpty, !waitingAdds.isQuiet { keyAnswers.answer { await refresh() } }
+            return
+        }
         keyAnswers.answer { [weak self] in
             _ = await self?.commitWatchlistAddSymbol(symbol)
             await refresh()
@@ -841,16 +850,21 @@ extension KeelStore {
         let answer = searchAnswer(for: typed, hasRows: !rows.isEmpty)
         switch ReturnInField.outcome(typed: typed, rows: rows, pointedAt: pointedAt, answer: answer) {
         case .take(let symbol):
-            return symbol
+            guard let target, !waitingAdds.entries.isEmpty else { return symbol }
+            // Behind those that wait: the list keeps the order in which they were typed (`A102`).
+            addWhenAnswered(typed, to: target.id, chosen: symbol)
+            return nil
         case .wait:
-            holdReturn(
-                in: .list,
-                stands: { [weak self] in self?.watchlistUIState.isAddFieldActive == true && self?.typedAddQuery == typed },
-                answer: { [weak self] in self?.searchAnswer(for: typed) ?? .refused },
-                take: { [weak self] in _ = await self?.commitWatchlistAddSymbol() }
-            )
+            // It waits on its own, and the field is free for the next symbol (`A102`).
+            if let target { addWhenAnswered(typed, to: target.id) }
             return nil
         case .nothing:
+            // Said under the field, which is free all the same: the next symbol is not glued to this one (`A102`).
+            if let target, !typed.isEmpty, answer != .refused {
+                watchlistUIState.addQuery = ""
+                addFieldPointedRow = nil
+                waitingAdds.refuse(typed, rows.isEmpty ? .noMatch : .inListAlready(target.localizedDisplayName(using: localizer)))
+            }
             return nil
         }
     }
@@ -880,7 +894,7 @@ extension KeelStore {
         }
         // Field stays active with cleared query so the user can immediately type the next symbol (`ANSWERS.md`).
         watchlistUIState.addQuery = ""
-        closeT16PopoverIfMatching(WatchlistAddResultsPopoverViewModel.popoverId)
+        if waitingAdds.isQuiet { closeT16PopoverIfMatching(WatchlistAddResultsPopoverViewModel.popoverId) }
         await refreshT16UndoAndWatchlists()
         return true
     }
@@ -1526,7 +1540,7 @@ extension KeelStore {
 
     /// What the results of the add field say while they have no row.
     public func addSymbolEmptyText(query: String) -> String {
-        guard !query.isEmpty else { return localizer.string("watchlist.typeSymbolPrompt") }
+        guard !query.isEmpty else { return waitingAddsText ?? localizer.string("watchlist.typeSymbolPrompt") }
         switch market.searchReading(query) {
         case .waiting: return localizer.string("watchlist.searchingIB")
         case .refused(let error): return refusalSentence(error)
@@ -1873,7 +1887,7 @@ extension KeelStore {
         field.isLiveNumeric || (field == .myOrder && isScanner)
     }
 
-    private func arrangeDisplaySymbols(
+    func arrangeDisplaySymbols(
         baseSymbols: [String],
         listId: String,
         isScanner: Bool,

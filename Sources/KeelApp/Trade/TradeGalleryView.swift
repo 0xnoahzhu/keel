@@ -59,6 +59,7 @@ public final class TradeGalleryView: KeelFlippedView, KeelThemeable {
         tilesView.onOpen = { [weak self] tile in self?.open(tile) }
         tilesView.onMenu = { [weak self] tile, rect in self?.openTileMenu(of: tile, at: rect) }
         tilesView.isPreviewOpen = { [weak self] in self?.store.overlays.isPeekOpen ?? false }
+        tilesView.onAppear = { [weak self] in self?.tilesAppeared() }
         tilesView.onWalk = { [weak self] direction in self?.walk(direction) }
         tileMenu.onDismiss = { [weak self] in self?.store.closePopover() }
         tileMenu.onSelect = { [weak self] id in self?.runMenuItem(id) }
@@ -230,9 +231,13 @@ public final class TradeGalleryView: KeelFlippedView, KeelThemeable {
         tileMenu.show(rows: tileMenuRows(forSymbol: symbol), at: anchor, in: PageOverlaySupport.rootView(of: self))
     }
 
-    override public func viewDidUnhide() {
-        super.viewDidUnhide()
-        PageOverlaySupport.offerKeyboard(to: tilesView)
+    /// The footer says that Return opens a tile: it does so without a click before (`A102`).
+    private func tilesAppeared() {
+        if store.isLocked || window?.firstResponder is NSText || window?.attachedSheet != nil || store.overlays.popover != nil {
+            PageOverlaySupport.offerKeyboard(to: tilesView)
+        } else {
+            tilesView.takeKeyboard()
+        }
     }
 
     override public func draw(_ dirtyRect: NSRect) {
@@ -299,6 +304,7 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
     var onSelect: ((TradeGalleryTileViewModel) -> Void)?
     var onOpen: ((TradeGalleryTileViewModel) -> Void)?
     var onMenu: ((_ tile: TradeGalleryTileViewModel, _ rect: CGRect) -> Void)?
+    var onAppear: (() -> Void)?
     var onWalk: ((GridNavigationDirection) -> Void)?
 
     private static let inset: CGFloat = 2
@@ -351,6 +357,12 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
     // MARK: - Pointer and Keys
 
     override var acceptsFirstResponder: Bool { true }
+
+    /// Here and not in the gallery: AppKit tells the gallery first, and its tiles still count as hidden then and get no keyboard.
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        onAppear?()
+    }
 
     override func mouseDown(with event: NSEvent) {
         takeKeyboard()
@@ -489,7 +501,9 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
         if let message = model.chartMessage {
             EmptyTileMessage.draw(message, in: chart, theme: theme)
         } else {
-            MiniLineDrawing(frame: tile.frame, isRising: isGoodNews, alpha: alpha).draw(in: chart, theme: theme)
+            MiniLineDrawing(
+                frame: tile.frame, isRising: model.lineTone != .negative, isNeutral: model.lineTone == .neutral, alpha: alpha
+            ).draw(in: chart, theme: theme)
         }
     }
 }

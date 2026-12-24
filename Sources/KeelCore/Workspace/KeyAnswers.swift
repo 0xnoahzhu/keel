@@ -12,6 +12,8 @@ public final class KeyAnswers {
     private var isNextOnItsWay = false
     /// A Return that waits for IBKR, not for its turn. The next press ends it (`PLAN.md` A54).
     public let heldReturn = HeldReturn()
+    /// Symbols that are added to a list as soon as IBKR has named them (`A102`).
+    let waitingAdds = WaitingAdds()
 
     public init() {}
 

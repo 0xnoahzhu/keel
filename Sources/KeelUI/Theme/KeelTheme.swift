@@ -829,7 +829,7 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         }
     }
 
-    private func dynamicColor(
+    func dynamicColor(
         dark: NSColor,
         light: NSColor,
         highContrastDark: NSColor? = nil,

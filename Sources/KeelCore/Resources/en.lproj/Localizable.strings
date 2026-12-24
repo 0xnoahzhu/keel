@@ -5142,3 +5142,14 @@
 "portfolio.ordersAwaited" = "IB Gateway has not sent the orders yet.";
 "market.serversAway" = "IB Gateway has no connection to IBKR.";
 "tradeDetail.refused.serversAway" = "IB Gateway has no connection to IBKR. This comes when it is back.";
+
+/* A102 */
+"trade.halted" = "Halted";
+"trade.haltedTip" = "IBKR says that trading in {sym} is halted. The price does not move until it goes on.";
+"ticket.haltedWaits" = "Trading in {sym} is halted: the order waits until it goes on.";
+"watchlist.searchingFor" = "Searching IB for %@…";
+"watchlist.notAddedSilent" = "IBKR did not answer for %@: not added.";
+"watchlist.notAddedWhy" = "{sym} was not added. {why}";
+"watchlist.notAddedNames" = "Not added: %@.";
+"watchlist.notAddedInList" = "{sym}: already in {list}.";
+"detail.bookOfNow" = "This is the book of now, %@.";

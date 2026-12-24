@@ -1079,7 +1079,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         // Of now, as the prices beside them, and not of the moment the review was opened.
         headerMarks = store.priceMarks(
             standing: comboMarket.map(\.standing) ?? quote?.standstill,
-            isDelayed: comboMarket?.isDelayed ?? (quote?.feedKind.isDelayed == true)
+            isDelayed: comboMarket?.isDelayed ?? (quote?.feedKind.isDelayed == true), of: contract
         )
         modeTagText = review.modeTag
         isLiveAccount = review.isLive

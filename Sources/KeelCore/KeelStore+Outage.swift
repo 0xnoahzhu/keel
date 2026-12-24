@@ -20,6 +20,8 @@ struct OutageDesk {
         var wasOnlyServers: Bool
         /// The same of the last time alone.
         var isOnlyServersNow: Bool
+        /// Every time that is over (`A102`).
+        var gaps: [DateInterval] = []
     }
 
     /// An interruption that begins sooner than this after the last one belongs to it.
@@ -137,16 +139,19 @@ extension KeelStore {
         activeOutageNotificationId = nil
         guard var series = outageDesk.series, series.notificationId == id else { return }
         series.endedAt = summary.restoredAt
+        series.gaps.append(DateInterval(start: summary.lostAt, end: max(summary.lostAt, summary.restoredAt)))
         outageDesk.series = series
         let restored = PhraseBook.easternClockLabel(for: summary.restoredAt)
-        await keepOutageEntry(NotificationItem(
+        var entry = NotificationItem(
             id: id, timestamp: summary.restoredAt, kind: .connection, title: titleOfOutage(series, lasted: summary.formattedDuration),
             body: series.count == 1 ? "Back since \(restored)."
                 : EngineText.englishTemplate("notifications.text.backAgain").filled([
                     "from": PhraseBook.easternClockLabel(for: series.firstLostAt), "t": restored
                 ]),
             isUnread: true
-        ))
+        )
+        entry.interruptions = series.gaps
+        await keepOutageEntry(entry)
     }
 
     private func keepOutageEntry(_ item: NotificationItem) async {

@@ -1028,7 +1028,10 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     /// a line of their own, only the selection does, so that no row grows under a moving pointer.
     fileprivate func showsActions(of row: PortfolioPositionsTableRowViewModel, isHovered: Bool) -> Bool {
         guard !row.hoverActions.isEmpty else { return false }
-        return positionsActionsHaveOwnLine ? row.isSelected : (row.isSelected && !isDockedTight) || isHovered
+        if positionsActionsHaveOwnLine { return row.isSelected }
+        // The preview of the chosen row stands beside it, with its own buttons: they do not cover the numbers of that row (`A102`).
+        if row.isSelected, isDockedCompact { return positionsTableView.hasRoomForActions(of: row, in: self) }
+        return row.isSelected || isHovered
     }
 
     /// The buttons that a row of Positions shows now, and that row, in the coordinates of the table (for tests).
@@ -1669,14 +1672,21 @@ final class PortfolioStickyFooterView: KeelFlippedView {
         let boldFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
         let titleFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false)
 
+        // A sum that is wider than its column takes the empty space beside it (`A102`).
+        let spots = PortfolioSumPlaces.places(
+            sums.map { .init(minX: $0.track.x - sx + 4, maxX: $0.track.x - sx + $0.track.width - 4, text: $0.cell.text) },
+            from: (owner.positionsTracks.first.map { $0.x + $0.width } ?? 0) + 6, to: bounds.width - 4, font: boldFont
+        )
+        var place = 0
         // Draw non-pinned cells first, then pinned `Total · N positions`
         for (fOrd, origIdx) in owner.positionsFittedColumnIndices.enumerated() where origIdx > 0 && fOrd < owner.positionsTracks.count {
             let cellIdx = origIdx - 1
             guard totalRow.cells.indices.contains(cellIdx) else { continue }
             let cell = totalRow.cells[cellIdx]
             guard !cell.text.isEmpty else { continue }
-            let tr = owner.positionsTracks[fOrd]
-            let rect = CGRect(x: tr.x - sx, y: row.minY, width: tr.width, height: row.height).insetBy(dx: 4, dy: 0)
+            guard spots.indices.contains(place) else { continue }
+            let rect = CGRect(x: spots[place].minX, y: row.minY, width: spots[place].width, height: row.height)
+            place += 1
             let fg: NSColor
             switch cell.tone {
             case .positive: fg = theme.rise
@@ -1686,8 +1696,8 @@ final class PortfolioStickyFooterView: KeelFlippedView {
             case .neutral: fg = theme.text
             }
             let alpha: CGFloat = cell.isFrozen ? 0.50 : 1.0
-            // The mark of a sum that lacks a part takes room: a little smaller rather than cut (A75).
-            let font = cell.tooltip == nil
+            // A little smaller rather than cut, where the room beside the column is not enough either (A75, A102).
+            let font = KeelTypography.measureSingleLine(cell.text, font: boldFont).width <= rect.width
                 ? boldFont : PeekFittingText.font(for: cell.text, size: 13, smallest: 9, weight: .semibold, width: rect.width)
             KeelTypography.drawSingleLine(cell.text, in: rect, font: font, color: fg.withAlphaComponent(alpha), alignment: .right)
         }
@@ -2311,7 +2321,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         let wholeRow = rect(ofRow: rowIndex)
         let rowRect = firstLine(of: wholeRow)
         let buttonLine = actionLine(of: wholeRow, owner: owner)
-        let canPressButtons = !owner.positionsActionsHaveOwnLine || r.isSelected
+        let canPressButtons = owner.showsActions(of: r, isHovered: true)
 
         switch r.kind {
         case .position:
@@ -2845,6 +2855,13 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             ? positionActionButtonRects(for: rows[index], in: line, owner: owner)
             : genericRowActionRects(actions: rows[index].hoverActions, in: line)
         return (place, pairs.map(\.0))
+    }
+
+    /// Whether the buttons stand behind the last column, as wide as the table is now.
+    fileprivate func hasRoomForActions(of row: PortfolioPositionsTableRowViewModel, in owner: PortfolioTableView) -> Bool {
+        let end = owner.positionsTracks.last.map { $0.x + $0.width } ?? 0
+        let edge = (enclosingScrollView?.contentView.bounds.maxX ?? bounds.maxX) - 8
+        return edge - actionsWidth(of: row, in: owner) - 5 >= end
     }
 
     fileprivate func actionsWidth(of row: PortfolioPositionsTableRowViewModel, in owner: PortfolioTableView) -> CGFloat {

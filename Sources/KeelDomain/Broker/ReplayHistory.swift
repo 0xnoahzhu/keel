@@ -22,6 +22,13 @@ public struct ReplayTimelineEvent: Sendable, Hashable, Codable, Identifiable {
     public let symbol: String?
     public let text: String
     public let referenceId: String
+    /// The times without a connection that a mark of the connection stands for (`A102`).
+    public var interruptions: [DateInterval] = []
+
+    /// The full minute in which it stands.
+    public var minuteStart: Date {
+        Date(timeIntervalSince1970: (timestamp.timeIntervalSince1970 / 60).rounded(.down) * 60)
+    }
 
     public init(
         dayOffset: Int,

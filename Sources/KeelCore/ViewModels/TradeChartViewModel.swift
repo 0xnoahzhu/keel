@@ -492,6 +492,9 @@ public struct TradeQuoteHeaderViewModel: Sendable, Hashable, Codable {
     public let activeAlertCount: Int
     public let activeAlertBadgeText: String?
     public let activeAlertBadgeTooltip: String?
+    /// Trading is halted: the word beside the price, and what it means (`A102`).
+    public var haltedText: String?
+    public var haltedTooltip: String?
 }
 
 /// Pinned interval chip on the Trade chart toolbar (`1m`, `5m`, `15m`, `1h`, `1D`).
@@ -740,6 +743,8 @@ public struct TradeGalleryTileViewModel: Sendable, Hashable, Codable, Identifiab
     public var chartMessage: String?
     /// Since when and why its price stands still.
     public var frozenHelp: String?
+    /// The colour of the line: the change of the quote, or of the candles while no quote has come (`A102`).
+    public var lineTone: SemanticValueTone = .neutral
 }
 
 /// Gallery presentation for the `Trade` page showing the selected watchlist's symbols as sparkline tiles (`Q-Peek.src.html` line 1007).
@@ -787,6 +792,8 @@ public struct TradeChartViewModel: Sendable, Hashable, Codable {
     public internal(set) var scalePrices: [Double] = []
     /// The close of the bar before the first one.
     var closeBefore: Double?
+    /// The candles before the first shown one, for the moving averages (`A102`).
+    public var barsBefore: [Bar] = []
     /// Why the candles end in the past.
     public internal(set) var historyNote: String?
     /// Why the volume profile that is switched on is missing.
@@ -2077,7 +2084,7 @@ extension KeelStore {
 
         let readoutVM = chartReadout(
             symbol: symbol, bars: computed.bars, at: readoutIndex, closeBefore: computed.series.closeBefore,
-            averages: computed.enabledMAs, decimals: dp, source: readoutSource, tag: readoutTag
+            averages: computed.enabledMAs, before: computed.series.barsBefore, decimals: dp, source: readoutSource, tag: readoutTag
         )
 
         let pinnedVolumeVM: PinnedVolumeColumnViewModel?
@@ -2116,8 +2123,13 @@ extension KeelStore {
                     countdownText = nil
                 } else if isFrozen {
                     countdownText = localizer.string("common.frozen")
+                } else if quoteHeader.haltedText != nil {
+                    countdownText = quoteHeader.haltedText
                 } else {
-                    let cd = ChartGeometry.countdown(interval: computed.spec.barInterval, at: clock.now, schedule: computed.schedule)
+                    let cd = ChartGeometry.countdown(
+                        of: computed.bars, interval: computed.spec.barInterval, extendedHours: tradeChartState.showExtendedHours,
+                        at: clock.now, schedule: computed.schedule
+                    )
                     countdownText = cd.isEmpty ? nil : cd
                 }
                 let changeVal = quote?.change ?? 0.0
@@ -2127,6 +2139,10 @@ extension KeelStore {
                     let lost = connectionState.isConnected ? nil : currentLostConnectionClockLabel()
                     tip = lost.map { localizer.format("trade.tag.frozenSince", $0) }
                         ?? standingHelp(quote) ?? localizer.string("common.frozenHelp")
+                } else if let halted = quoteHeader.haltedTooltip {
+                    tip = halted
+                } else if countdownText == nil {
+                    tip = quoteHeader.lastTradeTooltip
                 } else if computed.spec.barInterval.isIntraday {
                     tip = localizer.string("trade.tag.timeLeftBar")
                 } else {
@@ -2307,6 +2323,7 @@ extension KeelStore {
         )
         model.scalePrices = computed.scalePrices
         model.closeBefore = computed.series.closeBefore
+        model.barsBefore = computed.series.barsBefore
         model.historyNote = computed.bars.isEmpty ? nil : seriesMessage
         model.volumeProfileNote = computed.bars.isEmpty ? nil : contract.flatMap(missingVolumeByPriceNote(for:))
         return model
@@ -2327,7 +2344,8 @@ extension KeelStore {
         if model.readout.source != .hovered || model.readout.barIndex != cross.barIndex {
             next.readout = chartReadout(
                 symbol: model.symbol, bars: model.bars, at: cross.barIndex, closeBefore: model.closeBefore,
-                averages: model.readout.movingAverages.map(\.period), decimals: chartPriceDecimals(forSymbol: model.symbol),
+                averages: model.readout.movingAverages.map(\.period), before: model.barsBefore,
+                decimals: chartPriceDecimals(forSymbol: model.symbol),
                 source: .hovered, tag: nil
             )
         }
@@ -2355,7 +2373,7 @@ extension KeelStore {
     }
 
     private func chartReadout(
-        symbol: String, bars: [Bar], at index: Int, closeBefore: Double?, averages: [Int], decimals: Int,
+        symbol: String, bars: [Bar], at index: Int, closeBefore: Double?, averages: [Int], before: [Bar], decimals: Int,
         source: TradeChartReadoutViewModel.SourceKind, tag: String?
     ) -> TradeChartReadoutViewModel {
         let numbers = ChartGeometry.readout(bars: bars, at: index, closeBefore: closeBefore, decimals: decimals)
@@ -2378,10 +2396,17 @@ extension KeelStore {
                 ChartReadoutMovingAverageViewModel(
                     period: period,
                     label: "MA \(period)",
-                    formattedValue: Indicators.ma(bars, period: period, at: index).map { KeelFormat.decimal($0, decimals: decimals) } ?? ""
+                    formattedValue: Self.average(of: bars, before: before, period: period, at: index).map { KeelFormat.decimal($0, decimals: decimals) } ?? ""
                 )
             }
         )
+    }
+
+    /// The average at one candle, over the candles before the first shown one too.
+    private static func average(of bars: [Bar], before: [Bar], period: Int, at index: Int) -> Double? {
+        guard index + 1 < period, bars.indices.contains(index) else { return Indicators.ma(bars, period: period, at: index) }
+        let window = before.suffix(period - index - 1) + bars[...index]
+        return Indicators.ma(Array(window), period: period, at: window.count - 1)
     }
 
     // MARK: - Quote Header, Toolbar, Lines, Zones, Tool Overlay, & Gallery Builders
@@ -2483,13 +2508,16 @@ extension KeelStore {
             sizes = nil
             volText = nil
         } else {
-            if let bid = quote?.bid, let ask = quote?.ask {
+            if replayEngine.isReplaying, quote?.bid == nil || quote?.ask == nil {
+                // Nobody recorded them: no dashes in their place (`A102`).
+                bidAsk = nil
+            } else if let bid = quote?.bid, let ask = quote?.ask {
                 bidAsk = "\(KeelFormat.price(bid)) \u{00D7} \(KeelFormat.price(ask))"
             } else {
                 bidAsk = "\(KeelFormat.emDash) \u{00D7} \(KeelFormat.emDash)"
             }
             func lots(_ size: Int?) -> String { size.map { KeelFormat.integer(max(0, $0 / 100)) } ?? KeelFormat.emDash }
-            sizes = "\(lots(quote?.bidSize)) \u{00D7} \(lots(quote?.askSize))"
+            sizes = bidAsk == nil ? nil : "\(lots(quote?.bidSize)) \u{00D7} \(lots(quote?.askSize))"
             volText = quote?.volume.map(KeelFormat.volume) ?? KeelFormat.emDash
         }
 
@@ -2564,7 +2592,8 @@ extension KeelStore {
             $0.isEnabled && $0.subject.underlyingSymbol == symbol
         }.count
 
-        return TradeQuoteHeaderViewModel(
+        let isHalted = isTradingHalted(contract)
+        var header = TradeQuoteHeaderViewModel(
             symbol: symbol,
             name: name,
             assetKind: contract?.kind ?? .stock,
@@ -2605,6 +2634,9 @@ extension KeelStore {
                 )
                 : nil
         )
+        header.haltedText = isHalted ? localizer.string("trade.halted") : nil
+        header.haltedTooltip = isHalted ? localizer.haltedHelp(symbol) : nil
+        return header
     }
 
     private func buildToolbar(
@@ -3372,19 +3404,10 @@ extension KeelStore {
     ) -> TradeGalleryViewModel {
         viewModelBuildCount &+= 1
         let isGalleryActive = (navigation.tradeDisplayMode == .gallery)
-        let heldStockSymbols = Set(
-            effectivePositions
-                .filter { $0.contract.kind != .option && $0.quantity != 0 }
-                .map(\.contract.symbol)
-        )
-        let alertedSymbols = Set(
-            alertEngineState.rules
-                .filter(\.isEnabled)
-                .compactMap(\.subject.underlyingSymbol)
-        )
+        // The symbols and the order of the side bar (`A102`).
         let baseResolved = watchlistSnapshot.resolvedLists(
-            heldSymbols: Array(heldStockSymbols),
-            activeAlertSymbols: Array(alertedSymbols)
+            heldSymbols: currentHeldUnderlyingSymbols(),
+            activeAlertSymbols: currentActiveAlertSymbols()
         )
         let resolvedLists: [WatchlistSet] = baseResolved.map { list in
             guard list.isScanner, let preset = list.scannerPreset else { return list }
@@ -3412,13 +3435,22 @@ extension KeelStore {
             selectedSym = navigation.activeSymbol
         }
 
-        let tiles: [TradeGalleryTileViewModel] = activeList.symbols.enumerated().map { idx, sym in
+        let scannerRows = activeList.scannerPreset.flatMap { watchlistUIState.scannerRowsByCode[$0.rawValue] } ?? []
+        let symbols = arrangeDisplaySymbols(
+            baseSymbols: activeList.symbols,
+            listId: activeList.id,
+            isScanner: activeList.isScanner,
+            sortState: watchlistArrangement.sortByListId[activeList.id] ?? WatchlistSortState(field: .myOrder),
+            scannerRowBySymbol: Dictionary(scannerRows.map { ($0.symbol, $0) }, uniquingKeysWith: { first, _ in first })
+        )
+        let tiles: [TradeGalleryTileViewModel] = symbols.enumerated().map { idx, sym in
             let isIdx = chartContract(forSymbol: sym)?.kind == .index
             let q = chartQuote(forSymbol: sym)
             let chgPct = q?.changePercent
             let tone = SemanticValueTone.forChange(chgPct, ofSymbol: sym)
+            let day = galleryDay(symbol: sym, quote: q)
             let sparkSeries = BarStatistics.sparkline(
-                bars: galleryBars(symbol: sym, quote: q),
+                bars: day.bars,
                 schedule: chartSchedule(forSymbol: sym)
             )
             let spark = ChartGeometry.spark(
@@ -3453,8 +3485,9 @@ extension KeelStore {
                 heldPositionBadge: posBadge,
                 activeAlertCount: alertCount,
                 isSelected: isTileSelected,
-                chartMessage: galleryMessage(symbol: sym),
-                frozenHelp: standingHelp(q)
+                chartMessage: day.message,
+                frozenHelp: standingHelp(q),
+                lineTone: chgPct == nil ? day.tone(previousClose: q?.previousClose, symbol: sym) : tone
             )
         }
 
@@ -3490,14 +3523,14 @@ extension KeelStore {
         return request
     }
 
-    private func galleryMessage(symbol: String) -> String? {
-        guard let contract = chartContract(forSymbol: symbol) else { return nil }
-        let series = chartSeries(galleryRequest(contract), quote: nil)
-        return series.bars.isEmpty ? chartSeriesMessage(series) : nil
-    }
-
-    private func galleryBars(symbol: String, quote: Quote?) -> [Bar] {
-        chartContract(forSymbol: symbol).map { chartSeries(galleryRequest($0), quote: quote).bars } ?? []
+    private func galleryDay(symbol: String, quote: Quote?) -> GalleryDay {
+        guard let contract = chartContract(forSymbol: symbol) else { return GalleryDay(bars: [], closeBefore: nil, message: nil) }
+        let series = chartSeries(galleryRequest(contract), quote: quote)
+        let today = replayEngine.isReplaying ? replayEngine.moment.tradeDate : chartSchedule(forSymbol: symbol).tradeDate(at: clock.now)
+        return GalleryDay(
+            of: series.bars, closeBefore: series.closeBefore, lacksEnd: series.lacksEnd, today: today, message: chartSeriesMessage(series),
+            schedule: chartSchedule(forSymbol: symbol)
+        )
     }
 
     /// The tiles of the gallery that can be seen now; an empty list when the gallery is hidden.
@@ -3517,7 +3550,7 @@ extension KeelStore {
     /// The line of the day behind one gallery tile: 5-minute closes and the previous close (`PK.tile`, `KC.mini`).
     public func tradeGalleryTileFrame(symbol: String, width: Double, height: Double) -> ChartFrame {
         let quote = chartQuote(forSymbol: symbol)
-        let bars = galleryBars(symbol: symbol, quote: quote)
+        let bars = galleryDay(symbol: symbol, quote: quote).bars
         return ChartGeometry.mini(
             bars: bars,
             box: ChartBox(x: 0.0, y: 0.0, width: width, height: height),
@@ -3598,7 +3631,11 @@ extension KeelStore {
 
     private func formatChartBarTimestamp(_ bar: Bar, interval: BarInterval) -> String {
         let wall = EasternWallTime(date: bar.timestamp)
-        let dayLabel = chartDayLabel(wall.calendarDate)
+        let day = wall.calendarDate
+        let now = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
+        let dayLabel = CandleDateWords.text(
+            for: day, interval: interval, yearOfNow: EasternWallTime(date: now).calendarDate.year, localeIdentifier: localizer.language.localeIdentifier
+        ) ?? chartDayLabel(day)
         if interval.isIntraday || (interval.durationSeconds ?? 60) < 60 {
             return "\(dayLabel) \u{00B7} \(explained("\(ChartGeometry.clockLabel(wall, interval: interval)) ET"))"
         }

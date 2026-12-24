@@ -163,7 +163,7 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
         let targetName = target?.localizedDisplayName(using: loc) ?? ""
         let q = store.watchlistUIState.addQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else {
-            return ([], loc.string("watchlist.typeSymbolPrompt"))
+            return ([], store.addSymbolEmptyText(query: q))
         }
         let top = store.searchWatchlistCandidates(query: q)
         let highlighted = store.highlightedAddCandidate(top, query: q, target: target)

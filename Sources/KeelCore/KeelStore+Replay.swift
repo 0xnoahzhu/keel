@@ -403,6 +403,7 @@ public final class ReplayHistorySource: ReplayDataSource {
         hasher.combine(fills)
         hasher.combine(store.tradeHistory.revision)
         hasher.combine(store.notificationEntries.map(\.item.id))
+        hasher.combine(store.notificationEntries.map(\.item.interruptions))
         hasher.combine(store.liveCompletedOrders.map(\.id))
         hasher.combine(headlines.map(\.id))
         let stamp = hasher.finalize()
@@ -410,10 +411,12 @@ public final class ReplayHistorySource: ReplayDataSource {
 
         let today = store.replayEngine.liveTradeDate
         var found: [ReplayTimelineEvent] = []
-        func add(_ timestamp: Date, _ kind: ReplayTimelineEventKind, _ symbol: String?, _ text: String, _ id: String) {
+        func add(
+            _ timestamp: Date, _ kind: ReplayTimelineEventKind, _ symbol: String?, _ text: String, _ id: String, _ gaps: [DateInterval] = []
+        ) {
             guard SessionSchedule.usEquities.tradeDate(at: timestamp) == tradeDate else { return }
             let wall = EasternWallTime(date: timestamp)
-            found.append(ReplayTimelineEvent(
+            var event = ReplayTimelineEvent(
                 dayOffset: wall.calendarDate.calendarDays(from: today),
                 minuteET: wall.minuteOfDay,
                 timestamp: timestamp,
@@ -421,7 +424,9 @@ public final class ReplayHistorySource: ReplayDataSource {
                 symbol: symbol,
                 text: text,
                 referenceId: id
-            ))
+            )
+            event.interruptions = gaps
+            found.append(event)
         }
         for fill in ibFills(on: tradeDate) {
             let verb = fill.side == .buy ? "Bought" : "Sold"
@@ -442,7 +447,7 @@ public final class ReplayHistorySource: ReplayDataSource {
             switch item.kind {
             case .reject, .order: add(item.timestamp, .order, item.symbol, item.title, item.id)
             case .priceAlert, .optionRisk: add(item.timestamp, .alert, item.symbol, item.title, item.id)
-            case .connection, .system: add(item.timestamp, .connection, item.symbol, item.title, item.id)
+            case .connection, .system: add(item.timestamp, .connection, item.symbol, item.title, item.id, item.interruptions)
             case .fill: break
             }
         }

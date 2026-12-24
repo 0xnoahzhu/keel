@@ -185,7 +185,7 @@ extension KeelStore {
             heldSymbols: currentHeldUnderlyingSymbols(),
             activeAlertSymbols: currentActiveAlertSymbols()
         ).filter { !$0.isHidden }
-        guard let set = sets.first(where: { $0.id == chartsGridState.activeSetId }) ?? sets.first else { return }
+        guard let set = chartsSet(among: sets) ?? sets.first else { return }
         for symbol in set.symbols { plan.add(symbol: symbol, to: .chartsSet) }
     }
 
@@ -301,6 +301,7 @@ extension KeelStore {
         if replayEngine.isReplaying, !isUpdatingMarketNeeds { updatePastNeeds() }
         takeScannerRows()
         heldReturn.look()
+        waitingAdds.look()
     }
 
     /// Positions whose beta IB has not given and whose daily bars nobody has asked for.

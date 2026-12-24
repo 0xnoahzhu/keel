@@ -147,6 +147,8 @@ struct ChartsTileOlderBars: Sendable, Hashable, Codable {
 
 public struct ChartsGridWorkspaceState: Sendable, Hashable, Codable {
     public var activeSetId: String
+    /// The user has chosen a set since Keel was opened. Until then a set without a symbol gives way to Held (`A102`).
+    public var isSetChosen = false
     public var selectedTileSymbol: String?
     public var toolbarInterval: ChartsGridInterval
     public var perSymbolIntervals: [String: ChartsGridInterval]
@@ -344,6 +346,10 @@ public struct ChartsGridTileViewModel: Sendable, Hashable, Codable, Identifiable
     public var endsNow = true
     /// The close of the bar before the first one of `bars`, when it is known.
     public let closeBefore: Double?
+    /// The candles before the first shown one, for the moving averages (`A102`).
+    public var barsBefore: [Bar] = []
+    /// What `Halted` in the tag of the price means (`A102`).
+    public var haltedTooltip: String?
 }
 
 /// Search candidate row in the `+ Add symbol` popover (`grid.js` `addVals`).
@@ -515,6 +521,7 @@ extension KeelStore {
     public func selectChartsGridSet(id: String) {
         let act = LoggedAct(log, "select-charts-grid-set", ["id": id]); defer { act.end() }
         chartsGridState.activeSetId = id
+        chartsGridState.isSetChosen = true
         letGoOfChartsLens()
         chartsGridState.renamingSetId = nil
         notifyT16StateChanged()
@@ -999,6 +1006,8 @@ extension KeelStore {
               set.canEditSymbols else {
             return act.no("let setId = vm.activeSetId, let snap = (await act.attempt('read the lists') { try await...")
         }
+        // The set whose last symbol goes stays on the page.
+        chartsGridState.isSetChosen = true
         guard (await act.attempt("remove symbol") { try await watchlistStore.removeSymbol(rawSymbol, fromListId: setId) }) != nil else {
             return act.no("(await act.attempt('remove symbol') { try await watchlistStore.removeSymbol(rawSymbol, ...")
         }
@@ -1105,6 +1114,7 @@ extension KeelStore {
         closeChartsPopOutWindow(setId: setId)
         if chartsGridState.activeSetId != setId { letGoOfChartsLens() }
         chartsGridState.activeSetId = setId
+        chartsGridState.isSetChosen = true
         await navigate(to: .charts)
         notifyT16StateChanged()
     }
@@ -1154,7 +1164,7 @@ extension KeelStore {
 
     private func resolveActiveChartsSet(from snapshot: WatchlistWorkspaceSnapshot) -> WatchlistSet? {
         let visible = resolveResolvedSets(from: snapshot).filter { !$0.isHidden }
-        if let active = visible.first(where: { $0.id == chartsGridState.activeSetId }) {
+        if let active = chartsSet(among: visible) {
             return active
         }
         if let sidebarSel = visible.first(where: { $0.id == snapshot.selectedListId }) {
@@ -1173,7 +1183,7 @@ extension KeelStore {
         let cleanH = max(160.0, floor(box.height))
         let allResolvedSets = resolveResolvedSets(from: watchlistSnapshot)
         let visibleSets = allResolvedSets.filter { !$0.isHidden }
-        let activeSet = visibleSets.first(where: { $0.id == chartsGridState.activeSetId })
+        let activeSet = chartsSet(among: visibleSets)
             ?? visibleSets.first(where: { $0.id == watchlistSnapshot.selectedListId })
             ?? visibleSets.first
 
@@ -1541,8 +1551,12 @@ extension KeelStore {
                 countdownText = nil
             } else if tileFrozen {
                 countdownText = localizer.string("common.frozen")
+            } else if isTradingHalted(contract) {
+                countdownText = localizer.string("trade.halted")
             } else {
-                let cd = ChartGeometry.countdown(interval: effectiveIv.barInterval, at: clock.now, schedule: schedule)
+                let cd = ChartGeometry.countdown(
+                    of: bars, interval: effectiveIv.barInterval, extendedHours: tradeChartState.showExtendedHours, at: clock.now, schedule: schedule
+                )
                 countdownText = cd.isEmpty ? nil : cd
             }
 
@@ -1687,7 +1701,9 @@ extension KeelStore {
             // Short: a tile can be narrow, and its text has one line there.
             messageText: series.status == .refused(.notConnected) ? noConnectionText : chartSeriesMessage(series),
             endsNow: series.endsNow,
-            closeBefore: series.closeBefore
+            closeBefore: series.closeBefore,
+            barsBefore: series.barsBefore,
+            haltedTooltip: !tileFrozen && isTradingHalted(contract) ? localizer.haltedHelp(symbol) : nil
         )
     }
 

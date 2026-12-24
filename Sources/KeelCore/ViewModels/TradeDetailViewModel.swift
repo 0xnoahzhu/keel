@@ -643,7 +643,7 @@ extension KeelStore {
         let frozenText = isDisconnected ? frozenLine() : shownStanding.map { localizer.standingMark($0, now: clock.now) }
         let bannerNotes: [String]
         if replayEngine.isReplaying {
-            bannerNotes = [localizer.string("detail.bookNotRecordedReplay")]
+            bannerNotes = [replayedBookNote]
         } else if dataBudget.isPausedByCompetingSession, !isDisconnected {
             // The rows of the book and the last trades stand still too, and this is why.
             bannerNotes = [localizer.words(.takenByAnotherSession)]
@@ -955,7 +955,7 @@ extension KeelStore {
             ? localizer.string("detail.tapePaused")
             : localizer.string("tradeDetail.fiveStreamsShared")
         let isDelayed = (quote?.feedKind.isDelayed == true)
-        let isHalted = (quote?.isHalted == true)
+        let isHalted = quote?.isHaltedNow == true
 
         if isOption {
             return TradeTapeViewModel(
@@ -1467,7 +1467,7 @@ extension KeelStore {
                         makeRow(
                             id: "evt:div",
                             label: localizer.string("tradeDetail.fact.nextDividend"),
-                            value: "\(dayNames.translated(div.nextExDate)) \u{00B7} \(KeelFormat.decimal(div.nextAmount, decimals: 2))",
+                            value: "\(div.nextExTradeDate.map { dayNames.upcomingDay($0, today: liveTradeDate) } ?? dayNames.translated(div.nextExDate)) \u{00B7} \(KeelFormat.decimal(div.nextAmount, decimals: 2))",
                             tooltip: localizer.string("tradeDetail.tip.nextDividend")
                         )
                     )

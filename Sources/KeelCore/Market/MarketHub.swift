@@ -228,6 +228,7 @@ public final class MarketHub {
     private var inFlightSearchQueryKey: String?
     private var pendingSearchQuery: (normalized: String, key: String)?
     private var searchThrottleTask: Task<Void, Never>?
+    private var keptSearches: [(normalized: String, key: String)] = []
 
     // MARK: - Generation & In-Flight Settled Tracking
 
@@ -329,6 +330,7 @@ public final class MarketHub {
         searchThrottleTask?.cancel()
         searchThrottleTask = nil
         pendingSearchQuery = nil
+        keptSearches = []
         inFlightSearchQueryKey = nil
 
         cancelAllGraceTasks()
@@ -937,6 +939,7 @@ public final class MarketHub {
         let now = clock.now
         guard !normalized.isEmpty else {
             pendingSearchQuery = nil
+            guard keptSearches.isEmpty else { return .ready([], asOf: now) }
             searchThrottleTask?.cancel()
             searchThrottleTask = nil
             return .ready([], asOf: now)
@@ -976,29 +979,54 @@ public final class MarketHub {
             dispatchSearch(normalizedQuery: normalized, queryKey: queryKey)
         } else {
             pendingSearchQuery = (normalized: normalized, key: queryKey)
-            if searchThrottleTask == nil {
-                let anchor = lastSearchDispatchedAt ?? now
-                let deadline = anchor.addingTimeInterval(spacing)
-                let clock = self.clock
-                searchThrottleTask = Task { @MainActor [weak self] in
-                    do {
-                        try await clock.sleep(until: deadline)
-                    } catch {
-                        return
-                    }
-                    guard !Task.isCancelled, let self, self.isStarted else { return }
-                    self.searchThrottleTask = nil
-                    if let next = self.pendingSearchQuery {
-                        self.pendingSearchQuery = nil
-                        self.lastSearchDispatchedAt = self.clock.now
-                        self.dispatchSearch(normalizedQuery: next.normalized, queryKey: next.key)
-                    }
-                }
-            }
+            askNextSearchInTime()
         }
 
         return searchReadingsByQuery[queryKey] ?? .waiting
     }
+
+    /// The next question a second after the last one: first those that are kept, then the newest text.
+    private func askNextSearchInTime() {
+        guard searchThrottleTask == nil else { return }
+        let deadline = (lastSearchDispatchedAt ?? clock.now).addingTimeInterval(configuration.searchSpacingSeconds)
+        let clock = self.clock
+        searchThrottleTask = Task { @MainActor [weak self] in
+            do {
+                try await clock.sleep(until: deadline)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let self, self.isStarted else { return }
+            self.searchThrottleTask = nil
+            let next: (normalized: String, key: String)
+            if !self.keptSearches.isEmpty {
+                next = self.keptSearches.removeFirst()
+            } else if let newest = self.pendingSearchQuery {
+                self.pendingSearchQuery = nil
+                next = newest
+            } else {
+                return
+            }
+            self.lastSearchDispatchedAt = self.clock.now
+            self.dispatchSearch(normalizedQuery: next.normalized, queryKey: next.key)
+            if !self.keptSearches.isEmpty || self.pendingSearchQuery != nil { self.askNextSearchInTime() }
+        }
+    }
+
+    /// The same question, but a newer text does not take its place: it is asked in its turn (`A102`).
+    func searchInTurn(_ rawQuery: String) {
+        let normalized = SymbolSearchMatch.normalizeQuery(rawQuery)
+        let key = normalized.uppercased()
+        guard isStarted, !normalized.isEmpty, searchReadingsByQuery[key]?.isReady != true, inFlightSearchQueryKey != key,
+              !keptSearches.contains(where: { $0.key == key }) else { return }
+        if pendingSearchQuery?.key == key { pendingSearchQuery = nil }
+        searchReadingsByQuery[key] = .waiting
+        keptSearches.append((normalized: normalized, key: key))
+        askNextSearchInTime()
+    }
+
+    /// Nobody waits for the kept questions any more.
+    func forgetSearchesInTurn() { keptSearches = [] }
 
     /// Requests the full body of a news story (`PLAN.md` T27).
     @discardableResult

@@ -49,7 +49,7 @@ struct UsingReturnTests {
         text: { $0.store.watchlistUIState.isAddFieldActive ? $0.store.watchlistUIState.addQuery : nil },
         saysSearching: { user in
             guard let results = user.controller.addSymbolPopoverView else { return false }
-            return (results.rows.isEmpty ? results.emptyText : results.searchingText) == "Searching IB\u{2026}"
+            return (results.rows.isEmpty ? results.emptyText : results.searchingText)?.hasPrefix("Searching IB for ") == true
         }
     )
     private nonisolated static let charts = Field(
@@ -135,7 +135,7 @@ struct UsingReturnTests {
 
     // MARK: - What ends the wait
 
-    @Test("a late answer, no answer, a refusal, another letter and Esc: nothing opens and nothing is added by itself", arguments: fields)
+    @Test("a late answer, no answer, a refusal, another letter and Esc: nothing opens and nothing is added by itself", arguments: fields.filter { $0.name != list.name })
     func nothingByItself(_ field: Field) async throws {
         try await inEach(field) { user, before in
             // Each time another text: an answer that has come once is kept.
@@ -161,6 +161,29 @@ struct UsingReturnTests {
             await user.strikes("ma", .return)
             await user.press(.escape)
             #expect((field.text(user) ?? "").isEmpty)
+            await user.waits(.seconds(4))
+            #expect(field.taken(user) == before)
+        }
+    }
+
+    @Test("the add field of a list: a refusal and no answer add nothing and say so, and Esc gives up what waits")
+    func listGivesUp() async throws {
+        let field = Self.list
+        try await inEach(field) { user, before in
+            for (text, manner, words) in [
+                ("vi", SimulatedBroker.SearchManner.refused(code: 354, reason: "No permission"), "VI was not added"),
+                ("mu", .never, "Not added: VI, MU.")
+            ] {
+                await user.broker.answerSearches(manner)
+                await user.strikes(text, .return)
+                #expect(field.text(user) == "", "free for the next symbol")
+                #expect(await user.waits { user.controller.addSymbolPopoverView?.emptyText.hasPrefix(words) == true }, "\(user.controller.addSymbolPopoverView?.emptyText ?? "closed")")
+                #expect(field.taken(user) == before, "\(manner)")
+            }
+            await user.broker.answerSearches(.takes(.seconds(1)))
+            await user.strikes("ma", .return)
+            await user.press(.escape)
+            #expect(field.text(user) == nil)
             await user.waits(.seconds(4))
             #expect(field.taken(user) == before)
         }

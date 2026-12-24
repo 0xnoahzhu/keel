@@ -1649,6 +1649,8 @@ public enum ChartGeometry: Sendable {
         }
 
         let places: [Place]
+        /// The newest candle there is: dates and years are written where the chart shows another one.
+        let newest: Date?
         let from: Int
         let step: Double
         let x: Double
@@ -1660,6 +1662,7 @@ public enum ChartGeometry: Sendable {
 
         init(bars: [Bar], from: Int, to: Int, step: Double, plot: ChartBox, options: ChartFrameOptions) {
             places = bars[max(0, from - 1)...to].map { Place(time: $0.timestamp, session: $0.session) }
+            newest = bars.last?.timestamp
             self.from = from
             self.step = step
             x = plot.x
@@ -2076,6 +2079,8 @@ public enum ChartGeometry: Sendable {
                     let monthStr = d.shortLabel.split(separator: " ").first.map(String.init) ?? ""
                     return "\(monthStr) \(d.year)"
                 }
+                // The first candle of a year names it.
+                if idx > 0, d.year != wallTime(idx - 1).calendarDate.year { return "\(CandleDateWords.monthName(d)) \(d.year)" }
                 return d.shortLabel
             }
 
@@ -2279,6 +2284,21 @@ public enum ChartGeometry: Sendable {
                         x: tick.x, label: tick.label + (isMorning ? " AM" : " PM"), isMajor: tick.isMajor, barIndex: tick.barIndex
                     )
                 }
+            }
+            // Whoever has gone back reads the day, or the year, at the left end (`A102`).
+            if let first = xTicks.first, let newest = bars.last.map({ EasternWallTime(date: $0.timestamp) }), resolvedInterval != .year1 {
+                let now = isIntraday ? options.schedule.tradeDate(wallTime: newest) : newest.calendarDate
+                let day = tradeDayOf(first.barIndex)
+                let namesYear = xTicks.contains { tick in
+                    tick.barIndex > 0 && !isIntraday && wallTime(tick.barIndex).calendarDate.year != wallTime(tick.barIndex - 1).calendarDate.year
+                }
+                var label: String?
+                if isIntraday, day != now, !candidateTurns.contains(first.barIndex) || day.year != now.year {
+                    label = day.year == now.year ? dayText(for: day) : CandleDateWords.dateAndYear(day)
+                } else if !isIntraday, day.year != now.year, !namesYear, resolvedInterval != .month1, resolvedInterval != .quarter1 {
+                    label = CandleDateWords.dateAndYear(day)
+                }
+                if let label { xTicks[0] = TimeTick(x: first.x, label: label, isMajor: isIntraday || first.isMajor, barIndex: first.barIndex) }
             }
             let axis = TimeAxis(ticks: xTicks, bands: bands, separators: separators)
             timeAxes.withLock { known in

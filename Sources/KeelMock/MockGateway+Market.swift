@@ -331,6 +331,11 @@ extension MockGateway {
             refuse(id, reqId, 10092, "Deep market data is not supported for this combination of security type/exchange")
             return
         }
+        guard instrument.access != .none else {
+            // Without quotes there is no book either (`A102`).
+            refuse(id, reqId, 354, "Requested market data is not subscribed.")
+            return
+        }
         let open = sessions.values.reduce(0) { $0 + $1.depths.count }
         guard sessions[id]?.depths[reqId] != nil || open < limits.depthLines else {
             refuse(id, reqId, 309, "Max number (\(limits.depthLines)) of market depth requests has been reached")

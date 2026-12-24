@@ -8,6 +8,8 @@ import KeelUI
 struct MiniLineDrawing {
     let frame: ChartFrame
     let isRising: Bool
+    /// Neither known to rise nor to fall.
+    var isNeutral = false
     var lineWidth: CGFloat = 1.3
     /// A faint area under the line, for the larger tiles of the Charts page.
     var showsArea = false
@@ -55,7 +57,7 @@ struct MiniLineDrawing {
             line.lineJoinStyle = .round
             line.move(to: points[0])
             points.dropFirst().forEach { line.line(to: $0) }
-            (isRising ? theme.riseFill : theme.fallFill).withAlphaComponent(alpha).setStroke()
+            (isNeutral ? theme.muted : isRising ? theme.riseFill : theme.fallFill).withAlphaComponent(alpha).setStroke()
             line.stroke()
         }
 

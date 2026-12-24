@@ -44,22 +44,24 @@ public struct ChartDateWords: Sendable, Hashable {
     }
 
     private func written(_ label: String, locale: Locale) -> String {
-        guard let match = label.wholeMatch(of: #/([A-Z][a-z]{2}) (\d{1,2}|\d{4})( \x{00B7} .+)?/#),
+        guard let match = label.wholeMatch(of: #/([A-Z][a-z]{2}) (\d{1,2}|\d{4})(?:, (\d{4}))?( \x{00B7} .+)?/#),
               let month = Self.months.firstIndex(of: String(match.1)),
               let number = Int(match.2) else {
             return label
         }
         let isYear = number > 31
+        let yearBehind = match.3.flatMap { Int($0) }
         // Without its year only the day and the month are written; a leap year has every day.
         let day = TradeDate(
-            year: isYear ? number : 2_000,
+            year: isYear ? number : yearBehind ?? 2_000,
             month: month + 1,
             day: isYear ? 15 : max(1, number)
         )
         var style = Date.FormatStyle(locale: locale)
         style.timeZone = TradeDate.easternTimeZone
         style = isYear ? style.year().month(.abbreviated) : style.month(.abbreviated).day()
-        return day.easternDate(hour: 12, minute: 0).formatted(style) + (match.3.map(String.init) ?? "")
+        if yearBehind != nil { style = style.year() }
+        return day.easternDate(hour: 12, minute: 0).formatted(style) + (match.4.map(String.init) ?? "")
     }
 }
 

@@ -738,6 +738,7 @@ public final class TradePageViewController: NSViewController {
             accessibilitySummary: "\(vm.symbol) \(vm.toolbar.activeIntervalShortLabel)"
         )
         model.lastPriceTooltip = vm.lastPriceTag?.tooltip
+        model.barsBefore = vm.barsBefore
         model.clearToolTooltip = loc.string("chart.tip.clearDrawing")
         model.dropChangeTooltip = loc.string("chart.tip.dropChange")
         return model.withDates(inLocale: loc.language.localeIdentifier)

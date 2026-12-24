@@ -602,6 +602,8 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
     var onEventMenu: ((ReplayTimelineEventPin, CGPoint) -> Void)?
 
     private var isDraggingPlayhead = false
+    /// A press on a mark: a click without a movement chooses it, a pull takes the knob along (`A102`).
+    private var pressedMark: (mark: ReplayTimelineMark, at: CGPoint)?
     private var hoveredMarkId: String?
     private var trackingAreaRef: NSTrackingArea?
 
@@ -725,7 +727,7 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
     }
 
     override public func mouseUp(with event: NSEvent) {
-        isDraggingPlayhead = false
+        release()
     }
 
     override public func rightMouseDown(with event: NSEvent) {
@@ -736,16 +738,28 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
     }
 
     func press(at point: CGPoint) {
+        pressedMark = nil
         if let mark = mark(at: point) {
             isDraggingPlayhead = false
-            select(mark)
+            pressedMark = (mark, point)
         } else {
             isDraggingPlayhead = true
             onMoveToMinute?(minute(at: point))
         }
     }
 
+    func release() {
+        isDraggingPlayhead = false
+        guard let pressed = pressedMark else { return }
+        pressedMark = nil
+        select(pressed.mark)
+    }
+
     func drag(to point: CGPoint) {
+        if let pressed = pressedMark, hypot(point.x - pressed.at.x, point.y - pressed.at.y) > 3 {
+            pressedMark = nil
+            isDraggingPlayhead = true
+        }
         guard isDraggingPlayhead else { return }
         onMoveToMinute?(minute(at: point))
     }
@@ -810,7 +824,7 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
     private func bandColor(_ session: SessionKind) -> NSColor {
         switch session {
         case .regular: return theme.controlFill
-        case .overnight: return theme.panel
+        case .overnight: return theme.overnightTrack
         default: return theme.sunk
         }
     }
@@ -832,25 +846,22 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
         NSGraphicsContext.restoreGraphicsState()
     }
 
-    /// A lost connection covers the time it lasted (`IB Gateway connection lost for 0:42`).
+    /// A lost connection covers the time it lasted. One entry can stand for several interruptions (`A102`).
     func connectionGaps(in track: CGRect) -> [CGRect] {
-        viewModel.eventPins.compactMap { pin in
-            guard pin.event.kind == .connection,
-                  let match = pin.event.text.firstMatch(of: /lost for (\d+):(\d+)/),
-                  let hours = Int(match.1), let minutes = Int(match.2) else {
-                return nil
+        let (axis, width) = (viewModel.axis, track.width)
+        var places: [CGRect] = []
+        for pin in viewModel.eventPins {
+            func x(_ instant: Date) -> CGFloat {
+                let minute = Double(pin.relativeMinuteET) + instant.timeIntervalSince(pin.event.minuteStart) / 60
+                return CGFloat(axis.xPosition(forRelativeMinute: Int(minute.rounded(.down)), trackWidth: Double(width)))
             }
-            let endX = viewModel.axis.xPosition(
-                forRelativeMinute: pin.relativeMinuteET + hours * 60 + minutes,
-                trackWidth: Double(track.width)
-            )
-            return CGRect(
-                x: track.minX + CGFloat(pin.trueX),
-                y: track.minY,
-                width: max(3, CGFloat(endX - pin.trueX)),
-                height: track.height
-            )
+            for gap in pin.event.interruptions {
+                let (from, to) = (max(0, x(gap.start)), min(width, x(gap.end)))
+                guard to >= from else { continue }
+                places.append(CGRect(x: track.minX + from, y: track.minY, width: max(3, to - from), height: track.height))
+            }
         }
+        return places
     }
 
     private func drawZeroLine(in track: CGRect) {

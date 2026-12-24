@@ -565,9 +565,10 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             emptyState: tile.messageText.map { ChartEmptyStateSpec(message: $0) },
             accessibilitySummary: "\(tile.symbol) \(tile.interval.localizedLabel(using: localizer))"
         )
+        model.barsBefore = tile.barsBefore
         model.lastPriceTooltip = tile.isFrozen
             ? tile.frozenTooltip
-            : localizer.string(tile.interval.barInterval.isIntraday ? "trade.tag.timeLeftBar" : "trade.tag.timeLeftSession")
+            : tile.haltedTooltip ?? (tile.countdownOrStatusText == nil ? nil : localizer.string(tile.interval.barInterval.isIntraday ? "trade.tag.timeLeftBar" : "trade.tag.timeLeftSession"))
         return model.withDates(inLocale: localizer.language.localeIdentifier)
     }
 

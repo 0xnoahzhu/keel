@@ -193,7 +193,10 @@ struct WirePath: Sendable {
         let count = edges.count - 1
         guard count > 1 else { return [stretch] }
         let key = Self.key(day.date)
-        let weights = (0..<count).map { 0.6 + 0.8 * Self.noise(seed, key, offset(edges[$0], in: day), UInt64(seconds), 5) }
+        // A piece that has only begun has the shares of its part (`A102`).
+        let weights = (0..<count).map {
+            (0.6 + 0.8 * Self.noise(seed, key, offset(edges[$0], in: day), UInt64(seconds), 5)) * edges[$0 + 1].timeIntervalSince(edges[$0]) / size
+        }
         let sum = weights.reduce(0, +)
         var (volume, trades, opened) = (whole.volume, whole.trades, whole.open)
         var result: [Stretch] = []

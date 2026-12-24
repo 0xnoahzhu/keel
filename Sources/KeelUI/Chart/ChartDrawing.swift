@@ -232,7 +232,9 @@ public struct ChartResolvedLayout: Sendable, Hashable {
         }
 
         let included = resolvedIncludedPrices(model: model, style: style)
-        let averageCurves = computeAverageCurves(bars: model.bars, specs: compactTile || style == .lock ? [] : model.averages)
+        let averageCurves = computeAverageCurves(
+            bars: model.bars, before: model.barsBefore, specs: compactTile || style == .lock ? [] : model.averages
+        )
         let bollingerCurves: ComputedBollingerCurves?
         if !compactTile, style != .lock, let bollSpec = model.bollinger {
             bollingerCurves = ComputedBollingerCurves(
@@ -448,7 +450,7 @@ public struct ChartResolvedLayout: Sendable, Hashable {
             subPane: nil,
             volumeProfile: nil,
             customPayoff: payoffGeom,
-            averages: computeAverageCurves(bars: model.bars, specs: model.averages),
+            averages: computeAverageCurves(bars: model.bars, before: model.barsBefore, specs: model.averages),
             bollinger: nil,
             projectedLockTicks: []
         )
@@ -508,17 +510,20 @@ public struct ChartResolvedLayout: Sendable, Hashable {
         return out
     }
 
-    private static func computeAverageCurves(bars: [Bar], specs: [ChartAverageSpec]) -> [ComputedAverageCurve] {
-        guard !bars.isEmpty, !specs.isEmpty else { return [] }
+    /// Over all candles that are there, and then cut to the shown ones: an average does not begin twenty candles after the left edge.
+    private static func computeAverageCurves(bars shown: [Bar], before: [Bar], specs: [ChartAverageSpec]) -> [ComputedAverageCurve] {
+        guard !shown.isEmpty, !specs.isEmpty else { return [] }
+        let bars = before + shown
+        func cut(_ values: [Double?]) -> [Double?] { before.isEmpty ? values : Array(values.dropFirst(before.count)) }
         return specs.map { spec in
             if let custom = spec.customValues {
                 return ComputedAverageCurve(spec: spec, values: custom)
             }
             switch spec.kind {
             case .simple:
-                return ComputedAverageCurve(spec: spec, values: KeptIndicators.ma(bars, period: spec.period))
+                return ComputedAverageCurve(spec: spec, values: cut(KeptIndicators.ma(bars, period: spec.period)))
             case .exponential:
-                return ComputedAverageCurve(spec: spec, values: KeptIndicators.ema(bars, period: spec.period))
+                return ComputedAverageCurve(spec: spec, values: cut(KeptIndicators.ema(bars, period: spec.period)))
             }
         }
     }
@@ -730,7 +735,8 @@ internal struct ChartStaticLayerContent: Hashable {
     private let bollinger: ComputedBollingerCurves?
     private let comparisonSeries: [ChartComparisonSeries]
     private let volumeProfile: VolumeProfileGeometry?
-    private let volumeProfileCaption: String?
+    private let volumeProfileCaption: ChartWord?
+    private let dayWords: [ChartWord]
     private let payoff: PayoffChartGeometry?
     private let payoffSpec: ChartCustomPayoffSpec?
     private let subPane: SubPane?
@@ -772,7 +778,8 @@ internal struct ChartStaticLayerContent: Hashable {
         bollinger = layout.bollinger.map { ComputedBollingerCurves(spec: $0.spec, points: past($0.points)) }
         comparisonSeries = model.comparisonSeries
         volumeProfile = layout.volumeProfile
-        volumeProfileCaption = model.volumeProfile?.caption
+        volumeProfileCaption = ChartOverlays.profileWord(model: model, layout: layout)
+        dayWords = ChartOverlays.dayWords(model: model, layout: layout)
         payoff = layout.customPayoff
         payoffSpec = model.customPayoff
         pinnedColumn = ChartOverlays.pinnedColumn(model: model, layout: layout)
@@ -870,7 +877,9 @@ internal enum ChartDrawing {
 
         // 4. 8:00 PM trade-date boundary separators (`HOURS-SPEC.md`)
         if !layout.isCompactSparkTile, layout.style != .lock {
-            drawDaySeparators(in: ctx, frame: frame, bottomY: bandBottomY, style: layout.style, theme: theme)
+            drawDaySeparators(
+                in: ctx, frame: frame, bottomY: bandBottomY, style: layout.style, words: ChartOverlays.dayWords(model: model, layout: layout), theme: theme
+            )
         }
 
         // 5. Shaded risk/reward/trail/alert zones (behind candles, matching `chart.html` layer order)
@@ -905,7 +914,7 @@ internal enum ChartDrawing {
         }
         // The volume at each price lies over the volume bars and under the candles.
         if let profile = layout.volumeProfile, !profile.rows.isEmpty {
-            drawVolumeProfile(in: ctx, profile: profile, caption: model.volumeProfile?.caption, layout: layout, theme: theme)
+            drawVolumeProfile(in: ctx, profile: profile, caption: ChartOverlays.profileWord(model: model, layout: layout), layout: layout, theme: theme)
         }
         if frame.visibleCount > 1 {
             switch model.seriesMode {
@@ -1104,6 +1113,7 @@ internal enum ChartDrawing {
         frame: ChartFrame,
         bottomY: Double,
         style: ChartStyle,
+        words: [ChartWord],
         theme: KeelTheme
     ) {
         guard !frame.separators.isEmpty else { return }
@@ -1123,20 +1133,9 @@ internal enum ChartDrawing {
         ctx.strokePath()
         ctx.restoreGState()
 
-        // Separator inline day label (`chart.js` line 183: `top: 16px`, bold 11 pt) for `.full` / `.tile` / `.order`
-        if style == .full || style == .tile || style == .order {
-            let font = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
-            for sep in frame.separators where !sep.label.isEmpty && sep.x.isFinite {
-                let textW = KeelTypography.measureSingleLine(sep.label, font: font).width + 4
-                let rect = CGRect(
-                    x: ChartMath.cg(sep.x) + 4,
-                    y: ChartMath.cg(frame.plot.minY) + 16,
-                    width: min(textW, max(0, ChartMath.cg(frame.plot.maxX - sep.x) - 6)),
-                    height: 14
-                )
-                KeelTypography.drawSingleLine(sep.label, in: rect, font: font, color: theme.text)
-            }
-        }
+        // The days beside them (`chart.js` line 183: `top: 16px`, bold 11 pt)
+        let font = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
+        for word in words { KeelTypography.drawSingleLine(word.text, in: word.rect, font: font, color: theme.text) }
     }
 
     private static func drawShadedZones(
@@ -1184,7 +1183,7 @@ internal enum ChartDrawing {
     private static func drawVolumeProfile(
         in ctx: CGContext,
         profile: VolumeProfileGeometry,
-        caption: String?,
+        caption: ChartWord?,
         layout: ChartResolvedLayout,
         theme: KeelTheme
     ) {
@@ -1193,16 +1192,9 @@ internal enum ChartDrawing {
             ctx.fill(ChartMath.safeRect(x: row.x, y: row.y, width: row.width, height: row.height))
         }
 
-        if let caption, !caption.isEmpty {
+        if let caption {
             let font = KeelTypography.systemFont(ofSize: 11, weight: .regular)
-            let w = KeelTypography.measureSingleLine(caption, font: font).width + 4
-            let rect = CGRect(
-                x: max(4, ChartMath.cg(layout.frame.plot.maxX) - w - 6),
-                y: ChartMath.cg(layout.frame.plot.minY) + 2,
-                width: w,
-                height: 14
-            )
-            KeelTypography.drawSingleLine(caption, in: rect, font: font, color: theme.muted, alignment: .right)
+            KeelTypography.drawSingleLine(caption.text, in: caption.rect, font: font, color: theme.muted, alignment: .right)
         }
     }
 

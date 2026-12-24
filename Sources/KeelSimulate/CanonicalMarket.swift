@@ -1628,7 +1628,8 @@ public enum CanonicalMarket: Sendable {
                     fact("Backfilled", "8 bars \u{00B7} 0 fills")
                 ],
                 needsAction: false,
-                isUnread: false
+                isUnread: false,
+                interruptions: [DateInterval(start: BarGenerator.easternTimestamp(dayOffset: 0, minuteET: 660), duration: 42)]
             ),
             NotificationItem(
                 id: "n7",

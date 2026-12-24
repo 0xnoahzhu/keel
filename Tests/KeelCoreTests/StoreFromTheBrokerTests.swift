@@ -225,7 +225,7 @@ struct StoreFromTheBrokerTests {
         await f.close()
     }
 
-    @Test("Return before IB has answered adds the symbol when the answer comes, and not when the text has changed")
+    @Test("Return before IB has answered adds the symbol when the answer comes, also while the next text is typed already")
     func returnBeforeTheAnswer() async throws {
         let f = try await makeFixture(firstStart: FirstStartContent(lists: Array(Self.ownLists.lists.prefix(1))))
         _ = await f.store.openWatchlistAddSymbolField()
@@ -242,10 +242,13 @@ struct StoreFromTheBrokerTests {
         f.clock.advance(seconds: 2)
         f.store.updateWatchlistAddQuery("Maver")
         #expect(await f.store.commitWatchlistAddSymbol() == false)
+        #expect(f.store.watchlistUIState.addQuery.isEmpty, "the field is free for the next symbol")
         f.store.updateWatchlistAddQuery("Something else")
         f.clock.advance(seconds: 2)
         await f.store.market.settled()
-        #expect(f.store.watchlists.first { $0.id == "mine" }?.symbols.contains("MVRK") == false)
+        // The Return was for `Maver`; what is typed since was not sent, and stays (`PLAN.md` A102, REH-T7).
+        #expect(f.store.watchlists.first { $0.id == "mine" }?.symbols == ["ZZTA", "QRNX", "KLYR", "BRMX", "MVRK"])
+        #expect(f.store.watchlistUIState.addQuery == "Something else")
         await f.close()
     }
 

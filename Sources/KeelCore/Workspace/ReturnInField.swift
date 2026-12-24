@@ -163,6 +163,7 @@ extension KeelStore {
     public var heldReturn: HeldReturn { keyAnswers.heldReturn }
 
     func wireHeldReturn() {
+        wireWaitingAdds()
         heldReturn.onChange = { [weak self] in self?.notifyT16StateChanged() }
         heldReturn.run = { [weak self] work in
             guard let self else { return }
@@ -227,7 +228,7 @@ extension KeelStore {
 
     /// Below the rows of the add field: `Searching IB…` while a Return waits for the answer, or why IB did not answer.
     public var addFieldSearchingText: String? {
-        if heldReturn.isHeld(in: .list) { return localizer.string("watchlist.searchingIB") }
+        if let waitingAddsText { return waitingAddsText }
         guard case .refused(let error) = market.searchReading(typedAddQuery), error != .notConnected else { return nil }
         return refusalSentence(error)
     }

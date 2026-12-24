@@ -5142,3 +5142,14 @@
 "portfolio.ordersAwaited" = "IB Gateway 还没有发来订单。";
 "market.serversAway" = "IB Gateway 没有连接到 IBKR。";
 "tradeDetail.refused.serversAway" = "IB Gateway 没有连接到 IBKR。恢复连接后会在这里显示。";
+
+/* A102 */
+"trade.halted" = "停牌";
+"trade.haltedTip" = "IBKR 表示 {sym} 停牌。复牌前价格不会变动。";
+"ticket.haltedWaits" = "{sym} 停牌：订单会等到复牌。";
+"watchlist.searchingFor" = "正在 IB 搜索 %@…";
+"watchlist.notAddedSilent" = "IBKR 没有答复 %@：未添加。";
+"watchlist.notAddedWhy" = "{sym} 未添加。{why}";
+"watchlist.notAddedNames" = "未添加：%@。";
+"watchlist.notAddedInList" = "{sym} 已在“{list}”中。";
+"detail.bookOfNow" = "这是现在的盘口，%@。";

@@ -170,6 +170,7 @@ extension KeelStore {
         environment.conditionLookup = conditionLookup
         environment.areServersAway = areServersAway
         environment.arePositionsKnown = arePositionsKnown || !connectionState.isConnected || replayEngine.isReplaying
+        environment.isHalted = isTradingHalted(contract)
         let held = environment.position?.quantity ?? 0
         let sent = openExercises(of: shownAccount) { $0.id == contract.id ? held : nil }.filter { $0.request.contract.id == contract.id }
         environment.ordersWithoutWord = ordersWithoutWord(for: contract)

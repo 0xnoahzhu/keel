@@ -1008,12 +1008,12 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
             let sessW = ceil(KeelTypography.measureSingleLine(q.sessionLabel, font: sessFont).width + 14.0)
             let sessRect = CGRect(x: baX - (q.bidAskOrReplayText.isEmpty ? 0 : 6.0) - sessW, y: row3Y, width: sessW, height: 18.0)
             sessionBadgeRect = sessRect
-            KeelDrawing.fillRoundedRect(sessRect, radius: 9.0, color: q.isFrozen ? theme.warningSoft : theme.accentSoft)
+            KeelDrawing.fillRoundedRect(sessRect, radius: 9.0, color: q.isHalted ? theme.dangerSoft : q.isFrozen ? theme.warningSoft : theme.accentSoft)
             KeelTypography.drawSingleLine(
                 q.sessionLabel,
                 in: sessRect,
                 font: sessFont,
-                color: q.isFrozen ? theme.warning : theme.accentInk,
+                color: q.isHalted ? theme.danger : q.isFrozen ? theme.warning : theme.accentInk,
                 alignment: .center
             )
             minColX = min(minColX, sessRect.minX)
@@ -1075,12 +1075,12 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
             let sessW = ceil(KeelTypography.measureSingleLine(q.sessionLabel, font: sessFont).width + 14.0)
             let sessRect = CGRect(x: timeX - (q.timeText.isEmpty ? 0 : 6.0) - sessW, y: sessionRowY, width: sessW, height: 18.0)
             sessionBadgeRect = sessRect
-            KeelDrawing.fillRoundedRect(sessRect, radius: 9.0, color: q.isFrozen ? theme.warningSoft : theme.accentSoft)
+            KeelDrawing.fillRoundedRect(sessRect, radius: 9.0, color: q.isHalted ? theme.dangerSoft : q.isFrozen ? theme.warningSoft : theme.accentSoft)
             KeelTypography.drawSingleLine(
                 q.sessionLabel,
                 in: sessRect,
                 font: sessFont,
-                color: q.isFrozen ? theme.warning : theme.accentInk,
+                color: q.isHalted ? theme.danger : q.isFrozen ? theme.warning : theme.accentInk,
                 alignment: .center
             )
             minColX = min(minColX, sessRect.minX)

@@ -52,6 +52,8 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
     /// The symbol of the condition editor that IBKR is asked about, with its answer; `nil` when nobody can be asked.
     public var conditionLookup: TicketSymbolLookup?
     public var localizer: Localizer
+    /// Trading in this contract, or in the stock of this option, is halted now (`A102`).
+    var isHalted = false
     /// How many of these contracts Keel has asked IBKR to exercise or to let lapse, and IBKR has not worked on yet.
     public var exercisesSentToday = 0
     /// The orders of this contract that IBKR has not confirmed, or whose answer was lost, by their names (A95).

@@ -143,6 +143,8 @@ public struct PeekHeadQuoteColumnViewModel: Sendable, Hashable, Codable {
     public internal(set) var timeText: String
     /// No new price comes: `sessionLabel` says so in place of the session, and the prices are drawn pale.
     public var isFrozen = false
+    /// Trading is halted: `sessionLabel` says so in place of the session (`A102`).
+    public var isHalted = false
 }
 
 /// Region 2 (`94 pt` high): Identity eyebrow, 22 pt answer figure + word + optional capsule pill, plain sentence, and optional right column.
@@ -427,6 +429,13 @@ internal struct PeekBuildContext: Sendable {
     /// Says in the head's price column that its prices stand still, as the header of Trade does.
     private func markingFrozen(_ column: PeekHeadQuoteColumnViewModel, quote: Quote, of symbol: String) -> PeekHeadQuoteColumnViewModel {
         if clock.isLive, let why = priceReasons[symbol] { return saying(why, in: column, quote: quote) }
+        if clock.isLive, !isDisconnected, quote.isHaltedNow {
+            var halted = column
+            halted.isHalted = true
+            halted.sessionLabel = localizer.string("trade.halted")
+            halted.sessionTooltip = localizer.haltedHelp(symbol)
+            return halted
+        }
         // Beside a dash that never was a price nothing is frozen.
         guard clock.isLive, quote.hasPrice || (isDisconnected && lostText != nil), isDisconnected || quote.feedKind.isFrozen else { return column }
         var column = column
@@ -3070,6 +3079,7 @@ extension KeelStore {
             await log.attempt("select list") { try await watchlistStore.selectList(id: list.id) }
             await refreshT16UndoAndWatchlists()
             chartsGridState.activeSetId = list.id
+            chartsGridState.isSetChosen = true
             letGoOfChartsLens()
         }
 

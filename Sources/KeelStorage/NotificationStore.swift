@@ -173,7 +173,8 @@ public struct StoredNotificationEntry: Sendable, Hashable, Codable, Identifiable
             isUnread: item.isUnread,
             alertedLevel: item.alertedLevel,
             order: item.order,
-            brokerWrote: item.brokerWrote
+            brokerWrote: item.brokerWrote,
+            interruptions: item.interruptions
         )
     }
 
@@ -459,7 +460,8 @@ public actor NotificationStore {
             isUnread: isHandled ? false : previous.item.isUnread,
             alertedLevel: previous.item.alertedLevel,
             order: previous.item.order,
-            brokerWrote: previous.item.brokerWrote
+            brokerWrote: previous.item.brokerWrote,
+            interruptions: previous.item.interruptions
         )
         let updated = StoredNotificationEntry(
             item: updatedItem,

@@ -315,6 +315,8 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
     public let isUnread: Bool
     /// The order it tells of. `title` and `body` are its English texts; another language is written from this one.
     public let order: OrderNotice?
+    /// When the connection was away, for an entry about that: one entry can stand for several times (`A102`).
+    public var interruptions: [DateInterval] = []
 
     public init(
         id: String,
@@ -332,8 +334,10 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
         isUnread: Bool = true,
         alertedLevel: AlertedLevel? = nil,
         order: OrderNotice? = nil,
-        brokerWrote: BrokerPart? = nil
+        brokerWrote: BrokerPart? = nil,
+        interruptions: [DateInterval] = []
     ) {
+        self.interruptions = interruptions
         self.alertedLevel = alertedLevel
         self.brokerWrote = brokerWrote
         self.id = id
@@ -375,7 +379,8 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
             alertedLevel: try container.decodeIfPresent(AlertedLevel.self, forKey: .alertedLevel),
             // The words of the notification are worth more than the order behind them.
             order: try? container.decodeIfPresent(OrderNotice.self, forKey: .order),
-            brokerWrote: try? container.decodeIfPresent(BrokerPart.self, forKey: .brokerWrote)
+            brokerWrote: try? container.decodeIfPresent(BrokerPart.self, forKey: .brokerWrote),
+            interruptions: (try? container.decodeIfPresent([DateInterval].self, forKey: .interruptions)) ?? []
         )
     }
 
@@ -384,7 +389,7 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
         NotificationItem(
             id: newId, timestamp: timestamp, kind: kind, symbol: symbol, title: title, body: body, lead: lead, actionGuidance: actionGuidance,
             destination: destination, actionLabel: actionLabel, facts: facts, needsAction: needsAction, isUnread: isUnread,
-            alertedLevel: alertedLevel, order: order, brokerWrote: brokerWrote
+            alertedLevel: alertedLevel, order: order, brokerWrote: brokerWrote, interruptions: interruptions
         )
     }
 

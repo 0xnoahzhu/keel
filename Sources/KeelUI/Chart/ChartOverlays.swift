@@ -285,6 +285,9 @@ internal enum ChartOverlays {
         let tagFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
         let tagHeight: CGFloat = 20.0
         let tagPitch: Double = 20.0
+        // On daily and longer charts the newest candles stay in sight: the tags stand at the left end (`A102`, point 3).
+        let tagsAreAtLeft = !model.interval.isIntraday && [.full, .tile, .order].contains(layout.style)
+        let noteRoom = tagsAreAtLeft && frame.volumeBox == nil && model.cornerNote?.isEmpty == false ? 24.0 : 0.0
         var resolvedPlotLines: [ResolvedPlotLineOverlay] = []
 
         if !plotTrailingLines.isEmpty && plotRect.height >= tagHeight + 2.0 {
@@ -311,8 +314,10 @@ internal enum ChartOverlays {
                     isDraggable: l.isDraggable
                 )
             }
-            let loBound = frame.plot.minY + Double(tagHeight) * 0.5 + 1.0
-            let hiBound = max(loBound, frame.plot.maxY - Double(tagHeight) * 0.5 - 1.0)
+            // At the right end the words of the volume by price stand above the tags.
+            let words = tagsAreAtLeft ? nil : profileWord(model: model, layout: layout)?.rect
+            let loBound = (words.map { Double($0.maxY) } ?? frame.plot.minY) + Double(tagHeight) * 0.5 + 1.0
+            let hiBound = max(loBound, frame.plot.maxY - noteRoom - Double(tagHeight) * 0.5 - 1.0)
             let placedLevels = LevelSpreader.spreadChartLevels(
                 in: frame,
                 items: levelInputs,
@@ -355,7 +360,7 @@ internal enum ChartOverlays {
                 let pillW = min(textW + 12.0 + iconExtra, max(36.0, plotRect.width - 12.0 - dropExtra))
                 let pillRight = plotRect.maxX - 4.0 - dropExtra
                 let pillRect = CGRect(
-                    x: max(plotRect.minX + 4.0, pillRight - pillW),
+                    x: tagsAreAtLeft ? plotRect.minX + 4.0 : max(plotRect.minX + 4.0, pillRight - pillW),
                     y: ChartMath.cg(placed.labelY) - tagHeight * 0.5,
                     width: pillW,
                     height: tagHeight
@@ -432,22 +437,10 @@ internal enum ChartOverlays {
         if model.showsSessionBands,
            !layout.isCompactSparkTile,
            (layout.style == .full || layout.style == .tile || layout.style == .order) {
-            let sesFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
-            for (bIdx, band) in frame.bands.enumerated() where band.width > 64.0 {
-                guard let name = model.sessionLabels[band.session], !name.isEmpty else { continue }
-                let w = KeelTypography.measureSingleLine(name, font: sesFont).width + 4.0
-                guard w + 8.0 <= CGFloat(band.width) else { continue }
-                let candidate = CGRect(
-                    x: ChartMath.cg(band.x) + 4.0,
-                    y: plotRect.minY + 2.0,
-                    width: w,
-                    height: 14.0
-                )
-                if !intersectsAny(candidate.insetBy(dx: -2, dy: -1), in: allTags) {
-                    let id = "session-\(bIdx)-\(band.session.rawValue)"
-                    sessionHeaders.append(ResolvedTextCallout(id: id, text: name, rect: candidate))
-                    allTags.append(ChartPlacedTag(id: id, category: .sessionHeader, text: name, frame: candidate))
-                }
+            for (bIdx, word) in hourWords(model: model, layout: layout) where !intersectsAny(word.rect.insetBy(dx: -2, dy: -1), in: allTags) {
+                let id = "session-\(bIdx)-\(frame.bands[bIdx].session.rawValue)"
+                sessionHeaders.append(ResolvedTextCallout(id: id, text: word.text, rect: word.rect))
+                allTags.append(ChartPlacedTag(id: id, category: .sessionHeader, text: word.text, frame: word.rect))
             }
         }
 
@@ -459,6 +452,10 @@ internal enum ChartOverlays {
             showExtremes = !layout.isCompactSparkTile && (layout.style == .full || layout.style == .tile || layout.style == .order)
         }
 
+        // The days and the words of the volume by price are drawn with the candles; the two prices give way to them.
+        let words = (dayWords(model: model, layout: layout) + [profileWord(model: model, layout: layout)].compactMap(\.self)).map {
+            ChartPlacedTag(id: "word-\($0.text)", category: .sessionHeader, text: $0.text, frame: $0.rect)
+        }
         var extremeCallouts: [ResolvedExtremeCallout] = []
         if showExtremes && frame.visibleCount > 0 {
             let hlFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
@@ -479,7 +476,7 @@ internal enum ChartOverlays {
                     width: textW,
                     height: 14.0
                 )
-                let place = extremePlace(of: textRect, anchorX: anchorX, isLow: entry.isLow, among: allTags, in: plotRect)
+                let place = extremePlace(of: textRect, anchorX: anchorX, isLow: entry.isLow, among: allTags + words, in: plotRect)
                 let isLeft = (place?.midX ?? textRect.midX) < anchorX
                 extremeCallouts.append(
                     ResolvedExtremeCallout(
@@ -1297,6 +1294,15 @@ internal enum ChartOverlays {
         // 9. Plot-trailing line tags (`Alert 190.00`, `↓ Avg 176.20 · 600`, `↓ Sell stop 172.00 × 600`, draft pills)
         for item in plan.plotLineEntries {
             if let pillRect = item.pillRect {
+                if item.drawHorizontalLine, let leader = leader(of: pillRect, to: item.lineY, isAtLeft: pillRect.midX < plotRect.midX) {
+                    ctx.saveGState()
+                    ctx.setStrokeColor(leaderColor(item.line.tone, theme: theme).cgColor)
+                    ctx.setLineWidth(1.0)
+                    ctx.move(to: leader.from)
+                    ctx.addLine(to: leader.to)
+                    ctx.strokePath()
+                    ctx.restoreGState()
+                }
                 drawPlotLineTag(
                     in: ctx,
                     item: item,
@@ -1751,6 +1757,17 @@ internal enum ChartOverlays {
         ctx.addLine(to: CGPoint(x: maxX, y: py))
         ctx.strokePath()
         ctx.restoreGState()
+    }
+
+    private static func leaderColor(_ tone: ChartLineTone, theme: KeelTheme) -> NSColor {
+        switch tone {
+        case .averageCost: theme.accent
+        case .buyOrder, .draftBuy, .draftTarget: theme.riseFill
+        case .sellOrder, .draftTrigger, .draftSell, .draftStop: theme.fallFill
+        case .alert: theme.warningFill
+        case .draftEntry, .draftPegged: theme.text
+        case .lastPrice, .neutral: theme.muted
+        }
     }
 
     private static func drawPlotLineTag(
@@ -2438,7 +2455,10 @@ internal enum ChartOverlays {
 
     private static func defaultCrosshairTimeLabel(bar: Bar, model: ChartCanvasModel) -> String {
         let wall = EasternWallTime(date: bar.timestamp)
-        let day = ChartDateWords(localeIdentifier: model.dateLocaleIdentifier).withWeekday(wall.calendarDate)
+        let yearOfNow = EasternWallTime(date: model.bars.last?.timestamp ?? bar.timestamp).calendarDate.year
+        let day = CandleDateWords.text(
+            for: wall.calendarDate, interval: model.interval, yearOfNow: yearOfNow, localeIdentifier: model.dateLocaleIdentifier
+        ) ?? ChartDateWords(localeIdentifier: model.dateLocaleIdentifier).withWeekday(wall.calendarDate)
         switch model.interval {
         case .day1, .week1, .month1, .quarter1, .year1:
             return day

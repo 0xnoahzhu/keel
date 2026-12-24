@@ -123,6 +123,8 @@ struct ChartSeries: Sendable, Hashable {
     var status: Status
     /// The close of the bar before the first one shown, when it is known.
     var closeBefore: Double?
+    /// The loaded candles before the first one shown, as many as the longest average takes (`A102`).
+    var barsBefore: [Bar] = []
     /// These are the finished candles that Keel has; those since then are asked for (`A43`).
     var lacksEnd = false
     /// The last candle is the newest there can be: only then it may be called so (`A91`).
@@ -234,7 +236,9 @@ extension KeelStore {
         }
         let before = shown.first.flatMap { first in usable.last { $0.timestamp < first.timestamp } }
         let note = lacksEnd ? keelWaitsNote(chartSeriesKey(request), lastBar: shown.last) : nil
-        return ChartSeries(bars: shown, status: .ready, closeBefore: before?.close, lacksEnd: lacksEnd, endsNow: endsNow, keelWaits: note)
+        var series = ChartSeries(bars: shown, status: .ready, closeBefore: before?.close, lacksEnd: lacksEnd, endsNow: endsNow, keelWaits: note)
+        if !shown.isEmpty { series.barsBefore = Array(usable.dropLast(shown.count).suffix(ChartIntervalCatalog.availableMovingAverages.max() ?? 0)) }
+        return series
     }
 
     /// More candles on the left. The broker is asked only for those that are not there yet.

@@ -42,6 +42,9 @@ public struct TradeQuoteHeaderDisplayModel: Sendable, Hashable {
     public var lastTradeTooltip: String?
     public var sessionTooltip: String?
     public var frozenTooltip: String?
+    /// `Halted`, and what it means.
+    public var haltedText: String?
+    public var haltedTooltip: String?
 
     public init(
         symbol: String,
@@ -147,6 +150,7 @@ public struct TradeQuoteHeaderDisplayModel: Sendable, Hashable {
             activeAlertBadgeTooltip: vm.activeAlertBadgeTooltip
         )
         (lastTradeTooltip, sessionTooltip, frozenTooltip) = (vm.lastTradeTooltip, vm.sessionTooltip, vm.frozenTooltip)
+        (haltedText, haltedTooltip) = (vm.haltedText, vm.haltedTooltip)
     }
 }
 
@@ -453,7 +457,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
             return
         }
 
-        let standing = vm.isFrozen ? vm.frozenText.map { " \($0)" } ?? "" : ""
+        let standing = [vm.haltedText, vm.isFrozen ? vm.frozenText : nil].compactMap { $0.map { " \($0)" } }.joined()
         setAccessibilityLabel("\(vm.symbol) \(vm.name) \(vm.lastText) \(vm.changeText) \(vm.changePercentText)\(standing)")
 
         if vm.isReadOnlyIndex {
@@ -500,7 +504,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    private var trailingControlsStartX: CGFloat {
+    var trailingControlsStartX: CGFloat {
         var cursorX = bounds.width - 12
         let buttons: [NSView] = [alertCountButton, alertButton, showProxyButton, optionsButton, sellButton, buyButton]
         var placedAny = false
@@ -559,6 +563,11 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
 
     // MARK: - Tool Tips
 
+    /// The figures that had room in the last drawing (for tests).
+    private(set) var shownFigures: [String] = []
+    /// The change beside the price as it was drawn last (for tests).
+    private(set) var shownChange = ""
+    private(set) var drawnEnd: CGFloat = 0
     /// Where the figures stand that explain themselves, as they were drawn last.
     private var tips: [(rect: CGRect, text: String)] = []
     private var tipArea: NSTrackingArea?
@@ -591,6 +600,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         theme.background.setFill()
         bounds.fill()
         tips = []
+        shownFigures = []
 
         guard let vm = displayModel, bounds.width > 80, bounds.height > 0 else { return }
         let loc = store.localizer
@@ -616,7 +626,16 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         let symW = width(vm.symbol, symFont)
         put(vm.symbol, at: x, width: symW, font: symFont, color: theme.text, raisedBy: 2)
         x += symW
-        let maxNameW = max(0, min(220 - symW - 6, maxContentX - x - 146))
+        // Bid and ask come before the end of a long name, and the figures after them go in one order (`A102`).
+        let quoteText = vm.isReadOnlyIndex || !vm.hasOrderBookQuote ? nil : vm.bidAskText
+        let quoteLabelRoom = width(loc.string("trade.bidAskLabel"), textFont) + 4
+        // In the narrowest window the two prices stand without their label, which their help has.
+        let quoteRoom = quoteText.map { width(HeadFigures.widest($0), numberFont) } ?? 0
+        let priceRoom = width(HeadFigures.widest(vm.lastText), lastFont) + 8 + 16
+            + width(HeadFigures.widest("\(vm.changeText) \(vm.changePercentText)"), numberFont) + 12
+        let needsQuote = !isDockedPeekOpen && quoteText != nil
+        let haltedRoom = vm.haltedText.map { KeelTagView.measuredSize(for: KeelTagModel(text: $0, tone: .danger, isCompact: false)).width + 12 } ?? 0
+        let maxNameW = max(0, min(220 - symW - 6, maxContentX - x - 146 - haltedRoom, needsQuote ? maxContentX - x - 18 - priceRoom - haltedRoom - 6 - quoteLabelRoom - quoteRoom : .infinity))
         if maxNameW >= 32, !vm.name.isEmpty, vm.name != vm.symbol { // the symbol stands in for a name that is not known yet
             let nameW = min(maxNameW, width(vm.name, textFont))
             put(vm.name, at: x + 6, width: nameW, font: textFont, color: theme.muted, raisedBy: 2.5)
@@ -626,8 +645,11 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         x += 12
 
         // 2. Live Price (`20 pt` semibold tabular) + Arrow & Signed Change
-        let lastW = width(vm.lastText, lastFont)
-        put(vm.lastText, at: x, width: lastW, font: lastFont, color: vm.isFrozen ? theme.muted : theme.text, raisedBy: 0.5)
+        // Beside the docked preview a long price is written smaller rather than going on behind a button.
+        let priceFont = x + width(vm.lastText, lastFont) <= maxContentX
+            ? lastFont : PeekFittingText.font(for: vm.lastText, size: 20, smallest: 9, weight: .semibold, width: maxContentX - x)
+        let lastW = width(vm.lastText, priceFont)
+        put(vm.lastText, at: x, width: lastW, font: priceFont, color: vm.isFrozen ? theme.muted : theme.text, raisedBy: 0.5)
         addTip(vm.lastTradeTooltip, from: x, to: x + lastW)
         x += lastW + 8
 
@@ -638,15 +660,19 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         case .neutral, .warning, .critical: chgColor = theme.text
         }
         let arrFont = KeelTypography.systemFont(ofSize: 9, weight: .regular, tabularDigits: false)
-        if !vm.directionArrow.isEmpty {
+        // Without a change there is one dash, at the height of the one in place of the price.
+        let hasChange = vm.changeText != KeelFormat.emDash
+        let arrowRoom = vm.directionArrow.isEmpty ? 0 : width(vm.directionArrow, arrFont) + 4
+        // Beside the docked preview, which has it too, the change is written shorter or not at all: never half behind a button.
+        let changeWords = hasChange ? ["\(vm.changeText) \(vm.changePercentText)", vm.changePercentText] : [KeelFormat.emDash]
+        let deltaStr = changeWords.first { x + arrowRoom + width($0, numberFont) <= maxContentX } ?? ""
+        if !vm.directionArrow.isEmpty, !deltaStr.isEmpty {
             let arrW = width(vm.directionArrow, arrFont)
             put(vm.directionArrow, at: x, width: arrW, font: arrFont, color: chgColor, raisedBy: 1.5)
             x += arrW + 4
         }
-        // Without a change there is one dash, at the height of the one in place of the price.
-        let hasChange = vm.changeText != KeelFormat.emDash
-        let deltaStr = hasChange ? "\(vm.changeText) \(vm.changePercentText)" : KeelFormat.emDash
         let deltaW = width(deltaStr, numberFont)
+        (shownChange, drawnEnd) = (deltaStr, deltaStr.isEmpty ? x - 8 : x + deltaW)
         put(deltaStr, at: x, width: deltaW, font: numberFont, color: chgColor, raisedBy: hasChange ? 1.5 : 2.5)
         x += deltaW + 12
 
@@ -662,7 +688,9 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         }
 
         let badgesStart = x
-        if let ses = vm.sessionTag, !ses.isEmpty {
+        if let halted = vm.haltedText { drawBadge(halted, tone: .danger, tip: vm.haltedTooltip) }
+        if let ses = vm.sessionTag, !ses.isEmpty,
+           !needsQuote || x + KeelTagView.measuredSize(for: KeelTagModel(text: ses, tone: .info, isCompact: false)).width + 12 + quoteLabelRoom + quoteRoom <= maxContentX {
             drawBadge(ses, tone: .info, tip: vm.sessionTooltip)
         }
         if vm.isDelayed {
@@ -700,29 +728,38 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
 
         guard !isDockedPeekOpen else { return }
 
+        // What has no room is left out from the end, and what would come after it too: nothing comes and goes with a tick.
+        var isFull = false
         /// One figure, `label value`, and what belongs to the value; left out where it does not fit as a whole.
         func putFigure(label: String? = nil, value: String, valueColor: NSColor, more: String? = nil, tip: String? = nil) {
+            guard !isFull else { return }
             let space: CGFloat = 4
             let labelW = label.map { width($0, textFont) + space } ?? 0
-            let valueW = width(value, numberFont)
-            let more = more.flatMap { $0.isEmpty ? nil : $0 }
-            let whole = labelW + valueW + (more.map { width($0, numberFont) + space } ?? 0)
-            guard x + whole <= maxContentX else { return }
+            let valueW = width(value, numberFont), slot = width(HeadFigures.widest(value), numberFont)
+            var more = more.flatMap { $0.isEmpty ? nil : $0 }
+            var whole = labelW + slot + (more.map { width(HeadFigures.widest($0), numberFont) + space } ?? 0)
+            if more != nil, x + whole > maxContentX { (more, whole, isFull) = (nil, labelW + slot, true) }
+            guard x + whole <= maxContentX else {
+                isFull = true
+                return
+            }
             if let label { put(label, at: x, width: labelW, font: textFont, color: theme.muted, raisedBy: 3.5) }
             put(value, at: x + labelW, width: valueW, font: numberFont, color: valueColor, raisedBy: 3.5)
             if let more {
                 put(more, at: x + labelW + valueW + space, width: width(more, numberFont), font: numberFont, color: theme.muted, raisedBy: 3.5)
             }
             addTip(tip, from: x, to: x + whole)
+            shownFigures.append(value)
             x += whole + 12
         }
 
-        if let extLine = vm.extendedCloseComparisonLine, !extLine.isEmpty {
+        if let extLine = vm.extendedCloseComparisonLine, !extLine.isEmpty,
+           quoteText == nil || x + width(HeadFigures.widest(extLine), numberFont) + 12 + quoteLabelRoom + quoteRoom <= maxContentX {
             putFigure(value: extLine, valueColor: theme.text, tip: loc.string("trade.tip.extendedLine"))
         }
-        if vm.hasOrderBookQuote, let bidAsk = vm.bidAskText {
+        if let quoteText {
             putFigure(
-                label: loc.string("trade.bidAskLabel"), value: bidAsk, valueColor: theme.text, more: vm.bidAskSizesText,
+                label: x + quoteLabelRoom + quoteRoom <= maxContentX ? loc.string("trade.bidAskLabel") : nil, value: quoteText, valueColor: theme.text, more: vm.bidAskSizesText,
                 tip: loc.string("trade.tip.bidAsk")
             )
         }

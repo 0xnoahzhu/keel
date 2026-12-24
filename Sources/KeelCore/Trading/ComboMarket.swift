@@ -59,7 +59,7 @@ extension KeelStore {
     }
 
     /// The marks beside a price in the head of a window: `Frozen` with the time and the reason, and `Delayed`.
-    public func priceMarks(standing: QuoteStanding?, isDelayed: Bool) -> [TicketMark] {
+    public func priceMarks(standing: QuoteStanding?, isDelayed: Bool, of contract: Contract? = nil) -> [TicketMark] {
         guard !replayEngine.isReplaying else {
             return [TicketMark(title: localizer.string("ticket.mark.replay"), help: localizer.string("ticket.mark.replayHelp"))]
         }
@@ -69,6 +69,7 @@ extension KeelStore {
         } else if !connectionState.isConnected {
             marks.append(TicketMark(title: localizer.string("phrase.frozen"), help: localizer.string("common.frozenHelp")))
         }
+        if let halted = haltedMark(of: contract) { marks.append(halted) }
         if isDelayed { marks.append(TicketMark(title: localizer.string("phrase.delayed"), help: localizer.string("ticket.mark.delayedHelp"))) }
         return marks
     }

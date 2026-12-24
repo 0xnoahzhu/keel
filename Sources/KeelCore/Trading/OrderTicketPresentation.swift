@@ -64,6 +64,7 @@ extension OrderTicketViewModel {
             let help = environment.quote?.standstill.map { environment.localizer.standingHelp($0, now: environment.now) }
             marks.append(TicketMark(title: t("phrase.frozen"), help: help ?? t("common.frozenHelp")))
         }
+        if environment.isHalted { marks.append(environment.localizer.haltedMark(environment.contract.symbol)) }
         if environment.quote?.feedKind.isDelayed == true {
             marks.append(TicketMark(title: t("phrase.delayed"), help: t("ticket.mark.delayedHelp")))
         }
@@ -505,7 +506,8 @@ extension OrderTicketViewModel {
         let day = OrderDescriber.auctionTiming(of: draft, schedule: schedule, now: now)?.tradeDate
             ?? schedule.workingDay(for: draft.tradingHours, from: now)
         // A stock that is not traded 24/7 has its reason as the problem; the status does not say it a second time.
-        let status = phrases.text(OrderDescriber.timing(of: draft, schedule: schedule, now: now).sentence)
+        let timing = OrderDescriber.timing(of: draft, schedule: schedule, now: now).sentence
+        let status = environment.statusInHalt(phrases.text(timing), of: timing)
         return TicketHoursSection(
             title: t("ticket.hours.title"),
             tradeDateText: t("ticket.hours.tradeDate", phrases.day(day)),
