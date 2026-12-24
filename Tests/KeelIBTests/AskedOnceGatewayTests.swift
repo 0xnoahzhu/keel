@@ -32,8 +32,10 @@ struct AskedOnceGatewayTests {
         let hub: MarketHub
         private let folder: URL
 
-        init(_ scenario: WireScenario = WireScenarioBuilder.paperDay(), running: Int = 36, symbolPause: Double? = nil) async throws {
-            broker = try await BrokerRig.connected(scenario)
+        init(_ scenario: WireScenario = WireScenarioBuilder.paperDay(), running: Int = 36, symbolPause: Double? = nil, sameQuestion: Double = 15) async throws {
+            broker = try await BrokerRig.connected(
+                scenario, configureClient: { @Sendable client in client.pacing.identicalHistoryCooldownSeconds = sameQuestion }
+            )
             folder = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-once")
             var configuration = MarketHubConfiguration()
             configuration.maxRunningSeries = running
@@ -182,7 +184,9 @@ struct AskedOnceGatewayTests {
         try await rig.broker.until("the outage") { !rig.hub.connectionState.isConnected }
         rig.hub.setNeeds([.bars(key, count: 200), .quote(Self.apple)], for: .tradeChart)
         try await rig.broker.until("the connection") { rig.hub.connectionState.isConnected }
-        try await rig.broker.until("the gap") { await rig.asked.filter(\.runs).count == 2 }
+        try await rig.broker.until("the gap") { await rig.asked.filter(\.runs).count >= 2 }
+        let asked = await rig.asked
+        #expect(asked.filter(\.runs).count == 2, "\(asked)")
         try await rig.ready(key)
         let last = try #require(rig.hub.bars(key).value?.last)
         await rig.broker.gateway.trade("AAPL", price: last.high + 1, size: 100)
@@ -288,7 +292,9 @@ struct AskedOnceGatewayTests {
 
     @Test("REH-R8: a window that wants more than the chart behind it holds asks for the older candles only, and never waits behind its twin")
     func moreThanTheChart() async throws {
-        let rig = try await Rig()
+        // Five minutes in place of fifteen seconds between two questions that are the same: the clock of the rig runs fifty times as fast
+        // as the machine, which may be busy.
+        let rig = try await Rig(sameQuestion: 300)
         let chart = Self.key(), window = Self.key(isLive: false)
         rig.hub.setNeeds([.bars(chart, count: 200)], for: .tradeChart)
         try await rig.ready(chart)
@@ -300,7 +306,7 @@ struct AskedOnceGatewayTests {
             if rig.hub.bars(window).isReady, !rig.hub.isFetchingBars(window) { said.append(rig.hub.bars(window).value?.count ?? 0) }
         }
         try await rig.ready(window)
-        #expect(rig.broker.clock.now.timeIntervalSince(start) < 15, "not behind the same question")
+        #expect(rig.broker.clock.now.timeIntervalSince(start) < 300, "not behind the same question")
         // The older ones, and the Early hours of their days.
         let asked = await Array(rig.asked.dropFirst(before))
         #expect(asked.map(\.venue).sorted() == ["EARLY", "SMART"] && asked.allSatisfy { !$0.runs }, "\(asked)")

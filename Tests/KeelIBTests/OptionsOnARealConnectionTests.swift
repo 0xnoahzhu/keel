@@ -155,19 +155,20 @@ struct OptionsOnARealConnectionTests {
     func headerKeepsItsLines() async throws {
         let (scenario, expiry) = try Self.beforeEarnings()
         let desk = try await Desk(
-            scenario, expiry: expiry, budget: IBMarketDataBudgetConfiguration(softMarketDataLinesLimit: 6, hardMarketDataLinesLimit: 100)
+            scenario, expiry: expiry, budget: IBMarketDataBudgetConfiguration(softMarketDataLinesLimit: 40, hardMarketDataLinesLimit: 100)
         )
         desk.open()
         try await desk.until("the chain has the volatility of its options") { (desk.chain?.impliedVolatility ?? 0) > 0.8 }
-        let listed = try #require(desk.chain).rows.compactMap(\.callContract)
-        let rows = Array(listed.suffix(20))
+        let rows = try #require(desk.chain).rows.flatMap { [$0.callContract, $0.putContract] }.compactMap(\.self)
+        #expect(rows.count > 40)
         desk.open(rows)
         func isLive(_ contract: Contract) -> Bool {
             desk.store.market.quote(contract).value.map { !$0.feedKind.isFrozen && !$0.awaitsPrices } ?? false
         }
         try await desk.until("rows have lines") { rows.contains(where: isLive) }
         await desk.store.market.linesAnswered()
-        #expect(rows.filter(isLive).count < 6, "not enough for all of them")
+        let lines = try #require(desk.store.market.strikeLines)
+        #expect(lines.live > 0 && lines.live < lines.wanted, "not enough for all of them: \(lines)")
 
         await desk.rig.gateway.trade("AAPL", price: 226.4)
         try await desk.until("the header has the new price") { desk.chain?.spot == 226.4 }

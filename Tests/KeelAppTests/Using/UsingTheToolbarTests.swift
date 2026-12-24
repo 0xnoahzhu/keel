@@ -186,7 +186,8 @@ struct UsingTheToolbarTests {
         try await AppUser.opensKeel(settings: KeelSettings(language: language)) { user in
             for symbol in ["AAPL", "TSLA"] { await user.store.selectSymbol(symbol, page: .trade) }
             await user.press("k", .command)
-            #expect(await user.nowSees(.named("TSLA, ", in: CommandPalettePopover.self)))
+            // The parts of a row are read as a list, in Chinese with its own comma.
+            #expect(await user.nowSees(.named(language == .english ? "TSLA, " : "TSLA\u{3001}", in: CommandPalettePopover.self)))
             #expect(user.search.viewModel?.rows.prefix(2).map(\.symbol) == ["TSLA", "AAPL"])
             // "Search symbol or company" and "Recent".
             let words = language == .english

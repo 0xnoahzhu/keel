@@ -26,6 +26,10 @@ struct StandingQuotesTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         hub.setNeeds([.quote(Self.apple), .quote(Self.nvidia)], for: .tradeQuoteHeader)
         try await rig.until("both are live") { Self.isLive(hub, Self.apple) && Self.isLive(hub, Self.nvidia) }
+        // What is on its way still arrives, and then nothing for some seconds.
+        await hub.linesAnswered()
+        let quietFrom = rig.clock.now
+        try await rig.until("some seconds have passed") { rig.clock.now.timeIntervalSince(quietFrom) > 10 }
 
         let lostAt = rig.clock.now
         await rig.gateway.loseServer()

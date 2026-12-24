@@ -567,10 +567,10 @@
 "notifications.title.headlines" = "{sym} · {n} 条新闻";
 "notifications.title.times" = "{alert} · {n} 次 · 最近 {t}";
 "notifications.title.note" = "{alert} · {note}";
-"notifications.body.lastOff" = "{moment}：{v}。现已关闭。";
+"notifications.body.lastOff" = "{moment}：{v}。提醒现已关闭。";
 "notifications.body.lastFrom" = "{moment}：{v}。{when} 起可再响。";
 "notifications.body.lastAfter" = "{moment}：{v}。{dip}后会再响。";
-"notifications.body.atOff" = "{moment}。现已关闭。";
+"notifications.body.atOff" = "{moment}。提醒现已关闭。";
 "notifications.body.atFrom" = "{moment}。{when} 起可再响。";
 "notifications.body.atAfter" = "{moment}。{dip}后会再响。";
 "notifications.note.dismissed" = "通知已删除。";
@@ -4913,14 +4913,14 @@
 /* A94 */
 "price.why.otherSession" = "已暂停：登录在别处使用";
 "price.why.notSubscribed" = "未订阅";
-"price.why.notSubscribed.help" = "这个 IBKR 登录没有此价格的行情订阅（%@）。";
+"price.why.notSubscribed.help" = "此 IBKR 登录名没有订阅这个行情（%@）。";
 "price.why.noLine" = "没有空闲的行情线路";
 "price.why.askedAgain" = "尚无应答";
 "price.why.refused" = "IBKR 没有提供价格（%@）";
 "price.why.none" = "IBKR 没有提供价格";
 "price.why.awaited" = "还没有收到价格。";
 "price.paused.title" = "报价已暂停。";
-"price.paused.text" = "此 IB 登录在另一个实盘会话中活动，行情现在在那边。";
+"price.paused.text" = "此 IB 登录名正被另一个实盘会话使用，行情现在发往那边。";
 "settings.data.paused" = "已暂停";
 "settings.data.unknown" = "尚不清楚";
 "settings.gateway.host.help" = "运行 IB Gateway 的电脑。127.0.0.1 就是这台 Mac。";
@@ -4994,13 +4994,13 @@
 "alertwin.now.isBelow" = "{sym} 现在低于 {v}。{dip}后再次下跌才会响。";
 "alertwin.now.already" = "条件现在已经满足。{dip}后才会响。";
 "alertwin.hours.watchedFrom" = "{when} 起开始监控";
-"notifications.body.haltedOff" = "{sym} 于 {moment} 停牌。现已关闭。";
+"notifications.body.haltedOff" = "{sym} 于 {moment} 停牌。提醒现已关闭。";
 "notifications.body.haltedFrom" = "{sym} 于 {moment} 停牌。{when} 起可再响。";
 "notifications.body.haltedAfter" = "{sym} 于 {moment} 停牌。{dip}后会再响。";
-"notifications.body.resumedOff" = "{sym} 于 {moment} 复牌。现已关闭。";
+"notifications.body.resumedOff" = "{sym} 于 {moment} 复牌。提醒现已关闭。";
 "notifications.body.resumedFrom" = "{sym} 于 {moment} 复牌。{when} 起可再响。";
 "notifications.body.resumedAfter" = "{sym} 于 {moment} 复牌。{dip}后会再响。";
-"notifications.body.newsOff" = "{event} · {moment}。现已关闭。";
+"notifications.body.newsOff" = "{event} · {moment}。提醒现已关闭。";
 "notifications.body.newsFrom" = "{event} · {moment}。{when} 起可再响。";
 "notifications.body.newsAfter" = "{event} · {moment}。{dip}后会再响。";
 "notifications.fact.eventAt" = "美东 {t} · {event}";

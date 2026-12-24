@@ -250,18 +250,21 @@ struct LinesOfTheAppTests {
             #expect(await chain.applyStrategyTemplate(.straddle))
             await comes("the margin") { drawn(); return chain.viewModel.builder.previewSubject == nil }
             try? await Task.sleep(for: .seconds(1))
-            #expect(await gateway.requests(named: "PlaceOrderRequest").count == 1)
+            var previews = await gateway.requests(named: "PlaceOrderRequest").count
+            #expect(previews == 1, "\(previews)")
 
-            // One that IBKR refuses is not asked for again at every price; another strategy is asked for at once.
+            // One that IBKR refuses is not asked for again at every price: its words stand there. Another strategy is asked for at once.
             await gateway.refuseNext("PlaceOrderRequest", code: 201, text: "Order rejected - reason:margin unknown")
             #expect(await chain.applyStrategyTemplate(.ironCondor))
             let refused = store.clock.now
             await comes("prices for some seconds") { drawn(); return store.clock.now.timeIntervalSince(refused) > 5 }
-            #expect(chain.viewModel.builder.previewSubject != nil)
-            #expect(await gateway.requests(named: "PlaceOrderRequest").count == 2)
+            #expect(chain.viewModel.builder.previewSubject == nil)
+            previews = await gateway.requests(named: "PlaceOrderRequest").count
+            #expect(previews == 2, "\(previews)")
             #expect(await chain.applyStrategyTemplate(.longCall))
             await comes("the margin of the next one") { drawn(); return chain.viewModel.builder.previewSubject == nil }
-            #expect(await gateway.requests(named: "PlaceOrderRequest").count == 3)
+            previews = await gateway.requests(named: "PlaceOrderRequest").count
+            #expect(previews == 3, "\(previews)")
         }
     }
 }

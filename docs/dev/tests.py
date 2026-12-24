@@ -36,6 +36,8 @@ GOAL = 25        # seconds of processor time that a part should take at most, as
 LIMIT = 900      # seconds after which a part counts as hanging
 PICTURE_PARTS = 4
 COLOUR = re.compile(r'\x1b\[[0-9;]*m')
+# Seconds of processor time that a test of a bundle takes as long as its suite has never been measured. The gateway tests run whole days.
+GUESSES = {'KeelAppTests': 1.5, 'KeelGatewayTests': 12, 'KeelIBTests': 0.6}
 
 
 def capture(*command):
@@ -175,7 +177,7 @@ class Costs:
             self.known = {}
 
     def of(self, bundle, suite, count):
-        return self.known.get(f'{bundle}.{suite}') or max(0.3, count * (1.5 if bundle == 'KeelAppTests' else 0.15))
+        return self.known.get(f'{bundle}.{suite}') or max(0.3, count * GUESSES.get(bundle, 0.15))
 
     def learn(self, parts):
         sums = collections.defaultdict(float)
