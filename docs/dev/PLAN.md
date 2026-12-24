@@ -1918,6 +1918,31 @@ From `reviews/READ-3.md`, "One Thing Named by Two Steps"; each entry there has t
 
 - **Tests:** one for each point; the real window for 1, 2 and 5, in both languages.
 
+### A109 Orders, After the Proof by Hand (`core`, after `A104`, `A105`, `A106`)
+From `reviews/PROOF-1.md`, "Closing, Changing, Cancelling, Sending"; each entry there has the steps, the place and the smallest repair. Look at each in the code first.
+
+1. **A size that comes from a stop asks whether there is one** (`PRF-orders-5`): with `Risk $` and no stop there is no number of shares, no Review and no "Loss at the stop".
+2. **Selling a held spread ends both legs** (`PRF-orders-3`): a bought leg that buys back a held short option counts as a closing one, in the gain and loss, the curve, the chance, the margin and the words of the builder, the review and the order's row.
+3. **`Change Price...` leads to the price** (`PRF-orders-2`): the keyboard is in the limit price and its text is selected, from every place that opens a change for the price. A number with decimals typed into Quantity of whole contracts is never cut to a number of shares in silence.
+4. **A stock that is halted** (`PRF-orders-1`): the order window and the review say that the order waits until trading goes on; when a stop is cancelled for the close, that line is to be ticked.
+5. **Sold calls that lose the long call behind them** (`PRF-orders-4`) are named, as those that lose their shares are.
+6. **A stop that is cancelled late** (`PRF-orders-8`): the open sheet, the page and the title at the bell say that the position stands without its stop, and Review Again is offered. An older note does not come back in its place.
+
+- **Tests:** one for each point, over the mock where the fault was one of the whole way; a test that fails without the repair.
+
+### A110 Candles and Prices, After the Proof by Hand (`core`, after `A98`, `A99`, `A100`)
+From `reviews/PROOF-1.md`, "The Connection", "Candles and Hours", "The Option Chain, Lines, Prices That Stand Still": every find of weight 3 and 2, and those of weight 1 that lie on the way.
+
+1. **After an outage the candles in sight always go on** (`PRF-outage-1`), whichever pages were opened and closed while the connection was away, and for each page that comes into sight later. Work out all ways through `leaveBarsBehind`, `endKeptSeries`, `runsSinceTheOutage` and `askHistoryQuestionsAgain`, and prove them with one test that walks through them.
+2. The other finds of these three parts.
+
+- **Tests:** one for each point, over the mock.
+
+### A111 Words and Small Things, After the Proof by Hand (`ui`, after `A102`, `A103`, `A107`, `A108`)
+From `reviews/PROOF-1.md`, "What Became of an Order, Previews, History, Replay", "The Whole App in Chinese and in Light", "What Nobody Had Tried", and `PRF-orders-6`, `PRF-orders-7`: every find of weight 3 and 2, and those of weight 1 that take a few lines.
+
+- **Tests:** one for each point; the real window in Chinese where a text was cut or English.
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 
 ### 3.1 `design/docs/FEATURE-SPEC.md` and Core Design Specifications

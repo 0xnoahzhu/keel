@@ -137,6 +137,9 @@ A105	fix(orders): let closing know every order on the contract and wait until th
 A106	fix(orders): say what became of an order as it was	logic
 A107	fix(app): close the seams of alerts, accounts and outages	logic
 A108	fix(app): let previews of notices say what happened and a replay know its positions	logic
+A109	fix(app): count held legs, stops and halts in what an order says before it leaves	logic
+A110	fix(core): let the candles in sight go on after every outage	logic
+A111	fix(app): mend the words and small things that the proof by hand has found	ui
 A23	refactor(app): take out the mirrored layout of the languages that are gone	ui
 A10	feat(app): complete both languages, accessibility, and the consistency pass	ui
 A11	feat(app): finalize Keel.app packaging, layered icon pipeline, and bundle checks	ui
