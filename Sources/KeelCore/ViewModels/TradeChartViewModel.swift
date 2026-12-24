@@ -3517,7 +3517,7 @@ extension KeelStore {
             contract: contract,
             interval: .minute5,
             extendedHours: tradeChartState.showExtendedHours,
-            visibleCount: ChartSeriesRequest.fewestDayBars
+            visibleCount: 12
         )
         request.needsWholeDay = true
         return request

@@ -51,8 +51,9 @@ struct ChartSeriesRequest: Sendable, Hashable {
     /// Five years, the range of that name.
     static let weeklyCount = 261
     static let monthlyCount = 240
-    /// A trade date with fewer candles than this (the first minutes after 8:00 PM or 9:30 AM) is filled up with earlier ones.
-    static let fewestDayBars = 12
+    /// The candles of four hours. A trade date that has fewer yet is filled up with the last ones of the days before, so that the chart
+    /// keeps its width from 9:30 AM on instead of starting with three days and jumping to one hour.
+    var fewestDayBars: Int { 240 * 60 / max(1, interval.durationSecondsOrMinute) }
 
     /// Bars a full trade date has.
     var barsPerTradeDate: Int {
@@ -100,7 +101,7 @@ struct ChartSeriesRequest: Sendable, Hashable {
         }
         let day = tradeDate(last)
         let ofDay = bars.reversed().prefix { tradeDate($0) == day }.count
-        let base = ofDay < Self.fewestDayBars ? visibleCount : ofDay
+        let base = max(ofDay, min(visibleCount, fewestDayBars))
         return Array(bars.suffix(max(base, zoomed) + olderCount))
     }
 }

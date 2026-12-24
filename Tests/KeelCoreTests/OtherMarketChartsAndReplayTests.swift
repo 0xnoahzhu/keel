@@ -214,7 +214,10 @@ struct OtherMarketChartsAndReplayTests {
         func dates(_ bar: Bar) -> TradeDate { SessionSchedule.usEquities.tradeDate(at: bar.timestamp) }
         var request = ChartSeriesRequest(contract: contract, interval: .minute5, extendedHours: true, visibleCount: 60)
         #expect(request.shownBars(of: bars(today: 100, before: 150), tradeDate: dates).count == 100)
-        #expect(request.shownBars(of: bars(today: 5, before: 150), tradeDate: dates).count == 60, "too few of today")
+        // The first hours of a day: always four hours of candles, and never a jump.
+        for today in 1...60 {
+            #expect(request.shownBars(of: bars(today: today, before: 150), tradeDate: dates).count == max(today, 48), "\(today) of today")
+        }
         request.olderCount = 30
         #expect(request.shownBars(of: bars(today: 100, before: 150), tradeDate: dates).count == 130)
         request.isZoomedOut = true
