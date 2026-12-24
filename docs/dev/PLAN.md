@@ -1999,6 +1999,22 @@ From `GATEWAY-FACTS.md`, "The App Itself on the Paper Gateway", and the owner's 
 
 - **Tests:** one for each point; for point 1 a test that walks through the formats, and one that looks at the pages for a third decimal.
 
+### A116 What the Paper Gateway Showed, the Second List (`ui`, after `A110`, `A111`, `A113`, `A114`, `A115`)
+Seen by the coordinator on the owner's paper Gateway in the morning of 2026-12-24, with the finished states of `A113` and `A115`. `GATEWAY-FACTS.md` has what the Gateway sends.
+
+1. **Last is the last trade.** The column Last of Positions, the big price in the preview of a position and every other place that says Last showed the price that IBKR values the position at, 13 cents beside the last trade that the list next to it had. As soon as a quote is there they show the last trade; value and P&L stay IBKR's own. IBKR's price stands there without a quote, and for an option whose last trade is of an earlier day. The prototype calls that price "mark" in the preview: so does Keel where it shows it.
+2. **A stock that has not traded today** (an OTC stock at 7:38 AM ET: no tick 4, bid and ask -1.00, volume 0, only the close in tick 9). Keel wrote a dash with "0.00 0.00%" and an arrow. The price of the last close stands there, named as the close, with a dash for the change: in the head of Trade, in lists, tiles, search rows, previews, the head of the option chain and the strip. A change is never written without a price, and never with an arrow while it is unknown.
+3. **The tag of an index.** VIX said Closed and moved all the same: its value changes from 3:15 AM ET on. An index whose value moves outside regular hours is Delayed (or has no tag when it is live); one that stands still keeps Closed.
+4. **The margin outlook without an option in the account** said "After the options expiring Upcoming expiry" with 0.00, because IBKR sends zeros. Without an expiring option that part is not there, and "Upcoming expiry" is never a word in a sentence.
+5. **The line under the order book:** `SMART` is no exchange and is left out; in Chinese the venues are joined with the mark of the language, as in the line above it (`Localizer.list`).
+6. **Prints of a stock that is opened again** stood directly above those of six minutes ago. The gap between them is marked with its two times, in the way the list already marks a break, and nothing is said when no print is missing.
+7. **The restart of IB Gateway is a daily one**, at the time the person has chosen there (the owner's is at 9:00 AM ET). No text calls it nightly any more, in both languages; notices that an earlier Keel has stored are still read back and shown in Chinese (`NoticeSource.swift`).
+8. **The order window says "Loading the order book..."** while the book has not come, as the page Trade does, and no dashes for a moment.
+9. **A closing order is never impossible because of a silent list** (`IBBroker+ListsFirst.swift`, `A114`). IBKR's list of open orders came within a second on the paper Gateway. When it has not come after ten seconds the review says so in a line that must be ticked: Keel does not know whether another order for this position still works, and one that fills as well would open a position the other way. With the tick the order goes out; without it nothing changes from `A114`. The same for an exercise.
+10. **On a one-hour chart the label of the highest price** can lie over the date at the top. It stands beside or below it.
+
+- **Tests:** one for each point, over the mock where the broker takes part; the real window in Chinese for 2, 4, 5 and 6. The opened app over the mock gateway for 1, 2, 6 and 9.
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 
 ### 3.1 `design/docs/FEATURE-SPEC.md` and Core Design Specifications

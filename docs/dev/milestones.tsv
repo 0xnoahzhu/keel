@@ -144,6 +144,7 @@ A112	feat(app): open with IB Gateway alone and connect as soon as the address is
 A113	fix(ib): load an option chain strike by strike and let nothing wait for a whole expiration	logic
 A114	fix(app): finish what an order says after an outage, without a price and at the end of Keel	logic
 A115	fix(app): show two decimals and read what the paper Gateway really sends	ui
+A116	fix(app): repair the second list of what the paper Gateway showed	ui
 A23	refactor(app): take out the mirrored layout of the languages that are gone	ui
 A10	feat(app): complete both languages, accessibility, and the consistency pass	ui
 A11	feat(app): finalize Keel.app packaging, layered icon pipeline, and bundle checks	ui
