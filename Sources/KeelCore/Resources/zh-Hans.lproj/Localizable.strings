@@ -4588,3 +4588,6 @@
 "market.fact.askedAgain" = "IB Gateway 还没有说明 %@ 是什么，Keel 会再次询问。";
 "market.fact.bookLimit" = "IBKR 同时最多提供 %@ 个订单盘口。";
 "market.noFreeLine" = "没有空闲的行情线路。一有空闲，价格就会显示。";
+
+/* A76 */
+"tradeDetail.fact.withoutDepth" = "不含 %@ 的深度行情。";

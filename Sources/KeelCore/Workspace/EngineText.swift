@@ -486,7 +486,8 @@ public struct EngineText: Sendable, Hashable {
             return Self.wordKeysByEnglish[value].map { localizer.string($0) } ?? value
         case "v":
             return self.value(value)
-        case "opt", "label":
+        // An alert on an option has its contract where an alert on a stock has the symbol.
+        case "opt", "label", "sym":
             return withDays(ofContractsIn: value)
         default:
             return value

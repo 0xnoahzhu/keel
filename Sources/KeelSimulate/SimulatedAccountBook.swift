@@ -134,7 +134,7 @@ struct SimulatedAccountBook: Sendable {
 
 extension CanonicalMarket {
     /// The second account of the simulated market, with an invented number: LIVE by its form, and never at IBKR.
-    public static let liveAccountId = AccountNumber(written: "U1117306")
+    public static let liveAccountId = AccountNumber(written: "U0007306")
 
     /// Three holdings and no orders, as in the prototype (`parts/move.js`).
     static let rawLivePositions: [RawPositionSeed] = [("QQQ", 40, 498.20), ("MSFT", 25, 431.75), ("AAPL", 60, 214.30)]

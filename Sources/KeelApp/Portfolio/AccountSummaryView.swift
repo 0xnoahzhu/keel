@@ -235,12 +235,21 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
 
     private static func figureHeight(of tile: AccountHeroTileViewModel) -> CGFloat { tile.isHero ? 26 : 22 }
 
-    /// Where the lines of a tile begin; the bar of `Excess liquidity` hangs on them.
+    /// Where the lines of a tile begin; the bar of `Excess liquidity` hangs on them. The captions of a row stand at one height: the
+    /// tile with the most lines says where.
     private func contentTop(of tile: AccountHeroTileViewModel, in rect: CGRect) -> CGFloat {
-        var height: CGFloat = 14 + 2 + Self.figureHeight(of: tile)
-        if tile.scenarioProjectionText != nil { height += 15 }
-        if hasMeter(tile) { height += 2 + 16 }
-        return rect.minY + max(hasMeter(tile) ? 0 : 4, floor((rect.height - height) * 0.5))
+        let row = viewModel.tiles.filter { computedTileRects[$0.id]?.minY == rect.minY }
+        return (row.isEmpty ? [tile] : row).map { tile in
+            var height: CGFloat = 14 + 2 + Self.figureHeight(of: tile)
+            if tile.scenarioProjectionText != nil { height += 15 }
+            if hasMeter(tile) { height += 2 + 16 }
+            return rect.minY + max(hasMeter(tile) ? 0 : 4, floor((rect.height - height) * 0.5))
+        }.min() ?? rect.minY
+    }
+
+    /// Where the captions stand, in the order of the figures.
+    var captionTops: [CGFloat] {
+        viewModel.tiles.compactMap { tile in computedTileRects[tile.id].map { contentTop(of: tile, in: $0) } }
     }
 
     private func measureDetailRows(availableWidth: CGFloat) -> (

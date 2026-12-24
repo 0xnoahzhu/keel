@@ -1422,6 +1422,32 @@ From `docs/dev/reviews/READ-1.md`: all findings `NUM` except `NUM-7` (it is `IN-
 - **Not here:** what only a real Gateway answers goes into `HOOKUP.md`, "The First Trial": when the results of the day start again and whether fields then come unset, the date of the running weekly and monthly bar, whether hourly bars of regular hours begin at 9:30, when the previous close changes in the evening and at the weekend.
 - **Tests:** the numbers of each finding as written there, and for the time: a weekday at 9 PM, Friday 9 PM, Saturday, Christmas Day, the day of expiry before and after the close, both changes of the clock.
 
+### A76 Small Things Left Over (`ui`, after `A58` to `A70`)
+What the reports of the steps left open. Open the code for each point first: what has been repaired since is only named in the report. Each repair gets a test that fails without it.
+
+- **What is lost or wrong:**
+  1. An order partly filled when the statement was written and filled further afterwards: its later fills are missing from History until the next statement (`A59`). The fills of today count from the moment the statement ends, not from the order.
+  2. An order whose answer was lost is forgotten when Keel is quit before it reconnects (`G04`). The open question is kept on disk for its account and market, with what is needed to ask about it again; at the next start it is asked, answered or stays open, and it goes when it is settled. Nothing is ever sent again because of it.
+  3. The simulated market's invented live account is written with ones instead of zeros; it becomes `U0007306` everywhere (the shown form stays the same), also in the list of `docs/dev/accept.sh`.
+  4. `IBOrderRegistry`: a part of a bracket counts as held from the moment Keel sends it, not only after the echo of IBKR.
+- **What costs time:**
+  5. The replay bar of a running day computes its whole curve of the day's P&L again with every quote (`ReplayHistorySource.replayDayPnLCurve`): only the last point changes.
+  6. A charts window that is covered or minimized asks for its scan once a minute: it stops, and asks once when it is seen again.
+  7. Requests for the same tape within fifteen seconds are spaced or answered from what is there (`design/docs/IB-INTERFACES.md`).
+- **One command, one place (the owner's rule):**
+  8. The menu at the column heads of the option chain repeats the button Columns: the menu goes, dragging and the button stay.
+  9. The list popover with the submenu of the scanner open closes with one click beside it.
+- **Words and drawing:**
+  10. Chinese: the note of a thin order book is Chinese in one piece, without an English rest; the sentence of an alert on an option names the option as the rest of the app does; the tag of a trailing stop on the chart is Chinese.
+  11. The table of orders names the kind of an order with the words of the order window (`Sell TRAIL`, `Buy LOO` go), and `TradeChartViewModel` takes the same words from the same place.
+  12. The bell keeps the count of today while an earlier day is replayed.
+  13. With an empty or wrong price the line under the field and the tag on the chart say so; they do not use the last good price.
+  14. The pixel card cuts a long company name some points before the mast.
+  15. Captions of the account figures stand at one height in a row.
+  16. Code without a caller goes: `KeelMenuView.resume(from:)`, `KeelStore.init(accountId:)`, the texts of `ChartMark.tooltip` in the preview of an alert (show them if the prototype does).
+- **Tests that are missing:** a damaged `lock-bars.json`, a damaged `market-rules.json`, Add Alert on an order for an option, an order that a silent gateway never answers (against the mock).
+- **Not yours:** `Sources/KeelApp/Portfolio` and `Peek` beyond the points above (`A71`), numbers of Keel's own (`A75`), the account (`A62`), what is sent (`A72`), what comes in (`A73`), files and dates (`A74`).
+
 ### A79 — The Second Look: Trade, Charts, Options and Alerts (`ui`, after `A64`, `A65`, `A67`, `A68`)
 Sessions with fresh eyes put every screen of the joined app beside the prototype once more; this step brings in line what they found on Trade, Charts, the option chain, Notifications and the alerts.
 

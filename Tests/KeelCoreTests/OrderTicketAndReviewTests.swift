@@ -825,6 +825,38 @@ struct OrderTicketTests {
         #expect(ticket.chart.lines.allSatisfy { $0.priceLevel.price == $0.price })
     }
 
+    @Test("A76: while the price is empty or no number the chart says what the field says, and counts nothing with the last good price")
+    func chartWithoutAPrice() throws {
+        var ticket = try Fixture.ticket()
+        ticket.type("184.00", in: .limitPrice)
+        ticket.setBracket(true)
+        _ = ticket.drag(.bracketStop, to: 182)
+        _ = ticket.drag(.bracketTarget, to: 189)
+        #expect(ticket.chart.cornerNote == nil && ticket.chart.zones.count == 2)
+        for text in ["", "abc"] {
+            ticket.type(text, in: .limitPrice)
+            ticket.commit(.limitPrice)
+            let field = try #require(ticket.prices.fields.first { $0.id == .limitPrice })
+            #expect(field.error != nil && ticket.chart.cornerNote == field.error, "\(text)")
+            #expect(ticket.chart.line(.entry) == nil && ticket.chart.zones.isEmpty, "\(text)")
+            #expect(!ticket.chart.lines.contains { $0.label.contains("$") || $0.label.contains(" R") }, "\(ticket.chart.lines.map(\.label))")
+        }
+        ticket.type("184.00", in: .limitPrice)
+        ticket.commit(.limitPrice)
+        #expect(ticket.chart.cornerNote == nil && ticket.chart.line(.bracketStop)?.label == "Stop 182.00 \u{00B7} \u{2212}$200")
+
+        // A stop limit names the one of its two prices that is missing; the other line stays.
+        var stopLimit = try Fixture.ticket(.stopLimit)
+        stopLimit.type("186", in: .stopPrice)
+        stopLimit.type("", in: .limitPrice)
+        stopLimit.commit(.limitPrice)
+        #expect(stopLimit.chart.cornerNote == "Enter a limit price." && stopLimit.chart.lines.map(\.id) == [.trigger])
+        // A price on the wrong side of the market is a price: its line stands there and needs no other word.
+        stopLimit.type("170", in: .stopPrice)
+        stopLimit.type("171", in: .limitPrice)
+        #expect(stopLimit.chart.cornerNote == nil && stopLimit.chart.lines.count == 2)
+    }
+
     // MARK: Options
 
     @Test("An option ticket counts whole contracts and shows IB's figures instead of a book")

@@ -2770,39 +2770,8 @@ extension KeelStore {
             }
 
             let remainingQty = max(0, order.totalQuantity - order.filledQuantity)
-            let sideWord = (order.side == .buy) ? "Buy" : "Sell"
-            let typeWords: String
-            switch upper {
-            case "TRAIL", "TRAIL LIMIT": typeWords = "trailing stop"
-            case "TRAIL MIT": typeWords = "trailing trigger"
-            case "MIT": typeWords = "if touched"
-            case "LIT": typeWords = "limit if touched, limit"
-            case "STP LMT": typeWords = "stop limit, limit"
-            case "LOC": typeWords = "limit on close"
-            case "STP": typeWords = "stop"
-            case "LMT": typeWords = (order.tif == .opg) ? "limit on open" : "limit"
-            default: typeWords = upper.lowercased()
-            }
-            var lineLabel: String
-            if localizer.language == .english {
-                lineLabel = "\(sideWord) \(typeWords) \(KeelFormat.price(mainPrice)) \u{00D7} \(KeelFormat.quantity(remainingQty))"
-            } else {
-                let pxFmt = KeelFormat.price(mainPrice)
-                let qtyFmt = KeelFormat.quantity(remainingQty)
-                switch (order.side, upper) {
-                case (.buy, "STP"):
-                    lineLabel = localizer.format("trade.chartBuyStopQty", pxFmt, qtyFmt)
-                case (.sell, "STP"):
-                    lineLabel = localizer.format("trade.chartSellStopQty", pxFmt, qtyFmt)
-                case (.buy, "LMT") where order.tif != .opg:
-                    lineLabel = localizer.format("trade.chartBuyLimitQty", pxFmt, qtyFmt)
-                case (.sell, "LMT") where order.tif != .opg:
-                    lineLabel = localizer.format("trade.chartSellLimitQty", pxFmt, qtyFmt)
-                default:
-                    let phrases = TradingPhrases(localizer: localizer, now: replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now)
-                    lineLabel = "\(phrases.title(of: OrderTicketViewModel.draft(for: order), quote: quote)) \u{00D7} \(qtyFmt)"
-                }
-            }
+            let phrases = TradingPhrases(localizer: localizer, now: replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now)
+            var lineLabel = phrases.chartLabel(of: order, price: KeelFormat.price(mainPrice), quantity: remainingQty, quote: quote)
             if order.outsideRth {
                 lineLabel += localizer.string("trade.extSuffix")
             }

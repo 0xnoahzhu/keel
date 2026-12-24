@@ -112,4 +112,36 @@ struct DamagedFileTests {
             #expect(try await NotificationStore(diskStore: disk).load().map(\.item.id).sorted() == ["n1", "n3"])
         }
     }
+
+    @Test("A76: damaged candles of the lock screen are named as damaged, and the next ones make a whole file again")
+    func lockBars() async throws {
+        try await withDisk { disk, _ in
+            let bars = [Bar(timestamp: clock.now, open: 10, high: 12, low: 9, close: 11, volume: 5)]
+            try await disk.cacheLockBars(symbol: "NVDA", bars: bars, at: clock.now)
+            try await disk.cacheLockBars(symbol: "AMD", bars: bars, at: clock.now)
+            let whole = try Data(contentsOf: disk.lockBarsCacheFileURL)
+            for damaged in [Data(whole.prefix(whole.count / 2)), Data(), Data("[]".utf8)] {
+                try damaged.write(to: disk.lockBarsCacheFileURL)
+                await #expect(throws: StorageError.self) { _ = try await disk.cachedLockBars(symbol: "NVDA") }
+                try await disk.cacheLockBars(symbol: "NVDA", bars: bars, at: clock.now)
+                #expect(try await disk.cachedLockBars(symbol: "NVDA")?.bars == bars)
+                #expect(try await disk.cachedLockBars(symbol: "AMD") == nil)
+            }
+        }
+    }
+
+    @Test("A76: damaged price steps are named as damaged, and the next ones make a whole file again")
+    func marketRules() async throws {
+        try await withDisk { disk, _ in
+            let rules = try [26, 32].map { try PriceIncrementRule(ruleId: $0, bands: [PriceIncrementBand(lowEdge: 0, increment: 0.01)]) }
+            for rule in rules { try await disk.cacheMarketRule(rule, at: clock.now) }
+            let whole = try Data(contentsOf: disk.marketRulesCacheFileURL)
+            for damaged in [Data(whole.prefix(whole.count / 2)), Data(), Data("[]".utf8)] {
+                try damaged.write(to: disk.marketRulesCacheFileURL)
+                await #expect(throws: StorageError.self) { _ = try await disk.cachedMarketRule(ruleId: 26) }
+                try await disk.cacheMarketRule(rules[1], at: clock.now)
+                #expect(try await disk.allCachedMarketRules().map(\.rule) == [rules[1]])
+            }
+        }
+    }
 }

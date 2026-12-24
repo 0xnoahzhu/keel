@@ -339,8 +339,8 @@ public struct TradingPhrases: Sendable, Hashable {
     }
 
     /// A working order on the line of a chart: `"Buy stop limit, limit 221.00 \u{00D7} 100"` (`ORDER-WINDOW-TYPES.md` §5), with the words
-    /// the Trade chart has. `price` is where the line stands.
-    public func chartLabel(of order: Order, price: String, quantity: Decimal) -> String {
+    /// of the order window. `price` is where the line stands. Every chart takes them from here.
+    public func chartLabel(of order: Order, price: String, quantity: Decimal, quote: Quote? = nil) -> String {
         let type = order.orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let size = KeelFormat.quantity(quantity)
         let isBuying = order.side == .buy
@@ -348,7 +348,7 @@ public struct TradingPhrases: Sendable, Hashable {
             switch type {
             case "STP": return t(isBuying ? "trade.chartBuyStopQty" : "trade.chartSellStopQty", price, size)
             case "LMT" where order.tif != .opg: return t(isBuying ? "trade.chartBuyLimitQty" : "trade.chartSellLimitQty", price, size)
-            default: return "\(title(of: OrderTicketViewModel.draft(for: order))) \u{00D7} \(size)"
+            default: return "\(title(of: OrderTicketViewModel.draft(for: order), quote: quote)) \u{00D7} \(size)"
             }
         }
         let words: String
@@ -358,10 +358,7 @@ public struct TradingPhrases: Sendable, Hashable {
         case "MIT": words = "if touched"
         case "LIT": words = "limit if touched, limit"
         case "STP LMT": words = "stop limit, limit"
-        case "LOC": words = "limit on close"
-        case "STP": words = "stop"
-        case "LMT": words = order.tif == .opg ? "limit on open" : "limit"
-        default: words = type.lowercased()
+        default: words = PeekPositionKinds.orderTypeWord(order)
         }
         return "\(isBuying ? "Buy" : "Sell") \(words) \(price) \u{00D7} \(size)"
     }
@@ -869,7 +866,7 @@ public struct TradingPhrases: Sendable, Hashable {
     private static let sharedKeys = [
         "phrase.indexNotTradable", "phrase.heldAtIB", "phrase.outsideKeel", "phrase.cancelling", "phrase.arming",
         "phrase.gateLocked", "phrase.gateDisconnected", "phrase.gateViewOnly",
-        "phrase.cancelledTodayOnly", "phrase.watchesWhileOpen", "phrase.makeOrderCondition"
+        "phrase.cancelledTodayOnly", "phrase.watchesWhileOpen", "phrase.makeOrderCondition", "ticket.ui.topOfBookOnlyNote"
     ]
 
     private static let book: Book = {
@@ -877,10 +874,8 @@ public struct TradingPhrases: Sendable, Hashable {
         let english = Localizer.english
         for key in Localizer.allKeys(for: .english).sorted() {
             let parts = key.split(separator: ".")
-            guard parts.count >= 3 else {
-                if sharedKeys.contains(key) { book.exact[english.string(key)] = key }
-                continue
-            }
+            if sharedKeys.contains(key) { book.exact[english.string(key)] = key }
+            guard parts.count >= 3 else { continue }
             let text = english.string(key)
             if parts[1] == "term" {
                 book.terms[text] = key

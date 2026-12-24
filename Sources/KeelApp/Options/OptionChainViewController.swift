@@ -455,25 +455,6 @@ public final class OptionChainViewController: NSViewController {
         return true
     }
 
-    /// A right click on a column head: the columns with their check marks, at the pointer.
-    private func presentColumnMenu(atRootPoint point: CGPoint) {
-        let items = viewModel.columnChoices.map {
-            TradeMenuSpecCodec.checkable(
-                actionId: $0.id.rawValue, title: $0.title, isChecked: $0.isChosen,
-                isEnabled: $0.lockedReason == nil, disabledReason: $0.lockedReason
-            )
-        }
-        store.presentContextMenu(
-            ContextMenuOverlay(x: Double(point.x), y: Double(point.y), items: items),
-            onSelect: { [weak self] spec in
-                guard let self,
-                      let column = OptionChainColumn(rawValue: TradeMenuSpecCodec.actionIdentifier(from: spec.id)) else { return false }
-                self.store.presentContextMenu(nil)
-                return self.toggleColumn(column)
-            }
-        )
-    }
-
     /// Presents the contract context menu (`Buy…`, `Sell…`, `Buy 1…`, `Sell 1…`, `Remove From Strategy`, `Add Alert…`, `Exercise…`).
     @discardableResult
     public func presentContextMenuForContract(
@@ -641,10 +622,6 @@ public final class OptionChainViewController: NSViewController {
             let host = self.resolveOverlayHostView()
             let rootPt = host.convert(ptInTable, from: self.chainTableView)
             _ = self.presentContextMenuForContract(strike: strike, right: right, atRootPoint: rootPt)
-        }
-        chainTableView.onRightClickHeader = { [weak self] pointInTable in
-            guard let self else { return }
-            self.presentColumnMenu(atRootPoint: self.resolveOverlayHostView().convert(pointInTable, from: self.chainTableView))
         }
         chainTableView.onVisibleRowsChanged = { [weak self] in self?.visibleRowsChanged(isScrolling: $0) }
         chainTableView.onAddStockLeg = { [weak self] side in

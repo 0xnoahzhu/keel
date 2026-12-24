@@ -117,8 +117,7 @@ final class AlertPreviewChartView: NSView, KeelThemeable, NSViewToolTipOwner {
                     id: "alert-mark-\(index)",
                     barIndex: mark.barIndex,
                     price: mark.price,
-                    kind: .alertPreview(willSound: mark.isFilled),
-                    tooltip: mark.tooltip
+                    kind: .alertPreview(willSound: mark.isFilled)
                 )
             },
             shadedZones: zones,

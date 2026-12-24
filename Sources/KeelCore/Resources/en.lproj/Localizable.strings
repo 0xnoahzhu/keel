@@ -4588,3 +4588,6 @@
 "market.fact.askedAgain" = "IB Gateway has not said what %@ is. Keel asks again.";
 "market.fact.bookLimit" = "IBKR allows %@ order books at a time.";
 "market.noFreeLine" = "No market data line is free. The price comes as soon as one is.";
+
+/* A76 */
+"tradeDetail.fact.withoutDepth" = "Without the depth of %@.";

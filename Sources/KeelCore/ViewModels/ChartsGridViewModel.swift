@@ -1936,6 +1936,8 @@ extension KeelStore {
     /// The window of the set `setId` was closed or hidden.
     public func releaseChartsWindow(setId: String) {
         forgetOlderBars(of: setId, except: [])
+        // While Keel is locked the window stays where it is: covered or minimized as before.
+        if !chartsGridState.poppedOutWindows.contains(where: { $0.setId == setId }) { chartsWindowsOutOfSight.remove(setId) }
         market.release(MarketSurface("charts.window.\(setId)"))
     }
 

@@ -17,25 +17,18 @@ struct UsingTheLookOfTheChainTests {
         return page
     }
 
-    @Test("A right click on a column head opens the columns with their check marks at the pointer")
-    func menuOfTheHeads() async throws {
+    /// A76: the button Columns has the columns already, and one command has one place.
+    @Test("A right click or a Control-click on a column head opens nothing: the columns are behind the button Columns")
+    func noMenuOfTheHeads() async throws {
         try await AppUser.opensKeel { user in
             let page = try await opensChain(user)
             let before = page.viewModel.chosenColumns
-            #expect(!before.contains(.gamma))
-            try await user.rightClick(.named("Delta"))
-            try await user.expectsMenuAtPointer("the menu of the column heads")
-            try await user.click(.row("Gamma"))
-            #expect(page.viewModel.chosenColumns.contains(.gamma))
-            #expect(user.store.overlays.contextMenu == nil)
-
-            // Bid is always there: its row is dimmed and changes nothing.
-            try await user.rightClick(.named("Strike"))
-            try await user.click(.row("Bid"))
-            #expect(page.viewModel.chosenColumns.contains(.bid))
-            await user.press(.escape)
-            try await user.rightClick(.named("Strike"))
-            try await user.click(.row("Gamma"))
+            for head in ["Delta", "Strike"] {
+                try await user.rightClick(.named(head))
+                #expect(user.store.overlays.contextMenu == nil && !user.sees(.kind(KeelMenuView.self)), "\(head)")
+                try await user.click(.named(head), .control)
+                #expect(user.store.overlays.contextMenu == nil && !user.sees(.kind(KeelMenuView.self)), "\(head)")
+            }
             #expect(page.viewModel.chosenColumns == before)
         }
     }

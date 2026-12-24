@@ -26,7 +26,7 @@ enum SampleCard: CaseIterable {
         )
     }
 
-    func page(_ style: CardStyle, _ language: SupportedLanguage, choices: CardChoices = CardChoices(), isPaper: Bool = false) throws -> CardPage {
+    func page(_ style: CardStyle, _ language: SupportedLanguage, choices: CardChoices = CardChoices(), isPaper: Bool = false, company: String = "NVIDIA Corporation") throws -> CardPage {
         let option = RecordedContract.Option(expiry: Self.day(12, 18), strike: Decimal(string: "182.5")!, right: .call)
         var trades: [RecordedTrade], subject: CardSubject?, account = CardAccount()
         switch self {
@@ -49,7 +49,7 @@ enum SampleCard: CaseIterable {
         }
         let book = CardBook(trades: trades, today: Self.today)
         let facts = try book.facts(subject ?? .trade(#require(trades.last).id), account: account).get()
-        let words = CardWords(localizer: Localizer(language: language), today: Self.today) { $0 == "NVDA" ? "NVIDIA Corporation" : "Berkshire Hathaway Inc. Class B" }
+        let words = CardWords(localizer: Localizer(language: language), today: Self.today) { $0 == "NVDA" ? company : "Berkshire Hathaway Inc. Class B" }
         return words.page(
             facts, style: style, choices: choices, isPaper: isPaper, now: Self.today.easternDate(minuteOfDay: 700), candles: nil, isWaiting: false
         )
@@ -124,6 +124,58 @@ struct CardPageTests {
                 return ['"Arial Rounded MT Bold",monospace', 'monospace'].map(f => {c.font = '700 100px ' + f; return c.measureText('+19.9%').width;});
                 """)
             #expect(widths[0] != widths[1])
+        }
+    }
+
+    /// macOS sets the letters of its own font wider apart the smaller they are: measured at another size, a long name ran into the sail.
+    @Test("The room of a text is worked out with the width that it is drawn with", .timeLimit(.minutes(2)))
+    func widthAsDrawn() async throws {
+        try await withPage { page in
+            page.show(try SampleCard.gain.page(try #require(CardStyle.all.first { $0.number == 2 }), .english, company: "Advanced Micro Devices"))
+            try await page.whenDrawn()
+            let width: Double = try await say(page, """
+                const e = [...document.querySelectorAll('#stage *')].find(e => !e.children.length && e.textContent.startsWith('Advanced Micro'));
+                return e.getBoundingClientRect().width * 480 / document.querySelector('.qc2-win').getBoundingClientRect().width;
+                """)
+            #expect(width > 100 && width <= 126.5, "\(width) of 126")
+        }
+    }
+
+    /// A76: `.qc5-sym span` and `.qc1-sym span` also met the span in which `card.js` fills in the text, so a size that was worked out for a long name had no effect.
+    @Test("A company's name is drawn in the size that was worked out for it; on the pixel card it ends before the mast", .timeLimit(.minutes(4)))
+    func sizeOfTheCompany() async throws {
+        try await withPage { page in
+            var faults: [String] = []
+            for style in CardStyle.all {
+                for sample in [SampleCard.gain, .shortLoss] {
+                    page.show(try sample.page(style, .english))
+                    try await page.whenDrawn()
+                    // The spans of card.js that hold a text have no class and no style of their own.
+                    faults += try await say(page, """
+                        return [...document.querySelectorAll('#stage span:not([class]):not([style])')].filter(e => !e.children.length && /NVIDIA|Berkshire/.test(e.textContent) && e.parentElement.style.fontSize
+                            && Math.abs(parseFloat(getComputedStyle(e).fontSize) - parseFloat(e.parentElement.style.fontSize)) > .01).map(e => '\(style.number) \(sample): ' + e.textContent + ' ' + getComputedStyle(e).fontSize + ' for ' + e.parentElement.style.fontSize);
+                        """) as [String]
+                }
+            }
+            #expect(faults.isEmpty, "\(faults.joined(separator: "\n"))")
+            let pixels = try #require(CardStyle.all.first { $0.number == 5 })
+            page.show(try SampleCard.gain.page(pixels, .english))
+            try await page.whenDrawn()
+            let place = """
+                const e = document.querySelector('.qc5-win .qc5-sym > span > span'), card = document.querySelector('.qc5-win').getBoundingClientRect();
+                """
+            @MainActor func end() async throws -> Double { try await say(page, place + "return (e.getBoundingClientRect().right - card.left) * 480 / card.width;") }
+            let name: String = try await say(page, place + "return e.textContent;"), whole = try await end()
+            #expect(name == "NVIDIA Corporation" && whole <= 136, "\(name) ends at \(whole), the mast begins at 136")
+            page.show(try SampleCard.gain.page(pixels, .english, company: "Advanced Micro Devices"))
+            try await page.whenDrawn()
+            let cut: String = try await say(page, place + "return e.textContent;"), cutEnd = try await end()
+            #expect(cut.hasPrefix("Advanced Micro D") && cut.hasSuffix("\u{2026}") && cutEnd > 120 && cutEnd <= 136, "\(cut) ends at \(cutEnd)")
+            // The card of a loss has no mast there: the whole name has room.
+            page.show(try SampleCard.shortLoss.page(pixels, .english))
+            try await page.whenDrawn()
+            let long: String = try await say(page, "return document.querySelector('.qc5-loss .qc5-sym > span').textContent")
+            #expect(long.contains("Berkshire Hathaway Inc. Class B"), "\(long)")
         }
     }
 

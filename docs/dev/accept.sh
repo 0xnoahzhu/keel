@@ -55,7 +55,7 @@ chk "no networking and no code of IB in the store and the app (rules 12, 13)" 'i
 n=$(git ls-files -z --cached --others --exclude-standard | python3 -c '
 import re, sys
 # The invented account numbers. Another one of a test takes one of these, or zeros with at most two other digits at the end.
-invented = set("""U0001234 U1117306 U1234567 U1234821 U7651234 U7654321 U7654322 DU0000100 DU0000101 DU1234567 DU555000 DU5550001 DU5550002
+invented = set("""U0001234 U0007306 U1234567 U1234821 U7651234 U7654321 U7654322 DU0000100 DU0000101 DU1234567 DU555000 DU5550001 DU5550002
     DU7000000 DU7000001 DU7654321 DU7654322 DU7654323 DU7659876 DU7744110 DF1234567 DF7654322 F1234567 I1234567""".split())
 account = re.compile(r"(?<![A-Za-z0-9#])(?:D[UFI]?|[UFI])[0-9]{5,9}(?![A-Za-z0-9])")
 zeros = re.compile(r"[A-Z]+0{4,}[0-9]{0,2}")

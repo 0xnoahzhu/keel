@@ -136,7 +136,6 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
 
     public var onClickOptionCell: ((Double, OptionRight, OrderSide) -> Void)?
     public var onRightClickOptionCell: ((Double, OptionRight, CGPoint) -> Void)?
-    public var onRightClickHeader: ((CGPoint) -> Void)?
     public var onAddStockLeg: ((OrderSide) -> Void)?
     public var onFocusChanged: ((Bool) -> Void)?
     public var onKeyInput: ((KeyInputEvent) -> Bool)?
@@ -195,12 +194,6 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
             NotificationCenter.default.addObserver(
                 self, selector: #selector(visibleAreaDidChange), name: name, object: scrollView.contentView
             )
-        }
-
-        headerView.onRightClick = { [weak self] ptInHeader in
-            guard let self else { return }
-            let pt = self.convert(ptInHeader, from: self.headerView)
-            self.onRightClickHeader?(pt)
         }
 
         documentView.onClickOptionCell = { [weak self] strike, right, side in
@@ -355,7 +348,6 @@ private final class OptionChainHeaderRowView: KeelFlippedView, KeelThemeable {
     }
 
     var strikeHelp = ""
-    var onRightClick: ((CGPoint) -> Void)?
 
     init(
         columnHeads: (calls: [OptionColumnHead], strike: String, puts: [OptionColumnHead]),
@@ -419,20 +411,6 @@ private final class OptionChainHeaderRowView: KeelFlippedView, KeelThemeable {
             element.setAccessibilityHelp(cell.help)
             return element
         }
-    }
-
-    override func rightMouseDown(with event: NSEvent) {
-        let pt = convert(event.locationInWindow, from: nil)
-        onRightClick?(pt)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.control) {
-            let pt = convert(event.locationInWindow, from: nil)
-            onRightClick?(pt)
-            return
-        }
-        super.mouseDown(with: event)
     }
 
     override func draw(_ dirtyRect: NSRect) {

@@ -288,22 +288,13 @@ public struct ChartMark: Sendable, Hashable, Codable, Identifiable {
     /// Optional explicit normalized or point X override when `seriesMode == .custom`.
     public var customPlotX: Double?
     public var kind: ChartMarkKind
-    public var tooltip: String?
 
-    public init(
-        id: String,
-        barIndex: Int,
-        price: Double? = nil,
-        customPlotX: Double? = nil,
-        kind: ChartMarkKind,
-        tooltip: String? = nil
-    ) {
+    public init(id: String, barIndex: Int, price: Double? = nil, customPlotX: Double? = nil, kind: ChartMarkKind) {
         self.id = id
         self.barIndex = barIndex
         self.price = price
         self.customPlotX = customPlotX
         self.kind = kind
-        self.tooltip = tooltip
     }
 }
 

@@ -69,7 +69,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     private let pageContainerView = KeelFlippedView()
     private let sidebarResizeHandleView = SidebarResizeDividerView()
     /// Beside a sidebar that lies over the page: a click there sends it away.
-    private lazy var sidebarCoverView = MenuCoverView { [weak self] in
+    private lazy var sidebarCoverView = MenuCoverView { [weak self] _ in
         guard let store = self?.store else { return }
         Task { await store.setSidebarVisible(false) }
     }
@@ -1071,9 +1071,13 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             menuCover?.removeFromSuperview()
             menuCover = nil
             if let menu = openMenuOverlayView {
-                let cover = MenuCoverView { [weak self] in
-                    guard let store = self?.store else { return }
-                    if store.overlays.openMenuId != nil { store.setOpenMenu(nil) } else { store.presentContextMenu(nil) }
+                let cover = MenuCoverView { [weak self] point in
+                    guard let self else { return }
+                    if store.overlays.openMenuId != nil { return store.setOpenMenu(nil) }
+                    // The scanner presets belong to the popover of the lists: a click beside both closes both.
+                    let isBesideLists = watchlistPickerPopoverView.map { $0.isScannerSubmenuOpen && $0.isBeside(point) } ?? false
+                    store.presentContextMenu(nil)
+                    if isBesideLists { store.closePopover() }
                 }
                 cover.frame = rootView.bounds
                 cover.autoresizingMask = [.width, .height]
@@ -1673,9 +1677,10 @@ private final class OffscreenTrafficLightsView: KeelFlippedView, KeelThemeable {
 
 /// Lies between an open menu and the window. A click beside a menu closes it and does nothing else, as macOS does it.
 private final class MenuCoverView: KeelFlippedView {
-    private let onClick: () -> Void
+    /// With the place of the click in the window.
+    private let onClick: (CGPoint) -> Void
 
-    init(onClick: @escaping () -> Void) {
+    init(onClick: @escaping (CGPoint) -> Void) {
         self.onClick = onClick
         super.init(frame: .zero)
     }
@@ -1685,8 +1690,8 @@ private final class MenuCoverView: KeelFlippedView {
         fatalError("Programmatic AppKit only")
     }
 
-    override func mouseDown(with event: NSEvent) { onClick() }
-    override func rightMouseDown(with event: NSEvent) { onClick() }
-    override func otherMouseDown(with event: NSEvent) { onClick() }
+    override func mouseDown(with event: NSEvent) { onClick(event.locationInWindow) }
+    override func rightMouseDown(with event: NSEvent) { onClick(event.locationInWindow) }
+    override func otherMouseDown(with event: NSEvent) { onClick(event.locationInWindow) }
     override func scrollWheel(with event: NSEvent) {}
 }

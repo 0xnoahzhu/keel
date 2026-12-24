@@ -177,7 +177,6 @@ public final class WatchlistPickerPopover: KeelFlippedView, KeelThemeable {
     private let surface = KeelLayerSurfaceView(kind: .popover, theme: .default)
     private let cardView: WatchlistPickerCardView
     private let gestures = OrderedWork()
-    private var anchorInWindow: CGRect = .zero
 
     public init(
         store: KeelStore,
@@ -347,7 +346,6 @@ public final class WatchlistPickerPopover: KeelFlippedView, KeelThemeable {
 
     public func place(at anchor: CGRect, within windowBounds: CGRect) {
         frame = windowBounds
-        anchorInWindow = anchor
         let placed = KeelPlacement.place(
             anchor: anchor,
             size: preferredCardSize,
@@ -360,6 +358,11 @@ public final class WatchlistPickerPopover: KeelFlippedView, KeelThemeable {
         surface.place(in: bounds, card: placed.frame, radius: KeelMetrics.popoverCornerRadius, theme: theme)
         cardView.layoutSubtreeIfNeeded()
         cardView.scrollToActiveRowIfNeeded()
+    }
+
+    /// Whether a click at this point of the window is beside the popover: it closes it, on the name of the list that opened it too.
+    func isBeside(_ pointInWindow: CGPoint) -> Bool {
+        !cardView.frame.contains(convert(pointInWindow, from: nil))
     }
 
     /// Opens the 6 scanner presets right beside the `New Scanner List ›` row while keeping `WatchlistPickerPopover` open (`sidebar-new-scanner-list-dark.png`).
@@ -385,8 +388,7 @@ public final class WatchlistPickerPopover: KeelFlippedView, KeelThemeable {
     }
 
     override public func mouseDown(with event: NSEvent) {
-        let pt = convert(event.locationInWindow, from: nil)
-        if !cardView.frame.contains(pt) && !anchorInWindow.contains(pt) {
+        if isBeside(event.locationInWindow) {
             store.presentContextMenu(nil)
             store.closePopover()
         }

@@ -52,8 +52,10 @@ def as_seen(text):
 
 
 # Measured in the page of the app: a few words of the quiet styles had a little less contrast than 4.5 : 1, and the last line of the
-# terminal broke into two when it said PAPER beside a long date.
+# terminal broke into two when it said PAPER beside a long date. 1 and 5: card.js fills in the name of the company in a span of its own, which
+# has to take the size that was worked out for it.
 REPAIRS = {
+    1: '.qc1-sym>span>span{font-size:inherit}', 5: '.qc5-sym>span>span{font-size:inherit}',
     10: '.keel .qc10-foot{white-space:nowrap;gap:5px}.keel .qc10-foot em{font-size:11px}',
     16: '.keel .qc16-sym em,.keel .qc16-amt em{color:#B9BCC4}', 18: '.keel .qc18-sym em{color:#B4BECF}',
     24: '.keel .qc24-loss{--res:#FFDAD3}.keel .qc24-tg{opacity:.92}', 30: '.keel .qc30-tg{opacity:1}',

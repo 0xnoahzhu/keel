@@ -738,6 +738,7 @@ public final class ChartsPageViewController: NSViewController {
             controller = ChartPopoutWindowController(setId: item.setId, pane: pane, frame: frame)
             controller.onClose = { [weak self] id in self?.store.closeChartsPopOutWindow(setId: id) }
             controller.onMove = { [weak self] id, frame in self?.popOutWindowMoved(id, to: frame) }
+            controller.onSeen = { [weak self] id, isSeen in self?.store.setChartsWindowSeen(isSeen, setId: id) }
             let window = controller.window as? ChartsWindow
             window?.keyAnswers = store.keyAnswers
             window?.onUserActivity = { [weak self] in self?.onWindowActivity?() }

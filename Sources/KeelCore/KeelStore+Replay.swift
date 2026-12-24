@@ -19,7 +19,7 @@ public final class ReplayHistorySource: ReplayDataSource {
 
     private weak var store: KeelStore?
     private var indexes: [MarketBarSeriesKey: (stamp: Int, index: BarPriceIndex)] = [:]
-    private var curve: (stamp: Int, values: [Double?])?
+    private var curve = ReplayCurveMemory()
     private var evaluated: (stamp: Int, evaluation: PastAccountEvaluation)?
     private var quotes: (stamp: Int, values: [String: Quote]) = (0, [:])
     private var schedules: (stamp: Int, schedule: SessionSchedule)?
@@ -267,21 +267,20 @@ public final class ReplayHistorySource: ReplayDataSource {
     }
 
     public func replayDayPnLCurve(on tradeDate: TradeDate, minutes: [Int]) -> [Double?] {
-        var hasher = Hasher()
-        hasher.combine(tradeDate)
-        hasher.combine(minutes)
-        hasher.combine(pricesStamp(on: tradeDate))
-        let stamp = hasher.finalize()
-        if let curve, curve.stamp == stamp { return curve.values }
         guard let store, let past, past.isTradeDateKnown(tradeDate) else { return minutes.map { _ in nil } }
         let midnight = midnight(store)
-        let values = minutes.map { minute -> Double? in
-            let instant = tradeDate.easternDate(minuteOfDay: minute)
-            guard instant >= midnight else { return nil }
-            return past.accountAt(instant, priceAt: priceLookup(on: tradeDate, moment: instant))?.dayPnL
-        }
-        curve = (stamp, values)
-        return values
+        var hasher = Hasher()
+        hasher.combine(tradeDate)
+        hasher.combine(pricesStamp(on: nil))
+        hasher.combine(past.schedule)
+        let bars = Dictionary(uniqueKeysWithValues: accountContracts.map { ($0.id, store.market.bars(minutesKey($0, on: tradeDate)).value) })
+        return curve.curve(
+            base: hasher.finalize(), bars: bars, minutes: minutes, instant: { tradeDate.easternDate(minuteOfDay: $0) },
+            point: { instant in
+                guard instant >= midnight else { return nil }
+                return past.accountAt(instant, priceAt: priceLookup(on: tradeDate, moment: instant))?.dayPnL
+            }
+        )
     }
 
     /// The imported trades of the date and, as far as it is today, IB's fills.

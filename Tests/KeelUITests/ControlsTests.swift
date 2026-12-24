@@ -1181,32 +1181,4 @@ struct ControlsTests {
         #expect(fitted.indexAtPoint(CGPoint(x: fitted.bounds.width * 0.36, y: 8)) == 1)
         #expect(fitted.indexAtPoint(CGPoint(x: fitted.bounds.width - 4, y: 8)) == 2)
     }
-
-    @Test("A14: a menu that is drawn anew keeps its highlighted row, its open submenu and the submenu's keyboard")
-    func menuResumes() throws {
-        let host = GalleryCanvasView(frame: CGRect(x: 0, y: 0, width: 640, height: 360))
-        func makeMenu() -> KeelMenuView {
-            let menu = KeelMenuView(rows: [
-                .item(.init(id: "a", title: "First")),
-                .item(.init(id: "b", title: "Second", submenuRows: [
-                    .item(.init(id: "b1", title: "One")),
-                    .item(.init(id: "b2", title: "Two"))
-                ]))
-            ])
-            menu.frame = CGRect(origin: CGPoint(x: 16, y: 16), size: menu.intrinsicContentSize)
-            host.addSubview(menu)
-            return menu
-        }
-        let old = makeMenu()
-        #expect(old.openSubmenu(atRow: 1, focusFirstItem: true))
-        old.openSubmenuView?.highlightedRowIndex = 1
-        old.removeFromSuperview()
-
-        let new = makeMenu()
-        new.resume(from: old)
-        #expect(new.openSubmenuRowIndex == 1)
-        #expect(new.openSubmenuView?.superview === host)
-        #expect(new.openSubmenuView?.highlightedRowIndex == 1)
-        #expect(new.keyboardView === new.openSubmenuView)
-    }
 }

@@ -120,6 +120,8 @@ struct IBOrderRegistry {
         let id = "order-\(orderId)"
         var entry = Entry(id: id, contract: contract, wire: wire, status: .pendingSubmit, orderId: orderId, clientId: clientId)
         entry.isAcknowledged = false
+        // IB says so with its first status: until then a stop or a target would look as if it worked already.
+        if let parent = wire.parentId, parent != 0 { entry.whyHeld = "child" }
         let order = try mapped(entry, book: book)
         entry.order = order
         cause = "sending"

@@ -599,15 +599,6 @@ public final class KeelMenuView: NSView, KeelThemeable {
         isSubmenuKeyboardActive ? (openSubmenuView?.keyboardView ?? self) : self
     }
 
-    /// Takes the place of `old`, a view of the same rows: the highlighted row and an open submenu stay.
-    public func resume(from old: KeelMenuView) {
-        guard old.rows == rows else { return }
-        highlightedRowIndex = old.highlightedRowIndex
-        guard let row = old.openSubmenuRowIndex, let oldChild = old.openSubmenuView, openSubmenu(atRow: row) else { return }
-        openSubmenuView?.resume(from: oldChild)
-        isSubmenuKeyboardActive = old.isSubmenuKeyboardActive
-    }
-
     private func positionSubmenuView() {
         guard let child = openSubmenuView,
               let idx = openSubmenuRowIndex,

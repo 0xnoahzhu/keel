@@ -789,6 +789,11 @@ extension OrderTicketViewModel {
         return fields.contains { fieldErrors[$0] != nil }
     }
 
+    /// What the chart says in place of a line whose field is empty or cannot be read: the same words as under the field.
+    private var missingPriceNote: String? {
+        priceFields.first { error(for: $0) != nil && (fieldErrors[$0] != nil || storedText(for: $0).isEmpty) }.flatMap(error)
+    }
+
     public var chart: TicketChartSection {
         guard !isOption else {
             return TicketChartSection(lines: [], zones: [], cornerNote: t("ticket.chart.optionNote"))
@@ -851,22 +856,24 @@ extension OrderTicketViewModel {
             break
         }
 
+        // Without the price of the entry there is nothing at stake yet that could be counted.
+        let hasEntry = !isUnread(.entry) && !isUnread(.trailing)
         if draft.hasBracket, metrics.price > 0 {
             let entry = metrics.price
             if let stop = draft.bracketStopPrice, stop > 0, !isUnread(.bracketStop) {
-                let loss = metrics.riskDollars.map { KeelFormat.usd(-abs($0), decimals: 0) } ?? KeelFormat.emDash
+                let loss = (hasEntry ? metrics.riskDollars : nil).map { KeelFormat.usd(-abs($0), decimals: 0) } ?? KeelFormat.emDash
                 add(.bracketStop, stop, "bracketStop", [phrases.price(stop), loss], help: drag("stop"))
-                zones.append(TicketChartZone(kind: .loss, lowPrice: min(entry, stop), highPrice: max(entry, stop), label: loss))
+                if hasEntry { zones.append(TicketChartZone(kind: .loss, lowPrice: min(entry, stop), highPrice: max(entry, stop), label: loss)) }
             }
             if let target = draft.bracketTargetPrice, target > 0, !isUnread(.bracketTarget) {
-                let gain = metrics.rMultiple.map { "+\(KeelFormat.decimal($0, decimals: 1)) R" }
-                    ?? metrics.rewardDollars.map { KeelFormat.usd(abs($0), decimals: 0, signed: true) } ?? KeelFormat.emDash
+                let gain = (hasEntry ? metrics.rMultiple : nil).map { "+\(KeelFormat.decimal($0, decimals: 1)) R" }
+                    ?? (hasEntry ? metrics.rewardDollars : nil).map { KeelFormat.usd(abs($0), decimals: 0, signed: true) } ?? KeelFormat.emDash
                 add(.bracketTarget, target, "bracketTarget", [phrases.price(target), gain], help: drag("target"))
-                zones.append(TicketChartZone(kind: .gain, lowPrice: min(entry, target), highPrice: max(entry, target), label: gain))
+                if hasEntry { zones.append(TicketChartZone(kind: .gain, lowPrice: min(entry, target), highPrice: max(entry, target), label: gain)) }
             }
         }
         let isAuctionPriced = draft.menuEntryId == .marketOnOpen || draft.menuEntryId == .marketOnClose
-        return TicketChartSection(lines: lines, zones: zones, cornerNote: isAuctionPriced ? t("ticket.chart.auctionNote") : nil)
+        return TicketChartSection(lines: lines, zones: zones, cornerNote: isAuctionPriced ? t("ticket.chart.auctionNote") : missingPriceNote)
     }
 }
 

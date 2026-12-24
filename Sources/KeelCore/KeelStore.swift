@@ -445,6 +445,8 @@ public final class KeelStore {
     /// False while the main window is minimized or fully covered: its surfaces rest until it is seen again.
     public private(set) var isMainWindowSeen: Bool = true
     public private(set) var isAppHidden = false
+    /// The sets whose windows of charts are minimized or fully covered: their rankings are not asked for again meanwhile.
+    var chartsWindowsOutOfSight: Set<String> = []
     public private(set) var holdPrices: Bool = false
     public var isAppInForeground: Bool = true
 
@@ -4161,6 +4163,13 @@ public final class KeelStore {
         if isSeen { refreshNewlyVisibleObservers() }
     }
 
+    /// The window of the set `setId` was minimized or covered, or can be seen again.
+    public func setChartsWindowSeen(_ isSeen: Bool, setId: String) {
+        guard isSeen == chartsWindowsOutOfSight.contains(setId) else { return }
+        if isSeen { chartsWindowsOutOfSight.remove(setId) } else { chartsWindowsOutOfSight.insert(setId) }
+        market.repeatScans()
+    }
+
     /// Keel was hidden with all its windows, or shown again.
     public func setAppHidden(_ isHidden: Bool) {
         guard isHidden != isAppHidden else { return }
@@ -5078,7 +5087,9 @@ public final class KeelStore {
         }
         market.isScanInSight = { [weak self] surface in
             guard let self, !self.isAppHidden else { return false }
-            return self.isMainWindowSeen || surface.rawValue.hasPrefix("charts.window.")
+            let window = "charts.window."
+            guard surface.rawValue.hasPrefix(window) else { return self.isMainWindowSeen }
+            return !self.chartsWindowsOutOfSight.contains(String(surface.rawValue.dropFirst(window.count)))
         }
         market.quoteWasReleased = { [weak self] in self?.quoteWasReleased($0) }
         wireHeldReturn()
