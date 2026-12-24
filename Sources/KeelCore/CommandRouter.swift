@@ -61,7 +61,6 @@ public enum CommandId: String, Sendable, Hashable, Codable, CaseIterable {
     case asGallery = "pkGallery"
     case quickLook = "pkPeek"
     case sidebar
-    case inspector
     case strip
     case appearance
     case themeAuto
@@ -136,7 +135,7 @@ public enum CommandId: String, Sendable, Hashable, Codable, CaseIterable {
     public var showsInMainWindow: Bool {
         switch self {
         case .search, .addSymbol, .newList, .manageLists, .find, .portfolio, .trade, .charts, .history, .notifications, .asList, .asGallery, .quickLook,
-             .sidebar, .inspector, .strip, .vap, .ma, .hollow, .details, .timeline, .toolbar, .buy, .sell, .stopTarget, .closePos, .cancelAll,
+             .sidebar, .strip, .vap, .ma, .hollow, .details, .timeline, .toolbar, .buy, .sell, .stopTarget, .closePos, .cancelAll,
              .chain, .book, .whatIf, .alert, .replayDay, .prevDay, .nextDay, .today:
             return true
         default:
@@ -441,7 +440,6 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
     public var isReadOnlyAPI: Bool
     public var holdPrices: Bool
     public var isSidebarVisible: Bool
-    public var isInspectorVisible: Bool
     public var isMarketStripVisible: Bool
     public var areTradeDetailsVisible: Bool
     public var isReplayTimelineCollapsed: Bool
@@ -451,7 +449,7 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
     public var keepOnTop: Bool
     public var hasAuxiliaryWindowOpen: Bool
     public var isModalSheetOrAlertOpen: Bool
-    /// The order window shows a new order: Buy and Sell choose its side, Hide Inspector puts it away.
+    /// The order window shows a new order: Buy and Sell choose its side.
     public var isOrderFormOpen: Bool
     public var theme: AppearanceThemeChoice
     public var isResolvedLightAppearance: Bool
@@ -490,7 +488,6 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
         isReadOnlyAPI: Bool = false,
         holdPrices: Bool = false,
         isSidebarVisible: Bool = true,
-        isInspectorVisible: Bool = false,
         isMarketStripVisible: Bool = true,
         areTradeDetailsVisible: Bool = true,
         isReplayTimelineCollapsed: Bool = false,
@@ -535,7 +532,6 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
         self.isReadOnlyAPI = isReadOnlyAPI
         self.holdPrices = holdPrices
         self.isSidebarVisible = isSidebarVisible
-        self.isInspectorVisible = isInspectorVisible
         self.isMarketStripVisible = isMarketStripVisible
         self.areTradeDetailsVisible = areTradeDetailsVisible
         self.isReplayTimelineCollapsed = isReplayTimelineCollapsed
@@ -690,7 +686,7 @@ public enum CommandRouter: Sendable {
         func applyGuards(_ item: MenuCommandItem) -> MenuCommandItem {
             var enabled = item.isEnabled
             var reason = item.disabledReason
-            let belongsToOrderForm = state.isOrderFormOpen && [.buy, .sell, .inspector].contains(item.id)
+            let belongsToOrderForm = state.isOrderFormOpen && [.buy, .sell].contains(item.id)
             if state.isModalSheetOrAlertOpen && !item.id.isAllowedDuringModalSheetOrAlert && !belongsToOrderForm {
                 enabled = false
             }
@@ -999,11 +995,6 @@ public enum CommandRouter: Sendable {
                     shortcut: KeyShortcut(key: .letter("S"), modifiers: [.control, .command])
                 )),
                 .item(MenuCommandItem(
-                    id: .inspector,
-                    title: L.string(state.isInspectorVisible ? "menu.item.hideInspector" : "menu.item.showInspector"),
-                    shortcut: KeyShortcut(key: .letter("I"), modifiers: [.option, .command])
-                )),
-                .item(MenuCommandItem(
                     id: .strip,
                     title: L.string(state.isMarketStripVisible ? "menu.item.hideMarketStrip" : "menu.item.showMarketStrip")
                 )),
@@ -1041,7 +1032,8 @@ public enum CommandRouter: Sendable {
                 .item(MenuCommandItem(
                     id: .timeline,
                     title: L.string(state.isReplayTimelineCollapsed ? "menu.item.expandTimeline" : "menu.item.collapseTimeline"),
-                    shortcut: KeyShortcut(key: .letter("R"), modifiers: [.shift, .command])
+                    shortcut: KeyShortcut(key: .letter("R"), modifiers: [.shift, .command]),
+                    isEnabled: state.isTradeChartListActive
                 )),
                 .separator,
                 .item(MenuCommandItem(
@@ -1435,8 +1427,11 @@ public enum CommandRouter: Sendable {
         )
         groups.append(ShortcutCheatSheetGroup(title: localizer.string("shortcuts.group.lists"), rows: [
             row("\u{2191} \u{2193}", "shortcuts.lists.move"),
+            row("\u{2190} \u{2192}", "shortcuts.lists.step"),
+            row("\u{23CE}", "shortcuts.lists.open"),
             row("Space", "shortcuts.lists.quickLook"),
-            row("\u{2325}\u{2191} \u{2325}\u{2193}", "shortcuts.pointer.reorder")
+            row("\u{2325}\u{2191} \u{2325}\u{2193}", "shortcuts.pointer.reorder"),
+            row("\u{232B}", "shortcuts.lists.remove")
         ]))
         groups.append(ShortcutCheatSheetGroup(title: localizer.string("shortcuts.group.orderTicket"), rows: [
             row("\u{23CE}", "shortcuts.ticket.review")

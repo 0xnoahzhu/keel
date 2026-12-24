@@ -321,7 +321,7 @@ public final class ChartsPageViewController: NSViewController {
     func tileMenuRows(of tile: ChartsGridTileViewModel, setName: String) -> [KeelMenuView.Row] {
         let loc = store.localizer
         let intervalItems: [KeelMenuView.Row] = ChartsGridInterval.allCases.map {
-            .item(.init(id: "interval:\($0.rawValue)", title: $0.label, isChecked: $0 == tile.interval))
+            .item(.init(id: "interval:\($0.rawValue)", title: $0.localizedLabel(using: loc), isChecked: $0 == tile.interval))
         }
         var rows: [KeelMenuView.Row] = [
             .item(.init(id: "open", title: loc.format("portfolio.menu.openSymbolOnTrade", tile.symbol))),

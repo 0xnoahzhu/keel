@@ -270,11 +270,13 @@ public enum AlertFieldSpec: Sendable, Hashable, Codable {
 
     /// Steps a numeric value up (`direction = 1`) or down (`direction = -1`), multiplying step by `10` when `tenSteps` (`Shift`) is true (`alertwin.js` `stepV`).
     public func stepNumber(_ current: Double, direction: Int, tenSteps: Bool = false) -> Double? {
-        guard case .number(let step, let decimals, let minimum, let maximum, _, _, _, _) = self,
-              step > 0,
+        guard case .number(let ownStep, let decimals, let minimum, let maximum, _, _, let isCompactBig, _) = self,
+              ownStep > 0,
               direction != 0 else {
             return nil
         }
+        // Shares and dollars of a day differ a thousandfold from stock to stock: the step follows the number.
+        let step = isCompactBig ? max(1.0, AlertKindCatalog.secondFigure(of: current)) : ownStep
         let dir = direction > 0 ? 1.0 : -1.0
         let delta = step * (tenSteps ? 10.0 : 1.0)
         let raw = ((current + dir * delta) / delta).rounded() * delta
@@ -587,17 +589,14 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
 
         case .volumeAbove:
             guard let averageVolume = context.quote?.averageVolume else { return [:] }
-            let avgVol = Double(averageVolume)
-            let rounded = max(1.0, (avgVol / 1e7).rounded() * 1e7)
-            return [.value: .number(rounded)]
+            return Self.usualVolume(Double(averageVolume)).map { [.value: .number($0)] } ?? [:]
 
         case .usualFiveMinVolume:
             return [.value: .number(2.0)]
 
         case .turnoverAbove:
             guard let averageVolume = context.quote?.averageVolume else { return [:] }
-            let avgVol = Double(averageVolume)
-            return [.value: .number(max(5e9, Self.roundUp(avgVol * last, toMultipleOf: 5e9)))]
+            return Self.usualTurnover(Double(averageVolume) * last).map { [.value: .number($0)] } ?? [:]
 
         case .bidSizeAbove, .askSizeAbove:
             let largerSize = Double(max(context.quote?.bidSize ?? 0, context.quote?.askSize ?? 0))
@@ -1184,13 +1183,13 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
         case .volumeAbove:
             guard let vol = context.quote?.volume else { return "" }
             let avg = Double(context.quote?.averageVolume ?? 0)
-            return "now \(Self.formatBigMagnitude(Double(vol))), usual \(Self.formatBigMagnitude(avg))"
+            return "now \(Self.formatBigReading(Double(vol))), usual \(Self.formatBigReading(avg))"
         case .usualFiveMinVolume:
             return "usual: the same 5 minutes on the 9 days before"
         case .turnoverAbove:
             guard let vol = context.quote?.volume,
                   let px = context.quote?.vwap ?? context.quote?.last else { return "" }
-            return "now $\(Self.formatBigMagnitude(Double(vol) * px))"
+            return "now $\(Self.formatBigReading(Double(vol) * px))"
         case .bidSizeAbove:
             guard let sz = context.quote?.bidSize else { return "" }
             return "now \(KeelFormat.integer(sz))"
@@ -1400,17 +1399,51 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
         return max(scaled, tick)
     }
 
-    /// Formats big quantities (`180M`, `35B`, `35.5B`, `20,000`) matching `alertwin.js` `big`.
+    /// What the second figure of a number counts: 10 million of 182,400,000, and 10,000 of 800,000.
+    static func secondFigure(of value: Double) -> Double {
+        let mag = abs(value)
+        guard mag.isFinite, mag >= 1 else { return 1 }
+        // A little more than the number: the logarithm of 1,000 is not quite 3.
+        return pow(10, floor(log10(mag * (1 + 1e-12))) - 1)
+    }
+
+    /// The volume that an alert starts with. The stocks of `ALERTS2.md` trade tens of millions of shares and get whole 10 millions; a
+    /// smaller average keeps two figures of its own, rounded up.
+    static func usualVolume(_ average: Double) -> Double? {
+        guard average.isFinite, average > 0 else { return nil }
+        if average >= 1e7 { return (average / 1e7).rounded() * 1e7 }
+        return max(1, roundUp(average, toMultipleOf: max(1, secondFigure(of: average))))
+    }
+
+    /// In whole 5 billion dollars, or in two figures of its own below that.
+    static func usualTurnover(_ average: Double) -> Double? {
+        guard average.isFinite, average > 0 else { return nil }
+        if average >= 5e9 { return roundUp(average, toMultipleOf: 5e9) }
+        return max(1, roundUp(average, toMultipleOf: max(1, secondFigure(of: average))))
+    }
+
+    /// A big number that is watched, as short as it can be without another number coming out: `180M`, `1.5M`, `35.5B`, `20,000`.
     public static func formatBigMagnitude(_ value: Double) -> String {
+        let mag = abs(value).rounded()
+        for (unit, letter) in [(1e9, "B"), (1e6, "M")] where mag >= unit {
+            for decimals in 0...3 {
+                let parts = mag / unit * pow(10, Double(decimals))
+                if abs(parts - parts.rounded()) < 1e-9 * max(1, parts) { return KeelFormat.decimal(mag / unit, decimals: decimals) + letter }
+            }
+            break
+        }
+        return KeelFormat.decimal(mag, decimals: 0)
+    }
+
+    /// A big number that is only read, such as the volume of the moment: `181M`, `1.2M`, `33.6B`.
+    public static func formatBigReading(_ value: Double) -> String {
         let mag = abs(value)
         if mag >= 1e9 {
             let billions = mag / 1e9
             let hasFraction = abs(billions - billions.rounded()) > 1e-6
             return KeelFormat.decimal(billions, decimals: hasFraction ? 1 : 0) + "B"
         }
-        if mag >= 1e6 {
-            return KeelFormat.decimal(mag / 1e6, decimals: 0) + "M"
-        }
+        if mag >= 1e6 { return KeelFormat.decimal(mag / 1e6, decimals: mag < 9.95e6 ? 1 : 0) + "M" }
         return KeelFormat.decimal(mag, decimals: 0)
     }
 

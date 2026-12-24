@@ -511,11 +511,12 @@ struct AlertAndNotificationsViewModelTests {
                 snapshot(of: store), snapshot(of: store, at: saturday), snapshot(of: store, at: evening),
                 snapshot(of: store, isConnected: false), snapshot(of: store, hasNews: false),
                 snapshot(of: store, unwatched: Set(rules.map(\.id))), snapshot(of: store, hasPositions: false),
+                snapshot(of: store, hasOrders: false),
                 snapshot(of: store) { Self.quote($0, feed: .delayed) },
                 snapshot(of: store) { Self.quote($0, times: 1.2) }, snapshot(of: store) { Self.quote($0, times: 0.8) }
             ]
-            // The second one is written by the store, while the history does not answer (`AlertsNotLookedUpTests`).
-            var lines: Set<String> = ["Sounded 1:51 PM \u{00B7} again after trading halts", KeelStore.notLookedUpStatus]
+            // The last two are written by the store (`AlertsNotLookedUpTests`, `AlertsNotWatchedTests`).
+            var lines: Set<String> = ["Sounded 1:51 PM \u{00B7} again after trading halts", KeelStore.notLookedUpStatus, KeelStore.notWatchedWhileClosedStatus]
             for rule in rules {
                 for life in Self.lives(of: rule, at: now) {
                     for (index, market) in snapshots.enumerated() {
@@ -1390,6 +1391,7 @@ struct AlertAndNotificationsViewModelTests {
         headlines: [AlertHeadlineEvent] = [],
         unwatched: Set<String> = [],
         hasPositions: Bool = true,
+        hasOrders: Bool = true,
         _ change: (Quote) -> Quote = { $0 }
     ) -> AlertMarketSnapshot {
         var stocks: [String: Quote] = [:]
@@ -1404,14 +1406,15 @@ struct AlertAndNotificationsViewModelTests {
             quotesBySymbol: stocks,
             quotesByContractId: store.liveQuotesByContractId.mapValues(change),
             positionsById: hasPositions ? Dictionary(uniqueKeysWithValues: store.livePositions.map { ($0.id, $0) }) : [:],
-            workingOrders: store.liveOpenOrders,
+            workingOrders: hasOrders ? store.liveOpenOrders : [],
             account: store.liveAccount,
             barsBySeries: store.liveBarsBySeries.merging(Self.fiveMinuteBars(at: store.clock.now)) { live, _ in live },
             usualSlotVolumeBySymbolAndMinute: ["NVDA": Dictionary(uniqueKeysWithValues: (0..<1_440).map { ($0, 1_000) })],
             headlines: headlines,
             unwatchedAlertIdsNoLine: unwatched,
             hasNewsProviders: hasNews,
-            arePositionsKnown: true
+            arePositionsKnown: true,
+            areOrdersKnown: true
         )
     }
 

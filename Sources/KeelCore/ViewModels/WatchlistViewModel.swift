@@ -322,6 +322,7 @@ public struct WatchlistManageRowViewModel: Sendable, Hashable, Codable, Identifi
 
 public struct WatchlistManageSheetViewModel: Sendable, Hashable, Codable {
     public static let sheetId = "watchlist.lists"
+    public static let rowHeightPoints: Double = 32.0
 
     public let isOpen: Bool
     public let rows: [WatchlistManageRowViewModel]
@@ -1161,6 +1162,7 @@ extension KeelStore {
             fromIndex: rowIndex,
             toIndex: rowIndex,
             startY: startY,
+            rowPitch: WatchlistManageSheetViewModel.rowHeightPoints,
             reduceMotion: reduceMotion
         )
         notifyT16StateChanged()
@@ -2047,7 +2049,6 @@ extension KeelStore {
         // `ANSWERS.md`: No sort commands, no Move Up / Move Down!
         let isIndex = (contract?.kind == .index)
         let idxWhy = phraseBook.indexNotTradable
-        let proxyNote = contract?.proxyETFSymbol.map { " \($0) has a chain." } ?? ""
         let gate = currentTradeGate(forSymbol: symbol)
         let isFixed = !list.canEditSymbols
         let moveLabel = isFixed ? localizer.string("watchlist.addToList") : localizer.string("watchlist.moveToList")
@@ -2058,7 +2059,7 @@ extension KeelStore {
                 id: "optionChain-\(symbol)",
                 title: localizer.string("watchlist.optionChain"),
                 isEnabled: !isIndex,
-                disabledReason: isIndex ? "\(idxWhy)\(proxyNote)" : nil
+                disabledReason: isIndex ? phraseBook.indexHasNoChain(of: contract?.proxyETFSymbol) : nil
             ),
             ContextMenuItemSpec(
                 id: "buy-\(symbol)",

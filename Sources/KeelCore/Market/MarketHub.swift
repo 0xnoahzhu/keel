@@ -2440,8 +2440,10 @@ public final class MarketHub {
             if !isNewsProvidersLeased || forceAfterReconnect {
                 isNewsProvidersLeased = true
                 launchGenerationGuardedOperation(key: "newsProviders") { [weak self, broker] isCurrent in
-                    let providers = await broker.newsProviders()
+                    let answer = await broker.newsProvidersAnswer()
                     guard let self, isCurrent() else { return }
+                    // Not answered is not none. It is asked again with the next change of what is needed.
+                    guard let providers = answer else { return self.isNewsProvidersLeased = false }
                     self.newsProvidersReading = .ready(providers, asOf: self.clock.now)
                     self.notifyChanged()
                 }

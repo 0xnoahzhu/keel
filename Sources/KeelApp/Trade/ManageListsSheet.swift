@@ -31,7 +31,7 @@ public struct ManageListsRowDisplayItem: Sendable, Hashable, Identifiable {
 @MainActor
 public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
     public static let cardWidth: CGFloat = 480
-    public static let rowHeight: CGFloat = 32
+    public static let rowHeight = CGFloat(WatchlistManageSheetViewModel.rowHeightPoints)
 
     public let store: KeelStore
 
@@ -582,6 +582,7 @@ private final class ManageListsRowsCanvasView: KeelFlippedView, KeelThemeable {
     var spokenValue: ((ManageListsRowDisplayItem) -> String)?
 
     private var isPressing = false
+    private let scroller = ListDragScroller()
 
     init(theme: KeelTheme) {
         self.theme = theme
@@ -623,9 +624,14 @@ private final class ManageListsRowsCanvasView: KeelFlippedView, KeelThemeable {
         guard isPressing else { return }
         let pt = convert(event.locationInWindow, from: nil)
         onPressDrag?(pt.y)
+        scroller.pointerMoved(
+            to: event.locationInWindow, over: self, isLifted: { [weak self] in self?.rows.contains(where: \.isLiftedForDrag) ?? false },
+            onMove: { [weak self] in self?.onPressDrag?($0) }
+        )
     }
 
     override func mouseUp(with event: NSEvent) {
+        scroller.stop()
         guard isPressing else { return }
         isPressing = false
         onPressEnd?(false)

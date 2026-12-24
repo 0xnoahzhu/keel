@@ -631,6 +631,7 @@ private final class WatchlistPickerRowsCanvasView: KeelFlippedView, KeelThemeabl
     var spokenCount: ((String) -> String)?
 
     private var isPressing = false
+    private let scroller = ListDragScroller()
 
     init(rows: [WatchlistPickerRowDisplayItem], theme: KeelTheme) {
         self.rows = rows
@@ -681,9 +682,14 @@ private final class WatchlistPickerRowsCanvasView: KeelFlippedView, KeelThemeabl
         guard isPressing else { return }
         let pt = convert(event.locationInWindow, from: nil)
         onPressDrag?(pt.y)
+        scroller.pointerMoved(
+            to: event.locationInWindow, over: self, isLifted: { [weak self] in self?.rows.contains(where: \.isLiftedForDrag) ?? false },
+            onMove: { [weak self] in self?.onPressDrag?($0) }
+        )
     }
 
     override func mouseUp(with event: NSEvent) {
+        scroller.stop()
         guard isPressing else { return }
         isPressing = false
         onPressEnd?(false)

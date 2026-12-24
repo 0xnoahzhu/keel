@@ -269,6 +269,10 @@ extension LoggingBroker {
         await told("newsProviders", [:], { ["found": $0.count] }) { await base.newsProviders() }
     }
 
+    public func newsProvidersAnswer() async -> [NewsProvider]? {
+        await told("newsProviders", [:], { $0.map { ["found": $0.count] } ?? ["answered": false] }) { await base.newsProvidersAnswer() }
+    }
+
     public func headlines(symbol: String?, limit: Int) async throws -> [NewsHeadline] {
         try await asked("headlines", ["symbol": symbol, "count": limit], { ["found": $0.count] }) {
             try await base.headlines(symbol: symbol, limit: limit)

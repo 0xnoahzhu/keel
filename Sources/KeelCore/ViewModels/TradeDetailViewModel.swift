@@ -1045,9 +1045,8 @@ extension KeelStore {
                 timeWithSeconds = "\(hm):\(secPadded)"
             }
             let pxFormatted = KeelFormat.decimal(p.price, decimals: dp)
-            let sessionSuffix = (p.session != nil && p.session != SessionKind.regular.rawValue)
-                ? " \u{00B7} \(p.session ?? "")"
-                : ""
+            let session = p.session.flatMap(SessionKind.init(rawValue:))
+            let sessionSuffix = session.flatMap { $0 == .regular ? nil : " \u{00B7} \(phraseBook.sessionName($0))" } ?? ""
 
             return TradeTapePrintRowViewModel(
                 id: "print:\(idx):\(p.timestamp.timeIntervalSince1970)",

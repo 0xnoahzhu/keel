@@ -64,8 +64,6 @@
 "menu.item.closeQuickLook" = "关闭快速预览";
 "menu.item.showSidebar" = "显示侧边栏";
 "menu.item.hideSidebar" = "隐藏侧边栏";
-"menu.item.showInspector" = "显示检查器";
-"menu.item.hideInspector" = "隐藏检查器";
 "menu.item.showMarketStrip" = "显示大盘条";
 "menu.item.hideMarketStrip" = "隐藏大盘条";
 "menu.item.appearance" = "外观";
@@ -4637,3 +4635,11 @@
 "options.margin.refused" = "保证金：Keel 估算。IBKR 未能预览此策略：%@";
 "options.net.noSide" = "%@目前没有价格。请输入价格，或 mid。";
 /* A83: end */
+
+/* A90 */
+"alerts.status.noStop" = "未监控：{sym} 没有挂着的止损单";
+"alerts.status.whileClosed" = "Keel 关闭期间未监控";
+"phrase.indexNotTradable.fundHasChain" = "指数不可交易。请交易其对应的 ETF 或期权。%@ 有期权链。";
+"shortcuts.lists.step" = "上一个或下一个列表";
+"shortcuts.lists.open" = "在交易页打开所选股票";
+"shortcuts.lists.remove" = "将所选股票从列表移除";

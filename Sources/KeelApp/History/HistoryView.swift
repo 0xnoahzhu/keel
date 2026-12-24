@@ -195,6 +195,13 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         if field === firstDay { onFirstDay?(day) } else { onLastDay?(day) }
     }
 
+    /// Command-F: the keyboard goes into the field of the page. `false` while the page has nothing to search.
+    func takeKeyboardToSearch() -> Bool {
+        guard content == .trades, window != nil else { return false }
+        search.takeKeyboard()
+        return true
+    }
+
     private func takeKeyboardFromSearch() { (showsStocks ? stocks : table).takeKeyboard() }
 
     /// Esc in the field: first the text goes, then the keyboard goes to the trades.

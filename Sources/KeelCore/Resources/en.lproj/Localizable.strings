@@ -64,8 +64,6 @@
 "menu.item.closeQuickLook" = "Close Quick Look";
 "menu.item.showSidebar" = "Show Sidebar";
 "menu.item.hideSidebar" = "Hide Sidebar";
-"menu.item.showInspector" = "Show Inspector";
-"menu.item.hideInspector" = "Hide Inspector";
 "menu.item.showMarketStrip" = "Show Market Strip";
 "menu.item.hideMarketStrip" = "Hide Market Strip";
 "menu.item.appearance" = "Appearance";
@@ -4637,3 +4635,11 @@
 "options.margin.refused" = "Margin: Keel estimate. IBKR did not preview this strategy: %@";
 "options.net.noSide" = "No price at %@ right now. Type one, or mid.";
 /* A83: end */
+
+/* A90 */
+"alerts.status.noStop" = "Not watching: no working stop order on {sym}";
+"alerts.status.whileClosed" = "Not watched while Keel was closed";
+"phrase.indexNotTradable.fundHasChain" = "An index cannot be traded. Trade its ETF or its options. %@ has a chain.";
+"shortcuts.lists.step" = "Previous or next list";
+"shortcuts.lists.open" = "Open the selected symbol on Trade";
+"shortcuts.lists.remove" = "Take the selected symbol out of the list";

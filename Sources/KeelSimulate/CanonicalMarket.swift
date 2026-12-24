@@ -1544,7 +1544,7 @@ public enum CanonicalMarket: Sendable {
                     fact("Order", "Sell 50 AAPL \u{00B7} Stop 220.00 \u{00B7} GTC"),
                     fact("Last price then", "218.40"),
                     fact("IBKR said", "Error 201 \u{00B7} the stop price is above the last price"),
-                    fact("Account", "\(accountId.text) \u{00B7} Paper")
+                    fact("Account", "DEMO")
                 ],
                 needsAction: true,
                 isUnread: true,

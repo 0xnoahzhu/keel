@@ -603,10 +603,12 @@ extension IBBroker {
 
     // MARK: - News
 
-    public func newsProviders() async -> [NewsProvider] {
+    public func newsProviders() async -> [NewsProvider] { await newsProvidersAnswer() ?? [] }
+
+    public func newsProvidersAnswer() async -> [NewsProvider]? {
         if let providers { return providers }
         let answer = try? await ask(.reqNewsProviders) { event in if case .newsProviders = event { .takeLast } else { .pass } }
-        guard case .newsProviders(let wire)? = answer?.first else { return [] }
+        guard case .newsProviders(let wire)? = answer?.first else { return nil }
         let list = wire.providers.map { NewsProvider(code: $0.providerCode, name: $0.providerName) }
         providers = list
         return list

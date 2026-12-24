@@ -40,6 +40,11 @@ final class HistoryPageViewController: NSViewController {
         }) { [weak self] in
             self?.syncFromStore()
         }
+        store.findOnPage = { [weak self] in
+            guard let self, self.isOnShow, self.historyView.takeKeyboardToSearch() else { return false }
+            if self.store.overlays.popover != nil { self.store.closePopover() }
+            return true
+        }
         syncFromStore()
     }
 

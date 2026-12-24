@@ -242,7 +242,12 @@ public final class KeelReorderController {
 
     /// Computes edge auto-scroll step (`±7 pt` within `26 pt` of viewport edges, `chrome.js` line 122).
     public func autoScrollStep(pointerCoordinateInViewport: CGFloat, viewportLength: CGFloat) -> CGFloat {
-        guard isDragging, viewportLength > 60 else { return 0 }
+        isDragging ? Self.edgeStep(pointerCoordinateInViewport: pointerCoordinateInViewport, viewportLength: viewportLength) : 0
+    }
+
+    /// The same for a list that keeps its drag elsewhere.
+    public static func edgeStep(pointerCoordinateInViewport: CGFloat, viewportLength: CGFloat) -> CGFloat {
+        guard viewportLength > 60 else { return 0 }
         if pointerCoordinateInViewport < 26 {
             return -7
         }

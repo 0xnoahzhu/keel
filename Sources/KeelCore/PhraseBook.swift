@@ -125,6 +125,10 @@ public struct PhraseBook: Sendable, Hashable {
     public var waitingHistory: String { localizer.string("phrase.waitingHistory") }
     public var lockAuth: String { localizer.string("phrase.lockAuth") }
     public var indexNotTradable: String { localizer.string("phrase.indexNotTradable") }
+    /// Why an index has no option chain here, with the fund that has one.
+    public func indexHasNoChain(of fund: String?) -> String {
+        fund.map { localizer.format("phrase.indexNotTradable.fundHasChain", $0) } ?? indexNotTradable
+    }
     public var indexNoAlerts: String { localizer.string("phrase.indexNoAlerts") }
 
     // MARK: - Parameterized Phrases

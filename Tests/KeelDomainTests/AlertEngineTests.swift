@@ -424,6 +424,24 @@ struct AlertEngineTests {
         #expect(turnField.formatNumber(35_000_000_000) == "$35B")
 
         let volField = try #require(catalog.spec(for: .volumeAbove).fields[.value])
+        // ALERTS-1 (A90): what is shown is what is watched, and the step follows the number.
+        for (value, text) in [(1_500_000.0, "1.5M"), (1_234_000, "1.234M"), (1_234_567, "1,234,567"), (800_000, "800,000")] {
+            #expect(volField.formatNumber(value) == text)
+            #expect(volField.parseNumber(text) == value)
+        }
+        #expect(turnField.formatNumber(35_250_000_000) == "$35.25B")
+        #expect(volField.stepNumber(180_000_000, direction: 1) == 190_000_000)
+        #expect(volField.stepNumber(800_000, direction: 1) == 810_000)
+        #expect(volField.stepNumber(1, direction: -1) == 1)
+        #expect(turnField.stepNumber(35_000_000_000, direction: -1) == 34_000_000_000)
+        #expect(turnField.stepNumber(9_600_000, direction: 1) == 9_700_000)
+        let small = AlertSubjectContext(
+            subject: .symbol(try Contract.stock("SMAL")), quote: Quote(symbol: "SMAL", last: 12, averageVolume: 800_000)
+        )
+        #expect(catalog.defaultParameters(for: .volumeAbove, context: small).number(for: .value) == 800_000)
+        #expect(catalog.defaultParameters(for: .turnoverAbove, context: small).number(for: .value) == 9_600_000)
+        let none = AlertSubjectContext(subject: small.subject, quote: Quote(symbol: "SMAL", last: 12, averageVolume: 0))
+        #expect(catalog.defaultParameters(for: .volumeAbove, context: none).number(for: .value) == nil)
         #expect(volField.parseNumber("180M") == 180_000_000)
         #expect(volField.formatNumber(180_000_000) == "180M")
 

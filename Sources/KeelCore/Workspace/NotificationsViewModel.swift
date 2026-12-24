@@ -635,6 +635,10 @@ public final class NotificationsViewModel {
 
     private func facts(of item: NotificationItem) -> [NotificationFact] {
         var facts = item.facts.isEmpty ? executionFacts(of: item) : item.facts
+        if let shown = store.shownAccount, store.isDemo {
+            // Keel's own market has no account of IBKR, also in what an older Keel wrote down.
+            facts = facts.map { $0.label == "Account" ? NotificationFact(label: $0.label, value: store.modeText(of: shown)) : $0 }
+        }
         switch item.kind {
         case .fill, .order, .reject, .connection, .system:
             let moment = EasternWallTime(date: item.timestamp)
@@ -655,10 +659,15 @@ public final class NotificationsViewModel {
         }
     }
 
-    /// A fill that IB reported in this session, with what IB said about it since.
+    /// The entry of a fill. IB numbers a fill once for ever, Keel's own market begins again at every start: without the second in which it
+    /// happened the fill of today would take the place of an older one, and the number at the bell would stand still.
+    static func noteId(of fill: OrderExecution) -> String { "fill-\(fill.execId)-\(Int(fill.timestamp.timeIntervalSince1970))" }
+
+    /// A fill that IB reported in this session, with what IB said about it since. An older Keel wrote the entry without the second.
     private func executionFacts(of item: NotificationItem) -> [NotificationFact] {
-        guard item.kind == .fill, item.id.hasPrefix("fill-"),
-              let fill = store.liveExecutions.first(where: { "fill-\($0.execId)" == item.id }) else {
+        guard item.kind == .fill, item.id.hasPrefix("fill-"), let fill = store.liveExecutions.first(where: {
+            Self.noteId(of: $0) == item.id || ("fill-\($0.execId)" == item.id && abs($0.timestamp.timeIntervalSince(item.timestamp)) < 1)
+        }) else {
             return []
         }
         let price = KeelFormat.price(fill.price, isOption: fill.contract.kind == .option)

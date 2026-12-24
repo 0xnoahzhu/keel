@@ -417,7 +417,7 @@ struct UsingTheWindowTests {
         }
     }
 
-    @Test("S19: with the order window open, B and S choose the side and Option-Command-I puts it away")
+    @Test("S19: with the order window open, B and S choose the side, Option-Command-I does nothing any more (A90) and Esc puts it away")
     func keysOfOpenOrderWindow() async throws {
         try await AppUser.opensKeel { user in
             try await user.click(.row("NVDA", in: PortfolioTableView.self))
@@ -429,6 +429,9 @@ struct UsingTheWindowTests {
             await user.press("b")
             #expect(user.draft?.side == .buy)
             await user.press("i", [.command, .option])
+            await user.settle()
+            #expect(user.sees("Buy NVDA") && user.draft?.side == .buy)
+            await user.press(.escape)
             #expect(await user.nowMisses("Buy NVDA"))
             #expect(user.draft == nil)
         }
@@ -587,21 +590,17 @@ struct UsingTheWindowTests {
         }
     }
 
-    @Test("S26: after Esc in the order window the menu offers to show it again")
-    func menuNamesInspector() async throws {
+    @Test("A90: no menu and no row of Keyboard Shortcuts speaks of an inspector, and Option-Command-I opens no order")
+    func noInspector() async throws {
         try await AppUser.opensKeel { user in
-            @MainActor func title() -> String? {
-                user.store.menus().flatMap(\.entries).lazy.compactMap { if case .item(let item) = $0 { item.title } else { nil } }
-                    .first { ["Show Inspector", "Hide Inspector"].contains($0) }
-            }
-            #expect(title() == "Show Inspector")
+            let rows = CommandRouter.shortcutCheatSheet(from: user.store.menus()).flatMap(\.rows)
+            let titles = user.store.menus().flatMap(\.entries).compactMap { if case .item(let item) = $0 { item.title } else { nil } }
+            #expect(!titles.isEmpty && !(titles + rows.map(\.actionDescription)).contains { $0.contains("Inspector") })
+            #expect(!rows.contains { $0.keys == "\u{2325}\u{2318}I" })
             try await user.click(.row("NVDA", in: PortfolioTableView.self))
-            await user.press("b")
-            #expect(await user.nowSees("Buy NVDA"))
-            #expect(title() == "Hide Inspector")
-            await user.press(.escape)
+            await user.press("i", [.option, .command])
             #expect(await user.nowMisses("Buy NVDA"))
-            #expect(title() == "Show Inspector")
+            #expect(user.store.activeOrderDraft == nil)
         }
     }
 

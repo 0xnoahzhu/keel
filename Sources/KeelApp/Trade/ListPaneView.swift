@@ -108,6 +108,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     private let rowsView: ListRowsContentView
     /// Whether the row of the selected symbol is marked because the preview panel shows it.
     var marksPreviewedRow: Bool { rowsView.isSelectionPreviewed }
+    var shownRows: [ListRowDisplayItem] { rowsView.rows }
 
     private var cachedSnapshot: WatchlistWorkspaceSnapshot?
     private var cachedViewModel: WatchlistViewModel?
@@ -1084,7 +1085,6 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         let contract = store.knownContract(forSymbol: symbol)
         let isIndex = (contract?.kind == .index)
         let idxWhy = pb.indexNotTradable
-        let proxyNote = contract?.proxyETFSymbol.map { " \($0) has a chain." } ?? ""
         let gate = store.currentTradeGate(forSymbol: symbol)
         let isFixed = !list.canEditSymbols
         let allLists = cachedSnapshot?.lists ?? store.watchlists
@@ -1104,7 +1104,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
                 id: "wl-chain:\(symbol)",
                 title: loc.string("watchlist.optionChain"),
                 isEnabled: !isIndex,
-                disabledReason: isIndex ? "\(idxWhy)\(proxyNote)" : nil
+                disabledReason: isIndex ? pb.indexHasNoChain(of: contract?.proxyETFSymbol) : nil
             ),
             TradeMenuSpecCodec.separator(2),
             ContextMenuItemSpec(
@@ -1190,8 +1190,8 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             let quote = store.equityOrIndexQuote(forSymbol: sym)
             let cid = store.equityAndIndexContractIdsBySymbol[sym]
             let hasParked = cid.map { store.parkedOrderDraftsByKey[$0] != nil } ?? false
-            let decimals = 2
             let last = quote?.last
+            let decimals = store.knownContract(forSymbol: sym)?.kind == .index ? 2 : KeelFormat.priceDecimals(last)
             let chg = quote?.change
             let chgPct = quote?.changePercent
 
@@ -2102,6 +2102,7 @@ private final class ListRowsContentView: NSView, KeelThemeable {
     private var pressedIndex: Int?
     private var pressStartY: CGFloat = 0
     private var pressDidExceedThreshold = false
+    private let scroller = ListDragScroller()
 
     init(theme: KeelTheme) {
         self.theme = theme
@@ -2151,9 +2152,14 @@ private final class ListRowsContentView: NSView, KeelThemeable {
             pressDidExceedThreshold = true
         }
         onPressDrag?(pt.y)
+        scroller.pointerMoved(
+            to: event.locationInWindow, over: self, isLifted: { [weak self] in self?.rows.contains(where: \.isLiftedForDrag) ?? false },
+            onMove: { [weak self] in self?.onPressDrag?($0) }
+        )
     }
 
     override func mouseUp(with event: NSEvent) {
+        scroller.stop()
         guard let idx = pressedIndex else { return }
         let moved = pressDidExceedThreshold
         pressedIndex = nil

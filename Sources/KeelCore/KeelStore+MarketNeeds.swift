@@ -85,6 +85,7 @@ extension KeelStore {
             plan.add(order.contract, to: .orders)
         }
         for rule in alertEngineState.rules where rule.isEnabled {
+            if rule.condition.kind == .newHeadline { plan.add(.newsProviders, to: .alerts) }
             if let contract = rule.subject.contract {
                 plan.add(contract, to: .alerts, isAlert: true)
             } else if let symbol = rule.subject.underlyingSymbol {

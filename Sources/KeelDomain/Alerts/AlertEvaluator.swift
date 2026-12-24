@@ -130,6 +130,8 @@ public struct AlertMarketSnapshot: Sendable, Hashable {
     /// `true` once IB has sent the positions on the line that is open now: only then one that is missing is closed.
     public let arePositionsKnown: Bool
     public let workingOrders: [Order]
+    /// `true` once the orders of this login have come on the line that is open now: only then a stop that is missing is gone.
+    public let areOrdersKnown: Bool
     public let account: AccountFigures?
     /// `false` until IB has sent the day's profit and loss: before that `AccountFigures` carries a zero.
     public let isDayPnLKnown: Bool
@@ -161,7 +163,8 @@ public struct AlertMarketSnapshot: Sendable, Hashable {
         closedPositionIds: Set<String> = [],
         schedule: SessionSchedule = .usEquities,
         isDayPnLKnown: Bool = true,
-        arePositionsKnown: Bool = false
+        arePositionsKnown: Bool = false,
+        areOrdersKnown: Bool = false
     ) {
         self.timestamp = timestamp
         self.isConnected = isConnected
@@ -182,6 +185,7 @@ public struct AlertMarketSnapshot: Sendable, Hashable {
         self.schedule = schedule
         self.isDayPnLKnown = isDayPnLKnown
         self.arePositionsKnown = arePositionsKnown
+        self.areOrdersKnown = areOrdersKnown
     }
 }
 
@@ -1324,6 +1328,11 @@ public enum AlertEvaluator: Sendable {
             return "Not watching: the \(position.contract.symbol) position is closed"
         }
 
+        if rule.condition.kind == .nearMyStop, snapshot.areOrdersKnown, let position = resolvePosition(for: rule, snapshot: snapshot),
+           resolveWorkingStopPrice(for: rule, pos: position, snapshot: snapshot) == nil {
+            return "Not watching: no working stop order on \(position.contract.symbol)"
+        }
+
         let ruleSchedule = scheduleForRule(rule, fallback: snapshot.schedule)
         let wallNow = EasternWallTime(date: snapshot.timestamp)
         let currentTD = ruleSchedule.tradeDate(wallTime: wallNow)
@@ -1504,7 +1513,8 @@ public enum AlertEvaluator: Sendable {
         if let sym = rule.subject.underlyingSymbol {
             let isLong = (pos?.quantity ?? 1) > 0
             let expectedSide: OrderSide = isLong ? .sell : .buy
-            for order in snapshot.workingOrders where order.contract.symbol == sym && order.side == expectedSide && order.status.isWorking {
+            for order in snapshot.workingOrders where order.contract.symbol == sym && order.contract.kind != .option
+                && order.side == expectedSide && order.status.isWorking {
                 let upper = order.orderType.uppercased()
                 if upper.hasPrefix("STP") || upper.hasPrefix("TRAIL") {
                     if let px = order.trailStopPrice ?? order.auxPrice ?? order.limitPrice {
@@ -1513,6 +1523,8 @@ public enum AlertEvaluator: Sendable {
                 }
             }
         }
+        // What the alert was made with stands only until the orders have come: a stop that is gone protects nothing.
+        if snapshot.areOrdersKnown, pos != nil { return nil }
         return rule.condition.capturedReferencePrice
     }
 
@@ -1954,7 +1966,7 @@ public enum AlertEvaluator: Sendable {
                 wasPreviouslyMet: rule.lastEvaluatedValue.map { $0 >= threshold } ?? false,
                 isClearlyBack: cur < threshold,
                 currentValue: cur,
-                formattedValue: AlertKindCatalog.formatBigMagnitude(cur),
+                formattedValue: AlertKindCatalog.formatBigReading(cur),
                 rearmMissingReason: "Silent: volume only grows during a trading day",
                 dipPhrase: "the next trading day",
                 barTimestamp: nil,
@@ -1985,7 +1997,7 @@ public enum AlertEvaluator: Sendable {
                 wasPreviouslyMet: rule.lastEvaluatedValue.map { $0 >= threshold } ?? false,
                 isClearlyBack: curVol < threshold,
                 currentValue: curVol,
-                formattedValue: AlertKindCatalog.formatBigMagnitude(curVol),
+                formattedValue: AlertKindCatalog.formatBigReading(curVol),
                 rearmMissingReason: "Silent: 5-minute volume stayed elevated",
                 dipPhrase: "a quieter 5-minute bar",
                 barTimestamp: lastBar.timestamp,
@@ -2011,7 +2023,7 @@ public enum AlertEvaluator: Sendable {
                 wasPreviouslyMet: rule.lastEvaluatedValue.map { $0 >= threshold } ?? false,
                 isClearlyBack: turnover < threshold,
                 currentValue: turnover,
-                formattedValue: "$" + AlertKindCatalog.formatBigMagnitude(turnover),
+                formattedValue: "$" + AlertKindCatalog.formatBigReading(turnover),
                 rearmMissingReason: "Silent: turnover only grows during a trading day",
                 dipPhrase: "the next trading day",
                 barTimestamp: nil,

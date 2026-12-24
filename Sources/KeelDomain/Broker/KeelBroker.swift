@@ -87,6 +87,8 @@ public protocol KeelBroker: Sendable {
     ) async throws -> OptionModelQuote
 
     func newsProviders() async -> [NewsProvider]
+    /// `nil` when the question was not answered: an empty list says that the login has none.
+    func newsProvidersAnswer() async -> [NewsProvider]?
     func headlines(symbol: String?, limit: Int) async throws -> [NewsHeadline]
     func newsArticle(providerCode: String, articleId: String) async throws -> NewsArticleBody
     func bulletins() async -> [ExchangeBulletin]
@@ -122,6 +124,8 @@ public struct BarAnswer: Sendable, Hashable {
 }
 
 extension KeelBroker {
+    public func newsProvidersAnswer() async -> [NewsProvider]? { await newsProviders() }
+
     /// Of a broker without a `BrokerEventHub` nobody knows how far it was read.
     public func eventFeed() -> BrokerEventFeed {
         BrokerEventFeed(events: events()) { true }

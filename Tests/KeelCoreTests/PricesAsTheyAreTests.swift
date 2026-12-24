@@ -154,7 +154,7 @@ struct PricesAsTheyAreTests {
             let tile = try #require(await store.portfolioViewModel().gallery.tiles.first)
             #expect(tile.lines.first?.rightValueText == "184.3550")
 
-            let notice = try #require(store.notificationEntries.first { $0.id == "fill-f1" })
+            let notice = try #require(store.notificationEntries.first { $0.id.hasPrefix("fill-f1-") })
             #expect(notice.item.title.contains("184.3550"), "\(notice.item.title)")
 
             store.setSelection(.fill(id: "f1"))

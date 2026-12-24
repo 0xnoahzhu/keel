@@ -691,7 +691,12 @@ struct CanonicalMarketTests {
             }
         }
         let n1AccountFact = CanonicalMarket.notifications.first(where: { $0.id == "n1" })?.facts.first(where: { $0.label == "Account" })
-        #expect(n1AccountFact?.value == "DU0000000 \u{00B7} Paper")
+        // Keel's own market is no account of IBKR (A62, A90).
+        #expect(n1AccountFact?.value == "DEMO")
+        for item in CanonicalMarket.notifications {
+            let said = ([item.title, item.body, item.lead, item.actionGuidance] + item.facts.map(\.value)).joined(separator: " ")
+            #expect(!said.contains("Paper") && !said.contains(CanonicalMarket.accountId.text), "\(said)")
+        }
     }
 
     // MARK: - 4. BarGenerator Continuity, 5-Session Intraday Bars, 400 Daily Bars, Volume Profile, Option Bars, & Lock Candles

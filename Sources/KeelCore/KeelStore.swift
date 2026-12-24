@@ -426,8 +426,6 @@ public final class KeelStore {
     public private(set) var showBorders: Bool = false
     public private(set) var reduceMotion: Bool = false
     public private(set) var isWindowInactive: Bool = false
-    /// The inspector is the order window: the menu names what it would do now, however the window was closed.
-    public var isInspectorVisible: Bool { activeOrderDraft != nil }
     public private(set) var isToolbarVisible: Bool = true
     /// Beside the docked preview the window has no room for the sidebar. The window says so; it is no wish of the person and is never stored.
     public private(set) var isSidebarCrowdedOut = false
@@ -445,6 +443,8 @@ public final class KeelStore {
     public var bringMainWindowForward: (@MainActor () -> Void)?
     /// A closed main window opens again: Keel goes on without it, and what a command of the menu bar shows stands in it.
     public var openMainWindowIfClosed: (@MainActor () -> Void)?
+    /// `Find...` where the page has a search field of its own. `false` when the field is not there, and the toolbar's opens.
+    public var findOnPage: (@MainActor () -> Bool)?
     /// False while the main window is minimized or fully covered: its surfaces rest until it is seen again.
     public private(set) var isMainWindowSeen: Bool = true
     public private(set) var isAppHidden = false
@@ -1379,7 +1379,6 @@ public final class KeelStore {
             isReadOnlyAPI: isReadOnlyAPI,
             holdPrices: holdPrices,
             isSidebarVisible: isSidebarVisible,
-            isInspectorVisible: isInspectorVisible,
             isMarketStripVisible: settings.showMarketStrip,
             areTradeDetailsVisible: settings.showTradeDetails,
             isReplayTimelineCollapsed: replayEngine.isCollapsed,
@@ -1488,7 +1487,7 @@ public final class KeelStore {
                 await effects.pasteboard.copyText(text)
             }
         case .find:
-            togglePopover("palette")
+            if findOnPage?() != true { togglePopover("palette") }
 
         // View
         case .portfolio:
@@ -1509,15 +1508,6 @@ public final class KeelStore {
             toggleQuickLook()
         case .sidebar:
             await setSidebarVisible(!isSidebarVisible)
-        case .inspector:
-            if isOrderReviewOpen {
-                return true
-            }
-            if activeOrderDraft != nil {
-                closeOrderWindowParkingDraft()
-            } else {
-                _ = openOrderTicket(symbol: effectiveTradeSymbol, side: .buy)
-            }
         case .strip:
             await log.attempt("set show market strip") { try await setShowMarketStrip(!settings.showMarketStrip) }
         case .themeAuto:
@@ -1558,9 +1548,9 @@ public final class KeelStore {
         case .cancelAll:
             return askCancelAllOrders()
         case .chain:
-            await selectSymbol(navigation.activeSymbol, page: .trade, tradeSubView: .optionChain)
+            await selectSymbol(effectiveTradeSymbol, page: .trade, tradeSubView: .optionChain)
         case .book:
-            await selectSymbol(navigation.activeSymbol, page: .trade, tradeSubView: .chart)
+            await selectSymbol(effectiveTradeSymbol, page: .trade, tradeSubView: .chart)
             setDisplayMode(.list, for: .trade)
             if !settings.showTradeDetails {
                 await setTradeDetailsVisible(true)
@@ -3187,6 +3177,7 @@ public final class KeelStore {
             registerContract(contract)
         }
         alertWatch.hasLiveAccount = liveAccount != nil
+        alertWatch.hasLiveOrders = connectionState.isConnected
         positionsCame()
     }
 
@@ -3439,6 +3430,7 @@ public final class KeelStore {
             for comp in completed { registerContract(comp.order.contract) }
             liveOpenOrders = open
             liveCompletedOrders = completed
+            alertWatch.hasLiveOrders = connectionState.isConnected
             for order in open + completed.map(\.order) { orderThreads.statusCame(order) }
             await followSentOrder()
 
@@ -3498,7 +3490,7 @@ public final class KeelStore {
                 soundCue: .fill,
                 owner: .account(execution.accountId),
                 item: NotificationItem(
-                    id: "fill-\(execution.execId)",
+                    id: NotificationsViewModel.noteId(of: execution),
                     timestamp: execution.timestamp,
                     kind: .fill,
                     symbol: execution.contract.symbol,
@@ -3642,21 +3634,20 @@ public final class KeelStore {
 
         case .bulletinReceived(let bulletin):
             liveBulletins.insert(bulletin, at: 0)
-            if settings.channels(for: .systemNotice).inKeel {
-                await deliverCategoryNotification(
-                    preferenceKind: .systemNotice,
-                    soundCue: .systemNotice,
-                    owner: .everyone,
-                    item: NotificationItem(
-                        id: "bul-\(bulletin.id)",
-                        timestamp: bulletin.timestamp,
-                        kind: .system,
-                        title: bulletin.title.isEmpty ? (bulletin.originatingExchange ?? "IBKR Bulletin") : bulletin.title,
-                        body: bulletin.text,
-                        isUnread: true
-                    )
+            // Each of the three channels decides for itself.
+            await deliverCategoryNotification(
+                preferenceKind: .systemNotice,
+                soundCue: .systemNotice,
+                owner: .everyone,
+                item: NotificationItem(
+                    id: "bul-\(bulletin.id)",
+                    timestamp: bulletin.timestamp,
+                    kind: .system,
+                    title: bulletin.title.isEmpty ? (bulletin.originatingExchange ?? "IBKR Bulletin") : bulletin.title,
+                    body: bulletin.text,
+                    isUnread: true
                 )
-            }
+            )
 
         case .dataBudgetUpdated(let budget):
             // A meter, not a setting: it is shown from here and written nowhere (`A74`).
@@ -3733,12 +3724,15 @@ public final class KeelStore {
             usualSlotVolumeBySymbolAndMinute: onlyAccount ? [:] : usualSlotVolumes,
             headlines: incomingHeadlines,
             unwatchedAlertIdsNoLine: alertIdsWithoutLine,
+            // Before IB has answered nothing is claimed.
+            hasNewsProviders: market.newsProviders().value?.isEmpty != true,
             expiredContractLabelsById: onlyAccount ? [:] : expiredAlertContractLabels,
             closedPositionIds: onlyAccount ? [] : closedAlertPositionIds,
             // As `knownDayPnL`, but only of what came on this line, and not from the rows. An account that says a bare zero before the first
             // live figure is not believed either: a loss that ends in it would sound again.
             isDayPnLKnown: alertWatch.hasLiveDayPnL || accountForAlerts.map { !$0.missing.contains(.dayPnL) && $0.dayPnL != 0 } ?? false,
-            arePositionsKnown: !onlyAccount && alertWatch.hasLivePositions
+            arePositionsKnown: !onlyAccount && alertWatch.hasLivePositions,
+            areOrdersKnown: !onlyAccount && alertWatch.hasLiveOrders
         )
     }
 
@@ -3827,6 +3821,7 @@ public final class KeelStore {
         let previousRules = alertEngineState.rules
         let account = shownAccount
         alertEngineState = stepResult.state
+        alertWatch.forgetUnwatched(measuredIn: stepResult.measurements)
         logAlerts(stepResult, before: previousRules, snapshot: snapshot)
         await saveAlertRules(changedFrom: previousRules)
 
@@ -4632,6 +4627,9 @@ public final class KeelStore {
                     disconnectedSince: lastDisconnectedAt
                 )
                 if isNotLookedUp(rule), !line.hasPrefix("Not watch") { return (rule.id, Self.notLookedUpStatus) }
+                if rule.isEnabled, alertWatch.unwatchedWhileClosed.contains(rule.id), !line.hasPrefix("Not watch") {
+                    return (rule.id, Self.notWatchedWhileClosedStatus)
+                }
                 // The engine says "Watching" also while the bars it measures on are missing.
                 return (rule.id, line == "Watching" && !hasBars(for: rule) ? "Waiting for live data" : line)
             },

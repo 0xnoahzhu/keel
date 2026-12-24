@@ -135,6 +135,22 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    /// The cells are drawn: each is a button of its own for VoiceOver, in the order they stand, and `Edit` after them.
+    override public func accessibilityChildren() -> [Any]? {
+        guard viewModel.isVisible else { return [] }
+        layoutSubtreeIfNeeded()
+        return cellRects.map { item, rect in
+            let element = PageAccessibilityElement.make(
+                label: item.accessibilityLabel, rect: rect, in: self, isSelected: item.isSelectedInPeek,
+                onPress: { [weak self] in
+                    Task { @MainActor in await self?.store.activateMarketStripCell(baseSymbol: item.baseSymbol, doubleClick: false) }
+                }
+            )
+            element.setAccessibilityHelp(item.tooltip)
+            return element
+        } + [editButton]
+    }
+
     override public func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }

@@ -42,6 +42,8 @@ struct AlertWatching {
     var hasLiveAccount = false
     var hasLiveDayPnL = false
     var hasLivePositions = false
+    /// Only then a stop that is missing is gone.
+    var hasLiveOrders = false
     /// The positions the account had at some moment of this run.
     var positionsSeen: Set<String> = []
     /// What has not been searched for missed alerts yet.
@@ -53,11 +55,18 @@ struct AlertWatching {
     /// Whether this connection has read what the last run left in the file. Before that nothing is written over it: it says since when
     /// nothing was watched, also for the other accounts.
     var hasReadWatchedFile = false
+    /// The alerts on something that no history tells, after a stretch in which Keel was closed: until their next value.
+    var unwatchedWhileClosed: Set<String> = []
+
+    mutating func forgetUnwatched(measuredIn measurements: [AlertMeasurement]) {
+        guard !unwatchedWhileClosed.isEmpty else { return }
+        for measured in measurements where measured.value != nil { unwatchedWhileClosed.remove(measured.alertId) }
+    }
 
     mutating func lineWasLost() {
         contractsBeforeOutage.formUnion(contractsWithLiveQuote)
         contractsWithLiveQuote = []
-        (hasLiveAccount, hasLiveDayPnL, hasLivePositions) = (false, false, false)
+        (hasLiveAccount, hasLiveDayPnL, hasLivePositions, hasLiveOrders) = (false, false, false, false)
     }
 }
 
@@ -86,6 +95,7 @@ extension KeelStore {
         alertWatch.hasReadWatchedFile = true
         guard connectionState.isConnected else { return }
         alertWatch.hasLiveAccount = liveAccount != nil
+        alertWatch.hasLiveOrders = true
         positionsCame()
         searchForMissedAlerts()
     }
@@ -306,6 +316,7 @@ extension KeelStore {
         var previousCloses: [String: [TradeDate: Double]]
     }
 
+    static let notWatchedWhileClosedStatus = "Not watched while Keel was closed"
     static let notLookedUpStatus = "Not looked back yet: the history of IBKR does not answer"
 
     /// Whether the history still owes what happened to `rule`: in a stretch that nobody watched, or today before now.
@@ -449,6 +460,14 @@ extension KeelStore {
                 rules: rules, leftAt: stretch.start, backAt: stretch.end, oneMinuteBarsBySymbol: looked.bars,
                 previousCloseBySymbolAndTradeDate: looked.previousCloses, positionsById: positions
             )
+        }
+        // After an outage or in another account Keel was open: the words are of a closed one.
+        if stretch.why == .closed, !again {
+            let unwatched = Set(result.unwatchedAlertNotesById.keys)
+            if !unwatched.isSubset(of: alertWatch.unwatchedWhileClosed) {
+                alertWatch.unwatchedWhileClosed.formUnion(unwatched)
+                tradingDidChange()
+            }
         }
         guard let found = result.silentSummaryNotification else { return }
         // The same stretch can have two entries, when a part of it was looked up later.

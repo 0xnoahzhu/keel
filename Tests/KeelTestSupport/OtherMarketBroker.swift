@@ -970,8 +970,16 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         )
     }
 
+    /// The login has no providers of news, or the question about them is not answered.
+    public enum News: Sendable { case two, none, notAnswered }
+    private var news = News.two
+    public func setNews(_ news: News) { self.news = news }
+
+    public func newsProvidersAnswer() async -> [NewsProvider]? { news == .notAnswered ? nil : await newsProviders() }
+
     public func newsProviders() async -> [NewsProvider] {
         questionCounts.newsProviders += 1
+        guard news == .two else { return [] }
         return [
             NewsProvider(code: "BRFG", name: "Briefing.com General Market Columns", isIncludedFree: true),
             NewsProvider(code: "DJNL", name: "Dow Jones Newsletters", isIncludedFree: true)
