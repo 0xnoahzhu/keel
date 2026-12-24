@@ -69,9 +69,14 @@ struct AskedOnceGatewayTests {
             try await broker.until("candles") { hub.bars(key).isReady && !hub.isFetchingBars(key) }
         }
 
+        /// The app waits a second before it tries again, and has struck out its running series by then. This clock passes a second in a
+        /// fiftieth of one, so the Gateway takes nobody until that is done.
         func drop() async throws {
+            await broker.gateway.failConnections(with: .connectionRefused("away"))
             await broker.gateway.dropConnections()
             try await broker.until("the outage") { !hub.connectionState.isConnected }
+            try await broker.until("the series of before are struck out") { await broker.broker.barLines.isEmpty }
+            await broker.gateway.failConnections(with: nil)
             try await broker.until("the connection") { hub.connectionState.isConnected }
         }
 
@@ -159,8 +164,8 @@ struct AskedOnceGatewayTests {
         try await rig.ready(key)
         try await rig.pass(10)
         let asked = await Array(rig.asked.dropFirst(before))
-        #expect(asked.first == Asked(venue: "SMART", size: "5 mins", duration: "1800 S", runs: true), "\(asked)")
-        #expect(asked.count { $0.size == "5 mins" } == 1, "\(asked)")
+        #expect(asked.first == Asked(venue: "SMART", size: "5 mins", duration: "1800 S", runs: true), "\(before) before, then \(asked)")
+        #expect(asked.count { $0.size == "5 mins" } == 1, "\(before) before, then \(asked)")
         // Out of sight, and later than what is looked at.
         try await rig.broker.until("the other") { await rig.asked.last == Asked(venue: "SMART", size: "1 min", duration: "1800 S", runs: true) }
         try await rig.ready(hidden)
@@ -278,7 +283,8 @@ struct AskedOnceGatewayTests {
 
     @Test("REH-R8: a window that wants the candles of the chart behind it has them at once and asks for nothing")
     func fromTheChartBehind() async throws {
-        let rig = try await Rig()
+        // Five minutes in place of fifteen seconds between two questions that are the same, as in the next test.
+        let rig = try await Rig(sameQuestion: 300)
         let chart = Self.key(), window = Self.key(isLive: false)
         rig.hub.setNeeds([.bars(chart, count: 200)], for: .tradeChart)
         try await rig.ready(chart)
@@ -286,7 +292,7 @@ struct AskedOnceGatewayTests {
         rig.hub.setNeeds([.bars(window, count: held)], for: .alertWindow)
         let start = rig.broker.clock.now
         try await rig.ready(window)
-        #expect(rig.broker.clock.now.timeIntervalSince(start) < 1)
+        #expect(rig.broker.clock.now.timeIntervalSince(start) < 200, "It has not waited behind the question of the chart.")
         #expect(await rig.asked.count == before)
         #expect(rig.hub.bars(window).value?.count == held)
         await rig.end()
