@@ -2518,17 +2518,17 @@ extension KeelStore {
                 if showChip, let firstWorking {
                     let q = equityOrIndexQuote(forSymbol: row.underlyingSymbol)
                     if localizer.language == .english {
-                        let desc = OrderDescriber.describe(firstWorking, context: OrderDescriptionContext(quote: q, now: nowRef))
+                        let desc = OrderDescriber.describe(firstWorking, context: OrderDescriptionContext(quote: q, now: nowRef, comboName: nameOfStrategy(firstWorking)))
                         chipTitle = desc.title
                         let listWords = row.workingOrders.map { ord in
-                            let d = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef))
+                            let d = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef, comboName: nameOfStrategy(ord)))
                             return "\(d.title) \u{00D7} \(KeelFormat.quantity(ord.remainingQuantity))"
                         }.joined(separator: ", ")
                         chipTooltip = localizer.format("portfolio.showWorkingOrdersTip", row.underlyingSymbol, listWords)
                     } else {
-                        chipTitle = phrases.title(of: OrderTicketViewModel.draft(for: firstWorking), quote: q)
+                        chipTitle = phrases.title(of: draftForRow(of: firstWorking), quote: q)
                         let listWords = localizer.list(row.workingOrders.map { ord in
-                            let t = phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: q)
+                            let t = phrases.title(of: draftForRow(of: ord), quote: q)
                             return "\(t) \u{00D7} \(KeelFormat.quantity(ord.remainingQuantity))"
                         })
                         chipTooltip = localizer.format("portfolio.showWorkingOrdersTip", row.underlyingSymbol, listWords)
@@ -2613,7 +2613,7 @@ extension KeelStore {
                 if sentenceMode {
                     let q = equityOrIndexQuote(forSymbol: row.underlyingSymbol)
                     for ord in row.workingOrders {
-                        let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef))
+                        let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef, comboName: nameOfStrategy(ord)))
                         tableRows.append(
                             PortfolioPositionsTableRowViewModel(
                                 id: "pf-s-\(ord.id)",
@@ -2690,7 +2690,7 @@ extension KeelStore {
                 )
                 for ord in loneOrders {
                     let q = equityOrIndexQuote(forSymbol: ord.contract.symbol)
-                    let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef))
+                    let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef, comboName: nameOfStrategy(ord)))
                     let modCheck = canOrderBeModified(ord)
                     let canCheck = canOrderBeCancelled(ord)
                     let isStopOrd = ord.isProtectiveStopOrder
@@ -3276,8 +3276,24 @@ extension KeelStore {
     /// The kind of an order and its price, in the language of the app.
     private func orderTitle(_ order: Order, description: OrderDescription, quote: Quote?) -> String {
         guard localizer.language != .english else { return description.title }
-        return TradingPhrases(localizer: localizer, now: clock.now).title(of: OrderTicketViewModel.draft(for: order), quote: quote)
+        return TradingPhrases(localizer: localizer, now: clock.now).title(of: draftForRow(of: order), quote: quote)
     }
+
+    /// The order as its row names it: a strategy that only closes what is held says so (A109).
+    func draftForRow(of order: Order) -> OrderDraft {
+        var draft = OrderTicketViewModel.draft(for: order)
+        if order.isCombo { draft.comboName = nameOfStrategy(order) }
+        return draft
+    }
+
+    /// The order as the bell names it: like its row, beside what this account holds now.
+    func draftToTell(of order: Order) -> OrderDraft {
+        var draft = OrderTicketViewModel.draft(for: order)
+        if order.isCombo, order.accountId == shownAccount { draft.comboName = order.strategyName(beside: livePositions) }
+        return draft
+    }
+
+    func nameOfStrategy(_ order: Order) -> String? { order.isCombo ? order.strategyName(beside: effectivePositions) : nil }
 
     private func formatShortOrderSentence(_ order: Order, description: OrderDescription) -> String {
         let upper = order.orderType.uppercased()
@@ -3324,7 +3340,7 @@ extension KeelStore {
 
         let workingRows: [PortfolioWorkingOrderRowViewModel] = filteredWorking.map { ord in
             let q = equityOrIndexQuote(forSymbol: ord.contract.symbol)
-            let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef))
+            let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef, comboName: nameOfStrategy(ord)))
             let waiting = ord.waitingReason(now: nowRef)
             let grpInfo = groupRoleByOrderId[ord.id]
             let isOther = !ord.isPlacedByKeel(clientId: ownClientId)
@@ -3344,7 +3360,7 @@ extension KeelStore {
                     titleText = desc.title
                 }
             } else {
-                titleText = phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: q)
+                titleText = phrases.title(of: draftForRow(of: ord), quote: q)
             }
 
             let rawStatusDetail: String
@@ -3472,7 +3488,7 @@ extension KeelStore {
             let atSuffix = (px == nil) ? "" : localizer.format("portfolio.atPrice", pxStr)
             let compTitle = localizer.language == .english
                 ? desc.title
-                : phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: q)
+                : phrases.title(of: draftForRow(of: ord), quote: q)
             let compInst = localizer.language == .english ? ord.contract.displayLabel : phrases.contractLabel(ord.contract)
             let compState = localizer.language == .english
                 ? comp.endLabel
@@ -3764,7 +3780,7 @@ extension KeelStore {
             let tally = OrderTally(ord)
             let summary = localizer.language == .english
                 ? desc.title
-                : phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: q)
+                : phrases.title(of: draftForRow(of: ord), quote: q)
             return PortfolioCancelledRowViewModel(
                 id: "pf-c-\(ord.id)",
                 orderId: ord.id,
@@ -3844,7 +3860,7 @@ extension KeelStore {
         let q = equityOrIndexQuote(forSymbol: order.contract.symbol)
         let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
         let phrases = TradingPhrases(localizer: localizer, now: nowRef)
-        let desc = OrderDescriber.describe(order, context: OrderDescriptionContext(quote: q, now: nowRef))
+        let desc = OrderDescriber.describe(order, context: OrderDescriptionContext(quote: q, now: nowRef, comboName: nameOfStrategy(order)))
         let spec = PortfolioModifyFieldSpec.spec(for: order, localizer: localizer)
         let typed = readModifyPopover(for: order)
         let patch = typed?.ticket.patch ?? BrokerOrderPatch()
@@ -3872,7 +3888,7 @@ extension KeelStore {
 
         let modTitle = localizer.language == .english
             ? desc.title
-            : phrases.title(of: OrderTicketViewModel.draft(for: order), quote: q)
+            : phrases.title(of: draftForRow(of: order), quote: q)
         let modDetail = localizer.language == .english
             ? desc.detail
             : phrases.detail(of: order)
@@ -4034,10 +4050,10 @@ extension KeelStore {
                 }
                 var lines: [PortfolioGalleryTileLineViewModel] = []
                 for ord in groupOrders {
-                    let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef))
+                    let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef, comboName: nameOfStrategy(ord)))
                     let ordTitle = localizer.language == .english
                         ? desc.title
-                        : phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: q)
+                        : phrases.title(of: draftForRow(of: ord), quote: q)
                     let ordSent = orderSentence(ord, quote: q, now: nowRef)
                     lines.append(
                         PortfolioGalleryTileLineViewModel(
@@ -4122,7 +4138,7 @@ extension KeelStore {
             let filterSym = portfolioState.orderSymbolFilter
             for ord in workingOrders where filterSym == nil || ord.contract.symbol == filterSym {
                 let q = equityOrIndexQuote(forSymbol: ord.contract.symbol)
-                let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef))
+                let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef, comboName: nameOfStrategy(ord)))
                 let chgPct = q?.changePercent
                 let lvlPx = ord.contract.kind == .option ? nil : (ord.primaryTriggerLevel ?? ord.relevantLimitPrice)
                 let sparkPts = galleryChart(forSymbol: ord.contract.symbol)

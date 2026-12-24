@@ -234,6 +234,8 @@ public struct OrderNotice: Sendable, Hashable, Codable {
         case placed, changed, cancelled, expired, changeRefused, rejected, notArrived, answerLost, cancelRefused, message, partsDiffer, unconfirmed, notWrittenDown
         /// The stop of an entry ended with it, and a closing order ended while nobody looked (A106).
         case stopGone, endedUnseen
+        /// A stop was cancelled for a closing order that did not leave: the position has none (A109).
+        case leftWithoutStop
     }
 
     public let news: News

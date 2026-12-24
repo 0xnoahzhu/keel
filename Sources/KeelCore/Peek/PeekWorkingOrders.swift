@@ -31,7 +31,7 @@ struct PeekCombination {
 
     init(_ order: Order, context: PeekBuildContext) {
         let phrases = TradingPhrases(localizer: context.localizer, now: context.clock.timestamp)
-        name = phrases.comboName(order.strategyName)
+        name = phrases.comboName(order.strategyName(beside: context.positions))
         let quoted = order.comboLegs.map { leg in (leg: leg, quote: leg.contract.flatMap { context.quoteOfLeg($0) }) }
         legs = quoted.map { leg, quote in
             (

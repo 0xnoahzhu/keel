@@ -52,4 +52,43 @@ extension StrategyTemplateId {
 extension Order {
     /// The strategy's name for a combination, read from its legs. `nil` for other orders and for legs without a name of their own.
     public var strategyName: String? { StrategyTemplateId.recognized(in: comboLegs)?.name }
+
+    /// The same beside what is held: an order whose legs all end positions is called after the strategy that it closes (A109), and says so.
+    public func strategyName(beside positions: [Position]) -> String? {
+        closesWhatIsHeld(of: positions) ? ClosingStrategyName.name(ofLegs: comboLegs) : strategyName
+    }
+
+    /// Whether every leg of this combination, with what is left of it, only ends something that is held. One that was cancelled without a
+    /// fill keeps its name as long as the position stands.
+    public func closesWhatIsHeld(of positions: [Position]) -> Bool {
+        guard isCombo, remainingQuantity > 0 else { return false }
+        return comboLegs.allSatisfy { leg in
+            guard let contract = leg.contract else { return false }
+            let held = positions.filter { $0.contract.holdingKey == contract.holdingKey }.reduce(Decimal.zero) { $0 + $1.quantity }
+            return (held > 0) == (leg.side == .sell) && abs(held) >= Decimal(leg.ratio) * remainingQuantity
+        }
+    }
+}
+
+/// `"Bull Call Spread to close"`: the name of an order of several legs that ends a held strategy. `TradingPhrases.comboName` has it in the
+/// language of the app.
+public enum ClosingStrategyName {
+    static let ending = " to close"
+    static let unnamed = "combination"
+
+    /// `legs` as the order trades them; what is held has the other sides.
+    public static func name(ofLegs legs: [ComboOrderLeg]) -> String {
+        let held = legs.compactMap { leg in
+            try? ComboOrderLeg(conId: leg.conId, ratio: leg.ratio, side: leg.side == .buy ? .sell : .buy, contract: leg.contract)
+        }
+        let template = held.count == legs.count ? StrategyTemplateId.recognized(in: held) : nil
+        return (template?.name ?? unnamed) + ending
+    }
+
+    /// The strategy in such a name, `nil` for any other name; an empty one has no name of its own.
+    public static func strategy(in name: String) -> String? {
+        guard name.hasSuffix(ending) else { return nil }
+        let strategy = String(name.dropLast(ending.count))
+        return strategy == unnamed ? "" : strategy
+    }
 }

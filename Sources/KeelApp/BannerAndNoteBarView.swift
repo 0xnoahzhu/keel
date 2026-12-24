@@ -32,6 +32,17 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
     private var activeNoteArea: UndoArea?
     private var observerToken: UUID?
     private var lastBannerKey: BannerRenderKey?
+    /// When each note was first there, and whether something stood in its place since.
+    private var noteAges: [UndoArea: NoteAge] = [:]
+
+    private struct NoteAge {
+        let note: InlineNote
+        let since: Date
+        var isCovered = false
+    }
+
+    /// How old a note may be that comes back once what stood in its place is gone. Its Undo stays in the menu.
+    private static let longestReturn: TimeInterval = 60
 
     private struct BannerRenderKey: Equatable {
         let banners: [ConnectionBannerState]
@@ -86,7 +97,7 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
 
     public func reloadFromStore() {
         let banners = store.connectionBanners
-        let currentNote = activePageInlineNote()
+        let currentNote = noteOfPage()
         let key = BannerRenderKey(
             banners: banners,
             noteArea: currentNote?.area,
@@ -111,7 +122,7 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
         }
 
         // 2. Active page-level inline Undo note (`UndoStack.notesByArea`; `.lists` is rendered inside `ListPaneView`)
-        if let resolvedNote = activePageInlineNote() {
+        if let resolvedNote = currentNote {
             activeNoteArea = resolvedNote.area
             let tone: KeelNoteTone
             switch resolvedNote.kind {
@@ -207,7 +218,7 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
         return view
     }
 
-    private func activePageInlineNote() -> InlineNote? {
+    private func activePageInlineNote(where isWorthIt: (InlineNote) -> Bool) -> InlineNote? {
         let notes = store.undoSnapshot.notesByArea
         let candidateAreas: [UndoArea]
         switch store.navigation.page {
@@ -226,14 +237,31 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
         // Cancel All stands in the menu bar on every page: that an order works on is said on every page too.
         let warnings: [UndoArea] = notes[.orders].map { $0.kind != .info } == true && !candidateAreas.contains(.orders) ? [.orders] : []
         for area in warnings + candidateAreas {
-            if let note = notes[area], store.place(of: note) == .page {
+            if let note = notes[area], store.place(of: note) == .page, isWorthIt(note) {
                 return note
             }
         }
-        if store.overlays.auxiliaryWindow == nil, store.auxiliaryWindow("settings") == nil, let settingsNote = notes[.settings] {
+        if store.overlays.auxiliaryWindow == nil, store.auxiliaryWindow("settings") == nil, let settingsNote = notes[.settings], isWorthIt(settingsNote) {
             return settingsNote
         }
         return nil
+    }
+
+    /// The note to show. A confirmation that another note or the settings window stood in front of does not come back when it
+    /// is older than a minute: it would tell of something long done as if it had just happened (`PRF-orders-8`). A warning always does.
+    private func noteOfPage() -> InlineNote? {
+        let notes = store.undoSnapshot.notesByArea
+        let now = store.clock.now
+        for (area, note) in notes where noteAges[area]?.note != note { noteAges[area] = NoteAge(note: note, since: now) }
+        noteAges = noteAges.filter { notes[$0.key] == $0.value.note }
+        let shown = activePageInlineNote { [noteAges] note in
+            guard note.kind == .info, let age = noteAges[note.area], age.isCovered else { return true }
+            return now.timeIntervalSince(age.since) <= Self.longestReturn
+        }
+        // Settings are not a page: their note stands wherever nothing else does, so anything in its place covers it.
+        for area in noteAges.keys where area != shown?.area && (area == .settings || shown != nil) { noteAges[area]?.isCovered = true }
+        if let area = shown?.area { noteAges[area]?.isCovered = false }
+        return shown
     }
 
     override public func layout() {

@@ -59,6 +59,8 @@ public struct TradingWorkspace: Sendable {
     var failedClose: FailedClose?
     /// The orders whose cancel had left for a closing order that was not sent then, by order id: their end says so (A105).
     var stopsOfFailedClose: [String: StopOfAFailedClose] = [:]
+    /// Those of them that have ended since, and those that had ended before the closing order was given up (A109).
+    var goneOfFailedClose: [Order] = []
     /// The contract whose closing is being prepared: its price is asked for before the sheet is there.
     var contractToClose: Contract?
     /// The symbol in the condition editor, the one IBKR is asked about, and the pause between them while somebody types (A88).
@@ -177,8 +179,8 @@ extension KeelStore {
         let sent = openExercises(of: shownAccount) { $0.id == contract.id ? held : nil }.filter { $0.request.contract.id == contract.id }
         environment.ordersWithoutWord = ordersWithoutWord(for: contract)
         environment.ordersArrivedBeside = trading.arrivedBesideReview
-        environment.sharesBehindCalls = contract.kind == .option ? nil : StrategyCalculator.sharesBehindCalls(
-            of: contract.symbol, positions: effectivePositions, workingOrders: effectiveOpenOrders
+        environment.soldCallCover = SoldCallCover(
+            of: contract.symbol, positions: effectivePositions, workingOrders: effectiveOpenOrders, beside: [contract]
         )
         environment.exercisesSentToday = sent.reduce(0) { $0 + $1.request.quantity }
         environment.areExercisesOfToday = sent.allSatisfy { EasternWallTime(date: $0.sentAt).calendarDate == EasternWallTime(date: clock.now).calendarDate }
@@ -991,7 +993,7 @@ extension KeelStore {
     ) async {
         let hasEnded = news == .cancelled || news == .expired
         var notice = OrderNotice(
-            news, OrderTicketViewModel.draft(for: order), quote: quote(for: order.contract), tellsOrder: tellsOrder, detail: detail,
+            news, draftToTell(of: order), quote: quote(for: order.contract), tellsOrder: tellsOrder, detail: detail,
             orderQuantity: order.totalQuantity, brokerWords: brokerWords
         )
         if hasEnded { notice.take(OrderTally(order)) }

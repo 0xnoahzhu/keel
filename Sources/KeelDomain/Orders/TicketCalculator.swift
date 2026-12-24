@@ -338,7 +338,7 @@ public enum TicketCalculator: Sendable {
         let protectiveStop: Double?
         if isTrailingOrder || isOption || isCombo {
             protectiveStop = nil
-        } else if (draft.hasBracket || draft.sizeMode == .riskDollars),
+        } else if draft.hasBracket,
                   let bs = draft.bracketStopPrice,
                   OrderPriceGrid.isBoundedFinite(bs),
                   bs > 0 {

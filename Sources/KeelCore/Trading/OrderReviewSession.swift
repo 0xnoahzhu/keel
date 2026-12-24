@@ -121,6 +121,12 @@ public final class OrderReviewSession {
         start()
     }
 
+    /// See `OrderReviewViewModel.replacedOrderEnded`.
+    func replacedOrderEnded(_ id: String, text: String, isLast: Bool) {
+        guard outcome == nil else { return }
+        update(in: round) { _ = $0.replacedOrderEnded(id, text: text, isLast: isLast) }
+    }
+
     /// Puts the question again that got no answer.
     func askPreviewAgain() {
         guard outcome == nil, review.askAgain() else { return }

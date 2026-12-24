@@ -1059,6 +1059,8 @@ extension OrderTicketViewModel {
         }
         if mode == .shares {
             let whole = value.rounded(.down)
+            // In a change a number with decimals is a price in the wrong field: 534.10 is no order for 534 shares (`PRF-orders-2`).
+            guard !isModifying || whole == value || !match.4.isEmpty || !match.1.isEmpty else { return problem(draft.isCombo ? "ticket.size.wholeContracts" : "ticket.change.wholeShares") }
             guard whole >= 1 else { return problem("ticket.size.belowOne") }
             guard whole <= 1_000_000_000 else { return problem("ticket.size.unreadable") }
             if note.isEmpty, whole != value { note = localizer.format("ticket.size.roundedDown", KeelFormat.integer(Int(whole))) }

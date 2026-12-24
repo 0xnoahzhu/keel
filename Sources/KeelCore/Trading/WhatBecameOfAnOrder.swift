@@ -82,7 +82,7 @@ extension KeelStore {
     /// no other one.
     func tellEnd(_ order: Order, as news: OrderNotice.News, id: String? = nil, detail: String, replaced: [Order]) async {
         var notice = OrderNotice(
-            news, OrderTicketViewModel.draft(for: order), quote: quote(for: order.contract), tellsOrder: news != .rejected, detail: detail,
+            news, draftToTell(of: order), quote: quote(for: order.contract), tellsOrder: news != .rejected, detail: detail,
             orderQuantity: order.totalQuantity
         )
         notice.take(OrderTally(order))
@@ -96,7 +96,8 @@ extension KeelStore {
     /// Called when positions or orders have changed: a notice that says the position has no stop is over when it has one, or is closed.
     func followStopsGone() async {
         let over = notificationEntries.filter { entry in
-            guard !entry.isOver, entry.item.needsAction, let notice = entry.item.order, let stop = notice.stopsGone?.first else { return false }
+            guard !entry.isOver, entry.item.needsAction, let notice = entry.item.order,
+                  let stop = notice.stopsGone?.first ?? (notice.news == .leftWithoutStop ? notice.draft : nil) else { return false }
             return isHeldWithoutStop(notice.draft.contract, exit: stop.side) == false
         }
         guard !over.isEmpty else { return }
@@ -230,18 +231,56 @@ extension OrderNotice {
     mutating func take(_ tally: OrderTally) { filled = tally.isInPart ? tally.filled : nil }
 }
 
-// MARK: - Shares Behind a Sold Call
+// MARK: - What Stands Behind a Sold Call
 
 extension OrderReviewViewModel {
-    /// Selling the shares that cover a sold call leaves the call naked (`JN3-C-X5`): a line with the number of the calls, to tick.
+    /// Selling the shares or the long call that cover a sold call leaves it naked (`JN3-C-X5`, `PRF-orders-4`): a line with the number of the
+    /// calls, to tick.
     var soldCallsWarning: [ReviewWarning] {
-        guard kind == .place || kind == .close, let draft = reviewedDraft, draft.side == .sell, !draft.isOption, !draft.isCombo,
-              let cover = environment.sharesBehindCalls else { return [] }
-        let calls = cover.callsLeftNaked(selling: draft.quantity)
+        let calls: Int
+        let isOfShares: Bool
+        if kind == .combo {
+            calls = combo?.builder?.callsLeftNaked ?? 0
+            isOfShares = false
+        } else {
+            guard kind == .place || kind == .close, let draft = reviewedDraft, draft.side == .sell, !draft.isCombo,
+                  let cover = environment.soldCallCover else { return [] }
+            isOfShares = !draft.isOption
+            calls = cover.callsLeftNaked(after: [StrategyLeg(tradedBy: draft)], besideOthers: kind == .place)
+        }
         guard calls > 0 else { return [] }
-        let text = environment.localizer.format(
-            calls == 1 ? "became.calls.one" : "became.calls.many", KeelFormat.integer(calls), draft.contract.symbol
-        )
+        let text = isOfShares
+            ? environment.localizer.format(
+                calls == 1 ? "became.calls.one" : "became.calls.many", KeelFormat.integer(calls), environment.contract.symbol
+            )
+            : environment.phrases.callsLeftNaked(calls, of: environment.contract.symbol)
         return [ReviewWarning(id: "soldCalls", text: text, mustTick: true)]
+    }
+}
+
+extension StrategyLeg {
+    /// The one leg of an order that is no combination.
+    init(tradedBy draft: OrderDraft) {
+        let option = draft.contract.option
+        self.init(
+            kind: draft.isOption ? .option : .stock, symbol: draft.contract.symbol, right: option?.right, strike: option?.strike,
+            expiryId: option?.expiry, quantity: draft.side == .buy ? draft.quantity : -draft.quantity, multiplier: option?.multiplier
+        )
+    }
+}
+
+extension TradingPhrases {
+    /// `"After this order 3 SPY calls that you have sold or offer for sale have neither a long call nor shares behind them: …"`
+    func callsLeftNaked(_ calls: Int, of symbol: String) -> String {
+        localizer.format(calls == 1 ? "became.calls.uncoveredOne" : "became.calls.uncoveredMany", KeelFormat.integer(calls), symbol)
+    }
+}
+
+extension StrategyBuilderViewModel {
+    /// How many sold calls of the account lose what stands behind them when this strategy has filled.
+    var callsLeftNaked: Int {
+        SoldCallCover(
+            of: environment.underlying.symbol, positions: environment.positions, workingOrders: environment.workingOrders, beside: contractsSold
+        )?.callsLeftNaked(after: legs, besideOthers: true) ?? 0
     }
 }

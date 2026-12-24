@@ -282,14 +282,16 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
     /// The legs with the shares of the account that cover a call sold here, as Covered Call counts them: warning, largest
     /// loss, buying power and the curve are those of what the user then has.
     private var calculatedLegs: [StrategyLeg] {
-        let held = heldOptions
+        let held = heldLegsThatEnd
+        // Shares that the strategy itself sells cover nothing.
+        let leaving = held.filter { $0.kind == .stock && $0.quantity > 0 }.reduce(0) { $0 + $1.quantity }
         let taken = draft.legs.filter(\.isHeld).reduce(0) { $0 + $1.quantity }
         // The shares that a template took can be sold since: they cover nothing any more (A105).
-        let used = min(taken, max(0, usableShares) / Self.sharesPerStep * Self.sharesPerStep)
+        let used = min(taken, max(0, usableShares - leaving) / Self.sharesPerStep * Self.sharesPerStep)
         let still = used == taken ? draft.legs : tradedLegs + (used > 0
             ? [.stock(quantity: used, price: spot, isHeld: true, symbol: environment.underlying.symbol)] : [])
         let needed = StrategyCalculator.sharesNeededToCover(held + still, dte: Double(leadingChain?.dte ?? 0))
-        let covering = min(needed, max(0, environment.freeShares(for: tradedLegs) - used)) / Self.sharesPerStep * Self.sharesPerStep
+        let covering = min(needed, max(0, environment.freeShares(for: tradedLegs) - leaving - used)) / Self.sharesPerStep * Self.sharesPerStep
         guard covering > 0 else { return held + still }
         var legs = draft.legs.filter { !$0.isHeld }
         legs.insert(
@@ -298,21 +300,34 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
         return held + legs
     }
 
-    /// The options of the account that are sold here: such a sale closes what is held, and is no naked one. Those that another working
-    /// order sells are left out.
-    private var heldOptions: [StrategyLeg] {
-        tradedLegs.filter { $0.kind == .option && $0.quantity < 0 }.compactMap { leg in
+    /// What the account holds of the legs that are traded the other way here: a held option or share that is sold, a sold one that is bought
+    /// back (A109). Such a leg ends what is held and opens nothing. Options that another working order closes already are left out.
+    private var heldLegsThatEnd: [StrategyLeg] {
+        tradedLegs.compactMap { leg in
             guard let contract = contract(of: leg) else { return nil }
+            let held = environment.held(contract)
+            guard held != 0, (held > 0) != (leg.quantity > 0) else { return nil }
             // A single order or a leg of another strategy (A105).
-            let leaving = environment.workingOrders.reduce(Decimal.zero) { $0 + $1.remaining(.sell, of: contract) }.wholeShares
-            let covering = min(-leg.quantity, environment.held(contract) - leaving)
-            guard covering > 0, let right = leg.right, let strike = leg.strike else { return nil }
-            return .option(
-                right: right, strike: strike, quantity: covering, price: leg.price, bid: leg.bid, ask: leg.ask,
-                impliedVolatility: leg.impliedVolatility, greeks: leg.greeks, dte: leg.dte, expiryId: leg.expiryId, symbol: leg.symbol,
-                multiplier: leg.multiplier, isHeld: true
+            let leaving = leg.kind == .stock ? 0
+                : environment.workingOrders.reduce(Decimal.zero) { $0 + $1.remaining(leg.side, of: contract) }.wholeShares
+            let ending = min(abs(leg.quantity), abs(held) - leaving)
+            guard ending > 0 else { return nil }
+            return StrategyLeg(
+                kind: leg.kind, symbol: leg.symbol, right: leg.right, strike: leg.strike, expiryId: leg.expiryId, dte: leg.dte,
+                quantity: held > 0 ? ending : -ending, price: leg.price, bid: leg.bid, ask: leg.ask,
+                impliedVolatility: leg.impliedVolatility, greeks: leg.greeks, multiplier: leg.multiplier, isHeld: true
             )
         }
+    }
+
+    /// Every leg only ends what the account holds: nothing of the strategy is left when it has filled.
+    private var isClosing: Bool { calculatedLegs.onlyCloseWhatIsHeld }
+
+    /// What a strategy of several legs is called that only closes: the one that is held, not the reverse one that the legs would open.
+    private var closingName: String? {
+        guard tradedLegs.count > 1, isClosing else { return nil }
+        let legs = orderLegs
+        return ClosingStrategyName.name(ofLegs: legs.count == tradedLegs.count ? legs : [])
     }
 
     private func evaluate(_ legs: [StrategyLeg]) -> StrategySummary? {
@@ -552,6 +567,9 @@ extension StrategyBuilderViewModel {
             tradingClass: environment.expirations.first { $0.id == expiry }?.tradingClass
         )
     }
+
+    /// What the strategy sells.
+    var contractsSold: [Contract] { tradedLegs.filter { $0.quantity < 0 }.compactMap(contract(of:)) }
 
     /// The options of the strategy, for the page to ask their quotes for.
     public var legContracts: [Contract] { draft.legs.filter { $0.kind == .option }.compactMap(contract(of:)) }
@@ -833,6 +851,10 @@ extension StrategyBuilderViewModel {
     /// A strategy's name, `Custom` for legs that are none, nothing without legs.
     public var name: String {
         guard hasLegs else { return "" }
+        if let closingName {
+            let name = phrases.comboName(closingName)
+            return name.prefix(1).uppercased() + name.dropFirst()
+        }
         return strategy.map { t("options.template.\($0.rawValue)") } ?? t("options.custom")
     }
 
@@ -891,9 +913,11 @@ extension StrategyBuilderViewModel {
 
     /// `"Uses the 600 NVDA shares you hold."`
     public var heldSharesText: String? {
-        calculatedLegs.first { $0.isHeld && $0.kind == .stock }.map {
-            t("options.usesHeld", KeelFormat.integer($0.quantity), environment.underlying.symbol)
-        }
+        // Shares that the strategy sells are not used by it.
+        let legs = calculatedLegs
+        let shares = legs.filter { $0.isHeld && $0.kind == .stock }.reduce(0) { $0 + $1.quantity }
+            - legs.filter { !$0.isHeld && $0.kind == .stock }.reduce(0) { $0 + legs.quantityClosed(by: $1) }
+        return shares > 0 ? t("options.usesHeld", KeelFormat.integer(shares), environment.underlying.symbol) : nil
     }
 
     public var figures: [StrategyFigure] {
@@ -912,8 +936,8 @@ extension StrategyBuilderViewModel {
         let standingHelp = standing.map { environment.localizer.standingHelp($0, now: environment.now) }
         func dollars(_ value: Double?) -> String { KeelFormat.usd(value, decimals: 0) }
         let unlimited = t("review.combo.unlimited")
-        // What is sold here was bought before: nothing here knows what was won or lost on it.
-        let isClosing = calculatedLegs.onlyCloseHeldOptions
+        // What ends here was opened before: nothing here knows what was won or lost on it.
+        let isClosing = isClosing
         let points = summary.breakevens.map { KeelFormat.decimal($0) }.joined(separator: " \u{00B7} ")
         func figure(_ id: StrategyFigureId, _ value: String, _ tone: TradingTone = .neutral, label: String? = nil) -> StrategyFigure {
             StrategyFigure(
@@ -947,6 +971,11 @@ extension StrategyBuilderViewModel {
         guard let preview, let margin = preview.initMarginChange else { return nil }
         // The commission takes some equity as well, but no figure of the strategy counts it: a covered call would use "$1".
         let equity = (preview.equityWithLoanChange ?? 0) + (preview.commissionMax ?? preview.commission ?? 0)
+        // An order that only closes sets free what IBKR says, and that stands there with a minus.
+        if isClosing {
+            // Between the lowest and the highest commission lies nothing but the commission: `−$2` would say nothing.
+            return abs(margin - equity) <= (preview.commissionMax ?? preview.commission ?? 0) ? 0 : margin - equity
+        }
         // What a closed position sets free is not taken from the price.
         return max(margin - equity, min(margin, 0) + optionDebit)
     }
@@ -985,7 +1014,10 @@ extension StrategyBuilderViewModel {
     }
 
     /// Naked calls, early assignment, the last days before expiry.
-    public var warnings: [String] { (summary?.warnings ?? []).map(phrases.text) }
+    public var warnings: [String] {
+        let uncovered = callsLeftNaked
+        return (summary?.warnings ?? []).map(phrases.text) + (uncovered > 0 ? [phrases.callsLeftNaked(uncovered, of: environment.underlying.symbol)] : [])
+    }
 
     /// Whose margin figure `Buying power used` is.
     public var marginText: String {
@@ -1118,7 +1150,7 @@ extension StrategyBuilderViewModel {
         guard let first = traded.first, let target = contract(of: first) else { return nil }
         var order = OrderDraft(
             contract: environment.underlying,
-            comboName: strategy?.name,
+            comboName: closingName ?? strategy?.name,
             side: isCredit ? .sell : .buy,
             orderType: "LMT",
             quantity: count,

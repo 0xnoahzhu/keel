@@ -835,6 +835,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
     var onSideKey: ((OrderSide) -> Void)?
 
     private var isReviewMode: Bool = false
+    private var isChange = false
 
     // Header state
     private var headerTitle: String = ""
@@ -910,8 +911,8 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         addSubview(conditionsPopover)
         addSubview(goodTillDatePopover)
 
-        // The form begins in its first field, the quantity. The review has none: Return and Esc are heard by the window itself.
-        takesKeyboard()
+        // The form begins in its first field, the quantity, and that of a change in the price. The review has none: Return and Esc are heard by the window itself.
+        takesKeyboard(first: { [weak self] in self.flatMap { $0.isChange ? $0.formView.priceField : nil } })
         reviewView.takesKeyboardAsPage { [weak self] in self }
         typeMenuView.takesKeyboard(first: { [weak typeMenuView] in typeMenuView })
 
@@ -944,6 +945,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
 
     func configureForTicket(ticket: OrderTicketViewModel, localizer: Localizer) {
         isReviewMode = false
+        isChange = ticket.isModifying
         spokenReview = nil
         formView.isHidden = false
 

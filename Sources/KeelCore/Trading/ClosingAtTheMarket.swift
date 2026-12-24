@@ -115,7 +115,7 @@ extension OrderReviewViewModel {
     }
 
     /// The stops that go for the closing order, unless one of another program stays.
-    private func protection(among orders: [Order], of draft: OrderDraft) -> [Order] {
+    func protection(among orders: [Order], of draft: OrderDraft) -> [Order] {
         guard !ordersElsewhere.contains(where: { $0.side == draft.side && $0.isProtectiveStopOrder }) else { return [] }
         return orders.filter { $0.side == draft.side && $0.isProtectiveStopOrder }
     }

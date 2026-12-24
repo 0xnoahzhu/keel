@@ -1070,6 +1070,7 @@ struct OrderValidationTests {
             sizeMode: .riskDollars,
             riskDollars: 5.0,
             limitPrice: 184.01,
+            hasBracket: true,
             bracketStopPrice: 184.005
         )
         let tightMetrics = TicketCalculator.evaluate(tightRiskDraft, quote: q, account: account)

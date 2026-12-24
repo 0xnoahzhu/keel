@@ -3143,8 +3143,8 @@ extension KeelStore {
                 break
             }
 
-            // Attached bracket / risk-sizing protective Stop & profit Target
-            if (draft.hasBracket || draft.sizeMode == .riskDollars), draft.bracketStopPrice != nil {
+            // Attached bracket: protective Stop & profit Target
+            if draft.hasBracket, draft.bracketStopPrice != nil {
                 appendDraggableDraftLine(target: .draftBracketStop, fallbackPrice: draft.bracketStopPrice, tipFieldWord: "stop price") { px in
                     let riskClause = metrics.riskDollars.map { " \u{00B7} \(KeelFormat.minusSign)$\(KeelFormat.integer(Int($0.rounded())))" } ?? ""
                     return "Stop \(KeelFormat.price(px))\(riskClause)"

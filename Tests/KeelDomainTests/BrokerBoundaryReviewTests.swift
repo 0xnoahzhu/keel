@@ -73,9 +73,14 @@ struct BrokerBoundaryReviewTests {
 
         var risk = OrderDraft(
             contract: nvda, side: .buy, orderType: "LMT", sizeMode: .riskDollars, quantity: 100, riskDollars: 250.0,
-            limitPrice: 184.00, bracketStopPrice: 179.00
+            limitPrice: 184.00, hasBracket: true, bracketStopPrice: 179.00
         )
         #expect(BrokerOrderRequest(draft: risk).quantity == 50)
+
+        // The stop is switched off and its price is still there (A109): none is sent, so nothing is counted from it.
+        risk.hasBracket = false
+        #expect(BrokerOrderRequest(draft: risk).quantity == 0)
+        risk.hasBracket = true
 
         // Without a stop there is no size: nothing may be sent for the 100 shares the field still holds.
         risk.bracketStopPrice = nil

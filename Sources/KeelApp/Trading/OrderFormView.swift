@@ -280,6 +280,12 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         return btn.convert(btn.bounds, to: targetView)
     }
 
+    /// The field with the price of the order: whoever changes a working order comes for that one (`PRF-orders-2`). `nil` for a type without one.
+    var priceField: NSView? {
+        let prices: [OrderTicketField] = [.limitPrice, .stopPrice, .triggerPrice, .trailing, .initialStop, .offset, .limitOffset]
+        return prices.lazy.compactMap { self.fieldInputById[$0] }.first { !$0.isHidden }?.input
+    }
+
     /// Gives the keyboard to the pop-up button of the order type; false when it cannot be changed.
     func focusOrderType() -> Bool {
         guard let button = activeOrderTypeButton, let window = button.window, button.acceptsFirstResponder else { return false }
@@ -1688,7 +1694,7 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
     var onReturn: ((OrderTicketField) -> Void)?
     var onStep: ((OrderTicketField, Int, Bool) -> Void)?
 
-    private let input = OrderFieldEmbeddedInput()
+    fileprivate let input = OrderFieldEmbeddedInput()
     private let minus: OrderStepButton
     private let plus: OrderStepButton
     /// How far the wheel was turned since the last step.

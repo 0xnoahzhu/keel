@@ -187,6 +187,101 @@ struct RehearsalAppTests {
         }
     }
 
+    /// The proof by hand of 24 December: a stock with a stop, `Close Position…`, and a cancel that IBKR confirms after more than five seconds.
+    @Test("A109: the cancel of the stop is confirmed after the closing order was given up: sheet, page and bell say that the position has no stop, and Review Again goes on")
+    func lateCancelOfTheStop() async throws {
+        try await opens(orders: true) { _, store, gateway in
+            await comes("may send") { store.tradeGate.isAllowed }
+            await comes("the shares") { store.effectivePositions.contains { $0.contract.id == "stock:MSFT" } }
+            let msft = try #require(store.livePositions.first { $0.contract.id == "stock:MSFT" })
+            let stop = try await store.placeOrder(BrokerOrderRequest(
+                accountId: msft.accountId, contract: msft.contract, side: .sell, orderType: "STP", quantity: 120, auxPrice: 11
+            ))
+            await comes("the stop") { store.liveOpenOrders.contains { $0.id == stop.id && $0.status.isWorking } }
+            // 4: trading in it is halted, and the stop would go: that is a line with a box.
+            await gateway.halt("MSFT")
+            await comes("the halt") { store.isTradingHalted(store.equityOrIndexContract(forSymbol: "MSFT")) }
+            #expect(await store.openClosingReview(contractId: "stock:MSFT"))
+            let session = try #require(store.openedReview())
+            await comes("the line of the halt") { session.review.warnings.contains { $0.id == "halted" && $0.mustTick } }
+            await gateway.halt("MSFT", false)
+            await comes("trading goes on") { !session.review.warnings.contains { $0.id == "halted" } }
+
+            for warning in session.review.warnings where warning.mustTick && !warning.isTicked { session.toggleWarning(warning.id) }
+            await comes("Confirm") { session.review.footer.isConfirmEnabled }
+            // The cancel leaves, and its answer comes after Keel gave up.
+            await gateway.interruptNext("CancelOrderRequest", .silence)
+            let sending = Task { await session.confirm() }
+            await comes("given up") { session.review.preview.refusalText?.contains("did not confirm in time") == true }
+            await sending.value
+            let known = try #require(store.liveOpenOrders.first { $0.id == stop.id }?.permId)
+            await gateway.cancelFromOutside(permId: Int64(known))
+            await comes("the end is told in the sheet") { session.review.preview.refusalText?.contains("MSFT has no stop") == true }
+            #expect(session.outcome == nil && session.review.preview.askAgainTitle == "Review Again")
+            await comes("at the bell") { store.notificationEntries.contains { $0.id.hasPrefix("ord-end-\(stop.id)-") && $0.item.title == "MSFT has no stop" } }
+            await comes("on the page") { store.undoSnapshot.note(for: KeelStore.orderNotes)?.kind == .warning }
+            session.askPreviewAgain()
+            await comes("a new preview") { session.review.arming.previewPhase == .ready && session.review.footer.isConfirmEnabled }
+            #expect(!store.liveOpenOrders.contains { $0.contract.symbol == "MSFT" && $0.totalQuantity == 120 }, "Nothing was sent.")
+            session.cancel()
+        }
+    }
+
+    @Test("A109: the held spread of the rehearsal: sold as one order it closes in the builder, the review and the row; sold without its short leg, the sold calls are named")
+    func closingTheHeldSpread() async throws {
+        try await opens(orders: true) { _, store, _ in
+            await comes("may send") { store.tradeGate.isAllowed }
+            @MainActor func calls() -> [Position] { store.livePositions.filter { $0.contract.symbol == "SPY" && $0.contract.option?.right == .call } }
+            await comes("both legs") { calls().count == 2 }
+            let long = try #require(calls().first { $0.quantity > 0 }), short = try #require(calls().first { $0.quantity < 0 })
+            #expect(long.quantity == 5 && short.quantity == -5)
+
+            await store.selectSymbol("SPY", page: .trade, tradeSubView: .optionChain)
+            let controller = MainWindowController(store: store, createLiveWindow: true)
+            let content = try #require(controller.window?.contentView)
+            let page = controller.tradePageViewController.optionChainViewController
+            func leg(_ position: Position, _ quantity: Int) throws -> StrategyLeg {
+                let option = try #require(position.contract.option)
+                return .option(right: option.right, strike: option.strike, quantity: quantity, price: 5, expiryId: option.expiry, symbol: "SPY")
+            }
+            let expiry = try #require(long.contract.option?.expiry), sold = try leg(long, -1), bought = try leg(short, 1)
+            // Without a quote of each leg the builder has no figures.
+            await comes("the prices of both legs") {
+                controller.syncFromStore()
+                content.layoutSubtreeIfNeeded()
+                var both = StrategyBuilderViewModel(environment: page.viewModel.environment, expiryId: expiry)
+                both.add(sold, quantity: -5)
+                both.add(bought, quantity: 5)
+                return both.figures.first { $0.id == .net }?.value != "\u{2014}"
+            }
+            var builder = StrategyBuilderViewModel(environment: page.viewModel.environment, expiryId: expiry)
+            builder.add(sold, quantity: -5)
+            #expect(builder.warnings.contains { $0.hasPrefix("After this order 3 SPY calls that you have sold") }, "\(builder.warnings)")
+            builder.add(bought, quantity: 5)
+            #expect(builder.warnings.isEmpty && builder.name == "Bull call spread to close", "\(builder.name): \(builder.warnings)")
+            let loss = builder.figures.first { $0.id == .largestLoss }?.value
+            #expect(loss == "\u{2014}" && builder.figures.first { $0.id == .buyingPower }?.value == "$0", "\(builder.figures.map(\.value))")
+            controller.window?.close()
+
+            // The review of the long call alone.
+            #expect(await store.openClosingReview(contractId: long.contract.id))
+            let session = try #require(store.openedReview())
+            #expect(session.review.warnings.contains { $0.id == "soldCalls" && $0.mustTick && $0.text.contains("3 SPY calls") }, "\(session.review.warnings)")
+            session.cancel()
+
+            let order = try await store.placeOrder(BrokerOrderRequest(
+                accountId: long.accountId, contract: try #require(store.equityOrIndexContract(forSymbol: "SPY")), comboLegs: [
+                    try ComboOrderLeg(conId: long.contract.conId ?? 0, ratio: 1, side: .sell, contract: long.contract),
+                    try ComboOrderLeg(conId: short.contract.conId ?? 0, ratio: 1, side: .buy, contract: short.contract)
+                ],
+                side: .sell, orderType: "LMT", quantity: 5, limitPrice: 9.9
+            ))
+            await comes("the order") { store.liveOpenOrders.contains { $0.id == order.id } }
+            let working = try #require(store.liveOpenOrders.first { $0.id == order.id })
+            #expect(working.strategyName(beside: store.effectivePositions) == "Bull call spread to close")
+        }
+    }
+
     /// The most dangerous case of all: the order is at IBKR, its answer is lost, and Keel ends hard between Confirm and the answer.
     @Test("A95: the order arrived, its answer is lost, Keel ends and is opened again: it is found by its number, and nothing is sent twice", arguments: [true, false])
     func foundAfterARestart(_ arrives: Bool) async throws {

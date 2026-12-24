@@ -216,6 +216,7 @@ public struct TradingPhrases: Sendable, Hashable {
     /// The name of a combination: a template of the strategy builder, or what the user's order carries.
     public func comboName(_ name: String?) -> String {
         guard let name, !name.isEmpty else { return t("ticket.combo.combination") }
+        if let closed = ClosingStrategyName.strategy(in: name) { return t("options.closing", comboName(closed)) }
         guard let template = StrategyTemplateId.allCases.first(where: { $0.name == name }) else { return name }
         return t("options.template.\(template.rawValue)")
     }
@@ -307,6 +308,8 @@ public struct TradingPhrases: Sendable, Hashable {
         case .partsDiffer: key = "partsDiffer"
         case .stopGone: key = "stopGone"
         case .endedUnseen: key = "endedUnseen"
+        // What counts is the position, not the order that is gone.
+        case .leftWithoutStop: return t("notifications.fact.sample.leftWithoutStop", contractLabel(draft.contract))
         }
         return t("notifications.fact.sample.\(key)", titleWithSize(of: draft, quantity: notice.quantity, quote: notice.quote))
     }

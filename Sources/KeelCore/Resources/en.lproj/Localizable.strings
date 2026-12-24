@@ -5178,3 +5178,16 @@
 "options.template.lookedUp" = "The strikes around it are still being looked up.";
 "options.closed.help" = "Options trade in the regular hours only. These prices are the last ones.";
 "peek.adjusted" = "adjusted, stands for %@ shares";
+
+/* A109: orders, after the proof by hand */
+"options.closing" = "%@ to close";
+"became.calls.uncoveredOne" = "After this order %@ %@ call that you have sold or offer for sale has neither a long call nor shares behind it: its loss has no limit if the stock keeps rising.";
+"became.calls.uncoveredMany" = "After this order %@ %@ calls that you have sold or offer for sale have neither a long call nor shares behind them: their loss has no limit if the stock keeps rising.";
+"close.warning.haltedWithoutStop" = "Trading in {sym} is halted: the closing order waits until it goes on, and the position has no stop until then.";
+"late.cancelledNow" = "Cancelled now: %@.";
+"late.noStop" = "%@ has no stop.";
+"late.reviewAgain" = "Review Again";
+"notifications.fact.sample.leftWithoutStop" = "%@ has no stop";
+"ticket.change.wholeShares" = "A quantity is a whole number of shares. The price has its own field.";
+"peek.notice.short.leftWithoutStop" = "No stop";
+"peek.notice.mark.leftWithoutStop" = "No stop since %@";

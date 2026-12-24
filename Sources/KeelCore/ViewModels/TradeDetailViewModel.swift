@@ -1708,10 +1708,10 @@ extension KeelStore {
         for ord in effectiveOpenOrders where matchesContract(ord.contract) {
             guard !portfolioState.clearedRejectedOrderIds.contains(ord.id) else { continue }
             let word = localizer.string((ord.status == .inactive) ? "portfolio.rejectedState" : "tradeDetail.activity.order")
-            let described = OrderDescriber.describe(ord, context: OrderDescriptionContext(now: refNow))
+            let described = OrderDescriber.describe(ord, context: OrderDescriptionContext(now: refNow, comboName: nameOfStrategy(ord)))
             let ordTitle = localizer.language == .english
                 ? described.title
-                : phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: equityOrIndexQuote(forSymbol: ord.contract.symbol))
+                : phrases.title(of: draftForRow(of: ord), quote: equityOrIndexQuote(forSymbol: ord.contract.symbol))
             let ordDetail = localizer.language == .english ? described.detail : phrases.detail(of: ord)
             let ordState = phrases.text(described.state)
             entries.append(

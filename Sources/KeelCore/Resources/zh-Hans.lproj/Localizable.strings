@@ -5178,3 +5178,16 @@
 "options.template.lookedUp" = "附近的行权价还在查询中。";
 "options.closed.help" = "期权只在常规交易时段交易，这些是最后的价格。";
 "peek.adjusted" = "调整后的合约，对应 %@ 股";
+
+/* A109: orders, after the proof by hand */
+"options.closing" = "%@（平仓）";
+"became.calls.uncoveredOne" = "这笔订单成交之后，你已卖出或正在挂单卖出的 %@ 张 %@ 看涨期权既没有买入的看涨期权也没有正股对应：若股价持续上涨，亏损没有上限。";
+"became.calls.uncoveredMany" = "这笔订单成交之后，你已卖出或正在挂单卖出的 %@ 张 %@ 看涨期权既没有买入的看涨期权也没有正股对应：若股价持续上涨，亏损没有上限。";
+"close.warning.haltedWithoutStop" = "{sym} 停牌：平仓单会等到复牌，在那之前持仓没有止损。";
+"late.cancelledNow" = "现已撤单：%@。";
+"late.noStop" = "%@ 没有止损。";
+"late.reviewAgain" = "重新复核";
+"notifications.fact.sample.leftWithoutStop" = "%@ 没有止损";
+"ticket.change.wholeShares" = "数量只能是整股。价格有自己的输入框。";
+"peek.notice.short.leftWithoutStop" = "已没有止损";
+"peek.notice.mark.leftWithoutStop" = "%@ 起没有止损";

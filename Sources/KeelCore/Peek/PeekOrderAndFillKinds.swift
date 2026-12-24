@@ -54,7 +54,8 @@ public enum PeekOrderAndFillKinds: Sendable {
             context: OrderDescriptionContext(
                 quote: q,
                 now: context.clock.timestamp,
-                schedule: orderSchedule
+                schedule: orderSchedule,
+                comboName: order.isCombo ? order.strategyName(beside: context.positions) : nil
             )
         )
 

@@ -133,15 +133,23 @@ public struct StrategyLeg: Sendable, Hashable, Codable {
 }
 
 extension [StrategyLeg] {
-    /// The options of the account that cover this sold one: the same contract.
-    func heldQuantity(covering leg: StrategyLeg) -> Int {
-        filter { $0.isHeld && $0.kind == .option && $0.mergeKey == leg.mergeKey && $0.multiplier == leg.multiplier }.reduce(0) { $0 + $1.quantity }
+    /// How much of this traded leg closes what the account holds of the same contract or share: a held one that is sold, a sold one that is
+    /// bought back (A109).
+    public func quantityClosed(by leg: StrategyLeg) -> Int {
+        let held = filter { $0.isHeld && $0.mergeKey == leg.mergeKey && $0.multiplier == leg.multiplier }.reduce(0) { $0 + $1.quantity }
+        guard held != 0, leg.quantity != 0, (held > 0) != (leg.quantity > 0) else { return 0 }
+        return Swift.min(abs(held), abs(leg.quantity))
     }
 
-    /// Every traded leg sells an option that the account holds: the order opens nothing.
-    public var onlyCloseHeldOptions: Bool {
-        let traded = filter { !$0.isHeld }
-        return !traded.isEmpty && traded.allSatisfy { $0.kind == .option && $0.quantity < 0 && heldQuantity(covering: $0) >= -$0.quantity }
+    /// Every traded leg ends something that the account holds: the order opens nothing.
+    public var onlyCloseWhatIsHeld: Bool {
+        let traded = filter { !$0.isHeld && $0.quantity != 0 }
+        return !traded.isEmpty && traded.allSatisfy { quantityClosed(by: $0) == abs($0.quantity) }
+    }
+
+    /// Whether something of this leg's contract is left once the order has filled.
+    func leavesSome(of leg: StrategyLeg) -> Bool {
+        filter { $0.mergeKey == leg.mergeKey && $0.multiplier == leg.multiplier }.reduce(0) { $0 + $1.quantity } != 0
     }
 }
 
@@ -493,31 +501,43 @@ public enum StrategyCalculator: Sendable {
         }
 
         // Buying power & risk warnings (`keel-data.js` `strategyStats`).
-        let hasHeldShares = resolved.legs.contains { $0.leg.isHeld && $0.leg.kind == .stock }
+        let all = resolved.legs.map(\.leg)
+        // Shares that the order sells carry nothing afterwards.
+        let shareLegs = resolved.legs.filter { $0.leg.kind == .stock }
+        let heldShareCount = shareLegs.filter { $0.leg.isHeld && $0.leg.quantity > 0 }.reduce(0) { $0 + $1.leg.quantity }
+        let heldSharesLeft = max(0, min(heldShareCount, shareLegs.reduce(0) { $0 + $1.leg.quantity }))
+        // Buying back what is short takes no buying power, as in the order window: its margin comes free, and how much IBKR says.
+        let buyBack = resolved.legs.reduce(0.0) { acc, item in
+            guard !item.leg.isHeld, item.leg.quantity > 0 else { return acc }
+            return acc + Double(all.quantityClosed(by: item.leg) * item.leg.multiplier) * item.entryPrice
+        }
+        let debit = round2(net - buyBack)
 
         let buyingPower: Double
-        if unlimitedLoss {
+        if all.onlyCloseWhatIsHeld {
+            buyingPower = 0
+        } else if unlimitedLoss {
             if coverage.nakedCallUnits > 0 {
                 buyingPower = round2(coverage.nakedCallUnits * 0.2 * cleanSpot + max(0.0, -net))
             } else {
-                buyingPower = round2(max(coverage.nakedShortShares * 0.5 * cleanSpot, max(0.0, -net), max(0.0, net)))
+                buyingPower = round2(max(coverage.nakedShortShares * 0.5 * cleanSpot, max(0.0, -net), max(0.0, debit)))
             }
-        } else if hasHeldShares {
+        } else if heldSharesLeft > 0 {
             func heldShareDownsideAt(_ x: Double) -> Double {
                 resolved.legs.reduce(0.0) { acc, item in
                     guard item.leg.isHeld, item.leg.kind == .stock, item.leg.quantity > 0 else {
                         return acc
                     }
-                    let units = Double(item.leg.quantity * item.leg.multiplier)
+                    let units = Double(item.leg.quantity * item.leg.multiplier) * Double(heldSharesLeft) / Double(heldShareCount)
                     return acc + units * min(0.0, x - item.entryPrice)
                 }
             }
             let minIncrementalY = zip(uniqueXs, expiryYs)
                 .map { x, y in y - heldShareDownsideAt(x) }
                 .min() ?? 0.0
-            buyingPower = round2(max(net, -minIncrementalY, 0.0))
+            buyingPower = round2(max(debit, -minIncrementalY, 0.0))
         } else {
-            buyingPower = round2(max(net, -minSampleY, 0.0))
+            buyingPower = round2(max(debit, -minSampleY, 0.0))
         }
 
         var warnings: [String] = []
@@ -526,9 +546,8 @@ public enum StrategyCalculator: Sendable {
             warnings.append(StrategySummary.unlimitedLossWarning)
         }
 
-        let all = resolved.legs.map(\.leg)
-        for item in resolved.legs where item.leg.kind == .option && item.leg.quantity < 0 && item.timeYears > 0
-            && all.heldQuantity(covering: item.leg) < -item.leg.quantity {
+        for item in resolved.legs where !item.leg.isHeld && item.leg.kind == .option && item.leg.quantity < 0 && item.timeYears > 0
+            && all.quantityClosed(by: item.leg) < -item.leg.quantity {
             let isITM = (item.right == .call) ? (item.strike < cleanSpot) : (item.strike > cleanSpot)
             if isITM {
                 let strikeText = formatStrikeForWarning(item.strike)
@@ -538,7 +557,8 @@ public enum StrategyCalculator: Sendable {
         }
 
         let optionDTEs = resolved.legs.compactMap { item -> Int? in
-            guard item.leg.kind == .option else { return nil }
+            // Nothing decays in a contract that this order ends.
+            guard item.leg.kind == .option, isExpired || all.leavesSome(of: item.leg) else { return nil }
             return Int(item.dteDays.rounded(.down))
         }
         if let soonestDTE = optionDTEs.min(), soonestDTE <= 8 {
@@ -588,23 +608,32 @@ public enum StrategyCalculator: Sendable {
     /// shares are covered by the long calls that are left.
     private static func callCoverage(_ legs: [ResolvedLeg]) -> CallCoverage {
         func units(_ item: ResolvedLeg) -> Double { Double(item.leg.quantity * item.leg.multiplier) }
-        let calls = legs.filter { $0.leg.kind == .option && $0.right == .call }
-        var long = calls.filter { $0.leg.quantity > 0 }.map { (dte: $0.dteDays, units: units($0)) }
-        let short = calls.filter { $0.leg.quantity < 0 }.sorted { $0.dteDays > $1.dteDays }
+        // What closes a held leg is gone with it and covers nothing else: each contract counts once, with what is left of it (A109).
+        var calls: [(dte: Double, units: Double, contract: Double, key: String)] = []
+        for item in legs where item.leg.kind == .option && item.right == .call {
+            let key = "\(item.leg.mergeKey) \(item.leg.multiplier)"
+            if let place = calls.firstIndex(where: { $0.key == key }) {
+                calls[place].units += units(item)
+            } else {
+                calls.append((item.dteDays, units(item), Double(item.leg.multiplier), key))
+            }
+        }
+        var long = calls.filter { $0.units > 0 }
+        let short = calls.filter { $0.units < 0 }.sorted { $0.dte > $1.dte }
         let shares = legs.filter { $0.leg.kind == .stock }.reduce(0.0) { $0 + units($1) }
         var freeShares = max(0, shares)
 
         var result = CallCoverage(hasShortCalls: !short.isEmpty)
         // The short call that lives longest has the fewest long calls that can cover it, so it chooses first.
         for item in short {
-            var open = -units(item)
-            for index in long.indices where long[index].dte >= item.dteDays - 1e-9 && open > 0 {
+            var open = -item.units
+            for index in long.indices where long[index].dte >= item.dte - 1e-9 && open > 0 {
                 let used = min(open, long[index].units)
                 long[index].units -= used
                 open -= used
             }
             // Shares cover whole contracts only.
-            let contract = Double(item.leg.multiplier)
+            let contract = item.contract
             let byShares = min((open / contract).rounded(.up), (freeShares / contract).rounded(.down)) * contract
             freeShares -= byShares
             result.nakedCallUnits += max(0, open - byShares)
@@ -941,6 +970,7 @@ public enum StrategyCalculator: Sendable {
     ) -> ResolvedStrategyContext {
         let earliestExpiryDate = earliestExpiry(of: legs)
 
+        let endsAll = !legs.contains { $0.kind == .option && legs.leavesSome(of: $0) }
         var nearestT = Double.greatestFiniteMagnitude
         var tempLegs: [ResolvedLeg] = []
         tempLegs.reserveCapacity(legs.count)
@@ -977,7 +1007,8 @@ public enum StrategyCalculator: Sendable {
                 ).price
             }
 
-            if leg.kind == .option && legT < nearestT {
+            // The strategy ends with the first of the options that are left; what the order only closes has no expiry to wait for (A109).
+            if leg.kind == .option && legT < nearestT && (legs.leavesSome(of: leg) || endsAll) {
                 nearestT = legT
             }
 

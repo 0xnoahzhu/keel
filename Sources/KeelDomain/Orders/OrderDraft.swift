@@ -724,7 +724,9 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
             return OrderPriceGrid.safeWholeUnits((usd / levels.referencePrice) + 1e-9)
         case .riskDollars:
             let isTrailingOrder = (levels.menuEntryId?.entry.group == .trailing)
+            // The price of a stop that was switched off stays in the draft, and counts for nothing (A109).
             guard !isTrailingOrder,
+                  hasBracket,
                   OrderPriceGrid.isBoundedFinite(levels.referencePrice),
                   let stop = bracketStopPrice,
                   OrderPriceGrid.isBoundedFinite(stop),

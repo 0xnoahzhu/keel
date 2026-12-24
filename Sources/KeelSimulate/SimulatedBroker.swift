@@ -1004,6 +1004,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         case late
         /// It left, the connection holds, and IBKR says nothing about it until `endSilence(arrives:)` (A95).
         case noWord
+        /// The orders that this one takes the place of are not confirmed as cancelled in time: it is not sent, and they work on (A109).
+        case cancelsUnconfirmed
     }
 
     public func answerLateOrder() { endWait(isAnswered: true) }
@@ -1191,6 +1193,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         catchUpAutomaticClockIfDue()
         try validateTradingGatesAndRequest(request)
         switch mishap {
+        case .cancelsUnconfirmed:
+            let blocking = currentOpenOrdersList().first { request.cancelsWorkingOrderIds.contains($0.id) }
+            guard let blocking else { return try place(request) }
+            throw BrokerError.closeStopped(blocking: blocking, reason: nil, cancelled: [])
         case .refused(let code, let reason):
             let gone = currentOpenOrdersList()
             eventHub.publish(try cancelSuperseded(request.cancelsWorkingOrderIds, at: currentSimulationTimestamp(forTick: currentTick)))
@@ -1225,7 +1231,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         case .answerLost(let arrives):
             if arrives { _ = try change(id: id, patch: patch) }
             throw await loseAnswer(id, isChange: true, arrives: arrives)
-        case .late, .noWord:
+        case .late, .noWord, .cancelsUnconfirmed:
             return try change(id: id, patch: patch)
         }
     }

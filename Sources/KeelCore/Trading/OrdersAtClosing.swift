@@ -145,6 +145,9 @@ extension KeelStore {
             return
         }
         for order in open { trading.stopsOfFailedClose[order.id] = StopOfAFailedClose(isStop: order.isProtectiveStopOrder) }
+        let replacedIds = Set(replaced.map(\.id))
+        trading.goneOfFailedClose.removeAll { gone in replaced.contains { $0.contract.holdingKey == gone.contract.holdingKey } }
+        trading.goneOfFailedClose += cancelled.filter { replacedIds.contains($0.id) }
         let left = open.filter { order in !liveCompletedOrders.contains { $0.order.id == order.id && $0.outcome == .filled } }
         guard !left.isEmpty else { return }
         followCancel(of: left)
@@ -154,16 +157,13 @@ extension KeelStore {
     func tellEndAfterFailedClose(_ ended: CompletedOrder, id: String) async -> Bool {
         guard let stop = trading.stopsOfFailedClose.removeValue(forKey: ended.id) else { return false }
         let order = ended.order
-        let isUnprotected = stop.isStop && effectivePositions.contains { $0.contract.holdingKey == order.contract.holdingKey && $0.quantity != 0 }
-            && !liveOpenOrders.contains {
-                $0.id != order.id && $0.status.isWorking && $0.isProtectiveStopOrder && $0.remaining(order.side, of: order.contract) > 0
-            }
+        let isUnprotected = stop.isStop && isLeftWithoutStop([order])
         let english = Localizer.english
         let detail = [english.string("close.fact.notSentThen"), isUnprotected ? english.string("close.fact.noStopNow") : nil]
             .compactMap(\.self).joined(separator: " ")
         let phrases = TradingPhrases(localizer: .english, now: clock.now)
         let notice = OrderNotice(
-            ended.outcome == .expired ? .expired : .cancelled, OrderTicketViewModel.draft(for: order), quote: quote(for: order.contract),
+            isUnprotected ? .leftWithoutStop : ended.outcome == .expired ? .expired : .cancelled, OrderTicketViewModel.draft(for: order), quote: quote(for: order.contract),
             detail: detail, orderQuantity: order.totalQuantity
         )
         await deliverCategoryNotification(
@@ -185,6 +185,40 @@ extension KeelStore {
                 order: notice
             )
         )
+        await sayLateEnd(of: order)
         return true
+    }
+
+    /// Whether a position is left that has no stop at work: `order` ended, and what else had to go for the same closing order did before it.
+    private func isLeftWithoutStop(_ gone: [Order]) -> Bool {
+        gone.filter(\.isProtectiveStopOrder).contains { stop in
+            effectivePositions.contains { $0.contract.holdingKey == stop.contract.holdingKey && ($0.quantity > 0) == (stop.side == .sell) && $0.quantity != 0 }
+                && !liveOpenOrders.contains { other in
+                    !gone.contains { $0.id == other.id } && other.status.isWorking && other.isProtectiveStopOrder
+                        && other.remaining(stop.side, of: stop.contract) > 0
+                }
+        }
+    }
+
+    /// The same where the user looks: in the sheet that is still open, with `Review Again`, and on the page behind it (`PRF-orders-8`).
+    /// The orders of one closing order can end one after the other: the words name all of them, so that the end of a limit order does not
+    /// take the place of the word that the stop is gone.
+    private func sayLateEnd(of order: Order) async {
+        guard order.accountId == shownAccount else { return }
+        trading.goneOfFailedClose.append(order)
+        let gone = trading.goneOfFailedClose.filter { $0.contract.holdingKey == order.contract.holdingKey }
+        let isUnprotected = isLeftWithoutStop(gone)
+        let phrases = TradingPhrases(localizer: localizer, now: clock.now)
+        let label = phrases.contractLabel(order.contract)
+        let text = phrases.together([
+            localizer.format("late.cancelledNow", localizer.list(gone.map { OrderReviewViewModel.name(of: $0, phrases: phrases) })),
+            localizer.string("close.fact.notSentThen"),
+            isUnprotected ? localizer.format("late.noStop", label) : nil
+        ].compactMap(\.self), isFullWidth: localizer.language == .simplifiedChinese)
+        let isLast = !liveOpenOrders.contains { trading.stopsOfFailedClose[$0.id] != nil && $0.status.isWorking && $0.works(on: order.contract) }
+        trading.review?.replacedOrderEnded(order.id, text: text, isLast: isLast)
+        // Behind the sheet: it stands there when the sheet closes, whatever else the page had to say before.
+        await undoStack.postNote(in: Self.orderNotes, text: text, kind: isUnprotected ? .warning : .info)
+        await refreshTradingNotes()
     }
 }

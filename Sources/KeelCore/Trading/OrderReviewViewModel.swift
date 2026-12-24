@@ -180,6 +180,8 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     private var cancelledBeforeAnswer: [Order] = []
     /// The preview got no answer, or could not be asked for: the same question can be put again (A95).
     public private(set) var canAskAgain = false
+    /// The orders that a closing order waited for have ended after it was given up: it can be reviewed anew (`PRF-orders-8`).
+    private(set) var canReviewAgain = false
     /// The refusal says itself what became of the order: `This order cannot be sent.` below it would not be true.
     private var isRefusalComplete = false
 
@@ -442,6 +444,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         wasRefusedAsSent = false
         hasFailedAsSent = false
         canAskAgain = false
+        canReviewAgain = false
         let ticked = Set(arming.warnings.filter { arming.tickedWarningIds.contains($0.id) })
         let warnings = makeWarnings()
         answer = kind == .exercise ? .notNeeded : .asking
@@ -541,7 +544,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         var hasChanged = newEnvironment.heldQuantity != environment.heldQuantity
         if let positions, let combo, let renewed = combo.beside(positions: positions, workingOrders: workingOrders ?? []) {
             self.combo = renewed
-            if renewed.legs != combo.legs { hasChanged = true }
+            if renewed.legs != combo.legs || renewed.builder?.callsLeftNaked != combo.builder?.callsLeftNaked { hasChanged = true }
         }
         guard hasChanged else { return }
         environment.position = newEnvironment.position
@@ -576,10 +579,11 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     private mutating func countAnew(in newEnvironment: OrderTicketEnvironment) {
         guard !arming.isSending, !isAnswerUnknown, newEnvironment.exercisesSentToday != environment.exercisesSentToday
             || newEnvironment.areExercisesOfToday != environment.areExercisesOfToday
-            || newEnvironment.sharesBehindCalls != environment.sharesBehindCalls else { return }
+            || newEnvironment.soldCallCover != environment.soldCallCover || newEnvironment.isHalted != environment.isHalted else { return }
         environment.exercisesSentToday = newEnvironment.exercisesSentToday
         environment.areExercisesOfToday = newEnvironment.areExercisesOfToday
-        environment.sharesBehindCalls = newEnvironment.sharesBehindCalls
+        environment.soldCallCover = newEnvironment.soldCallCover
+        environment.isHalted = newEnvironment.isHalted
         let ticked = arming.warnings.filter { arming.tickedWarningIds.contains($0.id) }
         let warnings = makeWarnings() + arming.warnings.filter { $0.id == Self.previewWarningId }
         arming.warnings = warnings
@@ -756,7 +760,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
 
     /// The same question once more. False when there was an answer, or the order has left.
     mutating func askAgain() -> Bool {
-        guard canAskAgain, !arming.isSending, !isAnswerUnknown else { return false }
+        guard canAskAgain || canReviewAgain, !arming.isSending, !isAnswerUnknown else { return false }
         restart()
         return true
     }
@@ -927,6 +931,15 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         refuse(OrderPreviewRefusal(code: nil, text: Self.message(for: error, phrases: phrases)))
     }
 
+    /// An order that this closing order was to take the place of is gone now, after the closing order was given up. `text` says so in place of
+    /// "did not confirm in time"; with the last of them the closing order can be reviewed anew. `false` for another review.
+    mutating func replacedOrderEnded(_ id: String, text: String, isLast: Bool) -> Bool {
+        guard kind == .close, hasFailedAsSent, !arming.isSending, !isAnswerUnknown, cancelledAtReview.contains(where: { $0.id == id }) else { return false }
+        refuse(OrderPreviewRefusal(code: nil, text: text))
+        canReviewAgain = isLast
+        return true
+    }
+
     /// IBKR never got it. The order is the user's again, to change or to review once more.
     mutating func didNotArrive() {
         isAnswerUnknown = false
@@ -960,7 +973,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
 // MARK: - Warnings
 
 extension OrderReviewViewModel {
-    private func makeWarnings() -> [ReviewWarning] { withoutWordWarning + soldCallsWarning + warningsOfKind() }
+    private func makeWarnings() -> [ReviewWarning] { withoutWordWarning + haltedWarning + soldCallsWarning + warningsOfKind() }
 
     /// An order of this contract is out and nobody knows yet whether it arrived: this one could be the second of the same.
     private var withoutWordWarning: [ReviewWarning] {
@@ -1287,7 +1300,8 @@ extension OrderReviewViewModel {
                 side: leg.side,
                 isHeld: leg.isHeld,
                 sideText: t(leg.isHeld ? "options.leg.held" : leg.side == .buy ? "ticket.side.buy" : "ticket.side.sell"),
-                quantityText: KeelFormat.integer(abs(leg.quantity)),
+                // A sold leg that is held has its minus, as in the list of positions: the line above or below it buys it back.
+                quantityText: KeelFormat.integer(leg.isHeld ? leg.quantity : abs(leg.quantity)),
                 instrumentText: phrases.legName(leg),
                 priceText: leg.price.map { price in
                     guard leg.kind == .option else { return phrases.offset(price) }
@@ -1303,8 +1317,8 @@ extension OrderReviewViewModel {
     public var comboFigures: [OrderReviewRow] {
         guard let summary = combo?.summary else { return [] }
         let unlimited = t("review.combo.unlimited")
-        // What it closes was bought before: nothing here knows what was won or lost on it.
-        let isClosing = combo?.legs.onlyCloseHeldOptions == true
+        // What it closes was opened before: nothing here knows what was won or lost on it.
+        let isClosing = combo?.legs.onlyCloseWhatIsHeld == true
         return [
             OrderReviewRow(
                 id: "net",
@@ -1452,9 +1466,9 @@ extension OrderReviewViewModel {
             fixes: (refusal?.suggestedHoursChoices ?? []).map {
                 OrderReviewFix(id: $0, title: t("review.fix.\($0.rawValue)"))
             },
-            askAgainTitle: refusal != nil && canAskAgain ? t("sent.preview.askAgain") : nil,
+            askAgainTitle: refusal == nil ? nil : canReviewAgain ? t("late.reviewAgain") : canAskAgain ? t("sent.preview.askAgain") : nil,
             askAgainText: refusal != nil && canAskAgain ? t("sent.preview.nothingSent") : nil,
-            cannotSendText: !isRefusalComplete && !canAskAgain && refusal.map { $0.suggestedHoursChoices.isEmpty } == true && suggestedQuantity == nil
+            cannotSendText: !isRefusalComplete && !canAskAgain && !canReviewAgain && refusal.map { $0.suggestedHoursChoices.isEmpty } == true && suggestedQuantity == nil
                 ? t("review.preview.cannotSend") : nil,
             suggestionText: suggestedQuantity.map { t("review.preview.suggested", KeelFormat.integer($0)) },
             useSuggestionTitle: suggestedQuantity == nil ? nil : t("review.preview.useSuggested"),
