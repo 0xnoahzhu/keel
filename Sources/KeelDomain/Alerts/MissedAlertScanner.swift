@@ -92,6 +92,32 @@ public enum MissedAlertScanner: Sendable {
         )
     }
 
+    /// What alerts on the positions of an account missed while Keel was signed in to another one (`A74`).
+    public static func scanAwayGap(
+        rules: [AlertRule],
+        leftAt: Date,
+        backAt: Date,
+        oneMinuteBarsBySymbol: [String: [Bar]],
+        previousCloseBySymbolAndTradeDate: [String: [TradeDate: Double]] = [:],
+        schedule: SessionSchedule = .usEquities,
+        positionsById: [String: Position] = [:]
+    ) -> MissedAlertScanResult {
+        guard backAt > leftAt else {
+            return MissedAlertScanResult(rules: rules, crossings: [], unwatchedAlertNotesById: [:], silentSummaryNotification: nil)
+        }
+        return performGapScan(
+            rules: rules,
+            from: leftAt,
+            to: backAt,
+            oneMinuteBarsBySymbol: oneMinuteBarsBySymbol,
+            previousCloseBySymbolAndTradeDate: previousCloseBySymbolAndTradeDate,
+            schedule: schedule,
+            leadPrefix: "While this account was not signed in",
+            notificationIdPrefix: "missed-away",
+            positionsById: positionsById
+        )
+    }
+
     /// Scans transient crossings that came and went inside a connection outage `(lostAt, restoredAt]` (`ALERTS.md` §5).
     public static func scanOutageGap(
         rules: [AlertRule],

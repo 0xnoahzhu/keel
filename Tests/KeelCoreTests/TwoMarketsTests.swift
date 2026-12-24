@@ -37,11 +37,10 @@ struct TwoMarketsTests {
 
     private func bytes(_ root: URL, _ path: String) -> Data? { try? Data(contentsOf: root.appendingPathComponent(path)) }
 
-    /// What the person made in a file. The settings also hold how many lines of IBKR were in use, which each market counts anew, and its channels
-    /// of notices in no fixed order: the lines are compared, not their order.
+    /// What the person made in a file. The settings hold the channels of notices in no fixed order: the lines are compared, not their order.
     private func made(_ file: Data?) -> [String] {
         String(decoding: file ?? Data(), as: UTF8.self).split(separator: "\n")
-            .filter { !$0.contains("Used\"") }.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " ,")) }.sorted()
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " ,")) }.sorted()
     }
 
     private func alert(_ id: String, _ symbol: String, above level: Double, at date: Date = TestClock.canonicalNow) throws -> AlertRule {
@@ -65,6 +64,7 @@ struct TwoMarketsTests {
         try await store.addOrReplaceAlertRule(AlertRule(id: "on-position", subject: .stockPosition(position), condition: AlertCondition(kind: .positionPnLAbove, parameters: [.value: .number(1_000_000)])))
         #expect(await store.tradeHistory.importStatement(statement(store.shownAccount ?? Self.elsewhere)))
         #expect(await store.tradeHistory.importStatement(statement(Self.elsewhere)))
+        try await store.changeSetting(.theme(.dark))
         await store.addLockSymbolForTest("KO")
         _ = try await store.watchlistStore.createList(name: "Chips")
         await store.saveWatchedUntil()
@@ -79,6 +79,12 @@ struct TwoMarketsTests {
         return root
     }
 
+    /// The Gateway's file begins empty, in a version that the app of before the two markets leaves alone (`A74`).
+    private func holdsNoAlert(_ root: URL) -> Bool {
+        let file = bytes(root, "data/alerts.json").flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+        return (file?["alerts"] as? [Any])?.isEmpty == true && file?["schemaVersion"] as? Int == 3
+    }
+
     @Test("Simulated, Gateway, simulated, Gateway: what the person made is as they left it, and each market has its own alerts")
     func inTurns() async throws {
         let root = try await folderOfToday()
@@ -91,7 +97,7 @@ struct TwoMarketsTests {
         let left = Dictionary(uniqueKeysWithValues: Self.common.map { ($0, bytes(root, $0)) })
         for (path, content) in left { #expect(content != nil, "\(path)") }
         let simulatedAlerts = bytes(root, "simulated/data/alerts.json")
-        #expect(simulatedAlerts != nil && bytes(root, "data/alerts.json") == nil)
+        #expect(simulatedAlerts != nil && holdsNoAlert(root))
 
         store = try await gateway(root)
         #expect(store.alertEngineState.rules.isEmpty && store.alertWatch.gap == nil)
@@ -158,7 +164,7 @@ struct TwoMarketsTests {
 
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: data)
         await store.connect()
-        #expect(store.connectionState.isConnected && store.alertEngineState.rules.isEmpty && bytes(root, "data/alerts.json") == nil)
+        #expect(store.connectionState.isConnected && store.alertEngineState.rules.isEmpty && holdsNoAlert(root))
         await store.shutdown()
         store = try await simulated(root)
         #expect(store.alertEngineState.rules.contains { $0.id == "on-position" })

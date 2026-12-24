@@ -832,6 +832,41 @@ struct UsingAlertsTests {
             #expect(user.store.alertEngineState.rules.first { $0.id == "gone" }?.isEnabled == true)
         }
     }
+
+    @Test("A74: an alert that could not be looked up says so in its line, whole and in both languages", arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    func alertNotLookedUp(language: AppLanguageChoice) async throws {
+        try await AppUser.opensKeel(settings: KeelSettings(language: language)) { user in
+            let words = Localizer(language: language == .english ? .english : .simplifiedChinese).string("alerts.status.notLookedUp")
+            let rule = try AlertRule(
+                id: "late", subject: .symbol(.stock("GOOG")), condition: AlertCondition(kind: .risesAbove, parameters: [.value: .number(9_000)]),
+                repeatRule: .everyTime, createdAt: user.store.clock.now
+            )
+            try await user.store.addOrReplaceAlertRule(rule)
+            let now = user.store.clock.now
+            user.store.alertWatch.notLookedUp = [.init(start: now.addingTimeInterval(-3_600), end: now, why: .closed, rules: [rule])]
+            let missed = MissedAlertScanner.scanAwayGap(
+                rules: [rule.copying(condition: AlertCondition(kind: .risesAbove, parameters: [.value: .number(200)]))],
+                leftAt: now.addingTimeInterval(-3_600), backAt: now, oneMinuteBarsBySymbol: ["GOOG": [198.0, 199, 201].enumerated().map { index, close in
+                    Bar(timestamp: now.addingTimeInterval(Double(index - 30) * 60), open: close, high: close, low: close, close: close, volume: 1, interval: .minute1)
+                }]
+            )
+            let entry = try #require(missed.silentSummaryNotification)
+            try await user.store.notificationStore.append(entry, of: .everyone, asOf: now)
+            await user.store.refreshNotificationsAndUndoState()
+
+            let bell = user.controller.toolbarController.bellButtonAnchor(in: user.controller.workspaceRootView)
+            try await user.click(.at(bell.midX, bell.midY))
+            #expect(await user.nowSees(.kind(BellPopoverBodyView.self)))
+            let lead = Localizer(language: language == .english ? .english : .simplifiedChinese).string("notifications.missed.away.one")
+                .replacing("{clauses}", with: "")
+            #expect(await user.nowSees(.named(lead, in: BellPopoverBodyView.self)), "\(user.describesWindow("GOOG"))")
+            user.controller.alertsCoordinator.notifications.chooseTab(.alerts)
+            #expect(await user.nowSees(.named(words, in: BellPopoverBodyView.self)), "\(user.describesWindow("GOOG"))")
+            let row = try #require(user.sight.views(of: AlertListRowView.self).compactMap { $0 as? AlertListRowView }.first { $0.row?.id == "late" })
+            #expect(row.stateLabel.text.hasPrefix(words))
+            #expect(row.stateLabel.height(forWidth: row.stateLabel.bounds.width) <= row.stateLabel.bounds.height + 0.5, "All its lines have room.")
+        }
+    }
 }
 
 extension AppUser {

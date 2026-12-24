@@ -44,15 +44,53 @@ public struct CachedContractRecord: Sendable, Hashable, Codable, Identifiable {
     public let contract: Contract
     public let timeZoneId: String?
     public let cachedAt: Date
+    /// The rest of what IB said about the contract. `nil` in a record of before `A74`: then IB has to be asked again.
+    public let facts: CachedContractFacts?
 
-    public init(contract: Contract, timeZoneId: String? = nil, cachedAt: Date) {
+    public init(contract: Contract, timeZoneId: String? = nil, cachedAt: Date, facts: CachedContractFacts? = nil) {
         self.contract = contract
+        self.facts = facts
         let trimmedZone = timeZoneId?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.timeZoneId = (trimmedZone?.isEmpty == true) ? nil : trimmedZone
         self.cachedAt = cachedAt
     }
 
     public var id: String { contract.id }
+}
+
+/// What the metadata of a contract say beside the contract itself (`A74`).
+public struct CachedContractFacts: Sendable, Hashable, Codable {
+    public let validExchanges: [String]
+    public let ineligibilityReasons: [String]
+    public let beta: Double?
+    public let averageVolume: Int?
+    public let week52High: Double?
+    public let week52Low: Double?
+    public let optionImpliedVolatility: Double?
+    public let historicalVolatility: Double?
+    public let strikeStep: Double?
+    public let shortableShares: Int?
+    public let shortableLevel: Double?
+    public let borrowFeeRate: Double?
+    public let feedKind: MarketDataFeedKind
+    public let isCoreUniverseSymbol: Bool
+
+    public init(_ metadata: ContractMetadata) {
+        validExchanges = metadata.validExchanges
+        ineligibilityReasons = metadata.ineligibilityReasons
+        beta = metadata.beta
+        averageVolume = metadata.averageVolume
+        week52High = metadata.week52High
+        week52Low = metadata.week52Low
+        optionImpliedVolatility = metadata.optionImpliedVolatility
+        historicalVolatility = metadata.historicalVolatility
+        strikeStep = metadata.strikeStep
+        shortableShares = metadata.shortableShares
+        shortableLevel = metadata.shortableLevel
+        borrowFeeRate = metadata.borrowFeeRate
+        feedKind = metadata.feedKind
+        isCoreUniverseSymbol = metadata.isCoreUniverseSymbol
+    }
 }
 
 /// Cached IB `MarketRule` increment table persisted under `caches/market-rules.json`.
@@ -180,7 +218,7 @@ private struct LockBarsCacheEnvelope: Sendable, Codable {
 public actor DiskStore {
     /// Opaque token identifying one tracked in-flight disk write scope (`PLAN.md` A16 graceful quit).
     public struct WriteScopeToken: Sendable, Hashable {
-        fileprivate let id: UInt64
+        let id: UInt64
     }
 
     private struct WriteTrackerState: Sendable {
@@ -389,7 +427,7 @@ public actor DiskStore {
         }
         do {
             let data = try Data(contentsOf: url)
-            log.write(.data, "read", ["file": nameInLog(url), "bytes": data.count])
+            log.write(.data, "read", ["file": nameInLog(url), "bytes": data.count], atMostPerMinute: 5, per: "read \(nameInLog(url))")
             return data
         } catch {
             log.write(.data, "not-read", ["file": nameInLog(url), "error": LogFields(error: error)])
@@ -519,7 +557,12 @@ public actor DiskStore {
     }
 
     public func keepOrderQuestion(_ question: OrderQuestion) throws(StorageError) {
-        try writeJSON(try allOrderQuestions().filter { !($0.id == question.id && $0.account == question.account) } + [question], to: questionsFileURL)
+        let others = try allOrderQuestions().filter { !($0.id == question.id && $0.account == question.account) }
+        // A file that is left alone is not written. That is an error here: a question that is not kept is asked by nobody after a restart.
+        guard !isLeftAlone(questionsFileURL) else {
+            throw .ioFailure(path: questionsFileURL.path(percentEncoded: false), detail: "Keel leaves this file alone.")
+        }
+        try writeJSON(others + [question], to: questionsFileURL)
     }
 
     public func forgetOrderQuestion(_ id: String, of account: AccountNumber) throws(StorageError) {
@@ -574,10 +617,7 @@ public actor DiskStore {
     /// Atomically persists the alerts that Keel watches while `account` is on show. Those of other accounts, and those that nobody has
     /// claimed yet, stay in the file as they are.
     public func saveAlerts(_ rules: [AlertRule], for account: AccountNumber?) throws(StorageError) {
-        // A file that cannot be read at this moment is an error the person hears of. Reading it as a kept file would leave it alone from
-        // here on, and the alert would seem to be saved.
-        if !isLeftAlone(alertsFileURL) { _ = try readData(at: alertsFileURL) }
-        let others = try (readAlertsFile() ?? []).filter { saved in
+        let others = try alertsInFile().filter { saved in
             saved.rule.belongsToAccount && (account == nil || saved.account != account)
         }
         let own = rules.compactMap { rule -> KeptAlert? in
@@ -585,6 +625,24 @@ public actor DiskStore {
             return account.map { KeptAlert(account: $0, rule: rule) }
         }
         try writeAlerts(own + others)
+    }
+
+    /// What stands in the file before it is written again, read once when the file is whole. One that cannot be read at this moment is an
+    /// error the person hears of. Reading it as a kept file would leave it alone from here on, and the alert would seem to be saved.
+    private func alertsInFile() throws(StorageError) -> [KeptAlert] {
+        guard !isLeftAlone(alertsFileURL) else { return try readAlertsFile() ?? [] }
+        guard let data = try readData(at: alertsFileURL) else { return [] }
+        if let file = try? Self.makeJSONDecoder().decode(AlertsFile.self, from: data), file.schemaVersion <= AlertsFile.version {
+            return file.alerts
+        }
+        return try readAlertsFile() ?? []
+    }
+
+    /// The Gateway's alerts begin with a file that the app of before the two markets leaves alone: that one would put its samples there,
+    /// for good, and measure them on real prices (`A74`).
+    func beginAlertsOfGateway() {
+        guard !FileManager.default.fileExists(atPath: alertsFileURL.path(percentEncoded: false)) else { return }
+        do { try writeJSON(AlertsFile(alerts: []), to: alertsFileURL) } catch { log.failed("write a file", error) }
     }
 
     func writeAlerts(_ kept: [KeptAlert]) throws(StorageError) {
@@ -630,6 +688,9 @@ public actor DiskStore {
         try cacheContracts([CachedContractRecord(contract: contract, timeZoneId: timeZoneId, cachedAt: now)])
     }
 
+    /// How long a record stays that nobody asked for again.
+    private static let contractsAreKept: TimeInterval = 60 * 86_400
+
     /// Caches or updates a batch of contract records under `caches/contracts.json`, deduplicating by exact contract identity and `conId`.
     public func cacheContracts(_ incoming: [CachedContractRecord]) throws(StorageError) {
         guard !incoming.isEmpty else { return }
@@ -645,6 +706,15 @@ public actor DiskStore {
                 return false
             }
             existing.append(record)
+        }
+        // What nobody needs any more goes with this write: options that have expired, and records that were not renewed for long.
+        if let now = incoming.map(\.cachedAt).max() {
+            let today = TradeDate(easternCalendarDateOf: now), new = Set(incoming.map(\.contract.id))
+            existing.removeAll { record in
+                guard !new.contains(record.contract.id) else { return false }
+                if let expiry = record.contract.option.flatMap({ TradeDate(yyyymmdd: $0.expiry) }), expiry < today { return true }
+                return now.timeIntervalSince(record.cachedAt) > Self.contractsAreKept
+            }
         }
         existing.sort { $0.contract.id < $1.contract.id }
         try writeJSON(ContractCacheEnvelope(records: existing), to: contractsCacheFileURL)
@@ -695,9 +765,15 @@ public actor DiskStore {
 
     /// Caches or updates an IB `PriceIncrementRule` under `caches/market-rules.json`.
     public func cacheMarketRule(_ rule: PriceIncrementRule, at now: Date) throws(StorageError) {
+        try cacheMarketRules([CachedMarketRuleRecord(rule: rule, cachedAt: now)])
+    }
+
+    public func cacheMarketRules(_ incoming: [CachedMarketRuleRecord]) throws(StorageError) {
+        guard !incoming.isEmpty else { return }
+        let rules = Dictionary(incoming.map { ($0.rule.ruleId, $0) }) { _, last in last }
         var existing = try heldForRewriting { () throws(StorageError) in try allCachedMarketRules() }
-        existing.removeAll { $0.rule.ruleId == rule.ruleId }
-        existing.append(CachedMarketRuleRecord(rule: rule, cachedAt: now))
+        existing.removeAll { rules[$0.rule.ruleId] != nil }
+        existing.append(contentsOf: rules.values)
         existing.sort { $0.rule.ruleId < $1.rule.ruleId }
         try writeJSON(MarketRuleCacheEnvelope(records: existing), to: marketRulesCacheFileURL)
     }
@@ -1187,9 +1263,10 @@ public actor DiskStore {
     }
 }
 
-/// `data/alerts.json` since `A49`. Before it was the list of the alerts alone.
+/// `data/alerts.json` since `A49`. Before it was the list of the alerts alone. Version 3 has the same contents as 2: the app of before the
+/// two markets knows only 2 and leaves a newer file alone (`A74`).
 private struct AlertsFile: Sendable, Codable {
-    static let version = 2
+    static let version = 3
     var schemaVersion = AlertsFile.version
     var alerts: [KeptAlert]
 }

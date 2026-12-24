@@ -550,7 +550,7 @@ public struct EngineText: Sendable, Hashable {
         "soundedAgainFrom", "soundedAgainAfter", "soundedQuietUntil", "soundedWatching",
         "crossedWhileClosed", "aboveNow", "belowNow",
         "aboveMarketDelayed", "belowMarketDelayed", "aboveMarket", "belowMarket",
-        "watchingDelayed", "watching"
+        "watchingDelayed", "watching", "notLookedUp"
     ].map { "alerts.status.\($0)" }
 
     static let rearmKeys: [String] = [
@@ -567,7 +567,7 @@ public struct EngineText: Sendable, Hashable {
 
     /// A longer fixed text comes before a shorter one that also fits.
     static let alertTitleKeys: [String] = [
-        "missed.closed.many", "missed.closed.one", "missed.down.many", "missed.down.one",
+        "missed.closed.many", "missed.closed.one", "missed.down.many", "missed.down.one", "missed.away.many", "missed.away.one",
         "text.moreAlert", "text.moreAlerts",
         "text.lockedAlert", "text.optionAlert", "text.positionAlert", "text.accountAlert",
         "title.headlinesTimes", "title.headlines", "title.times"
@@ -579,7 +579,7 @@ public struct EngineText: Sendable, Hashable {
     static let systemAlertBodyKeys: [String] = ["lockedAlertBody", "positionAlertBody", "accountAlertBody"]
         .map { "notifications.text.\($0)" }
 
-    static let missedBodyKeys: [String] = ["notifications.missed.closed.body", "notifications.missed.down.body"]
+    static let missedBodyKeys: [String] = ["closed", "down", "away"].map { "notifications.missed.\($0).body" }
 
     static let missedClauseKeys: [String] = ["rose", "fell", "crossed", "entered", "wasUp", "wasDown", "reminder"]
         .map { "notifications.missed.\($0)" }

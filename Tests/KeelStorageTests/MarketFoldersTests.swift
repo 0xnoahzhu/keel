@@ -52,9 +52,15 @@ struct MarketFoldersTests {
         path == "data/alerts.json" ? #"{"alerts":[{"id":"one"}],"schemaVersion":2}"# : "simulated \(path)"
     }
 
+    private static func holdsNoAlert(_ folder: Folder) -> Bool {
+        let text = (folder.text("data/alerts.json") ?? "").filter { !$0.isWhitespace }
+        return text == #"{"alerts":[],"schemaVersion":3}"#
+    }
+
     private static func expectInOrder(_ folder: Folder) {
         for path in moved {
-            #expect(folder.text(path) == nil)
+            // The Gateway's own alerts begin with an empty file, in a version that an older app leaves alone (`A74`).
+            if path == "data/alerts.json" { #expect(holdsNoAlert(folder)) } else { #expect(folder.text(path) == nil) }
             #expect(folder.text("simulated/\(path)") == content(of: path))
         }
         for path in ["data/watchlists.json", "config/settings.json", "config/layout.json", "config/lock/pin.json", "data/history.sqlite"] {
@@ -102,7 +108,7 @@ struct MarketFoldersTests {
         let folder = Folder()
         defer { folder.remove() }
         try await folder.disk().keepMarketsApart()
-        #expect(folder.files() == ["simulated/moved.json"])
+        #expect(folder.files() == ["data/alerts.json", "simulated/moved.json"] && Self.holdsNoAlert(folder))
         #expect(try await folder.disk().shouldTellOfSimulatedAlerts() == false)
     }
 

@@ -993,8 +993,6 @@ public final class KeelStore {
         cachedMarketStripEntry = nil
         cachedToolbarStatusEntry = nil
 
-        // The numbers of the connection that ended.
-        await log.attempt("update data budget telemetry") { try await settingsStore.updateDataBudgetTelemetry(DataBudgetTelemetry()) }
         await loadKept()
         applyWorkspaceLayout(Self.defaultWorkspaceLayoutRecord)
         savedLayoutRecord = currentWorkspaceLayoutRecord()
@@ -3114,6 +3112,7 @@ public final class KeelStore {
         let inFileOrder = alerts.compactMap { commonById[$0.id] ?? ownById[$0.id] }
         let listed = Set(inFileOrder.map(\.id))
         alertEngineState.rules = inFileOrder + common.filter { !listed.contains($0.id) }
+        noteAccountLeft(for: next)
         alertWatch.leaveAccount()
 
         // The bell and its page. What macOS still shows of the account goes too.
@@ -3650,21 +3649,8 @@ public final class KeelStore {
             }
 
         case .dataBudgetUpdated(let budget):
+            // A meter, not a setting: it is shown from here and written nowhere (`A74`).
             dataBudget = budget
-            let telemetry = DataBudgetTelemetry(
-                marketDataLinesUsed: budget.marketDataLinesUsed,
-                marketDataLinesLimit: budget.marketDataLinesLimit,
-                depthLinesUsed: budget.depthLinesUsed,
-                depthLinesLimit: budget.depthLinesLimit,
-                tickByTickStreamsUsed: budget.tickByTickStreamsUsed,
-                tickByTickStreamsLimit: budget.tickByTickStreamsLimit,
-                scannersUsed: budget.scannersUsed,
-                scannersLimit: budget.scannersLimit,
-                historyRequestsLast10Min: budget.historyRequestsLast10Min,
-                historyRequestsPer10MinLimit: budget.historyRequestsPer10MinLimit,
-                depthSubscribedSymbols: budget.depthSubscribedSymbols
-            )
-            await log.attempt("update data budget telemetry") { try await settingsStore.updateDataBudgetTelemetry(telemetry) }
             recordCollectedNumberChange()
             return
 
@@ -3830,9 +3816,7 @@ public final class KeelStore {
         let account = shownAccount
         alertEngineState = stepResult.state
         logAlerts(stepResult, before: previousRules, snapshot: snapshot)
-        if stepResult.state.rules != previousRules {
-            await log.attempt("save alerts") { try await saveAlertRules() }
-        }
+        await saveAlertRules(changedFrom: previousRules)
 
         guard !stepResult.deliveries.isEmpty else { return false }
         let channels = settings.channels(for: .priceAlert)
@@ -4609,6 +4593,7 @@ public final class KeelStore {
                     defaultQuietMinutes: settings.alertConfiguration.defaultQuietMinutes,
                     disconnectedSince: lastDisconnectedAt
                 )
+                if isNotLookedUp(rule), !line.hasPrefix("Not watch") { return (rule.id, Self.notLookedUpStatus) }
                 // The engine says "Watching" also while the bars it measures on are missing.
                 return (rule.id, line == "Watching" && !hasBars(for: rule) ? "Waiting for live data" : line)
             },
@@ -5158,7 +5143,9 @@ public final class KeelStore {
                 .chartsSyncIntervals: .flag(chartsIsIntervalSynced), .chartsSyncCrosshair: .flag(chartsIsCrosshairSynced),
                 .chartsArrangement: .text(chartsArrangeMode.rawValue),
                 .chartsIntervalBySymbol: .table((chartsIntervalsBySymbol ?? [:]).mapValues { .text($0.rawValue) }),
-                .quickLookHintClosed: .flag(isQuickLookHintClosed ?? false)
+                .quickLookHintClosed: .flag(isQuickLookHintClosed ?? false),
+                .chartInterval: .text(tradeInterval ?? ChartInstanceState().intervalId),
+                .chainColumns: .texts(chainColumns ?? OptionChainViewModel.ordered(OptionChainColumn.defaultColumns).map(\.rawValue))
             ]
         }
 
@@ -5189,6 +5176,8 @@ public final class KeelStore {
                 }
             }
             if case .flag(let isClosed)? = values[.quickLookHintClosed] { isQuickLookHintClosed = isClosed ? true : nil }
+            if case .text(let interval)? = values[.chartInterval] { tradeInterval = interval }
+            if let columns = values[.chainColumns]?.texts { chainColumns = columns }
         }
     }
 

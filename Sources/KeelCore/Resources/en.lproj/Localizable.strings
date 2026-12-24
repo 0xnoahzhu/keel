@@ -4560,3 +4560,9 @@
 "shortcuts.notifications.main" = "Main action";
 "shortcuts.notifications.read" = "Read or unread";
 "shortcuts.notifications.delete" = "Delete";
+/* A74: alerts that could not be looked up, and those of an account that was not signed in */
+"alerts.status.notLookedUp" = "Not looked back yet: the history of IBKR does not answer";
+"notifications.missed.away.many" = "While this account was not signed in: {n} alerts crossed";
+"notifications.missed.away.one" = "While this account was not signed in: {clauses}";
+"notifications.missed.away.body" = "While this account was not signed in ({window}): {clauses}. Nothing sounded then.";
+"mac.area.chain" = "columns of the option chain";

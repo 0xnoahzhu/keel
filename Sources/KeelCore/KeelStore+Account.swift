@@ -259,6 +259,7 @@ extension KeelStore {
     /// The numbers of the old account go in one step; what is stored of the next one is read before it.
     private func leave(for next: AccountNumber) async {
         let former = shownAccount
+        await saveRunningAlertValues()
         let lost = trading.unanswered.values.map(\.order)
         let openCancels = ordersWithOpenCancel
         let alerts = (await log.attempt("read the alerts") { try await keptAlerts(of: next) }) ?? []
@@ -280,6 +281,7 @@ extension KeelStore {
             if let alerts = (await log.attempt("read the alerts") { try await keptAlerts(of: shownAccount) }) { changeAlertEngine { $0.rules = alerts } }
         }
         await readAccount()
+        alertsOfAccountCame()
         await rememberAccounts()
         await findKeptOrders()
         await tradeHistory.load()
@@ -399,5 +401,8 @@ extension AlertWatching {
     mutating func leaveAccount() {
         (hasLiveAccount, hasLiveDayPnL, hasLivePositions) = (false, false, false)
         positionsSeen = []
+        // It looks back for the alerts of the former account. The gap stays, and is asked for again when the next one is there.
+        search?.cancel()
+        search = nil
     }
 }

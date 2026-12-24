@@ -46,6 +46,8 @@ for f in sorted(glob.glob("Sources/KeelCore/**/*.swift", recursive=True) + glob.
 PY
 )
 if [ -n "$n" ]; then echo "FAIL the interface names the invented market (rule 12, sample-exceptions.tsv): $(print -r -- "$n" | wc -l | tr -d ' ')"; print -r -- "$n" | head -5; fail=1; else echo "ok   the interface asks only the broker (rule 12)"; fi
+# A74: the date of a candle, a fill or an alert comes from its time. The three files that define the numbers of the sample day are the exception.
+chk "nothing outside the simulated market counts days from its day (rule 12)" 'mockDayOffset|canonicalMockToday' --exclude=TradeDate.swift --exclude=BrokerModels.swift --exclude=Clock.swift Sources/KeelDomain Sources/KeelStorage Sources/KeelCore Sources/KeelUI Sources/KeelApp Sources/KeelIB Sources/KeelGateway
 chk "no default value names the sample day (rule 12)" '= *(TestClock\.canonicalNow|\.canonicalMockToday|TradeDate\.canonicalMockToday)' --exclude=Clock.swift Sources/KeelDomain Sources/KeelStorage Sources/KeelCore Sources/KeelUI Sources/KeelApp
 chk "the time comes from KeelClock (rule 12)" '(^|[^a-zA-Z.`])Date\(\)|Date\.now' --exclude=Clock.swift Sources
 # H03: nothing of a real account or a real network stands in the repository, which is public, and the app has no way to a Gateway of its own.

@@ -827,6 +827,18 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
         return copy
     }
 
+    /// Whether only what goes on with every price differs from `other`: the value seen last, its side, and the high and low of the day.
+    /// All of that is measured again after a start, so it need not be on the disk at once (`A74`).
+    public func differsOnlyInRunningValues(from other: AlertRule) -> Bool {
+        func still(_ rule: AlertRule) -> AlertRule {
+            rule.copying(
+                lastEvaluatedValue: .some(nil), lastCrossSide: .some(nil), lastEvaluatedTradeDate: .some(nil), runningSessionHigh: .some(nil),
+                runningSessionLow: .some(nil), runningExtremeTradeDate: .some(nil), lastHaltedState: .some(nil), watch: AlertWatchState()
+            )
+        }
+        return still(self) == still(other)
+    }
+
     internal func copying(
         condition: AlertCondition? = nil,
         summaryText: String? = nil,

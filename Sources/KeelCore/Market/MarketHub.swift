@@ -187,6 +187,8 @@ public final class MarketHub {
     private var currentGenerationByKey: [String: UInt64] = [:]
     internal var activeTaskByGenerationKey: [String: (token: UInt64, task: Task<Void, Never>)] = [:]
     private var inFlightFactsKeys: Set<String> = []
+    /// What IB said of contracts and is not on the disk yet (`A74`).
+    private var factsToKeep: (contracts: [CachedContractRecord], rules: [CachedMarketRuleRecord]) = ([], [])
     var inFlightLoadOlderKeys: Set<MarketBarSeriesKey> = []
     private var inFlightArticleKeys: Set<MarketArticleKey> = []
     private var inFlightOptionModelKeys: Set<MarketOptionModelKey> = []
@@ -261,6 +263,7 @@ public final class MarketHub {
 
     /// Cancels all active tasks, grace timers, and event listeners, clearing wire-subscription state cleanly.
     public func stop() async {
+        await keepFacts()
         eventStreamTask?.cancel()
         eventStreamTask = nil
         isProcessingDirectEvent = false
@@ -1135,7 +1138,7 @@ public final class MarketHub {
         inFlightFactsKeys.insert(factsKey)
         let genKey = "facts|\(factsKey)"
 
-        launchGenerationGuardedOperation(key: genKey) { [weak self, broker, diskStore] isCurrent in
+        launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
             do {
                 let metadata = try await broker.contractMetadata(for: probeContract)
                 guard let self else { return }
@@ -1147,18 +1150,18 @@ public final class MarketHub {
                     requestedSymbol: requestedSymbol,
                     asOf: now
                 )
-                await log.attempt("cache contract") { try await diskStore.cacheContract(
-                    toPersist.contractToCache,
-                    timeZoneId: metadata.timeZoneId,
-                    at: now
-                ) }
-                await log.attempt("cache market rule") { try await diskStore.cacheMarketRule(toPersist.ruleToCache, at: now) }
+                self.factsToKeep.contracts.append(CachedContractRecord(
+                    contract: toPersist.contractToCache, timeZoneId: metadata.timeZoneId, cachedAt: now, facts: CachedContractFacts(metadata)
+                ))
+                self.factsToKeep.rules.append(CachedMarketRuleRecord(rule: toPersist.ruleToCache, cachedAt: now))
+                if self.inFlightFactsKeys.isEmpty || self.factsToKeep.contracts.count >= 50 { await self.keepFacts() }
                 self.notifyChanged()
             } catch {
                 guard let self else { return }
                 self.inFlightFactsKeys.remove(factsKey)
                 guard isCurrent() else { return }
                 self.didNotCome(error)
+                if self.inFlightFactsKeys.isEmpty { await self.keepFacts() }
                 self.symbolDirectory.storeFactsFailure(
                     Self.asBrokerError(error),
                     forFactsKey: factsKey,
@@ -1168,6 +1171,15 @@ public final class MarketHub {
                 self.notifyChanged()
             }
         }
+    }
+
+    /// Writes what IB said of contracts since the last time, in one piece: the file is written whole each time (`A74`).
+    private func keepFacts() async {
+        guard !factsToKeep.contracts.isEmpty else { return }
+        let (contracts, rules) = factsToKeep
+        factsToKeep = ([], [])
+        await log.attempt("cache contract") { try await diskStore.cacheContracts(contracts) }
+        await log.attempt("cache market rule") { try await diskStore.cacheMarketRules(rules) }
     }
 
     // MARK: 2. Quotes (`.quote` foreground + `.alertQuote` alert role)

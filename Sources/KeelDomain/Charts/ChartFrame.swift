@@ -92,8 +92,6 @@ public enum HorizontalSide: String, Sendable, Hashable, Codable {
 public enum ChartDayLabelStyle: String, Sendable, Hashable, Codable {
     /// Short calendar label such as `"Dec 4"` (`TradeDate.shortLabel`).
     case shortDate
-    /// Relative offset label (`"Today"`, `"Yesterday"`, `"3d ago"`).
-    case relativeOffset
 }
 
 /// Configuration options for `ChartGeometry.frame(bars:box:options:)` (`CHART-KIT-SPEC.md`).
@@ -116,6 +114,7 @@ public struct ChartFrameOptions: Sendable, Hashable, Codable {
     public var targetYTicks: Int
     public var interval: BarInterval?
     public var dayLabelStyle: ChartDayLabelStyle
+    /// Names of days in place of their dates, by `ChartGeometry.dayLabelKey(of:schedule:)`.
     public var customDayLabels: [Int: String]
     public var schedule: SessionSchedule
     /// Whether the frame also has its candles and averages as the path texts of the prototype. A chart that is drawn has no use for
@@ -276,12 +275,13 @@ public struct ChartSessionBand: Sendable, Hashable, Codable {
 public struct ChartDaySeparator: Sendable, Hashable, Codable {
     public let x: Double
     public let label: String
-    public let tradeDayOffset: Int
+    /// The trade date that begins here.
+    public let tradeDate: TradeDate
 
-    public init(x: Double, label: String, tradeDayOffset: Int) {
+    public init(x: Double, label: String, tradeDate: TradeDate) {
         self.x = x
         self.label = label
-        self.tradeDayOffset = tradeDayOffset
+        self.tradeDate = tradeDate
     }
 }
 
@@ -1352,27 +1352,10 @@ public enum ChartGeometry: Sendable {
         indexAtTime(bars: bars, wallTime: EasternWallTime(date: timestamp), schedule: schedule)
     }
 
-    /// The key of the trade date of `bar` in `ChartFrameOptions.customDayLabels`.
+    /// The key of the trade date of `bar` in `ChartFrameOptions.customDayLabels`. It comes from the time of the bar: `tradeDayOffset`
+    /// counts from the day on which the broker answered, which can be another one for each bar (`A74`).
     public static func dayLabelKey(of bar: Bar, schedule: SessionSchedule = .usEquities) -> Int {
-        bar.tradeDayOffset ?? schedule.tradeDate(at: bar.timestamp).mockDayOffset
-    }
-
-    /// Finds the index of the bar in `bars` containing `dayOffset` (relative to `TradeDate.canonicalMockToday`) and `minuteOfDay` (`0..<1440`, supporting fractional seconds).
-    public static func indexAtTime(
-        bars: [Bar],
-        dayOffset: Int,
-        minuteOfDay: Double,
-        schedule: SessionSchedule = .usEquities
-    ) -> Int? {
-        guard minuteOfDay.isFinite else { return nil }
-        let wholeMinutes = Int(floor(minuteOfDay))
-        let fractionalSeconds = Int(((minuteOfDay - Double(wholeMinutes)) * 60.0).rounded())
-        let wall = EasternWallTime(
-            calendarDate: TradeDate(mockDayOffset: dayOffset),
-            minuteOfDay: wholeMinutes,
-            second: fractionalSeconds
-        )
-        return indexAtTime(bars: bars, wallTime: wall, schedule: schedule)
+        BarStatistics.barTradeDate(of: bar, schedule: schedule).epochDay
     }
 
     /// Finds the index of the bar in `bars` containing `wallTime` (`KC.indexAtTime`), handling session boundaries, half-day closes (`KC-02`), and partial current weekly bars (`KC-01`).
@@ -1431,12 +1414,7 @@ public enum ChartGeometry: Sendable {
             targetDate = calDate
         }
 
-        func barTradeDate(_ bar: Bar) -> TradeDate {
-            if let offset = bar.tradeDayOffset {
-                return TradeDate(mockDayOffset: offset)
-            }
-            return EasternWallTime(date: bar.timestamp).calendarDate
-        }
+        func barTradeDate(_ bar: Bar) -> TradeDate { BarStatistics.barTradeDate(of: bar, schedule: schedule) }
 
         switch interval {
         case .day1:
@@ -1706,7 +1684,6 @@ public enum ChartGeometry: Sendable {
         struct Place: Equatable, Sendable {
             let time: Date
             let session: String?
-            let day: Int?
         }
 
         let places: [Place]
@@ -1720,7 +1697,7 @@ public enum ChartGeometry: Sendable {
         let schedule: SessionSchedule
 
         init(bars: [Bar], from: Int, to: Int, step: Double, plot: ChartBox, options: ChartFrameOptions) {
-            places = bars[max(0, from - 1)...to].map { Place(time: $0.timestamp, session: $0.session, day: $0.tradeDayOffset) }
+            places = bars[max(0, from - 1)...to].map { Place(time: $0.timestamp, session: $0.session) }
             self.from = from
             self.step = step
             x = plot.x
@@ -2117,12 +2094,9 @@ public enum ChartGeometry: Sendable {
             let wallTimes: [EasternWallTime] = (firstWall...toIndex).map { EasternWallTime(date: bars[$0].timestamp) }
             func wallTime(_ idx: Int) -> EasternWallTime { wallTimes[idx - firstWall] }
 
-            func tradeDayOf(_ idx: Int) -> Int {
-                if let offset = bars[idx].tradeDayOffset {
-                    return offset
-                }
-                return options.schedule.tradeDate(wallTime: wallTime(idx)).mockDayOffset
-            }
+            // The date comes from the time of the candle, whatever day the broker counted from (`A74`).
+            let tradeDays = isIntraday ? wallTimes.map { options.schedule.tradeDate(wallTime: $0) } : wallTimes.map(\.calendarDate)
+            func tradeDayOf(_ idx: Int) -> TradeDate { tradeDays[idx - firstWall] }
 
             func sessionOf(_ idx: Int) -> SessionKind {
                 if let raw = bars[idx].session, let parsed = SessionKind(rawValue: raw) {
@@ -2131,19 +2105,7 @@ public enum ChartGeometry: Sendable {
                 return options.schedule.session(wallTime: wallTime(idx))
             }
 
-            func dayText(for offset: Int) -> String {
-                if let custom = options.customDayLabels[offset] {
-                    return custom
-                }
-                switch options.dayLabelStyle {
-                case .shortDate:
-                    return TradeDate(mockDayOffset: offset).shortLabel
-                case .relativeOffset:
-                    if offset == 0 { return "Today" }
-                    if offset == -1 { return "Yesterday" }
-                    return offset < 0 ? "\(-offset)d ago" : "+\(offset)d"
-                }
-            }
+            func dayText(for day: TradeDate) -> String { options.customDayLabels[day.epochDay] ?? day.shortLabel }
 
             func nonIntradayLabel(_ idx: Int) -> String {
                 let d = wallTime(idx).calendarDate
@@ -2263,7 +2225,7 @@ public enum ChartGeometry: Sendable {
                         ChartDaySeparator(
                             x: round1(xi - step / 2.0),
                             label: "",
-                            tradeDayOffset: tradeDayOf(i)
+                            tradeDate: tradeDayOf(i)
                         )
                     )
                 }
@@ -2311,7 +2273,7 @@ public enum ChartGeometry: Sendable {
                         separators[sepIdx] = ChartDaySeparator(
                             x: separators[sepIdx].x,
                             label: c.label,
-                            tradeDayOffset: separators[sepIdx].tradeDayOffset
+                            tradeDate: separators[sepIdx].tradeDate
                         )
                     }
                 }

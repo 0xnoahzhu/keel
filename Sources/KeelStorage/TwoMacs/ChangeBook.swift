@@ -61,7 +61,8 @@ extension PersonSetting {
         switch self {
         case .listColumns, .listColumnWidths: .lists
         case .sidebarWidth, .portfolioView, .tradeView, .chartMode, .pinnedIntervals, .showsExtendedHours, .showsVolume, .movingAverages,
-             .chartsInterval, .chartsIntervalBySymbol, .chartsSyncIntervals, .chartsSyncCrosshair, .chartsArrangement, .quickLookHintClosed: .layout
+             .chartsInterval, .chartsIntervalBySymbol, .chartsSyncIntervals, .chartsSyncCrosshair, .chartsArrangement, .quickLookHintClosed,
+             .chartInterval, .chainColumns: .layout
         default: .settings
         }
     }

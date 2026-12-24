@@ -514,7 +514,8 @@ struct AlertAndNotificationsViewModelTests {
                 snapshot(of: store) { Self.quote($0, feed: .delayed) },
                 snapshot(of: store) { Self.quote($0, times: 1.2) }, snapshot(of: store) { Self.quote($0, times: 0.8) }
             ]
-            var lines: Set<String> = ["Sounded 1:51 PM \u{00B7} again after trading halts"]
+            // The second one is written by the store, while the history does not answer (`AlertsNotLookedUpTests`).
+            var lines: Set<String> = ["Sounded 1:51 PM \u{00B7} again after trading halts", KeelStore.notLookedUpStatus]
             for rule in rules {
                 for life in Self.lives(of: rule, at: now) {
                     for (index, market) in snapshots.enumerated() {
@@ -624,6 +625,10 @@ struct AlertAndNotificationsViewModelTests {
                     ),
                     MissedAlertScanner.scanOutageGap(
                         rules: some, lostAt: start, restoredAt: now,
+                        oneMinuteBarsBySymbol: bars, previousCloseBySymbolAndTradeDate: closes
+                    ),
+                    MissedAlertScanner.scanAwayGap(
+                        rules: some, leftAt: start, backAt: now,
                         oneMinuteBarsBySymbol: bars, previousCloseBySymbolAndTradeDate: closes
                     )
                 ].compactMap(\.silentSummaryNotification)

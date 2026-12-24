@@ -135,7 +135,8 @@ struct KeptFilesTests {
 
     @Test("A file that a newer Keel wrote is read as far as possible and never written")
     func newerVersion() async throws {
-        try await withFiles { disk, root in
+        // The file of the settings is there when a person has changed one.
+        try await withFiles(prepare: { store in try await store.changeSetting(.theme(.dark)) }) { disk, root in
             let newer = try text(disk.settingsFileURL)
                 .replacingOccurrences(of: "\"schemaVersion\" : 1", with: "\"schemaVersion\" : 9")
                 .replacingOccurrences(of: "\"showSidebar\" : true", with: "\"showSidebar\" : false")

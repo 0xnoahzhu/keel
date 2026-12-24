@@ -4560,3 +4560,9 @@
 "shortcuts.notifications.main" = "主要操作";
 "shortcuts.notifications.read" = "标为已读或未读";
 "shortcuts.notifications.delete" = "删除";
+/* A74: alerts that could not be looked up, and those of an account that was not signed in */
+"alerts.status.notLookedUp" = "尚未回查：IBKR 的历史数据没有应答";
+"notifications.missed.away.many" = "此账户未登录期间：{n} 个提醒被触及";
+"notifications.missed.away.one" = "此账户未登录期间：{clauses}";
+"notifications.missed.away.body" = "此账户未登录期间（{window}）：{clauses}。当时没有响。";
+"mac.area.chain" = "期权链的列";

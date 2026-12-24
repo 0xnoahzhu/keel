@@ -48,7 +48,8 @@ public final class SymbolDirectory {
             let fetchedDay = SessionSchedule.usEquities.tradeDate(at: record.cachedAt)
             let entry = FactsEntry(
                 reading: .ready(metadata, asOf: record.cachedAt),
-                fetchedTradeDate: fetchedDay
+                // A record of before `A74` does not say everything: IB is asked again.
+                fetchedTradeDate: record.facts == nil ? nil : fetchedDay
             )
             factsByKey[Self.contractFactsKey(for: record.contract)] = entry
             if record.contract.kind != .option {
@@ -289,9 +290,22 @@ public final class SymbolDirectory {
             schedule: c.sessionSchedule(timeZoneId: zone),
             priceIncrementRule: rule,
             supportedOrderTypes: c.supportedOrderTypes,
-            validExchanges: [c.exchange],
+            validExchanges: record.facts?.validExchanges ?? [c.exchange],
+            ineligibilityReasons: record.facts?.ineligibilityReasons ?? [],
+            beta: record.facts?.beta,
+            averageVolume: record.facts?.averageVolume,
+            week52High: record.facts?.week52High,
+            week52Low: record.facts?.week52Low,
+            optionImpliedVolatility: record.facts?.optionImpliedVolatility,
+            historicalVolatility: record.facts?.historicalVolatility,
+            strikeStep: record.facts?.strikeStep,
+            shortableShares: record.facts?.shortableShares,
+            shortableLevel: record.facts?.shortableLevel,
+            borrowFeeRate: record.facts?.borrowFeeRate,
             dividend: c.dividend,
-            earnings: c.earnings
+            earnings: c.earnings,
+            feedKind: record.facts?.feedKind ?? .live,
+            isCoreUniverseSymbol: record.facts?.isCoreUniverseSymbol ?? false
         )
     }
 

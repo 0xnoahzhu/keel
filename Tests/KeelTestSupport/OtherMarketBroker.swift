@@ -185,6 +185,8 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
     private var silentWaiters: [UInt64: CheckedContinuation<Void, any Error>] = [:]
     private var holdNextBars: Bool = false
     private var givenBars: [String: [Bar]] = [:]
+    private var barFailures: [String: BrokerError] = [:]
+    private var givenLimits: [String: (reasons: [String], borrowFee: Double?)] = [:]
     private var historyBySeries: [String: [Bar]] = [:]
     private var barQuestions: [BarQuery] = []
     private var missesEarlyHour = false
@@ -375,6 +377,14 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
     public func setBars(_ bars: [Bar], for symbol: String, interval: BarInterval) {
         givenBars["\(symbol) \(interval.rawValue)"] = bars
     }
+
+    /// Questions for bars of this symbol and length fail with `error`, whatever else was given; `nil`: they are answered again.
+    public func failBars(for symbol: String, interval: BarInterval, with error: BrokerError?) {
+        barFailures["\(symbol) \(interval.rawValue)"] = error
+    }
+
+    /// What IB says about trading `symbol` in this account.
+    public func setLimits(_ reasons: [String], borrowFee: Double?, for symbol: String) { givenLimits[symbol] = (reasons, borrowFee) }
 
     /// Everything that was traded of a symbol, by interval. Questions are answered from it the way IB does: what the query says of it.
     public func setHistory(_ bars: [Bar], for symbol: String, interval: BarInterval) {
@@ -708,6 +718,7 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
             emitCurrentBudget()
         }
 
+        if let failure = barFailures["\(contract.symbol) \(interval.rawValue)"] { throw failure }
         if let given = givenBars["\(contract.symbol) \(interval.rawValue)"] {
             return given
         }
@@ -1165,13 +1176,15 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
             priceIncrementRule: rule,
             supportedOrderTypes: ["MKT", "LMT", "STP", "STP LMT", "TRAIL"],
             validExchanges: [resolvedContract.exchange],
+            ineligibilityReasons: givenLimits[contract.symbol]?.reasons ?? [],
             beta: 1.15,
             averageVolume: seed.averageVolume,
             week52High: seed.basePrice * 1.28,
             week52Low: seed.basePrice * 0.74,
             optionImpliedVolatility: seed.impliedVol,
             historicalVolatility: seed.realizedVol,
-            strikeStep: (seed.basePrice > 500) ? 25.0 : 0.5
+            strikeStep: (seed.basePrice > 500) ? 25.0 : 0.5,
+            borrowFeeRate: givenLimits[contract.symbol]?.borrowFee
         )
     }
 

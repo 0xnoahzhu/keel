@@ -183,6 +183,7 @@ public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
     case chartMode, pinnedIntervals, showsExtendedHours, showsVolume, showsVolumeProfile, showsMovingAverages, movingAverages
     case chartsInterval, chartsIntervalBySymbol, chartsSyncIntervals, chartsSyncCrosshair, chartsArrangement
     case quickLookHintClosed
+    case chartInterval, chainColumns
 
     var form: SettingValue.Form {
         switch self {
@@ -195,10 +196,10 @@ public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
             .number
         case .theme, .launchPage, .language, .candleStyle, .riseAndFall, .textSize, .tradingHours, .quantityMode, .timeInForce,
              .orderWording, .bracketStopDistance, .bracketTargetDistance, .bracketStopType, .alertRepeat, .portfolioView, .tradeView,
-             .chartMode, .chartsInterval, .chartsArrangement:
+             .chartMode, .chartsInterval, .chartsArrangement, .chartInterval:
             .text
         // The choice first; with sessions that the person picked, their names behind it.
-        case .alertHours, .marketStripSymbols, .listColumns, .portfolioColumns, .pinnedIntervals:
+        case .alertHours, .marketStripSymbols, .listColumns, .portfolioColumns, .pinnedIntervals, .chainColumns:
             .list(.text)
         case .movingAverages:
             .list(.number)
@@ -220,7 +221,7 @@ public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
         case .showsSidebar, .sidebarWidth, .listColumns, .listColumnWidths, .portfolioView, .portfolioColumns, .portfolioColumnWidths,
              .tradeView, .showsReplayBar, .showsTradeDetails, .chartMode, .pinnedIntervals, .showsExtendedHours, .showsVolume,
              .showsVolumeProfile, .showsMovingAverages, .movingAverages, .chartsInterval, .chartsIntervalBySymbol, .chartsSyncIntervals,
-             .chartsSyncCrosshair, .chartsArrangement, .quickLookHintClosed:
+             .chartsSyncCrosshair, .chartsArrangement, .quickLookHintClosed, .chartInterval, .chainColumns:
             true
         default: false
         }

@@ -668,7 +668,7 @@ public enum PortfolioCalculator: Sendable {
     // MARK: - Beta and Beta-Weighted SPY Delta
 
     /// Computes OLS beta (`Cov(r_asset, r_benchmark) / Var(r_benchmark)`) against `SPY` from daily OHLCV bars (`FEATURE-SPEC.md` §2, §8).
-    /// Bars are aligned by `tradeDayOffset` when present on both series, otherwise by Eastern calendar date (`TradeDate`).
+    /// Bars are paired by the New York date of their time: `tradeDayOffset` counts from the day of each answer, which can differ (`A74`).
     public static func beta(
         assetBars: [Bar],
         benchmarkBars: [Bar],
@@ -680,70 +680,18 @@ public enum PortfolioCalculator: Sendable {
             return nil
         }
 
-        let useOffsets = validAsset.allSatisfy({ $0.tradeDayOffset != nil })
-            && validBench.allSatisfy({ $0.tradeDayOffset != nil })
-
-        let pairedCloses: [(benchIndex: Int, asset: Double, bench: Double)]
-        if useOffsets {
-            var benchByOffset: [Int: Double] = [:]
-            for bar in validBench.sorted(by: {
-                let lOff = $0.tradeDayOffset ?? 0
-                let rOff = $1.tradeDayOffset ?? 0
-                return lOff == rOff ? ($0.timestamp < $1.timestamp) : (lOff < rOff)
-            }) {
-                if let offset = bar.tradeDayOffset {
-                    benchByOffset[offset] = bar.close
-                }
+        func closes(_ bars: [Bar]) -> [TradeDate: Double] {
+            var byDate: [TradeDate: Double] = [:]
+            for bar in bars.sorted(by: { $0.timestamp < $1.timestamp }) {
+                byDate[TradeDate(easternCalendarDateOf: bar.timestamp)] = bar.close
             }
-            let sortedBenchOffsets = benchByOffset.keys.sorted()
-            var benchIndexByOffset: [Int: Int] = [:]
-            benchIndexByOffset.reserveCapacity(sortedBenchOffsets.count)
-            for (idx, off) in sortedBenchOffsets.enumerated() {
-                benchIndexByOffset[off] = idx
-            }
-
-            var assetByOffset: [Int: Double] = [:]
-            for bar in validAsset.sorted(by: {
-                let lOff = $0.tradeDayOffset ?? 0
-                let rOff = $1.tradeDayOffset ?? 0
-                return lOff == rOff ? ($0.timestamp < $1.timestamp) : (lOff < rOff)
-            }) {
-                if let offset = bar.tradeDayOffset {
-                    assetByOffset[offset] = bar.close
-                }
-            }
-            pairedCloses = assetByOffset.keys.sorted().compactMap { offset in
-                guard let assetClose = assetByOffset[offset],
-                      let benchClose = benchByOffset[offset],
-                      let benchIndex = benchIndexByOffset[offset] else {
-                    return nil
-                }
-                return (benchIndex: benchIndex, asset: assetClose, bench: benchClose)
-            }
-        } else {
-            var benchByDate: [TradeDate: Double] = [:]
-            for bar in validBench.sorted(by: { $0.timestamp < $1.timestamp }) {
-                benchByDate[TradeDate(easternCalendarDateOf: bar.timestamp)] = bar.close
-            }
-            let sortedBenchDates = benchByDate.keys.sorted()
-            var benchIndexByDate: [TradeDate: Int] = [:]
-            benchIndexByDate.reserveCapacity(sortedBenchDates.count)
-            for (idx, date) in sortedBenchDates.enumerated() {
-                benchIndexByDate[date] = idx
-            }
-
-            var assetByDate: [TradeDate: Double] = [:]
-            for bar in validAsset.sorted(by: { $0.timestamp < $1.timestamp }) {
-                assetByDate[TradeDate(easternCalendarDateOf: bar.timestamp)] = bar.close
-            }
-            pairedCloses = assetByDate.keys.sorted().compactMap { date in
-                guard let assetClose = assetByDate[date],
-                      let benchClose = benchByDate[date],
-                      let benchIndex = benchIndexByDate[date] else {
-                    return nil
-                }
-                return (benchIndex: benchIndex, asset: assetClose, bench: benchClose)
-            }
+            return byDate
+        }
+        let benchByDate = closes(validBench)
+        let assetByDate = closes(validAsset)
+        let pairedCloses: [(benchIndex: Int, asset: Double, bench: Double)] = benchByDate.keys.sorted().enumerated().compactMap { index, date in
+            guard let assetClose = assetByDate[date], let benchClose = benchByDate[date] else { return nil }
+            return (benchIndex: index, asset: assetClose, bench: benchClose)
         }
 
         guard pairedCloses.count >= 3 else { return nil }

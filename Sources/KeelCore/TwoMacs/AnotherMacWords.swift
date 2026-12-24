@@ -356,8 +356,9 @@ private extension PersonSetting {
         case .listColumns, .listColumnWidths: "lists"
         case .portfolioColumns, .portfolioColumnWidths: "portfolio"
         case .chartMode, .pinnedIntervals, .showsExtendedHours, .showsVolume, .showsVolumeProfile, .showsMovingAverages, .movingAverages,
-             .chartsInterval, .chartsIntervalBySymbol, .chartsSyncIntervals, .chartsSyncCrosshair, .chartsArrangement:
+             .chartsInterval, .chartsIntervalBySymbol, .chartsSyncIntervals, .chartsSyncCrosshair, .chartsArrangement, .chartInterval:
             "charts"
+        case .chainColumns: "chain"
         }
     }
 }

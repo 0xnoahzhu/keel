@@ -59,6 +59,7 @@ extension DiskStore {
             throw error
         }
         marketsTogether = nil
+        beginAlertsOfGateway()
         log.write(.data, "markets-apart", ["alerts": hasSimulatedAlerts])
         return true
     }

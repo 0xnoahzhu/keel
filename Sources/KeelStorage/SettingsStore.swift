@@ -417,7 +417,6 @@ public struct KeelSettings: Sendable, Hashable, Codable {
     public var autoReconnect: Bool
 
     // Pane 6 & Workspace UI State
-    public var dataBudget: DataBudgetTelemetry
     public var portfolioColumnLayout: PortfolioColumnLayout
     public var showSidebar: Bool
     public var showReplayBar: Bool
@@ -462,7 +461,6 @@ public struct KeelSettings: Sendable, Hashable, Codable {
         gatewayPort: Int = 4_002,
         gatewayClientId: Int = 0,
         autoReconnect: Bool = true,
-        dataBudget: DataBudgetTelemetry = DataBudgetTelemetry(),
         portfolioColumnLayout: PortfolioColumnLayout = PortfolioColumnLayout(),
         showSidebar: Bool = true,
         showReplayBar: Bool = true,
@@ -516,7 +514,6 @@ public struct KeelSettings: Sendable, Hashable, Codable {
         self.gatewayClientId = max(0, gatewayClientId)
         self.autoReconnect = autoReconnect
 
-        self.dataBudget = dataBudget
         self.portfolioColumnLayout = portfolioColumnLayout
         self.showSidebar = showSidebar
         self.showReplayBar = showReplayBar
@@ -573,7 +570,6 @@ public struct KeelSettings: Sendable, Hashable, Codable {
             gatewayPort: try container.decodeIfPresent(Int.self, forKey: .gatewayPort) ?? 4_002,
             gatewayClientId: try container.decodeIfPresent(Int.self, forKey: .gatewayClientId) ?? 0,
             autoReconnect: try container.decodeIfPresent(Bool.self, forKey: .autoReconnect) ?? true,
-            dataBudget: try container.decodeIfPresent(DataBudgetTelemetry.self, forKey: .dataBudget) ?? DataBudgetTelemetry(),
             portfolioColumnLayout: try container.decodeIfPresent(PortfolioColumnLayout.self, forKey: .portfolioColumnLayout) ?? PortfolioColumnLayout(),
             showSidebar: try container.decodeIfPresent(Bool.self, forKey: .showSidebar) ?? true,
             showReplayBar: try container.decodeIfPresent(Bool.self, forKey: .showReplayBar) ?? true,
@@ -1074,14 +1070,6 @@ public actor SettingsStore {
     }
 
     // MARK: - Pane 5 & 6: Connection, Data Budget & Portfolio Columns
-
-    /// Updates read-only telemetry meters for `Settings › Data Budget` without recording an Undo entry.
-    public func updateDataBudgetTelemetry(_ telemetry: DataBudgetTelemetry) async throws(StorageError) {
-        try await ensureLoaded()
-        guard settings.dataBudget != telemetry else { return }
-        settings.dataBudget = telemetry
-        try await persist()
-    }
 
     /// Updates Portfolio table column order/widths and records an Undo note in `.columns` (`portfolio.js` `setCols`).
     @discardableResult

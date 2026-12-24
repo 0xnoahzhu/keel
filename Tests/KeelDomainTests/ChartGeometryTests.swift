@@ -679,9 +679,9 @@ struct ChartGeometryTests {
                 #expect(i1D != nil)
             }
         }
-        #expect(ChartGeometry.indexAtTime(bars: bars1m, dayOffset: 0, minuteOfDay: 832) != nil)
+        #expect(ChartGeometry.indexAtTime(bars: bars1m, at: TradeDate.canonicalMockToday.easternDate(minuteOfDay: 832)) != nil)
         // Continuous overnight without a 3:50 AM break: 3:52 AM ET is inside an overnight bar
-        #expect(ChartGeometry.indexAtTime(bars: bars5m, dayOffset: 0, minuteOfDay: 232) != nil)
+        #expect(ChartGeometry.indexAtTime(bars: bars5m, at: TradeDate.canonicalMockToday.easternDate(minuteOfDay: 232)) != nil)
 
         // Partial current week (`KC-01`): even when the current week's bar is stamped Wednesday, Thursday & Friday still map to it
         let wedDec2 = TradeDate(year: 2026, month: 12, day: 2)

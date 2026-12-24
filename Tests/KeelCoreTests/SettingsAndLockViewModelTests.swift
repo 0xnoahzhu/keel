@@ -52,12 +52,7 @@ struct SettingsAndLockViewModelTests {
         }
     }
 
-    /// The settings without the counters that IB moves.
-    private func written(_ store: KeelStore) -> KeelSettings {
-        var settings = store.settings
-        settings.dataBudget = KeelSettings().dataBudget
-        return settings
-    }
+    private func written(_ store: KeelStore) -> KeelSettings { store.settings }
 
     @Test("Every choice and switch of the six panes writes at once, shows as chosen, and is taken back by the Undo of its note")
     func everySettingWithUndo() async throws {

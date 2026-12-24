@@ -315,26 +315,27 @@ public final class SeriesStore {
             }
 
             let last = bars[lastIdx]
-            // A trade outside regular hours says nothing about a series of regular hours.
-            let tradeTime = quote.lastTradeTimestamp
-            let tradeSession = tradeTime.map { SessionSchedule.usEquities.session(at: $0) }
-            if !key.extendedHours, key.interval.isIntraday, let tradeSession, tradeSession != .regular {
+            // Without the time of the trade nobody knows which candle the price belongs to.
+            guard let tradeTime = quote.lastTradeTimestamp else { continue }
+            let tradeSession = SessionSchedule.usEquities.session(at: tradeTime)
+            // A trade outside regular hours says nothing about a series of regular hours, and neither about the candle of a day.
+            if !key.extendedHours || !key.interval.isIntraday, tradeSession != .regular {
                 continue
             }
+            let place = Self.candle(of: tradeTime, after: last, interval: key.interval)
+            if case .former = place { continue }
             // A trade after the end of the last bar begins the next one; it does not stretch the last bar over the time between.
-            if let tradeTime, let length = key.interval.durationSeconds, length <= 1_800,
-               tradeTime.timeIntervalSince(last.timestamp) >= Double(length) {
-                let steps = (tradeTime.timeIntervalSince(last.timestamp) / Double(length)).rounded(.down)
+            if case .next(let start) = place {
                 bars.append(
                     Bar(
-                        timestamp: last.timestamp.addingTimeInterval(steps * Double(length)),
+                        timestamp: start,
                         open: price,
                         high: price,
                         low: price,
                         close: price,
                         volume: 0,
                         interval: last.interval,
-                        session: tradeSession?.rawValue
+                        session: tradeSession.rawValue
                     )
                 )
                 record.reading = .ready(bars, asOf: asOf)
@@ -363,6 +364,48 @@ public final class SeriesStore {
             didChange = true
         }
         return didChange
+    }
+
+    private enum CandlePlace {
+        case last
+        /// The one that begins then.
+        case next(Date)
+        /// One before the last.
+        case former
+    }
+
+    /// Which candle a trade belongs to: the last one, or one that begins after it. A finished candle keeps its prices (`A74`).
+    private static func candle(of trade: Date, after last: Bar, interval: BarInterval) -> CandlePlace {
+        let schedule = SessionSchedule.usEquities
+        guard let length = interval.durationSeconds, interval.isIntraday else {
+            let day = TradeDate(easternCalendarDateOf: trade), lastDay = TradeDate(easternCalendarDateOf: last.timestamp)
+            let period = periodNumber(of: day, interval: interval), lastPeriod = periodNumber(of: lastDay, interval: interval)
+            if period == lastPeriod { return .last }
+            guard period > lastPeriod else { return .former }
+            return .next(day.easternDate(minuteOfDay: schedule.regularOpenMinute(on: day) ?? schedule.defaultRegularOpenMinute))
+        }
+        let passed = trade.timeIntervalSince(last.timestamp)
+        guard passed >= 0 else { return .former }
+        let steps = (passed / Double(length)).rounded(.down)
+        let start = last.timestamp.addingTimeInterval(steps * Double(length))
+        // Up to half an hour every session begins with a candle of its own anyway.
+        guard length > 1_800 else { return steps > 0 ? .next(start) : .last }
+        // The end of a session cuts a longer candle off, and the next session begins its own.
+        let session = schedule.segments(for: schedule.tradeDate(at: trade)).last { $0.start.toDate() <= trade }
+        let begins = max(start, session?.start.toDate() ?? start)
+        return begins > last.timestamp ? .next(begins) : .last
+    }
+
+    /// Counts the days, weeks, months, quarters or years.
+    private static func periodNumber(of day: TradeDate, interval: BarInterval) -> Int {
+        switch interval {
+        // 1970-01-05 was a Monday.
+        case .week1: Int((Double(day.calendarDays(from: TradeDate(year: 1970, month: 1, day: 5))) / 7).rounded(.down))
+        case .month1: day.year * 12 + day.month
+        case .quarter1: day.year * 4 + (day.month - 1) / 3
+        case .year1: day.year
+        default: day.calendarDays(from: TradeDate(year: 1970, month: 1, day: 5))
+        }
     }
 
     private func evictOverflowUnneededSeries() {

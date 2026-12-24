@@ -10,6 +10,31 @@ struct AlertWatching {
         var isOutage: Bool
     }
 
+    /// A stretch that has to be looked up in the history: what the alerts missed in it (`A74`).
+    struct Stretch: Sendable, Equatable, Codable {
+        enum Why: String, Sendable, Codable { case closed, outage, away }
+        let start: Date
+        let end: Date
+        let why: Why
+        /// The alerts as they stood at `end`: what they saw afterwards is no part of it.
+        var rules: [AlertRule]
+        /// The account of `rules`, when they are those on its positions.
+        var account: AccountNumber?
+    }
+
+    /// What the history did not answer for. It stands in the file too, until it is looked up.
+    var notLookedUp: [Stretch] = []
+    /// When it is asked for again, after a pause that grows.
+    var nextLook: Date?
+    var looks = 0
+    /// Questions about the day so far for alerts that are new.
+    var questionsOfNewAlerts = 0
+    /// Until when the alerts on the positions of the other accounts were watched.
+    var accountsLeft: [AccountNumber: Date] = [:]
+    /// When the file of the alerts was written last for the values that change with every price, and whether newer ones wait.
+    var valuesSaved: Date?
+    var hasUnsavedValues = false
+
     /// The contracts whose quote came on the line that is open now. The others stay on screen, but no alert is measured on them.
     var contractsWithLiveQuote: Set<String> = []
     /// Those of before the outage: IB keeps the lines when only its own servers were away, and then repeats no number.
@@ -37,6 +62,9 @@ extension KeelStore {
     /// `data/alerts-watched.json`: until when alerts were watched.
     private struct WatchedUntil: Codable {
         let date: Date
+        /// Each account for its own positions. A file of before `A74` has neither this nor the next.
+        var accounts: [AccountNumber: Date]?
+        var notLookedUp: [AlertWatching.Stretch]?
     }
 
     var watchedFileURL: URL { marketDisk.alerts.alertsWatchedFileURL }
@@ -50,6 +78,8 @@ extension KeelStore {
         if let date = watched?.date, date < clock.now {
             alertWatch.gap = AlertWatching.Gap(start: date, isOutage: false)
         }
+        alertWatch.accountsLeft = watched?.accounts ?? [:]
+        alertWatch.notLookedUp = watched?.notLookedUp ?? []
         guard connectionState.isConnected else { return }
         alertWatch.hasLiveAccount = liveAccount != nil
         positionsCame()
@@ -82,7 +112,11 @@ extension KeelStore {
 
     /// The Mac is about to sleep: alerts are watched until here.
     public func macWillSleep() async {
+        // A search that is still running would forget the gap, and with it the sleep. It is made again after waking.
+        alertWatch.search?.cancel()
+        alertWatch.search = nil
         if alertWatch.gap == nil { alertWatch.gap = AlertWatching.Gap(start: clock.now, isOutage: false) }
+        await saveRunningAlertValues()
         await saveWatchedUntil()
     }
 
@@ -97,14 +131,45 @@ extension KeelStore {
     }
 
     func saveWatchedUntil() async {
-        guard !alertEngineState.rules.isEmpty else { return }
+        guard !alertEngineState.rules.isEmpty || !alertWatch.accountsLeft.isEmpty else { return }
         alertWatch.lastSaved = clock.now
-        await log.attempt("write a file") {
-            try await marketDisk.alerts.writeJSON(WatchedUntil(date: alertWatch.gap?.start ?? clock.now), to: watchedFileURL)
-        }
+        let date = alertWatch.gap?.start ?? clock.now
+        var accounts = alertWatch.accountsLeft
+        // The time of an account that has just come back stands until its alerts are looked up.
+        if let shownAccount, accounts[shownAccount] == nil { accounts[shownAccount] = date }
+        let watched = WatchedUntil(
+            date: date, accounts: accounts.isEmpty ? nil : accounts, notLookedUp: alertWatch.notLookedUp.isEmpty ? nil : alertWatch.notLookedUp
+        )
+        await log.attempt("write a file") { try await marketDisk.alerts.writeJSON(watched, to: watchedFileURL) }
+    }
+
+    // MARK: - Values That Change With Every Price (`A74`)
+
+    /// Writes the alerts at once when something has changed that a person or the next start needs. What they saw last can wait: at most
+    /// ten seconds, and until the Mac sleeps, the account changes or Keel ends.
+    func saveAlertRules(changedFrom before: [AlertRule]) async {
+        let rules = alertEngineState.rules
+        guard rules != before else { return }
+        let isOnlyRunning = rules.count == before.count
+            && zip(rules, before).allSatisfy { $0 == $1 || $0.differsOnlyInRunningValues(from: $1) }
+        alertWatch.hasUnsavedValues = true
+        if !isOnlyRunning || areRunningAlertValuesDue { await saveRunningAlertValues() }
+    }
+
+    private var areRunningAlertValuesDue: Bool {
+        guard alertWatch.hasUnsavedValues else { return false }
+        return alertWatch.valuesSaved.map { abs(clock.now.timeIntervalSince($0)) >= 10 } ?? true
+    }
+
+    func saveRunningAlertValues() async {
+        guard alertWatch.hasUnsavedValues else { return }
+        alertWatch.hasUnsavedValues = false
+        alertWatch.valuesSaved = clock.now
+        await log.attempt("save alerts") { try await saveAlertRules() }
     }
 
     func stopAlertWatch() async {
+        await saveRunningAlertValues()
         // Without a connection nothing was watched: what was missed still begins where the last run ended.
         if !isAwaitingFirstConnection { await saveWatchedUntil() }
         alertWatch.search?.cancel()
@@ -143,6 +208,8 @@ extension KeelStore {
             tradingDidChange()
         }
         if isNewDay || optionRiskWatch.isDue, await lookAtOptionRisks() { tradingDidChange() }
+        if areRunningAlertValuesDue { await saveRunningAlertValues() }
+        lookAgainWhenDue()
         if alertWatch.lastSaved.map({ now.timeIntervalSince($0) >= 60 }) ?? true {
             await saveWatchedUntil()
         }
@@ -151,6 +218,7 @@ extension KeelStore {
     /// Reset Keel ended the connection: what the alerts knew of the market goes, and they are watched until here. The clock goes
     /// on, it belongs to the bell.
     func restartAlertWatch() async {
+        await saveRunningAlertValues()
         await saveWatchedUntil()
         alertWatch.search?.cancel()
         alertWatch = AlertWatching(clockTask: alertWatch.clockTask)
@@ -161,77 +229,230 @@ extension KeelStore {
     /// Reads the one-minute bars of the gap for the symbols with alerts and tells in one silent entry what was crossed.
     func searchForMissedAlerts() {
         alertWatch.search?.cancel()
-        guard isStarted || connectionState.isConnected, let gap = alertWatch.gap else { return }
+        alertWatch.search = nil
+        let left = shownAccount.flatMap { alertWatch.accountsLeft[$0] }
+        guard isStarted || connectionState.isConnected, alertWatch.gap != nil || left != nil else { return }
         guard alertEngineState.rules.contains(where: \.isEnabled) else {
             alertWatch.gap = nil
+            if let shownAccount { alertWatch.accountsLeft[shownAccount] = nil }
             return
         }
         let now = clock.now
-        changeAlertEngine { $0 = $0.waitingForDayBars(at: now, ofRunningToo: !gap.isOutage) }
+        let gap = alertWatch.gap
+        if let gap { changeAlertEngine { $0 = $0.waitingForDayBars(at: now, ofRunningToo: !gap.isOutage) } }
+        let rules = alertEngineState.rules.filter(\.isEnabled)
+        var stretches: [AlertWatching.Stretch] = []
+        // The alerts on positions were watched as long as their account was signed in, which can have ended before the others.
+        let isBackLater = left.map { $0 < gap?.start ?? now } ?? false
+        if let left, isBackLater {
+            stretches.append(.init(start: left, end: now, why: .away, rules: rules.filter(\.belongsToAccount), account: shownAccount))
+        }
+        if let gap {
+            stretches.append(.init(
+                start: gap.start, end: now, why: gap.isOutage ? .outage : .closed,
+                rules: isBackLater ? rules.filter { !$0.belongsToAccount } : rules, account: nil
+            ))
+        }
         alertWatch.search = Task { @MainActor [weak self] in
-            await self?.search(gap, until: now)
+            await self?.search(stretches, until: now, learnsDay: gap != nil)
         }
     }
 
-    private func search(_ gap: AlertWatching.Gap, until end: Date) async {
-        let isWanted = gap.isOutage || settings.alertConfiguration.scanMissedWhileClosed
-        let rules = alertEngineState.rules.filter(\.isEnabled)
-        let symbols = Set(rules.filter {
-            AlertEvaluator.measuresDayExtreme($0.condition.kind) || (isWanted && MissedAlertScanner.readsBars(of: $0.condition.kind))
-        }.compactMap(\.subject.underlyingSymbol))
-        let calendar = SessionSchedule.usEquities
-        var (first, days) = (calendar.tradeDate(at: gap.start), 1)
-        let last = calendar.tradeDate(at: end)
-        while first < last, days < 10 {
-            first = calendar.nextTradingDay(after: first)
-            days += 1
-        }
-        let bars = await alertBars(of: symbols, interval: .minute1, query: .ending(at: end, durationTradingDays: days))
-        guard !Task.isCancelled else { return }
-        changeAlertEngine { $0 = $0.learningDayExtremes(from: bars, at: end) }
+    /// The account that IB Gateway is signed in to has changed: its alerts on positions were not watched in between.
+    func alertsOfAccountCame() {
+        guard isStarted, connectionState.isConnected, let shownAccount else { return }
+        guard alertWatch.gap != nil || alertWatch.accountsLeft[shownAccount] != nil else { return }
+        searchForMissedAlerts()
+    }
 
-        if isWanted {
-            let measuredOnClose = Set(rules.filter { MissedAlertScanner.needsPreviousClose($0.condition.kind) }
-                .compactMap(\.subject.underlyingSymbol))
-            let daily = await alertBars(of: measuredOnClose, interval: .day1, query: .dailyHistory(days: days + 5))
+    func noteAccountLeft(for next: AccountNumber) {
+        guard let shownAccount, shownAccount != next, alertWatch.accountsLeft[shownAccount] == nil else { return }
+        alertWatch.accountsLeft[shownAccount] = alertWatch.gap?.start ?? clock.now
+    }
+
+    private func search(_ stretches: [AlertWatching.Stretch], until end: Date, learnsDay: Bool) async {
+        let account = shownAccount
+        var found: [LookedUp] = []
+        for stretch in stretches {
+            // The newest one is of everything, so the bars of today come with it.
+            let isLast = stretch == stretches.last
+            let day = learnsDay && isLast ? alertEngineState.rules.filter { $0.isEnabled && AlertEvaluator.measuresDayExtreme($0.condition.kind) } : []
+            let isWanted = stretch.why != .closed || settings.alertConfiguration.scanMissedWhileClosed
+            var wanted = stretch
+            if !isWanted { wanted.rules = [] }
+            found.append(await lookUp(wanted, alsoFor: Set(day.compactMap(\.subject.underlyingSymbol))))
             guard !Task.isCancelled else { return }
-            await tellMissedAlerts(in: gap, until: end, bars: bars, previousCloses: daily.mapValues(Self.previousCloses))
-            guard !Task.isCancelled else { return }
+            if !day.isEmpty, let bars = found.last?.bars { changeAlertEngine { $0 = $0.learningDayExtremes(from: bars, at: end) } }
         }
+        // From here on nothing is told a second time, whatever comes between.
         alertWatch.gap = nil
         alertWatch.search = nil
+        if let account { alertWatch.accountsLeft[account] = nil }
+        remember(found.flatMap(\.missing))
+        for looked in found { await tellMissedAlerts(looked, again: false) }
         await saveWatchedUntil()
     }
 
-    private func tellMissedAlerts(
-        in gap: AlertWatching.Gap, until end: Date, bars: [String: [Bar]], previousCloses: [String: [TradeDate: Double]]
-    ) async {
-        // What an alert on a position missed belongs to its account, the rest to nobody: two entries, when both have something.
-        await tellMissedAlerts(ofAccount: nil, in: gap, until: end, bars: bars, previousCloses: previousCloses)
-        guard let account = shownAccount, !Task.isCancelled else { return }
-        await tellMissedAlerts(ofAccount: account, in: gap, until: end, bars: bars, previousCloses: previousCloses)
+    // MARK: - What Could Not Be Looked Up (`A74`)
+
+    private struct LookedUp {
+        var stretch: AlertWatching.Stretch
+        /// The stretch again with the alerts for which the history did not answer, those of the account apart.
+        var missing: [AlertWatching.Stretch]
+        var bars: [String: [Bar]]
+        var previousCloses: [String: [TradeDate: Double]]
     }
 
-    private func tellMissedAlerts(
-        ofAccount account: AccountNumber?, in gap: AlertWatching.Gap, until end: Date, bars: [String: [Bar]],
-        previousCloses: [String: [TradeDate: Double]]
-    ) async {
-        let rules = alertEngineState.rules.filter { rule in
-            // What has sounded since is not missed.
-            rule.belongsToAccount == (account != nil) && rule.isEnabled && !(rule.lastSound.map { $0.timestamp >= end } ?? false)
+    static let notLookedUpStatus = "Not looked back yet: the history of IBKR does not answer"
+
+    /// Whether the history still owes what happened to `rule`: in a stretch that nobody watched, or today before now.
+    func isNotLookedUp(_ rule: AlertRule) -> Bool {
+        guard rule.isEnabled, alertWatch.nextLook != nil || !alertWatch.notLookedUp.isEmpty else { return false }
+        if rule.watch.awaitsDayBars, AlertEvaluator.measuresDayExtreme(rule.condition.kind) { return alertWatch.nextLook != nil }
+        return alertWatch.notLookedUp.contains { stretch in
+            !Self.hasSounded(rule, since: stretch) && stretch.rules.contains { $0.id == rule.id && Self.isSame($0, rule) }
         }
+    }
+
+    /// What has sounded since a stretch is not missed.
+    private static func hasSounded(_ rule: AlertRule, since stretch: AlertWatching.Stretch) -> Bool {
+        rule.lastSound.map { $0.timestamp >= stretch.end } ?? false
+    }
+
+    /// Whether it still is the alert that it was when the stretch ended.
+    private static func isSame(_ old: AlertRule, _ rule: AlertRule) -> Bool {
+        old.condition == rule.condition && old.hours == rule.hours && old.subject.underlyingSymbol == rule.subject.underlyingSymbol
+            && old.subject.contract?.id == rule.subject.contract?.id
+    }
+
+    private func remember(_ missing: [AlertWatching.Stretch]) {
+        // More than a dozen outages without an answer in between is no history that comes back soon: the oldest go.
+        alertWatch.notLookedUp = (alertWatch.notLookedUp + missing).suffix(12)
+        if missing.isEmpty, !isWaitingForHistory { (alertWatch.looks, alertWatch.nextLook) = (0, nil) } else { lookAgainLater() }
+    }
+
+    private func lookAgainLater() {
+        let pause = min(300, 30 * pow(2, Double(min(alertWatch.looks, 5))))
+        alertWatch.looks += 1
+        alertWatch.nextLook = clock.now.addingTimeInterval(pause)
+    }
+
+    private var rulesAwaitingDay: [AlertRule] {
+        alertEngineState.rules.filter { $0.isEnabled && $0.watch.awaitsDayBars && AlertEvaluator.measuresDayExtreme($0.condition.kind) }
+    }
+
+    private var isWaitingForHistory: Bool {
+        !rulesAwaitingDay.isEmpty || alertWatch.notLookedUp.contains { $0.account == nil || $0.account == shownAccount }
+    }
+
+    private func lookAgainWhenDue() {
+        guard alertWatch.search == nil, alertWatch.gap == nil, alertWatch.questionsOfNewAlerts == 0 else { return }
+        guard isWaitingForHistory else { return (alertWatch.looks, alertWatch.nextLook) = (0, nil) }
+        guard let next = alertWatch.nextLook else { return lookAgainLater() }
+        guard clock.now >= next else { return }
+        alertWatch.search = Task { @MainActor [weak self] in await self?.lookAgain() }
+    }
+
+    private func lookAgain() async {
+        let now = clock.now, account = shownAccount
+        let symbols = Set(rulesAwaitingDay.compactMap(\.subject.underlyingSymbol))
+        if !symbols.isEmpty {
+            let bars = await alertBars(of: symbols, interval: .minute1, query: .ending(at: now, durationTradingDays: 1))
+            guard !Task.isCancelled else { return }
+            changeAlertEngine { $0 = $0.learningDayExtremes(from: bars, at: now) }
+        }
+        let asked = alertWatch.notLookedUp.filter { $0.account == nil || $0.account == account }
+        var found: [LookedUp] = []
+        for stretch in asked { found.append(await lookUp(stretch, alsoFor: [])) }
+        guard !Task.isCancelled else { return }
+        alertWatch.search = nil
+        alertWatch.notLookedUp.removeAll(where: asked.contains)
+        remember(found.flatMap(\.missing))
+        for looked in found { await tellMissedAlerts(looked, again: true) }
+        if !asked.isEmpty { await saveWatchedUntil() }
+        tradingDidChange()
+    }
+
+    /// Asks for the bars of a stretch, and of `others` in the same question. An alert whose bars did not come is missing.
+    private func lookUp(_ stretch: AlertWatching.Stretch, alsoFor others: Set<String>) async -> LookedUp {
+        let calendar = SessionSchedule.usEquities
+        func tradeDates(from start: Date, to end: Date) -> Int {
+            var (day, count) = (calendar.tradeDate(at: start), 1)
+            let last = calendar.tradeDate(at: end)
+            while day < last, count < 10 {
+                day = calendar.nextTradingDay(after: day)
+                count += 1
+            }
+            return count
+        }
+        let reading = stretch.rules.filter { MissedAlertScanner.readsBars(of: $0.condition.kind) }
+        let onClose = reading.filter { MissedAlertScanner.needsPreviousClose($0.condition.kind) }
+        let days = tradeDates(from: stretch.start, to: stretch.end)
+        let bars = await alertBars(
+            of: others.union(reading.compactMap(\.subject.underlyingSymbol)), interval: .minute1,
+            query: .ending(at: stretch.end, durationTradingDays: days)
+        )
+        let daily = await alertBars(
+            of: Set(onClose.compactMap(\.subject.underlyingSymbol)), interval: .day1,
+            query: .dailyHistory(days: days + tradeDates(from: stretch.end, to: clock.now) + 4)
+        )
+        let missing = reading.filter { rule in
+            guard let symbol = rule.subject.underlyingSymbol else { return false }
+            return bars[symbol] == nil || (MissedAlertScanner.needsPreviousClose(rule.condition.kind) && daily[symbol] == nil)
+        }
+        let missingIds = Set(missing.map(\.id))
+        var looked = LookedUp(stretch: stretch, missing: [], bars: bars, previousCloses: daily.mapValues(Self.previousCloses))
+        looked.stretch.rules.removeAll { missingIds.contains($0.id) }
+        for (rules, account) in [
+            (missing.filter { !$0.belongsToAccount }, AccountNumber?.none), (missing.filter(\.belongsToAccount), stretch.account ?? shownAccount),
+        ] where !rules.isEmpty {
+            var rest = stretch
+            (rest.rules, rest.account) = (rules, account)
+            looked.missing.append(rest)
+        }
+        return looked
+    }
+
+    private func tellMissedAlerts(_ looked: LookedUp, again: Bool) async {
+        // What an alert on a position missed belongs to its account, the rest to nobody: two entries, when both have something.
+        await tellMissedAlerts(ofAccount: nil, looked, again: again)
+        guard let account = looked.stretch.account ?? shownAccount, account == shownAccount else { return }
+        await tellMissedAlerts(ofAccount: account, looked, again: again)
+    }
+
+    private func tellMissedAlerts(ofAccount account: AccountNumber?, _ looked: LookedUp, again: Bool) async {
+        let stretch = looked.stretch
+        let present = Dictionary(alertEngineState.rules.map { ($0.id, $0) }) { first, _ in first }
+        let rules = stretch.rules.filter { rule in
+            // An alert that is gone, off or another one now has nothing to tell.
+            guard rule.belongsToAccount == (account != nil), let now = present[rule.id], now.isEnabled, Self.isSame(rule, now) else { return false }
+            return !Self.hasSounded(now, since: stretch)
+        }
+        guard !rules.isEmpty else { return }
         let positions = Dictionary(livePositions.map { ($0.id, $0) }) { first, _ in first }
-        let result = gap.isOutage
-            ? MissedAlertScanner.scanOutageGap(
-                rules: rules, lostAt: gap.start, restoredAt: end, oneMinuteBarsBySymbol: bars,
-                previousCloseBySymbolAndTradeDate: previousCloses, positionsById: positions
+        let result = switch stretch.why {
+        case .outage:
+            MissedAlertScanner.scanOutageGap(
+                rules: rules, lostAt: stretch.start, restoredAt: stretch.end, oneMinuteBarsBySymbol: looked.bars,
+                previousCloseBySymbolAndTradeDate: looked.previousCloses, positionsById: positions
             )
-            : MissedAlertScanner.scanClosedGap(
-                rules: rules, closedAt: gap.start, openedAt: end, oneMinuteBarsBySymbol: bars,
-                previousCloseBySymbolAndTradeDate: previousCloses, positionsById: positions
+        case .closed:
+            MissedAlertScanner.scanClosedGap(
+                rules: rules, closedAt: stretch.start, openedAt: stretch.end, oneMinuteBarsBySymbol: looked.bars,
+                previousCloseBySymbolAndTradeDate: looked.previousCloses, positionsById: positions
             )
-        guard let entry = result.silentSummaryNotification.map({ account == nil ? $0 : $0.named("\($0.id)-account") }) else { return }
-        if !gap.isOutage {
+        case .away:
+            MissedAlertScanner.scanAwayGap(
+                rules: rules, leftAt: stretch.start, backAt: stretch.end, oneMinuteBarsBySymbol: looked.bars,
+                previousCloseBySymbolAndTradeDate: looked.previousCloses, positionsById: positions
+            )
+        }
+        guard let found = result.silentSummaryNotification else { return }
+        // The same stretch can have two entries, when a part of it was looked up later.
+        let later = again ? "-later-\(Int(clock.now.timeIntervalSince1970))" : ""
+        let entry = found.named("\(found.id)\(account == nil ? "" : "-account")\(later)")
+        // The line in the list says "while Keel was closed", which is true of nothing else.
+        if stretch.why == .closed {
             changeAlertEngine { $0 = $0.notingMissed(in: result) }
             await log.attempt("save alerts") { try await saveAlertRules() }
         }
@@ -244,26 +465,38 @@ extension KeelStore {
         tradingDidChange()
     }
 
-    /// Bars of the symbols, three questions at a time: the charts share the same allowance. A symbol IB does not answer for has none.
+    /// Bars of the symbols, three questions at a time: the charts share the same allowance. A symbol for which IB has nothing has an empty
+    /// list; one whose question failed is not in the answer, and has to be asked for again.
     private func alertBars(of symbols: Set<String>, interval: BarInterval, query: BarQuery) async -> [String: [Bar]] {
-        var waiting = symbols.sorted().map { ($0, equityOrIndexContract(forSymbol: $0)) }[...]
-        var found = Dictionary(uniqueKeysWithValues: symbols.map { ($0, [Bar]()) })
-        await withTaskGroup(of: (String, [Bar]).self) { [broker] group in
+        // After a start nobody may have asked for the symbol yet; the alert itself still knows its stock.
+        let ofAlerts = Dictionary(
+            alertEngineState.rules.compactMap(\.subject.contract).filter { $0.kind != .option }.map { ($0.symbol, $0) }
+        ) { first, _ in first }
+        var waiting = symbols.sorted().map { ($0, equityOrIndexContract(forSymbol: $0) ?? ofAlerts[$0]) }[...]
+        var found: [String: [Bar]] = [:]
+        await withTaskGroup(of: (String, [Bar]?).self) { [broker, log] group in
             func askNext() {
                 while let (symbol, contract) = waiting.popFirst() {
-                    guard let contract else { continue }
+                    guard let contract else {
+                        log.missed("bars for an alert: no contract")
+                        continue
+                    }
                     group.addTask {
-                        let bars = try? await broker.bars(
-                            contract: contract, interval: interval, query: query, extendedHours: interval != .day1, keepUpToDate: false
-                        )
-                        return (symbol, bars ?? [])
+                        do {
+                            return (symbol, try await broker.bars(
+                                contract: contract, interval: interval, query: query, extendedHours: interval != .day1, keepUpToDate: false
+                            ))
+                        } catch {
+                            log.failed("bars for an alert", error)
+                            return (symbol, nil)
+                        }
                     }
                     return
                 }
             }
             for _ in 0..<3 { askNext() }
             while let (symbol, bars) = await group.next() {
-                found[symbol] = bars
+                if let bars { found[symbol] = bars }
                 askNext()
             }
         }
@@ -332,10 +565,16 @@ extension KeelStore {
               let symbol = rule.subject.underlyingSymbol, alertWatch.gap == nil else { return }
         changeAlertEngine { $0 = $0.waitingForDayBars(at: now, ofRunningToo: false) }
         guard alertEngineState.rules.first(where: { $0.id == rule.id })?.watch.awaitsDayBars == true else { return }
+        alertWatch.questionsOfNewAlerts += 1
         market.track { [weak self] in
             guard let self else { return }
             let bars = await self.alertBars(of: [symbol], interval: .minute1, query: .ending(at: now, durationTradingDays: 1))
+            self.alertWatch.questionsOfNewAlerts = max(0, self.alertWatch.questionsOfNewAlerts - 1)
             self.changeAlertEngine { $0 = $0.learningDayExtremes(from: bars, at: now) }
+            if bars[symbol] == nil, self.alertWatch.nextLook == nil {
+                self.lookAgainLater()
+                self.tradingDidChange()
+            }
         }
     }
 }
