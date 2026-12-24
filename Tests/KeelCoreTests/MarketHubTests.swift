@@ -465,8 +465,9 @@ struct MarketHubTests {
         await broker.stepTick()
         await broker.setConnectionUp(true)
 
-        // Wait deterministically until all 6 re-requested operations are parked inside the slow broker's 2 s delay.
-        await clock.waitForSleepers(atLeast: sleepersBeforeReconnect + 6)
+        // Wait deterministically until all 6 re-requested operations are parked inside the slow broker's 2 s delay. The seventh is the
+        // hub itself, which waits for a while without another outage (`A100`).
+        await clock.waitForSleepers(atLeast: sleepersBeforeReconnect + 7)
 
         // Before the 2-second slow response arrives, the pre-outage `t0` reading is STILL readable (never blanked to `.waiting`).
         #expect(hub.quote(zzta).value?.last == 7.34)

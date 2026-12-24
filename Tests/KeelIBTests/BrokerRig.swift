@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import KeelDomain
 import KeelIB
@@ -17,6 +18,12 @@ struct BrokerRig {
     let log: BrokerEventLog
     private let listener: Task<Void, Never>
     private let ticker: Task<Void, Never>
+    private let hold = Hold()
+
+    private final class Hold: Sendable { let isOn = Mutex(false) }
+
+    /// Lets the clock stand still for what has to happen within one moment, however busy the machine is.
+    func holdsClock(_ isOn: Bool) { hold.isOn.withLock { $0 = isOn } }
 
     init(
         _ scenario: WireScenario = WireScenarioBuilder.paperDay(), serverVersion: Int = 228, limits: MockGateway.Limits = .none,
@@ -53,8 +60,12 @@ struct BrokerRig {
         self.broker = broker
         self.log = log
         listener = Task { for await event in events { await log.record(event) } }
+        let hold = hold
         ticker = Task {
-            while (try? await Task.sleep(for: .milliseconds(2))) != nil { clock.advance(by: .milliseconds(100)) }
+            while (try? await Task.sleep(for: .milliseconds(2))) != nil {
+                // Within the lock: once `holdsClock` has returned, no step is under way.
+                hold.isOn.withLock { if !$0 { clock.advance(by: .milliseconds(100)) } }
+            }
         }
     }
 

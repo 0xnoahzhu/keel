@@ -265,7 +265,7 @@ struct OtherMarketChartsAndReplayTests {
             let tenOClock = TradeDate(year: 2027, month: 5, day: 17).easternDate(hour: 10, minute: 0)
             #expect(!chart.bars.isEmpty)
             #expect(chart.bars.allSatisfy { $0.timestamp <= tenOClock })
-            #expect(chart.quoteHeader.bidAskText == "\u{2014} \u{00D7} \u{2014}")
+            #expect(chart.quoteHeader.bidAskText == nil, "a past day has no bid and no ask, and no dashes for them")
             #expect(store.replayEngine.replayedPositions().isEmpty)
             #expect(!store.replayEngine.replayedAccount().isKnown)
 

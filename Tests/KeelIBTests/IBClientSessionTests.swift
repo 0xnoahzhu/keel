@@ -586,8 +586,13 @@ struct IBClientSessionTests {
         #expect(await sink.count() == 22)
         #expect(await client.pacing.queuedGeneralMessageCount == 3)
 
-        // A second and what is forgiven on the way: the remaining 3 messages leave.
+        // A second and what is forgiven on the way: the remaining 3 messages leave. On a busy machine one of the two sleepers may have
+        // been that of the handshake, and the pause of the messages begins only now: it gets a second of its own.
         clock.advance(seconds: 1.5)
+        while await client.pacing.queuedGeneralMessageCount > 0 {
+            try await Task.sleep(for: .milliseconds(20))
+            clock.advance(seconds: 0.2)
+        }
         for task in burstTasks {
             try await task.value
         }

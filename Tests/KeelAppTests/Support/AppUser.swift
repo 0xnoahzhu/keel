@@ -491,6 +491,8 @@ final class AppUser: ShortInReports {
         guard let wheel = CGEvent(
             scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(-down), wheel2: Int32(-right), wheel3: 0
         ) else { throw AppUserCannot.make("an event of the wheel") }
+        // A made event takes over what is held on the real keyboard: a Shift there would make the step ten times as long.
+        wheel.flags = []
         let onScreen = window.convertPoint(toScreen: point)
         wheel.location = CGPoint(x: onScreen.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - onScreen.y)
         // An event of the wheel names its window in these two fields; AppKit has no other way to make one.

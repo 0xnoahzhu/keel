@@ -151,8 +151,9 @@ struct IBBrokerConformanceTests {
         let quote: Quote = try await bench.after {
             await broker.subscribeQuotes([apple])
             await bench.trade("AAPL", 233)
-        } until: { if case .quoteUpdated(apple.id, let quote) = $0, quote.bid != nil, quote.ask != nil, quote.last != nil, quote.volume != nil,
-            quote.previousClose != nil { quote } else { nil } }
+            // Bid and ask come one after the other: while the price moves, the new bid can stand beside the old ask for a moment.
+        } until: { if case .quoteUpdated(apple.id, let quote) = $0, let bid = quote.bid, let ask = quote.ask, bid < ask, quote.last != nil,
+            quote.volume != nil, quote.previousClose != nil { quote } else { nil } }
         #expect(quote.symbol == "AAPL" && (quote.bid ?? 0) < (quote.ask ?? 0) && (quote.previousClose ?? 0) > 0)
         #expect((quote.volume ?? 0) > 1_000_000, "Shares, not hundreds.")
 

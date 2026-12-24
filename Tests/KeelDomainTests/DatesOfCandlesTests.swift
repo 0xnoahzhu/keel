@@ -70,9 +70,10 @@ struct DatesOfCandlesTests {
     @Test("The change of the year and both changes of the clock keep the dates")
     func yearAndClock() {
         Self.inPacificTime {
-            // Friday, January 1 is a holiday: the evening of December 31 belongs to Monday, January 4.
+            // Friday, January 1 is a holiday: the evening of December 31 belongs to Monday, January 4. The date of
+            // the year before says its year (`PLAN.md` A102, point 1).
             for (from, to, expected) in [
-                (Self.day(2026, 12, 30), Self.day(2027, 1, 4), ["Dec 31", "Jan 4"]),
+                (Self.day(2026, 12, 30), Self.day(2027, 1, 4), ["Dec 31, 2026", "Jan 4"]),
                 (Self.day(2027, 3, 11), Self.day(2027, 3, 16), ["Mar 12", "Mar 15", "Mar 16"]),
                 (Self.day(2027, 11, 4), Self.day(2027, 11, 9), ["Nov 5", "Nov 8", "Nov 9"]),
             ] {

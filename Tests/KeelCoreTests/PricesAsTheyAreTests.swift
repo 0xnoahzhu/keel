@@ -38,6 +38,8 @@ struct PricesAsTheyAreTests {
             try Position(id: "wild", accountId: id, contract: option(300), quantity: 1, averagePrice: 2, marketPrice: 2.15,
                          greeks: OptionGreeks(impliedVolatility: 2.5, delta: 0.5))
         ])
+        // This clock stands still between two steps: the pause of a new symbol would never end.
+        store.market.configuration.symbolPauseSeconds = 0
         try await store.start()
         await store.market.settled()
         await broker.emitQuote(for: market.cheap, lastPrice: 0.4567)
