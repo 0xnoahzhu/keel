@@ -101,6 +101,9 @@ final class WholeWorkspace {
             clock.advance(by: .seconds(2))
             await settle()
         }
+        // Candles that run stay for five minutes (`A100`).
+        clock.advance(by: .seconds(MarketHubConfiguration().runningGraceSeconds))
+        await settle()
     }
 
     /// Whether something lies over the page, or beside it.

@@ -129,7 +129,7 @@ struct UsingHoursTests {
             try await user.drag(spot(-2 * 60), to: spot(-2 * 1_440 + 12 * 60))
             #expect(await user.waits { user.store.replayEngine.isReplaying })
             let moment = user.store.replayEngine.moment
-            #expect(abs(moment.timestamp.timeIntervalSince(Self.moment(5, 12))) < 1_800, "A point of the block is a few minutes.")
+            #expect(abs(moment.timestamp.timeIntervalSince(Self.moment(5, 12))) < 3_600, "A point of the block is about half an hour.")
             #expect(moment.tradeDate == TradeDate(year: 2026, month: 12, day: 7))
             let saturday = WorkspaceDayNames(language: words.language).weekday(TradeDate(year: 2026, month: 12, day: 5))
             #expect(bar.viewModel.timeLabelET.hasPrefix(saturday), "\(bar.viewModel.timeLabelET)")

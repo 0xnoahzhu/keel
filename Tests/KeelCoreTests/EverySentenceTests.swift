@@ -373,6 +373,10 @@ struct EverySentenceTests {
     private static let notShownLikeThis = [
         // Half a sentence: the whole one, with what follows, has a key of its own.
         """
+        If your order is not immediately executable,
+        If this happens, you will not receive a fill
+        This is a control designed to ensure that we comply with our regulatory obligations
+        The first time
         Buy back all
         Change the alert on
         Cost at the

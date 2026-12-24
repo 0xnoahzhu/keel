@@ -642,13 +642,13 @@ extension KeelStore {
         let isFrozen = isDisconnected || shownStanding != nil
         let frozenText = isDisconnected ? frozenLine() : shownStanding.map { localizer.standingMark($0, now: clock.now) }
         let bannerNotes: [String]
-        if let frozenText {
-            bannerNotes = [frozenText]
-        } else if replayEngine.isReplaying {
+        if replayEngine.isReplaying {
             bannerNotes = [localizer.string("detail.bookNotRecordedReplay")]
-        } else if dataBudget.isPausedByCompetingSession {
-            // The rows of the book and the last trades stand still too.
+        } else if dataBudget.isPausedByCompetingSession, !isDisconnected {
+            // The rows of the book and the last trades stand still too, and this is why.
             bannerNotes = [localizer.words(.takenByAnotherSession)]
+        } else if let frozenText {
+            bannerNotes = [frozenText]
         } else {
             bannerNotes = []
         }

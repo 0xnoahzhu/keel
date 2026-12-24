@@ -85,6 +85,7 @@ struct LiveEffectsAndLifecycleTests {
         // Put app in background and trigger a connection outage notification -> delivered to notifier.
         store.isAppInForeground = false
         await store.setSimulatedConnection(up: false)
+        await passes(clock) { !notifier.postedRequests.isEmpty }
         let postedOutage = try #require(notifier.postedRequests.last)
         #expect(postedOutage.kind == .connection)
         #expect(notifier.activeDeliveredById[postedOutage.id] != nil)
@@ -139,6 +140,14 @@ struct LiveEffectsAndLifecycleTests {
         await store.shutdown()
     }
 
+    /// The notice of a lost connection waits a few seconds, so that a hiccup is not told (`A99`).
+    private func passes(_ clock: TestClock, until isTold: () -> Bool) async {
+        for _ in 0..<600 where !isTold() {
+            clock.advance(by: .seconds(1))
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
     @Test("macOS notification permission is never asked at launch, asks on first post or enabling Send to macOS, and Settings reports denied permission")
     func notificationPermissionNeverAskedAtLaunchAndSettingsExplainsDeniedState() async throws {
         // Pure policy verification.
@@ -175,6 +184,7 @@ struct LiveEffectsAndLifecycleTests {
         let inAppCountBefore = store.notificationEntries.count
         store.isAppInForeground = false
         await store.setSimulatedConnection(up: false)
+        await passes(clock) { store.notificationPermissionState == .denied }
 
         #expect(notifier.permissionRequestCount == 1)
         #expect(notifier.postedRequests.isEmpty)

@@ -1417,7 +1417,7 @@
 "ticket.sentence.hours.extended" = "extended hours";
 "ticket.sentence.openingAuction" = "in the opening auction at %@ ET on %@";
 "ticket.sentence.closingAuction" = "in the closing auction at %@ ET on %@";
-"ticket.sentence.closingAuctionToday" = "in today's closing auction at %@ ET";
+"ticket.sentence.closingAuctionToday" = "in today’s closing auction at %@ ET";
 "ticket.sentence.adaptive" = "IB Adaptive (%@)";
 "ticket.sentence.onlyIf" = "only if %@";
 "ticket.sentence.cancelIf" = "cancel if %@";
@@ -4980,7 +4980,7 @@
 "ticket.tif.note.DAY.tomorrow" = "Day: Cancelled at the end of tomorrow’s session.";
 "ticket.tif.note.DAY.weekday" = "Day: Cancelled at the end of the session on %@.";
 "options.hours.on" = "Regular hours, %1$@ %2$@ to %3$@ ET";
-"options.net.dayHelp.tomorrow" = "Works until tomorrow's close";
+"options.net.dayHelp.tomorrow" = "Works until tomorrow’s close";
 "options.net.dayHelp.weekday" = "Works until the close on %@";
 "options.fact.expired" = "Expired at %@ ET.";
 "options.expired" = "These options expired at %@ ET. Choose a later expiry.";

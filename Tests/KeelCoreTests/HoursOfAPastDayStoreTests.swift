@@ -162,8 +162,8 @@ struct HoursOfAPastDayStoreTests {
             let builder = try builder(at: now, expiry: "20270115", dte: 20)
             return [builder.hoursText, builder.timeInForceHelp("DAY")]
         }
-        #expect(try texts(Self.at(22, 600)) == ["Regular hours, until 4:00 PM ET", "Works until today's close"])
-        #expect(try texts(Self.afterTheClose) == ["Regular hours, tomorrow 9:30 AM to 4:00 PM ET", "Works until tomorrow's close"])
+        #expect(try texts(Self.at(22, 600)) == ["Regular hours, until 4:00 PM ET", "Works until today\u{2019}s close"])
+        #expect(try texts(Self.afterTheClose) == ["Regular hours, tomorrow 9:30 AM to 4:00 PM ET", "Works until tomorrow\u{2019}s close"])
         #expect(try texts(Self.halfDay) == ["Regular hours, Monday 9:30 AM to 4:00 PM ET", "Works until the close on Monday"])
         #expect(try texts(Self.saturday) == ["Regular hours, Monday 9:30 AM to 4:00 PM ET", "Works until the close on Monday"])
     }

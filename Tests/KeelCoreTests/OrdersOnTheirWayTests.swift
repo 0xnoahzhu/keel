@@ -260,6 +260,7 @@ struct OrdersOnTheirWayTests {
             let store = try await days.start()
             await days.broker.refusePreviews(with: .gatewayError(code: 0, message: "IB Gateway did not answer in time."))
             #expect(store.openOrderTicket(symbol: "NVDA", side: .buy))
+            try await comes("the order has a limit") { store.orderTicket()?.reviewDisabledReason == nil }
             #expect(store.openReview(of: try #require(store.orderTicket())))
             let session = try #require(store.openedReview())
             // Any word of the Gateway makes Keel ask a second time.

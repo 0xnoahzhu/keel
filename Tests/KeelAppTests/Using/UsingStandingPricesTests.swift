@@ -49,14 +49,15 @@ struct UsingStandingPricesTests {
             #expect(user.store.quote(for: nvidia)?.standstill?.reason == .otherSession)
             #expect(await user.waits { words(user, in: ListPaneView.self).contains(Self.reason) }, "\(words(user, in: ListPaneView.self))")
             #expect(await user.waits { words(user, in: MarketStripView.self).contains(Self.reason) }, "\(words(user, in: MarketStripView.self))")
-            #expect(await user.waits { words(user, in: TradeQuoteHeaderView.self).contains("Frozen since ") }, "\(words(user, in: TradeQuoteHeaderView.self))")
+            // The head names the reason itself; its help says since when (`A94`, `A98`).
+            #expect(await user.waits { words(user, in: TradeQuoteHeaderView.self).contains("Paused: login in use elsewhere") }, "\(words(user, in: TradeQuoteHeaderView.self))")
             #expect(bar.isStanding && bar.text == "Frozen" && bar.toolTip?.contains(Self.reason) == true)
 
             await user.broker.setCompetingSessionPaused(false)
             await user.marketMovesOnce()
             #expect(await user.waits { user.store.quote(for: nvidia)?.standstill == nil })
             #expect(await user.waits { !bar.isStanding && bar.text == "Live" })
-            #expect(await user.waits { !words(user, in: TradeQuoteHeaderView.self).contains("Frozen") })
+            #expect(await user.waits { !words(user, in: TradeQuoteHeaderView.self).contains("Paused") })
         }
     }
 
