@@ -323,22 +323,17 @@
 "portfolio.resetColumns" = "恢复默认";
 "portfolio.orderHeldHint" = "鼠标指向此处时行顺序已锁定，数值继续更新。";
 "portfolio.cellEditPriceHint" = "按回车暂存草稿，不会直接发送订单；按 Esc 退出。";
-"portfolio.cellEditQtyPrompt" = "请输入目标持仓数量。";
 "portfolio.range.today" = "今天";
-"portfolio.action.add" = "加仓";
-"portfolio.action.reduce" = "减仓";
 "portfolio.action.close" = "平仓…";
 "portfolio.action.options" = "期权";
 "portfolio.action.modify" = "改单…";
 "portfolio.action.cancel" = "撤单…";
-"portfolio.cancelAll" = "全部撤单";
 "portfolio.cancelAllNone" = "没有可撤销的挂单。";
 "portfolio.cancelAllArmOne" = "撤销 1 笔挂单？";
 "portfolio.cancelAllArmMany" = "撤销全部 %d 笔挂单？";
 "portfolio.modifyTitle" = "修改 %@";
 "portfolio.modifyMarketNote" = "此订单由市场定价：此处仅可修改数量。";
 "portfolio.modifyReviewFooter" = "在复核页确认前，IBKR 上的订单不会改变。";
-"portfolio.doneToday" = "今日已完成";
 "portfolio.waitingForIBKR" = "等待 IBKR";
 "watchlist.orderHeldOverlay" = "指向列表时保持当前顺序";
 "watchlist.newList" = "新建列表";
@@ -1992,8 +1987,6 @@
 "portfolio.chooser.alwaysFirst" = "固定首列";
 "portfolio.chooser.everyColumnShown" = "已显示全部列。";
 "portfolio.chooser.footerHint" = "更改立即生效。在表格中拖动列头可移动位置，拖动边缘可调整宽度。";
-"portfolio.chooser.hideColumn" = "隐藏此列";
-"portfolio.chooser.showColumn" = "显示此列";
 "portfolio.modify.quantity" = "数量";
 "portfolio.modify.cancel" = "取消";
 "portfolio.modify.review" = "复核…";
@@ -3142,7 +3135,7 @@
 "peek.fact.o.day" = "当日有效";
 "peek.fact.o.extended" = "延长时段";
 "peek.fact.o.regularHours" = "常规时段";
-"peek.fact.o.afterCancel" = "撤单后，在 IBKR 确认前仍可能成交。";
+"peek.fact.o.afterCancel" = "撤单后，在 IB 确认撤单前仍可能成交。";
 "peek.fact.o.waitsTrigger" = "待触发（%@）。";
 "peek.fact.o.sessionSpan" = "%@，美东 %@ 至 %@";
 "peek.fact.o.sessionOnly" = "%@";
@@ -4566,3 +4559,23 @@
 "notifications.missed.away.one" = "此账户未登录期间：{clauses}";
 "notifications.missed.away.body" = "此账户未登录期间（{window}）：{clauses}。当时没有响。";
 "mac.area.chain" = "期权链的列";
+
+/* A71 */
+"portfolio.replayThisMomentTip" = "回放这一刻";
+"portfolio.gallery.tipUnrealized" = "未实现盈亏";
+"portfolio.gallery.tipUnrealizedAll" = "%@ 全部持仓的未实现盈亏";
+"portfolio.gallery.tipLeg" = "%@：未实现 %@";
+"portfolio.gallery.tipStrip" = "今日最低到最高，以及你的平均成本。圆点是最新价。";
+"portfolio.gallery.tipStripOrders" = "今日最低到最高、你的平均成本和挂单。圆点是最新价。";
+"portfolio.gallery.tipOrderLine" = "%@ 今日走势，虚线是订单的价位：%@";
+"portfolio.gallery.tipBought" = "买入 %@ %@，成交价 %@，%@ ET。点按选中，按空格键预览。";
+"portfolio.gallery.tipSold" = "卖出 %@ %@，成交价 %@，%@ ET。点按选中，按空格键预览。";
+"portfolio.gallery.tipMoreFills" = "这个交易日的全部成交见列表视图（⌥⌘1）。";
+"portfolio.gallery.tipTradeDate" = "交易日 %@：从 %@ 到 %@ ET";
+"portfolio.gallery.tipRealized" = "这个交易日成交的已实现盈亏";
+"portfolio.gallery.tipNoRealized" = "这个交易日没有成交产生已实现盈亏";
+"portfolio.gallery.tipTimes" = "成交时间是美国东部时间";
+"portfolio.gallery.tipDayStrip" = "交易日从 %@ 到 %@ ET；较粗的一段是常规时段 %@。每个三角是一笔成交：向上是买入，向下是卖出。";
+"portfolio.gallery.tipSource" = "来自 IB Gateway，它只返回今天的记录。";
+"portfolio.gallery.tipEnded" = "结束于 %@";
+"portfolio.margin.cushionSource" = "（IB 给出的数值）";

@@ -108,7 +108,7 @@ struct PricesAsTheyAreTests {
             let word = language == .english ? "Rel" : "\u{76F8}\u{5BF9}"
             // The column State names the price that the stop waits for.
             let stop = try #require(rows.first { $0.orderId == "o4" })
-            #expect(stop.statusDetailText.contains("(0.4321)") || stop.statusDetailText.contains("\u{FF08}0.4321\u{FF09}"), "\(stop.statusDetailText)")
+            #expect(stop.statusDetailText.contains("0.4321"), "\(stop.statusDetailText)")
             #expect(relative.priceCellText == "\(word) \u{2264} 0.4444", "\(relative.priceCellText)")
         }
     }

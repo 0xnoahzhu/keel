@@ -63,7 +63,7 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
     private let assetFilterSegment: KeelSegmentedControl
     private let symbolFilterChip: KeelChip
     private let scrollView = NSScrollView()
-    private let gridDocumentView: GalleryTilesDocumentView
+    let gridDocumentView: GalleryTilesDocumentView
 
     public init(
         portfolioViewModel: PortfolioViewModel,
@@ -212,7 +212,7 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
     var hintRect: CGRect? {
         let width = ceil(KeelTypography.measureSingleLine(portfolioViewModel.gallery.footerGuidanceNote, font: Self.hintFont).width)
         let headerEnd = headerControls.filter { !$0.isHidden }.map(\.frame.maxX).max() ?? 0
-        let start = bounds.width - 18 - roomForTools - width
+        let start = bounds.width - (roomForTools > 0 ? 32 : 24) - roomForTools - width
         return start >= headerEnd + 12 ? CGRect(x: start, y: 0, width: width, height: 36) : nil
     }
 
@@ -223,7 +223,7 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
         let padX: CGFloat = 14
         let headerH: CGFloat = 36
 
-        var cursorX = padX + 4
+        var cursorX = padX + 10
         var tabSize = tabBar.intrinsicContentSize
         let filters = [assetFilterSegment, symbolFilterChip].filter { !$0.isHidden }.map { $0.intrinsicContentSize.width + 8 }.reduce(0, +)
         tabSize.width = min(tabSize.width, max(160, bounds.width - 2 * cursorX - roomForTools - (roomForTools > 0 ? filters : 0)))
@@ -240,7 +240,7 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
             symbolFilterChip.frame = CGRect(x: cursorX, y: (headerH - s.height) * 0.5, width: s.width, height: s.height)
         }
 
-        let scrollY = headerH + 2
+        let scrollY = headerH
         let scrollW = max(0, bounds.width - padX * 2)
         let scrollH = max(0, bounds.height - scrollY)
         scrollView.frame = CGRect(x: padX, y: scrollY, width: scrollW, height: scrollH)
@@ -286,14 +286,6 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
         theme.background.setFill()
         bounds.fill()
 
-        // Top hairline (`hair-t`)
-        let rule = NSBezierPath()
-        rule.lineWidth = 0.75
-        rule.move(to: CGPoint(x: 14, y: 0.5))
-        rule.line(to: CGPoint(x: max(14, bounds.width - 14), y: 0.5))
-        theme.line.setStroke()
-        rule.stroke()
-
         // Right-aligned guidance note
         if let hintRect {
             KeelTypography.drawSingleLine(
@@ -304,7 +296,7 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
 }
 
 @MainActor
-private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
+final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
     var portfolioViewModel: PortfolioViewModel {
         didSet {
             _ = recomputeLayout(availableWidth: bounds.width)
@@ -323,7 +315,7 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
 
     private(set) var columnsCount: Int = 4
     private(set) var tileFrames: [CGRect] = []
-    private var fillLineHitRects: [(fillId: String, rect: CGRect)] = []
+    private(set) var fillLineHitRects: [(fillId: String, rect: CGRect)] = []
 
     init(portfolioViewModel: PortfolioViewModel, localizer: Localizer, theme: KeelTheme) {
         self.portfolioViewModel = portfolioViewModel
@@ -370,7 +362,7 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                 let tile = tiles[idx]
                 if tile.kind == .fillTradeDay {
                     var ly = rect.minY + 9 + 18 + 16 + 26
-                    for line in tile.lines where line.id.hasPrefix("pk-tf-") {
+                    for line in tile.lines where line.id.hasPrefix(Self.fillLinePrefix) {
                         let fillId = String(line.id.dropFirst(6))
                         fillLineHitRects.append((fillId, CGRect(x: rect.minX + 8, y: ly, width: rect.width - 16, height: 16)))
                         ly += 16
@@ -382,35 +374,89 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
         return y + 8
     }
 
+    private static let fillLinePrefix = "pk-tf-"
+
+    private static func sentenceHeight(_ text: String) -> CGFloat {
+        PortfolioLook.sentenceHeight(text, width: PortfolioGalleryView.tileWidth - 24)
+    }
+
+    // MARK: - What the Pointer Is On
+
+    private var pointerArea: NSTrackingArea?
+    /// The fill under the pointer; its line shows that it can be selected.
+    private var hoveredLineId: String? {
+        didSet { if hoveredLineId != oldValue { needsDisplay = true } }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let pointerArea { removeTrackingArea(pointerArea) }
+        let area = NSTrackingArea(
+            rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil
+        )
+        addTrackingArea(area)
+        pointerArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        hoveredLineId = fillLineHitRects.first { $0.rect.contains(point) }?.fillId
+        let help = help(at: point)
+        if toolTip != help { toolTip = help }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hoveredLineId = nil
+        toolTip = nil
+    }
+
+    /// What the help tag says at `point`: the parts of a tile stand where `draw` puts them (A71).
+    func help(at point: CGPoint) -> String? {
+        let tiles = portfolioViewModel.gallery.tiles
+        guard let index = tileFrames.firstIndex(where: { $0.contains(point) }), tiles.indices.contains(index) else { return nil }
+        let tile = tiles[index], card = tileFrames[index], help = tile.help
+        let isLeading = point.x < card.midX
+        var y = card.minY + 9 + 18
+        if point.y < y { return isLeading ? help.title : help.headerRight }
+        if tile.kind == .cancelledOrder {
+            y += (tile.sentenceText.map(Self.sentenceHeight) ?? 0) + 5
+            if point.y < y { return nil }
+        } else {
+            y += 16
+            if point.y < y { return isLeading ? help.subtitle : help.value }
+        }
+        if tile.sparkline != nil {
+            y += 5 + Self.chartHeight(of: tile) + 4
+            if point.y < y { return help.chart }
+        }
+        if tile.kind == .fillTradeDay {
+            y += 26
+            if point.y < y { return help.strip }
+        } else if tile.averageCostLabel != nil {
+            y += 12 + 14
+            if point.y < y { return help.strip }
+        }
+        for line in tile.lines {
+            y += 16
+            if point.y < y { return line.tooltip }
+        }
+        return point.y >= card.maxY - 8 - 14 ? help.footer : nil
+    }
+
+    private static func chartHeight(of tile: PortfolioGalleryTileViewModel) -> CGFloat {
+        tile.kind == .workingOrder ? 60 : tile.averageCostLabel == nil ? 88 : 62
+    }
+
     private func naturalHeight(for tile: PortfolioGalleryTileViewModel) -> CGFloat {
         var h: CGFloat = 9 + 18 + 8 // top pad + top row + bottom pad
         if tile.kind != .cancelledOrder {
             h += 16 // subtitle row
         }
         if let sent = tile.sentenceText, !sent.isEmpty {
-            let attrs = KeelTypography.attributes(
-                style: .callout,
-                color: theme.text,
-                tabularDigits: true,
-                lineBreakMode: .byWordWrapping
-            )
-            let box = (sent as NSString).boundingRect(
-                with: CGSize(width: PortfolioGalleryView.tileWidth - 24, height: 100),
-                options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: attrs
-            )
-            h += ceil(box.height) + 6
+            h += Self.sentenceHeight(sent) + 5
         }
         if tile.sparkline != nil {
-            let sparkH: CGFloat
-            if tile.kind == .workingOrder {
-                sparkH = 60
-            } else if tile.averageCostLabel == nil {
-                sparkH = 88
-            } else {
-                sparkH = 62
-            }
-            h += sparkH + 9
+            h += Self.chartHeight(of: tile) + 9
         }
         if tile.kind == .underlyingPosition && tile.averageCostLabel != nil {
             h += 12 + 14 // range strip + Avg/No stop legend
@@ -419,9 +465,9 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
         }
         h += CGFloat(tile.lines.count) * 16
         if tile.footerLeftText != nil || tile.footerRightText != nil {
-            h += 18
+            h += 14
         }
-        return max(112, h)
+        return h
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -486,9 +532,7 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
             return
         }
 
-        let symFont = KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: false)
-        let numBodyFont = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: true)
-        let chgFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: true)
+        let numBodyFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
         let rowFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
         let subFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
 
@@ -498,20 +542,16 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
 
             // Card background & border (`.pk-t.q` quiet outline for cancelled orders)
             if tile.kind == .cancelledOrder {
-                KeelDrawing.strokeRoundedRect(
-                    card,
-                    radius: 10,
-                    lineWidth: tile.isSelected ? 2.0 : 1.0,
-                    color: tile.isSelected ? theme.tint : theme.line
-                )
+                if !tile.isSelected { KeelDrawing.strokeRoundedRect(card, radius: 10, lineWidth: 1, color: theme.line) }
             } else {
                 KeelDrawing.fillRoundedRect(card, radius: 10, color: theme.panel)
-                KeelDrawing.strokeRoundedRect(
-                    card,
-                    radius: 10,
-                    lineWidth: tile.isSelected ? 2.0 : 0.75,
-                    color: tile.isSelected ? theme.tint : theme.line
-                )
+                if !tile.isSelected {
+                    KeelDrawing.strokeRoundedRect(card.insetBy(dx: -0.5, dy: -0.5), radius: 10.5, lineWidth: 0.5, color: theme.line)
+                }
+            }
+            // The ring of the selected tile lies outside of it.
+            if tile.isSelected {
+                KeelDrawing.strokeRoundedRect(card.insetBy(dx: -2, dy: -2), radius: 12, lineWidth: 2, color: theme.tint)
             }
 
             let innerX = card.minX + 12
@@ -522,25 +562,26 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
             // Top header row (`18 pt`): Symbol | [Frozen] | Last | ▲/▼ Chg %
             var rightEdge = innerX + innerW
             if let chg = tile.changeText, !chg.isEmpty {
-                let cw = KeelTypography.measureSingleLine(chg, font: chgFont).width + 4
+                let cw = ceil(KeelTypography.measureSingleLine(chg, font: numBodyFont).width)
                 rightEdge -= cw
                 KeelTypography.drawSingleLine(
                     chg,
                     in: CGRect(x: rightEdge, y: y, width: cw, height: 18),
-                    font: chgFont,
-                    color: color(for: tile.changeTone).withAlphaComponent(frozenAlpha),
+                    font: numBodyFont,
+                    color: color(for: tile.changeTone),
                     alignment: .right
                 )
-                rightEdge -= 5
+                rightEdge -= 6
             }
             if !tile.headerRightText.isEmpty {
-                let rw = KeelTypography.measureSingleLine(tile.headerRightText, font: numBodyFont).width + 4
-                rightEdge -= rw
+                let rw = ceil(KeelTypography.measureSingleLine(tile.headerRightText, font: numBodyFont).width)
+                // Where no change follows it, the text ends 6 before the edge, as in the prototype.
+                rightEdge -= rw + (tile.kind == .fillTradeDay || tile.kind == .cancelledOrder ? 6 : 0)
                 let rColor = (tile.kind == .fillTradeDay || tile.kind == .cancelledOrder) ? theme.muted : theme.text.withAlphaComponent(frozenAlpha)
                 KeelTypography.drawSingleLine(
                     tile.headerRightText,
                     in: CGRect(x: rightEdge, y: y, width: rw, height: 18),
-                    font: (tile.kind == .fillTradeDay || tile.kind == .cancelledOrder) ? rowFont : numBodyFont,
+                    font: numBodyFont,
                     color: rColor,
                     alignment: .right
                 )
@@ -549,7 +590,7 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
             KeelTypography.drawSingleLine(
                 tile.titleText,
                 in: CGRect(x: innerX, y: y, width: max(0, rightEdge - innerX), height: 18),
-                font: symFont,
+                font: KeelTypography.systemFont(ofSize: 13, weight: tile.kind == .cancelledOrder ? .medium : .bold, tabularDigits: false),
                 color: theme.text,
                 alignment: .left
             )
@@ -560,7 +601,7 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                 var leadX = innerX
                 if let side = tile.sideBadgeText, !side.isEmpty {
                     let sideColor = (tile.kind == .fillTradeDay) ? theme.muted : color(for: tile.sideTone)
-                    let sw = KeelTypography.measureSingleLine(side, font: rowFont).width + 5
+                    let sw = ceil(KeelTypography.measureSingleLine(side, font: rowFont).width) + 6
                     KeelTypography.drawSingleLine(side, in: CGRect(x: leadX, y: y, width: sw, height: 16), font: rowFont, color: sideColor, alignment: .left)
                     leadX += sw
                 }
@@ -568,20 +609,18 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                 var trailW: CGFloat = 0
                 if !tile.statusOrPnLText.isEmpty {
                     if tile.kind == .workingOrder {
-                        let tagModel = KeelTagModel(
-                            text: tile.statusOrPnLText,
-                            tone: tile.statusOrPnLTone == .warning ? .warning : .neutral,
-                            isCompact: true
-                        )
-                        let ts = KeelTagView.measuredSize(for: tagModel)
-                        trailW = ts.width + 4
-                        KeelTagView.draw(
-                            model: tagModel,
-                            in: CGRect(x: innerX + innerW - ts.width, y: y, width: ts.width, height: 16),
-                            theme: theme
+                        // The tags of the gallery are a little larger than those of the lists.
+                        let isWarning = tile.statusOrPnLTone == .warning
+                        let tagFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: true)
+                        let width = ceil(KeelTypography.measureSingleLine(tile.statusOrPnLText, font: tagFont).width) + 10
+                        let tag = CGRect(x: innerX + innerW - width, y: y, width: width, height: 16)
+                        trailW = width + 2
+                        KeelDrawing.fillRoundedRect(tag, radius: 4, color: isWarning ? theme.warningSoft : theme.controlFill)
+                        KeelTypography.drawSingleLine(
+                            tile.statusOrPnLText, in: tag, font: tagFont, color: isWarning ? theme.warning : theme.text, alignment: .center
                         )
                     } else {
-                        trailW = KeelTypography.measureSingleLine(tile.statusOrPnLText, font: rowFont).width + 4
+                        trailW = ceil(KeelTypography.measureSingleLine(tile.statusOrPnLText, font: rowFont).width) + 1
                         let stColor = (tile.kind == .fillTradeDay) ? theme.muted : color(for: tile.statusOrPnLTone)
                         KeelTypography.drawSingleLine(
                             tile.statusOrPnLText,
@@ -601,10 +640,13 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                 } else {
                     subColor = theme.muted
                 }
+                // `100, limit 1,184.3562` beside the state is longer than the row: a little smaller rather than cut.
+                let subWidth = max(0, innerX + innerW - trailW - leadX - 4)
                 KeelTypography.drawSingleLine(
                     tile.subtitleText,
-                    in: CGRect(x: leadX, y: y, width: max(0, innerX + innerW - trailW - leadX - 4), height: 16),
-                    font: rowFont,
+                    in: CGRect(x: leadX, y: y, width: subWidth, height: 16),
+                    font: KeelTypography.measureSingleLine(tile.subtitleText, font: rowFont).width <= subWidth
+                        ? rowFont : PeekFittingText.font(for: tile.subtitleText, size: 12, smallest: 9, width: subWidth),
                     color: subColor,
                     alignment: .left
                 )
@@ -614,27 +656,14 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
             // Cancelled order sentence
             if let sent = tile.sentenceText, !sent.isEmpty {
                 y += 2
-                let used = KeelTypography.drawWrapped(
-                    sent,
-                    in: CGRect(x: innerX, y: y, width: innerW, height: 80),
-                    style: .callout,
-                    color: theme.text,
-                    alignment: .left
-                )
-                y += used + 4
+                PortfolioLook.drawSentence(sent, in: CGRect(x: innerX, y: y, width: innerW, height: Self.sentenceHeight(sent)), color: theme.text)
+                y += Self.sentenceHeight(sent) + 3
             }
 
             // Day sparkline (`pk-t-line`)
             if let spark = tile.sparkline, spark.points.count >= 2 {
                 y += 5
-                let sparkH: CGFloat
-                if tile.kind == .workingOrder {
-                    sparkH = 60
-                } else if tile.averageCostLabel == nil {
-                    sparkH = 88
-                } else {
-                    sparkH = 62
-                }
+                let sparkH = Self.chartHeight(of: tile)
                 let sparkRect = CGRect(x: innerX, y: y, width: innerW, height: sparkH)
                 drawSparkline(
                     spark,
@@ -643,6 +672,7 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                     tone: tile.changeTone,
                     dashedOrderY: tile.dashedOrderLevelY,
                     isStopOrder: tile.lines.first?.isStopMarker == true,
+                    isPosition: tile.kind == .underlyingPosition,
                     alpha: frozenAlpha
                 )
                 y += sparkH + 4
@@ -655,17 +685,13 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                 y += 12
 
                 // `| Avg 176.20   No stop`
-                let tickPath = NSBezierPath()
-                tickPath.lineWidth = 2.0
-                tickPath.move(to: CGPoint(x: innerX + 1, y: y + 2.5))
-                tickPath.line(to: CGPoint(x: innerX + 1, y: y + 11.5))
-                theme.text.setStroke()
-                tickPath.stroke()
+                theme.text.setFill()
+                CGRect(x: innerX, y: y + 3, width: 2, height: 9).fill()
 
                 let avgPrefix = localizer.string("portfolio.gallery.avgPrefix")
                 let avgWordW = KeelTypography.measureSingleLine(avgPrefix, font: subFont).width
                 KeelTypography.drawSingleLine(avgPrefix, in: CGRect(x: innerX + 6, y: y, width: avgWordW + 2, height: 14), font: subFont, color: theme.muted, alignment: .left)
-                let avgValX = innerX + 6 + avgWordW + 4
+                let avgValX = innerX + 6 + avgWordW + 3
                 let avgValW = KeelTypography.measureSingleLine(avgLabel, font: subFont).width
                 KeelTypography.drawSingleLine(avgLabel, in: CGRect(x: avgValX, y: y, width: avgValW + 4, height: 14), font: subFont, color: theme.text, alignment: .left)
 
@@ -691,26 +717,30 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
             // Tile lines (working orders, option legs, fills, or cancellation reason)
             for line in tile.lines {
                 var lx = innerX
+                let place = CGRect(x: innerX - 4, y: y, width: innerW + 8, height: 16)
+                if line.isSelected {
+                    KeelDrawing.fillRoundedRect(place, radius: 4, color: theme.tint)
+                } else if let hoveredLineId, line.id == Self.fillLinePrefix + hoveredLineId {
+                    KeelDrawing.fillRoundedRect(place, radius: 4, color: theme.hoverOverlay)
+                }
                 if line.hasOrderMarker {
-                    let mk = NSBezierPath()
-                    mk.lineWidth = 2.0
-                    let dash: [CGFloat] = [2.5, 2.0]
-                    mk.setLineDash(dash, count: 2, phase: 0)
-                    mk.move(to: CGPoint(x: lx + 1, y: y + 3.5))
-                    mk.line(to: CGPoint(x: lx + 1, y: y + 12.5))
-                    (line.isStopMarker ? theme.warningFill : theme.muted).setStroke()
-                    mk.stroke()
-                    lx += 7
+                    (line.isStopMarker ? theme.warningFill : theme.muted).setFill()
+                    CGRect(x: lx, y: y + 3.5, width: 2, height: 9).fill()
+                    lx += 8
                 }
                 if let tm = line.timePrefix, !tm.isEmpty {
-                    let tw = max(50, KeelTypography.measureSingleLine(tm, font: subFont).width + 4)
-                    KeelTypography.drawSingleLine(tm, in: CGRect(x: lx, y: y, width: tw, height: 16), font: subFont, color: theme.muted, alignment: .left)
-                    lx += tw + 4
+                    let tw = max(50, ceil(KeelTypography.measureSingleLine(tm, font: subFont).width))
+                    KeelTypography.drawSingleLine(
+                        tm, in: CGRect(x: lx, y: y, width: tw, height: 16), font: subFont,
+                        color: line.isSelected ? theme.onTint : theme.muted, alignment: .right
+                    )
+                    lx += tw + 5
                 }
                 var rw: CGFloat = 0
                 if let rv = line.rightValueText, !rv.isEmpty {
-                    rw = KeelTypography.measureSingleLine(rv, font: rowFont).width + 4
-                    let rColor = (tile.kind == .workingOrder) ? theme.muted : color(for: line.tone)
+                    rw = ceil(KeelTypography.measureSingleLine(rv, font: rowFont).width) + 1
+                    let rColor = line.isSelected ? theme.onTint
+                        : tile.kind == .workingOrder ? theme.muted : tile.kind == .fillTradeDay ? theme.text : color(for: line.tone)
                     KeelTypography.drawSingleLine(
                         rv,
                         in: CGRect(x: innerX + innerW - rw, y: y, width: rw, height: 16),
@@ -720,7 +750,9 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                     )
                 }
                 let lineColor: NSColor
-                if tile.kind == .cancelledOrder {
+                if line.isSelected {
+                    lineColor = theme.onTint
+                } else if tile.kind == .cancelledOrder {
                     lineColor = theme.muted
                 } else if tile.kind == .fillTradeDay {
                     lineColor = color(for: line.tone)
@@ -739,7 +771,7 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
 
             // Bottom footer (`14 pt`)
             if tile.footerLeftText != nil || tile.footerRightText != nil {
-                let footY = card.maxY - 8 - 14
+                let footY = card.maxY - 20
                 var rightW: CGFloat = 0
                 if let fr = tile.footerRightText, !fr.isEmpty {
                     rightW = KeelTypography.measureSingleLine(fr, font: subFont).width + 4
@@ -771,24 +803,29 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
         tone: SemanticValueTone,
         dashedOrderY: Double?,
         isStopOrder: Bool,
+        isPosition: Bool,
         alpha: CGFloat
     ) {
-        let coordWidth: CGFloat = max(202.0, CGFloat(spark.lastX))
-        let sx = rect.width / max(1, coordWidth)
-        let sy = rect.height / max(1, coordHeight)
+        // The geometry keeps 2 free on every side. The line reaches from edge to edge and has 8 above and below it.
+        let free: CGFloat = 2, end = max(200, CGFloat(spark.lastX)), above: CGFloat = 8
+        func x(_ value: Double) -> CGFloat { rect.minX + (CGFloat(value) - free) / (end - free) * rect.width }
+        func y(_ value: Double) -> CGFloat {
+            rect.minY + above + (CGFloat(value) - free) / max(1, coordHeight - 2 * free) * (rect.height - 2 * above)
+        }
 
-        let py = rect.minY + CGFloat(spark.baseY) * sy
+        // The tile of an order has its price as the one line, that of a position the previous close.
+        let py = y(spark.baseY)
         let base = NSBezierPath()
-        base.lineWidth = 0.85
-        let dash: [CGFloat] = [2.5, 2.5]
+        base.lineWidth = 1
+        let dash: [CGFloat] = [2, 2]
         base.setLineDash(dash, count: 2, phase: 0)
         base.move(to: CGPoint(x: rect.minX, y: py))
         base.line(to: CGPoint(x: rect.maxX, y: py))
-        theme.faint.withAlphaComponent(0.65 * alpha).setStroke()
-        base.stroke()
+        theme.faint.withAlphaComponent(alpha).setStroke()
+        if isPosition { base.stroke() }
 
         if let ordY = dashedOrderY {
-            let py = rect.minY + CGFloat(ordY) * sy
+            let py = y(ordY)
             let ordPath = NSBezierPath()
             ordPath.lineWidth = 1.2
             let dash: [CGFloat] = [4, 3]
@@ -800,11 +837,11 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
         }
 
         let path = NSBezierPath()
-        path.lineWidth = 1.4
+        path.lineWidth = 1.3
         path.lineJoinStyle = .round
         path.lineCapStyle = .round
         for (idx, pt) in spark.points.enumerated() {
-            let p = CGPoint(x: rect.minX + CGFloat(pt.x) * sx, y: rect.minY + CGFloat(pt.y) * sy)
+            let p = CGPoint(x: x(pt.x), y: y(pt.y))
             if idx == 0 {
                 path.move(to: p)
             } else {
@@ -820,23 +857,9 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
         let baseTrack = CGRect(x: rect.minX - 4, y: rect.minY + 3, width: rect.width + 8, height: 2)
         KeelDrawing.fillRoundedRect(baseTrack, radius: 1, color: theme.line)
 
-        // Compute deterministic normalized positions from Avg, Last, and any working order price
-        let lastVal = Double(tile.headerRightText.replacingOccurrences(of: ",", with: "")) ?? 100.0
-        let avgVal = tile.averageCostLabel.flatMap { Double($0.replacingOccurrences(of: ",", with: "")) } ?? lastVal
-        let dayLo = min(lastVal * 0.985, lastVal)
-        let dayHi = max(lastVal * 1.01, lastVal)
-        var values: [Double] = [dayLo, dayHi, lastVal, avgVal]
-        var orderMarks: [(px: Double, isStop: Bool)] = []
-        for ln in tile.lines where ln.hasOrderMarker {
-            let tokens = ln.text.split(separator: " ")
-            for tok in tokens {
-                if let v = Double(tok.replacingOccurrences(of: ",", with: "")), v > 0 {
-                    values.append(v)
-                    orderMarks.append((v, ln.isStopMarker))
-                    break
-                }
-            }
-        }
+        guard let levels = tile.levels else { return }
+        let values = [levels.average] + [levels.last, levels.dayRange?.lowerBound, levels.dayRange?.upperBound].compactMap(\.self)
+            + levels.orders.map(\.price)
         let lo = values.min() ?? 0
         let hi = values.max() ?? 1
         let span = max(0.01, hi - lo)
@@ -844,54 +867,38 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
             rect.minX + CGFloat((v - lo) / span) * rect.width
         }
 
-        let dayX0 = xAt(dayLo)
-        let dayX1 = xAt(dayHi)
-        KeelDrawing.fillRoundedRect(
-            CGRect(x: dayX0, y: rect.minY + 2, width: max(4, dayX1 - dayX0), height: 4),
-            radius: 2,
-            color: theme.faint
-        )
-
-        for mk in orderMarks {
-            let ox = xAt(mk.px)
-            let p = NSBezierPath()
-            p.lineWidth = 2.0
-            let dash: [CGFloat] = [2.5, 1.5]
-            p.setLineDash(dash, count: 2, phase: 0)
-            p.move(to: CGPoint(x: ox, y: rect.minY - 1))
-            p.line(to: CGPoint(x: ox, y: rect.minY + 9))
-            (mk.isStop ? theme.warningFill : theme.muted).setStroke()
-            p.stroke()
+        if let range = levels.dayRange {
+            let start = xAt(range.lowerBound)
+            KeelDrawing.fillRoundedRect(
+                CGRect(x: start, y: rect.minY + 2, width: max(4, xAt(range.upperBound) - start), height: 4), radius: 2, color: theme.faint
+            )
         }
+        for order in levels.orders {
+            (order.isStop ? theme.warningFill : theme.muted).setFill()
+            CGRect(x: xAt(order.price) - 1, y: rect.minY - 1, width: 2, height: 10).fill()
+        }
+        theme.text.setFill()
+        CGRect(x: xAt(levels.average) - 1, y: rect.minY - 1, width: 2, height: 10).fill()
 
-        let ax = xAt(avgVal)
-        let avgPath = NSBezierPath()
-        avgPath.lineWidth = 2.0
-        avgPath.move(to: CGPoint(x: ax, y: rect.minY - 1))
-        avgPath.line(to: CGPoint(x: ax, y: rect.minY + 9))
-        theme.text.setStroke()
-        avgPath.stroke()
-
-        let lx = xAt(lastVal)
-        KeelDrawing.fillRoundedRect(
-            CGRect(x: lx - 4, y: rect.minY, width: 8, height: 8),
-            radius: 4,
-            color: theme.accent
-        )
+        if let last = levels.last {
+            KeelDrawing.fillRoundedRect(CGRect(x: xAt(last) - 4, y: rect.minY, width: 8, height: 8), radius: 4, color: theme.accent)
+        }
     }
 
     private func drawFillDayStrip(tile: PortfolioGalleryTileViewModel, in rect: CGRect) {
         let baseTrack = CGRect(x: rect.minX - 4, y: rect.minY + 3, width: rect.width + 8, height: 2)
         KeelDrawing.fillRoundedRect(baseTrack, radius: 1, color: theme.line)
 
-        // Regular session shaded span (9:30 AM..4:00 PM inside 8:00 PM..8:00 PM 24h trade day)
-        let regStartFrac: CGFloat = 13.5 / 24.0
-        let regWidthFrac: CGFloat = 6.5 / 24.0
-        KeelDrawing.fillRoundedRect(
-            CGRect(x: rect.minX + rect.width * regStartFrac, y: rect.minY + 2, width: rect.width * regWidthFrac, height: 4),
-            radius: 2,
-            color: theme.faint
-        )
+        if let regular = tile.regularSpan {
+            KeelDrawing.fillRoundedRect(
+                CGRect(
+                    x: rect.minX + rect.width * regular.lowerBound, y: rect.minY + 2,
+                    width: rect.width * (regular.upperBound - regular.lowerBound), height: 4
+                ),
+                radius: 2,
+                color: theme.faint
+            )
+        }
 
         for line in tile.lines.reversed() {
             guard let place = line.dayPlace else { continue }

@@ -162,12 +162,7 @@ public enum LevelSpreader: Sendable {
         let minFirstTop: Double? = isCapacityExceeded ? nil : geometry.railMinTop
         let maxLastTop: Double = geometry.railMaxBottom - lastHeight
 
-        let solvedTops = solveVariablePitchPAVA(
-            sortedTargets: desiredTops,
-            pitches: basePitches,
-            minFirst: minFirstTop,
-            maxLast: maxLastTop
-        )
+        let solvedTops = pushedDown(desiredTops, pitches: basePitches, minFirst: minFirstTop, maxLast: maxLastTop)
 
         let controlMidX = ChartGeometry.round1((geometry.leaderStartX + geometry.knotX) / 2.0)
         let startX = ChartGeometry.round1(geometry.leaderStartX)
@@ -278,6 +273,19 @@ public enum LevelSpreader: Sendable {
             )
         }
         return output.compactMap { $0 }
+    }
+
+    /// The tops of the rail: the upper entry stays at its price and pushes the ones below it down; only the lower edge pushes back up.
+    private static func pushedDown(_ wanted: [Double], pitches: [Double], minFirst: Double?, maxLast: Double) -> [Double] {
+        var tops = wanted
+        for index in tops.indices {
+            let least = index == 0 ? minFirst : tops[index - 1] + pitches[index - 1]
+            if let least { tops[index] = max(tops[index], least) }
+        }
+        for index in tops.indices.reversed() {
+            tops[index] = min(tops[index], index == tops.count - 1 ? maxLast : tops[index + 1] - pitches[index])
+        }
+        return tops
     }
 
     // MARK: - Variable-Pitch Pool Adjacent Violators (PAVA)

@@ -115,6 +115,7 @@ public final class ModifyOrderPopover: KeelFlippedView, KeelThemeable {
             bodySize: preferredBodySize,
             preferredSide: .bottom,
             alignment: .end,
+            gap: 6,
             bounds: containerBounds.insetBy(dx: 8, dy: 8)
         )
     }

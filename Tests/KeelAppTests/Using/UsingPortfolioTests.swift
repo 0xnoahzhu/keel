@@ -447,20 +447,21 @@ struct UsingPortfolioTests {
         }
     }
 
-    @Test("P20: Reset to Default in the menu of a head is there once a column was moved, and puts it back")
-    func resetColumnsFromHead() async throws {
+    /// A71: Columns… is the one place of this command; the menu of a head is gone.
+    @Test("P20: Reset to Default is there once a column was moved, and puts it back")
+    func resetMovedColumns() async throws {
         try await AppUser.opensKeel { user in
             let head = Spot.kind(PortfolioStickyHeaderView.self)
             let order = user.portfolio.viewModel.positionsTab.headers.map(\.label)
-            try await user.rightClick(head.part(0.3, 0.5))
-            #expect(try await !user.finds(.row("Reset to Default", in: KeelMenuView.self)).isEnabled)
-            await user.press(.escape)
+            try await user.click("Columns…")
+            #expect((try await user.finds(.named("Reset to Default", in: ColumnChooserPopover.self)).view as? KeelButton)?.isEnabled == false)
+            try await user.click("Done")
 
             try await user.drag(head.part(0.5, 0.5), by: CGVector(dx: -330, dy: 0))
             #expect(await user.waits { user.portfolio.viewModel.positionsTab.headers.map(\.label) != order })
-            try await user.rightClick(head.part(0.3, 0.5))
-            #expect(try await user.finds(.row("Reset to Default", in: KeelMenuView.self)).isEnabled)
-            try await user.click(.row("Reset to Default", in: KeelMenuView.self))
+            try await user.click("Columns…")
+            #expect((try await user.finds(.named("Reset to Default", in: ColumnChooserPopover.self)).view as? KeelButton)?.isEnabled == true)
+            try await user.click(.named("Reset to Default", in: ColumnChooserPopover.self))
             #expect(await user.waits { user.portfolio.viewModel.positionsTab.headers.map(\.label) == order })
         }
     }

@@ -110,7 +110,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
         let rightEdge = max(insetX + 100.0, (bounds.width > 0 ? bounds.width : CGFloat(PeekPanelMetrics.panelWidth)) - insetX)
         let btnY: CGFloat = (Self.commandBarHeight - 30.0) * 0.5
         let titleFont = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false)
-        let keyFont = KeelTypography.systemFont(ofSize: 11, weight: .medium, tabularDigits: false)
+        let keyFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
 
         if commandBar.hasMoreButton {
             let moreTitle = localizer.string("peek.cmd.more")
@@ -287,7 +287,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
         topRule.stroke()
 
         let titleFont = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false)
-        let keyFont = KeelTypography.systemFont(ofSize: 11, weight: .medium, tabularDigits: false)
+        let keyFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
 
         // 1. Primary command capsules
         for (btn, rect) in buttonHitRects {
@@ -321,7 +321,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
                     height: 17.0
                 )
                 KeelDrawing.fillRoundedRect(keyRect, radius: 5.0, color: theme.controlSubtleFill)
-                KeelDrawing.strokeRoundedRect(keyRect, radius: 5.0, lineWidth: 1, color: theme.controlTrack)
+                KeelDrawing.strokeRoundedRect(keyRect, radius: 5.0, lineWidth: 0.5, color: theme.text.withAlphaComponent(0.24 * alpha))
                 KeelTypography.drawSingleLine(
                     key,
                     in: keyRect,
@@ -334,8 +334,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
 
         // 2. Right-aligned `More ⌄` capsule
         if commandBar.hasMoreButton {
-            let fill = commandBar.isMoreMenuOpen ? theme.selectionSoft : theme.controlFill
-            KeelDrawing.fillRoundedRect(moreButtonRect, radius: 15.0, color: fill)
+            KeelDrawing.fillRoundedRect(moreButtonRect, radius: 15.0, color: theme.controlFill)
             if pressedTarget == .more {
                 KeelDrawing.fillRoundedRect(moreButtonRect, radius: 15.0, color: theme.pressOverlay)
             } else if hoveredTarget == .more && !commandBar.isMoreMenuOpen {
@@ -352,12 +351,12 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
                 color: theme.text
             )
             let chevRect = CGRect(
-                x: moreButtonRect.maxX - 11.0 - 12.0,
-                y: moreButtonRect.midY - 6.0,
-                width: 12.0,
-                height: 12.0
+                x: moreButtonRect.maxX - 12.0 - 10.0,
+                y: moreButtonRect.midY - 5.5,
+                width: 10.0,
+                height: 10.0
             )
-            KeelDrawing.drawChevron(direction: .down, in: chevRect, lineWidth: 1.35, color: theme.muted)
+            KeelDrawing.drawChevron(direction: .down, in: chevRect, lineWidth: 1.2, color: theme.muted)
         }
 
         // 3. Footer (`28 pt` high when `footer.isVisible`)
@@ -366,8 +365,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
             let rightEdge = max(insetX + 80.0, bounds.width - insetX)
             let footTop = Self.commandBarHeight
             let iconBox = CGRect(x: insetX, y: footTop + (Self.footerHeight - 4.0 - 13.0) * 0.5, width: 13.0, height: 13.0)
-            let iconColor = (footer.iconName == "warning") ? theme.warning : theme.muted
-            PeekThemePalette.drawIcon(named: footer.iconName, in: iconBox, pointSize: 11.5, color: iconColor)
+            PeekThemePalette.drawIcon(named: footer.iconName, in: iconBox, pointSize: 11.5, color: theme.muted)
 
             let footFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
             let textX = iconBox.maxX + 7.0
@@ -403,6 +401,7 @@ final class PeekCommandKeyStop: KeelFlippedView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        if window?.firstResponder === self { KeelDrawing.drawFocusRing(bounds, radius: 15, color: ringColor) }
+        // The panel that floats never has the keyboard, so none of its buttons shows a ring.
+        if let window, window.canBecomeKey, window.firstResponder === self { KeelDrawing.drawFocusRing(bounds, radius: 15, color: ringColor) }
     }
 }

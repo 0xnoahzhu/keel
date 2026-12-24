@@ -87,14 +87,13 @@ struct UsingTheDilutedCostTests {
 
             var y: CGFloat = 0
             groups: for group in user.controller.portfolioPageViewController.viewModel.columnChooser.addableGroups {
-                y += 16
+                y += 21
                 for item in group.items {
                     if item.id == .dilutedCost { break groups }
-                    y += 27
+                    y += 21
                 }
-                y += 6
             }
-            try await user.click(line(y + 13, fromRight: 14, of: "AddableColumnsDocumentView", user))
+            try await user.click(line(y + 10, fromRight: 14, of: "AddableColumnsDocumentView", user))
             #expect(await user.waits { heads(user).contains("Diluted cost") })
         }
     }

@@ -26,6 +26,7 @@ public final class PeekContainerController: NSViewController {
         didSet {
             rootHostView.theme = theme
             cardView.theme = theme
+            shadowView.theme = theme
             headerAndTabsView.theme = theme
             stageCanvasView.theme = theme
             overviewLowerView.theme = theme
@@ -40,6 +41,7 @@ public final class PeekContainerController: NSViewController {
     public private(set) var viewModel: PeekPanelViewModel
 
     public let cardView: PeekCardSurfaceView
+    private let shadowView: PeekCardShadowView
     public let headerAndTabsView: PeekHeaderAndTabsView
     public let stageCanvasView: PeekStageCanvasView
     public let overviewLowerView: PeekOverviewLowerView
@@ -80,6 +82,7 @@ public final class PeekContainerController: NSViewController {
 
         self.rootHostView = PeekRootHostView(theme: theme)
         self.cardView = PeekCardSurfaceView(theme: theme)
+        self.shadowView = PeekCardShadowView(theme: theme)
         self.headerAndTabsView = PeekHeaderAndTabsView(
             titleBar: initialVM.titleBar,
             head: initialVM.head,
@@ -198,17 +201,8 @@ public final class PeekContainerController: NSViewController {
             windowHeight: Double(workspaceBounds.height)
         )
         let rect = vm.layout.panelRect
-        // Allow 20 pt bottom margin inside transparent `rootHostView` so the floating card's drop shadow renders cleanly.
-        let shadowAllowance: CGFloat = 20.0
-        return CGRect(
-            x: CGFloat(rect.x),
-            y: CGFloat(rect.y),
-            width: CGFloat(rect.width),
-            height: min(
-                CGFloat(rect.height) + shadowAllowance,
-                max(CGFloat(rect.height), workspaceBounds.height - CGFloat(rect.y))
-            )
-        )
+        // The shadow falls outside of this frame (`PeekCardShadowView`).
+        return CGRect(x: CGFloat(rect.x), y: CGFloat(rect.y), width: CGFloat(rect.width), height: CGFloat(rect.height))
     }
 
     /// Creates or returns the detached `PeekFloatingPanel` (`NSPanel`, `defer: true`, never ordered on screen in headless mode per Rule 15).
@@ -306,9 +300,14 @@ public final class PeekContainerController: NSViewController {
     // MARK: - Hierarchy & Wiring
 
     private func assembleHierarchy() {
+        rootHostView.addSubview(shadowView)
         rootHostView.addSubview(cardView)
         rootHostView.onLayout = { [weak self] in
             self?.layoutPeekSurface()
+        }
+        rootHostView.onShown = { [weak self] in
+            guard let self else { return }
+            appear(rootHostView, seconds: 0.16)
         }
 
         cardView.addSubview(headerAndTabsView)
@@ -331,6 +330,17 @@ public final class PeekContainerController: NSViewController {
 
         middleView.addSubview(bookAndNewsView)
         bodyContainerView.addSubview(detailsScrollView)
+    }
+
+    /// Fades `view` in. Nothing moves with Reduce Motion or in a picture.
+    private func appear(_ view: NSView, seconds: TimeInterval) {
+        guard view.window?.isVisible == true, !theme.reduceMotion, !OffscreenRenderer.isRenderingOffscreen else { return }
+        view.alphaValue = 0
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = seconds
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            view.animator().alphaValue = 1
+        }
     }
 
     private func currentWorkspaceSize() -> (width: Double, height: Double) {
@@ -522,6 +532,9 @@ public final class PeekContainerController: NSViewController {
 
         // The live panel is a window of its own.
         cardView.frame = CGRect(x: 0, y: 0, width: panelW, height: panelH)
+        // The system draws the shadow of the live panel.
+        shadowView.isHidden = cardView.superview !== rootHostView
+        shadowView.place(around: cardView.frame)
 
         let headerH = headerAndTabsView.preferredHeight
         headerAndTabsView.frame = CGRect(x: 0, y: 0, width: panelW, height: headerH)
@@ -539,6 +552,8 @@ public final class PeekContainerController: NSViewController {
         let middleW = middleView.frame.width
         let content = MiddleContent(target: viewModel.target, tab: viewModel.tabRow.activeTab)
         if content != middleContent {
+            // Another tab of the same thing: its body comes softly.
+            if let middleContent, middleContent.target == content.target { appear(bodyContainerView, seconds: 0.12) }
             middleContent = content
             middleView.scroll(.zero)
         }
@@ -577,7 +592,7 @@ public final class PeekContainerController: NSViewController {
 // MARK: - Root Host View & Opaque Graphite Card Surface (`panel.css` `.qp-panel`)
 
 /// Transparent host container allowing `PeekCardSurfaceView` to hold its exact `582 pt` / `554 pt` height
-/// and cast a soft drop shadow below `cardHeight` without painting below the card (`peek-stock-position-*.png`).
+/// and let the page be used below it (`peek-stock-position-*.png`).
 @MainActor
 internal final class PeekRootHostView: KeelFlippedView, KeelThemeable {
     var theme: KeelTheme {
@@ -596,6 +611,12 @@ internal final class PeekRootHostView: KeelFlippedView, KeelThemeable {
     }
 
     var onLayout: (() -> Void)?
+    /// The preview was closed and is open now.
+    var onShown: (() -> Void)?
+
+    override var isHidden: Bool {
+        didSet { if oldValue, !isHidden { onShown?() } }
+    }
 
     init(theme: KeelTheme) {
         self.theme = theme
@@ -621,27 +642,88 @@ internal final class PeekRootHostView: KeelFlippedView, KeelThemeable {
         }
         return super.hitTest(point)
     }
+}
+
+/// What lies around the card on the page: a wide and a near shadow and the dark hairline at its edge. It takes no clicks.
+@MainActor
+final class PeekCardShadowView: KeelFlippedView, KeelThemeable {
+    /// How far the wide shadow reaches: 24 down and 56 soft.
+    private static let reach: CGFloat = 84
+
+    var theme: KeelTheme {
+        didSet { needsDisplay = true }
+    }
+
+    init(theme: KeelTheme) {
+        self.theme = theme
+        super.init(frame: .zero)
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    func place(around card: CGRect) {
+        let place = card.insetBy(dx: -Self.reach, dy: -Self.reach)
+        if frame != place {
+            frame = place
+            needsDisplay = true
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    private var drawn: (size: CGSize, isDark: Bool, picture: CGImage)?
+
+    /// Both shadows as a picture with one pixel for each point, which is enough for something this soft. A shadow set in the
+    /// context of a view falls down or up depending on what the view is drawn into; in a bitmap of its own it always falls down.
+    private func shadows(of card: CGRect, isDark: Bool) -> CGImage? {
+        if let drawn, drawn.size == bounds.size, drawn.isDark == isDark { return drawn.picture }
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                  data: nil, width: Int(bounds.width.rounded(.up)), height: Int(bounds.height.rounded(.up)), bitsPerComponent: 8,
+                  bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else { return nil }
+        let radius = PeekCardSurfaceView.cornerRadius
+        let outline = CGPath(roundedRect: card, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        // Only outside of the card, so that the black that casts the shadow is not in the picture.
+        context.addRect(bounds)
+        context.addPath(outline)
+        context.clip(using: .evenOdd)
+        context.setFillColor(.black)
+        for (down, blur, strength) in [(24, 56, isDark ? 0.34 : 0.17), (4, 14, isDark ? 0.14 : 0.07)] as [(CGFloat, CGFloat, CGFloat)] {
+            context.setShadow(offset: CGSize(width: 0, height: -down), blur: blur, color: NSColor.black.withAlphaComponent(strength).cgColor)
+            context.addPath(outline)
+            context.fillPath()
+        }
+        guard let picture = context.makeImage() else { return nil }
+        drawn = (bounds.size, isDark, picture)
+        return picture
+    }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard bounds.width > 0, cardHeight > 0 else { return }
-        let cardRect = CGRect(x: 0, y: 0, width: min(bounds.width, PeekContainerController.dockedWidth), height: cardHeight)
-        guard bounds.height > cardHeight + 2.0,
-              let ctx = NSGraphicsContext.current?.cgContext else {
-            return
-        }
-        // Subtle lower drop shadow when there is room below the card inside `rootHostView`.
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let card = bounds.insetBy(dx: Self.reach, dy: Self.reach), radius = PeekCardSurfaceView.cornerRadius
+        guard card.width > 2 * radius, card.height > 2 * radius else { return }
+        let outline = CGPath(roundedRect: card, cornerWidth: radius, cornerHeight: radius, transform: nil)
         let isDark = PeekThemePalette.isDarkCurrentAppearance()
-        ctx.saveGState()
-        ctx.setShadow(
-            offset: CGSize(width: 0, height: 6),
-            blur: 16,
-            color: NSColor.black.withAlphaComponent(isDark ? 0.28 : 0.14).cgColor
-        )
-        let cgPath = CGPath(roundedRect: cardRect.insetBy(dx: 1, dy: 1), cornerWidth: 14.0, cornerHeight: 14.0, transform: nil)
-        ctx.addPath(cgPath)
-        ctx.setFillColor(theme.panel.cgColor)
-        ctx.fillPath()
-        ctx.restoreGState()
+        context.saveGState()
+        defer { context.restoreGState() }
+        // Only outside of the card, which draws itself.
+        context.addRect(bounds)
+        context.addPath(outline)
+        context.clip(using: .evenOdd)
+        if let shadows = shadows(of: card, isDark: isDark) {
+            NSImage(cgImage: shadows, size: bounds.size)
+                .draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        context.addPath(outline)
+        context.setLineWidth(1)
+        let edge = theme.increaseContrast ? theme.sheetEdge : NSColor.black.withAlphaComponent(isDark ? 0.92 : 0.28)
+        context.setStrokeColor(edge.cgColor)
+        context.strokePath()
     }
 }
 
@@ -681,11 +763,19 @@ public final class PeekCardSurfaceView: KeelFlippedView, KeelThemeable {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
         KeelDrawing.fillRoundedRect(rect, radius: Self.cornerRadius, color: theme.panel)
-        KeelDrawing.strokeRoundedRect(
-            rect,
-            radius: Self.cornerRadius,
-            lineWidth: theme.increaseContrast ? 1.25 : 1.0,
-            color: theme.line
-        )
+        if theme.increaseContrast || theme.showBorders {
+            KeelDrawing.strokeRoundedRect(rect, radius: Self.cornerRadius, lineWidth: theme.increaseContrast ? 1.25 : 1, color: theme.line)
+            return
+        }
+        // Light on the upper edge.
+        guard let context = NSGraphicsContext.current else { return }
+        context.saveGraphicsState()
+        defer { context.restoreGraphicsState() }
+        NSBezierPath(roundedRect: rect, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius).addClip()
+        let rim = NSBezierPath(rect: rect.insetBy(dx: -4, dy: -4))
+        rim.append(NSBezierPath(roundedRect: rect.offsetBy(dx: 0, dy: 0.5), xRadius: Self.cornerRadius, yRadius: Self.cornerRadius))
+        rim.windingRule = .evenOdd
+        NSColor.white.withAlphaComponent(PeekThemePalette.isDarkCurrentAppearance() ? 0.1 : 0.6).setFill()
+        rim.fill()
     }
 }

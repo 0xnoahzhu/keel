@@ -214,7 +214,9 @@ extension KeelStore {
         case .filled, .cancelled: charted = []
         }
         for symbol in charted where !replayEngine.isReplaying {
-            if let contract = knownContract(forSymbol: symbol) { plan.add(.smallChart(contract), to: .portfolioGallery) }
+            if let contract = knownContract(forSymbol: symbol) {
+                plan.add(.smallChart(contract, extendedHours: tradeChartState.showExtendedHours), to: .portfolioGallery)
+            }
         }
     }
 
@@ -239,10 +241,14 @@ extension KeelStore {
     }
 
     /// The points of a small chart of today, or of the replayed day up to its moment.
-    func smallChart(for contract: Contract, count: Int) -> [Double] {
-        guard replayEngine.isReplaying else { return market.smallChartPoints(for: contract, count: count) }
+    func smallChart(for contract: Contract, count: Int, extendedHours: Bool = false) -> [Double] {
+        guard replayEngine.isReplaying else {
+            return market.smallChartPoints(for: contract, count: count, extendedHours: extendedHours)
+        }
         let moment = replayEngine.moment
-        return market.smallChartPoints(for: contract, count: count, tradeDate: moment.tradeDate, upTo: moment.timestamp)
+        return market.smallChartPoints(
+            for: contract, count: count, extendedHours: extendedHours, tradeDate: moment.tradeDate, upTo: moment.timestamp
+        )
     }
 
     /// One sentence when IB Gateway refuses a symbol or its quotes; `nil` while it gives them or has not answered.

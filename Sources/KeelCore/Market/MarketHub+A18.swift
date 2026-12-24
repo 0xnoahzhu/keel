@@ -22,9 +22,9 @@ extension MarketNeed {
     /// Daily bars that reach back over the days a replay can choose, and far enough for a beta.
     public static let dailyHistoryBarCount = 300
 
-    /// Today's five-minute bars of regular hours. The last one follows the quote.
-    public static func smallChart(_ contract: Contract) -> MarketNeed {
-        .bars(contract, interval: .minute5, count: smallChartBarCount)
+    /// Today's five-minute bars, of regular hours or of the whole trade date. The last one follows the quote.
+    public static func smallChart(_ contract: Contract, extendedHours: Bool = false) -> MarketNeed {
+        .bars(contract, interval: .minute5, extendedHours: extendedHours, count: extendedHours ? PeekBarSeries.dayCount : smallChartBarCount)
     }
 
     /// The one-minute bars of a past trade date.
@@ -38,20 +38,25 @@ extension MarketNeed {
 }
 
 extension MarketHub {
-    /// Points of a small chart: `count` prices of today's regular hours, or of `tradeDate` up to `moment`. Empty until the
-    /// bars are there.
+    /// Points of a small chart: `count` prices of today's regular hours or, with `extendedHours`, of the whole trade date; or of
+    /// `tradeDate` up to `moment`. Empty until the bars are there.
     public func smallChartPoints(
         for contract: Contract,
         count: Int,
+        extendedHours: Bool = false,
         tradeDate: TradeDate? = nil,
         upTo moment: Date? = nil
     ) -> [Double] {
         if let tradeDate {
             let key = MarketBarSeriesKey(contract: contract, interval: .minute1, extendedHours: true, tradeDate: tradeDate)
-            return BarStatistics.sparkline(bars: bars(key).value ?? [], count: count, tradeDate: tradeDate, upTo: moment)
+            return BarStatistics.sparkline(
+                bars: bars(key).value ?? [], count: count, tradeDate: tradeDate, upTo: moment, regularHoursOnly: !extendedHours
+            )
         }
-        let key = MarketBarSeriesKey(contract: contract, interval: .minute5)
-        return BarStatistics.sparkline(bars: bars(key).value ?? [], count: count, quote: quote(contract).value)
+        let key = MarketBarSeriesKey(contract: contract, interval: .minute5, extendedHours: extendedHours)
+        return BarStatistics.sparkline(
+            bars: bars(key).value ?? [], count: count, quote: quote(contract).value, regularHoursOnly: !extendedHours
+        )
     }
 
     /// The close of the last trading day before `tradeDate`, out of the daily bars.

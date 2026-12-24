@@ -78,7 +78,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     public var onSelectAssetFilter: ((PortfolioAssetFilter) -> Void)?
     public var onClearOrderSymbolFilter: (() -> Void)?
     public var onToggleColumnsPopover: ((_ anchorInSelf: CGRect) -> Void)?
-    public var onResetAllColumns: (() -> Void)?
 
     // Column Header Drag (> 4 pt) & Bounded Edge Resize (<= 640 pt)
     public var onBeginColumnDrag: ((_ column: PortfolioColumnId, _ startX: Double) -> Void)?
@@ -127,7 +126,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     // Notes & Context Menus
     public var onUndoInlineNote: ((UndoArea) -> Void)?
     public var onDismissInlineNote: ((UndoArea) -> Void)?
-    public var onPresentContextMenu: ((_ items: [PortfolioMenuActionItem], _ pointInSelf: CGPoint) -> Void)?
     /// The menu of a row. The page does what is chosen, for the rows and for the tiles of the gallery alike.
     var onRowMenu: ((_ menu: PortfolioItemMenu, _ pointInSelf: CGPoint) -> Void)?
 
@@ -799,7 +797,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             x += width
         }
 
-        let tifW: CGFloat = localizer.language == .english ? 44 : 48
+        let tifW: CGFloat = localizer.language == .english ? 40 : 48
         let orderPrices = ordersFlatEntries.compactMap { entry -> String? in
             switch entry {
             case .working(let row): row.priceCellText
@@ -807,22 +805,22 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             case .emptyWorking, .doneCaption: nil
             }
         }
-        let orders = orderColumns(in: availW - 16, tifWidth: KeelTypography.columnWidth(tifW))
+        let orders = orderColumns(in: availW - 8, tifWidth: KeelTypography.columnWidth(tifW))
         addSimpleTrack(to: &oTracks, x: &ox, id: "ord", title: localizer.string("portfolio.col.order"), width: orders.order)
         addSimpleTrack(to: &oTracks, x: &ox, id: "sym", title: localizer.string("portfolio.col.symbol"), width: orders.symbol)
         addSimpleTrack(to: &oTracks, x: &ox, id: "qty", title: localizer.string("portfolio.col.qty"), width: orders.quantity, numeric: true)
         addSimpleTrack(to: &oTracks, x: &ox, id: "px", title: localizer.string("portfolio.col.price"), width: orders.price, numeric: true, decimals: Self.priceDecimals(orderPrices))
         if orders.showsDistance {
-            addSimpleTrack(to: &oTracks, x: &ox, id: "dist", title: localizer.string("portfolio.col.distance"), width: KeelTypography.columnWidth(104))
+            addSimpleTrack(to: &oTracks, x: &ox, id: "dist", title: localizer.string("portfolio.col.distance"), width: KeelTypography.columnWidth(100))
         }
         if orders.showsTimes {
             addSimpleTrack(to: &oTracks, x: &ox, id: "tif", title: localizer.string("portfolio.col.tif"), width: KeelTypography.columnWidth(tifW))
-            addSimpleTrack(to: &oTracks, x: &ox, id: "hrs", title: localizer.string("portfolio.col.hours"), width: KeelTypography.columnWidth(52))
+            addSimpleTrack(to: &oTracks, x: &ox, id: "hrs", title: localizer.string("portfolio.col.hours"), width: KeelTypography.columnWidth(50))
         }
         addSimpleTrack(to: &oTracks, x: &ox, id: "state", title: localizer.string("portfolio.col.state"), width: orders.last)
         if !isDockedCompact {
             // T23: working orders have no placedAt; Done today rows display their finished time here.
-            addSimpleTrack(to: &oTracks, x: &ox, id: "time", title: "", width: KeelTypography.columnWidth(96))
+            addSimpleTrack(to: &oTracks, x: &ox, id: "time", title: "", width: KeelTypography.columnWidth(128))
         }
         ordersTracks = oTracks
 
@@ -836,7 +834,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         let filledQuantity = max(KeelTypography.columnWidth(isDockedCompact ? 50 : 52), filledRoom)
         if isDockedCompact {
             let fixedSum: CGFloat = 92 + 128 + contractNameRoom + 58 + 136
-            let realW = max(84, availW - 16 - KeelTypography.columnWidth(fixedSum) - filledQuantity - filledPrice)
+            let realW = max(84, availW - 8 - KeelTypography.columnWidth(fixedSum) - filledQuantity - filledPrice)
             addSimpleTrack(to: &fTracks, x: &fx, id: "time", title: localizer.string("portfolio.col.timeET"), width: KeelTypography.columnWidth(92))
             addSimpleTrack(to: &fTracks, x: &fx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: KeelTypography.columnWidth(128 + contractNameRoom))
             addSimpleTrack(to: &fTracks, x: &fx, id: "side", title: localizer.string("portfolio.col.side"), width: KeelTypography.columnWidth(58))
@@ -844,23 +842,23 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             addSimpleTrack(to: &fTracks, x: &fx, id: "px", title: localizer.string("portfolio.col.price"), width: filledPrice, numeric: true, decimals: filledDecimals)
             addSimpleTrack(to: &fTracks, x: &fx, id: "real", title: localizer.string("portfolio.col.realizedPnL"), width: realW, numeric: true)
         } else {
-            let fixedSum: CGFloat = 96 + 138 + contractNameRoom + 64 + 104 + 92 + 148
-            let venueW = max(110, availW - 16 - KeelTypography.columnWidth(fixedSum) - filledQuantity - filledPrice)
+            let fixedSum: CGFloat = 96 + 130 + contractNameRoom + 56 + 110 + 90 + 150
+            let venueW = max(110, availW - 8 - KeelTypography.columnWidth(fixedSum) - filledQuantity - filledPrice)
             addSimpleTrack(to: &fTracks, x: &fx, id: "time", title: localizer.string("portfolio.col.timeET"), width: KeelTypography.columnWidth(96))
-            addSimpleTrack(to: &fTracks, x: &fx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: KeelTypography.columnWidth(138 + contractNameRoom))
-            addSimpleTrack(to: &fTracks, x: &fx, id: "side", title: localizer.string("portfolio.col.side"), width: KeelTypography.columnWidth(64))
+            addSimpleTrack(to: &fTracks, x: &fx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: KeelTypography.columnWidth(130 + contractNameRoom))
+            addSimpleTrack(to: &fTracks, x: &fx, id: "side", title: localizer.string("portfolio.col.side"), width: KeelTypography.columnWidth(56))
             addSimpleTrack(to: &fTracks, x: &fx, id: "qty", title: localizer.string("portfolio.col.qty"), width: filledQuantity, numeric: true)
             addSimpleTrack(to: &fTracks, x: &fx, id: "px", title: localizer.string("portfolio.col.price"), width: filledPrice, numeric: true, decimals: filledDecimals)
             addSimpleTrack(to: &fTracks, x: &fx, id: "venue", title: localizer.string("portfolio.col.sessionAndVenue"), width: venueW)
-            addSimpleTrack(to: &fTracks, x: &fx, id: "comm", title: localizer.string("portfolio.col.commission"), width: KeelTypography.columnWidth(104), numeric: true)
-            addSimpleTrack(to: &fTracks, x: &fx, id: "real", title: localizer.string("portfolio.col.realizedPnL"), width: KeelTypography.columnWidth(92), numeric: true)
+            addSimpleTrack(to: &fTracks, x: &fx, id: "comm", title: localizer.string("portfolio.col.commission"), width: KeelTypography.columnWidth(110), numeric: true)
+            addSimpleTrack(to: &fTracks, x: &fx, id: "real", title: localizer.string("portfolio.col.realizedPnL"), width: KeelTypography.columnWidth(90), numeric: true)
         }
         filledTracks = fTracks
 
         // 4. Cancelled column tracks (`Time (ET) | Symbol | Order | Qty | [TIF] | Reason`)
         var cTracks: [ResolvedTrack] = []
         var cx: CGFloat = 4
-        let cancelled = cancelledColumns(in: availW - 16)
+        let cancelled = cancelledColumns(in: availW - 8)
         addSimpleTrack(to: &cTracks, x: &cx, id: "time", title: localizer.string("portfolio.col.timeET"), width: KeelTypography.columnWidth(isDockedCompact ? 76 : 88))
         addSimpleTrack(to: &cTracks, x: &cx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: cancelled.symbol)
         addSimpleTrack(to: &cTracks, x: &cx, id: "ord", title: localizer.string("portfolio.col.order"), width: cancelled.order)
@@ -902,7 +900,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     /// Contract, type and price of every order are read whole: their columns are as wide as the widest of them (N46, N47, N52).
     /// Where that leaves too little, distance goes first, then time in force and hours, as beside the docked panel.
     private func orderColumns(in width: CGFloat, tifWidth: CGFloat) -> OrderColumns {
-        let bold = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
+        let bold = KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: true)
         let body = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
         func room(_ text: String, _ font: NSFont) -> CGFloat { KeelTypography.measureSingleLine(text, font: font).width + 10 }
         let tag = KeelTagView.measuredSize(
@@ -932,10 +930,10 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         needed.price = max(needed.price, Self.priceRoom(prices))
         let usual = isDockedCompact
             ? OrderColumns(order: 126, symbol: 56, quantity: 68, price: 64)
-            : OrderColumns(order: 136, symbol: 62, quantity: 74, price: 66)
-        let behind = isDockedCompact ? 0 : KeelTypography.columnWidth(96)
-        let buttons = KeelTypography.columnWidth(isDockedCompact ? 148 : 156)
-        let distance = KeelTypography.columnWidth(104), times = tifWidth + KeelTypography.columnWidth(52)
+            : OrderColumns(order: 124, symbol: 52, quantity: 76, price: 62)
+        let behind = isDockedCompact ? 0 : KeelTypography.columnWidth(128)
+        let buttons = KeelTypography.columnWidth(isDockedCompact ? 148 : 146)
+        let distance = KeelTypography.columnWidth(100), times = tifWidth + KeelTypography.columnWidth(50)
         return fitted(
             needed: needed, usual: usual, in: width,
             options: isDockedCompact ? [] : [distance, times],
@@ -967,13 +965,13 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             needed.symbol = max(needed.symbol, KeelTypography.measureSingleLine(row.instrumentLabel, font: bold).width + 10)
             needed.quantity = max(needed.quantity, KeelTypography.measureSingleLine(row.quantityText, font: body).width + 10)
         }
-        let usual = isDockedCompact ? OrderColumns(order: 124, symbol: 60, quantity: 48) : OrderColumns(order: 154, symbol: 68, quantity: 56)
+        let usual = isDockedCompact ? OrderColumns(order: 124, symbol: 60, quantity: 48) : OrderColumns(order: 150, symbol: 64, quantity: 56)
         return fitted(
             needed: needed, usual: usual, in: width,
             // No distance here: its place is empty, so that the time in force is what goes.
             options: isDockedCompact ? [] : [0, KeelTypography.columnWidth(52)],
             behind: KeelTypography.columnWidth(isDockedCompact ? 76 : 88),
-            buttons: KeelTypography.columnWidth(isDockedCompact ? 136 : 148),
+            buttons: KeelTypography.columnWidth(isDockedCompact ? 136 : 150),
             leastLast: isDockedCompact ? 110 : 160
         )
     }
@@ -1112,7 +1110,10 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
 
         // 1. Tab & Filter Bar (`36 pt`)
         let barH: CGFloat = 36
-        var leftX = padX + 4
+        // The row has 10 points of its own on both sides, 6 beside the docked panel (`.pf-bar`).
+        let barInset: CGFloat = isDockedCompact ? 6 : 10
+        let startX = padX + barInset
+        var leftX = startX
         // In a narrow page the tabs come closer together.
         var tabSize = tabBar.intrinsicContentSize
         tabSize.width = min(tabSize.width, max(0, bounds.width - 2 * leftX - roomForTools))
@@ -1122,15 +1123,29 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         // Beside the docked panel, what does not fit goes into the next row (`.pk-dock .pf-bar`).
         var rowY: CGFloat = 0
         var controlEnds = [leftX - 8]
+        frozenFrame = nil
         for (control, gap) in [
             (assetFilterSegment, 8), (symbolFilterChip, 8), (columnsButton, 8),
             (cancelAllButton, 8), (keepOrdersButton, 6), (confirmCancelAllButton, 8)
         ] as [(NSView, CGFloat)] where !control.isHidden {
             let s = control.intrinsicContentSize
             // The first row ends before the buttons of the page.
-            let rowEnd = rowY == 0 && roomForTools > 0 ? bounds.width - padX - 4 - roomForTools : bounds.width - padX
-            if isDockedCompact || roomForTools > 0, leftX > padX + 4, leftX + s.width > rowEnd {
-                leftX = padX + 4
+            let rowEnd = rowY == 0 && roomForTools > 0 ? bounds.width - padX - barInset - roomForTools : bounds.width - padX
+            // Cancel All… stands a little apart from the tabs.
+            if control === cancelAllButton, !isDockedCompact { leftX += 8 }
+            if control === columnsButton {
+                // The filter ends 16 before the button, and what is frozen says so between the two.
+                leftX += isDockedCompact ? 0 : 8
+                if portfolioViewModel.isFrozen, let whole = portfolioViewModel.frozenText {
+                    let width = ceil(KeelTypography.measureSingleLine(whole, font: KeelTypography.font(.callout)).width) + 1
+                    if leftX + width + 8 + s.width <= rowEnd {
+                        frozenFrame = CGRect(x: leftX, y: rowY + 8, width: width, height: barH - 16)
+                        leftX += width + 8
+                    }
+                }
+            }
+            if isDockedCompact || roomForTools > 0, leftX > startX, leftX + s.width > rowEnd {
+                leftX = startX
                 rowY += barH - 6
                 controlEnds.append(leftX)
             }
@@ -1139,7 +1154,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             leftX += s.width + gap
         }
 
-        let barEnd = bounds.width - padX - 4
+        let barEnd = bounds.width - padX - barInset
         if !replayTagView.isHidden {
             // At the end of the row, and in the next one when the controls leave no room for it.
             let s = replayTagView.intrinsicContentSize
@@ -1147,9 +1162,9 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             if leftX > x {
                 x = barEnd - s.width
                 rowY += barH - 6
-                controlEnds.append(padX - 8)
+                controlEnds.append(startX - 12)
             }
-            replayTagView.frame = CGRect(x: max(padX + 4, x), y: rowY + (barH - s.height) * 0.5, width: s.width, height: s.height)
+            replayTagView.frame = CGRect(x: max(startX, x), y: rowY + (barH - s.height) * 0.5, width: s.width, height: s.height)
         }
         // The tag stands at the end of the last row and takes from what that row leaves free.
         freeBarSpans = controlEnds.enumerated().map { row, end in
@@ -1159,7 +1174,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         }
         if isDockedCompact, portfolioViewModel.isFrozen, frozenMark == nil {
             rowY += barH - 6
-            freeBarSpans.append(CGRect(x: padX + 4, y: rowY, width: max(0, bounds.width - padX * 2 - 8), height: barH))
+            freeBarSpans.append(CGRect(x: startX, y: rowY, width: max(0, bounds.width - startX * 2), height: barH))
         }
         y += rowY + barH
 
@@ -1175,8 +1190,8 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
 
         // 3. Cancelled provenance line (`"Cancelled orders come from IBKR and cover today only."`)
         if portfolioViewModel.activeTab == .cancelled {
-            cancelledProvenanceFrame = CGRect(x: padX + 8, y: y + 2, width: innerW - 16, height: 18)
-            y += 24
+            cancelledProvenanceFrame = CGRect(x: padX + 18, y: y + 2, width: innerW - 36, height: 15)
+            y += 23
         } else {
             cancelledProvenanceFrame = .zero
         }
@@ -1187,7 +1202,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         y += headH
 
         // 5. Sticky Bottom Footer (`Positions` tab)
-        let footerH: CGFloat = (portfolioViewModel.activeTab == .positions) ? 32 : 0
+        let footerH: CGFloat = (portfolioViewModel.activeTab == .positions) ? 34 : 0
         if footerH > 0 {
             stickyFooterView.frame = CGRect(x: padX, y: max(y, bounds.height - footerH), width: innerW, height: footerH)
         }
@@ -1229,7 +1244,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         var fillH: CGFloat = 10
         for e in filledFlatEntries {
             switch e {
-            case .dayHeader: fillH += 36
+            case .dayHeader: fillH += PortfolioCanvasNSTableView.dayHeight
             case .fill: fillH += 28
             }
         }
@@ -1251,9 +1266,14 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         super.keyDown(with: event)
     }
 
-    /// `Frozen since 1:53:48 PM` at the end of the bar; where the controls leave no room for all of it, `Frozen`.
+    /// Its place between the filter and the button Columns, where the row has room for it.
+    private var frozenFrame: CGRect?
+
+    /// `Frozen since 1:53:48 PM` between the filter and the button Columns, or in what the controls leave free; where that is not enough
+    /// for all of it, `Frozen`.
     var frozenMark: (text: String, frame: CGRect)? {
         guard portfolioViewModel.isFrozen, let whole = portfolioViewModel.frozenText else { return nil }
+        if let frozenFrame { return (whole, frozenFrame) }
         for text in [whole, localizer.string("phrase.frozen")] {
             let width = KeelTypography.measureSingleLine(text, font: KeelTypography.font(.callout)).width + 6
             if let span = freeBarSpans.first(where: { $0.width >= width }) {
@@ -1267,26 +1287,18 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         theme.background.setFill()
         bounds.fill()
 
-        // Top hairline (`hair-t`)
-        let topLine = NSBezierPath()
-        topLine.lineWidth = 0.75
-        topLine.move(to: CGPoint(x: 14, y: 0.5))
-        topLine.line(to: CGPoint(x: max(14, bounds.width - 14), y: 0.5))
-        theme.line.setStroke()
-        topLine.stroke()
-
         // Top hint text (`"Order held while you point here. Numbers keep updating."` or cell-edit hint)
         if portfolioViewModel.activeTab == .positions,
            let hint = portfolioViewModel.positionsTab.topHintText,
            !hint.isEmpty {
             let startX = (!columnsButton.isHidden ? columnsButton.frame.maxX : assetFilterSegment.frame.maxX) + 12
-            let endX = frozenMark.map { $0.frame.minX - 12 } ?? bounds.width - 18 - roomForTools
+            let endX = frozenMark.flatMap { $0.frame.minX > startX ? $0.frame.minX - 12 : nil } ?? bounds.width - 24 - roomForTools
             if endX > startX + 40 {
                 KeelTypography.drawSingleLine(
                     hint,
                     in: CGRect(x: startX, y: 0, width: endX - startX, height: 36),
                     font: KeelTypography.font(.callout, tabularDigits: false),
-                    color: theme.accent,
+                    color: theme.accentInk,
                     alignment: .left
                 )
             }
@@ -1486,35 +1498,6 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
         needsDisplay = true
     }
 
-    override func rightMouseDown(with event: NSEvent) {
-        guard let owner, owner.portfolioViewModel.activeTab == .positions else { return }
-        let ptInOwner = owner.convert(event.locationInWindow, from: nil)
-        let loc = owner.localizer
-        let items: [PortfolioTableView.PortfolioMenuActionItem] = [
-            PortfolioTableView.PortfolioMenuActionItem(
-                spec: ContextMenuItemSpec(
-                    id: "hdr-cols",
-                    title: loc.string("portfolio.columnsEllipsis"),
-                    isEnabled: owner.portfolioViewModel.positionsTab.isColumnsButtonEnabled,
-                    disabledReason: owner.portfolioViewModel.positionsTab.columnsButtonDisabledReason
-                ),
-                handler: { [weak owner] in
-                    guard let owner else { return }
-                    owner.onToggleColumnsPopover?(owner.columnsButtonAnchorRect(in: owner))
-                }
-            ),
-            PortfolioTableView.PortfolioMenuActionItem(
-                spec: ContextMenuItemSpec(
-                    id: "hdr-reset",
-                    title: loc.string("portfolio.chooser.resetToDefault"),
-                    isEnabled: !owner.portfolioViewModel.positionsTab.hasDefaultColumns
-                ),
-                handler: { [weak owner] in owner?.onResetAllColumns?() }
-            )
-        ]
-        owner.onPresentContextMenu?(items, ptInOwner)
-    }
-
     /// Esc while a column head is dragged.
     private func cancelDrag() -> Bool {
         let cancelled = activeDrag
@@ -1539,12 +1522,8 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
         theme.background.setFill()
         bounds.fill()
 
-        let bottomRule = NSBezierPath()
-        bottomRule.lineWidth = 0.75
-        bottomRule.move(to: CGPoint(x: 0, y: bounds.height - 0.5))
-        bottomRule.line(to: CGPoint(x: bounds.width, y: bounds.height - 0.5))
-        theme.line.setStroke()
-        bottomRule.stroke()
+        theme.tableHeaderLine.setFill()
+        CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill(using: .sourceOver)
 
         let topOffset: CGFloat = owner.usesFullBleedStickyPocket ? KeelMetrics.toolbarHeight : 0
         let hRectHeight = max(24, bounds.height - topOffset)
@@ -1563,34 +1542,21 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
 
                 // Vertical header separator (`--th-sep`)
                 theme.tableHeaderSeparator.setFill()
-                CGRect(x: cellRect.minX, y: cellRect.midY - 8, width: 1, height: 16).fill()
+                CGRect(x: cellRect.minX, y: cellRect.midY - 8, width: 1, height: 16).fill(using: .sourceOver)
 
                 let isSorted = (tr.sortDirection != nil)
-                let font = KeelTypography.systemFont(
-                    ofSize: 11,
-                    weight: isSorted ? .bold : .medium,
-                    tabularDigits: false
-                )
+                let font = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
                 let baseFg = theme.glassInk
                 let fg = tr.isDragSource ? baseFg.withAlphaComponent(0.35) : baseFg
 
-                var textRect = cellRect.insetBy(dx: 4, dy: 0)
+                // The name begins 4 behind the line and ends 4 before the next one.
+                var textRect = CGRect(x: cellRect.minX + 5, y: cellRect.minY, width: max(0, cellRect.width - 9), height: cellRect.height)
                 if let dir = tr.sortDirection {
-textRect = Self.nameRect(inSortedHead: cellRect)
-                    let arrowCenter = CGPoint(x: cellRect.maxX - 8, y: cellRect.midY)
-                    let tri = NSBezierPath()
-                    if dir == .ascending {
-                        tri.move(to: CGPoint(x: arrowCenter.x, y: arrowCenter.y - 3))
-                        tri.line(to: CGPoint(x: arrowCenter.x + 3.5, y: arrowCenter.y + 2.5))
-                        tri.line(to: CGPoint(x: arrowCenter.x - 3.5, y: arrowCenter.y + 2.5))
-                    } else {
-                        tri.move(to: CGPoint(x: arrowCenter.x - 3.5, y: arrowCenter.y - 2.5))
-                        tri.line(to: CGPoint(x: arrowCenter.x + 3.5, y: arrowCenter.y - 2.5))
-                        tri.line(to: CGPoint(x: arrowCenter.x, y: arrowCenter.y + 3))
-                    }
-                    tri.close()
-                    fg.setFill()
-                    tri.fill()
+                    textRect = Self.nameRect(inSortedHead: cellRect)
+                    KeelDrawing.drawChevron(
+                        direction: dir == .ascending ? .up : .down,
+                        in: CGRect(x: cellRect.maxX - 15, y: cellRect.midY - 6, width: 12, height: 12), lineWidth: 1, color: fg
+                    )
                 }
 
                 KeelTypography.drawSingleLine(
@@ -1608,7 +1574,7 @@ textRect = Self.nameRect(inSortedHead: cellRect)
             let endX = (last.isPinnedFirst ? last.x : (last.x - sx)) + last.width
             if endX < bounds.width - 8 {
                 theme.tableHeaderSeparator.setFill()
-                CGRect(x: endX, y: topOffset + hRectHeight * 0.5 - 8, width: 1, height: 16).fill()
+                CGRect(x: endX, y: topOffset + hRectHeight * 0.5 - 8, width: 1, height: 16).fill(using: .sourceOver)
             }
         }
 
@@ -1623,12 +1589,12 @@ textRect = Self.nameRect(inSortedHead: cellRect)
 
     /// The arrow takes little room and the name the rest of the cell, so that both are there whole.
     static func nameRect(inSortedHead cell: CGRect) -> CGRect {
-        CGRect(x: cell.minX + 2, y: cell.minY, width: max(0, cell.width - 15), height: cell.height)
+        CGRect(x: cell.minX + 2, y: cell.minY, width: max(0, cell.width - 17), height: cell.height)
     }
 
-    /// Bold and beside the arrow, a long name is a little smaller rather than cut.
+    /// Semibold and beside the arrow, a long name is a little smaller rather than cut.
     static func sortedHeadFont(_ title: String, width: CGFloat) -> NSFont {
-        PeekFittingText.font(for: title, size: 11, smallest: 9, weight: .bold, width: width)
+        PeekFittingText.font(for: title, size: 11, smallest: 9, weight: .semibold, width: width)
     }
 
     private static let floatFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
@@ -1671,12 +1637,10 @@ final class PortfolioStickyFooterView: KeelFlippedView {
         theme.background.setFill()
         bounds.fill()
 
-        let topRule = NSBezierPath()
-        topRule.lineWidth = 0.75
-        topRule.move(to: CGPoint(x: 0, y: 0.5))
-        topRule.line(to: CGPoint(x: bounds.width, y: 0.5))
-        theme.line.setStroke()
-        topRule.stroke()
+        theme.line.setFill()
+        CGRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
+        // The sums stand in a row of 28, 2 below the line and 4 above the edge.
+        let row = CGRect(x: 0, y: 2, width: bounds.width, height: 28)
 
         let totalRow = owner.portfolioViewModel.positionsTab.totalFooterRow
         let sx = owner.positionsTableView.enclosingScrollView?.contentView.bounds.origin.x ?? 0
@@ -1690,7 +1654,7 @@ final class PortfolioStickyFooterView: KeelFlippedView {
             let cell = totalRow.cells[cellIdx]
             guard !cell.text.isEmpty else { continue }
             let tr = owner.positionsTracks[fOrd]
-            let rect = CGRect(x: tr.x - sx, y: 0, width: tr.width, height: bounds.height).insetBy(dx: 4, dy: 0)
+            let rect = CGRect(x: tr.x - sx, y: row.minY, width: tr.width, height: row.height).insetBy(dx: 4, dy: 0)
             let fg: NSColor
             switch cell.tone {
             case .positive: fg = theme.rise
@@ -1710,7 +1674,7 @@ final class PortfolioStickyFooterView: KeelFlippedView {
             }
             KeelTypography.drawSingleLine(
                 totalRow.symbolTitle,
-                in: CGRect(x: symTrack.x + 4, y: 0, width: symTrack.width - 8, height: bounds.height),
+                in: CGRect(x: symTrack.x + 4, y: row.minY, width: symTrack.width - 8, height: row.height),
                 font: titleFont,
                 color: theme.text,
                 alignment: .left
@@ -2064,7 +2028,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         guard let owner else { return 28 }
         if tabKind == .filled, owner.filledFlatEntries.indices.contains(row) {
             if case .dayHeader = owner.filledFlatEntries[row] {
-                return 36
+                return Self.dayHeight
             }
         }
         if tabKind == .positions, owner.twoLinePositionRows.contains(row) { return Self.twoLineHeight }
@@ -2102,20 +2066,97 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             owner.hoveredRowKey = key
             needsDisplay = true
         }
-        let help = tabKind == .positions ? dilutedCostReason(row: rIdx, column: column(at: pt), in: owner) : nil
+        let found = rIdx >= 0 ? thing(at: pt, row: rIdx, in: owner) : nil
+        if controlUnderPointer != found?.control {
+            let changed = [controlUnderPointer, found?.control].compactMap(\.self)
+            controlUnderPointer = found?.control
+            changed.forEach { setNeedsDisplay($0) }
+        }
+        let help = found?.help
         if toolTip != help { toolTip = help }
     }
 
-    /// Why the cell of the diluted cost has a dash.
-    private func dilutedCostReason(row: Int, column: Int, in owner: PortfolioTableView) -> String? {
-        let rows = owner.portfolioViewModel.positionsTab.rows, fitted = owner.positionsFittedColumnIndices
-        guard rows.indices.contains(row), fitted.indices.contains(column), owner.positionsTracks.indices.contains(column),
-              owner.positionsTracks[column].columnId == .dilutedCost, rows[row].cells.indices.contains(fitted[column] - 1) else { return nil }
-        return rows[row].cells[fitted[column] - 1].tooltip
+    /// The button or the label of an order that the pointer is on.
+    private var controlUnderPointer: CGRect?
+
+    /// What the pointer is on inside a row: a control, which then looks pointed at, and what its help tag says (A71).
+    private func thing(at point: CGPoint, row: Int, in owner: PortfolioTableView) -> (control: CGRect?, help: String?) {
+        let place = rect(ofRow: row), localizer = owner.localizer
+        func isIn(_ id: String, _ tracks: [PortfolioTableView.ResolvedTrack]) -> Bool {
+            tracks.contains { $0.id == id && point.x >= $0.x && point.x < $0.x + $0.width }
+        }
+        switch tabKind {
+        case .positions:
+            let rows = owner.portfolioViewModel.positionsTab.rows
+            guard rows.indices.contains(row) else { return (nil, nil) }
+            let item = rows[row], line = firstLine(of: place)
+            if !item.hoverActions.isEmpty {
+                let buttons = item.kind == .position
+                    ? positionActionButtonRects(for: item, in: line, owner: owner) : genericRowActionRects(actions: item.hoverActions, in: line)
+                if let button = buttons.first(where: { $0.0.contains(point) }) {
+                    return (button.1.isEnabled ? button.0 : nil, button.1.disabledReason)
+                }
+            }
+            if let chip = positionOrderChipRect(for: item, in: place, owner: owner), chip.contains(point) { return (chip, item.workingOrderChipTooltip) }
+            let column = column(at: point), fitted = owner.positionsFittedColumnIndices
+            if column == 0 { return (nil, item.subtitleName.isEmpty || item.subtitleName == item.symbolTitle ? nil : item.subtitleName) }
+            guard fitted.indices.contains(column), item.cells.indices.contains(fitted[column] - 1) else { return (nil, nil) }
+            return (nil, item.cells[fitted[column] - 1].tooltip)
+        case .orders:
+            guard owner.ordersFlatEntries.indices.contains(row) else { return (nil, nil) }
+            switch owner.ordersFlatEntries[row] {
+            case .working(let order):
+                let rects = workingOrderActionRects(in: place, actions: order.actions)
+                for (rect, action) in zip([rects.mod, rects.cancel], order.actions) where rect.contains(point) {
+                    return (action.isEnabled ? rect : nil, action.disabledReason)
+                }
+                if rects.chart.contains(point) { return (rects.chart, localizer.string("portfolio.action.showOnChart")) }
+                if isIn("ord", owner.ordersTracks) { return (nil, order.placedInAnotherAppNote ?? order.detailText) }
+                if isIn("qty", owner.ordersTracks) { return (nil, order.partialFillTooltip) }
+                if isIn("dist", owner.ordersTracks) { return (nil, order.distanceTooltip) }
+                if isIn("hrs", owner.ordersTracks) { return (nil, order.hoursBadgeText == nil ? nil : order.hoursTooltip) }
+                if isIn("state", owner.ordersTracks) { return (nil, order.pendingModification?.summaryChipText ?? order.statusDetailText) }
+                return (nil, nil)
+            case .done(let order):
+                if order.isRejected || order.happenedAt != nil {
+                    let button = doneActionRect(isRejected: order.isRejected, in: place)
+                    if button.contains(point) { return (button, nil) }
+                }
+                if isIn("ord", owner.ordersTracks) { return (nil, order.summaryLine) }
+                if isIn("state", owner.ordersTracks) { return (nil, order.stateDetail) }
+                if isIn("time", owner.ordersTracks), order.happenedAt != nil, !order.isRejected { return (nil, localizer.string("portfolio.replayThisMomentTip")) }
+                return (nil, nil)
+            case .doneCaption, .emptyWorking:
+                return (nil, nil)
+            }
+        case .filled:
+            guard owner.filledFlatEntries.indices.contains(row) else { return (nil, nil) }
+            switch owner.filledFlatEntries[row] {
+            case .dayHeader(let day):
+                let tag = KeelTagView.measuredSize(for: Self.provenanceTag(of: day))
+                return (nil, point.x >= bounds.width - 18 - tag.width ? day.provenanceTooltip : nil)
+            case .fill(let fill):
+                let button = doneActionRect(isRejected: false, in: place)
+                if button.contains(point) { return (button, nil) }
+                if isIn("time", owner.filledTracks) { return (nil, fill.timeTooltip) }
+                return (nil, isIn("venue", owner.filledTracks) ? fill.specialMarkTooltip : nil)
+            }
+        case .cancelled:
+            let rows = owner.portfolioViewModel.cancelledTab.rows
+            guard rows.indices.contains(row), rows[row].happenedAt != nil else { return (nil, nil) }
+            let button = doneActionRect(isRejected: false, in: place)
+            if button.contains(point) { return (button, nil) }
+            return (nil, isIn("time", owner.cancelledTracks) ? localizer.string("portfolio.replayThisMomentTip") : nil)
+        }
+    }
+
+    private static func provenanceTag(of day: PortfolioFilledDaySectionViewModel) -> KeelTagModel {
+        KeelTagModel(text: day.provenancePillText, tone: .neutral)
     }
 
     override public func mouseExited(with event: NSEvent) {
         guard let owner else { return }
+        controlUnderPointer = nil
         if owner.hoveredRowKey != nil {
             owner.hoveredRowKey = nil
             needsDisplay = true
@@ -2344,13 +2385,13 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             let showActs = d.isSelected || (owner.hoveredRowKey == "orders:\(rowIndex)")
             if showActs {
                 if d.isRejected {
-                    let clearRect = CGRect(x: rowRect.maxX - 58, y: rowRect.minY + 3, width: 50, height: 22)
+                    let clearRect = doneActionRect(isRejected: true, in: rowRect)
                     if clearRect.contains(point) {
                         owner.onClearRejectedOrder?(d.entityId)
                         return
                     }
                 } else if let moment = d.happenedAt {
-                    let repRect = CGRect(x: rowRect.maxX - 142, y: rowRect.minY + 3, width: 134, height: 22)
+                    let repRect = doneActionRect(isRejected: false, in: rowRect)
                     if repRect.contains(point) {
                         owner.onReplayMoment?(d.underlyingSymbol, moment)
                         return
@@ -2379,7 +2420,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         }
         let showActs = r.isSelected || (owner.hoveredRowKey == "filled:\(rowIndex)")
         if showActs {
-            let repRect = CGRect(x: rowRect.maxX - 142, y: rowRect.minY + 3, width: 134, height: 22)
+            let repRect = doneActionRect(isRejected: false, in: rowRect)
             if repRect.contains(point) {
                 owner.onReplayMoment?(r.underlyingSymbol, r.happenedAt)
                 return
@@ -2405,7 +2446,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         }
         let showActs = r.isSelected || (owner.hoveredRowKey == "cancelled:\(rowIndex)")
         if showActs, let moment = r.happenedAt {
-            let repRect = CGRect(x: rowRect.maxX - 142, y: rowRect.minY + 3, width: 134, height: 22)
+            let repRect = doneActionRect(isRejected: false, in: rowRect)
             if repRect.contains(point) {
                 owner.onReplayMoment?(r.underlyingSymbol, moment)
                 return
@@ -2444,7 +2485,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             if index == 0 {
                 KeelTypography.drawSingleLine(
                     posTab.emptyText,
-                    in: CGRect(x: 16, y: rowRect.minY + 4, width: max(120, bounds.width - 32), height: 22),
+                    in: Self.emptyTextRect(in: bounds),
                     font: KeelTypography.font(.body, tabularDigits: false),
                     color: theme.muted,
                     alignment: .left
@@ -2458,7 +2499,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         if r.kind == .sectionHeader {
             KeelTypography.drawSingleLine(
                 r.symbolTitle,
-                in: CGRect(x: 14, y: rowRect.minY + 6, width: max(120, bounds.width - 28), height: 18),
+                in: CGRect(x: 18, y: rowRect.minY + 10, width: max(120, bounds.width - 36), height: 14),
                 font: KeelTypography.font(.subheadline, tabularDigits: false),
                 color: theme.muted,
                 alignment: .left
@@ -2517,7 +2558,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
 
             if cell.hasPendingChange, let from = cell.pendingFromText, let to = cell.pendingToText {
                 let font = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: true)
-                let color = isFocusedSel ? theme.onTint : theme.accent
+                let color = isFocusedSel ? theme.onTint : theme.accentInk
                 let parts = cellRect.divided(atDistance: Self.dropWidth, from: .maxXEdge)
                 KeelTypography.drawSingleLine(
                     "\u{270E} \(from) \u{2192} \(to)", in: parts.remainder.insetBy(dx: 2, dy: 0), font: font, color: color, alignment: .right
@@ -2601,6 +2642,11 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             }
             if let chip = Self.orderChip(of: r), let place = positionOrderChipRect(for: r, in: wholeRow, owner: owner) {
                 KeelTagView.draw(model: chip, in: place, theme: theme, isOnFocusedSelectedRow: isFocusedSel)
+                if place == controlUnderPointer {
+                    KeelDrawing.strokeRoundedRect(
+                        place, radius: 5, lineWidth: 1, color: isFocusedSel ? NSColor.white.withAlphaComponent(0.7) : theme.accent
+                    )
+                }
             }
         }
 
@@ -2637,6 +2683,14 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
     }
 
     fileprivate static let lineHeight: CGFloat = 28
+    /// The band of a trade date: 30, with 6 above and 2 below.
+    fileprivate static let dayHeight: CGFloat = 38
+
+    /// What a tab says that has no rows: 24 from the top and 18 from the edge.
+    private static func emptyTextRect(in bounds: CGRect) -> CGRect {
+        CGRect(x: 18, y: 21, width: max(120, bounds.width - 36), height: 18)
+    }
+
     /// A position whose contract and working order do not fit side by side: the order stands below, whole (N48).
     fileprivate static let twoLineHeight: CGFloat = 48
 
@@ -2713,7 +2767,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         let visMaxX = (enclosingScrollView.map { $0.contentView.bounds.maxX } ?? rowRect.maxX) - 8
         // `.pk-dock .pf-acts`: 2 pt between the buttons and 4 pt inside, so that four of them stay within their 198 pt.
         let isDocked = owner.isDockedCompact
-        let font = KeelTypography.systemFont(ofSize: 11, weight: .medium, tabularDigits: false)
+        let font = Self.actionFont
         var cursorX = visMaxX
         var out: [(CGRect, PortfolioActionButtonViewModel)] = []
         for action in row.hoverActions.reversed() {
@@ -2733,7 +2787,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         actions: [PortfolioActionButtonViewModel],
         in rowRect: CGRect
     ) -> [(CGRect, PortfolioActionButtonViewModel)] {
-        let font = KeelTypography.systemFont(ofSize: 11, weight: .medium, tabularDigits: false)
+        let font = Self.actionFont
         var cursorX = min(rowRect.maxX, enclosingScrollView?.contentView.bounds.maxX ?? rowRect.maxX) - 8
         var out: [(CGRect, PortfolioActionButtonViewModel)] = []
         for action in actions.reversed() {
@@ -2745,12 +2799,21 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         return out.reversed()
     }
 
+    /// The one button behind a row of what is done: `Clear` for a rejected order, `Replay This Moment` for the others.
+    private func doneActionRect(isRejected: Bool, in rowRect: CGRect) -> CGRect {
+        let title = owner?.localizer.string(isRejected ? "portfolio.action.clear" : "portfolio.action.replayThisMoment") ?? ""
+        let width = ceil(KeelTypography.measureSingleLine(title, font: Self.actionFont).width + 10)
+        return CGRect(x: rowRect.maxX - 8 - width, y: rowRect.midY - 10, width: width, height: 20)
+    }
+
+    private static let actionFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
+
     private func workingOrderActionRects(
         in rowRect: CGRect,
         actions: [PortfolioActionButtonViewModel]
     ) -> (mod: CGRect, cancel: CGRect, chart: CGRect) {
-        let font = KeelTypography.systemFont(ofSize: 11, weight: .medium, tabularDigits: false)
-        let chartRect = CGRect(x: rowRect.maxX - 30, y: rowRect.midY - 10, width: 22, height: 20)
+        let font = Self.actionFont
+        let chartRect = CGRect(x: rowRect.maxX - 28, y: rowRect.midY - 10, width: 20, height: 20)
         let canTitle = actions.count >= 2 ? actions[1].title : (owner?.localizer.string("portfolio.action.cancel") ?? "")
         let modTitle = actions.first?.title ?? (owner?.localizer.string("portfolio.action.modify") ?? "")
         let canW = ceil(KeelTypography.measureSingleLine(canTitle, font: font).width + 10)
@@ -2797,7 +2860,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         let tracks = Dictionary(uniqueKeysWithValues: owner.ordersTracks.map { ($0.id, $0) })
         let isHovered = (owner.hoveredRowKey == "orders:\(index)")
 
-        let boldFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
+        // `b` is bold; only the symbols of Positions are semibold.
+        let boldFont = KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: true)
         let bodyFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
         let calloutFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
 
@@ -2805,7 +2869,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         case .emptyWorking(let emptyText):
             KeelTypography.drawSingleLine(
                 emptyText,
-                in: CGRect(x: 16, y: rowRect.minY + 3, width: max(120, bounds.width - 32), height: 22),
+                in: CGRect(x: 18, y: rowRect.minY + 3, width: max(120, bounds.width - 36), height: 22),
                 font: KeelTypography.font(.body, tabularDigits: false),
                 color: theme.muted,
                 alignment: .left
@@ -2814,7 +2878,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         case .doneCaption(let cap):
             KeelTypography.drawSingleLine(
                 cap,
-                in: CGRect(x: 16, y: rowRect.minY + 6, width: max(120, bounds.width - 32), height: 18),
+                in: CGRect(x: 18, y: rowRect.minY + 10, width: max(120, bounds.width - 36), height: 14),
                 font: KeelTypography.font(.subheadline, tabularDigits: false),
                 color: theme.muted,
                 alignment: .left
@@ -2822,7 +2886,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
 
         case .working(let r):
             let isFocusedSel = r.isSelected && !theme.isWindowInactive
-            let pill = rowRect.insetBy(dx: 4, dy: 0.5)
+            let pill = rowRect.insetBy(dx: 4, dy: 0)
             if r.isSelected {
                 KeelDrawing.fillRoundedRect(pill, radius: 7, color: theme.isWindowInactive ? theme.selectedRowUnfocused : theme.selectedRowFocused)
             } else if isHovered {
@@ -2830,7 +2894,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             }
 
             let fg = isFocusedSel ? theme.onTint : theme.text
-            let mutedFg = isFocusedSel ? theme.onTint.withAlphaComponent(0.88) : theme.muted
+            let mutedFg = isFocusedSel ? theme.onTint : theme.muted
 
             if let t = tracks["ord"] {
                 let cRect = CGRect(x: t.x + 4, y: rowRect.minY, width: t.width - 8, height: rowRect.height)
@@ -2867,7 +2931,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 KeelTypography.drawSingleLine(r.tifText, in: CGRect(x: t.x + 4, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: bodyFont, color: fg, alignment: .left)
             }
             if let t = tracks["hrs"], let hrs = r.hoursBadgeText, !hrs.isEmpty {
-                let tag = KeelTagModel(text: hrs, tone: .info, isCompact: true)
+                let tag = KeelTagModel(text: hrs, tone: .info)
                 let ts = KeelTagView.measuredSize(for: tag)
                 KeelTagView.draw(
                     model: tag,
@@ -2879,13 +2943,13 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             if let t = tracks["state"] {
                 let sRect = stateRect(of: r, track: t, in: rowRect, hasButtons: r.isSelected || isHovered)
                 if let pend = r.pendingModification {
-                    let pendColor = isFocusedSel ? theme.onTint : theme.accent
+                    let pendColor = isFocusedSel ? theme.onTint : theme.accentInk
                     let parts = pendingChangeRects(pend.summaryChipText, in: sRect)
                     drawWhole(pend.summaryChipText, in: parts.words, font: boldFont, color: pendColor)
                     KeelTypography.drawSingleLine("\u{00D7}", in: parts.drop, font: boldFont, color: pendColor, alignment: .center)
                 } else {
                     let stColor = isFocusedSel ? theme.onTint : (r.isStatusWarning ? theme.warning : theme.text)
-                    drawWhole(r.statusDetailText, in: sRect, font: boldFont, color: stColor)
+                    drawWhole(r.statusDetailText, in: sRect, font: bodyFont, color: stColor)
                 }
             }
 
@@ -2917,7 +2981,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
 
         case .done(let d):
             let isFocusedSel = d.isSelected && !theme.isWindowInactive
-            let pill = rowRect.insetBy(dx: 4, dy: 0.5)
+            let pill = rowRect.insetBy(dx: 4, dy: 0)
             if d.isSelected {
                 KeelDrawing.fillRoundedRect(pill, radius: 7, color: theme.isWindowInactive ? theme.selectedRowUnfocused : theme.selectedRowFocused)
             } else if isHovered {
@@ -2940,19 +3004,19 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 let stColor = isFocusedSel ? theme.onTint : (d.isRejected ? theme.danger : theme.muted)
                 // Up to the time, or to the end of the row where no time stands; the button of the row comes before that.
                 let hasButton = d.isSelected || isHovered
-                let button = hasButton ? rowRect.maxX - (d.isRejected ? 62 : d.happenedAt == nil ? 8 : 146) : rowRect.maxX - 8
+                let button = hasButton && (d.isRejected || d.happenedAt != nil) ? doneActionRect(isRejected: d.isRejected, in: rowRect).minX - 4 : rowRect.maxX - 8
                 let end = min(button, tracks["time"]?.x ?? button)
                 drawWhole(d.stateDetail, in: CGRect(x: t.x + 4, y: rowRect.minY, width: max(24, end - t.x - 5), height: rowRect.height), font: bodyFont, color: stColor)
             }
             if let t = tracks["time"], let tm = d.timeLabel {
-                KeelTypography.drawSingleLine(tm, in: CGRect(x: t.x + 4, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: bodyFont, color: isFocusedSel ? theme.onTint : (d.isRejected ? theme.muted : theme.accent), alignment: .left)
+                KeelTypography.drawSingleLine(tm, in: CGRect(x: t.x + 4, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: bodyFont, color: isFocusedSel ? theme.onTint : (d.isRejected ? theme.muted : theme.accentInk), alignment: .left)
             }
             if d.isSelected || isHovered {
                 if d.isRejected {
-                    let cRect = CGRect(x: rowRect.maxX - 58, y: rowRect.midY - 10.5, width: 50, height: 21)
+                    let cRect = doneActionRect(isRejected: true, in: rowRect)
                     drawInlineActionButton(title: owner.localizer.string("portfolio.action.clear"), in: cRect, isEnabled: true, isDestructive: false, isOnSelectedRow: isFocusedSel, theme: theme)
                 } else if d.happenedAt != nil {
-                    let rRect = CGRect(x: rowRect.maxX - 142, y: rowRect.midY - 10.5, width: 134, height: 21)
+                    let rRect = doneActionRect(isRejected: false, in: rowRect)
                     drawInlineActionButton(title: owner.localizer.string("portfolio.action.replayThisMoment"), in: rRect, isEnabled: true, isDestructive: false, isOnSelectedRow: isFocusedSel, theme: theme)
                 }
             }
@@ -2965,7 +3029,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             if index == 0 {
                 KeelTypography.drawSingleLine(
                     owner.emptyFilledText,
-                    in: CGRect(x: 16, y: rowRect.minY + 3, width: max(120, bounds.width - 32), height: 22),
+                    in: Self.emptyTextRect(in: bounds),
                     font: KeelTypography.font(.body, tabularDigits: false),
                     color: theme.muted,
                     alignment: .left
@@ -2977,12 +3041,12 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
 
         switch owner.filledFlatEntries[index] {
         case .dayHeader(let sec):
-            let banner = CGRect(x: 6, y: rowRect.minY + 4, width: max(80, bounds.width - 12), height: 30)
+            let banner = CGRect(x: 10, y: rowRect.minY + 6, width: max(80, bounds.width - 20), height: 30)
             KeelDrawing.fillRoundedRect(banner, radius: 7, color: theme.sunk)
 
             let dayBoldFont = KeelTypography.systemFont(ofSize: 12, weight: .bold, tabularDigits: false)
             let daySubFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
-            var cx = banner.minX + 10
+            var cx = banner.minX + 8
 
             let dayW = KeelTypography.measureSingleLine(sec.dayLabel, font: dayBoldFont).width
             KeelTypography.drawSingleLine(sec.dayLabel, in: CGRect(x: cx, y: banner.minY, width: dayW + 4, height: banner.height), font: dayBoldFont, color: theme.text, alignment: .left)
@@ -3000,7 +3064,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             let rlW = KeelTypography.measureSingleLine(sec.realizedSubtotalText, font: daySubFont).width
             KeelTypography.drawSingleLine(sec.realizedSubtotalText, in: CGRect(x: cx, y: banner.minY, width: rlW + 4, height: banner.height), font: daySubFont, color: rlColor, alignment: .left)
 
-            let pillModel = KeelTagModel(text: sec.provenancePillText, tone: .neutral, isCompact: false)
+            let pillModel = Self.provenanceTag(of: sec)
             let ps = KeelTagView.measuredSize(for: pillModel)
             KeelTagView.draw(
                 model: pillModel,
@@ -3012,7 +3076,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             let tracks = Dictionary(uniqueKeysWithValues: owner.filledTracks.map { ($0.id, $0) })
             let isHovered = (owner.hoveredRowKey == "filled:\(index)")
             let isFocusedSel = r.isSelected && !theme.isWindowInactive
-            let pill = rowRect.insetBy(dx: 4, dy: 0.5)
+            let pill = rowRect.insetBy(dx: 4, dy: 0)
             if r.isSelected {
                 KeelDrawing.fillRoundedRect(pill, radius: 7, color: theme.isWindowInactive ? theme.selectedRowUnfocused : theme.selectedRowFocused)
             } else if isHovered {
@@ -3029,7 +3093,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                     r.timeLabel,
                     in: CGRect(x: t.x + 4, y: rowRect.minY, width: t.width - 8, height: rowRect.height),
                     font: bodyFont,
-                    color: isFocusedSel ? theme.onTint : theme.accent,
+                    color: isFocusedSel ? theme.onTint : theme.accentInk,
                     alignment: .left
                 )
             }
@@ -3070,7 +3134,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                     r.sessionAndVenueText,
                     in: CGRect(x: vx, y: rowRect.minY, width: max(0, t.x + t.width - 6 - vx), height: rowRect.height),
                     font: bodyFont,
-                    color: isFocusedSel ? theme.onTint.withAlphaComponent(0.88) : theme.muted,
+                    color: isFocusedSel ? theme.onTint : theme.muted,
                     alignment: .left
                 )
             }
@@ -3085,7 +3149,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             }
 
             if r.isSelected || isHovered {
-                let repRect = CGRect(x: rowRect.maxX - 142, y: rowRect.midY - 10.5, width: 134, height: 21)
+                let repRect = doneActionRect(isRejected: false, in: rowRect)
                 drawInlineActionButton(
                     title: owner.localizer.string("portfolio.action.replayThisMoment"),
                     in: repRect,
@@ -3105,8 +3169,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             if index == 0 {
                 KeelTypography.drawSingleLine(
                     owner.emptyCancelledText,
-                    in: CGRect(x: 16, y: rowRect.minY + 3, width: max(120, bounds.width - 32), height: 22),
-                    font: KeelTypography.font(.callout, tabularDigits: false),
+                    in: Self.emptyTextRect(in: bounds),
+                    font: KeelTypography.font(.body, tabularDigits: false),
                     color: theme.muted,
                     alignment: .left
                 )
@@ -3119,7 +3183,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         let isHovered = (owner.hoveredRowKey == "cancelled:\(index)")
         let isFocusedSel = r.isSelected && !theme.isWindowInactive
 
-        let pill = rowRect.insetBy(dx: 4, dy: 0.5)
+        let pill = rowRect.insetBy(dx: 4, dy: 0)
         if r.isSelected {
             KeelDrawing.fillRoundedRect(pill, radius: 7, color: theme.isWindowInactive ? theme.selectedRowUnfocused : theme.selectedRowFocused)
         } else if isHovered {
@@ -3135,7 +3199,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 r.timeLabel,
                 in: CGRect(x: t.x + 4, y: rowRect.minY, width: t.width - 8, height: rowRect.height),
                 font: bodyFont,
-                color: isFocusedSel ? theme.onTint : theme.accent,
+                color: isFocusedSel ? theme.onTint : theme.accentInk,
                 alignment: .left
             )
         }
@@ -3152,17 +3216,17 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             KeelTypography.drawSingleLine(r.tifText, in: CGRect(x: t.x + 4, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: bodyFont, color: fg, alignment: .left)
         }
         if let t = tracks["reason"] {
-            let end = (r.isSelected || isHovered) && r.happenedAt != nil ? rowRect.maxX - 146 : rowRect.maxX - 8
+            let end = (r.isSelected || isHovered) && r.happenedAt != nil ? doneActionRect(isRejected: false, in: rowRect).minX - 4 : rowRect.maxX - 8
             drawWhole(
                 r.reasonText,
                 in: CGRect(x: t.x + 4, y: rowRect.minY, width: max(24, end - t.x - 5), height: rowRect.height),
                 font: bodyFont,
-                color: isFocusedSel ? theme.onTint.withAlphaComponent(0.88) : theme.muted
+                color: isFocusedSel ? theme.onTint : theme.muted
             )
         }
 
         if (r.isSelected || isHovered) && r.happenedAt != nil {
-            let repRect = CGRect(x: rowRect.maxX - 142, y: rowRect.midY - 10.5, width: 134, height: 21)
+            let repRect = doneActionRect(isRejected: false, in: rowRect)
             drawInlineActionButton(
                 title: owner.localizer.string("portfolio.action.replayThisMoment"),
                 in: repRect,
@@ -3182,32 +3246,9 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         isOnSelectedRow: Bool,
         theme: KeelTheme
     ) {
-        let fill: NSColor
-        let border: NSColor
-        let fg: NSColor
-
-        if isOnSelectedRow {
-            fill = theme.panel
-            border = theme.controlEdge ?? .clear
-            fg = isEnabled ? theme.text : theme.muted.withAlphaComponent(0.55)
-        } else if isDestructive && isEnabled {
-            fill = theme.dangerSoft
-            border = theme.danger.withAlphaComponent(0.55)
-            fg = theme.danger
-        } else {
-            fill = theme.controlFill
-            border = theme.controlEdge ?? .clear
-            fg = isEnabled ? theme.text : theme.muted.withAlphaComponent(0.50)
-        }
-
-        KeelDrawing.fillRoundedRect(rect, radius: 5, color: fill)
-        KeelDrawing.strokeRoundedRect(rect, radius: 5, lineWidth: 0.75, color: border)
-        KeelTypography.drawSingleLine(
-            title,
-            in: rect.insetBy(dx: 4, dy: 0),
-            font: KeelTypography.systemFont(ofSize: 11, weight: .medium, tabularDigits: false),
-            color: fg,
-            alignment: .center
+        KeelDrawing.drawRowButton(
+            title, in: rect, isOnChosenRow: isOnSelectedRow, isPointedAt: rect == controlUnderPointer,
+            isDestructive: isDestructive, isEnabled: isEnabled, theme: theme
         )
     }
 
@@ -3217,15 +3258,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         isOnSelectedRow: Bool,
         theme: KeelTheme
     ) {
-        let fill = isOnSelectedRow ? theme.panel : theme.controlFill
-        KeelDrawing.fillRoundedRect(rect, radius: 5, color: fill)
-        KeelDrawing.strokeRoundedRect(rect, radius: 5, lineWidth: 0.75, color: theme.line)
-        KeelDrawing.drawSymbol(
-            named: symbolName,
-            in: rect.insetBy(dx: 4, dy: 4),
-            pointSize: 11.5,
-            color: theme.text
-        )
+        KeelDrawing.drawRowButton("", in: rect, isOnChosenRow: isOnSelectedRow, isPointedAt: rect == controlUnderPointer, theme: theme)
+        KeelDrawing.drawSymbol(named: symbolName, in: rect.insetBy(dx: 3, dy: 3), pointSize: 10.5, color: theme.text)
     }
 }
 

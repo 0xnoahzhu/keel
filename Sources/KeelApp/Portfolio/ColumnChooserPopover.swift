@@ -114,7 +114,8 @@ public final class ColumnChooserPopover: KeelFlippedView, KeelThemeable {
             at: anchor,
             bodySize: preferredBodySize,
             preferredSide: .bottom,
-            alignment: .center,
+            alignment: .end,
+            gap: 6,
             bounds: containerBounds.insetBy(dx: 8, dy: 8)
         )
     }
@@ -248,9 +249,9 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
     }
 
     var preferredHeight: CGFloat {
-        let columnsH = min(334, max(230, max(shownListView.totalHeight + 20, addableListView.totalHeight)))
+        let columnsH = min(300, max(230, max(shownListView.totalHeight + 15, addableListView.totalHeight)))
         let noteH = noteHeight(forWidth: ColumnChooserPopover.bodyWidth - 24)
-        return 24 + 8 + columnsH + 8 + 16 + noteH
+        return 20 + 8 + columnsH + 8 + 14 + noteH
     }
 
     private func syncFromViewModel() {
@@ -299,17 +300,17 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
         let w = bounds.width
         let doneSize = doneButton.intrinsicContentSize
         let resetSize = resetButton.intrinsicContentSize
-        doneButton.frame = CGRect(x: w - doneSize.width, y: 0, width: doneSize.width, height: 22)
-        resetButton.frame = CGRect(x: doneButton.frame.minX - 6 - resetSize.width, y: 0, width: resetSize.width, height: 22)
+        doneButton.frame = CGRect(x: w - doneSize.width, y: 0, width: doneSize.width, height: 20)
+        resetButton.frame = CGRect(x: doneButton.frame.minX - 8 - resetSize.width, y: 0, width: resetSize.width, height: 20)
 
         let gap: CGFloat = 12
         let colW = floor((w - gap * 2) * 0.5)
         let noteH = noteHeight(forWidth: w)
-        let footerY = bounds.height - 15 - noteH
-        let colsTop: CGFloat = 32
+        let footerY = bounds.height - 14 - noteH
+        let colsTop: CGFloat = 28
         let colsH = max(80, footerY - 8 - colsTop)
 
-        shownScrollView.frame = CGRect(x: 0, y: colsTop + 18, width: colW, height: max(60, colsH - 18))
+        shownScrollView.frame = CGRect(x: 0, y: colsTop + 15, width: colW, height: max(60, colsH - 15))
         shownScrollView.fitDocument { _ in shownListView.totalHeight }
 
         let rightX = colW + gap * 2
@@ -329,7 +330,7 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
 
         KeelTypography.drawSingleLine(
             localizer.string("portfolio.chooser.title"),
-            in: CGRect(x: 0, y: 1, width: max(0, resetButton.frame.minX - 8), height: 20),
+            in: CGRect(x: 0, y: 0, width: max(0, resetButton.frame.minX - 8), height: 20),
             font: headFont,
             color: theme.glassInk,
             alignment: .left
@@ -337,7 +338,7 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
 
         KeelTypography.drawSingleLine(
             localizer.string("portfolio.chooser.shownInOrder"),
-            in: CGRect(x: 0, y: 32, width: shownScrollView.frame.width, height: 15),
+            in: CGRect(x: 0, y: 28, width: shownScrollView.frame.width, height: 14),
             font: subFont,
             color: theme.glassSecondaryInk,
             alignment: .left
@@ -345,15 +346,11 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
 
         // Vertical divider between left & right columns
         let sepX = shownScrollView.frame.maxX + 12
-        let sep = NSBezierPath()
-        sep.lineWidth = 0.75
-        sep.move(to: CGPoint(x: sepX, y: 32))
-        sep.line(to: CGPoint(x: sepX, y: addableScrollView.frame.maxY))
-        theme.line.setStroke()
-        sep.stroke()
+        theme.line.setFill()
+        CGRect(x: sepX, y: 28, width: 0.5, height: max(0, addableScrollView.frame.maxY - 28)).fill(using: .sourceOver)
 
         let noteH = noteHeight(forWidth: w)
-        let footerY = bounds.height - 15 - noteH
+        let footerY = bounds.height - 14 - noteH
         KeelTypography.drawSingleLine(
             localizer.string("portfolio.chooser.footerHint"),
             in: CGRect(x: 0, y: footerY, width: w, height: 14),
@@ -518,7 +515,7 @@ private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable {
 
             if row.canHideAndMove {
                 // 6-dot drag grip (`⋮⋮`)
-                let gx = rect.minX + 8
+                let gx = rect.minX + 11.5
                 let gy = rect.midY - 4.5
                 for r in 0..<3 {
                     for c in 0..<2 {
@@ -533,14 +530,14 @@ private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable {
                 let pinW = KeelTypography.measureSingleLine(pinLabel, font: subFont).width + 6
                 KeelTypography.drawSingleLine(
                     row.label,
-                    in: CGRect(x: rect.minX + 24, y: rect.minY, width: max(0, rect.width - 28 - pinW), height: rect.height),
+                    in: CGRect(x: rect.minX + 30, y: rect.minY, width: max(0, rect.width - 34 - pinW), height: rect.height),
                     font: bodyFont,
                     color: theme.text,
                     alignment: .left
                 )
                 KeelTypography.drawSingleLine(
                     pinLabel,
-                    in: CGRect(x: rect.maxX - 6 - pinW, y: rect.minY, width: pinW, height: rect.height),
+                    in: CGRect(x: rect.maxX - 4 - pinW, y: rect.minY, width: pinW, height: rect.height),
                     font: subFont,
                     color: theme.muted,
                     alignment: .right
@@ -548,13 +545,13 @@ private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable {
             } else {
                 KeelTypography.drawSingleLine(
                     row.label,
-                    in: CGRect(x: rect.minX + 24, y: rect.minY, width: max(0, rect.width - 52), height: rect.height),
+                    in: CGRect(x: rect.minX + 30, y: rect.minY, width: max(0, rect.width - 58), height: rect.height),
                     font: bodyFont,
                     color: theme.text,
                     alignment: .left
                 )
                 let xBox = hideHitRect(for: rect).insetBy(dx: 5, dy: 5)
-                KeelDrawing.drawCross(in: xBox, radius: 3.0, lineWidth: 1.35, color: theme.muted)
+                KeelDrawing.drawCross(in: xBox, radius: 3.6, lineWidth: 1, color: theme.text)
             }
         }
     }
@@ -573,6 +570,9 @@ private final class AddableColumnsDocumentView: KeelFlippedView, KeelThemeable {
         didSet { needsDisplay = true }
     }
     var onShowColumn: ((PortfolioColumnId) -> Void)?
+
+    private static let headHeight: CGFloat = 20
+    private static let pitch: CGFloat = 21
 
     private enum Entry {
         case header(String, CGRect)
@@ -612,10 +612,8 @@ private final class AddableColumnsDocumentView: KeelFlippedView, KeelThemeable {
     private func recomputeHeight(forWidth w: CGFloat) -> CGFloat {
         if groups.isEmpty { return 36 }
         var y: CGFloat = 0
-        for (gIdx, grp) in groups.enumerated() {
-            if gIdx > 0 { y += 6 }
-            y += 16
-            y += CGFloat(grp.items.count) * 27
+        for grp in groups {
+            y += Self.headHeight + 1 + CGFloat(grp.items.count) * Self.pitch
         }
         return y + 2
     }
@@ -624,15 +622,13 @@ private final class AddableColumnsDocumentView: KeelFlippedView, KeelThemeable {
         entries.removeAll()
         let w = max(120, bounds.width)
         var y: CGFloat = 0
-        for (gIdx, grp) in groups.enumerated() {
-            if gIdx > 0 { y += 6 }
-            let hRect = CGRect(x: 0, y: y, width: w, height: 15)
-            entries.append(.header(grp.title, hRect))
-            y += 16
+        for grp in groups {
+            // A group begins 6 below the one before, the first one 6 below the edge.
+            entries.append(.header(grp.title, CGRect(x: 0, y: y + 6, width: w, height: 14)))
+            y += Self.headHeight + 1
             for item in grp.items {
-                let r = CGRect(x: 0, y: y, width: w, height: 26)
-                entries.append(.item(item, r))
-                y += 27
+                entries.append(.item(item, CGRect(x: 0, y: y, width: w, height: Self.pitch - 1)))
+                y += Self.pitch
             }
         }
     }
@@ -711,7 +707,7 @@ private final class AddableColumnsDocumentView: KeelFlippedView, KeelThemeable {
                 }
                 KeelTypography.drawSingleLine(
                     item.label,
-                    in: CGRect(x: rect.minX + 8, y: rect.minY, width: max(0, rect.width - 34), height: rect.height),
+                    in: CGRect(x: rect.minX + 4, y: rect.minY, width: max(0, rect.width - 30), height: rect.height),
                     font: bodyFont,
                     color: theme.text,
                     alignment: .left
@@ -720,13 +716,13 @@ private final class AddableColumnsDocumentView: KeelFlippedView, KeelThemeable {
                 let cx = rect.maxX - 14
                 let cy = rect.midY
                 let plus = NSBezierPath()
-                plus.lineWidth = 1.4
+                plus.lineWidth = 1
                 plus.lineCapStyle = .round
-                plus.move(to: CGPoint(x: cx - 3.6, y: cy))
-                plus.line(to: CGPoint(x: cx + 3.6, y: cy))
-                plus.move(to: CGPoint(x: cx, y: cy - 3.6))
-                plus.line(to: CGPoint(x: cx, y: cy + 3.6))
-                (hoveredItemId == item.id ? theme.text : theme.muted).setStroke()
+                plus.move(to: CGPoint(x: cx - 4, y: cy))
+                plus.line(to: CGPoint(x: cx + 4, y: cy))
+                plus.move(to: CGPoint(x: cx, y: cy - 4))
+                plus.line(to: CGPoint(x: cx, y: cy + 4))
+                theme.text.setStroke()
                 plus.stroke()
             }
         }

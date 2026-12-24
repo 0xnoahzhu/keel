@@ -183,13 +183,13 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
         let srcW = KeelTypography.measureSingleLine(book.sourceCaption, font: subFont).width + 2.0
         KeelTypography.drawSingleLine(
             localizer.string("peek.book.depthTitle"),
-            in: CGRect(x: minX, y: 0, width: max(40.0, width - srcW - 6.0), height: 22.0),
+            in: CGRect(x: minX, y: 0, width: max(40.0, width - srcW - 6.0), height: 15.0),
             font: titleFont,
             color: theme.text
         )
         KeelTypography.drawSingleLine(
             book.sourceCaption,
-            in: CGRect(x: minX + width - srcW, y: 0, width: srcW, height: 22.0),
+            in: CGRect(x: minX + width - srcW, y: 0, width: srcW, height: 15.0),
             font: subFont,
             color: theme.muted,
             alignment: .right
@@ -359,13 +359,13 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
         let nw = KeelTypography.measureSingleLine(newest, font: subFont).width + 2.0
         KeelTypography.drawSingleLine(
             localizer.string("peek.book.timeAndSalesTitle"),
-            in: CGRect(x: minX, y: 0, width: max(60.0, width - nw - 6.0), height: 22.0),
+            in: CGRect(x: minX, y: 0, width: max(60.0, width - nw - 6.0), height: 15.0),
             font: titleFont,
             color: theme.text
         )
         KeelTypography.drawSingleLine(
             newest,
-            in: CGRect(x: minX + width - nw, y: 0, width: nw, height: 22.0),
+            in: CGRect(x: minX + width - nw, y: 0, width: nw, height: 15.0),
             font: subFont,
             color: theme.muted,
             alignment: .right
@@ -549,19 +549,13 @@ private final class PeekNewsDocumentView: KeelFlippedView, KeelThemeable {
             return
         }
 
-        let tagFont = KeelTypography.systemFont(ofSize: 11, weight: .medium, tabularDigits: false)
+        let tagFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
         let metaFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
 
-        for (idx, placed) in placedItems.enumerated() {
+        for placed in placedItems {
             let rect = placed.frame
-            if idx < placedItems.count - 1 {
-                let sep = NSBezierPath()
-                sep.lineWidth = 1.0
-                sep.move(to: CGPoint(x: rect.minX, y: rect.maxY - 0.5))
-                sep.line(to: CGPoint(x: rect.maxX, y: rect.maxY - 0.5))
-                theme.separator.setStroke()
-                sep.stroke()
-            }
+            theme.separator.setFill()
+            CGRect(x: rect.minX, y: rect.maxY - 1, width: rect.width, height: 1).fill(using: .sourceOver)
 
             _ = KeelTypography.drawWrapped(
                 placed.item.headline,
@@ -574,7 +568,7 @@ private final class PeekNewsDocumentView: KeelFlippedView, KeelThemeable {
             let tagW = ceil(KeelTypography.measureSingleLine(placed.item.tagText, font: tagFont).width + 12.0)
             let tagRect = CGRect(x: rect.minX, y: metaY, width: tagW, height: 16.0)
             let tagFill = placed.item.mentionsSymbol ? theme.accentSoft : theme.controlSubtleFill
-            let tagFg = placed.item.mentionsSymbol ? theme.accent : theme.muted
+            let tagFg = placed.item.mentionsSymbol ? theme.accentInk : theme.muted
             KeelDrawing.fillRoundedRect(tagRect, radius: 8.0, color: tagFill)
             KeelTypography.drawSingleLine(
                 placed.item.tagText,

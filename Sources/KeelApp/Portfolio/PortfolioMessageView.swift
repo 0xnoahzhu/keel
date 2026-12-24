@@ -58,7 +58,7 @@ final class PortfolioMessageView: KeelFlippedView, KeelThemeable {
     override func layout() {
         super.layout()
         let size = tabBar.intrinsicContentSize
-        tabBar.frame = CGRect(x: 18, y: (36 - size.height) / 2, width: min(size.width, max(0, bounds.width - 36 - roomForTools)), height: size.height)
+        tabBar.frame = CGRect(x: 24, y: (36 - size.height) / 2, width: min(size.width, max(0, bounds.width - 48 - roomForTools)), height: size.height)
     }
 
     override func draw(_ dirtyRect: NSRect) {

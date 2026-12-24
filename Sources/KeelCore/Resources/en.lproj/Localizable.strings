@@ -323,22 +323,17 @@
 "portfolio.resetColumns" = "Reset to default";
 "portfolio.orderHeldHint" = "Order held while you point here. Numbers keep updating.";
 "portfolio.cellEditPriceHint" = "Return pencils the change; nothing is sent from a cell. Esc leaves it.";
-"portfolio.cellEditQtyPrompt" = "Type the quantity you want to hold.";
 "portfolio.range.today" = "Today";
-"portfolio.action.add" = "Add";
-"portfolio.action.reduce" = "Reduce";
 "portfolio.action.close" = "Close…";
 "portfolio.action.options" = "Options";
 "portfolio.action.modify" = "Modify…";
 "portfolio.action.cancel" = "Cancel…";
-"portfolio.cancelAll" = "Cancel All";
 "portfolio.cancelAllNone" = "No order can be cancelled.";
 "portfolio.cancelAllArmOne" = "Cancel 1 Order?";
 "portfolio.cancelAllArmMany" = "Cancel %d Orders?";
 "portfolio.modifyTitle" = "Modify %@";
 "portfolio.modifyMarketNote" = "The market sets this order’s price: only its quantity can change here.";
 "portfolio.modifyReviewFooter" = "Nothing changes at IBKR until you confirm in the review.";
-"portfolio.doneToday" = "Done today";
 "portfolio.waitingForIBKR" = "waiting for IBKR";
 "watchlist.orderHeldOverlay" = "Order held while you point";
 "watchlist.newList" = "New List";
@@ -1992,8 +1987,6 @@
 "portfolio.chooser.alwaysFirst" = "Always first";
 "portfolio.chooser.everyColumnShown" = "Every column is shown.";
 "portfolio.chooser.footerHint" = "Changes apply at once. Drag a header in the table to move it, or its edge to resize it.";
-"portfolio.chooser.hideColumn" = "Hide this column";
-"portfolio.chooser.showColumn" = "Show this column";
 "portfolio.modify.quantity" = "Quantity";
 "portfolio.modify.cancel" = "Cancel";
 "portfolio.modify.review" = "Review…";
@@ -3142,7 +3135,7 @@
 "peek.fact.o.day" = "Day";
 "peek.fact.o.extended" = "Extended hours";
 "peek.fact.o.regularHours" = "Regular hours";
-"peek.fact.o.afterCancel" = "After Cancel Order…, it may still fill until IBKR confirms.";
+"peek.fact.o.afterCancel" = "After Cancel Order…, it may still fill until IB confirms the cancel.";
 "peek.fact.o.waitsTrigger" = "Waits for its trigger price (%@).";
 "peek.fact.o.sessionSpan" = "%@ session, %@ to %@ ET";
 "peek.fact.o.sessionOnly" = "%@ session";
@@ -4566,3 +4559,23 @@
 "notifications.missed.away.one" = "While this account was not signed in: {clauses}";
 "notifications.missed.away.body" = "While this account was not signed in ({window}): {clauses}. Nothing sounded then.";
 "mac.area.chain" = "columns of the option chain";
+
+/* A71 */
+"portfolio.replayThisMomentTip" = "Replay this moment";
+"portfolio.gallery.tipUnrealized" = "Unrealized profit or loss";
+"portfolio.gallery.tipUnrealizedAll" = "Unrealized profit or loss of all %@ positions";
+"portfolio.gallery.tipLeg" = "%@: unrealized %@";
+"portfolio.gallery.tipStrip" = "From the lowest to the highest of today’s range and your average cost. The dot is the last price.";
+"portfolio.gallery.tipStripOrders" = "From the lowest to the highest of today’s range, your average cost and your working orders. The dot is the last price.";
+"portfolio.gallery.tipOrderLine" = "Today’s %@ with the order’s level as a dashed line: %@";
+"portfolio.gallery.tipBought" = "Bought %@ %@ at %@, %@ ET. Click to select it; Space previews it.";
+"portfolio.gallery.tipSold" = "Sold %@ %@ at %@, %@ ET. Click to select it; Space previews it.";
+"portfolio.gallery.tipMoreFills" = "Every fill of this trade date is in the List view (⌥⌘1).";
+"portfolio.gallery.tipTradeDate" = "Trade date %@: from %@ to %@ ET";
+"portfolio.gallery.tipRealized" = "Realized profit or loss of the fills of this trade date";
+"portfolio.gallery.tipNoRealized" = "No fill of this trade date realized a profit or loss";
+"portfolio.gallery.tipTimes" = "The times of the fills are Eastern Time";
+"portfolio.gallery.tipDayStrip" = "The trade date from %@ to %@ ET; the thicker part is the regular session, %@. Each triangle is a fill: pointing up bought, pointing down sold.";
+"portfolio.gallery.tipSource" = "From IB Gateway, which returns today only.";
+"portfolio.gallery.tipEnded" = "Ended %@";
+"portfolio.margin.cushionSource" = "(IB’s figure)";

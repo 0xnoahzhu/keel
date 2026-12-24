@@ -88,6 +88,7 @@ public final class MarginOutlookPopover: KeelFlippedView, KeelThemeable {
             bodySize: preferredBodySize,
             preferredSide: .bottom,
             alignment: .start,
+            gap: 6,
             bounds: containerBounds.insetBy(dx: 8, dy: 8)
         )
     }
@@ -130,24 +131,12 @@ private final class MarginOutlookBodyView: KeelFlippedView, KeelThemeable {
         let w = max(180, width)
         let laHelpH = wrappedSubHeight(viewModel.lookAheadHelpText, width: w)
         let peHelpH = wrappedSubHeight(viewModel.postExpirationHelpText, width: w)
-        // Title (18) + gap(8) + LA(17 + 18 + laHelpH) + gap(10) + PE(17 + 18 + peHelpH) + gap(10) + Cushion(18) + gap(8) + Trades(18) + gap(6) + Next4(16) + gap(8) + Stamp(15)
-        return 18 + 8 + (35 + laHelpH) + 10 + (35 + peHelpH) + 10 + 18 + 8 + 18 + 6 + 16 + 8 + 15
+        // Lines of 16, 2 apart inside a part and 8 between the parts; the two last ones are 14 high.
+        return 24 + (36 + laHelpH) + 8 + (36 + peHelpH) + 8 + 24 + 24 + 22 + 14
     }
 
     private func wrappedSubHeight(_ text: String, width: CGFloat) -> CGFloat {
-        guard !text.isEmpty else { return 0 }
-        let attrs = KeelTypography.attributes(
-            style: .subheadline,
-            color: theme.glassSecondaryInk,
-            tabularDigits: false,
-            lineBreakMode: .byWordWrapping
-        )
-        let box = (text as NSString).boundingRect(
-            with: CGSize(width: width, height: 200),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: attrs
-        )
-        return ceil(box.height)
+        PortfolioLook.wrappedHeight(text, style: .subheadline, width: width)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -155,29 +144,28 @@ private final class MarginOutlookBodyView: KeelFlippedView, KeelThemeable {
         guard w > 40 else { return }
 
         let headFont = KeelTypography.font(.headline, emphasized: true, tabularDigits: false)
-        let bodyBoldFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false)
         let bodyFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
-        let numFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
+        let numFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
         let subFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
-        let subNumFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: true)
+        let subNumFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
 
         var y: CGFloat = 0
 
         // Title: `Margin outlook`
         KeelTypography.drawSingleLine(
             localizer.string("portfolio.margin.title"),
-            in: CGRect(x: 0, y: y, width: w, height: 18),
+            in: CGRect(x: 0, y: y, width: w, height: 16),
             font: headFont,
             color: theme.glassInk,
             alignment: .left
         )
-        y += 26
+        y += 24
 
         // Block 1: Look-ahead
         KeelTypography.drawSingleLine(
             viewModel.lookAheadTitle,
-            in: CGRect(x: 0, y: y, width: w, height: 17),
-            font: bodyBoldFont,
+            in: CGRect(x: 0, y: y, width: w, height: 16),
+            font: bodyFont,
             color: theme.glassInk,
             alignment: .left
         )
@@ -196,22 +184,22 @@ private final class MarginOutlookBodyView: KeelFlippedView, KeelThemeable {
             y: y,
             width: w
         )
-        y += 19
+        y += 18
 
-        let laUsed = KeelTypography.drawWrapped(
+        KeelTypography.drawWrapped(
             viewModel.lookAheadHelpText,
             in: CGRect(x: 0, y: y, width: w, height: 90),
             style: .subheadline,
             color: theme.glassSecondaryInk,
             alignment: .left
         )
-        y += laUsed + 10
+        y += wrappedSubHeight(viewModel.lookAheadHelpText, width: w) + 8
 
         // Block 2: Post-Expiration
         KeelTypography.drawSingleLine(
             viewModel.postExpirationTitle,
-            in: CGRect(x: 0, y: y, width: w, height: 17),
-            font: bodyBoldFont,
+            in: CGRect(x: 0, y: y, width: w, height: 16),
+            font: bodyFont,
             color: theme.glassInk,
             alignment: .left
         )
@@ -227,21 +215,21 @@ private final class MarginOutlookBodyView: KeelFlippedView, KeelThemeable {
             y: y,
             width: w
         )
-        y += 19
+        y += 18
 
-        let peUsed = KeelTypography.drawWrapped(
+        KeelTypography.drawWrapped(
             viewModel.postExpirationHelpText,
             in: CGRect(x: 0, y: y, width: w, height: 90),
             style: .subheadline,
             color: theme.glassSecondaryInk,
             alignment: .left
         )
-        y += peUsed + 10
+        y += wrappedSubHeight(viewModel.postExpirationHelpText, width: w) + 8
 
         // Cushion row
         drawKeyValueRow(
             leftText: localizer.string("portfolio.margin.cushion"),
-            leftFont: bodyBoldFont,
+            leftFont: bodyFont,
             leftColor: theme.glassInk,
             rightText: viewModel.cushionText,
             rightFont: numFont,
@@ -249,12 +237,22 @@ private final class MarginOutlookBodyView: KeelFlippedView, KeelThemeable {
             y: y,
             width: w
         )
-        y += 26
+        // Whose figure that is, quietly behind its name.
+        let nameWidth = KeelTypography.measureSingleLine(localizer.string("portfolio.margin.cushion"), font: bodyFont).width
+        let figureWidth = KeelTypography.measureSingleLine(viewModel.cushionText, font: numFont).width
+        KeelTypography.drawSingleLine(
+            localizer.string("portfolio.margin.cushionSource"),
+            in: CGRect(x: nameWidth + 4, y: y, width: max(0, w - figureWidth - nameWidth - 16), height: 16),
+            font: bodyFont,
+            color: theme.glassSecondaryInk,
+            alignment: .left
+        )
+        y += 24
 
         // Day trades left today
         drawKeyValueRow(
             leftText: localizer.string("portfolio.margin.dayTradesLeft"),
-            leftFont: bodyBoldFont,
+            leftFont: bodyFont,
             leftColor: theme.glassInk,
             rightText: viewModel.dayTradesLeftText,
             rightFont: numFont,
@@ -267,7 +265,7 @@ private final class MarginOutlookBodyView: KeelFlippedView, KeelThemeable {
         // The next four days (`Mon 3  Tue 3  Wed 3  Thu 3`)
         KeelTypography.drawSingleLine(
             localizer.string("portfolio.margin.nextFourDays"),
-            in: CGRect(x: 0, y: y, width: w * 0.48, height: 16),
+            in: CGRect(x: 0, y: y, width: w * 0.48, height: 14),
             font: subFont,
             color: theme.glassSecondaryInk,
             alignment: .left
@@ -279,27 +277,27 @@ private final class MarginOutlookBodyView: KeelFlippedView, KeelThemeable {
             rightCursor -= nW
             KeelTypography.drawSingleLine(
                 item.countText,
-                in: CGRect(x: rightCursor, y: y, width: nW + 2, height: 16),
+                in: CGRect(x: rightCursor, y: y, width: nW + 2, height: 14),
                 font: subNumFont,
                 color: theme.glassInk,
-                alignment: .right
+                alignment: .left
             )
             rightCursor -= (dW + 3)
             KeelTypography.drawSingleLine(
                 item.dayLabel,
-                in: CGRect(x: rightCursor, y: y, width: dW + 2, height: 16),
+                in: CGRect(x: rightCursor, y: y, width: dW + 2, height: 14),
                 font: subFont,
                 color: theme.glassSecondaryInk,
                 alignment: .left
             )
-            rightCursor -= 9
+            rightCursor -= 10
         }
-        y += 24
+        y += 22
 
         // Freshness stamp
         KeelTypography.drawSingleLine(
             viewModel.freshnessStamp,
-            in: CGRect(x: 0, y: y, width: w, height: 15),
+            in: CGRect(x: 0, y: y, width: w, height: 14),
             font: subFont,
             color: theme.glassSecondaryInk,
             alignment: .left
@@ -319,14 +317,14 @@ private final class MarginOutlookBodyView: KeelFlippedView, KeelThemeable {
         let rightW = KeelTypography.measureSingleLine(rightText, font: rightFont).width + 6
         KeelTypography.drawSingleLine(
             leftText,
-            in: CGRect(x: 0, y: y, width: max(0, width - rightW - 6), height: 17),
+            in: CGRect(x: 0, y: y, width: max(0, width - rightW - 6), height: 16),
             font: leftFont,
             color: leftColor,
             alignment: .left
         )
         KeelTypography.drawSingleLine(
             rightText,
-            in: CGRect(x: max(0, width - rightW), y: y, width: rightW, height: 17),
+            in: CGRect(x: max(0, width - rightW), y: y, width: rightW, height: 16),
             font: rightFont,
             color: rightColor,
             alignment: .right

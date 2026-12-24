@@ -570,7 +570,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             footer: PeekFooterViewModel(
                 isVisible: true,
                 text: order.isPlacedByKeel(clientId: context.ownClientId)
-                    ? "After Cancel Order\u{2026}, it may still fill until IBKR confirms." : Self.placedElsewhere,
+                    ? "After Cancel Order\u{2026}, it may still fill until IB confirms the cancel." : Self.placedElsewhere,
                 iconName: "info"
             ),
             openReturnAction: .showOrderInPortfolio(orderId: order.id, symbol: sym)

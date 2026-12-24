@@ -44,6 +44,8 @@ struct UsingTheWindowTests {
             @MainActor func pageWidth() -> CGFloat { user.controller.portfolioPageViewController.view.frame.width }
             let list = Spot.kind(ListPaneView.self)
             #expect(user.sees(list))
+            // Below the edge of the smallest window.
+            try await user.scroll(over: .row("SPY", in: PortfolioTableView.self), down: 200)
             try await user.click(.row("AMD", in: PortfolioTableView.self))
             await user.press(.space)
             #expect(await user.nowSees(.kind(PeekCommandBarView.self)))
@@ -98,6 +100,8 @@ struct UsingTheWindowTests {
     @Test("A47 point 7: the market strip shows whole prices only, and nothing lies over them", arguments: [AppLanguageChoice.english, .simplifiedChinese])
     func stripInTheSmallestWindow(language: AppLanguageChoice) async throws {
         try await AppUser.opensKeel(width: 960, height: 600, settings: KeelSettings(language: language)) { user in
+            // Below the edge of the smallest window.
+            try await user.scroll(over: .row("SPY", in: PortfolioTableView.self), down: 200)
             try await user.click(.row("AMD", in: PortfolioTableView.self))
             await user.press(.space)
             await user.broker.setConnectionUp(false)

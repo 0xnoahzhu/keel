@@ -761,8 +761,35 @@ public struct PortfolioGalleryTileLineViewModel: Sendable, Hashable, Codable, Id
     public let hasOrderMarker: Bool
     public let isStopMarker: Bool
     public let tooltip: String?
-    /// Of a fill: where it lies in the trade date, from 0 at 8:00 PM ET of the evening before to 1.
+    /// Of a fill: where it lies in the trade date, from 0 at its start to 1.
     public var dayPlace: Double?
+    /// This fill of the tile is what the preview shows.
+    public var isSelected = false
+}
+
+/// What the strip of a position's tile measures: today's range, the average cost, the last price and the levels of the working orders.
+public struct PortfolioGalleryLevelStrip: Sendable, Hashable, Codable {
+    public struct OrderLevel: Sendable, Hashable, Codable {
+        public let price: Double
+        public let isStop: Bool
+    }
+
+    /// `nil` where IB has given no high and low of today: then no range is drawn.
+    public let dayRange: ClosedRange<Double>?
+    public let average: Double
+    public let last: Double?
+    public let orders: [OrderLevel]
+}
+
+/// What the help tags of a tile say, by the place under the pointer.
+public struct PortfolioGalleryTileHelp: Sendable, Hashable, Codable {
+    public var title: String?
+    public var headerRight: String?
+    public var subtitle: String?
+    public var value: String?
+    public var chart: String?
+    public var strip: String?
+    public var footer: String?
 }
 
 /// Gallery tile across all 4 `Portfolio` tabs (`Positions` grouped by underlying, `Orders` working orders, `Filled` trade-date tiles, `Cancelled` today's cancelled orders).
@@ -800,6 +827,10 @@ public struct PortfolioGalleryTileViewModel: Sendable, Hashable, Codable, Identi
     /// When a cancelled order ended, or the newest fill of a day: `Replay This Moment` goes there.
     public let happenedAt: Date?
     public let contextMenuItems: [ContextMenuItemSpec]
+    public var levels: PortfolioGalleryLevelStrip?
+    /// Of a trade date: where its regular session lies, from 0 at the start of the trade date to 1.
+    public var regularSpan: ClosedRange<Double>?
+    public var help = PortfolioGalleryTileHelp()
 }
 
 public struct PortfolioGalleryViewModel: Sendable, Hashable, Codable {
@@ -2132,6 +2163,7 @@ extension KeelStore {
                 workingOrders: workingOrders,
                 fillGroups: fillGroups,
                 cancelledCompleted: cancelledCompleted,
+                workingRows: ordersTab.workingRows,
                 isFrozen: isFrozen
             )
         } else {
@@ -3087,8 +3119,9 @@ extension KeelStore {
     // The menus of the page. A row of the table and a tile of the gallery show the same thing with the same menu, so both take it
     // from here; `PortfolioPageViewController.handler` does what the part of the id before the first dash says.
 
+    /// With its key beside it, as in the prototype (`TradeMenuSpecCodec.withShortcut`).
     private func quickLookItems(_ id: String) -> [ContextMenuItemSpec] {
-        [ContextMenuItemSpec(id: "ql-\(id)", title: localizer.string("portfolio.menu.quickLook")), menuSeparator(1)]
+        [ContextMenuItemSpec(id: "key:Space:ql-\(id)", title: localizer.string("portfolio.menu.quickLook")), menuSeparator(1)]
     }
 
     private func menuSeparator(_ number: Int) -> ContextMenuItemSpec {
@@ -3276,12 +3309,12 @@ extension KeelStore {
             let rawStatusDetail: String
             if let stopGap = grpInfo?.stopGap {
                 rawStatusDetail = stopGap.text
-            } else if let waiting {
+            } else if let waiting, !desc.stateNote.contains("held at IB until") {
                 rawStatusDetail = waiting.text
             } else {
                 rawStatusDetail = desc.stateNote
             }
-            let statusDetail = localizer.language == .english ? rawStatusDetail : phrases.text(rawStatusDetail)
+            let statusDetail = localizer.language == .english ? rawStatusDetail : phrases.line(rawStatusDetail)
             let detailLine: String
             if localizer.language == .english {
                 detailLine = sentenceMode ? orderSentence(ord, quote: q, now: nowRef) : desc.detail
@@ -3632,7 +3665,7 @@ extension KeelStore {
                     underlyingSymbol: ex.contract.symbol,
                     instrumentLabel: localizer.language == .english ? ex.contract.displayLabel : phrases.contractLabel(ex.contract),
                     timeLabel: explained(row.displayTimeLabel),
-                    timeTooltip: row.priorEveningExplanation.map(explained) ?? localizer.string("portfolio.action.replayThisMoment"),
+                    timeTooltip: row.priorEveningExplanation.map(explained) ?? localizer.string("portfolio.replayThisMomentTip"),
                     isPriorEveningFill: row.isPriorEveningFill,
                     sideWord: sideWord,
                     sideTone: sideTone,
@@ -3852,9 +3885,40 @@ extension KeelStore {
         return days
     }
 
-    /// Forty points of the day; empty until the bars are there, and the tile keeps the place of its chart.
+    /// The trade date so far, a point for every point of the tile's width; empty until the bars are there, and the tile keeps the place
+    /// of its chart. The hours are those of the charts on Trade.
     private func galleryChart(forSymbol symbol: String) -> [Double] {
-        knownContract(forSymbol: symbol).map { smallChart(for: $0, count: 40) } ?? []
+        knownContract(forSymbol: symbol).map { smallChart(for: $0, count: 202, extendedHours: tradeChartState.showExtendedHours) } ?? []
+    }
+
+    /// Where a trade date begins and ends and what its regular session is, in words, and where in it a moment lies.
+    private struct TradeDateSpan {
+        let startText: String, endText: String, regularText: String
+        let regular: ClosedRange<Double>?
+        private let start: Date, length: TimeInterval
+
+        init?(_ tradeDate: TradeDate, phrases: TradingPhrases) {
+            let segments = SessionSchedule.usEquities.segments(for: tradeDate)
+            guard let first = segments.first, let last = segments.last else { return nil }
+            start = first.start.toDate()
+            length = last.end.toDate().timeIntervalSince(first.start.toDate())
+            guard length > 0 else { return nil }
+            startText = "\(phrases.weekday(first.start.calendarDate)) \(first.start.timeLabel)"
+            endText = last.end.timeLabel
+            let session = segments.first { $0.kind == .regular }
+            regularText = session.map { "\($0.start.timeLabel) \u{2013} \($0.end.timeLabel)" } ?? ""
+            let begin = start, whole = length
+            regular = session.map {
+                $0.start.toDate().timeIntervalSince(begin) / whole ... $0.end.toDate().timeIntervalSince(begin) / whole
+            }
+        }
+
+        func place(of moment: Date) -> Double { min(1, max(0, moment.timeIntervalSince(start) / length)) }
+    }
+
+    private func galleryDayRange(of quote: Quote?) -> ClosedRange<Double>? {
+        guard let low = quote?.low, let high = quote?.high, low.isFinite, high.isFinite, low > 0, high >= low else { return nil }
+        return low ... high
     }
 
     private func galleryChangeText(_ percent: Double?) -> String {
@@ -3867,6 +3931,7 @@ extension KeelStore {
         workingOrders: [Order],
         fillGroups: [TradeDayFillGroup],
         cancelledCompleted: [CompletedOrder],
+        workingRows: [PortfolioWorkingOrderRowViewModel],
         isFrozen: Bool
     ) -> PortfolioGalleryViewModel {
         let isGallery = (navigation.portfolioDisplayMode == .gallery)
@@ -3915,6 +3980,11 @@ extension KeelStore {
                     sub = "\(sidePrefix) \(optPart)"
                 }
 
+                let levels = groupOrders.filter { $0.contract.kind != .option }.compactMap { ord in
+                    (ord.primaryTriggerLevel ?? ord.relevantLimitPrice).map {
+                        PortfolioGalleryLevelStrip.OrderLevel(price: $0, isStop: ord.isProtectiveStopOrder)
+                    }
+                }
                 var lines: [PortfolioGalleryTileLineViewModel] = []
                 for ord in groupOrders {
                     let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef))
@@ -3931,7 +4001,7 @@ extension KeelStore {
                             tone: .neutral,
                             hasOrderMarker: true,
                             isStopMarker: ord.isProtectiveStopOrder,
-                            tooltip: ordSent
+                            tooltip: "\(ordSent). \(phrases.text(desc.state))."
                         )
                     )
                 }
@@ -3953,7 +4023,7 @@ extension KeelStore {
                             tone: .forSignedNumber(unr),
                             hasOrderMarker: false,
                             isStopMarker: false,
-                            tooltip: extra.name
+                            tooltip: localizer.format("portfolio.gallery.tipLeg", extra.name, KeelFormat.signed(unr, decimals: 2))
                         )
                     )
                 }
@@ -3984,7 +4054,18 @@ extension KeelStore {
                         isFrozen: isFrozen,
                         isSelected: isSelected,
                         happenedAt: nil,
-                        contextMenuItems: buildPositionContextMenu(row: main, gate: currentTradeGate(forSymbol: group.underlyingSymbol))
+                        contextMenuItems: buildPositionContextMenu(row: main, gate: currentTradeGate(forSymbol: group.underlyingSymbol)),
+                        levels: main.isOption ? nil : PortfolioGalleryLevelStrip(
+                            dayRange: galleryDayRange(of: q), average: main.averagePrice, last: q?.last ?? main.lastPrice, orders: levels
+                        ),
+                        help: PortfolioGalleryTileHelp(
+                            title: knownContract(forSymbol: group.underlyingSymbol)?.name ?? (main.isOption ? nil : main.name),
+                            value: group.rows.count > 1
+                                ? localizer.format("portfolio.gallery.tipUnrealizedAll", group.underlyingSymbol)
+                                : localizer.string("portfolio.gallery.tipUnrealized"),
+                            strip: main.isOption ? nil
+                                : localizer.string(levels.isEmpty ? "portfolio.gallery.tipStrip" : "portfolio.gallery.tipStripOrders")
+                        )
                     )
                 )
             }
@@ -4003,12 +4084,15 @@ extension KeelStore {
                 )
                 let dist = formatOrderDistanceCell(ord, quote: q)
                 let sideBadge = localizer.string(ord.side == .buy ? "trade.buy" : "trade.sell")
-                let subDetail = localizer.language == .english ? desc.detail : phrases.detail(of: ord)
+                let subDetail = phrases.tileDetail(of: ord, quote: q)
                 let stateTxt = phrases.text(desc.state)
                 let sentTip = orderSentence(ord, quote: q, now: nowRef)
                 let levelWord = (localizer.language == .english && !desc.tileFootLabel.isEmpty)
                     ? desc.tileFootLabel
                     : formatOrderPriceCell(ord, quote: q)
+                let levelTip = dist == KeelFormat.emDash ? levelWord
+                    : "\(levelWord): \(dist)\(q?.last.map { " (\(KeelFormat.price($0)))" } ?? "")"
+                let workingRow = workingRows.first { $0.orderId == ord.id }
 
                 tiles.append(
                     PortfolioGalleryTileViewModel(
@@ -4039,7 +4123,7 @@ extension KeelStore {
                                 tone: .neutral,
                                 hasOrderMarker: lvlPx != nil,
                                 isStopMarker: ord.isProtectiveStopOrder,
-                                tooltip: sentTip
+                                tooltip: levelTip
                             )
                         ],
                         footerLeftText: "\(phrases.text(ord.tif.label)) \u{00B7} \(phrases.text(desc.hoursText))",
@@ -4047,7 +4131,14 @@ extension KeelStore {
                         isFrozen: isFrozen,
                         isSelected: selection == .order(id: ord.id),
                         happenedAt: nil,
-                        contextMenuItems: buildWorkingOrderContextMenu(ord)
+                        contextMenuItems: buildWorkingOrderContextMenu(ord),
+                        help: PortfolioGalleryTileHelp(
+                            title: knownContract(forSymbol: ord.contract.symbol)?.name,
+                            subtitle: sentTip,
+                            value: workingRow?.statusDetailText,
+                            chart: hasChart && lvlPx != nil ? localizer.format("portfolio.gallery.tipOrderLine", ord.contract.symbol, levelWord) : nil,
+                            footer: workingRow?.hoursTooltip
+                        )
                     )
                 )
             }
@@ -4056,6 +4147,7 @@ extension KeelStore {
             let refYear = currentReferenceTradeDate().year
             for group in fillGroups where !group.rows.isEmpty {
                 let dayId = "d-\(group.id)"
+                let span = TradeDateSpan(group.tradeDate, phrases: phrases)
                 let isSelected: Bool = {
                     if selection == .tradeDay(id: dayId) { return true }
                     if case .fill(let fid) = selection {
@@ -4066,16 +4158,23 @@ extension KeelStore {
                 var lines: [PortfolioGalleryTileLineViewModel] = group.rows.prefix(5).map { r in
                     let ex = r.execution
                     let sign = ex.side == .buy ? "+" : KeelFormat.minusSign
+                    let price = KeelFormat.price(ex.price, isOption: ex.contract.kind == .option)
+                    let name = localizer.language == .english ? ex.contract.displayLabel : phrases.contractLabel(ex.contract)
+                    let wall = EasternWallTime(date: ex.timestamp)
                     return PortfolioGalleryTileLineViewModel(
                         id: "pk-tf-\(ex.id)",
                         timePrefix: explained(r.displayTimeLabel),
                         text: "\(sign)\(KeelFormat.quantity(ex.quantity)) \(ex.contract.symbol)",
-                        rightValueText: KeelFormat.price(ex.price, isOption: ex.contract.kind == .option),
+                        rightValueText: price,
                         tone: ex.side == .buy ? .positive : .negative,
                         hasOrderMarker: false,
                         isStopMarker: false,
-                        tooltip: nil,
-                        dayPlace: Double((EasternWallTime(date: ex.timestamp).minuteOfDay + 240) % 1440) / 1440
+                        tooltip: localizer.format(
+                            ex.side == .buy ? "portfolio.gallery.tipBought" : "portfolio.gallery.tipSold",
+                            KeelFormat.quantity(ex.quantity), name, price, "\(phrases.shortDay(wall.calendarDate)), \(wall.timeLabel)"
+                        ),
+                        dayPlace: span?.place(of: ex.timestamp),
+                        isSelected: selection == .fill(id: ex.id)
                     )
                 }
                 if group.rows.count > 5 {
@@ -4089,7 +4188,7 @@ extension KeelStore {
                             tone: .neutral,
                             hasOrderMarker: false,
                             isStopMarker: false,
-                            tooltip: nil
+                            tooltip: localizer.string("portfolio.gallery.tipMoreFills")
                         )
                     )
                 }
@@ -4120,12 +4219,20 @@ extension KeelStore {
                         hasNoProtectiveStopWarning: false,
                         averageCostLabel: nil,
                         lines: lines,
-                        footerLeftText: phraseBook.todayFromIBKR,
+                        footerLeftText: localizer.string("phrase.ibGateway"),
                         footerRightText: localizer.format("portfolio.commissionSum", KeelFormat.decimal(group.totalCommission, decimals: 2)),
                         isFrozen: false,
                         isSelected: isSelected,
                         happenedAt: group.rows[0].execution.timestamp,
-                        contextMenuItems: buildRecordContextMenu(id: dayId, canReplay: true)
+                        contextMenuItems: buildRecordContextMenu(id: dayId, canReplay: true),
+                        regularSpan: span?.regular,
+                        help: PortfolioGalleryTileHelp(
+                            title: span.map { localizer.format("portfolio.gallery.tipTradeDate", dayLbl, $0.startText, $0.endText) },
+                            subtitle: localizer.string(group.hasRealizedPnL ? "portfolio.gallery.tipRealized" : "portfolio.gallery.tipNoRealized"),
+                            value: localizer.string("portfolio.gallery.tipTimes"),
+                            strip: span.map { localizer.format("portfolio.gallery.tipDayStrip", $0.startText, $0.endText, $0.regularText) },
+                            footer: localizer.string("portfolio.gallery.tipSource")
+                        )
                     )
                 )
             }
@@ -4166,15 +4273,20 @@ extension KeelStore {
                                 tone: .neutral,
                                 hasOrderMarker: false,
                                 isStopMarker: false,
-                                tooltip: nil
+                                tooltip: comp.statusText.isEmpty ? nil : explained(comp.statusText)
                             )
                         ],
-                        footerLeftText: phraseBook.todayFromIBKR,
+                        footerLeftText: localizer.string("phrase.ibGateway"),
                         footerRightText: nil,
                         isFrozen: false,
                         isSelected: selection == .cancelledOrder(id: ord.id),
                         happenedAt: comp.completedAt,
-                        contextMenuItems: buildCancelledOrderContextMenu(comp)
+                        contextMenuItems: buildCancelledOrderContextMenu(comp),
+                        help: PortfolioGalleryTileHelp(
+                            title: knownContract(forSymbol: ord.contract.symbol)?.name,
+                            headerRight: whenText.isEmpty ? nil : localizer.format("portfolio.gallery.tipEnded", whenText),
+                            footer: localizer.string("portfolio.gallery.tipSource")
+                        )
                     )
                 )
             }

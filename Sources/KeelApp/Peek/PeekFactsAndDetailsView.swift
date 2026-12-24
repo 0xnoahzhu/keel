@@ -87,18 +87,8 @@ internal enum PeekFactGridRenderer {
         case .twoLine:
             return 44.0
         case .sentence(let text, _):
-            let attrs = KeelTypography.attributes(
-                style: .body,
-                color: .white,
-                alignment: .left,
-                lineBreakMode: .byWordWrapping
-            )
-            let box = (text as NSString).boundingRect(
-                with: CGSize(width: max(40.0, columnWidth), height: 400.0),
-                options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: attrs
-            )
-            return max(30.0, ceil(box.height) + 14.0)
+            let height = sentenceSize(text, width: max(40.0, columnWidth)).height
+            return height > KeelTypography.lineHeight(sentenceLineHeight) ? height + 14.0 : 30.0
         case .text(let value, _, _, let note, _):
             guard row.isTall else { return 30.0 }
             let combined = (note?.isEmpty == false) ? "\(value) \(note ?? "")" : value
@@ -120,6 +110,29 @@ internal enum PeekFactGridRenderer {
         case .range, .meter, .chip:
             return 30.0
         }
+    }
+
+    /// The lines of a sentence are 18 apart, those of a value 16.
+    private static let sentenceLineHeight: CGFloat = 18
+
+    private static func sentenceAttributes(color: NSColor) -> [NSAttributedString.Key: Any] {
+        var attributes = KeelTypography.attributes(style: .body, color: color, alignment: .left, lineBreakMode: .byWordWrapping)
+        let paragraph = (attributes[.paragraphStyle] as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+        let height = KeelTypography.lineHeight(sentenceLineHeight)
+        paragraph.minimumLineHeight = height
+        paragraph.maximumLineHeight = height
+        attributes[.paragraphStyle] = paragraph
+        // A line that is higher than its letters has them at its foot: this lifts them to its middle.
+        attributes[.baselineOffset] = 1
+        return attributes
+    }
+
+    private static func sentenceSize(_ text: String, width: CGFloat) -> CGSize {
+        let bounds = (text as NSString).boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin],
+            attributes: sentenceAttributes(color: .black)
+        )
+        return CGSize(width: ceil(bounds.width), height: ceil(bounds.height))
     }
 
     static func drawFactItem(_ item: PlacedFactItem, theme: KeelTheme) {
@@ -156,8 +169,10 @@ internal enum PeekFactGridRenderer {
         switch row.kind {
         case .sentence(let text, let tone):
             let color: NSColor = (tone == .muted) ? theme.muted : PeekThemePalette.foreground(for: tone, theme: theme)
-            let drawRect = CGRect(x: rect.minX, y: rect.minY + 7.0, width: rect.width, height: max(16.0, rect.height - 14.0))
-            _ = KeelTypography.drawWrapped(text, in: drawRect, style: .body, color: color)
+            let lines = sentenceSize(text, width: rect.width)
+            let drawRect = CGRect(x: rect.minX, y: rect.minY + (rect.height - lines.height) / 2, width: rect.width, height: lines.height)
+            DrawnTextRecorder.note(DrawnText(text: text, availableSize: drawRect.size, neededSize: lines, isWrapped: true))
+            (text as NSString).draw(with: drawRect, options: [.usesLineFragmentOrigin], attributes: sentenceAttributes(color: color))
 
         case .text(let value, let tone, let colorRole, let note, let mark):
             let valColor = PeekThemePalette.foreground(for: tone, colorRole: colorRole, theme: theme)
@@ -170,7 +185,7 @@ internal enum PeekFactGridRenderer {
 
             let valFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
             let noteFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
-            let markFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
+            let markFont = KeelTypography.systemFont(ofSize: 10, weight: .semibold, tabularDigits: false)
 
             var rightCursor = valueMaxX
             if let note, !note.isEmpty {
@@ -245,10 +260,10 @@ internal enum PeekFactGridRenderer {
 
             let clampedDot = min(100.0, max(0.0, CGFloat(dotPercent)))
             let dx = barRect.minX + barRect.width * (clampedDot / 100.0)
-            let haloRect = CGRect(x: dx - 6.5, y: rect.midY - 6.5, width: 13.0, height: 13.0)
-            let dotRect = CGRect(x: dx - 4.5, y: rect.midY - 4.5, width: 9.0, height: 9.0)
-            KeelDrawing.fillRoundedRect(haloRect, radius: 6.5, color: theme.panel)
-            KeelDrawing.fillRoundedRect(dotRect, radius: 4.5, color: theme.accent)
+            let haloRect = CGRect(x: dx - 7, y: rect.midY - 7, width: 14.0, height: 14.0)
+            let dotRect = CGRect(x: dx - 5, y: rect.midY - 5, width: 10.0, height: 10.0)
+            KeelDrawing.fillRoundedRect(haloRect, radius: 7, color: theme.panel)
+            KeelDrawing.fillRoundedRect(dotRect, radius: 5, color: theme.accent)
 
             let loX = barRect.minX - gap - loW
             if loX >= valueMinX - 8.0 {
@@ -304,7 +319,7 @@ internal enum PeekFactGridRenderer {
             case .up: colors = (theme.riseSoft, theme.rise)
             case .down: colors = (theme.fallSoft, theme.fall)
             case .warn: colors = (theme.warningSoft, theme.warning)
-            case .accent: colors = (theme.accentSoft, theme.accent)
+            case .accent: colors = (theme.accentSoft, theme.accentInk)
             case .plain, .muted: colors = (theme.controlSubtleFill, theme.text)
             }
             KeelDrawing.fillRoundedRect(chipRect, radius: 11.0, color: colors.fill)
@@ -920,14 +935,14 @@ private final class PeekDetailsDocumentView: KeelFlippedView, KeelThemeable {
             let covRect: CGRect?
             if let cov = group.coverageBar {
                 cursorY += 6.0
-                let cr = CGRect(x: insetX, y: cursorY, width: contentW, height: 44.0)
+                let cr = CGRect(x: insetX, y: cursorY, width: contentW, height: 52.0)
                 covRect = cr
                 for seg in cov.segments where !seg.tooltip.isEmpty {
                     let sx = cr.minX + cr.width * CGFloat(seg.leftPercent / 100.0)
                     let sw = cr.width * CGFloat(seg.widthPercent / 100.0)
                     tips.append((CGRect(x: sx, y: cr.minY, width: max(6.0, sw), height: 18.0), seg.tooltip))
                 }
-                cursorY += 44.0
+                cursorY += 52.0
             } else {
                 covRect = nil
             }
@@ -1045,11 +1060,8 @@ private final class PeekDetailsDocumentView: KeelFlippedView, KeelThemeable {
 
         for seg in cov.segments {
             let sx = rect.minX + rect.width * CGFloat(seg.leftPercent / 100.0)
-            let sw = max(2.0, rect.width * CGFloat(seg.widthPercent / 100.0) - 1.0)
+            let sw = max(2.0, rect.width * CGFloat(seg.widthPercent / 100.0))
             let segRect = CGRect(x: sx, y: barTop, width: sw, height: barH)
-            NSGraphicsContext.saveGraphicsState()
-            defer { NSGraphicsContext.restoreGraphicsState() }
-            if seg.session == .weekend { OrderCoverageBarRenderer.clipToCut(of: segRect) }
             if seg.isCovered {
                 KeelDrawing.fillRoundedRect(segRect, radius: 3.0, color: theme.accent)
             } else {
@@ -1065,7 +1077,7 @@ private final class PeekDetailsDocumentView: KeelFlippedView, KeelThemeable {
         }
 
         let tickFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
-        let tickY = rect.minY + 22.0
+        let tickY = rect.minY + 17.5
         for tick in cov.ticks where !tick.label.isEmpty {
             let tw = KeelTypography.measureSingleLine(tick.label, font: tickFont).width + 2.0
             let tx = rect.minX + rect.width * CGFloat(tick.leftPercent / 100.0)

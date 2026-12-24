@@ -358,12 +358,6 @@ public final class PortfolioPageViewController: NSViewController {
             let anchor = self.makeOverlayAnchor(from: rectInTable, in: self.tableView)
             self.store.togglePortfolioColumnChooser(anchor: anchor)
         }
-        tableView.onResetAllColumns = { [weak self] in
-            guard let self else { return }
-            Task { @MainActor in
-                await self.store.resetAllPortfolioColumns()
-            }
-        }
 
         tableView.onBeginColumnDrag = { [weak self] col, startX in
             self?.store.beginPortfolioColumnDrag(column: col, startX: startX)
@@ -513,9 +507,6 @@ public final class PortfolioPageViewController: NSViewController {
             Task { @MainActor in
                 await self.store.dismissInlineNote(in: area)
             }
-        }
-        tableView.onPresentContextMenu = { [weak self] items, ptInTable in
-            self?.presentMenuActionItems(items, at: ptInTable, in: self?.tableView)
         }
         tableView.onRowMenu = { [weak self] menu, point in
             self?.present(menu, at: point, in: self?.tableView)
@@ -698,7 +689,7 @@ public final class PortfolioPageViewController: NSViewController {
 
     /// What an item of a row's or a tile's menu does: the part of its id before the first dash is the action, the rest is the thing.
     func handler(for item: ContextMenuItemSpec, in menu: PortfolioItemMenu) -> (@MainActor () -> Void)? {
-        let parts = item.id.split(separator: "-", maxSplits: 1).map(String.init)
+        let parts = TradeMenuSpecCodec.actionIdentifier(from: item.id).split(separator: "-", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return nil }
         let id = parts[1], symbol = menu.symbol
         func position(_ kind: PortfolioTableView.PositionActionKind) -> @MainActor () -> Void {
@@ -827,6 +818,9 @@ public final class PortfolioPageViewController: NSViewController {
             whatIfStressView.isHidden = true
         }
 
+        // A hairline closes the figures of the account.
+        surfaceView.lineTop = viewModel.isAccountKnown ? yCursor : nil
+        yCursor += 1
         let contentRect = CGRect(
             x: 0,
             y: yCursor,
@@ -838,7 +832,7 @@ public final class PortfolioPageViewController: NSViewController {
         if tableView.showsStoreInlineNotes == hasShellNoteBanner {
             tableView.showsStoreInlineNotes = !hasShellNoteBanner
         }
-        tools.place(endingAt: bounds.width - 18, y: yCursor)
+        tools.place(endingAt: bounds.width - 24, y: yCursor)
         tableView.roomForTools = tools.room
         galleryView.roomForTools = tools.room
         messageView.roomForTools = tools.room
@@ -940,6 +934,10 @@ private final class PortfolioSurfaceView: KeelFlippedView, KeelThemeable {
     }
 
     var onLayout: (() -> Void)?
+    /// Where the line between the figures of the account and the tabs stands.
+    var lineTop: CGFloat? {
+        didSet { if oldValue != lineTop { needsDisplay = true } }
+    }
 
     init(accessibilityTitle: String, theme: KeelTheme) {
         self.theme = theme
@@ -963,5 +961,8 @@ private final class PortfolioSurfaceView: KeelFlippedView, KeelThemeable {
     override func draw(_ dirtyRect: NSRect) {
         theme.background.setFill()
         bounds.fill()
+        guard let lineTop else { return }
+        theme.line.setFill()
+        CGRect(x: 14, y: lineTop, width: max(0, bounds.width - 28), height: 1).fill(using: .sourceOver)
     }
 }

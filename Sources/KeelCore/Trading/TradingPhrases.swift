@@ -438,6 +438,14 @@ public struct TradingPhrases: Sendable, Hashable {
             .joined(separator: separator)
     }
 
+    /// A working order behind its side, on a tile that already names the symbol: `"600, stop 172.00"` (A71).
+    public func tileDetail(of order: Order, quote: Quote?) -> String {
+        let draft = OrderTicketViewModel.draft(for: order)
+        guard !draft.isCombo else { return detail(of: order) }
+        let contract = draft.isOption ? String(contractLabel(draft.contract).dropFirst(draft.contract.symbol.count)) : ""
+        return joined([KeelFormat.quantity(order.totalQuantity) + contract, what(draft, quote: quote)])
+    }
+
     /// A working order as one sentence.
     public func sentence(
         for order: Order,

@@ -185,9 +185,14 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
 
     private static var subtitleFont: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true) }
 
+    /// Beside the line of `.ac-t` stand 12 points on both sides; the first tile has no line and begins at 4.
+    private static func padding(isLeading: Bool) -> (left: CGFloat, right: CGFloat) { (isLeading ? 4 : 12.5, 12) }
+    private static let stampWidth: CGFloat = 112
+    private static let detailStep: CGFloat = 20
+
     private static func neededWidth(of tile: AccountHeroTileViewModel, isLeading: Bool) -> CGFloat {
         let figure = KeelTypography.measureSingleLine(tile.formattedValue, font: figureFont(isHero: tile.isHero)).width
-        let side = tile.subtitle.map { $0.isEmpty ? 0 : 7 + KeelTypography.measureSingleLine($0, font: subtitleFont).width } ?? 0
+        let side = tile.subtitle.map { $0.isEmpty ? 0 : 6 + KeelTypography.measureSingleLine($0, font: subtitleFont).width + 1 } ?? 0
         return ceil((isLeading ? 4 : 12) + figure + side + 8)
     }
 
@@ -203,12 +208,12 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
     public func preferredHeight(forWidth width: CGFloat) -> CGFloat {
         let innerW = max(240, width - 28)
         let isCompactWrap = innerW < 760
-        let tilesH: CGFloat = isCompactWrap ? 136 + roomForScenarioOverMeter : 76
+        let tilesH: CGFloat = isCompactWrap ? Self.wrappedHeight + roomForScenarioOverMeter : 76
 
         let detailH: CGFloat
         if viewModel.isDetailsExpanded {
-            let rows = measureDetailRows(availableWidth: isCompactWrap ? innerW : innerW - 22)
-            detailH = 4 + CGFloat(max(1, rows.rowCount)) * 19 + 8
+            let rows = measureDetailRows(availableWidth: innerW)
+            detailH = 4 + CGFloat(max(1, rows.rowCount)) * Self.detailStep - 2 + 8
         } else {
             detailH = 22
         }
@@ -216,6 +221,10 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
         let hintH: CGFloat = isQuickLookHintVisible ? 36 : 0
         return tilesH + detailH + hintH
     }
+
+    /// Beside the docked preview: two rows of 50 and 56 with 6 between them, 8 above them, then the line of the stamp (`.pk-dock .pk-tiles`).
+    private static let wrappedHeight: CGFloat = 8 + 50 + 6 + 56 + 6 + 14 + 4
+    private static func wrappedRowHeight(_ row: Int) -> CGFloat { row == 0 ? 50 : 56 }
 
     private func hasMeter(_ tile: AccountHeroTileViewModel) -> Bool { tile.id == .excessLiquidity && !cushionMeterView.isHidden }
 
@@ -230,7 +239,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
     private func contentTop(of tile: AccountHeroTileViewModel, in rect: CGRect) -> CGFloat {
         var height: CGFloat = 14 + 2 + Self.figureHeight(of: tile)
         if tile.scenarioProjectionText != nil { height += 15 }
-        if hasMeter(tile) { height += 15 }
+        if hasMeter(tile) { height += 2 + 16 }
         return rect.minY + max(hasMeter(tile) ? 0 : 4, floor((rect.height - height) * 0.5))
     }
 
@@ -239,12 +248,12 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
         rowCount: Int
     ) {
         let capFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
-        let valFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: true)
+        let valFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
         var placements: [(item: AccountDetailFigureViewModel, rect: CGRect)] = []
         var cursorX: CGFloat = 0
         var rowIndex = 0
         let lineH: CGFloat = 18
-        let rowStep: CGFloat = 19
+        let rowStep = Self.detailStep
         let maxW = max(160, availableWidth)
 
         for item in viewModel.detailFigures {
@@ -276,38 +285,43 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             // Docked Peek 3-column wrap (`Q-Peek.src.html` `.pk-dock .pk-tiles`)
             let cols = 3
             let colW = floor(innerW / CGFloat(cols))
-            let rowH: CGFloat = 54
-            let topPad: CGFloat = 6
+            let topPad: CGFloat = 8
             let meterRow = roomForScenarioOverMeter > 0 ? tiles.firstIndex(where: hasMeter).map { $0 / cols } : nil
             for (idx, tile) in tiles.enumerated() {
                 let r = idx / cols
                 let c = idx % cols
                 let w = (c == cols - 1) ? (innerW - colW * CGFloat(cols - 1)) : colW
+                let above = (0..<r).reduce(CGFloat(0)) { $0 + Self.wrappedRowHeight($1) + 6 }
                 let rect = CGRect(
                     x: padX + CGFloat(c) * colW,
-                    y: topPad + CGFloat(r) * (rowH + 4) + (meterRow.map { r > $0 } == true ? roomForScenarioOverMeter : 0),
+                    y: topPad + above + (meterRow.map { r > $0 } == true ? roomForScenarioOverMeter : 0),
                     width: w,
-                    height: rowH + (r == meterRow ? roomForScenarioOverMeter : 0)
+                    height: Self.wrappedRowHeight(r) + (r == meterRow ? roomForScenarioOverMeter : 0)
                 )
                 computedTileRects[tile.id] = rect
             }
             let rowsUsed = max(1, (tiles.count + cols - 1) / cols)
-            let stampY = topPad + CGFloat(rowsUsed) * (rowH + 4) + roomForScenarioOverMeter
-            computedStampRect = CGRect(x: padX + 4, y: stampY, width: innerW - 8, height: 18)
-            yCursor = 136 + roomForScenarioOverMeter
+            let stampY = topPad + (0..<rowsUsed).reduce(CGFloat(0)) { $0 + Self.wrappedRowHeight($1) + 6 } + roomForScenarioOverMeter
+            computedStampRect = CGRect(x: padX + 4, y: stampY, width: innerW - 8, height: 14)
+            yCursor = Self.wrappedHeight + roomForScenarioOverMeter
         } else {
-            let stampW: CGFloat = 128
+            let stampW = Self.stampWidth
             let tilesAvailW = max(180, innerW - stampW)
+            // What is left beside the padding goes to the tiles by their weight, as in a flex row of the prototype.
             let weights: [CGFloat] = tiles.enumerated().map { idx, _ in idx == 0 ? 1.25 : 1.0 }
-            let weightSum = max(1.0, weights.reduce(0, +))
-            let widths = Self.widths(weights.map { tilesAvailW * $0 / weightSum }, needed: tiles.enumerated().map { idx, tile in
+            let pads: [CGFloat] = tiles.indices.map { idx in
+                let padding = Self.padding(isLeading: idx == 0)
+                return padding.left + padding.right
+            }
+            let unit = max(0, tilesAvailW - pads.reduce(0, +)) / max(1.0, weights.reduce(0, +))
+            let widths = Self.widths(zip(weights, pads).map { $0 * unit + $1 }, needed: tiles.enumerated().map { idx, tile in
                 Self.neededWidth(of: tile, isLeading: idx == 0)
             })
             var x = padX
             for (idx, tile) in tiles.enumerated() {
                 let w = (idx == tiles.count - 1)
                     ? max(40, padX + tilesAvailW - x)
-                    : floor(widths[idx])
+                    : PortfolioLook.half(widths[idx])
                 let rect = CGRect(x: x, y: 0, width: w, height: 76)
                 computedTileRects[tile.id] = rect
                 x += w
@@ -317,28 +331,39 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
         }
 
         if let tile = tiles.first(where: hasMeter), let exRect = computedTileRects[.excessLiquidity] {
-            let meterY = contentTop(of: tile, in: exRect) + 16 + Self.figureHeight(of: tile)
-                + (tile.scenarioProjectionText == nil ? 1 : 16)
-            let meterW = min(max(60, exRect.width - 24), 144)
-            cushionMeterView.frame = CGRect(x: exRect.minX + 12, y: meterY, width: meterW, height: 14)
+            let meterY = contentTop(of: tile, in: exRect) + 16 + Self.figureHeight(of: tile) + 2
+                + (tile.scenarioProjectionText == nil ? 0 : 15)
+            // The bar is at most 90 wide, the word 6 behind it (the meter itself keeps 8).
+            let word = tile.cushionBandWord.map { KeelTypography.measureSingleLine($0, font: KeelTypography.font(.subheadline)).width } ?? 0
+            let padding = Self.padding(isLeading: false)
+            let free = exRect.width - padding.left - padding.right
+            let bar = min(90, max(24, free - 6 - word))
+            cushionMeterView.frame = CGRect(x: exRect.minX + padding.left, y: meterY, width: bar + (word > 0 ? 8 + word : 0), height: 16)
         }
 
-        if let day = computedTileRects[.dayPnL], onMakeCard != nil {
-            makeCardButton.frame = CGRect(x: day.maxX - 26, y: day.minY + (isCompactWrap ? 2 : 8), width: 20, height: 20)
+        if let day = computedTileRects[.dayPnL], onMakeCard != nil, let tile = tiles.first(where: { $0.id == .dayPnL }) {
+            // Right behind the figure and its percentage, on their line (`.cd-day`).
+            let isLeading = isCompactWrap && tiles.firstIndex { $0.id == .dayPnL }.map { $0 % 3 == 0 } == true
+            let figure = KeelTypography.measureSingleLine(tile.formattedValue, font: Self.figureFont(isHero: tile.isHero)).width
+            let side = tile.subtitle.map { $0.isEmpty ? 0 : 6 + KeelTypography.measureSingleLine($0, font: Self.subtitleFont).width } ?? 0
+            let x = day.minX + Self.padding(isLeading: isLeading).left + figure + side + 4
+            makeCardButton.frame = CGRect(
+                x: min(x, day.maxX - 18), y: contentTop(of: tile, in: day) + 16 + 1, width: 20, height: 20
+            )
         }
         showMakeCardButton()
 
         // Detail figures row(s)
         let detailStartY = yCursor + 4
         if viewModel.isDetailsExpanded {
-            let measured = measureDetailRows(availableWidth: isCompactWrap ? innerW : innerW - 22)
+            let measured = measureDetailRows(availableWidth: innerW)
             computedDetailItemsLayout = measured.placements.map { entry in
                 (
                     entry.item,
-                    entry.rect.offsetBy(dx: isCompactWrap ? padX : padX + 4, dy: detailStartY)
+                    entry.rect.offsetBy(dx: padX, dy: detailStartY)
                 )
             }
-            yCursor = detailStartY + CGFloat(max(1, measured.rowCount)) * 19 + 8
+            yCursor = detailStartY + CGFloat(max(1, measured.rowCount)) * Self.detailStep - 2 + 8
         } else {
             computedDetailItemsLayout = []
             yCursor = detailStartY + 18
@@ -437,24 +462,15 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
 
             let isActivePopoverAnchor = viewModel.marginOutlook.isOpen && tile.id == .excessLiquidity
             if hoveredTileId == tile.id || isActivePopoverAnchor {
-                let hiRect = rect.insetBy(dx: 2, dy: 4)
-                KeelDrawing.fillRoundedRect(
-                    hiRect,
-                    radius: 6,
-                    color: isActivePopoverAnchor ? theme.sunk : theme.hoverOverlay
-                )
+                KeelDrawing.fillRoundedRect(rect, radius: 6, color: theme.hoverOverlay)
             }
 
             if !isLeadingColumn {
-                let sep = NSBezierPath()
-                sep.lineWidth = 0.75
-                sep.move(to: CGPoint(x: rect.minX + 0.5, y: rect.minY + 12))
-                sep.line(to: CGPoint(x: rect.minX + 0.5, y: rect.maxY - 12))
-                theme.line.setStroke()
-                sep.stroke()
+                theme.line.setFill()
+                CGRect(x: rect.minX, y: rect.minY, width: 0.5, height: rect.height).fill()
             }
 
-            let leadPad: CGFloat = isLeadingColumn ? 4 : 12
+            let leadPad = Self.padding(isLeading: isLeadingColumn).left
             let innerX = rect.minX + leadPad
             let innerW = max(0, rect.width - leadPad - 8)
 
@@ -481,7 +497,8 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             )
 
             if let sub = tile.subtitle, !sub.isEmpty {
-                let subColor = resolvedValueColor(for: tile.subtitleTone, isDimmed: tile.isDimmedWhenFrozen)
+                // Only the figure is dimmed without a connection (`.ac-dim`), as in the prototype.
+                let subColor = resolvedValueColor(for: tile.subtitleTone, isDimmed: false)
                 let subX = innerX + figW + 6
                 // A part of a percentage is a wrong percentage: it is shown whole or not at all.
                 if KeelTypography.fits(sub, font: subFont, width: innerX + innerW - subX) {
@@ -509,14 +526,6 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
 
         // Trailing `as of` freshness stamp
         if computedStampRect.width > 20 {
-            if !isCompactWrap {
-                let sep = NSBezierPath()
-                sep.lineWidth = 0.75
-                sep.move(to: CGPoint(x: computedStampRect.minX + 0.5, y: computedStampRect.minY + 12))
-                sep.line(to: CGPoint(x: computedStampRect.minX + 0.5, y: computedStampRect.maxY - 12))
-                theme.line.setStroke()
-                sep.stroke()
-            }
             let stampColor = viewModel.isFrozen ? theme.warning : theme.muted
             if isCompactWrap {
                 KeelTypography.drawSingleLine(
@@ -527,26 +536,22 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
                     alignment: .left
                 )
             } else {
-                let stampTextRect = CGRect(
-                    x: computedStampRect.minX + 10,
-                    y: computedStampRect.minY + 10,
-                    width: max(0, computedStampRect.width - 10),
-                    height: max(0, computedStampRect.height - 12)
+                // In the middle of the height, and its line is as high as its words.
+                let width = max(0, computedStampRect.width - 12.5)
+                let height = min(computedStampRect.height, PortfolioLook.wrappedHeight(viewModel.freshnessStamp, style: .subheadline, width: width))
+                let text = CGRect(
+                    x: computedStampRect.minX + 12.5, y: PortfolioLook.half(computedStampRect.midY - height * 0.5), width: width, height: height
                 )
-                KeelTypography.drawWrapped(
-                    viewModel.freshnessStamp,
-                    in: stampTextRect,
-                    style: .subheadline,
-                    color: stampColor,
-                    alignment: .left
-                )
+                theme.line.setFill()
+                CGRect(x: computedStampRect.minX, y: text.minY, width: 0.5, height: height).fill()
+                KeelTypography.drawWrapped(viewModel.freshnessStamp, in: text, style: .subheadline, color: stampColor, alignment: .left)
             }
         }
 
         // Collapsible 7 detail figures (`Cash (margin loan)`, `Stock value`, `Option value`, `Initial margin`, `Maintenance margin`, `Leverage`, `Accrued dividends`)
         if viewModel.isDetailsExpanded {
             let detCapFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
-            let detValFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: true)
+            let detValFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
             for (item, rect) in computedDetailItemsLayout {
                 let capW = KeelTypography.measureSingleLine(item.caption, font: detCapFont).width
                 KeelTypography.drawSingleLine(

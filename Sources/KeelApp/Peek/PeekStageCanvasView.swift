@@ -249,7 +249,7 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
         KeelDrawing.strokeRoundedRect(
             well,
             radius: CGFloat(PeekPanelMetrics.wellCornerRadius),
-            lineWidth: 1.0,
+            lineWidth: 0.5,
             color: theme.text.withAlphaComponent(0.09)
         )
 
@@ -307,7 +307,7 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
                         dashes = [1.5, 3.0]
                         width = 2.0
                     case .rejectedStopGapBracket:
-                        sColor = theme.warning
+                        sColor = theme.warningFill
                         dashes = []
                         width = 1.4
                     }
@@ -538,10 +538,10 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
             let baseColor: NSColor
             if let swatch = level.swatchStyle {
                 switch swatch {
-                case .line1, .payoffGain: baseColor = theme.accent
-                case .line2: baseColor = theme.text
-                case .line3, .payoffLoss: baseColor = theme.muted
-                case .rejectedStopGapBracket: baseColor = theme.warning
+                case .payoffGain: baseColor = theme.accent
+                // Several positions: the lines have the colours, what leads to their names is quiet.
+                case .line1, .line2, .line3, .payoffLoss: baseColor = theme.muted
+                case .rejectedStopGapBracket: baseColor = theme.warningFill
                 }
             } else {
                 baseColor = PeekThemePalette.railColor(for: level.tone, theme: theme)

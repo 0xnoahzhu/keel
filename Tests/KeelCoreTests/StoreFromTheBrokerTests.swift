@@ -328,7 +328,7 @@ struct StoreFromTheBrokerTests {
         await f.broker.setRefusal(.gatewayError(code: 162, message: "No data"), for: .bars)
         f.store.setDisplayMode(.gallery, for: .portfolio)
         await f.store.market.settled()
-        #expect(f.store.market.needs(for: .portfolioGallery).contains(.smallChart(zzta)))
+        #expect(f.store.market.needs(for: .portfolioGallery).contains(.smallChart(zzta, extendedHours: true)))
         var tile = try #require((await f.store.portfolioViewModel()).gallery.tiles.first { $0.underlyingSymbol == "ZZTA" })
         #expect(tile.sparkline?.points.isEmpty == true)
         #expect(tile.headerRightText == "7.34")
@@ -340,7 +340,7 @@ struct StoreFromTheBrokerTests {
         g.store.setDisplayMode(.gallery, for: .portfolio)
         await g.store.market.settled()
         tile = try #require((await g.store.portfolioViewModel()).gallery.tiles.first { $0.underlyingSymbol == "ZZTA" })
-        #expect(tile.sparkline?.points.count == 40)
+        #expect(tile.sparkline?.points.count == 202)
         #expect(tile.changeText == "\u{25B2} +3.38%")
         await g.close()
     }
