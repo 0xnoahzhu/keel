@@ -209,6 +209,19 @@ struct UsingTheFrontWindowTests {
         ]
     }
 
+    // MARK: - The buttons of a window that is only ever closed
+
+    @Test("Settings, Keyboard Shortcuts and About show only the button that closes them", arguments: ["settings", "settings.shortcuts", "settings.about"])
+    func onlyTheCloseButton(of id: String) async throws {
+        try await AppUser.opensKeel { user in
+            user.store.openAuxiliaryWindow(id)
+            let window = try #require(await user.opensWindow(id))
+            #expect(window.standardWindowButton(.closeButton)?.isHidden == false)
+            #expect(window.standardWindowButton(.miniaturizeButton)?.isHidden == true)
+            #expect(window.standardWindowButton(.zoomButton)?.isHidden == true)
+        }
+    }
+
     // MARK: - The keyboard and the lists
 
     @Test("N5: Delete and Option with the arrows change the list only while its rows have the keyboard")

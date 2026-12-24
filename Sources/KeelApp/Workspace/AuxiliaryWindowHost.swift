@@ -158,6 +158,8 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
         )
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
+        // These windows are only ever closed: the two buttons that would never work are not drawn (the owner, 2026-12-24).
+        for button in [NSWindow.ButtonType.miniaturizeButton, .zoomButton] { window.standardWindowButton(button)?.isHidden = true }
         window.isReleasedWhenClosed = false
         window.isExcludedFromWindowsMenu = true // Keel lists its windows itself (`MenuController`).
         window.contentView = content.card
