@@ -1849,8 +1849,49 @@ From `REHEARSAL-1.md`, second half; look at each in the code first.
 7. The deepest point of the payoff and `Largest loss` are the same number (`REH-V18`).
 8. The refusal of a sent order does not stand under `IB preview` (`REH-V27`). Columns that do not fit are named in the chooser (`REH-V20`). The words for an index offer no chain (`REH-V23`).
 9. The mock: margins of spreads by their largest loss, options on a half day and at the weekend by their own hours (`REH-V29`, `REH-V31`).
+10. **Closing or selling an option whose exercise was sent** has the line that a second exercise gets, to tick, as soon as both together are more than what is held (`JN3-C8`).
 
 - **Tests:** one for each point; the real window for 2, 4 and 5.
+
+### A105 Closing, and What Works Beside It (`core`, after `A87`, `A88`, `A95`)
+From `reviews/READ-3.md`, the reading of the joined order code; each entry there has the way it happens, the place and the smallest repair. Look at each in the code first.
+
+1. **Closing sees every order on the contract** (`JN3-C1`, `JN3-C5`), before all others. One function beside `Order.isOnShares` gives the side and the quantity that an order still has on a contract: a single order by its contract, a strategy by its legs. The review of a closing, the line about working orders, the comparison while the review is open, the foot of the preview and the cover that the strategy builder counts all ask it. A strategy of Keel with a leg on the option that is closed is named with its name and its legs and is cancelled first at a full close; at a part, and for one of another program, there is the line to tick. Closing shares leaves a strategy without a leg of these shares alone. Preview and review name the same orders.
+2. **The closing order leaves only when every order that the review named is gone** (`JN3-C2`): stop and target of an entry that filled in part too. Else the review says which one is not.
+3. **The position of now decides** (`JN3-C9`, `JN3-C-X1`, `JN3-S-X1`). The broker compares it before the first cancel and after the last. An order that was to be cancelled and has filled stops the closing until the position shows it. In the review of a new order, a change or a combination a changed position makes the warnings anew, takes back the ticks of the lines that changed and lets the waiting time of Confirm run again.
+4. **A cancel that has left and has no answer** (`JN3-C3`, `JN3-C-X3`) is never told as one that could not be done. It is followed like any other cancel, and when such a stop ends, the entry at the bell needs action and says that the closing order was not sent and that the position has no stop. A stop that filled in part has its own words.
+5. **No price, no order** (`JN3-S1`). `Close…` waits shortly for the first price. While a limit order has no limit there is no preview and no Confirm, and the review says why; the preview is asked when the limit comes. The broker refuses a limit order without a limit before anything is cancelled. A bid of zero has its own words.
+6. `Close…` asks once more after its wait whether it may open (`JN3-S4`): not when Keel is locked, a review is being sent or another sheet has opened since. `openClosePositionReview` without a caller goes.
+
+- **Tests:** one for each point over the mock gateway, for 1 with a strategy of Keel and one of another program, for 2 and 3 with the messages in both orders; the real window for 1, 3 and 5.
+
+### A106 What Became of an Order, Said as It Was (`core`, after `A87`, `A88`, `A95`)
+From `reviews/READ-3.md`; look at each in the code first.
+
+1. **An exercise whose answer was lost** ends its review as unknown (`JN3-S2`): no second one from the same sheet, and the number of those already sent is always that of now. The text says when it will be known: after IBKR has worked on it in the evening.
+2. **Stop and target are looked at when their entry has ended** (`JN3-C4`, `JN3-C-X2`): after a change of its size, after an answer that was lost, and when it ends with a part filled. Another size has its notice; a stop that went with the entry has one too. The question before such an entry is cancelled names its stop and target.
+3. **A closing order that ends without a fill** is told with the stop that went for it (`JN3-C6`), at the bell too, also when its answer had been lost, and across a restart.
+4. **A part that filled is named everywhere** (`JN3-C10`, `JN3-C-X4`): `400 of 600 filled` in the note after ten seconds, in the note about the end, at the bell and after Cancel All, which counts only after it has read the orders (`JN3-C7`). The price in the note has its own time (`JN3-S6`).
+5. **Cancel All** asks again when an order has come since its question (`JN3-C11`); a question about orders does not come back after unlocking.
+6. A parked change goes when IBKR shows that it is in force (`JN3-C12`).
+7. An answer that was lost belongs to the review that sent it, not to its sentence (`JN3-S3`).
+8. Selling shares that cover a sold call has a line with their number, to tick (`JN3-C-X5`).
+
+- **Tests:** one for each point; the real window for 2, 4 and 5.
+
+### A107 Alerts, Accounts and Outages, the Seams (`core`, after `A94`, `A99`, `A103`)
+From `reviews/READ-3.md`; look at each in the code first.
+
+1. **An alert that crossed its level while the Mac slept is told, also when the connection breaks on waking** (`JN3-A1`), when an account returns, when the outage ends outside the hours of the alert and over 8 PM.
+2. **What Keel does not know it does not claim**: orders that the Gateway does not show are not "no working stop order" (`JN3-A2`); positions that have not come yet are not "closed" and not "none" (`JN3-A-X1`).
+3. **The same outage goes on until a connection stands** (`JN3-A3`), and an open entry of an earlier run gets its end at the next start. Fills count from the loss, those of another account not at all (`JN3-A10`).
+4. **What needs action is always kept in Keel and is as loud as a rejection** (`JN3-A4`), and it is told once (`JN3-A-X2`).
+5. Alerts on positions of an account stay with that account in collective notices, and those that found no place in one are kept one by one (`JN3-A5`).
+6. **Missed alerts**: hours that could not be asked for stay open (`JN3-A6`); another login is asked anew (`JN3-A7`); after more than ten trade dates the earlier part is looked up by days, or the entry says since when it looked (`JN3-A-X3`); an alert is told either as missed or by its sound (`JN3-A-X4`).
+7. An alert without history shows its distance from the market as soon as there is a price; the remark goes into its help (`JN3-A8`).
+8. The notice that excess liquidity is below zero ends when it is above zero again (`JN3-A9`).
+
+- **Tests:** one for each point.
 
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 - **Added while the step was being built** (from the walk of the second session of `A77` through the opened app; its report has the places in the code). Whoever builds or checks this step does these too, the first one before all others:

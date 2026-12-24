@@ -133,6 +133,9 @@ A101	fix(app): keep the hours of a day that is over	ui
 A102	fix(app): finish Trade, the gallery and the day strip after the rehearsal	ui
 A103	fix(app): say what an alert is about and put small things right	ui
 A104	fix(app): finish options and strategies after the rehearsal	ui
+A105	fix(orders): let closing know every order on the contract and wait until they are gone	logic
+A106	fix(orders): say what became of an order as it was	logic
+A107	fix(app): close the seams of alerts, accounts and outages	logic
 A23	refactor(app): take out the mirrored layout of the languages that are gone	ui
 A10	feat(app): complete both languages, accessibility, and the consistency pass	ui
 A11	feat(app): finalize Keel.app packaging, layered icon pipeline, and bundle checks	ui
