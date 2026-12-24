@@ -235,11 +235,11 @@ const bannerVm = A => {
 const c = A.st.conn, b = c.back, d = A.do, set = {label: 'Connection Settings…', k: 'bn-settings', pick: () => d.settings('connection')};
 const mv = c.up && !b ? (PARTS.login && PARTS.login.banner(A)) || (PARTS.move && PARTS.move.banner(A)) : null;
 if (mv) return {on: true, state: 'move', back: true, cls: 'banner info', ...mv};
-const tries = A.st.prefs.autoReconnect !== false; // Settings › Connection
-return memo(A._r, 'banner', [c, tries], () => (c.refused ? {on: true, state: 'refused', lost: true, cls: 'banner warn', title: 'Not connected.', text: PARTS.login.ONLY_PAPER, sub: c.triedAt ? 'Tried again at ' + c.triedAt + '.' : '', buttons: [{label: 'Reconnect Now', k: 'bn-reconnect', pick: () => d.reconnect()}, set]}
+const tries = A.st.prefs.autoReconnect !== false, own = !!A.st.prefs.viewOnly; // Settings › Connection
+return memo(A._r, 'banner', [c, tries, own], () => (c.refused ? {on: true, state: 'refused', lost: true, cls: 'banner warn', title: 'Not connected.', text: PARTS.login.ONLY_PAPER, sub: c.triedAt ? 'Tried again at ' + c.triedAt + '.' : '', buttons: [{label: 'Reconnect Now', k: 'bn-reconnect', pick: () => d.reconnect()}, set]}
 : !c.up ? {on: true, state: 'lost', lost: true, cls: 'banner warn', title: 'Not connected to IB Gateway since ' + c.lostAt + '.', text: 'Prices are frozen. Working orders stay live at IBKR.', sub: tries ? 'Trying to reconnect: attempt ' + c.tries + '.' : 'Reconnect automatically is off.', buttons: [{label: 'Reconnect Now', k: 'bn-reconnect', pick: () => d.reconnect()}, set]}
 : b ? {on: true, state: 'back', back: true, cls: 'banner info', title: 'Reconnected at ' + c.restoredAt + '.', text: 'The connection was down for ' + b.downFor + '. ' + (b.bars || b.fills ? 'Caught up: ' + b.bars + ' one-minute ' + (b.bars === 1 ? 'bar' : 'bars') + (b.fills ? ' and ' + b.fills + (b.fills === 1 ? ' fill.' : ' fills.') : ', no fills while away.') : 'Nothing was missed.'), sub: '', buttons: [{label: 'Dismiss', k: 'bn-dismiss', pick: () => d.close('banner')}]}
-: c.viewOnly ? {on: true, state: 'viewOnly', view: true, cls: 'banner info', title: 'View only.', text: 'The Read-Only API is on in IB Gateway: orders cannot be sent, changed or cancelled.', sub: '', buttons: [set]} : OFF));
+: c.viewOnly || own ? {on: true, state: 'viewOnly', view: true, cls: 'banner info', title: 'View only.', text: (c.viewOnly ? 'The Read-Only API is on in IB Gateway' : 'View only in Keel is on') + ': orders cannot be sent, changed or cancelled.', sub: '', buttons: [set]} : OFF));
 };
 // help tags: data-tip="…" shows after 600 ms of hovering; a press or a key hides it
 const tipOff = A => {A.after('tip', 0); if (A.st.ui.tip) A.do.tip(null);};

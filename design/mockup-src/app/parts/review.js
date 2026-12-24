@@ -11,7 +11,7 @@ const expOf = id => {const s = String(id || ''); return s.length === 8 ? MON[+s.
 const TITLE = {new: 'Review Order', modify: 'Review Change', close: 'Close Position', combo: 'Review Combo', exercise: 'Exercise Option'};
 
 const preview = (A, rv, o) => {
-  const p = rv.preview, st = rv.previewState, out = {asking: st === 'asking', ok: st === 'ok' && !!p, refused: st === 'refused', rows: [], ext: '', extOn: false, caption: A.st.acct === 'demo' ? 'Preview' : 'IB preview'};
+  const p = rv.preview, st = rv.previewState, out = {asking: st === 'asking', ok: st === 'ok' && !!p, refused: st === 'refused', rows: [], ext: '', extOn: false, caption: 'IB preview'};
   if (!out.ok) return out;
   const ok = v => typeof v === 'number' && isFinite(v);
   out.lines = [];
@@ -74,7 +74,7 @@ return rows;
 const build = (A, opts) => {
   const st = A.st, rv = st.review, sh = st.ui.sheet;
   if (!rv || !sh || sh.id !== 'review') return {on: false};
-  const o = rv.order, b = KA.badge(), mode = /^(LIVE|PAPER|DEMO)$/.test(opts.mode) ? opts.mode : b.mode, live = mode === 'LIVE', kind = rv.kind;
+  const o = rv.order, b = KA.badge(), mode = /^(LIVE|PAPER)$/.test(opts.mode) ? opts.mode : b.mode, live = mode === 'LIVE', kind = rv.kind;
   const stock = !o.kind && kind !== 'combo' && kind !== 'exercise';
   const v = {on: true, title: TITLE[kind] || 'Review Order', under: b.under, mode, modeCls: live ? 'tag err' : b.cls, sentence: rv.sentence, k: 'rv-' + kind};
   // what the kind adds
@@ -117,7 +117,7 @@ const build = (A, opts) => {
   v.hours = v.hoursOn ? KHR.vals({order: {sym: o.sym, kind: isOpt ? 'OPT' : 'STK', type: o.type, tif: o.tif, hours: o.hours, bracket: !!o.bracket, working: kind === 'modify'}, moment: A.moment}) : {};
   // IB's preview
   v.pv = preview(A, rv, o);
-  v.pvAsk = A.st.acct === 'demo' ? 'Working it out…' : 'Asking IBKR…';
+  v.pvAsk = 'Asking IBKR…';
   const ref = rv.refusal;
   v.refusal = ref ? ref.text : '';
   v.fixes = ref ? ref.fixes.map((f, i) => ({label: f.label, k: 'rv-fix-' + i, run: () => A.do.reviewFix(i)})) : [];

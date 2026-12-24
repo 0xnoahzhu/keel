@@ -83,6 +83,9 @@ const two = (v) => (v < 10 ? '0' : '') + v;
 // intraday bars restart where a session begins or ends (4:00 and 9:30 AM, 4:00, 8:00 and 9:00 PM, midnight); the last one can be short
 const CUTS = [240, 570, 960, 1200, 1260, 1440];
 const toCut = (m) => { m = mod(m); return CUTS.find((c) => c > m) - m; }; // minutes until the next of them
+const DGAP = 90; // a day (or week) narrower than this gets no line of its own
+// the minute at which the candle that begins at minute m ends: its length, cut short where the session ends
+const barEnd = (m, len) => mod(m + Math.min(len - ((m - openOf(m)) % len), toCut(m)));
 const openOf = (m) => { let o = 0; for (const c of CUTS) if (c <= m) o = c; return o; }; // the last of them: when the session of minute m opened
 // a short clock label for a minute of the day: '9:35', and on the hour '10 AM'
 const clock = (m) => { m = mod(Math.round(num(m, 0))); const h = Math.floor(m / 60), h12 = h % 12 || 12; return m % 60 ? h12 + ':' + two(m % 60) : h12 + (h < 12 ? ' AM' : ' PM'); };
@@ -102,6 +105,7 @@ const shape = (bars, a, b) => {
 };
 // the part of a date label that changes at a major tick: the month of 'Dec 4', the year of 'Dec 2026'
 const group = (label) => { const p = String(label == null ? '' : label).split(' '), z = p[p.length - 1]; return p.length < 2 ? '' : /^\d{4}$/.test(z) ? z : p[0]; };
+// barEnd(minute, len) -> the minute at which the candle of len minutes that begins at `minute` ends; a session boundary cuts it short
 // countdown(interval, minute) -> time left in the current bar: '2:14' (minute may carry seconds as a fraction; a 1h bar runs 9:30 to 10:30); for '1D' and longer the time to the 4:00 PM close: '2h 08m'
 const countdown = (interval, minute) => {
   const len = ivMin(interval) || 1, m = num(minute, 0);
@@ -231,9 +235,10 @@ const build = (bars, box, o, light) => {
       if (!intra) { if (turn) anchor = i; if ((i - anchor) % stride === 0) label = String(q.label == null ? '' : q.label); }
       else if (turn) label = dayText(q);
       else if (every && (p ? slot(q.minute) !== slot(p.minute) : slot(q.minute) === q.minute)) label = clock(q.minute);
-      const edge = Math.max(EDGE, label.length * 3.3), sep = intra && turn && i > from ? { x: r1(xi - step / 2), label: '' } : null;
+      // a time of the day is a moment and a candle lies between two of them: the label stands under the left edge of the candle that begins then
+      const xt = intra ? r1(xi - step / 2) : xr, edge = Math.max(EDGE, label.length * 3.3), sep = intra && turn && i > from ? { x: xt, label: '', day: dayOf(q) } : null;
       if (sep) seps.push(sep);
-      if (label && xi >= plot.x + edge && xi <= plot.x + W - edge) cand.push({ x: xr, label, turn, sep }); // a label must fit inside the plot
+      if (label && xt >= plot.x + edge && xt <= plot.x + W - edge) cand.push({ x: xt, label, turn, sep }); // a label must fit inside the plot
       // session shading: one band per run of bars outside the regular session
       const ext = q.session && q.session !== 'regular' ? q.session : '';
       if (band >= 0 && ext !== bars[band].session) { bands.push(bandOf(band, i - 1)); band = -1; }
@@ -249,6 +254,12 @@ const build = (bars, box, o, light) => {
       const c = cand[k];
       if (c.major) m--; else if (next - c.x < XGAP || (m >= 0 && c.x - majors[m].x < XGAP)) continue;
       xTicks.unshift({ x: c.x, label: c.label, major: c.major }); next = c.x;
+    }
+    // days too narrow for a line each: only the first day of a week keeps its line, and none when the weeks are narrow too (the shading tells the days)
+    const tight = (l) => l.length > 1 && (l[l.length - 1].x - l[0].x) / (l.length - 1) < DGAP;
+    if (tight(seps)) {
+      const wk = typeof o.weekOf === 'function' ? o.weekOf : null, firsts = wk ? seps.filter((s, i) => i > 0 && wk(s.day) !== wk(seps[i - 1].day)) : [];
+      seps.splice(0, seps.length, ...(tight(firsts) ? [] : firsts));
     }
   }
 
@@ -413,6 +424,6 @@ const dayAxis = (box, hours) => {
   return { x: (minute) => b.x + tday(minute) * k, minuteAt: (px) => (Math.round(clamp((num(px, b.x) - b.x) / (k || 1), 0, 1439)) + 1200) % 1440, bands, ticks };
 };
 
-return { frame, mini, levels, zone, cross, readout, profile, countdown, timeAt, indexAtTime, spark, grid, lens, payoff, depth, range, dayAxis, spread, nice, snap, fmt };
+return { frame, mini, levels, zone, cross, readout, profile, countdown, barEnd, timeAt, indexAtTime, spark, grid, lens, payoff, depth, range, dayAxis, spread, nice, snap, fmt };
 })();
 /* KEEL-CHART-KIT:END */

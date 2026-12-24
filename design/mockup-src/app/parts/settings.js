@@ -7,17 +7,17 @@ const PANES = [['general', 'General'], ['trading', 'Trading'], ['notifications',
 const PANE_OF = {data: 'budget', advanced: 'connection'};
 // the preferences Keel adds to KG's model, with their defaults
 const OWN = {orderWords: 'long', unlockWith: 'touch', lockAfter: '15', lockSound: true, nHide: true, nOrders: true, nOpt: true, nMargin: true, macMargin: true, sndMargin: true,
-  market: 'gateway', macFill: true, macOrder: false, macReject: true, macPrice: true, macOpt: true, macConn: true, macSys: false, sndFill: true, sndOrder: false, sndReject: true, sndPrice: true, sndOpt: true, sndConn: true, sndSys: false};
+  viewOnly: false, macFill: true, macOrder: false, macReject: true, macPrice: true, macOpt: true, macConn: true, macSys: false, sndFill: true, sndOrder: false, sndReject: true, sndPrice: true, sndOpt: true, sndConn: true, sndSys: false};
 const KINDS = [['fill', 'Fills', 'nFills', 'Fill'], ['order', 'Orders placed or changed', 'nOrders', 'Order'], ['reject', 'Rejected orders', 'nRejects', 'Reject'], ['price', 'Price alerts', 'nAlerts', 'Price'],
   ['opt', 'Option risk', 'nOpt', 'Opt'], ['conn', 'Connection', 'nConnection', 'Conn'], ['sys', 'Keel and IB Gateway notices', 'nBulletins', 'Sys'], ['margin', 'IB margin warnings (IB\u2019s text shown as received)', 'nMargin', 'Margin']];
-const CONN = ['market', 'host', 'port', 'clientId'];
+const CONN = ['host', 'port', 'clientId'];
 const val = (A, k) => (A.st.prefs[k] === undefined ? OWN[k] : A.st.prefs[k]);
 const words = (k, v) => (typeof v === 'boolean' ? (v ? 'on' : 'off') : String(v));
 // set(A, key, value, label): change one preference at once; the note offers Undo (core's undo entry for KG's keys, a note undo for Keel's own)
 const set = (A, k, v, label, shown) => {
   const old = val(A, k);
   if (old === v || !A.do.pref(k, v)) return false;
-  if (CONN.includes(k)) return true; // these count at the next start and the pane says so itself: no note that pushes the fields down while one types
+  if (CONN.includes(k)) return true; // these count with Connect and the pane says so itself: no note that pushes the fields down while one types
   const text = (label || k) + ': ' + (shown || words(k, v)) + '.';
   if (Object.prototype.hasOwnProperty.call(DEF, k)) {const u = A.st.undo.last; if (u) A.do.note({where: 'settings', text, undo: {label: 'Setting Change', run: () => A.do.undo(u.id)}});}
   else A.do.note({where: 'settings', text, undo: {label: 'Setting Change', run: () => A.do.pref(k, old)}});
@@ -29,7 +29,7 @@ const R = (A, k, label, kind, x) => {
   x = x || {}; if (kind === 'field' && x.ro) kind = 'info';
   const v = k ? val(A, k) : null, o = x.options || [], fixed = !!(x.ro || x.locked);
   const r = {id: k || label, k: 'sg-' + (k || label.replace(/\W+/g, '')), label, help: x.help || '', hasHelp: !!x.help, isSeg: kind === 'seg', isPopup: kind === 'popup', isSwitch: kind === 'switch', isField: kind === 'field',
-    isInfo: kind === 'info', isBtn: kind === 'btn', isText: kind === 'text', isMeter: kind === 'meter', isLogin: kind === 'login', isPlain: !/^(text|meter|login)$/.test(kind), ro: !!x.ro, tip: x.tip || '', fw: 'width: ' + (x.w || 150) + 'px'};
+    isInfo: kind === 'info', isBtn: kind === 'btn', isText: kind === 'text', isMeter: kind === 'meter', isLogin: kind === 'login', isPlain: !/^(text|meter|login)$/.test(kind), ro: !!x.ro, tip: x.tip || '', fw: 'width: ' + (x.w || 150) + 'px', ph: x.ph || '', enter: x.enter || (() => {})};
   if (kind === 'seg') r.opts = o.map(p => ({label: p[1], k: r.k + '-' + p[0], cls: 'seg-i' + (v === p[0] ? ' on' : ''), pick: () => set(A, k, p[0], label, p[1])}));
   if (kind === 'popup') {r.text = opt(o, v); r.open = e => A.do.ctx(e, o.map(p => ({label: p[1], chk: v === p[0], run: () => set(A, k, p[0], label, p[1])})));}
   if (kind === 'switch') {r.cls = 'sw' + (v ? ' on' : '') + (fixed ? ' off' : ''); r.toggle = () => {if (!fixed) set(A, k, !v, label);}; r.why = x.tip || (fixed ? 'Read from IB Gateway: change it there.' : '');}
@@ -85,10 +85,10 @@ const chipVals = (A, syms, me, put) => {
       else {put(moved(syms, i, j)); chipFocus(A, root, s);}
     } else if ((k === 'Backspace' || k === 'Delete') && plain) {
       stop(); const next = syms[i + 1] || syms[i - 1]; put(syms.filter(x => x !== s));
-      if (next) chipFocus(A, root, next); else A.after('sg.chip', 30, () => {const f = root && root.querySelector('[data-k=sg-add]'); if (f) f.focus();});
+      if (next) chipFocus(A, root, next); else A.after('sg.chip', 30, () => {const f = root && root.querySelector('[data-k=sg-add]'); if (f) f.focus();}); // the button that adds one
     }
   };
-  return {chipsCls: 'sg-chips' + (dg ? ' sg-drag' : ''), fieldStyle: 'width: 90px' + (dg ? '; ' + tr(n) : ''), addStyle: dg ? tr(n + 1) : '',
+  return {chipsCls: 'sg-chips' + (dg ? ' sg-drag' : ''), addStyle: dg ? tr(n) : '',
     chips: syms.map((s, i) => {
       const lift = dg && dg.from === i;
       return {label: s, k: 'sg-chip-' + s, tip: 'Remove ' + s + ' from the strip', xLabel: 'Remove ' + s,
@@ -103,18 +103,18 @@ const general = (A, focus) => {
   const th = val(A, 'theme'), syms = String(val(A, 'stripSyms')).split(/[\s,]+/).filter(Boolean), me = A.st.settings;
   const put = a => set(A, 'stripSyms', a.join(' '), 'Market strip symbols');
   return [{isTheme: true, k: 'sg-theme', title: 'Appearance', opts: [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(p => ({label: p[1], k: 'sg-theme-' + p[0], cls: 'sg-prev sg-p-' + p[0] + (th === p[0] ? ' on' : ''), pick: () => set(A, 'theme', p[0], 'Appearance', p[1])})),
-    help: th === 'auto' ? 'Auto follows macOS.' : 'Keel stays ' + th + ' whatever macOS does.'},
+    help: th === 'auto' ? 'Auto follows the system.' : 'Keel stays ' + th + ' whatever the system does.'},
   G('Startup', [R(A, 'launchPage', 'Open at launch', 'popup', {options: [['portfolio', 'Portfolio'], ['trade', 'Trade'], ['last', 'The last page']]})]),
-  G('Language and Display', [R(A, 'language', 'Language', 'popup', {options: [['system', 'Follow macOS'], ['en', 'English'], ['zh', '\u7b80\u4f53\u4e2d\u6587']], help: 'A new language takes effect after restarting Keel.'}),
+  G('Language and Display', [R(A, 'language', 'Language', 'popup', {options: [['system', 'Follow System'], ['en', 'English'], ['zh', '\u7b80\u4f53\u4e2d\u6587']], help: 'A new language takes effect after restarting Keel.'}),
     R(A, 'candles', 'Candles', 'popup', {options: [['hollow', 'Hollow rising'], ['filled', 'All filled']]}), R(A, 'upDown', 'Rise and fall', 'seg', {options: [['greenUp', 'Green up'], ['redUp', 'Red up']]}),
     R(A, 'textSize', 'Text size', 'seg', {options: [['small', 'Small'], ['default', 'Default'], ['large', 'Large']]})]),
   G('Market Strip', [R(A, 'stripShow', 'Show the market strip', 'switch'), R(A, 'stripMini', 'Mini chart', 'switch', {help: 'Each symbol costs one IB history request when Keel starts, from the same budget as the charts.'})], {focus: focus === 'strip'}),
   {isStrip: true, k: 'sg-strip', cls: 'gbox sg-chipbox' + (focus === 'strip' ? ' sg-focus' : ''), ...chipVals(A, syms, me, put),
     count: syms.length + ' of 8',
-    add: me.add, typeAdd: e => A.put('settings', {add: e.target.value.toUpperCase()}),
-    addOk: () => {const s = me.add.trim(); if (s && KD.SY[s] && !syms.includes(s) && syms.length < 8) {put(syms.concat([s])); A.put('settings', {add: ''});}},
-    addCls: 'btn sm' + (me.add && KD.SY[me.add.trim()] && !syms.includes(me.add.trim()) && syms.length < 8 ? '' : ' off'),
-    addWhy: syms.length >= 8 ? 'The strip holds up to 8 symbols.' : !me.add ? 'Type a symbol first.' : !KD.SY[me.add.trim()] ? 'Keel does not know ' + me.add + '.' : syms.includes(me.add.trim()) ? 'It is on the strip already.' : ''},
+    // adding opens a search with suggestions: a bare field left the person to guess (the owner, 2026-12-24)
+    add: e => KLL.open(A, e, 'strip'), addKey: e => KLL.eat(e, KLL.press(e, () => KLL.open(A, e, 'strip'))), addDis: String(syms.length >= KLL.STRIP || !A.st.conn.up),
+    addCls: 'btn sm sg-add' + (syms.length >= KLL.STRIP || !A.st.conn.up ? ' off' : '') + (KLL.isOpen(A) ? ' act' : ''),
+    addWhy: !A.st.conn.up ? 'Connect to IB Gateway to add a symbol.' : syms.length >= KLL.STRIP ? 'The strip holds up to 8 symbols.' : ''},
   G('Another Mac', [R(A, null, 'Export for another Mac', 'btn', {btn: 'Export…', run: () => A.cmd('move.export'), help: 'One file with your lists, alerts, settings and imported trades.'}),
     R(A, null, 'Import from another Mac', 'btn', {btn: 'Import…', run: () => A.cmd('move.import'), help: 'Adds what is new. Nothing on this Mac gets lost.'})])];
 };
@@ -132,9 +132,9 @@ const notifs = A => {
   const sys = !!val(A, 'nSystem');
   return [{isMatrix: true, k: 'sg-matrix', title: 'Notify Me About', rows: KINDS.map(([id, label, inK, suf]) => ({label, k: 'sg-m-' + id,
     keel: sw(inK, id === 'conn', id === 'conn' ? 'A lost connection is always shown in Keel.' : '', label + ' in Keel'),
-    mac: sw('mac' + suf, !sys, sys ? '' : 'Turn on macOS notifications below first.', label + ' as macOS notifications'),
+    mac: sw('mac' + suf, !sys, sys ? '' : 'Turn on system notifications below first.', label + ' as system notifications'),
     snd: sw('snd' + suf, false, '', label + ' sound')}))},
-  G('macOS', [R(A, 'nSystem', 'Send macOS notifications while Keel is in the background', 'switch'), R(A, 'nHide', 'Leave balances and positions out of macOS notifications', 'switch', {help: 'Others can read them on a locked or shared screen.'}), R(A, 'nKeep', 'Kept on this Mac', 'info')])];
+  G('System Notifications', [R(A, 'nSystem', 'Send system notifications while Keel is in the background', 'switch'), R(A, 'nHide', 'Leave balances and positions out of system notifications', 'switch', {help: 'Others can read them on a locked or shared screen.'}), R(A, 'nKeep', 'Kept on this Mac', 'info')])];
 };
 const privacy = A => {
   return [G('Unlock', [R(A, 'unlockWith', 'Unlock with', 'seg', {options: [['touch', 'Touch ID or PIN'], ['pin', 'PIN only']]}),
@@ -145,32 +145,42 @@ const privacy = A => {
   G('About the Lock', [R(A, null, 'Locking Keel does not stop trading through the logged-in IB Gateway.', 'text', {help: 'Orders at IBKR keep working and alerts keep running while Keel is locked.'})])];
 };
 const connection = A => {
-  const c = A.st.conn, runs = A.st.signed === 'demo' ? 'demo' : 'gateway', next = val(A, 'market'), gate = next === 'gateway';
-  // the place this run uses: what was typed since then counts when Keel opens again
-  const place = () => ['host', 'port', 'clientId'].map(k => String(val(A, k))), used = A.st.login.used || ['host', 'port', 'clientId'].map(k => String(DEF[k])), waits = next !== runs || (gate && used.join() !== place().join());
-  const quit = () => {A.do.close('aux'); A.put('login', {used: place(), said: null}); if (next !== runs) A.cmd(gate ? 'login.paper' : 'login.demo');};
-  return [G('Market', [R(A, 'market', 'Keel works with', 'seg', {options: [['gateway', 'IB Gateway'], ['demo', 'Demo']]}), // no help here: the choice stays where it is when it changes
-    !gate && R(A, null, 'Keel\u2019s own market with invented prices. Nothing is sent to IBKR.', 'info', {text: ' '}),
-    gate && R(A, 'host', 'Host', 'field'), gate && R(A, 'port', 'Port', 'field', {num: true, w: 90, help: 'IB Gateway uses 4001 for live and 4002 for paper. The account number decides, not the port.'}),
-    gate && R(A, 'clientId', 'Client ID', 'field', {num: true, w: 90, help: 'Keel sees the orders of other programs, but changes and cancels only those placed under its own number.'}),
-    gate && R(A, 'autoReconnect', 'Reconnect automatically', 'switch'), // Keel's own (IB Gateway has no such setting); it counts at once
-    waits ? R(A, null, 'Takes effect when Keel opens again.', 'btn', {btn: 'Quit Keel', run: quit, help: gate ? 'Live or paper follows the login of IB Gateway.' : ''}) : gate && R(A, 'signedIn', '', 'login', {line: KA.parts.login.line(A), help: ''})]),
-  ...(runs === 'demo' || !gate ? [] : [G('Read from IB Gateway', [
+  const c = A.st.conn, K = ['host', 'port', 'clientId'];
+  // The address in use; what is typed counts with Connect or Return, and Keel is not opened again for it. The button stands where the state stands,
+  // right under the address, so that nobody has to know about Return (the owner, 2026-12-24).
+  const place = K.map(k => String(val(A, k)).trim()), used = A.st.login.used || K.map(k => String(DEF[k])), other = used.join() !== place.join(), full = place.every(Boolean);
+  const go = () => {if (!full) return; A.put('login', {used: place, said: null}); if (!A.st.conn.up) A.do.reconnect();};
+  const enter = e => {if (e.key === 'Enter' && !e.isComposing) {e.preventDefault(); e.stopPropagation(); go();}};
+  const now = KA.parts.login.line(A), line = {...now, why: full ? '' : 'Type the host and the port first.', btnCls: 'btn sm pri' + (full ? '' : ' off'), run: go, key: e => {if (e.key === 'Enter' || e.key === ' ') {e.preventDefault(); e.stopPropagation(); go();}},
+    ...(!other ? {} : {on: false, off: true, text: c.up ? 'Keel is still connected to the former address.' : 'Not connected.',
+      help: full ? 'Connect uses ' + place[0] + ', port ' + place[1] + '.' : 'Type the host and the port of your IB Gateway.'})};
+  return [G('IB Gateway', [
+    R(A, 'host', 'Host', 'field', {ph: '127.0.0.1', enter, help: 'The computer that runs IB Gateway. 127.0.0.1 is this Mac.'}),
+    R(A, 'port', 'Port', 'field', {num: true, w: 90, ph: '4002', enter, help: 'IB Gateway uses 4002 for paper and 4001 for live.'}),
+    R(A, 'signedIn', '', 'login', {line})]),
+  G('How Keel Connects', [
+    R(A, 'autoReconnect', 'Reconnect automatically', 'switch'), // Keel's own (IB Gateway has no such setting); it counts at once
+    R(A, 'viewOnly', 'View only in Keel', 'switch', {help: 'While this is on, Keel sends, changes and cancels no orders. It takes effect at once.'}),
+    R(A, 'clientId', 'Client ID', 'field', {num: true, w: 90, enter, help: 'Keel changes and cancels only the orders placed under its own number.'})]),
+  G('Read from IB Gateway', [
     R(A, null, 'Server version', 'info', {text: '228', help: '24/7 orders need 228 or later.'}),
     R(A, null, 'Read-Only API', 'info', {text: c.viewOnly ? 'On' : 'Off', help: c.viewOnly ? 'View only: IB Gateway\u2019s Read-Only API is on. Orders and cancels are refused.' : 'Keel can send orders and cancels after your review.'}),
-    R(A, null, 'Nightly restart', 'info', {text: '11:45 PM ET', help: 'Auto restart at 11:45 PM (from IB Gateway\u2019s Lock and Exit settings).'})]),
-  G('Data permissions and farm states (from IB Gateway)', [R(A, null, 'US stocks and ETFs', 'info', {text: 'Streaming'}), R(A, null, 'US options (OPRA)', 'info', {text: 'Streaming'}),
-    R(A, null, 'F, PFE', 'info', {text: 'Delayed 15\u201320 min', help: 'No subscription for their exchange: Keel marks them Delayed.'}),
-    R(A, null, 'Data farms', 'info', {text: c.up ? 'Connected' : 'Broken (2103, 2105)', help: 'If this login is used elsewhere, Keel shows: Quotes paused: this IB login is active in another live session (10197).'})])])];
+    R(A, null, 'Daily restart', 'info', {text: '11:45 PM ET', help: 'Auto restart at 11:45 PM (from IB Gateway\u2019s Lock and Exit settings).'}),
+    R(A, null, 'Data farms', 'info', {text: c.up ? 'Connected' : 'Broken (2103, 2105)', help: 'If this login is used elsewhere, Keel shows: Quotes paused: this IB login is active in another live session (10197).'})])];
 };
 const budget = A => {
   const M = (k, label, max, help) => R(A, k, label, 'meter', {max, help});
-  return [G('IB Budget', [M('bLines', 'Market data lines: ' + val(A, 'bLines') + ' of ' + B.lines + ' (shared with TWS)', B.lines, 'When they run out, Keel stops streaming what you cannot see. Chain rows stream only while visible.'),
-    M('bDepth', 'Depth lines ' + val(A, 'bDepth') + ' of ' + B.depth, B.depth, 'Opening one more book closes the one you looked at least recently.'),
+  // What IBKR has answered for this login, not a rule about data in general: the owner has subscriptions, and the pane said "Delayed" (2026-12-24)
+  return [G('Your Market Data', [
+    R(A, null, 'US stocks and ETFs', 'info', {text: 'Real time'}),
+    R(A, null, 'US options (OPRA)', 'info', {text: 'Real time'}),
+    R(A, null, 'Indexes', 'info', {text: 'Real time'}),
+    R(A, null, 'Order book', 'info', {text: 'NASDAQ, ARCA, IEX', help: 'No depth subscription for NYSE, BATS and BEX.'})]),
+  G('IB Budget', [M('bLines', 'Market data lines: ' + val(A, 'bLines') + ' of ' + B.lines + ' (shared with TWS)', B.lines, 'When they run out, Keel stops streaming what you cannot see. Chain rows stream only while visible.'),
+    M('bDepth', 'Depth lines ' + val(A, 'bDepth') + ' of ' + B.depth, B.depth, 'Open now: ' + val(A, 'depthSyms') + '. One more closes the one you looked at least recently.'),
     M('bTicks', 'Time & sales · ' + val(A, 'bTicks') + ' of ' + B.ticks + ' streams max (shared with TWS)', B.ticks, 'A new stream replaces the oldest one you are not looking at.'),
     M('bScanners', 'Scanners ' + val(A, 'bScanners') + ' of ' + B.scanners, B.scanners, 'Keel pauses the scanners that are not on screen.'),
     M('bHistory', 'History requests in the last 10 minutes: ' + val(A, 'bHistory') + ' of ' + B.historyPer10Min, B.historyPer10Min, 'Past the limit IB answers slowly: Keel queues chart loads and says so on the chart.')]),
-  G('Subscriptions', [R(A, 'depthSyms', 'Depth books held for', 'info'), R(A, 'delayedMark', 'Data without a subscription', 'info')]),
   // what Keel keeps: finished candles (they never change, so IB is asked once) and the log (a file a day, 30 days)
   G('On This Mac', [R(A, null, 'Finished candles', 'btn', {text: A.st.settings.noBars ? 'None' : '96 MB of 200 MB', btn: 'Clear', off: A.st.settings.noBars, why: A.st.settings.noBars ? 'There is nothing to clear.' : 'Keel asks IB for them again when a chart needs them.', run: () => {if (!A.st.settings.noBars) A.put('settings', {noBars: true});}}),
     R(A, null, 'Log', 'btn', {text: '38 MB, last 30 days', btn: 'Show in Finder', help: 'What Keel did, day by day. It stays on this Mac.', run: () => A.do.note({where: 'settings', text: 'Finder shows the folder with one file for each day.'})})])];
@@ -181,7 +191,7 @@ const BUILD = {general, trading, notifications: notifs, privacy, connection, bud
 const setVals = A => {
   const x = A.st.ui.aux, arg = x.arg || {}, pane = PANE_OF[arg.pane] || (BUILD[arg.pane] ? arg.pane : 'general');
   // lockset: the memo also follows the lock screen list (st.locklist) and the popover (st.ui.pop); a block is not the list unless it says so (isLockList)
-  return A.memo('sg.win', [A.st.prefs, pane, arg.focus, A.st.settings, A.st.conn, A.st.ui.note, A.st.locklist, A.st.ui.pop], () => ({on: true, title: PANES.find(p => p[0] === pane)[1], blocks: order(BUILD[pane](A, arg.focus), arg.focus).map(b => ({isGroup: false, isTheme: false, isStrip: false, isMatrix: false, isLockList: false, ...b})),
+  return A.memo('sg.win', [A.st.prefs, pane, arg.focus, A.st.settings, A.st.conn, A.st.ui.note, A.st.locklist, A.st.ui.pop, A.st.login, A.st.acct], () => ({on: true, title: PANES.find(p => p[0] === pane)[1], blocks: order(BUILD[pane](A, arg.focus), arg.focus).map(b => ({isGroup: false, isTheme: false, isStrip: false, isMatrix: false, isLockList: false, ...b})),
     panes: PANES.map(p => ({k: 'sg-pane-' + p[0], cls: 'side-row' + (p[0] === pane ? ' cur' : ''), pick: () => A.do.settings(p[0])})).reduce((o, p, i) => {o[PANES[i][0]] = p; return o;}, {}),
     close: () => A.do.close('aux'), note: KA.note(A, 'settings')}));
 };
@@ -191,7 +201,7 @@ const keysVals = A => {
   return {on: true, q: A.st.settings.q, type: e => A.put('settings', {q: e.target.value}), groups, none: !groups.length, close: () => A.do.close('aux')};
 };
 KA.part('settings', {
-  init: () => ({q: '', add: '', drag: null, cf: '', noBars: false}),
+  init: () => ({q: '', drag: null, cf: '', noBars: false}),
   vals: A => {
     const x = A.st.ui.aux, id = x && x.id;
     return {win: id === 'settings' ? setVals(A) : {on: false}, keys: id === 'settings.shortcuts' ? keysVals(A) : {on: false},

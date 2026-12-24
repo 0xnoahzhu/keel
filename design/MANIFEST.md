@@ -1,6 +1,6 @@
 # What is in this folder
 
-Written by `tools/repo-sync.py` (design working tree) on 2026-12-23 21:21. One line per file: path, size in bytes, and when the file last changed in the working tree.
+Written by `tools/repo-sync.py` (design working tree) on 2026-12-24 09:18. One line per file: path, size in bytes, and when the file last changed in the working tree.
 
 | file | bytes | last changed |
 |---|---:|---|
@@ -94,15 +94,15 @@ Written by `tools/repo-sync.py` (design working tree) on 2026-12-23 21:21. One l
 | `r12/review/repairs.json` | 1584 | 2026-12-20 23:56 |
 | `r12/review/rules.json` | 9560 | 2026-12-20 23:47 |
 | `r12/review/trader.json` | 11340 | 2026-12-20 23:46 |
-| `r13/ACCOUNT.md` | 5453 | 2026-12-23 14:18 |
+| `r13/ACCOUNT.md` | 4885 | 2026-12-24 04:44 |
 | `r13/ALERT-CONDITIONS.md` | 45306 | 2026-12-21 07:22 |
 | `r13/ALERTS.md` | 43561 | 2026-12-21 07:49 |
 | `r13/ALERTS2.md` | 8119 | 2026-12-23 20:38 |
 | `r13/DILUTED-COST.md` | 7167 | 2026-12-23 09:03 |
 | `r13/FORMAT.md` | 4652 | 2026-12-21 00:34 |
 | `r13/KD-FIX.md` | 19925 | 2026-12-21 02:53 |
-| `r13/LOCK-LIST.md` | 18766 | 2026-12-21 08:28 |
-| `r13/LOCK-SYMBOLS.md` | 13432 | 2026-12-21 10:24 |
+| `r13/LOCK-LIST.md` | 18981 | 2026-12-24 05:11 |
+| `r13/LOCK-SYMBOLS.md` | 13584 | 2026-12-24 05:11 |
 | `r13/LOCK.md` | 7915 | 2026-12-21 00:56 |
 | `r13/LOCK3.md` | 14005 | 2026-12-21 02:26 |
 | `r13/LOCK4.md` | 14304 | 2026-12-21 03:01 |

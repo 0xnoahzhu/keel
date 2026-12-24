@@ -104,7 +104,7 @@ const timeline = (A, n) => {
     .concat(c.up ? [{t: c.restoredAt, text: 'Connection restored (1102); data kept'}, {t: '', text: 'Caught up ' + (c.back ? c.back.bars + ' bars · ' + c.back.fills + ' fills arrived meanwhile' : 'nothing')}] : [{t: '', text: 'Still waiting for IB Gateway'}]);
   if (n.kind === 'conn') return [{t: (fx.Lost || t).split(' · ')[0], text: 'IBKR link lost (1100): orders held until IB Gateway reconnects'}, {t: '', text: 'Keel tried again ' + (fx.Retries || 'several') + ' times'},
     {t: (fx.Restored || '').split(' · ')[0], text: 'Connection restored (1102); data kept'}, {t: '', text: 'Caught up ' + (fx.Backfilled || 'nothing') + ' arrived meanwhile'}];
-  if (n.kind === 'sys') return [{t: fx.Restart || t, text: 'IB Gateway restarted on its nightly schedule'}, {t: fx.Reconnected || '', text: 'Keel reconnected by itself'}];
+  if (n.kind === 'sys') return [{t: fx.Restart || t, text: 'IB Gateway made its daily restart'}, {t: fx.Reconnected || '', text: 'Keel reconnected by itself'}];
   if (n.kind === 'reject') return [{t, text: 'Sent to IB Gateway'}, {t, text: n.body}].concat(act(n) ? [{t: 'Now', text: 'Not sent again yet'}] : n.handled ? [{t: '', text: 'Marked as handled'}] : []);
   if (n.kind === 'fill') return [{t: '', text: 'Order working at IBKR'}, {t, text: n.title}];
   if (n.kind === 'price') return [{t: '', text: 'Alert set; Keel watches it while it is open'}, {t: (fx.Triggered || t).split(' at ')[0], text: n.title}];

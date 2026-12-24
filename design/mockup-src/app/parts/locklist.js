@@ -7,17 +7,17 @@
    q (the popover's field), sq (the text the mock IB search has answered), hi (the highlighted result), shown (the group was scrolled into view once).
    Keel stores the list on this Mac; IB is asked only to find a symbol (reqMatchingSymbols) and, on the lock screen, for its bars (reqHistoricalData). Prefix ll-. */
 const KLL = (() => {
-  // the built-in list: ships with the app, changes only with an app update, by symbol, never removable. [symbol, name, primary exchange]
-  const BUILT = [['AAPL', 'Apple Inc', 'NASDAQ'], ['AMZN', 'Amazon.com Inc', 'NASDAQ'], ['AVGO', 'Broadcom Inc', 'NASDAQ'], ['GOOGL', 'Alphabet Inc Class A', 'NASDAQ'], ['META', 'Meta Platforms Inc', 'NASDAQ'],
-    ['MSFT', 'Microsoft Corp', 'NASDAQ'], ['NVDA', 'NVIDIA Corp', 'NASDAQ'], ['TSLA', 'Tesla Inc', 'NASDAQ'], ['TSM', 'Taiwan Semiconductor ADR', 'NYSE']];
+  // the built-in list: the seven big US stocks (owner, 2026-12-24), ships with the app, by symbol, never removable. [symbol, name, primary exchange]
+  const BUILT = [['AAPL', 'Apple Inc', 'NASDAQ'], ['AMZN', 'Amazon.com Inc', 'NASDAQ'], ['GOOGL', 'Alphabet Inc Class A', 'NASDAQ'], ['META', 'Meta Platforms Inc', 'NASDAQ'],
+    ['MSFT', 'Microsoft Corp', 'NASDAQ'], ['NVDA', 'NVIDIA Corp', 'NASDAQ'], ['TSLA', 'Tesla Inc', 'NASDAQ']];
   // the mock symbol search: what IB's reqMatchingSymbols could answer, US stocks and ETFs only: [symbol, name, primary exchange, kind]. No network call.
   // The same catalogue and the same candles as the first list board (tmp/l6list/bars.json); the lock parts draw the candles of every one of them.
-  const CAT = [['AMD', 'Advanced Micro Devices', 'NASDAQ', 'STK'], ['ARM', 'Arm Holdings ADR', 'NASDAQ', 'STK'], ['BAC', 'Bank of America Corp', 'NYSE', 'STK'], ['BRK B', 'Berkshire Hathaway Inc Class B', 'NYSE', 'STK'],
+  const CAT = [['AMD', 'Advanced Micro Devices', 'NASDAQ', 'STK'], ['ARM', 'Arm Holdings ADR', 'NASDAQ', 'STK'], ['AVGO', 'Broadcom Inc', 'NASDAQ', 'STK'], ['BAC', 'Bank of America Corp', 'NYSE', 'STK'], ['BRK B', 'Berkshire Hathaway Inc Class B', 'NYSE', 'STK'],
     ['COST', 'Costco Wholesale Corp', 'NASDAQ', 'STK'], ['CRM', 'Salesforce Inc', 'NYSE', 'STK'], ['DIA', 'SPDR Dow Jones Industrial ETF', 'ARCA', 'ETF'], ['DIS', 'Walt Disney Co', 'NYSE', 'STK'],
     ['INTC', 'Intel Corp', 'NASDAQ', 'STK'], ['IWM', 'iShares Russell 2000 ETF', 'ARCA', 'ETF'], ['JPM', 'JPMorgan Chase & Co', 'NYSE', 'STK'], ['LLY', 'Eli Lilly & Co', 'NYSE', 'STK'],
     ['MRVL', 'Marvell Technology', 'NASDAQ', 'STK'], ['MU', 'Micron Technology', 'NASDAQ', 'STK'], ['NFLX', 'Netflix Inc', 'NASDAQ', 'STK'], ['ORCL', 'Oracle Corp', 'NYSE', 'STK'],
     ['PFE', 'Pfizer Inc', 'NYSE', 'STK'], ['PLD', 'Prologis Inc', 'NYSE', 'STK'], ['PLTR', 'Palantir Technologies', 'NASDAQ', 'STK'], ['QCOM', 'Qualcomm Inc', 'NASDAQ', 'STK'],
-    ['QQQ', 'Invesco QQQ Trust', 'NASDAQ', 'ETF'], ['SPY', 'SPDR S&P 500 ETF Trust', 'ARCA', 'ETF'], ['UBER', 'Uber Technologies', 'NYSE', 'STK'], ['V', 'Visa Inc Class A', 'NYSE', 'STK'],
+    ['QQQ', 'Invesco QQQ Trust', 'NASDAQ', 'ETF'], ['SPY', 'SPDR S&P 500 ETF Trust', 'ARCA', 'ETF'], ['TSM', 'Taiwan Semiconductor ADR', 'NYSE', 'STK'], ['UBER', 'Uber Technologies', 'NYSE', 'STK'], ['V', 'Visa Inc Class A', 'NYSE', 'STK'],
     ['WMT', 'Walmart Inc', 'NASDAQ', 'STK'], ['XOM', 'Exxon Mobil Corp', 'NYSE', 'STK']];
   const MAX = 20, MINE0 = ['AMD', 'SPY'], ROWS = 16, SEARCH_MS = 400, POP_W = 360, RH = 28, VIS = 10;
   const ALL = BUILT.concat(CAT), NAME = {}, EXCH = {};
@@ -25,17 +25,17 @@ const KLL = (() => {
   const name = (s) => NAME[s] || '', exch = (s) => EXCH[s] || '';
   const isBuilt = (s) => BUILT.some((b) => b[0] === s);
   const cid = (s) => String(s).replace(/ /g, '_');                       // a class- and key-safe id: BRK B -> BRK_B
-  const init = () => ({ mine: MINE0.slice(), sel: null, focus: false, q: '', sq: '', hi: null, shown: false });
+  const init = () => ({ mine: MINE0.slice(), sel: null, focus: false, q: '', sq: '', hi: null, shown: false, to: 'lock' });
   const S = (A) => ({ ...init(), ...(A.st.locklist || {}) });
   const mineOf = (A) => (Array.isArray(S(A).mine) ? S(A).mine : MINE0);
   const inList = (A, s) => isBuilt(s) || mineOf(A).includes(s);
   // the text as a symbol search takes it: upper case, one space; BRK.B, BRK-B and BRK/B are written BRK B, as IB writes the symbol
   const norm = (q) => String(q || '').trim().toUpperCase().replace(/[./-]/g, ' ').replace(/\s+/g, ' ');
   // search(q): the start of a ticker; from two letters on also the start of a word of the company name. Exact ticker first, then tickers, then names; at most ROWS.
-  function search(q) {
+  function search(q, more) {
     if (!q) return [];
     const byT = [], byN = [];
-    for (const r of ALL) {
+    for (const r of (more || []).concat(ALL)) {
       const s = r[0];
       if (s.startsWith(q)) byT.push(s);
       else if (q.length >= 2 && (' ' + r[1].toUpperCase().replace(/[.,&]/g, ' ')).includes(' ' + q)) byN.push(s);
@@ -44,6 +44,19 @@ const KLL = (() => {
     return byT.sort(ab).concat(byN.sort(ab)).slice(0, ROWS);
   }
   const online = (A) => !!(A.st.conn && A.st.conn.up);
+  // The same popover adds to the market strip (the owner, 2026-12-24: the field there offered nothing to choose from). st.locklist.to says whose it is.
+  const IND = [['SPX', 'S&P 500 Index', 'Index', 'IND'], ['NDX', 'Nasdaq 100 Index', 'Index', 'IND'], ['RUT', 'Russell 2000 Index', 'Index', 'IND'], ['VIX', 'Cboe Volatility Index', 'Index', 'IND']];
+  IND.forEach((r) => { NAME[r[0]] = r[1]; });
+  const KIND = {}; ALL.concat(IND).forEach((r) => { KIND[r[0]] = r[3] === 'IND' ? 'Index' : r[3] === 'ETF' ? 'ETF' : ''; });
+  const STRIP = 8, onStrip = (A) => String(A.st.prefs.stripSyms).split(/[\s,]+/).filter(Boolean), forStrip = (A) => S(A).to === 'strip';
+  const holds = (A, s) => (forStrip(A) ? onStrip(A).includes(s) : inList(A, s));
+  const isFull = (A) => (forStrip(A) ? onStrip(A).length >= STRIP : mineOf(A).length >= MAX);
+  // before anything is typed: what people put there, first the usual ones, then what they hold
+  const suggest = (A) => {
+    const held = (A.st.positions || []).map((p) => p.sym).filter((s) => NAME[s]);
+    const first = forStrip(A) ? ['SPX', 'NDX', 'RUT', 'VIX', 'SPY', 'QQQ', 'IWM', 'DIA'] : [];
+    return first.concat(held, forStrip(A) ? [] : ['SPY', 'QQQ', 'AMD', 'AVGO', 'TSM', 'NFLX']).filter((s, i, a) => a.indexOf(s) === i && !holds(A, s) && (!forStrip(A) || (typeof KD !== 'undefined' && KD.SY[s]))).slice(0, 8);
+  };
   const popOpen = (A) => { const p = A.st.ui.pop; return !!p && p.id === 'locklist.add'; };
   // reveal(A, k, focusList, below): after the next render, scroll the element with data-k k into view (nearest); with below set, also what is under
   // the list down to the group's footer (after an add: the plus and minus bar for the next one, and the line when the list is full); then the list gets the keyboard
@@ -67,7 +80,13 @@ const KLL = (() => {
   // add(A, s): from the popover. Then the popover closes and the new row is selected and in view. The note in the Settings window offers Undo (Command-Z).
   function add(A, s) {
     const m = mineOf(A);
-    if (!s || inList(A, s) || m.length >= MAX || !online(A)) return false;
+    if (!s || holds(A, s) || isFull(A) || !online(A)) return false;
+    if (forStrip(A)) { // the popover stays for the next one, until the strip is full
+      A.do.pref('stripSyms', onStrip(A).concat([s]).join(' '));
+      A.put('locklist', { q: '', sq: '', hi: null });
+      if (isFull(A)) A.do.close('pop');
+      return true;
+    }
     A.put('locklist', { mine: m.concat([s]), sel: s, q: '', sq: '', hi: null });
     A.do.close('pop');
     A.do.note({ where: 'settings', text: s + ' added to Lock Screen Stocks.', undo: { label: 'Add Symbol', run: () => drop(A, s) } });
@@ -89,10 +108,11 @@ const KLL = (() => {
   // the popover's results: [{s, inList}], the answered search only (while typing it says Searching…)
   function results(A) {
     const st = S(A), q = norm(st.q);
-    if (!q || q !== st.sq) return [];
-    return search(q).map((s) => ({ s, inList: inList(A, s) }));
+    if (!q) return suggest(A).map((s) => ({ s, inList: false }));
+    if (q !== st.sq) return [];
+    return search(q, forStrip(A) ? IND : []).filter((s) => !forStrip(A) || typeof KD === 'undefined' || KD.SY[s]).map((s) => ({ s, inList: holds(A, s) }));
   }
-  const hiOf = (A, R) => { const st = S(A), ok = R.filter((r) => !r.inList); return ok.some((r) => r.s === st.hi) ? st.hi : ok.length ? ok[0].s : null; };
+  const hiOf = (A, R) => { const st = S(A), ok = R.filter((r) => !r.inList); return ok.some((r) => r.s === st.hi) ? st.hi : ok.length && norm(st.q) ? ok[0].s : null; }; // of the suggestions none is chosen before an arrow key or the pointer
   // typed(A, v): the field's text; the mock IB search answers after SEARCH_MS (IB's own answer takes a moment too)
   function typed(A, v) {
     const q = norm(v);
@@ -101,10 +121,10 @@ const KLL = (() => {
     if (q === S(A).sq) { A.after('locklist.search', 0, null); return; }
     A.after('locklist.search', SEARCH_MS, () => A.put('locklist', { sq: q }));
   }
-  function openPop(A, e) {
-    if (!online(A) || mineOf(A).length >= MAX) return;
+  function openPop(A, e, to) {
+    if (!online(A) || (to === 'strip' ? onStrip(A).length >= STRIP : mineOf(A).length >= MAX)) return;
     const was = popOpen(A);
-    if (!was) { A.after('locklist.search', 0, null); A.put('locklist', { q: '', sq: '', hi: null }); }
+    if (!was) { A.after('locklist.search', 0, null); A.put('locklist', { q: '', sq: '', hi: null, to: to || 'lock' }); }
     A.do.pop('locklist.add', e);
     // the field has the keyboard as soon as the popover is drawn (as the Command-K panel's field)
     if (!was) A.after('locklist.focus', 30, () => { const el = typeof document !== 'undefined' && document.querySelector('[data-k="ll-q"]'); if (el && el.focus) el.focus(); });
@@ -140,14 +160,14 @@ const KLL = (() => {
     const x = A.st.ui.aux;
     if (!popOpen(A) || !x || x.id !== 'settings') return { on: false };
     const st = S(A), q = norm(st.q), R = results(A), hi = hiOf(A, R), searching = !!q && q !== st.sq;
-    const n = Math.max(1, Math.min(VIS, R.length)), h = 10 + 28 + 8 + n * RH + 10;
+    const strip = forStrip(A), hasHead = !q && R.length > 0, n = Math.max(1, Math.min(VIS, R.length)), h = 10 + 28 + 8 + (hasHead ? 22 : 0) + n * RH + 10;
     return {
       on: true, ...KA.place(A, { w: POP_W, h }, { side: 'bottom', align: 'start' }), q: st.q, type: (e) => typed(A, e.target.value), onKey: (e) => eat(e, popKey(A, e)),
-      rows: R.map((r) => ({ k: 'll-r-' + cid(r.s), id: 'll-r-' + cid(r.s), sym: r.s, name: name(r.s), ex: r.inList ? 'In the list' : exch(r.s), dis: r.inList ? 'true' : 'false',
-        cls: 'row ll-r' + (r.s === hi ? ' on' : '') + (r.inList ? ' ll-in' : ''), tip: r.inList ? r.s + ' is in the list already.' : '',
+      rows: R.map((r) => ({ k: 'll-r-' + cid(r.s), id: 'll-r-' + cid(r.s), sym: r.s, name: name(r.s), ex: r.inList ? (strip ? 'On the strip' : 'In the list') : KIND[r.s] || exch(r.s), dis: r.inList ? 'true' : 'false',
+        cls: 'row ll-r' + (r.s === hi ? ' on' : '') + (r.inList ? ' ll-in' : ''), tip: r.inList ? r.s + (strip ? ' is on the strip already.' : ' is in the list already.') : '',
         pick: () => { if (!r.inList) add(A, r.s); }, over: () => { if (!r.inList && st.hi !== r.s) A.put('locklist', { hi: r.s }); } })),
       actId: hi ? 'll-r-' + cid(hi) : '', keep: (e) => { if (e && e.preventDefault) e.preventDefault(); }, /* a press on the results leaves the keyboard in the field (verifier, 12-21) */ listStyle: 'max-height: ' + VIS * RH + 'px',
-      hint: !q, searching, none: !!q && !searching && !R.length, noneText: 'No US stock or ETF matches \u201c' + String(st.q).trim() + '\u201d',
+      title: strip ? 'Add a symbol to the market strip' : 'Add a symbol to Lock Screen Stocks', hasHead, hint: !q && !R.length, searching, none: !!q && !searching && !R.length, noneText: (strip ? 'No US stock, ETF or index matches \u201c' : 'No US stock or ETF matches \u201c') + String(st.q).trim() + '\u201d',
     };
   }
   // The keys go to the element that has the keyboard first (onKeyDown on the field, the list and the two buttons) and stop there when used:
@@ -158,7 +178,7 @@ const KLL = (() => {
     const k = e.key;
     if (!popOpen(A) || e.metaKey || e.ctrlKey || e.altKey) return false;
     // Esc closes the popover only (Settings stays) and gives the keyboard back to the plus that opened it, as a macOS popover does (verifier, 12-21)
-    if (k === 'Escape') { A.do.close('pop'); A.after('locklist.focus', 30, () => { const b = typeof document !== 'undefined' && document.querySelector('[data-k="ll-add"]'); if (b && b.focus) b.focus({ preventScroll: true }); }); return true; }
+    if (k === 'Escape') { A.do.close('pop'); A.after('locklist.focus', 30, () => { const b = typeof document !== 'undefined' && document.querySelector(forStrip(A) ? '[data-k="sg-add"]' : '[data-k="ll-add"]'); if (b && b.focus) b.focus({ preventScroll: true }); }); return true; }
     // the field is the popover's only control: Tab and Shift-Tab keep the keyboard in it (verifier, 12-21)
     if (k === 'Tab') return true;
     const all = results(A), R = all.filter((r) => !r.inList), i = R.findIndex((r) => r.s === hiOf(A, all));
@@ -183,6 +203,6 @@ const KLL = (() => {
   }
   // a button with the keyboard: Return or Space press it
   const press = (e, run) => (e.key === 'Enter' || e.key === ' ') && !e.metaKey && !e.ctrlKey && !e.altKey ? (run(), true) : false;
-  return { BUILT, CAT, MAX, MINE0, name, exch, isBuilt, cid, norm, search, init, block, popVals };
+  return { BUILT, CAT, MAX, MINE0, name, exch, isBuilt, cid, norm, search, init, block, popVals, STRIP, onStrip, open: openPop, isOpen: popOpen, press, eat };
 })();
 if (typeof KA !== 'undefined' && KA && typeof KA.part === 'function') KA.part('locklist', { init: KLL.init });

@@ -47,3 +47,5 @@
 /* the popover is glass, lighter than the window: its secondary texts use the secondary ink of glass surfaces (--ink2), as the lock menu does (4.5:1 and more) */
 .keel .ll-pop .ll-name,.keel .ll-pop .ll-ex,.keel .ll-pop .ll-hint,.keel .ll-pop .ll-in,.keel .ll-pop .ll-in .ll-name{color:var(--ink2)}
 .keel .ll-pop .ll-r.on .ll-name,.keel .ll-pop .ll-r.on .ll-ex{color:inherit}
+/* the suggestions before anything is typed */
+.keel .ll-head{flex:none;height:22px;padding:3px 7px 0;font-size:11px;line-height:15px;font-weight:600;color:var(--ink2)}

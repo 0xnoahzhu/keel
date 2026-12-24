@@ -171,7 +171,7 @@ const vals = (A, opts) => {
   const to = pi0 >= 0 && pi0 < bars.length - want && !RANGE[iv] ? from + want - 1 : undefined;
   const f = A.memo('ch.f.' + id, [bars, fw, fh, inc, from, to, mas.join(), S.vol !== false, mini], () => mini
     ? KC.mini(bars, {x: 0, y: 2, w: fw, h: fh - 4}, {prevClose: q.prevClose})
-    : KC.frame(bars, {x: 0, y: 0, w: fw, h: fh}, {ma: mas, include: near, from, to, interval: DATA[iv], volume: S.vol !== false, gapRight: 3, dp, ticksY: Math.max(3, Math.round(fh / 60)), dayLabel: d => F.dayShort(d)}));
+    : KC.frame(bars, {x: 0, y: 0, w: fw, h: fh}, {ma: mas, include: near, from, to, interval: DATA[iv], volume: S.vol !== false, gapRight: 3, dp, ticksY: Math.max(3, Math.round(fh / 60)), weekOf: d => Math.floor((d + 4) / 7), dayLabel: d => F.dayShort(d)}));
   const base = {id, sym, full: mode === 'full', tile, mini, svgW: fw, svgH: plotH, vb: '0 0 ' + W + ' ' + plotH, W, H, plotStyle: 'height:' + plotH + 'px', cls: 'ch ch-' + mode + (frozen ? ' ch-fz' : '') + (st.prefs.hollow === false ? ' ch-filled' : '')};
   const head = headVals(A, sym, q, y, ses, isIdx, delayed, frozen, gate, id, iv, mode, o);
   if (mini) {
@@ -185,7 +185,7 @@ const vals = (A, opts) => {
   if (hov && hov.id === id) {
     const c = KC.cross(f, hov.x, hov.y); hi = c.i;
     const b = bars[c.i];
-    cross = {on: true, d: 'M' + c.x + ' 0V' + fh + (c.inside ? 'M0 ' + c.y + 'H' + fw : ''), py: c.inside, pTop: c.y - 9, pLabel: c.priceLabel, tx: Math.max(30, Math.min(fw - 30, c.x)), tLabel: b ? timeLabel(b, DATA[iv]) : '', tStyle: 'left:' + Math.max(0, Math.min(fw - 120, c.x - 60)) + 'px', pStyle: 'top:' + (c.y - 9) + 'px'};
+    cross = {on: true, d: 'M' + c.x + ' 0V' + fh + (c.inside ? 'M0 ' + c.y + 'H' + fw : ''), py: c.inside, pTop: c.y - 9, pLabel: c.priceLabel, tx: Math.max(30, Math.min(fw - 30, c.x)), tLabel: b ? timeLabel(b, DATA[iv]) : '', tStyle: 'left:' + Math.max(0, Math.min(fw - 200, c.x - 100)) + 'px', pStyle: 'top:' + (c.y - 9) + 'px'};
   } else if (hov && o.sync && o.sync.cross !== false && hov.day != null) {
     const i = KC.indexAtTime(bars, hov.day, hov.minute);
     if (i >= f.from && i <= f.to) link = {on: true, d: 'M' + f.x(i) + ' 0V' + fh};
@@ -242,7 +242,10 @@ const vals = (A, opts) => {
     hasLabels: labels.length > 0, ivCls: 'ch-ivb', onWheel: null};
 };
 
-const timeLabel = (b, d) => (INTRA(d) ? F.dayLabel(b.tradeDay != null && b.minute >= 1200 ? b.day : b.day) + ' · ' + b.label + ' ET' : F.dayLabel(b.day));
+// a candle of the day is named by its whole span, so that nobody has to ask whether a time is its beginning or its end (the owner, 2026-12-24)
+const spanOf = (m, len) => {const e = KC.barEnd(m, len), a = F.hm(m), b = F.hm(e); return (a.slice(-2) === b.slice(-2) && e !== 0 ? a.slice(0, -3) : a) + '\u2013' + b;};
+const minutesOf = d => {const m = /^(\d+)([mh])$/.exec(d || ''); return m ? +m[1] * (m[2] === 'h' ? 60 : 1) : 0;};
+const timeLabel = (b, d) => (INTRA(d) ? F.dayLabel(b.day) + ' · ' + (minutesOf(d) > 1 ? spanOf(b.minute, minutesOf(d)) : b.label) + ' ET' : F.dayLabel(b.day));
 
 const profileVals = (A, sym, f, fw, rp) => {
   const day = rp.on ? rp.day : 0, bins = A.memo('ch.vp.' + sym, [day], () => KD.volumeProfile(sym, day));

@@ -10,7 +10,7 @@ const expVals = A => {
   const sh = A.st.ui.sheet; if (!sh || sh.id !== 'move.export') return {on: false};
   const n = own(A), say = text => {A.do.close('sheet'); A.put('move', {done: {title: 'Exported.', text, undo: null}});};
   return {on: true, file: FILE, what: [plural(n.lists, 'list'), plural(n.alerts, 'alert'), plural(n.trades, 'imported trade'), 'settings and layouts'].join(' · '), cancel: () => A.do.close('sheet'),
-    share: () => say('macOS opens its Share menu here. AirDrop is the quickest way to your other Mac.'), save: () => say(FILE + ' is in Downloads. Open it on your other Mac.')};
+    share: () => say('The system opens its Share menu here. AirDrop is the quickest way to your other Mac.'), save: () => say(FILE + ' is in Downloads. Open it on your other Mac.')};
 };
 // what the invented file of the other Mac holds: one symbol more in a list, one alert, a newer statement; an alert that was changed on both Macs is newer on this one
 const INC = {mac: 'MacBook Air', at: 'Thu, Dec 3, 9:42 PM', list: 'mine', sym: 'AVGO', alert: {sym: 'AMD', px: 150, text: 'AMD rises above 150.00.'}, stm: 'dec'};

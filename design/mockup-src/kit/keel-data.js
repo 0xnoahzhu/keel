@@ -198,7 +198,7 @@ mkN('n7', 0, 605, 'order', 'AMD', 'Buy limit 134.00 × 200 AMD placed', 'GTC · 
 [['Order', 'Buy 200 AMD · Limit 134.00 · GTC'], ['IB order id', '4188']], 0),
 mkN('n6', 0, 581, 'fill', 'NVDA', 'Bought 100 NVDA @ 181.20', 'Position now 600 shares.', 'Your buy limit for 100 NVDA filled at 181.20 on NASDAQ.', '', 'filled', 'Show in Filled',
 [['Fill', 'BOT 100 NVDA @ 181.20 · NASDAQ'], ['Commission', '0.50'], ['Position', '600 @ 176.20']], 0),
-mkN('n9', -1, 1425, 'sys', null, 'IB Gateway nightly restart', 'Reconnected automatically at 11:47 PM.', 'IB Gateway restarted on its nightly schedule at 11:45 PM and Keel reconnected at 11:47 PM.', '', 'none', '', [['Restart', '11:45 PM'], ['Reconnected', '11:47 PM']], 0),
+mkN('n9', -1, 1425, 'sys', null, 'IB Gateway daily restart', 'Reconnected automatically at 11:47 PM.', 'IB Gateway made its daily restart at 11:45 PM and Keel reconnected at 11:47 PM.', '', 'none', '', [['Restart', '11:45 PM'], ['Reconnected', '11:47 PM']], 0),
 mkN('n8', -1, 912, 'fill', 'MSFT', 'Sold 50 MSFT @ 448.20', 'Realized +904.00.', 'Your sell limit for 50 MSFT filled at 448.20.', '', 'filled', 'Show in Filled', [['Fill', 'SLD 50 MSFT @ 448.20 · NASDAQ'], ['Realized', '+904.00']], 0),
 mkN('n10', -3, 640, 'price', 'TSLA', 'TSLA fell below 350.00', 'Watched by Keel.', 'TSLA traded below 350.00 at 10:40 AM.', '', 'chart', 'Open TSLA chart', [['Alert', 'TSLA below 350.00'], ['Triggered', '10:40 AM at 349.96']], 0)
 ]);

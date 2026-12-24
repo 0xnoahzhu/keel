@@ -1,5 +1,7 @@
 # Lock screen: the list of stocks one can show (board Q-L6-List, 2026-12-21)
 
+> Since 2026-12-24 only seven symbols are built in: AAPL, AMZN, GOOGL, META, MSFT, NVDA, TSLA (the owner). AVGO and TSM can be added like any other. Where this page says nine, it describes the board of 2026-12-21.
+
 Board: `project/Q-L6-List.dc.html` (1440 x 900). Built from `tmp/l6list/gen.py` (record copy `r13/lock6-list-gen.py`), bars in `tmp/l6list/bars.json` (filled by `tmp/l6list/mkbars.py`). Reference: the lock board of today, frozen as `ZZ-L6-Stock-0750`.
 
 ## 1. The owner's sentence (2026-12-21, 07:46)

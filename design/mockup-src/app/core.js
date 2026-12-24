@@ -25,12 +25,11 @@ const light = R => !!(R.cmp.props && R.cmp.props.light);
 const TH = k => KD.TRADING_HOURS.find(h => h.key === k), openNow = o => (TH(o.hours) || KD.TRADING_HOURS[0]).covers.includes(N.session), nm = o => o.label || o.sym;
 
 // -- the accounts. Which one it is follows from the login of IB Gateway: a number that begins with D is a paper account, anything else is live. Keel never offers to change it (r13/ACCOUNT.md).
-// demo: Keel's own market with invented prices; no account at IBKR, so it has no number
-const ACCTS = {paper: {id: KD.ACCOUNT.id, mode: 'PAPER'}, demo: {id: '', mode: 'DEMO'},
+const ACCTS = {paper: {id: KD.ACCOUNT.id, mode: 'PAPER'},
 live: {id: 'U•••7306', mode: 'LIVE', cash: 61240.18, pos: [['QQQ', 40, 498.4], ['MSFT', 25, 431.77], ['AAPL', 60, 214.31]]},
 live2: {id: 'U•••2210', mode: 'LIVE', cash: 18450.75, pos: [['SPY', 30, 571.2], ['NVDA', 40, 180.45]]},
 live3: {id: 'U•••5094', mode: 'LIVE', cash: 7912.4, pos: [['GOOGL', 50, 176.9]]}};
-const LOGINS = {paper: ['paper'], live: ['live'], family: ['live', 'live2', 'live3'], demo: ['demo']}; // family: one login that holds several accounts
+const LOGINS = {paper: ['paper'], live: ['live'], family: ['live', 'live2', 'live3']}; // family: one login that holds several accounts
 const isLive = id => ACCTS[id].mode === 'LIVE', acctName = id => (ACCTS[id].id ? ACCTS[id].mode + ' ' + ACCTS[id].id : ACCTS[id].mode);
 const sampleBook = () => ({orders: KD.ORDERS.map(o => ({...o, pending: null, cancelling: false, sentTick: null, source: 'keel'})), fills: (KD.FILLS['0'] || []).slice(), cancelled: (KD.CANCELLED['0'] || []).slice(), seq: 0});
 
@@ -150,10 +149,11 @@ const ask = (title, text, buttons, suppress) => ({title, text, buttons: buttons.
 const gate = st => {
 const c = st.conn, rp = st.replay;
 const why = st.lock.on ? 'Keel is locked.' : rp.on ? 'Replaying ' + (rp.day ? KD.dayInfo(rp.day).label : 'today at ' + F.hm(cal(rp)[1]) + ' ET') + '. Back to Today to trade.'
-: !c.up ? 'Not connected to IB Gateway. Orders cannot be sent until the connection is back.' : c.viewOnly ? 'View only: the Read-Only API is on in IB Gateway. Orders cannot be sent, changed or cancelled.' : '';
+: !c.up ? 'Not connected to IB Gateway. Orders cannot be sent until the connection is back.' : c.viewOnly ? 'View only: the Read-Only API is on in IB Gateway. Orders cannot be sent, changed or cancelled.'
+: st.prefs.viewOnly ? 'Keel is set to view only. To send, change or cancel orders, turn off View only in Keel in Settings › Connection.' : '';
 return {ok: !why, why};
 };
-const gates = R => {const st = S(R); return memo(R, 'can', [st.lock.on, st.replay, st.conn.up, st.conn.viewOnly], () => ({trade: gate(st)}));};
+const gates = R => {const st = S(R); return memo(R, 'can', [st.lock.on, st.replay, st.conn.up, st.conn.viewOnly, st.prefs.viewOnly], () => ({trade: gate(st)}));};
 const deny = (w, why) => {if (!w.lock.on) shut(w, {alert: ask('Orders cannot be sent right now', why, [['OK', 'default']])}); return false;};
 
 // -- quotes
@@ -478,7 +478,7 @@ w.review = {...rv, preview: pv, previewState: ref ? 'refused' : 'ok', refusal: r
 const arm = w => {
 const rv = w.review, g = gate(w), tick = rv && rv.warnings.every(x => !x.mustTick || x.ticked);
 if (!rv) return;
-const why = rv.state === 'sending' ? 'Sending…' : !g.ok ? g.why : rv.refusal ? rv.refusal.text : rv.problems.length ? rv.problems[0] : rv.previewState === 'asking' ? (MODE === 'demo' ? 'Waiting for the preview…' : 'Waiting for the IB preview…') : !rv.waited ? 'Confirm arms in a moment…' : !tick ? 'Tick each warning to confirm.' : 'Nothing is sent until you confirm.';
+const why = rv.state === 'sending' ? 'Sending…' : !g.ok ? g.why : rv.refusal ? rv.refusal.text : rv.problems.length ? rv.problems[0] : rv.previewState === 'asking' ? 'Waiting for the IB preview…' : !rv.waited ? 'Confirm arms in a moment…' : !tick ? 'Tick each warning to confirm.' : 'Nothing is sent until you confirm.';
 const armed = g.ok && rv.state === 'open' && rv.previewState === 'ok' && !rv.problems.length && rv.waited && tick;
 if (armed !== rv.armed || why !== rv.why) w.review = {...rv, armed, why};
 };
@@ -705,12 +705,11 @@ R.undo = KU.undo(); R.redo = null; syncU(R, w); shut(w, {sheet: null, alert: nul
 if (w.replay.on) w.replay = {...w.replay, on: false, day: 0, minute: N.minute};
 return true;
 },
-// login(key): IB Gateway is signed in to another account (or Keel was opened with its own market); refuse: it is signed in to a live one while Keel works with paper accounts only
+// login(key): IB Gateway is signed in to another account; refuse: it is signed in to a live one while Keel works with paper accounts only
 login: (R, w, key) => {
 if (!own(LOGINS, key) || (key === w.signed && w.conn.up)) return false;
 w.signed = key; w.conn = {...w.conn, up: true, refused: false, restoredAt: null, tries: 0, back: null};
 if (LOGINS[key][0] !== w.acct) ACT.account(R, w, LOGINS[key][0]);
-setPref(w, 'market', key === 'demo' ? 'demo' : 'gateway');
 return true;
 },
 refuse: (R, w) => {if (w.conn.refused) return false; w.conn = {...w.conn, up: false, refused: true, lostAt: clock(w.tick), lostTick: w.conn.up ? w.tick : w.conn.lostTick, tries: 1, back: null, nid: null}; if (w.review) endRv(R, w); return true;},
@@ -758,8 +757,8 @@ reset: (R, w) => {MODE = 'paper'; R.timers.forEach(t => {if (t.h != null) clearT
 };
 
 // -- selectors (memoised)
-// badge(id): {account, mode, text, cls (its tag: amber, red, or neutral for DEMO), under (what stands beside the tag in an order)}
-const badge = id => {const a = ACCTS[id || MODE]; return {account: a.id, mode: a.mode, text: (a.id + ' ' + a.mode).trim(), cls: 'tag' + ({PAPER: ' warn', LIVE: ' err'}[a.mode] || ''), under: a.id ? 'Account ' + a.id : 'Nothing is sent to IBKR'};};
+// badge(id): {account, mode, text, cls (its tag: amber or red), under (what stands beside the tag in an order)}
+const badge = id => {const a = ACCTS[id || MODE]; return {account: a.id, mode: a.mode, text: (a.id + ' ' + a.mode).trim(), cls: 'tag' + ({PAPER: ' warn', LIVE: ' err'}[a.mode] || ''), under: 'Account ' + a.id};};
 // session(A): {key, label, text, replay}
 const session = A => {const R = A._r, rp = S(R).replay; return memo(R, 'ses', [rp.on && rp], () => {const c = rp.on ? cal(rp) : [0, N.minute], s = KD.sessionInfo(c[1], c[0]); return {key: s.key, label: s.label, text: s.text.replace(/^Regular,/, 'Regular hours,') + ' ET', replay: rp.on ? 'Replaying ' + KD.dayInfo(rp.day).label : ''};});};
 // orderView(A, order): the words for an order

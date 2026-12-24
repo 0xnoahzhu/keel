@@ -12,12 +12,12 @@ Board `Q-L6-List` (1440 x 900), built from `kit/app-snap/peek-lockset`. Written 
 ## 2. The design as built
 
 **One list, two places.** The new part `locklist` (`parts/locklist.js`, global `KLL`) holds the list:
-- the nine built-in symbols (AAPL, AMZN, AVGO, GOOGL, META, MSFT, NVDA, TSLA, TSM), which can never be removed;
+- the seven built-in symbols (AAPL, AMZN, GOOGL, META, MSFT, NVDA, TSLA), which can never be removed. (The owner, 2026-12-24: "Built-in: just the seven big US stocks." Until then AVGO and TSM were built in as well; both can be added like any other symbol.);
 - the user's own symbols, at most 20, in the order they were added. The mock starts with AMD and SPY.
 
 The lock screen reads this list. Settings edits it.
 
-**The lock screen only chooses.** The menu shows the nine, then a thin separator, then the user's own symbols. Each row has the symbol, the company name, and a tick on the one shown.
+**The lock screen only chooses.** The menu shows the seven, then a thin separator, then the user's own symbols. Each row has the symbol, the company name, and a tick on the one shown.
 - The menu has no heading, search field, add rows, remove controls or hint text. The line "Market cap above $1 trillion" is gone.
 - The keys and the mouse work as on the reference lock board (`ZZ-L6-Stock-0912`):
   - a click, or Space on the picker reached with Tab, opens the menu;
@@ -31,7 +31,7 @@ The lock screen reads this list. Settings edits it.
 - At rest (menu closed) the lock screen is pixel-identical to the reference.
 
 **Settings > Privacy and Security > Lock Screen Stocks.** This is a new group below the lock controls (Unlock). It has:
-- **Built-in**: the nine symbols as one muted line. A tooltip gives the company names. There is no control.
+- **Built-in**: the seven symbols as one muted line. A tooltip gives the company names. There is no control.
 - **Added by You**: the list, in the style of macOS 27 System Settings' editable lists (Open at Login).
   - Each row shows the symbol (strong), the company name (muted) and the primary exchange (muted, right). Rows are 28 px high.
   - A click selects a row. Up and Down move the selection while the list has the keyboard.
@@ -70,8 +70,8 @@ The lock screen reads this list. Settings edits it.
 | Popover | answer | up to 16 rows; rows already in the list are dimmed with "In the list" and cannot be chosen; one highlight on a row that can be added |
 | Popover | no match | No US stock or ETF matches "xyz" |
 | Popover | Esc | closes; the plus has the keyboard; Settings stays open |
-| Lock menu | no own symbols | the nine only, no separator |
-| Lock menu | own symbols | the nine, separator, own symbols; scrolls above 576 px |
+| Lock menu | no own symbols | the seven only, no separator |
+| Lock menu | own symbols | the seven, separator, own symbols; scrolls above 576 px |
 | Lock screen | shown symbol removed in Settings | NVDA |
 
 ## 4. What comes from IB, and whether it was tested
@@ -84,7 +84,7 @@ Nothing was tried on a Gateway for this board. No Gateway was connected. The sou
 - **No scanner and no market-value figure are needed.**
 - **Stored by Keel**, not by IB: the user's own symbols (symbol, conId, name, exchange, order) and the chosen symbol. They are kept on this Mac, so removing works offline.
 - **Faked by the mockup**:
-  - the search: a catalogue of 35 symbols inside the page (the nine plus 26 that can be added, from `tmp/l6list/bars.json`), with no network call;
+  - the search: a catalogue of 35 symbols inside the page (the seven plus 28 that can be added, from `tmp/l6list/bars.json`), with no network call;
   - the 400 ms delay;
   - the candles of the 26: the mock data kit's bars, or seeded walks for BRK B, LLY, PLD, V and WMT;
   - the connection state (Simulate menu).
@@ -130,7 +130,7 @@ Every changed place carries the word `lockset`.
 
 ## 7. Open points
 
-- Whether the owner wants the built-in nine as one line of text, or as rows that cannot be removed (System Settings sometimes shows fixed rows dimmed).
+- Whether the owner wants the built-in seven as one line of text, or as rows that cannot be removed (System Settings sometimes shows fixed rows dimmed).
 - Whether the list should be reorderable by dragging. Rows are now in the order added, and the lock menu uses the same order.
 - No macOS 27 System Settings picture was available to compare against. The list follows the rules in `LIQUID-GLASS-RULES.md` (add and remove buttons under the table, grouped form, title-case headers), not a screenshot.
 - The search field has no visible label, only its placeholder and an accessible label. This is how search fields are drawn in Keel. The rules ask for a visible label on fields; search fields are the usual exception.

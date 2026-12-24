@@ -6,18 +6,18 @@ const ONLY_PAPER = 'Keel works with paper accounts only for now, and has closed 
 const typed = A => {const st = A.st; return Object.keys(st.parked || {}).length + (st.draft && st.draft.touched ? 1 : 0);};
 const group = A => KA.logins[A.st.signed];
 const orders = (n, tail) => (n ? (n === 1 ? 'The order' : 'The ' + n + ' orders') + ' you were writing ' + (n === 1 ? 'is ' : 'are ') + tail : '');
-// go(key): IB Gateway is signed in to something else while Keel runs; the banner says so. Keel's own market is another start of Keel, so nothing is said
+// go(key): IB Gateway is signed in to something else while Keel runs; the banner says so
 const go = (A, key) => {
   const st = A.st, was = st.acct, from = st.signed, n = typed(A);
   if (!A.do.login(key)) return;
-  const now = A.st.acct, more = group(A).length - 1, own = from === 'demo' || key === 'demo' || (from === key && now === was);
+  const now = A.st.acct, more = group(A).length - 1, own = from === key && now === was;
   A.put('login', {said: own ? null : {title: 'IB Gateway is signed in to ' + KA.acctName(now) + (more ? ' and ' + more + ' more' : '') + ' now.',
     text: now === was ? '' : orders(n, 'kept with ' + KA.badge(was).account + '.') || orders(typed(A), 'still here.')}});
 };
 // title(A): the account under the page's name
 const title = A => {
   const st = A.st, b = KA.badge(), g = group(A), many = g.length > 1, up = st.conn.up, kind = b.mode.toLowerCase(), other = kind === 'live' ? 'the paper one' : 'the live one';
-  const tip = !b.account ? 'Keel\u2019s own market with invented prices. Nothing is sent to IBKR.' : !up ? 'The account IB Gateway was signed in to last.'
+  const tip = !up ? 'The account IB Gateway was signed in to last.'
     : 'IB Gateway is signed in to this ' + kind + ' account; for ' + other + ', sign in to IB Gateway with it.';
   const open = e => {const x = KU.box(e.currentTarget, A._r.root, 1440); if (e.preventDefault) e.preventDefault();
     A.do.ctx({x: x.x, y: x.y + x.h + 3}, g.map(id => ({label: KA.accts[id].id, chk: id === st.acct, run: () => A.do.account(id)})), {at: g.indexOf(st.acct)});};
@@ -36,7 +36,7 @@ KA.part('login', {
   banner: A => {const d = A.st.login.said; return d ? {back: false, info: true, title: d.title, text: d.text, sub: '', buttons: [{label: 'Dismiss', k: 'lg-dismiss', pick: () => A.put('login', {said: null})}]} : null;},
   // Simulate: what IB Gateway may be signed in to
   menu: A => [['paper', 'The Paper Account'], ['live', 'The Live Account'], ['family', 'A Live Login with Three Accounts']].map(([k, label]) => ({id: 'login.' + k, label, chk: A.st.signed === k && !A.st.conn.refused}))
-    .concat([{id: 'login.refuse', label: 'A Live Account, Refused for Now', chk: !!A.st.conn.refused}, {sep: true}, {id: 'login.demo', label: 'Demo Instead of IB Gateway', chk: A.st.signed === 'demo'}]),
+    .concat([{id: 'login.refuse', label: 'A Live Account, Refused for Now', chk: !!A.st.conn.refused}]),
   vals: () => ({}),
   cmd: (A, id) => {
     if (id === 'login.refuse') {if (A.st.signed !== 'paper') go(A, 'paper'); A.put('login', {said: null}); A.do.refuse(); return true;}

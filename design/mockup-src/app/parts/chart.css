@@ -29,7 +29,7 @@
 .keel .ch-tx{position:absolute;font-size:11px;line-height:14px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .keel .ch-sept{color:var(--text);font-weight:600}
 .keel .ch-grid{stroke:var(--grid);stroke-width:1;fill:none}
-.keel .ch-sepl{stroke:var(--faint);stroke-dasharray:3 3;fill:none}
+.keel .ch-sepl{stroke:var(--line);fill:none} /* a quiet line: dashes belong to the pointer and to prices */
 .keel .ch-vu{fill:rgba(var(--up-rgb),.3)}
 .keel .ch-vd{fill:rgba(var(--down-rgb),.3)}
 .keel .ch-uw{stroke:var(--up);fill:none}
@@ -73,7 +73,7 @@
 .keel .ch-lt-fz{background:var(--faint);color:var(--bg)}
 .keel .ch-cd{font-size:11px;line-height:13px;opacity:.9}
 .keel .ch-ptag{background:var(--text);color:var(--bg);pointer-events:none}
-.keel .ch-ttag{position:absolute;bottom:0;width:120px;height:17px;border-radius:4px;background:var(--text);color:var(--bg);font-size:11px;line-height:17px;text-align:center;pointer-events:none}
+.keel .ch-ttag{position:absolute;bottom:0;width:200px;height:17px;border-radius:4px;background:var(--text);color:var(--bg);font-size:11px;line-height:17px;text-align:center;pointer-events:none}
 .keel .ch-llay{position:absolute;left:0;top:0;height:0}
 .keel .ch-lab{position:absolute;right:4px;display:flex;align-items:center;gap:3px;height:20px;white-space:nowrap}
 .keel .ch-labt{display:flex;align-items:center;gap:3px;height:20px;padding:0 6px;border-radius:5px;background:var(--panel);box-shadow:0 0 0 1px var(--line);font-size:11px;cursor:default}
