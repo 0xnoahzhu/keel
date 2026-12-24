@@ -1500,6 +1500,40 @@ What IB's documentation says (read again on 2026-12-23). *Messages:* half as man
 - **Measured** with the hidden hand and `open.sh mock-NAME rehearse at 2026-12-22T10:30`, before and after, and written into the report as a small table: ten starts, ten symbols on Trade one after the other, Charts, the option chain, the preview of five positions. Wanted: no 100, no 162, no dash where the mock has a price, the chart in front of the person within three seconds of the click. While the computer is busy a slow time proves nothing: note the load beside each number, and count messages and waiting instead of seconds where that is possible.
 - **Tests.** The scheduler with the test clock (the groups, the two kinds of history, the order, taking back, the fallback after a 162); the store with the mock (a question joins the one on its way, an answer is kept); one test over the real socket for the count within a second. No automatic test shows the whole paper day with a chart under IB's limits today (`RehearsalAppTests` run without them): now one does.
 
+### A83 What the Second Reading Found (`ui`, after `A72`, `A74`, `A75`)
+From `docs/dev/reviews/READ-2.md`: all findings `OUT2`, `ORD2` and `DISK2`. `OUT2-3` and `ORD2-1` are one fault, `OUT2-X4` and `ORD2-X2` are one, and so are `DISK2-1` and `DISK2-2`.
+
+- **Rule:** once Confirm has been pressed, nothing takes the review away or begins it anew before IBKR has answered or the time for an answer is over, and no second order for the same contract leaves meanwhile. A refusal is told once, in IBKR's words, where the person waits for it; nothing asks the same refused question again by itself. A date that says until when something was watched is never written before the old one was read.
+- **Decided for the open choices:** `OUT2-1` gets both locks. `OUT2-3`: a code nobody knows during a change is kept with the change; the echo ends the wait as a success and the words go out as a notice, without an echo the list decides and the words come with the refusal. `ORD2-2`: the refused preview of a closing order becomes a line to tick that names the orders it cancels. `ORD2-5`: at the root, the option that is held covers the sold one, where the builder knows it. `ORD2-X1`: one leg is priced by its own quote, one common multiplier divides the sum, with mixed multipliers no net price is offered and the reason is said.
+- **The mock** refuses a new order number that is not above the last one it saw from this client (103), as IBKR documents it.
+- **Tests:** each finding gets one that fails without the repair, with the real window where the finding is about keys or clicks, over the mock where it is about an answer of IBKR.
+
+### A84 Small Things Left Over, the Second List (`ui`, after `A71` to `A80`)
+What the reports of `A71` to `A80` and the first walk of the rehearsal (`A77`) named and nobody repaired. Look at each in the code first; one that no longer holds is named so in the report.
+
+1. Excess liquidity below zero is called "low". Below zero has a word of its own, in the colour of danger, and a help tag that says what IBKR does then (it may close positions); the notice about the margin comes for it, too.
+2. A bulletin of IBKR stands twice in News: its text once as the headline and once more in the reader. The reader says when it came and does not repeat it.
+3. A Gateway that is too old: the banner speaks of its API settings only. It names the version that is needed and what to do, as Settings does.
+4. A new folder of Keel shows two symbols under "Added by You" in the list of the lock screen. Nobody added them: that part begins empty outside the simulated market.
+5. A new PIN in Settings takes more than six characters. It stops at six, like the field of the lock screen.
+6. An alert whose symbol has no history says "Not looked back yet" for good. When IBKR has said that there is none, the line says that, and nothing asks again before the next start.
+7. A notice about another account of the same login says to sign in with it. When the login has that account, it says to choose it in the title.
+8. A file for another Mac calls the simulated account PAPER in its table. It says DEMO there, as everywhere.
+9. While the price in the order window cannot be read, the dimmed chart of Trade behind it keeps the line of the draft at the last good price. It shows none then, like the chart in the window.
+10. After Keel was opened again, the question about a closing order without an answer does not name the orders that were cancelled for it, and an exercise sent today is forgotten. Both are kept with the unanswered orders and thrown away with them at the end of the trade date.
+11. The figures of the account at the top of Portfolio say nothing to VoiceOver. Each is read with its name, and the state of the bar with it.
+12. The bar of the replay says Live while there is no connection.
+13. The change window of a working order may name the coming evening for a "Good after" time that lies in the past. It names the day IBKR sent.
+14. `StrategyCalculator` is an hour off over a change of the clock; a simulated sale is charged without the fees of a sale (`OrderEstimates` has them).
+15. The bar of a day that is still running works out its whole curve of the profit again with every quote. Only its last point changes.
+16. The menu at the column heads of the option chain repeats the button Columns. By the rule of one place for a command the menu goes; dragging and the button stay.
+17. With Large text and the docked preview the buttons of the selected row lie over its Unrealized. They come where nothing is covered.
+18. Scroll bars: 17 views let them lie over what they show, 14 take room for them (Portfolio, lists, the option chain). One scroll view for all, in `KeelUI`, that lies over the content and moves nothing when it appears, as macOS does it with a trackpad; with "Show scroll bars: always" it has room of its own everywhere.
+19. `KeelApp --snapshot <folder> --only A B C` draws only `A` and does not say so. It takes several names.
+
+- **Not yours:** the wording of both languages (`A81`), the limits of IB and lost connections (`A82`: `MarketHub`, `IBClient`), the reading direction (`A23`), orders after Confirm and the strategy builder (`A83`).
+- **Tests:** one for each point that can be seen or read by a test, with the real window for 1, 5, 7, 9, 12, 16 and 17. The pictures of the pages with a scroll bar are looked at before and after.
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 
 ### 3.1 `design/docs/FEATURE-SPEC.md` and Core Design Specifications

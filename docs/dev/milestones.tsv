@@ -111,6 +111,8 @@ A79	fix(app): bring Trade, Charts, options and alerts in line after a second loo
 A80	fix(app): bring orders, Settings, History and the cards in line after a second look	ui
 A81	fix(app): correct the words of both languages	ui
 A82	fix(ib): keep to the limits of IB at the start and while looking around	logic
+A83	fix(orders): keep the review until IBKR has answered, and ask nothing twice that was refused	ui
+A84	fix(app): repair the second list of small things that were left over	ui
 A23	refactor(app): take out the mirrored layout of the languages that are gone	ui
 A10	feat(app): complete both languages, accessibility, and the consistency pass	ui
 A11	feat(app): finalize Keel.app packaging, layered icon pipeline, and bundle checks	ui
