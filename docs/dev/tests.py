@@ -346,8 +346,8 @@ def everything(folder, packaging, workers):
     return 0 if good else 1
 
 
-def a_place(copies=2):
-    """Copies that stand beside each other share one computer: at most two of them run a longer list of single tests at the same time, the others wait in the order they came."""
+def a_place():
+    """Copies that stand beside each other share one computer: two of them run a longer list of single tests at the same time, up to four while its processors are not busy; the others wait in the order they came."""
     beside = os.path.dirname(ROOT)
     if not os.path.exists(os.path.join(beside, 'build.sh')):
         return None
@@ -365,6 +365,7 @@ def a_place(copies=2):
                     break
                 except ProcessLookupError:
                     os.remove(os.path.join(queue, first))
+            copies = 4 if os.getloadavg()[0] < 1.5 * os.cpu_count() else 2
             for n in range(copies) if first == ticket else ():
                 lock = open(os.path.join(beside, 'tests-%d.lock' % (n + 1)), 'a')
                 try:
