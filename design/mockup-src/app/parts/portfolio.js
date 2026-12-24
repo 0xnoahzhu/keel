@@ -75,7 +75,9 @@ const posMenu = (A, p) => e => {
   const g = gate(A), off = !g.ok, sym = p.sym, a = posActs(A, p), it = (x, label) => (off && x !== a[3] ? {label, off: true, why: g.why} : {label, run: () => x.run()});
   const os = p.orders || [];
   A.do.select('position', p.id);
-  A.do.ctx(e, [it(a[0], 'Add to Position…'), it(a[1], 'Reduce Position…'), it(a[2], 'Close Position…')].concat(p.kind !== 'OPT' ? [] : [off ? {label: 'Exercise…', off: true, why: g.why} : p.qty > 0 ? {label: 'Exercise…', run: () => A.cmd('options.exercise', p.id)} : {label: 'Exercise…', off: true, why: 'Only a long option can be exercised: you are short this contract.'}]).concat([{sep: true},
+  A.do.ctx(e, [it(a[0], 'Add to Position…'), it(a[1], 'Reduce Position…'), it(a[2], 'Close Position…')].concat(p.kind !== 'OPT' ? [] : [off ? {label: 'Exercise…', off: true, why: g.why} : p.qty > 0 ? {label: 'Exercise…', run: () => A.cmd('options.exercise', p.id)} : {label: 'Exercise…', off: true, why: 'Only a long option can be exercised: you are short this contract.'}],
+    p.kind !== 'OPT' || p.qty <= 0 ? [] : [off ? {label: 'Do Not Exercise…', off: true, why: g.why} : {label: 'Do Not Exercise…', run: () => A.do.review({kind: 'exercise', positionId: p.id, action: 'lapse'})}], // the holder's choice, so a long option only
+    [{sep: true},
     {label: 'Add Alert\u2026', run: () => A.cmd('alert', p.kind === 'OPT' ? {sym, subj: 'opt', pos: p.id} : {sym, subj: 'pos'})}, {sep: true},
     {label: 'Show ' + sym + ' on Chart', run: () => A.do.symbol(sym, {page: 'trade', view: 'chart'})}, {label: 'Open ' + sym + ' Option Chain', run: () => a[3].run()},
     os.length ? {label: 'Show Orders for ' + sym, run: () => A.put('portfolio', {tab: 'orders', symFilter: sym})} : {label: 'Show Orders for ' + sym, off: true, why: 'No working orders on ' + sym + '.'}, {sep: true}, {label: 'Make Card\u2026', run: () => A.cmd('makeCard')}]));

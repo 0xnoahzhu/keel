@@ -7,10 +7,14 @@ const PARTS = KA.parts, ORDER = KA.order, N = KD.NOW, OFF = {on: false, sub: {on
 
 // -- routing
 // KA.menuState(A): the flags KG.menus reads
-const menuState = A => {const st = A.st, p = st.prefs, n = st.nav, x = st.ui.aux; return {...p, page: n.page, sym: n.sym, replay: st.replay.on, connected: st.conn.up, strip: p.stripShow, light: light(A._r), undoLabel: (st.undo.last || {}).label || '', redoLabel: (st.undo.redo || {}).label || '', hasPosition: KA.positions(A).some(r => r.id === n.sym), hasOrders: st.book.orders.some(o => LIVE[o.status] && !o.cancelling), locked: st.lock.on, fullScreen: false, popout: !!x && /popout/.test(x.id)};};
+const menuState = A => {const st = A.st, p = st.prefs, n = st.nav, x = st.ui.aux; return {...p, page: n.page, sym: n.sym, replay: st.replay.on, connected: st.conn.up, strip: p.stripShow, light: light(A._r), undoLabel: (st.undo.last || {}).label || '', redoLabel: (st.undo.redo || {}).label || '', hasPosition: !!menuPos(A), hasOrders: st.book.orders.some(o => LIVE[o.status] && !o.cancelling), locked: st.lock.on, fullScreen: false, popout: !!x && /popout/.test(x.id)};};
 const FREE = /^(lock|about|keelWin|appearance|themeAuto|themeLight|themeDark|switchTheme|cut|copy|paste|selectAll|login(\..+)?)$/, GATED = /^(buy|sell|stopTarget|closePos|cancelAll)$/, NATIVE = /^(undo|redo|cut|copy|paste|selectAll)$/;
 // Buy and Sell act on the selection's symbol (a symbol, a tile, a position, order or fill row), else on the page's; the menu names it
 const tradeSym = A => {const st = A.st, s = st.sel, x = s && (/symbol|tile/.test(s.kind) ? {sym: s.id} : KA.positions(A).concat(st.book.orders, st.book.fills).find(z => z.id === s.id)), y = x && KD.SY[x.sym]; return y && y.tradable ? x.sym : st.nav.sym;};
+// The position that the stop and Close Position… of the menu Trade act on: the one whose row is selected, else the shares held of the symbol that Buy and Sell name; null: both are dimmed
+const menuPos = A => {const P = KA.positions(A), s = A.st.sel; return (s && s.kind === 'position' && P.find(r => r.id === s.id)) || P.find(r => r.id === tradeSym(A)) || null;};
+// A new protective stop for all the shares of a position: good till cancelled, 2% below the bid (a short position: above the ask). One function for Trade › Add Stop… and the preview's More menu
+const addStop = (A, p) => {if (!p || p.kind === 'OPT') return false; const long = p.qty > 0, q = A.q(p.sym); return A.do.ticket({sym: p.sym, side: long ? 'SELL' : 'BUY', type: 'STP', qty: Math.abs(p.qty), entry: Math.round((long ? q.bid * 0.98 : q.ask * 1.02) * 100) / 100, tif: 'GTC'});};
 // KA.menus(A): KG.menus + hooks.menus(A) + four Simulate items, dimmed as the state says
 const menus = A => {
 const R = A._r, st = S(R);
@@ -31,12 +35,11 @@ const tg = k => A => A.do.pref(k, !A.st.prefs[k]), sp = (k, v) => A => A.do.pref
 // core's default for every command of KG.menus
 const CMD = {
 portfolio: pg('portfolio'), trade: A => A.do.symbol(A.st.nav.sym, {page: 'trade', view: 'chart'}), charts: pg('charts'), history: pg('history'), notifications: pg('notifications'),
-sidebar: tg('sidebar'), inspector: tg('inspector'), toolbar: tg('toolbar'), vap: tg('vap'), ma: tg('ma'), hollow: tg('hollow'), onTop: tg('onTop'), reduced: tg('reduced'), contrast: tg('contrast'), borders: tg('borders'), inactive: tg('inactive'), udSwap: tg('udSwap'), strip: tg('stripShow'), motion: tg('motionOff'),
+sidebar: tg('sidebar'), toolbar: tg('toolbar'), vap: tg('vap'), ma: tg('ma'), hollow: tg('hollow'), onTop: tg('onTop'), reduced: tg('reduced'), contrast: tg('contrast'), borders: tg('borders'), inactive: tg('inactive'), udSwap: tg('udSwap'), strip: tg('stripShow'), motion: tg('motionOff'),
 gClear: sp('glass', 'clear'), gDefault: sp('glass', 'default'), gTinted: sp('glass', 'tinted'), themeAuto: sp('theme', 'auto'), themeLight: sp('theme', 'light'), themeDark: sp('theme', 'dark'), switchTheme: A => sp('theme', A.light ? 'dark' : 'light')(A),
 details: A => A.do.pref('details', A.st.prefs.details === false), // View › Hide/Show Details: the Trade page's lower half (Book, News, Facts, Activity); the board adds the menu item
 buy: A => A.do.ticket({side: 'BUY', sym: tradeSym(A)}), sell: A => A.do.ticket({side: 'SELL', sym: tradeSym(A)}),
-stopTarget: A => {const s = A.st.nav.sym, p = KA.positions(A).find(r => r.id === s); return !!p && A.do.ticket({sym: s, side: p.qty > 0 ? 'SELL' : 'BUY', type: 'STP', qty: Math.abs(p.qty), entry: Math.round(A.q(s).last * (p.qty > 0 ? 97 : 103)) / 100, tif: 'GTC', from: 'stopTarget'});},
-closePos: A => A.do.review({kind: 'close', positionId: A.st.nav.sym}), cancelAll: A => A.do.askCancelAll(),
+stopTarget: A => addStop(A, menuPos(A)), closePos: A => {const p = menuPos(A); return !!p && A.do.review({kind: 'close', positionId: p.id});}, cancelAll: A => A.do.askCancelAll(),
 chain: A => A.do.symbol(A.st.nav.sym, {page: 'trade', view: 'options'}), book: A => A.do.symbol(A.st.nav.sym, {page: 'trade', view: 'chart'}),
 whatIf: A => A.do.whatIf(), prevDay: A => A.do.stepDay(-1), nextDay: A => A.do.stepDay(1), today: A => A.do.live(),
 reconnect: A => A.do.reconnect(), connection: A => (A.st.conn.up ? A.do.lose() : A.do.reconnect()), viewOnly: A => A.do.viewOnly(), reset: A => A.do.reset(), hold: tg('hold'), tick: A => KA.step(A, 1), noHistory: A => A.cmd('portfolio.noHistory'),
@@ -121,7 +124,7 @@ const pressCls = (mv, i) => ' cr-it' + (mv && mv.from === i ? ' cr-lift' : '');
 const pressSty = (mv, i) => {const y = !mv ? 0 : i === mv.from ? mv.d : i > mv.from && i <= mv.to ? -mv.p : i < mv.from && i >= mv.to ? mv.p : 0; return y ? 'transform: translate' + (mv.x ? 'X(' : 'Y(') + y + 'px)' : '';};
 // KA.moveList(A, shown, from, to): of the lists in view (ids) the one at place `from` goes to place `to`; lists that are not in view keep their places. One undo step
 const moveList = (A, shown, from, to) => {const q = moved(shown, from, to), all = KA.lists(A).map(l => l.id).filter(id => id !== q[to]); all.splice(to ? all.indexOf(q[to - 1]) + 1 : all.indexOf(q[1]), 0, q[to]); return A.do.listArrange(all);};
-Object.assign(KA, {menuState, menus, command, key, esc, place, note, press, pressCls, pressSty, moved, moveList});
+Object.assign(KA, {menuState, menuPos, addStop, menus, command, key, esc, place, note, press, pressCls, pressSty, moved, moveList});
 
 // -- the overlay actions
 const sameBox = (a, b) => a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
@@ -232,8 +235,9 @@ const bannerVm = A => {
 const c = A.st.conn, b = c.back, d = A.do, set = {label: 'Connection Settings…', k: 'bn-settings', pick: () => d.settings('connection')};
 const mv = c.up && !b ? (PARTS.login && PARTS.login.banner(A)) || (PARTS.move && PARTS.move.banner(A)) : null;
 if (mv) return {on: true, state: 'move', back: true, cls: 'banner info', ...mv};
-return memo(A._r, 'banner', [c], () => (c.refused ? {on: true, state: 'refused', lost: true, cls: 'banner warn', title: 'Not connected.', text: PARTS.login.ONLY_PAPER, sub: c.triedAt ? 'Tried again at ' + c.triedAt + '.' : '', buttons: [{label: 'Reconnect Now', k: 'bn-reconnect', pick: () => d.reconnect()}, set]}
-: !c.up ? {on: true, state: 'lost', lost: true, cls: 'banner warn', title: 'Not connected to IB Gateway since ' + c.lostAt + '.', text: 'Prices are frozen. Working orders stay live at IBKR.', sub: 'Trying to reconnect: attempt ' + c.tries + '.', buttons: [{label: 'Reconnect Now', k: 'bn-reconnect', pick: () => d.reconnect()}, set]}
+const tries = A.st.prefs.autoReconnect !== false; // Settings › Connection
+return memo(A._r, 'banner', [c, tries], () => (c.refused ? {on: true, state: 'refused', lost: true, cls: 'banner warn', title: 'Not connected.', text: PARTS.login.ONLY_PAPER, sub: c.triedAt ? 'Tried again at ' + c.triedAt + '.' : '', buttons: [{label: 'Reconnect Now', k: 'bn-reconnect', pick: () => d.reconnect()}, set]}
+: !c.up ? {on: true, state: 'lost', lost: true, cls: 'banner warn', title: 'Not connected to IB Gateway since ' + c.lostAt + '.', text: 'Prices are frozen. Working orders stay live at IBKR.', sub: tries ? 'Trying to reconnect: attempt ' + c.tries + '.' : 'Reconnect automatically is off.', buttons: [{label: 'Reconnect Now', k: 'bn-reconnect', pick: () => d.reconnect()}, set]}
 : b ? {on: true, state: 'back', back: true, cls: 'banner info', title: 'Reconnected at ' + c.restoredAt + '.', text: 'The connection was down for ' + b.downFor + '. ' + (b.bars || b.fills ? 'Caught up: ' + b.bars + ' one-minute ' + (b.bars === 1 ? 'bar' : 'bars') + (b.fills ? ' and ' + b.fills + (b.fills === 1 ? ' fill.' : ' fills.') : ', no fills while away.') : 'Nothing was missed.'), sub: '', buttons: [{label: 'Dismiss', k: 'bn-dismiss', pick: () => d.close('banner')}]}
 : c.viewOnly ? {on: true, state: 'viewOnly', view: true, cls: 'banner info', title: 'View only.', text: 'The Read-Only API is on in IB Gateway: orders cannot be sent, changed or cancelled.', sub: '', buttons: [set]} : OFF));
 };

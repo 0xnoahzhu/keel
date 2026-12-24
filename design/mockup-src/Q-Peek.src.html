@@ -937,7 +937,8 @@ const PK = {
   },
   hooks: {
     keepDraft: () => true,   // the order window keeps its draft on every page
-    menus: (A) => { const L = PK.lay(A), off = !L.mode; return { File: [{ id: 'addSymbol', label: 'Add Symbol…', key: 'A' }, { id: 'makeCard', label: 'Make Card…', key: '⇧⌘K', after: 'popOut' }], View: [   // a list is on screen on every page: so is Add Symbol
+    // Trade: Add Stop…, or Modify Stop… when one works for the position: the name and the act of the entry in the preview's More menu (an option position has none there, so none here)
+    menus: (A) => { const L = PK.lay(A), off = !L.mode, sp = KA.menuPos(A); return { Trade: [{ id: 'stopTarget', label: QKO.stopLabel(sp), off: !sp || sp.kind === 'OPT' || A.st.replay.on }], File: [{ id: 'addSymbol', label: 'Add Symbol…', key: 'A' }, { id: 'makeCard', label: 'Make Card…', key: '⇧⌘K', after: 'popOut' }], View: [   // a list is on screen on every page: so is Add Symbol
       { id: 'history', label: 'History', key: '⌘4', after: 'charts' },
       { sep: true, id: 'pkSep', after: 'notifications' },
       { id: 'pkList', label: 'as List', key: '⌥⌘1', chk: L.mode === 'list', off, after: 'pkSep' },
@@ -952,13 +953,22 @@ const PK = {
       // Hide/Show Details (the timeline bar's chevron, Shift-Command-Y): the Trade page's lower half; it stays so on every page, in replay and live, across lock
       if (id === 'details') { A.putOwn({ detMove: true }); A.do.pref('details', st.prefs.details === false); A.after('pk.det', 260, () => A.putOwn({ detMove: false })); return true; }
       if (id === 'trade') { A.do.symbol(st.nav.sym, { page: 'trade', view: 'chart' }); return true; }
-      // with no drawer, View › Inspector (⌥⌘I) shows or hides the order window: hiding keeps the draft
       const L0 = PK.lay(A);
-      if (id === 'inspector') { if (L0.rv) return true; if (L0.mod) { A.putOwn({ mod: null }); return true; } if (st.draft) A.do.closeTicket(); else A.do.ticket({ sym: PK.peekOf(A).sym }); return true; }
+      // Command-F on History: the keyboard goes into the field of the page (Command-K stays with the toolbar's search); with a window in front, or without imported trades, it is the search as everywhere
+      if (id === 'find' && L0.page === 'history' && !L0.tw && !st.ui.sheet && !st.ui.aux && !st.ui.alert) {
+        const el = A._r.root && A._r.root.querySelector('[data-k="hs-q"]');
+        if (el) { if (st.ui.pop) A.do.close('pop'); A.after('pk.find', 0, () => { el.focus(); el.select(); }); return true; }
+      }
       // B and S while the order window is open: they change the side of its draft (never another symbol behind the window); nothing while it reviews
       if ((id === 'buy' || id === 'sell') && L0.tw) { if (L0.form && st.draft && !L0.mod) A.do.draft({ side: id === 'buy' ? 'BUY' : 'SELL' }); return true; }
-      // B and S with the panel open: the ticket for what the panel shows
-      if ((id === 'buy' || id === 'sell') && A.own.peek === true) { A.do.ticket({ sym: PK.peekOf(A).sym, side: id === 'buy' ? 'BUY' : 'SELL' }); return true; }
+      // B and S with the panel open: the panel's command that carries the letter (Buy… and Sell…, or Add… and Reduce…: B always buys, S always sells), else the ticket for what it shows
+      if ((id === 'buy' || id === 'sell') && A.own.peek === true) {
+        const pk0 = PK.peekOf(A), m = pk0.qk ? PK.qp(A, L0, pk0, {}) : null, c = m && m.cmds.list.find((x) => x.key === (id === 'buy' ? 'B' : 'S'));
+        if (c && c.pick) c.pick(); else A.do.ticket({ sym: pk0.sym, side: id === 'buy' ? 'BUY' : 'SELL' });
+        return true;
+      }
+      // Trade › Modify Stop…: the working stop in the order window's modify mode, as in the preview's More menu; Add Stop… is the chrome part's own (KA.addStop)
+      if (id === 'stopTarget') { const p = KA.menuPos(A), o = p && QKO.stopOf(p); if (o) { PK.modify(A, KA.orders(A).find((x) => x.id === o.id)); return true; } }
       // the tables and What If live on Portfolio: commands that need them go there first, then the part answers
       if (id === 'portfolio.tab' || id === 'portfolio.filter' || id === 'portfolio.columns' || id === 'cancelAll' || id === 'whatIf' || id === 'account.whatif') { PK.setMode(A, 'list', 'portfolio'); A.do.go('portfolio'); return false; }
       if (id === 'book') { A.do.symbol(st.nav.sym, { page: 'trade', view: 'chart' }); PK.setMode(A, 'list', 'trade'); if (st.prefs.details === false) A.do.pref('details', true); A.cmd('detail.tab', { id: 'main', tab: 'book' }); return true; }
@@ -1281,13 +1291,12 @@ const PK = {
     const sym = pk.sym, shut = () => A.putOwn({ peek: false, at: null }), alert = () => A.cmd('alert', pk.sel.kind === 'position' && KA.positions(A).some((x) => x.id === pk.sel.id && x.kind === 'OPT') ? { sym, subj: 'opt', pos: pk.sel.id } : pk.sel.kind === 'position' ? { sym, subj: 'pos' } : { sym }); // the New Alert window (part alertwin)
     const pos = pk.sel.kind === 'position' ? KA.positions(A).find((x) => x.id === pk.sel.id) : null, long = !pos || pos.qty >= 0, n = pos ? Math.abs(pos.qty) : 0;
     const chain = (s) => () => { shut(); A.do.symbol(s, { page: 'trade', view: 'options' }); };
-    // Add Stop… (a position without a protective stop): a stop order for the whole position, its price where the app puts a new stop (2% beyond the bid or the ask, as the
-    // rejected-stop notification's own button does); Modify Stop… (one is working): that order in the order window's modify mode (review F3)
-    const q0 = A.q(sym) || KD.quote(sym, 0), stopPx = Math.round((long ? q0.bid * 0.98 : q0.ask * 1.02) * 100) / 100;
+    // Add Stop… (a position without a protective stop): KA.addStop, a stop order for the whole position 2% beyond the bid or the ask, as the rejected-stop notification's own
+    // button does; Modify Stop… (one is working): that order in the order window's modify mode (review F3). Trade › Add Stop… and Modify Stop… do the same
     return { closePanel: () => PK.close(A), open: () => PK.open(A), drag: peek.drag, home: peek.home,
       add: () => A.do.ticket({ sym, side: long ? 'BUY' : 'SELL' }), reduce: () => A.do.ticket({ sym, side: long ? 'SELL' : 'BUY', qty: Math.min(100, n) }),
       close: () => pos && A.do.review({ kind: 'close', positionId: pos.id }), options: chain(sym), chain: pos && pos.kind === 'OPT' ? () => PK.chainAt(A, pos) : chain(sym),
-      stop: () => A.do.ticket({ sym, side: long ? 'SELL' : 'BUY', type: 'STP', qty: n, entry: stopPx, tif: 'GTC' }), modifyStop: (o) => PK.modify(A, KA.orders(A).find((x) => x.id === o.id)), alert,
+      stop: () => KA.addStop(A, pos), modifyStop: (o) => PK.modify(A, KA.orders(A).find((x) => x.id === o.id)), alert,
       buy: () => A.do.ticket({ sym, side: 'BUY' }), sell: () => A.do.ticket({ sym, side: 'SELL' }),
       proxy: () => PK.open(A), charts: () => PK.charts(A, pk.multi),
       // a working order (kind 4): Modify… opens the order window in its modify mode, Cancel Order… IB's cancel with its confirmation, Open on Trade the symbol's chart
@@ -1377,7 +1386,6 @@ const PK = {
       colCls: KU.cx('pk-col', L.dock && 'pk-dock', L.tight && 'pk-tight'), colStyle: 'right: ' + L.DW + 'px',
       topCls: 'pk-in pk-top', tablesCls: 'pk-in pk-grow',
       sideTip: L.side ? 'Hide the sidebar' : 'Show the sidebar', toggleSide: () => A.cmd('sidebar'),
-      inspTip: L.chain ? (L.inTicket ? 'Show the strategy builder' : 'Show the order ticket') : L.right ? 'Hide the order ticket' : 'Show the order ticket', toggleInsp: () => A.cmd('inspector'),
       nav: ['portfolio', 'trade', 'charts', 'history'].map((id) => { const b = id === 'portfolio' ? working : id === 'notifications' ? n.unread : 0;
         return { id, k: 'nav-' + id, title: PK.TITLES[id], icon: PK.ICONS[id], cls: KU.cx('side-row', page === id && 'cur'), pick: () => A.cmd(id), hasBadge: b > 0, badge: String(b),
           badgeTip: id === 'portfolio' ? b + (b === 1 ? ' working order' : ' working orders') : b + (b === 1 ? ' unread notification' : ' unread notifications') }; }),

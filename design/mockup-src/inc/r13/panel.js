@@ -276,7 +276,7 @@ const QP = (() => {
   const on = (st, ids) => { const cur = ids.includes(st.tab) ? st.tab : ids[0], out = {}; ids.forEach((id) => { out[id] = cur === id; }); return out; };
 
   // ---- the command row and the foot (p.cmds, p.foot)
-  // cmds([{ label: 'Add…', key: 'B', tip: 'Buy more NVDA in the order ticket' }], st, set, { more: ['Add Stop and Target…', 'Alert…'] })
+  // cmds([{ label: 'Add…', key: 'B', tip: 'Buy more NVDA in the order ticket' }], st, set, { more: ['Add Stop…', 'Alert…'] })
   const cmds = (list, st, set, o) => {
     const opt = o || {}, more = opt.more || [];
     return { list: list.map((c, i) => ({ label: c.label, key: c.key || '', hasKey: !!c.key, tip: c.tip || c.label, dk: 'cmd-' + (c.id || String(c.label).toLowerCase().replace(/[^a-z]+/g, '')), cls: 'btn qp-cmd qp-tt qp-up' + (i === 0 ? ' qp-tl' : ''), pick: c.pick || (() => set && set({ menu: false })) })),

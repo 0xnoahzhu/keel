@@ -49,8 +49,9 @@
     <div class="btn sm" data-k="{{w.k}}-back" data-tip="Close this window and show the set on the Charts page" onClick="{{w.back}}">Back to Main Window</div></div>
   <div class="gr-area gr-oarea" style="{{w.area}}">
     <sc-for list="{{w.tiles}}" as="t" hint-placeholder-count="2"><div class="{{t.cls}}" data-k="o{{t.k}}" style="{{t.style}}" onClick="{{t.pick}}" onDoubleClick="{{t.open}}" onContextMenu="{{t.menu}}">
-      <div class="gr-head"><b class="gr-sym" data-tip="{{t.name}}">{{t.sym}}</b><span class="num gr-last">{{t.last}}</span><span class="{{t.chgCls}}">{{t.chg}}</span><sc-if value="{{t.frozen}}" hint-placeholder-val="{{ false }}"><span class="tag warn">Frozen</span></sc-if><span class="grow"></span><span class="gr-iv fixed">{{t.iv}}</span></div>
-      <svg class="gr-plot" viewBox="{{t.vb}}" preserveAspectRatio="none" onMouseMove="{{t.move}}" onMouseLeave="{{t.leave}}"><path class="gr-areaf" d="{{t.area}}"></path><path class="gr-base" d="{{t.base}}"></path><path class="{{t.lineCls}}" d="{{t.line}}"></path><sc-if value="{{t.cross}}" hint-placeholder-val="{{ false }}"><path class="gr-cross" d="{{t.crossD}}"></path></sc-if></svg>
+      <sc-if value="{{t.big}}" hint-placeholder-val="{{ false }}"><!-- @@PART:chart.main as=t.chart --></sc-if>
+      <sc-if value="{{t.small}}" hint-placeholder-val="{{ true }}"><div class="gr-head"><b class="gr-sym" data-tip="{{t.name}}">{{t.sym}}</b><span class="num gr-last">{{t.last}}</span><span class="{{t.chgCls}}">{{t.chg}}</span><sc-if value="{{t.frozen}}" hint-placeholder-val="{{ false }}"><span class="tag warn">Frozen</span></sc-if><span class="grow"></span><span class="gr-iv fixed">{{t.iv}}</span></div>
+      <svg class="gr-plot" viewBox="{{t.vb}}" preserveAspectRatio="none" onMouseMove="{{t.move}}" onMouseLeave="{{t.leave}}"><path class="gr-areaf" d="{{t.area}}"></path><path class="gr-base" d="{{t.base}}"></path><path class="{{t.lineCls}}" d="{{t.line}}"></path><sc-if value="{{t.cross}}" hint-placeholder-val="{{ false }}"><path class="gr-cross" d="{{t.crossD}}"></path></sc-if></svg></sc-if>
     </div></sc-for>
   </div>
 </div></sc-for>

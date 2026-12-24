@@ -367,6 +367,7 @@ const tk = w.tick, len = w.book.orders.length;
 let n = 0, al = null;
 follow(w);
 if (!w.conn.up) return 0;
+followRv(w);
 for (let i = 0; i < len; i++) {const o = w.book.orders[i]; if (LIVE[o.status]) n += stepO(w, o, tk);}
 w.alerts.forEach((a, i) => { // alerts (r13/ALERTS2.md): a field of the quote against a level; Only Once turns itself off, Once a Day waits for the next trading day, Every Time re-arms past the band and keeps the quiet time
 const t = alertTest(a), q = a.on && !a.done && t && KD.quote(a.sym, tk);
@@ -394,6 +395,16 @@ const ws = (o.legs || o.kind === 'exercise' ? [] : KD.reviewWarnings({...o, qTic
 if (!openNow(o)) ws.push({id: 'session', text: KD.hoursStatus(o.hours, o.tif), mustTick: false});
 if (ex > 0 && (sell || ot.length)) ws.push({id: 'short', mustTick: true, text: sell && own1 > 0 && o.kind === 'opt' ? (av ? 'Sells ' + f0(own1) + ' more than you hold: that part opens a short option position, and IBKR may assign you.' : 'You hold no ' + nm(o) + ': this opens a short option position, and IBKR may assign you.') : sell && own1 > 0 ? (av ? 'Sells ' + f0(own1) + ' more than you hold: that part is a short sale.' : 'You hold no ' + nm(o) + ': this is a short sale.') : 'With your working orders (' + ot.map(x => desc(x, w.tick).title + ' × ' + f0(x.qty - x.filled)).join(', ') + ') this ' + (sell ? 'sells ' : 'buys ') + f0(ex) + ' more than you ' + (sell ? 'hold: that part would be a short sale.' : 'are short: that part would open a long position.')});
 return ws.map(x => ({...x, ticked: !!(prev && prev.some(p => p.id === x.id && p.ticked))}));
+};
+// a closing order's limit: the bid of a moment, or the ask when buying back (an option's from its own quote, c its contract); 0: there is no quote
+const closeAt = (sym, c, sell, tk) => {const q = c ? optQ(sym, c, tk) : KD.quote(sym, tk); return (q && r2(sell ? q.bid : q.ask)) || 0;};
+// until Confirm the review of a closing order follows the market: at every tick its limit is that price again, so what is sent is the number that stands there.
+// Without a connection it stands still, like the quotes
+const followRv = w => {
+const rv = w.review, o = rv && rv.order, f = rv && rv.follow;
+if (!f || rv.state !== 'open' || rv.tick === w.tick) return;
+const sell = o.side === 'SELL', order = {...o, px: closeAt(o.sym, f.c, sell, w.tick) || o.px};
+w.review = {...rv, order, tick: w.tick, sentence: desc(order, w.tick).sentence, realized: r2((order.px - f.avg) * o.qty * o.mult * (sell ? 1 : -1))};
 };
 const openRv = (R, w, spec) => {
 spec = isObj(spec) ? spec : {};
@@ -423,9 +434,9 @@ o = {...b, ...p}; x = {orderId: b.id, patch: p, before: {px: b.px, qty: b.qty, .
 } else if (pos && /^(close|exercise)$/.test(kind) && !(n >= 1 && n % 1 === 0)) return say(w, 'The quantity must be a whole number from 1 to ' + f0(all) + '.', 'warn'), false;
 else if (kind === 'close' && pos) {
 if (live.some(z => z.close && z.posId === pos.id)) return say(w, 'A closing order for ' + pos.label + ' is already working.', 'warn'), false;
-const sell = pos.qty > 0, opt = pos.kind === 'OPT', q = KD.quote(pos.sym, tk), px = opt ? r2(pos.last) : sell ? q.bid : q.ask, full = n >= all;
+const sell = pos.qty > 0, opt = pos.kind === 'OPT', c = opt ? okOpt(pos) : null, px = (opt && !c ? 0 : closeAt(pos.sym, c, sell, tk)) || r2(pos.last), full = n >= all;
 o = {...O0, sym: pos.sym, side: sell ? 'SELL' : 'BUY', type: 'LMT', qty: n, px, close: full, posId: pos.id, kind: opt ? 'opt' : null, label: opt ? pos.label : null, mult: pos.mult};
-x = {positionId: pos.id, held: pos.qty, cancels: full ? live.filter(z => (z.posId || z.sym) === pos.id && !z.cancelling && !z.legs).map(z => z.id) : [], realized: r2((px - pos.avg) * n * pos.mult * (sell ? 1 : -1))};
+x = {positionId: pos.id, held: pos.qty, follow: opt && !c ? null : {c, avg: pos.avg}, cancels: full ? live.filter(z => (z.posId || z.sym) === pos.id && !z.cancelling && !z.legs).map(z => z.id) : [], realized: r2((px - pos.avg) * n * pos.mult * (sell ? 1 : -1))};
 } else if (kind === 'combo') {
 const legs = Array.isArray(spec.legs) && isSym(spec.sym) ? spec.legs.map(leg(spec.sym)) : [], s = legs[0] && legs.every(Boolean) && legs.some(l => !l.held) ? KD.strategyStats(legs, spec.sym) : null, mid = s ? abs(s.net) : 0;
 if (!s) return false;
@@ -661,7 +672,7 @@ return true;
 },
 handled: (R, w, id, on) => {const n = w.notifs.items.find(x => x.id === id), v = on !== false, set = f => w => {NF(w, {items: w.notifs.items.map(x => (x.id === id ? f(x) : x))});}; return !!n && !!n.handled !== v && (set(x => ({...x, handled: v, needsAction: !v && !!x.needsAction, unread: !v && !!x.unread}))(w), pushUndo(R, w, v ? 'Mark as Handled' : 'Mark as Not Handled', set(() => n), 'notifs', v ? 'Marked as handled.' : ''));},
 dismissNotif: (R, w, id) => {const a = w.notifs.items, i = a.findIndex(x => x.id === id), n = a[i]; if (!n) return false; NF(w, {items: a.filter(x => x !== n), sel: w.notifs.sel === id ? null : w.notifs.sel}); return pushUndo(R, w, 'Dismiss Notification', w => {if (!w.notifs.items.some(x => x.id === id)) NF(w, {items: insert(w.notifs.items, i, n)});}, 'notifs', 'Notification dismissed.');},
-lose: (R, w) => {const c = w.conn, t = w.tick; if (!c.up) return false; w.conn = {...c, up: false, lostAt: clock(t), lostTick: t, restoredAt: null, tries: 1, back: null, nid: w.prefs.nConnection === false ? null : notify(w, {kind: 'conn', title: 'IB Gateway connection lost', body: 'Prices are frozen since ' + clock(t) + '. Working orders stay live at IBKR.', todo: 'Keel keeps trying to reconnect.'})}; return true;},
+lose: (R, w) => {const c = w.conn, t = w.tick; if (!c.up) return false; w.conn = {...c, up: false, lostAt: clock(t), lostTick: t, restoredAt: null, tries: w.prefs.autoReconnect === false ? 0 : 1, back: null, nid: w.prefs.nConnection === false ? null : notify(w, {kind: 'conn', title: 'IB Gateway connection lost', body: 'Prices are frozen since ' + clock(t) + '. Working orders stay live at IBKR.', todo: w.prefs.autoReconnect === false ? 'Reconnect automatically is off: choose Reconnect Now.' : 'Keel keeps trying to reconnect.'})}; return true;},
 reconnect: (R, w) => {
 const c = w.conn, t = w.tick, secs = round(t * 1.5) - round(c.lostTick * 1.5);
 if (c.up) return false;
@@ -903,7 +914,7 @@ R.seen = seen;
 return extra ? {...out, ...extra} : out;
 };
 // step(A, n): n price ticks
-const step = (A, n) => {for (let i = 0; i < (n || 1); i++) tx(A._r, w => {const c = w.conn, t = c.up ? 0 : 1 + floor((w.tick + 1 - c.lostTick) / 2); w.tick += 1; if (t !== c.tries) w.conn = {...c, tries: t};});};
+const step = (A, n) => {for (let i = 0; i < (n || 1); i++) tx(A._r, w => {const c = w.conn, t = c.up ? 0 : w.prefs.autoReconnect === false ? c.tries : 1 + floor((w.tick + 1 - c.lostTick) / 2); w.tick += 1; if (t !== c.tries) w.conn = {...c, tries: t};});};
 // mount(cmp, hooks): listeners and the ticker
 const mount = (cmp, hooks) => {
 const R = rt(cmp), A = R.A;

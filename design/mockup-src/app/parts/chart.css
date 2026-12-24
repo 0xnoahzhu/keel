@@ -16,6 +16,8 @@
 .keel .ch-sep{width:1px;height:16px;margin:0 2px;background:var(--line)}
 .keel .ch-pull{height:20px;padding:0 22px 0 8px;border-radius:5px;font-size:11px}
 .keel .ch-pull.on{background-color:var(--tint);color:var(--on-tint)}
+.keel .ch-bar .btn.on{background-color:rgba(var(--accent-rgb),.2);color:var(--accent-ink)} /* Extended Hours is on: like the chosen interval, but quieter */
+.keel.inactive .ch-bar .btn.on,.keel .win.inactive .ch-bar .btn.on{background-color:rgba(var(--text-rgb),.2);color:var(--text)} /* and grey with it in a window that is not in front */
 .keel .ch-ro{display:flex;align-items:center;gap:10px;flex:none;height:22px;padding:0 10px;font-size:12px;white-space:nowrap;overflow:hidden}
 .keel .ch-ro > *{flex:none}
 .keel .ch-rot{min-width:150px}
@@ -96,6 +98,8 @@
 .keel .ch-tile:hover .ch-rm{visibility:visible}
 .keel .ch-tile .ch-ro{height:20px;font-size:11px;gap:7px}
 .keel .ch-tile .ch-rot{min-width:0}
+.keel .gr-out .ch-ro{flex-wrap:wrap;align-content:flex-start} /* a narrow tile in a window of its own: what does not fit is left out whole, not cut */
+.keel .gr-out .ch-ro > *{line-height:20px}
 .keel .ch-mbase{stroke:var(--faint);stroke-dasharray:2 2;fill:none}
 .keel .ch-mline{fill:none;stroke-width:1.3}
 .keel .ch-mline.up{stroke:var(--up)}

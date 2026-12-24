@@ -152,15 +152,15 @@ const connection = A => {
   return [G('Market', [R(A, 'market', 'Keel works with', 'seg', {options: [['gateway', 'IB Gateway'], ['demo', 'Demo']]}), // no help here: the choice stays where it is when it changes
     !gate && R(A, null, 'Keel\u2019s own market with invented prices. Nothing is sent to IBKR.', 'info', {text: ' '}),
     gate && R(A, 'host', 'Host', 'field'), gate && R(A, 'port', 'Port', 'field', {num: true, w: 90, help: 'IB Gateway uses 4001 for live and 4002 for paper. The account number decides, not the port.'}),
-    gate && R(A, 'clientId', 'Client ID', 'field', {num: true, w: 90, help: 'Client 0 also sees orders placed in IBKR Mobile or TWS.'}),
+    gate && R(A, 'clientId', 'Client ID', 'field', {num: true, w: 90, help: 'Keel sees the orders of other programs, but changes and cancels only those placed under its own number.'}),
+    gate && R(A, 'autoReconnect', 'Reconnect automatically', 'switch'), // Keel's own (IB Gateway has no such setting); it counts at once
     waits ? R(A, null, 'Takes effect when Keel opens again.', 'btn', {btn: 'Quit Keel', run: quit, help: gate ? 'Live or paper follows the login of IB Gateway.' : ''}) : gate && R(A, 'signedIn', '', 'login', {line: KA.parts.login.line(A), help: ''})]),
   ...(runs === 'demo' || !gate ? [] : [G('Read from IB Gateway', [
     R(A, null, 'Server version', 'info', {text: '228', help: '24/7 orders need 228 or later.'}),
     R(A, null, 'Read-Only API', 'info', {text: c.viewOnly ? 'On' : 'Off', help: c.viewOnly ? 'View only: IB Gateway\u2019s Read-Only API is on. Orders and cancels are refused.' : 'Keel can send orders and cancels after your review.'}),
-    R(A, null, 'Nightly restart', 'info', {text: '11:45 PM ET', help: 'Auto restart at 11:45 PM (from IB Gateway\u2019s Lock and Exit settings).'}),
-    R(A, 'autoReconnect', 'Reconnect automatically', 'switch', {ro: true})]),
+    R(A, null, 'Nightly restart', 'info', {text: '11:45 PM ET', help: 'Auto restart at 11:45 PM (from IB Gateway\u2019s Lock and Exit settings).'})]),
   G('Data permissions and farm states (from IB Gateway)', [R(A, null, 'US stocks and ETFs', 'info', {text: 'Streaming'}), R(A, null, 'US options (OPRA)', 'info', {text: 'Streaming'}),
-    R(A, null, 'F, PFE', 'info', {text: 'Delayed 15\u201320 min', help: 'No subscription for their exchange (10089, 10090): Keel marks them Delayed.'}),
+    R(A, null, 'F, PFE', 'info', {text: 'Delayed 15\u201320 min', help: 'No subscription for their exchange: Keel marks them Delayed.'}),
     R(A, null, 'Data farms', 'info', {text: c.up ? 'Connected' : 'Broken (2103, 2105)', help: 'If this login is used elsewhere, Keel shows: Quotes paused: this IB login is active in another live session (10197).'})])])];
 };
 const budget = A => {

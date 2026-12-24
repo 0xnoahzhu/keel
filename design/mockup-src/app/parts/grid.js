@@ -1,6 +1,6 @@
 /* part "grid": the Charts page, one set (a watchlist list) as 1 to 16 chart tiles. Fragments main, overlay. Slice st.grid. Popover grid.add. CSS prefix gr-. Guide: kit/app/guide/grid.md */
 (() => {
-const IVS = ['1m', '5m', '15m', '1h', '1D'], CIV = {'1D': 'D'}, MAX = 16, GAP = 8, BAR = 44, NOTE = 36, OUT = {w: 620, h: 420};
+const IVS = ['1m', '5m', '15m', '1h', '1D'], CIV = {'1D': 'D'}, MAX = 16, GAP = 8, BAR = 44, NOTE = 36, OUT = {w: 640, h: 460}, ROOM = {w: 300, h: 190}; // a set's own window: four cells in it are 309 x 197; ROOM: the smallest cell there that shows candles
 const ARR = [['list', 'My Order'], ['chg', 'By Change'], ['alert', 'Nearest to an Alert'], ['size', 'Position Size']];
 const TYPE = {STK: 'Stock', ETF: 'ETF', IND: 'Index, read only'};
 const box0 = b => ({w: Math.max(200, +(b && b.w) || 900), h: Math.max(160, +(b && b.h) || 600)});
@@ -62,8 +62,8 @@ function tile(A, host, sym, i, cell, n, focus, st) {
     big: false, small: true,
   };
   const pw = Math.max(40, cell.w - 2), ph = Math.max(30, cell.h - 32);
-  if (host === 'm' && mode === 'tile' && chartOn()) {
-    v.chart = KA.parts.chart.vals(A, {id, sym, mode, box: {w: cell.w, h: cell.h}, interval: st.syncIv ? CIV[st.iv] || st.iv : undefined, sync: {cross: st.syncCross}, onRemove: auto ? undefined : remove});
+  if (mode === 'tile' && chartOn() && (host === 'm' || (cell.w >= ROOM.w && cell.h >= ROOM.h))) { // up to four symbols: candles, in a window of its own too; more, or a small cell: a line
+    v.chart = KA.parts.chart.vals(A, {id, sym, mode, box: {w: cell.w, h: cell.h}, interval: st.syncIv ? CIV[st.iv] || st.iv : undefined, sync: {cross: st.syncCross}, onRemove: auto || host !== 'm' ? undefined : remove});
     v.big = true; v.small = false;
   } else {
     const bars = A.memo(id + '.b', [sym, iv, mo, A.tick], () => KD.bars(sym, iv, mo.live ? undefined : {day: mo.day, until: mo.minute}));
@@ -85,7 +85,7 @@ function lensHover(A, host, i) {
 function tileMenu(A, set, sym, i, host, iv, st) {
   const auto = !set || set.auto, g = S(A), m = [
     {label: 'Open ' + sym + ' on Trade', run: () => A.do.symbol(sym, {page: 'trade'})},
-    {label: 'Show in Inspector', run: () => A.do.select('tile', sym)},
+    {label: 'Quick Look', key: 'Space', run: () => {A.do.select('tile', sym); if (A.own.peek !== true) A.cmd('pkPeek');}}, // the preview of this symbol, as Space opens it (the board's command)
     {sep: true},
     {label: 'Interval', sub: IVS.map(x => ({label: x, chk: x === iv, run: () => (st.syncIv ? A.put('grid', {iv: x}) : A.put('grid', gg => ({ivs: {...gg.ivs, [sym]: x}})))}))},
   ];
@@ -209,7 +209,7 @@ function outVals(A, w, j) {
   return {k: 'out-' + w.id, title: (l ? l.name : 'Set') + ' · Charts', cls: 'win aux gr-out' + (w.top ? ' ontop' : '') + (top ? '' : ' inactive'),
     style: 'left: ' + w.x + 'px; top: ' + w.y + 'px; width: ' + OUT.w + 'px; height: ' + OUT.h + 'px; z-index: ' + (w.top ? 58 : 54) + (top ? '' : ''),
     area: 'width: ' + area.w + 'px; height: ' + area.h + 'px',
-    tiles: syms.map((s, i) => tile(A, w.id, s, i, cells[i], Math.max(n, 5), -1, g)),
+    tiles: syms.map((s, i) => tile(A, w.id, s, i, cells[i], n, -1, g)),
     topCls: 'btn sm' + (w.top ? ' on' : ''), topLabel: w.top ? 'Keep on Top: On' : 'Keep on Top',
     keepTop: () => A.put('grid', gg => ({outs: gg.outs.map(x => (x.id === w.id ? {...x, top: !x.top} : x))})),
     back: () => backToMain(A, w.id), front: () => {if (!top) popOut(A, w.id);},

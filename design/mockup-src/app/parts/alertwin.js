@@ -14,7 +14,11 @@ const {abs, round, floor, ceil, max, min} = Math;
 const r2 = v => round(v * 100) / 100;
 const TICK = 0.01, ceilTick = v => +(ceil(v / TICK - 1e-9) * TICK).toFixed(2), band = L => max(ceilTick(abs(L) * 0.0005), TICK);
 const usd = (v, sign) => (v < 0 ? MINUS : sign && v > 0 ? '+' : '') + '$' + F.n(abs(v), 0);
-const big = v => (v >= 1e9 ? F.n(v / 1e9, v % 1e9 ? 1 : 0) + 'B' : v >= 1e6 ? F.n(v / 1e6, 0) + 'M' : F.n(v, 0));
+// big: a watched number with every decimal it needs, so that what is shown is what is watched (1.5M, not 2M); nearly: a measured one, rounded
+const big = v => {const [u, t] = v >= 1e9 ? [1e9, 'B'] : v >= 1e6 ? [1e6, 'M'] : [1, ''], x = +(v / u).toFixed(u > 1 ? 9 : 0); return F.n(x, (String(x).split('.')[1] || '').length) + t;};
+const nearly = v => {const s = v >= 1e9 ? 1e8 : v >= 1e7 ? 1e6 : v >= 1e6 ? 1e5 : 1; return big(round(v / s) * s);};
+// two leading figures: the step of the second one (182.4M: 10M, 3.2M: 0.1M, 812,000: 10,000), and a number rounded to it
+const unit2 = v => 10 ** max(0, String(floor(max(1, v))).length - 2), two = (v, f) => f(v / unit2(v)) * unit2(v);
 const roundNear = p => {const s = p >= 100 ? 5 : p >= 20 ? 1 : 0.1; return +(round(p / s) * s).toFixed(2);};
 const upTo = (v, s) => ceil(v / s - 1e-9) * s, downTo = (v, s) => floor(v / s + 1e-9) * s;
 const stop = e => {if (e && e.stopPropagation) e.stopPropagation();};
@@ -285,13 +289,13 @@ const KINDS = [
     ev: (D, v) => pullEv(D, false, v.v), text: (c, v) => c.sym + ' bounces ' + F.n(v.v, 1) + '% from the day\u2019s low'},
   // Volume
   {id: 'vol', g: 'volume', b: () => 'Volume Above',
-    def: c => ({v: c.usualVol}), f: {v: {num: true, step: 10e6, dp: 0, big: true, min: 1}}, say: c => [c.sym + '\u2019s volume today passes ', 'v', ' shares'], now: c => 'now ' + big(c.q.volume) + ', usual ' + big(c.y.avgVolume),
+    def: c => ({v: c.usualVol}), f: {v: {num: true, step2: true, dp: 0, big: true, min: 1}}, say: c => [c.sym + '\u2019s volume today passes ', 'v', ' shares'], now: c => 'now ' + nearly(c.q.volume) + ', usual ' + nearly(c.y.avgVolume || 0),
     ev: (D, v) => sumEv(D, v.v, false), test: (c, v) => ({f: 'volume', op: 'above', v: v.v}), text: (c, v) => c.sym + '\u2019s volume today passes ' + big(v.v) + ' shares'},
   {id: 'vol2x', g: 'volume', b: () => '2\u00d7 Usual Volume',
     def: () => ({v: 2}), f: {v: {num: true, step: 0.5, dp: 1, min: 1.5, suf: '\u00d7'}}, say: c => [c.sym + ' trades ', 'v', ' its usual 5-minute volume for that time of day'], now: () => 'usual: the same 5 minutes on the 9 days before',
     ev: (D, v) => usualEv(D, v.v), text: (c, v) => c.sym + ' trades ' + F.n(v.v, 1) + '\u00d7 its usual 5-minute volume'},
   {id: 'turn', g: 'volume', b: () => 'Turnover Above',
-    def: c => ({v: c.usualTurn}), f: {v: {num: true, step: 1e9, dp: 0, big: true, usd: true, min: 1}}, say: c => [c.sym + '\u2019s turnover today passes ', 'v'], now: c => 'now $' + big(c.q.volume * c.q.vwap),
+    def: c => ({v: c.usualTurn}), f: {v: {num: true, step2: true, dp: 0, big: true, usd: true, min: 1}}, say: c => [c.sym + '\u2019s turnover today passes ', 'v'], now: c => 'now $' + nearly(c.q.volume * c.q.vwap),
     ev: (D, v) => sumEv(D, v.v, true), test: (c, v) => ({f: 'turnover', op: 'above', v: v.v}), text: (c, v) => c.sym + '\u2019s turnover today passes $' + big(v.v)},
   {id: 'bidSz', g: 'volume', b: () => 'Bid Size Above', twin: 'askSz',
     def: c => ({v: c.bigSize}), f: {v: {num: true, step: 1000, dp: 0, min: 100}}, say: c => [c.sym + ' bid size passes ', 'v', ' shares'], now: c => 'now ' + F.n(c.q.bidSize, 0),
@@ -418,9 +422,10 @@ const ctxOf = (A, s, hours) => {
   const ma = dayLevel(D, 20, 'ma')[0], em = dayLevel(D, 20, 'ema')[0];
   const pos = s.t === 'pos' ? s.pos : stkPos(A, sym), stp = pos ? stopOf(A, sym, pos.qty > 0) : null;
   const o = s.t === 'opt' ? s.o : null, or = o ? optRow(sym, o, tk) : null, ex = o ? KD.EXPIRIES.find(e => e.id === o.expiryId) : null;
+  const avgV = y.avgVolume || 1e6; // an index has no volume
   const ns = KD.news(sym, 20), prov = [...new Set(ns.map(n => n.provider).filter(Boolean))].slice(0, 3).join(', ');
   return {...base, q, y, dp, D, usualMove: max(1, floor(mv * 3)), fastMove: max(0.5, floor(fm * 2) / 2),
-    usualVol: round(y.avgVolume / 1e7) * 1e7, usualTurn: upTo(y.avgVolume * q.last, 5e9), bigSize: upTo(max(q.bidSize, q.askSize) * 5, 10000),
+    usualVol: two(avgV, round), usualTurn: avgV * q.last >= 1e10 ? upTo(avgV * q.last, 5e9) : two(avgV * q.last, x => ceil(x - 1e-9)), bigSize: upTo(max(q.bidSize, q.askSize) * 5, 10000),
     ma20: ma, ema20: em, pos, posVal: pos ? abs(pos.qty) * q.last : 0, pnl: pos ? (q.last - pos.avg) * pos.qty : 0, stop: stp,
     o, or, be: o ? r2(o.right === 'P' ? o.strike - (o.avg || (or ? or.mid : 0)) : o.strike + (o.avg || (or ? or.mid : 0))) : null,
     dte: ex ? ex.dte : 0, expLabel: ex ? ex.label : '', news: prov || 'your IB news subscriptions'};
@@ -495,8 +500,8 @@ const setV = (A, kid, f, x) => A.put('alertwin', s => ({v: {...s.v, [kid]: {...(
 const stepV = (A, c, k, f, d, big10) => {
   const st = A.st.alertwin, fd = k.f[f], v = valsOf(st, c, k);
   if (!fd || !fd.num) return false;
-  const s = fd.step * (big10 ? 10 : 1);
-  let x = +(round((v[f] + d * s) / s) * s).toFixed(fd.dp + 2);
+  const s = fd.step2 ? unit2(v[f] + (d < 0 ? -1 : 0)) : fd.step * (big10 ? 10 : 1), n = fd.step2 && big10 ? 10 : 1; // step2: one in the second figure of the number as it stands
+  let x = +(round((v[f] + d * n * s) / s) * s).toFixed(fd.dp + 2);
   if (fd.min != null) x = max(fd.min, x); if (fd.max != null) x = min(fd.max, x);
   setV(A, k.id, f, x); put(A, {tx: {}});
   return true;

@@ -1,6 +1,6 @@
 # What is in this folder
 
-Written by `tools/repo-sync.py` (design working tree) on 2026-12-23 14:26. One line per file: path, size in bytes, and when the file last changed in the working tree.
+Written by `tools/repo-sync.py` (design working tree) on 2026-12-23 21:21. One line per file: path, size in bytes, and when the file last changed in the working tree.
 
 | file | bytes | last changed |
 |---|---:|---|
@@ -51,10 +51,10 @@ Written by `tools/repo-sync.py` (design working tree) on 2026-12-23 14:26. One l
 | `kit/DATA-KIT-SPEC.md` | 15359 | 2026-12-14 00:41 |
 | `kit/DATA-KIT-V11.md` | 12467 | 2026-12-14 00:41 |
 | `kit/GLASS-KIT-SPEC.md` | 38588 | 2026-12-22 09:50 |
-| `kit/GLASS-KIT.md` | 44158 | 2026-12-14 00:55 |
+| `kit/GLASS-KIT.md` | 44119 | 2026-12-23 20:28 |
 | `kit/ICONS-REVIEW.md` | 9204 | 2026-12-14 00:40 |
 | `kit/app/APP-KIT.md` | 40784 | 2026-12-14 02:00 |
-| `kit/app/guide/account.md` | 4903 | 2026-12-14 01:40 |
+| `kit/app/guide/account.md` | 5020 | 2026-12-23 20:33 |
 | `kit/app/guide/chart.md` | 6641 | 2026-12-14 01:33 |
 | `kit/app/guide/detail.md` | 7341 | 2026-12-14 01:27 |
 | `kit/app/guide/grid.md` | 7472 | 2026-12-22 01:24 |
@@ -97,7 +97,7 @@ Written by `tools/repo-sync.py` (design working tree) on 2026-12-23 14:26. One l
 | `r13/ACCOUNT.md` | 5453 | 2026-12-23 14:18 |
 | `r13/ALERT-CONDITIONS.md` | 45306 | 2026-12-21 07:22 |
 | `r13/ALERTS.md` | 43561 | 2026-12-21 07:49 |
-| `r13/ALERTS2.md` | 7756 | 2026-12-21 10:38 |
+| `r13/ALERTS2.md` | 8119 | 2026-12-23 20:38 |
 | `r13/DILUTED-COST.md` | 7167 | 2026-12-23 09:03 |
 | `r13/FORMAT.md` | 4652 | 2026-12-21 00:34 |
 | `r13/KD-FIX.md` | 19925 | 2026-12-21 02:53 |

@@ -31,7 +31,7 @@ Esc closes What If (the part's rung of the Esc ladder) after the popovers and sh
 ## What it shows
 - Tiles: Net liquidation (hero), Day P&L (amount and %), Unrealized, Realized today, Excess liquidity (bar of its share of net liquidation plus the word comfortable / watch / low: 25% and 10% are the edges, a Keel decision), Buying power. Each has the sentence of `KD.ACCOUNT_HELP` as help tag. Day P&L and Unrealized tick; the stamp "as of 1:50 PM · IB updates these about every 3 minutes" sits once at the end of the row. Excess liquidity and Buying power open the margin outlook. With What If on each tile adds "→ scenario value".
 - Line layout: Net liq, Day P&L, Excess liq (short captions; the excess word is in its help tag).
-- Margin outlook: next margin change (IB look-ahead, at 4:00 PM ET), after the options expiring Dec 18, cushion (IB's figure), day trades left today and for the next four days, the stamp.
+- Margin outlook: next margin change (IB look-ahead, at 4:00 PM ET), after the options expiring Dec 18, cushion (Keel estimate: excess liquidity / net liquidation), day trades left today and for the next four days, the stamp.
 - What If pane: market move field (arrows ±0.5, Shift ±5, Return applies), slider −20% to +20% (drag), −10% −5% +5% +10%, Reset, Close; the P&L curve (whole account, or the selected position's underlying, with Whole Account to go back), the four largest contributors (click selects the position), "Margin after (Keel estimate)".
 
 ## States
@@ -48,7 +48,7 @@ Day trades for the next four days (IB sends them; the mock data has only today's
 |---|---|
 | LookAheadExcessLiquidity, LookAheadNextChange | "Next margin change (IB look-ahead)", "Excess liquidity at 4:00 PM ET" |
 | PostExpirationExcess | "After the options expiring Dec 18" |
-| Cushion | "Cushion" (IB's figure, 49.0% in the data) |
+| none: IB's own Cushion is rounded and not shown | "Cushion (Keel estimate)": excess liquidity / net liquidation (49.0% in the data) |
 | DayTradesRemaining, T+1..T+4 | "Day trades left today" and the next four days |
 | every account value | stamp "as of 1:50 PM · IB updates these about every 3 minutes" |
 What If beta: IB Gateway has none; the pane says "computed by Keel from IB daily bars".

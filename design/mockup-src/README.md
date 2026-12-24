@@ -1,6 +1,6 @@
 # design/mockup-src: the source of the approved mockup (a snapshot)
 
-Copied from the design working tree on 2026-12-21 and refreshed on 2026-12-23: with the diluted cost, the page History, the toolbar with its search field for symbols, the places of the unlock button and of the stock on the lock screen, and the entries of the window Make Card. The 28 cards are not here; they come with step `A61`. This is the design of the whole app.
+Copied from the design working tree on 2026-12-21 and refreshed on 2026-12-23: with the diluted cost, the page History, the toolbar with its search field for symbols, the places of the unlock button and of the stock on the lock screen, and the entries of the window Make Card. On the evening of that day twelve places followed that the final audit (`docs/dev/reviews/AUDIT-1.md`) and the rehearsal had found wrong in the prototype itself. The drawings of the 30 cards are not here: `docs/dev/cards` makes them for the app. This is the design of the whole app.
 
 - `app/core.js`: state, actions, the mock clock and the engines (replay, alerts, orders).
 - `app/parts/`: one feature per part, each as `<name>.html` (structure), `<name>.css` (measures and colours), `<name>.js` (values and behaviour) and `<name>.ready` (what the part does, in words). `ORDER.txt` is the load order.

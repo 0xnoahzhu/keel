@@ -76,7 +76,7 @@
 .keel .op-today{stroke:var(--muted);stroke-width:1.5;stroke-dasharray:5 4}
 .keel .op-dot{position:absolute;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 1.5px var(--bg)}
 .keel .op-cursor{position:absolute;top:0;bottom:0;width:1px;background:var(--text);opacity:.5;pointer-events:none}
-.keel .op-ylab{position:absolute;right:5px;font-size:11px;color:var(--muted);pointer-events:none}
+.keel .op-ylab{position:absolute;right:0;padding:0 5px 0 4px;background:var(--bg);font-size:11px;color:var(--muted);pointer-events:none}
 .keel .op-ytop{top:3px}
 .keel .op-ybot{bottom:3px}
 .keel .op-key{display:flex;justify-content:center;gap:10px;font-size:11px;color:var(--muted)}

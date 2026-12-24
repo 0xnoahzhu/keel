@@ -100,7 +100,7 @@ const alertsVals = A => {
 // the reader of one notification
 const timeline = (A, n) => {
   const c = conn(A), fx = (n.facts || []).reduce((o, f) => {o[f[0]] = f[1]; return o;}, {}), t = F.hm(n.minute);
-  if (n.kind === 'conn' && n.id === c.nid) return [{t: c.lostAt, text: 'IBKR link lost (1100): orders held until IB Gateway reconnects'}, {t: '', text: 'Keel tried to reconnect ' + c.tries + (c.tries === 1 ? ' time' : ' times')}]
+  if (n.kind === 'conn' && n.id === c.nid) return [{t: c.lostAt, text: 'IBKR link lost (1100): orders held until IB Gateway reconnects'}, {t: '', text: c.tries || c.up ? 'Keel tried to reconnect ' + c.tries + (c.tries === 1 ? ' time' : ' times') : 'Keel did not try: Reconnect automatically is off'}]
     .concat(c.up ? [{t: c.restoredAt, text: 'Connection restored (1102); data kept'}, {t: '', text: 'Caught up ' + (c.back ? c.back.bars + ' bars · ' + c.back.fills + ' fills arrived meanwhile' : 'nothing')}] : [{t: '', text: 'Still waiting for IB Gateway'}]);
   if (n.kind === 'conn') return [{t: (fx.Lost || t).split(' · ')[0], text: 'IBKR link lost (1100): orders held until IB Gateway reconnects'}, {t: '', text: 'Keel tried again ' + (fx.Retries || 'several') + ' times'},
     {t: (fx.Restored || '').split(' · ')[0], text: 'Connection restored (1102); data kept'}, {t: '', text: 'Caught up ' + (fx.Backfilled || 'nothing') + ' arrived meanwhile'}];

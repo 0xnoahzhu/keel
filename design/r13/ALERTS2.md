@@ -62,7 +62,7 @@ The Every Time counts use the qa model: the price must go back past the level by
 - Up / Down More Than: three times the average daily move of the last 20 days, rounded down (1.83% x 3 = 5).
 - Fast move: the biggest 5-minute move of the 5 days, rounded down to 0.5% (1.79% gives 1.5%).
 - Pull-back and bounce: 2%; it can sound again once the price is back within half of that.
-- Volume Above: IB's average volume, rounded to 10M (182.4M gives 180M). Turnover: average volume x last, rounded up to $5B. Sizes: 5 x the larger size now, rounded up to 10,000.
+- Volume Above: IB's average volume with its two leading figures (182.4M gives 180M, 3.2M stays 3.2M, 812,000 gives 810,000). Turnover: average volume x last, rounded up: from $10B on to the next $5B ($33.6B gives $35B), below that to two leading figures (800,000 shares at $12 give $9.6M). Up and Down change the second figure (180M by 10M, 3.2M by 0.1M, 810,000 by 10,000), Shift ten times that. The number shows every decimal it needs (1.5M, not 2M): what is shown is what is watched. Sizes: 5 x the larger size now, rounded up to 10,000.
 - MA and EMA: 20 days, direction toward the price. The live 20-day average includes the price itself, so the price crosses the mean of the 19 closes before (180.64 today).
 - RSI 14 rises above 70 (switching to falls below keeps the value; the tooltip suggests 30); MACD 12, 26, 9; BOLL 20, 2; KDJ 9, 3, 3; all on 1-hour bars.
 - P&L Above / Below: now +/- 2% of the position's value, rounded away to $1,000. Near My Stop: within 1%. Loses Today: 2.5% of the value, rounded to $1,000.

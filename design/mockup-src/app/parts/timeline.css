@@ -22,6 +22,7 @@
 .keel .tl-ph{stroke:var(--tint);stroke-width:2;fill:none}
 .keel .tl-knob{position:absolute;top:-3px;width:12px;height:6px;border-radius:3px;background:var(--tint);pointer-events:none}
 .keel .tl-ev{position:absolute;width:20px;height:20px;display:flex;align-items:center;justify-content:center;border-radius:10px}
+.keel .tl-row .tl-ev{height:14px} /* one row: above and below the marks the pointer reaches the curve */
 .keel .tl-ev:hover,.keel .tl-ev.on{background:var(--hov)}
 .keel .tl-ev i{display:block;width:7px;height:7px;border-radius:50%;background:var(--muted);box-shadow:0 0 0 1.5px var(--bg)}
 .keel .tl-ev-fill i{background:var(--accent)}

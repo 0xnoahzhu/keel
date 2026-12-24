@@ -22,6 +22,19 @@ const minuteOf = A => (A.st.replay.on ? A.st.replay.minute : now());
 // the day's P&L: today only, from midnight ET on (IB gives no fills of earlier days, so Keel cannot know theirs)
 const pnlOf = (A, day) => (day !== 0 || !KA.known(A) ? null : KA.account(A).dayPnl != null ? KA.account(A).dayPnl : KD.dayInfo(0).pnl);
 
+// the day's P&L minute by minute from midnight ET to now, with its highest and lowest; the last minute is the figure at the end of the row
+const dayRange = A => A.memo('tl.range', [now()], () => {
+  const P = []; for (let m = 0; m <= now(); m++) P.push(KD.accountAt(0, m).dayPnl);
+  return {P, hi: P.indexOf(Math.max(...P)), lo: P.indexOf(Math.min(...P))};
+});
+// what the track says at a minute: the time, the session and, where the curve is, the Day P&L of that moment with the day's highest and lowest; nothing is made up for the other parts
+const momentText = (A, day, ax, m) => {
+  const s = ax.ses.find(x => m >= x.from && m < x.to) || (m >= ax.end ? ax.ses[ax.ses.length - 1] : null), shut = ax.closedFrom != null && m >= ax.closedFrom;
+  const t = hm(m) + ' ET · ' + (shut ? 'Closed: ' + ax.inf.label + ' is a half day' : s ? SES[s.key] : 'Closed'), end = pnlOf(A, day);
+  if (end == null || KA.accts[A.st.acct].mode === 'LIVE' || m < 0 || m > now()) return t + '. Drag to move through the day; Left and Right step 5 minutes';
+  const D = dayRange(A), n = now(), last = A.st.replay.on ? D.P[n] : end, at = i => (i === n ? last : D.P[i]), hi = last > D.P[D.hi] ? n : D.hi, lo = last < D.P[D.lo] ? n : D.lo;
+  return t + ' · Day P&L ' + sg(at(m)) + '. Highest of the day ' + sg(at(hi)) + ' at ' + hm(hi) + ', lowest ' + sg(at(lo)) + ' at ' + hm(lo) + '.';
+};
 // the replay moment for a minute of a day; today at or after now is live
 const go = (A, day, m) => {
   const ax = axisOf(day), mm = Math.max(Math.max(ax.start, -240), Math.min(ax.end, Math.round(m)));
@@ -57,7 +70,7 @@ const track = (A, day, w, h, mode) => A.memo('tl.track.' + mode + w + 'x' + h, [
   // events: marks spread so that each keeps a 20 px target; a lost connection is a hatched gap
   const evs = KA.events(A, day).map(e => ({...e, m: (e.day - day) * 1440 + e.minute})).filter(e => e.m >= ax.start && e.m <= ax.end && (day !== 0 || e.m <= now()));
   const gaps = evs.filter(e => e.kind === 'connection' && /lost for (\d+):(\d+)/.test(e.text)).map(e => {const g = /lost for (\d+):(\d+)/.exec(e.text), len = +g[1] * 60 + +g[2]; return {x: x(e.m), w: Math.max(3, x(e.m + len) - x(e.m)), tip: e.text + ' at ' + hm(e.m) + ' ET'};});
-  const pos = KC.spread(evs.map(e => ({pos: x(e.m)})), 9, 6, w - 6);
+  const pos = KC.spread(evs.map(e => ({pos: x(e.m)})), 9, 6, day === 0 ? Math.max(6, x(now()) - 4) : w - 6); // today no mark stands right of now, however many share the last minutes
   const marks = evs.map((e, i) => {const p = typeof pos[i] === 'number' ? pos[i] : pos[i] && pos[i].pos != null ? pos[i].pos : x(e.m); return {e, x: p, tx: x(e.m)};});
   const ticks = [];
   const every = w >= 900 ? 120 : w >= 520 ? 240 : 360;
@@ -87,6 +100,15 @@ const trackDown = (A, day, ax, w) => e => {
   stop(A); go(A, day, mOf(ax, w, x0));
   A.drag(e, {threshold: 0, move: m => go(A, day, mOf(ax, w, x0 + m.dx)), end: () => {}});
 };
+
+// hovering the track: a help tag at the pointer, after the time every help tag takes; then it follows the pointer. A mark has a tag of its own
+const trackHover = (A, day, ax, w) => e => {
+  const el = e.currentTarget, r = el.getBoundingClientRect(), k = r.width / w || 1, x = Math.max(0, Math.min(w, (e.clientX - r.left) / k)), b = KU.box(el, A._r.root, 1440);
+  if (e.buttons || (e.target.closest && e.target.closest('.tl-ev'))) return;
+  const show = () => A.do.tip((A._r.tlTip = momentText(A, day, ax, mOf(ax, w, x))), {x: b.x + x, y: b.y, w: 0, h: b.h});
+  if (A.st.ui.tip && A.st.ui.tip.text === A._r.tlTip) show(); else A.after('tip', 600, show);
+};
+const hoverOff = A => () => {A.after('tip', 0); if (A.st.ui.tip && A.st.ui.tip.text === A._r.tlTip) A.do.tip(null);};
 
 const calVals = (A, open) => {
   if (!open) return {on: false};
@@ -120,11 +142,11 @@ const vals = (A, opts) => {
     detLabel: (st.prefs.details === false ? 'Show' : 'Hide') + ' Book, News, Facts and Activity', detTip: (st.prefs.details === false ? 'Show' : 'Hide') + ' Book, News, Facts and Activity (Shift-Command-Y)',
     detCls: 'btn sm icon plain tl-det' + (st.prefs.details === false ? ' up' : ''), detPressed: st.prefs.details === false ? 'false' : 'true', details: () => A.cmd('details')};
   // track geometry: two-row main uses the full width; the one-row main and bar leave room for their controls
-  const tw = Math.max(120, tall ? W - 24 : W - 600), th = tall ? 50 : 28;
+  const named = !tall && head.hasPnl && W >= 800, tw = Math.max(120, tall ? W - 24 : W - 600 - (named ? 16 : 0)), th = tall ? 50 : 28; // named: the row has room for the name of the figure at its end (59 px are free there)
   const tr = track(A, day, tw, th, tall ? 'main' : 'row'), ax = tr.ax, px = Math.round(xOf(ax, tw, Math.max(ax.start, Math.min(ax.end, minute))) * 10) / 10;
-  const main = {tall, row: !tall, tw, th, vb: '0 0 ' + tw + ' ' + (th + (tall ? 14 : 0)), svgH: th + (tall ? 14 : 0), bands: tr.bands, closed: tr.closed, curve: tr.curve, zero: tr.zero, gaps: tr.gaps, txt: tr.txt, future: tr.future,
-    marks: markVals(A, tr, th, tall ? th - 21 : 4), ph: 'M' + px + ' 0V' + th, phStyle: 'left:' + (px - 6) + 'px', down: trackDown(A, day, ax, tw), style: 'width:' + tw + 'px;height:' + (th + (tall ? 14 : 0)) + 'px',
-    phTip: 'Drag to move through the day; Left and Right step 5 minutes', phLabel: hm(minute), phLStyle: 'left:' + Math.max(0, Math.min(tw - 64, px - 32)) + 'px'};
+  const main = {tall, row: !tall, named, hov: trackHover(A, day, ax, tw), hovOff: hoverOff(A), tw, th, vb: '0 0 ' + tw + ' ' + (th + (tall ? 14 : 0)), svgH: th + (tall ? 14 : 0), bands: tr.bands, closed: tr.closed, curve: tr.curve, zero: tr.zero, gaps: tr.gaps, txt: tr.txt, future: tr.future,
+    marks: markVals(A, tr, th, tall ? th - 21 : 7), ph: 'M' + px + ' 0V' + th, phStyle: 'left:' + (px - 6) + 'px', down: trackDown(A, day, ax, tw), style: 'width:' + tw + 'px;height:' + (th + (tall ? 14 : 0)) + 'px',
+    phLabel: hm(minute), phLStyle: 'left:' + Math.max(0, Math.min(tw - 64, px - 32)) + 'px'};
   const bw = Math.max(150, Math.min(760, W) - 215), btr = track(A, day, bw, 20, 'bar'), bpx = Math.round(xOf(btr.ax, bw, Math.max(btr.ax.start, Math.min(btr.ax.end, minute))) * 10) / 10;
   const bar = {w: bw, bands: btr.bands, closed: btr.closed, ph: 'M' + bpx + ' 0V20', down: trackDown(A, day, btr.ax, bw), style: 'width:' + bw + 'px', liveCls: live ? 'tl-bl on' : 'tl-bl tl-away', liveText: live ? 'Live' : 'Return to Live'};
   const days = daysVals(A, day, live);
