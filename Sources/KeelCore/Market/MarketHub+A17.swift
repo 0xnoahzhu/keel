@@ -26,9 +26,9 @@ extension KeelStore {
         chartContract(forSymbol: symbol).map(chartSchedule(for:)) ?? .usEquities
     }
 
-    /// The name of the company, fund or index, as soon as IB gave it.
+    /// The name of the company, fund or index; empty until IB has given it.
     func chartName(forSymbol symbol: String) -> String {
         let contract = chartContract(forSymbol: symbol)
-        return contract?.name ?? contract.flatMap { market.facts($0).value?.contract.name } ?? symbol
+        return contract?.name ?? contract.flatMap { market.facts($0).value?.contract.name } ?? ""
     }
 }

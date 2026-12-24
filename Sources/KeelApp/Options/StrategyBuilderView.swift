@@ -529,6 +529,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
             ny = rect.maxY + lineGap
             return rect
         }
+        if netSec.problem != nil { ny += 4 }
         let problemRect = line(netSec.problem, height: 14)
         let unitsRect = line(netSec.unitsText)
         let modelRect = line(netSec.modelText) ?? .zero
@@ -721,9 +722,7 @@ private final class NetLimitFieldView: KeelFlippedView, NSTextFieldDelegate {
     override func draw(_ dirtyRect: NSRect) {
         let field = bounds.insetBy(dx: Self.ringRoom, dy: Self.ringRoom)
         if isEditing {
-            KeelDrawing.strokeRoundedRect(
-                bounds, radius: 6 + Self.ringRoom, lineWidth: Self.ringRoom, color: hasError ? theme.danger.withAlphaComponent(0.4) : theme.focusRing
-            )
+            KeelDrawing.strokeRoundedRect(bounds, radius: 6 + Self.ringRoom, lineWidth: Self.ringRoom, color: theme.focusRing)
         }
         KeelDrawing.fillRoundedRect(field, radius: 6, color: theme.controlSubtleFill)
         if hasError {
@@ -1070,7 +1069,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
                 chip.title,
                 in: r.insetBy(dx: 8, dy: 0),
                 font: Self.chipFont,
-                color: theme.text.withAlphaComponent(chip.disabledReason == nil ? 1.0 : 0.45),
+                color: theme.text.withAlphaComponent(chip.disabledReason == nil || chip.isSelected ? 1 : 0.45),
                 alignment: .center
             )
         }

@@ -165,7 +165,6 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
         let field = KeelTextField(
             text: renamed.renameText ?? renamed.name,
             accessibilityLabel: renameLabel,
-            size: .small,
             theme: theme,
             onTextChanged: { [weak self] text in self?.onRenameText?(text) },
             onCommit: { [weak self] _ in self?.onCommitRename?() },
@@ -182,7 +181,9 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
     override func layout() {
         super.layout()
         guard let renameField, let index = tabs.firstIndex(where: \.isRenaming) else { return }
-        renameField.frame = renameFrame(ofTab: index)
+        // The text is as large as in the tabs and stands clear of the round ends.
+        let capsule = renameFrame(ofTab: index), height = KeelControlSize.medium.height
+        renameField.frame = CGRect(x: capsule.minX + 4, y: capsule.midY - height * 0.5, width: capsule.width - 8, height: height)
     }
 
     private func renameFrame(ofTab index: Int) -> CGRect {
@@ -396,15 +397,13 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
         )
         if tab.isPoppedOut {
             let markX = textX + textWidth + 4
-            KeelDrawing.drawSymbol(
-                named: "macwindow.on.rectangle",
+            KeelDrawing.drawWindowsSign(
                 in: CGRect(
                     x: isMirrored ? box.maxX - markX - Self.markSize : box.minX + markX,
                     y: box.midY - Self.markSize * 0.5,
                     width: Self.markSize,
                     height: Self.markSize
                 ),
-                pointSize: 10.5,
                 color: theme.glassInk.withAlphaComponent(0.75)
             )
         }
@@ -413,7 +412,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
 
 /// `+ Add Symbol 4/16`: a standard small button whose count is a quieter second text (`grid.html` `gr-add`).
 @MainActor
-final class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
+class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
     var title: String {
         didSet {
             setAccessibilityLabel(title)
@@ -546,9 +545,11 @@ final class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
         if window?.firstResponder === self {
             KeelDrawing.drawFocusRing(bounds, radius: radius, color: theme.focusRing)
         }
+        drawContent(ink: isEnabled ? theme.text : theme.muted.withAlphaComponent(0.42))
+    }
 
+    func drawContent(ink: NSColor) {
         let place = PageLeadingLayout(width: bounds.width, theme: theme)
-        let ink = isEnabled ? theme.text : theme.muted.withAlphaComponent(0.42)
         KeelDrawing.drawSymbol(
             named: "plus",
             in: place.rect(x: 9, y: bounds.midY - 6.5, width: 13, height: 13),
@@ -573,9 +574,41 @@ final class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
     }
 }
 
+/// Opens the set in a window of its own: a button of the same kind with nothing but its sign.
+@MainActor
+final class ChartsPopOutButton: ChartsAddSymbolButton {
+    override var intrinsicContentSize: NSSize { NSSize(width: 20, height: 20) }
+
+    override func drawContent(ink: NSColor) {
+        KeelDrawing.drawWindowsSign(in: CGRect(x: bounds.midX - 6.5, y: bounds.midY - 6.5, width: 13, height: 13), color: ink)
+    }
+}
+
 // MARK: - Edges and Plates
 
 extension KeelDrawing {
+    /// A window in front of another one, which is seen at the left and below (`k-pop-out`).
+    @MainActor
+    static func drawWindowsSign(in rect: CGRect, color: NSColor) {
+        let unit = rect.width / 20
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * unit, y: rect.minY + y * unit) }
+        let sign = NSBezierPath()
+        sign.appendRoundedRect(CGRect(origin: point(7, 3.25), size: CGSize(width: 9.75 * unit, height: 8.5 * unit)), xRadius: 2 * unit, yRadius: 2 * unit)
+        sign.move(to: point(7, 5.75))
+        sign.line(to: point(16.75, 5.75))
+        sign.move(to: point(4.5, 8.4))
+        sign.curve(to: point(3.25, 10.25), controlPoint1: point(3.75, 8.7), controlPoint2: point(3.25, 9.4))
+        sign.line(to: point(3.25, 14.75))
+        sign.curve(to: point(5.25, 16.75), controlPoint1: point(3.25, 15.85), controlPoint2: point(4.15, 16.75))
+        sign.line(to: point(11, 16.75))
+        sign.curve(to: point(13, 14.75), controlPoint1: point(12.1, 16.75), controlPoint2: point(13, 15.85))
+        sign.line(to: point(13, 14.25))
+        sign.lineWidth = 1.5 * unit
+        sign.lineCapStyle = .round
+        color.setStroke()
+        sign.stroke()
+    }
+
     /// The controls have no edge of their own (`keel-glass.css`): `Show Borders` and `Increase Contrast` of macOS ask for one.
     @MainActor
     static func strokeEdgeIfAsked(_ rect: CGRect, radius: CGFloat, theme: KeelTheme) {

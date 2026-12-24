@@ -1610,16 +1610,12 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         if !isEmbeddedInSidebar {
             theme.background.setFill()
             bounds.fill()
-            let rightDivider = NSBezierPath()
-            rightDivider.lineWidth = 1.0
-            rightDivider.move(to: CGPoint(x: bounds.maxX - 0.5, y: 0))
-            rightDivider.line(to: CGPoint(x: bounds.maxX - 0.5, y: bounds.maxY))
-            theme.line.setStroke()
-            rightDivider.stroke()
+            theme.separator.setFill()
+            CGRect(x: bounds.maxX - 0.5, y: 0, width: 0.5, height: bounds.height).fill()
         }
 
         let primaryInk = isEmbeddedInSidebar ? theme.glassInk : theme.text
-        let secondaryInk = isEmbeddedInSidebar ? theme.glassSecondaryInk : theme.muted
+        let secondaryInk = isEmbeddedInSidebar ? theme.glassLabel : theme.muted
         let list = activeList
         let loc = store.localizer
 
@@ -1940,7 +1936,7 @@ final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemeable {
         guard rect.width > 0, rect.height > 0 else { return }
         let alpha: CGFloat = model.isDragMoveSource ? 0.40 : 1.0
         let primaryInk = (isEmbeddedInSidebar ? theme.glassInk : theme.text).withAlphaComponent(alpha)
-        let secondaryInk = (isEmbeddedInSidebar ? theme.glassSecondaryInk : theme.muted).withAlphaComponent(alpha)
+        let secondaryInk = (isEmbeddedInSidebar ? theme.glassLabel : theme.muted).withAlphaComponent(alpha)
         let fg = (model.isSorting || isHovered) ? primaryInk : secondaryInk
         let font = KeelTypography.systemFont(
             ofSize: 11,
@@ -2291,7 +2287,7 @@ private final class ListRowsContentView: NSView, KeelThemeable {
 
     override func draw(_ dirtyRect: NSRect) {
         let primaryInk = isEmbeddedInSidebar ? theme.glassInk : theme.text
-        let secondaryInk = isEmbeddedInSidebar ? theme.glassSecondaryInk : theme.muted
+        let secondaryInk = isEmbeddedInSidebar ? theme.glassLabel : theme.muted
 
         guard !rows.isEmpty else {
             let emptyRect = CGRect(x: 16, y: 10, width: max(0, bounds.width - 32), height: 80)

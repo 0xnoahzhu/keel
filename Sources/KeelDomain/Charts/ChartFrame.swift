@@ -2280,6 +2280,7 @@ public enum ChartGeometry: Sendable {
             }
 
             let majors = candidates.filter(\.isMajor)
+            let candidateTurns = Set(candidates.filter(\.isTurn).map(\.barIndex))
             var nextTickX = Double.greatestFiniteMagnitude
             var majorCursor = majors.count - 1
             var selected: [TimeTick] = []
@@ -2303,6 +2304,20 @@ public enum ChartGeometry: Sendable {
                 nextTickX = c.x
             }
             xTicks = selected.reversed()
+            // The words for morning and evening stand on full hours. Where a session starts at another minute, no tick may fall on one:
+            // then the first time names its half of the day, and each one where another half begins.
+            let clockTicks = xTicks.indices.filter { !xTicks[$0].isMajor && isIntraday && everySeconds >= 60 && !candidateTurns.contains(xTicks[$0].barIndex) }
+            if !clockTicks.contains(where: { wallTime(xTicks[$0].barIndex).minuteOfDay.isMultiple(of: 60) }) {
+                var half: Bool?
+                for index in clockTicks {
+                    let tick = xTicks[index], isMorning = wallTime(tick.barIndex).minuteOfDay < 720
+                    defer { half = isMorning }
+                    guard half != isMorning else { continue }
+                    xTicks[index] = TimeTick(
+                        x: tick.x, label: tick.label + (isMorning ? " AM" : " PM"), isMajor: tick.isMajor, barIndex: tick.barIndex
+                    )
+                }
+            }
             let axis = TimeAxis(ticks: xTicks, bands: bands, separators: separators)
             timeAxes.withLock { known in
                 known.insert((timeAxisKey, axis), at: 0)

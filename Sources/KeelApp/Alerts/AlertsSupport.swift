@@ -267,7 +267,7 @@ final class AlertsTextView: NSView, KeelThemeable {
         guard wraps else { return lineHeight }
         let box = attributedText.boundingRect(
             with: CGSize(width: width, height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading]
+            options: [.usesLineFragmentOrigin]
         )
         return max(1, (box.height / lineHeight).rounded()) * lineHeight
     }
@@ -292,20 +292,21 @@ final class AlertsTextView: NSView, KeelThemeable {
         paragraph.lineBreakMode = .byWordWrapping
         paragraph.minimumLineHeight = lineHeight
         paragraph.maximumLineHeight = lineHeight
-        // AppKit puts the extra height of a line above the letters; the design has them in its middle.
+        // AppKit puts the extra height of a line above the letters; the design has them in its middle. It keeps to the height of the
+        // lines only without `usesFontLeading`: with it the raised letters eat up the room between the lines.
         let naturalHeight = font.ascender - font.descender + font.leading
         return NSAttributedString(string: text, attributes: [
             .font: font,
             .foregroundColor: color,
             .paragraphStyle: paragraph,
-            .baselineOffset: max(0, (lineHeight - naturalHeight) * 0.5)
+            .baselineOffset: max(0, ((lineHeight - naturalHeight) * 0.5).rounded(.down))
         ])
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard !text.isEmpty, bounds.width > 0 else { return }
         if wraps {
-            attributedText.draw(with: bounds, options: [.usesLineFragmentOrigin, .usesFontLeading])
+            attributedText.draw(with: bounds, options: [.usesLineFragmentOrigin])
         } else {
             KeelTypography.drawSingleLine(text, in: bounds, font: font, color: color, alignment: alignment)
         }

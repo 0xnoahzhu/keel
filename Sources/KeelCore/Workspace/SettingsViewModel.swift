@@ -1070,7 +1070,7 @@ public final class SettingsViewModel {
             offReason: text("gateway.fixed")
         ))))
 
-        let lostAt = EasternWallTime(date: store.lastDisconnectedAt ?? store.clock.now).timeLabel
+        let lostAt = PhraseBook.easternClockLabel(for: store.lastDisconnectedAt ?? store.clock.now)
         return [
             section("market", marketRows),
             section("gateway", gateway),

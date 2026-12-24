@@ -723,7 +723,7 @@ private final class WatchlistPickerRowsCanvasView: KeelFlippedView, KeelThemeabl
 
                 let countW = ceil(KeelTypography.measureSingleLine(row.symbolCountText, font: countFont).width) + 2
                 let countRect = CGRect(x: rBox.maxX - 8 - countW, y: rBox.minY, width: countW, height: rBox.height)
-                KeelTypography.drawSingleLine(row.symbolCountText, in: countRect, font: countFont, color: theme.glassSecondaryInk, alignment: .right)
+                KeelTypography.drawSingleLine(row.symbolCountText, in: countRect, font: countFont, color: theme.glassLabel, alignment: .right)
 
                 let nameFont = KeelTypography.systemFont(
                     ofSize: 13,

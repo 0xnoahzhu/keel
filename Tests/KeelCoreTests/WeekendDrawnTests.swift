@@ -139,4 +139,27 @@ struct WeekendDrawnTests {
         #expect(abs(step - pause) < 1e-6)
         #expect(frame.xTicks.contains { $0.barIndex == sunday }, "Sunday 2 PM has a label although the candle before it was at 2 PM too.")
     }
+
+    @Test("Where no time falls on a full hour, the first one and the one after each noon and midnight name their half of the day")
+    func halvesOfTheDay() throws {
+        func labels(_ start: Date, minutes: Int, count: Int, interval: BarInterval) -> [String] {
+            let bars = (0..<count).map { index in
+                Bar(
+                    timestamp: start.addingTimeInterval(Double(index * minutes) * 60), open: 184, high: 184.2, low: 183.8, close: 184.1, volume: 100,
+                    interval: interval
+                )
+            }
+            var options = ChartFrameOptions()
+            options.schedule = Self.schedule
+            return ChartGeometry.frame(bars: bars, box: ChartBox(x: 0, y: 0, width: 1_450, height: 400), options: options).xTicks.map(\.label)
+        }
+        // Hours that begin at ten to the full hour, from Saturday 3:50 AM: no candle stands on a full hour.
+        let odd = labels(moment(5, 3, 50), minutes: 60, count: 30, interval: .hour1).filter { $0.contains(":") }
+        #expect(odd.count > 6 && odd.allSatisfy { $0.contains(":50") }, "\(odd)")
+        let named = odd.filter { $0.hasSuffix("M") }
+        #expect(odd.first == named.first && named.map { String($0.suffix(2)) } == ["AM", "PM", "AM"], "\(odd)")
+        // On full hours the words stand there, and nowhere else.
+        let even = labels(moment(5, 12), minutes: 5, count: 264, interval: .minute5)
+        #expect(even.contains { $0 == "2 PM" } && even.allSatisfy { !$0.contains(":") || !$0.hasSuffix("M") }, "\(even)")
+    }
 }

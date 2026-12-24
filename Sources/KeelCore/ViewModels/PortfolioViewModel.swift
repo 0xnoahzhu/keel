@@ -1893,11 +1893,11 @@ extension KeelStore {
         return SessionSchedule.usEquities.tradeDate(at: clock.now)
     }
 
-    internal func currentLostConnectionClockLabel() -> String? {
-        if case .reconnecting(let lostAt, _) = connectionState {
-            return PhraseBook.easternClockLabel(for: lostAt)
-        }
-        return lastDisconnectedAt.map(PhraseBook.easternClockLabel(for:))
+    /// `1:52:07 PM`; the head of a chart and the line over a list are narrow and say `1:52 PM`.
+    internal func currentLostConnectionClockLabel(withSeconds: Bool = true) -> String? {
+        var lost = lastDisconnectedAt
+        if case .reconnecting(let lostAt, _) = connectionState { lost = lostAt }
+        return lost.map { withSeconds ? PhraseBook.easternClockLabel(for: $0) : KeelFormat.timeOfDay(minute: EasternWallTime(date: $0).minuteOfDay) }
     }
 
     private func firstLegDisplayPrice(orders: [Order]) -> String {

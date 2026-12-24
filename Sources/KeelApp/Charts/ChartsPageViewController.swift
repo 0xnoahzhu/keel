@@ -50,7 +50,7 @@ public final class ChartsPageViewController: NSViewController {
     public let unpinButton: KeelButton
     public let arrangeButton: KeelPullDownButton
     let addButton: ChartsAddSymbolButton
-    public let popOutButton: KeelIconButton
+    let popOutButton: ChartsPopOutButton
     let replayTag: KeelTagView
     public let gridView: MultiChartGridView
     let addPopover: ChartsAddSymbolPopover
@@ -106,13 +106,7 @@ public final class ChartsPageViewController: NSViewController {
         self.unpinButton = KeelButton(title: loc.string("chartsPage.unpin"), role: .plain, size: .small, theme: theme)
         self.arrangeButton = KeelPullDownButton(title: startModel.arrangeButtonLabel, size: .small, theme: theme)
         self.addButton = ChartsAddSymbolButton(title: loc.string("chartsPage.addSymbol"), theme: theme)
-        self.popOutButton = KeelIconButton(
-            symbolName: "macwindow.on.rectangle",
-            accessibilityTitle: loc.string("charts.popOut"),
-            sizeStyle: .compact20,
-            isBordered: true,
-            theme: theme
-        )
+        self.popOutButton = ChartsPopOutButton(title: loc.string("charts.popOut"), theme: theme)
         self.replayTag = KeelTagView(text: "", tone: .warning, theme: theme)
         self.gridView = MultiChartGridView(localizer: loc, theme: theme)
         self.addPopover = ChartsAddSymbolPopover(viewModel: startModel.addPopover, localizer: loc, theme: theme)
@@ -596,7 +590,7 @@ public final class ChartsPageViewController: NSViewController {
         setTabs.renameLabel = loc.string("chartsPage.setName")
         setTabs.setAccessibilityLabel(loc.string("chartsPage.sets"))
         intervalSegments.setAccessibilityLabel(loc.string("charts.syncInterval"))
-        popOutButton.accessibilityTitle = loc.string("charts.popOut")
+        popOutButton.title = loc.string("charts.popOut")
         syncButton.title = loc.string("charts.sync")
         syncButton.toolTip = loc.string("chartsPage.syncTip")
         unpinButton.title = loc.string("chartsPage.unpin")
@@ -822,12 +816,10 @@ public final class ChartsPageViewController: NSViewController {
 
     /// The tools that `form` shows, from the end of the row to its middle.
     private func toolsFromEnd(_ form: ToolsForm) -> [(view: NSView, size: NSSize)] {
-        // The row is tight: 6 pt beside each interval, not the 10 of a control that stands alone (`grid.css` `gr-ivs`).
-        let segments = intervalSegments.intrinsicContentSize
         let lensWord = KeelTypography.measureSingleLine(store.localizer.string("charts.lens"), font: KeelTypography.font(.body)).width
         let lensWidth = KeelMetrics.switchSize.width + (form.showsLensWord ? ceil(8 + lensWord) : 0)
         var tools: [(view: NSView, size: NSSize)] = [
-            (popOutButton, NSSize(width: 22, height: 22)),
+            (popOutButton, popOutButton.intrinsicContentSize),
             (addButton, addButton.size(isCompact: form.isAddCompact)),
             (arrangeButton, arrangeButton.intrinsicContentSize)
         ]
@@ -835,7 +827,7 @@ public final class ChartsPageViewController: NSViewController {
         tools += [
             (lensSwitch, NSSize(width: lensWidth, height: lensSwitch.intrinsicContentSize.height)),
             (syncButton, syncButton.intrinsicContentSize),
-            (intervalSegments, NSSize(width: segments.width - 8 * CGFloat(intervalSegments.segments.count), height: segments.height))
+            (intervalSegments, intervalSegments.intrinsicContentSize)
         ]
         if form.showsReplayTag { tools.append((replayTag, replayTag.intrinsicContentSize)) }
         return tools

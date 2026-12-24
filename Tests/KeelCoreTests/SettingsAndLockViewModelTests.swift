@@ -573,7 +573,7 @@ struct SettingsAndLockViewModelTests {
             }
             #expect(try row("gateway.account").control == .info("DU\u{2022}\u{2022}\u{2022}0000 \u{00B7} PAPER"))
             await store.setSimulatedConnection(up: false)
-            #expect(try row("connection.state").label == "Not connected since 1:52 PM.")
+            #expect(try row("connection.state").label == "Not connected since 1:52:00 PM.")
             guard case .button(let button) = try row("connection.state").control else { return }
             #expect(button.offReason == nil)
             await model.perform(button.command)

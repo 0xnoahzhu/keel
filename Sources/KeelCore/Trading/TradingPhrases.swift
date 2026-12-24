@@ -67,6 +67,13 @@ public struct TradingPhrases: Sendable, Hashable {
         return formatted(date, date.year == today.year ? "MMMd" : "MMMdyyyy")
     }
 
+    /// `"Jan 15"` for the expiry of an option: the days that are left stand beside it, so the year comes only with one that is a year
+    /// away or more, where the same month could be meant twice.
+    public func expiryDay(_ date: TradeDate, daysLeft: Int) -> String {
+        guard daysLeft < 365 else { return shortDay(date) }
+        return isEnglish ? date.shortLabel : formatted(date, "MMMd")
+    }
+
     /// `"Fri"`.
     public func weekday(_ date: TradeDate) -> String {
         isEnglish ? date.weekday.shortName : formatted(date, "EEE")

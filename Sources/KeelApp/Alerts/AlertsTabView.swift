@@ -534,9 +534,9 @@ final class AlertListRowView: AlertsTabRowView {
         super.draw(dirtyRect)
         let circle = leading(CGRect(x: 8, y: bellMiddle - Self.bellSize * 0.5, width: Self.bellSize, height: Self.bellSize))
         let isRed = row?.freeLine != nil
-        KeelDrawing.fillRoundedRect(circle, radius: Self.bellSize * 0.5, color: isRed ? theme.dangerSoft : theme.warningSoft)
+        KeelDrawing.fillRoundedRect(circle, radius: Self.bellSize * 0.5, color: isRed ? theme.dangerSoft : theme.warningFill.withAlphaComponent(0.16))
         KeelDrawing.drawSymbol(
-            named: "bell", in: circle.insetBy(dx: 5, dy: 5), pointSize: 11, weight: .medium, color: isRed ? theme.danger : theme.warning
+            named: "bell", in: circle.insetBy(dx: 5, dy: 5), pointSize: 10, color: isRed ? theme.danger : theme.warningFill
         )
     }
 }

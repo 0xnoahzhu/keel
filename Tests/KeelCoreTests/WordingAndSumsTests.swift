@@ -251,4 +251,28 @@ struct WordingAndSumsTests {
         let here = try #require(builder.payoff(in: box)?.pointer?.today)
         #expect(abs(here) < 2, "\(here)")
     }
+
+    @Test("A79: the chip of an expiry leaves the year out until it is a year away")
+    func expiryWithoutYear() {
+        let english = TradingPhrases(localizer: .english, now: Fixture.now)
+        #expect(english.expiryDay(TradeDate(year: 2027, month: 1, day: 15), daysLeft: 42) == "Jan 15")
+        #expect(english.expiryDay(TradeDate(year: 2028, month: 1, day: 21), daysLeft: 413) == "Jan 21 2028")
+        let chinese = TradingPhrases(localizer: Localizer(language: .simplifiedChinese), now: Fixture.now)
+        #expect(!chinese.expiryDay(TradeDate(year: 2027, month: 1, day: 15), daysLeft: 42).contains("2027"))
+    }
+
+    @Test("A79: a whole account number in the facts of a notification comes out masked, in both languages")
+    func maskedFacts() {
+        for language in SupportedLanguage.allCases {
+            let engine = EngineText(localizer: Localizer(language: language), now: Fixture.now)
+            let value = engine.fact(NotificationFact(label: "Account", value: "DU0000000 \u{00B7} Paper")).value
+            #expect(value.hasPrefix("DU\u{2022}\u{2022}\u{2022}0000") && !value.contains("DU0000000"), "\(value)")
+        }
+    }
+
+    @Test("A79: the time of a lost connection always has its seconds, so that the line over the pages keeps its width")
+    func lostTime() {
+        #expect(PhraseBook.easternClockLabel(for: TestClock.canonicalNow) == "1:52:00 PM")
+        #expect(PhraseBook.easternClockLabel(for: TestClock.canonicalNow.addingTimeInterval(7)) == "1:52:07 PM")
+    }
 }

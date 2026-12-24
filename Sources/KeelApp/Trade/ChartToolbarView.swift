@@ -616,12 +616,12 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         let idStart = x
         let symFont = KeelTypography.font(.title3, emphasized: true, tabularDigits: false)
         let symW = width(vm.symbol, symFont)
-        put(vm.symbol, at: x, width: symW, font: symFont, color: theme.text, raisedBy: 1)
+        put(vm.symbol, at: x, width: symW, font: symFont, color: theme.text, raisedBy: 2)
         x += symW
         let maxNameW = max(0, min(220 - symW - 6, maxContentX - x - 146))
         if maxNameW >= 32, !vm.name.isEmpty, vm.name != vm.symbol { // the symbol stands in for a name that is not known yet
             let nameW = min(maxNameW, width(vm.name, textFont))
-            put(vm.name, at: x + 6, width: nameW, font: textFont, color: theme.muted, raisedBy: 1)
+            put(vm.name, at: x + 6, width: nameW, font: textFont, color: theme.muted, raisedBy: 2.5)
             x += 6 + nameW
         }
         addTip(vm.name, from: idStart, to: x)
@@ -629,7 +629,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
 
         // 2. Live Price (`20 pt` semibold tabular) + Arrow & Signed Change
         let lastW = width(vm.lastText, lastFont)
-        put(vm.lastText, at: x, width: lastW, font: lastFont, color: vm.isFrozen ? theme.muted : theme.text)
+        put(vm.lastText, at: x, width: lastW, font: lastFont, color: vm.isFrozen ? theme.muted : theme.text, raisedBy: 0.5)
         addTip(vm.lastTradeTooltip, from: x, to: x + lastW)
         x += lastW + 8
 
@@ -642,14 +642,14 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         let arrFont = KeelTypography.systemFont(ofSize: 9, weight: .regular, tabularDigits: false)
         if !vm.directionArrow.isEmpty {
             let arrW = width(vm.directionArrow, arrFont)
-            put(vm.directionArrow, at: x, width: arrW, font: arrFont, color: chgColor)
+            put(vm.directionArrow, at: x, width: arrW, font: arrFont, color: chgColor, raisedBy: 1.5)
             x += arrW + 4
         }
         // Without a change there is one dash, at the height of the one in place of the price.
         let hasChange = vm.changeText != KeelFormat.emDash
         let deltaStr = hasChange ? "\(vm.changeText) \(vm.changePercentText)" : KeelFormat.emDash
         let deltaW = width(deltaStr, numberFont)
-        put(deltaStr, at: x, width: deltaW, font: numberFont, color: chgColor, raisedBy: hasChange ? 0 : 2.5)
+        put(deltaStr, at: x, width: deltaW, font: numberFont, color: chgColor, raisedBy: hasChange ? 1.5 : 2.5)
         x += deltaW + 12
 
         // 3. Status badges (`Session`, `Delayed 15–20 min`, `Frozen`)
@@ -657,7 +657,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
             let tagModel = KeelTagModel(text: text, tone: tone, isCompact: false)
             let size = KeelTagView.measuredSize(for: tagModel)
             guard x + size.width <= maxContentX else { return }
-            let rect = CGRect(x: x, y: (h - size.height) * 0.5, width: size.width, height: size.height)
+            let rect = CGRect(x: x, y: (h - size.height) * 0.5 + 0.5, width: size.width, height: size.height)
             KeelTagView.draw(model: tagModel, in: rect, theme: theme)
             addTip(tip, from: rect.minX, to: rect.maxX)
             x += size.width + 6
@@ -706,10 +706,10 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
             let more = more.flatMap { $0.isEmpty ? nil : $0 }
             let whole = labelW + valueW + (more.map { width($0, numberFont) + space } ?? 0)
             guard x + whole <= maxContentX else { return }
-            if let label { put(label, at: x, width: labelW, font: textFont, color: theme.muted, raisedBy: 2) }
-            put(value, at: x + labelW, width: valueW, font: numberFont, color: valueColor, raisedBy: 2)
+            if let label { put(label, at: x, width: labelW, font: textFont, color: theme.muted, raisedBy: 3.5) }
+            put(value, at: x + labelW, width: valueW, font: numberFont, color: valueColor, raisedBy: 3.5)
             if let more {
-                put(more, at: x + labelW + valueW + space, width: width(more, numberFont), font: numberFont, color: theme.muted, raisedBy: 2)
+                put(more, at: x + labelW + valueW + space, width: width(more, numberFont), font: numberFont, color: theme.muted, raisedBy: 3.5)
             }
             addTip(tip, from: x, to: x + whole)
             x += whole + 12
@@ -1314,9 +1314,9 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
         let pillFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
 
         for hdr in layout.headers {
-            KeelTypography.drawSingleLine(hdr.title, in: hdr.rect, font: headFont, color: theme.glassSecondaryInk, alignment: .left)
+            KeelTypography.drawSingleLine(hdr.title, in: hdr.rect, font: headFont, color: theme.glassLabel, alignment: .left)
             if let note = hdr.footnote, !note.isEmpty {
-                KeelTypography.drawSingleLine(note, in: hdr.rect, font: noteFont, color: theme.glassSecondaryInk, alignment: .right)
+                KeelTypography.drawSingleLine(note, in: hdr.rect, font: noteFont, color: theme.glassLabel, alignment: .right)
             }
         }
 
@@ -1343,7 +1343,7 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
             let starSymbol = p.item.isPinned ? "star.fill" : "star"
             let starColor: NSColor
             if p.item.isPinned {
-                starColor = isSelected ? theme.onTint : theme.warning
+                starColor = isSelected ? theme.onTint : theme.warningFill
             } else {
                 starColor = (isSelected ? theme.onTint : theme.glassInk).withAlphaComponent(hoveredStarId == p.item.id ? 1 : 0.55)
             }

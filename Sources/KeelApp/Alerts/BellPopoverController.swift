@@ -111,6 +111,7 @@ public final class BellPopoverController: NSViewController {
             ),
             preferredSide: .bottom,
             alignment: .end,
+            gap: 8,
             bounds: placementBounds
         )
     }
@@ -300,7 +301,8 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         x -= 6 + settingsButton.intrinsicContentSize.width
         place(settingsButton, x: x, midY: headMiddle)
         // Longer words than the English ones take the room up to the buttons.
-        let tabsWidth = min(max(Self.tabsWidth, tabs.intrinsicContentSize.width), x - 18)
+        let wish = tabs.intrinsicContentSize.width
+        let tabsWidth = min(wish <= Self.tabsWidth + 10 ? Self.tabsWidth : wish, x - 18)
         place(tabs, x: 10, y: Self.topPadding, width: tabsWidth, height: 28)
 
         var top = Self.topPadding + 28 + 8

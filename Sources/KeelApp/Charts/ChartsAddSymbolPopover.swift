@@ -111,6 +111,7 @@ final class ChartsAddSymbolPopover: KeelFlippedView, KeelThemeable {
             bodySize: CGSize(width: Self.bodyWidth, height: bodyHeight),
             preferredSide: .bottom,
             alignment: .end,
+            gap: 6,
             bounds: containerBounds.insetBy(dx: 8, dy: 8)
         )
         let width = Self.bodyWidth - 20

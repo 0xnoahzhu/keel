@@ -351,7 +351,9 @@ public struct EngineText: Sendable, Hashable {
     }
 
     /// One line of `Details`.
-    public func fact(_ fact: NotificationFact) -> NotificationFact {
+    public func fact(_ written: NotificationFact) -> NotificationFact {
+        // Also what was written down before: the number of the account is masked everywhere outside of Settings.
+        let fact = NotificationFact(label: written.label, value: AccountNumber.masked(in: written.value))
         guard localizer.language != .english else { return fact }
         let label = translated(fact.label, from: ["notifications.fact.sound"] + Self.factLabelKeys) ?? fact.label
         let value: String

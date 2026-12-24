@@ -61,13 +61,13 @@ final class AlertsLinkView: AlertsSurfaceView {
             text,
             in: bounds,
             font: font,
-            color: theme.accent,
+            color: theme.accentInk,
             alignment: isRightToLeft ? .right : .left,
             lineBreakMode: .byClipping
         )
         guard isHovered else { return }
         let baseline = bounds.midY + font.capHeight * 0.5 + 2
-        hairline(from: CGPoint(x: 0, y: baseline), to: CGPoint(x: bounds.width - 1, y: baseline), color: theme.accent, width: 0.75)
+        hairline(from: CGPoint(x: 0, y: baseline), to: CGPoint(x: bounds.width - 1, y: baseline), color: theme.accentInk, width: 0.75)
     }
 }
 
@@ -94,7 +94,7 @@ enum NotificationGlyph {
         switch kind {
         case .fill: return theme.baseGreen
         case .reject: return theme.danger
-        case .optionRisk, .connection: return theme.warning
+        case .optionRisk, .connection: return theme.warningFill
         case .priceAlert, .order: return theme.accent
         case .system: return theme.muted
         }
@@ -104,13 +104,45 @@ enum NotificationGlyph {
     static func draw(_ kind: NotificationKind, in rect: CGRect, theme: KeelTheme) {
         let ground = kind == .reject ? theme.dangerSoft : theme.controlSubtleFill
         KeelDrawing.fillRoundedRect(rect, radius: rect.width * 0.5, color: ground)
-        KeelDrawing.drawSymbol(
-            named: symbolName(kind),
-            in: rect.insetBy(dx: 5.5, dy: 5.5),
-            pointSize: 11,
-            weight: .regular,
-            color: ink(kind, theme: theme)
-        )
+        let box = rect.insetBy(dx: 5.5, dy: 5.5), color = ink(kind, theme: theme)
+        if kind == .connection {
+            drawNoConnection(in: box, color: color)
+        } else {
+            KeelDrawing.drawSymbol(named: symbolName(kind), in: box, pointSize: pointSize(kind), weight: .regular, color: color)
+        }
+    }
+
+    /// The tick and the bell of Apple are larger in their box than the other signs.
+    private static func pointSize(_ kind: NotificationKind) -> CGFloat {
+        switch kind {
+        case .fill: 9
+        case .priceAlert: 10
+        default: 11
+        }
+    }
+
+    /// Three thin waves with a line through them (`k-wifi-off`): the arcs of Apple's sign run together at this size.
+    @MainActor
+    private static func drawNoConnection(in rect: CGRect, color: NSColor) {
+        let unit = rect.width / 20
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * unit, y: rect.minY + y * unit) }
+        let sign = NSBezierPath()
+        for (radius, from, to) in [(8.5, 216, 240), (8.5, 256, 324), (4.75, 216, 253), (4.75, 293, 324)] as [(CGFloat, CGFloat, CGFloat)] {
+            for step in 0...8 {
+                let angle = (from + (to - from) * CGFloat(step) / 8) * .pi / 180
+                let place = point(10 + radius * cos(angle), 16.25 + radius * sin(angle))
+                if step == 0 { sign.move(to: place) } else { sign.line(to: place) }
+            }
+        }
+        sign.move(to: point(3.25, 3.25))
+        sign.line(to: point(16.75, 16.75))
+        sign.lineWidth = 1.5 * unit
+        sign.lineCapStyle = .round
+        sign.lineJoinStyle = .round
+        color.setStroke()
+        sign.stroke()
+        color.setFill()
+        NSBezierPath(ovalIn: CGRect(origin: point(8.75, 15), size: CGSize(width: 2.5 * unit, height: 2.5 * unit))).fill()
     }
 }
 
@@ -276,7 +308,7 @@ final class NotificationRowView: AlertsSurfaceView {
             KeelDrawing.fillRoundedRect(
                 leading(CGRect(x: 0, y: 6, width: 3, height: bounds.height - 12)),
                 radius: 1.5,
-                color: theme.danger
+                color: theme.dangerFill
             )
         }
         let glyph = CGRect(x: 8, y: (bounds.height - NotificationGlyph.size) * 0.5, width: NotificationGlyph.size, height: NotificationGlyph.size)
@@ -373,7 +405,7 @@ final class NotificationListView: AlertsSurfaceView {
         self.metrics = metrics
         emptyLabel = AlertsTextView(
             size: metrics.isOnGlass ? 12 : 13,
-            lineHeight: metrics.isOnGlass ? 16 : 18,
+            lineHeight: 16,
             ink: metrics.isOnGlass ? .mutedOnGlass : .muted,
             wraps: true,
             placement: metrics.isOnGlass ? .leading : .center,
@@ -471,8 +503,8 @@ final class NotificationListView: AlertsSurfaceView {
             top += height
             if !showAllButton.isHidden {
                 let size = showAllButton.intrinsicContentSize
-                place(showAllButton, CGRect(x: ((width - size.width) * 0.5).rounded(), y: top + 10, width: size.width, height: size.height))
-                top += 10 + size.height
+                place(showAllButton, CGRect(x: ((width - size.width) * 0.5).rounded(), y: top + 6, width: size.width, height: size.height))
+                top += 6 + size.height
             }
             return top + 14
         }

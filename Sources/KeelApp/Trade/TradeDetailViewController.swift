@@ -436,6 +436,6 @@ private final class TradeDetailSurfaceView: KeelFlippedView, KeelThemeable {
         theme.background.setFill()
         bounds.fill()
         theme.line.setFill()
-        CGRect(x: 0, y: 0, width: bounds.width, height: 0.5).fill()
+        CGRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
     }
 }

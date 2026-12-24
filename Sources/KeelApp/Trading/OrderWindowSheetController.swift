@@ -1537,9 +1537,9 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         } else {
             let lead = reviewStatusText.isEmpty ? reviewLeadingHintText : reviewStatusText
             guard !lead.isEmpty else { return }
-            let isHint = reviewStatusText.isEmpty // where the combination comes from stands on the edge, smaller than what is still to do
-            let leadX = isRTL ? (reviewCancelButton.frame.maxX + 16) : (rect.minX + padX + (isHint ? 0 : 8))
-            let leadW = max(0, (isRTL ? rect.maxX - padX - 8 : reviewCancelButton.frame.minX - 16) - leadX)
+            let isHint = reviewStatusText.isEmpty // where the combination comes from is smaller than what is still to do
+            let leadX = isRTL ? (reviewCancelButton.frame.maxX + 16) : (rect.minX + padX)
+            let leadW = max(0, (isRTL ? rect.maxX - padX : reviewCancelButton.frame.minX - 16) - leadX)
             KeelTypography.drawSingleLine(
                 lead,
                 in: CGRect(x: leadX, y: actionsY, width: leadW, height: 56),

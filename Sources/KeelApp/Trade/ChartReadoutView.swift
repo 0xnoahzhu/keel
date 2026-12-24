@@ -230,10 +230,9 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
 
         if shown.volume { drawKeyValue(volPrefixLabel, vm.volumeText) }
 
-        if let tagText = vm.tagText, !tagText.isEmpty, !vm.timeLabel.isEmpty, x + 36 < bounds.width - 10 {
-            let tone: KeelTagTone = vm.isPinned ? .info : .neutral
-            let tagModel = KeelTagModel(text: tagText, tone: tone, isCompact: true)
-            let tagSize = KeelTagView.measuredSize(for: tagModel)
+        let tagModel = KeelTagModel(text: vm.tagText ?? "", tone: vm.isPinned ? .info : .neutral)
+        let tagSize = KeelTagView.measuredSize(for: tagModel)
+        if !tagModel.text.isEmpty, !vm.timeLabel.isEmpty, x + tagSize.width < bounds.width - 10 {
             let tagRect = CGRect(x: x, y: (h - tagSize.height) * 0.5, width: tagSize.width, height: tagSize.height)
             KeelTagView.draw(model: tagModel, in: tagRect, theme: theme)
             x = tagRect.maxX + 12

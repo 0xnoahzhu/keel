@@ -96,7 +96,7 @@ public final class OptionColumnChooserPopover: KeelFlippedView, KeelThemeable {
         let innerWidth = Self.bodyWidth - 12
         return CGSize(
             width: Self.bodyWidth,
-            height: 16 + bodyView.measuredHeight(forWidth: innerWidth)
+            height: 14 + bodyView.measuredHeight(forWidth: innerWidth)
         )
     }
 
@@ -301,14 +301,15 @@ private final class ChooserBodyView: KeelFlippedView, KeelThemeable {
 
             let boxSize: CGFloat = 16
             let boxRect = CGRect(x: r.minX + 8, y: r.midY - boxSize * 0.5, width: boxSize, height: boxSize)
-            if choice.isChosen {
-                let fill = theme.tint.withAlphaComponent(isLocked ? 0.4 : 1.0)
-                KeelDrawing.fillRoundedRect(boxRect, radius: 5, color: fill)
-                KeelDrawing.drawCheckmark(
-                    in: boxRect.insetBy(dx: 2.5, dy: 2.5),
-                    lineWidth: 1.6,
-                    color: theme.onTint.withAlphaComponent(isLocked ? 0.4 : 1.0)
-                )
+            if choice.isChosen, let context = NSGraphicsContext.current?.cgContext {
+                // A box that cannot be changed fades as a whole, so that its check stays light on its ground.
+                context.saveGState()
+                context.setAlpha(isLocked ? 0.4 : 1)
+                context.beginTransparencyLayer(auxiliaryInfo: nil)
+                KeelDrawing.fillRoundedRect(boxRect, radius: 5, color: theme.tint)
+                KeelDrawing.drawCheckmark(in: boxRect.insetBy(dx: 2.5, dy: 2.5), lineWidth: 1.6, color: theme.onTint)
+                context.endTransparencyLayer()
+                context.restoreGState()
             } else {
                 KeelDrawing.fillRoundedRect(boxRect, radius: 5, color: theme.controlFill)
                 KeelDrawing.strokeRoundedRect(boxRect, radius: 5, lineWidth: 0.5, color: theme.text.withAlphaComponent(0.2))

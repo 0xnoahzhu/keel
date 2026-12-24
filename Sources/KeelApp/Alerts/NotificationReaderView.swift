@@ -62,7 +62,7 @@ final class NotificationReaderView: AlertsSurfaceView {
         timelineTitle = AlertsTextView(size: 11, lineHeight: 14, weight: .semibold, ink: .muted, theme: theme)
         timeline = NotificationTimelineView(theme: theme)
         footerLabel = AlertsTextView(size: 11, lineHeight: 14, ink: .muted, wraps: true, theme: theme)
-        emptyLabel = AlertsTextView(size: 13, lineHeight: 18, ink: .muted, wraps: true, placement: .center, theme: theme)
+        emptyLabel = AlertsTextView(size: 13, lineHeight: 16, ink: .muted, wraps: true, placement: .center, theme: theme)
         super.init(theme: theme)
         [glyph, kindLabel, actionTag, whenLink, titleLabel, textLabel, quote, guidance, readButton, deleteButton, levelField,
          saveLevelButton, cancelLevelButton, sparkline, detailsTitle, facts, timelineTitle, timeline, footerLabel,
@@ -185,7 +185,7 @@ final class NotificationReaderView: AlertsSurfaceView {
         let inner = Self.contentWidth(forWidth: width)
         var top = Self.padding.top
         guard reader != nil else {
-            place(emptyLabel, CGRect(x: left, y: top + 40, width: inner, height: emptyLabel.height(forWidth: inner)))
+            place(emptyLabel, CGRect(x: left, y: top + 24, width: inner, height: emptyLabel.height(forWidth: inner)))
             return top + 100
         }
 
@@ -523,7 +523,7 @@ final class NotificationSparklineView: AlertsSurfaceView {
         level.line(to: CGPoint(x: bounds.width, y: 8 + sparkline.levelY))
         level.lineWidth = 1
         level.setLineDash([4, 3], count: 2, phase: 0)
-        theme.warning.setStroke()
+        theme.warningFill.setStroke()
         level.stroke()
 
         let line = NSBezierPath()

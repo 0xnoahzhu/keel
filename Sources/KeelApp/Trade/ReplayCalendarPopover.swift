@@ -348,7 +348,7 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
                 title,
                 in: CGRect(x: columnX(column), y: 0, width: columnWidth, height: Self.headHeight),
                 font: smallFont,
-                color: theme.glassSecondaryInk,
+                color: theme.glassLabel,
                 alignment: .center
             )
         }
@@ -371,7 +371,7 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
                 legend,
                 in: legendRect,
                 style: .subheadline,
-                color: theme.glassSecondaryInk,
+                color: theme.glassLabel,
                 alignment: legendAlignment
             )
         } else {
@@ -379,7 +379,7 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
                 legend,
                 in: legendRect,
                 font: smallFont,
-                color: theme.glassSecondaryInk,
+                color: theme.glassLabel,
                 alignment: legendAlignment
             )
         }
@@ -388,8 +388,8 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
     private func drawCell(_ day: ReplayCalendarDayViewModel, in rect: CGRect) {
         let cell = day.cell
         let isHoliday = cell.holidayName != nil || !cell.isTradingDay
-        var alpha: CGFloat = 1
-        if !cell.isInDisplayedMonth { alpha *= 0.45 }
+        // Days to come step back, with their sign for a half day.
+        let alpha: CGFloat = !cell.isInDisplayedMonth ? 0.45 : cell.isFuture ? 0.55 : 1
 
         if hoveredDayOffset == day.dayOffset, day.isSelectable { KeelDrawing.fillRoundedRect(rect, radius: 6, color: theme.hoverOverlay) }
         if day.isCurrentReplayDay {
@@ -414,7 +414,7 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
         if cell.isHalfDay {
             KeelTypography.drawSingleLine(
                 half, in: CGRect(x: left + numberWidth + 2, y: rect.minY + 6, width: halfWidth, height: 12), font: halfFont,
-                color: theme.glassSecondaryInk.withAlphaComponent(alpha), alignment: .left
+                color: theme.glassLabel.withAlphaComponent(alpha), alignment: .left
             )
         }
         if day.tradeCount > 0 {

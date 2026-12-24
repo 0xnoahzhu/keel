@@ -397,7 +397,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
     var onReachOldest: ((ChartsGridTileViewModel) -> Void)?
 
     let openButton: KeelIconButton
-    let removeButton: KeelIconButton
+    private(set) var removeButton: KeelIconButton
     let intervalButton: KeelButton
     private(set) var canvas: ChartCanvasView?
     private let outlineView: ChartTileOutlineView
@@ -413,13 +413,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             isBordered: true,
             theme: theme
         )
-        self.removeButton = KeelIconButton(
-            symbolName: "xmark",
-            accessibilityTitle: content.tile.removeTooltip,
-            sizeStyle: .compact20,
-            isQuiet: true,
-            theme: theme
-        )
+        self.removeButton = Self.makeRemoveButton(content.tile, theme: theme)
         self.intervalButton = KeelButton(title: content.tile.interval.localizedLabel(using: localizer), size: .mini, theme: theme)
         self.outlineView = ChartTileOutlineView(theme: theme)
         super.init(frame: .zero)
@@ -430,7 +424,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         addSubview(outlineView)
         for control in [openButton, removeButton, intervalButton] as [NSView] { addSubview(control) }
         openButton.onAction = { [weak self] in self.map { $0.onOpen?($0.content.tile) } }
-        removeButton.onAction = { [weak self] in self.map { $0.onRemove?($0.content.tile) } }
+        removeButton.onAction = { [weak self] in self?.remove() }
         intervalButton.onAction = { [weak self] in self.map { $0.onStepInterval?($0.content.tile) } }
         applyContent()
         applyTexts()
@@ -485,6 +479,12 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         }
         outlineView.isSelected = tile.isSelected
         // The two buttons of a small tile lie on the line, the one of a tile with candles in its head.
+        if removeButton.isQuiet == showsCandles {
+            let next = Self.makeRemoveButton(tile, theme: theme)
+            next.onAction = { [weak self] in self?.remove() }
+            replaceSubview(removeButton, with: next)
+            removeButton = next
+        }
         removeButton.isBordered = !showsCandles
         intervalButton.title = tile.interval.localizedLabel(using: localizer)
         intervalButton.customToolTip = tile.intervalTooltip
@@ -495,6 +495,19 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         needsDisplay = true
     }
 
+    private func remove() { onRemove?(tile) }
+
+    /// The cross in the head over candles has the colour of the text; on the line of a small tile it is quieter.
+    private static func makeRemoveButton(_ tile: ChartsGridTileViewModel, theme: KeelTheme) -> KeelIconButton {
+        KeelIconButton(
+            symbolName: "xmark",
+            accessibilityTitle: tile.removeTooltip,
+            sizeStyle: .compact20,
+            isQuiet: tile.renderMode != .detailedCandles,
+            theme: theme
+        )
+    }
+
     private func applyTexts() {
         openButton.accessibilityTitle = localizer.string("chartsPage.openOnTradeTip")
         openButton.toolTip = openButton.accessibilityTitle
@@ -502,7 +515,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         removeButton.toolTip = tile.removeTooltip
         setAccessibilitySelected(tile.isSelected)
         setAccessibilityLabel(
-            ([tile.symbol, tile.name, tile.lastText, tile.changePercentText, tile.interval.localizedLabel(using: localizer)] + marks.map(\.model.text)
+            ([tile.symbol] + (tile.name.isEmpty ? [] : [tile.name]) + [tile.lastText, tile.changePercentText, tile.interval.localizedLabel(using: localizer)] + marks.map(\.model.text)
                 + (tile.isFrozen && hasFrozenInHead ? [frozenTag.text] : []))
                 .joined(separator: ", ")
         )
@@ -622,11 +635,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         placed(x: tileRect.width - 6 - 46, y: 32, width: 46, height: 24)
     }
 
-    private static var symbolFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .semibold) }
-    private static var candleSymbolFont: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .bold) }
-    private static var priceFont: NSFont { KeelTypography.systemFont(ofSize: 13, tabularDigits: true) }
-    private static var candlePriceFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true) }
-    private static var changeFont: NSFont { KeelTypography.systemFont(ofSize: 12, tabularDigits: true) }
+    private static var noteFont: NSFont { KeelTypography.systemFont(ofSize: 12, tabularDigits: true) }
 
     /// The symbol, the price and the change at the head of a tile, whole: smaller where the tile has no room for them, and without
     /// the change where even that is too wide. Half a figure is a wrong figure.
@@ -637,13 +646,19 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         private(set) var showsChange = true
         private(set) var width: CGFloat = 0
 
+        /// Every size asks for figures of equal width again: `NSFont.withSize` forgets them, and the head would jump with every tick.
         @MainActor
-        init(tile: ChartsGridTileViewModel, fonts: (symbol: NSFont, price: NSFont, change: NSFont), room: CGFloat) {
-            (symbolFont, priceFont, changeFont) = fonts
+        init(tile: ChartsGridTileViewModel, isOverCandles: Bool, room: CGFloat) {
+            func fonts(_ size: CGFloat) -> (NSFont, NSFont, NSFont) {
+                (
+                    KeelTypography.systemFont(ofSize: min(size, isOverCandles ? 12 : 13), weight: isOverCandles ? .bold : .semibold),
+                    KeelTypography.systemFont(ofSize: size, weight: isOverCandles ? .semibold : .regular, tabularDigits: true),
+                    KeelTypography.systemFont(ofSize: min(size, 12), tabularDigits: true)
+                )
+            }
+            (symbolFont, priceFont, changeFont) = fonts(13)
             for size in [13, 12, 11, 10] as [CGFloat] {
-                symbolFont = symbolFont.withSize(min(size, fonts.symbol.pointSize))
-                priceFont = priceFont.withSize(size)
-                changeFont = changeFont.withSize(min(size, 12))
+                (symbolFont, priceFont, changeFont) = fonts(size)
                 width = Self.width([(tile.symbol, symbolFont), (tile.lastText, priceFont), (tile.changePercentText, changeFont)])
                 if width <= room { return }
             }
@@ -663,10 +678,10 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
 
     private var lineHead: HeadTexts {
         let taken = intervalButton.isHidden ? 0 : intervalButton.frame.width + 6
-        return HeadTexts(tile: tile, fonts: (Self.symbolFont, Self.priceFont, Self.changeFont), room: lineHeadBox.width - taken)
+        return HeadTexts(tile: tile, isOverCandles: false, room: lineHeadBox.width - taken)
     }
 
-    private var frozenTag: KeelTagModel { KeelTagModel(text: localizer.string("phrase.frozen"), tone: .warning, isCompact: true) }
+    private var frozenTag: KeelTagModel { KeelTagModel(text: localizer.string("phrase.frozen"), tone: .warning) }
 
     /// In a chart window `Frozen` stands in the head of a small tile when there is room for it, else below, as on the page.
     var hasFrozenInHead: Bool {
@@ -680,7 +695,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
     /// Before the interval; the button that removes the tile stands at the end.
     private var candleHead: HeadTexts {
         let taken = intervalWidth + 26 + 14
-        return HeadTexts(tile: tile, fonts: (Self.candleSymbolFont, Self.candlePriceFont, Self.changeFont), room: tileRect.width - taken)
+        return HeadTexts(tile: tile, isOverCandles: true, room: tileRect.width - taken)
     }
 
     /// The change is written out at the head of the tile.
@@ -742,7 +757,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         if let mark = marks.first(where: { $0.rect.contains(point) }) { return mark.toolTip }
         if let canvas, canvas.frame.contains(point) { return canvas.toolTipText(at: canvas.convert(point, from: self)) }
         guard headRect.contains(point) else { return nil }
-        let symbolWidth = KeelTypography.measureSingleLine(tile.symbol, font: Self.symbolFont).width
+        let symbolWidth = KeelTypography.measureSingleLine(tile.symbol, font: (showsCandles ? candleHead : lineHead).symbolFont).width
         return placed(x: 0, y: 0, width: 9 + symbolWidth + 4, height: headRect.height).contains(point) ? tile.name : nil
     }
 
@@ -836,7 +851,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         let gap: CGFloat = showsCandles ? 6 : 4
         var x: CGFloat = showsCandles ? 8 + candleHead.width + intervalWidth + gap : 8
         return texts.map { text, tone, toolTip in
-            let model = KeelTagModel(text: text, tone: tone, isCompact: true)
+            let model = KeelTagModel(text: text, tone: tone)
             let size = KeelTagView.measuredSize(for: model)
             defer { x += size.width + gap }
             return Mark(
@@ -883,7 +898,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             KeelTypography.drawSingleLine(
                 message,
                 in: CGRect(x: plot.minX + 9, y: plot.midY - 8, width: max(0, plot.width - 18), height: 16),
-                font: Self.changeFont,
+                font: Self.noteFont,
                 color: theme.muted,
                 alignment: .center
             )
@@ -930,9 +945,9 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         }
         if isCompact, let readout {
             row.skipTrailing(20 + 6)
-            row.trailing(readout.close, font: Self.changeFont, color: theme.text)
+            row.trailing(readout.close, font: Self.noteFont, color: theme.text)
             if row.room > 24 {
-                row.trailing(shownTime(readout), font: Self.changeFont, color: theme.muted)
+                row.trailing(shownTime(readout), font: Self.noteFont, color: theme.muted)
             }
         }
     }
@@ -963,8 +978,8 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         }
         if hoveredBar == nil {
             let tag = pinnedBar == nil
-                ? KeelTagModel(text: localizer.string("trade.latest"), tone: .neutral, isCompact: true)
-                : KeelTagModel(text: localizer.string("trade.pinned"), tone: .info, isCompact: true)
+                ? KeelTagModel(text: localizer.string("trade.latest"), tone: .neutral)
+                : KeelTagModel(text: localizer.string("trade.pinned"), tone: .info)
             if row.room >= KeelTagView.measuredSize(for: tag).width { row.tag(tag) }
         }
     }

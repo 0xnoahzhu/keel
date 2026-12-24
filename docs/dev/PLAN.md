@@ -1422,6 +1422,12 @@ From `docs/dev/reviews/READ-1.md`: all findings `NUM` except `NUM-7` (it is `IN-
 - **Not here:** what only a real Gateway answers goes into `HOOKUP.md`, "The First Trial": when the results of the day start again and whether fields then come unset, the date of the running weekly and monthly bar, whether hourly bars of regular hours begin at 9:30, when the previous close changes in the evening and at the weekend.
 - **Tests:** the numbers of each finding as written there, and for the time: a weekday at 9 PM, Friday 9 PM, Saturday, Christmas Day, the day of expiry before and after the close, both changes of the clock.
 
+### A79 — The Second Look: Trade, Charts, Options and Alerts (`ui`, after `A64`, `A65`, `A67`, `A68`)
+Sessions with fresh eyes put every screen of the joined app beside the prototype once more; this step brings in line what they found on Trade, Charts, the option chain, Notifications and the alerts.
+
+- **Colors:** marks and areas take the `Fill` colors, words the inks, labels on glass `glassLabel`. **Sizes:** the intervals of Charts have the width that the control asks for, tags are 16 high everywhere, lines of a paragraph stand as far apart as they say.
+- **Also:** an account number in the facts of a notification comes out masked; a symbol without a name yet is not written twice; the chip of an expiry has no year until it is a year away.
+
 ### A80 — The Second Look: Orders, Settings, History and Cards (`ui`, after `A59`, `A61`, `A66`, `A69`)
 
 After the steps `A64` to `A71` were joined, sessions with fresh eyes put every screen beside the prototype once more. This step repairs what they found in

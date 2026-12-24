@@ -442,7 +442,7 @@ extension OptionChainViewModel {
             let move = KeelFormat.decimal(spec.expectedMove)
             return OptionExpiryChip(
                 id: spec.id,
-                title: phrases.shortDay(spec.tradeDate),
+                title: phrases.expiryDay(spec.tradeDate, daysLeft: spec.dte),
                 daysText: spec.dte == 0 ? t("options.expiry.today") : t("options.expiry.days", String(spec.dte)),
                 moveText: "\u{00B1}\(move)",
                 kindText: t("options.expiry.\(spec.kind.rawValue)"),
@@ -543,7 +543,7 @@ extension OptionChainViewModel {
         var notices: [TicketNotice] = []
         var noticeHelps: [String: String] = [:]
         if let since = environment.frozenSince {
-            let time = KeelFormat.timeOfDay(minute: EasternWallTime(date: since).minuteOfDay)
+            let time = PhraseBook.easternClockLabel(for: since)
             let text = t("phrase.frozenSince", t("ticket.when.time", time))
             notices.append(TicketNotice(text, isRefusal: false))
             noticeHelps[text] = t("options.help.frozen", time)
@@ -568,7 +568,7 @@ extension OptionChainViewModel {
             historicalVolatilityText: historical.map { t("options.hv", $0) },
             impliedVolatilityRank: ranked?.ivRank,
             rankText: ranked.map { t("options.rank.\($0.ivRankBand.rawValue)", String($0.ivRank)) },
-            expectedMoveText: expiry.map { t("options.expectedMove", move ?? "", phrases.shortDay($0.tradeDate)) },
+            expectedMoveText: expiry.map { t("options.expectedMove", move ?? "", phrases.expiryDay($0.tradeDate, daysLeft: $0.dte)) },
             volumeText: volumeText,
             greeksText: t("options.greeks"),
             notices: notices,

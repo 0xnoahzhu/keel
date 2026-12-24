@@ -362,7 +362,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         // 1. The sidebar button and the title with the account and the hours
         let sideToggleX: CGFloat = sideVisible ? max(96, sidebarWidth - 46) : 96
         sidebarToggleGroup.frame = CGRect(x: sideToggleX, y: y, width: 36, height: h)
-        let titleStartX: CGFloat = sideVisible ? (sidebarWidth + 18) : 148
+        let titleStartX: CGFloat = sideVisible ? sidebarWidth + 21 : 165
 
         // 2. At the right edge the lock, before it the bell, before that `Back to Today`
         lockGroup.frame = Self.lockButtonFrame(inWidth: bounds.width)
@@ -393,7 +393,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
 
         // 4. The texts of the title, up to the field
         let titleMaxX = max(titleStartX, searchField.frame.minX - 12)
-        titleTextFrame = CGRect(x: titleStartX, y: 8, width: max(0, titleMaxX - titleStartX), height: 17)
+        titleTextFrame = CGRect(x: titleStartX, y: 9.5, width: max(0, titleMaxX - titleStartX), height: 17)
 
         // The text begins under the title; the room around it lights up under the pointer.
         accountButton.frame = CGRect(x: titleStartX - 5, y: 24, width: accountSize.width, height: accountSize.height)

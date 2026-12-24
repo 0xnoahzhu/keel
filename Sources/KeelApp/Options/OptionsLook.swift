@@ -90,14 +90,15 @@ enum OptionsLook {
         style.lineBreakMode = .byWordWrapping
         style.minimumLineHeight = line
         style.maximumLineHeight = line
+        // Drawn without `usesFontLeading`, which would let the raised letters eat up the room between the lines.
         let spare = line - (font.ascender - font.descender + font.leading)
-        return [.font: font, .foregroundColor: color, .paragraphStyle: style, .baselineOffset: max(0, spare * 0.5)]
+        return [.font: font, .foregroundColor: color, .paragraphStyle: style, .baselineOffset: max(0, (spare * 0.5).rounded(.down))]
     }
 
     static func height(of text: String, _ kind: Paragraph, width: CGFloat) -> CGFloat {
         ceil((text as NSString).boundingRect(
             with: CGSize(width: max(40, width), height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes(kind, color: .black)
+            options: [.usesLineFragmentOrigin], attributes: attributes(kind, color: .black)
         ).height)
     }
 
@@ -108,7 +109,7 @@ enum OptionsLook {
         case .value: KeelTypography.drawWrapped(text, in: rect, style: .body, color: color, emphasized: true)
         case .name, .sentence:
             let attributes = attributes(kind, color: color)
-            (text as NSString).draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes)
+            (text as NSString).draw(with: rect, options: [.usesLineFragmentOrigin], attributes: attributes)
             DrawnTextRecorder.note(DrawnText(
                 text: text, availableSize: rect.size,
                 neededSize: CGSize(width: rect.width, height: PanelLook.height(of: text, attributes: attributes, width: rect.width)),

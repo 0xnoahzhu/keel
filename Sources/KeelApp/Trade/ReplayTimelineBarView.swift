@@ -869,13 +869,13 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
         case .fill:
             color = theme.accent
         case .order:
-            color = theme.fall
+            color = theme.fallFill
             radius = 1
         case .cancel:
             color = theme.faint
             radius = 1
         case .alert:
-            color = theme.warning
+            color = theme.warningFill
         case .connection:
             color = theme.text
             size = CGSize(width: 3, height: 10)

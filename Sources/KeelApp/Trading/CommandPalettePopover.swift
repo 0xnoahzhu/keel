@@ -486,10 +486,9 @@ final class SearchRowView: KeelFlippedView, KeelThemeable {
     override func draw(_ dirtyRect: NSRect) {
         guard let row else { return }
         if isHighlighted { KeelDrawing.fillRoundedRect(bounds, radius: 8, color: theme.tint) }
-        let ink = isHighlighted ? theme.onTint : theme.text
+        let ink = isHighlighted ? theme.onTint : theme.glassInk
         let quiet = isHighlighted ? theme.onTint : theme.glassSecondaryInk
         let figures = KeelTypography.font(.body), strong = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
-        let tagFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
         func width(_ text: String, _ font: NSFont) -> CGFloat { ceil(KeelTypography.measureSingleLine(text, font: font).width) + 1 }
         func write(_ text: String, x: CGFloat, width: CGFloat, font: NSFont, color: NSColor, alignment: NSTextAlignment = .left) {
             KeelTypography.drawSingleLine(
@@ -511,16 +510,16 @@ final class SearchRowView: KeelFlippedView, KeelThemeable {
         let symbolWidth = max(52, width(row.symbol, strong))
         write(row.symbol, x: Self.textStart, width: symbolWidth, font: strong, color: ink)
         let start = Self.textStart + symbolWidth + 8
-        let tags = [row.kindText, row.heldText].compactMap(\.self).map { (text: $0, width: width($0, tagFont) + 10) }
-        let tagsWidth = tags.map { $0.width + 8 }.reduce(0, +)
+        let tags = [row.kindText, row.heldText].compactMap(\.self).map { KeelTagModel(text: $0) }
+        let tagsWidth = tags.map { KeelTagView.measuredSize(for: $0).width + 8 }.reduce(0, +)
         let nameWidth = min(width(row.name, figures), max(0, end - 8 - start - tagsWidth))
         write(row.name, x: start, width: nameWidth, font: figures, color: quiet)
         var x = start + nameWidth + 8
         for tag in tags {
-            let box = CGRect(x: x, y: (bounds.height - 17) * 0.5, width: tag.width, height: 17)
-            KeelDrawing.fillRoundedRect(box, radius: 5, color: isHighlighted ? theme.onTint.withAlphaComponent(0.2) : theme.toolbarWell)
-            KeelTypography.drawSingleLine(tag.text, in: box, font: tagFont, color: ink, alignment: .center)
-            x += tag.width + 8
+            let size = KeelTagView.measuredSize(for: tag)
+            let box = CGRect(x: x, y: (bounds.height - size.height) * 0.5, width: size.width, height: size.height)
+            KeelTagView.draw(model: tag, in: box, theme: theme, isOnFocusedSelectedRow: isHighlighted)
+            x += size.width + 8
         }
     }
 }

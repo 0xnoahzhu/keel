@@ -239,10 +239,10 @@ final class PageLinkView: KeelFlippedView, KeelThemeable {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        KeelTypography.drawSingleLine(title, in: bounds, font: font, color: theme.accent, alignment: .center)
+        KeelTypography.drawSingleLine(title, in: bounds, font: font, color: theme.accentInk, alignment: .center)
         if isHovered {
             let width = KeelTypography.measureSingleLine(title, font: font).width
-            theme.accent.setFill()
+            theme.accentInk.setFill()
             CGRect(x: bounds.midX - width * 0.5, y: bounds.midY + 7, width: width, height: 1).fill()
         }
         if window?.firstResponder === self {

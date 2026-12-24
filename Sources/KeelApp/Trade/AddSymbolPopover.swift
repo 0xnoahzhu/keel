@@ -408,8 +408,6 @@ private final class AddSymbolPopoverCardView: KeelFlippedView, KeelThemeable {
 
             let alpha: CGFloat = row.isAlreadyInTargetList ? 0.45 : 1.0
             let primaryColor = theme.glassInk.withAlphaComponent(theme.glassInk.alphaComponent * alpha)
-            let nameColor = (row.isAlreadyInTargetList ? theme.glassSecondaryInk : theme.glassInk)
-                .withAlphaComponent((row.isAlreadyInTargetList ? theme.glassSecondaryInk.alphaComponent : theme.glassInk.alphaComponent) * alpha)
 
             let tagModel = KeelTagModel(text: row.assetKindLabel, tone: .neutral, isCompact: false)
             let tagSize = KeelTagView.measuredSize(for: tagModel)
@@ -430,7 +428,7 @@ private final class AddSymbolPopoverCardView: KeelFlippedView, KeelThemeable {
             let nameX = symRect.maxX + 8
             let nameW = max(0, tagRect.minX - 8 - nameX)
             let nameRect = CGRect(x: nameX, y: rBox.minY, width: nameW, height: rBox.height)
-            KeelTypography.drawSingleLine(row.displayName, in: nameRect, font: nameFont, color: nameColor, alignment: .left)
+            KeelTypography.drawSingleLine(row.displayName, in: nameRect, font: nameFont, color: primaryColor, alignment: .left)
         }
     }
 }

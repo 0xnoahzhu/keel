@@ -419,10 +419,6 @@ public struct PhraseBook: Sendable, Hashable {
         calendar.timeZone = TradeDate.easternTimeZone
         let comps = calendar.dateComponents([.hour, .minute, .second], from: date)
         let minute = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
-        let sec = comps.second ?? 0
-        if sec == 0 {
-            return KeelFormat.timeOfDay(minute: minute)
-        }
-        return KeelFormat.timeOfDay(minute: minute, second: sec)
+        return KeelFormat.timeOfDay(minute: minute, second: comps.second ?? 0)
     }
 }

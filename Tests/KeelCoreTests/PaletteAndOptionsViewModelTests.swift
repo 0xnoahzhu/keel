@@ -312,7 +312,7 @@ struct OptionChainTests {
     func expiryStrip() throws {
         var model = try model()
         let all = model.expiryStrip(width: 2_000)
-        #expect(all.chips.map(\.title) == ["Dec 4", "Dec 7", "Dec 11", "Dec 18", "Jan 15 2027"])
+        #expect(all.chips.map(\.title) == ["Dec 4", "Dec 7", "Dec 11", "Dec 18", "Jan 15"])
         #expect(all.chips.map(\.daysText) == ["Today", "3d", "7d", "14d", "42d"])
         #expect(all.chips[2].moveText == "\u{00B1}12.33")
         #expect(all.chips.filter(\.isSelected).map(\.id) == ["20261211"])
@@ -581,7 +581,7 @@ struct OptionChainTests {
         environment.frozenSince = TradingFixture.eastern(2026, 12, 4, 13, 40)
         environment.isReplaying = true
         #expect(try model(environment).header.notices.map(\.text) == [
-            "Frozen since 1:40 PM ET", "IB keeps no history of option chains. This is today's chain."
+            "Frozen since 1:40:00 PM ET", "IB keeps no history of option chains. This is today's chain."
         ])
     }
 

@@ -1092,7 +1092,7 @@ struct AlertAndNotificationsViewModelTests {
             model.chooseCategory(.all)
             await model.select(lost.id)
             #expect(model.reader(width: 1_000)?.timeline.map(\.text).last == "Still waiting for IB Gateway")
-            #expect(model.alertsFrozenText == "Frozen since 1:52 PM: distances wait for IB Gateway.")
+            #expect(model.alertsFrozenText == "Frozen since 1:52:00 PM: distances wait for IB Gateway.")
             clock.advance(by: .seconds(42))
             await store.setSimulatedConnection(up: true)
             collect()

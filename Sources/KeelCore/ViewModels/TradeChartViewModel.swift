@@ -2455,7 +2455,7 @@ extension KeelStore {
 
         let isDelayed = quote?.feedKind.isDelayed == true
         let isFrozen = (quote?.feedKind.isFrozen == true) || (!connectionState.isConnected && !replayEngine.isReplaying)
-        let lostLabel = connectionState.isConnected ? nil : currentLostConnectionClockLabel()
+        let lostLabel = connectionState.isConnected ? nil : currentLostConnectionClockLabel(withSeconds: false)
         // A price can stand still while the connection is up: its line was needed elsewhere.
         let frozenText = isFrozen ? lostLabel.map(phraseBook.frozenSince) ?? localizer.string("common.frozen") : nil
         let frozenTip = isFrozen ? localizer.string(lostLabel == nil ? "common.frozenHelp" : "trade.frozenTip") : nil

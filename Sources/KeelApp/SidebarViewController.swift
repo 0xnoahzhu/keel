@@ -149,6 +149,8 @@ struct SidebarDestinationItem: Sendable, Hashable {
     let page: WorkspacePageId
     let title: String
     let symbolName: String
+    /// The signs of Apple fill their box differently: these are all 15 points wide.
+    var symbolPointSize: CGFloat { page == .charts ? 15.5 : page == .history ? 15 : 13.5 }
     let isSelected: Bool
     let badgeCount: Int
     let badgeToolTip: String?
@@ -201,8 +203,8 @@ private final class SidebarContainerView: KeelFlippedView, KeelThemeable {
             drawsRimAndBorder: false,
             theme: theme
         )
-        self.navBottomDivider = SidebarHairlineView(isTrailingEdge: false, theme: theme)
-        self.trailingEdgeDivider = SidebarHairlineView(isTrailingEdge: true, theme: theme)
+        self.navBottomDivider = SidebarHairlineView(theme: theme)
+        self.trailingEdgeDivider = SidebarHairlineView(theme: theme)
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
         addSubview(glassSurface)
@@ -237,8 +239,11 @@ private final class SidebarContainerView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    /// The line between the side bar and the page.
+    private static let edgeWidth: CGFloat = 0.5
+
     private var navSectionBottomY: CGFloat {
-        topClearanceHeight + CGFloat(destinations.count) * KeelMetrics.sidebarRowHeight + 6
+        topClearanceHeight + CGFloat(destinations.count) * KeelMetrics.sidebarRowHeight + 5
     }
 
     override func layout() {
@@ -259,24 +264,22 @@ private final class SidebarContainerView: KeelFlippedView, KeelThemeable {
         listPaneView.frame = CGRect(
             x: 0,
             y: listTop,
-            width: max(0, bounds.width - 1),
+            width: max(0, bounds.width - Self.edgeWidth),
             height: max(0, bounds.height - listTop)
         )
 
-        let edgeX = theme.layoutDirection == .rightToLeft ? 0 : max(0, bounds.width - 1)
-        trailingEdgeDivider.frame = CGRect(x: edgeX, y: 0, width: 1, height: bounds.height)
+        let edgeX = theme.layoutDirection == .rightToLeft ? 0 : max(0, bounds.width - Self.edgeWidth)
+        trailingEdgeDivider.frame = CGRect(x: edgeX, y: 0, width: Self.edgeWidth, height: bounds.height)
     }
 }
 
 @MainActor
 private final class SidebarHairlineView: KeelFlippedView, KeelThemeable {
-    let isTrailingEdge: Bool
     var theme: KeelTheme {
         didSet { needsDisplay = true }
     }
 
-    init(isTrailingEdge: Bool, theme: KeelTheme) {
-        self.isTrailingEdge = isTrailingEdge
+    init(theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
     }
@@ -287,7 +290,7 @@ private final class SidebarHairlineView: KeelFlippedView, KeelThemeable {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        (isTrailingEdge ? theme.line : theme.separator).setFill()
+        theme.separator.setFill()
         bounds.fill()
     }
 }
@@ -374,7 +377,7 @@ private final class SidebarNavRowButton: KeelFlippedView, KeelThemeable {
         KeelDrawing.drawSymbol(
             named: item.symbolName,
             in: iconBox,
-            pointSize: 13.5,
+            pointSize: item.symbolPointSize,
             weight: .medium,
             color: theme.accent
         )
