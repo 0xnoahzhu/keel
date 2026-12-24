@@ -33,7 +33,7 @@ struct WeekendTradingTests {
         let clock = TestClock(now: Self.eastern(4, 1_190))
         let broker = SimulatedBroker(clock: clock)
         try await broker.connect()
-        try await broker.showAccount(account)
+        await broker.signIn(to: [account])
         let day = try await broker.placeOrder(try Self.buy(.always, .day, at: 120, in: account))
         let longer = try await broker.placeOrder(try Self.buy(.always, .gtc, at: 120, in: account))
         clock.setNow(Self.eastern(4, 1_201))

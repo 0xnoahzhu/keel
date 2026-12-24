@@ -8,90 +8,113 @@ import Testing
 @testable import KeelStorage
 @testable import KeelUI
 
-/// The accounts at the title, with mouse and keyboard, and what stands on every page after a change (`PLAN.md` A49).
+/// Which account IB Gateway is signed in to, with mouse and keyboard, and what stands on every page after a change (`PLAN.md` A62).
 @Suite("Using the app: accounts")
 @MainActor
 struct UsingAccountsTests {
     private static let paper = CanonicalMarket.accountId
     private static let live = CanonicalMarket.liveAccountId
+    private static let third: AccountNumber = "U0000042"
     private static let paperName = "PAPER \(paper.masked)"
     private static let liveName = "LIVE \(live.masked)"
 
-    // MARK: - The Popover
+    // MARK: - One Account
 
-    @Test("A click at the title opens the accounts; Escape and a click beside them close it; the arrow keys and Return go to the other one, after a question")
-    func popover() async throws {
-        try await AppUser.opensKeel { user in
-            try await user.click(.kind(AccountTitleButton.self))
-            #expect(await user.nowSees(.kind(AccountPopover.self)))
-            #expect(user.rows.map(\.choice.number) == [Self.paper, Self.live])
-            let places = await user.broker.accounts().map { "IB Gateway on this Mac, port \($0.port)" }
-            #expect(places.count == 2 && user.rows.map { $0.accessibilityHelp() } == places)
-            #expect(user.window.firstResponder === user.rows.first, "The keys are at the account on show.")
-            await user.press(.escape)
-            #expect(await user.nowMisses(.kind(AccountPopover.self)))
-
-            try await user.click(.kind(AccountTitleButton.self))
-            try await user.click(.at(700, 300))
-            #expect(await user.nowMisses(.kind(AccountPopover.self)))
-
-            // The account on show: nothing changes, the popover closes.
-            try await user.click(.kind(AccountTitleButton.self))
-            await user.press(.return)
-            #expect(await user.nowMisses(.kind(AccountPopover.self)))
-            #expect(user.store.overlays.confirmationAlert == nil)
-
-            try await user.click(.kind(AccountTitleButton.self))
-            await user.press(.down)
-            #expect(user.window.firstResponder === user.rows.last)
-            await user.press(.return)
-            #expect(await user.nowSees("Switch to the Live Account?"))
-            // A second Return, too quick, does not go to LIVE.
-            await user.press(.return)
-            #expect(user.store.shownAccount == Self.paper && user.sees("Switch to the Live Account?"))
-            await user.press(.escape)
-            #expect(await user.nowMisses("Switch to the Live Account?"))
-            #expect(user.store.shownAccount == Self.paper)
-
-            try await user.goesToLive()
-            #expect(user.words.contains(Self.live.masked))
-        }
-    }
-
-    @Test("Tab reaches the account at the title, Space opens it, and VoiceOver reads and presses it and its rows")
-    func keyboardAndVoiceOver() async throws {
-        try await AppUser.opensKeel { user in
-            let button = user.controller.toolbarController.toolbarView.accountButton
-            #expect(button.isAccessibilityElement() && button.accessibilityRole() == .popUpButton)
-            #expect(button.accessibilityLabel()?.contains(Self.paper.masked) == true && button.accessibilityLabel()?.contains("PAPER") == true)
-            #expect(button.toolTip?.isEmpty == false)
-            for _ in 0..<60 where user.window.firstResponder !== button { await user.press(.tab) }
-            #expect(user.window.firstResponder === button)
-            await user.press(.space)
-            #expect(await user.nowSees(.kind(AccountPopover.self)))
-            #expect(user.rows.map { $0.accessibilityLabel() } == [Self.paperName, Self.liveName])
-            #expect(user.rows.map { $0.accessibilityValue() as? Int } == [1, 0])
-            #expect(user.rows[1].accessibilityPerformPress())
-            #expect(await user.nowSees("Switch to the Live Account?"))
-        }
-    }
-
-    @Test("The menu Keel › Account has the same accounts and does the same")
-    func menu() async throws {
-        try await AppUser.opensKeel { user in
-            try await user.chooses("Keel", "Account", Self.liveName)
-            #expect(await user.nowSees("Switch to the Live Account?"))
-            try await user.click("Switch to LIVE")
-            #expect(await user.waits { user.store.shownAccount == Self.live })
+    @Test("One account is plain text: a click does nothing, no key gets there, one sentence is its help, and VoiceOver reads it", arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    func oneAccount(_ language: AppLanguageChoice) async throws {
+        var settings = KeelSettings()
+        settings.language = language
+        try await AppUser.opensKeel(settings: settings, likeGateway: true) { user in
+            let title = user.title, words = user.store.localizer
+            #expect(!title.isButton && title.accessibilityRole() == .staticText)
+            #expect(title.accessibilityLabel() == words.format("account.button.label", user.store.fullName(of: Self.paper)))
+            #expect(title.toolTip == words.string("account.help.paper"))
+            try await user.click(.kind(AccountTitleView.self))
+            #expect(!user.sees(.kind(KeelMenuView.self)) && user.store.overlays.popover == nil && !title.accessibilityPerformPress())
+            for _ in 0..<40 {
+                await user.press(.tab)
+                #expect(user.window.firstResponder !== title)
+            }
+            await user.store.gatewaySignsIn(to: [Self.live])
             await user.settle()
-            let menu = try #require(user.menuController.mainMenu.items.first?.submenu)
-            menu.update()
-            let accounts = try #require(menu.items.first { $0.title == "Account" }?.submenu)
-            accounts.update()
-            #expect(accounts.items.map(\.title) == [Self.paperName, Self.liveName])
-            #expect(accounts.items.map(\.state) == [.off, .on])
-            try await user.chooses("Keel", "Account", Self.paperName)
-            #expect(await user.waits { user.store.shownAccount == Self.paper })
+            #expect(title.toolTip == words.string("account.help.live") && title.accessibilityLabel()?.contains("U\u{2022}") == true)
+            await user.broker.setConnectionUp(false)
+            #expect(await user.waits { title.toolTip == words.string("account.help.notConnected") })
+            #expect(title.numberText == Self.live.masked, "The last one stays there, frozen.")
+        }
+    }
+
+    @Test("Keel's own market has the tag DEMO, no number, no button and one sentence as its help, also at a second start")
+    func demo() async throws {
+        try await AppUser.opensKeel { user in
+            let title = user.title
+            #expect(title.numberText.isEmpty && title.tagView.model.text == "DEMO" && !title.isButton)
+            #expect(title.toolTip == user.store.localizer.string("account.help.demo") && title.accessibilityLabel() == "Account: DEMO")
+            #expect(!user.words.contains(Self.paper.masked) && !user.words.contains("PAPER"))
+        }
+    }
+
+    @Test("Before any account was named there is neither a number nor a tag, and no gap before the hours")
+    func noAccount() async throws {
+        try await AppUser.opensKeel(gateway: .refuses(.gatewayProblem(.notPaper)), likeGateway: true) { user in
+            #expect(user.title.frame.width == 0 && user.title.tagView.isHidden && !user.title.isAccessibilityElement())
+            #expect(!user.words.contains("PAPER") && !user.words.contains("Account:"))
+            #expect(user.sees("IB Gateway is not signed in to a paper account") || user.words.contains("paper"), "\(user.words.prefix(400))")
+        }
+    }
+
+    // MARK: - Several
+
+    @Test("Three accounts: the title is a button with exactly these; mouse, Space, Return and the down arrow open them, the keys stay at the button")
+    func severalAccounts() async throws {
+        let login = [Self.live, Self.third, AccountNumber("U0000077")]
+        try await AppUser.opensKeel(likeGateway: true, login: login) { user in
+            let title = user.title
+            #expect(title.isButton && title.accessibilityRole() == .popUpButton && title.toolTip == "Your 3 live accounts of this login")
+            try await user.click(.kind(AccountTitleView.self))
+            #expect(await user.nowSees(.kind(KeelMenuView.self)))
+            #expect(user.accountRows.map(\.title) == login.map(\.masked) && user.accountRows.map(\.isChecked) == [true, false, false])
+            #expect(!user.accountRows.contains { $0.title == Self.paper.masked })
+            await user.press(.escape)
+            #expect(await user.nowMisses(.kind(KeelMenuView.self)))
+            try await user.click(.kind(AccountTitleView.self))
+            try await user.click(.at(700, 300))
+            #expect(await user.nowMisses(.kind(KeelMenuView.self)))
+
+            for _ in 0..<60 where user.window.firstResponder !== title { await user.press(.tab) }
+            #expect(user.window.firstResponder === title)
+            for key in [Key.space, .return, .down] {
+                await user.press(key)
+                #expect(await user.nowSees(.kind(KeelMenuView.self)), "\(key)")
+                #expect(!user.store.overlays.isPeekOpen)
+                await user.press(.escape)
+                #expect(await user.nowMisses(.kind(KeelMenuView.self)))
+                #expect(user.window.firstResponder === title)
+            }
+            let positions = user.store.livePositions
+            await user.press(.space)
+            #expect(await user.nowSees(.kind(KeelMenuView.self)))
+            try await user.click(.named(Self.third.masked, in: KeelMenuView.self))
+            #expect(await user.waits { user.store.shownAccount == Self.third && !user.store.livePositions.isEmpty })
+            await user.settle()
+            #expect(user.store.livePositions != positions && title.numberText == Self.third.masked && user.window.firstResponder === title)
+            #expect(user.store.connectionBanner == nil)
+
+            // The keys choose too, and it is the row they stand on that counts.
+            for (downs, chosen) in [(3, login[2]), (1, login[0]), (2, login[1])] {
+                await user.press(.down)
+                #expect(await user.nowSees(.kind(KeelMenuView.self)))
+                for _ in 0..<downs { await user.press(.down) }
+                await user.press(.return)
+                #expect(await user.waits { user.store.shownAccount == chosen && title.numberText == chosen.masked }, "\(chosen)")
+                #expect(await user.nowMisses(.kind(KeelMenuView.self)))
+                #expect(user.window.firstResponder === title)
+            }
+
+            // The next login has one: the arrow goes.
+            await user.store.gatewaySignsIn(to: [Self.third])
+            await user.settle()
+            #expect(!title.isButton && title.numberText == Self.third.masked && user.window.firstResponder !== title)
         }
     }
 
@@ -99,7 +122,7 @@ struct UsingAccountsTests {
 
     @Test("After the change nothing of the first account stands on any page, tab, popover, menu, preview or chart; back it is all there")
     func everyPlace() async throws {
-        try await AppUser.opensKeel { user in
+        try await AppUser.opensKeel(likeGateway: true) { user in
             // A set of one symbol: its tile is a chart with the lines of the position and the orders.
             let list = try await user.store.watchlistStore.createList(name: "One", symbols: ["NVDA"])
             await user.store.refreshT16UndoAndWatchlists()
@@ -142,7 +165,7 @@ struct UsingAccountsTests {
             #expect(after[1].contains("No ") && after[5].contains("No Trades Imported"))
             #expect(user.store.alertEngineState.rules.contains { $0.note == "of the symbol" })
 
-            try await user.chooses("Keel", "Account", Self.paperName)
+            await user.store.gatewaySignsIn(to: [Self.paper])
             #expect(await user.waits { user.store.shownAccount == Self.paper && !user.store.livePositions.isEmpty })
             await user.settle()
             let back = try await user.reads()
@@ -152,24 +175,22 @@ struct UsingAccountsTests {
         }
     }
 
-    @Test("In Chinese the button, the popover, the question, the line and the menu are Chinese, and nothing is cut off", arguments: [TextSizeChoice.default, .large])
+    @Test("In Chinese the menu, the line and the kept order are Chinese, and nothing is cut off", arguments: [TextSizeChoice.default, .large])
     func inChinese(_ size: TextSizeChoice) async throws {
         var settings = KeelSettings()
         (settings.language, settings.textSize) = (.simplifiedChinese, size)
-        try await AppUser.opensKeel(settings: settings) { user in
+        try await AppUser.opensKeel(settings: settings, likeGateway: true, login: [Self.live, Self.third]) { user in
             let words = user.store.localizer
-            try await user.click(.kind(AccountTitleButton.self))
-            #expect(await user.nowSees(.kind(AccountPopover.self)))
-            #expect(user.words.contains(words.string("account.title")) && !user.words.contains("on this Mac"))
-            await user.press(.down)
-            await user.press(.return)
-            #expect(await user.nowSees(Spot(stringLiteral: words.string("account.ask.live.title"))))
-            try await user.click(Spot(stringLiteral: words.string("account.ask.cancel")))
-            await user.broker.signInToOtherAccount()
-            #expect(await user.waits { user.store.shownAccount == Self.live && user.store.accountDesk.note != nil })
+            #expect(user.title.toolTip == words.format("account.help.several.live", "2"))
+            #expect(user.title.frame.width >= user.title.intrinsicContentSize.width - 0.5)
+            await user.press("b")
+            #expect(await user.nowSees(.kind(OrderFormView.self)))
+            try await user.typesALimit("170")
+            await user.broker.signIn(to: [Self.paper])
+            #expect(await user.waits { user.store.shownAccount == Self.paper && user.store.accountDesk.note != nil })
             await user.settle()
-            #expect(user.words.contains(words.string("account.changed.text")))
-            #expect(user.words.contains(words.format("account.changed.title", user.store.fullName(of: Self.live))))
+            #expect(user.words.contains(words.format("account.changed.kept", Self.live.masked)))
+            #expect(user.words.contains(words.format("account.changed.title", user.store.fullName(of: Self.paper))))
         }
     }
 
@@ -179,11 +200,12 @@ struct UsingAccountsTests {
 
     @Test("IB Gateway signs in to the other account while something is open: it closes, one line says so, and nothing of before can be sent", arguments: Open.allCases)
     private func gatewayChanges(_ open: Open) async throws {
-        try await AppUser.opensKeel { user in
+        try await AppUser.opensKeel(likeGateway: true) { user in
             switch open {
             case .orderWindow, .review:
                 await user.press("b")
                 #expect(await user.nowSees(.kind(OrderFormView.self)))
+                try await user.typesALimit("170")
                 if open == .review {
                     try await user.click(user.button("Review…"))
                     #expect(await user.nowSees(.kind(OrderReviewView.self)))
@@ -201,7 +223,7 @@ struct UsingAccountsTests {
             let session = user.store.openedReview()
             let sent = await user.broker.openOrders(of: Self.paper).count
 
-            await user.broker.signInToOtherAccount()
+            await user.broker.signIn(to: [Self.live])
             #expect(await user.waits { user.store.shownAccount == Self.live && !user.store.livePositions.isEmpty })
             await user.settle()
             #expect(user.store.overlays.sheet == nil && user.store.overlays.popover == nil && user.store.openedReview() == nil)
@@ -213,14 +235,16 @@ struct UsingAccountsTests {
                 await user.settle()
             }
             #expect(await user.nowSees(Spot(stringLiteral: "IB Gateway is signed in to \(Self.liveName) now.")) || user.words.contains("signed in to \(Self.liveName)"))
-            #expect(user.words.contains("closed, not sent") == [.orderWindow, .review].contains(open))
+            #expect(user.words.contains("The order you were writing is kept with \(Self.paper.masked).") == [.orderWindow, .review].contains(open))
             // The review that a hand still holds sends nothing.
             if let session {
                 await session.confirm()
                 await user.settle()
             }
-            await user.broker.signInToOtherAccount()
+            await user.broker.signIn(to: [Self.paper])
             #expect(await user.waits { user.store.shownAccount == Self.paper })
+            await user.settle()
+            #expect(user.words.contains("The order you were writing is still here.") == [.orderWindow, .review].contains(open))
             #expect(await user.broker.openOrders(of: Self.paper).count == sent)
         }
     }
@@ -234,7 +258,7 @@ struct UsingAccountsTests {
             try await user.click("Trading")
             try await user.doubleClick("Risk per trade (USD)")
             await user.type("777")
-            await user.broker.signInToOtherAccount()
+            await user.broker.signIn(to: [Self.live])
             #expect(await user.waits { user.store.shownAccount == Self.live })
             await user.settle()
             #expect(!user.words.contains("777"))
@@ -251,21 +275,21 @@ struct UsingAccountsTests {
         }
     }
 
-    @Test("The command of the Simulate menu does it too, and Dismiss takes the line away")
-    func simulateMenu() async throws {
-        try await AppUser.opensKeel { user in
-            try await user.chooses("Simulate", "IB Gateway Signs In to the Other Account")
-            #expect(await user.waits { user.store.shownAccount == Self.live })
+    @Test("Dismiss takes the line away, and no menu has a command about an account")
+    func dismissed() async throws {
+        try await AppUser.opensKeel(likeGateway: true) { user in
+            await user.store.gatewaySignsIn(to: [Self.live, Self.third])
             await user.settle()
-            #expect(user.words.contains("signed in to \(Self.liveName) now."))
+            #expect(user.words.contains("IB Gateway is signed in to \(Self.liveName) and 1 more now."))
             try await user.click(.named("Dismiss", in: KeelBannerView.self))
             #expect(await user.nowMisses(.kind(KeelBannerView.self)))
+            #expect(!user.store.menus().flatMap { CommandRouter.flatCommands(in: [$0]) }.contains { $0.item.title.contains("Account") })
         }
     }
 
     @Test("A docked and a floating preview close, and an order of the next account goes to the next account")
     func previewsAndTheNextOrder() async throws {
-        try await AppUser.opensKeel { user in
+        try await AppUser.opensKeel(likeGateway: true) { user in
             try await user.click(.row("NVDA", in: PortfolioTableView.self))
             await user.press(.space)
             #expect(await user.waits { user.store.overlays.isPeekOpen })
@@ -285,39 +309,25 @@ struct UsingAccountsTests {
             #expect(user.orderWindowSays(Self.live.masked) && !user.orderWindowSays(Self.paper.masked) && !user.orderWindowSays(Self.live.text))
         }
     }
-
-    // MARK: - An Imported Statement
-
-    @Test("The line after the import of another account has a button that goes to its History; the rest of that account says it is not connected")
-    func importedStatement() async throws {
-        try await AppUser.opensKeel { user in
-            let other: AccountNumber = "U0000042"
-            let text = StatementWriter(
-                account: other.text, rows: [.init(symbol: "NVDA", time: "2026-07-07, 13:38:05", quantity: "10", price: "180.5")]
-            )
-            try await user.click("History")
-            #expect(await user.store.tradeHistory.importStatement(text.data))
-            await user.settle()
-            #expect(user.store.navigation.page == .history, "The page stays where it is.")
-            try await user.click(.named("Show That Account", in: HistoryView.self))
-            #expect(await user.nowSees("Switch to the Live Account?"))
-            try await user.click("Switch to LIVE")
-            #expect(await user.waits { user.store.shownAccount == other })
-            #expect(await user.waits { (user.sight.views(of: HistoryView.self).first as? HistoryView)?.table.count == 1 })
-            #expect(user.sees(.row("NVDA", in: HistoryTableView.self)))
-            #expect(user.words.contains("No IB Gateway") || user.words.contains("not connected"), "\(user.describesWindow("onnect"))")
-            try await user.click(.kind(AccountTitleButton.self))
-            #expect(user.rows.map(\.choice.number) == [Self.paper, other, Self.live])
-            #expect(user.rows[1].accessibilityHelp() == "Imported statements only")
-            try await user.click(.view(user.rows[0]))
-            #expect(await user.waits { user.store.shownAccount == Self.paper && !user.store.livePositions.isEmpty })
-            #expect(await user.nowMisses(.kind(KeelBannerView.self)))
-        }
-    }
 }
 
 extension AppUser {
-    fileprivate var rows: [AccountRowView] { controller.accountPopover?.rows ?? [] }
+    fileprivate var title: AccountTitleView { controller.toolbarController.toolbarView.accountTitle }
+
+    /// The rows of the menu at the title.
+    fileprivate var accountRows: [KeelMenuView.Item] {
+        controller.accountMenu.superview == nil ? [] : controller.accountMenu.menuView.rows.compactMap { if case .item(let item) = $0 { item } else { nil } }
+    }
+
+    /// Types a limit price into the open order window.
+    fileprivate func typesALimit(_ price: String) async throws {
+        let field = store.localizer.string("ticket.change.limitPrice")
+        try await click(.named(field, in: OrderFormView.self))
+        await press("a", .command)
+        await type(price)
+        await press(.tab)
+        await settle()
+    }
 
     /// Everything that is in sight or read by VoiceOver in the main window.
     fileprivate var words: String { sight.things().map(\.description).joined(separator: "\n") }
@@ -330,10 +340,7 @@ extension AppUser {
     }
 
     fileprivate func goesToLive() async throws {
-        try await click(.kind(AccountTitleButton.self))
-        #expect(await nowSees(.kind(AccountPopover.self)))
-        try await click(.view(rows[rows.count - 1]))
-        try await click("Switch to LIVE")
+        await store.gatewaySignsIn(to: [CanonicalMarket.liveAccountId])
         #expect(await waits { self.store.shownAccount == CanonicalMarket.liveAccountId && !self.store.livePositions.isEmpty })
         await settle()
     }
@@ -385,8 +392,7 @@ extension AppUser {
         try await chooses("View", "Notifications")
         await settle()
         found.append(words)
-        // The menus name both accounts in one place, and nowhere else.
-        let menus = store.menus().flatMap { CommandRouter.flatCommands(in: [$0]) }.filter { $0.item.account == nil }.map(\.item.title)
+        let menus = store.menus().flatMap { CommandRouter.flatCommands(in: [$0]) }.map(\.item.title)
         found.append(menus.joined(separator: "\n"))
         try await chooses("View", "Portfolio")
         store.selectPortfolioTab(.positions)

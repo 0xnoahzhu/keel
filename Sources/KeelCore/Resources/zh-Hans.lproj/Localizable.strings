@@ -929,7 +929,6 @@
 "settings.group.aboutLock" = "关于锁定";
 "settings.group.gateway" = "Gateway 设置（读取自 IB Gateway）";
 "settings.group.data" = "数据权限与数据中心状态（来自 IB Gateway）";
-"settings.group.connection" = "连接";
 "settings.group.budget" = "IB 额度";
 "settings.group.subscriptions" = "订阅";
 "settings.theme" = "外观";
@@ -1084,7 +1083,6 @@
 "settings.gateway.port" = "端口";
 "settings.gateway.client" = "客户端 ID";
 "settings.gateway.client.help" = "Keel 能看到其他程序的订单，但只会修改和撤销以自己编号提交的订单。";
-"settings.gateway.account" = "账户";
 "settings.gateway.version" = "服务器版本";
 "settings.gateway.version.help" = "24/7 订单需要 228 或更高版本。";
 "settings.gateway.readOnly" = "只读 API";
@@ -1106,9 +1104,7 @@
 "settings.data.farms.brokenNamed" = "中断（2103, 2105）：{names}";
 "settings.data.farms.help" = "如果此登录在别处使用，Keel 会显示：报价已暂停：此 IB 登录在另一个实盘会话中活动（10197）。";
 "settings.data.farms.paused" = "报价已暂停：此 IB 登录在另一个实盘会话中活动（10197）。";
-"settings.connection.up" = "Keel 正与 IB Gateway 通信。";
 "settings.connection.down" = "自 {t} 起未连接。";
-"settings.connection.up.reason" = "Keel 已连接。";
 "settings.budget.lines" = "行情线路：{n} / {max}（与 TWS 共用）";
 "settings.budget.lines.help" = "用尽时，Keel 停止推送你看不到的内容。期权链各行仅在可见时推送。";
 "settings.budget.depth" = "深度订阅 {n} / {max}";
@@ -3685,9 +3681,6 @@
 "history.note.hide" = "隐藏";
 "history.note.newOne" = "新增 1 笔交易。";
 "history.note.new" = "新增 %@ 笔交易。";
-"history.note.newOtherOne" = "新增 1 笔交易，在该账户的历史里。";
-"history.note.newOther" = "新增 %@ 笔交易，在该账户的历史里。";
-"history.note.ofAccount" = "这份报表属于 %@。";
 "history.note.noTrades" = "这份报表里没有交易。";
 "history.note.nothingNewOne" = "没有新内容。这笔交易已经有了。";
 "history.note.nothingNew" = "没有新内容。全部 %@ 笔交易都已经有了。";
@@ -3781,32 +3774,12 @@
 "alertwin.notSaved" = "提醒没能保存。请检查这台 Mac 的剩余空间，然后重试。";
 
 /* A49: each account has its own data. */
-"account.title" = "账户";
-"account.foot" = "持仓、订单、交易历史和订单通知属于各个账户。图表、列表和价格提醒是共用的。";
-"account.place.thisMac" = "这台 Mac 上的 IB Gateway，端口 %@";
-"account.place.other" = "%@ 上的 IB Gateway，端口 %@";
-"account.place.statement" = "只有导入的报表";
-"account.button.help" = "显示另一个账户";
 "account.button.label" = "账户：%@";
-"account.row.shown" = "%@，正在显示";
-"account.ask.live.title" = "切换到实盘账户？";
-"account.ask.live.text" = "在那里确认的订单是真实的，会动用真实资金。";
-"account.ask.paper.title" = "切换到模拟账户？";
-"account.ask.paper.text" = "在那里确认的订单只用于练习。";
-"account.ask.order" = "正在填写的订单会关闭，不会发送。";
-"account.ask.go" = "切换到 %@";
-"account.ask.cancel" = "取消";
 "account.changed.title" = "IB Gateway 现在登录的是 %@。";
-"account.changed.text" = "Keel 显示这个账户。";
-"account.changed.order" = "正在填写的订单已关闭，没有发送。";
 "account.unreachable.title" = "没有 IB Gateway 为 %@ 应答。";
-"account.unreachable.text" = "这里有它的交易历史和通知，其他内容需要连接。";
 "review.anotherAccount" = "什么都没有发送。这个订单是为 %@ 填写的，而 Keel 现在显示另一个账户。";
 "review.fact.accountChanged" = "在 IBKR 应答之前，Keel 切换到了另一个账户。再次发送之前，请先在“订单”中查看它是否已经在那里。";
 "notifications.fact.answerLost" = "一个订单没有收到应答";
-"history.note.goThere" = "显示该账户";
-"menu.item.account" = "账户";
-"menu.item.simulateGateway" = "IB Gateway 登录另一个账户";
 /* G02 */
 "options.help.iv" = "平值期权的隐含波动率（IB 模型）";
 "options.help.rank" = "IV 排名：今天的 IV 在过去 52 周区间中的位置（0 到 100），由 Keel 根据 IB 的每日 IV 历史计算";
@@ -3889,7 +3862,7 @@
 "problem.notExported" = "问题已写入日志，但文件没能存到“下载”文件夹。请检查这台 Mac 的剩余空间，以及 Keel 能否使用该文件夹。";
 /* G03: a risk of an option is told, and a notice can be answered. */
 "notifications.otherAccount.title" = "这条通知属于 %@。";
-"notifications.otherAccount.text" = "Keel 现在显示的是另一个账户，没有做任何更改。要处理它，请在窗口顶部选择这个账户。";
+"notifications.otherAccount.text" = "用这个账户登录 IB Gateway 后才能打开。";
 "notifications.text.riskOutside" = "你的 {sym} 期权持仓有风险";
 "notifications.text.riskOutsideBody" = "打开 Keel 查看。";
 "notifications.text.riskGuide" = "在期权链中查看这个持仓：平仓、展期，或者在风险符合你的计划时继续持有。";
@@ -4045,21 +4018,18 @@
 "log.stopped.other" = "Keel 会继续工作，但之后的操作不会记入日志。";
 
 /* H03 */
-"markets.alerts.title" = "模拟市场的提醒留在模拟市场。";
+"markets.alerts.title" = "演示市场的提醒留在演示市场。";
 "markets.alerts.text" = "连接 IB Gateway 后，提醒从零开始。你的列表、设置和导入的成交都在。";
 "markets.disk.text" = "Keel 无法整理自己的文件，因此没有连接 IB Gateway。没有丢失任何内容。%@";
-"markets.history.text" = "这些是 %@ 的成交。IB Gateway 没有登录这个账户，所以这里只有它的报表。";
-"markets.history.back" = "回到 %@";
-"markets.history.close" = "返回";
-"markets.import.alerts" = "此文件中的提醒从下次以 IB Gateway 打开时开始监控，不在模拟市场中监控。";
-"markets.export.alerts" = "模拟市场的提醒也不在其中。";
+"markets.import.alerts" = "此文件中的提醒从下次以 IB Gateway 打开时开始监控，不在演示市场中监控。";
+"markets.export.alerts" = "演示市场的提醒也不在其中。";
 
 /* H02: the choice of the market, Keel's own switch, and why there is no connection */
 "settings.group.market" = "市场";
 "settings.market" = "Keel 使用";
-"settings.market.simulated" = "模拟市场";
+"settings.market.simulated" = "演示";
 "settings.market.gateway" = "IB Gateway";
-"settings.market.noAddress" = "请输入 IB Gateway 的主机和端口。缺少时，Keel 会以模拟市场打开。";
+"settings.market.noAddress" = "请输入 IB Gateway 的主机和端口。缺少时，Keel 会以演示市场打开。";
 "settings.market.viewOnly" = "Keel 仅查看";
 "settings.market.viewOnly.help" = "开启时，Keel 不会发送、修改或撤销任何订单。立即生效。";
 "settings.market.viewOnly.forced" = "这个 Keel 以只读方式打开。";
@@ -4617,3 +4587,28 @@
 "notifications.fact.live.exerciseRefused" = "持仓没有变化。请在到期前重新检查。";
 "review.fact.partialOrder" = "此订单只有一部分到达 IBKR：缺少止损或止盈。请撤销后重新发送。";
 /* A72: end */
+
+/* A62: the account follows the login of IB Gateway. */
+"account.help.paper" = "IB Gateway 登录的是这个模拟账户；要用实盘账户，请用它登录 IB Gateway。";
+"account.help.live" = "IB Gateway 登录的是这个实盘账户；要用模拟账户，请用它登录 IB Gateway。";
+"account.help.several.paper" = "这次登录下的 %1$@ 个模拟账户";
+"account.help.several.live" = "这次登录下的 %1$@ 个实盘账户";
+"account.help.demo" = "Keel 自带的市场，价格是虚构的。不会向 IBKR 发送任何内容。";
+"account.help.notConnected" = "IB Gateway 上次登录的账户。";
+"account.changed.titleMore" = "IB Gateway 现在登录的是 %1$@ 和另外 %2$@ 个账户。";
+"account.changed.kept" = "正在填写的订单已保留在 %@。";
+"account.changed.keptMany" = "正在填写的 %1$@ 笔订单已保留在 %2$@。";
+"account.changed.stillHere" = "之前填写的订单还在这里。";
+"account.changed.stillHereMany" = "之前填写的 %@ 笔订单还在这里。";
+"account.demo.nothingSent" = "不会发送给 IBKR";
+"toolbar.demo" = "演示";
+"review.preview.demo" = "预览";
+"review.preview.demo.waiting" = "正在等待预览…";
+"settings.gateway.port.help" = "IB Gateway 的实盘端口是 4001，模拟盘是 4002。以账号为准，不看端口。";
+"settings.gateway.signedIn" = "已登录";
+"settings.gateway.follows" = "实盘还是模拟盘，由 IB Gateway 的登录决定。";
+"history.otherAccount" = "这里是 %1$@ 的交易。IB Gateway 登录的是 %2$@。";
+"history.otherAccount.demo" = "这里是 %@ 的交易。Keel 现在使用演示市场。";
+"history.otherAccount.notConnected" = "这里是 %@ 的交易。IB Gateway 未连接。";
+"history.tile.held.otherAccount" = "无法得知：IB Gateway 没有登录这个账户";
+"review.preview.demo.warning" = "预览：%@";

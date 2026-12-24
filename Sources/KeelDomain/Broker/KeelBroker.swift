@@ -218,8 +218,8 @@ public protocol BrokerSimulationControl: Sendable {
     func setConnectionUp(_ up: Bool) async
     func setReadOnly(_ readOnly: Bool) async
     func resetToCanonicalMoment() async
-    /// Somebody signs the IB Gateway in to its other account. While the connection is down it is found when it comes back.
-    func signInToOtherAccount() async
+    /// For tests: somebody signs IB Gateway in with these accounts. While the connection is down they are found when it comes back.
+    func signIn(to accounts: [AccountNumber]) async
 }
 
 extension BrokerSimulationControl {

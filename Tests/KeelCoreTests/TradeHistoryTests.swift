@@ -317,35 +317,69 @@ struct TradeHistoryTests {
         }
     }
 
-    @Test("A statement of another account is filed there; the line names it, masked, and its button goes to its History")
+    @Test("A statement of another account: the page shows it, All Time, one line names the login, today's fills are not in it, and the choice leads back")
     func anotherAccount() async throws {
-        try await Self.withStore { store in
-            let history = store.tradeHistory
-            await history.importStatement(Self.statement(Self.someTrades))
-            await history.importStatement(Self.statement(Array(Self.someTrades.prefix(2)), account: "U0001234"))
-            let note = try #require(history.noteViewModel(localizer: store.localizer)?.text)
-            #expect(note.contains("LIVE U\u{2022}\u{2022}\u{2022}1234") && !note.contains("U0001234"))
-            #expect(history.content.account == "DU0000000" && history.content.trades.count == 6, "The list stays where it is.")
-            let other = try #require(history.noteViewModel(localizer: store.localizer)?.account)
-            // The first import of another account made it one that can be picked.
-            #expect(other == "U0001234" && store.accountChoices.map(\.number) == ["DU0000000", other, CanonicalMarket.liveAccountId])
-            store.chooseAccount(other, forHistory: true)
-            await store.answerConfirmationAlert(buttonIndex: 1)
-            await store.settleAccount()
-            #expect(store.shownAccount == other && store.navigation.page == .history)
-            #expect(history.content.account == other && history.content.trades.count == 2 && history.note == nil)
-            #expect(store.livePositions.isEmpty && store.liveAccount == nil)
-        }
-        // A broker with another account: the same.
-        let clock = TestClock(now: OtherMarketBroker.referenceNow)
-        try await Self.withStore(broker: OtherMarketBroker(clock: clock), clock: clock) { store in
-            let history = store.tradeHistory
-            #expect(history.content.account == OtherMarketBroker.accountId && history.content.trades.isEmpty && !history.content.isSample)
-            await history.importStatement(Self.statement(Self.someTrades, account: "U0001234"))
-            #expect(history.content.account == OtherMarketBroker.accountId && history.content.trades.isEmpty)
-            #expect(history.noteViewModel(localizer: store.localizer)?.text
-                == "This statement is of LIVE U\u{2022}\u{2022}\u{2022}1234. 6 new trades are in the History of that account.")
-        }
+        let (store, root) = try await KeelStore.makeInMemoryTestStore(gatewayRun: .likeGateway, isLikeGateway: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try await store.start()
+        let history = store.tradeHistory, words = store.localizer
+        await history.importStatement(Self.statement(Self.someTrades))
+        let own = history.shown.trades.count, paper: AccountNumber = "DU0000000", live: AccountNumber = "U0001234"
+        #expect(history.accountViewModel(localizer: words) == HistoryAccountViewModel(choices: [], line: nil), "One account has trades: no menu.")
+        history.choose(.today)
+        await history.importStatement(Self.statement(Self.someTrades.dropLast(4), account: live.text))
+        #expect(history.shown.account == live && history.shown.trades.count == 2 && history.page.period == .allTime)
+        #expect(store.shownAccount == paper && !store.livePositions.isEmpty, "Only the page has changed.")
+        var account = history.accountViewModel(localizer: words)
+        #expect(account.choices.map(\.number) == [paper, live] && account.choices.map(\.isShown) == [false, true])
+        #expect(account.choices.map(\.title) == ["PAPER \(paper.masked)", "LIVE \(live.masked)"])
+        #expect(account.line == "Trades of LIVE \(live.masked). IB Gateway is signed in to PAPER \(paper.masked).")
+        let page = history.viewModel(localizer: words)
+        #expect(page.tiles.contains { "\($0)".contains("IB Gateway is not signed in to this account") }, "\(page.tiles)")
+
+        // A card made here is one of the account that the page shows: no tag of the login, none of its positions, nothing of today.
+        await store.navigate(to: .history)
+        store.cards.open()
+        let card = try #require(store.cards.model())
+        #expect(card.page.options.paper.isEmpty && !card.choices.joined().contains { if case .position = $0.subject { true } else { $0.subject == .today } })
+        store.cards.close()
+
+        await history.look(at: paper)
+        account = history.accountViewModel(localizer: words)
+        #expect(history.shown.account == paper && history.shown.trades.count == own && account.line == nil && account.choices.count == 2)
+        await history.look(at: live)
+        // Removing the statement takes the menu away, and the page is at the account of the login.
+        await history.remove(try #require(history.shown.statements.first))
+        #expect(history.accountViewModel(localizer: words) == HistoryAccountViewModel(choices: [], line: nil))
+        #expect(history.shown.account == paper && history.shown.trades.count == own)
+
+        // Another login puts the choice back; without a connection the line names no login.
+        await history.importStatement(Self.statement(Self.someTrades.dropLast(4), account: live.text))
+        await store.gatewaySignsIn(to: [live])
+        #expect(history.shown.account == live && history.accountViewModel(localizer: words).line == nil)
+        await history.look(at: paper)
+        #expect(history.accountViewModel(localizer: words).line?.hasSuffix("IB Gateway is signed in to LIVE \(live.masked).") == true)
+        await (store.broker as? SimulatedBroker)?.setConnectionUp(false)
+        await store.flushBrokerEvents()
+        #expect(history.accountViewModel(localizer: words).line == "Trades of PAPER \(paper.masked). IB Gateway is not connected.")
+        await store.shutdown()
+    }
+
+    @Test("The account of the login has no trades and one other has: that one is shown, with its line and without a menu")
+    func onlyTheOtherHasTrades() async throws {
+        let (store, root) = try await KeelStore.makeInMemoryTestStore(gatewayRun: .likeGateway, isLikeGateway: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try await store.start()
+        await store.gatewaySignsIn(to: [CanonicalMarket.liveAccountId])
+        let history = store.tradeHistory
+        #expect(history.shown.account == CanonicalMarket.liveAccountId && history.shown.trades.isEmpty && !history.content.isSample)
+        await history.importStatement(Self.statement(Self.someTrades, account: "U0001234"))
+        await history.load()
+        #expect(history.shown.account == "U0001234" && history.shown.trades.count == 6)
+        let account = history.accountViewModel(localizer: store.localizer)
+        #expect(account.choices.isEmpty, "\(account.choices)")
+        #expect(account.line?.hasPrefix("Trades of LIVE U\u{2022}\u{2022}\u{2022}1234. IB Gateway is signed in to ") == true)
+        await store.shutdown()
     }
 
     @Test("A wrong file brings nothing, is named, and the step that helps is marked", arguments: [

@@ -252,7 +252,7 @@ private actor StubBrokerActor: KeelBroker, BrokerSimulationControl {
         )
     }
 
-    func signInToOtherAccount() async {}
+    func signIn(to accounts: [AccountNumber]) async {}
 
     func resetToCanonicalMoment() async {
         simState = BrokerSimulationState()

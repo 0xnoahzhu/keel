@@ -226,7 +226,7 @@ struct UsingAlertsTests {
 
     @Test("N92: VoiceOver reads the stocks added for the lock screen, the values of Connection, and why a PIN was refused")
     func settingsSpeak() async throws {
-        try await AppUser.opensKeel { user in
+        try await AppUser.opensKeel(likeGateway: true) { user in
             try await opensSettings(.connection, user)
             let version = try #require(user.store.gatewayInfo?.gatewayVersionLabel)
             #expect(await user.waits { spokenTexts(user).contains { $0.contains(version) } }, "\(spokenTexts(user))")

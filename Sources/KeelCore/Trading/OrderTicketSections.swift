@@ -6,6 +6,17 @@ import KeelStorage
 
 // MARK: - Inputs
 
+extension OrderTicketEnvironment {
+    /// PAPER, LIVE or DEMO, and what stands beside it: the account, or for the demo market that nothing is sent.
+    var isLive: Bool { !isDemo && account.mode == .live }
+    var modeTag: String { localizer.string(isDemo ? "toolbar.demo" : isLive ? "toolbar.live" : "toolbar.paper") }
+    var accountText: String {
+        isDemo ? localizer.string("account.demo.nothingSent") : localizer.format("ticket.account", account.accountId.masked)
+    }
+    /// What the preview is called: the one of the demo market does not come from IB.
+    var previewName: String { localizer.string(isDemo ? "review.preview.demo" : "phrase.ibPreview") }
+}
+
 /// Everything the order window reads from the rest of the app at one moment.
 public struct OrderTicketEnvironment: Sendable, Hashable {
     public var contract: Contract
@@ -27,6 +38,8 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
     /// Clock text (`"1:40 PM ET"`) of the moment the connection was lost.
     public var frozenSince: String?
     public var isReplaying: Bool
+    /// Keel's own market: DEMO, and nothing goes to IBKR.
+    public var isDemo: Bool
     public var settings: KeelSettings
     /// Contracts an order condition can watch.
     public var conditionContracts: [Contract]
@@ -51,6 +64,7 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
         now: Date,
         frozenSince: String? = nil,
         isReplaying: Bool = false,
+        isDemo: Bool = false,
         settings: KeelSettings = KeelSettings(),
         conditionContracts: [Contract] = [],
         conditionQuotes: [String: Quote] = [:],
@@ -71,6 +85,7 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
         self.now = now
         self.frozenSince = frozenSince
         self.isReplaying = isReplaying
+        self.isDemo = isDemo
         self.settings = settings
         self.conditionContracts = conditionContracts
         self.conditionQuotes = conditionQuotes

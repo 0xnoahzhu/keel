@@ -54,13 +54,14 @@ struct SimulatedAccountBook: Sendable {
         self.accountId = accountId
         self.host = host
         self.port = port
-        let isLive = accountId == CanonicalMarket.liveAccountId
+        // The first account has the whole canonical day; any other one a few shares, no order and no fill.
+        let isLive = accountId != CanonicalMarket.accountId
         openingExecutions = isLive ? [] : CanonicalMarket.executions
         workingEntries = isLive ? [] : (CanonicalMarket.openOrders + [longExpiry?.order].compactMap(\.self)).map {
             SimulatedWorkingOrderEntry(order: $0, placedTick: -1, placedAt: now)
         }
         completedOrderRecords = isLive ? [] : CanonicalMarket.completedOrdersToday
-        for seed in isLive ? CanonicalMarket.rawLivePositions : CanonicalMarket.rawPositions {
+        for seed in isLive ? CanonicalMarket.rawOtherPositions(of: accountId) : CanonicalMarket.rawPositions {
             guard let contract = seed.isOption ? CanonicalMarket.heldTSLAPutContract : CanonicalMarket.contract(for: seed.symbol)
             else { continue }
             let key = SimulatedSubscriptionTracker.subscriptionKey(for: contract)
@@ -127,13 +128,13 @@ struct SimulatedAccountBook: Sendable {
 
     /// The figures before anything was traded in this run.
     static func openingFigures(of accountId: AccountNumber, tick: Int) -> AccountFigures {
-        accountId == CanonicalMarket.liveAccountId
-            ? CanonicalMarket.liveAccountFigures : CanonicalMarket.accountFigures(tick: tick)
+        accountId == CanonicalMarket.accountId
+            ? CanonicalMarket.accountFigures(tick: tick) : CanonicalMarket.otherAccountFigures(of: accountId)
     }
 }
 
 extension CanonicalMarket {
-    /// The second account of the simulated market, with an invented number: LIVE by its form, and never at IBKR.
+    /// An invented number for tests and pictures: LIVE by its form, and never at IBKR. The market of the app never shows it.
     public static let liveAccountId = AccountNumber(written: "U0007306")
 
     /// Three holdings and no orders, as in the prototype (`parts/move.js`).
@@ -148,16 +149,22 @@ extension CanonicalMarket {
             )
         }
 
-    static let liveAccountFigures: AccountFigures = {
-        let cash = 61_240.18, dividends = 6.40
-        let stocks = KDMath.r2(rawLivePositions.reduce(0) { $0 + Double($1.quantity) * $1.canonicalMark })
+    /// A third account has one of the three holdings.
+    static func rawOtherPositions(of number: AccountNumber) -> [RawPositionSeed] {
+        number == liveAccountId ? rawLivePositions : Array(rawLivePositions.suffix(1))
+    }
+
+    static func otherAccountFigures(of number: AccountNumber) -> AccountFigures {
+        let held = rawOtherPositions(of: number)
+        let cash = number == liveAccountId ? 61_240.18 : 18_400.55, dividends = 6.40
+        let stocks = KDMath.r2(held.reduce(0) { $0 + Double($1.quantity) * $1.canonicalMark })
         let equity = KDMath.r2(cash + stocks), net = KDMath.r2(equity + dividends)
         let initial = KDMath.r2(stocks * 0.5), maintenance = KDMath.r2(stocks * 0.25)
         guard let figures = try? AccountFigures(
-            accountId: liveAccountId,
+            accountId: number,
             netLiquidation: net,
-            dayPnL: KDMath.r2(rawLivePositions.reduce(0) { $0 + $1.canonicalDayPnL }),
-            unrealizedPnL: KDMath.r2(rawLivePositions.reduce(0) { $0 + $1.canonicalUnrealized }),
+            dayPnL: KDMath.r2(held.reduce(0) { $0 + $1.canonicalDayPnL }),
+            unrealizedPnL: KDMath.r2(held.reduce(0) { $0 + $1.canonicalUnrealized }),
             realizedPnL: 0,
             excessLiquidity: KDMath.r2(equity - maintenance),
             buyingPower: KDMath.r2((equity - initial) * 4),
@@ -180,5 +187,5 @@ extension CanonicalMarket {
             asOfTimestamp: accountAsOfTimestamp
         ) else { preconditionFailure("The figures of the second account must be valid.") }
         return figures
-    }()
+    }
 }

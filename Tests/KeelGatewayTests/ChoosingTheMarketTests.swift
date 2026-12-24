@@ -159,7 +159,7 @@ struct ChoosingTheMarketTests {
                 let model = try settings(app)
                 #expect(rows(model)["gateway.host"] == nil && rows(model)["market.waits"] == nil)
                 await model.perform(.market(.gateway))
-                #expect(rows(model)["market"]?.help?.contains("Type the host") == true)
+                #expect(rows(model)["market.noAddress"]?.help?.contains("Type the host") == true)
                 #expect(rows(model)["market.waits"] == nil, "Without an address the next start is the same one.")
                 await types(AppOverMockGateway.host, in: .gatewayHost, model)
                 await types("70000", in: .gatewayPort, model)

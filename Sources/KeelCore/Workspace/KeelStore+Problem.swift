@@ -25,7 +25,9 @@ extension KeelStore {
     var problemBanner: ConnectionBannerState? {
         guard let problemNote else { return nil }
         if !connectionState.isConnected || lastOutageRecovery != nil, let lost = lastDisconnectedAt, lost > problemNote.madeAt { return nil }
-        return .accountChanged(title: problemNote.title, body: problemNote.text, dismissButtonTitle: phraseBook.dismiss)
+        return .anotherMac(
+            title: problemNote.title, body: problemNote.text, isProblem: false, undoButtonTitle: nil, dismissButtonTitle: phraseBook.dismiss
+        )
     }
 }
 

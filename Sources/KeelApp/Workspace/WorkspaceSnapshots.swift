@@ -59,6 +59,16 @@ public enum WorkspaceSnapshots {
             ctx.store.openSettings(pane: .connection)
             for change in [GatewayChange.market(.gateway), .host("gateway.example"), .port(4321)] { await ctx.store.changeGateway(change) }
         },
+        // A62: what IB Gateway is signed in to, why there is no connection, and Keel's own market.
+        SnapshotCase(name: "settings-connection-signed-in", isLikeGateway: true) { ctx in
+            ctx.store.openSettings(pane: .connection)
+        },
+        SnapshotCase(name: "settings-connection-refused", gateway: .refuses(.gatewayProblem(.notPaper)), isLikeGateway: true) { ctx in
+            ctx.store.openSettings(pane: .connection)
+        },
+        SnapshotCase(name: "settings-connection-demo") { ctx in
+            ctx.store.openSettings(pane: .connection)
+        },
         SnapshotCase(name: "settings-connection-budget") { ctx in
             if let nvda = ctx.store.equityOrIndexContract(forSymbol: "NVDA") {
                 await ctx.store.broker.subscribeDepth(nvda, rows: 10)

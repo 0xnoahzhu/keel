@@ -36,7 +36,7 @@ struct UsingTheLockTests {
             #expect(await user.nowMisses(.row("NVDA", in: PortfolioTableView.self)))
             #expect(!user.sees("DU\u{2022}\u{2022}\u{2022}0000"))
             // Nobody knows the account now: neither paper nor live.
-            #expect(!user.sees("LIVE") && !user.sees("PAPER"))
+            #expect(!user.sees("LIVE") && !user.sees("PAPER") && !user.sees("DEMO"))
             try await user.click("Filled")
             await user.settle()
             try picture("after-reset-filled", of: user)
@@ -52,7 +52,7 @@ struct UsingTheLockTests {
             #expect(await user.nowSees(.row("NVDA", in: PortfolioTableView.self)))
             try picture("reconnected", of: user)
             #expect(await user.nowMisses("Connect"))
-            #expect(user.sees("PAPER"))
+            #expect(user.sees("DEMO"))
         }
     }
 

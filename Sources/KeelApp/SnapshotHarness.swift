@@ -10,6 +10,8 @@ import KeelUI
 @MainActor
 public struct SnapshotContext {
     public let store: KeelStore
+    /// The simulated broker behind the store: a case may sign it in to other accounts.
+    let broker: SimulatedBroker?
     public let windowController: MainWindowController
     public let clock: TestClock
     public let temporaryDirectory: URL
@@ -18,9 +20,11 @@ public struct SnapshotContext {
         store: KeelStore,
         windowController: MainWindowController,
         clock: TestClock,
-        temporaryDirectory: URL
+        temporaryDirectory: URL,
+        broker: SimulatedBroker? = nil
     ) {
         self.store = store
+        self.broker = broker
         self.windowController = windowController
         self.clock = clock
         self.temporaryDirectory = temporaryDirectory
@@ -30,6 +34,12 @@ public struct SnapshotContext {
     public func settle() async {
         await SnapshotHarness.settle(windowController, store: store)
     }
+}
+
+/// A run that is like one with IB Gateway has its switches too; nothing stands behind them.
+private struct GatewayOfPictures: BrokerGatewayControl {
+    func setReadOnly(_ isOn: Bool) async {}
+    func use(_ place: GatewayPlace) async throws {}
 }
 
 /// Declarative screen snapshot registered in `<Area>/<Area>Snapshots.swift`.
@@ -210,7 +220,9 @@ public enum SnapshotHarness {
             initialSettings: KeelSettings(language: language, textSize: textSize),
             firstStart: snapshotCase.hasDemoContent ? DemoContent.sampleDay : .empty,
             waitsForFirstAnswers: true,
-            keepsMarketsApart: snapshotCase.keepsMarketsApart
+            keepsMarketsApart: snapshotCase.keepsMarketsApart,
+            gateway: snapshotCase.isLikeGateway
+                ? GatewayRun(choice: GatewayChoice(market: .gateway, host: broker.host, port: 4_002, isReadOnly: false), control: GatewayOfPictures()) : GatewayRun()
         )
         defer {
             try? FileManager.default.removeItem(at: tempDir)
@@ -228,7 +240,8 @@ public enum SnapshotHarness {
             store: store,
             windowController: windowController,
             clock: clock,
-            temporaryDirectory: tempDir
+            temporaryDirectory: tempDir,
+            broker: broker
         )
 
         do {

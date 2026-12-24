@@ -201,7 +201,7 @@ struct OrdersStayTrueTests {
 
     @Test("The Connection pane counts the messages Keel did not understand, and says nothing when there are none")
     func unreadMessages() async throws {
-        try await Fixture.run { store, _ in
+        try await Fixture.run(likeGateway: true) { store, _ in
             let model = SettingsViewModel(store: store)
             model.choosePane(.connection)
             @MainActor func row() -> SettingsRow? {

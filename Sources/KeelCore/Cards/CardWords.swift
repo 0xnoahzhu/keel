@@ -112,7 +112,7 @@ struct CardWords {
     ///   - now: the moment that a live card names.
     ///   - candles: `nil` when there are none, or while they are on their way.
     func page(
-        _ facts: CardFacts, style: CardStyle, choices: CardChoices, isPaper: Bool, now: Date, candles: [Bar]? = nil, isWaiting: Bool = false
+        _ facts: CardFacts, style: CardStyle, choices: CardChoices, isPaper: Bool, isDemo: Bool = false, now: Date, candles: [Bar]? = nil, isWaiting: Bool = false
     ) -> CardPage {
         let isBig = facts.percent == nil
         let showsAmount = isBig || choices.showsAmount, showsQuantity = facts.quantity != nil && choices.showsQuantity
@@ -173,22 +173,23 @@ struct CardWords {
 
         var options = CardPage.Options()
         (options.amt, options.qty, options.zh) = (choices.showsAmount, choices.showsQuantity, isChinese)
-        options.paper = isPaper ? t("paper") : ""
+        let tag = isDemo ? localizer.string("toolbar.demo") : isPaper ? t("paper") : ""
+        options.paper = tag
         (options.p1, options.p2, options.p3) = (t("ticket.from"), t("ticket.to"), t("ticket.hold"))
         options.words = words(facts, style: style)
         options.x = drawn(style, isLive: facts.isLive)
-        options.alt = spoken(facts, card: card, style: style, isPaper: isPaper)
+        options.alt = spoken(facts, card: card, style: style, tag: tag)
         return CardPage(style: style, card: card, options: options)
     }
 
     static func name(of style: CardStyle, _ localizer: Localizer) -> String { localizer.string("cards.style.\(style.number)") }
 
     /// What the card says, without a word about what is switched off.
-    private func spoken(_ facts: CardFacts, card: CardPage.Card, style: CardStyle, isPaper: Bool) -> String {
+    private func spoken(_ facts: CardFacts, card: CardPage.Card, style: CardStyle, tag: String) -> String {
         let number = card.num.joined() + (facts.percent == nil ? " USD" : "")
         let lines = [(card.l1, card.v1), (card.l2, card.v2)].map { "\($0.0) \($0.1)" } + [card.h3]
         let parts = [card.title, card.tag, card.sub, number, card.amtText.isEmpty ? "" : "\(card.res) \(card.amtText) USD", card.qty]
-            + lines + [card.span, isPaper ? t("paper") : ""]
+            + lines + [card.span, tag]
         return localizer.format("cards.spoken", Self.name(of: style, localizer), parts.filter { !$0.isEmpty }.joined(separator: ", "))
     }
 

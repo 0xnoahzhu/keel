@@ -334,20 +334,18 @@ struct LogTellsItTests {
     @Test("Another account, picked by the person or named by IB Gateway: one line each, the draft ends with the account, and nothing is a fault")
     func accountChanges() async throws {
         let lines = try await log { store, broker, _ in
-            store.chooseAccount(CanonicalMarket.accountId)
+            await store.gatewaySignsIn(to: [CanonicalMarket.accountId, CanonicalMarket.liveAccountId])
+            await store.changeAccount(to: CanonicalMarket.accountId)
             #expect(store.openOrderTicket(symbol: "NVDA", side: .buy))
-            store.chooseAccount(CanonicalMarket.liveAccountId)
-            #expect(store.overlays.confirmationAlert != nil)
             await store.changeAccount(to: CanonicalMarket.liveAccountId)
             broker.publishForTests([.positionsUpdated(accountId: CanonicalMarket.accountId, positions: [])])
             await store.flushBrokerEvents()
-            await broker.signInToOtherAccount()
-            await store.flushBrokerEvents()
+            await store.gatewaySignsIn(to: [CanonicalMarket.accountId])
             #expect(store.shownAccount == CanonicalMarket.accountId)
         }
         let changes = lines.filter { $0.event == "change-account" }
         #expect(changes.map { "\($0["by"]?.text ?? "") \($0["result"]?.text ?? "")" }
-            == ["person refused", "person asked", "person done", "gateway done"])
+            == ["person refused", "person done", "gateway done"], "\(changes.map(\.fields))")
         #expect(changes.last?["from"]?.fields?["account"] != changes.last?["to"]?.fields?["account"])
         #expect(lines.contains { $0.event == "late-answer-dropped" && $0["what"]?.text == "positionsUpdated" })
         #expect(lines.contains { $0.kind == .order && $0.event == "discarded" })

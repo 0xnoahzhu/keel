@@ -115,7 +115,7 @@ struct SentOrderNoteTests {
 
     @Test("Once IB has answered, the margin below the review is IB's too, with the same figure and the same name")
     func oneSource() async throws {
-        try await Fixture.run { store, clock in
+        try await Fixture.run(likeGateway: true) { store, clock in
             #expect(store.openOrderTicket(symbol: "NVDA", side: .buy))
             #expect(store.openOrderReview())
             let session = try #require(store.openedReview())

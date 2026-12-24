@@ -2,7 +2,8 @@ import Foundation
 import KeelDomain
 import KeelStorage
 
-// One account is on show, and nothing of another ever stands beside it (`PLAN.md` A49, `FEATURE-SPEC.md` 9.8).
+// One account is on show, and nothing of another ever stands beside it (`PLAN.md` A49, `FEATURE-SPEC.md` 9.8). Which one, the login of
+// IB Gateway says; Keel offers no way to another (`PLAN.md` A62, `design/r13/ACCOUNT.md`).
 //
 // Where it is decided what goes when the account changes. Whoever adds something of an account adds it there:
 //  - `KeelStore.leaveAccount(for:with:)`: everything the store holds in memory;
@@ -13,21 +14,20 @@ import KeelStorage
 
 /// What the store knows about the accounts beyond the one on show.
 public struct AccountDesk: Sendable {
-    /// Those IB Gateway has named, the last one first (`config/accounts.json`).
+    /// Those that were on show, the last one first (`config/accounts.json`). A start without a connection shows the first; none of them is
+    /// offered.
     var seen: [BrokerAccount] = []
-    /// Those the Gateway in reach can show.
-    var offered: [BrokerAccount] = []
-    /// What to say after a change that IB Gateway made.
+    /// The accounts of the login, as the broker has named them in this session.
+    public internal(set) var login: [AccountNumber] = []
+    /// What to say after IB Gateway was signed in to another one.
     public internal(set) var note: AccountChangeNote?
-    /// The first run with IB Gateway, and the simulated market has alerts (`KeelStore+Markets.swift`).
+    /// The first run with IB Gateway, and the demo market has alerts (`KeelStore+Markets.swift`).
     var tellsOfSimulatedAlerts = false
-    /// Picked by the person; Keel is not there yet.
-    var picked: AccountNumber?
-    /// The person comes from the note of an import and wants to see the trades.
-    var goesToHistory = false
+    /// Another account of the same login, taken in the menu; Keel is not there yet.
+    var wanted: AccountNumber?
     var isChanging = false
-    /// The account on show, when no Gateway answers for it.
-    public internal(set) var unreachable: AccountNumber?
+    /// The orders that were being written when their account went, by the id of the contract. In memory only.
+    var keptOrders: [AccountNumber: [String: OrderDraft]] = [:]
     var ordersOnTheirWay = 0
     var waitingForAnswers: [CheckedContinuation<Void, Never>] = []
 }
@@ -35,50 +35,42 @@ public struct AccountDesk: Sendable {
 /// IB Gateway was signed in to another account.
 public struct AccountChangeNote: Sendable, Hashable {
     public let account: AccountNumber
-    /// An order was being written, and went with the account it was for.
-    public let closedOrder: Bool
-}
-
-/// One row of the popover at the title and of the menu Keel › Account.
-public struct AccountChoice: Sendable, Hashable, Codable, Identifiable {
-    public let number: AccountNumber
-    /// PAPER or LIVE.
-    public let modeText: String
-    public let placeText: String
-    public let isShown: Bool
-
-    public var id: AccountNumber { number }
-    public var menuTitle: String { "\(modeText) \(number.masked)" }
+    /// How many more accounts the login has.
+    public var others = 0
+    /// The account of before, and how many orders that were being written are kept with it.
+    public var former: AccountNumber?
+    public var kept = 0
+    /// How many are back with the account that is on show now.
+    public var stillHere = 0
 }
 
 extension KeelStore {
-    public static let accountPopoverId = "account"
+    public static let accountMenuId = "account"
 
-    // MARK: - Which Accounts There Are
+    // MARK: - Which Account It Is
 
-    /// The accounts Keel knows: named by IB Gateway now or earlier, or by an imported statement.
-    public var accountChoices: [AccountChoice] {
-        let places = Dictionary((accountDesk.offered + accountDesk.seen).map { ($0.number, $0) }) { first, _ in first }
-        let numbers = Set(places.keys).union(tradeHistory.accounts).union(shownAccount.map { [$0] } ?? [])
-        return numbers.sorted { ($0.mode == .paper ? 0 : 1, $0) < ($1.mode == .paper ? 0 : 1, $1) }.map { number in
-            AccountChoice(
-                number: number,
-                modeText: phraseBook.accountModeLabel(number.mode),
-                placeText: placeText(of: places[number]),
-                isShown: number == shownAccount
-            )
-        }
+    /// Keel's own market, no account of IBKR: it is called DEMO and shows no number.
+    public var isDemo: Bool { simulationControl != nil }
+
+    /// PAPER, LIVE or DEMO.
+    public func modeText(of number: AccountNumber) -> String {
+        isDemo && number == shownAccount ? localizer.string("toolbar.demo") : phraseBook.accountModeLabel(number.mode)
     }
 
-    private func placeText(of account: BrokerAccount?) -> String {
-        guard let account else { return localizer.string("account.place.statement") }
-        return account.isOnThisMac
-            ? localizer.format("account.place.thisMac", String(account.port))
-            : localizer.format("account.place.other", account.host, String(account.port))
-    }
-
+    /// `PAPER DU\u{2022}\u{2022}\u{2022}4821`; the demo market is `DEMO` alone.
     public func fullName(of number: AccountNumber) -> String {
-        phraseBook.accountName(number)
+        isDemo && number == shownAccount ? modeText(of: number) : phraseBook.accountName(number)
+    }
+
+    /// More than one: only then is there anything to choose.
+    public var accountsOfLogin: [AccountNumber] {
+        !isDemo && connectionState.isConnected && accountDesk.login.count > 1 ? accountDesk.login : []
+    }
+
+    /// Every number that has been seen: a picture that is kept for a problem hides them.
+    public var knownAccounts: [AccountNumber] {
+        let all = accountDesk.login + accountDesk.seen.map(\.number) + tradeHistory.accounts + [shownAccount].compactMap(\.self)
+        return Array(Set(all)).sorted()
     }
 
     /// An invented day keeps its accounts in its own folder, which every start empties.
@@ -89,14 +81,38 @@ extension KeelStore {
     }
 
     private func rememberAccounts() async {
-        accountDesk.offered = await broker.accounts()
+        await readLogin()
         guard let shownAccount, connectionState.accountId == shownAccount else { return }
-        let place = accountDesk.offered.first { $0.number == shownAccount } ?? gatewayInfo.map {
+        let place = await broker.accounts().first { $0.number == shownAccount } ?? gatewayInfo.map {
             BrokerAccount(number: shownAccount, host: $0.host, port: $0.port)
         }
         guard let place, accountDesk.seen.first != place else { return }
         accountDesk.seen = [place] + accountDesk.seen.filter { $0.number != shownAccount }
         await log.attempt("save the accounts") { try await accountsDisk.saveAccounts(accountDesk.seen) }
+    }
+
+    /// The accounts of the login, once more: they can be others although the account on show is the same.
+    func readLogin() async {
+        let named = await broker.accounts().map(\.number)
+        guard !named.isEmpty, named != accountDesk.login else { return }
+        for number in named { log.learn(.account(number.text)) }
+        accountDesk.login = named
+        bumpVersion()
+    }
+
+    /// The account that belongs on show: the one that is, or the one used last, when the login has it; else the first of the login. The
+    /// broker is told when it stands at another one.
+    private func accountOfLogin() async -> AccountNumber? {
+        guard let named = await broker.connectionState().accountId else { return nil }
+        await readLogin()
+        let used = [shownAccount].compactMap(\.self) + accountDesk.seen.map(\.number)
+        guard let last = used.first(where: accountDesk.login.contains), last != named else { return named }
+        do {
+            try await broker.showAccount(last)
+            return last
+        } catch {
+            return await broker.connectionState().accountId
+        }
     }
 
     // MARK: - What Is Stored
@@ -113,11 +129,9 @@ extension KeelStore {
 
     /// The connection of a start: the account IB Gateway names is on show from the first moment.
     func beginWithConnectedAccount() async {
-        // The person may have picked an account before any connection stood (`goToPicked`).
-        let isPicked = accountDesk.isChanging
         accountDesk.isChanging = true
-        defer { accountDesk.isChanging = isPicked }
-        if let named = connectionState.accountId {
+        defer { accountDesk.isChanging = false }
+        if let named = await accountOfLogin() {
             await claimStored(for: named)
             beginAccount(named, with: (await log.attempt("read the alerts") { try await keptAlerts(of: named) }) ?? alertEngineState.rules)
             if !firstStart.alerts.isEmpty { await log.attempt("save alerts") { try await saveAlertRules() } }
@@ -131,60 +145,14 @@ extension KeelStore {
         market.track { [weak self] in await self?.tradeHistory.load() }
     }
 
-    // MARK: - The Person Picks One
+    // MARK: - One of the Same Login
 
-    /// An order that a change of the account would close: open, or kept for later.
-    var isOrderBeingWritten: Bool {
-        (activeOrderDraft != nil && trading.review?.review.arming.isSending != true) || !parkedOrderDraftsByKey.isEmpty
-    }
-
-    /// A row of the popover, of the menu, or the button beside an imported statement. Keel asks before LIVE, and before it closes an
-    /// order that is being written.
-    public func chooseAccount(_ number: AccountNumber, forHistory: Bool = false) {
-        guard !isLocked, !isAwaitingConnectionAfterReset else {
-            return logAccountChange(
-                from: shownAccount, to: number, by: "person", step: "refused", why: isLocked ? "Keel is locked" : "Keel was reset"
-            )
-        }
-        if canOnlyLook(at: number) || (number == shownAccount && tradeHistory.lookedAt != nil) {
-            closePopover()
-            Task { [weak self] in await self?.lookAtHistory(of: number == self?.shownAccount ? nil : number) }
-            return
-        }
-        guard number != shownAccount || accountDesk.picked != nil else {
-            logAccountChange(from: shownAccount, to: number, by: "person", step: "refused", why: "it is on show")
-            closePopover()
-            return
-        }
-        accountDesk.goesToHistory = forHistory
-        let hasOrder = isOrderBeingWritten
-        guard number.mode == .live || hasOrder else {
-            closePopover()
-            Task { [weak self] in await self?.changeAccount(to: number) }
-            return
-        }
-        logAccountChange(from: shownAccount, to: number, by: "person", step: "asked", why: hasOrder ? "an order is being written" : "it is a live one")
-        let isLive = number.mode == .live
-        let message = localizer.string(isLive ? "account.ask.live.text" : "account.ask.paper.text")
-        let order = localizer.string("account.ask.order")
-        let gap = localizer.language == .simplifiedChinese ? "" : " "
-        openAccountAlert(ConfirmationAlertOverlay(
-            kind: .changeAccount(number),
-            title: localizer.string(isLive ? "account.ask.live.title" : "account.ask.paper.title"),
-            message: hasOrder ? message + gap + order : message,
-            buttons: [
-                AlertButtonSpec(id: "cancel", title: localizer.string("account.ask.cancel"), role: .cancel),
-                // Not the button of the Return key: Return has just chosen the row, and a second one shall not go to LIVE.
-                AlertButtonSpec(
-                    id: "changeAccount", title: localizer.format("account.ask.go", phraseBook.accountModeLabel(number.mode))
-                )
-            ]
-        ))
-    }
-
-    /// Goes to an account without asking. Of two quick picks the last one counts.
+    /// A row of the menu at the title. Only an account that the login names can be taken.
     public func changeAccount(to number: AccountNumber) async {
-        accountDesk.picked = number
+        let why = isLocked ? "Keel is locked" : !accountDesk.login.contains(number) ? "it is not of this login"
+            : number == shownAccount && accountDesk.wanted == nil && !accountDesk.isChanging ? "it is on show" : nil
+        if let why { return logAccountChange(from: shownAccount, to: number, by: "person", step: "refused", why: why) }
+        accountDesk.wanted = number
         if accountDesk.ordersOnTheirWay > 0, connectionState.isConnected {
             logAccountChange(from: shownAccount, to: number, by: "person", step: "waits", why: "an order has no answer yet")
         }
@@ -193,65 +161,52 @@ extension KeelStore {
 
     // MARK: - The Change
 
-    /// Brings the store to the account that was picked, or that IB Gateway is signed in to. One change after the other: whoever comes
-    /// while one is on its way leaves it to that one.
+    /// Brings the store to the account that was taken in the menu, or that IB Gateway is signed in to. One change after the other: whoever
+    /// comes while one is on its way leaves it to that one.
     func settleAccount() async {
         guard !accountDesk.isChanging else { return }
         accountDesk.isChanging = true
         defer { accountDesk.isChanging = false }
         while true {
-            if let next = accountDesk.picked {
+            if let next = accountDesk.wanted {
                 await ordersAnswered()
-                guard accountDesk.picked == next else { continue }
-                accountDesk.picked = nil
-                await goToPicked(next)
-            } else if let named = await broker.connectionState().accountId, named != shownAccount, accountDesk.picked == nil {
+                guard accountDesk.wanted == next else { continue }
+                accountDesk.wanted = nil
+                await show(next)
+            } else if let named = await accountOfLogin(), named != shownAccount, accountDesk.wanted == nil {
                 await follow(named)
-            } else if accountDesk.picked == nil {
+            } else if accountDesk.wanted == nil {
                 return
             }
         }
     }
 
-    private func goToPicked(_ next: AccountNumber) async {
-        let showsHistory = accountDesk.goesToHistory
-        accountDesk.goesToHistory = false
-        guard next != shownAccount || accountDesk.unreachable == next else { return }
-        let (former, start, why) = (shownAccount, ContinuousClock.now, firstConnectionDesk.whyInLog)
-        if next != shownAccount {
-            await leave(for: next)
-            accountDesk.note = nil
-        }
-        let isFirst = isAwaitingFirstConnection
-        if isFirst { firstConnectionDesk.endAttempt() }
+    private func show(_ next: AccountNumber) async {
+        // The login may have changed while an order was on its way.
+        guard next != shownAccount, accountDesk.login.contains(next) else { return }
+        let former = shownAccount
+        await leave(for: next)
+        accountDesk.note = nil
         do {
             try await broker.showAccount(next)
-            accountDesk.unreachable = nil
             logAccountChange(from: former, to: next, by: "person", step: "done")
-            if isFirst { await takeOverConnection() }
-            if isAwaitingFirstConnection {
-                connectionWasRefused(Self.serversAway, after: start.duration(to: .now))
-            } else if isFirst {
-                firstConnectionStands(after: start.duration(to: .now), why: why)
-            }
         } catch {
-            accountDesk.unreachable = next
             logAccountChange(from: former, to: next, by: "person", step: "refused", why: String(describing: error))
         }
         await arrive()
-        if showsHistory {
-            await navigate(to: .history)
-        }
     }
 
     /// IB Gateway is signed in to another account: Keel shows that one, and one line says so.
     private func follow(_ named: AccountNumber) async {
-        let isFirst = shownAccount == nil
-        logAccountChange(from: shownAccount, to: named, by: "gateway", step: "done")
-        let closedOrder = isOrderBeingWritten
+        let former = shownAccount
+        logAccountChange(from: former, to: named, by: "gateway", step: "done")
         await leave(for: named)
-        accountDesk.unreachable = nil
-        accountDesk.note = isFirst ? nil : AccountChangeNote(account: named, closedOrder: closedOrder)
+        accountDesk.note = former.map {
+            AccountChangeNote(
+                account: named, others: accountDesk.login.count - 1, former: $0, kept: accountDesk.keptOrders[$0]?.count ?? 0,
+                stillHere: parkedOrderDraftsByKey.count
+            )
+        }
         if accountDesk.note != nil { anotherMac.dismissDone() }
         await arrive()
     }
@@ -288,6 +243,19 @@ extension KeelStore {
         await refreshNotificationsAndUndoState()
         updateMarketNeeds()
         tradingDidChange()
+    }
+
+    // MARK: - Orders That Were Being Written
+
+    /// What was typed stays with its account and opens for no other one. Returns what the next account had. An order that was sent and waits
+    /// for its answer is none of these: it stays the open question of its account.
+    func keepOrders(for next: AccountNumber) -> [String: OrderDraft] {
+        var written = parkedOrderDraftsByKey
+        if let draft = activeOrderDraft, isActiveOrderDraftTouched, trading.review?.review.arming.isSending != true, !isUnanswered(draft) {
+            written[draft.contract.id] = draft
+        }
+        if let shownAccount { accountDesk.keptOrders[shownAccount] = written.isEmpty ? nil : written }
+        return accountDesk.keptOrders.removeValue(forKey: next) ?? [:]
     }
 
     // MARK: - Orders on Their Way
@@ -344,28 +312,28 @@ extension KeelStore {
 
     // MARK: - What Is Said
 
-    /// One line above the pages: IB Gateway changed the account, or none answers for the one that was picked.
+    /// One line above the pages: IB Gateway is signed in to another account.
     var accountBanner: ConnectionBannerState? {
-        if connectionState.isConnected, let note = accountDesk.note {
-            let gap = localizer.language == .simplifiedChinese ? "" : " "
-            let shows = localizer.string("account.changed.text")
-            return .accountChanged(
-                title: localizer.format("account.changed.title", fullName(of: note.account)),
-                body: note.closedOrder ? shows + gap + localizer.string("account.changed.order") : shows,
-                dismissButtonTitle: phraseBook.dismiss
-            )
-        }
-        if let banner = simulatedAlertsBanner { return banner }
-        guard !connectionState.isConnected, let account = accountDesk.unreachable else { return nil }
-        return .lost(
-            sinceTimeText: "",
-            attempt: 1,
-            title: localizer.format("account.unreachable.title", fullName(of: account)),
-            body: localizer.string("account.unreachable.text"),
-            attemptSubtitle: "",
-            reconnectButtonTitle: phraseBook.reconnectNow,
-            settingsButtonTitle: phraseBook.connectionSettings
+        guard connectionState.isConnected, let note = accountDesk.note else { return simulatedAlertsBanner }
+        let name = fullName(of: note.account), more = KeelFormat.integer(note.others)
+        return .accountChanged(
+            title: note.others > 0 ? localizer.format("account.changed.titleMore", name, more) : localizer.format("account.changed.title", name),
+            body: ordersKeptText(note),
+            dismissButtonTitle: phraseBook.dismiss
         )
+    }
+
+    /// Only when an order was being written there is anything to say about one.
+    private func ordersKeptText(_ note: AccountChangeNote) -> String {
+        if note.kept > 0, let former = note.former {
+            return note.kept == 1 ? localizer.format("account.changed.kept", former.masked)
+                : localizer.format("account.changed.keptMany", KeelFormat.integer(note.kept), former.masked)
+        }
+        return switch note.stillHere {
+        case 0: ""
+        case 1: localizer.string("account.changed.stillHere")
+        default: localizer.format("account.changed.stillHereMany", KeelFormat.integer(note.stillHere))
+        }
     }
 }
 

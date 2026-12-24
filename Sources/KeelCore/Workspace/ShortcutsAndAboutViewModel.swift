@@ -107,9 +107,9 @@ public final class AboutViewModel {
         return localizer.slotted("about.text", ["gateway": gateway])
     }
 
-    /// `DU•••0000 PAPER`, or `nil` before the first connection.
+    /// `DU•••0000 PAPER`, `DEMO`, or `nil` before the first connection.
     public var accountText: String? {
         guard let account = store.shownAccount else { return nil }
-        return "\(account.masked) \(store.phraseBook.accountModeLabel(account.mode))"
+        return store.isDemo ? store.modeText(of: account) : "\(account.masked) \(store.modeText(of: account))"
     }
 }

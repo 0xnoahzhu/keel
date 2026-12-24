@@ -830,6 +830,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
     private var headerMarks: [TicketMark] = []
     private var modeTagText: String = ""
     private var isLiveAccount: Bool = false
+    private var isDemoAccount = false
     private var accountText: String = ""
 
     // Footer impact & sentence state
@@ -957,6 +958,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         headerMarks = head.marks
         modeTagText = head.modeTag
         isLiveAccount = head.isLive
+        isDemoAccount = ticket.environment.isDemo
         accountText = head.accountText
         setAccessibilityLabel(headerTitle)
 
@@ -1050,6 +1052,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         headerMarks = review.ticket?.header.marks ?? []
         modeTagText = review.modeTag
         isLiveAccount = review.isLive
+        isDemoAccount = review.isDemo
         accountText = review.accountText
         setAccessibilityLabel(headerTitle)
 
@@ -1153,7 +1156,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
             head: head, foot: foot,
             headContent: [
                 headerTitle, headerTitleTone, headerSubtitle, lastPriceText, changeOrSpotText, changeTone, bidTimesAskLabel, bidAskValueText,
-                headerMarks, modeTagText, isLiveAccount, accountText, sizesHelp,
+                headerMarks, modeTagText, isLiveAccount, isDemoAccount, accountText, sizesHelp,
             ],
             footContent: [
                 isReviewMode, showsImpactRow, impactTitle, impactCells, impactChanges, impactEmptyText, footerSentenceText,
@@ -1271,7 +1274,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         // Trailing `PAPER` / `LIVE` tag + `Account DU0000000`
         let acctFont = KeelTypography.font(.body, emphasized: false, tabularDigits: true)
         let acctW = KeelTypography.measureSingleLine(accountText, font: acctFont).width
-        let modeModel = KeelTagModel(text: modeTagText, tone: isLiveAccount ? .danger : .warning, isCompact: false)
+        let modeModel = KeelTagModel(text: modeTagText, tone: isLiveAccount ? .danger : isDemoAccount ? .neutral : .warning, isCompact: false)
         let modeSize = KeelTagView.measuredSize(for: modeModel)
 
         let trailingTotalW = modeSize.width + 8 + acctW

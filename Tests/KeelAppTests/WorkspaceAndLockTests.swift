@@ -373,25 +373,25 @@ struct WorkspaceAndLockTests {
         // The reset above took the account away; the person connects again.
         #expect(winCtrl.aboutWindowController.viewModel.accountText == nil)
         await store.reconnectNow()
-        #expect(winCtrl.aboutWindowController.viewModel.accountText == "DU\u{2022}\u{2022}\u{2022}0000 PAPER")
+        #expect(winCtrl.aboutWindowController.viewModel.accountText == "DEMO")
 
         await winCtrl.lockScreenCoverView.stop()
         await store.shutdown()
     }
 
-    @Test("All 16 A09 snapshots render valid Light and Dark PNGs with zero live windows")
+    @Test("All 19 snapshots of the workspace render valid Light and Dark PNGs with zero live windows")
     func allA09SnapshotsRenderValidLightAndDarkPNGs() async throws {
         let outDir = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a09-snap-test")
         defer { try? FileManager.default.removeItem(at: outDir) }
 
         let a09Names = Set(WorkspaceSnapshots.cases.map(\.name))
-        #expect(a09Names.count == 16)
+        #expect(a09Names.count == 19)
 
         let records = try await SnapshotHarness.runAll(
             outputDirectory: outDir,
             filterNames: a09Names
         )
-        #expect(records.count == 16)
+        #expect(records.count == 19)
         #expect(NSApplication.shared.activationPolicy() == .prohibited)
 
         for record in records {

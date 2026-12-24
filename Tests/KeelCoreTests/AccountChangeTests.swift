@@ -14,6 +14,8 @@ struct AccountChangeTests {
 
     private static let paper = CanonicalMarket.accountId
     private static let live = CanonicalMarket.liveAccountId
+    private static let both = [paper, live]
+    private static let third: AccountNumber = "U0000042"
     private static let nvda = try! Contract.stock("NVDA")
 
     private func broker(_ store: KeelStore) throws -> SimulatedBroker { try #require(store.broker as? SimulatedBroker) }
@@ -50,7 +52,7 @@ struct AccountChangeTests {
 
     @Test("Positions, orders, fills, notices, alerts of the account and all that was open go with it; what belongs to the market stays; back it is all there")
     func thereAndBack() async throws {
-        try await Fixture.run { store, _ in
+        try await Fixture.run(login: Self.both) { store, _ in
             #expect(store.shownAccount == Self.paper && owners(store) == [Self.paper])
             let ofPosition = try await positionAlert(store)
             let ofSymbol = try await addAlert(store, on: .symbol(Self.nvda), above: 900)
@@ -97,12 +99,13 @@ struct AccountChangeTests {
             #expect(store.notificationEntries.map(\.id) == before.4 && store.alertEngineState.rules.map(\.id) == before.5)
             #expect(store.tradeHistory.content.trades.count == before.6)
             #expect(store.selection == nil && store.activeOrderDraft == nil, "What was open is not opened again.")
+            #expect(store.parkedOrderDraftsByKey.values.map(\.limitPrice) == [170], "What was typed is kept.")
         }
     }
 
     @Test("The alert on a symbol sounds in the other account too, the one on a position does not, and its notice belongs to nobody")
     func alertsInTheOtherAccount() async throws {
-        try await Fixture.run { store, _ in
+        try await Fixture.run(login: Self.both) { store, _ in
             _ = try await positionAlert(store)
             let price = try #require(store.liveQuotesByContractId[Self.nvda.id]?.last)
             let ofSymbol = try await addAlert(store, on: .symbol(Self.nvda), above: price + 5)
@@ -125,7 +128,7 @@ struct AccountChangeTests {
 
     @Test("Messages about the account of before change nothing, of whatever kind they are")
     func lateMessages() async throws {
-        try await Fixture.run { store, clock in
+        try await Fixture.run(login: Self.both) { store, clock in
             let order = try #require(store.liveOpenOrders.first), fill = try #require(store.liveExecutions.first)
             let position = try #require(store.livePositions.first), figures = try #require(store.liveAccount)
             let completed = store.liveCompletedOrders
@@ -163,7 +166,7 @@ struct AccountChangeTests {
 
     @Test("A message that says the old account is connected, come too late, does not take Keel back there")
     func lateConnectionMessage() async throws {
-        try await Fixture.run { store, _ in
+        try await Fixture.run(login: Self.both) { store, _ in
             let old = store.connectionState
             await store.changeAccount(to: Self.live)
             await store.flushBrokerEvents()
@@ -179,7 +182,7 @@ struct AccountChangeTests {
 
     @Test("Two quick picks: the last one counts, and nothing is left of the one between")
     func twoQuickPicks() async throws {
-        try await Fixture.run { store, _ in
+        try await Fixture.run(login: Self.both) { store, _ in
             // Begins at once, so that the second one comes while the first is under way.
             let first = Task.immediate { await store.changeAccount(to: Self.live) }
             await store.changeAccount(to: Self.paper)
@@ -187,94 +190,155 @@ struct AccountChangeTests {
             await store.settleAccount()
             await store.flushBrokerEvents()
             #expect(store.shownAccount == Self.paper && owners(store) == [Self.paper])
-            #expect(!store.livePositions.isEmpty && !store.accountDesk.isChanging && store.accountDesk.picked == nil)
+            #expect(!store.livePositions.isEmpty && !store.accountDesk.isChanging && store.accountDesk.wanted == nil)
         }
     }
 
-    @Test("Keel asks before LIVE, and before it closes an order; to PAPER without an order it goes at once")
-    func asking() async throws {
-        try await Fixture.run { store, _ in
-            store.chooseAccount(Self.live)
-            let question = try #require(store.overlays.confirmationAlert)
-            #expect(question.kind == .changeAccount(Self.live) && question.title == "Switch to the Live Account?")
-            #expect(question.buttons.map(\.title) == ["Cancel", "Switch to LIVE"] && !question.message.contains("not sent"))
-            await store.answerConfirmationAlert(buttonIndex: 0)
-            await store.settleAccount()
-            #expect(store.shownAccount == Self.paper && store.overlays.confirmationAlert == nil)
-            store.chooseAccount(Self.live)
-            await store.answerConfirmationAlert(buttonIndex: 1)
-            await Fixture.settle { store.shownAccount == Self.live }
-            await store.settleAccount()
-            #expect(store.shownAccount == Self.live)
-
-            #expect(store.openOrderTicket(symbol: "AAPL", side: .buy))
-            store.chooseAccount(Self.paper)
-            #expect(store.overlays.confirmationAlert?.kind == .changeAccount(Self.paper) && store.shownAccount == Self.live)
-            await store.answerConfirmationAlert(buttonIndex: 1)
-            await Fixture.settle { store.shownAccount == Self.paper }
-            #expect(store.activeOrderDraft == nil && store.parkedOrderDraftsByKey.isEmpty)
-
-            await store.changeAccount(to: Self.live)
-            store.chooseAccount(Self.paper)
-            #expect(store.overlays.confirmationAlert == nil)
-            await Fixture.settle { store.shownAccount == Self.paper }
-            #expect(store.shownAccount == Self.paper)
-        }
-    }
-
-    @Test("The account of a statement can be picked: its History is there, the rest says that it is not connected, and nothing is sent")
-    func accountOfAStatement() async throws {
-        try await Fixture.run { store, _ in
-            let imported: AccountNumber = "U0000042"
-            let file = StatementWriter(
-                account: imported.text, rows: [.init(symbol: "NVDA", time: "2026-07-07, 13:38:05", quantity: "10", price: "180")]
+    @Test("A login with three accounts: exactly these, the choice changes everything, an order goes to the account on show, and no other is taken")
+    func threeAccounts() async throws {
+        let login = [Self.live, Self.third, "U0000077"]
+        try await Fixture.run(likeGateway: true, login: login) { store, _ in
+            #expect(store.accountsOfLogin == login && store.toolbarStatus.accountsOfLogin == login && store.shownAccount == Self.live)
+            #expect(store.tradeHistory.accounts.isEmpty || !store.accountsOfLogin.contains(Self.paper))
+            let first = store.livePositions
+            await store.changeAccount(to: Self.third)
+            await store.flushBrokerEvents()
+            #expect(store.shownAccount == Self.third && owners(store) == [Self.third] && store.livePositions != first)
+            #expect(store.accountDesk.note == nil, "After the choice of the person no line says so.")
+            let request = BrokerOrderRequest(
+                accountId: Self.third, contract: Self.nvda, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 100
             )
-            #expect(await store.tradeHistory.importStatement(file.data))
-            #expect(store.accountChoices.first { $0.number == imported }?.placeText == "Imported statements only")
-            await store.changeAccount(to: imported)
-            #expect(store.shownAccount == imported && store.accountDesk.unreachable == imported)
-            #expect(store.tradeHistory.content.trades.count == 1 && owners(store) == [imported])
-            #expect(!store.connectionState.isConnected && store.livePositions.isEmpty && store.liveAccount == nil)
-            #expect(store.connectionBanner != nil)
-            let page = await store.portfolioViewModel()
-            #expect(page.isNotConnectedYet && page.tabs.first?.countText == KeelFormat.emDash, "it is not known what the account holds")
-            await #expect(throws: (any Error).self) {
-                _ = try await store.placeOrder(BrokerOrderRequest(
-                    accountId: imported, contract: Self.nvda, side: .buy, orderType: "MKT", quantity: 1
-                ))
+            let order = try await store.placeOrder(request)
+            #expect(order.accountId == Self.third)
+            await #expect(throws: BrokerError.anotherAccount(Self.live)) {
+                _ = try await store.placeOrder(BrokerOrderRequest(accountId: Self.live, contract: Self.nvda, side: .buy, orderType: "MKT", quantity: 1))
             }
             await store.changeAccount(to: Self.paper)
-            await store.flushBrokerEvents()
-            #expect(store.connectionState.isConnected && owners(store) == [Self.paper] && !store.livePositions.isEmpty)
-            #expect(store.connectionBanner == nil)
-            #expect(await store.portfolioViewModel().isNotConnectedYet == false)
+            #expect(store.shownAccount == Self.third && store.connectionState.accountId == Self.third, "The login does not name it.")
+
+            // The next login has one of them, and there is nothing left to choose.
+            await store.gatewaySignsIn(to: [Self.live])
+            #expect(store.shownAccount == Self.live && store.accountsOfLogin.isEmpty && store.toolbarStatus.accountsOfLogin.isEmpty)
+            // Of several, the one that was used last comes first.
+            await store.gatewaySignsIn(to: login)
+            #expect(store.shownAccount == Self.live && store.accountsOfLogin == login)
+            await store.changeAccount(to: "U0000077")
+            await store.gatewaySignsIn(to: [Self.paper])
+            await store.gatewaySignsIn(to: login)
+            #expect(store.shownAccount == "U0000077")
+            #expect(store.accountDesk.note?.others == 2)
+            guard case .accountChanged(let title, _, _)? = store.connectionBanner else { Issue.record("No line"); return }
+            #expect(title.hasSuffix("and 2 more now."), "\(title)")
+        }
+    }
+
+    @Test("Before any account was named there is no number and no tag, and the hours begin without a dot")
+    func noAccountYet() async throws {
+        let (store, root) = try await KeelStore.makeInMemoryTestStore(gatewayRun: .likeGateway, isLikeGateway: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        await (store.broker as? SimulatedBroker)?.meetConnections(with: .refuses(.gatewayProblem(.notPaper)))
+        await store.open()
+        await store.connect()
+        let status = store.toolbarStatus
+        #expect(status.account == nil && status.accountsOfLogin.isEmpty && !status.isConnected && !status.subtitleText.hasPrefix("\u{00B7}"))
+        #expect(!store.connectionState.isConnected && store.connectionBanner != nil)
+        await store.shutdown()
+    }
+
+    @Test("Keel's own market has the tag DEMO and no number, in the toolbar, the order window, the review and the texts of its alerts")
+    func demo() async throws {
+        try await Fixture.run { store, _ in
+            #expect(store.isDemo && store.toolbarStatus.isDemo && store.toolbarStatus.accountModeBadgeText == "DEMO")
+            #expect(store.fullName(of: Self.paper) == "DEMO")
+            #expect(store.openOrderTicket(symbol: "NVDA", side: .buy))
+            let ticket = try #require(store.orderTicket())
+            #expect(ticket.header.modeTag == "DEMO" && ticket.header.accountText == "Nothing is sent to IBKR" && !ticket.header.isLive)
+            #expect(store.openReview(of: ticket))
+            let review = try #require(store.openedReview()).review
+            #expect(review.isDemo && !review.isLive)
+            #expect(review.modeTag == "DEMO" && review.accountText == "Nothing is sent to IBKR")
+            await store.closeOrderWindow()
+
+            await store.tradeHistory.load()
+            store.cards.open(about: nil)
+            let card = try #require(store.cards.model())
+            #expect(card.page.options.paper == "DEMO" && card.page.options.alt.contains("DEMO") && !card.page.options.alt.contains("PAPER"))
+            store.cards.close()
+            #expect(store.turnsAwayNotice(of: Self.live))
+            #expect(store.overlays.confirmationAlert?.message == "Sign in to IB Gateway with this account to open it.")
         }
     }
 
     // MARK: - The Gateway is signed in to another one
 
-    @Test("IB Gateway is signed in to the other account: Keel follows, one line says so, and that an order was closed", arguments: [false, true])
-    func gatewayChanged(_ hasOrder: Bool) async throws {
-        try await Fixture.run { store, _ in
-            if hasOrder {
-                #expect(store.openOrderTicket(symbol: "NVDA", side: .buy))
-                await store.closeOrderWindow()
-                #expect(store.openOrderTicket(symbol: "NVDA", side: .buy))
-            }
-            if hasOrder {
-                await store.signSimulatedGatewayInToOtherAccount()
-            } else {
-                #expect(await store.dispatchCommand(.gatewayAccount))
-            }
-            await store.flushBrokerEvents()
-            await store.settleAccount()
+    @Test("IB Gateway is signed in to another account: Keel follows, and one line says so; about an order only when something was typed", arguments: [false, true])
+    func gatewayChanged(_ isOpen: Bool) async throws {
+        try await Fixture.run(likeGateway: true) { store, _ in
+            if isOpen { #expect(store.openOrderTicket(symbol: "NVDA", side: .buy)) }
+            await store.gatewaySignsIn(to: [Self.live])
             #expect(store.shownAccount == Self.live && owners(store) == [Self.live])
-            #expect(store.accountDesk.note == AccountChangeNote(account: Self.live, closedOrder: hasOrder))
-            #expect(store.activeOrderDraft == nil && store.overlays.confirmationAlert == nil)
+            #expect(store.accountDesk.note == AccountChangeNote(account: Self.live, others: 0, former: Self.paper, kept: 0, stillHere: 0))
+            #expect(store.activeOrderDraft == nil && store.overlays.sheet == nil)
             guard case .accountChanged(let title, let body, _)? = store.connectionBanner else { Issue.record("No line"); return }
-            #expect(title.contains("LIVE U\u{2022}\u{2022}\u{2022}7306") && body.contains("is closed, not sent") == hasOrder, "\(title) \(body)")
+            #expect(title == "IB Gateway is signed in to LIVE \(Self.live.masked) now." && body.isEmpty, "\(title) \(body)")
             store.dismissConnectionBanner()
             #expect(store.connectionBanner == nil)
+        }
+    }
+
+    @Test("What was typed into an order waits with its account: not in the other one, not on the disk, and back when the login is back")
+    func draftsAreKept() async throws {
+        try await Fixture.run(likeGateway: true) { store, _ in
+            for symbol in ["NVDA", "AAPL"] {
+                #expect(store.openOrderTicket(symbol: symbol, side: .buy))
+                var ticket = try #require(store.orderTicket())
+                ticket.type("170", in: .limitPrice)
+                #expect(ticket.commit(.limitPrice) == true)
+                store.updateOrderDraft(ticket.draft)
+                if symbol == "NVDA" { await store.closeOrderWindow() }
+            }
+            @MainActor func line() -> String {
+                guard case .accountChanged(_, let body, _)? = store.connectionBanner else { return "no line" }
+                return body
+            }
+            await store.gatewaySignsIn(to: [Self.live])
+            #expect(line() == "The 2 orders you were writing are kept with \(Self.paper.masked).")
+            #expect(store.parkedOrderDraftsByKey.isEmpty && store.activeOrderDraft == nil && store.overlays.sheet == nil)
+            #expect(store.openOrderTicket(symbol: "NVDA", side: .buy) && store.activeOrderDraft?.limitPrice != 170)
+            await store.closeOrderWindow()
+            let files = FileManager.default.enumerator(at: store.diskStore.rootDirectory, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+            for file in files where file.pathExtension == "json" {
+                #expect((try? String(contentsOf: file, encoding: .utf8))?.contains("limitPrice\" : 170") != true, "\(file.lastPathComponent)")
+            }
+
+            await store.gatewaySignsIn(to: [Self.paper])
+            #expect(line() == "The 2 orders you were writing are still here.")
+            #expect(store.overlays.sheet == nil, "Nothing opens of its own.")
+            #expect(store.openOrderTicket(symbol: "NVDA", side: .buy) && store.activeOrderDraft?.limitPrice == 170)
+        }
+    }
+
+    @Test("The login changes while the preview of a review is awaited: the review closes, nothing is sent, and the late preview changes nothing")
+    func previewAwaited() async throws {
+        try await Fixture.run(likeGateway: true) { store, clock in
+            let orders = store.liveOpenOrders.count
+            #expect(store.openOrderTicket(symbol: "NVDA", side: .buy))
+            var ticket = try #require(store.orderTicket())
+            ticket.type("170", in: .limitPrice)
+            #expect(ticket.commit(.limitPrice) == true && store.openReview(of: ticket))
+            let session = try #require(store.openedReview())
+            #expect(session.review.arming.previewPhase == .asking)
+            await store.gatewaySignsIn(to: [Self.live])
+            clock.advance(seconds: 5)
+            await Fixture.settle { session.review.arming.previewPhase != .asking }
+            await session.confirm()
+            await store.flushBrokerEvents()
+            #expect(store.openedReview() == nil && store.overlays.sheet == nil && store.liveOpenOrders.isEmpty)
+            let broker = try broker(store)
+            #expect(await broker.openOrders(of: Self.live).isEmpty)
+            #expect(store.accountDesk.note?.kept == 1)
+            await store.gatewaySignsIn(to: [Self.paper])
+            #expect(store.liveOpenOrders.count == orders)
         }
     }
 
@@ -283,8 +347,7 @@ struct AccountChangeTests {
         try await Fixture.run { store, _ in
             #expect(store.enterReplay(dayOffset: 0, relativeMinuteET: nil))
             await store.setSimulatedConnection(up: false)
-            await store.dispatchCommand(.gatewayAccount)
-            await store.flushBrokerEvents()
+            await store.gatewaySignsIn(to: [Self.live])
             #expect(store.shownAccount == Self.paper && !store.livePositions.isEmpty, "Nothing has changed yet.")
             #expect(await store.lockWorkspace())
             await store.setSimulatedConnection(up: true)
@@ -306,6 +369,7 @@ struct AccountChangeTests {
         let apple = try Contract.stock("AAPL")
         _ = try await addAlert(store, on: .symbol(apple), above: 250)
         store.isAppInForeground = false
+        await store.gatewaySignsIn(to: Self.both)
         // The working order to sell AAPL at 238 fills, and the alert sounds.
         await broker.setPriceOverride(252.40, for: apple)
         await store.stepSimulatedTick()
@@ -324,7 +388,7 @@ struct AccountChangeTests {
 
     @Test("While an order waits for its answer the change waits: the answer is told in its own account first")
     func waitsForTheAnswer() async throws {
-        try await Fixture.run { store, _ in
+        try await Fixture.run(login: Self.both) { store, _ in
             let orders = store.liveOpenOrders.count
             try await broker(store).meetNextOrder(with: .late)
             let request = BrokerOrderRequest(
@@ -351,7 +415,7 @@ struct AccountChangeTests {
 
     @Test("The connection breaks before the answer: the change goes on, and a notice in the account of the order says that nobody knows")
     func answerNeverCame() async throws {
-        try await Fixture.run { store, clock in
+        try await Fixture.run(login: Self.both) { store, clock in
             #expect(store.openOrderTicket(symbol: "NVDA", side: .buy))
             var ticket = try #require(store.orderTicket())
             ticket.type("170", in: .limitPrice)
@@ -376,7 +440,7 @@ struct AccountChangeTests {
 
     @Test("What IBKR says about an order, and its warning about the margin, stand in the account they are about and in no other")
     func wordsOfIBKR() async throws {
-        try await Fixture.run { store, clock in
+        try await Fixture.run(login: Self.both) { store, clock in
             let order = try #require(store.liveOpenOrders.first)
             func say(_ events: [BrokerEvent]) async throws {
                 try await broker(store).say(events)
@@ -409,7 +473,7 @@ struct AccountChangeTests {
 
     @Test("A cancel without an answer when the account changes: its own account says that nobody knows, and its 5 seconds end nothing in the other one")
     func openCancel() async throws {
-        try await Fixture.run { store, clock in
+        try await Fixture.run(login: Self.both) { store, clock in
             let broker = try broker(store)
             @MainActor func note() -> String? { store.undoSnapshot.note(for: .orders)?.text }
             func passes(_ seconds: Double) async {
@@ -455,7 +519,7 @@ struct AccountChangeTests {
 
     @Test("An order, a change, a cancel and Close All of the account of before are not sent, and the sentence says why")
     func sendingAfterTheChange() async throws {
-        try await Fixture.run { store, _ in
+        try await Fixture.run(login: Self.both) { store, _ in
             let order = try #require(store.liveOpenOrders.first)
             let request = BrokerOrderRequest(
                 accountId: Self.paper, contract: Self.nvda, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 100

@@ -116,6 +116,7 @@ struct SettingsAndLockViewModelTests {
                         texts["\(row.id) value"] = button.text.isEmpty ? nil : button.text
                         texts["\(row.id) button"] = button.title
                         texts["\(row.id) reason"] = button.offReason
+                    case .login(let login): texts["\(row.id) value"] = login.modeText
                     case .field, .meter, .statement: break
                     }
                 }
@@ -560,26 +561,55 @@ struct SettingsAndLockViewModelTests {
 
     // MARK: - Settings: Connection and Data Budget
 
-    @Test("Connection shows what IB Gateway says, reconnects, and takes a statement file")
+    private func rows(_ model: SettingsViewModel) -> [SettingsRow] {
+        model.sections.flatMap { section -> [SettingsRow] in if case .rows(let rows) = section.content { rows } else { [] } }
+    }
+
+    @Test("Connection says what IB Gateway is signed in to, or since when not and why, and reconnects; a refused login stands there too")
     func connectionPane() async throws {
+        let (store, root) = try await KeelStore.makeInMemoryTestStore(gatewayRun: .likeGateway, isLikeGateway: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try await store.start()
+        let model = SettingsViewModel(store: store), broker = try #require(store.broker as? SimulatedBroker)
+        model.choosePane(.connection)
+        @MainActor func login() throws -> SettingsRow { try #require(rows(model).first { $0.id == "gateway.signedIn" }) }
+        #expect(try login().control == .login(SettingsLogin(modeText: "PAPER", isLive: false, numbers: CanonicalMarket.accountId.masked)))
+        #expect(try login().label == "Signed in to" && login().help == "Live or paper follows the login of IB Gateway.")
+        #expect(rows(model).map(\.id).prefix(5) == ["market", "gateway.host", "gateway.port", "gateway.client", "gateway.signedIn"], "\(rows(model).map(\.id))")
+
+        await store.gatewaySignsIn(to: [CanonicalMarket.liveAccountId, "U0000042"])
+        #expect(try login().control == .login(SettingsLogin(
+            modeText: "LIVE", isLive: true, numbers: "\(CanonicalMarket.liveAccountId.masked), U\u{2022}\u{2022}\u{2022}0042"
+        )))
+
+        await broker.setConnectionUp(false)
+        await store.flushBrokerEvents()
+        #expect(try login().label == "Not connected since 1:52:00 PM.")
+        guard case .button(let button) = try login().control else { Issue.record("no button"); return }
+        #expect(button.offReason == nil && button.command == .reconnect)
+        await broker.meetConnections(with: .refuses(.gatewayProblem(.notPaper)))
+        await model.perform(button.command)
+        await store.flushBrokerEvents()
+        #expect(!store.connectionState.isConnected)
+        let why = try login().help ?? ""
+        #expect(why.contains("paper"), "\(why)")
+        await store.shutdown()
+    }
+
+    @Test("The four settings of the connection leave no note with Undo, and with Demo one sentence stands there and nothing of IB Gateway", arguments: SupportedLanguage.allCases)
+    func connectionPaneOfDemo(_ language: SupportedLanguage) async throws {
         try await Support.withStore { store in
+            try await store.setLanguage(language == .english ? .english : .simplifiedChinese)
             let model = SettingsViewModel(store: store)
             model.choosePane(.connection)
-            @MainActor func row(_ id: String) throws -> SettingsRow {
-                try #require(model.sections.lazy.compactMap { section -> SettingsRow? in
-                    guard case .rows(let rows) = section.content else { return nil }
-                    return rows.first { $0.id == id }
-                }.first)
+            #expect(rows(model).map(\.id) == ["market", "market.demo"], "\(rows(model).map(\.id))")
+            #expect(rows(model).last?.label == store.localizer.string("account.help.demo"))
+            let undo = store.undoSnapshot.undoEntries.count, note = model.note
+            for change in [GatewayChange.market(.gateway), .host("gateway.example"), .port(4_001), .clientId(50)] {
+                #expect(await store.changeGateway(change))
+                #expect(model.note == note && store.undoSnapshot.undoEntries.count == undo)
             }
-            #expect(try row("gateway.account").control == .info("DU\u{2022}\u{2022}\u{2022}0000 \u{00B7} PAPER"))
-            await store.setSimulatedConnection(up: false)
-            #expect(try row("connection.state").label == "Not connected since 1:52:00 PM.")
-            guard case .button(let button) = try row("connection.state").control else { return }
-            #expect(button.offReason == nil)
-            await model.perform(button.command)
-            await store.flushBrokerEvents()
-            #expect(store.connectionState.isConnected)
-            #expect(try row("connection.state").label == "Keel is talking to IB Gateway.")
+            #expect(rows(model).contains { $0.id == "market.waits" } && rows(model).contains { $0.id == "gateway.port" })
         }
     }
 
@@ -1047,7 +1077,7 @@ struct SettingsAndLockViewModelTests {
             #expect(model.name == "Keel")
             #expect(model.versionText == "Version 1.0")
             #expect(model.text == "A trading client for Interactive Brokers: US stocks, ETFs and their options, through IB Gateway 10.53 on this Mac.")
-            #expect(model.accountText == "DU\u{2022}\u{2022}\u{2022}0000 PAPER")
+            #expect(model.accountText == "DEMO")
             let english = (text: model.text, icon: model.iconLabel)
             for language in Support.translations {
                 try await store.changeSetting(.language(language))

@@ -206,12 +206,6 @@ A55	-
 A43	-
 A48	-
 A47	-
-A49	account-popover
-A49	account-ask-live
-A49	account-live
-A49	account-live-history
-A49	account-gateway-changed
-A49	menu-keel-account
 G02	options-chain-far-strike
 G01	orders-cancel-refused
 A57	-
@@ -233,7 +227,6 @@ G04	start-not-connected
 G04	start-not-connected-trade
 A52	-
 H01	-
-H03	history-other-account
 H03	import-alerts-simulated
 H02	settings-connection
 H02	settings-connection-gateway
@@ -291,3 +284,15 @@ A73	-
 A76	-
 A78	-
 A72	-
+A62	account-title-paper
+A62	account-title-live
+A62	account-title-demo
+A62	account-menu-several
+A62	account-login-changed
+A62	account-login-changed-order-kept
+A62	order-demo
+A62	settings-connection-signed-in
+A62	settings-connection-refused
+A62	settings-connection-demo
+A62	history-account-menu
+A62	history-other-account-line

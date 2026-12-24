@@ -497,7 +497,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         if let text = preview.warningText?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
             arming.warnings.append(ReviewWarning(
                 id: Self.previewWarningId,
-                text: t("review.warning.preview", phrases.text(text)),
+                text: t(isDemo ? "review.preview.demo.warning" : "review.warning.preview", phrases.text(text)),
                 mustTick: true
             ))
         }
@@ -735,7 +735,7 @@ extension OrderReviewViewModel {
         case .combo:
             return comboWarnings
         case .exercise:
-            guard environment.account.mode == .live else { return exerciseWarnings }
+            guard environment.isLive else { return exerciseWarnings }
             return exerciseWarnings + [ReviewWarning(id: "live", text: phrases.text(OrderDescriber.liveAccountWarning), mustTick: true)]
         }
     }
@@ -850,7 +850,7 @@ extension OrderReviewViewModel {
         } else if let net = netWarning(combo) {
             warnings.append(net)
         }
-        if environment.account.mode == .live {
+        if environment.isLive {
             warnings.append(ReviewWarning(id: "live", text: phrases.text(OrderDescriber.liveAccountWarning), mustTick: true))
         }
         return warnings
@@ -889,11 +889,12 @@ extension OrderReviewViewModel {
 
 extension OrderReviewViewModel {
     public var title: String { t("review.title.\(kind.rawValue)") }
-    public var accountText: String { t("ticket.account", environment.account.accountId.masked) }
+    public var accountText: String { environment.accountText }
     /// The account the review was opened in: its orders go there or nowhere.
     var accountNumber: AccountNumber { environment.account.accountId }
-    public var isLive: Bool { environment.account.mode == .live }
-    public var modeTag: String { t(isLive ? "toolbar.live" : "toolbar.paper") }
+    public var isLive: Bool { environment.isLive }
+    public var isDemo: Bool { environment.isDemo }
+    public var modeTag: String { environment.modeTag }
 
     /// The whole order in one sentence.
     public var sentence: String {
@@ -1143,7 +1144,7 @@ extension OrderReviewViewModel {
             }
         }
         return OrderReviewPreviewSection(
-            caption: answer == .estimated ? t("review.preview.comboCaption") : t("phrase.ibPreview"),
+            caption: answer == .estimated ? t("review.preview.comboCaption") : environment.previewName,
             askingText: answer == .asking ? t("review.preview.asking") : nil,
             marginHeads: marginRows.isEmpty ? [] : ["before", "change", "after"].map { t("review.preview.\($0)") },
             marginRows: marginRows,
@@ -1174,7 +1175,7 @@ extension OrderReviewViewModel {
                 id: cell.id,
                 title: cell.title,
                 value: value ?? KeelFormat.emDash,
-                detail: value != nil ? t("phrase.ibPreview") : preview == nil ? "" : t("review.impact.noFigure"),
+                detail: value != nil ? environment.previewName : preview == nil ? "" : t("review.impact.noFigure"),
                 tone: cell.tone
             )
         }
@@ -1222,7 +1223,8 @@ extension OrderReviewViewModel {
 
     public var footer: OrderReviewFooterSection {
         let isArmed = arming.isArmed
-        let status = isArmed ? "" : phrases.text(arming.statusReason)
+        let isWaitingInDemo = isDemo && arming.previewPhase == .asking && arming.statusReason.hasPrefix("Waiting for the IB preview")
+        let status = isArmed ? "" : isWaitingInDemo ? t("review.preview.demo.waiting") : phrases.text(arming.statusReason)
         return OrderReviewFooterSection(
             statusText: arming.refusalText == nil ? status : "",
             cancelTitle: t("review.action.cancel"),

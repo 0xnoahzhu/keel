@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import KeelTestSupport
 import Testing
 @testable import KeelDomain
 @testable import KeelStorage
@@ -22,13 +23,15 @@ struct MacCommandsTests {
         let clock = TestClock()
         private let tempDir: URL
 
-        init(pin: String? = "123456", size: CGSize = KeelMetrics.windowDefaultSize) async throws {
+        init(pin: String? = "123456", size: CGSize = KeelMetrics.windowDefaultSize, isLikeGateway: Bool = false) async throws {
             OffscreenRenderer.prepareHeadlessApplication()
             (store, tempDir) = try await KeelStore.makeInMemoryTestStore(
                 clock: clock,
                 broker: SimulatedBroker(clock: clock),
                 initialPIN: pin,
-                refreshInterval: .milliseconds(200)
+                refreshInterval: .milliseconds(200),
+                gatewayRun: isLikeGateway ? .likeGateway : GatewayRun(),
+                isLikeGateway: isLikeGateway
             )
             try await store.start()
             window = MainWindowController(store: store, createLiveWindow: false)
@@ -142,8 +145,7 @@ struct MacCommandsTests {
         for page in [CommandId.portfolio, .trade, .charts] {
             let ids = store.menus().flatMap { Self.commands(of: $0.entries) }
             #expect(ids.count > 40)
-            // A line of the submenu Account needs the number behind it (`UsingAccountsTests`).
-            for id in ids where !Self.systemIds.contains(id) && id != .chooseAccount {
+            for id in ids where !Self.systemIds.contains(id) {
                 await reset(to: page)
                 guard let item = CommandRouter.find(id, in: store.menus()), item.submenu == nil else { continue }
                 let version = store.stateVersion
@@ -256,13 +258,26 @@ struct MacCommandsTests {
         Opening(id: "grid.tile", page: .charts, argument: { _ in "NVDA" }),
         Opening(id: "grid.chart", page: .charts, argument: { _ in "NVDA" }),
         Opening(id: "grid.add", page: .charts),
-        Opening(id: "account", page: .portfolio),
+        // Only a login with several accounts has a menu.
+        Opening(id: "account", page: .portfolio, prepare: { f in
+            await f.store.gatewaySignsIn(to: [CanonicalMarket.accountId, "DU0000042"])
+            f.store.dismissConnectionBanner()
+            await f.settle()
+        }),
         Opening(id: "account.margin", page: .portfolio),
         Opening(id: "history.statements", page: .history, prepare: { f in
             await f.store.market.settled()
             await f.settle()
         }),
         Opening(id: "history.period", page: .history),
+        // Only when more than one account has trades.
+        Opening(id: "history.account", page: .history, prepare: { f in
+            _ = await f.store.tradeHistory.importStatement(StatementWriter(
+                account: "U0000042", rows: [.init(symbol: "NVDA", time: "2026-07-07, 13:38:05", quantity: "10", price: "180.5")]
+            ).data)
+            f.store.tradeHistory.closeNote()
+            await f.settle()
+        }),
         Opening(id: "portfolio.columns", page: .portfolio),
         Opening(id: "portfolio.modify", page: .portfolio, open: { store, anchor in
             for order in store.liveOpenOrders where store.openModifyOrderPopover(orderId: order.id, anchor: anchor) { return }
@@ -292,7 +307,7 @@ struct MacCommandsTests {
 
     @Test("Each popover and menu opens exactly one view, and closing it takes the view away")
     func popoversHaveViews() async throws {
-        let f = try await Fixture()
+        let f = try await Fixture(isLikeGateway: true)
         for opening in Self.openings {
             await f.reset(to: opening.page)
             f.store.setDisplayMode(.list, for: .trade)

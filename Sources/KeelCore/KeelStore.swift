@@ -160,8 +160,6 @@ public enum ConfirmationAlertKind: Sendable, Hashable, Codable {
     case cancelAllOrders
     case tradeGateDenied
     case informational
-    /// Before Keel goes to another account.
-    case changeAccount(AccountNumber)
 }
 
 /// Modal confirmation alert (`Cancel Order`, `Cancel All`, or trade-gate refusal; `GLASS-KIT.md` R5).
@@ -294,7 +292,12 @@ public struct ToolbarStatusSnapshot: Sendable, Hashable, Codable {
     public let pageTitle: String
     /// `nil` before the first connection.
     public let account: AccountNumber?
+    /// Those one can choose among: empty unless the login has several.
+    public let accountsOfLogin: [AccountNumber]
+    /// Keel's own market: the tag stands without a number.
+    public let isDemo: Bool
     public let accountModeBadgeText: String
+    public let isConnected: Bool
     public let sessionStatusText: String
     public let replayStatusText: String?
     public let subtitleText: String
@@ -1290,17 +1293,17 @@ public final class KeelStore {
         } else {
             replayText = nil
         }
-        let sub: String
-        if let replayText {
-            sub = "\u{00B7} \(replayText) \u{00B7} \(sessionText)"
-        } else {
-            sub = "\u{00B7} \(sessionText)"
-        }
+        // The dot stands between the account and the hours.
+        let dot = shownAccount == nil ? "" : "\u{00B7} "
+        let sub = replayText.map { "\(dot)\($0) \u{00B7} \(sessionText)" } ?? dot + sessionText
         let built = ToolbarStatusSnapshot(
             pageTitle: phraseBook.pageTitle(navigation.page),
             account: shownAccount,
+            accountsOfLogin: accountsOfLogin,
+            isDemo: isDemo && shownAccount != nil,
             // Without an account there is nothing to call live or paper.
-            accountModeBadgeText: shownAccount.map { phraseBook.accountModeLabel($0.mode) } ?? "",
+            accountModeBadgeText: shownAccount.map(modeText) ?? "",
+            isConnected: connectionState.isConnected,
             sessionStatusText: sessionText,
             replayStatusText: replayText,
             subtitleText: sub,
@@ -1398,8 +1401,7 @@ public final class KeelStore {
             isLocked: isLocked,
             tradeGate: currentTradeGate(forSymbol: sym),
             canCopySelection: !modalBusy && copyableSelectionText() != nil,
-            hasSimulation: simulationControl != nil,
-            accounts: isAwaitingConnectionAfterReset ? [] : accountChoices
+            hasSimulation: simulationControl != nil
         )
     }
 
@@ -1453,9 +1455,6 @@ public final class KeelStore {
             openAuxiliaryWindow("settings.about")
         case .settings:
             openSettings(pane: .general)
-        case .account, .chooseAccount:
-            // A line of the submenu goes to `chooseAccount(_:)` with its number.
-            return false
         case .lock:
             return await lockWorkspace()
 
@@ -1621,8 +1620,6 @@ public final class KeelStore {
             await stepSimulatedTick()
         case .reset:
             await resetSimulationToCanonicalMoment()
-        case .gatewayAccount:
-            await signSimulatedGatewayInToOtherAccount()
 
         // AppKit's own commands, the text commands (the field that is edited has them), a submenu, and what has no design.
         case .hide, .hideOthers, .showAll, .quit, .closeWindow, .fullScreen, .minimize, .zoom,
@@ -2622,7 +2619,6 @@ public final class KeelStore {
         if pressed.role == .cancel {
             watchlistUIState.pendingDeleteListId = nil
             chartsGridState.pendingDeleteSetId = nil
-            accountDesk.goesToHistory = false
             bumpVersion()
             return
         }
@@ -2645,8 +2641,6 @@ public final class KeelStore {
             await cancelAndTell(id: orderId)
         case .cancelAllOrders:
             await cancelAllAndTell()
-        case .changeAccount(let number):
-            await changeAccount(to: number)
         case .tradeGateDenied, .informational:
             break
         }
@@ -3049,12 +3043,6 @@ public final class KeelStore {
         bumpVersion()
     }
 
-    /// Somebody signs IB Gateway in to its other account.
-    public func signSimulatedGatewayInToOtherAccount() async {
-        await simulationControl?.signInToOtherAccount()
-        await flushBrokerEvents()
-    }
-
     // MARK: - Internal Broker Event Stream Processing
 
     // MARK: - Another Account (`PLAN.md` A49; the order of the steps is in `KeelStore+Account.swift`)
@@ -3101,9 +3089,10 @@ public final class KeelStore {
         peekState.leaveAccount()
 
         // Orders that were not sent, the open review, and the notes about sent ones.
+        let written = keepOrders(for: next)
         activeOrderDraft = nil
         isActiveOrderDraftTouched = false
-        parkedOrderDraftsByKey = [:]
+        parkedOrderDraftsByKey = written
         isOrderReviewOpen = false
         suppressCancelOrderAlertToday = false
         trading.leaveAccount()
@@ -3198,7 +3187,7 @@ public final class KeelStore {
         return true
     }
 
-    /// What the broker is told in an account, and nowhere else. A person's change of the account waits for the answer.
+    /// What the broker is told in an account, and nowhere else. A person's choice among the accounts of the login waits for the answer.
     private func sending<Answer: Sendable>(
         in account: AccountNumber, _ message: () async throws -> Answer
     ) async throws -> Answer {
@@ -3216,15 +3205,6 @@ public final class KeelStore {
         guard accountDesk.ordersOnTheirWay > 0 else { return }
         let end = ContinuousClock.now + .seconds(2)
         while accountDesk.ordersOnTheirWay > 0, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(5)) }
-    }
-
-    func openAccountAlert(_ alert: ConfirmationAlertOverlay) {
-        overlays.openMenuId = nil
-        overlays.contextMenu = nil
-        overlays.popover = nil
-        overlays.tooltip = nil
-        overlays.confirmationAlert = alert
-        bumpVersion()
     }
 
     /// What belongs to an account is written with the number of the account.
@@ -3272,6 +3252,8 @@ public final class KeelStore {
                 await settleAccount()
                 // A message of before the change: the next one says how it is.
                 guard named == shownAccount else { return }
+            } else if newState.isConnected {
+                await readLogin()
             }
             if !newState.isConnected { ordersAreAnswered() }
             connectionState = newState
@@ -4851,9 +4833,6 @@ public final class KeelStore {
         guard !connectionState.isConnected else { act.no("!connectionState.isConnected"); return }
         if isAwaitingConnectionAfterReset {
             await connectAfterReset()
-        } else if let account = accountDesk.unreachable {
-            // The Gateway of the account on show, not any that answers.
-            await changeAccount(to: account)
         } else if isAwaitingFirstConnection {
             await connect()
         } else if simulationControl != nil {

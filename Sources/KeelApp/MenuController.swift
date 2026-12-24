@@ -177,9 +177,7 @@ public final class MenuController {
 
         lastSections = sections
         lastWindowTitles = windowTitles
-        let built = KeelMenuBuilder.buildMainMenu(sections: sections, undoTarget: undoTarget, onAccount: { [weak self] number in
-            self?.store.chooseAccount(number)
-        }) { [weak self] commandId in
+        let built = KeelMenuBuilder.buildMainMenu(sections: sections, undoTarget: undoTarget) { [weak self] commandId in
             guard let self else { return }
             self.store.keyAnswers.answer {
                 _ = await self.store.dispatchCommand(commandId)

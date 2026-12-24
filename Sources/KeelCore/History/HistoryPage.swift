@@ -43,6 +43,8 @@ enum HistoryHoldings: Sendable, Hashable {
     case pastDay
     /// Nobody is connected to this account.
     case notConnected
+    /// IB Gateway is signed in to another account.
+    case otherAccount
 }
 
 /// What the page was made for: with the same key it is the same page.
@@ -339,6 +341,7 @@ public struct HistoryViewModel: Sendable {
         switch key.holdings {
         case .pastDay: return tile(KeelFormat.emDash, help: localizer.string("history.tile.held.pastDay"))
         case .notConnected: return tile(KeelFormat.emDash, help: localizer.string("history.tile.held.notConnected"))
+        case .otherAccount: return tile(KeelFormat.emDash, help: localizer.string("history.tile.held.otherAccount"))
         case .known(let shares):
             guard let stock = key.state.stock else {
                 return tile(KeelFormat.integer(shares.count), help: localizer.string("history.tile.held.stocks"))

@@ -308,42 +308,28 @@ struct TwoMarketsTests {
         let store = try await gateway(root)
         let connected = try #require(store.shownAccount)
         #expect(await store.tradeHistory.importStatement(statement(Self.elsewhere)))
-        #expect(store.tradeHistory.lookedAt == nil && store.tradeHistory.shown.trades.isEmpty)
+        #expect(store.tradeHistory.shown.account == Self.elsewhere && store.tradeHistory.shown.trades.count == 1)
         let positions = store.livePositions
 
-        store.chooseAccount(Self.elsewhere, forHistory: true)
-        try await eventually { store.tradeHistory.lookedAt == Self.elsewhere }
-        #expect(store.overlays.confirmationAlert == nil && store.shownAccount == connected && store.connectionState.accountId == connected)
-        #expect(store.accountDesk.unreachable == nil && store.livePositions == positions)
-        #expect(store.navigation.page == .history)
-        #expect(store.tradeHistory.shown.trades.count == 1 && store.tradeHistory.content.trades.isEmpty)
+        #expect(store.shownAccount == connected && store.connectionState.accountId == connected && store.livePositions == positions)
+        #expect(store.tradeHistory.content.trades.isEmpty)
         let trade = try #require(store.tradeHistory.shown.trades.first)
         #expect(store.tradeHistory.trade(trade.id) != nil && store.tradeHistory.trades(on: trade.tradeDate).isEmpty)
-        let line = try #require(store.tradeHistory.lookedAtViewModel(localizer: store.localizer))
-        #expect(line.text.contains(store.fullName(of: Self.elsewhere)) && line.backTitle.contains(store.fullName(of: connected)))
+        let line = try #require(store.tradeHistory.accountViewModel(localizer: store.localizer).line)
+        #expect(line == "Trades of \(store.fullName(of: Self.elsewhere)). IB Gateway is signed in to \(store.fullName(of: connected)).")
 
         // Another reading begins before the statements are there: what was asked for is not forgotten.
-        await store.lookAtHistory(of: nil)
-        #expect(store.tradeHistory.lookedAt == nil)
         let look = Task { await store.tradeHistory.look(at: Self.elsewhere) }, reading = Task { await store.tradeHistory.load() }
         _ = await (look.value, reading.value)
-        #expect(store.tradeHistory.lookedAt == Self.elsewhere)
+        #expect(store.tradeHistory.shown.account == Self.elsewhere)
 
         // Another statement of it stays on show, and one that is removed goes.
         await store.tradeHistory.load()
-        #expect(store.tradeHistory.lookedAt == Self.elsewhere)
+        #expect(store.tradeHistory.shown.account == Self.elsewhere)
         await store.tradeHistory.remove(try #require(store.tradeHistory.shown.statements.first))
-        #expect(store.tradeHistory.shown.trades.isEmpty && store.tradeHistory.lookedAt == Self.elsewhere)
-
-        store.chooseAccount(connected)
-        try await eventually { store.tradeHistory.lookedAt == nil }
+        #expect(store.tradeHistory.shown.trades.isEmpty && store.tradeHistory.shown.account == connected)
         #expect(store.connectionState.isConnected && store.shownAccount == connected)
         await store.shutdown()
-    }
-
-    private func eventually(_ isTrue: @MainActor () -> Bool) async throws {
-        for _ in 0..<500 where !isTrue() { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(isTrue())
     }
 }
 

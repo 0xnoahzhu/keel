@@ -396,32 +396,69 @@ struct UsingTheHistoryTests {
             let other = FileDrag([try Self.statement(Self.twoTrades, account: "U0001234")])
             _ = view.draggingEntered(other)
             #expect(view.performDragOperation(other))
-            #expect(await user.waits { !user.notes("LIVE U\u{2022}\u{2022}\u{2022}1234").isEmpty })
+            #expect(await user.waits { view.accountLine?.contains("LIVE U\u{2022}\u{2022}\u{2022}1234") == true && Self.count(user) == 2 })
             #expect(!user.describesWindow().contains("U0001234"))
         }
     }
 
-    @Test("The statements of an account that is only looked at: a trade has its preview, and the button above the list leads back")
-    func lookedAtAccount() async throws {
-        try await AppUser.opensKeel { user in
-            let other = AccountNumber("U0000000")
+    @Test("A statement of another account: the page shows it with a line, a trade has its preview, and the menu beside the period leads back")
+    func statementOfAnotherAccount() async throws {
+        try await AppUser.opensKeel(likeGateway: true) { user in
+            let other = AccountNumber("U0000000"), login = try #require(user.store.shownAccount)
+            try await user.click("History")
+            let page = try #require(user.sight.views(of: HistoryView.self).first as? HistoryView)
+            #expect(page.accountButton.isHidden && page.accountLine == nil)
+            let own = Self.count(user)
             let file = try Self.statement(Self.twoTrades, account: other.text)
             #expect(await user.store.tradeHistory.importStatement(try Data(contentsOf: file)))
             user.store.tradeHistory.closeNote()
-            await user.store.lookAtHistory(of: other)
-            #expect(await user.waits { Self.count(user) == 2 }, "nothing of today: the fills are those of the connected account")
+            #expect(await user.waits { Self.count(user) == 2 }, "nothing of today: the fills are those of the account of the login")
+            #expect(page.accountLine == "Trades of LIVE \(other.masked). IB Gateway is signed in to PAPER \(login.masked).")
+            await user.settle()
+            #expect(page.accountLineRect.height > 0 && !page.accountButton.isHidden && user.store.shownAccount == login)
+            #expect(user.describesWindow().contains("Trades of LIVE \(other.masked). IB Gateway is signed in to PAPER \(login.masked)."), "VoiceOver")
             try await user.click(.row("NVDA", in: HistoryTableView.self).part(0.3, 0.5))
             await user.press(.space)
             #expect(await user.nowSees("Sold 10 @ 182.00"))
             await user.press(.escape)
             #expect(await user.waits { !user.store.overlays.isPeekOpen })
 
-            let connected = try #require(user.store.shownAccount)
-            try await user.click(.named("Back to \(user.store.fullName(of: connected))", in: HistoryView.self))
-            #expect(await user.waits { Self.count(user) == 102 })
-            #expect(user.store.tradeHistory.lookedAt == nil && user.store.shownAccount == connected)
-            let view = try #require(user.sight.views(of: HistoryView.self).first as? HistoryView)
-            #expect(view.lookedAtBar == nil)
+            // With the mouse back, with the keys there again.
+            try await user.click(.view(page.accountButton))
+            try await user.click(.named("PAPER \(login.masked)", in: KeelMenuView.self))
+            #expect(await user.waits { Self.count(user) == own && page.accountLine == nil })
+            #expect(!page.accountButton.isHidden)
+            #expect(page.accountButton.accessibilityLabel() == "Account: PAPER \(login.masked)")
+            try await user.click(.view(page.accountButton))
+            await user.press(.down)
+            await user.press(.down)
+            await user.press(.return)
+            #expect(await user.waits { Self.count(user) == 2 })
+
+            // The login goes to it: its line goes, and the choice with it.
+            await user.store.gatewaySignsIn(to: [other])
+            await user.settle()
+            #expect(page.accountLine == nil && user.store.tradeHistory.shown.account == other)
+        }
+    }
+
+    @Test("In a narrow window the menu of the accounts and the buttons of the bar all have their place", arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    func otherAccountInANarrowWindow(_ language: AppLanguageChoice) async throws {
+        var settings = KeelSettings()
+        (settings.language, settings.textSize) = (language, .large)
+        try await AppUser.opensKeel(width: 1024, height: 700, settings: settings, likeGateway: true) { user in
+            await user.store.navigate(to: .history)
+            let file = try Self.statement(Self.twoTrades, account: "U0000000")
+            #expect(await user.store.tradeHistory.importStatement(try Data(contentsOf: file)))
+            await user.settle()
+            let page = try #require(user.sight.views(of: HistoryView.self).first as? HistoryView)
+            let parts = [page.search, page.periodButton, page.accountButton, page.cardButton, page.importButton].filter { !$0.isHidden }
+            #expect(parts.count == 5)
+            for (index, part) in parts.enumerated() {
+                #expect(page.bounds.contains(part.frame) && part.frame.width >= part.intrinsicContentSize.width - 1 || part === page.search, "\(part)")
+                for other in parts[(index + 1)...] { #expect(!part.frame.intersects(other.frame), "\(part.frame) \(other.frame)") }
+            }
+            #expect(page.accountLineRect.maxX <= page.bounds.width && page.accountLineRect.minY >= parts.map(\.frame.maxY).max() ?? 0)
         }
     }
 

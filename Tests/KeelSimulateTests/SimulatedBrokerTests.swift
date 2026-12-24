@@ -2724,9 +2724,11 @@ struct PreviewAndAccountTests {
         #expect(await broker.positions().first { $0.contract.symbol == "AAPL" }?.quantity == 10.0371)
 
         let live = CanonicalMarket.liveAccountId
+        await #expect(throws: BrokerError.accountNotReachable(live)) { try await broker.showAccount(live) }
+        await broker.signIn(to: [CanonicalMarket.accountId, live])
         try await broker.showAccount(live)
         let begin = await broker.accountFigures()
-        #expect(begin == CanonicalMarket.liveAccountFigures)
+        #expect(begin == CanonicalMarket.otherAccountFigures(of: live))
         #expect(await broker.positions().first { $0.contract.symbol == "AAPL" }?.quantity == 60)
         let nvda = try #require(CanonicalMarket.contract(for: "NVDA"))
         let bought = try await outcome(BrokerOrderRequest(accountId: live, contract: nvda, side: .buy, orderType: "MKT", quantity: 10), in: broker)

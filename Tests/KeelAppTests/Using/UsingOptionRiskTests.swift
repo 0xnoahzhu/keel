@@ -128,6 +128,7 @@ struct UsingOptionRiskTests {
             )
             let rules = store.alertEngineState.rules
 
+            await store.gatewaySignsIn(to: [CanonicalMarket.accountId, CanonicalMarket.liveAccountId])
             await store.changeAccount(to: CanonicalMarket.liveAccountId)
             await user.settle()
             let page = store.navigation.page

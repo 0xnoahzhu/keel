@@ -107,6 +107,16 @@ public enum SettingsControl: Sendable, Hashable {
     case button(SettingsButton)
     /// A sentence on a line of its own.
     case statement
+    /// What IB Gateway is signed in to.
+    case login(SettingsLogin)
+}
+
+/// The tag and the numbers that stand after "Signed in to" (`design/r13/ACCOUNT.md`).
+public struct SettingsLogin: Sendable, Hashable {
+    /// PAPER or LIVE.
+    public let modeText: String
+    public let isLive: Bool
+    public let numbers: String
 }
 
 public struct SettingsRow: Sendable, Hashable, Identifiable {
@@ -114,6 +124,10 @@ public struct SettingsRow: Sendable, Hashable, Identifiable {
     public let label: String
     public let help: String?
     public let control: SettingsControl
+    /// The help that stood here before and comes back: its height stays, so that nothing below moves meanwhile.
+    public var roomFor: String?
+    /// That one had no button beside it, and all of the line.
+    public var isRoomWide = false
 }
 
 /// One chip of the market strip's symbols.
@@ -1032,11 +1046,9 @@ public final class SettingsViewModel {
         let isConnected = store.connectionState.isConnected
         // The one of IB Gateway; Keel's own switch stands above, under Market.
         let isReadOnly = store.readOnlyReasons.contains(.gateway)
-        var gateway = [
-            row("gateway.account", .info(
-                store.shownAccount.map { "\($0.masked) \u{00B7} \(store.phraseBook.accountModeLabel($0.mode))" } ?? "\u{2014}"
-            ))
-        ]
+        // Demo has no IB Gateway to read from, neither the one that runs nor the one that comes next.
+        guard !store.isDemo, store.gatewayChoice.market == .gateway else { return [section("market", marketRows)] }
+        var gateway: [SettingsRow] = []
         if let info {
             gateway.append(row(
                 "gateway.version",
@@ -1070,26 +1082,26 @@ public final class SettingsViewModel {
             offReason: text("gateway.fixed")
         ))))
 
-        let lostAt = PhraseBook.easternClockLabel(for: store.lastDisconnectedAt ?? store.clock.now)
-        return [
-            section("market", marketRows),
-            section("gateway", gateway),
-            section("data", dataRows(info, isConnected: isConnected)),
-            section("connection", [
-                SettingsRow(
-                    id: "connection.state",
-                    label: isConnected ? text("connection.up")
-                        : store.isAwaitingFirstConnection ? localizer.string("start.notConnected") : text("connection.down", ["t": lostAt]),
-                    help: isConnected ? nil : store.firstConnectionSentence,
-                    control: .button(SettingsButton(
-                        text: "",
-                        title: localizer.string(store.isAwaitingFirstConnection ? "start.connect" : "phrase.reconnectNow"),
-                        command: .reconnect,
-                        offReason: isConnected ? text("connection.up.reason") : nil
-                    ))
-                )
-            ])
-        ]
+        return [section("market", marketRows), section("gateway", gateway), section("data", dataRows(info, isConnected: isConnected))]
+    }
+
+    /// What IB Gateway is signed in to, or since when there is no connection and why.
+    private var loginRow: SettingsRow {
+        let follows = text("gateway.follows")
+        if store.connectionState.isConnected, let shown = store.shownAccount {
+            let numbers = store.accountsOfLogin.isEmpty ? [shown] : store.accountsOfLogin
+            return row("gateway.signedIn", .login(SettingsLogin(
+                modeText: store.modeText(of: shown), isLive: shown.mode == .live,
+                numbers: numbers.map(\.masked).joined(separator: localizer.string("history.listComma"))
+            )), help: follows)
+        }
+        let lostAt = store.isAwaitingFirstConnection ? nil : store.lastDisconnectedAt.map(PhraseBook.easternClockLabel(for:))
+        return SettingsRow(
+            id: "gateway.signedIn",
+            label: lostAt.map { text("connection.down", ["t": $0]) } ?? localizer.string("start.notConnected"),
+            help: store.firstConnectionSentence ?? store.gatewayInfo?.problem.map(store.sentence) ?? follows,
+            control: .button(SettingsButton(text: "", title: localizer.string("phrase.reconnectNow"), command: .reconnect, offReason: nil))
+        )
     }
 
     /// What the person chooses (`H02`); the group below is what the connection of this run says.
@@ -1097,16 +1109,33 @@ public final class SettingsViewModel {
         let choice = store.gatewayChoice
         let isGateway = choice.market == .gateway
         var rows = [row("market", .segments(options(
-            GatewayChoice.Market.allCases, selected: choice.market, title: { text("market.\($0.rawValue)") }
-        ) { .market($0) }), help: isGateway && choice.place == nil ? text("market.noAddress") : nil)]
-        if isGateway {
+            [GatewayChoice.Market.gateway, .simulated], selected: choice.market, title: { text("market.\($0.rawValue)") }
+        ) { .market($0) }))]
+        if !isGateway {
+            rows.append(SettingsRow(id: "market.demo", label: localizer.string("account.help.demo"), help: nil, control: .info("")))
+        } else {
             rows += [
                 gatewayField("gateway.host", .gatewayHost),
-                gatewayField("gateway.port", .gatewayPort),
+                gatewayField("gateway.port", .gatewayPort, help: text("gateway.port.help")),
                 gatewayField("gateway.client", .gatewayClientId, help: text("gateway.client.help"))
             ]
         }
-        // Also when the next start is in the simulated market: until then the switch holds for this run.
+        // One line, always in the same place: the login, or that what was typed counts at the next start.
+        if store.gatewayWaitsForNextStart {
+            rows.append(SettingsRow(
+                id: "market.waits", label: text("market.waits"), help: isGateway ? text("gateway.follows") : nil,
+                control: .button(SettingsButton(text: "", title: localizer.string("menu.item.quit"), command: .quit, offReason: nil)),
+                roomFor: !isGateway ? nil : store.isDemo ? text("market.noAddress") : loginRow.help,
+                isRoomWide: store.isDemo || store.connectionState.isConnected
+            ))
+        } else if isGateway, store.isDemo {
+            rows.append(SettingsRow(
+                id: "market.noAddress", label: localizer.string("start.notConnected"), help: text("market.noAddress"), control: .info("")
+            ))
+        } else if isGateway {
+            rows.append(loginRow)
+        }
+        // Also when the next start is in the demo market: until then the switch holds for this run.
         if isGateway || store.isOnGateway {
             rows += [
                 row("market.viewOnly", .toggle(SettingsToggle(
@@ -1118,11 +1147,6 @@ public final class SettingsViewModel {
         }
         if store.isGatewayChoiceUnsaved {
             rows.append(row("market.unsaved", .statement, help: text("market.unsaved.help")))
-        }
-        if store.gatewayWaitsForNextStart {
-            rows.append(row("market.waits", .button(SettingsButton(
-                text: "", title: localizer.string("menu.item.quit"), command: .quit, offReason: nil
-            ))))
         }
         return rows
     }

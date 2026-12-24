@@ -70,6 +70,7 @@ public final class SettingsWindowController: NSWindowController {
             let isReadOnlyAPI: Bool
             let lastDisconnectedAt: Date?
             let account: AccountNumber?
+            let login: [AccountNumber]
             // H02
             let choice: GatewayChoice
             let isChoiceUnsaved: Bool
@@ -96,6 +97,7 @@ public final class SettingsWindowController: NSWindowController {
                 isReadOnlyAPI: s.isReadOnlyAPI,
                 lastDisconnectedAt: s.lastDisconnectedAt,
                 account: s.shownAccount,
+                login: s.accountDesk.login,
                 choice: s.gatewayChoice,
                 isChoiceUnsaved: s.isGatewayChoiceUnsaved,
                 choiceWaits: s.gatewayWaitsForNextStart,
@@ -1089,7 +1091,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
         guard old.id == new.id, old.label == new.label else { return false }
         switch (old.control, new.control) {
         case (.segments, .segments), (.popUp, .popUp), (.toggle, .toggle), (.info, .info), (.meter, .meter),
-             (.button, .button), (.statement, .statement):
+             (.button, .button), (.statement, .statement), (.login, .login):
             return true
         case (.field(let former), .field(let next)):
             return former.field == next.field
@@ -1098,9 +1100,9 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
         }
     }
 
-    /// A button says its own title: the line it stands in is its help, when that has none.
+    /// A button says its own title: the line it stands in is its help.
     private static func spokenHelp(_ row: SettingsRow) -> String? {
-        if case .button = row.control { row.help ?? row.label } else { row.help }
+        if case .button = row.control { [row.label, row.help].compactMap(\.self).joined(separator: " ") } else { row.help }
     }
 
     private func update(_ entry: inout RowLayoutEntry) {
@@ -1137,6 +1139,8 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
             control?.disabledReason = spec.offReason
         case .statement:
             break
+        case .login(let login):
+            (entry.primaryView as? SettingsLoginView)?.show(login, label: entry.row.label)
         }
     }
 
@@ -1293,6 +1297,12 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
 
             case .statement:
                 break
+
+            case .login(let login):
+                let view = SettingsLoginView(theme: theme)
+                view.show(login, label: row.label)
+                addSubview(view)
+                controlView = view
             }
 
             controlView?.setAccessibilityHelp(Self.spokenHelp(row))
@@ -1352,7 +1362,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
         var rects: [CGRect] = []
 
         for entry in rowControls {
-            let ctlW = controlWidth(for: entry)
+            let ctlW = Self.isLogin(entry) ? 0 : controlWidth(for: entry)
             var trailReserve = ctlW > 0 ? (ctlW + 10) : 0
             if let sec = entry.secondaryInfoText, !sec.isEmpty {
                 let secW = KeelTypography.measureSingleLine(sec, font: KeelTypography.font(.body)).width
@@ -1377,7 +1387,9 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
             ).height)
 
             var helpH: CGFloat = 0
-            if let help = entry.row.help, !help.isEmpty {
+            let roomW = entry.row.isRoomWide ? totalW - 20 : textAvailW
+            for (help, width) in [(entry.row.help, textAvailW), (entry.row.roomFor, roomW)] {
+                guard let help, !help.isEmpty else { continue }
                 let helpAttrs = KeelTypography.attributes(
                     style: .subheadline,
                     color: theme.muted,
@@ -1385,11 +1397,11 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                     tabularDigits: true,
                     lineBreakMode: .byWordWrapping
                 )
-                helpH = 2 + ceil((help as NSString).boundingRect(
-                    with: CGSize(width: textAvailW, height: 120),
+                helpH = max(helpH, 2 + ceil((help as NSString).boundingRect(
+                    with: CGSize(width: width, height: 120),
                     options: [.usesLineFragmentOrigin, .usesFontLeading],
                     attributes: helpAttrs
-                ).height)
+                ).height))
             }
 
             // Eight points above and below what is taller, the texts or the control, and a line between two rows.
@@ -1398,6 +1410,10 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
             y += rowH + 1
         }
         return rects
+    }
+
+    private static func isLogin(_ entry: RowLayoutEntry) -> Bool {
+        if case .login = entry.row.control { true } else { false }
     }
 
     func preferredHeight(forWidth width: CGFloat) -> CGFloat {
@@ -1419,6 +1435,8 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                 let cx = isRTL ? 10 : (w - 10 - cw)
                 let cy = rects[idx].midY - ch * 0.5
                 ctl.frame = CGRect(x: cx, y: cy, width: cw, height: ch)
+                // It is the label of its line.
+                if Self.isLogin(rowControls[idx]) { ctl.frame = CGRect(x: 10, y: rects[idx].minY + 8, width: w - 20, height: ch) }
             }
         }
     }
@@ -1438,7 +1456,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                 PanelLook.drawSeparator(atY: rRect.minY - 1, width: rect.width, theme: theme)
             }
 
-            let ctlW = controlWidth(for: entry)
+            let ctlW = Self.isLogin(entry) ? 0 : controlWidth(for: entry)
             // A value stands nearer to its button than a label does.
             let gap: CGFloat = (entry.secondaryInfoText ?? "").isEmpty ? 8 : 6
             var trailingLimitX: CGFloat = isRTL ? (10 + (ctlW > 0 ? ctlW + gap : 0)) : (rect.width - 10 - (ctlW > 0 ? ctlW + gap : 0))
@@ -1465,7 +1483,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                 // Between the lines above and below, also when the control beside it is the taller of the two.
                 let texts = CGRect(x: textX, y: rRect.minY + 8, width: textW, height: rRect.height - 16)
                 let usedLabelH = KeelTypography.drawWrapped(
-                    entry.row.label,
+                    Self.isLogin(entry) ? " " : entry.row.label,
                     in: texts,
                     style: .body,
                     color: theme.text,

@@ -38,7 +38,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     public let orderWindowSheetController: OrderWindowSheetController
     public let commandPalettePopover: CommandPalettePopover
     public let alertWindowSheetController: AlertWindowSheetController
-    private(set) var accountPopover: AccountPopover?
+    /// The accounts of a login that has several, below the title.
+    let accountMenu: PageMenuOverlayView
     public let bellPopoverController: BellPopoverController
     /// A08: what the alert window, the bell's popover and the Notifications page share.
     public let alertsCoordinator: AlertsCoordinator
@@ -155,6 +156,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         self.alertWindowSheetController = AlertWindowSheetController(store: store, theme: initialTheme, menus: alerts.menus)
         alerts.alertWindow = alertWindowSheetController
         self.bellPopoverController = BellPopoverController(store: store, theme: initialTheme, coordinator: alerts)
+        self.accountMenu = PageMenuOverlayView(theme: initialTheme)
         self.settingsWindowController = SettingsWindowController(store: store, theme: initialTheme)
         self.lockScreenCoverView = LockScreenCoverView(store: store, theme: initialTheme)
         lockScreenCoverView.isHidden = !store.isLocked
@@ -189,6 +191,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         }
 
         super.init(window: liveWin)
+        connectAccountMenu()
         tradePageViewController.quoteHeaderView.onShowAlerts = { [weak alerts] symbol, anchor in
             alerts?.notifications.showAlerts(on: symbol, anchor: anchor)
         }
@@ -598,7 +601,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         }
         commandPalettePopover.isHidden = (pop?.id != "palette")
         bellPopoverController.view.isHidden = (pop?.id != "notifications.bell")
-        syncAccountPopover(isVisible: pop?.id == KeelStore.accountPopoverId)
+        syncAccountMenu(isOpen: pop?.id == KeelStore.accountMenuId)
         let isA03Popover = (
             pop?.id == WatchlistPickerPopoverViewModel.popoverId
                 || pop?.id == WatchlistAddResultsPopoverViewModel.popoverId
@@ -657,7 +660,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     static let popoversOfTheShell: Set<String> = [
         "palette",
         "notifications.bell",
-        KeelStore.accountPopoverId,
+        KeelStore.accountMenuId,
         WatchlistPickerPopoverViewModel.popoverId,
         WatchlistAddResultsPopoverViewModel.popoverId
     ]
@@ -827,23 +830,30 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     /// Popovers whose size depends on what they list, and the floating preview panel: they are placed again although the chrome of the window is the same.
     private var hasOverlayThatFollowsItsContent: Bool {
         watchlistPickerPopoverView != nil || addSymbolPopoverView != nil || chartIntervalPopoverView != nil
-            || !commandPalettePopover.isHidden || !bellPopoverController.view.isHidden || accountPopover != nil
+            || !commandPalettePopover.isHidden || !bellPopoverController.view.isHidden || accountMenu.superview != nil
             || (store.overlays.isPeekOpen && store.overlays.isPeekFloating)
     }
 
-    private func syncAccountPopover(isVisible: Bool) {
-        guard isVisible else {
-            accountPopover?.removeFromSuperview()
-            accountPopover = nil
+    private func syncAccountMenu(isOpen: Bool) {
+        let accounts = store.accountsOfLogin
+        guard isOpen, !accounts.isEmpty else {
+            accountMenu.hide()
+            if isOpen { store.closePopover() }
             return
         }
-        if let accountPopover {
-            accountPopover.theme = theme
-            accountPopover.reload()
-        } else {
-            let popover = AccountPopover(store: store, theme: theme)
-            rootView.addSubview(popover, positioned: .above, relativeTo: bellPopoverController.view)
-            accountPopover = popover
+        accountMenu.theme = theme
+        accountMenu.show(
+            rows: accounts.map { .item(KeelMenuView.Item(id: $0.text, title: $0.masked, isChecked: $0 == store.shownAccount)) },
+            at: toolbarController.accountTitleAnchor(in: rootView), in: rootView
+        )
+    }
+
+    private func connectAccountMenu() {
+        accountMenu.onDismiss = { [store] in store.closePopover() }
+        accountMenu.onSelect = { [store] id in
+            store.closePopover()
+            guard let number = try? AccountNumber(id) else { return }
+            Task { @MainActor in await store.changeAccount(to: number) }
         }
     }
 
@@ -1119,7 +1129,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                 entries: section.entries,
                 includeShortcuts: true,
                 theme: activeTheme,
-                onSelectAccount: { [weak self] number in self?.store.chooseAccount(number) },
                 onSelectCommand: { [weak self] cmdId in
                     guard let self else { return }
                     self.store.keyAnswers.answer {
@@ -1294,7 +1303,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             bellPopoverController.place(at: anchor, within: bounds)
         }
 
-        accountPopover?.place(at: toolbarController.accountButtonAnchor(in: rootView), within: bounds)
+        if accountMenu.superview != nil { syncAccountMenu(isOpen: true) }
 
         if let pickerPop = watchlistPickerPopoverView {
             let activeListPane = store.isSidebarVisible

@@ -522,7 +522,7 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         guard number == Self.accountId else { throw BrokerError.accountNotReachable(number) }
     }
 
-    public func signInToOtherAccount() async {}
+    public func signIn(to accounts: [AccountNumber]) async {}
 
     public func accountFigures(of account: AccountNumber) async -> AccountFigures? {
         account != Self.accountId ? nil : givenAccount ?? Self.buildAccountFigures(step: tickStep)

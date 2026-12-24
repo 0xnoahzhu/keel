@@ -18,14 +18,14 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
 
     static let statementsPopoverId = "history.statements"
     static let periodPopoverId = "history.period"
+    static let accountPopoverId = "history.account"
 
     var theme: KeelTheme {
         didSet {
-            for part in [search, importButton, cardButton, periodButton, statementsButton, emptyButton, markChip, stockHead, tradeHead, tiles, curve] as [any KeelThemeable] {
+            for part in [search, importButton, cardButton, periodButton, accountButton, statementsButton, emptyButton, markChip, stockHead, tradeHead, tiles, curve] as [any KeelThemeable] {
                 part.theme = theme
             }
             noteBar?.theme = theme
-            lookedAtBar?.theme = theme
             stocks.theme = theme
             table.theme = theme
             stockScroll.applyKeelTheme(theme)
@@ -46,13 +46,15 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
     var onQuery: ((String) -> Void)?
     var onCloseNote: (() -> Void)?
     var onUndoNote: ((Int) -> Void)?
-    /// The button of a note about trades of another account.
-    var onShowAccount: ((AccountNumber) -> Void)?
-    var onStopLooking: (() -> Void)?
+    /// An account was chosen with the keys of the pop-up button.
+    var onAccount: ((String) -> Void)?
+    var onAccountMenu: ((CGRect) -> Void)?
     var onDrop: ((URL) -> Void)?
 
     let search: KeelSearchField
     let periodButton: KeelPopUpButton
+    /// Only when more than one account has trades.
+    let accountButton: KeelPopUpButton
     let firstDay = NSDatePicker(), lastDay = NSDatePicker()
     /// The days marked in the curve, with the cross that takes the mark away.
     let markChip: HistoryMarkChip
@@ -67,12 +69,13 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
     let tiles: HistoryTilesView
     let curve: HistoryCurveView
     private(set) var noteBar: KeelNoteBarView?
-    private(set) var lookedAtBar: KeelNoteBarView?
     private(set) var content = Content.nothingYet
     private(set) var model: HistoryViewModel?
     private var localizer: Localizer
     private var note: HistoryNoteViewModel?
-    private var lookedAt: LookedAtAccountViewModel?
+    /// Whose trades these are, when they are not of the account of the login.
+    private(set) var accountLine: String?
+    private(set) var accountLineRect = CGRect.zero
     private var isReading = false
     private var isFileOver = false { didSet { needsDisplay = true } }
     private var toRect = CGRect.zero, footRect = CGRect.zero
@@ -84,6 +87,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         self.theme = theme
         search = KeelSearchField(surfaceStyle: .flat, theme: theme)
         periodButton = KeelPopUpButton(options: [], size: .small, theme: theme)
+        accountButton = KeelPopUpButton(options: [], size: .small, theme: theme)
         markChip = HistoryMarkChip(theme: theme)
         statementsButton = KeelPullDownButton(title: "", style: .plain, size: .small, theme: theme)
         importButton = KeelButton(title: "", size: .small, theme: theme)
@@ -98,7 +102,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         // From left to right and from top to bottom, as Tab goes.
-        for part in [search, periodButton, firstDay, lastDay, markChip, statementsButton, cardButton, importButton, emptyButton, stockHead] as [NSView] { addSubview(part) }
+        for part in [search, periodButton, accountButton, firstDay, lastDay, markChip, statementsButton, cardButton, importButton, emptyButton, stockHead] as [NSView] { addSubview(part) }
         prepare(stockScroll, stocks)
         for part in [tiles, curve, tradeHead] as [NSView] { addSubview(part) }
         prepare(tradeScroll, table)
@@ -150,6 +154,11 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         periodButton.onOpenCustomMenu = { [weak self] _ in
             guard let self else { return }
             self.onPeriodMenu?(self.periodButton.frame)
+        }
+        accountButton.onSelect = { [weak self] in self?.onAccount?($0) }
+        accountButton.onOpenCustomMenu = { [weak self] _ in
+            guard let self else { return }
+            self.onAccountMenu?(self.accountButton.frame)
         }
         statementsButton.onPress = { [weak self] _ in
             guard let self else { return }
@@ -207,7 +216,6 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         let next = history.viewModel(localizer: localizer), isNew = model?.isSame(as: next) != true
         model = next
         note = history.noteViewModel(localizer: localizer)
-        lookedAt = history.lookedAtViewModel(localizer: localizer)
         isReading = history.isReading
 
         search.placeholder = localizer.string("history.search")
@@ -239,9 +247,9 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         let hasTrades = content == .trades
         for part in [search, periodButton, importButton, cardButton, tiles, curve, stockHead, tradeHead, stockScroll, tradeScroll] as [NSView] { part.hide(!hasTrades) }
         for field in [firstDay, lastDay] { field.hide(!hasTrades || next.dates == nil) }
+        showAccount(history.accountViewModel(localizer: localizer), hasTrades: hasTrades)
         markChip.hide(!hasTrades || next.marked == nil)
         emptyButton.isHidden = content != .empty
-        syncLookedAtBar()
         syncNoteBar()
         needsLayout = true
         needsDisplay = true
@@ -266,24 +274,13 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    /// Whose statements these are, as long as they are not those of the account on show.
-    private func syncLookedAtBar() {
-        guard let lookedAt else {
-            lookedAtBar?.removeFromSuperview()
-            lookedAtBar = nil
-            return
-        }
-        let model = KeelNoteBarModel(
-            text: lookedAt.text, leadingSymbolName: "eye", actionTitle: lookedAt.backTitle,
-            dismissAccessibilityLabel: lookedAt.backTitle, showsDismissButton: false
-        )
-        if let lookedAtBar {
-            lookedAtBar.model = model
-        } else {
-            let bar = KeelNoteBarView(model: model, theme: theme, onAction: { [weak self] in self?.onStopLooking?() })
-            addSubview(bar)
-            lookedAtBar = bar
-        }
+    private func showAccount(_ account: HistoryAccountViewModel, hasTrades: Bool) {
+        let options = account.choices.map { KeelMenuChoiceOption(id: $0.id, title: $0.title) }, chosen = account.choices.first(where: \.isShown)
+        if accountButton.options != options { accountButton.options = options }
+        if accountButton.selectedId != chosen?.id { accountButton.selectedId = chosen?.id }
+        accountButton.setAccessibilityLabel(localizer.format("account.button.label", chosen?.title ?? ""))
+        accountButton.hide(!hasTrades || options.isEmpty)
+        accountLine = hasTrades ? account.line : nil
     }
 
     private func syncNoteBar() {
@@ -296,7 +293,6 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
                 KeelNoteBarModel(
                     text: note.text, tone: note.isProblem ? .error : .neutral, leadingSymbolName: note.isProblem ? nil : "checkmark",
                     undoTitle: note.undo == nil ? nil : localizer.string("phrase.undo"),
-                    actionTitle: note.account == nil ? nil : localizer.string("history.note.goThere"),
                     dismissAccessibilityLabel: localizer.string("history.note.hide"), showsDismissButton: true
                 )
             }
@@ -312,7 +308,6 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
             let bar = KeelNoteBarView(
                 model: model, theme: theme,
                 onUndo: { [weak self] in self?.note?.undo.map { self?.onUndoNote?($0) } },
-                onAction: { [weak self] in self?.note?.account.map { self?.onShowAccount?($0) } },
                 onDismiss: { [weak self] in self?.onCloseNote?() }
             )
             addSubview(bar)
@@ -328,7 +323,17 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         var y: CGFloat = 0
         if content == .trades { y = layBar(edge: edge, end: end, barHeight: barHeight) } else { statementsButton.isHidden = true }
 
-        for bar in [lookedAtBar, noteBar].compactMap(\.self) {
+        accountLineRect = .zero
+        if let accountLine {
+            // All of it, in a second line where the page is narrow.
+            let width = bounds.width - edge * 2 - 22, font = KeelTypography.font(.callout, tabularDigits: true)
+            let height = ceil((accountLine as NSString).boundingRect(
+                with: CGSize(width: width, height: 200), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]
+            ).height)
+            accountLineRect = CGRect(x: edge + 22, y: y, width: width, height: height)
+            y += height + 10
+        }
+        for bar in [noteBar].compactMap(\.self) {
             let width = bounds.width - edge * 2, height = bar.preferredHeight(forWidth: width)
             bar.frame = CGRect(x: edge, y: y + (content == .trades ? 0 : 8), width: width, height: height)
             y = bar.frame.maxY + 8
@@ -356,6 +361,10 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         place(search, width: KeelTypography.columnWidth(112), height: search.intrinsicContentSize.height)
         let period = periodButton.intrinsicContentSize
         place(periodButton, width: period.width, height: period.height)
+        if !accountButton.isHidden {
+            let account = accountButton.intrinsicContentSize
+            place(accountButton, width: account.width, height: account.height)
+        }
         if !firstDay.isHidden {
             let field = CGSize(width: KeelTypography.columnWidth(localizer.language == .english ? 92 : 100), height: KeelTypography.lineHeight(20))
             let word = ceil(KeelTypography.measureSingleLine(localizer.string("history.per.between"), font: KeelTypography.font(.callout)).width) + 18 // 8 on both sides of the drawn fields
@@ -448,6 +457,13 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         case .empty: message("history.empty.title", "history.empty.text", hasButton: true)
         case .trades:
             let small = KeelTypography.font(.callout, tabularDigits: false)
+            if let accountLine {
+                KeelDrawing.drawSymbol(
+                    named: "info.circle", in: CGRect(x: accountLineRect.minX - 20, y: accountLineRect.minY, width: 14, height: 15), pointSize: 12,
+                    color: theme.muted
+                )
+                KeelTypography.drawWrapped(accountLine, in: accountLineRect, style: .callout, color: theme.muted)
+            }
             if !firstDay.isHidden {
                 for field in [firstDay, lastDay] {
                     let area = field.frame.insetBy(dx: -1, dy: 0)
@@ -473,14 +489,14 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    /// What is only drawn: the message of an empty page, what counts, and that there is no trade.
+    /// What is only drawn: the message of an empty page, whose trades these are, what counts, and that there is no trade.
     override func accessibilityChildren() -> [Any]? {
         func words(_ title: String, _ text: String) -> (String, CGRect) { ("\(localizer.string(title)). \(localizer.string(text))", messageRect) }
         let texts: [(String, CGRect)] = switch content {
         case .nothingYet: []
         case .unreadable: [words("history.unreadable.title", "history.unreadable.text")]
         case .empty: [words("history.empty.title", "history.empty.text")]
-        case .trades: (showsStocks ? [(localizer.string("history.whatCounts"), footRect)] : []) + (model?.emptyText.map { [($0, emptyRect)] } ?? [])
+        case .trades: (accountLine.map { [($0, accountLineRect)] } ?? []) + (showsStocks ? [(localizer.string("history.whatCounts"), footRect)] : []) + (model?.emptyText.map { [($0, emptyRect)] } ?? [])
         }
         return texts.map { PageAccessibilityElement.make(label: $0.0, rect: $0.1, in: self) } + (super.accessibilityChildren() ?? [])
     }

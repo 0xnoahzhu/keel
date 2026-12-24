@@ -54,22 +54,14 @@ enum HistorySnapshots {
             await ctx.settle()
             _ = ctx.windowController.historyPageViewController.historyView.statementsButton.accessibilityPerformPress()
         },
-        // H03: the statements of an account that IB Gateway is not signed in to.
-        SnapshotCase(name: "history-other-account", isLikeGateway: true) { ctx in
-            let invented = SampleTradeHistory.statement(through: TradeDate(year: 2026, month: 11, day: 30))
-            guard let other = try? AccountNumber("U0000000") else { return }
-            await ctx.store.tradeHistory.importStatement(ActivityStatement(
-                account: other, period: invented.period, generatedAt: invented.generatedAt,
-                trades: invented.trades.map {
-                    RecordedTrade(
-                        account: other, contract: $0.contract, time: $0.time, tradeDate: $0.tradeDate, signedQuantity: $0.signedQuantity,
-                        price: $0.price, amount: $0.amount, commission: $0.commission, realizedProfit: $0.realizedProfit, codes: $0.codes, number: $0.number
-                    )
-                }
-            ))
-            ctx.store.tradeHistory.closeNote()
-            await ctx.store.lookAtHistory(of: other)
-            await show(ctx)
+        // A62: a statement of an account that IB Gateway is not signed in to.
+        SnapshotCase(name: "history-other-account-line", isLikeGateway: true) { ctx in
+            await showOtherAccount(ctx)
+        },
+        SnapshotCase(name: "history-account-menu", isLikeGateway: true) { ctx in
+            await showOtherAccount(ctx)
+            await ctx.settle()
+            _ = ctx.windowController.historyPageViewController.historyView.accountButton.accessibilityPerformPress()
         }
     ]
 
@@ -79,6 +71,23 @@ enum HistorySnapshots {
         ctx.store.setSelection(nil)
         await ctx.store.navigate(to: .history)
         await ctx.store.market.settled()
+    }
+
+    @MainActor
+    private static func showOtherAccount(_ ctx: SnapshotContext) async {
+        await show(ctx)
+        let invented = SampleTradeHistory.statement(through: TradeDate(year: 2026, month: 11, day: 30))
+        guard let other = try? AccountNumber("U0000000") else { return }
+        await ctx.store.tradeHistory.importStatement(ActivityStatement(
+            account: other, period: invented.period, generatedAt: invented.generatedAt,
+            trades: invented.trades.map {
+                RecordedTrade(
+                    account: other, contract: $0.contract, time: $0.time, tradeDate: $0.tradeDate, signedQuantity: $0.signedQuantity,
+                    price: $0.price, amount: $0.amount, commission: $0.commission, realizedProfit: $0.realizedProfit, codes: $0.codes, number: $0.number
+                )
+            }
+        ))
+        ctx.store.tradeHistory.closeNote()
     }
 
     @MainActor

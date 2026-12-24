@@ -284,6 +284,7 @@ struct AlertsNotLookedUpTests {
                 subject: .symbol(Contract.stock("NVDA")), condition: AlertCondition(kind: .risesAbove, parameters: [.value: .number(9_000)]),
                 repeatRule: .everyTime, hours: .preMarketToAfterHours, note: "", context: AlertSubjectContext(subject: .symbol(Contract.stock("NVDA")))
             )
+            await store.gatewaySignsIn(to: [paper, CanonicalMarket.liveAccountId])
             await store.changeAccount(to: CanonicalMarket.liveAccountId)
             await store.flushBrokerEvents()
             let left = try #require(store.alertWatch.accountsLeft[paper])

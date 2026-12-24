@@ -73,20 +73,4 @@ extension KeelStore {
         guard marketsProblem != nil, hasAlertsOfItsOwn else { return nil }
         return try await DiskStore(rootDirectory: diskStore.rootDirectory, clock: diskStore.clock).loadAlerts(for: account)
     }
-
-    // MARK: - The History of an Account That the Gateway Does Not Name
-
-    /// IB Gateway is not signed in to it: going there would end the connection, the prices and the watch over alerts, and find nothing.
-    func canOnlyLook(at number: AccountNumber) -> Bool {
-        guard simulationControl == nil, number != shownAccount, !accountDesk.offered.contains(where: { $0.number == number }) else { return false }
-        return connectionState.isConnected || !accountDesk.seen.contains { $0.number == number }
-    }
-
-    /// The page History with the statements of `number`; everything else stays with the account on show. `nil` goes back.
-    public func lookAtHistory(of number: AccountNumber?) async {
-        let act = LoggedAct(log, "look-at-history", ["account": number]); defer { act.end() }
-        await tradeHistory.look(at: number)
-        guard number != nil else { return }
-        await navigate(to: .history)
-    }
 }

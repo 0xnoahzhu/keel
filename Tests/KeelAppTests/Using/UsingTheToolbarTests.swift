@@ -92,7 +92,7 @@ struct UsingTheToolbarTests {
                 #expect(field.width <= 440 && field.width >= 140)
                 if width >= 1440 { #expect(field.width == 440 && abs(field.midX - (bar.sidebarWidth + width) * 0.5) <= 1) }
                 #expect(bar.lockGroup.frame.maxX == width - KeelMetrics.toolbarGroupGap && bar.bellGroup.frame.maxX < bar.lockGroup.frame.minX)
-                #expect(field.maxX < bar.bellGroup.frame.minX && field.minX > bar.accountButton.frame.maxX)
+                #expect(field.maxX < bar.bellGroup.frame.minX && field.minX > bar.accountTitle.frame.maxX)
                 #expect(user.drawnTexts().filter { $0.text == page && $0.isCutOff }.isEmpty)
             }
             // While an earlier day is replayed Back to Today joins them, left of the bell.
@@ -101,7 +101,7 @@ struct UsingTheToolbarTests {
             await user.settle()
             let bar = user.bar
             #expect(bar.backToTodayGroup.frame.maxX < bar.bellGroup.frame.minX && bar.searchField.frame.maxX < bar.backToTodayGroup.frame.minX)
-            #expect(bar.searchField.frame.minX > bar.accountButton.frame.maxX)
+            #expect(bar.searchField.frame.minX > bar.accountTitle.frame.maxX)
         }
     }
 

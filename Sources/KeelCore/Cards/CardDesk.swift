@@ -76,13 +76,23 @@ public final class CardDesk {
 
     private var today: TradeDate { SessionSchedule.usEquities.tradeDate(at: store.clock.now) }
 
+    /// On the page History the trades that it shows, which can be those of another account than the one of the login.
+    private var history: TradeHistory.Content {
+        store.navigation.page == .history ? store.tradeHistory.shown : store.tradeHistory.content
+    }
+
+    private var isOfOtherAccount: Bool {
+        guard let account = history.account, let shown = store.shownAccount else { return false }
+        return account != shown
+    }
+
     /// The history with the fills of today, which are in no statement yet.
     var book: CardBook {
-        let history = store.tradeHistory.content
-        let fills = store.replayEngine.isReplaying ? [] : store.liveExecutions.filter { store.shownAccount == nil || $0.accountId == store.shownAccount }
+        let history = history, isOther = isOfOtherAccount
+        let fills = store.replayEngine.isReplaying || isOther ? [] : store.liveExecutions.filter { store.shownAccount == nil || $0.accountId == store.shownAccount }
         let key = BookKey(
             revision: store.tradeHistory.revision, fills: fills.map { "\($0.id)|\($0.realizedPnL ?? 0)|\($0.commission ?? 0)" },
-            account: store.shownAccount, today: today
+            account: isOther ? history.account : store.shownAccount, today: today
         )
         if let kept, kept.key == key { return kept.book }
         let days = Set(history.trades.map(\.tradeDate))
@@ -94,7 +104,7 @@ public final class CardDesk {
     }
 
     private var account: CardAccount {
-        guard !store.replayEngine.isReplaying, store.isPortfolioKnown else { return CardAccount() }
+        guard !isOfOtherAccount, !store.replayEngine.isReplaying, store.isPortfolioKnown else { return CardAccount() }
         let figures = store.liveAccount
         return CardAccount(
             positions: store.livePositions, dayResult: (store.liveAccountPnL?.dayPnL ?? figures?.dayPnL).flatMap(Self.decimal),
@@ -252,6 +262,10 @@ public final class CardDesk {
         await store.setCardChoices(choices)
     }
 
+    private var cardAccount: AccountNumber? {
+        store.navigation.page == .history ? history.account ?? store.shownAccount : store.shownAccount ?? history.account
+    }
+
     // MARK: - The Window
 
     /// `nil` when nothing is left to show, for example after the history was removed.
@@ -266,7 +280,7 @@ public final class CardDesk {
         if choices.style.drawsCandles, case .none(let reason) = candles { instead = reason }
         let style = instead == nil ? choices.style : CardStyle.all.first { !$0.drawsCandles } ?? choices.style
         let page = words.page(
-            facts, style: style, choices: choices, isPaper: (store.shownAccount ?? store.tradeHistory.content.account)?.mode == .paper,
+            facts, style: style, choices: choices, isPaper: cardAccount?.mode == .paper, isDemo: store.isDemo && cardAccount == store.shownAccount,
             now: store.clock.now, candles: bars, isWaiting: candles == .waiting
         )
         return CardWindowModel(

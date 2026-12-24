@@ -1,5 +1,5 @@
 import Foundation
-import KeelCore
+@testable import KeelCore
 import KeelDomain
 import KeelSimulate
 import KeelStorage
@@ -18,12 +18,14 @@ extension KeelStore {
         effects: SystemEffects = .silent(),
         seedCanonicalData: Bool = true,
         refreshInterval: Duration = .zero,
-        gatewayRun: GatewayRun = GatewayRun()
+        gatewayRun: GatewayRun = GatewayRun(),
+        // As with IB Gateway: PAPER or LIVE and the number, and no knobs of a simulated market.
+        isLikeGateway: Bool = false
     ) async throws -> (store: KeelStore, rootDirectory: URL) {
         let resolvedBroker = broker ?? SimulatedBroker(clock: clock, log: logWriter?.log ?? .silent)
         return try await makeIsolated(
             broker: resolvedBroker,
-            simulationControl: resolvedBroker as? SimulatedBroker,
+            simulationControl: isLikeGateway ? nil : resolvedBroker as? SimulatedBroker,
             clock: clock,
             rootDirectory: rootDirectory,
             logWriter: logWriter,
@@ -36,5 +38,28 @@ extension KeelStore {
             waitsForFirstAnswers: broker == nil,
             gateway: gatewayRun
         )
+    }
+}
+
+extension GatewayRun {
+    /// A run that works with IB Gateway, for a store over the simulated broker: its switches are there, and nothing stands behind them.
+    public static let likeGateway = GatewayRun(
+        choice: GatewayChoice(market: .gateway, host: "gateway.example", port: 4_002, isReadOnly: false), control: SilentGatewayControl()
+    )
+}
+
+private struct SilentGatewayControl: BrokerGatewayControl {
+    func setReadOnly(_ isOn: Bool) async {}
+    func use(_ place: GatewayPlace) async throws {}
+}
+
+extension KeelStore {
+    /// Somebody signs the invented Gateway in; returns when Keel stands at the account that follows from it.
+    public func gatewaySignsIn(to accounts: [AccountNumber]) async {
+        // With a log the broker stands behind another one, and the control is still itself.
+        if let broker = broker as? SimulatedBroker { await broker.signIn(to: accounts) } else { await simulationControl?.signIn(to: accounts) }
+        await flushBrokerEvents()
+        await settleAccount()
+        await flushBrokerEvents()
     }
 }

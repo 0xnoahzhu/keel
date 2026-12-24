@@ -116,6 +116,7 @@ extension KeelStore {
                 localizer.format("ticket.when.time", KeelFormat.timeOfDay(minute: EasternWallTime(date: $0).minuteOfDay))
             },
             isReplaying: replayEngine.isReplaying,
+            isDemo: isDemo,
             settings: settings,
             conditionContracts: known,
             conditionQuotes: quotes(for: known),
@@ -153,9 +154,7 @@ extension KeelStore {
     /// several accounts Keel cancels its own orders, and those of other programs go on working (`IBBroker.cancelAllOrders`).
     var ordersOfCancelAll: [Order] {
         let working = liveOpenOrders.filter(\.status.isWorking)
-        guard let own = accountDesk.offered.first(where: { $0.number == shownAccount }),
-              accountDesk.offered.contains(where: { $0.number != own.number && $0.host == own.host && $0.port == own.port })
-        else { return working }
+        guard accountDesk.login.count > 1 else { return working }
         return working.filter { $0.isPlacedByKeel(clientId: gatewayInfo?.clientId ?? 0) }
     }
 

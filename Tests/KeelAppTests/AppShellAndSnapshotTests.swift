@@ -35,7 +35,7 @@ struct AppShellAndSnapshotTests {
         // Toolbar rules (`FEATURE-SPEC.md` §1, §8, §9.5, `TOOLBAR-FIX.md`, Rule 11 `DU0000000`):
         let tbStatus = store.toolbarStatus
         #expect(tbStatus.account == "DU0000000")
-        #expect(tbStatus.accountModeBadgeText == "PAPER")
+        #expect(tbStatus.accountModeBadgeText == "DEMO")
         #expect(tbStatus.hasAlwaysOnConnectionIndicator == false)
         #expect(tbStatus.hasToolbarSettingsButton == false)
         #expect(!winCtrl.portfolioPageViewController.tools.isHidden)

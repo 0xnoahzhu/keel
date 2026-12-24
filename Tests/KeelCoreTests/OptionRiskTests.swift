@@ -406,6 +406,7 @@ struct OptionRiskTests {
             #expect(desk.risks.count == 1 && desk.risks.first?.owner == .account(paper) && desk.riskSounds == 1)
             #expect(store.notificationBadge.isUrgent)
 
+            await store.gatewaySignsIn(to: [paper, live])
             await store.changeAccount(to: live)
             await store.flushBrokerEvents()
             #expect(desk.risks.isEmpty && !store.notificationBadge.isUrgent)

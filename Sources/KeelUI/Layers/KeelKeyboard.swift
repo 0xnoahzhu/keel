@@ -114,6 +114,12 @@ public final class KeelKeyboard {
         view.window != nil && view.window === window && !view.isHiddenOrHasHiddenAncestor
     }
 
+    private func isStillThere(_ owner: Owner, outside surface: NSView) -> Bool {
+        if let view = owner.view, isOnShow(view) { return !view.isDescendant(of: surface) }
+        guard let name = owner.name, let content = window?.contentView else { return false }
+        return KeelKeyOrder.stops(in: content).contains { Self.name(of: $0) == name && !$0.isDescendant(of: surface) }
+    }
+
     private static func name(of view: NSView) -> String? {
         guard let label = view.accessibilityLabel(), !label.isEmpty else { return nil }
         return "\(type(of: view)) \(label)"
@@ -214,7 +220,8 @@ public final class KeelKeyboard {
         var lender = currentOwner()
         if let press = ownerBeforePress, lender?.view.map({ Self.isButton($0) && press.control?.isSame(as: $0) == true }) ?? true {
             // The person pressed the button that opens this surface, and goes on where they were before. The button may be gone already.
-            lender = press.owner
+            // A press in a menu that has closed since is not where they were: the button that got the keyboard back then keeps it (A62).
+            if lender == nil || press.owner.map({ isStillThere($0, outside: surface) }) ?? true { lender = press.owner }
         }
         if lender?.view.map({ $0.isDescendant(of: surface) }) == true { lender = nil }
         loans.append(Loan(surface: surface, sentinel: sentinel, lender: lender))

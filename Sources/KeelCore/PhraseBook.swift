@@ -57,7 +57,7 @@ public enum ConnectionBannerState: Sendable, Hashable, Codable {
     )
     /// IB Gateway is signed in to another account, and Keel has gone there with it (A49).
     case accountChanged(title: String, body: String, dismissButtonTitle: String)
-    /// What an export or an import for another Mac did (A50). `undoButtonTitle` is there as long as Undo means the import.
+    /// What an export or an import for another Mac did (A50), and that a problem is noted (A53). `undoButtonTitle` is there as long as Undo means the import.
     case anotherMac(title: String, body: String, isProblem: Bool, undoButtonTitle: String?, dismissButtonTitle: String)
 
     public var title: String {

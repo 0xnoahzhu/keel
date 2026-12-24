@@ -929,7 +929,6 @@
 "settings.group.aboutLock" = "About the Lock";
 "settings.group.gateway" = "Gateway settings (read from IB Gateway)";
 "settings.group.data" = "Data permissions and farm states (from IB Gateway)";
-"settings.group.connection" = "Connection";
 "settings.group.budget" = "IB Budget";
 "settings.group.subscriptions" = "Subscriptions";
 "settings.theme" = "Appearance";
@@ -1084,7 +1083,6 @@
 "settings.gateway.port" = "Port";
 "settings.gateway.client" = "Client ID";
 "settings.gateway.client.help" = "Keel sees the orders of other programs, but changes and cancels only those placed under its own number.";
-"settings.gateway.account" = "Account";
 "settings.gateway.version" = "Server version";
 "settings.gateway.version.help" = "24/7 orders need 228 or later.";
 "settings.gateway.readOnly" = "Read-Only API";
@@ -1106,9 +1104,7 @@
 "settings.data.farms.brokenNamed" = "Broken (2103, 2105): {names}";
 "settings.data.farms.help" = "If this login is used elsewhere, Keel shows: Quotes paused: this IB login is active in another live session (10197).";
 "settings.data.farms.paused" = "Quotes paused: this IB login is active in another live session (10197).";
-"settings.connection.up" = "Keel is talking to IB Gateway.";
 "settings.connection.down" = "Not connected since {t}.";
-"settings.connection.up.reason" = "Keel is connected.";
 "settings.budget.lines" = "Market data lines: {n} of {max} (shared with TWS)";
 "settings.budget.lines.help" = "When they run out, Keel stops streaming what you cannot see. Chain rows stream only while visible.";
 "settings.budget.depth" = "Depth lines {n} of {max}";
@@ -3685,9 +3681,6 @@
 "history.note.hide" = "Hide this";
 "history.note.newOne" = "1 new trade.";
 "history.note.new" = "%@ new trades.";
-"history.note.newOtherOne" = "1 new trade is in the History of that account.";
-"history.note.newOther" = "%@ new trades are in the History of that account.";
-"history.note.ofAccount" = "This statement is of %@.";
 "history.note.noTrades" = "The statement has no trades.";
 "history.note.nothingNewOne" = "Nothing new. The trade was already here.";
 "history.note.nothingNew" = "Nothing new. All %@ trades were already here.";
@@ -3781,32 +3774,12 @@
 "alertwin.notSaved" = "The alert could not be saved. Check the free space on this Mac and try again.";
 
 /* A49: each account has its own data. */
-"account.title" = "Account";
-"account.foot" = "Positions, orders, trade history and order notices belong to one account. Charts, lists and price alerts are shared.";
-"account.place.thisMac" = "IB Gateway on this Mac, port %@";
-"account.place.other" = "IB Gateway on %@, port %@";
-"account.place.statement" = "Imported statements only";
-"account.button.help" = "Show another account";
 "account.button.label" = "Account: %@";
-"account.row.shown" = "%@, shown";
-"account.ask.live.title" = "Switch to the Live Account?";
-"account.ask.live.text" = "Orders you confirm there are real and use real money.";
-"account.ask.paper.title" = "Switch to the Paper Account?";
-"account.ask.paper.text" = "Orders you confirm there are for practice.";
-"account.ask.order" = "The order you are writing is closed, not sent.";
-"account.ask.go" = "Switch to %@";
-"account.ask.cancel" = "Cancel";
 "account.changed.title" = "IB Gateway is signed in to %@ now.";
-"account.changed.text" = "Keel shows this account.";
-"account.changed.order" = "The order you were writing is closed, not sent.";
 "account.unreachable.title" = "No IB Gateway answers for %@.";
-"account.unreachable.text" = "Its trade history and notices are here. Everything else needs the connection.";
 "review.anotherAccount" = "Nothing was sent. This order was written for %@, and Keel shows another account now.";
 "review.fact.accountChanged" = "Keel went to another account before IBKR answered. Look in Orders whether it is there before you send it again.";
 "notifications.fact.answerLost" = "No answer about an order";
-"history.note.goThere" = "Show That Account";
-"menu.item.account" = "Account";
-"menu.item.simulateGateway" = "IB Gateway Signs In to the Other Account";
 /* G02 */
 "options.help.iv" = "Implied volatility of the at-the-money options (IB model)";
 "options.help.rank" = "IV rank: where today's IV sits in its 52-week range (0 to 100), computed by Keel from IB's daily IV history";
@@ -3889,7 +3862,7 @@
 "problem.notExported" = "It is in the log, but the file could not be written to Downloads. Check the free space on this Mac and that Keel may use the folder.";
 /* G03: a risk of an option is told, and a notice can be answered. */
 "notifications.otherAccount.title" = "This notice belongs to %@.";
-"notifications.otherAccount.text" = "Keel shows another account now, and nothing was changed. Choose this one at the top of the window to act on it.";
+"notifications.otherAccount.text" = "Sign in to IB Gateway with this account to open it.";
 "notifications.text.riskOutside" = "Option Risk on Your {sym} Position";
 "notifications.text.riskOutsideBody" = "Open Keel to see it.";
 "notifications.text.riskGuide" = "Review the position in the option chain: close, roll, or hold if the risk fits your plan.";
@@ -4045,21 +4018,18 @@
 "log.stopped.other" = "Keel works on, but what it does now is missing in the log.";
 
 /* H03 */
-"markets.alerts.title" = "The alerts of the simulated market stay there.";
+"markets.alerts.title" = "The alerts of the demo market stay there.";
 "markets.alerts.text" = "With IB Gateway you begin without alerts. Your lists, settings and imported trades are here.";
 "markets.disk.text" = "Keel could not put its files in order, so it does not connect to IB Gateway. Nothing was lost. %@";
-"markets.history.text" = "These trades are of %@. IB Gateway is not signed in to this account, so only its statements are here.";
-"markets.history.back" = "Back to %@";
-"markets.history.close" = "Back";
-"markets.import.alerts" = "Keel watches the alerts of this file from the next start with IB Gateway, not in the simulated market.";
-"markets.export.alerts" = "The alerts of the simulated market are not in it either.";
+"markets.import.alerts" = "Keel watches the alerts of this file from the next start with IB Gateway, not in the demo market.";
+"markets.export.alerts" = "The alerts of the demo market are not in it either.";
 
 /* H02: the choice of the market, Keel's own switch, and why there is no connection */
 "settings.group.market" = "Market";
 "settings.market" = "Keel works with";
-"settings.market.simulated" = "Simulated Market";
+"settings.market.simulated" = "Demo";
 "settings.market.gateway" = "IB Gateway";
-"settings.market.noAddress" = "Type the host and the port of your IB Gateway. Without them Keel opens with the simulated market.";
+"settings.market.noAddress" = "Type the host and the port of your IB Gateway. Without them Keel opens with the demo market.";
 "settings.market.viewOnly" = "View only in Keel";
 "settings.market.viewOnly.help" = "While this is on, Keel sends, changes and cancels no orders. It counts at once.";
 "settings.market.viewOnly.forced" = "This copy was opened for reading only.";
@@ -4617,3 +4587,28 @@
 "notifications.fact.live.exerciseRefused" = "The position is as it was. Review it again before the expiry.";
 "review.fact.partialOrder" = "Only a part of this order reached IBKR: its stop or target is missing. Cancel it and send it again.";
 /* A72: end */
+
+/* A62: the account follows the login of IB Gateway. */
+"account.help.paper" = "IB Gateway is signed in to this paper account; for the live one, sign in to IB Gateway with it.";
+"account.help.live" = "IB Gateway is signed in to this live account; for the paper one, sign in to IB Gateway with it.";
+"account.help.several.paper" = "Your %1$@ paper accounts of this login";
+"account.help.several.live" = "Your %1$@ live accounts of this login";
+"account.help.demo" = "Keel’s own market with invented prices. Nothing is sent to IBKR.";
+"account.help.notConnected" = "The account IB Gateway was signed in to last.";
+"account.changed.titleMore" = "IB Gateway is signed in to %1$@ and %2$@ more now.";
+"account.changed.kept" = "The order you were writing is kept with %@.";
+"account.changed.keptMany" = "The %1$@ orders you were writing are kept with %2$@.";
+"account.changed.stillHere" = "The order you were writing is still here.";
+"account.changed.stillHereMany" = "The %@ orders you were writing are still here.";
+"account.demo.nothingSent" = "Nothing is sent to IBKR";
+"toolbar.demo" = "DEMO";
+"review.preview.demo" = "Preview";
+"review.preview.demo.waiting" = "Waiting for the preview…";
+"settings.gateway.port.help" = "IB Gateway uses 4001 for live and 4002 for paper. The account number decides, not the port.";
+"settings.gateway.signedIn" = "Signed in to";
+"settings.gateway.follows" = "Live or paper follows the login of IB Gateway.";
+"history.otherAccount" = "Trades of %1$@. IB Gateway is signed in to %2$@.";
+"history.otherAccount.demo" = "Trades of %@. Keel works with the demo market now.";
+"history.otherAccount.notConnected" = "Trades of %@. IB Gateway is not connected.";
+"history.tile.held.otherAccount" = "Not known: IB Gateway is not signed in to this account";
+"review.preview.demo.warning" = "Preview: %@";

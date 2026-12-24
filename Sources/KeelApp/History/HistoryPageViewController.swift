@@ -10,6 +10,7 @@ final class HistoryPageViewController: NSViewController {
     let historyView: HistoryView
     let statementsPopover: HistoryStatementsPopover
     let periodMenu: PageMenuOverlayView
+    let accountMenu: PageMenuOverlayView
     private var observerToken: UUID?
 
     var theme: KeelTheme {
@@ -17,6 +18,7 @@ final class HistoryPageViewController: NSViewController {
             historyView.theme = theme
             statementsPopover.theme = theme
             periodMenu.theme = theme
+            accountMenu.theme = theme
         }
     }
 
@@ -29,6 +31,7 @@ final class HistoryPageViewController: NSViewController {
         historyView = HistoryView(localizer: store.localizer, theme: theme)
         statementsPopover = HistoryStatementsPopover(theme: theme)
         periodMenu = PageMenuOverlayView(theme: theme)
+        accountMenu = PageMenuOverlayView(theme: theme)
         super.init(nibName: nil, bundle: nil)
         connect()
         observerToken = store.addObserver(isVisible: { [weak store] in
@@ -81,6 +84,8 @@ final class HistoryPageViewController: NSViewController {
         view.onQuery = { history.setQuery($0) }
         view.onPeriod = { [weak self] in self?.choosePeriod($0) }
         view.onPeriodMenu = { [weak self] in self?.toggle(HistoryView.periodPopoverId, at: $0) }
+        view.onAccount = { [weak self] in self?.chooseAccount($0) }
+        view.onAccountMenu = { [weak self] in self?.toggle(HistoryView.accountPopoverId, at: $0) }
         view.onStatements = { [weak self] in self?.toggle(HistoryView.statementsPopoverId, at: $0) }
         view.onFirstDay = { history.chooseFirstDay($0) }
         view.onLastDay = { history.chooseLastDay($0) }
@@ -89,8 +94,6 @@ final class HistoryPageViewController: NSViewController {
         view.stockHead.onSort = { HistoryPageState.StockColumn(rawValue: $0).map { history.sort(stocksBy: $0) } }
         view.tradeHead.onSort = { HistoryPageState.TradeColumn(rawValue: $0).map { history.sort(tradesBy: $0) } }
         view.onCloseNote = { history.closeNote() }
-        view.onShowAccount = { [store] in store.chooseAccount($0, forHistory: true) }
-        view.onStopLooking = { [store] in Task { @MainActor in await store.lookAtHistory(of: nil) } }
         view.onUndoNote = { [store] entry in Task { @MainActor in _ = await store.performUndo(entryId: entry) } }
         view.onDrop = { [weak self] in self?.importDropped($0) }
 
@@ -127,6 +130,11 @@ final class HistoryPageViewController: NSViewController {
             self?.store.closePopover()
             self?.choosePeriod(id)
         }
+        accountMenu.onDismiss = { [store] in store.closePopover() }
+        accountMenu.onSelect = { [weak self] id in
+            self?.store.closePopover()
+            self?.chooseAccount(id)
+        }
     }
 
     private func selection(at row: Int) -> WorkspaceSelection? {
@@ -139,6 +147,11 @@ final class HistoryPageViewController: NSViewController {
 
     private func choosePeriod(_ id: String) {
         historyView.model?.choices.first { $0.id == id }.map { store.tradeHistory.choose($0.period) }
+    }
+
+    private func chooseAccount(_ id: String) {
+        guard let number = try? AccountNumber(id) else { return }
+        Task { @MainActor [history = store.tradeHistory] in await history.look(at: number) }
     }
 
     private func chooseStock(at row: Int) {
@@ -198,6 +211,14 @@ final class HistoryPageViewController: NSViewController {
             periodMenu.show(rows: Self.rows(of: model), at: anchor, in: root)
         } else {
             periodMenu.hide()
+        }
+        let accounts = store.tradeHistory.accountViewModel(localizer: store.localizer).choices
+        if open?.id == HistoryView.accountPopoverId, let anchor, !accounts.isEmpty {
+            accountMenu.show(
+                rows: accounts.map { .item(KeelMenuView.Item(id: $0.id, title: $0.title, isChecked: $0.isShown)) }, at: anchor, in: root
+            )
+        } else {
+            accountMenu.hide()
         }
         if open?.id == HistoryView.statementsPopoverId, let anchor, let model = historyView.model {
             statementsPopover.show(model.statements, localizer: store.localizer, at: anchor, in: root)

@@ -13,15 +13,14 @@ public enum StatementProblem: Error, Sendable, Hashable {
 
 /// The line above the list, until the next change or until it is closed.
 public enum TradeHistoryNote: Sendable, Hashable {
-    /// `other`: the trades went to another account than the one on show.
-    case imported(StatementImportSummary, count: Int, other: AccountNumber?)
+    case imported(StatementImportSummary, count: Int)
     case removed(period: ClosedRange<TradeDate>, undo: Int)
     /// The database did not take a change.
     case failed
 }
 
-/// The trades out of imported statements, as the page History shows them (`PLAN.md` A42, `A59`): always those of the account on show (A49).
-/// The page alone can look at the statements of another one (H03).
+/// The trades out of imported statements, as the page History shows them (`PLAN.md` A42, `A59`): always those of the account of the
+/// login (A49). The page alone can show the statements of another one (A62).
 ///
 /// A simulated broker brings invented trades along. They are shown until the person imports a statement of the same account, and lie
 /// in a file of their own, so that the person's database never holds them.
@@ -44,13 +43,25 @@ public final class TradeHistory {
 
     /// The trades of the account on show, for everything that counts with them.
     public private(set) var content = Content()
-    /// The statements of an account that IB Gateway does not name, while somebody looks at them.
+    /// The statements of the other account that the page can show: the chosen one, or the only one with trades.
     private var looked: Content?
-    public var lookedAt: AccountNumber? { looked?.account }
-    /// What was asked for last: another reading that begins meanwhile, after an import or a connection, does not forget it.
-    private var wantsToLookAt: AccountNumber?
-    /// What the page shows.
-    public var shown: Content { looked ?? content }
+    /// What was chosen in the menu of accounts: another reading that begins meanwhile, after an import or a connection, does not forget it.
+    private var chosenAccount: AccountNumber?
+    /// What the page shows. Without a choice the account of the login comes first, as soon as it has a trade.
+    public var shown: Content {
+        guard let looked, looked.account == chosenAccount || !hasOwnTrades else { return content }
+        return looked
+    }
+    /// The accounts with trades, the one of the login first. The page offers them when there is more than one.
+    public var choices: [AccountNumber] {
+        let own = content.account
+        return (hasOwnTrades ? [own].compactMap(\.self) : []) + accounts.filter { $0 != own }
+    }
+    private var hasOwnTrades: Bool { Self.hasTrades(content, fills: store?.liveExecutions) }
+
+    private static func hasTrades(_ content: Content, fills: [OrderExecution]?) -> Bool {
+        !content.trades.isEmpty || !content.statements.isEmpty || fills?.contains { $0.accountId == content.account } == true
+    }
     /// The accounts whose statements the person has imported.
     public private(set) var accounts: [AccountNumber] = []
     /// Changes with the content.
@@ -69,7 +80,7 @@ public final class TradeHistory {
 
     private let log: KeelLog
     private let clock: any KeelClock
-    private weak var store: KeelStore?
+    private(set) weak var store: KeelStore?
     let database: TradeHistoryStore
     private let sampleDatabase: TradeHistoryStore?
     private let sample: (any BrokerSampleHistory)?
@@ -105,27 +116,29 @@ public final class TradeHistory {
     func leaveAccount() {
         loadNumber += 1
         content = Content()
-        (looked, wantsToLookAt) = (nil, nil)
+        (looked, chosenAccount) = (nil, nil)
         (note, problem) = (nil, nil)
         showEverything()
         revision += 1
     }
 
-    /// Reads the shown account again, and the one that is looked at.
-    func load() async { await load(lookingAt: wantsToLookAt) }
-
-    /// The tab shows the statements of `account`, and nothing else changes. `nil`: those of the account on show again.
-    func look(at account: AccountNumber?) async {
-        (note, wantsToLookAt) = (nil, account)
+    /// The page shows the trades of `account`, and nothing else changes.
+    public func look(at account: AccountNumber) async {
+        guard account != shown.account else { return }
+        log.write(.do, "show-history", ["what": "account", "to": account, "result": "done"])
+        (note, chosenAccount) = (nil, account == content.account ? nil : account)
         showEverything()
-        await load(lookingAt: account)
+        await load()
     }
 
-    private func load(lookingAt other: AccountNumber?) async {
+    /// Reads the account of the login again, and the other one that the page can show.
+    func load() async {
         loadNumber += 1
         let number = loadNumber
         let (next, accounts) = await read(nil)
-        let looked: Content? = if let other, other != next.account { await read(other).0 } else { nil }
+        let others = (accounts ?? self.accounts).filter { $0 != next.account }
+        let other = others.first { $0 == chosenAccount } ?? (Self.hasTrades(next, fills: store?.liveExecutions) ? nil : others.first)
+        let looked: Content? = if let other { await read(other).0 } else { nil }
         guard number == loadNumber else { return }
         content = next
         self.looked = looked
@@ -134,7 +147,7 @@ public final class TradeHistory {
         store?.historyChanged()
     }
 
-    /// `other`: an account that is only looked at.
+    /// `other`: not the account of the login.
     private func read(_ other: AccountNumber?) async -> (Content, accounts: [AccountNumber]?) {
         var next = Content()
         var accounts: [AccountNumber]?
@@ -205,7 +218,7 @@ public final class TradeHistory {
         importedInto = []
         accounts = []
         content = Content()
-        (looked, wantsToLookAt) = (nil, nil)
+        (looked, chosenAccount) = (nil, nil)
         (note, problem) = (nil, nil)
         showEverything()
         revision += 1
@@ -217,7 +230,8 @@ public final class TradeHistory {
     }
 
     public func trade(_ id: RecordedTrade.ID) -> RecordedTrade? {
-        looked?.placeById[id].flatMap { looked?.trades[$0] } ?? content.placeById[id].map { content.trades[$0] }
+        let shown = shown
+        return shown.placeById[id].map { shown.trades[$0] } ?? content.placeById[id].map { content.trades[$0] }
     }
 
     /// Newest first.
@@ -250,8 +264,12 @@ public final class TradeHistory {
         return store?.shownFills.filter { $0.accountId == account } ?? []
     }
 
+    /// What the page shows is not of the account on show.
+    var isOfAnotherAccount: Bool { shown.account != nil && shown.account != store?.shownAccount }
+
     /// The shares, not the options.
     private var holdings: HistoryHoldings {
+        if isOfAnotherAccount, store?.connectionState.isConnected == true { return .otherAccount }
         guard let store, let account = shown.account, account == store.shownAccount, !store.isAccountUnknownWithoutConnection,
               !store.isAwaitingFirstConnection else { return .notConnected }
         guard store.isPortfolioKnown else { return .pastDay }
@@ -408,12 +426,10 @@ public final class TradeHistory {
             log.write(.do, "import-statement", ["result": "done"])
             importedInto.insert(statement.account)
             showEverything()
+            // Whoever imports a statement wants to see its trades, whoever is signed in.
+            chosenAccount = statement.account == store.shownAccount ? nil : statement.account
             await load()
-            note = .imported(
-                summary,
-                count: statement.trades.count,
-                other: shown.account == statement.account ? nil : statement.account
-            )
+            note = .imported(summary, count: statement.trades.count)
             store.historyChanged()
             return true
         }

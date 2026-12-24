@@ -105,7 +105,7 @@ struct UsingAStartWithoutConnectionTests {
             user.store.openSettings(pane: .connection)
             await user.turns(to: try #require(await user.opensWindow("settings")))
             await user.settle()
-            #expect(texts(user).contains { $0.contains("Simulated Market") })
+            #expect(texts(user).contains { $0 == "Demo" })
             #expect(!texts(user).contains { $0.contains("Read-Only API") || $0.contains("Broken") }, "Nobody has said anything about them.")
             await user.broker.meetConnections(with: nil)
             await user.store.reconnectNow()
@@ -142,7 +142,7 @@ struct UsingAStartWithoutConnectionTests {
 
     @Test("The whole number of the account stands nowhere: not in a page, the popover, the order window, the review, Settings or About")
     func wholeNumber() async throws {
-        try await AppUser.opensKeel { user in
+        try await AppUser.opensKeel(likeGateway: true, login: [CanonicalMarket.accountId, CanonicalMarket.liveAccountId]) { user in
             let numbers = [CanonicalMarket.accountId.text, CanonicalMarket.liveAccountId.text]
             @MainActor func looks(_ place: String) {
                 let found = texts(user).filter { text in numbers.contains { text.contains($0) } }
@@ -154,9 +154,9 @@ struct UsingAStartWithoutConnectionTests {
             }
             await goes(user, to: .portfolio)
             #expect(texts(user).contains { $0.contains(CanonicalMarket.accountId.masked) })
-            try await user.click(.kind(AccountTitleButton.self))
-            #expect(await user.nowSees(.kind(AccountPopover.self)))
-            looks("the popover of the accounts")
+            try await user.click(.kind(AccountTitleView.self))
+            #expect(await user.nowSees(.named(CanonicalMarket.liveAccountId.masked, in: KeelMenuView.self)))
+            looks("the menu of the accounts")
             user.store.closePopover()
             await user.settle()
             try await user.click(.row("MSFT", in: PortfolioTableView.self))

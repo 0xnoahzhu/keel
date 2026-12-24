@@ -1,4 +1,5 @@
 import KeelCore
+import KeelDomain
 import KeelSimulate
 
 /// `A01` app-shell, chrome, offline-banner, and menu snapshot cases (`PLAN.md` A01, `reference/ui-shots/README.md`).
@@ -64,35 +65,37 @@ public enum ShellSnapshots {
         SnapshotCase(name: "menu-window") { ctx in
             ctx.store.setOpenMenu(.window)
         },
-        // A49: the accounts.
-        SnapshotCase(name: "account-popover") { ctx in
-            ctx.store.togglePopover(KeelStore.accountPopoverId)
+        // A62: which account IB Gateway is signed in to.
+        SnapshotCase(name: "account-title-paper", isLikeGateway: true),
+        SnapshotCase(name: "account-title-live", isLikeGateway: true) { ctx in
+            await ctx.broker?.signIn(to: [CanonicalMarket.liveAccountId])
+            await ctx.store.flushBrokerEvents()
+            ctx.store.dismissConnectionBanner()
         },
-        SnapshotCase(name: "account-ask-live") { ctx in
-            _ = await ctx.store.dispatchCommand(.trade)
-            ctx.store.chooseAccount(CanonicalMarket.liveAccountId)
-        },
-        SnapshotCase(name: "account-live") { ctx in
-            await ctx.store.changeAccount(to: CanonicalMarket.liveAccountId)
-        },
-        SnapshotCase(name: "account-live-history") { ctx in
-            await ctx.store.changeAccount(to: CanonicalMarket.liveAccountId)
-            await ctx.store.navigate(to: .history)
-        },
-        SnapshotCase(name: "account-gateway-changed") { ctx in
+        SnapshotCase(name: "account-title-demo"),
+        SnapshotCase(name: "account-menu-several", isLikeGateway: true) { ctx in
+            await ctx.broker?.signIn(to: severalAccounts)
+            await ctx.store.flushBrokerEvents()
+            ctx.store.dismissConnectionBanner()
             await ctx.settle()
-            await ctx.store.signSimulatedGatewayInToOtherAccount()
-            await ctx.settle()
+            ctx.store.togglePopover(KeelStore.accountMenuId)
         },
-        SnapshotCase(name: "menu-keel-account") { ctx in
-            ctx.store.setOpenMenu(.keel)
-            ctx.windowController.syncFromStore()
-            guard let menu = ctx.windowController.openMenuOverlayView,
-                  let row = menu.rows.firstIndex(where: { row in
-                      if case .item(let item) = row { return item.submenuRows != nil }
-                      return false
-                  }) else { return }
-            menu.openSubmenu(atRow: row, focusFirstItem: true)
+        SnapshotCase(name: "account-login-changed", isLikeGateway: true) { ctx in
+            await ctx.broker?.signIn(to: severalAccounts)
+            await ctx.store.flushBrokerEvents()
+        },
+        SnapshotCase(name: "account-login-changed-order-kept", isLikeGateway: true) { ctx in
+            ctx.store.openOrderTicket(symbol: "NVDA", side: .buy)
+            await ctx.settle()
+            if var ticket = ctx.store.orderTicket() {
+                ticket.type("170", in: .limitPrice)
+                _ = ticket.commit(.limitPrice)
+                ctx.store.updateOrderDraft(ticket.draft)
+            }
+            await ctx.broker?.signIn(to: [CanonicalMarket.liveAccountId])
+            await ctx.store.flushBrokerEvents()
         }
     ]
+
+    private static let severalAccounts = [CanonicalMarket.liveAccountId] + ["U0000042", "U0000077"].compactMap { try? AccountNumber($0) }
 }

@@ -420,8 +420,10 @@ public final class KeelBannerView: NSView, KeelThemeable {
         switch state {
         case .lost(_, _, let head, let text, let attempt, _, _):
             (isWarn, symbol, title, body, rest) = (true, "wifi.slash", head, text, attempt)
-        case .restored(_, _, let head, let text, _), .accountChanged(let head, let text, _):
+        case .restored(_, _, let head, let text, _):
             (isWarn, symbol, title, body) = (false, "checkmark", head, text)
+        case .accountChanged(let head, let text, _):
+            (isWarn, symbol, title, body) = (false, "info.circle", head, text)
         case .anotherMac(let head, let text, let isProblem, _, _):
             (isWarn, symbol, title, body) = (isProblem, isProblem ? "exclamationmark.triangle" : "checkmark", head, text)
         case .viewOnly(let head, let text, _):

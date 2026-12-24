@@ -75,13 +75,13 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private var contractsWithPrintHistory: Set<String> = []
     private var priceOverrides: [String: Double] = [:]
 
-    /// The account on show, and the other one of the simulated market.
+    /// The account on show, and those a test has signed the Gateway in to before (`signIn`).
     private var book: SimulatedAccountBook
-    private var otherBook: SimulatedAccountBook
-    /// Somebody signed the Gateway in to the other account while the connection was down.
-    private var isOtherAccountNext = false
-    /// The person looks at an account that no Gateway here is signed in to. Nothing is connected then.
-    private var isAwayFromGateway = false
+    private var otherBooks: [AccountNumber: SimulatedAccountBook] = [:]
+    /// The accounts of the login. The market of the app has one and never another.
+    private var login: [AccountNumber]
+    /// Somebody signed in to these while the connection was down.
+    private var nextLogin: [AccountNumber]?
     private let openingAccountId: AccountNumber
 
     private var workingEntries: [SimulatedWorkingOrderEntry] {
@@ -164,17 +164,14 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let computedSeconds = Double(sec) + Double(atto) * 1e-18
         self.tickIntervalSeconds = computedSeconds > 0 ? computedSeconds : 1.5
         self.clientId = clientId
-        // The market has these two accounts and no others.
+        // It opens with one of these two; others come with `signIn`.
         let isLive = accountId == CanonicalMarket.liveAccountId
         let resolvedAccountId = isLive ? CanonicalMarket.liveAccountId : CanonicalMarket.accountId
         let resolvedAccountMode = resolvedAccountId.mode
         let initialBook = SimulatedAccountBook(of: resolvedAccountId, host: host, port: port, holding: heldQuantities, longExpiry: longExpiry, at: startNow)
         self.book = initialBook
         self.openingAccountId = resolvedAccountId
-        self.otherBook = SimulatedAccountBook(
-            of: isLive ? CanonicalMarket.accountId : CanonicalMarket.liveAccountId,
-            host: host, port: port == 4_001 ? 4_002 : 4_001, holding: heldQuantities, longExpiry: longExpiry, at: startNow
-        )
+        self.login = [resolvedAccountId]
         self.serverVersion = serverVersion
         self.gatewayVersionLabel = gatewayVersionLabel
             ?? (serverVersion >= 228 ? GatewayInfoSnapshot.defaultGatewayVersionLabel : "IB Gateway 10.50")
@@ -389,49 +386,51 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     // MARK: - KeelBroker: Account, Positions, Orders, and Executions
 
     public func accounts() async -> [BrokerAccount] {
-        [book, otherBook].map { BrokerAccount(number: $0.accountId, host: $0.host, port: $0.port) }.sorted { $0.number < $1.number }
+        login.map { BrokerAccount(number: $0, host: host, port: port(of: $0)) }
     }
 
+    private func port(of number: AccountNumber) -> Int {
+        number.mode == accountMode ? port : port == 4_001 ? 4_002 : 4_001
+    }
+
+    /// One of the accounts of the login.
     public func showAccount(_ number: AccountNumber) async throws {
         catchUpAutomaticClockIfDue()
-        isOtherAccountNext = false
-        if number == otherBook.accountId {
-            changeBooks()
-        } else if number != book.accountId {
-            // Nobody signs in to the account of a statement here.
-            isAwayFromGateway = true
-            await disconnect()
-            throw BrokerError.accountNotReachable(number)
-        }
-        if isAwayFromGateway || isExplicitlyDisconnected {
+        guard login.contains(number) else { throw BrokerError.accountNotReachable(number) }
+        changeBook(to: number)
+        if isExplicitlyDisconnected {
             try await connect()
         } else {
             publishAccountOnShow()
         }
     }
 
-    public func signInToOtherAccount() async {
+    public func signIn(to accounts: [AccountNumber]) async {
         catchUpAutomaticClockIfDue()
-        guard isConnectionUp, !isExplicitlyDisconnected else {
-            isOtherAccountNext.toggle()
-            return
-        }
-        changeBooks()
+        guard !accounts.isEmpty else { return }
+        nextLogin = accounts
+        guard isConnectionUp, !isExplicitlyDisconnected else { return }
+        takeSignedInAccount()
         publishAccountOnShow()
     }
 
-    private func changeBooks() {
+    private func changeBook(to number: AccountNumber) {
+        guard number != book.accountId else { return }
+        let port = port(of: number)
         // What IBKR says about an order after the change arrives nowhere.
         book.loseRefusals()
-        swap(&book, &otherBook)
+        otherBooks[book.accountId] = book
+        book = otherBooks.removeValue(forKey: number) ?? SimulatedAccountBook(
+            of: number, host: host, port: port, holding: heldQuantities, longExpiry: longExpiry, at: clock.now
+        )
     }
 
-    /// The connection stands at the account that somebody signed the Gateway in to meanwhile.
+    /// The connection stands at the accounts that somebody signed the Gateway in to meanwhile.
     private func takeSignedInAccount() {
-        isAwayFromGateway = false
-        guard isOtherAccountNext else { return }
-        isOtherAccountNext = false
-        changeBooks()
+        guard let next = nextLogin else { return }
+        nextLogin = nil
+        login = next
+        if !next.contains(book.accountId) { changeBook(to: next[0]) }
     }
 
     /// The state of the connection first: it says whose the rest is. While the connection is down there is no rest.
@@ -449,7 +448,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     }
 
     /// Only the account on show has anything to say.
-    private func isOnShow(_ account: AccountNumber) -> Bool { account == accountId && !isAwayFromGateway }
+    private func isOnShow(_ account: AccountNumber) -> Bool { account == accountId }
 
     public func accountFigures(of account: AccountNumber) async -> AccountFigures? {
         catchUpAutomaticClockIfDue()
@@ -2210,11 +2209,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         delayedNoticeEmittedSymbols.removeAll()
 
         // The invented day begins in its first account.
-        let hosts = [book, otherBook].map { ($0.accountId, $0.host, $0.port) }
-        let books = hosts.map { SimulatedAccountBook(of: $0.0, host: $0.1, port: $0.2, holding: heldQuantities, longExpiry: longExpiry, at: resetNow) }
-        let first = books[0].accountId == openingAccountId ? 0 : 1
-        (book, otherBook) = (books[first], books[1 - first])
-        (isOtherAccountNext, isAwayFromGateway) = (false, false)
+        book = SimulatedAccountBook(
+            of: openingAccountId, host: host, port: port(of: openingAccountId), holding: heldQuantities, longExpiry: longExpiry, at: resetNow
+        )
+        (login, nextLogin, otherBooks) = ([openingAccountId], nil, [:])
         lostAnswers = []
         cancelMishaps = [:]
         nextSequenceNumber = 1
@@ -4689,7 +4687,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             host: host,
             port: port,
             clientId: clientId,
-            accountId: isAwayFromGateway ? nil : accountId,
+            accountId: accountId,
             accountMode: accountMode,
             serverVersion: serverVersion,
             gatewayVersionLabel: gatewayVersionLabel,

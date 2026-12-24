@@ -1952,11 +1952,16 @@ struct OrderReviewTests {
 /// A started store on the canonical afternoon, with the simulated broker behind it.
 @MainActor
 enum TradingStoreFixture {
-    static func run(_ body: (KeelStore, TestClock) async throws -> Void) async throws {
+    static func run(
+        likeGateway: Bool = false, login: [AccountNumber] = [], _ body: (KeelStore, TestClock) async throws -> Void
+    ) async throws {
         let clock = TestClock()
-        let (store, root) = try await KeelStore.makeInMemoryTestStore(clock: clock)
+        let (store, root) = try await KeelStore.makeInMemoryTestStore(
+            clock: clock, gatewayRun: likeGateway ? .likeGateway : GatewayRun(), isLikeGateway: likeGateway
+        )
         defer { try? FileManager.default.removeItem(at: root) }
         try await store.start()
+        if !login.isEmpty { await store.gatewaySignsIn(to: login) }
         do {
             try await body(store, clock)
         } catch {

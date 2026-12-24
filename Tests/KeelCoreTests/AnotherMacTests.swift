@@ -113,7 +113,7 @@ struct AnotherMacTests {
             #expect(window.title == "Import from Desk" && window.canImport)
             #expect(try row("lists", window).text == "AVGO was added to Mine." && row("lists", window).status == "1 change")
             #expect(try row("alerts", window).status == "1 new" && row("alerts", window).text.contains("AMD"))
-            #expect(try row("trades", window).status == "2 new" && row("trades", window).text == "For PAPER DU•••0000.")
+            #expect(try row("trades", window).status == "2 new" && row("trades", window).text == "For PAPER DU\u{2022}\u{2022}\u{2022}0000.")
             #expect(try row("settings", window).text == "ORCL was added to the lock screen stocks. Changed: appearance.")
             #expect(await two.store.anotherMac.confirmImport())
 
@@ -375,6 +375,7 @@ struct AnotherMacTests {
             await one.importTrades(1...3, account: live.text)
             _ = try await one.store.settingsStore.setRiskPerTrade(250, in: CanonicalMarket.accountId)
             _ = try await one.store.settingsStore.setRiskPerTrade(900, in: live)
+            await one.store.gatewaySignsIn(to: [CanonicalMarket.accountId, live])
             await one.store.changeAccount(to: live)
             let position = try #require(one.store.livePositions.first { $0.contract.kind == .stock })
             try await one.store.addOrReplaceAlertRule(AlertRule(
@@ -390,6 +391,7 @@ struct AnotherMacTests {
             #expect(!two.store.alertEngineState.rules.contains { $0.id == "on-live" })
             #expect(try await one.state == two.state)
 
+            await two.store.gatewaySignsIn(to: [CanonicalMarket.accountId, live])
             await two.store.changeAccount(to: live)
             for _ in 0..<400 where !two.store.alertEngineState.rules.contains(where: { $0.id == "on-live" }) { try await Task.sleep(for: .milliseconds(5)) }
             #expect(two.store.alertEngineState.rules.first { $0.id == "on-live" }?.subject.position?.contract.symbol == position.contract.symbol)

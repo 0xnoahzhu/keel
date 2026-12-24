@@ -86,7 +86,9 @@ final class AppUser: ShortInReports {
         held: [String: Decimal] = [:],
         longExpiry: LongExpiry? = nil,
         gateway: SimulatedBroker.GatewayMishap? = nil,
-        run: GatewayRun = GatewayRun(),
+        run: GatewayRun? = nil,
+        likeGateway: Bool = false,
+        login: [AccountNumber] = [],
         log: LogWriter? = nil,
         _ work: @MainActor (AppUser) async throws -> Void
     ) async throws {
@@ -99,7 +101,7 @@ final class AppUser: ShortInReports {
         try await KeelTypography.$textSizeScope.withValue(KeelTextSizeScope()) {
             try await worksInKeel(
                 width: width, height: height, settings: settings, mac: mac, folder: folder, secrets: secrets, held: held,
-                longExpiry: longExpiry, gateway: gateway, run: run, log: log, ofProcess, work
+                longExpiry: longExpiry, gateway: gateway, run: run, likeGateway: likeGateway, login: login, log: log, ofProcess, work
             )
         }
     }
@@ -114,16 +116,23 @@ final class AppUser: ShortInReports {
         held: [String: Decimal],
         longExpiry: LongExpiry?,
         gateway: SimulatedBroker.GatewayMishap?,
-        run: GatewayRun,
+        run: GatewayRun?,
+        likeGateway: Bool,
+        login: [AccountNumber],
         log: LogWriter?,
         _ sizeOfTexts: KeelTextSizeScope,
         _ work: @MainActor (AppUser) async throws -> Void
     ) async throws {
         let user = try await AppUser(
             size: CGSize(width: width, height: height), settings: settings, mac: mac, folder: folder, secrets: secrets, held: held,
-            longExpiry: longExpiry, gateway: gateway, run: run, log: log, sizeOfTexts
+            longExpiry: longExpiry, gateway: gateway, run: run, likeGateway: likeGateway, log: log, sizeOfTexts
         )
         do {
+            if !login.isEmpty {
+                await user.store.gatewaySignsIn(to: login)
+                user.store.dismissConnectionBanner()
+                await user.settle()
+            }
             try await work(user)
         } catch {
             await user.leaves()
@@ -134,7 +143,8 @@ final class AppUser: ShortInReports {
 
     private init(
         size: CGSize, settings: KeelSettings?, mac: SlowMac?, folder shared: URL?, secrets: (any SecretStore)?,
-        held: [String: Decimal], longExpiry: LongExpiry?, gateway: SimulatedBroker.GatewayMishap?, run: GatewayRun, log: LogWriter?,
+        held: [String: Decimal], longExpiry: LongExpiry?, gateway: SimulatedBroker.GatewayMishap?, run: GatewayRun?, likeGateway: Bool,
+        log: LogWriter?,
         _ sizeOfTexts: KeelTextSizeScope
     ) async throws {
         OffscreenRenderer.prepareHeadlessApplication()
@@ -163,7 +173,8 @@ final class AppUser: ShortInReports {
                 biometricAuth: silent.biometricAuth
             ),
             refreshInterval: .milliseconds(200),
-            gatewayRun: run
+            gatewayRun: run ?? (likeGateway ? .likeGateway : GatewayRun()),
+            isLikeGateway: likeGateway
         )
         if let gateway {
             // As the app starts: the window first, the connection afterwards.

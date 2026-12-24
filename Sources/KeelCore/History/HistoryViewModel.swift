@@ -131,8 +131,6 @@ public struct HistoryNoteViewModel: Sendable, Hashable {
     public let isProblem: Bool
     /// The entry that `Undo` takes back.
     public let undo: Int?
-    /// The trades are in this account: a button goes there.
-    public var account: AccountNumber?
 }
 
 public struct ImportStatementViewModel: Sendable, Hashable {
@@ -142,19 +140,39 @@ public struct ImportStatementViewModel: Sendable, Hashable {
     public let markedStep: Int?
 }
 
-/// The line above the statements of an account that is only looked at (`PLAN.md` `H03`).
-public struct LookedAtAccountViewModel: Sendable, Hashable {
-    public let text: String
-    public let backTitle: String
+/// Whose trades the page shows: the menu beside the period, and the line under the bar.
+public struct HistoryAccountViewModel: Sendable, Hashable {
+    public struct Choice: Sendable, Hashable, Identifiable {
+        public let number: AccountNumber
+        public let title: String
+        public let isShown: Bool
+        public var id: String { number.text }
+    }
+
+    /// Empty unless more than one account has trades.
+    public let choices: [Choice]
+    /// Only when it is not the account of the login. While there is no connection it names no login.
+    public let line: String?
 }
 
 extension TradeHistory {
-    public func lookedAtViewModel(localizer: Localizer) -> LookedAtAccountViewModel? {
-        guard let lookedAt else { return nil }
-        let words = PhraseBook(localizer: localizer)
-        return LookedAtAccountViewModel(
-            text: localizer.format("markets.history.text", words.accountName(lookedAt)),
-            backTitle: content.account.map { localizer.format("markets.history.back", words.accountName($0)) } ?? localizer.string("markets.history.close")
+    public func accountViewModel(localizer: Localizer) -> HistoryAccountViewModel {
+        guard let store else { return HistoryAccountViewModel(choices: [], line: nil) }
+        let choices = choices, shown = shown.account
+        var line: String?
+        if isOfAnotherAccount, let shown {
+            let name = store.fullName(of: shown)
+            line = if store.isDemo {
+                localizer.format("history.otherAccount.demo", name)
+            } else if store.connectionState.isConnected, let login = store.shownAccount {
+                localizer.format("history.otherAccount", name, store.fullName(of: login))
+            } else {
+                localizer.format("history.otherAccount.notConnected", name)
+            }
+        }
+        return HistoryAccountViewModel(
+            choices: choices.count > 1 ? choices.map { .init(number: $0, title: store.fullName(of: $0), isShown: $0 == shown) } : [],
+            line: line
         )
     }
 
@@ -165,18 +183,15 @@ extension TradeHistory {
         case .failed: return HistoryNoteViewModel(text: localizer.string("history.failed"), isProblem: true, undo: nil)
         case .removed(let period, let undo):
             return HistoryNoteViewModel(text: localizer.format("history.removed", words.period(period)), isProblem: false, undo: undo)
-        case .imported(let summary, let count, let other):
+        case .imported(let summary, let count):
             var sentences: [String] = []
             func number(_ value: Int, _ one: String, _ many: String) -> String {
                 value == 1 ? localizer.string(one) : localizer.format(many, KeelFormat.integer(value))
             }
-            if let other {
-                sentences.append(localizer.format("history.note.ofAccount", PhraseBook(localizer: localizer).accountName(other)))
-                sentences.append(number(summary.new, "history.note.newOtherOne", "history.note.newOther"))
-            } else if summary.new > 0 {
+            if summary.new > 0 {
                 sentences.append(number(summary.new, "history.note.newOne", "history.note.new"))
             }
-            if summary.new == 0, summary.changed == 0, summary.takenOut == 0, other == nil {
+            if summary.new == 0, summary.changed == 0, summary.takenOut == 0 {
                 sentences.append(count == 0 ? localizer.string("history.note.noTrades") : number(count, "history.note.nothingNewOne", "history.note.nothingNew"))
             } else if summary.alreadyThere > 0 {
                 sentences.append(number(summary.alreadyThere, "history.note.hereOne", "history.note.here"))
@@ -200,7 +215,7 @@ extension TradeHistory {
                 ))
             }
             return HistoryNoteViewModel(
-                text: sentences.joined(separator: localizer.language == .english ? " " : ""), isProblem: false, undo: nil, account: other
+                text: sentences.joined(separator: localizer.language == .english ? " " : ""), isProblem: false, undo: nil
             )
         }
     }

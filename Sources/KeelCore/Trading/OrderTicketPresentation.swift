@@ -37,9 +37,9 @@ extension OrderTicketViewModel {
             changeTone: (change ?? 0) > 0 ? .up : (change ?? 0) < 0 ? .down : .neutral,
             bidAskText: "\(quote?.bid.map(phrases.price) ?? KeelFormat.emDash) \u{00D7} \(quote?.ask.map(phrases.price) ?? KeelFormat.emDash)",
             sizesText: "\(KeelFormat.integer(quote?.bidSize)) \u{00D7} \(KeelFormat.integer(quote?.askSize))",
-            modeTag: localizer.string(environment.account.mode == .live ? "toolbar.live" : "toolbar.paper"),
-            isLive: environment.account.mode == .live,
-            accountText: t("ticket.account", environment.account.accountId.masked),
+            modeTag: environment.modeTag,
+            isLive: environment.isLive,
+            accountText: environment.accountText,
             marks: headerMarks,
             optionFigures: optionFigures,
             notice: headerNotice
@@ -721,7 +721,7 @@ extension OrderTicketViewModel {
         ]
         if isOption {
             if !isBuying, after.quantity < 0 {
-                cells.append(cell("margin", t("ticket.impact.inReview"), t("phrase.ibPreview")))
+                cells.append(cell("margin", t("ticket.impact.inReview"), environment.previewName))
             } else {
                 cells.append(cell("buyingPower", buyingPowerAfterText, t("phrase.estimate")))
             }

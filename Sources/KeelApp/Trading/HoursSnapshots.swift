@@ -24,6 +24,10 @@ public enum HoursSnapshots {
             _ = ctx.windowController.orderWindowSheetController.triggerReviewButton()
             await TradingSnapshots.settleReviewPreviewAndArming(clock: ctx.clock, controller: ctx.windowController.orderWindowSheetController)
         },
+        // A62: an order in Keel's own market.
+        SnapshotCase(name: "order-demo") { ctx in
+            ctx.store.openOrderTicket(symbol: "NVDA", side: .buy)
+        },
         SnapshotCase(name: "orders-247") { ctx in
             ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             try await placeAlways(ctx)

@@ -19,7 +19,7 @@ struct UsingSentAsSaidTests {
             ))
             #expect(await user.waits { user.store.liveOpenOrders.contains { $0.id == "tws-1" } })
             let account = try #require(user.store.shownAccount)
-            user.store.accountDesk.offered = [account, "DU7654321"].map { BrokerAccount(number: $0, host: "127.0.0.1", port: 4_002) }
+            user.store.accountDesk.login = [account, "DU7654321"]
             try await user.chooses("Trade", "Cancel All Orders…")
             #expect(await user.nowSees("Cancel the 4 working orders placed by Keel?"))
             #expect(user.seesText("One order placed in another app goes on working"))

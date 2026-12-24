@@ -49,7 +49,7 @@ struct KeelStoreAndReplayTests {
         #expect(toolbar.pageTitle == "Portfolio")
         #expect(toolbar.account == "DU0000000")
         #expect(toolbar.account?.mode == .paper)
-        #expect(toolbar.accountModeBadgeText == "PAPER")
+        #expect(toolbar.accountModeBadgeText == "DEMO")
         #expect(toolbar.sessionStatusText == "Regular hours, closes 4:00 PM ET")
         #expect(toolbar.showBackToTodayButton == false)
         #expect(toolbar.hasAlwaysOnConnectionIndicator == false)
@@ -92,11 +92,10 @@ struct KeelStoreAndReplayTests {
 
         // Every CommandId in menus is unique, and every shortcut in menus is unique and round-trips through CommandRouter.match.
         let flat = CommandRouter.flatCommands(in: menus)
-        let ids = flat.map(\.item.id).filter { $0 != .chooseAccount }
+        let ids = flat.map(\.item.id)
         #expect(Set(ids).count == ids.count)
-        // The submenu Account has one line for each account.
-        let accounts = flat.compactMap(\.item.account)
-        #expect(accounts == [CanonicalMarket.accountId, CanonicalMarket.liveAccountId])
+        // The account follows the login of IB Gateway: no command chooses one.
+        #expect(!flat.contains { $0.item.title.contains("Account") }, "\(flat.map(\.item.title))")
 
         var seenShortcuts = Set<KeyShortcut>()
         for (_, item) in flat {

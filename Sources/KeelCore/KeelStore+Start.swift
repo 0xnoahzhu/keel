@@ -72,7 +72,6 @@ extension KeelStore {
         let number = firstConnectionDesk.number
         firstConnectionDesk.state = .connecting
         firstConnectionDesk.refusals = 0
-        accountDesk.unreachable = nil
         notifyT16StateChanged()
         if wasAsking {
             await broker.disconnect()

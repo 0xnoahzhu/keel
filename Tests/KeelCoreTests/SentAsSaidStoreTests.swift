@@ -234,8 +234,7 @@ struct SentAsSaidStoreTests {
             #expect(store.overlays.confirmationAlert?.title.contains("placed by Keel") == false)
             await store.answerConfirmationAlert(buttonIndex: 0)
 
-            let here = BrokerAccount(number: account, host: "127.0.0.1", port: 4_002)
-            store.accountDesk.offered = [here, BrokerAccount(number: "DU7654321", host: "127.0.0.1", port: 4_002)]
+            store.accountDesk.login = [account, "DU7654321"]
             let foreign = try Order(
                 orderId: 0, permId: 5, clientId: 99, contract: Contract.stock("AMD"), side: .buy, orderType: "LMT", totalQuantity: 5,
                 limitPrice: 100, status: .submitted

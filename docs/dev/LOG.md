@@ -116,7 +116,7 @@ await act.attempt("remove a symbol") { try … }      // an error makes it a ref
 
 **The first connection (G04).** Each try is one line `broker` `connect`, with `took` and the `error` of a refusal. What Keel made of it is `app` `started` or `not-started` with `part` `broker`. A connection that was lost is `broker` `connection` with `state` `reconnecting`.
 
-**Another account (A49).** `change-account` (`do`, from `KeelStore.logAccountChange`) has `from`, `to`, `by` (`person` or `gateway`) and `result`: `asked` (a question is open), `waits` (an order has no answer yet), `done`, `refused` (`why`). `late-answer-dropped` (`broker`, from `logLateAnswer`) is a message or an answer that belongs to an account that is not on show. With the account go its drafts (`discarded`) and its review (`review-closed`). `no-answer` comes from `logOrderWithoutAnswer(id:isChange:)`.
+**Another account (A49).** `change-account` (`do`, from `KeelStore.logAccountChange`) has `from`, `to`, `by` (`person` or `gateway`) and `result`: `waits` (an order has no answer yet), `done`, `refused` (`why`). `late-answer-dropped` (`broker`, from `logLateAnswer`) is a message or an answer that belongs to an account that is not on show. With the account go its drafts (`discarded`) and its review (`review-closed`). `no-answer` comes from `logOrderWithoutAnswer(id:isChange:)`.
 
 `form` is 1. It changes when a reader of today could no longer read the file.
 

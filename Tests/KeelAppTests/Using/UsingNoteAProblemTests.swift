@@ -4,6 +4,7 @@ import Testing
 @testable import KeelApp
 @testable import KeelCore
 @testable import KeelDomain
+@testable import KeelSimulate
 @testable import KeelStorage
 @testable import KeelUI
 
@@ -116,12 +117,11 @@ struct UsingNoteAProblemTests {
 
     @Test("The picture is taken before the sheet opens, and nowhere in it stands the number of the account", arguments: ["", "accounts", "settings", "settings.about"])
     func picture(window id: String) async throws {
-        try await AppUser.opensKeel { user in
+        try await AppUser.opensKeel(likeGateway: true, login: [CanonicalMarket.liveAccountId, "U0000042"]) { user in
             var windows = [try #require(user.controller.window)]
             if id == "accounts" {
-                user.store.togglePopover(KeelStore.accountPopoverId)
-                #expect(await user.waits { user.controller.accountPopover?.rows.isEmpty == false })
-                windows = [try #require(user.controller.accountPopover?.rows.first?.window)]
+                user.store.togglePopover(KeelStore.accountMenuId)
+                #expect(await user.waits { user.controller.accountMenu.superview != nil })
             } else if !id.isEmpty {
                 user.store.openAuxiliaryWindow(id, settingsPane: id == "settings" ? .connection : nil)
                 windows = [try #require(await user.opensWindow(id))]
@@ -134,7 +134,7 @@ struct UsingNoteAProblemTests {
             let drawn = DrawnTextRecorder.stop()
             #expect(desk.pictures.count == 1 && (id == "settings.about" || drawn.count > 5))
             // Neither whole nor as `DU\u{2022}\u{2022}\u{2022}0000`, and none of the other accounts.
-            for number in user.store.accountChoices.map(\.number) {
+            for number in user.store.knownAccounts {
                 #expect(!drawn.contains { $0.text.contains(number.text) || $0.text.contains(number.masked) }, "\(drawn.map(\.text))")
             }
             #expect(drawn.contains { $0.text.contains("\u{2022}\u{2022}\u{2022}") })

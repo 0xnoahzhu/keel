@@ -69,8 +69,8 @@ public final class ToolbarController: NSObject, NSToolbarDelegate {
         toolbarView.searchFieldAnchor(in: coordinateView)
     }
 
-    func accountButtonAnchor(in coordinateView: NSView) -> CGRect {
-        toolbarView.accountButtonAnchor(in: coordinateView)
+    func accountTitleAnchor(in coordinateView: NSView) -> CGRect {
+        toolbarView.accountTitleAnchor(in: coordinateView)
     }
 }
 
@@ -91,7 +91,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         didSet {
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
             sidebarToggleGroup.theme = theme
-            accountButton.theme = theme
+            accountTitle.theme = theme
             backToTodayGroup.theme = theme
             bellGroup.theme = theme
             lockGroup.theme = theme
@@ -102,9 +102,9 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
     }
 
     public let sidebarToggleGroup: KeelGlassCapsuleGroup
-    /// The account under the title; its popover hangs below it.
-    let accountButton: AccountTitleButton
-    public var accountModeTagView: KeelTagView { accountButton.tagView }
+    /// The account under the title. With several accounts in the login its menu hangs below it.
+    let accountTitle: AccountTitleView
+    public var accountModeTagView: KeelTagView { accountTitle.tagView }
     public let backToTodayGroup: KeelGlassCapsuleGroup
     public let bellGroup: KeelGlassCapsuleGroup
     /// Stands exactly where the lock screen has its way back in (`lockButtonFrame`).
@@ -144,7 +144,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             ],
             theme: theme
         )
-        self.accountButton = AccountTitleButton(theme: theme)
+        self.accountTitle = AccountTitleView(theme: theme)
         self.backToTodayGroup = KeelGlassCapsuleGroup(
             items: [
                 KeelGlassCapsuleItem(
@@ -173,7 +173,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         setAccessibilityRole(.toolbar)
 
         addSubview(sidebarToggleGroup)
-        addSubview(accountButton)
+        addSubview(accountTitle)
         addSubview(searchField)
         addSubview(backToTodayGroup)
         addSubview(bellGroup)
@@ -248,7 +248,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             Task { @MainActor in _ = await self?.store.dispatchCommand(.lock) }
         }
 
-        accountButton.onPress = { [weak self] in self?.store.togglePopover(KeelStore.accountPopoverId) }
+        accountTitle.onPress = { [weak self] in self?.store.togglePopover(KeelStore.accountMenuId) }
 
         // The field and the palette are one thing: a click does what Command-K does, and the text is typed in the palette.
         searchField.onOpenPanel = { [weak self] in
@@ -267,8 +267,8 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         convert(searchField.frame, to: coordinateView)
     }
 
-    func accountButtonAnchor(in coordinateView: NSView) -> CGRect {
-        convert(accountButton.frame, to: coordinateView)
+    func accountTitleAnchor(in coordinateView: NSView) -> CGRect {
+        convert(accountTitle.frame, to: coordinateView)
     }
 
     public func reloadFromStore() {
@@ -279,7 +279,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             language: store.localizer.language,
             bell: notifications?.bell,
             isBellOpen: store.overlays.popover?.id == "notifications.bell",
-            isAccountOpen: store.overlays.popover?.id == KeelStore.accountPopoverId,
+            isAccountOpen: store.overlays.popover?.id == KeelStore.accountMenuId,
             isSearchOpen: store.overlays.popover?.id == "palette"
         )
         guard renderKey != lastRenderedToolbarKey else { return }
@@ -296,7 +296,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             )
         ]
 
-        accountButton.show(status, isOpen: renderKey.isAccountOpen, localizer: store.localizer)
+        accountTitle.show(status, isOpen: renderKey.isAccountOpen, localizer: store.localizer)
 
         backToTodayGroup.isHidden = !status.showBackToTodayButton
         if status.showBackToTodayButton {
@@ -376,18 +376,19 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         }
 
         // 3. The search field in the middle of the content
-        let accountSize = accountButton.intrinsicContentSize
+        let accountSize = accountTitle.intrinsicContentSize
         let subFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
         // The line under the title gives way to the field, down to its shorter half: the field must not jump when a replay begins.
         let least = Self.shorterSubtitle(of: currentStatus) ?? currentStatus.subtitleText
         let subtitleW = KeelTypography.measureSingleLine(least, font: subFont).width + 2
+        let accountW = max(0, accountSize.width - 5)
         let titleW = KeelTypography.measureSingleLine(
             currentStatus.pageTitle, font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false)
         ).width + 2
         searchField.frame = Self.searchFrame(
             contentStart: sideVisible ? sidebarWidth : 0,
             width: bounds.width,
-            titleEnd: titleStartX + max(titleW, accountSize.width - 5 + subtitleW),
+            titleEnd: titleStartX + max(titleW, accountW + subtitleW),
             trailingStart: trailingStart,
             y: y,
             height: h
@@ -398,9 +399,10 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         titleTextFrame = CGRect(x: titleStartX, y: 9.5, width: max(0, titleMaxX - titleStartX), height: 17)
 
         // The text begins under the title; the room around it lights up under the pointer.
-        accountButton.frame = CGRect(x: titleStartX - 5, y: 24, width: accountSize.width, height: accountSize.height)
+        accountTitle.frame = CGRect(x: titleStartX - 5, y: 24, width: accountSize.width, height: accountSize.height)
 
-        let subX = accountButton.frame.maxX
+        // As long as no account was ever named the hours stand there alone, without a gap before them.
+        let subX = accountSize.width > 0 ? accountTitle.frame.maxX : titleStartX
         subtitleTextFrame = CGRect(
             x: subX,
             y: 26,
@@ -422,7 +424,8 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         let session = status.sessionStatusText
         let shorter = status.replayStatusText
             ?? session.firstIndex { ",\u{FF0C}".contains($0) }.map { session[session.index(after: $0)...].trimmingCharacters(in: .whitespaces) }
-        return shorter.map { "\u{00B7} \($0)" }
+        // As long as no account was ever named there is nothing before the dot.
+        return shorter.map { status.account == nil ? $0 : "\u{00B7} \($0)" }
     }
 
     override public func draw(_ dirtyRect: NSRect) {
