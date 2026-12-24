@@ -508,8 +508,15 @@ public struct WireOrderBookEngine: Sendable {
                 maintenance += after.maintenance - before.maintenance
             }
         }
+        var equityPaid = max(0, paid)
         if legs.count > 1 {
-            (initial, maintenance) = needOfCombination(legs, isBuy: isBuy, quantity: quantity, in: market, need: need)
+            let whole = needOfCombination(legs, isBuy: isBuy, quantity: quantity, in: market, need: need)
+            (initial, maintenance) = (whole.initial, whole.maintenance)
+            // A spread needs its largest loss (A118): what it can owe with what is paid for it, or without what it brings in.
+            if whole.isLimited, initial + paid > 0 {
+                (initial, maintenance) = (initial + paid, maintenance + paid)
+                equityPaid = 0
+            }
         }
         var result = Margins()
         result.commission = legs.reduce(0) { sum, leg in
@@ -523,8 +530,8 @@ public struct WireOrderBookEngine: Sendable {
         result.initialAfter = result.initialBefore + initial
         result.maintenanceAfter = result.maintenanceBefore + maintenance
         result.premium = paid
-        result.equityAfter = result.equityBefore - max(0, paid) - result.commission
-        let load = max(0, initial) + max(0, paid)
+        result.equityAfter = result.equityBefore - equityPaid - result.commission
+        let load = max(0, initial) + equityPaid
         if result.isTooLarge, quantity > 0, load > 0 {
             result.suggested = max(0, Int((result.equityBefore - result.initialBefore) / (load / quantity)))
         }
@@ -544,12 +551,12 @@ public struct WireOrderBookEngine: Sendable {
     }
 
     /// A combination needs the most that its options can owe at their expiry: the wider wing of a condor, nothing for a spread that is paid
-    /// for. What it brings in is not taken off, as with IBKR, where that is cash beside the margin. Its shares need what shares need, and cover the calls sold on them. Calls
+    /// for. `isLimited`: only options, and none of them naked; `margins` counts what it costs or brings in. Its shares need what shares need, and cover the calls sold on them. Calls
     /// and puts with nothing above or below them need what a naked one does.
     private func needOfCombination(
         _ legs: [WireLeg], isBuy: Bool, quantity: Double, in market: WireScenario,
         need: (Double, WireInstrument) -> (initial: Double, maintenance: Double)
-    ) -> (initial: Double, maintenance: Double) {
+    ) -> (initial: Double, maintenance: Double, isLimited: Bool) {
         typealias Part = (instrument: WireInstrument, held: Double, turn: Double)
         let parts: [Part] = legs.map { leg in
             (
@@ -587,7 +594,8 @@ public struct WireOrderBookEngine: Sendable {
         }
         let before = whole(\.held), after = whole { $0.held + $0.turn }
         let owed = after.owed - before.owed
-        return (after.initial - before.initial + owed, after.maintenance - before.maintenance + owed)
+        let isLimited = after.initial == 0 && before.initial == 0 && parts.allSatisfy { $0.instrument.kind == .option }
+        return (after.initial - before.initial + owed, after.maintenance - before.maintenance + owed, isLimited)
     }
 
     /// The commission of a fill. The two recorded ones come out to the last digit: 1.000003 for buying 1 share and 1.791361

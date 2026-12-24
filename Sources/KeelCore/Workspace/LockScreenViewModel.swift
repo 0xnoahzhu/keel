@@ -449,7 +449,8 @@ public final class LockScreenViewModel {
 
     private var fetchedBars: [Bar]? {
         guard let key = series?.key, let bars = store.market.bars(key).value else { return nil }
-        return Self.shown(bars)
+        guard let contract = series?.contract else { return Self.shown(bars) }
+        return LockCandles.besideTrade(Self.shown(bars), of: contract, extendedHours: key.extendedHours, in: store.market)
     }
 
     private static func shown(_ bars: [Bar]) -> [Bar] {

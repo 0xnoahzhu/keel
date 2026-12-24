@@ -7,13 +7,17 @@ import Synchronization
 extension IBBroker {
     // MARK: - Contracts
 
+    /// What IBKR has said of this contract already: it is not asked.
+    func inTheBook(_ contract: Contract) -> Contract? {
+        if contract.kind == .option { return book.conId(of: contract).flatMap { book.contract(conId: $0) } }
+        return book.listing(contract.symbol).flatMap { ($0.kind == .index) == (contract.kind == .index) ? $0 : nil }
+    }
+
+    func isInTheBook(_ contract: Contract) -> Bool { inTheBook(contract) != nil || isKnownToBeMissing(contract) }
+
     /// The contract as IB describes it. Asked for once, however many callers want it at the same moment.
     func resolved(_ contract: Contract) async throws -> Contract {
-        if contract.kind == .option {
-            if let conId = book.conId(of: contract), let known = book.contract(conId: conId) { return known }
-        } else if let known = book.listing(contract.symbol), (known.kind == .index) == (contract.kind == .index) {
-            return known
-        }
+        if let known = inTheBook(contract) { return known }
         if isKnownToBeMissing(contract) { throw BrokerError.unknownSymbol(contract.displayLabel) }
         var wire = IBContractMapper.wire(contract)
         wire.conId = nil
@@ -167,13 +171,51 @@ extension IBBroker {
         return schedule
     }
 
+    /// The hours for the facts of a contract, which do not wait for the calendar of IBKR (A118): after a second the hours of the contract
+    /// details stand in, and `isOpen` says so. The calendar that comes later is kept for the day.
+    private func hoursOfFacts(_ contract: Contract) async -> (schedule: SessionSchedule, isOpen: Bool) {
+        let today = SessionSchedule.usEquities.tradeDate(at: clock.now)
+        if let known = schedules[contract.id], known.day == today { return (known.schedule, false) }
+        let question = schedulesOnTheWay[contract.id] ?? Task {
+            defer { schedulesOnTheWay[contract.id] = nil }
+            return await schedule(for: contract)
+        }
+        schedulesOnTheWay[contract.id] = question
+        await wait(for: question, seconds: Self.secondsForTheRest)
+        if let known = schedules[contract.id], known.day == today { return (known.schedule, false) }
+        guard let details = book.details(of: contract) else { return (contract.sessionSchedule(), schedulesOnTheWay[contract.id] != nil) }
+        let (schedule, _) = await client.resolveContractSchedule(
+            for: contract, details: details, wireContract: IBContractMapper.wire(contract), asksForCalendar: false
+        )
+        return (schedule, true)
+    }
+
+    /// Until `question` has its answer, but no longer than `seconds`. The question goes on.
+    private func wait<Answer: Sendable>(for question: Task<Answer, Never>, seconds: Double) async {
+        let (stream, gate) = AsyncStream.makeStream(of: Void.self)
+        let comes = Task {
+            _ = await question.value
+            gate.finish()
+        }
+        let limit = Task { [clock] in
+            try? await clock.sleep(seconds: seconds)
+            gate.finish()
+        }
+        for await _ in stream {}
+        limit.cancel()
+        comes.cancel()
+    }
+
     public func contractMetadata(for contract: Contract) async throws -> ContractMetadata {
         try requireConnected()
         let known = try await resolved(contract)
         let details = book.details(of: known)
         let rule = try await priceRule(of: known)
-        let schedule = await self.schedule(for: known)
-        let fee = known.kind == .stock || known.kind == .etf ? await borrowFee(known) : (percent: nil, isOpen: false)
+        // Both wait at the same time, and neither holds the price steps back for longer than a second.
+        async let hours = hoursOfFacts(known)
+        async let borrow = known.kind == .stock || known.kind == .etf ? borrowFee(known) : (percent: nil, isOpen: false)
+        let (schedule, areHoursOpen) = await hours
+        let fee = await borrow
         let line = quoteLines[contract.id] ?? quoteLines[known.id]
         var metadata = ContractMetadata(
             contract: known,
@@ -192,6 +234,7 @@ extension IBBroker {
         )
         if let report = line?.dividend { metadata = metadata.with(report) }
         if fee.isOpen { metadata.isBorrowFeeOpen = true }
+        if areHoursOpen { metadata.areHoursOpen = true }
         return metadata
     }
 
@@ -241,23 +284,12 @@ extension IBBroker {
         }
         // The name and the price of a stock do not wait for what it costs to borrow it (`JN4-L4`): what comes later is kept for the day,
         // and the app asks for it again.
-        let (stream, gate) = AsyncStream.makeStream(of: Void.self)
-        let comes = Task {
-            _ = await answer.value
-            gate.finish()
-        }
-        let limit = Task { [clock] in
-            try? await clock.sleep(seconds: Self.secondsForBorrowFee)
-            gate.finish()
-        }
-        for await _ in stream {}
-        limit.cancel()
-        comes.cancel()
+        await wait(for: answer, seconds: Self.secondsForTheRest)
         if let known = borrowFees[contract.symbol], known.day == today { return (known.percent, false) }
         return (nil, true)
     }
 
-    private static let secondsForBorrowFee: Double = 1
+    private static let secondsForTheRest: Double = 1
 
     private func askBorrowFee(_ contract: Contract, on today: TradeDate) async -> (percent: Double?, isOpen: Bool) {
         let bars: [VolatilityPoint]

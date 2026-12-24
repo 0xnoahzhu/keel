@@ -159,6 +159,7 @@ extension LoggingBroker {
 
     /// Not written down: it follows every scroll. What it changes stands in the lines that are given and taken.
     public func rankQuotes(_ places: [String: QuotePlace]) async { await base.rankQuotes(places) }
+    public func expectQuotes(_ contractIds: [String]) async { await base.expectQuotes(contractIds) }
 
     public func quoteOnce(of contract: Contract) async -> Quote? { await base.quoteOnce(of: contract) }
 

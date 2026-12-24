@@ -55,8 +55,11 @@ extension Order {
 
     /// The same beside what is held: an order whose legs all end positions is called after the strategy that it closes (A109), and says so.
     public func strategyName(beside positions: [Position]) -> String? {
-        closesWhatIsHeld(of: positions) ? ClosingStrategyName.name(ofLegs: comboLegs) : strategyName
+        closesWhatIsHeld(of: positions) || hasEndedAsClosing ? ClosingStrategyName.name(ofLegs: comboLegs) : strategyName
     }
+
+    /// Keel sent it to close what was held, and it works no more: what it closed is not among the positions now (A118).
+    private var hasEndedAsClosing: Bool { isCombo && status.isTerminal && orderRef == OrderReference.closingStrategy }
 
     /// Whether every leg of this combination, with what is left of it, only ends something that is held. One that was cancelled without a
     /// fill keeps its name as long as the position stands.

@@ -163,6 +163,7 @@ final class IBLogbook {
     private func write(_ event: IBEvent, now: Date) {
         func about(_ reqId: Int32) -> LogFields { questions.subject(of: reqId) }
         func count(_ name: String, _ reqId: Int32, _ fields: @autoclosure () -> LogFields) {
+            guard !questions.once.contains(reqId) else { return }
             // Thousands of lines a day: the contract stands in full in the line `question` `sent` or `out` of the request.
             let subject = LogFields(about(reqId).filter { $0.key != "conId" })
             log.count(.in, name, of: String(reqId), fields().with(subject))
@@ -282,6 +283,8 @@ final class IBLogbook {
                 "textLength": bulletin.newsMessage.utf8.count
             ])
 
+        case .tickSnapshotEnd(let end) where questions.once.contains(end.reqId): break
+
         // The session, its settings and errors, and whatever else comes, in full.
         default:
             let (name, fields) = LogFields.naming(event)
@@ -331,7 +334,9 @@ final class IBLogbook {
             }
         }
         let (name, fields) = LogFields.naming(request)
-        if IBQuestionBook.isRepeated(request) {
+        if isOfOneTimeQuote(request) {
+            // Its round has one line (`IBOneTimeQuotes`).
+        } else if IBQuestionBook.isRepeated(request) {
             log.count(.out, name, of: "repeated")
         } else {
             var line: LogFields = ["connection": connection, "question": question]
@@ -339,6 +344,10 @@ final class IBLogbook {
             log.write(.out, name, line.with(fields), atOnce: IBQuestionBook.isAboutAnOrder(request))
         }
         if let question { questions.sent(question, now: now, log: log) }
+    }
+
+    private func isOfOneTimeQuote(_ request: IBRequest) -> Bool {
+        if case .cancelMktData(let end) = request { questions.once.contains(end.reqId) } else { IBQuestionBook.isOnce(request) }
     }
 
     func didNotLeave(_ request: IBRequest, question: IBQuestion.ID?, _ error: any Error, now: Date) {
@@ -376,6 +385,7 @@ final class IBLogbook {
 
     private func endQuestions(why: String, now: Date) {
         for id in questions.allOpen { giveUp(id, why: why, now: now) }
+        questions.tellOneTimeQuotes(now: now, isLast: true, log: log)
     }
 
     /// IB's servers are away: what was asked once gets no answer any more. Lines wait on.

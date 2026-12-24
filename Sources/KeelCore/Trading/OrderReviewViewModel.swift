@@ -409,7 +409,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
 
     /// The working orders that can fill beside the reviewed one. Orders that wait for their entry order cannot yet, and of
     /// a group that cancels itself only one can.
-    private static func competing(_ workingOrders: [Order], contract: Contract, reviewed: Order?) -> [Order] {
+    static func competing(_ workingOrders: [Order], contract: Contract, reviewed: Order?) -> [Order] {
         let live = workingOrders.filter(isLive)
         let parents = Set(live.map(\.orderId).filter { $0 != 0 })
         var groups = Set([reviewed?.ocaGroup].compactMap(\.self).filter { !$0.isEmpty })
@@ -565,7 +565,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         var hasChanged = newEnvironment.heldQuantity != environment.heldQuantity
         if let positions, let combo, let renewed = combo.beside(positions: positions, workingOrders: workingOrders ?? []) {
             self.combo = renewed
-            if renewed.legs != combo.legs || renewed.builder?.callsLeftNaked != combo.builder?.callsLeftNaked { hasChanged = true }
+            if renewed.legs != combo.legs || Self.workingOrdersOnLegs(renewed) != Self.workingOrdersOnLegs(combo) || renewed.builder?.callsLeftNaked != combo.builder?.callsLeftNaked { hasChanged = true }
         }
         guard hasChanged else { return }
         environment.position = newEnvironment.position
@@ -620,7 +620,9 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         guard !arming.isSending, !isAnswerUnknown, newEnvironment.exercisesSentToday != environment.exercisesSentToday
             || newEnvironment.areExercisesOfToday != environment.areExercisesOfToday
             || newEnvironment.soldCallCover != environment.soldCallCover || newEnvironment.isHalted != wasHalted
-            || newEnvironment.sharesBesideExercise != environment.sharesBesideExercise else { return }
+            || newEnvironment.sharesBesideExercise != environment.sharesBesideExercise
+            || newEnvironment.heldCalls != environment.heldCalls else { return }
+        environment.heldCalls = newEnvironment.heldCalls
         environment.sharesBesideExercise = newEnvironment.sharesBesideExercise
         environment.exercisesSentToday = newEnvironment.exercisesSentToday
         environment.areExercisesOfToday = newEnvironment.areExercisesOfToday
@@ -1039,7 +1041,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
 
 extension OrderReviewViewModel {
     private func makeWarnings() -> [ReviewWarning] {
-        withoutWordWarning + ordersNotKnownWarning + haltedWarning + soldCallsWarning + warningsOfKind()
+        withoutWordWarning + ordersNotKnownWarning + haltedWarning + soldCallsWarning + soldCallsWithoutLongWarning + warningsOfKind() + longCallCoverLine
     }
 
     /// An order of this contract is out and nobody knows yet whether it arrived: this one could be the second of the same.
@@ -1125,7 +1127,7 @@ extension OrderReviewViewModel {
         )]
     }
 
-    private func names(of orders: [Order]) -> String {
+    func names(of orders: [Order]) -> String {
         localizer.list(orders.map { order in
             let name = "\(title(of: order)) \u{00D7} \(KeelFormat.quantity(order.remainingQuantity))"
             guard order.isCombo else { return name }
@@ -1200,6 +1202,7 @@ extension OrderReviewViewModel {
                 .compactMap(\.self) + exerciseBesideSaleWarning(combo.draft)
         }
         if let large = largeCombination(combo) { warnings.append(large) }
+        warnings += workingOrdersOnLegsWarnings
         if combo.draft.orderType == "MKT" {
             warnings.append(ReviewWarning(id: "W1", text: phrases.text(TicketCalculator.marketOrderNotice), mustTick: true))
         } else if let net = netWarning(combo) {
@@ -1462,8 +1465,10 @@ extension OrderReviewViewModel {
         let timing = OrderDescriber.timing(of: draft, schedule: schedule, now: environment.now)
         return OrderReviewHoursSection(
             bar: draft.isOption ? nil : phrases.coverageBar(of: draft, hours: draft.tradingHours, schedule: schedule, now: environment.now),
-            status: environment.statusInHalt(phrases.text(timing.sentence), of: timing.sentence),
-            isWaiting: environment.isHalted || !isOpen || timing.waitsForTime || draft.tif == .opg
+            status: hasFailedAsSent && kind != .modify
+                ? t(isAnswerUnknown ? "review.hours.unknown" : "review.hours.notWorking")
+                : environment.statusInHalt(phrases.text(timing.sentence), of: timing.sentence),
+            isWaiting: hasFailedAsSent || environment.isHalted || !isOpen || timing.waitsForTime || draft.tif == .opg
         )
     }
 

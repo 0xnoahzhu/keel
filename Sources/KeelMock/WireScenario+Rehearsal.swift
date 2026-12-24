@@ -19,10 +19,15 @@ extension WireScenarioBuilder {
         (scenario.positions, scenario.workingOrders, scenario.finishedOrders, scenario.fills) = ([], [], [], [])
         // The one option with a number of its own belongs to the chains of December 4.
         for option in scenario.instruments.values where option.kind == .option { scenario.instruments[option.id] = nil }
-        let lastTrade = lastOpenMoment(before: moment, in: calendar)
-        for id in scenario.instruments.keys {
-            scenario.instruments[id]?.quote.lastAt = lastTrade
-            scenario.instruments[id]?.prints = []
+        for instrument in scenario.instruments.values {
+            let isEarly = instrument.hours == .stock && instrument.isTradedEarly
+            let lastTrade = calendar.lastTraded(instrument.hours, isTradedEarly: isEarly, at: moment)
+            // A second before the end of a session: at the end itself nothing is traded any more.
+            scenario.instruments[instrument.id]?.quote.lastAt = lastTrade < moment ? lastTrade.addingTimeInterval(-1) : moment
+            scenario.instruments[instrument.id]?.prints = []
+            // Venues whose rows the book has.
+            scenario.instruments[instrument.id]?.quote.bidVenue = "BATS"
+            scenario.instruments[instrument.id]?.quote.askVenue = "IEX"
         }
         let today = calendar.tradeDate(at: moment)
         scenario.chains = scenario.chains.map { chain in
@@ -30,6 +35,12 @@ extension WireScenarioBuilder {
             return .listed(for: underlying, hours: chain.hours, firstNumber: chain.firstNumber, from: today, in: calendar)
         }
         scenario.finishBuilding()
+        // Options that do not trade stand where their stock stood when they did.
+        let past = WireHistory(market: scenario, now: moment)
+        for chain in scenario.chains where !calendar.isOpen(chain.hours, at: moment) {
+            guard let stock = scenario.instruments[chain.underlying] else { continue }
+            scenario.optionSpots[stock.id] = past.price(of: stock, at: calendar.lastOpen(chain.hours, at: moment))
+        }
         scenario.moveNews(from: designDay)
         scenario.fillRehearsalAccount(today: today)
         // Every stock has its next earnings within the next four months, at one of the two hours IBKR names or without one.
@@ -38,20 +49,6 @@ extension WireScenarioBuilder {
             scenario.instruments[id]?.earningsAt = today.addingCalendarDays(9 + place * 17 % 100).easternDate(minuteOfDay: minutes[place % 3])
         }
         return scenario
-    }
-
-    /// The moment itself, or the end of the last session before it.
-    private static func lastOpenMoment(before moment: Date, in calendar: WireCalendar) -> Date {
-        func isOpen(_ instant: Date) -> Bool {
-            calendar.isOpen(.stock, at: instant) || calendar.isOpen(.stock, at: instant, venue: "EARLY")
-        }
-        if isOpen(moment) { return moment }
-        // Closed for four days at most.
-        for minutes in 1...6_000 {
-            let instant = Date(timeIntervalSince1970: (moment.timeIntervalSince1970 / 60).rounded(.down) * 60 - Double(minutes) * 60)
-            if isOpen(instant) { return instant.addingTimeInterval(59) }
-        }
-        return moment
     }
 }
 

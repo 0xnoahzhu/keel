@@ -21,7 +21,7 @@ public enum GatewayMarket {
         var session = IBClientConfiguration()
         session.isReadOnly = isReadOnly
         session.isForcedReadOnly = isForced
-        if rehearsal?.maySend == true { session.onlyAccount = Rehearsal.account }
+        if rehearsal?.maySend == true { session.onlyAccounts = Rehearsal.accounts }
         session.budget.softMarketDataLinesLimit = linesAtFirst
         var configuration = IBBrokerConfiguration(host: place.host, port: place.port)
         configuration.autoReconnect = autoReconnect

@@ -160,6 +160,8 @@ public actor IBBroker: KeelBroker {
     var budget = BrokerDataBudget()
     /// The place of every quote the app reads, by the id of its contract (`A97`).
     var quotePlaces: [String: QuotePlace] = [:]
+    /// Who asks for its line next (`A118`).
+    var quoteTurns = QuoteTurns()
     var delayedSymbols: Set<String> = []
     /// What the lines of this connection have brought.
     var dataSeen = IBDataSeen()
@@ -262,6 +264,8 @@ public actor IBBroker: KeelBroker {
     /// The searches for the dates of earnings that run, and those that wait.
     var earningsScans = 0
     var earningsWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Hours whose calendar IBKR has been asked for (A118).
+    var schedulesOnTheWay: [String: Task<SessionSchedule, Never>] = [:]
     /// Two pages that open together ask for it once (`A100`).
     var borrowFeesOnTheWay: [String: Task<(percent: Double?, isOpen: Bool), Never>] = [:]
     /// The strikes of the expiries that were looked at on this trade date, and those on their way (`A113`), by symbol and expiry.

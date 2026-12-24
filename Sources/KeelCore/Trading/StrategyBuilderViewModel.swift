@@ -284,7 +284,8 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
     /// The legs with the shares of the account that cover a call sold here, as Covered Call counts them: warning, largest
     /// loss, buying power and the curve are those of what the user then has.
     private var calculatedLegs: [StrategyLeg] {
-        let held = heldLegsThatEnd
+        // The long calls of the account behind a call that is sold here (A118).
+        let held = heldLegsThatEnd + longCallsBehind
         // Shares that the strategy itself sells cover nothing.
         let leaving = held.filter { $0.kind == .stock && $0.quantity > 0 }.reduce(0) { $0 + $1.quantity }
         let taken = draft.legs.filter(\.isHeld).reduce(0) { $0 + $1.quantity }
@@ -1169,6 +1170,7 @@ extension StrategyBuilderViewModel {
             order.quantity = abs(first.quantity)
         } else {
             order.comboLegs = orderLegs
+            order.note = closingName == nil ? nil : OrderReference.closingStrategy
             guard order.comboLegs.count == traded.count else { return nil }
         }
         guard let summary = summary(at: price) else { return nil }

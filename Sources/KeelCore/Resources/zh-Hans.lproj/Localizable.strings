@@ -5291,3 +5291,15 @@
 "tradeDetail.tapeGap.help" = "Keel 当时没有读取这些成交，IBKR 事后不再发送。";
 "notKnown.orders.silentClose" = "IB Gateway 已 10 秒没有发来挂单。Keel 不知道这个持仓是否还有其他订单在挂：如果它也成交，就会开出反向的持仓。";
 "notKnown.orders.silentExercise" = "IB Gateway 已 10 秒没有发来挂单。Keel 不知道是否还有卖出这些合约的订单在挂：如果它也成交，你就会变成空头。";
+
+/* A118 */
+"longcalls.all" = "由你持有的买入看涨期权覆盖：%@。";
+"longcalls.some" = "这里卖出的 %2$@ 张看涨期权中，有 %1$@ 张由你持有的买入看涨期权覆盖：%3$@。";
+"longcalls.loss" = "若股价上涨，最多亏损行权价之差：%@（未计权利金）。";
+"longcalls.noLoss" = "若股价上涨，这部分不会再有更多亏损。";
+"longcalls.gone.naked" = "这之后，你已卖出的 %@ 既没有买入的看涨期权也没有正股对应。若 IBKR 指派，你会变成做空正股。";
+"longcalls.gone.shares" = "这之后，你已卖出的 %@ 只剩正股对应。";
+"strategy.working.sell" = "%1$@：连同你的挂单（%2$@），这笔订单比持有的多卖 %3$@。";
+"strategy.working.buy" = "%1$@：连同你的挂单（%2$@），这笔订单比空头多买 %3$@。";
+"review.hours.notWorking" = "这笔订单没有生效。";
+"review.hours.unknown" = "目前还不知道这笔订单是否有效。";

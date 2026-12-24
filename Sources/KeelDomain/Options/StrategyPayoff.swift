@@ -535,9 +535,9 @@ public enum StrategyCalculator: Sendable {
             let minIncrementalY = zip(uniqueXs, expiryYs)
                 .map { x, y in y - heldShareDownsideAt(x) }
                 .min() ?? 0.0
-            buyingPower = round2(max(debit, -minIncrementalY, 0.0))
+            buyingPower = round2(max(debit, -minIncrementalY - all.valueOfCoveringCalls, 0.0))
         } else {
-            buyingPower = round2(max(debit, -minSampleY, 0.0))
+            buyingPower = round2(max(debit, -minSampleY - all.valueOfCoveringCalls, 0.0))
         }
 
         var warnings: [String] = []

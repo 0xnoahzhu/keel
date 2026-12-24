@@ -100,16 +100,17 @@ struct RehearsalGuardTests {
         }
     }
 
-    @Test("A copy that may send stays only with the one account", arguments: ["DU0000000", "DU0000001", "U0000000", "DU0000000,DU0000001"])
+    @Test("A copy that may send stays only with the one account of every rehearsal, alone or with the second one of the word two", arguments: ["DU0000000", "DU0000001", "U0000000", "DU0000000,DU0000001"])
     func otherAccounts(_ accounts: String) async throws {
+        let isInvented = ["DU0000000", "DU0000000,DU0000001"].contains(accounts)
         let scenario = WireScenarioBuilder.paperDay()
         let gateway = MockGateway(scenario, clock: SystemClock(), limits: .none)
         if accounts != "DU0000000" { await gateway.setAccountsList(accounts) }
         let listener = try await SocketListener(.gateway(gateway, atMost: 65_536))
         let run = try #require(Rehearsal(environment: environment("\(listener.port) orders")))
         let (error, broker) = await Self.connects(run, port: listener.port)
-        #expect(error == (accounts == "DU0000000" ? nil : .gatewayProblem(.notPaper)))
-        #expect(await broker.connectionState().isConnected == (accounts == "DU0000000"))
+        #expect(error == (isInvented ? nil : .gatewayProblem(.notPaper)))
+        #expect(await broker.connectionState().isConnected == isInvented)
         await broker.disconnect()
         await listener.end()
         await gateway.shutDown()

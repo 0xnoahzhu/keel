@@ -385,7 +385,9 @@ public struct WireScenario: Sendable {
         _ number: Int, of underlying: WireInstrument, in chain: WireChain, _ expiry: String, _ strike: Double, _ isCall: Bool, _ now: Date
     ) -> WireInstrument {
         // A smile: options away from the price cost a little more volatility.
-        let away = log(strike / underlying.quote.last)
+        // While options do not trade it stands still with their quote.
+        let spot = calendar.isOpen(chain.hours, at: now) ? underlying.quote.last : optionSpots[underlying.id] ?? underlying.quote.last
+        let away = log(strike / spot)
         let volatility = WireNumber.rounded((chain.volatility[expiry] ?? underlying.impliedVolatility) * (1 + 0.6 * away * away - 0.12 * away), 4)
         let terms = WireInstrument.Option(
             underlying: underlying.id, expiry: expiry, strike: strike, isCall: isCall, volatility: volatility

@@ -219,14 +219,14 @@ extension KeelStore {
     /// Orders of this contract that are written down and have no answer: a second one like them could buy twice.
     func ordersWithoutWord(for contract: Contract) -> [String] {
         let open = trading.withoutWord.values.map(\.question.told) + trading.unanswered.values.map(\.order)
-        return open.compactMap { $0 }.filter { $0.contract.id == contract.id }.map(name(of:)).sorted()
+        return open.compactMap { $0 }.filter { $0.contract.holdingKey == contract.holdingKey }.map(name(of:)).sorted()
     }
 
     private func name(of order: OrderDraft) -> String { tradingPhrases.titleWithSize(of: order, quantity: Decimal(order.quantity)) }
 
     /// A review of the same contract was opened while IBKR said nothing about this one. It is there after all: the review says so.
     func noteArrivalBesideReview(_ order: OrderDraft?) {
-        guard let order, trading.review?.review.environment.contract.id == order.contract.id else { return }
+        guard let order, trading.review?.review.environment.contract.holdingKey == order.contract.holdingKey else { return }
         trading.arrivedBesideReview.append(name(of: order))
     }
 

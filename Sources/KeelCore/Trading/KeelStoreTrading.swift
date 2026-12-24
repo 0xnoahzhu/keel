@@ -164,7 +164,7 @@ extension KeelStore {
         var environment = OrderTicketEnvironment(
             contract: contract,
             quote: quote(for: contract),
-            position: effectivePositions.first { $0.contract.id == contract.id },
+            position: effectivePositions.first { $0.contract.holdingKey == contract.holdingKey },
             account: account,
             schedule: facts?.schedule,
             priceIncrementRule: facts?.priceIncrementRule,
@@ -188,7 +188,7 @@ extension KeelStore {
         environment.areServersAway = areServersAway
         environment.arePositionsKnown = arePositionsKnown || !connectionState.isConnected || replayEngine.isReplaying
         environment.isHalted = isTradingHalted(contract)
-        environment.waitsForCancels = trading.closingsUnderWay.values.contains { $0.told?.contract.id == contract.id }
+        environment.waitsForCancels = trading.closingsUnderWay.values.contains { $0.told?.contract.holdingKey == contract.holdingKey }
         environment.areOrdersKnown = areOrdersKnown || !connectionState.isConnected || replayEngine.isReplaying
         environment.areOrdersSilent = !environment.areOrdersKnown && areOrdersSilent
         if environment.quote?.bid == nil || environment.quote?.ask == nil {
@@ -202,6 +202,7 @@ extension KeelStore {
         environment.soldCallCover = SoldCallCover(
             of: contract.symbol, positions: effectivePositions, workingOrders: effectiveOpenOrders, beside: [contract]
         )
+        environment.heldCalls = HeldCalls(of: contract.symbol, positions: effectivePositions, workingOrders: effectiveOpenOrders)
         environment.sharesBesideExercise = sharesBesideExercise(of: contract)
         environment.exercisesSentToday = sent.reduce(0) { $0 + $1.request.quantity }
         environment.areExercisesOfToday = sent.allSatisfy { EasternWallTime(date: $0.sentAt).calendarDate == EasternWallTime(date: clock.now).calendarDate }
@@ -375,9 +376,24 @@ extension KeelStore {
             self.trading.facts[contract.id] = facts
             self.trading.factDates[contract.id] = today
             self.tradingDidChange()
+            if facts.areHoursOpen == true { self.askForHoursLater(of: contract) }
         }
         trading.factQuestions[contract.id] = question
         return question
+    }
+
+    /// The calendar of IBKR had not come with the other facts: they are asked for again until it has (A118).
+    private func askForHoursLater(of contract: Contract) {
+        let clock = clock
+        Task { [weak self, broker] in
+            for pause in [2, 5, 15, 60, 300] {
+                guard (try? await clock.sleep(for: .seconds(pause))) != nil, let self,
+                      self.trading.facts[contract.id]?.areHoursOpen == true else { return }
+                guard let facts = try? await broker.contractMetadata(for: contract), facts.areHoursOpen != true else { continue }
+                self.trading.facts[contract.id] = facts
+                return self.tradingDidChange()
+            }
+        }
     }
 
     /// Opens the order window for a contract: its kept draft, or a fresh one with the defaults of Settings. The window
@@ -1341,7 +1357,7 @@ extension KeelStore {
     public func openOptionChain(of symbol: String, at contract: Contract?) async {
         let act = LoggedAct(log, "open-option-chain", ["symbol": symbol, "contract": contract]); defer { act.end() }
         if let contract, let option = contract.option {
-            let held = effectivePositions.first { $0.contract.id == contract.id }?.quantity ?? 1
+            let held = effectivePositions.first { $0.contract.holdingKey == contract.holdingKey }?.quantity ?? 1
             peekState.focusedChainCursor = PeekOptionChainCursorFocus(
                 underlyingSymbol: contract.symbol,
                 expiryCode: option.expiry,

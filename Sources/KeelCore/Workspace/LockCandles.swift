@@ -48,4 +48,28 @@ enum LockCandles {
         }
         return best
     }
+
+    /// `bars` with what the 5 minute candles of `contract` know about the last two hours: Trade shows those, and the candle of a quarter
+    /// of an hour that ran through an outage may lack what they were given afterwards (A118). A quarter whose begin they lack stays.
+    @MainActor
+    static func besideTrade(_ bars: [Bar], of contract: Contract, extendedHours: Bool, in market: MarketHub) -> [Bar] {
+        guard let from = bars.suffix(8).first?.timestamp else { return bars }
+        var result = bars
+        for isLive in [true, false] {
+            let key = MarketBarSeriesKey(contract: contract, interval: .minute5, extendedHours: extendedHours, isLive: isLive)
+            let parts = (market.bars(key).value ?? market.keptBars(key)).suffix(40).filter { $0.timestamp >= from }
+            let quarters = Dictionary(folded(parts).map { ($0.timestamp, $0) }, uniquingKeysWith: { one, _ in one })
+            let begins = Set(parts.map(\.timestamp))
+            for place in result.indices.suffix(8) {
+                let bar = result[place]
+                guard begins.contains(bar.timestamp), let other = quarters[bar.timestamp] else { continue }
+                result[place] = Bar(
+                    timestamp: bar.timestamp, open: other.open, high: max(bar.high, other.high), low: min(bar.low, other.low),
+                    close: bar.close, volume: max(bar.volume, other.volume), interval: bar.interval, session: bar.session,
+                    tradeDayOffset: bar.tradeDayOffset
+                )
+            }
+        }
+        return result
+    }
 }

@@ -77,6 +77,7 @@ public struct CachedContractFacts: Sendable, Hashable, Codable {
     public let dividendReport: DividendReport?
     public let earningsSearch: EarningsSearch?
     public let isBorrowFeeOpen: Bool?
+    public let areHoursOpen: Bool?
 
     public init(_ metadata: ContractMetadata) {
         validExchanges = metadata.validExchanges
@@ -96,6 +97,7 @@ public struct CachedContractFacts: Sendable, Hashable, Codable {
         dividendReport = metadata.dividendReport
         earningsSearch = metadata.earningsSearch
         isBorrowFeeOpen = metadata.isBorrowFeeOpen
+        areHoursOpen = metadata.areHoursOpen
     }
 }
 

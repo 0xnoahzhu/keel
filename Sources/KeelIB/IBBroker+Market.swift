@@ -176,6 +176,7 @@ extension IBBroker {
         // In the order given: the first of them asks first.
         for key in keys {
             unsettled.insert(key)
+            if case .quote(let id) = key { quoteIsOpening(id) }
             if settlers[key] == nil { settlers[key] = Task { await self.work(on: key) } }
         }
         for key in Set(keys) { await settlers[key]?.value }
@@ -184,7 +185,9 @@ extension IBBroker {
     private func work(on key: LineKey) async {
         while unsettled.remove(key) != nil {
             switch key {
-            case .quote(let id): await stepQuote(id)
+            case .quote(let id):
+                await stepQuote(id)
+                quoteStepsAside(id)
             case .book(let id): await stepBook(id)
             case .tape(let id): await stepTape(id)
             }
@@ -310,6 +313,8 @@ extension IBBroker {
             if let described = described(line.contract), !isKnownToBeMissing(line.contract) {
                 (wire, target) = (Self.describedWire(described), IBSubscriptionTarget(wireContract: Self.describedWire(described), contractId: described.id))
             } else {
+                // A contract that IBKR has to be asked about lets the others go first.
+                if !isInTheBook(line.contract) { quoteStepsAside(id) }
                 guard let known = await known(line.contract, for: .quote(id)) else { return }
                 guard quoteLines[id]?.isWanted == true else { return }
                 wire = IBContractMapper.wire(known, exchange: quoteVenue(for: known))
@@ -335,6 +340,9 @@ extension IBBroker {
             }
             quoteLines[id]?.target = target
         }
+        let asks = quoteLines[id].map { now in IBQuoteConsumerRole.allCases.contains { now.readers[$0, default: 0] > 0 && !now.held.contains($0) } } == true
+        let turn = asks ? await takeTurn(id) : nil
+        defer { if let turn { endTurn(turn) } }
         guard let target = quoteLines[id]?.target else { return }
         let ticks = target.isIndex ? "" : target.isOption ? Self.optionTicks : Self.stockTicks
         // Before the line is asked for: it may cost another quote its own only by its place.

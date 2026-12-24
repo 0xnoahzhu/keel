@@ -4567,7 +4567,7 @@ public final class KeelStore {
         switch subject {
         case .symbol, .account: return subject
         case .stockPosition(let old): held = livePositions.first { $0.id == old.id }
-        case .option(let contract, _): held = livePositions.first { $0.contract.id == contract.id }
+        case .option(let contract, _): held = livePositions.first { $0.contract.holdingKey == contract.holdingKey }
         }
         return held.map(AlertSubject.forPosition) ?? subject
     }
@@ -4924,7 +4924,7 @@ public final class KeelStore {
     public func openReplacementStopTicket(symbol: String, rejected: RejectedStop? = nil) -> Bool {
         let act = LoggedAct(log, "open-replacement-stop-ticket", ["symbol": symbol]); defer { act.end() }
         guard let contract = equityOrIndexContract(forSymbol: symbol) else { return act.no("let contract = equityOrIndexContract(forSymbol: symbol)") }
-        let held = livePositions.first { $0.contract.id == contract.id }?.quantity ?? 0
+        let held = livePositions.first { $0.contract.holdingKey == contract.holdingKey }?.quantity ?? 0
         let side: OrderSide = rejected?.side ?? (held < 0 ? .buy : .sell)
         let market = quote(for: contract)
         let price = side == .sell ? (market?.bid ?? market?.last).map { $0 * 0.98 } : (market?.ask ?? market?.last).map { $0 * 1.02 }

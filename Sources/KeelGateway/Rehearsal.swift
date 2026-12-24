@@ -7,8 +7,8 @@ import KeelDomain
 /// the word `orders` behind the port Keel may send, and then only the account that no real login has is let in.
 public struct Rehearsal: Sendable, Equatable {
     public static let host = "127.0.0.1"
-    /// The one account that such a run may send orders to.
-    public static let account = "DU0000000"
+    /// The invented accounts that such a run may send orders to: the one of every rehearsal, and the second one of `two`.
+    public static let accounts = ["DU0000000", "DU0000001"]
     /// The ports of IB Gateway and TWS.
     public static let gatewayPorts: Set<Int> = [4001, 4002, 7496, 7497]
 

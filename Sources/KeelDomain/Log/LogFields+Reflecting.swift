@@ -3,7 +3,9 @@ import Foundation
 /// The reference of an order that Keel gives itself. Everything else in that field is a note of the person.
 public enum OrderReference {
     /// `OrderReviewViewModel` marks a closing order with it.
-    public static let madeByKeel: Set<String> = ["keel.close"]
+    public static let madeByKeel: Set<String> = ["keel.close", closingStrategy]
+    /// On an order of several legs that only ends what is held (A118): when it has filled, nothing else says that it did.
+    public static let closingStrategy = "keel.close.strategy"
 
     public static func isMadeByKeel(_ reference: String) -> Bool { madeByKeel.contains(reference) }
 }

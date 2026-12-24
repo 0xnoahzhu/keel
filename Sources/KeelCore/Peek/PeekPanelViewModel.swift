@@ -2178,7 +2178,7 @@ extension KeelStore {
             setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
             peekState.floatingOrigin = nil
             if let focusContract, let opt = focusContract.option {
-                let heldPos = effectivePositions.first { $0.contract.id == focusContract.id }
+                let heldPos = effectivePositions.first { $0.contract.holdingKey == focusContract.holdingKey }
                 let focusAsk = (heldPos?.quantity ?? 1) < 0
                 peekState.focusedChainCursor = PeekOptionChainCursorFocus(
                     underlyingSymbol: symbol,

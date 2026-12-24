@@ -71,7 +71,7 @@ extension KeelStore {
         await navigate(to: .portfolio)
         selectPortfolioTab(.positions)
         let named = optionContract(named: item)
-        let held = effectivePositions.first { $0.contract.id == named?.id }
+        let held = effectivePositions.first { $0.contract.holdingKey == named?.holdingKey }
             ?? effectivePositions.first { $0.contract.symbol == item.symbol }
         if let held { setSelection(.position(id: held.id)) }
     }

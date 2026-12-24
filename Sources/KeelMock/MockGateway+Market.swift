@@ -324,13 +324,13 @@ extension MockGateway {
         if let known = books[instrument.id] { return known }
         guard let bid = instrument.quote.bid, let ask = instrument.quote.ask else { return ([], []) }
         let venues = ["NASDAQ", "ARCA", "BATS", "IEX", "NYSE", "MEMX", "EDGEA"].filter { !market.missingDepth.contains($0) }
-        func rows(_ first: Double, _ step: Double, _ salt: Int) -> [BookRow] {
+        func rows(_ first: Double, _ step: Double, _ salt: Int, _ best: String) -> [BookRow] {
             (0..<10).map { index in
                 let size = 100 * (1 + Int(WirePath.noise(UInt64(instrument.id), UInt64(index), UInt64(salt)) * 12))
-                return BookRow(WireNumber.rounded(max(0.01, first + step * Double(index))), Decimal(size), venues[(index + salt) % venues.count])
+                return BookRow(WireNumber.rounded(max(0.01, first + step * Double(index))), Decimal(size), index == 0 && venues.contains(best) ? best : venues[(index + salt) % venues.count])
             }
         }
-        return (rows(bid, -0.01, 0), rows(ask, 0.01, 1))
+        return (rows(bid, -0.01, 0, instrument.quote.bidVenue), rows(ask, 0.01, 1, instrument.quote.askVenue))
     }
 
     func openDepth(_ request: WireMessage, on id: Int) {

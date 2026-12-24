@@ -363,6 +363,33 @@ struct WhatThePaperGatewayShowedTests {
         await desk.close()
     }
 
+    @Test("The hours that came before IBKR's calendar are asked for again for a row of a list too, until the calendar is there")
+    func openHoursOfARow() async throws {
+        let desk = try await Hub()
+        await desk.broker.setHoursOpen(true, for: "ZZTA")
+        desk.hub.setNeeds([.facts("ZZTA")], for: .watchlist)
+        await desk.hub.settled()
+        #expect(await desk.broker.counts().contractMetadata == 1)
+        func pass(minutes: Int) async {
+            for _ in 0..<minutes * 4 {
+                desk.clock.advance(by: .seconds(15))
+                await desk.hub.settled()
+                try? await Task.sleep(for: .milliseconds(2))
+            }
+        }
+        await pass(minutes: 2)
+        #expect(await desk.broker.counts().contractMetadata >= 2)
+        await desk.broker.setHoursOpen(false, for: "ZZTA")
+        await pass(minutes: 10)
+        #expect(desk.hub.facts("ZZTA").value?.areHoursOpen != true)
+        // Its fee is still open, and nobody shows it: no question more.
+        let asked = await desk.broker.counts().contractMetadata
+        await pass(minutes: 10)
+        #expect(await desk.broker.counts().contractMetadata == asked)
+        #expect(await desk.broker.feeQuestions.isEmpty)
+        await desk.close()
+    }
+
     @Test("What a page asked before the connection stood is asked for when it stands, and not five minutes later")
     func askedBeforeTheConnection() async throws {
         let desk = try await Hub(isConnected: false)

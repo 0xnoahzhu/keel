@@ -1299,7 +1299,7 @@ public final class MarketHub {
                   symbolDirectory.shouldFetchFacts(
                     forKey: factsKey, currentTradeDate: today, now: clock.now, showsFee: showsFee, wasFeeAsked: feesAsked[factsKey] == today
                   ) else {
-                if showsFee, symbolDirectory.isBorrowFeeOpen(forKey: factsKey) { askLaterForOpenFacts() }
+                if symbolDirectory.isAnswerOpen(forKey: factsKey, showsFee: showsFee) { askLaterForOpenFacts() }
                 continue
             }
             switch symbolDirectory.makeMetadataProbeContract(forSymbol: sym) {
@@ -1324,7 +1324,7 @@ public final class MarketHub {
                   symbolDirectory.shouldFetchFacts(
                     forKey: factsKey, currentTradeDate: today, now: clock.now, showsFee: showsFee, wasFeeAsked: feesAsked[factsKey] == today
                   ) else {
-                if showsFee, symbolDirectory.isBorrowFeeOpen(forKey: factsKey) { askLaterForOpenFacts() }
+                if symbolDirectory.isAnswerOpen(forKey: factsKey, showsFee: showsFee) { askLaterForOpenFacts() }
                 continue
             }
             fetchFacts(
@@ -1371,6 +1371,7 @@ public final class MarketHub {
                 self.factsToKeep.rules.append(CachedMarketRuleRecord(rule: toPersist.ruleToCache, cachedAt: now))
                 if let quote = self.quote(symbol: metadata.contract.symbol).value { self.takeDividend(of: quote) }
                 self.reconcileOpenListings()
+                if metadata.areHoursOpen == true { self.askLaterForOpenFacts() }
                 if metadata.isBorrowFeeOpen == true, self.showsFee(symbol: requestedSymbol, of: probeContract) {
                     // Its facts were opened while a row of a list was asking for them.
                     if showsFee { self.askLaterForOpenFacts() } else { self.reconcileFacts() }
@@ -1420,7 +1421,7 @@ public final class MarketHub {
 
         // The broker must have the lines back before it is asked for new ones: else it takes the oldest price's line for them.
         giveBackLinesNobodyReads(toMakeRoomFor: Set(desiredByContractId.keys))
-        let room = QueueForLines(after: linesOnTheirWayBack + [placesOnTheirWay].compactMap { $0 })
+        let room = QueueForLines(after: linesOnTheirWayBack + [placesOnTheirWay].compactMap { $0 }) { [broker] in await broker.expectQuotes($0) }
 
         // The highest place first: it asks first.
         for desired in desired {
@@ -1457,6 +1458,8 @@ public final class MarketHub {
             if needsSubscribe {
                 let targetContract = desired.contract
                 let role = desired.role
+                // One whose line is just being given back asks when that is done: nobody waits for it.
+                if lineOperation(.quote, of: cid) == nil { room.coming.append(cid) }
                 launchLineOperation(.quote, of: cid) { [broker, replacedRole] in
                     await room.wait()
                     if let ext = broker as? any MarketExtendedBroker {

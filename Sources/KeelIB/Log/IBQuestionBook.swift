@@ -22,6 +22,8 @@ struct IBQuestion {
     let isStream: Bool
     /// Asked again and again: it has lines only when it is slow or goes wrong.
     let isQuiet: Bool
+    /// A one-time quote (`A118`): only its round has a line.
+    let isOnce: Bool
     let askedAt: Date
     var sentAt: Date?
     var parts = 0
@@ -31,6 +33,54 @@ struct IBQuestion {
     var isCancel: Bool { name == "cancelOrder" }
     /// It goes on and its first message may take hours. An order is waited for.
     var isLine: Bool { if case .request = key { isStream } else { false } }
+}
+
+/// The one-time quotes since the last line about them. An open chain asks for dozens every few seconds, around the clock.
+struct IBOneTimeQuotes {
+    /// A round that has not ended after this is told as far as it is.
+    static let longest: TimeInterval = 60
+
+    private var numbers: Set<Int32> = []
+    private var oldNumbers: Set<Int32> = []
+    private var open: Set<IBQuestion.ID> = []
+    private var begin: Date?
+    private var counts: [String: Int] = [:]
+    private var (first, last): (LogFields, LogFields) = ([:], [:])
+
+    /// Whether a number of a request is that of a one-time quote.
+    func contains(_ number: Int32) -> Bool { numbers.contains(number) || oldNumbers.contains(number) }
+
+    mutating func asked(_ question: IBQuestion) {
+        if case .request(let number) = question.key {
+            if numbers.count >= 5_000 { (oldNumbers, numbers) = (numbers, []) }
+            numbers.insert(number)
+        }
+        if begin == nil { (begin, first) = (question.askedAt, question.subject) }
+        last = question.subject
+        open.insert(question.id)
+        counts["asked", default: 0] += 1
+    }
+
+    mutating func ended(_ question: IBQuestion, _ event: String) {
+        open.remove(question.id)
+        counts[event, default: 0] += 1
+    }
+
+    /// The number is one of another request from now on.
+    mutating func forget(_ number: Int32) {
+        numbers.remove(number)
+        oldNumbers.remove(number)
+    }
+
+    mutating func tell(now: Date, isLast: Bool = false, log: KeelLog) {
+        guard let begin, open.isEmpty || isLast || now.timeIntervalSince(begin) >= Self.longest else { return }
+        log.write(.question, "one-time-quotes", [
+            "asked": counts["asked"], "answered": counts["answered"], "refused": counts["refused"], "without-answer": counts["given-up"],
+            "dropped": counts["dropped"], "stillOpen": open.isEmpty ? nil : open.count, "took": max(0, now.timeIntervalSince(begin)),
+            "first": LogValue.fields(first), "last": LogValue.fields(last)
+        ])
+        (self.begin, counts) = (nil, [:])
+    }
 }
 
 /// The questions that are open, and those that were given up, whose answers may still come.
@@ -48,6 +98,7 @@ struct IBQuestionBook {
     /// What a number stands for, for as long as something about it can come.
     private var subjects: [Int32: LogFields] = [:]
     private var oldSubjects: [Int32: LogFields] = [:]
+    private(set) var once = IBOneTimeQuotes()
 
     subscript(id: IBQuestion.ID) -> IBQuestion? { questions[id] }
 
@@ -69,11 +120,13 @@ struct IBQuestionBook {
         let name = LogFields.naming(request).name
         let question = IBQuestion(
             id: log.nextNumber(), key: key, name: name, place: String(place.prefix { $0 != "(" }), subject: subject,
-            isStream: Self.isStream(request), isQuiet: Self.isRepeated(request), askedAt: now
+            isStream: Self.isStream(request) && !Self.isOnce(request), isQuiet: Self.isRepeated(request) || Self.isOnce(request),
+            isOnce: Self.isOnce(request), askedAt: now
         )
         questions[question.id] = question
         byKey[key, default: []].append(question.id)
         givenUp[key] = nil
+        if question.isOnce { once.asked(question) } else if case .request(let number) = key { once.forget(number) }
         if !question.isQuiet { log.write(.question, "asked", line(question).with(["connection": connection])) }
         return question.id
     }
@@ -91,7 +144,7 @@ struct IBQuestionBook {
     mutating func answered(_ key: IBQuestion.Key, isPart: Bool, isWorking: Bool = false, now: Date, log: KeelLog) {
         guard let id = byKey[key]?.first(where: { questions[$0].map { $0.sentAt != nil && !($0.isCancel && isWorking) } ?? false }) else {
             guard !isWorking || givenUp[key]?.isCancel != true else { return }
-            guard !isPart, let late = givenUp.removeValue(forKey: key) else { return }
+            guard !isPart, let late = givenUp.removeValue(forKey: key), !late.isOnce else { return }
             log.write(.question, "too-late", line(late).with(["took": now.timeIntervalSince(late.askedAt)]))
             return
         }
@@ -108,6 +161,7 @@ struct IBQuestionBook {
             if givenUp.count > 1_000 { givenUp = [:] }
             givenUp[question.key] = question
         }
+        if question.isOnce { return once.ended(question, event) }
         guard !question.isQuiet || question.namedAt != nil || event != "answered" else { return }
         log.write(.question, event, line(question).with([
             "why": why, "took": max(0, now.timeIntervalSince(question.askedAt)), "parts": question.parts > 1 ? question.parts : nil
@@ -116,9 +170,11 @@ struct IBQuestionBook {
 
     /// Names everything that has waited for more than ten seconds.
     mutating func nameSlow(now: Date, log: KeelLog) {
+        tellOneTimeQuotes(now: now, log: log)
         let slow = questions.values.filter { question in
             let age = now.timeIntervalSince(question.askedAt)
-            guard age >= Self.slowSeconds else { return false }
+            // The Gateway itself takes eleven seconds to end a one-time quote.
+            guard age >= Self.slowSeconds * (question.isOnce ? 3 : 1) else { return false }
             guard question.isLine, question.sentAt != nil, age > 60, let namedAt = question.namedAt else { return true }
             return now.timeIntervalSince(namedAt) >= Self.quietLineSeconds
         }.sorted { $0.id < $1.id }
@@ -131,6 +187,9 @@ struct IBQuestionBook {
             }
         ])
     }
+
+    /// - Parameter isLast: nobody calls again, the connection is gone.
+    mutating func tellOneTimeQuotes(now: Date, isLast: Bool = false, log: KeelLog) { once.tell(now: now, isLast: isLast, log: log) }
 
     private func line(_ question: IBQuestion) -> LogFields {
         let number: LogFields = switch question.key {
@@ -163,6 +222,10 @@ struct IBQuestionBook {
         case .reqAllOpenOrders, .reqCurrentTime, .reqCurrentTimeInMillis: true
         default: false
         }
+    }
+
+    static func isOnce(_ request: IBRequest) -> Bool {
+        if case .reqMktData(let ask) = request { ask.snapshot } else { false }
     }
 
     private static func isStream(_ request: IBRequest) -> Bool {

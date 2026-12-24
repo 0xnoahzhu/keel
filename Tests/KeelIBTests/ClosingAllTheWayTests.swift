@@ -10,7 +10,7 @@ import Testing
 @Suite("A114: closing while IBKR takes its time, in Keel", .timeLimit(.minutes(2)))
 @MainActor
 struct ClosingAllTheWayTests {
-    @MainActor private struct Desk {
+    @MainActor struct Desk {
         let rig: BrokerRig
         let store: KeelStore
         let root: URL

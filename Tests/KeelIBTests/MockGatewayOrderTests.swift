@@ -228,7 +228,12 @@ struct MockGatewayOrderTests {
             IBWireComboLeg(conId: try await leg(220), ratio: 1, action: "BUY"), IBWireComboLeg(conId: try await leg(230), ratio: 1, action: "SELL")
         ])
         let sold = try await rig.client.previewOrder(contract: spread, order: Self.limit("SELL", 2, 3))
-        #expect(sold.orderState.initMarginChange == 2_000, "Two spreads, ten dollars wide.")
+        var credit = 0.0
+        for (strike, sign) in [(220.0, 1.0), (230, -1)] {
+            credit += sign * 200 * (try #require(await rig.gateway.market.instrument(Int(try await leg(strike)), at: rig.clock.now))).quote.mark
+        }
+        let change = try #require(sold.orderState.initMarginChange)
+        #expect(credit > 0 && abs(change - (2_000 - credit)) < 0.01, "Two spreads, ten dollars wide, less what they bring in.")
         #expect(sold.contract.comboLegs.count == 2)
 
         var answers = WireScenario.OrderAnswers()

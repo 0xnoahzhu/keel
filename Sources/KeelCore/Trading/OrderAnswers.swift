@@ -436,7 +436,7 @@ extension KeelStore {
     func entry(behind order: Order) -> Order? {
         guard let parentId = order.parentId, parentId != 0 else { return nil }
         let entry = (liveOpenOrders + liveCompletedOrders.map(\.order)).first {
-            $0.orderId == parentId && $0.clientId == order.clientId && $0.contract.id == order.contract.id
+            $0.orderId == parentId && $0.clientId == order.clientId && $0.contract.holdingKey == order.contract.holdingKey
         }
         return entry.flatMap { $0.status.isWorking || $0.filledQuantity > 0 ? $0 : nil }
     }

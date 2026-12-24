@@ -176,14 +176,16 @@ extension MockGateway {
         let shares = stock.averageVolume * (isRegular ? 0.94 / 23_400 : 0.06 / 59_400) / pace * (0.2 + 1.6 * walk.number())
         let price = walk.number() < 0.5 ? bid : ask
         let venue = Self.venues[Int(walk.number() * Double(Self.venues.count))]
-        let (bidVenue, askVenue) = (Self.venues[Int(walk.number() * 3)], Self.venues[Int(walk.number() * 3)])
+        // The best venues are those of the first rows of the book (A118).
+        let shown = Self.venues.filter { !market.missingDepth.contains($0) }
+        let (bidVenue, askVenue) = (shown[Int(walk.number() * Double(shown.count))], shown[Int(walk.number() * Double(shown.count))])
         let isLate = walk.number() < 0.02
         walk.last = walk.next
         walk.next = walk.next.addingTimeInterval(-log(max(walk.number(), 1e-9)) / (2 * pace))
         living?.walks[conId] = walk
 
         let hasReaders = sessions.values.contains { $0.depths.values.contains { $0.conId == conId } }
-        books[conId] = hasReaders ? rows(stock, bid, ask, sizes, walk) : nil
+        books[conId] = hasReaders ? rows(stock, bid, ask, sizes, (bidVenue, askVenue), walk) : nil
         quote(stock.symbol, bid: bid, ask: ask, bidSize: sizes.0, askSize: sizes.1, bidVenue: bidVenue, askVenue: askVenue)
         guard isTrade else { return }
         let size = Decimal(shares > 300 ? Int(shares / 100) * 100 : max(1, Int(shares)))
@@ -195,18 +197,19 @@ extension MockGateway {
 
     /// Ten rows a side behind the quote; a few of their sizes change with every quote.
     private func rows(
-        _ stock: WireInstrument, _ bid: Double, _ ask: Double, _ sizes: (Decimal, Decimal), _ walk: LivingMarket.Walk
+        _ stock: WireInstrument, _ bid: Double, _ ask: Double, _ sizes: (Decimal, Decimal), _ best: (String, String),
+        _ walk: LivingMarket.Walk
     ) -> (bids: [BookRow], asks: [BookRow]) {
         let venues = Self.venues.filter { !market.missingDepth.contains($0) }
-        func side(_ first: Double, _ size: Decimal, _ step: Double, _ salt: UInt64) -> [BookRow] {
+        func side(_ first: Double, _ size: Decimal, _ venue: String, _ step: Double, _ salt: UInt64) -> [BookRow] {
             (0..<10).map { index in
                 let price = WireNumber.rounded(max(0.01, first + step * Double(index)))
                 let cents = UInt64((price * 100).rounded())
                 let shares = Decimal(100 * (1 + Int(WirePath.noise(UInt64(stock.id), cents, salt, walk.random % 4) * 12)))
-                return BookRow(price, index == 0 ? size : shares, venues[Int((cents + salt) % UInt64(venues.count))])
+                return BookRow(price, index == 0 ? size : shares, index == 0 ? venue : venues[Int((cents + salt) % UInt64(venues.count))])
             }
         }
-        return (side(bid, sizes.0, -0.01, 0), side(ask, sizes.1, 0.01, 1))
+        return (side(bid, sizes.0, best.0, -0.01, 0), side(ask, sizes.1, best.1, 0.01, 1))
     }
 
     // MARK: - What follows the stocks

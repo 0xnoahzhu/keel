@@ -5291,3 +5291,15 @@
 "tradeDetail.tapeGap.help" = "Keel was not reading these trades then, and IBKR does not send them later.";
 "notKnown.orders.silentClose" = "IB Gateway has not sent the open orders for ten seconds. Keel does not know whether another order for this position still works: if that one fills as well, it opens a position the other way.";
 "notKnown.orders.silentExercise" = "IB Gateway has not sent the open orders for ten seconds. Keel does not know whether an order that sells these contracts still works: if that one fills as well, you are short of them.";
+
+/* A118 */
+"longcalls.all" = "Covered by long calls that you hold: %@.";
+"longcalls.some" = "%1$@ of the %2$@ calls sold here are covered by long calls that you hold: %3$@.";
+"longcalls.loss" = "If the stock rises, you can lose the difference of the strikes: %@ at most, premiums not counted.";
+"longcalls.noLoss" = "If the stock rises, nothing more can be lost on them.";
+"longcalls.gone.naked" = "After this, neither a long call nor shares stand behind what you have sold: %@. If IBKR assigns it, you are short the shares.";
+"longcalls.gone.shares" = "After this, only shares stand behind what you have sold: %@.";
+"strategy.working.sell" = "%1$@: with your working orders (%2$@) this sells %3$@ more than you hold.";
+"strategy.working.buy" = "%1$@: with your working orders (%2$@) this buys %3$@ more than you are short.";
+"review.hours.notWorking" = "This order is not working.";
+"review.hours.unknown" = "Nobody knows yet whether this order works.";

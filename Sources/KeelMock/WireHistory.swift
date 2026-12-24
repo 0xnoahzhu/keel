@@ -46,11 +46,14 @@ struct WireHistory {
 
     func path(of instrument: WireInstrument) -> WirePath {
         let source = instrument.option.flatMap { market.instruments[$0.underlying] } ?? instrument
+        let hours: WireHours = instrument.hours == .index ? .index : .stock
+        // Nothing is traded after the last session: its last trade is the last price of the quote (A118).
+        let lastTrade = market.calendar.lastTraded(hours, isTradedEarly: hours == .stock && source.isTradedEarly, at: market.moment)
         return WirePath(
             seed: WirePath.seed(of: source.symbol), last: source.openingLast, previousClose: source.quote.close,
             volatility: source.kind == .index ? 0.16 : source.impliedVolatility,
             averageVolume: instrument.kind == .option ? NSDecimalNumber(decimal: instrument.quote.volume).doubleValue : source.averageVolume,
-            step: 0.01, moment: market.moment, calendar: market.calendar, hours: instrument.hours == .index ? .index : .stock
+            step: 0.01, moment: lastTrade, calendar: market.calendar, hours: hours
         )
     }
 

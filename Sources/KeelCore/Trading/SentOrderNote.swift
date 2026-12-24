@@ -46,6 +46,8 @@ public struct SentOrderNote: Sendable, Hashable {
 
     enum WaitingPrice: Sendable, Hashable {
         case bid(String, at: String, isDelayed: Bool), ask(String, at: String, isDelayed: Bool), none
+        /// Trading in this stock is halted: no price moves, and nothing fills (A118).
+        case halted(String)
     }
 
     /// A closing order still works: with the last price, and the note offers to change its limit.
@@ -123,14 +125,20 @@ public struct SentOrderNote: Sendable, Hashable {
             case .ask(let price, let time, let isDelayed):
                 localizer.format(isDelayed ? "review.sent.waitsDelayedAsk" : "review.sent.waitsAsk", price, time)
             case .none: localizer.string("review.sent.waits")
+            case .halted(let symbol): Self.haltedWords(symbol, localizer)
             }
         }
         let price = switch waiting {
         case .bid(let price, let time, let isDelayed): localizer.format(isDelayed ? "became.note.delayedBid" : "became.note.bid", price, time)
         case .ask(let price, let time, let isDelayed): localizer.format(isDelayed ? "became.note.delayedAsk" : "became.note.ask", price, time)
         case .none: localizer.string("became.note.noPrice")
+        case .halted(let symbol): Self.haltedWords(symbol, localizer)
         }
         return TradingPhrases(localizer: localizer, now: .distantPast).together([part, price], isFullWidth: localizer.language == .simplifiedChinese)
+    }
+
+    private static func haltedWords(_ symbol: String, _ localizer: Localizer) -> String {
+        localizer.string("ticket.haltedWaits").replacingOccurrences(of: "{sym}", with: symbol)
     }
 
     private func textOfEnd(_ localizer: Localizer) -> String {

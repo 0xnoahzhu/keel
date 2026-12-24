@@ -53,6 +53,7 @@ public final class SymbolDirectory {
                 metadata = metadata.with(search, on: SessionSchedule.usEquities.tradeDate(at: now))
             }
             metadata.isBorrowFeeOpen = record.facts?.isBorrowFeeOpen
+            metadata.areHoursOpen = record.facts?.areHoursOpen
             let fetchedDay = SessionSchedule.usEquities.tradeDate(at: record.cachedAt)
             let entry = FactsEntry(
                 reading: .ready(metadata, asOf: record.cachedAt),
@@ -135,6 +136,7 @@ public final class SymbolDirectory {
             enrichedMetadata = enrichedMetadata.with(search, on: SessionSchedule.usEquities.tradeDate(at: asOf))
         }
         enrichedMetadata.isBorrowFeeOpen = metadata.isBorrowFeeOpen
+        enrichedMetadata.areHoursOpen = metadata.areHoursOpen
 
         let tradeDate = SessionSchedule.usEquities.tradeDate(at: asOf)
         let entry = FactsEntry(
@@ -231,8 +233,11 @@ public final class SymbolDirectory {
 
     // MARK: - Synchronous Lookup
 
-    /// Whether the borrow fee in the facts for `key` waits for an answer (`A92`).
-    func isBorrowFeeOpen(forKey key: String) -> Bool { factsByKey[key]?.reading.value?.isBorrowFeeOpen == true }
+    /// Whether something in the facts for `key` waits for an answer (`A92`): the calendar for everybody, the borrow fee where it is shown.
+    func isAnswerOpen(forKey key: String, showsFee: Bool) -> Bool {
+        guard let facts = factsByKey[key]?.reading.value else { return false }
+        return facts.areHoursOpen == true || (showsFee && facts.isBorrowFeeOpen == true)
+    }
 
     /// Whether facts for `key` still need to be requested from the broker on `currentTradeDate` (`once a trade date`).
     /// `now` lets facts with an open answer be asked for again after a pause. An open borrow fee counts only where the fee is shown,
@@ -249,8 +254,11 @@ public final class SymbolDirectory {
         guard entry.reading.isReady, let fetchedDay = entry.fetchedTradeDate else {
             return true
         }
-        if case .ready(let facts, let asOf) = entry.reading, facts.isBorrowFeeOpen == true, showsFee, let now,
-           !wasFeeAsked || now.timeIntervalSince(asOf) >= Self.openFactsPause { return true }
+        if case .ready(let facts, let asOf) = entry.reading, let now {
+            let isPauseOver = now.timeIntervalSince(asOf) >= Self.openFactsPause
+            if facts.areHoursOpen == true, isPauseOver { return true }
+            if facts.isBorrowFeeOpen == true, showsFee, !wasFeeAsked || isPauseOver { return true }
+        }
         return fetchedDay < currentTradeDate
     }
 

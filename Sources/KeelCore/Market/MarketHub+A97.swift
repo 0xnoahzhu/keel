@@ -61,13 +61,13 @@ final class QueueForLines {
     private var isOpen = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
-    init(after lines: [Task<Void, Never>]) {
-        guard !lines.isEmpty else {
-            isOpen = true
-            return
-        }
+    /// The lines that wait here, the highest place first: the broker hears of all of them before the first one asks (`A118`).
+    var coming: [String] = []
+
+    init(after lines: [Task<Void, Never>], announce: @escaping @MainActor ([String]) async -> Void) {
         Task {
             for line in lines { await line.value }
+            if !coming.isEmpty { await announce(coming) }
             isOpen = true
             let next = waiting
             waiting = []

@@ -1613,6 +1613,11 @@ public struct ContractMetadata: Sendable, Hashable, Codable {
     public internal(set) var earningsSearch: EarningsSearch?
     /// The borrow fee was not asked for or not answered: that is no answer for the day.
     public var isBorrowFeeOpen: Bool?
+    /// The hours are those of the contract details alone: IBKR has not sent its calendar yet, and it is asked for again (A118).
+    public var areHoursOpen: Bool?
+
+    /// Something in the facts still waits for an answer.
+    public var isAnswerOpen: Bool { isBorrowFeeOpen == true || areHoursOpen == true }
 
     public init(
         contract: Contract,

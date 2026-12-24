@@ -556,7 +556,7 @@ public enum PeekPositionKinds: Sendable {
         let optAsk = own?.ask ?? chainQuote?.ask ?? .nan
         let optLast = own?.last ?? chainQuote?.last ?? .nan
         let optIV = own?.greeks?.impliedVolatility ?? chainQuote?.impliedVolatility ?? position.greeks?.impliedVolatility
-        let workingOrders = context.openOrders.filter { $0.status.isWorking && $0.contract.id == position.contract.id }
+        let workingOrders = context.openOrders.filter { $0.status.isWorking && $0.contract.holdingKey == position.contract.holdingKey }
         let undIV = context.market.chain(und, expiry: expiryCode).value?.ownVolatility(spot: q.last) ?? q.optionImpliedVolatility ?? inst?.impliedVolatility
         let optVol = own?.volume ?? chainQuote?.volume
         let optOI = own?.openInterest ?? chainQuote?.openInterest

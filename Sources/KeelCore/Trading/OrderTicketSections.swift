@@ -71,6 +71,8 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
     var ordersArrivedBeside: [String] = []
     /// The calls of this symbol that were sold, and the shares and long calls behind them (A106, A109).
     var soldCallCover: SoldCallCover?
+    /// The calls of this symbol in the account, for what a new sold call counts on (A118).
+    var heldCalls: HeldCalls?
     /// The shares that an exercise buys or sells, and what else trades them (A114).
     var sharesBesideExercise = SharesBesideExercise()
     /// Whether all of that was today: it can also have been yesterday evening.

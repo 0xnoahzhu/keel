@@ -38,6 +38,8 @@ public protocol KeelBroker: Sendable {
     func unsubscribeQuotes(_ contracts: [Contract], for role: QuoteReaderRole) async
     /// The place of every quote that is read, by the id of its contract: who keeps a line when there are too few (`A97`).
     func rankQuotes(_ places: [String: QuotePlace]) async
+    /// These quotes are asked for next, each in a call of its own: the first of them must not come after a lower place (`A118`).
+    func expectQuotes(_ contractIds: [String]) async
     /// The quote of this moment, asked for once and without a line of its own. `nil` when nothing came.
     func quoteOnce(of contract: Contract) async -> Quote?
     func subscribeDepth(_ contract: Contract, rows: Int) async
@@ -189,6 +191,7 @@ extension KeelBroker {
 
     /// A broker with a line for everything needs no order.
     public func rankQuotes(_ places: [String: QuotePlace]) async {}
+    public func expectQuotes(_ contractIds: [String]) async {}
 
     public func quoteOnce(of contract: Contract) async -> Quote? { nil }
 

@@ -30,7 +30,7 @@ extension StrategyCalculator {
             calls[contract.id, default: (contract, 0)].quantity += quantity
         }
         for position in ours { add(position.contract, position.quantity.wholeShares) }
-        for order in workingOrders where !order.status.isTerminal && order.contract.symbol == symbol {
+        for order in workingOrders.fillingTogether(of: symbol) {
             // An order that buys a call covers nothing before it fills.
             if order.isCombo {
                 for leg in order.comboLegs where leg.side == .sell { add(leg.contract, -leg.ratio * order.remainingQuantity.wholeShares) }
@@ -102,7 +102,7 @@ public struct SoldCallCover: Sendable, Hashable {
             }
         }
         for position in positions { add(position.contract, position.quantity.wholeShares) }
-        let ours = workingOrders.filter { $0.contract.symbol == symbol }
+        let ours = workingOrders.fillingTogether(of: symbol)
         let isBeside = { (order: Order) in contracts.contains { order.remaining(.sell, of: $0) > 0 } }
         for order in ours where !isBeside(order) { addSales(of: order) }
         guard held.values.contains(where: { $0.kind == .option && $0.quantity < 0 }) else { return nil }
@@ -140,5 +140,24 @@ public struct SoldCallCover: Sendable, Hashable {
             )
         }
         return left
+    }
+}
+
+extension [Order] {
+    /// The orders on `symbol` that work and can all fill (A118). Of a group that cancels itself only one can, so the target and the stop of
+    /// one long call sell it once; and what waits for its entry has nothing to sell before that has filled.
+    func fillingTogether(of symbol: String) -> [Order] {
+        let ours = filter { !$0.status.isTerminal && $0.contract.symbol == symbol }
+        let entries = Set(ours.map(\.orderId).filter { $0 != 0 })
+        var largest: [String: Order] = [:]
+        for order in ours where order.side == .sell || order.isCombo {
+            guard let group = order.ocaGroup, !group.isEmpty else { continue }
+            if order.remainingQuantity > largest[group]?.remainingQuantity ?? -1 { largest[group] = order }
+        }
+        return ours.filter { order in
+            if let parent = order.parentId, entries.contains(parent) { return false }
+            guard let group = order.ocaGroup, let one = largest[group] else { return true }
+            return one.id == order.id
+        }
     }
 }

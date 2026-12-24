@@ -100,7 +100,7 @@ public struct OptionChainEnvironment: Sendable, Hashable {
 
     /// Shares of the underlying in the account.
     var heldShares: Int {
-        positions.filter { $0.contract.id == underlying.id }.reduce(Decimal.zero) { $0 + $1.quantity }.wholeShares
+        positions.filter { $0.contract.holdingKey == underlying.holdingKey }.reduce(Decimal.zero) { $0 + $1.quantity }.wholeShares
     }
 
     /// Those of them that no other call needs (`StrategyCalculator.freeShares`).
@@ -111,7 +111,7 @@ public struct OptionChainEnvironment: Sendable, Hashable {
     }
 
     func held(_ contract: Contract) -> Int {
-        positions.first { $0.contract.id == contract.id }?.quantity.wholeShares ?? 0
+        positions.first { $0.contract.holdingKey == contract.holdingKey }?.quantity.wholeShares ?? 0
     }
 
     /// The first API version whose preview takes combinations: IB Gateway 10.53.

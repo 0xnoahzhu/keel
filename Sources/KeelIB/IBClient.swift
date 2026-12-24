@@ -13,8 +13,8 @@ public struct IBClientConfiguration: Sendable, Equatable {
     public var isForcedReadOnly = false
     /// Only a test may say so (`accept.sh`): Keel leaves a Gateway with any account that is not a paper account.
     package var admitsLiveAccounts = false
-    /// A rehearsal that may send orders (`A77`) stays only where the Gateway names this account and no other.
-    package var onlyAccount: String?
+    /// A rehearsal that may send orders (`A77`) stays only where the Gateway names the first of these and no account that is not among them.
+    package var onlyAccounts: [String]?
     public var optionalCapabilities: String?
     public var connectOptions: String?
     public var minServerVersion: IBServerVersion
@@ -1476,7 +1476,7 @@ public actor IBClient {
     /// Waits for the turn of a request, and says which limit it waits for.
     private func turn(for request: IBRequest, question: IBQuestion.ID?) async throws -> IBPacingTurn {
         guard let question else { return try await pacing.turn(for: request) }
-        let log = self.log
+        let log = logbook.questions[question]?.isOnce == true ? KeelLog.silent : self.log
         return try await PacingScheduler.$whenItWaits.withValue({ limit, ahead in
             log.write(.question, "waiting", ["question": question, "limit": limit, "ahead": ahead])
         }) {
@@ -2155,7 +2155,8 @@ public actor IBClient {
         wireContract: IBWireContract? = nil,
         underlyingForOptionSchedule: IBWireContract? = nil,
         historicalDuration: String = "35 D",
-        alwaysFetchHistoricalCalendar: Bool = false
+        alwaysFetchHistoricalCalendar: Bool = false,
+        asksForCalendar: Bool = true
     ) async -> (schedule: SessionSchedule, queriedHistoricalSchedule: Bool) {
         let sv = activeServerVersion() ?? configuration.maxServerVersion
         let supportsEarly = sv.supportsEarlySession
@@ -2196,7 +2197,7 @@ public actor IBClient {
             return parsed.daysByTradeDate.values.contains(where: \.liquidHoursIsFullDaySpan)
         }()
 
-        guard hasAmbiguousRegularEdges || alwaysFetchHistoricalCalendar else {
+        guard asksForCalendar, hasAmbiguousRegularEdges || alwaysFetchHistoricalCalendar else {
             return (workingSchedule, false)
         }
 
@@ -2621,7 +2622,7 @@ public actor IBClient {
     /// Paper accounts only (`H01`): every name, as IBKR wrote it, is a D, perhaps more capital letters, and digits. Whatever looks
     /// different is not let in; an empty piece of the list is no such name either, but for the one after the last comma.
     private func mayStay(with names: [Substring]) -> Bool {
-        if let only = configuration.onlyAccount { return names == [only[...]] }
+        if let only = configuration.onlyAccounts { return names.contains { $0 == only.first ?? "" } && names.allSatisfy { only.contains(String($0)) } }
         return configuration.admitsLiveAccounts || names.allSatisfy { name in
             name.wholeMatch(of: /D[A-Z]*[0-9]+/) != nil && (try? AccountNumber(String(name)))?.mode == .paper
         }

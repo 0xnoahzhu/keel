@@ -204,7 +204,7 @@ extension KeelStore {
     /// The stops that were cancelled for a closing order; `nil` when none was, or when another stop goes on working.
     private func stopsGone(for order: Order, among replaced: [Order]) -> String? {
         func isStop(_ other: Order) -> Bool {
-            other.id != order.id && other.contract.id == order.contract.id && other.side == order.side && other.isProtectiveStopOrder
+            other.id != order.id && other.contract.holdingKey == order.contract.holdingKey && other.side == order.side && other.isProtectiveStopOrder
         }
         let stops = replaced.filter(isStop)
         guard !stops.isEmpty, !liveOpenOrders.contains(where: { $0.status.isWorking && isStop($0) }) else { return nil }
@@ -220,7 +220,10 @@ extension KeelStore {
         // The price with the time it came (A106): one of another day, or one whose time nobody knows, is none.
         let environment = reviewEnvironment(for: order.contract)
         let came = environment?.quoteTime
-        if let price = environment.map({ ClosingPrice(side: order.side, in: $0) })?.price, let came,
+        if isTradingHalted(order.contract) {
+            note.wait(at: .halted(order.contract.symbol))
+            lookAgainAfterHalt(id: id)
+        } else if let price = environment.map({ ClosingPrice(side: order.side, in: $0) })?.price, let came,
            EasternWallTime(date: came).calendarDate == EasternWallTime(date: clock.now).calendarDate {
             let time = localizer.format("ticket.when.time", KeelFormat.timeOfDay(minute: EasternWallTime(date: came).minuteOfDay))
             let isDelayed = environment?.quote?.feedKind.isDelayed == true
@@ -230,8 +233,18 @@ extension KeelStore {
             note.wait(at: .none)
         }
         note.follow(open: liveOpenOrders, completed: [])
+        guard note != trading.sentNote else { return }
         trading.sentNote = note
         await post(note)
+    }
+
+    /// The word about a halt is true only as long as it lasts: the note is looked at again until trading goes on (A118).
+    private func lookAgainAfterHalt(id: String) {
+        let clock = clock
+        Task { @MainActor [weak self] in
+            guard (try? await clock.sleep(for: Self.patienceWithClosing)) != nil else { return }
+            await self?.tellClosingWaits(id: id)
+        }
     }
 
     /// The order whose price the note on show offers to change; its button is `Change Price…`.

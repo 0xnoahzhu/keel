@@ -22,7 +22,7 @@ extension KeelStore {
     private func family(of entry: Order) -> [CompletedOrder] {
         // The finished orders of IBKR name their entry by its permanent number only.
         func isPart(_ order: Order) -> Bool {
-            guard order.contract.id == entry.contract.id else { return false }
+            guard order.contract.holdingKey == entry.contract.holdingKey else { return false }
             if let parent = order.parentPermId, let own = entry.permId { return parent == own }
             return entry.orderId != 0 && order.parentId == entry.orderId && order.clientId == entry.clientId
         }

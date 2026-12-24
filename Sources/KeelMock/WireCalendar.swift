@@ -189,6 +189,12 @@ public struct WireCalendar: Sendable, Hashable {
         return instant
     }
 
+    /// The moment itself while the instrument is traded anywhere, its Early hour and the weekend among them, else the end of its last session.
+    func lastTraded(_ hours: WireHours, isTradedEarly: Bool, at instant: Date) -> Date {
+        if isTradedEarly, isOpen(hours, at: instant, venue: "EARLY") { return instant }
+        return lastOpen(hours, at: instant)
+    }
+
     // MARK: - Hour strings
 
     /// `tradingHours` as a Gateway writes them for a request at `instant`.
