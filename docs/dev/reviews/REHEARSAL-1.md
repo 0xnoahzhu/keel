@@ -1236,8 +1236,8 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 
 ### REH-X1 (3) When Keel's own 50 lines are used up, prices in the list and in the strip stand still for good and nothing says so
 
-- **Steps:** open.sh mock-outage-2 new rehearse at 2026-12-22T10:30; add the 18 stocks of the mock to the list Mine; cmd+3, tab Mine, Pop Out; cmd+2, NVDA, cmd+o; wait ten minutes; then gateway.sh mock-outage-2 drop and wait again
-- **Seen:** First GOOGL, AVGO, IWM, INTC, NFLX, KO, SMCI, TLT and SPX and NDX never move again (AVGO 171.46 while the other copy shows 172.00 to 172.59). After a reconnect it is the other way round and worse: NVDA, the stock of the open page itself, stands at 184.39, with AAPL, MSFT, META, SPY, QQQ, AMD, TSM, TSLA, all held, for more than six minutes. The head of the page, the list, the strip and the blue price in the chain look exactly like live ones. Only the tiles in the Charts window say Frozen, without a reason.
+- **Steps:** open.sh mock-outage-2 new rehearse at 2026-12-22T10:30; add the 18 stocks of the mock to the list Mine; cmd+3, tab Mine, Pop Out; cmd+2, NVDA, cmd+o; wait ten minutes; then gateway.sh mock-outage-2 drop and wait again; then cmd+1
+- **Seen:** First GOOGL, AVGO, IWM, INTC, NFLX, KO, SMCI, TLT and SPX and NDX never move again (AVGO 171.46 while the other copy shows 172.00 to 172.59). After a reconnect it is worse: NVDA, the stock of the open page itself, stands at 184.39 for 40 minutes, with AAPL, MSFT, META, SPY, QQQ, AMD, TSM and TSLA, all held. The head of the page, the list, the strip and the blue price in the chain look exactly like live ones. On Portfolio both stand on one screen: list NVDA 184.39, table 182.12. Only the tiles in the Charts window say Frozen, without a reason. The lines come back within 13 seconds when the chain is left.
 - **Expected:** A price that no longer gets a line is dimmed and says so (no line free), wherever it stands.
 - **Where:** Sources/KeelApp/Trade/ListPaneView.swift:684
 - **Repair:** Use row.isFrozen (WatchlistViewModel.swift:1778 already knows it) for each row in ListPaneView.swift:684 and :2306, not only the state of the connection; the same in Sources/KeelCore/MarketStripViewModel.swift:147; one word for the reason.
@@ -1245,7 +1245,7 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 ### REH-X2 (3) In the option chain the rows at the money and even the two legs of the strategy stand still while far rows are live
 
 - **Steps:** open.sh mock-outage-1 new rehearse orders at 2026-12-22T10:30; cmd+2, TSLA, cmd+o, Bull call spread; gateway.sh mock-outage-1 price TSLA 352 (from 346.92); wait 5; look at 345 and 355
-- **Seen:** The far strikes follow at once, but strikes 335 to 350 near the money stay as they were (345 call 11.00 x 11.14), dimmed without a word. The strategy reckons with one live leg and one standing leg: its net debit falls from 4.37 to 2.24 although the stock rose, breakeven 347.24, and Review builds an order with limit 2.24 from it. The price in the page's head stood at 346.92 too, because TSLA itself had lost its line. In copy 2 the strikes 155 to 190 of Dec 31 did not move for eight minutes.
+- **Seen:** The far strikes follow at once, but strikes 335 to 350 near the money stay as they were (345 call 11.00 x 11.14), dimmed without a word. The strategy reckons with one live leg and one standing leg: its net debit falls from 4.37 to 2.24 although the stock rose, breakeven 347.24, and Review builds an order with limit 2.24 from it. The price in the page's head stood at 346.92 too, because TSLA itself had lost its line. In copy 2 the strikes 155 to 190 of Dec 31 did not move for eight minutes. After 40 minutes the 185 call still stands at 5.06 x 5.12, while the live rows around it say that NVDA is near 181 (180 put 4.67 x 4.73, 192.5 call 1.81 x 1.83).
 - **Expected:** The rows nearest the money, the legs of the strategy and the stock of the page keep their lines first; far rows go without. A strategy with a leg that is not live says so and does not offer Review.
 - **Where:** Sources/KeelIB/MarketDataBudget.swift:478
 - **Repair:** freeOneLine takes the quote on the screen that was asked for longest ago, that is the middle of the chain. Ask for no more rows than lines are free, nearest to the money first, and never take a line from the page's stock or a chosen leg. Tell the hub the ceiling that holds (50) and not 100 (MarketDataBudget.swift:1020, Sources/KeelCore/Market/MarketHub.swift:1349).
@@ -1269,7 +1269,7 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 ### REH-X5 (3) When IB Gateway hangs (the socket stays, nothing comes) the page looks live for 60 to 90 seconds, and the time given afterwards is wrong by the same span
 
 - **Steps:** open.sh mock-outage-1 new rehearse orders at 2026-12-22T10:30; cmd+2, TSLA; gateway.sh mock-outage-1 sleep; watch for two minutes
-- **Seen:** For 87 seconds (the second and third time 71 and 65) price, book, chart tag with its countdown, Buy and Sell look as if all were well, a search says Searching IB... without end; Confirm goes through and says Sent. Then: Not connected since 10:42:02 and Frozen since 10:42:02, although the last message had come at 10:40:35. The search for missed alerts and candles begins at this wrong time as well.
+- **Seen:** For 87 seconds (the second and third time 71 and 65) price, book, chart tag with its countdown, Buy and Sell look as if all were well, a search says Searching IB... without end; Confirm goes through and says Sent. Then: Not connected since 10:42:02 and Frozen since 10:42:02, although the last message had come at 10:40:35. The search for missed alerts and candles begins at this wrong time as well. The same with gateway.sh quiet: 45 seconds without one price of TSLA in the middle of the day, and nothing on the page says so.
 - **Expected:** Some seconds without any message in a busy market mark the prices as old and send the heartbeat at once; the time told is the time of the last message.
 - **Where:** Sources/KeelIB/IBClient.swift:1375
 - **Repair:** outageLostAt = the time of the last message received (lastHeartbeatAckAt or better the last frame) and not timeoutInstant; when nothing at all has come for about ten seconds while lines are open, send the heartbeat at once with a wait of five seconds.
@@ -1282,13 +1282,13 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 - **Where:** Sources/KeelIB/IBBroker.swift:703
 - **Repair:** The sentence exists (start.serversAway, Localizable.strings:3996) and is used only at the start; use it for the banner and Settings (phrase.lostConnection, Localizable.strings:173) when the reason is 1100 or 2110, and leave the button out.
 
-### REH-X7 (2) Every reconnect asks for the candles of two days again; after a few short interruptions Keel's own ceiling is reached, and then charts and the look back for alerts wait up to ten minutes
+### REH-X7 (3) After a few short interruptions Keel's own ceiling for candles is reached: the look back for missed alerts then waits far too long, and the word for it blames IBKR
 
 - **Steps:** open.sh mock-outage-1 new rehearse orders at 2026-12-22T10:30; cmd+3, Held; ten times gateway.sh mock-outage-1 drop, one each 25 seconds; look at the bell > Alerts and at the 5 minute charts of Mine
-- **Seen:** 36 to 39 history questions per reconnect at first, 5 and 6 at the seventh and eighth, none at the ninth and tenth (question waiting: Keel's own ceiling for larger candles in ten minutes). The alert says: Not looked back yet: the history of IBKR does not answer. That is untrue, IBKR answers, Keel does not ask. The charts of AVGO and TSLA end with the candle of 10:45 at 10:52, the live price is drawn into this old candle. The banner says Nothing was missed all the time.
-- **Expected:** One second of interruption asks for the candles since the last one, for what is on the screen and what an alert needs first; the word names the true reason.
-- **Where:** Sources/KeelIB/HistoryPacing.swift (the 160) and Sources/KeelIB/IBBroker+History.swift:317
-- **Repair:** Ask only for the gap (from the last bar held; 1800 S is enough for most) and for lines out of sight only when they come into sight; put the questions of missed alerts before the candles; a sentence of its own when Keel itself is waiting (alerts.status.notLookedUp, Localizable.strings:4526).
+- **Seen:** 36 to 39 history questions per reconnect at first, 5 and 6 at the seventh and eighth, none sent at the ninth and tenth (question waiting: Keel's own ceiling for larger candles in ten minutes). The alert says: Not looked back yet: the history of IBKR does not answer. That is untrue: IBKR answers, Keel does not ask. Five of the ten interruptions between 10:47 and 10:50 were looked up only at 11:35:18, 45 minutes later; history had answered at 11:08 and at 11:30:17, but the pause between two looks stays at five minutes (11:30:17 to 11:35:18). The banner says Nothing was missed all the time.
+- **Expected:** One second of interruption asks for the candles of that gap only, what an alert needs goes first, and the word names the true reason.
+- **Where:** Sources/KeelCore/KeelStore+AlertWatch.swift:487 and :334, Sources/KeelIB/IBBroker+History.swift:317
+- **Repair:** The questions for alerts go out as outOfSight and share the 160 with candles nobody looks at: give them a place of their own in front. Ask only for the gap (1800 S is enough for most) and for lines out of sight only when they come into sight. Look again at once when the connection or the history is back (nextLook = now). A sentence of its own when Keel itself is waiting.
 
 ### REH-X8 (2) A broken price farm (2103) shows on Trade and on the chart tiles only; Portfolio, the account figures and the strip go on as if live
 
@@ -1301,7 +1301,7 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 ### REH-X9 (1) Banner counts wrongly: Caught up: 0 one-minute bars and 1 fill
 
 - **Steps:** open.sh mock-outage-1 new rehearse orders at 2026-12-22T10:30; cmd+1; gateway.sh mock-outage-1 server off; fill the option order; server on
-- **Seen:** The number of candles is 0 after every outage (candlesFilledIn 0 in the log, 17 times), also when the missing candles did come.
+- **Seen:** The number of candles is 0 after every outage (candlesFilledIn 0 in the log every time), also after 20:01 minutes, when all the missing candles did come: The connection was down for 20:01. Caught up: 0 one-minute bars and 1 fill.
 - **Expected:** Only what was missed is named: 1 fill while away.
 - **Where:** Sources/KeelIB/IBBroker+History.swift:327
 - **Repair:** The summary is told before the candles arrive (IBBroker.swift:674). Leave the candles out of the sentence, or tell it when they are there; never a part with 0.
@@ -1311,21 +1311,21 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 - **Steps:** open.sh mock-outage-1 new rehearse orders at 2026-12-22T10:30; cmd+2, NVDA, Buy, Review; gateway.sh mock-outage-1 server off
 - **Seen:** Confirm is held back with its reason, but the price and the bid x ask in the head of the sheet look live; the order window behind it has the mark.
 - **Expected:** The same mark Frozen since in the head of the review.
-- **Where:** Sources/KeelApp/Trade (head of the review sheet)
+- **Where:** Sources/KeelApp/Trade (head of the review sheet; exact line not found)
 - **Repair:** Take the mark of the order window over into the head that both share.
 
 ### REH-X11 (1) The same candle lines are ended twice at IBKR
 
 - **Steps:** open.sh mock-outage-1 new rehearse orders at 2026-12-22T10:30; cmd+3; gateway.sh mock-outage-1 server off; server on; look at the messages
 - **Seen:** cancelHistoricalData goes out twice for the same eight numbers, once at the 1100 and once at the 1102.
-- **Expected:** Once. IB answers the second one with an error 366.
+- **Expected:** Once. IB answers the second one with an error 366 (from IB's error list, not seen in the mock).
 - **Where:** Sources/KeelIB/IBClient.swift:3424
 - **Repair:** Forget the number of a line when its cancel has gone out.
 
 ### REH-X12 (1) With the option chain open the log fills with do preview-chain-contract refused
 
 - **Steps:** open.sh mock-outage-2 new rehearse at 2026-12-22T10:30; add the 18 stocks of the mock to the list Mine; cmd+3, tab Mine, Pop Out; cmd+2, NVDA, cmd+o; look at the log
-- **Seen:** 960 lines in nine minutes, 2760 lines and 824 of 3160 KB after 24 minutes, a quarter of the file; the left-out rule leaves only about half of them out.
+- **Seen:** 960 lines in nine minutes; after an hour 7494 lines, 2247 of 6209 KB, a third of the file. The rule of the lines left out leaves only about half of them out.
 - **Expected:** Nothing that the person did not do stands in the log as a deed.
 - **Where:** Sources/KeelCore/Trading/KeelStoreTrading.swift:1092
 - **Repair:** Return before the logged act when the contract is the same as before or no preview is open.
@@ -1335,7 +1335,7 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 - **Steps:** open.sh mock-outage-1 new rehearse orders at 2026-12-22T10:30; cmd+1; gateway.sh mock-outage-1 price NVDA 192
 - **Seen:** +10,267... in the last row of the table.
 - **Expected:** The whole number; a money figure is never cut.
-- **Where:** Sources/KeelApp/Portfolio (last row of the table)
+- **Where:** Sources/KeelApp/Portfolio (last row of the table; exact line not found)
 - **Repair:** Let the width of the column follow the total as well, or give the total the room of the empty cell beside it.
 
 ### REH-X14 (1) Candles until Tue, Dec 22. names today without a time
@@ -1343,7 +1343,7 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 - **Steps:** open.sh mock-outage-1 new rehearse orders at 2026-12-22T10:30; gateway.sh mock-outage-1 history off; cmd+2, TSLA
 - **Seen:** IBKR's history is not answering. Candles until Tue, Dec 22.
 - **Expected:** Candles until 10:35 AM.
-- **Where:** Sources/KeelCore/Resources/en.lproj/Localizable.strings (the sentence of the chart)
+- **Where:** Sources/KeelCore/Resources/en.lproj/Localizable.strings (the sentence of the chart; exact line not found)
 - **Repair:** For a day that is today give the time.
 
 ### REH-X15 (1) The green Live on the day strip stays lit during every outage
@@ -1351,7 +1351,7 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 - **Steps:** open.sh mock-outage-1 new rehearse orders at 2026-12-22T10:30; cmd+2; gateway.sh mock-outage-1 server off
 - **Seen:** Everything on the page says Frozen, the strip below the chart says Live in green, its clock goes on and stands beside a P&L that stands still (10:53 AM ET, +10,401.00).
 - **Expected:** Grey, or the word Frozen.
-- **Where:** Sources/KeelApp/Trade (day strip)
+- **Where:** Sources/KeelApp/Trade/ReplayTimelineBarView.swift:305
 - **Repair:** Give the strip the state of the connection.
 
 ### REH-X16 (1) After a preview without an answer the review has no way to ask again
@@ -1359,7 +1359,7 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 - **Steps:** open.sh mock-outage-1 new rehearse orders at 2026-12-22T10:30; gateway.sh mock-outage-1 sleep; cmd+2, TSLA, Buy, Review; wait ten seconds
 - **Seen:** IB Gateway did not answer in time. This order cannot be sent. Only Cancel is left.
 - **Expected:** Ask Again beside the sentence, or Keel asks again by itself when the answers are back.
-- **Where:** Sources/KeelCore/Trading/KeelStoreTrading.swift
+- **Where:** Sources/KeelCore/Trading/KeelStoreTrading.swift (exact line not found)
 - **Repair:** A button that sends the preview once more.
 
 ### REH-X17 (2) An order that got no answer is told as sent
@@ -1367,16 +1367,16 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 - **Steps:** open.sh mock-outage-1 new rehearse orders at 2026-12-22T10:30; cmd+2, TSLA, Buy, Review; gateway.sh mock-outage-1 sleep; Confirm; look at the page, the bell and Portfolio > Orders
 - **Seen:** After three seconds: Sent to IBKR: Buy 100 TSLA, limit 347.41, day order. The bell says Buy limit 347.41 x 100 TSLA placed. The chart shows the green tag of a working order. Only Portfolio > Orders says Sending to IBKR. No word for a minute that IBKR has not confirmed it, although the log has no-answer and doubted. After the reconnect the order is told as cancelled: Cancelled: Buy 100 TSLA, while its row says IBKR does not know this order. It may never have arrived.
 - **Expected:** No answer from IBKR yet. Do not send it again; Keel looks as soon as the line is back. Afterwards: This order did not reach IBKR.
-- **Where:** Sources/KeelCore/Trading/KeelStoreTrading.swift
+- **Where:** Sources/KeelCore/Trading/SentOrderNote.swift:64 and :67
 - **Repair:** Tell it as sent only when the first word about this order has come (openOrder or orderStatus); the state doubted exists already in the log, show it. The sentence of the end must not say Cancelled when IBKR never knew the order.
 
 ### REH-X18 (1) The mock: prices go on with the farm off, orders fill with the servers away
 
 - **Steps:** gateway.sh mock-outage-1 data off; price NVDA 190. And server off; price NVDA 188
-- **Seen:** With data off the command price still sends a quote; with server off the mock goes on filling orders, and it answers a new connection (2110) with new prices, positions and P&L.
-- **Expected:** Nothing of this comes before data on or server on.
-- **Where:** Sources/KeelMock/MockGateway+Living.swift
-- **Repair:** Look at the state of farm and servers before sending or filling.
+- **Seen:** With data off the command price still sends a quote; with server off the mock goes on filling orders, and it answers a new connection (2110) with new prices, positions and P&L. With sleep the market of the mock itself stands still, so the candles of that time never exist.
+- **Expected:** Nothing of this comes before data on or server on; the market goes on while the Gateway sleeps.
+- **Where:** Sources/KeelMock/MockGateway+Living.swift:105
+- **Repair:** Look at the state of farm and servers before sending or filling; let the market run on while the Gateway is hung.
 - A fault of the mock, not of Keel.
 
 ### REH-X19 (2) Keel cuts a connection that is alive and busy when only the answer to its heartbeat is late
@@ -1392,7 +1392,7 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 - **Steps:** open.sh mock-outage-1 new rehearse orders at 2026-12-22T10:30; gateway.sh mock-outage-1 sleep; wait three minutes; press Reconnect Now
 - **Seen:** For ten seconds the banner stays as it is (attempt 7), then it says attempt 1, 2, 3. No word that this try has failed.
 - **Expected:** Connecting... at once, then Not reached, the next try in 30 seconds.
-- **Where:** Sources/KeelIB/IBClient.swift (reconnect)
+- **Where:** Sources/KeelIB/IBClient.swift (reconnect; exact line not found)
 - **Repair:** Show the try that runs, and go on counting.
 
 ### REH-X21 (1) The preview names the time of now beside a price that has stood still for minutes
@@ -1400,7 +1400,7 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 - **Steps:** open.sh mock-outage-1 new rehearse orders at 2026-12-22T10:30; gateway.sh mock-outage-1 sleep; after five minutes cmd+1, Orders, choose TSLA, Space
 - **Seen:** Last 350.66, Regular, 10:56 AM; the price is of 10:51.
 - **Expected:** The time of the price.
-- **Where:** Sources/KeelApp/Peek (mark of the last price)
+- **Where:** Sources/KeelApp/Peek (mark of the last price; exact line not found)
 - **Repair:** Take the time of the quote and not the clock.
 
 ### REH-X22 (1) The lock screen is empty during an outage although Keel has the candles
@@ -1410,6 +1410,54 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 - **Expected:** The candles until the outage, marked as standing.
 - **Where:** Sources/KeelCore/Workspace/LockScreenViewModel.swift:160
 - **Repair:** It shows only 15 minute candles that the lock screen itself fetched before (this was the first lock of this copy). Build them from the 1 or 5 minute candles in the store when there are none.
+
+### REH-X23 (2) As long as the candles since an outage have not come, the price of now is drawn into the last old candle
+
+- **Steps:** open.sh mock-outage-1 new rehearse orders at 2026-12-22T10:30; ten times drop, one each 25 seconds; gateway.sh mock-outage-1 sleep (or server off); cmd+2, AVGO, 5m
+- **Seen:** At 11:10 the last candle of AVGO is that of 10:45, named Tue, Dec 22, 10:45 AM, Latest, C 172.59: the price of 11:10. Its high was 172.95 a few minutes before and is 172.79 now. TSLA the same at 10:52. The chart says nothing of the missing candles.
+- **Expected:** The old candle stays as it was; the price of now stands on its own at the right edge, and a line says that candles are missing.
+- **Where:** Sources/KeelCore/ViewModels/ChartSeries.swift:223 (Bar.following and its callers; SeriesStore.swift:333 does it right)
+- **Repair:** Take a price into the last candle only when its time lies within this candle; otherwise begin a new one or leave the candles alone.
+
+### REH-X24 (1) A chain that was left during an outage is asked for again at the reconnect and takes the lines of the page, the positions and an alert for some seconds
+
+- **Steps:** open.sh mock-outage-1 new rehearse orders at 2026-12-22T10:30; gateway.sh mock-outage-1 sleep; cmd+2, TSLA, cmd+o; cmd+2 (back to the chart); wake
+- **Seen:** 102 questions for prices instead of 17 at the reconnect. 26 lines are taken away within a tenth of a second, among them TSLA of the open page, NVDA, SPY, QQQ, MSFT and META; the head says Frozen for four seconds, the alert on QQQ is not measured (no market data line) for six. Then 46 lines of options are ended.
+- **Expected:** Only what the page needs now is asked for again.
+- **Where:** Sources/KeelIB/IBBroker.swift (openLinesAgain) and Sources/KeelCore/Market/MarketHub.swift
+- **Repair:** Take what the pages no longer need out of the list of lines during the outage as well, before the lines are opened again.
+
+### REH-X25 (2) A trading halt is told only by a small tag beside Time & sales
+
+- **Steps:** open.sh mock-outage-1 new rehearse orders at 2026-12-22T10:30; cmd+2, TSLA; gateway.sh mock-outage-1 halt TSLA; then Buy and Review
+- **Seen:** Halted (IB flag) stands beside Time & sales in the lower half of Trade. The head, the chart (green tag, its countdown goes on), the list, the order window and the review say nothing; the order window and the review say Working now.
+- **Expected:** Halted beside the price in the head, in the order window and in the review, in place of Working now.
+- **Where:** Sources/KeelApp/Trade/OrderBookAndTapeView.swift:696 (the only place that shows it)
+- **Repair:** Show the same tag beside the price wherever a head stands, and a line in the review: trading is halted, the order waits until it goes on.
+
+### REH-X26 (1) Every interruption of one second leaves an unread entry and a sound
+
+- **Steps:** open.sh mock-outage-1 new rehearse orders at 2026-12-22T10:30; ten times gateway.sh mock-outage-1 drop within five minutes
+- **Seen:** The bell goes from 14 to 24 unread: ten times IB Gateway connection lost for 0:01, with ten sounds. The missed alert and the fills stand between them.
+- **Expected:** Interruptions close together are one entry (ten times between 10:47 and 10:50), read by itself when nothing was missed; the sound only when it lasts more than some seconds.
+- **Where:** Sources/KeelCore/KeelStore.swift (outageRecovered; exact line not found)
+- **Repair:** Join an outage to the entry of the last one when less than ten minutes lie between; wait about five seconds with the sound.
+
+### REH-X27 (1) A lost connection is written as a fault, and each kind of loss puts up to 60 MB aside
+
+- **Steps:** open.sh mock-outage-1 new rehearse orders at 2026-12-22T10:30; ten times drop; sleep; Reconnect Now; look at logs/aside
+- **Seen:** Seven lines fault (bars for an alert; connect: Not connected, did not answer in time) for things that are no fault of Keel. After one hour logs/aside of copy 1 holds 183 MB, of copy 2 60 MB.
+- **Expected:** A question that failed because the line was gone is no fault. aside grows only by what is needed to find a fault.
+- **Where:** Sources/KeelCore/KeelStore+AlertWatch.swift:493 and Sources/KeelCore/KeelStore.swift:4842
+- **Repair:** Write a known BrokerError (not connected, no answer) as an ordinary line; put only the last five minutes aside for connection-lost. The limit of 200 MB is by design, so this is small.
+
+### REH-X28 (1) A bulletin of IBKR stands in the bell as a message of Keel
+
+- **Steps:** gateway.sh mock-outage-1 bulletin TEXT; open the bell
+- **Seen:** The text comes once and at once, its source below it reads Keel.
+- **Expected:** IBKR bulletin.
+- **Where:** Sources/KeelCore/KeelStore.swift:3627
+- **Repair:** A source of its own for the entries whose id begins with bul-.
 
 ## What the first testers had not reached
 

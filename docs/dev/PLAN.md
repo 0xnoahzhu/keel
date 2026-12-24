@@ -1645,7 +1645,7 @@ From `AUDIT-1.md` and `REHEARSAL-1.md`; look at each in the code first.
 2. The marks of the highest and the lowest price stay when a tag stands in their place (`DECISIONS-X2`).
 3. The day timeline says at the pointer the time and the Day P&L of that moment, in the same text the highest and the lowest of the day; the figure at its end has its name where there is room (`DECISIONS-3`). None of its marks lies in the future, and marks of the same minutes are joined (`REH-O10`).
 4. The chart writes its prices with the decimals of the symbol (`TRADE-4`).
-5. A price is drawn only into the candle whose time holds it. A candle of yesterday is never "Latest"; while today's candles are missing, the chart says that it waits (`REH-P18`, `REH-P19`, `REH-F8`).
+5. A price is drawn only into the candle whose time holds it, after an outage too (`REH-X23`: `Bar.following` and its callers; `SeriesStore.swift` does it right). A candle of yesterday is never "Latest"; while today's candles are missing, the chart says that it waits (`REH-P18`, `REH-P19`, `REH-F8`).
 6. Tiles and previews of one symbol share their candles; a tile without history says that it waits (`REH-P14`).
 7. The replay of a past day does not write "As of" over the book of today (`REH-P23`).
 8. The lock screen asks again for candles that were taken back while the account was read (`REH-F7`).
@@ -1733,7 +1733,7 @@ From `REHEARSAL-1.md`, second half, on the app that holds `A82`: with a list, th
 3. The legs of a strategy have lines of their own as long as it is open, those of another expiry too (`REH-V2`).
 4. **The strikes stand there as soon as the contracts are known**; the prices come with the lines (`REH-V7`). The mock ends a one-time quote as late as IB does, up to eleven seconds (`REH-V30`).
 5. Another expiry replaces the table only: the row of expiries stays in use, no key is lost, the question for the expiry that was left is taken back (`REH-V8`). Coming back within some minutes loads nothing again (`REH-V19`).
-6. After a reconnect the lines come back in the same order (`REH-V3`, `REH-X1`).
+6. After a reconnect the lines come back in the same order (`REH-V3`, `REH-X1`); what the pages no longer need is struck out while the connection is away, not opened first and ended afterwards (`REH-X24`).
 7. One margin preview for a template, not two (`REH-V9`). The log names the whole option (`REH-V24`) and writes a refused preview of a chain once, not at every drawing (`REH-V25`, `REH-X12`).
 
 - **Not yours:** the marks on prices that stand still (`A98`), the filters and columns of the chain (`A93`), the words of the connection (`A94`).
@@ -1763,7 +1763,8 @@ From `REHEARSAL-1.md`, second half.
 7. `Reconnect Now` shows that a try is running and does not begin the count anew (`REH-X20`).
 8. No line is ended twice, and nothing is cancelled that was never asked for (`REH-X11`, `REH-C7`).
 9. The lock screen keeps its candles during an outage (`REH-X22`).
-10. The mock: with the farm off prices stop, with the servers away nothing is filled (`REH-X18`).
+10. The mock: with the farm off prices stop, with the servers away nothing is filled (`REH-X18`), and a Gateway that sleeps sends no price (`REH-R20`).
+11. Interruptions that follow each other within ten minutes are one entry at the bell with their number; the sound of a loss waits some seconds, so that a hiccup of one second is not heard (`REH-X26`). A lost connection and a question without an answer are ordinary lines of the log, not faults (`REH-X27`).
 
 - **Not yours:** the marks on prices (`A98`), orders and previews without an answer (`A95`), addresses and permissions (`A94`), the first position after an outage (`A96`).
 - **Tests:** over the mock gateway behind a socket, on the test clock: a hang of 8, 40 and 200 seconds, a slow but busy Gateway, an alert crossed and left again within the first minute of an outage.
@@ -1772,7 +1773,7 @@ From `REHEARSAL-1.md`, second half.
 From `REHEARSAL-1.md`, second half. Three minutes of going back and forth between the pages use up Keel's own ceiling for history, and then a new chart is empty for seven minutes.
 
 1. **A running series stays for some minutes after its page was left** (`REH-C1`): it costs neither a line nor a question. IB allows fifty open questions for history at a time: the oldest one out of sight ends first, well below that number.
-2. **After a reconnect only the gap is asked for**, from the last candle Keel has; what is out of sight is asked when it comes into sight; the search for missed alerts goes first (`REH-X7`).
+2. **After a reconnect only the gap is asked for**, from the last candle Keel has; what is out of sight is asked when it comes into sight; the search for missed alerts goes first, does not share its place in the queue with candles nobody looks at, and is tried again at once when the connection or the history is back, not after minutes (`REH-X7`: some interruptions were looked through only 45 minutes later).
 3. A replay reads the candles that are there, and the live series stay while today is replayed (`REH-T6`).
 4. The hour of `EARLY` is asked once a trade date (`REH-C1`).
 5. A share of the ceiling is kept for what is in front. When Keel itself is waiting, the place says so and for how long, never that IBKR does not answer (`REH-C1`, `REH-X7`).
