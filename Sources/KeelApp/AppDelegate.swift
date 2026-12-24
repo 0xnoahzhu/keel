@@ -238,6 +238,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--trouble") {
             await simulated?.meetTrouble()
         }
+        if !isHeadless, CommandLine.arguments.contains(where: HangOnPurpose.isAsked) { HangOnPurpose.inAWhile() }
     }
 
     private func makeStore() async throws -> (store: KeelStore, market: Market) {

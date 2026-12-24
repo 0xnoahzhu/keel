@@ -60,7 +60,7 @@ public enum KeelCommandLineMode: Sendable, Equatable {
                 }
                 language = choice
                 idx += 2
-            } else if arg.hasPrefix("--"), arg != "--trouble" {
+            } else if arg.hasPrefix("--"), arg != "--trouble", !HangOnPurpose.isAsked(by: arg) {
                 throw NSError(domain: "KeelAppCLI", code: 2, userInfo: [NSLocalizedDescriptionKey: "Unknown option \(arg). \(usage)"])
             } else {
                 // macOS adds words of its own, such as -NSDocumentRevisionsDebugMode YES. AppDelegate reads --trouble.

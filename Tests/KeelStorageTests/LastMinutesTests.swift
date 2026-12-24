@@ -205,7 +205,7 @@ struct LastMinutesTests {
         next.end(why: "test")
     }
 
-    @Test("Keel hangs for longer than five seconds: a line with the command before it, the last minutes, a sample of macOS, and how long it took")
+    @Test("Keel hangs for longer than five seconds: a line with the command before it, the last minutes, what the main thread did, and how long it took")
     func hang() async throws {
         let root = try Self.root()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -220,7 +220,7 @@ struct LastMinutesTests {
         let folder = try #require(LastMinutes.aside(in: root.appending(path: "logs")).first)
         #expect(folder.lastPathComponent.hasSuffix("-hang"))
         let sample = try String(contentsOf: folder.appending(path: "sample.txt"), encoding: .utf8)
-        #expect(sample.contains("Call graph") && sample.contains("theLongWait"))
+        #expect(sample.contains("Call graph") && sample.split(separator: "\n").prefix(10).contains { $0.contains("theLongWait") }, "\(sample)")
         #expect(!sample.contains(NSHomeDirectory()))
     }
 

@@ -1,8 +1,9 @@
 #!/bin/zsh
-# open.sh NAME [new] [chinese] [long] [trouble] [away|slow|silent|euro|servers]: opens a hidden copy of the app with a data folder of its own; "new" begins with an
+# open.sh NAME [new] [chinese] [long] [trouble] [hang] [away|slow|silent|euro|servers]: opens a hidden copy of the app with a data folder of its own; "new" begins with an
 # empty one, "long" opens the test market whose NVDA expiry of Jan 15 has 165 strikes, "trouble" the day on which IBKR refuses cancels.
+# hang: it hangs once for four seconds, five seconds after it has opened (A126).
 # away, slow, silent, euro, servers: a start without a connection (README.md).
-# open.sh mock-NAME rehearse [orders] [at 2026-12-22T10:30] [new] [chinese] [noprices|delayed|noprofit|readonly|live|two|euro|old|shut|adjusted] [untyped]: on a mock gateway
+# open.sh mock-NAME rehearse [orders] [at 2026-12-22T10:30] [new] [chinese] [hang] [noprices|delayed|noprofit|readonly|live|two|euro|old|shut|adjusted] [untyped]: on a mock gateway
 # behind a socket of this Mac, reading only without the word orders (README.md, "The rehearsal"). untyped: nobody has typed its address yet.
 # open.sh real-NAME gateway [chinese]: on the IB Gateway that the person at this Mac has set in Keel, reading only (README.md). Coordinator only.
 H=${0:A:h:h:h:h}/.build/hand; n=$1; F=$H/run/$n; shift
@@ -18,7 +19,7 @@ if [[ " $* " == *" rehearse "* ]]; then
   a=("$@"); set --
   while (( $#a )); do
     case $a[1] in
-      rehearse|orders|new|chinese) set -- "$@" $a[1];;
+      rehearse|orders|new|chinese|hang) set -- "$@" $a[1];;
       at) at=${a[2]:-}; [[ $at =~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?$' ]] || { print "at which moment? 2026-12-22T10:30, New York time"; exit 1 }; shift a;;
       untyped) untyped=1;;
       noprices|delayed|noprofit|readonly|live|two|euro|old|shut|adjusted) W+=($a[1]);;
@@ -62,6 +63,7 @@ if (( rehearse )); then
 fi
 for g in away slow silent euro servers; do [[ " $* " == *" $g "* ]] && M+=(--env KEEL_TEST_GATEWAY=$g); done   # how the IB Gateway takes the start
 [[ " $* " == *" trouble "* ]] && { (( $#A )) || A=(--args); A+=(--trouble) }   # IBKR refuses cancels and sends warnings
+[[ " $* " == *" hang "* ]] && { (( $#A )) || A=(--args); A+=(--hang) }   # a debug build only
 open -g -n $M --env DYLD_INSERT_LIBRARIES=$D/hand.dylib --env KEEL_HAND=$F --env CFFIXED_USER_HOME=$F/home --stdout $F/out.log --stderr $F/err.log $D/Keel.app $A
 for i in {1..80}; do
   sleep 0.25

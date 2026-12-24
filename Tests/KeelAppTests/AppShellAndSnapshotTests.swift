@@ -267,7 +267,7 @@ struct AppShellAndSnapshotTests {
             #expect(throws: (any Error).self, "\(word)") { try KeelCommandLineMode.parse(arguments: ["KeelApp", word]) }
         }
         // What macOS, Xcode and the hidden hand add.
-        for words in [[], ["-NSDocumentRevisionsDebugMode", "YES"], ["-AppleLanguages", "(zh-Hans)"], ["--trouble"]] {
+        for words in [[], ["-NSDocumentRevisionsDebugMode", "YES"], ["-AppleLanguages", "(zh-Hans)"], ["--trouble"], ["--hang"]] {
             #expect(try KeelCommandLineMode.parse(arguments: ["KeelApp"] + words) == .interactive, "\(words)")
         }
         #expect(KeelCommandLineMode.refusal(toOpenAs: nil) != nil)

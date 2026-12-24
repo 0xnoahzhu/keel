@@ -102,7 +102,8 @@ case "hang", "hang-force":
         }
     }
     watch.start()
-    dispatchMain()
+    // Not dispatchMain(): that ends the main thread and lets others work for it, which no app does.
+    RunLoop.main.run()
 
 case "cost":
     let writer = LogWriter(rootDirectory: root, about: about, limits: patient)

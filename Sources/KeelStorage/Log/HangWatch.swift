@@ -7,8 +7,8 @@ import KeelDomain
 /// Asks the main thread once a second whether it still answers, from a thread of its own.
 ///
 /// After half a second without an answer a line says so, with the command that came before. After three seconds the last minutes are
-/// put aside, and `sample` of macOS writes down what the threads of Keel do: at most three times a day. Another line has the whole
-/// duration when Keel answers again. A Mac that sleeps does not count: the clock stands still with it.
+/// put aside, and `MainThreadStack` writes down what the main thread does: at most three times a day. Another line has the whole duration
+/// when Keel answers again. A Mac that sleeps does not count: the clock stands still with it.
 public final class HangWatch: Sendable {
     public struct Limits: Sendable, Hashable {
         public var pause: TimeInterval
@@ -27,6 +27,7 @@ public final class HangWatch: Sendable {
     private struct State {
         var command: LogWritten?
         var samples: [String: Int] = [:]
+        var mainThread: thread_act_t?
     }
 
     static let reason = "hang"
@@ -39,7 +40,12 @@ public final class HangWatch: Sendable {
     private let state = Mutex(State())
     private let isEnded = Atomic<Bool>(false)
 
-    public init(writer: LogWriter, minutes: LastMinutes?, limits: Limits = Limits(), macClock: any KeelClock = SystemClock()) {
+    public init(
+        writer: LogWriter,
+        minutes: LastMinutes?,
+        limits: Limits = Limits(),
+        macClock: any KeelClock = SystemClock()
+    ) {
         self.macClock = macClock
         self.writer = writer
         self.minutes = minutes
@@ -48,12 +54,18 @@ public final class HangWatch: Sendable {
     }
 
     public func start() {
+        if pthread_main_np() != 0 { learnMainThread() } else { DispatchQueue.main.async { [weak self] in self?.learnMainThread() } }
         let thread = Thread { [weak self] in
             while let self, !self.isEnded.load(ordering: .relaxed) { self.askOnce() }
         }
         thread.name = "app.nevorix.keel.hang-watch"
         thread.qualityOfService = .userInitiated
         thread.start()
+    }
+
+    private func learnMainThread() {
+        let thread = pthread_mach_thread_np(pthread_self())
+        state.withLock { $0.mainThread = thread }
     }
 
     public func end() { isEnded.store(true, ordering: .relaxed) }
@@ -79,13 +91,14 @@ public final class HangWatch: Sendable {
         }
         writer.log.write(.app, "hangs", fields, atOnce: true)
         if answer.wait(timeout: .now() + max(0, limits.toSample - limits.toSayIt)) == .timedOut {
-            sample(fields)
+            sample(state.withLock { $0.mainThread }, fields) { answered.withLock { $0 == nil } }
             answer.wait()
         }
         writer.log.write(.app, "hung", (["took": asked.duration(to: answered.withLock { $0 } ?? clock.now)] as LogFields).with(fields), atOnce: true)
     }
 
-    private func sample(_ fields: LogFields) {
+    /// `stillHangs`: what the thread does after it went on is no part of the hang.
+    func sample(_ thread: thread_act_t?, _ fields: LogFields, _ looks: MainThreadStack.Limits = MainThreadStack.Limits(), while stillHangs: () -> Bool) {
         var clock = NewYorkTime()
         let day = String(clock.text(of: macClock.now).prefix(10))
         let folder = minutes?.putAsideAndWait(why: Self.reason, fields)
@@ -100,20 +113,19 @@ public final class HangWatch: Sendable {
             return count
         }
         guard count <= limits.samplesOfADay, let folder else { return }
-        let file = folder.appending(path: Self.sampleName)
-        let process = Process()
-        process.executableURL = URL(filePath: "/usr/bin/sample")
-        process.arguments = [String(getpid()), "1", "10", "-mayDie", "-file", file.path(percentEncoded: false)]
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
+        do throws(MainThreadStack.Failure) {
+            guard let thread else { throw .thread }
+            let seen = try MainThreadStack.looks(at: thread, looks, while: stillHangs)
+            write(seen, looks, to: folder)
+        } catch {
+            writer.log.write(.app, "not-sampled", ["why": error.rawValue], atOnce: true)
+        }
+    }
+
+    private func write(_ seen: [MainThreadStack.Look], _ looks: MainThreadStack.Limits, to folder: URL) {
         do {
-            try process.run()
-            process.waitUntilExit()
-            // It names the folder of the person.
-            let text = try String(contentsOf: file, encoding: .utf8)
-            try Data(writer.cleaned(text).utf8).write(to: file)
-            writer.log.write(.app, "sampled", ["folder": folder.lastPathComponent, "status": Int(process.terminationStatus)], atOnce: true)
+            try Data(writer.cleaned(MainThreadStack.text(of: seen, looks)).utf8).write(to: folder.appending(path: Self.sampleName))
+            writer.log.write(.app, "sampled", ["folder": folder.lastPathComponent, "looks": seen.count], atOnce: true)
         } catch {
             writer.log.write(.app, "not-sampled", ["error": LogFields(error: error)], atOnce: true)
         }
