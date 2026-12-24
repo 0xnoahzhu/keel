@@ -63,6 +63,15 @@ extension KeelStore {
         ), reviews: false)
     }
 
+    /// The option that `B` and `S`, as keys and in the menu Trade, are about: the one of the selected row of Portfolio, as the buttons of the
+    /// row and the preview have it (A87). On Trade and Charts they are about the symbol in sight.
+    var optionForTradeMenu: Contract? {
+        guard navigation.page == .portfolio else { return nil }
+        guard case .position(let id)? = selection else { return optionOfSelectedRow }
+        let held = effectivePositions.first { $0.id == id }?.contract
+        return held?.kind == .option ? held : nil
+    }
+
     /// The option that the selected row of an order or a fill is about.
     var optionOfSelectedRow: Contract? {
         let contract: Contract? = switch selection {

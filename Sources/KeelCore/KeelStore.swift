@@ -1348,8 +1348,11 @@ public final class KeelStore {
     }
 
     /// `B` and `S`: the side of the order that is being written, or a new order.
-    private func openOrChangeTicket(to side: OrderSide) -> Bool {
-        guard isOrderFormOpen else { return openOrderTicket(symbol: effectiveTradeSymbol, side: side) }
+    private func openOrChangeTicket(to side: OrderSide) async -> Bool {
+        guard isOrderFormOpen else {
+            if let option = optionForTradeMenu { return await openOrderTicket(for: option, side: side) }
+            return openOrderTicket(symbol: effectiveTradeSymbol, side: side)
+        }
         guard var ticket = orderTicket() else { return false }
         ticket.chooseSide(side)
         updateOrderDraft(ticket.draft)
@@ -1367,6 +1370,7 @@ public final class KeelStore {
         return CommandMenuState(
             page: navigation.page,
             tradeSymbol: sym,
+            tradeOptionName: optionForTradeMenu.map { TradingPhrases(localizer: localizer, now: clock.now).contractName($0) },
             isTradeSymbolTradable: isTradable,
             canTradeSymbolCarryAlert: canAlert,
             displayMode: navigation.activeDisplayMode,
@@ -1537,9 +1541,9 @@ public final class KeelStore {
 
         // Trade
         case .buy:
-            return openOrChangeTicket(to: .buy)
+            return await openOrChangeTicket(to: .buy)
         case .sell:
-            return openOrChangeTicket(to: .sell)
+            return await openOrChangeTicket(to: .sell)
         case .stopTarget:
             return await openProtectiveStopTicket()
         case .closePos:

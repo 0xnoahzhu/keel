@@ -429,6 +429,8 @@ public struct ShortcutCheatSheetGroup: Sendable, Hashable, Codable, Identifiable
 public struct CommandMenuState: Sendable, Hashable, Codable {
     public var page: WorkspacePageId
     public var tradeSymbol: String
+    /// The option of the selected row, which Buy and Sell name instead of the symbol.
+    public var tradeOptionName: String?
     public var isTradeSymbolTradable: Bool
     public var canTradeSymbolCarryAlert: Bool
     public var displayMode: WorkspaceDisplayMode?
@@ -479,6 +481,7 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
     public init(
         page: WorkspacePageId = .portfolio,
         tradeSymbol: String = "NVDA",
+        tradeOptionName: String? = nil,
         isTradeSymbolTradable: Bool = true,
         canTradeSymbolCarryAlert: Bool = true,
         displayMode: WorkspaceDisplayMode? = .list,
@@ -524,6 +527,7 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
     ) {
         self.page = page
         self.tradeSymbol = tradeSymbol
+        self.tradeOptionName = tradeOptionName
         self.isTradeSymbolTradable = isTradeSymbolTradable
         self.canTradeSymbolCarryAlert = canTradeSymbolCarryAlert
         self.displayMode = displayMode
@@ -1062,14 +1066,14 @@ public enum CommandRouter: Sendable {
             entries: mapEntries([
                 .item(MenuCommandItem(
                     id: .buy,
-                    title: L.format("menu.item.buySymbol", sym),
+                    title: L.format("menu.item.buySymbol", state.tradeOptionName ?? sym),
                     shortcut: KeyShortcut(key: .letter("B")),
                     isEnabled: state.isTradeSymbolTradable,
                     disabledReason: indexWhy
                 )),
                 .item(MenuCommandItem(
                     id: .sell,
-                    title: L.format("menu.item.sellSymbol", sym),
+                    title: L.format("menu.item.sellSymbol", state.tradeOptionName ?? sym),
                     shortcut: KeyShortcut(key: .letter("S")),
                     isEnabled: state.isTradeSymbolTradable,
                     disabledReason: indexWhy

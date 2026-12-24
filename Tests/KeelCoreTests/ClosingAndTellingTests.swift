@@ -57,6 +57,34 @@ struct ClosingAndTellingTests {
         }
     }
 
+    @Test("B and S, as keys and in the menu Trade, name and trade the option of the selected row; on Trade they are about the symbol in sight")
+    func lettersOfTheSelectedRow() async throws {
+        try await run { store, broker, _ in
+            @MainActor func titles() -> [String] { [CommandId.buy, .sell].compactMap { CommandRouter.find($0, in: store.menus())?.title } }
+            await store.navigate(to: .portfolio)
+            let calls = try await buysTwoCalls(store, broker)
+            for call in calls {
+                store.setSelection(.position(id: call.id))
+                let strike = try #require(call.contract.option?.strikeLabel)
+                #expect(titles() == ["Buy NVDA Dec 11 \(strike) Call\u{2026}", "Sell NVDA Dec 11 \(strike) Call\u{2026}"])
+                for (command, side) in [(CommandId.buy, OrderSide.buy), (.sell, .sell)] {
+                    #expect(await store.dispatchCommand(command))
+                    #expect(store.activeOrderDraft?.contract.id == call.contract.id && store.activeOrderDraft?.side == side)
+                    _ = await store.handleEscape()
+                }
+            }
+            let shares = try #require(store.effectivePositions.first { $0.contract.symbol == "NVDA" && $0.contract.kind != .option })
+            store.setSelection(.position(id: shares.id))
+            #expect(titles() == ["Buy NVDA\u{2026}", "Sell NVDA\u{2026}"])
+            // On Trade the chart shows the stock, whatever row was selected before.
+            store.setSelection(.position(id: calls[0].id))
+            await store.navigate(to: .trade)
+            #expect(titles() == ["Buy NVDA\u{2026}", "Sell NVDA\u{2026}"])
+            #expect(await store.dispatchCommand(.buy))
+            #expect(store.activeOrderDraft?.contract.kind == .stock)
+        }
+    }
+
     // MARK: 3. The closing order follows the market
 
     private func environment(bid: Double?, ask: Double? = 184.14, feed: MarketDataFeedKind = .live) throws -> OrderTicketEnvironment {
