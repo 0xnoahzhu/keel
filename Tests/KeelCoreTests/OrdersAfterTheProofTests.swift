@@ -243,14 +243,14 @@ struct LateStopTests {
                 accountId: stop.accountId, contract: stop.contract, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 100
             ))
             await store.flushBrokerEvents()
+            // Both cancels are on their way when the closing order gives up. IBKR confirms them one after the other.
+            for order in [stop, limit] { try await broker.cancelOrder(id: order.id, in: order.accountId) }
+            await store.flushBrokerEvents()
             await store.followCancels(ofFailedClose: .closeStopped(blocking: stop, reason: nil, cancelled: []), among: [stop, limit], in: stop.accountId)
-            for order in [stop, limit] {
-                try await broker.cancelOrder(id: order.id, in: order.accountId)
-                for _ in 0..<3 { await broker.stepTick() }
+            for _ in 0..<4 {
+                await broker.stepTick()
                 await store.flushBrokerEvents()
-                await Fixture.settle { store.notificationEntries.contains { $0.id.hasPrefix("ord-end-\(order.id)-") } }
             }
-            await Fixture.settle { store.undoSnapshot.note(for: KeelStore.orderNotes)?.text.contains("Buy limit 100.00") == true }
             var note = try #require(store.undoSnapshot.note(for: KeelStore.orderNotes))
             #expect(note.kind == .warning && note.text.hasSuffix("NVDA has no stop."), "\(note.text)")
             #expect(note.text.contains("Sell stop") && note.text.contains("Buy limit 100.00"), "\(note.text)")
@@ -261,10 +261,13 @@ struct LateStopTests {
                 accountId: stop.accountId, contract: stop.contract, side: .buy, orderType: "LMT", quantity: 20, limitPrice: 101
             ))
             await store.flushBrokerEvents()
-            await store.followCancels(ofFailedClose: .closeStopped(blocking: second, reason: nil, cancelled: [stop]), among: [stop, second], in: stop.accountId)
             try await broker.cancelOrder(id: second.id, in: second.accountId)
-            for _ in 0..<3 { await broker.stepTick() }
             await store.flushBrokerEvents()
+            await store.followCancels(ofFailedClose: .closeStopped(blocking: second, reason: nil, cancelled: [stop]), among: [stop, second], in: stop.accountId)
+            for _ in 0..<4 {
+                await broker.stepTick()
+                await store.flushBrokerEvents()
+            }
             note = try #require(store.undoSnapshot.note(for: KeelStore.orderNotes))
             #expect(note.kind == .warning && note.text.contains("Buy limit 101.00") && note.text.hasSuffix("NVDA has no stop."), "\(note.text)")
             #expect(!note.text.contains("100.00"), "\(note.text)")

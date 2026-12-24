@@ -114,12 +114,7 @@ struct ShownAsItIsTests {
         try await rig.until("the reason is there") {
             if case .refused(.gatewayError(354, let message)) = hub.quote(Self.apple) { message.contains("not subscribed") } else { false }
         }
-        // Refused live and delayed, the question is over at IBKR: the price comes with the one that the next opening asks (A113).
-        hub.setNeeds([], for: .watchlist)
-        let asked = await rig.gateway.requests(named: "MarketDataRequest").count
         await rig.gateway.setAccess("AAPL", .live)
-        hub.setNeeds([.quote(Self.apple)], for: .watchlist)
-        try await rig.until("the question is asked again") { await rig.gateway.requests(named: "MarketDataRequest").count > asked }
         let number = try await Self.quoteNumber(rig, "AAPL")
         await rig.gateway.say(Self.price(number, 4, 221.30, size: 100))
         try await rig.until("the price is there") { hub.quote(Self.apple).value?.last == 221.30 }
@@ -309,9 +304,12 @@ struct ShownAsItIsTests {
 
         let option = try #require(live().first)
         #expect(leg(option)?.bid != nil && leg(option)?.mid != nil)
-        let conId = try #require(option.option.flatMap { scenario.option("AAPL", expiry, $0.strike, isCall: true)?.id })
+        let strike = try #require(option.option?.strike)
+        let conId = try #require(scenario.option("AAPL", expiry, strike, isCall: true)?.id)
+        // The line of an option whose number is not known yet is asked for by its description (A113).
         let number = try #require(await rig.gateway.requests(named: "MarketDataRequest").last {
-            !$0.flag("snapshot") && $0.group("contract")?.integer("conId") == conId
+            guard !$0.flag("snapshot"), let wire = $0.group("contract") else { return false }
+            return wire.integer("conId") == conId || Double(wire.text("strike")) == strike && wire.text("right").hasPrefix("C")
         }?.integer("reqId"))
         await rig.gateway.say(Self.price(number, 1, -1, size: 0))
         try await rig.until("the bid is a dash") { leg(option).map { $0.bid == nil && $0.mid == nil && $0.ask != nil } ?? false }

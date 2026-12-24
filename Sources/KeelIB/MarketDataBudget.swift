@@ -450,16 +450,24 @@ public struct MarketDataBudget: Sendable {
     /// IBKR has refused this quote for good, and with it the line is free. Returns its number, and the requests of those who waited.
     mutating func refuseQuote(target: IBSubscriptionTarget, allocateReqId: () -> Int32) -> (ended: Int32?, requests: [IBRequest]) {
         guard let place = activeQuoteLines.firstIndex(where: { $0.target.key == target.key }) else { return (nil, []) }
-        var entry = activeQuoteLines.remove(at: place)
-        let ended = entry.reqId
-        entry.reqId = nil
+        let entry = activeQuoteLines.remove(at: place)
+        // It keeps its number: a price that comes under it after all says that it is open.
         refusedQuoteLines.append(entry)
-        return (ended, serveWaitingLines(allocateReqId: allocateReqId))
+        return (entry.reqId, serveWaitingLines(allocateReqId: allocateReqId))
+    }
+
+    /// A price has come under the number of a quote that was refused: it has its line again. `false` when it was not refused.
+    mutating func refusedQuoteGivesPrices(reqId: Int32) -> Bool {
+        guard let place = refusedQuoteLines.firstIndex(where: { $0.reqId == reqId }) else { return false }
+        activeQuoteLines.append(refusedQuoteLines.remove(at: place))
+        return true
     }
 
     private mutating func takeBackRefused(_ target: IBSubscriptionTarget) {
         guard let place = refusedQuoteLines.firstIndex(where: { $0.target.key == target.key }) else { return }
-        waitingQuoteLines.append(refusedQuoteLines.remove(at: place))
+        var entry = refusedQuoteLines.remove(at: place)
+        entry.reqId = nil
+        waitingQuoteLines.append(entry)
     }
 
     /// Gives an instrument that waits a line, at the cost of another one: somebody has just opened it.
@@ -678,7 +686,7 @@ public struct MarketDataBudget: Sendable {
     }
 
     public func quoteEntry(forReqId reqId: Int32) -> IBQuoteLineEntry? {
-        activeQuoteLines.first(where: { $0.reqId == reqId })
+        activeQuoteLines.first(where: { $0.reqId == reqId }) ?? refusedQuoteLines.first(where: { $0.reqId == reqId })
     }
 
     // MARK: - Level 2 Market Depth (`<= 3` Lines, Ref-Counted + LRU Eviction)
@@ -1049,7 +1057,11 @@ public struct MarketDataBudget: Sendable {
         }
 
         var requests: [IBRequest] = []
-        waitingQuoteLines += refusedQuoteLines
+        waitingQuoteLines += refusedQuoteLines.map { line in
+            var line = line
+            line.reqId = nil
+            return line
+        }
         refusedQuoteLines = []
 
         // What is looked at is asked for first; the order of age stays as it is.

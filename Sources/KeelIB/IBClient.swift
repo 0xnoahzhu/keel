@@ -2545,6 +2545,10 @@ public actor IBClient {
 
         case .tickPrice(let tickPrice):
             await priceCame(overLine: tickPrice.reqId)
+            if tickPrice.rawPrice ?? 0 > 0, marketDataBudget.refusedQuoteGivesPrices(reqId: tickPrice.reqId) {
+                writtenLines.insert(tickPrice.reqId)
+                await emitBudgetSnapshot()
+            }
             handleQuoteTick(reqId: tickPrice.reqId) { $0.applyTickPrice(tickPrice) }
 
         case .tickSize(let tickSize):

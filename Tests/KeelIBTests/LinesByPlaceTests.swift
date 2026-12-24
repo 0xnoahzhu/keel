@@ -93,6 +93,26 @@ struct LinesByPlaceTests {
         #expect(budget.acquireQuote(target: Self.target("A"), allocateReqId: number).wireRequests.count == 1 && Self.live(budget) == ["A"])
     }
 
+    @Test("A price under the number of a refused quote gives it its line again: it is counted and ended like every other one")
+    func refusedAndThenAPrice() throws {
+        var next: Int32 = 0
+        func number() -> Int32 { next += 1; return next }
+        var budget = Self.budget(lines: 2)
+        _ = budget.acquireQuote(target: Self.target("A"), allocateReqId: number)
+        let refused = budget.refuseQuote(target: Self.target("A"), allocateReqId: number)
+        let ended = try #require(refused.ended)
+        #expect(Self.live(budget).isEmpty && budget.quoteEntry(forReqId: ended)?.target.key == Self.target("A").key)
+        let isAnother = budget.refusedQuoteGivesPrices(reqId: ended + 1)
+        #expect(!isAnother && Self.live(budget).isEmpty)
+        let isBack = budget.refusedQuoteGivesPrices(reqId: ended)
+        #expect(isBack && Self.live(budget) == ["A"])
+        let isBackTwice = budget.refusedQuoteGivesPrices(reqId: ended)
+        #expect(!isBackTwice && Self.live(budget) == ["A"])
+        let end = budget.releaseQuote(target: Self.target("A"), allocateReqId: number)
+        guard case .cancelMktData(let request)? = end.first else { Issue.record("\(end)"); return }
+        #expect(end.count == 1 && request.reqId == ended && Self.live(budget).isEmpty)
+    }
+
     @Test("After a new connection the highest place is asked for first")
     func restoredInOrder() {
         var next: Int32 = 0
