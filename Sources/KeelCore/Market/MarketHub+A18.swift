@@ -112,7 +112,26 @@ extension MarketHub {
         if benchmark.id == contract.id { return 1 }
         func daily(_ of: Contract) -> [Bar]? { bars(MarketBarSeriesKey(contract: of, interval: .day1)).value }
         guard let own = daily(contract), let market = daily(benchmark) else { return nil }
-        return PortfolioCalculator.beta(assetBars: own, benchmarkBars: market)
+        let read = [own, market].map { KeptBeta.Series(count: $0.count, last: $0.last?.timestamp) }
+        if let kept = keptBetas[contract.id], kept.benchmark == benchmark.id, kept.read == read,
+           (0..<60).contains(clock.now.timeIntervalSince(kept.at)) { return kept.value }
+        let value = PortfolioCalculator.beta(assetBars: own, benchmarkBars: market)
+        keptBetas[contract.id] = KeptBeta(benchmark: benchmark.id, read: read, at: clock.now, value: value)
+        return value
+    }
+
+    /// A beta out of daily candles. The price of the day hardly moves it: it is worked out once a minute, not at every price.
+    internal struct KeptBeta {
+        struct Series: Equatable {
+            let count: Int
+            let last: Date?
+        }
+
+        let benchmark: String
+        /// The daily candles it came out of, those of the contract first.
+        let read: [Series]
+        let at: Date
+        let value: Double?
     }
 
     /// Whether any surface keeps the quote of `contract` coming.

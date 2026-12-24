@@ -270,6 +270,7 @@ public final class MarketHub {
     private var eventStreamTask: Task<Void, Never>?
     private var isProcessingDirectEvent: Bool = false
     private var directProcessedEventCount: UInt64 = 0
+    internal var keptBetas: [String: KeptBeta] = [:]
     /// Says whether what the broker published has arrived; idle turns alone can be over sooner.
     private var hasReadDirectEvents: @Sendable () -> Bool = { true }
 

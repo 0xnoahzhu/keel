@@ -294,10 +294,10 @@ public final class SeriesStore {
     ) -> Bool {
         var didChange = false
         for (key, var record) in seriesByKey {
-            guard key.contract.id == contractId,
-                  key.interval == interval,
+            guard key.interval == interval,
                   key.extendedHours == extendedHours,
                   key.tradeDate == nil,
+                  key.contract.id == contractId,
                   case .ready(var bars, _) = record.reading else {
                 continue
             }
@@ -341,10 +341,13 @@ public final class SeriesStore {
         }
 
         var didChange = false
+        // The name of an option is put together from its strike each time: only where it can be the one.
+        let isOption = Contract.isOptionId(contractId)
         for (key, var record) in seriesByKey {
-            guard key.contract.id == contractId,
-                  !key.isLive,
+            guard !key.isLive,
                   key.tradeDate == nil,
+                  (key.contract.option != nil) == isOption,
+                  key.contract.id == contractId,
                   case .ready(var bars, _) = record.reading,
                   let lastIdx = bars.indices.last else {
                 continue

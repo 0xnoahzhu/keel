@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Market session classification across a 24-hour US equity trade date (`HOURS-SPEC.md` §1).
 public enum SessionKind: String, Sendable, Hashable, Codable, CaseIterable {
@@ -409,6 +410,26 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         self.parsedOverrides = parsedOverrides
     }
 
+    private struct ContractHoursText: Hashable {
+        let trading: String?
+        let liquid: String?
+        let timeZoneId: String?
+    }
+
+    /// What was read out of the texts of IBKR: a page asks for the hours of each of its orders at every new price.
+    private static let readHours = Mutex<[ContractHoursText: ParsedContractHours?]>([:])
+
+    private static func parsedHours(_ text: ContractHoursText) -> ParsedContractHours? {
+        if let known = readHours.withLock({ $0[text] }) { return known }
+        let parsed = try? HoursParser.parse(tradingHours: text.trading, liquidHours: text.liquid, timeZoneId: text.timeZoneId)
+        readHours.withLock {
+            // The texts of a day; those of the day before are not asked for again.
+            if $0.count >= 400 { $0.removeAll() }
+            $0[text] = .some(parsed)
+        }
+        return parsed
+    }
+
     /// Builds a contract-specific `SessionSchedule`, parsing `contract.tradingHours` and `contract.liquidHours` when available.
     public static func schedule(
         for contract: Contract,
@@ -429,11 +450,7 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         }
 
         guard contract.tradingHours != nil || contract.liquidHours != nil,
-              let parsed = try? HoursParser.parse(
-                  tradingHours: contract.tradingHours,
-                  liquidHours: contract.liquidHours,
-                  timeZoneId: timeZoneId
-              ) else {
+              let parsed = parsedHours(ContractHoursText(trading: contract.tradingHours, liquid: contract.liquidHours, timeZoneId: timeZoneId)) else {
             return base
         }
         return base.applying(
