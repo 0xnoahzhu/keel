@@ -482,8 +482,8 @@ struct WholeWorkspaceTests {
     func scrolledIntoSight() async throws {
         let workspace = try await WholeWorkspace()
         let store = workspace.store
-        // So low that only a few of the six rows can be seen.
-        workspace.window.workspaceRootView.setFrameSize(NSSize(width: 1_440, height: 330))
+        // So low that only a few of the six rows can be seen below the pages.
+        workspace.window.workspaceRootView.setFrameSize(NSSize(width: 1_440, height: 362))
         await workspace.reset(to: .trade)
         #expect(store.enterReplay(dayOffset: -1, relativeMinuteET: 700))
         await workspace.settle()

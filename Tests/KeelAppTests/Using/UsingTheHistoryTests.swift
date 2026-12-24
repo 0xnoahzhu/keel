@@ -223,6 +223,42 @@ struct UsingTheHistoryTests {
         }
     }
 
+    @Test("Escape while the button is down brings the mark back that was there, and letting go changes nothing more")
+    func escapeWhileDragging() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click("History")
+            let page = try Self.page(user)
+            try await user.drag(try Self.place(user, 10, 1), to: try Self.place(user, 10, 30))
+            let before = try #require(page.model?.marked)
+            try await user.holdMouse(on: try Self.place(user, 6, 1))
+            await user.dragPointer(by: CGVector(dx: 80, dy: 0))
+            #expect(await user.waits { page.model?.marked.map { $0 != before } == true })
+            await user.press(.escape)
+            #expect(await user.waits { page.model?.marked == before })
+            await user.dragPointer(by: CGVector(dx: 40, dy: 0))
+            await user.letGo()
+            #expect(page.model?.marked == before)
+        }
+    }
+
+    @Test("Two digits of a month typed into the last date: the first digit is no reason to change the first date")
+    func typedDates() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click("History")
+            let page = try Self.page(user)
+            try await user.click(.view(page.periodButton))
+            try await user.click(.row("Choose Dates\u{2026}"))
+            #expect(await user.waits { !page.lastDay.isHidden })
+            let first = try #require(page.model?.dates?.first)
+            // The month of the date.
+            try await user.click(Spot.view(page.lastDay).part(0.1, 0.5))
+            await user.type("11")
+            #expect(await user.waits { page.model?.days.upperBound == TradeDate(year: 2026, month: 11, day: 4) }, "\(String(describing: page.model?.dates))")
+            #expect(page.model?.dates?.first == first && page.model?.days.lowerBound == first)
+            #expect(page.firstDay.cell?.accessibilityLabel() == "From" && page.lastDay.cell?.accessibilityLabel() == "To")
+        }
+    }
+
     @Test("The curve with the keyboard: Left and Right go by a day with trades, Shift marks, Escape takes the mark away")
     func markByKeyboard() async throws {
         try await AppUser.opensKeel { user in
@@ -239,23 +275,29 @@ struct UsingTheHistoryTests {
             await user.press(.right, .shift)
             #expect(await user.waits { page.model?.marked == days[days.count - 3]...days[days.count - 2] })
             #expect(user.keyboardOwner.responder === page.curve)
+            // At the end of the days another press changes nothing.
+            for _ in 0..<5 { await user.press(.right, .shift) }
+            let end = days[days.count - 2]...days[days.count - 1]
+            #expect(await user.waits { page.model?.marked == end }, "\(String(describing: page.model?.marked))")
             await user.press(.escape)
             #expect(await user.waits { page.model?.marked == nil && Self.count(user) == 102 })
         }
     }
 
     @Test("Beside the docked preview, in the smallest window and with the largest text the stocks and the amounts give way, and no figure is cut", arguments: [
-        (width: 1440.0, height: 900.0, text: TextSizeChoice.default), (width: 960.0, height: 600.0, text: .default), (width: 960.0, height: 600.0, text: .large)
+        (width: 1440.0, height: 900.0, text: TextSizeChoice.default, language: AppLanguageChoice.english),
+        (width: 1440.0, height: 900.0, text: .default, language: .simplifiedChinese), (width: 960.0, height: 600.0, text: .default, language: .english),
+        (width: 960.0, height: 600.0, text: .large, language: .english), (width: 960.0, height: 600.0, text: .large, language: .simplifiedChinese)
     ])
-    func narrow(_ window: (width: Double, height: Double, text: TextSizeChoice)) async throws {
-        try await AppUser.opensKeel(width: window.width, height: window.height, settings: KeelSettings(textSize: window.text)) { user in
-            try await user.click("History")
+    func narrow(_ window: (width: Double, height: Double, text: TextSizeChoice, language: AppLanguageChoice)) async throws {
+        try await AppUser.opensKeel(width: window.width, height: window.height, settings: KeelSettings(language: window.language, textSize: window.text)) { user in
+            await user.press("4", .command)
             let page = try Self.page(user)
             #expect(await user.waits { page.table.count == 102 })
             @MainActor func check(_ words: String) {
                 let columns = page.table.columns
                 for row in 0..<page.table.count {
-                    for (cell, column) in zip(page.table.cells(row), columns) where column.isNumber {
+                    for (cell, column) in zip(page.table.cells(row), columns) where column.isNumber || column.id == "date" {
                         let font = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
                         let width = KeelTypography.measureSingleLine(cell.text, font: font).width
                         #expect(width <= column.width - 9, "\(words): \(column.id) \(cell.text)")

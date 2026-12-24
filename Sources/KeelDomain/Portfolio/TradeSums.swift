@@ -152,26 +152,31 @@ extension TradeSums {
         var isRecorded = Set<Int>()
         let halfACent = Decimal(sign: .plus, exponent: -3, significand: 5)
 
-        func find(_ parts: [Int]) {
+        func find(_ parts: [Int]) -> Bool {
             let trades = parts.map { own[$0].trade }
-            guard let one = trades.first, let start = trades.map(\.time).min(), let end = trades.map(\.time).max() else { return }
+            guard let one = trades.first, let start = trades.map(\.time).min(), let end = trades.map(\.time).max() else { return false }
             let quantity = trades.reduce(Decimal.zero) { $0 + $1.signedQuantity }
-            guard quantity != 0 else { return }
+            guard quantity != 0 else { return false }
             let average = trades.reduce(Decimal.zero) { $0 + $1.signedQuantity * $1.price } / quantity
             guard let line = lines.firstIndex(where: { line in
                 line.account == one.account && line.signedQuantity == quantity && line.contract.isSame(as: one.contract)
                     && line.time >= start.addingTimeInterval(-1) && line.time <= end.addingTimeInterval(1) && abs(line.price - average) < halfACent
-            }) else { return }
+            }) else { return false }
             lines.remove(at: line)
             isRecorded.formUnion(parts)
+            return true
         }
         struct Order: Hashable { let id: Int, contract: RecordedContract, side: OrderSide }
         // An order that was not sent through this connection has the number 0: then each fill is looked for alone.
         let orders = Dictionary(grouping: own.indices.filter { own[$0].order != 0 }) {
             Order(id: own[$0].order, contract: own[$0].trade.contract, side: own[$0].trade.side)
         }
-        for parts in orders.values.sorted(by: { ($0.first ?? 0) < ($1.first ?? 0) }) { find(parts) }
-        for part in own.indices where !isRecorded.contains(part) { find([part]) }
+        for parts in orders.values.sorted(by: { ($0.first ?? 0) < ($1.first ?? 0) }) {
+            // An order that went on after the statement was written stands there with its first fills only.
+            let parts = parts.sorted { own[$0].trade.time < own[$1].trade.time }
+            for count in stride(from: parts.count, to: 1, by: -1) where find(Array(parts.prefix(count))) { break }
+        }
+        for part in own.indices where !isRecorded.contains(part) { _ = find([part]) }
 
         var known = Set(statements.lazy.filter { $0.time >= first.addingTimeInterval(-1) }.map(\.id)), ids: [RecordedTrade.ID: String] = [:]
         var added: [RecordedTrade] = []

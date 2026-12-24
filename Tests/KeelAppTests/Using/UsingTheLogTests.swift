@@ -107,6 +107,19 @@ struct UsingTheLogTests {
         #expect(!files.contains(NSUserName() + "/"))
     }
 
+    @Test("Days marked in the curve of History are one line, with the days where the pointer let go, however often it moved on the way")
+    func markedDays() async throws {
+        let (lines, _) = try await played { user in
+            try await user.click("History")
+            let page = try #require(user.sight.views(of: HistoryView.self).first as? HistoryView)
+            try await user.drag(Spot.view(page.curve).part(0.4, 0.5), to: Spot.view(page.curve).part(0.7, 0.5))
+            let marked = try #require(page.model?.marked)
+            #expect(user.store.tradeHistory.page.marked == marked)
+        }
+        let marks = lines.filter { $0.event == "show-history" && $0["what"]?.text == "days" }
+        #expect(marks.count == 1 && marks.first?["to"]?.text?.isEmpty == false)
+    }
+
     @Test("The other private places: Reset Keel, the shortcuts, a new PIN, the search of History, a statement and an article")
     func morePrivateWords() async throws {
         let word = "quixomel"

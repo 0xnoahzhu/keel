@@ -127,9 +127,10 @@ struct UsingTheCardsTests {
                 #expect(await user.nowMisses(.kind(MakeCardSheet.self)))
             }
             try await makes(.allTime, "Nothing is chosen.")
+            let all = try #require(page.model).days
             history.choose(.lastThreeMonths)
+            #expect(await user.waits { page.model.map { $0.days != all } == true })
             let days = try #require(page.model).days
-            #expect(await user.waits { page.model?.days != history.viewModel(localizer: user.store.localizer).allDays })
             try await makes(.days(history.viewModel(localizer: user.store.localizer).days), "\(days)")
             history.choose(.allTime)
             history.choose(stock: "AMD")

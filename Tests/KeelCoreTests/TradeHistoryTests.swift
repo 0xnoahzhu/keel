@@ -180,7 +180,7 @@ struct TradeHistoryTests {
         }
     }
 
-    @Test("The two dates of Choose Dates\u{2026}: a first day after the last one takes the last one along")
+    @Test("The two dates of Choose Dates\u{2026}: a first day after the last one changes nothing in the other field, and the days between them count")
     func chosenDates() async throws {
         try await Self.withStore { store in
             let history = store.tradeHistory
@@ -191,7 +191,8 @@ struct TradeHistoryTests {
             history.chooseLastDay(TradeDate(year: 2026, month: 10, day: 2))
             history.chooseFirstDay(TradeDate(year: 2026, month: 11, day: 3))
             let model = history.viewModel(localizer: store.localizer), dates = try #require(model.dates)
-            #expect(dates.contains(TradeDate(year: 2026, month: 11, day: 3)) && dates.lowerBound <= dates.upperBound)
+            #expect(dates.first == TradeDate(year: 2026, month: 11, day: 3) && dates.last == TradeDate(year: 2026, month: 10, day: 2))
+            #expect(model.days == TradeDate(year: 2026, month: 10, day: 2)...TradeDate(year: 2026, month: 11, day: 3))
             #expect(model.choices.filter(\.isChosen).map(\.id) == [choose.id])
         }
     }

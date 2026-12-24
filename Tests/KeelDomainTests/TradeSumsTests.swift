@@ -167,6 +167,16 @@ struct TradeSumsTests {
         #expect(TradeSum(joined.trades).realized == Self.exact("76.8"), "The statement has the last word.")
     }
 
+    @Test("An order that went on after the statement was written: its first fills count as the statement says, the others as IB Gateway does")
+    func partly() throws {
+        let joined = TradeSums.joined(statements: [Self.line("100", at: "181.22", second: 9)], fills: [
+            try Self.fill("c", order: 7, .buy, 50, at: 181.40, second: 40), try Self.fill("a", order: 7, .buy, 60, at: 181.20, second: 1),
+            try Self.fill("b", order: 7, .buy, 40, at: 181.25, second: 9)
+        ])
+        #expect(Array(joined.fills.values) == ["c"])
+        #expect(joined.trades.reduce(0) { $0 + $1.signedQuantity } == 150)
+    }
+
     @Test("Two fills that are alike to the second stay two, each with a name of its own")
     func alike() throws {
         let joined = TradeSums.joined(statements: [], fills: [

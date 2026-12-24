@@ -23,6 +23,9 @@ public struct HistoryPageState: Sendable, Hashable {
     }
 
     public var period = TradePeriod.allTime
+    /// What the two date fields say. While somebody types, the first can be the later one: the period goes from one to the other all the same.
+    public var fields: Fields?
+    public struct Fields: Sendable, Hashable { public var first: TradeDate, last: TradeDate }
     /// The days marked in the curve.
     public var marked: ClosedRange<TradeDate>?
     /// The stock on the right. `nil`: all of them.
@@ -164,9 +167,7 @@ public struct HistoryViewModel: Sendable {
     public let periodTitle: String
     public let choices: [Choice]
     /// The two date fields are there, with these days.
-    public let dates: ClosedRange<TradeDate>?
-    /// The first and the last day that can be chosen.
-    public let allDays: ClosedRange<TradeDate>
+    public let dates: HistoryPageState.Fields?
 
     public let stocks: [Stock]
     public let tiles: [Tile]
@@ -207,11 +208,10 @@ public struct HistoryViewModel: Sendable {
             return part == days ? nil : part
         }
         let shown = marked ?? days
-        allDays = TradePeriod.allTime.days(today: today, first: first, last: last)
         self.days = days
         self.marked = marked
         markedText = marked.map(words.period)
-        dates = if case .dates(let chosen) = state.period { chosen } else { nil }
+        dates = if case .dates(let chosen) = state.period { state.fields ?? .init(first: chosen.lowerBound, last: chosen.upperBound) } else { nil }
 
         // The period.
         func choice(_ id: String, _ title: String, _ period: TradePeriod, result: String? = nil, beginsGroup: Bool = false) -> Choice {
@@ -227,7 +227,7 @@ public struct HistoryViewModel: Sendable {
                 result: KeelFormat.money(year.sum.realized ?? 0, signed: true), beginsGroup: place == 0
             ))
         }
-        choices.append(choice("dates", localizer.string("history.per.choose"), .dates(dates ?? shown), beginsGroup: true))
+        choices.append(choice("dates", localizer.string("history.per.choose"), .dates({ if case .dates(let chosen) = state.period { chosen } else { shown } }()), beginsGroup: true))
         self.choices = choices
         periodTitle = dates != nil ? localizer.string("history.per.chosen") : choices.first(where: \.isChosen)?.title
             // The last trade of the year that was chosen has gone.
@@ -301,7 +301,7 @@ public struct HistoryViewModel: Sendable {
             ? words.missing(content.missingDays.filter { $0.overlaps(shown) }.map { $0.clamped(to: shown) }) : nil
         hasNothing = sums.trades.isEmpty && content.statements.isEmpty
         emptyText = !own.isEmpty ? nil
-            : !search.isEmpty && !sums.trades.isEmpty && sums.places(on: allDays, search: search).isEmpty ? localizer.format("history.noMatch", search)
+            : !search.isEmpty && !sums.trades.isEmpty && sums.places(on: TradePeriod.allTime.days(today: today, first: first, last: last), search: search).isEmpty ? localizer.format("history.noMatch", search)
             : localizer.string("history.noTrades")
     }
 

@@ -25,7 +25,8 @@ struct HistoryColumn: Equatable {
         }
     }
 
-    static let margin: CGFloat = 4
+    /// With the five points beside a text: eight from the edge.
+    static let margin: CGFloat = 3
 }
 
 /// The heads of a list. They stand still while the rows scroll below them; a click sorts.
@@ -334,11 +335,11 @@ class HistoryRowsTableView: NSTableView, NSTableViewDataSource, NSTableViewDeleg
 
     private func drawNote(_ text: String, in rect: CGRect) {
         KeelDrawing.drawSymbol(
-            named: "info.circle", in: CGRect(x: visibleRect.minX + 9, y: rect.midY - 6.5, width: 13, height: 13), pointSize: 12, color: theme.muted
+            named: "info.circle", in: CGRect(x: visibleRect.minX + 8, y: rect.midY - 6.5, width: 13, height: 13), pointSize: 12, color: theme.muted
         )
         KeelTypography.drawSingleLine(
-            text, in: CGRect(x: visibleRect.minX + 28, y: rect.minY, width: max(0, visibleRect.width - 36), height: rect.height),
-            font: KeelTypography.font(.callout, tabularDigits: true), color: theme.muted, alignment: .left
+            text, in: CGRect(x: visibleRect.minX + 27, y: rect.minY, width: max(0, visibleRect.width - 35), height: rect.height),
+            font: KeelTypography.font(.body, tabularDigits: true), color: theme.muted, alignment: .left
         )
         drawLine(under: rect)
     }
@@ -390,29 +391,39 @@ final class HistoryTableView: HistoryRowsTableView {
     static let height: CGFloat = 27
     /// The words of the heads and the widths, beside the stocks and without them. What is free goes to the symbols: a long name of an
     /// option is shortened before any figure is.
-    private static let kinds: [(id: HistoryPageState.TradeColumn, title: String, wide: CGFloat, narrow: CGFloat, isNumber: Bool)] = [
-        (.date, "history.col.date", 130, 122, false), (.symbol, "history.col.symbol", 120, 66, false), (.side, "history.col.side", 64, 60, false),
+    private static func kinds(
+        _ localizer: Localizer
+    ) -> [(id: HistoryPageState.TradeColumn, title: String, wide: CGFloat, narrow: CGFloat, isNumber: Bool)] { [
+        // The day of the longest time in Chinese is wider than in English.
+        (.date, "history.col.date", localizer.language == .english ? 130 : 142, localizer.language == .english ? 122 : 138, false), (.symbol, "history.col.symbol", 120, 66, false), (.side, "history.col.side", 64, 60, false),
         (.quantity, "history.col.quantity", 52, 46, true), (.price, "history.col.price", 80, 68, true), (.amount, "history.col.amount", 100, 0, true),
         (.commission, "history.col.commission", 84, 80, true), (.realized, "history.stocks.realized", 98, 88, true)
+    ] }
+
+    /// The widths of the prototype, as soon as the name of an option still has its room.
+    private static let roomy: [HistoryPageState.TradeColumn: CGFloat] = [
+        .date: 148, .symbol: 140, .side: 74, .quantity: 52, .price: 80, .amount: 104, .commission: 84, .realized: 98
     ]
 
     /// With the column Amount, or the narrow list without it.
-    static func smallestWidth(withAmount hasAmount: Bool) -> CGFloat {
-        KeelTypography.columnWidth(kinds.map { hasAmount ? $0.wide : $0.narrow }.reduce(0, +)) + HistoryColumn.margin * 2
+    static func smallestWidth(withAmount hasAmount: Bool, localizer: Localizer) -> CGFloat {
+        KeelTypography.columnWidth(kinds(localizer).map { hasAmount ? $0.wide : $0.narrow }.reduce(0, +)) + HistoryColumn.margin * 2
     }
 
     init() { super.init(rowHeight: KeelTypography.lineHeight(Self.height)) }
 
     func fit(width: CGFloat, localizer: Localizer) {
-        let hasAmount = width >= Self.smallestWidth(withAmount: true)
+        let hasAmount = width >= Self.smallestWidth(withAmount: true, localizer: localizer)
         // Beside the preview in the smallest window: what the preview says anyway goes, one after the other.
-        var kinds = Self.kinds.filter { hasAmount || $0.id != .amount }
+        var kinds = Self.kinds(localizer).filter { hasAmount || $0.id != .amount }
         for next in [HistoryPageState.TradeColumn.commission, .side, .price] where !hasAmount {
             guard KeelTypography.columnWidth(kinds.map(\.narrow).reduce(0, +)) + HistoryColumn.margin * 2 > width else { break }
             kinds.removeAll { $0.id == next }
         }
+        let isRoomy = width >= KeelTypography.columnWidth(Self.roomy.values.reduce(0, +)) + HistoryColumn.margin * 2
         lay(HistoryColumn.placed(kinds.map {
-            ($0.id.rawValue, localizer.string($0.title), hasAmount ? $0.wide : $0.narrow, $0.id == .symbol ? 1 : 0, $0.isNumber)
+            let own = (isRoomy ? Self.roomy[$0.id] : nil) ?? (hasAmount ? $0.wide : $0.narrow)
+            return ($0.id.rawValue, localizer.string($0.title), own, $0.id == .symbol ? 1 : 0, $0.isNumber)
         }, in: width), width: width)
     }
 
@@ -438,8 +449,8 @@ final class HistoryTableView: HistoryRowsTableView {
 final class HistoryStocksTableView: HistoryRowsTableView {
     static let height: CGFloat = 28
     static let kinds: [(id: HistoryPageState.StockColumn, title: String, smallest: CGFloat, share: CGFloat, isNumber: Bool)] = [
-        (.symbol, "history.col.symbol", 82, 1, false), (.trades, "history.tile.trades", 52, 0, true),
-        (.commission, "history.col.commission", 88, 0, true), (.realized, "history.stocks.realized", 98, 0, true)
+        (.symbol, "history.col.symbol", 78, 1, false), (.trades, "history.tile.trades", 52, 0, true),
+        (.commission, "history.col.commission", 86, 0, true), (.realized, "history.stocks.realized", 98, 0, true)
     ]
 
     static var smallestWidth: CGFloat { KeelTypography.columnWidth(kinds.map(\.smallest).reduce(0, +)) + HistoryColumn.margin * 2 }

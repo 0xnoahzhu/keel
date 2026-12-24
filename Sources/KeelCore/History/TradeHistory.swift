@@ -77,6 +77,8 @@ public final class TradeHistory {
     /// The person has imported into these in this run: without any statement left, the list stays empty.
     private var importedInto: Set<AccountNumber> = []
     private var loadNumber = 0
+    /// The marked days as the log knows them: while the pointer drags, nothing is written.
+    private var loggedMark: ClosedRange<TradeDate>?
     private var shownTrades: HistoryTrades?
     private var shownRows: (key: HistoryViewModelKey, rows: [WorkspaceSelection])?
     private var shownModel: (key: HistoryViewModelKey, model: HistoryViewModel)?
@@ -275,7 +277,8 @@ public final class TradeHistory {
     /// Another account, or new trades: what was picked among the old ones would hide them. The order of the lists stays.
     private func showEverything() {
         query = ""
-        (page.period, page.marked, page.stock) = (.allTime, nil, nil)
+        (page.period, page.marked, page.stock, page.fields) = (.allTime, nil, nil, nil)
+        loggedMark = nil
     }
 
     public func setQuery(_ text: String) {
@@ -296,23 +299,30 @@ public final class TradeHistory {
     }
 
     public func choose(_ period: TradePeriod) {
-        change("period", String(describing: period)) { ($0.period, $0.marked) = (period, nil) }
+        loggedMark = nil
+        change("period", String(describing: period)) { ($0.period, $0.marked, $0.fields) = (period, nil, nil) }
     }
 
-    /// The date fields. The other one goes along when the two would cross.
-    public func chooseFirstDay(_ day: TradeDate) {
-        guard case .dates(let days) = page.period else { return }
-        choose(.dates(day...max(day, days.upperBound)))
-    }
+    /// The date fields. A digit on the way to a month can say a day before the first one: the other field keeps what it says.
+    public func chooseFirstDay(_ day: TradeDate) { type { $0.first = day } }
 
-    public func chooseLastDay(_ day: TradeDate) {
+    public func chooseLastDay(_ day: TradeDate) { type { $0.last = day } }
+
+    private func type(_ body: (inout HistoryPageState.Fields) -> Void) {
         guard case .dates(let days) = page.period else { return }
-        choose(.dates(min(day, days.lowerBound)...day))
+        var fields = page.fields ?? .init(first: days.lowerBound, last: days.upperBound)
+        body(&fields)
+        let next = TradePeriod.dates(min(fields.first, fields.last)...max(fields.first, fields.last))
+        loggedMark = nil
+        change("period", String(describing: next)) { ($0.period, $0.marked, $0.fields) = (next, nil, fields) }
     }
 
     /// The days marked in the curve. `isMoving`: the pointer is still down, and only where it lets go stands in the log.
     public func mark(_ days: ClosedRange<TradeDate>?, isMoving: Bool = false) {
-        change("days", days.map(String.init(describing:)), isLogged: !isMoving) { $0.marked = days }
+        change("days", days.map(String.init(describing:)), isLogged: false) { $0.marked = days }
+        guard !isMoving, days != loggedMark else { return }
+        loggedMark = days
+        log.write(.do, "show-history", ["what": "days", "to": days.map(String.init(describing:)), "result": "done"])
     }
 
     /// `nil`: all of them.

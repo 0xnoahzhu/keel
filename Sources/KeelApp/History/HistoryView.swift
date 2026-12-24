@@ -255,14 +255,14 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         periodButton.setAccessibilityLabel(localizer.string("history.per.label"))
         guard let dates = model.dates else { return }
         let locale = Locale(identifier: localizer.language == .english ? "en_US" : "zh_Hans_CN")
-        for (field, day, label) in [(firstDay, dates.lowerBound, "history.per.from"), (lastDay, dates.upperBound, "history.per.to")] {
+        for (field, day, label) in [(firstDay, dates.first, "history.per.from"), (lastDay, dates.last, "history.per.to")] {
             if field.locale != locale { field.locale = locale }
             field.font = KeelTypography.font(.callout, tabularDigits: true)
-            field.minDate = min(model.allDays.lowerBound, day).easternDate(minuteOfDay: 0)
-            field.maxDate = max(model.allDays.upperBound, day).easternDate(minuteOfDay: 1_439)
+            // No first and last day for the field itself: it would change the first digit of a month before the second one is typed.
             // The day somebody is typing is not taken away.
             if TradeDate(easternCalendarDateOf: field.dateValue) != day { field.dateValue = day.easternDate(minuteOfDay: 720) }
             field.setAccessibilityLabel(localizer.string(label))
+            field.cell?.setAccessibilityLabel(localizer.string(label))
         }
     }
 
@@ -391,8 +391,8 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
 
     private func layBody(_ body: CGRect) {
         // The stocks and the column Amount give way first when it gets narrow; the figures stay whole.
-        let gap: CGFloat = 14, least = HistoryTableView.smallestWidth(withAmount: false) + 2, usual = KeelTypography.columnWidth(338)
-        let left = min(usual, body.width - gap * 2 - least)
+        let gap: CGFloat = 26, least = HistoryTableView.smallestWidth(withAmount: false, localizer: localizer) + 2, usual = KeelTypography.columnWidth(326)
+        let left = min(usual, body.width - gap - least)
         showsStocks = left >= HistoryStocksTableView.smallestWidth
         for part in [stockHead, stockScroll] as [NSView] { part.hide(!showsStocks) }
         var right = body
@@ -403,7 +403,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
             stockScroll.frame = CGRect(x: body.minX, y: stockHead.frame.maxY, width: left, height: max(0, body.height - headHeight - footHeight))
             footRect = CGRect(x: body.minX, y: stockScroll.frame.maxY, width: left, height: footHeight)
             fit(stockScroll) { self.stocks.fit(width: $0, localizer: self.localizer) }
-            right = CGRect(x: body.minX + left + gap * 2, y: body.minY, width: body.width - left - gap * 2, height: body.height)
+            right = CGRect(x: body.minX + left + gap, y: body.minY, width: body.width - left - gap, height: body.height)
         }
         tiles.frame = CGRect(x: right.minX, y: right.minY, width: right.width, height: tiles.height(forWidth: right.width))
         // A low window keeps rows of trades in sight.
@@ -436,7 +436,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
 
     private var emptyRect: CGRect {
         let note = model?.missingText == nil ? 0 : KeelTypography.lineHeight(HistoryTableView.height)
-        return CGRect(x: tradeScroll.frame.minX + 9, y: tradeScroll.frame.minY + note + 10, width: tradeScroll.frame.width - 18, height: KeelTypography.lineHeight(20))
+        return CGRect(x: tradeScroll.frame.minX + 8, y: tradeScroll.frame.minY + note + 16, width: tradeScroll.frame.width - 16, height: KeelTypography.lineHeight(20))
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -457,9 +457,9 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
             }
             if showsStocks {
                 theme.line.setFill()
-                CGRect(x: stockScroll.frame.maxX + 14, y: bodyTop, width: 1, height: bounds.height - bodyTop - 10).fill()
+                CGRect(x: stockScroll.frame.maxX + 11, y: bodyTop, width: 1, height: bounds.height - bodyTop - 10).fill()
                 KeelTypography.drawSingleLine(
-                    localizer.string("history.whatCounts"), in: footRect.insetBy(dx: 9, dy: 0), font: KeelTypography.font(.subheadline, tabularDigits: false),
+                    localizer.string("history.whatCounts"), in: footRect.insetBy(dx: 8, dy: 0), font: KeelTypography.font(.subheadline, tabularDigits: false),
                     color: theme.muted, alignment: .left
                 )
             }
@@ -549,7 +549,7 @@ final class HistoryMarkChip: KeelFlippedView, KeelThemeable {
     private var font: NSFont { KeelTypography.font(.callout, tabularDigits: true) }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: ceil(KeelTypography.measureSingleLine(text, font: font).width) + 34, height: KeelTypography.lineHeight(20))
+        NSSize(width: ceil(KeelTypography.measureSingleLine(text, font: font).width) + 33, height: KeelTypography.lineHeight(22))
     }
 
     override func layout() {
@@ -560,7 +560,7 @@ final class HistoryMarkChip: KeelFlippedView, KeelThemeable {
     override func draw(_ dirtyRect: NSRect) {
         KeelDrawing.fillRoundedRect(bounds, radius: bounds.height / 2, color: theme.controlFill)
         KeelTypography.drawSingleLine(
-            text, in: CGRect(x: 10, y: 0, width: bounds.width - 32, height: bounds.height), font: font, color: theme.text, alignment: .left
+            text, in: CGRect(x: 9, y: 0, width: bounds.width - 31, height: bounds.height), font: font, color: theme.text, alignment: .left
         )
     }
 }
