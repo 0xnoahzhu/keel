@@ -188,8 +188,10 @@ struct HangingGatewayTests {
         await rig.gateway.trade("NVDA", price: 170)
         try? await Task.sleep(for: .milliseconds(30))
         #expect(await rig.log.count == before)
-        let heard = try await rig.heard { await rig.gateway.resume() }
-        #expect(heard.contains { if case .tickPrice(let tick) = $0 { tick.price == 170 } else { false } })
+        await rig.gateway.resume()
+        _ = try await rig.log.first(from: before) { event in
+            if case .wireEvent(.tickPrice(let tick)) = event { tick.price == 170 } else { false }
+        }
         await rig.end()
     }
 

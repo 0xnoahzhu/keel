@@ -75,6 +75,14 @@ struct WhatAnOutageSaysTests {
             try await store.notificationStore.allEntries(for: OtherMarketBroker.accountId).map(\.item).filter { $0.kind == .connection }
         }
 
+        /// The list of the page has an entry a moment after the disk has it.
+        func listed(_ id: String) async {
+            for _ in 0..<500 where !store.notificationEntries.contains(where: { $0.id == id }) {
+                await settle()
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+        }
+
         func close() async {
             await store.shutdown()
             try? FileManager.default.removeItem(at: root)
@@ -122,10 +130,13 @@ struct WhatAnOutageSaysTests {
         f.clock.advance(seconds: 19)
         await f.comeBack(lostAt: lostAt)
         await f.price(187)
-        // The line leaves after a minute.
+        // The line leaves after a minute of the clock: the search gets real time before the clock moves on.
         for _ in 0..<11 where !f.body.contains("came true") {
             f.clock.advance(seconds: 5)
-            await f.settle()
+            for _ in 0..<100 where !f.body.contains("came true") {
+                await f.settle()
+                try await Task.sleep(for: .milliseconds(5))
+            }
         }
         #expect(f.body == "The connection was down for 0:34. No fills while away. 1 alert came true meanwhile.")
         let entries = try await f.store.notificationStore.allEntries(for: OtherMarketBroker.accountId).map(\.item)
@@ -175,7 +186,9 @@ struct WhatAnOutageSaysTests {
         #expect(f.store.connectionBanner == nil)
         let model = NotificationsViewModel(store: f.store)
         model.chooseCategory(.all)
-        await model.select(try #require(try await f.entries().first).id)
+        let id = try #require(try await f.entries().first).id
+        await f.listed(id)
+        await model.select(id)
         #expect(model.reader(width: 1_000)?.timeline.last?.text == "Nothing was missed")
 
         // The line of the second one is not taken away by the time of the first.
@@ -205,6 +218,7 @@ struct WhatAnOutageSaysTests {
         #expect(!chinese.body(of: entry).contains("time") && chinese.body(of: entry).contains(first))
         let model = NotificationsViewModel(store: f.store)
         model.chooseCategory(.all)
+        await f.listed(entry.id)
         await model.select(entry.id)
         #expect(model.reader(width: 1_000)?.timeline.first?.text == "3 interruptions since \(first). The last one:")
         let steps = model.reader(width: 1_000)?.timeline.map(\.text) ?? []

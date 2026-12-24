@@ -193,7 +193,7 @@ struct LinesThroughAnOutageTests {
 
     @Test("A76: after a reconnection the same tape is asked for again only when its fifteen seconds are over, and nothing waits for it")
     func tapeAfterTheSocket() async throws {
-        let rig = try await BrokerRig.connected(configureClient: { $0.pacing.sameTapeSeconds = 15 })
+        let rig = try await BrokerRig.connected(configureClient: { $0.pacing.sameTapeSeconds = IBPacingConfiguration().sameTapeSeconds })
         await rig.broker.subscribeTimeAndSales(BrokerRig.apple)
         await rig.broker.subscribeQuotes([BrokerRig.apple])
         try await rig.until("the tape runs") { await rig.gateway.openLines.contains { $0.hasPrefix("tape") } }

@@ -47,8 +47,9 @@ public struct IBPacingConfiguration: Sendable, Equatable {
     /// After so long a question no longer counts as open, whatever became of its answer.
     public var openHistorySeconds: TimeInterval = 60
 
-    /// The tape of one contract may be asked for once in so many seconds.
-    public var sameTapeSeconds: TimeInterval = 15
+    /// IB takes one question for the tape of one contract in fifteen seconds. It counts from the arrival, Keel from the sending: a second more,
+    /// so that a message that travelled faster than the one before is not too early.
+    public var sameTapeSeconds: TimeInterval = 16
 
     /// Maximum weighted historical requests permitted in any 10-minute rolling window (`60`; `BID_ASK` counts `2×`): bars of 30 seconds or
     /// less, ticks of the past and questions for the earliest date.

@@ -26,10 +26,12 @@ struct StandingQuotesTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         hub.setNeeds([.quote(Self.apple), .quote(Self.nvidia)], for: .tradeQuoteHeader)
         try await rig.until("both are live") { Self.isLive(hub, Self.apple) && Self.isLive(hub, Self.nvidia) }
-        let toldAt = try #require(hub.quote(Self.apple).asOf)
 
+        let lostAt = rig.clock.now
         await rig.gateway.loseServer()
         try await rig.until("the connection is lost") { !hub.connectionState.isConnected }
+        let toldAt = try #require(hub.quote(Self.apple).asOf)
+        #expect(toldAt <= lostAt, "The moment of the last price, not of the loss.")
         #expect(hub.quote(Self.apple).value?.standstill == QuoteStanding(since: toldAt, reason: .connection))
 
         await rig.gateway.restoreServer(keepingData: true)
