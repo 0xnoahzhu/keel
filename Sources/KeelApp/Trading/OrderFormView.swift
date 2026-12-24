@@ -221,8 +221,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
     public var onUndoDraftNote: (() -> Void)?
     public var onDismissDraftNote: (() -> Void)?
 
-    private let col1ScrollView = FormScrollView()
-    private let col2ScrollView = FormScrollView()
+    private let col1ScrollView = NSScrollView()
+    private let col2ScrollView = NSScrollView()
     private let col1DocumentView = KeelFlippedView()
     private let col2DocumentView = KeelFlippedView()
 
@@ -1678,22 +1678,6 @@ private final class OrderStepButton: KeelFlippedView, KeelThemeable {
     }
 }
 
-/// A column of the form. Every turn of the wheel ends here, also one over the text that is being edited: the field that has the
-/// keyboard is asked first.
-private final class FormScrollView: NSScrollView {
-    override func scrollWheel(with event: NSEvent) {
-        var view = window?.firstResponder as? NSView
-        while let one = view, one !== self {
-            if let field = one as? OrderStepperFieldControl {
-                if field.takesWheel(event) { return }
-                break
-            }
-            view = one.superview
-        }
-        super.scrollWheel(with: event)
-    }
-}
-
 /// Right-aligned tabular text field of `96 × 24` and the two buttons that step it, bound directly to `OrderTicketField`.
 @MainActor
 private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelegate, KeelThemeable, LeavingView {
@@ -1830,21 +1814,19 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
     }
 
     /// The wheel over the box steps the field that has the keyboard, with Shift by ten; over any other field it scrolls the form.
-    /// True: the turn was meant for this field.
-    fileprivate func takesWheel(_ event: NSEvent) -> Bool {
+    override func scrollWheel(with event: NSEvent) {
         guard isEnabled, input.currentEditor() != nil, boxRect.contains(convert(event.locationInWindow, from: nil)) else {
             turned = 0
-            return false
+            return super.scrollWheel(with: event)
         }
         // What rolls on after the fingers left the trackpad changes nothing.
-        guard event.momentumPhase.isEmpty else { return true }
+        guard event.momentumPhase.isEmpty else { return }
         // macOS turns the wheel sideways while Shift is down.
         let turn = event.scrollingDeltaY != 0 ? event.scrollingDeltaY : event.scrollingDeltaX
         turned += event.hasPreciseScrollingDeltas ? turn / 10 : turn.sign == .minus ? min(-1, turn) : turn == 0 ? 0 : max(1, turn)
-        guard abs(turned) >= 1 else { return true }
+        guard abs(turned) >= 1 else { return }
         onStep?(fieldId, turned > 0 ? 1 : -1, event.modifierFlags.contains(.shift))
         turned = 0
-        return true
     }
 
     func controlTextDidChange(_ obj: Notification) {

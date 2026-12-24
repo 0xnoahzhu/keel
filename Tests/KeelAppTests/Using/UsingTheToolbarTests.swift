@@ -96,7 +96,7 @@ struct UsingTheToolbarTests {
                 #expect(user.drawnTexts().filter { $0.text == page && $0.isCutOff }.isEmpty)
             }
             // While an earlier day is replayed Back to Today joins them, left of the bell.
-            try await user.chooses("Trade", "Previous Trading Day")
+            try await user.chooses("Trade", "Previous Day")
             #expect(await user.waits { !user.bar.backToTodayGroup.isHidden })
             await user.settle()
             let bar = user.bar
@@ -202,7 +202,10 @@ struct UsingTheToolbarTests {
     func commandK(place: String) async throws {
         try await AppUser.opensKeel { user in
             switch place {
-            case "replay": try await user.chooses("Trade", "Previous Trading Day")
+            case "replay":
+                // The commands of a chart are dimmed on a page without one.
+                try await user.chooses("View", "Trade")
+                try await user.chooses("Trade", "Previous Day")
             case "no toolbar": try await user.chooses("View", "Hide Toolbar")
             default: try await user.chooses("View", place)
             }
@@ -249,7 +252,7 @@ struct UsingTheToolbarTests {
             try await user.chooses("Trade", "Replay Day")
             #expect(await user.nowSees(.kind(ReplayCalendarPopover.self)))
             await user.press(.escape)
-            try await user.chooses("Trade", "Previous Trading Day")
+            try await user.chooses("Trade", "Previous Day")
             #expect(store.replayEngine.isReplaying)
             try await user.chooses("Trade", "Back to Today")
             #expect(await user.waits { !store.replayEngine.isReplaying })

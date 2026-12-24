@@ -69,6 +69,8 @@ struct UsingTheOrderFormTests {
             await user.press("b")
             let field = Spot.named("Quantity", in: OrderFormView.self)
             try await user.click(field)
+            // A made event of the wheel has no window: AppKit takes its place on the screen for the place in the window.
+            user.window.setFrameOrigin(.zero)
             let before = try #require(user.draft?.quantity), price = user.draft?.limitPrice
             try await user.scroll(over: field, down: -20)
             let after = try #require(user.draft?.quantity)

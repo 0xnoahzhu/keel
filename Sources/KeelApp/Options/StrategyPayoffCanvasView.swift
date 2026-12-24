@@ -230,13 +230,15 @@ public final class StrategyPayoffCanvasView: KeelFlippedView, KeelThemeable {
             let axisFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
             let labels = CGRect(x: 5, y: 3, width: plot.width - 10, height: plot.height - 6)
             let line = CGSize(width: labels.width, height: 16)
-            KeelTypography.drawSingleLine(
-                sec.highText, in: CGRect(origin: labels.origin, size: line), font: axisFont, color: theme.muted, alignment: .right
-            )
-            KeelTypography.drawSingleLine(
-                sec.lowText, in: CGRect(origin: CGPoint(x: labels.minX, y: labels.maxY - 16), size: line),
-                font: axisFont, color: theme.muted, alignment: .right
-            )
+            // The curve often ends exactly where they stand: a small plate of the ground keeps them readable.
+            for (text, y) in [(sec.highText, labels.minY), (sec.lowText, labels.maxY - 16)] where !text.isEmpty {
+                let left = labels.maxX - ceil(KeelTypography.measureSingleLine(text, font: axisFont).width) - 4
+                theme.background.setFill()
+                CGRect(x: left, y: y, width: plot.width - left, height: 16).fill()
+                KeelTypography.drawSingleLine(
+                    text, in: CGRect(origin: CGPoint(x: labels.minX, y: y), size: line), font: axisFont, color: theme.muted, alignment: .right
+                )
+            }
 
             ctx.restoreGraphicsState()
         }
