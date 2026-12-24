@@ -377,16 +377,9 @@ struct CardPageTests {
         #expect(web == nil && view == nil)
     }
 
-    @Test("A picture that is there is never written over, and a name is good for a file")
+    /// Whether a picture that is there is to go, the panel of the system asks (A120).
+    @Test("The name that is filled in is good for a file")
     func names() throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("keel-cards-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let first = try MakeCardSheet.write(Data([1]), named: "Keel NVDA", in: folder)
-        let second = try MakeCardSheet.write(Data([2]), named: "Keel NVDA", in: folder)
-        #expect(first.lastPathComponent == "Keel NVDA.png" && second.lastPathComponent == "Keel NVDA 2.png")
-        #expect(try Data(contentsOf: first) == Data([1]) && Data(contentsOf: second) == Data([2]))
-        #expect(throws: (any Error).self) { try MakeCardSheet.write(Data([1]), named: "Keel", in: folder.appendingPathComponent("gone")) }
         let name = MakeCardSheet.fileName(try SampleCard.shortLoss.page(.chart, .english))
         #expect(name.hasPrefix("Keel BRK B ") && !name.contains("/") && !name.contains(":"))
     }

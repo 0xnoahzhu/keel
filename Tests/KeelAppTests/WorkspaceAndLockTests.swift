@@ -202,42 +202,42 @@ struct WorkspaceAndLockTests {
         settingsCtrl.reloadFromViewModel()
         #expect(stocksVM.isSearchOpen)
 
-        stocksVM.type("brk.b")
+        stocksVM.search.type("brk.b")
         // Before 400 ms elapses, state is `.searching`.
-        #expect(stocksVM.searchState == .searching("Searching\u{2026}"))
+        #expect(stocksVM.search.state == .searching("Searching\u{2026}"))
         await advance(clock, inStepsOf: .milliseconds(100)) {
-            if case .results = stocksVM.searchState { return true }
+            if case .results = stocksVM.search.state { return true }
             return false
         }
-        if case .results(let brkMatches) = stocksVM.searchState {
+        if case .results(let brkMatches) = stocksVM.search.state {
             #expect(brkMatches.first?.symbol == "BRK B")
             #expect(brkMatches.first?.canAdd == true)
         }
 
         // Built-in or already-added symbols show `"In the list"` and cannot be re-added.
-        stocksVM.type("NVDA")
+        stocksVM.search.type("NVDA")
         await advance(clock, inStepsOf: .milliseconds(100)) {
-            if case .results(let rows) = stocksVM.searchState {
+            if case .results(let rows) = stocksVM.search.state {
                 return rows.first?.symbol == "NVDA"
             }
             return false
         }
-        if case .results(let nvdaMatches) = stocksVM.searchState {
+        if case .results(let nvdaMatches) = stocksVM.search.state {
             let nvdaRow = try #require(nvdaMatches.first)
             #expect(!nvdaRow.canAdd)
             #expect(nvdaRow.trailingText == "In the list")
         }
-        #expect(await stocksVM.add("NVDA") == false)
+        #expect(await stocksVM.search.add("NVDA") == false)
 
         // Search and add `MU` -> closes popover and selects `MU`.
-        stocksVM.type("MU")
+        stocksVM.search.type("MU")
         await advance(clock, inStepsOf: .milliseconds(100)) {
-            if case .results(let rows) = stocksVM.searchState {
+            if case .results(let rows) = stocksVM.search.state {
                 return rows.contains(where: { $0.symbol == "MU" })
             }
             return false
         }
-        #expect(await stocksVM.add("MU"))
+        #expect(await stocksVM.search.add("MU"))
         #expect(!stocksVM.isSearchOpen)
         #expect(stocksVM.rows.map(\.symbol) == ["AMD", "SPY", "MU"])
         #expect(stocksVM.rows.last?.isSelected == true)
@@ -379,19 +379,19 @@ struct WorkspaceAndLockTests {
         await store.shutdown()
     }
 
-    @Test("All 21 snapshots of the workspace render valid Light and Dark PNGs with zero live windows")
+    @Test("All 22 snapshots of the workspace render valid Light and Dark PNGs with zero live windows")
     func allA09SnapshotsRenderValidLightAndDarkPNGs() async throws {
         let outDir = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a09-snap-test")
         defer { try? FileManager.default.removeItem(at: outDir) }
 
         let a09Names = Set(WorkspaceSnapshots.cases.map(\.name))
-        #expect(a09Names.count == 21)
+        #expect(a09Names.count == 22)
 
         let records = try await SnapshotHarness.runAll(
             outputDirectory: outDir,
             filterNames: a09Names
         )
-        #expect(records.count == 21)
+        #expect(records.count == 22)
         #expect(NSApplication.shared.activationPolicy() == .prohibited)
 
         for record in records {

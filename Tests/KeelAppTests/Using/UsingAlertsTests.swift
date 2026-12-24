@@ -343,17 +343,17 @@ struct UsingAlertsTests {
         }
     }
 
-    @Test("N96: the strip says why a typed symbol cannot be added, and adds a known one whose Return came before the answer")
+    @Test("N96: the strip's search says that nothing matches what is typed, and adds a known one whose Return came before the answer")
     func stripSaysWhy() async throws {
         try await AppUser.opensKeel { user in
             try await opensSettings(.general, user)
             let editor = try #require(user.window.contentView?.firstSubview(MarketStripReorderView.self))
             editor.scrollToVisible(editor.bounds)
             await user.settle()
-            try await user.click(.kind(NSTextField.self, in: MarketStripReorderView.self))
+            try await user.click(.named("Add\u{2026}", in: MarketStripReorderView.self))
             await user.type("zzzz")
-            #expect(await user.waits { spokenTexts(user).contains("Keel does not know ZZZZ.") }, "\(spokenTexts(user))")
-            #expect(user.drawnTexts(in: editor).contains { $0.text == "Keel does not know ZZZZ." })
+            let nothing = "No US stock, ETF or index matches \u{201C}zzzz\u{201D}"
+            #expect(await user.waits { spokenTexts(user).contains(nothing) }, "\(spokenTexts(user))")
 
             await user.press("a", .command)
             await user.type("avgo")

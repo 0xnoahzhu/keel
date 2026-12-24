@@ -4788,7 +4788,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             usOptionsPermission: permission,
             delayedSymbols: ["F", "PFE"],
             farms: buildFarmsSnapshot(),
-            budget: subscriptions.budget(asOf: now)
+            budget: subscriptions.budget(asOf: now),
+            dataSeen: BrokerDataSeen(
+                liveIndexes: ["SPX", "NDX", "RUT", "VIX"], depthVenues: ["NASDAQ", "ARCA", "IEX"], missingDepthVenues: ["NYSE", "BATS", "BEX"]
+            )
         )
     }
 

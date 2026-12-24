@@ -14,6 +14,8 @@ public final class OrderConditionsPopover: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
+            matchesView?.theme = theme
+            matchRows.theme = theme
             popoverView.theme = theme
             bodyView.theme = theme
             needsDisplay = true
@@ -54,6 +56,56 @@ public final class OrderConditionsPopover: KeelFlippedView, KeelThemeable {
 
     private let bodyView: ConditionEditorBodyView
 
+    // MARK: The Matches Below the Symbol
+
+    /// The search that every field for a symbol has (`A120`). It opens with the first letter that is typed, not with the editor.
+    public var symbolSearch: SymbolSearchViewModel? {
+        didSet {
+            symbolSearch?.onChange = { [weak self] in self?.showMatches() }
+            bodyView.symbolSearch = symbolSearch
+        }
+    }
+
+    private(set) var matchesView: KeelPopoverView?
+    /// Matches stand below the field: what is typed is no symbol yet, and the line below does not call it unknown.
+    private(set) var isChoosing = false { didSet { bodyView.isChoosing = isChoosing } }
+    private let matchRows: SymbolSearchRowsView
+    private let matchScroll = KeelScrollView()
+
+    override public var isHidden: Bool {
+        didSet { if isHidden { symbolSearch?.close() } }
+    }
+
+    private func showMatches() {
+        isChoosing = symbolSearch?.isOpen == true && symbolSearch?.state.rows.isEmpty == false
+        guard let symbolSearch, symbolSearch.isOpen else {
+            matchesView?.removeFromSuperview()
+            matchesView = nil
+            return
+        }
+        matchRows.state = symbolSearch.state
+        let popover = matchesView ?? KeelPopoverView(
+            contentView: matchScroll, contentInsets: NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6), leavesKeyboard: true, theme: theme
+        )
+        if popover.superview !== self {
+            popover.setAccessibilityLabel(symbolSearch.title)
+            addSubview(popover)
+            matchesView = popover
+        }
+        placeMatches()
+        if let index = symbolSearch.state.rows.firstIndex(where: \.isHighlighted) { matchRows.scrollToVisible(matchRows.rowRect(index)) }
+    }
+
+    private func placeMatches() {
+        guard let matchesView, let state = symbolSearch?.state else { return }
+        let size = CGSize(width: CGFloat(SymbolSearchViewModel.width) - 40, height: SymbolSearchRowsView.visibleHeight(of: state) + 12)
+        _ = matchesView.place(
+            at: bodyView.symbolAnchor(in: self), bodySize: size, preferredSide: .bottom, alignment: .end, gap: 2, bounds: bounds.insetBy(dx: 8, dy: 8)
+        )
+        matchesView.layoutSubtreeIfNeeded()
+        matchScroll.fitDocument { _ in max(28, SymbolSearchRowsView.height(of: state)) }
+    }
+
     public init(localizer: Localizer = .english, theme: KeelTheme = .default) {
         self.theme = theme
         let body = ConditionEditorBodyView(localizer: localizer, theme: theme)
@@ -63,8 +115,18 @@ public final class OrderConditionsPopover: KeelFlippedView, KeelThemeable {
             contentInsets: NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12),
             theme: theme
         )
+        matchRows = SymbolSearchRowsView(theme: theme)
         super.init(frame: .zero)
         addSubview(popoverView)
+        matchScroll.drawsBackground = false
+        matchScroll.borderType = .noBorder
+        matchScroll.hasVerticalScroller = true
+        matchScroll.autohidesScrollers = true
+        matchScroll.documentView = matchRows
+        matchRows.onHoverSymbol = { [weak self] symbol in self?.symbolSearch?.pointAt(symbol) }
+        matchRows.onPickSymbol = { [weak self] symbol in
+            Task { @MainActor in _ = await self?.symbolSearch?.add(symbol) }
+        }
     }
 
     @available(*, unavailable)
@@ -94,6 +156,7 @@ public final class OrderConditionsPopover: KeelFlippedView, KeelThemeable {
             gap: 8,
             bounds: windowBounds.insetBy(dx: 8, dy: 8)
         )
+        placeMatches()
     }
 
     override public func mouseDown(with event: NSEvent) {
@@ -126,6 +189,10 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
     var onPriceChanged: ((String) -> Void)?
     var onCommit: (() -> Void)?
     var onCancel: (() -> Void)?
+    var symbolSearch: SymbolSearchViewModel?
+    var isChoosing = false { didSet { if isChoosing != oldValue { needsDisplay = true } } }
+
+    func symbolAnchor(in view: NSView) -> CGRect { symbolField.convert(symbolField.bounds, to: view) }
 
     private var localizer: Localizer
     private var note: TicketNotice = TicketNotice("")
@@ -174,12 +241,22 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
         }
         symbolField.onTextChanged = { [weak self] text in
             self?.onSymbolChanged?(text)
+            self?.symbolSearch?.open()
+            self?.symbolSearch?.type(text)
         }
         symbolField.onCommit = { [weak self] text in
-            self?.onSymbolChanged?(text)
+            guard let search = self?.symbolSearch, search.isOpen else { self?.onSymbolChanged?(text); return }
+            search.store.keyAnswers.answer { _ = await search.handleKey(KeyInputEvent(key: .return)) }
         }
+        symbolField.onMoveInResults = { [weak self] step in
+            guard let search = self?.symbolSearch, search.isOpen else { return false }
+            search.store.keyAnswers.answer { _ = await search.handleKey(KeyInputEvent(key: step > 0 ? .arrowDown : .arrowUp)) }
+            return true
+        }
+        symbolField.onLeave = { [weak self] _ in self?.symbolSearch?.close() }
+        // Esc closes the matches first, then the editor.
         symbolField.onCancel = { [weak self] in
-            self?.onCancel?()
+            if let search = self?.symbolSearch, search.isOpen { search.close() } else { self?.onCancel?() }
         }
         operatorSegmented.onSelect = { [weak self] raw in
             if let op = OrderConditionOperator(rawValue: raw) {
@@ -323,7 +400,7 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
         )
 
         // Quote / validation note
-        if !note.text.isEmpty {
+        if !note.text.isEmpty, !(isChoosing && note.isRefusal) {
             let noteColor = note.isRefusal ? theme.danger : theme.glassSecondaryInk
             KeelTypography.drawSingleLine(
                 note.text,

@@ -111,6 +111,14 @@ extension KeelControlSize {
     var fieldInset: CGFloat { self == .mini || self == .small ? 4 : 5 }
 }
 
+/// A view that draws what a picture for somebody else must not show, such as the address in the line of the connection (`A120`).
+@MainActor
+public protocol KeelPrivateParts: NSView {
+    /// In the view's own points.
+    var privateParts: [CGRect] { get }
+    var coverColor: NSColor { get }
+}
+
 extension KeelTextField {
     /// Paints over what stands in the private fields of `view`, on a picture that was just taken of it. macOS draws the text of a field, and
     /// the text that is being typed, by itself: there it cannot be left out.
@@ -119,14 +127,19 @@ extension KeelTextField {
         guard let context = NSGraphicsContext(bitmapImageRep: picture)?.cgContext, view.bounds.width > 0, view.bounds.height > 0 else { return }
         // The context counts in the points of the picture, from the bottom.
         var waiting = [view]
+        func cover(_ part: CGRect, of next: NSView, with color: NSColor) {
+            var place = next.convert(part, to: view)
+            if view.isFlipped { place.origin.y = view.bounds.height - place.maxY }
+            context.setFillColor(color.cgColor)
+            context.fill(place.insetBy(dx: 2, dy: 2))
+        }
         while let next = waiting.popLast() {
             waiting += next.subviews
+            if let drawn = next as? any KeelPrivateParts, !next.isHiddenOrHasHiddenAncestor {
+                for part in drawn.privateParts { cover(part, of: next, with: drawn.coverColor) }
+            }
             guard let field = next as? KeelTextField, field.isPrivate, !field.isHiddenOrHasHiddenAncestor else { continue }
-            var place = field.convert(field.bounds, to: view)
-            if view.isFlipped { place.origin.y = view.bounds.height - place.maxY }
-            place = place.insetBy(dx: 2, dy: 2)
-            context.setFillColor(field.theme.muted.cgColor)
-            context.fill(place)
+            cover(field.bounds, of: field, with: field.theme.muted)
         }
         context.flush()
     }

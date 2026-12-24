@@ -51,6 +51,25 @@ public enum TradingSnapshots {
             ctx.windowController.workspaceRootView.layoutSubtreeIfNeeded()
             ctx.windowController.orderWindowSheetController.openConditionsEditorPopover()
         },
+        // A120: the matches below the symbol of the condition.
+        SnapshotCase(name: "ticket-condition-matches") { ctx in
+            _ = await ctx.store.dispatchCommand(.trade)
+            _ = await ctx.store.dispatchCommand(.buy)
+            ctx.windowController.syncFromStore()
+            ctx.windowController.workspaceRootView.layoutSubtreeIfNeeded()
+            let order = ctx.windowController.orderWindowSheetController
+            order.openConditionsEditorPopover()
+            guard let search = order.conditionsPopover.symbolSearch else { return }
+            search.open()
+            search.type("mi")
+            // The page behind it goes to sleep and wakes by itself, so counting the sleepers would not say that the search is one of them.
+            try? await Task.sleep(for: .milliseconds(100))
+            ctx.clock.advance(by: .milliseconds(400))
+            for _ in 0..<500 {
+                if case .results = search.state { break }
+                try? await Task.sleep(for: .milliseconds(1))
+            }
+        },
         SnapshotCase(name: "ticket-gtd-popover") { ctx in
             _ = await ctx.store.dispatchCommand(.trade)
             _ = await ctx.store.dispatchCommand(.buy)

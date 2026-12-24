@@ -13,7 +13,7 @@ import Testing
 struct UsingTheListsTests {
     // MARK: - 1. One ranking
 
-    private enum SearchField: String, CaseIterable, Sendable { case panel, list, charts, lockStocks }
+    private enum SearchField: String, CaseIterable, Sendable { case panel, list, charts, lockStocks, strip }
 
     /// Opens the field and says which symbols it shows.
     private func open(_ field: SearchField, _ user: AppUser) async throws -> @MainActor () -> [String] {
@@ -28,13 +28,24 @@ struct UsingTheListsTests {
             try await user.chooses("View", "Charts")
             try await user.click(.named("Add Symbol"))
             return { user.controller.chartsPageViewController.addPopover.viewModel.candidates.map(\.symbol) }
+        case .strip:
+            await user.press(",", .command)
+            await user.turns(to: try #require(await user.opensWindow("settings")))
+            let editor = try #require(user.window.contentView?.firstSubview(MarketStripReorderView.self))
+            editor.scrollToVisible(editor.bounds)
+            await user.settle()
+            try await user.click(.named("Add\u{2026}", in: MarketStripReorderView.self))
+            return {
+                guard case .results(let rows) = user.controller.settingsWindowController.viewModel.stripSearch.state else { return [] }
+                return rows.map(\.symbol)
+            }
         case .lockStocks:
             await user.press(",", .command)
             await user.turns(to: try #require(await user.opensWindow("settings")))
             for _ in 0..<3 { await user.press(.down) }
             try await user.click("Add a symbol")
             return {
-                guard case .results(let rows) = user.controller.settingsWindowController.viewModel.lockStocks.searchState else { return [] }
+                guard case .results(let rows) = user.controller.settingsWindowController.viewModel.lockStocks.search.state else { return [] }
                 return rows.map(\.symbol)
             }
         }
@@ -61,20 +72,18 @@ struct UsingTheListsTests {
         }
     }
 
-    @Test("the market strip takes the symbol that was typed and nothing that only resembles it")
+    @Test("A120: the market strip takes the row that is highlighted, as every search does, and not a symbol that Keel guessed unseen")
     func strip() async throws {
         try await AppUser.opensKeel { user in
-            await user.press(",", .command)
-            await user.turns(to: try #require(await user.opensWindow("settings")))
-            let model = user.controller.settingsWindowController.viewModel
+            let shown = try await open(.strip, user)
             let before = user.store.settings.marketStripSymbols
-            for typed in ["mic", "tai", "mu"] {
-                model.typeStripSymbol(typed)
-                await user.waits(.seconds(2))
-                _ = await model.addStripSymbol()
-                await user.settle()
-            }
-            #expect(user.store.settings.marketStripSymbols == before + ["MU"])
+            await user.type("mic")
+            #expect(await user.waits { !shown().isEmpty })
+            let search = user.controller.settingsWindowController.viewModel.stripSearch
+            let highlighted = try #require(search.state.rows.first(where: \.isHighlighted)?.symbol)
+            #expect(highlighted == shown().first)
+            await user.press(.return)
+            #expect(await user.waits { user.store.settings.marketStripSymbols == before + [highlighted] })
         }
     }
 

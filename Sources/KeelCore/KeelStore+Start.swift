@@ -167,7 +167,7 @@ extension KeelStore {
         guard let state = firstConnectionDesk.state else { return nil }
         if state == .afterReset { return nil }
         // There is nothing to connect to yet: the one button leads to where the address is typed.
-        if state == .withoutAddress {
+        if state == .withoutAddress, lacksGatewayAddress {
             return .lost(
                 sinceTimeText: "", attempt: 1, title: localizer.string("start.notConnected"), body: gatewayAddressAsked, attemptSubtitle: "",
                 reconnectButtonTitle: "", settingsButtonTitle: phraseBook.connectionSettings
@@ -200,7 +200,7 @@ extension KeelStore {
     func firstConnectionSentence(isInSettings: Bool) -> String? {
         switch firstConnectionDesk.state {
         case nil: nil
-        case .withoutAddress: gatewayAddressAsked
+        case .withoutAddress: lacksGatewayAddress ? gatewayAddressAsked : localizer.string("start.pressConnect")
         case .afterReset: localizer.string("phrase.afterReset")
         case .connecting: localizer.string("start.connecting")
         case .refused(.notConnected): localizer.string("start.noAnswer")

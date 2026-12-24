@@ -74,9 +74,9 @@ struct UsingReturnTests {
         taken: { $0.store.lockSymbols?.userSymbols.map(\.symbol) ?? [] },
         text: { user in
             let stocks = user.controller.settingsWindowController.viewModel.lockStocks
-            return stocks.isSearchOpen ? stocks.searchText : nil
+            return stocks.isSearchOpen ? stocks.search.typedText : nil
         },
-        saysSearching: { $0.controller.settingsWindowController.viewModel.lockStocks.searchState == .searching("Searching\u{2026}") }
+        saysSearching: { $0.controller.settingsWindowController.viewModel.lockStocks.search.state == .searching("Searching\u{2026}") }
     )
     private nonisolated static let strip = Field(
         name: "symbols of the market strip",
@@ -86,12 +86,12 @@ struct UsingReturnTests {
             let editor = try #require(user.window.contentView?.firstSubview(MarketStripReorderView.self))
             editor.scrollToVisible(editor.bounds)
             await user.settle()
-            try await user.click(.kind(NSTextField.self, in: MarketStripReorderView.self))
+            try await user.click(.named("Add\u{2026}", in: MarketStripReorderView.self))
         },
         known: "spy",
         taken: { $0.store.settings.marketStripSymbols },
-        text: { $0.controller.settingsWindowController.viewModel.marketStrip.fieldText.lowercased() },
-        saysSearching: { $0.controller.settingsWindowController.viewModel.marketStrip.addOffReason == "Searching\u{2026}" }
+        text: { $0.controller.settingsWindowController.viewModel.stripSearch.typedText.lowercased() },
+        saysSearching: { $0.controller.settingsWindowController.viewModel.stripSearch.state == .searching("Searching\u{2026}") }
     )
 
     nonisolated static let fields = [panel, list, charts, lockStocks, strip]

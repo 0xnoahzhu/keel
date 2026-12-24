@@ -528,6 +528,14 @@ public enum IBErrorClassifier: Sendable {
         return exchangeNames(in: there[top.upperBound..<end])
     }
 
+    /// The exchanges of a `2152` whose depth comes: those behind the first "Depth:", before "Top:" and what is missing.
+    static func parseDepthThere(from message: String) -> [String] {
+        let there = message.range(of: missingDepthWords, options: .caseInsensitive).map { message[..<$0.lowerBound] } ?? message[...]
+        guard let depth = there.range(of: "Depth:", options: .caseInsensitive) else { return [] }
+        let end = there.range(of: "Top:", options: .caseInsensitive, range: depth.upperBound..<there.endIndex)?.lowerBound ?? there.endIndex
+        return exchangeNames(in: there[depth.upperBound..<end])
+    }
+
     /// Each name once, in the order of the message. The words between them have small letters.
     private static func exchangeNames(in region: Substring) -> [String] {
         var seen = Set<String>()

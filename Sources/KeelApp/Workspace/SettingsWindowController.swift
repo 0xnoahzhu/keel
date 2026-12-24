@@ -198,7 +198,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
     private(set) var searchPopoverWindow: SettingsPopoverWindow?
     private var searchPopoverHost: PopoverCatcherView?
     private var searchPopoverView: KeelPopoverView?
-    private var searchPopoverContent: LockStocksSearchPopoverContentView?
+    private var searchPopoverContent: SymbolSearchPopoverContentView?
 
     private var popUpMenuHost: PopoverCatcherView?
     private var popUpMenuOverlay: KeelMenuView?
@@ -218,7 +218,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         sidebarView.onClose = { [weak self] in
             guard let self else { return }
             self.onUserActivity?()
-            self.viewModel.lockStocks.closeSearch()
+            self.viewModel.closeSearch()
             self.viewModel.cancelPINChange()
             self.viewModel.store.closeAuxiliaryWindow("settings")
         }
@@ -253,15 +253,16 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
     private var rowGivenKeyboard: String?
 
     private var fieldAskedFor: NSView? {
-        guard let row = viewModel.rowForKeyboard else { return nil }
+        guard let row = viewModel.rowForKeyboard ?? (viewModel.opensInHost ? SettingsViewModel.gatewayHostFocusTarget : nil) else { return nil }
         return sectionViews.values.lazy.compactMap { ($0 as? SettingsRowsGroupCardView)?.control(ofRow: row) }.first
     }
 
-    private func giveKeyboardToRowAskedFor() {
-        let asked = viewModel.rowForKeyboard
+    private func giveKeyboardToRowAskedFor(isNewPane: Bool) {
+        // Once, when the pane opens: later the keyboard is where the person has put it.
+        let asked = viewModel.rowForKeyboard ?? (isNewPane && viewModel.opensInHost ? SettingsViewModel.gatewayHostFocusTarget : nil)
         guard asked != rowGivenKeyboard else { return }
         rowGivenKeyboard = asked
-        fieldAskedFor?.takeKeyboard()
+        if asked != nil { fieldAskedFor?.takeKeyboard() }
     }
 
     func scrollToBottom() {
@@ -341,12 +342,12 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
             scrollView.reflectScrolledClipView(scrollView.contentView)
         }
 
-        // 3. Sync Lock Screen Stocks `+` search popover (after layout + scroll restoration)
-        syncLockStocksSearchPopover()
+        // 3. Sync the search popover of the strip or of the lock screen's stocks (after layout + scroll restoration)
+        syncSearchPopover()
 
         // 4. Sync `Change PIN…` sheet
         syncChangePinSheet()
-        giveKeyboardToRowAskedFor()
+        giveKeyboardToRowAskedFor(isNewPane: paneChanged)
 
         needsDisplay = true
     }
@@ -429,12 +430,11 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
             return card
 
         case .rows(let rows):
-            if let card = former as? SettingsRowsGroupCardView, card.take(rows: rows, isHighlighted: section.isHighlighted) {
+            if let card = former as? SettingsRowsGroupCardView, card.take(rows: rows) {
                 return card
             }
             return SettingsRowsGroupCardView(
                 rows: rows,
-                isHighlighted: section.isHighlighted,
                 viewModel: viewModel,
                 theme: theme,
                 onUserActivity: { [weak self] in self?.onUserActivity?() },
@@ -447,16 +447,16 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         case .marketStrip:
             let stripView: MarketStripReorderView
             if let kept = former as? MarketStripReorderView {
-                kept.reload(sectionTitle: section.title, isHighlightedSection: section.isHighlighted)
+                kept.reload(sectionTitle: section.title)
                 stripView = kept
             } else {
                 stripView = MarketStripReorderView(
                     viewModel: viewModel,
                     sectionTitle: section.title,
-                    isHighlightedSection: section.isHighlighted,
                     theme: theme
                 )
                 stripView.onUserActivity = { [weak self] in self?.onUserActivity?() }
+                stripView.onOpenSearch = { [weak self] in self?.syncSearchPopover() }
             }
             marketStripReorderView = stripView
             return stripView
@@ -481,7 +481,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
                 stocksView = LockScreenStocksView(viewModel: viewModel.lockStocks, theme: theme)
                 stocksView.onUserActivity = { [weak self] in self?.onUserActivity?() }
                 stocksView.onOpenAddPopover = { [weak self] _ in
-                    self?.syncLockStocksSearchPopover()
+                    self?.syncSearchPopover()
                 }
             }
             lockScreenStocksView = stocksView
@@ -496,10 +496,15 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         }
     }
 
-    private func syncLockStocksSearchPopover() {
-        guard viewModel.pane == .privacyAndSecurity,
-              viewModel.lockStocks.isSearchOpen,
-              let stocksView = lockScreenStocksView else {
+    /// The button that the open search belongs to, in this card.
+    private var searchAnchor: CGRect? {
+        if viewModel.pane == .general, viewModel.stripSearch.isOpen { return marketStripReorderView?.addButtonAnchor(in: self) }
+        if viewModel.pane == .privacyAndSecurity, viewModel.lockStocks.isSearchOpen { return lockScreenStocksView?.plusButtonAnchor(in: self) }
+        return nil
+    }
+
+    private func syncSearchPopover() {
+        guard let search = viewModel.openSearch, let anchor = searchAnchor else {
             searchPopoverWindow?.dismiss()
             searchPopoverWindow = nil
             searchPopoverHost?.removeFromSuperview()
@@ -511,41 +516,43 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
 
         if let content = searchPopoverContent {
             content.reloadFromViewModel()
-            placeSearchPopover(at: stocksView)
+            placeSearchPopover(at: anchor)
             return
         }
 
-        let content = LockStocksSearchPopoverContentView(viewModel: viewModel.lockStocks, theme: theme)
+        let content = SymbolSearchPopoverContentView(viewModel: search, theme: theme)
         content.onUserActivity = { [weak self] in self?.onUserActivity?() }
         // The stock that was added is selected in the list, where Delete takes it out again.
         viewModel.lockStocks.onAdded = { [weak self] in self?.lockScreenStocksView?.listBoxView.takeKeyboard() }
+        viewModel.lockStocks.onSearchLeft = { [weak self] in self?.lockScreenStocksView?.plusButton.takeKeyboard() }
+        // Closed, the button has the keyboard again; when the strip is full by now, its chips have it.
+        viewModel.stripSearch.onClosed = { [weak self] _ in
+            guard let strip = self?.marketStripReorderView else { return }
+            if strip.addButton.isEnabled { strip.addButton.takeKeyboard() } else { strip.takeKeyboard() }
+        }
         let pop = KeelPopoverView(
             contentView: content,
             contentInsets: NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10),
             theme: theme,
-            onCancel: { [weak self] in
-                self?.viewModel.lockStocks.closeSearch()
-            }
+            onCancel: { [weak search] in search?.close() }
         )
+        pop.setAccessibilityLabel(search.title)
         // In a window of its own the popover has the whole screen; the card below it still hears the click that closes it.
         let window = opensPopoversInWindows ?? (isInOwnWindow && AuxiliaryWindowHost.canPresentWindows()) ? window : nil
-        let host = PopoverCatcherView(overlayView: window == nil ? pop : NSView()) { [weak self] in
-            self?.viewModel.lockStocks.closeSearch()
-        }
+        let host = PopoverCatcherView(overlayView: window == nil ? pop : NSView()) { [weak search] in search?.close() }
         addSubview(host)
         searchPopoverHost = host
         searchPopoverView = pop
         searchPopoverContent = content
         searchPopoverWindow = window.map { window in
-            SettingsPopoverWindow(popover: pop, of: window) { [weak self] in self?.viewModel.lockStocks.closeSearch() }
+            SettingsPopoverWindow(popover: pop, of: window) { [weak search] in search?.close() }
         }
-        placeSearchPopover(at: stocksView)
+        placeSearchPopover(at: anchor)
     }
 
-    private func placeSearchPopover(at stocksView: LockScreenStocksView) {
+    private func placeSearchPopover(at anchor: CGRect) {
         guard let content = searchPopoverContent, let pop = searchPopoverView else { return }
         searchPopoverHost?.frame = bounds
-        let anchor = stocksView.plusButtonAnchor(in: self)
         if let searchPopoverWindow {
             searchPopoverWindow.place(at: anchor, bodySize: content.preferredBodySize, in: self)
         } else {
@@ -660,9 +667,9 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
             rebuildFormSections()
         }
 
-        if searchPopoverContent != nil, let stocks = lockScreenStocksView {
-            stocks.layoutSubtreeIfNeeded()
-            placeSearchPopover(at: stocks)
+        if searchPopoverContent != nil {
+            for box in [lockScreenStocksView, marketStripReorderView] as [NSView?] { box?.layoutSubtreeIfNeeded() }
+            if let searchAnchor { placeSearchPopover(at: searchAnchor) }
         }
         popUpMenuHost?.frame = rect
         changePinSheet?.frame = rect
@@ -683,8 +690,8 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
             popUpMenuOverlay.keyDown(with: event)
             return
         }
-        if viewModel.lockStocks.isSearchOpen, let keyInput = MainWindowController.convertKeyEvent(event, in: window) {
-            answer(event, in: viewModel.store.keyAnswers) { await self.viewModel.lockStocks.handleSearchKey(keyInput) }
+        if let search = viewModel.openSearch, let keyInput = MainWindowController.convertKeyEvent(event, in: window) {
+            answer(event, in: viewModel.store.keyAnswers) { await search.handleKey(keyInput) }
             return
         }
         if let keyInput = MainWindowController.convertKeyEvent(event, in: window),
@@ -1014,7 +1021,6 @@ private final class AppearancePreviewSectionView: KeelFlippedView, KeelThemeable
 @MainActor
 private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, SettingsSectionCard {
     private(set) var rows: [SettingsRow]
-    private(set) var isHighlighted: Bool
     let viewModel: SettingsViewModel
     let onUserActivity: () -> Void
     let onOpenPopUpMenu: ([SettingsOption], KeelPopUpButton) -> Void
@@ -1044,18 +1050,21 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
 
     private var rowControls: [RowLayoutEntry] = []
 
+    /// Return in Host leads to Port while that is empty.
+    private func takeKeyboard(in field: SettingsField) {
+        rowControls.first { if case .field(let state) = $0.row.control { state.field == field } else { false } }?.primaryView?.takeKeyboard()
+    }
+
     func control(ofRow id: String) -> NSView? { rowControls.first { $0.row.id == id }?.primaryView }
 
     init(
         rows: [SettingsRow],
-        isHighlighted: Bool,
         viewModel: SettingsViewModel,
         theme: KeelTheme,
         onUserActivity: @escaping () -> Void,
         onOpenPopUpMenu: @escaping ([SettingsOption], KeelPopUpButton) -> Void
     ) {
         self.rows = rows
-        self.isHighlighted = isHighlighted
         self.viewModel = viewModel
         self.theme = theme
         self.onUserActivity = onUserActivity
@@ -1070,11 +1079,10 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
     }
 
     /// Puts new values into the controls that are there. False when the rows are other rows, which need controls of their own.
-    func take(rows newRows: [SettingsRow], isHighlighted newHighlight: Bool) -> Bool {
+    func take(rows newRows: [SettingsRow]) -> Bool {
         guard rows.elementsEqual(newRows, by: Self.keepsControl) else { return false }
-        guard rows != newRows || isHighlighted != newHighlight else { return true }
+        guard rows != newRows else { return true }
         rows = newRows
-        isHighlighted = newHighlight
         for (idx, row) in newRows.enumerated() where rowControls[idx].row != row {
             rowControls[idx].row = row
             update(&rowControls[idx])
@@ -1085,10 +1093,12 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
     }
 
     private static func keepsControl(_ old: SettingsRow, _ new: SettingsRow) -> Bool {
+        // The line of the connection is there in every state: the fields above it keep the keyboard.
+        if old.id == new.id, case .connection = old.control, case .connection = new.control { return true }
         guard old.id == new.id, old.label == new.label else { return false }
         switch (old.control, new.control) {
         case (.segments, .segments), (.popUp, .popUp), (.toggle, .toggle), (.info, .info), (.meter, .meter),
-             (.button, .button), (.statement, .statement), (.login, .login):
+             (.button, .button), (.statement, .statement):
             return true
         case (.field(let former), .field(let next)):
             return former.field == next.field
@@ -1143,8 +1153,8 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
             control?.disabledReason = spec.offReason
         case .statement:
             break
-        case .login(let login):
-            (entry.primaryView as? SettingsLoginView)?.show(login, label: entry.row.label)
+        case .connection(let connection):
+            (entry.primaryView as? SettingsConnectionView)?.show(connection, row: entry.row)
         }
     }
 
@@ -1241,6 +1251,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
             case .field(let fieldState):
                 let tf = KeelTextField(
                     text: fieldState.text,
+                    placeholder: row.placeholder,
                     errorText: fieldState.isValid ? nil : " ",
                     accessibilityLabel: row.label,
                     size: .small,
@@ -1254,7 +1265,8 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                         guard let self else { return }
                         self.onUserActivity()
                         Task { @MainActor in
-                            await self.viewModel.commitField(fieldState.field)
+                            let next = await self.viewModel.returnPressed(in: fieldState.field)
+                            if let next { self.takeKeyboard(in: next) }
                         }
                     }
                 )
@@ -1303,9 +1315,13 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
             case .statement:
                 break
 
-            case .login(let login):
-                let view = SettingsLoginView(theme: theme)
-                view.show(login, label: row.label)
+            case .connection(let connection):
+                let view = SettingsConnectionView(theme: theme) { [weak self] in
+                    guard let self else { return }
+                    self.onUserActivity()
+                    Task { @MainActor in await self.viewModel.perform(.connect) }
+                }
+                view.show(connection, row: row)
                 addSubview(view)
                 controlView = view
             }
@@ -1346,6 +1362,8 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
             return 120
         case .toggle:
             return KeelMetrics.switchSize.width
+        case .connection:
+            return (v as? SettingsConnectionView)?.trailingWidth ?? 0
         default:
             return v.intrinsicContentSize.width
         }
@@ -1356,7 +1374,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
         switch entry.row.control {
         case .meter: return 8
         case .toggle: return 20
-        case .field: return KeelControlSize.small.height
+        case .field, .connection: return KeelControlSize.small.height
         case .popUp: return 21
         default: return view.intrinsicContentSize.height
         }
@@ -1367,7 +1385,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
         var rects: [CGRect] = []
 
         for entry in rowControls {
-            let ctlW = Self.isLogin(entry) ? 0 : controlWidth(for: entry)
+            let ctlW = controlWidth(for: entry)
             var trailReserve = ctlW > 0 ? (ctlW + 10) : 0
             if let sec = entry.secondaryInfoText, !sec.isEmpty {
                 let secW = KeelTypography.measureSingleLine(sec, font: KeelTypography.font(.body)).width
@@ -1392,8 +1410,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
             ).height)
 
             var helpH: CGFloat = 0
-            let roomW = entry.row.isRoomWide ? totalW - 20 : textAvailW
-            for (help, width) in [(entry.row.help, textAvailW), (entry.row.roomFor, roomW)] {
+            for help in [entry.row.help, entry.row.roomFor] {
                 guard let help, !help.isEmpty else { continue }
                 let helpAttrs = KeelTypography.attributes(
                     style: .subheadline,
@@ -1403,7 +1420,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                     lineBreakMode: .byWordWrapping
                 )
                 helpH = max(helpH, 2 + ceil((help as NSString).boundingRect(
-                    with: CGSize(width: width, height: 120),
+                    with: CGSize(width: textAvailW, height: 120),
                     options: [.usesLineFragmentOrigin, .usesFontLeading],
                     attributes: helpAttrs
                 ).height))
@@ -1417,8 +1434,8 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
         return rects
     }
 
-    private static func isLogin(_ entry: RowLayoutEntry) -> Bool {
-        if case .login = entry.row.control { true } else { false }
+    private static func isConnection(_ entry: RowLayoutEntry) -> Bool {
+        if case .connection = entry.row.control { true } else { false }
     }
 
     func preferredHeight(forWidth width: CGFloat) -> CGFloat {
@@ -1439,8 +1456,8 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                 let cx = w - 10 - cw
                 let cy = rects[idx].midY - ch * 0.5
                 ctl.frame = CGRect(x: cx, y: cy, width: cw, height: ch)
-                // It is the label of its line.
-                if Self.isLogin(rowControls[idx]) { ctl.frame = CGRect(x: 10, y: rects[idx].minY + 8, width: w - 20, height: ch) }
+                // It draws its whole line.
+                if Self.isConnection(rowControls[idx]) { ctl.frame = rects[idx].insetBy(dx: 10, dy: 0) }
             }
         }
     }
@@ -1449,7 +1466,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
 
-        PanelLook.drawBox(rect, isHighlighted: isHighlighted, theme: theme)
+        PanelLook.drawBox(rect, theme: theme)
 
         for (idx, entry) in rowControls.enumerated() {
             let rRect = entry.rowFrame
@@ -1457,7 +1474,8 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                 PanelLook.drawSeparator(atY: rRect.minY - 1, width: rect.width, theme: theme)
             }
 
-            let ctlW = Self.isLogin(entry) ? 0 : controlWidth(for: entry)
+            if Self.isConnection(entry) { continue }
+            let ctlW = controlWidth(for: entry)
             // A value stands nearer to its button than a label does.
             let gap: CGFloat = (entry.secondaryInfoText ?? "").isEmpty ? 8 : 6
             var trailingLimitX: CGFloat = rect.width - 10 - (ctlW > 0 ? ctlW + gap : 0)
@@ -1479,7 +1497,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                 // Between the lines above and below, also when the control beside it is the taller of the two.
                 let texts = CGRect(x: textX, y: rRect.minY + 8, width: textW, height: rRect.height - 16)
                 let usedLabelH = KeelTypography.drawWrapped(
-                    Self.isLogin(entry) ? " " : entry.row.label,
+                    entry.row.label,
                     in: texts,
                     style: .body,
                     color: theme.text,

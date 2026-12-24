@@ -689,7 +689,8 @@ public actor IBBroker: KeelBroker {
             usOptionsPermission: permission(of: .options),
             delayedSymbols: delayedSymbols.sorted(), farms: farms, budget: budget,
             unreadMessages: skippedMessages, readOnlyReasons: readOnlyReasons, problem: problem, showsOrders: canReadOrders,
-            knowsPositions: hasReached(.positions), knowsOrders: hasReadOrders
+            knowsPositions: hasReached(.positions), knowsOrders: hasReadOrders,
+            dataSeen: connection.isConnected ? dataSeen.forSettings : BrokerDataSeen()
         )
     }
 
@@ -921,7 +922,9 @@ public actor IBBroker: KeelBroker {
         case .classifiedError(let error): handle(error)
         case .depthUnsubscribedExchangesNoted(_, let target, let exchanges, let message):
             if let target {
-                noteMissingDepth(target, exchanges: exchanges, topOnly: IBErrorClassifier.parseTopOfBookExchanges(from: message).count)
+                let top = IBErrorClassifier.parseTopOfBookExchanges(from: message)
+                noteMissingDepth(target, exchanges: exchanges, topOnly: top.count)
+                noteDepth(there: IBErrorClassifier.parseDepthThere(from: message), top: top, missing: exchanges)
             }
         case .messageSkipped(let count, _):
             skippedMessages = count

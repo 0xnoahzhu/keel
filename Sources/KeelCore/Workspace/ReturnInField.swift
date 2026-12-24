@@ -97,7 +97,7 @@ public enum ReturnInField {
 @MainActor
 public final class HeldReturn {
     public enum Field: Sendable, Hashable {
-        case palette, list, charts, lockStocks, marketStrip
+        case palette, list, charts, lockStocks, marketStrip, orderCondition
     }
 
     public static let patience: Duration = .seconds(5)

@@ -24,6 +24,61 @@ struct WhatTheLoginSeesTests {
         #expect(seen.permission(of: .options) == .unknown)
     }
 
+    @Test("A120: indexes by name in Keel's order, the exchanges whose depth came, and those without; the best bid and ask alone are no depth")
+    func byName() {
+        var seen = IBDataSeen()
+        #expect(seen.forSettings == BrokerDataSeen())
+        for (answer, symbol) in [(IBDataSeen.Answer.delayed, "VIX"), (.delayed, "SPX"), (.refused, "RUT"), (.live, "NDX")] {
+            let isNew = seen.note(answer, of: .indexes, about: symbol)
+            #expect(isNew, "\(symbol)")
+        }
+        #expect(seen.forSettings == BrokerDataSeen(liveIndexes: ["NDX"], delayedIndexes: ["SPX", "VIX"], refusedIndexes: ["RUT"]))
+        let news = [seen.noteRow(from: "NASDAQ"), seen.noteRow(from: "NASDAQ"), seen.noteRow(from: "IEX"), seen.noteRow(from: "MEMX")]
+        #expect(news == [true, false, true, true])
+        let isNew = seen.noteDepth(there: ["IEX", "ARCA"], top: ["MEMX"], missing: ["NYSE", "BATS"])
+        #expect(isNew)
+        #expect(seen.forSettings.depthVenues == ["ARCA", "IEX", "NASDAQ"] && seen.forSettings.missingDepthVenues == ["BATS", "NYSE"])
+        let again = seen.noteDepth(there: ["IEX"], top: [], missing: ["NYSE"])
+        #expect(!again)
+    }
+
+    @Test("A120: a book that IBKR refused whole for want of a subscription was asked for; the next one that comes takes it back")
+    func refusedBook() async throws {
+        let rig = try await BrokerRig.connected(), apple = try Contract.stock("AAPL")
+        await rig.gateway.refuseNext("MarketDepthRequest", code: 354, text: "Requested market data is not subscribed.")
+        await rig.broker.subscribeDepth(apple, rows: 10)
+        try await rig.until("it is refused") { await rig.broker.gatewayInfo().dataSeen.isDepthRefused }
+        #expect(await rig.broker.gatewayInfo().dataSeen.depthVenues.isEmpty)
+        await rig.broker.subscribeDepth(try .stock("NVDA"), rows: 10)
+        try await rig.until("a book came") { await !rig.broker.gatewayInfo().dataSeen.depthVenues.isEmpty }
+        #expect(await !rig.broker.gatewayInfo().dataSeen.isDepthRefused)
+        await rig.end()
+    }
+
+    @Test("A120: the exchanges whose depth comes, out of the note 2152", arguments: [
+        ("Exchanges - Depth: IEX; Top: BYX; AMEX; PEARL; Need additional market data permissions - Depth: NASDAQ; BATS; ARCA; ", ["IEX"]),
+        ("Exchanges - Depth: NASDAQ; IEX; Need additional market data permissions - Depth: BATS; ", ["NASDAQ", "IEX"]),
+        ("Need additional market data permissions - Depth: NYSE; ", []), ("Something else.", [])
+    ])
+    func depthThere(_ message: String, _ venues: [String]) {
+        #expect(IBErrorClassifier.parseDepthThere(from: message) == venues)
+    }
+
+    @Test("A120: what came of the indexes and of a book stands in the word of the Gateway, and is gone with the connection")
+    func seenOverTheSocket() async throws {
+        let rig = try await BrokerRig.connected()
+        #expect(await rig.broker.gatewayInfo().dataSeen == BrokerDataSeen())
+        await rig.broker.subscribeQuotes(Contract.builtInIndices)
+        await rig.broker.subscribeDepth(try .stock("AAPL"), rows: 10)
+        try await rig.until("an index and a book") {
+            let seen = await rig.broker.gatewayInfo().dataSeen
+            return !(seen.liveIndexes + seen.delayedIndexes).isEmpty && !seen.depthVenues.isEmpty
+        }
+        await rig.broker.disconnect()
+        #expect(await rig.broker.gatewayInfo().dataSeen == BrokerDataSeen())
+        await rig.end()
+    }
+
     @Test("Connected and nothing asked: not known. A live price: streaming. Another login takes them: paused. A new connection starts anew")
     func fromTheLines() async throws {
         let rig = try await BrokerRig.connected()

@@ -10,7 +10,7 @@ import KeelUI
 /// - Multi-line flow layout via `MarketStripChipLayout` (`6 pt` gap, `48 pt` outside-cancel margin).
 /// - Pointer drag reorder (`>= 4 pt` threshold, neighbor room shift, `Esc` cancel, 1 drop = 1 undo step).
 /// - Keyboard focus walk (`←`/`→`), keyboard reorder (`⌘←`/`⌘→`), and `Delete` removal.
-/// - Forgiving symbol entry field (`Symbol`) + `Add` button with disabled tooltip reason.
+/// - `Add…` opens the search for a symbol (`A120`); dimmed, it says why.
 @MainActor
 public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelKeyStopping {
     public var keyStop: KeelKeyStop { .itselfAndContents }
@@ -21,14 +21,9 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
         didSet { needsDisplay = true }
     }
 
-    public var isHighlightedSection: Bool {
-        didSet { needsDisplay = true }
-    }
-
     public var theme: KeelTheme {
         didSet {
             for chip in chipViews { chip.theme = theme }
-            symbolField.theme = theme
             addButton.theme = theme
             needsLayout = true
             needsDisplay = true
@@ -36,14 +31,14 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
     }
 
     public var onUserActivity: (() -> Void)?
+    /// `Add…` was pressed, and the search is open.
+    public var onOpenSearch: (() -> Void)?
 
     public private(set) var chipViews: [KeelChip] = []
-    public let symbolField: KeelTextField
     public let addButton: KeelButton
 
     private var currentEditor: MarketStripEditor
     private var restingChipFrames: [CGRect] = []
-    private var restingFieldFrame: CGRect = .zero
     private var restingAddFrame: CGRect = .zero
 
     private struct ActivePress {
@@ -59,25 +54,17 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
     public init(
         viewModel: SettingsViewModel,
         sectionTitle: String,
-        isHighlightedSection: Bool = false,
         theme: KeelTheme = .default
     ) {
         self.viewModel = viewModel
         self.sectionTitle = sectionTitle
-        self.isHighlightedSection = isHighlightedSection
         self.theme = theme
         let editor = viewModel.marketStrip
         self.currentEditor = editor
 
-        self.symbolField = KeelTextField(
-            text: editor.fieldText,
-            placeholder: editor.fieldPlaceholder,
-            accessibilityLabel: editor.fieldPlaceholder,
-            size: .small,
-            theme: theme
-        )
         self.addButton = KeelButton(
             title: editor.addTitle,
+            leadingSymbolName: "plus",
             role: .standard,
             size: .small,
             isEnabled: editor.addOffReason == nil,
@@ -90,32 +77,14 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
         setAccessibilityRole(.group)
         setAccessibilityLabel(sectionTitle)
 
-        symbolField.onTextChanged = { [weak self] typed in
-            guard let self else { return }
-            self.onUserActivity?()
-            self.viewModel.typeStripSymbol(typed)
-        }
-        symbolField.onCommit = { [weak self] _ in
-            guard let self else { return }
-            self.onUserActivity?()
-            self.viewModel.store.keyAnswers.answer {
-                _ = await self.viewModel.addStripSymbol()
-            }
-        }
-        symbolField.onCancel = { [weak self] in
-            guard let self else { return }
-            self.viewModel.typeStripSymbol("")
-        }
-
         addButton.onAction = { [weak self] in
             guard let self else { return }
             self.onUserActivity?()
-            Task { @MainActor in
-                _ = await self.viewModel.addStripSymbol()
-            }
+            let search = self.viewModel.stripSearch
+            if search.isOpen { search.close() } else { search.open() }
+            if search.isOpen { self.onOpenSearch?() }
         }
 
-        addSubview(symbolField)
         addSubview(addButton)
         rebuildChips(from: editor)
     }
@@ -127,22 +96,16 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
 
     override public var acceptsFirstResponder: Bool { true }
 
-    public func reload(sectionTitle: String, isHighlightedSection: Bool) {
+    public func reload(sectionTitle: String) {
         self.sectionTitle = sectionTitle
         setAccessibilityLabel(sectionTitle)
-        self.isHighlightedSection = isHighlightedSection
         let next = viewModel.marketStrip
         currentEditor = next
 
-        // The model has the symbol in capitals. What is being typed stays as it was typed, or Undo could not take it back.
-        if symbolField.text.uppercased() != next.fieldText {
-            symbolField.text = next.fieldText
-        }
-        symbolField.placeholder = next.fieldPlaceholder
-        symbolField.setAccessibilityLabel(next.fieldPlaceholder)
         addButton.title = next.addTitle
         addButton.isEnabled = (next.addOffReason == nil)
         addButton.disabledReason = next.addOffReason
+        addButton.isToggled = next.isSearchOpen
 
         let existingSymbols = chipViews.map(\.title)
         let nextSymbols = next.chips.map(\.symbol)
@@ -203,7 +166,6 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
 
     private func computeFlowFrames(forWidth totalWidth: CGFloat) -> (
         chips: [CGRect],
-        field: CGRect,
         add: CGRect,
         layout: MarketStripChipLayout,
         totalHeight: CGFloat
@@ -214,9 +176,8 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
         let availW = max(120, totalWidth - padX * 2)
 
         let chipWidths = chipViews.map { Double($0.intrinsicContentSize.width) }
-        let fieldW: Double = 90
         let addW = Double(max(46, addButton.intrinsicContentSize.width))
-        let allWidths = chipWidths + [fieldW, addW]
+        let allWidths = chipWidths + [addW]
 
         let layoutModel = MarketStripChipLayout(
             widths: allWidths,
@@ -234,11 +195,10 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
         }
 
         let chipRects = chipViews.indices.map { rect(at: $0, itemH: 24) }
-        let fieldRect = rect(at: chipViews.count, itemH: KeelControlSize.small.height)
-        let addRect = rect(at: chipViews.count + 1, itemH: KeelControlSize.small.height)
+        let addRect = rect(at: chipViews.count, itemH: KeelControlSize.small.height)
 
-        let maxBottom = ([topY + lineH] + chipRects.map(\.maxY) + [fieldRect.maxY, addRect.maxY]).max() ?? (topY + lineH)
-        return (chipRects, fieldRect, addRect, layoutModel, maxBottom + 10)
+        let maxBottom = ([topY + lineH] + chipRects.map(\.maxY) + [addRect.maxY]).max() ?? (topY + lineH)
+        return (chipRects, addRect, layoutModel, maxBottom + 10)
     }
 
     override public func layout() {
@@ -246,7 +206,6 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
         guard bounds.width > 0 else { return }
         let computed = computeFlowFrames(forWidth: bounds.width)
         restingChipFrames = computed.chips
-        restingFieldFrame = computed.field
         restingAddFrame = computed.add
 
         if let drag = viewModel.stripDrag, computed.chips.indices.contains(drag.from) {
@@ -264,9 +223,7 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
                     chip.frame = computed.chips[idx].offsetBy(dx: CGFloat(shift.x), dy: CGFloat(shift.y))
                 }
             }
-            let fieldShift = shifts[chipViews.count]
-            let addShift = shifts[chipViews.count + 1]
-            symbolField.frame = computed.field.offsetBy(dx: CGFloat(fieldShift.x), dy: CGFloat(fieldShift.y))
+            let addShift = shifts[chipViews.count]
             addButton.frame = computed.add.offsetBy(dx: CGFloat(addShift.x), dy: CGFloat(addShift.y))
         } else {
             for (idx, chip) in chipViews.enumerated() where idx < computed.chips.count {
@@ -274,7 +231,6 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
                 chip.alphaValue = 1.0
                 chip.frame = computed.chips[idx]
             }
-            symbolField.frame = computed.field
             addButton.frame = computed.add
         }
     }
@@ -283,20 +239,14 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
 
     private var hintRect: CGRect { CGRect(x: 10, y: 26, width: max(0, bounds.width - 20), height: 14) }
 
-    /// How the symbols are moved, or why the typed one cannot be added.
-    private var hintLine: String {
-        currentEditor.fieldText.isEmpty ? currentEditor.hint : currentEditor.addOffReason ?? currentEditor.hint
-    }
-
-    private var isTypedSymbolRefused: Bool {
-        !currentEditor.fieldText.isEmpty && currentEditor.addOffReason != nil && !currentEditor.isSearching
-    }
+    /// Where the popover of the search opens.
+    public func addButtonAnchor(in targetView: NSView) -> CGRect { convert(addButton.frame, to: targetView) }
 
     override public func accessibilityChildren() -> [Any]? {
         let count = CGRect(x: 10, y: 8, width: max(0, bounds.width - 20), height: 16)
         return [
             KeelChoiceElement.text(sectionTitle, value: currentEditor.countText, rect: count, in: self),
-            KeelChoiceElement.text(hintLine, rect: hintRect, in: self)
+            KeelChoiceElement.text(currentEditor.hint, rect: hintRect, in: self)
         ] + (super.accessibilityChildren() ?? [])
     }
 
@@ -306,10 +256,6 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
         let local = superview != nil ? convert(point, from: superview) : point
         guard bounds.contains(local) else { return nil }
 
-        let inField = symbolField.convert(local, from: self)
-        if symbolField.bounds.contains(inField) {
-            return symbolField.hitTest(local) ?? symbolField
-        }
         let inAdd = addButton.convert(local, from: self)
         if addButton.bounds.contains(inAdd) {
             return addButton
@@ -422,8 +368,8 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
             ?? currentEditor.chips.first?.symbol
         guard let activeSym else { return .ignored }
         let outcome = await viewModel.handleStripKey(event, on: activeSym)
-        if outcome == .focusField {
-            symbolField.takeKeyboard()
+        if outcome == .focusAdd {
+            addButton.takeKeyboard()
         }
         return outcome
     }
@@ -448,7 +394,7 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
 
-        PanelLook.drawBox(rect, isHighlighted: isHighlightedSection, theme: theme)
+        PanelLook.drawBox(rect, theme: theme)
 
         let titleFont = KeelTypography.font(.body)
         let countFont = KeelTypography.font(.body)
@@ -461,10 +407,10 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
         KeelTypography.drawSingleLine(currentEditor.countText, in: countRect, font: countFont, color: theme.muted, alignment: .left)
 
         KeelTypography.drawSingleLine(
-            hintLine,
+            currentEditor.hint,
             in: hintRect,
             font: KeelTypography.font(.subheadline, tabularDigits: false),
-            color: isTypedSymbolRefused ? theme.danger : theme.muted,
+            color: theme.muted,
             alignment: .left
         )
     }

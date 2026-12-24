@@ -83,12 +83,11 @@ public struct SettingsMeter: Sendable, Hashable {
 
 public enum SettingsCommand: String, Sendable, Hashable {
     case changePIN
-    case reconnect
     case clearCandles
     case exportForMac
     case importFromMac
     case showLog
-    /// Leaves the former address of IB Gateway for the one that was typed (`A112`).
+    /// Connects to what stands in the fields of the address (`A112`, `A120`).
     case connect
 }
 
@@ -111,8 +110,21 @@ public enum SettingsControl: Sendable, Hashable {
     case button(SettingsButton)
     /// A sentence on a line of its own.
     case statement
-    /// What IB Gateway is signed in to.
-    case login(SettingsLogin)
+    /// Where the connection stands, and `Connect`.
+    case connection(SettingsConnection)
+}
+
+/// The one line of the connection (`A120`): at its left the state, at its right `Connect`, or that it stands.
+public struct SettingsConnection: Sendable, Hashable {
+    /// What IB Gateway is signed in to; nil while the line is a sentence.
+    public let login: SettingsLogin?
+    /// "Connected" beside the green dot; nil while there is the button.
+    public let connectedText: String?
+    public let connectTitle: String
+    /// Why `Connect` is dimmed.
+    public let offReason: String?
+    /// The help names the address: a picture that somebody else may see leaves it out.
+    public let isHelpPrivate: Bool
 }
 
 /// The tag and the numbers that stand after "Signed in to" (`design/r13/ACCOUNT.md`).
@@ -130,8 +142,8 @@ public struct SettingsRow: Sendable, Hashable, Identifiable {
     public let control: SettingsControl
     /// The help that stood here before and comes back: its height stays, so that nothing below moves meanwhile.
     public var roomFor: String?
-    /// That one had no button beside it, and all of the line.
-    public var isRoomWide = false
+    /// What an empty field shows.
+    public var placeholder = ""
 }
 
 /// One chip of the market strip's symbols.
@@ -145,18 +157,16 @@ public struct MarketStripChip: Sendable, Hashable, Identifiable {
     public let isLifted: Bool
 }
 
-/// The box with the market strip's symbols: chips to drag, and a field to add one.
+/// The box with the market strip's symbols: chips to drag, and a button that opens the search for one more.
 public struct MarketStripEditor: Sendable, Hashable {
     public let countText: String
     public let hint: String
     public let chips: [MarketStripChip]
-    public let fieldText: String
-    public let fieldPlaceholder: String
     public let addTitle: String
-    /// Why `Add` is dimmed.
+    /// Why `Add…` is dimmed.
     public let addOffReason: String?
-    /// IB is still being asked about the typed symbol.
-    public let isSearching: Bool
+    /// The search stands open below the button.
+    public let isSearchOpen: Bool
 }
 
 public enum NotificationChannel: String, Sendable, Hashable, CaseIterable {
@@ -193,8 +203,6 @@ public struct SettingsSection: Sendable, Hashable, Identifiable {
     public let id: String
     public let title: String
     public let content: SettingsSectionContent
-    /// The group that a button elsewhere led to, such as the strip's Edit.
-    public let isHighlighted: Bool
 }
 
 public struct SettingsPaneRow: Sendable, Hashable, Identifiable {
@@ -223,7 +231,7 @@ public struct PINChangeForm: Sendable, Hashable {
 public enum MarketStripKeyOutcome: Sendable, Hashable {
     case ignored
     case focusChip(String)
-    case focusField
+    case focusAdd
 }
 
 // MARK: - Dragging the Market Strip's Chips
@@ -336,7 +344,6 @@ public final class SettingsViewModel {
     public static let width: Double = 720
     public static let height: Double = 520
     public static let windowId = "settings"
-    public static let stripFocusTarget = "strip"
     /// The keyboard is in `Host` when the pane opens (`A112`).
     public static let gatewayHostFocusTarget = "gateway.host"
     static let searchDelay: Duration = .milliseconds(LockSymbolList.searchDebounceMilliseconds)
@@ -346,12 +353,14 @@ public final class SettingsViewModel {
     public let lockStocks: LockStocksViewModel
     public var onChange: (@MainActor () -> Void)?
 
-    public private(set) var stripFieldText = ""
+    /// The search behind `Add…` of the market strip.
+    public private(set) lazy var stripSearch = makeStripSearch()
     public private(set) var stripDrag: MarketStripDrag?
     public private(set) var focusedStripSymbol: String?
     public private(set) var pinForm: PINChangeForm?
 
     private var drafts: [SettingsField: String] = [:]
+    private var hasWalkedHere = false
     /// The bytes of the kept candles, and when they were counted.
     private var candleSize: Int?
     private var candleSizeAsked: Date?
@@ -366,11 +375,6 @@ public final class SettingsViewModel {
     private var logUsageAsked: Date?
     /// Shows a folder in Finder. The window sets it.
     public var showFolder: (URL) -> Bool = { _ in false }
-    private let stripSearch = DelayedSearch()
-    /// The typed strip symbol that IB was asked about last.
-    private var searchedStripSymbol: String?
-    /// Why IB did not answer for it.
-    private var stripRefusal: BrokerError?
 
     public init(store: KeelStore) {
         self.store = store
@@ -400,18 +404,23 @@ public final class SettingsViewModel {
         return asked == Self.gatewayHostFocusTarget ? asked : nil
     }
 
+    /// Without an address there is one thing to do in Connection: the pane opens with the keyboard in `Host` (`A120`). Whoever walks the panes
+    /// with the arrow keys keeps them.
+    public var opensInHost: Bool { pane == .connection && store.lacksGatewayAddress && !hasWalkedHere }
+
     public var panes: [SettingsPaneRow] {
         SettingsPane.allCases.map { pane in
             SettingsPaneRow(id: pane, title: store.phraseBook.settingsPaneTitle(pane), isSelected: pane == self.pane)
         }
     }
 
-    public func choosePane(_ next: SettingsPane) {
+    public func choosePane(_ next: SettingsPane, byArrow: Bool = false) {
         guard next != pane else { return }
+        hasWalkedHere = byArrow
         drafts.removeAll()
         pinForm = nil
         store.heldReturn.end()
-        lockStocks.closeSearch()
+        closeSearch()
         store.openSettings(pane: next)
         onChange?()
     }
@@ -424,7 +433,7 @@ public final class SettingsViewModel {
         let all = SettingsPane.allCases
         let index = (all.firstIndex(of: pane) ?? 0) + (event.key == .arrowDown ? 1 : -1)
         if all.indices.contains(index) {
-            choosePane(all[index])
+            choosePane(all[index], byArrow: true)
         }
         return true
     }
@@ -441,22 +450,20 @@ public final class SettingsViewModel {
 
     // MARK: Sections
 
-    /// The groups of the pane. The group that a button led to comes first.
+    /// The groups of the pane.
     public var sections: [SettingsSection] {
-        let sections: [SettingsSection]
         switch pane {
-        case .general: sections = generalSections
-        case .trading: sections = tradingSections
-        case .notifications: sections = notificationSections
-        case .privacyAndSecurity: sections = privacySections
-        case .connection: sections = connectionSections
-        case .dataBudget: sections = budgetSections
+        case .general: generalSections
+        case .trading: tradingSections
+        case .notifications: notificationSections
+        case .privacyAndSecurity: privacySections
+        case .connection: connectionSections
+        case .dataBudget: budgetSections
         }
-        return sections.filter(\.isHighlighted) + sections.filter { !$0.isHighlighted }
     }
 
-    private func section(_ id: String, _ rows: [SettingsRow], isHighlighted: Bool = false) -> SettingsSection {
-        SettingsSection(id: id, title: text("group.\(id)"), content: .rows(rows), isHighlighted: isHighlighted)
+    private func section(_ id: String, _ rows: [SettingsRow]) -> SettingsSection {
+        SettingsSection(id: id, title: text("group.\(id)"), content: .rows(rows))
     }
 
     private func row(_ id: String, _ control: SettingsControl, help: String? = nil) -> SettingsRow {
@@ -485,7 +492,6 @@ public final class SettingsViewModel {
     // MARK: General
 
     private var generalSections: [SettingsSection] {
-        let isStripFocused = store.auxiliaryWindow(Self.windowId)?.focusTarget == Self.stripFocusTarget
         let themeHelp: String
         switch settings.theme {
         case .auto: themeHelp = text("theme.auto.help")
@@ -501,8 +507,7 @@ public final class SettingsViewModel {
                         AppearanceThemeChoice.allCases, selected: settings.theme, title: { text("theme.\($0.rawValue)") }
                     ) { .theme($0) },
                     help: themeHelp
-                ),
-                isHighlighted: false
+                )
             ),
             section("startup", [
                 row("launch", .popUp(options(
@@ -526,12 +531,11 @@ public final class SettingsViewModel {
             section("strip", [
                 row("strip.show", toggle(settings.showMarketStrip) { .showMarketStrip($0) }),
                 row("strip.mini", toggle(settings.showMarketStripMiniChart) { .showMiniChart($0) }, help: text("strip.mini.help"))
-            ], isHighlighted: isStripFocused),
+            ]),
             SettingsSection(
                 id: "strip.symbols",
                 title: text("strip.symbols"),
-                content: .marketStrip(marketStrip),
-                isHighlighted: isStripFocused
+                content: .marketStrip(marketStrip)
             ),
             section("anotherMac", [
                 row("mac.export", .button(SettingsButton(text: "", title: text("mac.export.button"), command: .exportForMac, offReason: nil)),
@@ -582,101 +586,48 @@ public final class SettingsViewModel {
                     isLifted: stripDrag?.from == index
                 )
             },
-            fieldText: stripFieldText,
-            fieldPlaceholder: text("strip.field"),
-            addTitle: text("strip.add"),
-            addOffReason: stripAddOffReason,
-            isSearching: isStripSymbolAwaited
+            addTitle: localizer.string("symbolSearch.strip.add"),
+            addOffReason: stripSearch.offReason,
+            isSearchOpen: stripSearch.isOpen
         )
     }
 
-    private var typedStripSymbol: String {
-        (try? Contract.normalizeUSSymbol(stripFieldText)) ?? stripFieldText.trimmingCharacters(in: .whitespaces).uppercased()
-    }
+    /// The search that stands open, of the strip or of the lock screen's stocks.
+    public var openSearch: SymbolSearchViewModel? { [stripSearch, lockStocks.search].first(where: \.isOpen) }
 
-    private var isStripSymbolAwaited: Bool {
-        let symbol = typedStripSymbol
-        return !symbol.isEmpty && store.connectionState.isConnected && searchedStripSymbol != symbol
-            && store.equityOrIndexContract(forSymbol: symbol) == nil
-    }
-
-    private var stripAddOffReason: String? {
-        if stripSymbols.count >= KeelSettings.maxMarketStripSymbols {
-            return text("strip.full", ["n": KeelFormat.integer(KeelSettings.maxMarketStripSymbols)])
-        }
-        let symbol = typedStripSymbol
-        if symbol.isEmpty { return text("strip.typeFirst") }
-        if stripSymbols.contains(symbol) { return text("strip.already") }
-        if store.equityOrIndexContract(forSymbol: symbol) == nil {
-            if isStripSymbolAwaited { return text("search.searching") }
-            if let stripRefusal, searchedStripSymbol == symbol { return store.refusalSentence(stripRefusal) }
-            return text("strip.unknown", ["sym": symbol])
-        }
-        return nil
-    }
-
-    /// Takes the typed symbol. One that Keel has not met yet is looked up at IB after a short rest.
-    public func typeStripSymbol(_ text: String) {
-        stripFieldText = text.uppercased()
-        store.heldReturn.end()
-        let symbol = typedStripSymbol
-        if symbol.isEmpty || store.equityOrIndexContract(forSymbol: symbol) != nil || !store.connectionState.isConnected {
-            stripSearch.cancel()
-        } else if symbol != searchedStripSymbol {
-            stripSearch.start(after: Self.searchDelay, clock: store.clock) { [weak self] in
-                await self?.lookUpStripSymbol(symbol)
-            }
-        }
-        onChange?()
-    }
-
-    private var stripAnswer: ReturnInField.Answer {
-        isStripSymbolAwaited ? .waiting : stripRefusal != nil && searchedStripSymbol == typedStripSymbol ? .refused : .ready
-    }
-
-    private func lookUpStripSymbol(_ symbol: String) async {
-        var refusal: BrokerError?
-        do {
-            let matches = try await store.broker.searchSymbols(query: symbol)
-            if let match = matches.first(where: { $0.symbol == symbol }) { store.rememberContract(match.contract) }
-        } catch {
-            refusal = error as? BrokerError
-        }
-        // Something else was typed while IB answered.
-        guard typedStripSymbol == symbol else { return }
-        stripRefusal = refusal
-        searchedStripSymbol = symbol
-        onChange?()
-        store.heldReturn.look()
-    }
-
-    /// `Add`, or Return in the field. A symbol that IB is still asked about is added when the answer is there.
+    /// Closes it; true when one was open.
     @discardableResult
-    public func addStripSymbol() async -> Bool {
-        let act = LoggedAct(store.log, "add-strip-symbol"); defer { act.end() }
-        let symbol = typedStripSymbol
-        // The field shows no rows: the only one that Return can take is the symbol itself.
-        let isKnown = store.equityOrIndexContract(forSymbol: symbol) != nil || stripSymbols.count >= KeelSettings.maxMarketStripSymbols
-        let rows = isKnown ? [ReturnInField.Row(id: symbol, symbol: symbol, canBeTaken: stripAddOffReason == nil)] : []
-        switch ReturnInField.outcome(typed: symbol, rows: rows, pointedAt: nil, answer: stripAnswer) {
-        case .take:
-            break
-        case .wait:
-            store.holdReturn(
-                in: .marketStrip,
-                stands: { [weak self] in self?.typedStripSymbol == symbol },
-                answer: { [weak self] in self?.stripAnswer ?? .refused },
-                take: { [weak self] in _ = await self?.addStripSymbol() }
-            )
-            return act.no("IBKR has not answered yet")
-        case .nothing:
-            return act.no(stripAddOffReason ?? "nothing to take")
-        }
-        guard (await act.attempt("add market strip symbol") { try await store.addMarketStripSymbol(symbol) }) != nil else { return false }
-        stripFieldText = ""
-        focusedStripSymbol = symbol
-        onChange?()
+    public func closeSearch() -> Bool {
+        guard let openSearch else { return false }
+        openSearch.close()
         return true
+    }
+
+    private func makeStripSearch() -> SymbolSearchViewModel {
+        let store = store
+        let search = SymbolSearchViewModel(store: store, place: SymbolSearchPlace(
+            field: .marketStrip,
+            words: "symbolSearch.strip",
+            offReason: { [weak self] in
+                guard let self else { return nil }
+                if !store.connectionState.isConnected { return text("lock.offline") }
+                return stripSymbols.count >= KeelSettings.maxMarketStripSymbols
+                    ? text("strip.full", ["n": KeelFormat.integer(KeelSettings.maxMarketStripSymbols)]) : nil
+            },
+            isThere: { store.settings.marketStripSymbols.contains($0) },
+            suggested: { FoundSymbol.forStrip + store.heldSymbols },
+            known: { store.knownSymbol($0) },
+            find: { try await store.findSymbols($0) },
+            add: { [weak self] found in
+                if let contract = found.contract { store.rememberContract(contract) }
+                guard (await store.log.attempt("add market strip symbol") { try await store.addMarketStripSymbol(found.symbol) }) != nil else { return false }
+                self?.focusedStripSymbol = found.symbol
+                return true
+            },
+            staysOpen: true
+        ))
+        search.onChange = { [weak self] in self?.onChange?() }
+        return search
     }
 
     /// The ✕ of a chip.
@@ -709,7 +660,7 @@ public final class SettingsViewModel {
         case (.delete, []), (.forwardDelete, []):
             let rest = stripSymbols
             await removeStripSymbol(symbol)
-            guard rest.count > 1 else { return .focusField }
+            guard rest.count > 1 else { return .focusAdd }
             let next = index + 1 < rest.count ? rest[index + 1] : rest[index - 1]
             focusStripSymbol(next)
             return .focusChip(next)
@@ -810,7 +761,9 @@ public final class SettingsViewModel {
         guard let draft = draft(field) else {
             return SettingsFieldState(field: field, text: storedText(field), isValid: true)
         }
-        let isValid = change(for: field, text: draft) != nil || Self.gatewayChange(for: field, text: draft) != nil
+        // Typed and taken out again, an address that nobody had typed is missing, not wrong.
+        let isMissing = field.isPrivate && draft.isEmpty && storedText(field).isEmpty
+        let isValid = isMissing || change(for: field, text: draft) != nil || Self.gatewayChange(for: field, text: draft) != nil
         return SettingsFieldState(field: field, text: draft, isValid: isValid)
     }
 
@@ -874,8 +827,10 @@ public final class SettingsViewModel {
             act.no("the value cannot be read")
             return
         }
-        drafts[field] = nil
         guard let draft = typed else { act.no("nothing was typed"); return }
+        // The text of an address stands until it is written: `Connect` beside it would be dimmed for a moment, and the click lost (`A120`).
+        if !field.isOfGateway { drafts[field] = nil }
+        defer { if field.isOfGateway, drafts[field] == draft { drafts[field] = nil; onChange?() } }
         if let change = change(for: field, text: draft) {
             await act.attempt("change setting") { try await store.changeSetting(change) }
         } else if let change = Self.gatewayChange(for: field, text: draft) {
@@ -897,8 +852,7 @@ public final class SettingsViewModel {
                 content: .notificationMatrix(
                     columns: NotificationChannel.allCases.map { text("notify.column.\($0.rawValue)") },
                     rows: NotificationPreferenceKind.allCases.map(matrixRow)
-                ),
-                isHighlighted: false
+                )
             ),
             section("alerts", alertRows),
             section("macOS", [
@@ -1004,8 +958,7 @@ public final class SettingsViewModel {
             SettingsSection(
                 id: "lockStocks",
                 title: text("group.lockStocks"),
-                content: .lockScreenStocks,
-                isHighlighted: false
+                content: .lockScreenStocks
             ),
             section("aboutLock", [
                 row("aboutLock.text", .statement, help: text("aboutLock.text.help"))
@@ -1102,67 +1055,113 @@ public final class SettingsViewModel {
                 help: text(hasZone ? "gateway.restart.help" : "gateway.restart.help.asGiven", ["t": time])
             ))
         }
-        return [section("address", addressRows)] + (gateway.isEmpty ? [] : [section("gateway", gateway)]) + [section("data", dataRows(info, isConnected: isConnected))]
+        return [
+            section("address", addressRows), section("connecting", connectingRows),
+            section("gateway", gateway + farmRows(info, isConnected: isConnected))
+        ]
     }
 
-    /// What IB Gateway is signed in to, or since when there is no connection and why.
-    private var loginRow: SettingsRow {
-        let follows = text("gateway.follows")
-        if store.lacksGatewayAddress {
-            return SettingsRow(
-                id: "gateway.signedIn", label: localizer.string("start.notConnected"), help: store.gatewayAddressAsked, control: .info("")
-            )
+    // MARK: The Line of the Connection
+
+    private func fieldText(_ field: SettingsField) -> String {
+        (draft(field) ?? storedText(field)).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The address that stands in the fields, also in one that still has the keyboard; `nil` while a part is missing or wrong.
+    private var typedPlace: GatewayPlace? {
+        guard let host = GatewayChoice.host(typed: fieldText(.gatewayHost)), let port = GatewayChoice.port(typed: fieldText(.gatewayPort)),
+              let clientId = GatewayChoice.clientId(typed: fieldText(.gatewayClientId)) else { return nil }
+        return GatewayPlace(host: host, port: port, clientId: clientId)
+    }
+
+    /// Why `Connect` cannot be pressed.
+    private var connectOffReason: String? {
+        guard store.isOnGateway, typedPlace == nil else { return nil }
+        if fieldText(.gatewayHost).isEmpty || fieldText(.gatewayPort).isEmpty { return text("connect.typeFirst") }
+        let wrong: [(SettingsField, String)] = [(.gatewayHost, "gateway.host"), (.gatewayPort, "gateway.port"), (.gatewayClientId, "gateway.client")]
+        return wrong.first { !fieldState($0.0).isValid }.map { text("\($0.1).wrong") } ?? text("connect.typeFirst")
+    }
+
+    private var connectionRow: SettingsRow {
+        let isConnected = store.connectionState.isConnected
+        // The fields say where Keel is connected, or was refused.
+        let isSame = !store.isOnGateway || typedPlace != nil && typedPlace == store.gatewayPlaceInUse
+        let place = typedPlace.map { ["host": $0.host, "port": String($0.port)] }
+        func line(_ label: String, _ help: String, off: String? = nil, isPrivate: Bool = false) -> SettingsRow {
+            SettingsRow(id: "gateway.signedIn", label: label, help: help, control: .connection(SettingsConnection(
+                login: nil, connectedText: nil, connectTitle: localizer.string("start.connect"), offReason: off, isHelpPrivate: isPrivate
+            )))
         }
-        if store.connectionState.isConnected, let shown = store.shownAccount {
+        if isConnected, isSame, let shown = store.shownAccount {
             let numbers = store.accountsOfLogin.isEmpty ? [shown] : store.accountsOfLogin
-            return row("gateway.signedIn", .login(SettingsLogin(
-                modeText: store.modeText(of: shown), isLive: shown.mode == .live,
-                numbers: numbers.map(\.masked).joined(separator: localizer.string("history.listComma"))
-            )), help: follows)
+            return row("gateway.signedIn", .connection(SettingsConnection(
+                login: SettingsLogin(
+                    modeText: store.modeText(of: shown), isLive: shown.mode == .live,
+                    numbers: numbers.map(\.masked).joined(separator: localizer.string("history.listComma"))
+                ),
+                connectedText: text("data.farms.connected"), connectTitle: localizer.string("start.connect"), offReason: nil, isHelpPrivate: false
+            )), help: text("gateway.follows"))
         }
         let lostAt = store.isAwaitingFirstConnection ? nil : store.lastDisconnectedAt.map(PhraseBook.easternClockLabel(for:))
-        // IBKR's servers come back by themselves: no attempt helps, so there is no button for one (`A99`).
+        let label = isConnected ? text("gateway.former") : lostAt.map { text("connection.down", ["t": $0]) } ?? localizer.string("start.notConnected")
+        if let off = connectOffReason { return line(label, store.gatewayAddressAsked, off: off) }
+        if let place, !isSame { return line(label, text("connect.where", place), isPrivate: true) }
+        if let place, store.isTryingToConnect { return line(text("connect.trying"), text("connect.trying.where", place), isPrivate: true) }
+        // IBKR's servers come back by themselves: no attempt helps (`A99`).
         if store.areServersAway || store.isWithoutServersFromStart {
-            return SettingsRow(
-                id: "gateway.signedIn", label: lostAt.map { localizer.format("outage.serversAway", $0) } ?? localizer.string("start.notConnected"),
-                help: store.sentence(for: .serversAway), control: .info("")
-            )
+            let away = store.sentence(for: .serversAway)
+            return line(lostAt.map { localizer.format("outage.serversAway", $0) } ?? label, away, off: away)
         }
-        return SettingsRow(
-            id: "gateway.signedIn",
-            label: lostAt.map { text("connection.down", ["t": $0]) } ?? localizer.string("start.notConnected"),
-            help: store.whyNotConnected(isInSettings: true) ?? follows,
-            control: .button(SettingsButton(text: "", title: localizer.string("phrase.reconnectNow"), command: .reconnect, offReason: nil))
-        )
+        return line(label, store.whyNotConnected(isInSettings: true) ?? text("gateway.follows"))
     }
 
-    /// Where IB Gateway is, and how Keel works with it (`H02`, `A112`); the group below is what the connection of this run says.
+    /// Where IB Gateway is, and whether Keel is connected to it (`A112`, `A120`).
     private var addressRows: [SettingsRow] {
-        var rows = [
+        [
             gatewayField("gateway.host", .gatewayHost, help: text("gateway.host.help")),
             gatewayField("gateway.port", .gatewayPort, help: text("gateway.port.help")),
-            gatewayField("gateway.client", .gatewayClientId, help: text("gateway.client.help")),
-            row("gateway.reconnect", toggle(settings.autoReconnect) { .autoReconnect($0) }, help: text("gateway.reconnect.help"))
+            connectionRow
+        ] + (store.isGatewayChoiceUnsaved ? [row("market.unsaved", .statement, help: text("market.unsaved.help"))] : [])
+    }
+
+    /// How Keel works with it (`H02`).
+    private var connectingRows: [SettingsRow] {
+        [
+            row("gateway.reconnect", toggle(settings.autoReconnect) { .autoReconnect($0) }, help: text("gateway.reconnect.help")),
+            row("market.viewOnly", .toggle(SettingsToggle(
+                isOn: store.gatewayChoice.isReadOnly || store.isForcedToRead,
+                change: store.isForcedToRead ? nil : .viewOnly(!store.gatewayChoice.isReadOnly),
+                offReason: store.isForcedToRead ? text("market.viewOnly.forced") : nil
+            )), help: text(store.isForcedToRead ? "market.viewOnly.forced" : "market.viewOnly.help")),
+            gatewayField("gateway.client", .gatewayClientId, help: text("gateway.client.help"))
         ]
-        // One line, always in the same place: the login, or that Keel is still where it was before the address was changed.
-        if store.isConnectedToFormerAddress {
-            rows.append(SettingsRow(
-                id: "gateway.former", label: text("gateway.former"), help: text("gateway.follows"),
-                control: .button(SettingsButton(text: "", title: localizer.string("start.connect"), command: .connect, offReason: nil)),
-                roomFor: loginRow.help, isRoomWide: true
-            ))
-        } else {
-            rows.append(loginRow)
+    }
+
+    /// `Connect`: takes what stands in the fields, also in one that was not left, and goes there.
+    private func connect() async {
+        let act = LoggedAct(store.log, "press-connect"); defer { act.end() }
+        if connectOffReason != nil { act.no("the address is not whole"); return }
+        let wanted = typedPlace
+        for field in [SettingsField.gatewayHost, .gatewayPort, .gatewayClientId] where drafts[field] != nil { await commitField(field) }
+        // Not written, the line below says so. Keel does not go to the former address instead.
+        guard !store.isOnGateway || store.gatewayChoice.place == wanted else { act.no("the address was not kept"); return }
+        await store.connectToTypedAddress()
+        onChange?()
+    }
+
+    /// Return in a field. In those of the address it presses `Connect`, or goes to the part that is missing, which is returned.
+    @discardableResult
+    public func returnPressed(in field: SettingsField) async -> SettingsField? {
+        guard field.isOfGateway else {
+            await commitField(field)
+            return nil
         }
-        rows.append(row("market.viewOnly", .toggle(SettingsToggle(
-            isOn: store.gatewayChoice.isReadOnly || store.isForcedToRead,
-            change: store.isForcedToRead ? nil : .viewOnly(!store.gatewayChoice.isReadOnly),
-            offReason: store.isForcedToRead ? text("market.viewOnly.forced") : nil
-        )), help: text(store.isForcedToRead ? "market.viewOnly.forced" : "market.viewOnly.help")))
-        if store.isGatewayChoiceUnsaved {
-            rows.append(row("market.unsaved", .statement, help: text("market.unsaved.help")))
+        if let missing = [SettingsField.gatewayHost, .gatewayPort].first(where: { $0 != field && fieldText($0).isEmpty }), fieldState(field).isValid {
+            await commitField(field)
+            return missing
         }
-        return rows
+        await connect()
+        return nil
     }
 
     /// While what is typed cannot be taken, the line below says what can.
@@ -1172,27 +1171,17 @@ public final class SettingsViewModel {
         var made = row(id, .field(state), help: state.isValid ? help : wrong)
         // The rows below stay where they are while somebody types.
         made.roomFor = state.isValid ? wrong : help
+        made.placeholder = field == .gatewayHost ? "127.0.0.1" : field == .gatewayPort ? "4002" : ""
         return made
     }
 
     /// Below this server version IB gives no preview for a combination.
     static let comboPreviewServerVersion = 228
 
-    private func dataRows(_ info: GatewayInfoSnapshot?, isConnected: Bool) -> [SettingsRow] {
+    /// The farms that answer Keel. What IBKR sends for the subscriptions of the login stands in Data Budget.
+    private func farmRows(_ info: GatewayInfoSnapshot?, isConnected: Bool) -> [SettingsRow] {
         guard let info else {
             return [row("data.farms", .info(localizer.string("toolbar.notConnected")))]
-        }
-        var rows = [
-            row("data.stocks", .info(store.phraseBook.permissionLabel(info.usEquitiesPermission))),
-            row("data.options", .info(store.phraseBook.permissionLabel(info.usOptionsPermission)))
-        ]
-        if !info.delayedSymbols.isEmpty {
-            rows.append(SettingsRow(
-                id: "data.delayed",
-                label: localizer.list(info.delayedSymbols),
-                help: text("data.delayed.help"),
-                control: .info(store.phraseBook.delayed15To20Min)
-            ))
         }
         let broken = info.farms.filter { $0.connectivity == .broken }.map(\.name)
         let farms: String
@@ -1204,20 +1193,18 @@ public final class SettingsViewModel {
             farms = text("data.farms.brokenNamed", ["names": localizer.list(broken)])
         }
         let isPaused = store.dataBudget.isPausedByCompetingSession
-        rows.append(row("data.farms", .info(farms), help: text(isPaused ? "data.farms.paused" : "data.farms.help")))
-        return rows
+        return [row("data.farms", .info(farms), help: text(isPaused ? "data.farms.paused" : "data.farms.help"))]
     }
 
-    /// Runs `Change PIN…` and `Reconnect Now`.
+    /// Runs the button of a row.
     public func perform(_ command: SettingsCommand) async {
         switch command {
         case .changePIN: beginPINChange()
-        case .reconnect: await store.reconnectNow()
         case .clearCandles:
             await store.log.attempt("clear the candles") { try await store.market.candles?.clear() }
             candleSizeAsked = nil
             await countCandles()
-        case .connect: await store.connectToTypedAddress()
+        case .connect: await connect()
         case .exportForMac: store.anotherMac.openExport()
         case .importFromMac: store.anotherMac.chooseFile()
         case .showLog:
@@ -1273,21 +1260,67 @@ public final class SettingsViewModel {
         )), help: text("log.help"))
     }
 
+    /// Which books are open, and what one more does to them.
+    private func depthHelp(_ budget: BrokerDataBudget) -> String {
+        let open = budget.depthSubscribedSymbols
+        if open.isEmpty { return text("budget.depth.none") }
+        let isFull = budget.depthLinesUsed >= budget.depthLinesLimit
+        return text(isFull ? "budget.depth.full" : "budget.depth.open", ["names": localizer.list(open)])
+    }
+
+    // MARK: Your Market Data
+
+    /// What IBKR has answered since Keel connected, and nothing else (`A120`): nobody is told of a subscription that was not asked about.
+    private var marketDataRows: [SettingsRow] {
+        let info = store.connectionState.isConnected ? store.gatewayInfo : nil
+        let seen = info?.dataSeen ?? BrokerDataSeen()
+        func value(_ permission: BrokerMarketDataPermission) -> String {
+            switch permission {
+            case .streaming: text("marketData.live")
+            case .unknown: text(info == nil ? "marketData.notConnected" : "marketData.notAsked")
+            default: store.phraseBook.permissionLabel(permission)
+            }
+        }
+        let indexes = Set(seen.liveIndexes + seen.delayedIndexes + seen.refusedIndexes)
+        let delayedStocks = (info?.delayedSymbols ?? []).filter { !indexes.contains($0) && !Contract.isBuiltInIndex($0) }
+        let stocks = info?.usEquitiesPermission ?? .unknown, options = info?.usOptionsPermission ?? .unknown
+        let withoutIndexes = seen.delayedIndexes + seen.refusedIndexes
+        let isPaused = stocks == .competingSessionPaused
+        let index: BrokerMarketDataPermission = info == nil ? .unknown : isPaused ? .competingSessionPaused : !seen.liveIndexes.isEmpty ? .streaming
+            : !seen.delayedIndexes.isEmpty ? .delayed : !seen.refusedIndexes.isEmpty ? .unsubscribed : .unknown
+        let isBookMissing = seen.isDepthRefused || !seen.missingDepthVenues.isEmpty
+        let book = info == nil ? text("marketData.notConnected") : !seen.depthVenues.isEmpty ? localizer.list(seen.depthVenues)
+            : text(isBookMissing ? "marketData.none" : "marketData.notAsked")
+        return [
+            // One exchange can be paid for and another not: the delayed ones are named.
+            row("marketData.stocks", .info(value(stocks)), help: stocks == .streaming && !delayedStocks.isEmpty
+                ? text("marketData.stocks.delayed", ["names": localizer.list(delayedStocks)])
+                : info != nil && stocks == .unknown ? text("marketData.stocks.ask") : nil),
+            row("marketData.options", .info(value(options)), help: info != nil && options == .unknown ? text("marketData.options.ask") : nil),
+            row("marketData.indexes", .info(value(index)), help: !isPaused && !withoutIndexes.isEmpty
+                ? text("marketData.withoutSubscription", ["names": localizer.list(withoutIndexes)])
+                : info != nil && index == .unknown ? text("marketData.indexes.ask") : nil),
+            row("marketData.depth", .info(book), help: !seen.missingDepthVenues.isEmpty
+                ? text("marketData.depth.missing", ["names": localizer.list(seen.missingDepthVenues)])
+                : info != nil && seen.depthVenues.isEmpty ? text(isBookMissing ? "marketData.depth.refused" : "marketData.depth.ask") : nil)
+        ]
+    }
+
     private var budgetSections: [SettingsSection] {
         let budget = store.dataBudget
         func meter(_ id: String, words: String? = nil, used: Int, limit: Int) -> SettingsRow {
             SettingsRow(
                 id: "budget.\(id)",
                 label: text("budget.\(words ?? id)", ["n": KeelFormat.integer(used), "max": KeelFormat.integer(limit)]),
-                help: text("budget.\(id).help"),
+                help: id == "depth" ? depthHelp(budget) : text("budget.\(id).help"),
                 control: .meter(SettingsMeter(
                     fraction: limit > 0 ? min(1, Double(used) / Double(limit)) : 0,
                     band: DataBudgetTelemetry.band(used: used, limit: limit)
                 ))
             )
         }
-        let held = budget.depthSubscribedSymbols
         return [
+            section("marketData", marketDataRows),
             section("budget", [
                 meter("lines", used: budget.marketDataLinesUsed, limit: budget.marketDataLinesLimit),
                 meter("depth", used: budget.depthLinesUsed, limit: budget.depthLinesLimit),
@@ -1295,10 +1328,6 @@ public final class SettingsViewModel {
                 meter("scanners", used: budget.scannersUsed, limit: budget.scannersLimit),
                 // IBKR counts the small candles only; the simulated market counts all of them.
                 meter("history", words: store.isDemo ? nil : "history.small", used: budget.historyRequestsLast10Min, limit: budget.historyRequestsPer10MinLimit)
-            ]),
-            section("subscriptions", [
-                row("budget.books", .info(held.isEmpty ? text("budget.books.none") : localizer.list(held))),
-                row("budget.delayed", .info(store.phraseBook.delayed15To20Min))
             ]),
             section("onThisMac", [candlesRow, logRow])
         ]
@@ -1316,48 +1345,19 @@ public struct LockStockRow: Sendable, Hashable, Identifiable {
     public let isSelected: Bool
 }
 
-/// One line of the search.
-public struct LockStockMatchRow: Sendable, Hashable, Identifiable {
-    public var id: String { symbol }
-    public let symbol: String
-    public let name: String
-    /// The exchange, or `In the list`.
-    public let trailingText: String
-    public let tooltip: String?
-    public let canAdd: Bool
-    public let isHighlighted: Bool
-}
-
-public enum LockStockSearchState: Sendable, Hashable {
-    /// Nothing is typed: what the field takes.
-    case hint(String)
-    case searching(String)
-    /// Nothing found, or IB cannot be asked.
-    case message(String)
-    case results([LockStockMatchRow])
-}
-
 /// The group `Lock Screen Stocks` in Settings › Privacy and Security: the built-in stocks, the person's own list, and the
 /// search behind its plus button (`LOCK-SYMBOLS.md`, `locklist.js`).
 @MainActor
 public final class LockStocksViewModel {
-    public static let popoverWidth: Double = 360
-    public static let rowHeight: Double = 28
-    public static let visibleResults = 10
-
     public let store: KeelStore
     public var onChange: (@MainActor () -> Void)?
 
-    public private(set) var isSearchOpen = false
-    public private(set) var searchText = ""
-    private var answeredQuery = ""
-    private var matches: [LockSymbolSearchMatch] = []
-    private var didSearchFail = false
-    /// The stock to which an arrow key or the pointer has moved the highlight since the last letter.
-    private var highlighted: String?
+    /// The search behind the plus button.
+    public private(set) lazy var search = makeSearch()
     /// A stock was added, and the search has closed.
     public var onAdded: (@MainActor () -> Void)?
-    private let search = DelayedSearch()
+    /// The search was closed without one.
+    public var onSearchLeft: (@MainActor () -> Void)?
 
     public init(store: KeelStore) {
         self.store = store
@@ -1453,159 +1453,35 @@ public final class LockStocksViewModel {
 
     // MARK: Search
 
-    public var searchPlaceholder: String { text("search.placeholder") }
+    public var isSearchOpen: Bool { search.isOpen }
+    public func openSearch() { search.open() }
+    public func closeSearch() { search.close() }
 
-    public func openSearch() {
-        guard canAdd, !isSearchOpen else { return }
-        resetSearch()
-        isSearchOpen = true
-        onChange?()
-    }
-
-    public func closeSearch() {
-        guard isSearchOpen else { return }
-        store.heldReturn.end()
-        resetSearch()
-        isSearchOpen = false
-        onChange?()
-    }
-
-    private func resetSearch() {
-        search.cancel()
-        searchText = ""
-        answeredQuery = ""
-        matches = []
-        didSearchFail = false
-        highlighted = nil
-    }
-
-    /// Asks IB 400 ms after the last change, so typing a name costs one request.
-    public func type(_ text: String) {
-        searchText = text
-        highlighted = nil
-        store.heldReturn.end()
-        let query = LockSymbolList.normalizeSearchQuery(text)
-        if query.isEmpty {
-            search.cancel()
-            answeredQuery = ""
-            matches = []
-        } else if query == answeredQuery {
-            search.cancel()
-        } else {
-            search.start(after: SettingsViewModel.searchDelay, clock: store.clock) { [weak self] in
-                await self?.runSearch(query)
+    private func makeSearch() -> SymbolSearchViewModel {
+        let store = store
+        let made = SymbolSearchViewModel(store: store, place: SymbolSearchPlace(
+            field: .lockStocks,
+            words: "symbolSearch.lock",
+            offReason: { [weak self] in self?.line },
+            isThere: { [weak self] symbol in self?.builtIn.contains { $0.symbol == symbol } == true || self?.ownSymbols.contains { $0.symbol == symbol } == true },
+            suggested: { store.heldSymbols.filter { $0.kind != .index } + store.listedStocks },
+            find: { query in
+                try await store.searchLockSymbols(query).map { match in
+                    FoundSymbol(symbol: match.symbol, name: match.name, kind: match.entry.kind, exchange: match.entry.primaryExchange, conId: match.entry.conId)
+                }
+            },
+            add: { found in
+                // A suggestion that Keel has not met yet: IBKR says which stock it is.
+                let entry: LockSymbolEntry? = if let known = try? found.lockEntry { known } else {
+                    await store.log.attempt("search lock symbols") { try await store.searchLockSymbols(found.symbol) }?.first { $0.symbol == found.symbol }?.entry
+                }
+                guard let entry, (await store.log.attempt("add lock symbol") { try await store.addLockSymbol(entry) }) != nil else { return false }
+                await store.selectLockSymbol(entry.symbol)
+                return true
             }
-        }
-        onChange?()
-    }
-
-    private func runSearch(_ query: String) async {
-        let answer = await store.log.attempt("search lock symbols") { try await store.searchLockSymbols(query) }
-        // Something else was typed while IB answered.
-        guard isSearchOpen, LockSymbolList.normalizeSearchQuery(searchText) == query else { return }
-        answeredQuery = query
-        matches = answer ?? []
-        didSearchFail = answer == nil
-        onChange?()
-        store.heldReturn.look()
-    }
-
-    public var searchState: LockStockSearchState {
-        let query = LockSymbolList.normalizeSearchQuery(searchText)
-        if query.isEmpty { return .hint(text("search.hint")) }
-        if query != answeredQuery { return .searching(localizer.string("settings.search.searching")) }
-        if didSearchFail { return .message(text("offline")) }
-        guard !currentMatches.isEmpty else {
-            return .message(text("search.none", ["text": searchText.trimmingCharacters(in: .whitespaces)]))
-        }
-        let highlighted = highlightedSymbol
-        return .results(currentMatches.map { match in
-            LockStockMatchRow(
-                symbol: match.symbol,
-                name: match.name,
-                trailingText: match.isInList ? text("search.inList") : match.entry.primaryExchange,
-                tooltip: match.isInList ? text("search.inList.tip", ["sym": match.symbol]) : nil,
-                canAdd: match.canAdd,
-                isHighlighted: match.symbol == highlighted
-            )
-        })
-    }
-
-    private var currentMatches: [LockSymbolSearchMatch] {
-        LockSymbolList.normalizeSearchQuery(searchText) == answeredQuery ? matches : []
-    }
-
-    private var returnRows: [ReturnInField.Row] {
-        currentMatches.map { .init(id: $0.symbol, symbol: $0.symbol, canBeTaken: $0.canAdd) }
-    }
-
-    /// The highlight stands only on a stock that can be added: the last one pointed at, or else the one that was typed.
-    private var highlightedSymbol: String? {
-        ReturnInField.highlight(typed: searchText, rows: returnRows, pointedAt: highlighted)
-    }
-
-    private var answer: ReturnInField.Answer {
-        let query = LockSymbolList.normalizeSearchQuery(searchText)
-        if query.isEmpty { return .ready }
-        return query != answeredQuery ? .waiting : didSearchFail ? .refused : .ready
-    }
-
-    private func takeReturn() async {
-        let typed = searchText
-        switch ReturnInField.outcome(typed: typed, rows: returnRows, pointedAt: highlighted, answer: answer) {
-        case .take(let symbol):
-            await add(symbol)
-        case .wait:
-            store.holdReturn(
-                in: .lockStocks,
-                stands: { [weak self] in self?.isSearchOpen == true && self?.searchText == typed },
-                answer: { [weak self] in self?.answer ?? .refused },
-                take: { [weak self] in await self?.takeReturn() }
-            )
-        case .nothing:
-            break
-        }
-    }
-
-    public func pointAt(_ symbol: String) {
-        guard highlightedSymbol != symbol, currentMatches.contains(where: { $0.symbol == symbol && $0.canAdd }) else { return }
-        highlighted = symbol
-        onChange?()
-    }
-
-    /// Adds a stock: the search closes, and the new row is selected.
-    @discardableResult
-    public func add(_ symbol: String) async -> Bool {
-        let act = LoggedAct(store.log, "add-lock-stock", ["symbol": symbol]); defer { act.end() }
-        guard canAdd, let match = currentMatches.first(where: { $0.symbol == symbol }), match.canAdd else { return act.no("it cannot be added") }
-        guard (await act.attempt("add lock symbol") { try await store.addLockSymbol(match.entry) }) != nil else { return false }
-        closeSearch()
-        await store.selectLockSymbol(match.symbol)
-        onChange?()
-        onAdded?()
-        return true
-    }
-
-    /// Keys of the search field: Up and Down move the highlight, Return adds, Esc closes the search only, Tab stays in the field.
-    public func handleSearchKey(_ event: KeyInputEvent) async -> Bool {
-        guard isSearchOpen, event.modifiers.isDisjoint(with: [.command, .control, .option]) else { return false }
-        switch event.key {
-        case .escape:
-            closeSearch()
-        case .tab:
-            break
-        case .arrowDown, .arrowUp:
-            let addable = currentMatches.filter(\.canAdd).map(\.symbol)
-            guard !addable.isEmpty else { break }
-            // Nothing is highlighted while the typed stock is in the list already: the first step goes to the first row.
-            let index = highlightedSymbol.flatMap(addable.firstIndex).map { $0 + (event.key == .arrowDown ? 1 : -1) } ?? 0
-            highlighted = addable[min(max(index, 0), addable.count - 1)]
-            onChange?()
-        case .return:
-            await takeReturn()
-        default:
-            return false
-        }
-        return true
+        ))
+        made.onChange = { [weak self] in self?.onChange?() }
+        made.onClosed = { [weak self] hasAdded in if hasAdded { self?.onAdded?() } else { self?.onSearchLeft?() } }
+        return made
     }
 }

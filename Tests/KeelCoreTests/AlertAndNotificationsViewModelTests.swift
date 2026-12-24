@@ -79,7 +79,7 @@ enum WorkspaceTestSupport {
         "nvda", "tsla", "aapl", "dec", "rsi", "macd", "kdj", "ema", "bollinger", "delta", "strike", "stop", "bid", "ask", "mid",
         "briefing", "com", "analyst", "actions", "dow", "jones", "keel", "ibkr", "gateway", "nasdaq", "arca", "spy", "usd",
         "spx", "ndx", "rut", "vix", "command", "macos", "mac", "tws", "mobile", "flex", "query", "xml", "csv", "api", "opra", "touch",
-        "pin", "early", "delete", "app"
+        "pin", "early", "delete", "app", "iex", "nyse", "bats", "bex", "pfe"
     ]
 }
 

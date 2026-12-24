@@ -3,7 +3,7 @@ import KeelDomain
 import KeelStorage
 
 // Keel is a client of IB Gateway (`PLAN.md` H02, A112). The person types where it is; that stands in `config/gateway.json`, beside Keel's own
-// switch to view only, and Keel connects as soon as the address is whole. The simulated market is opened by tests, pictures and hidden copies
+// switch to view only, and Keel connects when the person presses `Connect` (`A120`). The simulated market is opened by tests, pictures and hidden copies
 // alone: nothing in a file and nothing in the window leads there.
 
 /// How this run was opened: what the person had typed, and what only a real Gateway has.
@@ -66,6 +66,8 @@ struct GatewayDesk {
     var refusals = 0
     /// `Connect` for another address was pressed and is on its way there.
     var isLeaving = false
+    /// The person asked for the address that stands in Settings. Keel's own attempts stay with the one in use (`A120`).
+    var isTypedPlaceWanted = false
     /// Every such attempt has a number; one that is not the latest any more changes nothing.
     var attempt = 0
 
@@ -96,6 +98,12 @@ extension KeelStore {
 
     /// Another address was typed while a connection stands: that one goes on until the person presses `Connect`.
     public var isConnectedToFormerAddress: Bool { hasOtherPlace && connectionState.isConnected }
+
+    /// Where this run looks for IB Gateway: the address of the last `Connect`, or the one it was opened with.
+    public var gatewayPlaceInUse: GatewayPlace? { gatewayDesk.placeInUse }
+
+    /// An attempt is on its way: the first connection of this run, or one that the person asked for.
+    public var isTryingToConnect: Bool { firstConnectionDesk.state == .connecting || outageDesk.ownTry == .running || gatewayDesk.isLeaving }
 
     // MARK: - Reading Only
 
@@ -134,8 +142,8 @@ extension KeelStore {
 
     // MARK: - Changing It
 
-    /// Writes one change, and lets it count: the switch at once, an address at once while there is no connection. While one stands, the other
-    /// address waits for `connectToTypedAddress`. `false` when it was refused or not written.
+    /// Writes one change. The switch counts at once; an address waits for `connectToTypedAddress`, because leaving a field connects nothing
+    /// (`A120`). `false` when it was refused or not written.
     @discardableResult
     public func changeGateway(_ change: GatewayChange) async -> Bool {
         let act = LoggedAct(log, "change-gateway", ["change": change.nameInLog]); defer { act.end() }
@@ -172,14 +180,14 @@ extension KeelStore {
             "isConnectedToFormer": isConnectedToFormerAddress
         ])
         if next.isReadOnly != last.isReadOnly, isOnGateway, isStarted, !isAwaitingFirstConnection { await flushBrokerEvents() }
-        if next.place != last.place { await useNewPlace() }
-        bumpVersion()
         return isWritten
     }
 
-    /// Another address, while there is no connection: Keel tries it at once. An attempt that is on its way begins anew.
-    private func useNewPlace() async {
-        guard hasOtherPlace, !connectionState.isConnected, !firstConnectionDesk.isTakingOver else { return }
+    /// The typed address, while there is no connection. An attempt that is on its way begins anew.
+    private func useTypedPlace(_ act: LoggedAct) async {
+        guard !firstConnectionDesk.isTakingOver else { act.no("a connection is being taken over"); return }
+        guard hasOtherPlace else { return await connectWhereItWas(act) }
+        gatewayDesk.isTypedPlaceWanted = true
         if firstConnectionDesk.isAsking {
             firstConnectionDesk.endAttempt()
             await broker.disconnect()
@@ -189,29 +197,36 @@ extension KeelStore {
         await takeTypedPlace()
         // What was refused was the other place: nothing of it is said of this one, not for a moment.
         if isAwaitingFirstConnection { firstConnectionDesk.state = .connecting }
-        Task { [weak self] in await self?.reconnectNow() }
+        await connectWhereItWas(act)
     }
 
     /// Another place was typed than the one this run looks at.
-    private var hasOtherPlace: Bool {
+    var hasOtherPlace: Bool {
         gatewayDesk.control != nil && gatewayDesk.choice.place.map { $0 != gatewayDesk.placeInUse } == true
     }
 
-    /// Every attempt goes to the place that stands in Settings, also when it was typed at a moment that could not take it.
+    /// An attempt that the person asked for goes to the place that stands in Settings.
     func takeTypedPlace() async {
+        guard gatewayDesk.isTypedPlaceWanted else { return }
+        gatewayDesk.isTypedPlaceWanted = false
         guard hasOtherPlace, let control = gatewayDesk.control, let place = gatewayDesk.choice.place else { return }
         let isTaken: Void? = await log.attempt("use the new address") { try await control.use(place) }
         if isTaken != nil { gatewayDesk.placeInUse = place }
     }
 
-    /// `Connect` in Settings: ends the connection to the former address and makes the one to the address that was typed. What follows is an
-    /// outage like any other: the account is the one of the login there, and what was missed is said.
+    /// `Connect` in Settings, for the first connection too. While another one stands, it ends and the one to the typed address is made; what
+    /// follows is an outage like any other: the account is the one of the login there, and what was missed is said.
     public func connectToTypedAddress() async {
         let act = LoggedAct(log, "connect-to-typed-address"); defer { act.end() }
-        guard isConnectedToFormerAddress, !gatewayDesk.isLeaving, let control = gatewayDesk.control else { act.no("there is no other address"); return }
+        // A field that was left this moment is still being written.
+        _ = await gatewayDesk.lastChange?.value
+        guard !lacksGatewayAddress, !gatewayDesk.isLeaving else { act.no("there is no address, or it is on its way"); return }
+        guard connectionState.isConnected else { return await useTypedPlace(act) }
+        guard hasOtherPlace, let control = gatewayDesk.control else { act.no("there is no other address"); return }
         // Pressed twice, the second one must not end the connection that the first one makes.
         gatewayDesk.isLeaving = true
         await control.leaveConnection()
+        gatewayDesk.isTypedPlaceWanted = true
         await takeTypedPlace()
         await flushBrokerEvents()
         gatewayDesk.isLeaving = false
@@ -264,7 +279,7 @@ extension KeelStore {
             if !isOn {
                 gatewayDesk.endRetry()
             } else if gatewayDesk.retry == nil, gatewayInfo?.problem?.isFinal != true {
-                Task { [weak self] in await self?.reconnectNow() }
+                Task { [weak self] in if let self { await self.connectWhereItWas(LoggedAct(self.log, "reconnect-by-itself")) } }
             }
             return
         }

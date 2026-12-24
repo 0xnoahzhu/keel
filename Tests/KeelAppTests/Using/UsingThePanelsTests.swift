@@ -147,12 +147,12 @@ struct UsingThePanelsTests {
         }
     }
 
-    @Test("The groups of Data Budget stand in the order of the prototype: limits, subscriptions, this Mac")
+    @Test("The groups of Data Budget stand in the order of the prototype: market data, limits, this Mac")
     func dataBudget() async throws {
         try await AppUser.opensKeel { user in
             user.store.openSettings(pane: .dataBudget)
             let sections = user.controller.settingsWindowController.viewModel.sections
-            #expect(sections.map(\.id) == ["budget", "subscriptions", "onThisMac"])
+            #expect(sections.map(\.id) == ["marketData", "budget", "onThisMac"])
         }
     }
 }

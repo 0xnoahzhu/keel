@@ -40,7 +40,7 @@ struct UsingTheChoiceOfTheMarketTests {
         }, "\(label)")
     }
 
-    /// `View only in Keel`, the last switch of the page; `Reconnect automatically` stands above it.
+    /// `View only in Keel`, the lower switch of the page; `Reconnect automatically` stands above it.
     private func viewOnly(_ user: AppUser) throws -> KeelSwitch {
         try #require(user.sight.views(of: KeelSwitch.self).compactMap { $0 as? KeelSwitch }.max { $0.convert($0.bounds, to: nil).minY > $1.convert($1.bounds, to: nil).minY })
     }
@@ -50,15 +50,16 @@ struct UsingTheChoiceOfTheMarketTests {
         (user.window.contentView?.spokenElements ?? []).contains { $0.accessibilityLabel() == text || $0.accessibilityHelp()?.contains(text) == true }
     }
 
+    /// Types it and leaves the field with Tab, which writes it and connects nothing (A120).
     private func types(_ text: String, into label: String, _ user: AppUser) async throws {
         try await user.click(.view(try field(label, user)))
         await user.press("a", .command)
         await user.type(text)
-        await user.press(.return)
+        await user.press(.tab)
         await user.settle()
     }
 
-    @Test("A112: a new person, with the keyboard only: the button of the line opens the pane in Host, and with the port Keel connects", arguments: [
+    @Test("A112: a new person, with the keyboard only: the button of the line opens the pane in Host, and Return behind the port connects", arguments: [
         AppLanguageChoice.english, .simplifiedChinese
     ])
     func typing(_ language: AppLanguageChoice) async throws {
@@ -115,6 +116,7 @@ struct UsingTheChoiceOfTheMarketTests {
             try await types("0", into: "Client ID", user)
             #expect(user.store.gatewayChoice.clientId == 41)
             #expect(try field("Client ID", user).text == "0")
+            try await user.click(.view(try field("Client ID", user)))
             await user.press(.escape)
             #expect(await user.waits { (try? field("Client ID", user))?.text == "41" })
 
@@ -133,7 +135,7 @@ struct UsingTheChoiceOfTheMarketTests {
     func nothingMoves() async throws {
         try await AppUser.opensKeel(run: GatewayRun(choice: Self.onGateway, control: StandInGateway()), likeGateway: true) { user in
             try await opensConnection(user)
-            #expect(reads("Signed in to PAPER \(CanonicalMarket.accountId.masked)", user))
+            #expect(reads("Signed in to PAPER \(CanonicalMarket.accountId.masked)", user) && reads("Connected", user))
             #expect(reads(user.store.localizer.string("settings.gateway.port.help"), user))
             // The switch below the line, and the field above it.
             @MainActor func places() throws -> [CGRect] {

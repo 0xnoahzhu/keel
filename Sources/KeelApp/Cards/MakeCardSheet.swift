@@ -19,13 +19,15 @@ final class MakeCardSheet: KeelFlippedView, KeelThemeable {
     let body: MakeCardView
     private let store: KeelStore
     private let overlay: KeelSheetOverlayView
-    /// Where Save writes. The tests give a folder of their own.
-    static var picturesFolder: () -> URL? = { FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first }
-    /// Asks for another place when that folder cannot be written.
+    /// `Save…`: the panel of the system, every time. It remembers the folder by its name `keel.cards`; the first time that is Pictures. The
+    /// tests answer in its place.
     static var askForPlace: @MainActor (NSWindow, String) async -> URL? = { window, name in
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = name
+        panel.directoryURL = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
+        // After the folder: what the panel remembers under this name goes before it.
+        panel.identifier = NSUserInterfaceItemIdentifier("keel.cards")
         return await panel.beginSheetModal(for: window) == .OK ? panel.url : nil
     }
     private var shownAt: Date?
@@ -151,30 +153,39 @@ final class MakeCardSheet: KeelFlippedView, KeelThemeable {
         }, failing: "cards.notDrawn")
     }
 
+    /// Asks where the picture goes while it is drawn: it has the numbers of the moment Save was pressed. Cancel leaves nothing behind.
     private func save() {
-        guard let page = body.model?.page else { return }
-        let name = Self.fileName(page)
-        work({ [weak self, store] picture in
-            let folder = Self.picturesFolder()
-            do {
-                guard let folder else { throw CocoaError(.fileNoSuchFile) }
-                let place = try await Task.detached { try Self.write(picture, named: name, in: folder) }.value
-                store.log.write(.app, "card-saved", ["style": page.style.number, "bytes": picture.count, "isRenamed": place.lastPathComponent != name + ".png"])
-                return "cards.saved"
-            } catch {
-                store.log.failed("save a card into Pictures", error)
+        guard let page = body.model?.page, body.saveButton.isEnabled, let window else { return }
+        body.isWorking = true
+        body.say("")
+        let name = Self.fileName(page) + ".png"
+        let localizer = store.localizer, log = store.log
+        let drawing = Task { @MainActor [body] in try await body.page.picture() }
+        Task { @MainActor [body] in
+            defer { body.isWorking = false }
+            guard let place = await Self.askForPlace(window, name) else {
+                drawing.cancel()
+                // The page is taken as it stands meanwhile: the next picture begins after it.
+                _ = try? await drawing.value
+                return
             }
-            self?.body.say(store.localizer.string("cards.notSaved"))
-            guard let window = self?.window, let place = await Self.askForPlace(window, name + ".png") else { return "cards.notSaved" }
+            body.say(localizer.string("cards.saving"))
+            let picture: Data
+            do { picture = try await drawing.value } catch {
+                log.failed("make the picture of a card", error)
+                return body.say(localizer.string("cards.notDrawn"))
+            }
+            let folder = FileManager.default.displayName(atPath: place.deletingLastPathComponent().path)
             do {
                 // The panel has asked whether a file that exists is to go.
-                try picture.write(to: place, options: .atomic)
-                return "cards.savedElsewhere"
+                try await Task.detached { try picture.write(to: place, options: .atomic) }.value
+                log.write(.app, "card-saved", ["style": page.style.number, "bytes": picture.count])
+                body.say(localizer.slotted("cards.savedIn", ["folder": folder]))
             } catch {
-                store.log.failed("save a card", error)
-                return "cards.notSaved"
+                log.failed("save a card", error)
+                body.say(localizer.slotted("cards.notSavedIn", ["folder": folder]))
             }
-        }, failing: "cards.notDrawn")
+        }
     }
 
     /// `Keel NVDA 2026-12-04`, without anything that a file system would not take.
@@ -182,26 +193,12 @@ final class MakeCardSheet: KeelFlippedView, KeelThemeable {
         let title = page.card.title.map { $0.isLetter || $0.isNumber || " .-".contains($0) ? $0 : "-" }
         return "Keel \(String(title)) \(page.card.date.replacing("/", with: "-"))"
     }
-
-    /// Under this name, or under the next one that is free: a picture that is there is never written over.
-    nonisolated static func write(_ data: Data, named name: String, in folder: URL) throws -> URL {
-        for number in 1...9_999 {
-            let place = folder.appendingPathComponent(number == 1 ? "\(name).png" : "\(name) \(number).png")
-            do {
-                try data.write(to: place, options: .withoutOverwriting)
-                return place
-            } catch CocoaError.fileWriteFileExists {
-                continue
-            }
-        }
-        throw CocoaError(.fileWriteFileExists)
-    }
 }
 
 @MainActor
 final class MakeCardView: KeelFlippedView {
     static let size = CGSize(width: 900, height: 740)
-    private static let left: CGFloat = 498
+    static let left: CGFloat = 498
 
     var theme: KeelTheme {
         didSet {
@@ -404,11 +401,10 @@ final class MakeCardView: KeelFlippedView {
         for (control, word) in [(amountSwitch, localizer.string("cards.amount")), (quantitySwitch, quantityWord)] {
             text(word, CGRect(x: control.frame.maxX + 8, y: control.frame.midY - 10, width: 90, height: 20), control.isEnabled ? theme.text : theme.faint)
         }
-        let small = KeelTypography.systemFont(ofSize: 12, weight: .regular)
         if !said.isEmpty {
-            let lines = KeelTypography.inTwoLines(said, font: small, width: status.frame.width)
+            let lines = KeelTypography.inTwoLines(said, font: Self.font, width: status.frame.width)
             for (place, line) in lines.enumerated() {
-                text(line, CGRect(x: x, y: status.frame.midY - CGFloat(lines.count) * 7.5 + CGFloat(place) * 15, width: status.frame.width, height: 15), theme.muted, font: small)
+                text(line, CGRect(x: x, y: status.frame.midY - CGFloat(lines.count) * 8.5 + CGFloat(place) * 17, width: status.frame.width, height: 17), theme.text)
             }
         }
     }

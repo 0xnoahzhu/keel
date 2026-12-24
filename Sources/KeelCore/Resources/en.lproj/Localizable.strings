@@ -904,10 +904,8 @@
 "settings.group.unlock" = "Unlock";
 "settings.group.lockStocks" = "Lock Screen Stocks";
 "settings.group.aboutLock" = "About the Lock";
-"settings.group.gateway" = "Gateway settings (read from IB Gateway)";
-"settings.group.data" = "Data permissions and farm states (from IB Gateway)";
+"settings.group.gateway" = "Read from IB Gateway";
 "settings.group.budget" = "IB Budget";
-"settings.group.subscriptions" = "Subscriptions";
 "settings.theme" = "Appearance";
 "settings.theme.auto" = "Auto";
 "settings.theme.light" = "Light";
@@ -936,12 +934,8 @@
 "settings.strip.count" = "{n} of {max}";
 "settings.strip.drag" = "Drag to reorder.";
 "settings.strip.field" = "Symbol";
-"settings.strip.add" = "Add";
 "settings.strip.remove.tip" = "Remove {sym} from the strip";
 "settings.strip.full" = "The strip holds up to {n} symbols.";
-"settings.strip.typeFirst" = "Type a symbol first.";
-"settings.strip.unknown" = "Keel does not know {sym}.";
-"settings.strip.already" = "It is on the strip already.";
 "settings.hours" = "Default trading hours";
 "settings.hours.help" = "For stocks and ETFs. 24/7 is chosen on each order and is never a default.";
 "settings.quantity" = "Quantity in";
@@ -1049,9 +1043,6 @@
 "settings.lock.remove.none" = "Select a symbol to remove it.";
 "settings.lock.search.placeholder" = "Symbol or company name";
 "settings.lock.search.hint" = "Type a symbol or a company name.";
-"settings.lock.search.none" = "No US stock or ETF matches “{text}”";
-"settings.lock.search.inList" = "In the list";
-"settings.lock.search.inList.tip" = "{sym} is in the list already.";
 "settings.lock.noteAdded" = "{sym} added to Lock Screen Stocks.";
 "settings.lock.noteRemoved" = "{sym} removed from Lock Screen Stocks.";
 
@@ -1059,7 +1050,7 @@
 "settings.gateway.host" = "Host";
 "settings.gateway.port" = "Port";
 "settings.gateway.client" = "Client ID";
-"settings.gateway.client.help" = "Keel sees the orders of other programs, but changes and cancels only those placed under its own number.";
+"settings.gateway.client.help" = "Keel changes and cancels only the orders placed under its own number.";
 "settings.gateway.version" = "Server version";
 "settings.gateway.version.help" = "24/7 orders need 228 or later.";
 "settings.gateway.readOnly" = "Read-Only API";
@@ -1071,9 +1062,6 @@
 "settings.gateway.restart.value" = "{t} ET";
 "settings.gateway.restart.help" = "Auto restart at {t} (from IB Gateway’s Lock and Exit settings).";
 "settings.gateway.reconnect" = "Reconnect automatically";
-"settings.data.stocks" = "US stocks and ETFs";
-"settings.data.options" = "US options (OPRA)";
-"settings.data.delayed.help" = "No subscription for their exchange: Keel marks them Delayed.";
 "settings.data.farms" = "Data farms";
 "settings.data.farms.connected" = "Connected";
 "settings.data.farms.broken" = "Broken (2103, 2105)";
@@ -1084,16 +1072,12 @@
 "settings.budget.lines" = "Market data lines: {n} of {max} (shared with TWS)";
 "settings.budget.lines.help" = "When they run out, Keel stops streaming what you cannot see. Chain rows stream only while visible.";
 "settings.budget.depth" = "Depth lines {n} of {max}";
-"settings.budget.depth.help" = "Opening one more book closes the one you looked at least recently.";
 "settings.budget.ticks" = "Time & sales · {n} of {max} streams max (shared with TWS)";
 "settings.budget.ticks.help" = "A new stream replaces the oldest one you are not looking at.";
 "settings.budget.scanners" = "Scanners {n} of {max}";
 "settings.budget.scanners.help" = "Keel pauses the scanners that are not on screen.";
 "settings.budget.history" = "History requests in the last 10 minutes: {n} of {max}";
 "settings.budget.history.help" = "Past the limit IB answers slowly: Keel queues chart loads and says so on the chart.";
-"settings.budget.books" = "Depth books held for";
-"settings.budget.books.none" = "None";
-"settings.budget.delayed" = "Data without a subscription";
 
 /* Settings Window: Notes with Undo */
 "settings.note.changed" = "{label}: {value}.";
@@ -4144,12 +4128,9 @@
 "cards.show" = "Show";
 "cards.amount" = "Amount";
 "cards.copy" = "Copy";
-"cards.save" = "Save";
+"cards.save" = "Save…";
 "cards.live" = "Live. The picture keeps the numbers of the moment you save it.";
 "cards.copied" = "Copied. Paste it anywhere.";
-"cards.saved" = "Saved in Pictures.";
-"cards.savedElsewhere" = "Saved.";
-"cards.notSaved" = "Keel cannot write into Pictures. Choose another place.";
 "cards.notDrawn" = "The card could not be drawn. Try again.";
 "cards.notCopied" = "The card could not be copied. Try again.";
 "cards.waiting" = "The candles are on their way.";
@@ -4570,7 +4551,7 @@
 "toolbar.demo" = "DEMO";
 "review.preview.demo" = "Preview";
 "review.preview.demo.waiting" = "Waiting for the preview…";
-"settings.gateway.port.help" = "IB Gateway uses 4001 for live and 4002 for paper. The account number decides, not the port.";
+"settings.gateway.port.help" = "IB Gateway uses 4002 for paper and 4001 for live.";
 "settings.gateway.signedIn" = "Signed in to";
 "settings.gateway.follows" = "Live or paper follows the login of IB Gateway.";
 "history.otherAccount" = "Trades of %1$@. IB Gateway is signed in to %2$@.";
@@ -5308,3 +5289,48 @@
 "cards.candles.noCourse" = "The course of the day is not known, so it cannot be drawn.";
 "options.adjusted.noLeg" = "An adjusted contract trades only by itself.";
 "standing.reason.servers" = "IB Gateway has no connection to IBKR.";
+
+/* A120: settings say what is, a card asks where it goes */
+"settings.group.connecting" = "How Keel Connects";
+"settings.connect.typeFirst" = "Type the host and the port first.";
+"settings.connect.where" = "Connect uses {host}, port {port}.";
+"settings.connect.trying" = "Connecting…";
+"settings.connect.trying.where" = "To {host}, port {port}.";
+"start.pressConnect" = "The address is typed. Press Connect to use it.";
+"settings.group.marketData" = "Your Market Data";
+"settings.marketData.stocks" = "US stocks and ETFs";
+"settings.marketData.options" = "US options (OPRA)";
+"settings.marketData.indexes" = "Indexes";
+"settings.marketData.depth" = "Order book";
+"settings.marketData.live" = "Real time";
+"settings.marketData.none" = "None";
+"settings.marketData.notAsked" = "Not asked yet";
+"settings.marketData.notConnected" = "Not connected";
+"settings.marketData.stocks.ask" = "Open a stock.";
+"settings.marketData.options.ask" = "Open an option chain.";
+"settings.marketData.indexes.ask" = "Put an index on the market strip.";
+"settings.marketData.depth.ask" = "Open the book of a stock.";
+"settings.marketData.stocks.delayed" = "Delayed, without a subscription for their exchange: {names}.";
+"settings.marketData.withoutSubscription" = "No subscription for {names}.";
+"settings.marketData.depth.missing" = "No depth subscription for {names}.";
+"settings.marketData.depth.refused" = "No subscription for order books.";
+"settings.budget.depth.none" = "No book is open.";
+"settings.budget.depth.open" = "Open now: {names}.";
+"settings.budget.depth.full" = "Open now: {names}. One more closes the one you looked at least recently.";
+"symbolSearch.suggested" = "Suggested";
+"symbolSearch.noAnswer" = "IBKR did not answer. Type again to ask once more.";
+"symbolSearch.notAdded" = "{sym} could not be added. Try again.";
+"symbolSearch.strip.add" = "Add…";
+"symbolSearch.strip.title" = "Add a symbol to the market strip";
+"symbolSearch.strip.there" = "On the strip";
+"symbolSearch.strip.there.tip" = "{sym} is on the strip already.";
+"symbolSearch.strip.none" = "No US stock, ETF or index matches “{text}”";
+"symbolSearch.lock.title" = "Add a symbol to Lock Screen Stocks";
+"symbolSearch.lock.there" = "In the list";
+"symbolSearch.lock.there.tip" = "{sym} is in the list already.";
+"symbolSearch.lock.none" = "No US stock or ETF matches “{text}”";
+"symbolSearch.condition.title" = "Symbol of the condition";
+"symbolSearch.condition.none" = "No US stock, ETF or index matches “{text}”";
+"cards.saving" = "Saving…";
+"cards.savedIn" = "Saved in “{folder}”.";
+"cards.notSavedIn" = "Keel cannot write into “{folder}”. Save again and choose another folder.";

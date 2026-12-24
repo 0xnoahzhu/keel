@@ -4,6 +4,7 @@ import Testing
 @testable import KeelApp
 @testable import KeelCore
 @testable import KeelDomain
+@testable import KeelStorage
 @testable import KeelUI
 
 /// File › Make Card…, with mouse and keyboard (`PLAN.md` `A61`).
@@ -15,21 +16,39 @@ struct UsingTheCardsTests {
         return try #require(user.sight.views(of: MakeCardSheet.self).first as? MakeCardSheet)
     }
 
-    /// Pictures go into a folder of the test, and no panel opens.
-    private func withFolder(_ folder: URL, place: URL?, _ body: @MainActor () async throws -> Void) async throws {
-        let (before, ask) = (MakeCardSheet.picturesFolder, MakeCardSheet.askForPlace)
-        MakeCardSheet.picturesFolder = { folder }
-        MakeCardSheet.askForPlace = { _, _ in place }
-        defer { (MakeCardSheet.picturesFolder, MakeCardSheet.askForPlace) = (before, ask) }
-        try await body()
+    /// Whether something in this part of the view comes nearer to the colour of the text than a muted line can. Thin letters never reach it whole.
+    /// The view has no ground of its own: white or black is taken for it.
+    private func isWritten(in color: NSColor, not muted: NSColor, onDark isDark: Bool, in view: NSView, _ part: CGRect) throws -> Bool {
+        let picture = try #require(view.bitmapImageRepForCachingDisplay(in: part)), ground: CGFloat = isDark ? 0 : 1
+        view.cacheDisplay(in: part, to: picture)
+        /// How far it stands out from the ground.
+        func strength(_ color: NSColor?) -> CGFloat {
+            guard let color = color?.usingColorSpace(.sRGB) else { return 0 }
+            return abs(color.greenComponent - ground) * color.alphaComponent
+        }
+        var strongest: CGFloat = 0
+        for x in 0..<picture.pixelsWide {
+            for y in 0..<picture.pixelsHigh { strongest = max(strongest, strength(picture.colorAt(x: x, y: y))) }
+        }
+        return strongest > (strength(muted) + strength(color)) / 2
+    }
+
+    /// A folder of the test's own, away afterwards. In place of the panel of the system `answers` is asked, with the name that was filled in.
+    private func withFolder(answers: @escaping @MainActor (URL, String) -> URL?, _ body: @MainActor (URL) async throws -> Void) async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("keel-cards-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let ask = MakeCardSheet.askForPlace
+        MakeCardSheet.askForPlace = { _, name in answers(folder, name) }
+        defer {
+            MakeCardSheet.askForPlace = ask
+            try? FileManager.default.removeItem(at: folder)
+        }
+        try await body(folder)
     }
 
     @Test("Shift-Command-K makes a card of what is selected, the button beside Day P&L one of today; arrows go through the styles, Return saves, Escape closes", .timeLimit(.minutes(3)))
     func keys() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("keel-cards-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        try await withFolder(folder, place: nil) {
+        try await withFolder(answers: { $0.appendingPathComponent($1) }) { folder in
             try await AppUser.opensKeel { user in
                 // The position that is selected, or the day when nothing is.
                 let selected: CardSubject = if case .position(let id) = user.store.selection { .position(id) } else { .today }
@@ -58,7 +77,7 @@ struct UsingTheCardsTests {
                 #expect(await user.waits { sheet.body.model?.style.number == 18 })
                 #expect(await user.waits { sheet.body.saveButton.isEnabled })
                 await user.press(.return)
-                #expect(await user.waits { sheet.body.said == "Saved in Pictures." })
+                #expect(await user.waits { sheet.body.said == "Saved in \u{201C}\(folder.lastPathComponent)\u{201D}." })
                 let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
                 #expect(files.count == 1 && files.allSatisfy { $0.hasPrefix("Keel ") && $0.hasSuffix(".png") })
                 await user.press(.escape)
@@ -184,21 +203,48 @@ struct UsingTheCardsTests {
         }
     }
 
-    @Test("When Pictures cannot be written the window says so and asks for another place", .timeLimit(.minutes(3)))
-    func noPictures() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("keel-cards-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let place = folder.appendingPathComponent("mine.png")
-        try await withFolder(folder.appendingPathComponent("gone"), place: place) {
-            try await AppUser.opensKeel { user in
+    @Test("A120: Save\u{2026} asks every time where the card goes, with its name filled in; Cancel leaves nothing and says nothing; the line names the folder", arguments: [
+        AppLanguageChoice.english, .simplifiedChinese
+    ], [AppearanceThemeChoice.light, .dark])
+    func asksWhere(_ language: AppLanguageChoice, _ mode: AppearanceThemeChoice) async throws {
+        var asked: [String] = [], isCancelled = true, isGone = false
+        try await withFolder(answers: { folder, name in
+            asked.append(name)
+            return isCancelled ? nil : folder.appendingPathComponent(isGone ? "gone" : "Cards").appendingPathComponent("mine \(asked.count).png")
+        }) { folder in
+            let cards = folder.appendingPathComponent("Cards")
+            try FileManager.default.createDirectory(at: cards, withIntermediateDirectories: true)
+            var settings = KeelSettings()
+            (settings.language, settings.theme) = (language, mode)
+            try await AppUser.opensKeel(settings: settings) { user in
+                let words = user.store.localizer
                 await user.press("k", [.command, .shift])
-                let sheet = try await sheet(user)
+                let sheet = try await sheet(user), body = sheet.body
                 await user.press(.down)
-                #expect(await user.waits { sheet.body.saveButton.isEnabled })
-                try await user.click(.view(sheet.body.saveButton))
-                #expect(await user.waits { sheet.body.said == "Saved." })
-                #expect(FileManager.default.fileExists(atPath: place.path))
+                #expect(await user.waits { body.saveButton.isEnabled })
+                #expect(body.saveButton.title == words.string("cards.save") && body.saveButton.title.hasSuffix("\u{2026}"))
+                // Cancelled: nothing is said, nothing is left, and the button works again.
+                try await user.click(.view(body.saveButton))
+                #expect(await user.waits { asked.count == 1 && body.saveButton.isEnabled })
+                #expect(body.said.isEmpty)
+                #expect(try FileManager.default.subpathsOfDirectory(atPath: folder.path) == ["Cards"])
+                let page = try #require(body.model?.page)
+                #expect(asked == [MakeCardSheet.fileName(page) + ".png"])
+                // Return asks again.
+                isCancelled = false
+                await user.press(.return)
+                let said = words.slotted("cards.savedIn", ["folder": "Cards"])
+                #expect(await user.waits { body.said == said }, "\(body.said)")
+                #expect(try FileManager.default.contentsOfDirectory(atPath: cards.path) == ["mine 2.png"])
+                #expect(await user.waits { body.saveButton.isEnabled })
+                #expect(user.drawnTexts(in: body).contains { $0.text == said })
+                #expect(try isWritten(in: body.theme.text, not: body.theme.muted, onDark: mode == .dark, in: body, CGRect(x: MakeCardView.left + 20, y: body.bounds.height - 58, width: 160, height: 48)))
+                // A folder that is not there: said by its name, and the button asks again.
+                isGone = true
+                try await user.click(.view(body.saveButton))
+                #expect(await user.waits { body.said == words.slotted("cards.notSavedIn", ["folder": "gone"]) }, "\(body.said)")
+                #expect(await user.waits { body.saveButton.isEnabled } && asked.count == 3)
+                #expect(try FileManager.default.contentsOfDirectory(atPath: cards.path) == ["mine 2.png"])
             }
         }
     }

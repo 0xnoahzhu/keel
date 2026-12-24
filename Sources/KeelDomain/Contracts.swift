@@ -723,6 +723,9 @@ public struct Contract: Sendable, Hashable, Codable, Identifiable {
     /// True for the one index whose rise is bad news: a rising VIX is red wherever its change is colored (`PANEL.md` §5).
     public static func risesWithFear(_ symbol: String) -> Bool { symbol == "VIX" }
 
+    /// Whether this is one of the indexes that Keel shows.
+    public static func isBuiltInIndex(_ symbol: String) -> Bool { builtInIndices.contains { $0.symbol == symbol } }
+
     /// Keel's own read-only US market index catalog (`SPX`, `NDX`, `RUT`, `VIX`; `ANSWERS.md` Q5, `PLAN.md` T23 §6).
     ///
     /// Symbol search takes index matches strictly from this list and never from IB `reqMatchingSymbols`

@@ -36,14 +36,26 @@ public enum WorkspaceSnapshots {
             ctx.windowController.workspaceRootView.layoutSubtreeIfNeeded()
             stocks.openSearch()
             let sleepers = ctx.clock.pendingSleeperCount
-            stocks.type("mi")
+            stocks.search.type("mi")
             await ctx.clock.waitForSleepers(atLeast: sleepers + 1)
             ctx.clock.advance(by: .milliseconds(400))
             for _ in 0..<500 {
-                if case .results = stocks.searchState { break }
+                if case .results = stocks.search.state { break }
                 try? await Task.sleep(for: .milliseconds(1))
             }
             ctx.windowController.settingsWindowController.reloadFromViewModel()
+        },
+        // A120: the same search at the market strip, before anything is typed.
+        SnapshotCase(name: "settings-strip-add") { ctx in
+            ctx.windowController.workspaceRootView.frame = CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize)
+            ctx.store.openSettings(pane: .general)
+            ctx.windowController.syncFromStore()
+            ctx.windowController.workspaceRootView.layoutSubtreeIfNeeded()
+            let settings = ctx.windowController.settingsWindowController
+            settings.scrollToBottom()
+            settings.viewModel.stripSearch.open()
+            settings.viewModel.stripSearch.pointAt("SPY")
+            settings.reloadFromViewModel()
         },
         SnapshotCase(name: "settings-change-pin") { ctx in
             ctx.store.openSettings(pane: .privacyAndSecurity)

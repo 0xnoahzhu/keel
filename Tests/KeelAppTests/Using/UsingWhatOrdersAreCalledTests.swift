@@ -29,6 +29,8 @@ struct UsingWhatOrdersAreCalledTests {
             await user.press("a", .command)
             await user.type("cost")
             #expect(await user.waits { user.seesText("Last ") && !user.seesText("Unknown symbol.") })
+            // The matches lie over the price until one is chosen (A120).
+            await user.press(.return)
             try await user.click(Spot.named("Price", in: OrderConditionsPopover.self))
             await user.press("a", .command)
             await user.type("900")

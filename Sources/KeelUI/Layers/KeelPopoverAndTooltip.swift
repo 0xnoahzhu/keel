@@ -185,6 +185,7 @@ public final class KeelPopoverView: NSView, KeelThemeable, KeelGlassGround {
         arrowCenterOffset: CGFloat = 48,
         contentInsets: NSEdgeInsets = NSEdgeInsets(top: 10, left: 8, bottom: 10, right: 8),
         showsArrow: Bool = true,
+        leavesKeyboard: Bool = false,
         theme: KeelTheme = .default,
         onCancel: (() -> Void)? = nil
     ) {
@@ -201,7 +202,8 @@ public final class KeelPopoverView: NSView, KeelThemeable, KeelGlassGround {
         addSubview(contentView)
         setAccessibilityElement(true)
         setAccessibilityRole(.popover)
-        takesKeyboard()
+        // The matches below a field: the person goes on typing in it.
+        if !leavesKeyboard { takesKeyboard() }
     }
 
     @available(*, unavailable)

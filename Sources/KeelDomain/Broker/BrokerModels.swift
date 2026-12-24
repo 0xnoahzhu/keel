@@ -418,6 +418,32 @@ public enum BrokerMarketDataPermission: String, Sendable, Hashable, Codable, Cas
     }
 }
 
+/// What a connection has brought for indexes and order books (`A120`): what IBKR was asked about, and how it answered. Empty lists mean that
+/// nothing was asked yet, not that something is missing.
+public struct BrokerDataSeen: Sendable, Hashable, Codable {
+    public var liveIndexes: [String]
+    public var delayedIndexes: [String]
+    public var refusedIndexes: [String]
+    /// The exchanges whose depth came.
+    public var depthVenues: [String]
+    /// Those for which IBKR asks for a subscription.
+    public var missingDepthVenues: [String]
+    /// IBKR has refused a book for want of a subscription and named no exchange.
+    public var isDepthRefused: Bool
+
+    public init(
+        liveIndexes: [String] = [], delayedIndexes: [String] = [], refusedIndexes: [String] = [], depthVenues: [String] = [],
+        missingDepthVenues: [String] = [], isDepthRefused: Bool = false
+    ) {
+        self.liveIndexes = liveIndexes
+        self.delayedIndexes = delayedIndexes
+        self.refusedIndexes = refusedIndexes
+        self.depthVenues = depthVenues
+        self.missingDepthVenues = missingDepthVenues
+        self.isDepthRefused = isDepthRefused
+    }
+}
+
 /// Read-only Gateway configuration and data-budget snapshot displayed in `Settings › Connection` and `Settings › Data Budget` (`settings.js`).
 public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
     public static let defaultMockServerVersion = 228
@@ -455,6 +481,8 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
     public let knowsPositions: Bool
     /// The same for its open orders.
     public let knowsOrders: Bool
+    /// What IBKR has sent for indexes and order books since Keel connected.
+    public let dataSeen: BrokerDataSeen
 
     public init(
         host: String = "127.0.0.1",
@@ -480,7 +508,8 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
         problem: GatewayProblem? = nil,
         showsOrders: Bool = true,
         knowsPositions: Bool = true,
-        knowsOrders: Bool = true
+        knowsOrders: Bool = true,
+        dataSeen: BrokerDataSeen = BrokerDataSeen()
     ) {
         _ = accountMode
         self.host = host
@@ -530,6 +559,7 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
         self.showsOrders = showsOrders
         self.knowsPositions = knowsPositions
         self.knowsOrders = knowsOrders
+        self.dataSeen = dataSeen
     }
 
     public init(from decoder: any Decoder) throws {
@@ -558,7 +588,8 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
             problem: try container.decodeIfPresent(GatewayProblem.self, forKey: .problem),
             showsOrders: try container.decodeIfPresent(Bool.self, forKey: .showsOrders) ?? true,
             knowsPositions: try container.decodeIfPresent(Bool.self, forKey: .knowsPositions) ?? true,
-            knowsOrders: try container.decodeIfPresent(Bool.self, forKey: .knowsOrders) ?? true
+            knowsOrders: try container.decodeIfPresent(Bool.self, forKey: .knowsOrders) ?? true,
+            dataSeen: try container.decodeIfPresent(BrokerDataSeen.self, forKey: .dataSeen) ?? BrokerDataSeen()
         )
     }
 }

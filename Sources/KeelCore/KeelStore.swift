@@ -472,7 +472,7 @@ public final class KeelStore {
     var outageDesk = OutageDesk()
     /// What the line above the pages says after a problem was noted (`KeelStore+Problem.swift`).
     var problemNote: ProblemNote? { didSet { if problemNote != oldValue { bumpVersion() } } }
-    public private(set) var gatewayInfo: GatewayInfoSnapshot?
+    public internal(set) var gatewayInfo: GatewayInfoSnapshot?
     public private(set) var dataBudget: BrokerDataBudget = BrokerDataBudget()
 
     public private(set) var liveAccount: AccountFigures?
@@ -3416,7 +3416,8 @@ public final class KeelStore {
                     problem: info.problem,
                     showsOrders: info.showsOrders,
                     knowsPositions: info.knowsPositions,
-                    knowsOrders: info.knowsOrders
+                    knowsOrders: info.knowsOrders,
+                    dataSeen: info.dataSeen
                 )
                 onlyBudgetChanged = (normalizedInfo == previous)
             } else {
@@ -4959,6 +4960,12 @@ public final class KeelStore {
     public func reconnectNow() async {
         let act = LoggedAct(log, "reconnect-now"); defer { act.end() }
         guard !connectionState.isConnected else { act.no("!connectionState.isConnected"); return }
+        // The person's own word counts for the address that stands in Settings (`A120`).
+        if hasOtherPlace { await connectToTypedAddress() } else { await connectWhereItWas(act) }
+    }
+
+    /// An attempt at the address in use.
+    func connectWhereItWas(_ act: LoggedAct) async {
         if isAwaitingConnectionAfterReset {
             await connectAfterReset()
         } else if isAwaitingFirstConnection {

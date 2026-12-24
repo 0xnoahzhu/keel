@@ -290,7 +290,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         sidebarViewController.listPaneView.stop()
         tradePageViewController.stop()
         portfolioPageViewController.stop()
-        settingsWindowController.viewModel.lockStocks.closeSearch()
+        settingsWindowController.viewModel.closeSearch()
         await lockScreenCoverView.stop()
     }
 
@@ -693,13 +693,11 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                         settings.cancelPINChange()
                         return true
                     }
-                    guard settings.lockStocks.isSearchOpen else { return false }
-                    settings.lockStocks.closeSearch()
-                    return true
+                    return settings.closeSearch()
                 },
                 onClosed: { [settingsWindowController] in
                     settingsWindowController.dismissPopUpMenu()
-                    settings.lockStocks.closeSearch()
+                    settings.closeSearch()
                     settings.cancelPINChange()
                 },
                 onUserActivity: activity

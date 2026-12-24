@@ -475,6 +475,7 @@ extension IBBroker {
             depthLines[id]?.asks = []
             depthLines[id]?.note = error.message
             publishBook(id)
+            noteRefusedBook(error)
             hub.publish(.marketLineRefused(contractId: id, line: .book, code: error.code, message: error.message))
         case .tape(let target):
             guard let id = tapeLines.first(where: { $0.value.target?.key == target.key })?.key else { return }
@@ -542,7 +543,8 @@ extension IBBroker {
                 refuse(.quote(id), code: 0, message: nil)
                 if target.isOption, target.wireContract.conId == nil, let contract = quoteLines[id]?.contract { strikeIsQuoted(contract) }
             }
-            if let kind = tick.tickKind, kind.isTradable { noteSeen(kind.isDelayed ? .delayed : .live, on: target) }
+            // Of an index IBKR may have nothing but a delayed close.
+            if let kind = tick.tickKind, kind.isTradable || target.isIndex && kind.isDelayed { noteSeen(kind.isDelayed ? .delayed : .live, on: target) }
         }
         if case .tickPrice(let tick) = event, tick.tickKind?.isBidOrAsk == true {
             for id in quoteIds(of: target) { quoteLines[id]?.hasBidOrAsk = true }
@@ -726,7 +728,9 @@ extension IBBroker {
     private func handleDepth(_ target: IBSubscriptionTarget, _ event: IBEvent) {
         guard let id = depthLines.first(where: { $0.value.target?.key == target.key })?.key else { return }
         switch event {
-        case .marketDepth(let row): Self.apply(row.row, to: &depthLines[id])
+        case .marketDepth(let row):
+            Self.apply(row.row, to: &depthLines[id])
+            if let venue = row.row.marketMaker { noteDepth(from: venue) }
         case .errorMessage(let message):
             let error = IBErrorClassifier.classify(message)
             // 316 and 317: the book is stopped or starts anew, and what is in it counts no more.

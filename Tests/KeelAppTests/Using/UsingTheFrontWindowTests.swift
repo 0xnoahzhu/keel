@@ -450,9 +450,12 @@ extension UsingTheFrontWindowTests.EditedField {
             try await user.click(.kind(KeelIconButton.self, in: LockScreenStocksView.self))
         },
         .init(name: "Market strip") { user in
-            try await user.click("Edit")
+            await user.press(",", .command)
             await user.turns(to: try #require(await user.opensWindow("settings")))
-            try await user.click(.kind(NSTextField.self, in: MarketStripReorderView.self))
+            let card = try #require(user.window.contentView?.firstSubview(MarketStripReorderView.self))
+            card.scrollToVisible(card.bounds)
+            await user.settle()
+            try await user.click(.named("Add\u{2026}", in: MarketStripReorderView.self))
         },
         .init(name: "PIN", typing: "1357") { user in
             try await UsingTheKeyboardTests.Opening.toPrivacy(user)

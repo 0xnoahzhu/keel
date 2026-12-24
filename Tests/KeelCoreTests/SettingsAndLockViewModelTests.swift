@@ -117,7 +117,10 @@ struct SettingsAndLockViewModelTests {
                         texts["\(row.id) value"] = button.text.isEmpty ? nil : button.text
                         texts["\(row.id) button"] = button.title
                         texts["\(row.id) reason"] = button.offReason
-                    case .login(let login): texts["\(row.id) value"] = login.modeText
+                    case .connection(let line):
+                        texts["\(row.id) value"] = line.login?.modeText
+                        texts["\(row.id) button"] = line.connectedText ?? line.connectTitle
+                        texts["\(row.id) reason"] = line.offReason
                     case .field, .meter, .statement: break
                     }
                 }
@@ -128,7 +131,6 @@ struct SettingsAndLockViewModelTests {
                 let strip = model.marketStrip
                 texts["strip count"] = strip.countText
                 texts["strip hint"] = strip.hint
-                texts["strip field"] = strip.fieldPlaceholder
                 texts["strip add"] = strip.addTitle
                 texts["strip reason"] = strip.addOffReason
                 for chip in strip.chips {
@@ -154,7 +156,7 @@ struct SettingsAndLockViewModelTests {
                 texts["lock add"] = list.addTooltip
                 texts["lock remove"] = list.removeTooltip
                 texts["lock line"] = list.line
-                texts["lock field"] = list.searchPlaceholder
+                texts["lock field"] = list.search.placeholder
             }
         }
         return texts
@@ -209,20 +211,17 @@ struct SettingsAndLockViewModelTests {
     /// Numbers, addresses, names, and the names of the languages in themselves.
     private static func isTheSameEverywhere(_ text: String) -> Bool {
         text.replacing(/AM|PM|ET/, with: "").filter(\.isLetter).isEmpty
-            || ["DU\u{2022}\u{2022}\u{2022}0000 \u{00B7} PAPER", "IB Gateway 10.53", "IB Gateway", "F, PFE", "PIN", "0.6 s"].contains(text)
+            || ["DU\u{2022}\u{2022}\u{2022}0000 \u{00B7} PAPER", "IB Gateway 10.53", "IB Gateway", "F, PFE", "NASDAQ, ARCA, IEX", "PIN", "0.6 s"].contains(text)
             || AppLanguageChoice.allCases.contains { $0 != .system && $0.nativeDisplayName == text }
     }
 
-    @Test("A button that leads to a group shows it first and marked, and Up and Down walk the panes")
-    func highlightedGroup() async throws {
+    @Test("Up and Down walk the panes and stop at the first")
+    func walksThePanes() async throws {
         try await Support.withStore { store in
             let model = SettingsViewModel(store: store)
-            store.openSettings(pane: .general, focusTarget: SettingsViewModel.stripFocusTarget)
-            #expect(model.sections.first?.isHighlighted == true)
-            #expect(model.sections.filter(\.isHighlighted).map(\.id).allSatisfy { $0.hasPrefix("strip") })
+            store.openSettings(pane: .general)
             #expect(model.handleKey(key(.arrowDown)))
             #expect(model.pane == .trading)
-            #expect(!model.sections.contains { $0.isHighlighted })
             #expect(!model.handleKey(key(.arrowDown, editing: true)))
             #expect(model.handleKey(key(.arrowUp)))
             #expect(model.handleKey(key(.arrowUp)))
@@ -299,42 +298,91 @@ struct SettingsAndLockViewModelTests {
             await model.undoNote()
             #expect(store.settings.marketStripSymbols == ["SPX", "NDX", "RUT", "VIX"])
             for symbol in ["SPX", "NDX", "RUT"] { await model.removeStripSymbol(symbol) }
-            #expect(await model.handleStripKey(key(.delete), on: "VIX") == .focusField)
+            #expect(await model.handleStripKey(key(.delete), on: "VIX") == .focusAdd)
             #expect(await model.handleStripKey(key(.arrowUp), on: "VIX") == .ignored)
         }
     }
 
-    @Test("The strip takes up to eight known symbols, and says why it does not take another")
+    @Test("A120: a symbol that could not be added is said, until something else is typed; without a connection the rows give way to the reason")
+    func notAdded() async throws {
+        try await Support.withStore { store in
+            var isOffline = false, tried: [String] = [], keeps = false
+            let search = SymbolSearchViewModel(store: store, place: SymbolSearchPlace(
+                field: .lockStocks, words: "symbolSearch.lock", offReason: { isOffline ? "No connection." : nil },
+                suggested: { [FoundSymbol(symbol: "AVGO", name: "Broadcom Inc"), FoundSymbol(symbol: "TSM")] }, find: { _ in [] },
+                add: { found in
+                    tried.append(found.symbol)
+                    return keeps
+                }
+            ))
+            search.open()
+            #expect(await !search.add("TSM"))
+            #expect(tried == ["TSM"] && search.isOpen)
+            #expect(search.state == .message("TSM could not be added. Try again."))
+            _ = await search.handleKey(key(.arrowDown, editing: true))
+            #expect(search.state.rows.map(\.symbol) == ["AVGO", "TSM"] && search.state.rows.first?.isHighlighted == true)
+            isOffline = true
+            #expect(search.state == .message("No connection."))
+            #expect(await !search.add("TSM"))
+            #expect(tried == ["TSM"])
+            (isOffline, keeps) = (false, true)
+            #expect(await search.add("TSM"))
+            #expect(!search.isOpen)
+        }
+    }
+
+    @Test("The strip's search suggests before anything is typed, stays open for the next symbol, dims what is there, and closes when eight are on it")
     func marketStripSymbols() async throws {
         let clock = TestClock()
         try await Support.withStore(clock: clock) { store in
-            let model = SettingsViewModel(store: store)
-            #expect(model.marketStrip.addOffReason == "Type a symbol first.")
-            model.typeStripSymbol("spx")
-            #expect(model.marketStrip.addOffReason == "It is on the strip already.")
-            #expect(await !model.addStripSymbol())
+            let model = SettingsViewModel(store: store), search = model.stripSearch
+            #expect(model.marketStrip.addTitle == "Add\u{2026}" && model.marketStrip.addOffReason == nil && !model.marketStrip.isSearchOpen)
+            search.open()
+            #expect(model.marketStrip.isSearchOpen && model.openSearch === search)
+            guard case .suggested(let head, let rows) = search.state else { Issue.record("no suggestions"); return }
+            #expect(head == "Suggested" && rows.prefix(4).map(\.symbol) == ["SPY", "QQQ", "IWM", "DIA"])
+            #expect(rows.first?.name == "SPDR S&P 500 ETF Trust" || rows.first?.name.isEmpty == false)
+            #expect(rows.first?.trailingText == "ETF" && rows.count == SymbolSearchViewModel.mostSuggested)
+            #expect(rows.allSatisfy { $0.canAdd && !$0.isHighlighted })
+            // Return on nothing adds nothing; an arrow key points at the first.
+            #expect(await search.handleKey(key(.return, editing: true)))
+            #expect(store.settings.marketStripSymbols.count == 4 && search.isOpen)
+            #expect(await search.handleKey(key(.arrowDown, editing: true)))
+            #expect(await search.handleKey(key(.return, editing: true)))
+            #expect(store.settings.marketStripSymbols == ["SPX", "NDX", "RUT", "VIX", "SPY"])
+            #expect(search.isOpen && search.typedText.isEmpty && search.state.rows.first?.symbol == "QQQ")
 
-            // A symbol that Keel has not met is looked up once, when the typing rests.
+            // What is there is dimmed, and an index is an index.
             let sleepers = clock.pendingSleeperCount
-            model.typeStripSymbol("zz")
-            model.typeStripSymbol("zzzz")
-            #expect(model.marketStrip.fieldText == "ZZZZ")
-            #expect(model.marketStrip.addOffReason == "Searching\u{2026}")
+            search.type("spx")
             await clock.waitForSleepers(atLeast: sleepers + 1)
             clock.advance(by: .milliseconds(400))
-            await waitUntil { model.marketStrip.addOffReason == "Keel does not know ZZZZ." }
+            await waitUntil { search.state.rows.first?.symbol == "SPX" }
+            #expect(search.state.rows.first?.canAdd == false && search.state.rows.first?.trailingText == "On the strip")
+            #expect(await !search.add("SPX"))
+            search.type("zzzz")
+            await clock.waitForSleepers(atLeast: sleepers + 1)
+            clock.advance(by: .milliseconds(400))
+            await waitUntil { search.state == .message("No US stock, ETF or index matches \u{201C}zzzz\u{201D}") }
 
-            for symbol in ["nvda", "aapl", "spy", "tsla"] {
-                model.typeStripSymbol(symbol)
-                #expect(model.marketStrip.addOffReason == nil)
-                #expect(await model.addStripSymbol())
-                #expect(model.marketStrip.fieldText.isEmpty)
+            for (place, symbol) in ["nvda", "aapl", "tsla"].enumerated() {
+                #expect(search.isOpen, "\(symbol)")
+                search.type(symbol)
+                await clock.waitForSleepers(atLeast: sleepers + 1)
+                clock.advance(by: .milliseconds(400))
+                await waitUntil { search.state.rows.contains { $0.symbol == symbol.uppercased() } }
+                #expect(await search.handleKey(key(.return, editing: true)))
+                #expect(store.settings.marketStripSymbols.count == 6 + place)
             }
-            #expect(store.settings.marketStripSymbols == ["SPX", "NDX", "RUT", "VIX", "NVDA", "AAPL", "SPY", "TSLA"])
-            #expect(model.marketStrip.countText == "8 of 8")
-            model.typeStripSymbol("msft")
+            #expect(store.settings.marketStripSymbols == ["SPX", "NDX", "RUT", "VIX", "SPY", "NVDA", "AAPL", "TSLA"])
+            #expect(!search.isOpen && model.marketStrip.countText == "8 of 8")
             #expect(model.marketStrip.addOffReason == "The strip holds up to 8 symbols.")
-            #expect(await !model.addStripSymbol())
+            search.open()
+            #expect(!search.isOpen)
+            await model.removeStripSymbol("TSLA")
+            #expect(model.marketStrip.addOffReason == nil)
+            await store.setSimulatedConnection(up: false)
+            #expect(model.marketStrip.addOffReason == "Connect to IB Gateway to add a symbol.")
         }
     }
 
@@ -472,7 +520,7 @@ struct SettingsAndLockViewModelTests {
 
     // MARK: - Settings: Lock Screen Stocks
 
-    private func symbols(_ state: LockStockSearchState) -> [String] {
+    private func symbols(_ state: SymbolSearchState) -> [String] {
         guard case .results(let rows) = state else { return [] }
         return rows.map(\.symbol)
     }
@@ -487,43 +535,45 @@ struct SettingsAndLockViewModelTests {
             #expect(list.rows.map(\.symbol) == ["AMD", "SPY"])
             #expect(list.countText == "2 of 20")
             list.openSearch()
-            #expect(list.searchState == .hint("Type a symbol or a company name."))
+            guard case .suggested("Suggested", let offered) = list.search.state else { Issue.record("no suggestions"); return }
+            #expect(offered.map(\.symbol).allSatisfy { !["AMD", "SPY", "NVDA", "TSLA", "SPX"].contains($0) } && !offered.isEmpty, "\(offered.map(\.symbol))")
+            #expect(offered.allSatisfy { !$0.name.isEmpty && !$0.trailingText.isEmpty }, "What it is stands beside every one.")
 
             let sleepers = clock.pendingSleeperCount
-            list.type("m")
+            list.search.type("m")
             await clock.waitForSleepers(atLeast: sleepers + 1)
             clock.advance(by: .milliseconds(300))
-            list.type("mi")
+            list.search.type("mi")
             await clock.waitForSleepers(atLeast: sleepers + 1)
             clock.advance(by: .milliseconds(399))
             try? await Task.sleep(for: .milliseconds(20))
-            #expect(list.searchState == .searching("Searching\u{2026}"), "the second key started the wait again")
+            #expect(list.search.state == .searching("Searching\u{2026}"), "the second key started the wait again")
             clock.advance(by: .milliseconds(1))
-            await waitUntil { symbols(list.searchState) == ["MSFT", "MU", "AMD", "SMCI"] }
-            guard case .results(let rows) = list.searchState else { return }
+            await waitUntil { symbols(list.search.state) == ["MSFT", "MU", "AMD", "SMCI"] }
+            guard case .results(let rows) = list.search.state else { return }
             #expect(rows[0].trailingText == "In the list")
             #expect(rows[0].tooltip == "MSFT is in the list already.")
             #expect(rows[1].trailingText == "NASDAQ")
             #expect(rows.map(\.canAdd) == [false, true, false, true])
             #expect(rows.map(\.isHighlighted) == [false, true, false, false], "the highlight passes over what the list has")
-            #expect(await !list.add("MSFT"))
-            #expect(await list.handleSearchKey(key(.arrowDown, editing: true)))
-            guard case .results(let moved) = list.searchState else { return }
+            #expect(await !list.search.add("MSFT"))
+            #expect(await list.search.handleKey(key(.arrowDown, editing: true)))
+            guard case .results(let moved) = list.search.state else { return }
             #expect(moved.last?.isHighlighted == true)
-            #expect(await list.handleSearchKey(key(.arrowUp, editing: true)))
-            #expect(await list.handleSearchKey(key(.return, editing: true)))
+            #expect(await list.search.handleKey(key(.arrowUp, editing: true)))
+            #expect(await list.search.handleKey(key(.return, editing: true)))
             #expect(!list.isSearchOpen)
             #expect(list.rows.map(\.symbol) == ["AMD", "SPY", "MU"])
             #expect(list.rows.last?.name == "Micron Technology")
             #expect(list.rows.last?.isSelected == true)
 
             list.openSearch()
-            #expect(list.searchText.isEmpty)
-            list.type("zzzz")
+            #expect(list.search.typedText.isEmpty)
+            list.search.type("zzzz")
             await clock.waitForSleepers(atLeast: sleepers + 1)
             clock.advance(by: .milliseconds(400))
-            await waitUntil { list.searchState == .message("No US stock or ETF matches \u{201C}zzzz\u{201D}") }
-            #expect(await list.handleSearchKey(key(.escape, editing: true)))
+            await waitUntil { list.search.state == .message("No US stock or ETF matches \u{201C}zzzz\u{201D}") }
+            #expect(await list.search.handleKey(key(.escape, editing: true)))
             #expect(!list.isSearchOpen)
         }
     }
@@ -574,22 +624,26 @@ struct SettingsAndLockViewModelTests {
         let model = SettingsViewModel(store: store), broker = try #require(store.broker as? SimulatedBroker)
         model.choosePane(.connection)
         @MainActor func login() throws -> SettingsRow { try #require(rows(model).first { $0.id == "gateway.signedIn" }) }
-        #expect(try login().control == .login(SettingsLogin(modeText: "PAPER", isLive: false, numbers: CanonicalMarket.accountId.masked)))
+        @MainActor func line() throws -> SettingsConnection {
+            guard case .connection(let line) = try login().control else { throw StorageError.validationFailed("no line") }
+            return line
+        }
+        #expect(try line().login == SettingsLogin(modeText: "PAPER", isLive: false, numbers: CanonicalMarket.accountId.masked))
+        #expect(try line().connectedText == "Connected")
         #expect(try login().label == "Signed in to" && login().help == "Live or paper follows the login of IB Gateway.")
-        #expect(rows(model).map(\.id).prefix(5) == ["gateway.host", "gateway.port", "gateway.client", "gateway.reconnect", "gateway.signedIn"], "\(rows(model).map(\.id))")
+        #expect(rows(model).map(\.id).prefix(6) == ["gateway.host", "gateway.port", "gateway.signedIn", "gateway.reconnect", "market.viewOnly", "gateway.client"], "\(rows(model).map(\.id))")
 
         await store.gatewaySignsIn(to: [CanonicalMarket.liveAccountId, "U0000042"])
-        #expect(try login().control == .login(SettingsLogin(
+        #expect(try line().login == SettingsLogin(
             modeText: "LIVE", isLive: true, numbers: "\(CanonicalMarket.liveAccountId.masked), U\u{2022}\u{2022}\u{2022}0042"
-        )))
+        ))
 
         await broker.setConnectionUp(false)
         await store.flushBrokerEvents()
         #expect(try login().label == "Not connected since 1:52:00 PM.")
-        guard case .button(let button) = try login().control else { Issue.record("no button"); return }
-        #expect(button.offReason == nil && button.command == .reconnect)
+        #expect(try line().offReason == nil && line().connectedText == nil && line().login == nil && line().connectTitle == "Connect")
         await broker.meetConnections(with: .refuses(.gatewayProblem(.notPaper)))
-        await model.perform(button.command)
+        await model.perform(.connect)
         await store.flushBrokerEvents()
         #expect(!store.connectionState.isConnected)
         let why = try login().help ?? ""
@@ -603,7 +657,7 @@ struct SettingsAndLockViewModelTests {
             try await store.setLanguage(language == .english ? .english : .simplifiedChinese)
             let model = SettingsViewModel(store: store)
             model.choosePane(.connection)
-            let ids = ["gateway.host", "gateway.port", "gateway.client", "gateway.reconnect", "gateway.signedIn", "market.viewOnly"]
+            let ids = ["gateway.host", "gateway.port", "gateway.signedIn", "gateway.reconnect", "market.viewOnly", "gateway.client"]
             #expect(Array(rows(model).map(\.id).prefix(6)) == ids, "\(rows(model).map(\.id))")
             // A112: neither a choice of a market nor a word of one.
             for text in texts(of: model).filter({ $0.key != "gateway.signedIn value" }).values {
@@ -626,7 +680,7 @@ struct SettingsAndLockViewModelTests {
             let model = SettingsViewModel(store: store)
             model.choosePane(.dataBudget)
             @MainActor func history() throws -> (label: String, meter: SettingsMeter) {
-                guard let section = model.sections.first, case .rows(let rows) = section.content,
+                guard let section = model.sections.first(where: { $0.id == "budget" }), case .rows(let rows) = section.content,
                       let row = rows.first(where: { $0.id == "budget.history" }), case .meter(let meter) = row.control else {
                     throw StorageError.validationFailed("no meter")
                 }

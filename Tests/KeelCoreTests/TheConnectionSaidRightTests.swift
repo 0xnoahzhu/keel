@@ -202,7 +202,7 @@ struct TheConnectionSaidRightTests {
 
     // MARK: - A corrected address
 
-    @Test("REH-F2: a corrected port is asked at once, also after a refusal that nobody tries again, and the old reason is gone", arguments: [
+    @Test("REH-F2, A120: with Connect a corrected port is asked at once, also after a refusal that nobody tries again, and the old reason is gone", arguments: [
         GatewayProblem.refused, .clientNumberInUse
     ])
     func corrected(_ problem: GatewayProblem) async throws {
@@ -215,6 +215,8 @@ struct TheConnectionSaidRightTests {
             #expect(store.isAwaitingFirstConnection, "Switched off: nobody tries again.")
             await broker.meetConnections(with: nil)
             await store.changeGateway(.port(4_322))
+            #expect(!store.connectionState.isConnected && store.isAwaitingFirstConnection, "Typing connects nothing.")
+            await store.reconnectNow()
             #expect(store.firstConnectionSentence != store.sentence(for: problem))
             for _ in 0..<2_000 where !store.connectionState.isConnected { try await Task.sleep(for: .milliseconds(2)) }
             #expect(store.connectionState.isConnected)
@@ -283,7 +285,6 @@ struct TheConnectionSaidRightTests {
                     // macOS's own settings are another window.
                     if [.refused, .unknownName, .clientNumberInUse].contains(problem) { #expect(!sentence.contains(word), "\(sentence)") }
                     #expect(!sentence.contains("gateway.problem"))
-                    #expect(!store.localizer.string("settings.data.delayed.help").contains("100"))
                 }
             }
         }

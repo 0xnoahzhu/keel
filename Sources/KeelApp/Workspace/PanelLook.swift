@@ -9,13 +9,10 @@ enum PanelLook {
     /// The title of a pane of Settings and of the shortcuts: 15, bold. The style `title3` is semibold.
     static var titleFont: NSFont { KeelTypography.systemFont(ofSize: 15, weight: .bold, tabularDigits: false) }
 
-    /// Draws the ground of a group. Its edge shows only for somebody who asked macOS for borders or more contrast, or while
-    /// Settings points at the group.
-    static func drawBox(_ rect: CGRect, isHighlighted: Bool = false, theme: KeelTheme) {
+    /// Draws the ground of a group. Its edge shows only for somebody who asked macOS for borders or more contrast.
+    static func drawBox(_ rect: CGRect, theme: KeelTheme) {
         KeelDrawing.fillRoundedRect(rect, radius: boxRadius, color: theme.groupBox)
-        if isHighlighted {
-            KeelDrawing.strokeRoundedRect(rect, radius: boxRadius, lineWidth: 2, color: theme.tint)
-        } else if let edge = theme.controlEdge {
+        if let edge = theme.controlEdge {
             KeelDrawing.strokeRoundedRect(rect, radius: boxRadius, lineWidth: 1, color: edge)
         }
     }

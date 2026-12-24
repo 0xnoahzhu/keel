@@ -636,6 +636,7 @@ public final class OrderWindowSheetController: NSViewController {
                 vm.updateConditionEditor { $0.symbolText = sym }
             }
         }
+        conditionsPopover.symbolSearch = store.makeConditionSearch { [weak self] symbol in self?.conditionsPopover.onSymbolChanged?(symbol) }
         conditionsPopover.onSelectOperator = { [weak self] op in
             self?.mutateTicket { vm in
                 vm.updateConditionEditor { $0.operator = op }

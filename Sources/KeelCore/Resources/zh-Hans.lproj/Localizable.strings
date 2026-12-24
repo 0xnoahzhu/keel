@@ -904,10 +904,8 @@
 "settings.group.unlock" = "解锁";
 "settings.group.lockStocks" = "锁屏股票";
 "settings.group.aboutLock" = "关于锁定";
-"settings.group.gateway" = "Gateway 设置（读取自 IB Gateway）";
-"settings.group.data" = "数据权限与数据中心状态（来自 IB Gateway）";
+"settings.group.gateway" = "从 IB Gateway 读取";
 "settings.group.budget" = "IB 额度";
-"settings.group.subscriptions" = "订阅";
 "settings.theme" = "外观";
 "settings.theme.auto" = "自动";
 "settings.theme.light" = "浅色";
@@ -936,12 +934,8 @@
 "settings.strip.count" = "{n} / {max}";
 "settings.strip.drag" = "拖动可调整顺序。";
 "settings.strip.field" = "代码";
-"settings.strip.add" = "添加";
 "settings.strip.remove.tip" = "从大盘条移除 {sym}";
 "settings.strip.full" = "大盘条最多 {n} 个代码。";
-"settings.strip.typeFirst" = "请先输入代码。";
-"settings.strip.unknown" = "Keel 不认识 {sym}。";
-"settings.strip.already" = "已在大盘条上。";
 "settings.hours" = "默认交易时段";
 "settings.hours.help" = "适用于股票和 ETF。24/7 只能在单笔订单上选择，不能设为默认。";
 "settings.quantity" = "数量单位";
@@ -1049,9 +1043,6 @@
 "settings.lock.remove.none" = "选中一个代码才能移除。";
 "settings.lock.search.placeholder" = "代码或公司名称";
 "settings.lock.search.hint" = "输入代码或公司名称。";
-"settings.lock.search.none" = "没有与“{text}”匹配的美国股票或 ETF";
-"settings.lock.search.inList" = "已在列表中";
-"settings.lock.search.inList.tip" = "{sym} 已在列表中。";
 "settings.lock.noteAdded" = "{sym} 已添加到锁屏股票。";
 "settings.lock.noteRemoved" = "{sym} 已从锁屏股票中移除。";
 
@@ -1059,7 +1050,7 @@
 "settings.gateway.host" = "主机";
 "settings.gateway.port" = "端口";
 "settings.gateway.client" = "客户端 ID";
-"settings.gateway.client.help" = "Keel 能看到其他程序的订单，但只会修改和撤销以自己的 ID 提交的订单。";
+"settings.gateway.client.help" = "Keel 只更改和取消用自己编号下的订单。";
 "settings.gateway.version" = "服务器版本";
 "settings.gateway.version.help" = "24/7 订单需要 228 或更高版本。";
 "settings.gateway.readOnly" = "只读 API";
@@ -1071,9 +1062,6 @@
 "settings.gateway.restart.value" = "美东 {t}";
 "settings.gateway.restart.help" = "{t} 自动重启（来自 IB Gateway 的 Lock and Exit 设置）。";
 "settings.gateway.reconnect" = "自动重连";
-"settings.data.stocks" = "美国股票和 ETF";
-"settings.data.options" = "美国期权（OPRA）";
-"settings.data.delayed.help" = "未订阅对应交易所行情：Keel 标为延时。";
 "settings.data.farms" = "数据中心";
 "settings.data.farms.connected" = "已连接";
 "settings.data.farms.broken" = "中断（2103、2105）";
@@ -1084,16 +1072,12 @@
 "settings.budget.lines" = "行情线路：{n} / {max}（与 TWS 共用）";
 "settings.budget.lines.help" = "用尽后，Keel 会停止接收你看不到的行情。期权链各行仅在可见时接收。";
 "settings.budget.depth" = "深度订阅 {n} / {max}";
-"settings.budget.depth.help" = "再打开一个盘口会关闭最久未查看的那个。";
 "settings.budget.ticks" = "逐笔成交 · 最多 {max} 路，已用 {n} 路（与 TWS 共用）";
 "settings.budget.ticks.help" = "新的一路会替换你未在查看的最旧一路。";
 "settings.budget.scanners" = "扫描器 {n} / {max}";
 "settings.budget.scanners.help" = "Keel 会暂停不在屏幕上的扫描器。";
 "settings.budget.history" = "最近 10 分钟的历史请求：{n} / {max}";
 "settings.budget.history.help" = "超过上限后 IB 响应变慢：Keel 会让图表排队加载，并在图上说明。";
-"settings.budget.books" = "已打开的盘口";
-"settings.budget.books.none" = "无";
-"settings.budget.delayed" = "没有订阅的数据";
 
 /* Settings Window: Notes with Undo */
 "settings.note.changed" = "{label}：{value}。";
@@ -4144,12 +4128,9 @@
 "cards.show" = "显示";
 "cards.amount" = "金额";
 "cards.copy" = "拷贝";
-"cards.save" = "保存";
+"cards.save" = "保存…";
 "cards.live" = "实时。图片中的数字停在保存那一刻。";
 "cards.copied" = "已拷贝，可以粘贴到任何地方。";
-"cards.saved" = "已存到“图片”文件夹。";
-"cards.savedElsewhere" = "已保存。";
-"cards.notSaved" = "Keel 无法写入“图片”文件夹，请选择别的位置。";
 "cards.notDrawn" = "卡片没有画出来，请再试一次。";
 "cards.notCopied" = "卡片没有拷贝成功，请再试一次。";
 "cards.waiting" = "正在载入 K 线。";
@@ -4570,7 +4551,7 @@
 "toolbar.demo" = "演示";
 "review.preview.demo" = "预览";
 "review.preview.demo.waiting" = "正在等待预览…";
-"settings.gateway.port.help" = "IB Gateway 的实盘端口是 4001，模拟盘是 4002。以账号为准，不看端口。";
+"settings.gateway.port.help" = "IB Gateway 的模拟盘端口是 4002，实盘是 4001。";
 "settings.gateway.signedIn" = "登录账户";
 "settings.gateway.follows" = "实盘还是模拟盘，由 IB Gateway 的登录决定。";
 "history.otherAccount" = "这里是%1$@ 的交易。IB Gateway 登录的是%2$@。";
@@ -5308,3 +5289,48 @@
 "cards.candles.noCourse" = "还不知道当天的走势，画不出曲线。";
 "options.adjusted.noLeg" = "调整后的合约只能单独交易。";
 "standing.reason.servers" = "IB Gateway 没有连接到 IBKR。";
+
+/* A120: settings say what is, a card asks where it goes */
+"settings.group.connecting" = "Keel 的连接方式";
+"settings.connect.typeFirst" = "请先输入主机和端口。";
+"settings.connect.where" = "点“连接”会连到 {host}，端口 {port}。";
+"settings.connect.trying" = "正在连接…";
+"settings.connect.trying.where" = "正在连到 {host}，端口 {port}。";
+"start.pressConnect" = "地址已填好，点“连接”即可使用。";
+"settings.group.marketData" = "你的行情数据";
+"settings.marketData.stocks" = "美国股票和 ETF";
+"settings.marketData.options" = "美国期权（OPRA）";
+"settings.marketData.indexes" = "指数";
+"settings.marketData.depth" = "盘口深度";
+"settings.marketData.live" = "实时";
+"settings.marketData.none" = "无";
+"settings.marketData.notAsked" = "还没有询问过";
+"settings.marketData.notConnected" = "未连接";
+"settings.marketData.stocks.ask" = "打开一只股票即可知道。";
+"settings.marketData.options.ask" = "打开一个期权链即可知道。";
+"settings.marketData.indexes.ask" = "在大盘条上放一个指数即可知道。";
+"settings.marketData.depth.ask" = "打开一只股票的盘口即可知道。";
+"settings.marketData.stocks.delayed" = "所在交易所没有订阅，行情延时：{names}。";
+"settings.marketData.withoutSubscription" = "没有订阅：{names}。";
+"settings.marketData.depth.missing" = "没有深度订阅：{names}。";
+"settings.marketData.depth.refused" = "没有盘口深度的订阅。";
+"settings.budget.depth.none" = "没有打开的盘口。";
+"settings.budget.depth.open" = "当前打开：{names}。";
+"settings.budget.depth.full" = "当前打开：{names}。再打开一个会关闭最久没看的那个。";
+"symbolSearch.suggested" = "建议";
+"symbolSearch.noAnswer" = "IBKR 没有回应。重新输入即可再问一次。";
+"symbolSearch.notAdded" = "{sym} 没有添加成功，请再试一次。";
+"symbolSearch.strip.add" = "添加…";
+"symbolSearch.strip.title" = "在大盘条上添加代码";
+"symbolSearch.strip.there" = "已在大盘条上";
+"symbolSearch.strip.there.tip" = "{sym} 已在大盘条上。";
+"symbolSearch.strip.none" = "没有与“{text}”匹配的美国股票、ETF 或指数";
+"symbolSearch.lock.title" = "在锁屏股票中添加代码";
+"symbolSearch.lock.there" = "已在列表中";
+"symbolSearch.lock.there.tip" = "{sym} 已在列表中。";
+"symbolSearch.lock.none" = "没有与“{text}”匹配的美国股票或 ETF";
+"symbolSearch.condition.title" = "条件的代码";
+"symbolSearch.condition.none" = "没有与“{text}”匹配的美国股票、ETF 或指数";
+"cards.saving" = "正在保存…";
+"cards.savedIn" = "已存到“{folder}”。";
+"cards.notSavedIn" = "Keel 无法写入“{folder}”。请再次保存，并选择别的文件夹。";

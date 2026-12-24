@@ -380,7 +380,11 @@ extension UsingTheKeyboardTests.Opening {
 
     private static let settings: [Self] = [
         .init(name: "Change PIN", surface: ChangePinSheet.self, goThere: toPrivacy) { try await $0.click("Change PIN…") },
-        .init(name: "Stock for the lock screen", surface: KeelPopoverView.self, goThere: toPrivacy) {
+        // Its button has the keyboard afterwards, whoever had it before (`A120`).
+        .init(name: "Stock for the lock screen", surface: KeelPopoverView.self, goThere: {
+            try await toPrivacy($0)
+            try #require($0.window.contentView?.firstSubview(LockScreenStocksView.self)).plusButton.takeKeyboard()
+        }) {
             try await $0.click(.kind(KeelIconButton.self, in: LockScreenStocksView.self))
         },
     ]

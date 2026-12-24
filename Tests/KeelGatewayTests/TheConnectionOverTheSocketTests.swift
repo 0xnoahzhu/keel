@@ -60,11 +60,12 @@ struct TheConnectionOverTheSocketTests {
         if let failure { throw failure }
     }
 
-    @Test("Nobody listens at the port: once it is corrected the refusal is gone in the same moment, and the connection stands")
+    @Test("Nobody listens at the port: once it is corrected, Connect takes the refusal away and the connection stands")
     func correctedPort() async throws {
         try await opens(at: try await SocketListener.freePort()) { store, _, listener in
             await comes("refused") { store.firstConnection == .refused(.gatewayProblem(.refused)) }
             await store.changeGateway(.port(listener.port))
+            await store.connectToTypedAddress()
             #expect(store.firstConnectionSentence != store.sentence(for: .refused))
             await comes("connected") { store.connectionState.isConnected }
             await comes("the account") { store.shownAccount?.mode == .paper }
