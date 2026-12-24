@@ -57,6 +57,10 @@ extension OrderReviewViewModel {
     var limitProblem: String? {
         guard isWithoutLimit else { return nil }
         guard kind == .close, let side = ticket?.draft.side else { return environment.localizer.string("close.noLimit") }
+        // IBKR has said that no price will come (A114).
+        if let reason = environment.reasonForNoPrice {
+            return environment.localizer.format("notKnown.close.noPrices", environment.phrases.contractLabel(environment.contract), reason)
+        }
         return environment.localizer.string(side == .sell ? "close.noLimitBid" : "close.noLimitAsk")
     }
 
@@ -119,7 +123,8 @@ extension KeelStore {
         let side: OrderSide = position.quantity > 0 ? .sell : .buy
         func isMissing() -> Bool {
             guard let environment = reviewEnvironment(for: position.contract) else { return false }
-            return ClosingPrice(side: side, in: environment) == .missing
+            // An ask alone is no market yet: the bid can come a moment after it.
+            return ClosingPrice(side: side, in: environment) == .missing || (side == .sell ? environment.quote?.bid : environment.quote?.ask) == nil
         }
         guard connectionState.isConnected, isMissing() else { return }
         for _ in 0 ..< 10 {
@@ -191,13 +196,7 @@ extension KeelStore {
 
     /// Whether a position is left that has no stop at work: `order` ended, and what else had to go for the same closing order did before it.
     private func isLeftWithoutStop(_ gone: [Order]) -> Bool {
-        gone.filter(\.isProtectiveStopOrder).contains { stop in
-            effectivePositions.contains { $0.contract.holdingKey == stop.contract.holdingKey && ($0.quantity > 0) == (stop.side == .sell) && $0.quantity != 0 }
-                && !liveOpenOrders.contains { other in
-                    !gone.contains { $0.id == other.id } && other.status.isWorking && other.isProtectiveStopOrder
-                        && other.remaining(stop.side, of: stop.contract) > 0
-                }
-        }
+        gone.filter(\.isProtectiveStopOrder).contains { isHeldWithoutStop($0.contract, exit: $0.side, besides: gone.map(\.id)) == true }
     }
 
     /// The same where the user looks: in the sheet that is still open, with `Review Again`, and on the page behind it (`PRF-orders-8`).

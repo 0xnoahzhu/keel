@@ -243,7 +243,8 @@ public struct TradingPhrases: Sendable, Hashable {
 
     /// The bar of an order: of the day in which it works (`A101`), or for an order for an auction the day of the auction, which alone is
     /// marked.
-    public func coverageBar(of draft: OrderDraft, hours: TradingHoursChoice, schedule: SessionSchedule, now: Date) -> TicketCoverageBar {
+    public func coverageBar(of draft: OrderDraft, hours chosen: TradingHoursChoice, schedule: SessionSchedule, now: Date) -> TicketCoverageBar {
+        let hours = chosen.filling(draft.orderType)
         guard let auction = OrderDescriber.auctionTiming(of: draft, schedule: schedule, now: now) else {
             return coverageBar(schedule.coverage(for: hours, tif: draft.tif, tradeDate: schedule.workingDay(for: hours, from: now), now: now))
         }
@@ -415,7 +416,7 @@ public struct TradingPhrases: Sendable, Hashable {
         guard wording == .long else { return shortSentence(for: draft, quantity: quantity) }
         let isBuying = draft.side == .buy
         let hours = hoursClause(
-            draft.isCombo ? .regular : draft.tradingHours, tif: draft.tif, schedule: schedule, now: now, waits: waitsForItsHours
+            draft.isCombo ? .regular : draft.fillingHours, tif: draft.tif, schedule: schedule, now: now, waits: waitsForItsHours
         )
         guard !draft.isCombo else {
             // Only a day order ends where the hours end; every other time in force is named.
@@ -492,7 +493,7 @@ public struct TradingPhrases: Sendable, Hashable {
         guard !draft.isCombo else { return [legCount(draft.comboLegs.count), comboPrice(draft)].joined(separator: separator) }
         var time = draft.tif.rawValue
         if draft.tif == .gtd, let date = draft.goodTillDate, !date.isEmpty { time += " \(dayText(date))" }
-        let hours = draft.tradingHours == .regular ? [] : [t("ticket.sentence.hours.\(draft.tradingHours.rawValue)")]
+        let hours = draft.fillingHours == .regular ? [] : [t("ticket.sentence.hours.\(draft.fillingHours.rawValue)")]
         return (["\(KeelFormat.quantity(order.totalQuantity)) \(contractLabel(draft.contract))", time] + hours + extras(of: draft))
             .joined(separator: separator)
     }
@@ -528,21 +529,21 @@ public struct TradingPhrases: Sendable, Hashable {
     public func hoursSuffix(of order: Order) -> String {
         let hours = order.effectiveTradingHoursChoice
         if hours.reachesEarlyVenue { return " \u{00B7} \(hours.badgeMark)" }
-        return order.outsideRth ? t("trade.extSuffix") : ""
+        return order.outsideRth && hours.filling(order.orderType) == hours ? t("trade.extSuffix") : ""
     }
 
     /// `"Good till Dec 30, 4:00 PM ET"`, or the name of another time in force; in English, as the domain writes it (`REH-O7`).
     static func timeInForceLabel(of order: Order, schedule: SessionSchedule, now: Date) -> String {
         let phrases = TradingPhrases(localizer: .english, now: now)
         guard order.tif == .gtd, let raw = order.goodTillDate, let day = phrases.parsedDay(raw) else { return order.tif.label }
-        let end = order.effectiveTradingHoursChoice.closingMinute(on: day, schedule: schedule)
+        let end = order.fillingHours.closingMinute(on: day, schedule: schedule)
         return "Good till \(phrases.shortDay(day)), \(KeelFormat.timeOfDay(minute: end)) ET"
     }
 
     /// The same in the user's language.
     func timeInForceText(of order: Order, schedule: SessionSchedule) -> String {
         guard order.tif == .gtd, let raw = order.goodTillDate, let day = parsedDay(raw) else { return text(order.tif.label) }
-        let end = order.effectiveTradingHoursChoice.closingMinute(on: day, schedule: schedule)
+        let end = order.fillingHours.closingMinute(on: day, schedule: schedule)
         return t("ticket.tif.goodTill", shortDay(day), KeelFormat.timeOfDay(minute: end))
     }
 
@@ -583,7 +584,7 @@ public struct TradingPhrases: Sendable, Hashable {
             if draft.tif == .gtd, let date = draft.goodTillDate, !date.isEmpty { codes.append(dayText(date)) }
         }
         if !draft.isCombo {
-            switch draft.tradingHours {
+            switch draft.fillingHours {
             case .regular: break
             case .extended: codes.append("EXT")
             case .always, .earlyVenueOnly: codes.append(draft.tradingHours.badgeMark)

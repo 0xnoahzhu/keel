@@ -54,6 +54,10 @@ struct AlertWatching {
     var hasLivePositions = false
     /// Only then a stop that is missing is gone.
     var hasLiveOrders = false
+    /// A list has come on this connection. The broker's word that it knows them comes one message before the lists: those on show are still
+    /// the ones of before the loss (A114).
+    var havePositionsCome = false
+    var haveOrdersCome = false
     /// The positions the account had at some moment of this run.
     var positionsSeen: Set<String> = []
     /// What has not been searched for missed alerts yet.
@@ -83,6 +87,7 @@ struct AlertWatching {
         contractsBeforeOutage.formUnion(contractsWithLiveQuote)
         contractsWithLiveQuote = []
         (hasLiveAccount, hasLiveDayPnL, hasLivePositions, hasLiveOrders) = (false, false, false, false)
+        (havePositionsCome, haveOrdersCome) = (false, false)
     }
 }
 
@@ -112,6 +117,7 @@ extension KeelStore {
         alertWatch.hasReadWatchedFile = true
         guard connectionState.isConnected else { return }
         alertWatch.hasLiveAccount = liveAccount != nil
+        (alertWatch.havePositionsCome, alertWatch.haveOrdersCome) = (true, true)
         ordersCame()
         positionsCame()
         searchForMissedAlerts()

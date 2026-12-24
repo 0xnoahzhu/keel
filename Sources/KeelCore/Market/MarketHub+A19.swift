@@ -461,6 +461,9 @@ extension KeelStore {
         )
     }
 
+    /// The candles of the small chart, for the last price that Keel knows (A114).
+    func orderChartSeriesKey(of underlying: Contract) -> MarketBarSeriesKey { orderChartSeries(of: underlying).key }
+
     public func setOrderChartInterval(_ id: String) {
         guard trading.orderChartIntervalId != id else { return }
         trading.orderChartIntervalId = id

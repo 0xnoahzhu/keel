@@ -20,7 +20,7 @@ public struct OrderBrokerNotice: Sendable, Hashable, Codable {
             switch cause {
             case .nextOpen, .auction, .goodAfterTime: return true
             // The message comes before the order has its status: what it is going to wait for shows in its hours.
-            case .sending: return !order.effectiveTradingHoursChoice.covers(order.contract.sessionSchedule().session(at: now))
+            case .sending: return !order.fillingHours.covers(order.contract.sessionSchedule().session(at: now))
             default: continue
             }
         }

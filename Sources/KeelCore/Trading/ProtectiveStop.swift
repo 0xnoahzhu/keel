@@ -12,7 +12,9 @@ public enum ProtectiveStop {
     static func working(for position: Position, in orders: [Order], clientId: Int) -> Order? {
         let exit: OrderSide = position.quantity > 0 ? .sell : .buy
         let stops = orders.filter { order in
-            guard order.status.isWorking, order.side == exit, order.isProtectiveStopOrder, !order.isCombo else { return false }
+            guard order.status.isWorking, order.side == exit, order.isProtectiveStopOrder, !order.isCombo,
+                  // The part of an entry that has not filled protects nothing yet.
+                  !OrderWaitingReason.hasChildHold(order.whyHeld) else { return false }
             return position.contract.kind == .option
                 ? order.contract.id == position.contract.id
                 : order.isOnShares && order.contract.symbol == position.contract.symbol

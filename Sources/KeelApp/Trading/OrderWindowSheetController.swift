@@ -416,6 +416,7 @@ public final class OrderWindowSheetController: NSViewController {
                 activeTicket = nil
             } else if var existing = activeTicket, existing.modifiedOrder?.id == modOrder.id {
                 existing.receive(env, isUnderReview: store.isOrderReviewOpen)
+                existing.renew(modified: modOrder)
                 activeTicket = existing
             } else {
                 activeTicket = store.changeTicket(for: modOrder)
@@ -675,6 +676,12 @@ public final class OrderWindowSheetController: NSViewController {
         reviewView.onAskPreviewAgain = { [weak self] in
             self?.store.askPreviewAgain()
             self?.reloadFromStore()
+        }
+        reviewView.onEnterPrice = { [weak self] in
+            Task { @MainActor [weak self] in
+                await self?.store.enterClosingPrice()
+                self?.reloadFromStore()
+            }
         }
         reviewView.onUseSuggestedSize = { [weak self] in
             self?.store.useSuggestedSizeInReview()

@@ -2599,14 +2599,17 @@ public final class KeelStore {
             now: clock.now,
             localizer: localizer,
             wording: settings.orderWording,
-            more: wordsBeforeCancel(of: order)
+            more: [wordsBeforeCancel(of: order), onlyStopWords(of: order)].compactMap(\.self).joined(separator: "\n\n").nilWhenEmpty
         )
         bumpVersion()
         return true
     }
 
     @discardableResult
-    public func askCancelAllOrders() -> Bool {
+    public func askCancelAllOrders() -> Bool { askCancelAllOrders(added: []) }
+
+    /// `added`: the orders that have come since the question was on show.
+    private func askCancelAllOrders(added: [Order]) -> Bool {
         let act = LoggedAct(log, "ask-cancel-all-orders"); defer { act.end() }
         let gate = tradeGate
         guard gate.isAllowed else {
@@ -2622,7 +2625,8 @@ public final class KeelStore {
         }
         trading.ordersInCancelAll = Set(ordersOfCancelAll.map(\.id))
         overlays.confirmationAlert = CancelOrderAlerts.all(
-            count: workingCount - staying, staying: staying, orders: namesOfOrders(ordersOfCancelAll), localizer: localizer
+            count: workingCount - staying, staying: staying, orders: namesOfOrders(ordersOfCancelAll), added: namesOfOrders(added),
+            localizer: localizer
         )
         bumpVersion()
         return true
@@ -2666,7 +2670,8 @@ public final class KeelStore {
             // An order that has come since is not among the names: nothing is cancelled, and the question names it too (A106).
             guard trading.ordersInCancelAll.isSuperset(of: ordersOfCancelAll.map(\.id)) else {
                 act.no("an order has come since the question")
-                askCancelAllOrders()
+                let known = trading.ordersInCancelAll
+                _ = askCancelAllOrders(added: ordersOfCancelAll.filter { !known.contains($0.id) })
                 return
             }
             await cancelAllAndTell()
@@ -2829,12 +2834,15 @@ public final class KeelStore {
         do {
             try await logged(number, "exercise") { try await sending(in: request.accountId) { try await broker.exerciseOption(request) } }
         } catch BrokerError.exerciseNotAllowed(let reason) where reason == BrokerError.exerciseUnanswered {
-            // It may have arrived: the next review has to say so.
+            // It may have arrived: the next review has to say so, and the bell for whoever does not see the sheet.
+            await tellOfExercise(request, isLost: true)
+            await noteToldAsLost(sent)
             throw BrokerError.exerciseNotAllowed(reason: reason)
         } catch {
             await forgetSentExercise(sent)
             throw error
         }
+        await tellOfExercise(request, isLost: false)
         bumpVersion()
     }
 
@@ -3226,6 +3234,7 @@ public final class KeelStore {
             registerContract(contract)
         }
         alertWatch.hasLiveAccount = liveAccount != nil
+        (alertWatch.havePositionsCome, alertWatch.haveOrdersCome) = (true, true)
         ordersCame()
         positionsCame()
     }
@@ -3431,6 +3440,7 @@ public final class KeelStore {
 
         case .positionsUpdated(_, let positions):
             livePositions = positions
+            alertWatch.havePositionsCome = true
             positionsCame()
             await followStopsGone()
             if !trading.watchedEntries.isEmpty { await followPartsOfAnotherSize() }
@@ -3483,6 +3493,7 @@ public final class KeelStore {
             for comp in completed { registerContract(comp.order.contract) }
             liveOpenOrders = open
             liveCompletedOrders = completed
+            alertWatch.haveOrdersCome = true
             ordersCame()
             for order in open + completed.map(\.order) { orderThreads.statusCame(order) }
             await followSentOrder()

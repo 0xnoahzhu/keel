@@ -37,8 +37,12 @@ extension IBBroker {
 
     /// A closing order is made for a position on one side and of at least its size. Anything else would open a new one.
     func requirePosition(behind request: BrokerOrderRequest) throws {
-        // Before the first list has come nothing is known, and nothing is claimed.
-        guard request.closesPosition, reached.contains(.positions) else { return }
+        guard request.closesPosition else { return }
+        // Asked anew while the orders in front of it were being cancelled: the ones that Keel has may be old (A114).
+        guard hasReached(.positions) else {
+            log.write(.order, "held-back", ["symbol": request.contract.symbol, "why": "the positions of this connection have not come"])
+            throw BrokerError.invalidOrderRequest(BrokerError.positionsNotSent)
+        }
         let held = currentPositions().filter { $0.contract.holdingKey == request.contract.holdingKey }.reduce(Decimal.zero) { $0 + $1.quantity }
         let closable = request.side == .sell ? held : -held
         guard closable >= Decimal(request.quantity) else {

@@ -1789,7 +1789,8 @@ struct OrderReviewTests {
     @Test("An exercise is an instruction with its effect on shares and cash, and needs no preview")
     func exercise() throws {
         let put = try Contract.option(underlying: "NVDA", expiry: "20261211", strike: 170, right: .put)
-        let environment = try Fixture.environment(put, quote: Fixture.optionQuote(), held: 2)
+        var environment = try Fixture.environment(put, quote: Fixture.optionQuote(), held: 2)
+        environment.sharesBesideExercise = SharesBesideExercise(held: 100)
         var review = try OrderReviewViewModel.exercise(.exercise, quantity: 1, environment: environment).get()
         #expect(review.title == "Exercise Option")
         #expect(review.sentence == "Exercise 1 NVDA Dec 11 170 P: sells 100 NVDA at 170.00")

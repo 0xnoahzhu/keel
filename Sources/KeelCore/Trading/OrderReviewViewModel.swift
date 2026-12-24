@@ -67,12 +67,23 @@ public struct OrderReviewPreviewSection: Sendable, Hashable, Codable {
     /// The button beside a preview that got no answer.
     public let askAgainTitle: String?
     public let askAgainText: String?
+    /// The button of a closing order for which no price comes (A114).
+    public var enterPriceTitle: String?
+    public var enterPriceText: String?
     /// A refusal without a way out.
     public let cannotSendText: String?
     public let suggestionText: String?
     public let useSuggestionTitle: String?
     /// Not while the order is on its way.
     public let isSuggestionEnabled: Bool
+}
+
+extension OrderReviewPreviewSection {
+    fileprivate func offering(_ price: (title: String, text: String)?) -> OrderReviewPreviewSection {
+        var section = self
+        (section.enterPriceTitle, section.enterPriceText) = (price?.title, price?.text)
+        return section
+    }
 }
 
 public struct OrderReviewHoursSection: Sendable, Hashable, Codable {
@@ -431,7 +442,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     }
 
     /// What is still to be filled of it: during a change the rest is in the position, and in the account, already.
-    private var remainingDraft: OrderDraft? {
+    var remainingDraft: OrderDraft? {
         guard var draft = reviewedDraft else { return nil }
         if kind == .modify { draft.quantity = max(1, draft.quantity - (ticket?.modifiedOrder?.filledQuantity.wholeShares ?? 0)) }
         return draft
@@ -454,7 +465,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
             previewPhase: kind == .exercise ? .ready : .asking,
             tradingBlockedReason: environment.gate.isAllowed ? nil : environment.gate.reason
         )
-        arming.problems = [limitProblem].compactMap(\.self)
+        arming.problems = [listProblem, limitProblem].compactMap(\.self)
     }
 
     /// The position or the limit has changed: the sheet asks IBKR again, and the waiting time of Confirm runs once more.
@@ -474,7 +485,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
             )
         }
         restart()
-        arming.problems = [stale, contractsProblem].compactMap(\.self)
+        arming.problems = [stale, listProblem, contractsProblem].compactMap(\.self)
     }
 
     /// What IBKR is asked to preview; nil for an exercise.
@@ -500,8 +511,15 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         environment.now = newEnvironment.now
         liveQuote = newEnvironment.quote
         environment.localizer = newEnvironment.localizer
+        environment.isHalted = newEnvironment.isHalted
+        environment.arePositionsKnown = newEnvironment.arePositionsKnown
+        environment.reasonForNoPrice = newEnvironment.reasonForNoPrice
+        environment.quoteTime = newEnvironment.quoteTime
+        environment.waitsForCancels = newEnvironment.waitsForCancels
+        takeListOfOrders(of: newEnvironment)
         arming.tradingBlockedReason = environment.gate.isAllowed ? nil : environment.gate.reason
-        if let workingOrders { compare(with: workingOrders) }
+        if let workingOrders { renewChange(of: workingOrders) }
+        if let workingOrders { compare(with: workingOrders, finishedOrders: finishedOrders) }
         followTheWord(in: newEnvironment)
         countAnew(in: newEnvironment)
         takePosition(of: newEnvironment, positions: positions, workingOrders: workingOrders)
@@ -514,7 +532,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         arming.problems = [
             staleReason(held: newEnvironment.heldQuantity, workingOrders: workingOrders)
                 ?? problemOfGoneOrders(cancelledAtReview, workingOrders: workingOrders, finishedOrders: finishedOrders),
-            limitProblem, contractsProblem
+            listProblem, limitProblem, contractsProblem
         ].compactMap(\.self)
         followExercise(in: newEnvironment)
     }
@@ -572,6 +590,23 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         arming.warnings = lines + before.filter { $0.id != Self.withoutWordId && $0.id != Self.arrivedBesideId }
     }
 
+    /// The list of open orders has come, or is gone with the connection: the line about it goes or comes. The comparison names what it says.
+    private mutating func takeListOfOrders(of newEnvironment: OrderTicketEnvironment) {
+        let known = (environment.areOrdersKnown, environment.lastKnownPrice)
+        environment.areOrdersKnown = newEnvironment.areOrdersKnown
+        environment.lastKnownPrice = newEnvironment.lastKnownPrice
+        guard !arming.isSending, !isAnswerUnknown, known.0 != environment.areOrdersKnown || (known.1 == nil) != (environment.lastKnownPrice == nil) else { return }
+        makeWarningsAnew()
+    }
+
+    /// Makes the lines again. One that says the same keeps its tick, another one has to be ticked.
+    private mutating func makeWarningsAnew() {
+        let ticked = arming.warnings.filter { arming.tickedWarningIds.contains($0.id) }
+        let warnings = makeWarnings() + arming.warnings.filter { $0.id == Self.previewWarningId }
+        arming.warnings = warnings
+        arming.tickedWarningIds = Set(warnings.filter(ticked.contains).map(\.id))
+    }
+
     private static let withoutWordId = "withoutWord"
     private static let arrivedBesideId = "arrivedBeside"
 
@@ -579,7 +614,9 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     private mutating func countAnew(in newEnvironment: OrderTicketEnvironment) {
         guard !arming.isSending, !isAnswerUnknown, newEnvironment.exercisesSentToday != environment.exercisesSentToday
             || newEnvironment.areExercisesOfToday != environment.areExercisesOfToday
-            || newEnvironment.soldCallCover != environment.soldCallCover || newEnvironment.isHalted != environment.isHalted else { return }
+            || newEnvironment.soldCallCover != environment.soldCallCover || newEnvironment.isHalted != environment.isHalted
+            || newEnvironment.sharesBesideExercise != environment.sharesBesideExercise else { return }
+        environment.sharesBesideExercise = newEnvironment.sharesBesideExercise
         environment.exercisesSentToday = newEnvironment.exercisesSentToday
         environment.areExercisesOfToday = newEnvironment.areExercisesOfToday
         environment.soldCallCover = newEnvironment.soldCallCover
@@ -596,7 +633,8 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         guard kind == .close, !arming.isSending, !isAnswerUnknown, var followed = ticket else { return }
         let price = ClosingPrice(side: followed.draft.side, in: newEnvironment)
         // The first price is taken as it is, also one that stands still.
-        if price.isMoving || followed.draft.limitPrice == nil, followed.draft.orderType == "LMT", followed.draft.follows(.limit) {
+        let staysWithoutTheOtherSide = price.isNobody && followed.draft.limitPrice.map { ClosingPrice.isWithin($0, followed.draft.side, newEnvironment.quote) } == true
+        if price.isMoving && !staysWithoutTheOtherSide || followed.draft.limitPrice == nil, followed.draft.orderType == "LMT", followed.draft.follows(.limit) {
             var draft = followed.draft
             draft.limitPrice = Self.proposedLimit(for: draft, in: newEnvironment) ?? draft.limitPrice
             followed.receive(newEnvironment, isUnderReview: true)
@@ -631,7 +669,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     /// Orders come and go while the review is open, also from other programs. One that can fill beside this order gets its line, with
     /// the box to tick; one that is gone takes its line along, and Keel does not cancel it any more. A line that stays as it was
     /// keeps its tick.
-    private mutating func compare(with workingOrders: [Order]) {
+    private mutating func compare(with workingOrders: [Order], finishedOrders: [CompletedOrder]?) {
         guard kind == .close || kind == .place || kind == .modify || kind == .exercise, !arming.isSending, !isAnswerUnknown else { return }
         // The stop of a trailing order moves with the market: as large as before, it is the same one, in the same words. Another order
         // with a new price or size is named anew.
@@ -651,6 +689,11 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         let isClosing = kind == .close && Self.isClosing(environment.contract, in: workingOrders)
         guard cancelled != cancelledOrders || others != otherOrders || elsewhere != ordersElsewhere
             || isClosing != hasClosingOrder else { return }
+        // One that is gone without an end that Keel knows has probably filled, and the position comes later (A114).
+        let mayHaveFilled = (kind == .place || kind == .modify) && otherOrders.contains { gone in
+            !others.contains { $0.id == gone.id } && !workingOrders.contains { $0.id == gone.id }
+                && finishedOrders?.contains { $0.order.id == gone.id && $0.order.filledQuantity == gone.filledQuantity } != true
+        }
         cancelledOrders = cancelled
         otherOrders = others
         ordersElsewhere = elsewhere
@@ -659,6 +702,20 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         let warnings = makeWarnings() + arming.warnings.filter { $0.id == Self.previewWarningId }
         arming.warnings = warnings
         arming.tickedWarningIds = Set(warnings.filter(ticked.contains).map(\.id))
+        if mayHaveFilled, !isRefusalComplete {
+            mustStartAnew = true
+            restart()
+        }
+    }
+
+    /// The order that is being changed as it stands now: another program may have changed it, and a part may have filled (A114).
+    private mutating func renewChange(of workingOrders: [Order]) {
+        guard kind == .modify, !arming.isSending, !isAnswerUnknown, var changed = ticket, let id = changed.modifiedOrder?.id,
+              let order = workingOrders.first(where: { $0.id == id && Self.isLive($0) }), changed.renew(modified: order) else { return }
+        ticket = changed
+        guard !isRefusalComplete else { return }
+        mustStartAnew = true
+        restart()
     }
 
     /// Why the order in the sheet no longer fits the account.
@@ -964,7 +1021,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         guard event.modifiers.isEmpty else { return .ignored }
         switch event.key {
         case .return: return arming.isArmed ? .confirm : .ignored
-        case .escape: return arming.isSending ? .ignored : .cancel
+        case .escape: return arming.isSending && !canBeLeft ? .ignored : .cancel
         default: return .ignored
         }
     }
@@ -973,7 +1030,9 @@ public struct OrderReviewViewModel: Sendable, Hashable {
 // MARK: - Warnings
 
 extension OrderReviewViewModel {
-    private func makeWarnings() -> [ReviewWarning] { withoutWordWarning + haltedWarning + soldCallsWarning + warningsOfKind() }
+    private func makeWarnings() -> [ReviewWarning] {
+        withoutWordWarning + ordersNotKnownWarning + haltedWarning + soldCallsWarning + warningsOfKind()
+    }
 
     /// An order of this contract is out and nobody knows yet whether it arrived: this one could be the second of the same.
     private var withoutWordWarning: [ReviewWarning] {
@@ -1006,6 +1065,8 @@ extension OrderReviewViewModel {
                 warnings.append(working)
             }
             warnings += exerciseBesideSaleWarning(draft)
+            warnings += saleBesidePutExerciseWarning(draft)
+            warnings += limitWithoutPriceWarning(draft)
             guard kind == .close else { return warnings }
             let price = closingPrice.map { closingPriceLines(draft, $0, moved: hasMovedAtConfirm, isBeyond: isBeyondTheMarket) } ?? []
             let others = warnings.filter { !$0.id.hasPrefix("cancel-") }
@@ -1021,7 +1082,7 @@ extension OrderReviewViewModel {
     /// Exercising out of the money pays more than the market asks, or sells for less than it bids; letting an option in the money
     /// lapse gives its value away.
     private var exerciseWarnings: [ReviewWarning] {
-        (environment.exercisesSentToday > 0 ? [exerciseSentWarning] : []) + saleBesideExerciseWarning + exerciseLossWarnings + soldInsteadWarning
+        (environment.exercisesSentToday > 0 ? [exerciseSentWarning] : []) + sharesOfExerciseWarning + saleBesideExerciseWarning + exerciseLossWarnings + soldInsteadWarning
     }
 
     var exerciseLossWarnings: [ReviewWarning] {
@@ -1182,7 +1243,7 @@ extension OrderReviewViewModel {
 // MARK: - What the Sheet Shows
 
 extension OrderReviewViewModel {
-    public var title: String { t("review.title.\(kind.rawValue)") }
+    public var title: String { exercise?.action == .lapse ? t("exercise.title.lapse") : t("review.title.\(kind.rawValue)") }
     public var accountText: String { environment.accountText }
     /// The account the review was opened in: its orders go there or nowhere.
     var accountNumber: AccountNumber { environment.account.accountId }
@@ -1216,8 +1277,11 @@ extension OrderReviewViewModel {
             )
         }
         // What says `Now` follows the quote; the rest is the order as it was written.
-        let now = liveQuote.flatMap { rows($0).first { $0.label == "Now" } }
-        return rows(quoteAtReview).map { $0.label == "Now" ? now ?? $0 : $0 }.enumerated().map { index, row in
+        // So do the distances from the last price, as long as the prices themselves are the ones written (A114).
+        let isTrailing = draft.orderType.hasPrefix("TRAIL")
+        let live = liveQuote.map(rows) ?? []
+        func follows(_ label: String) -> Bool { label == "Now" || !isTrailing && ["Stop", "Limit", "Trigger"].contains(label) }
+        return rows(quoteAtReview).map { row in follows(row.label) ? live.first { $0.label == row.label } ?? row : row }.enumerated().map { index, row in
             OrderReviewRow(id: "detail-\(index)", label: phrases.text(row.label), value: phrases.text(row.value))
         }
     }
@@ -1381,7 +1445,7 @@ extension OrderReviewViewModel {
         guard let draft = reviewedDraft, kind != .combo else { return nil }
         let schedule = environment.schedule
         let coverage = schedule.coverage(
-            for: draft.tradingHours, tif: draft.tif, tradeDate: schedule.workingDay(for: draft.tradingHours, from: environment.now),
+            for: draft.fillingHours, tif: draft.tif, tradeDate: schedule.workingDay(for: draft.fillingHours, from: environment.now),
             now: environment.now
         )
         let isOpen = coverage.nowPosition.map { position in
@@ -1444,7 +1508,7 @@ extension OrderReviewViewModel {
             if marginRows.isEmpty {
                 lines.append(OrderReviewRow(id: "margin", label: t("review.preview.margin"), value: t("review.preview.noMargin")))
             }
-            if kind != .combo, let draft = reviewedDraft, !draft.isOption, draft.tradingHours != .regular {
+            if kind != .combo, let draft = reviewedDraft, !draft.isOption, draft.fillingHours != .regular {
                 outside = preview.initMarginAfterOutsideRth.map { t("review.preview.outside", KeelFormat.usd($0)) }
             }
             if kind == .modify, !marginRows.isEmpty {
@@ -1473,7 +1537,7 @@ extension OrderReviewViewModel {
             suggestionText: suggestedQuantity.map { t("review.preview.suggested", KeelFormat.integer($0)) },
             useSuggestionTitle: suggestedQuantity == nil ? nil : t("review.preview.useSuggested"),
             isSuggestionEnabled: !arming.isSending
-        )
+        ).offering(canEnterClosingPrice ? (t("notKnown.close.enterPrice"), t("notKnown.close.enterPriceText")) : nil)
     }
 
     /// `If it fills` below the review. Once IB has answered, its figure stands in both places under its name; until then the
@@ -1545,13 +1609,13 @@ extension OrderReviewViewModel {
             : arming.isSending && kind == .close && !cancelledOrders.isEmpty ? t("close.sending", names(of: cancelledOrders)) : isWaitingInDemo ? t("review.preview.demo.waiting") : phrases.text(arming.statusReason)
         return OrderReviewFooterSection(
             statusText: arming.refusalText == nil ? status : "",
-            cancelTitle: t("review.action.cancel"),
+            cancelTitle: t(canBeLeft ? "closing.action.leave" : "review.action.cancel"),
             confirmTitle: t(arming.isSending
                 ? "review.action.sending"
                 : isLive ? "review.action.confirmLive" : "review.action.confirm"),
             confirmHelp: isArmed ? t("review.action.confirmHelp") : status,
             isConfirmEnabled: isArmed,
-            isCancelEnabled: !arming.isSending,
+            isCancelEnabled: !arming.isSending || canBeLeft,
             isLive: isLive
         )
     }

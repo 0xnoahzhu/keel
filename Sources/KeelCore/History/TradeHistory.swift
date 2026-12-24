@@ -272,6 +272,7 @@ public final class TradeHistory {
         if isOfAnotherAccount, store?.connectionState.isConnected == true { return .otherAccount }
         guard let store, let account = shown.account, account == store.shownAccount, !store.isAccountUnknownWithoutConnection,
               !store.isAwaitingFirstConnection else { return .notConnected }
+        guard store.arePositionsKnown || !store.connectionState.isConnected else { return .awaited }
         let shares = store.livePositions.filter { $0.contract.kind != .option && $0.quantity != 0 }
         return .known(Dictionary(shares.map { ($0.contract.symbol, $0.quantity) }, uniquingKeysWith: +))
     }

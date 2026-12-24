@@ -37,6 +37,9 @@ public final class OrderReviewSession {
 
     /// Keel asks again once by itself; after that only the person does.
     var hasAskedByItself = false
+    /// The sheet was left while the closing order waited for its cancels, and what it failed with then (A114).
+    var wasLeft = false
+    var failedClose: FailedClose?
 
     private let clock: any KeelClock
     private let actions: Actions
@@ -206,16 +209,18 @@ public enum CancelOrderAlerts {
     }
 
     /// `staying`: the orders of other programs that this does not reach. `orders`: the names of those that it does.
-    public static func all(count: Int, staying: Int = 0, orders: [String] = [], localizer: Localizer) -> ConfirmationAlertOverlay {
+    public static func all(count: Int, staying: Int = 0, orders: [String] = [], added: [String] = [], localizer: Localizer) -> ConfirmationAlertOverlay {
         let whatHappens = staying == 0 ? localizer.string("review.cancelAlert.allMessage")
             : staying == 1 ? localizer.string("review.cancelAlert.ownMessageOne")
             : localizer.format("review.cancelAlert.ownMessage", KeelFormat.integer(staying))
+        let isNew = added.isEmpty ? nil : localizer.format("cancelall.isNew", added.joined(separator: "; "))
+        let list = orders.isEmpty ? nil : orders.joined(separator: "\n")
         return ConfirmationAlertOverlay(
             kind: .cancelAllOrders,
             title: count == 1
                 ? localizer.string(staying > 0 ? "review.cancelAlert.ownTitleOne" : "review.cancelAlert.allTitleOne")
                 : localizer.format(staying > 0 ? "review.cancelAlert.ownTitle" : "review.cancelAlert.allTitle", KeelFormat.integer(count)),
-            message: orders.isEmpty ? whatHappens : "\(orders.joined(separator: "\n"))\n\n\(whatHappens)",
+            message: [isNew, list, whatHappens].compactMap(\.self).joined(separator: "\n\n"),
             buttons: [
                 AlertButtonSpec(
                     id: "keep",

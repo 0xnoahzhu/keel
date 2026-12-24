@@ -12,6 +12,8 @@ final class DepartureSlip {
     let question: (_ id: String) -> OrderQuestion
     /// Set when the entry was tried: only then is there something to strike out.
     fileprivate(set) var id: String?
+    /// The entry of a closing order that waits for its cancels, until the order has its number (A114).
+    var closingId: String?
 
     init(account: AccountNumber, question: @escaping (_ id: String) -> OrderQuestion) {
         self.account = account
@@ -27,10 +29,20 @@ struct OrderWithoutWord: Sendable {
 
 /// What the first lists of IBKR said about an order that Keel had no answer for when it ended.
 struct FoundOrder: Sendable, Hashable {
-    enum Fate: String, Sendable, Hashable { case working, filled, ended, rejected, notArrived, unknown }
+    enum Fate: String, Sendable, Hashable { case working, filled, ended, rejected, notArrived, unknown, notSent, notSentNoStop }
     let order: OrderDraft?
     let isChange: Bool
     let fate: Fate
+    /// What had been cancelled for a closing order that was not sent.
+    var gone: [Order] = []
+
+    /// A closing order that had not left when Keel ended (A114).
+    init(unsent order: OrderDraft, gone: [Order], fate: Fate) {
+        self.order = order
+        self.gone = gone
+        self.fate = fate
+        isChange = false
+    }
 
     init(_ question: OrderQuestion, _ finding: OrderFinding) {
         order = question.told
@@ -49,18 +61,23 @@ struct FoundOrder: Sendable, Hashable {
     }
 }
 
+extension FoundOrder.Fate {
+    var isOfUnsentClosing: Bool { self == .notSent || self == .notSentNoStop }
+}
+
 // MARK: - Written Down
 
 extension KeelStore {
     /// Runs `send`; the broker names the order before its first byte leaves, and the name is on the disk before it goes on. A refusal,
     /// and an order that did not leave, are struck out here; so is one that IBKR has answered (`orderWasAnswered`).
     func writingDown<Answer: Sendable>(_ slip: DepartureSlip, _ send: nonisolated(nonsending) () async throws -> Answer) async throws -> Answer {
+        await writeDownClosing(slip)
         do {
             return try await OrderDeparture.$writeDown.withValue({ [weak self] id in await self?.writeDown(id, slip) }, operation: send)
         } catch {
             // Without an answer the entry stays: the lists tell.
             if case .answerUnknown? = error as? BrokerError { throw error }
-            await strikeOut(slip)
+            await strikeOut(slip, after: error)
             throw error
         }
     }
@@ -70,11 +87,14 @@ extension KeelStore {
         trading.writtenDownNow.insert(id)
         let question = slip.question(id)
         do {
-            try await accountsDisk.keepOrderQuestion(question)
+            try await accountsDisk.keepOrderQuestion(question, replacing: slip.closingId)
+            closingHasLeft(slip)
+            slip.closingId = nil
             orderThreads.writtenDown(id, question.told, isChange: question.isChange)
         } catch {
             // It goes all the same: nothing may keep a person from closing a position. The notice does not hold it up either.
             log.failed("write an order down before it leaves", error)
+            closingHasLeft(slip)
             Task {
                 await tellOfSentOrder(
                     .notWrittenDown, question.told, id: nextGeneratedNotificationId(prefix: "ord"), detail: "sent.fact.notWrittenDown", in: question.account,
@@ -84,7 +104,8 @@ extension KeelStore {
         }
     }
 
-    func strikeOut(_ slip: DepartureSlip) async {
+    func strikeOut(_ slip: DepartureSlip, after error: (any Error)? = nil) async {
+        await strikeOutClosing(slip, after: error)
         guard let id = slip.id else { return }
         await forgetQuestion(id, of: slip.account)
     }
@@ -172,9 +193,12 @@ extension KeelStore {
             return notice
         }
         let isWithoutStop = notice?.stopsGone != nil
+        if news == .notArrived { trading.lastNotArrivedAt = clock.now }
+        // An order that never came is as grave as a refused one (A114).
+        let isGrave = isWithoutStop || news == .notArrived
         await deliverCategoryNotification(
-            preferenceKind: isWithoutStop ? .reject : .order,
-            soundCue: isWithoutStop ? .reject : .order,
+            preferenceKind: isGrave ? .reject : .order,
+            soundCue: isGrave ? .reject : .order,
             owner: .account(account),
             item: NotificationItem(
                 id: id,
@@ -220,15 +244,16 @@ extension KeelStore {
     var foundOrdersBanner: ConnectionBannerState? {
         guard connectionState.isConnected, !trading.found.isEmpty else { return nil }
         let texts = trading.found.map(text(of:))
-        let isProblem = trading.found.contains { $0.fate == .notArrived || $0.fate == .unknown || $0.fate == .rejected }
+        let isProblem = trading.found.contains { ![.working, .filled, .ended].contains($0.fate) }
         return .anotherMac(
             title: texts.count == 1 ? texts[0] : localizer.format("sent.found.many", KeelFormat.integer(texts.count)),
-            body: texts.count == 1 ? localizer.string("sent.found.why") : texts.joined(separator: localizer.language == .simplifiedChinese ? "\u{FF1B}" : "; "),
+            body: texts.count == 1 ? localizer.string(trading.found[0].fate.isOfUnsentClosing ? "closing.found.why" : "sent.found.why") : texts.joined(separator: localizer.language == .simplifiedChinese ? "\u{FF1B}" : "; "),
             isProblem: isProblem, undoButtonTitle: nil, dismissButtonTitle: phraseBook.dismiss
         )
     }
 
     private func text(of found: FoundOrder) -> String {
+        if let unsent = textOfUnsentClosing(found) { return unsent }
         // The words of its line at the bell.
         let order = found.order.map(name(of:)) ?? localizer.string("sent.found.anOrder")
         return localizer.format("sent.found.\(found.isChange ? "change." : "")\(found.fate.rawValue)", order)
@@ -300,21 +325,36 @@ extension KeelStore {
     public func asksBeforeQuitting() -> Bool {
         guard hasOrderOnItsWay, !isLocked else { return false }
         log.write(.do, "quit", ["result": "refused", "why": "an order is on its way"])
-        let names = (trading.review?.review.arming.isSending == true ? [trading.review?.review.reviewedDraft] : []) + trading.withoutWord.values.map(\.question.told)
-        let orders = names.compactMap { $0 }.map { tradingPhrases.titleWithSize(of: $0, quantity: Decimal($0.quantity)) }
-        showQuitQuestion(ConfirmationAlertOverlay(
+        showQuitQuestion(quitQuestion())
+        return true
+    }
+
+    /// Names what is on its way: orders, an exercise, and a closing order that waits for its cancels and has not left (A114).
+    func quitQuestion() -> ConfirmationAlertOverlay {
+        let closings = closingsAtQuitting
+        let review = trading.review?.review
+        let sending = review?.arming.isSending == true ? review : nil
+        let isUnsentClosing = sending?.kind == .close && !closings.isEmpty
+        let names = (isUnsentClosing ? [] : [sending?.reviewedDraft]) + trading.withoutWord.values.map(\.question.told)
+        let exercise = sending?.exercise == nil ? nil : sending?.sentence
+        let orders = names.compactMap { $0 }.map { tradingPhrases.titleWithSize(of: $0, quantity: Decimal($0.quantity)) } + [exercise].compactMap(\.self)
+        let isExercise = exercise != nil && orders.count == 1
+        // Nobody but the closing order: then the sentence about an order on its way would not be true.
+        let isOnTheWay = closings.isEmpty || !orders.isEmpty
+        let title = !isOnTheWay ? "closing.quit.title" : isExercise ? "closing.quit.exerciseTitle" : "sent.quit.title"
+        let text = isExercise ? "closing.quit.exercise" : "sent.quit.text"
+        return ConfirmationAlertOverlay(
             kind: .quitWithOrderOnItsWay,
-            title: localizer.string("sent.quit.title"),
-            message: (orders + [localizer.string("sent.quit.text")]).joined(separator: "\n"),
+            title: localizer.string(title),
+            message: (closings + orders + (isOnTheWay ? [localizer.string(text)] : [])).joined(separator: "\n"),
             buttons: [
                 AlertButtonSpec(id: "stay", title: localizer.string("sent.quit.stay"), role: .cancel),
                 AlertButtonSpec(id: "quit", title: localizer.string("sent.quit.quit"), role: .destructive)
             ]
-        ))
-        return true
+        )
     }
 
-    var hasOrderOnItsWay: Bool { !trading.onTheirWay.isEmpty || !trading.withoutWord.isEmpty }
+    var hasOrderOnItsWay: Bool { !trading.onTheirWay.isEmpty || !trading.withoutWord.isEmpty || !trading.closingsUnderWay.isEmpty }
 
     /// The answer came while the question stood there: there is nothing to ask any more, and Keel stays open.
     func endQuitQuestionIfAnswered() {

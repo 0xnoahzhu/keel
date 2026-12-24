@@ -184,7 +184,8 @@ extension IBBroker {
     private func endSweep(_ id: UUID) { if lastSweep?.id == id { lastSweep = nil } }
 
     private func readOpenOrders() async -> Bool {
-        guard canReadOrders, let clientId = session?.clientId else { return false }
+        // While IBKR's servers are away nobody answers, and whoever asks next would wait behind this question (A114).
+        guard canReadOrders, clientState.isUpstreamHealthy, let clientId = session?.clientId else { return false }
         // Only a list that was asked for after IB's words can settle what they meant.
         let doubtful = Set(doubts.filter { clock.now.timeIntervalSince($0.value.at) >= Self.doubtSeconds }.keys)
         let answer: [IBEvent]
@@ -222,7 +223,7 @@ extension IBBroker {
         var isRead = false
         // This question answers the one that was to follow as well.
         cancelLater(.completedOrders)
-        if canReadOrders {
+        if canReadOrders, clientState.isUpstreamHealthy {
             do {
                 _ = try await ask(.reqCompletedOrders(IBCompletedOrdersRequest(apiOnly: false)), failsWhenReadOnly: true) { event in
                     if case .completedOrdersEnd = event { .end } else { .pass }
@@ -879,6 +880,7 @@ extension IBBroker {
             let childCount = IBOrderMapper.wireChildren(of: request, account: request.accountId, parentId: 0).count
             if contract.conId == nil, contract.comboLegs.isEmpty { contract.conId = book.conId(of: request.contract).map(Int32.init) }
 
+            if request.closesPosition { try await requireLists(symbol: request.contract.symbol) }
             try await waitForPosition(behind: request)
             let cancelled = try await cancelSuperseded(request.cancelsWorkingOrderIds)
             // Whatever keeps the closing order from leaving now: the orders it takes the place of are gone, and that is told with it.
@@ -896,8 +898,9 @@ extension IBBroker {
                 ids = try await client.allocateOrderIds(count: 1 + childCount)
                 // On the disk before the first byte leaves (A95).
                 await OrderDeparture.isAboutToLeave("order-\(ids[0])")
-                // The account may have changed while IB answered.
-                guard account?.accountId == request.accountId else { throw ofAnotherAccount(request.accountId) }
+                // The account may have changed while IB answered, and the connection may be lost: then nothing more leaves (A114).
+                // That Keel may only read by now is the business of the lock, which says how far it came.
+                try requirePreviewing(in: request.accountId)
                 try requirePosition(behind: request)
                 var parts = IBOrderMapper.wireChildren(of: request, account: request.accountId, parentId: ids[0])
                 parent.orderId = ids[0]
@@ -1215,6 +1218,10 @@ extension IBBroker {
         guard request.quantity >= 1 else {
             throw BrokerError.exerciseNotAllowed(reason: "Exercise quantity must be at least 1 contract.")
         }
+        do { try await requireLists(symbol: request.contract.symbol) } catch BrokerError.invalidOrderRequest(let reason) {
+            throw BrokerError.exerciseNotAllowed(reason: reason)
+        }
+        try requireTrading(in: request.accountId)
         let held = currentPositions().first { $0.contract.id == request.contract.id }
         let size = held?.quantity ?? 0
         if size < 0 {
@@ -1231,7 +1238,10 @@ extension IBBroker {
         do {
             await client.takeNumberTurn()
             let orderId: Int32
-            do { orderId = try await client.allocateOrderId() } catch {
+            do {
+                orderId = try await client.allocateOrderId()
+                try requirePreviewing(in: request.accountId)
+            } catch {
                 await client.endNumberTurn()
                 throw error
             }

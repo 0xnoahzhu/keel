@@ -196,6 +196,26 @@ public struct OrderTicketViewModel: Sendable, Hashable {
         return next
     }
 
+    /// The working order as IBKR has it now. The fields that were not edited follow it, the edited ones stay. Returns whether anything about
+    /// it has changed that the window shows (A114).
+    @discardableResult
+    public mutating func renew(modified order: Order) -> Bool {
+        guard let old = modifiedOrder, old.id == order.id, let originalDraft else { return false }
+        var fresh = OrderTicketViewModel(modifying: order, environment: environment)
+        guard fresh.originalDraft != originalDraft || order.filledQuantity != old.filledQuantity else { return false }
+        fresh.take(patch)
+        fresh.focusedField = focusedField
+        fresh.isMoreFromIBOpen = isMoreFromIBOpen
+        fresh.conditionEditor = conditionEditor
+        for field in OrderTicketField.allCases where field == focusedField || fieldErrors[field] != nil {
+            fresh.typedText[field] = typedText[field]
+            fresh.fieldErrors[field] = fieldErrors[field]
+        }
+        fresh.textAtFocus = textAtFocus
+        self = fresh
+        return true
+    }
+
     /// Takes new prices, figures and time. What Keel proposed follows the quote; a draft under review keeps its prices.
     public mutating func receive(_ newEnvironment: OrderTicketEnvironment, isUnderReview: Bool = false) {
         guard newEnvironment.contract.id == draft.contract.id else { return }

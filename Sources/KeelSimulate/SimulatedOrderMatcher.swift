@@ -778,7 +778,7 @@ public enum SimulatedOrderMatcher: Sendable {
     // MARK: - Private Matching, Ratchet, Session, and Condition Helpers
 
     internal static func resolvedTradingHours(of order: Order) -> TradingHoursChoice {
-        order.effectiveTradingHoursChoice
+        order.fillingHours
     }
 
     private static func isOpeningAuctionEligible(

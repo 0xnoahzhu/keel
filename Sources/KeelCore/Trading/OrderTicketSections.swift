@@ -41,6 +41,13 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
     public var areServersAway = false
     /// IBKR has named all positions. Before that nobody says that there is none (`A107`).
     public var arePositionsKnown = true
+    /// IBKR has sent its list of open orders on this connection. `true` without a connection and in a replay (A114).
+    var areOrdersKnown = true
+    /// The last price that Keel knows when the quote has none, and why IBKR sends none.
+    var lastKnownPrice: LastKnownPrice?
+    var reasonForNoPrice: String?
+    /// The closing order of the open review waits for its cancels: nothing of it has left, and the sheet can be left (A114, point 5).
+    var waitsForCancels = false
     public var isReplaying: Bool
     /// Keel's own market: DEMO, and nothing goes to IBKR.
     public var isDemo: Bool
@@ -62,6 +69,8 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
     var ordersArrivedBeside: [String] = []
     /// The calls of this symbol that were sold, and the shares and long calls behind them (A106, A109).
     var soldCallCover: SoldCallCover?
+    /// The shares that an exercise buys or sells, and what else trades them (A114).
+    var sharesBesideExercise = SharesBesideExercise()
     /// Whether all of that was today: it can also have been yesterday evening.
     var areExercisesOfToday = true
     /// When the price in `quote` came. Only a review asks for it (A87).

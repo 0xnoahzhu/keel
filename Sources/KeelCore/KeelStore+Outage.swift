@@ -224,6 +224,12 @@ extension KeelStore {
     /// called complete before it is.
     private func outageSentence(_ recovery: BrokerOutageRecoverySummary) -> String {
         let found = findings(of: recovery), duration = recovery.formattedDuration
+        if found.isNothing, let lost = trading.lastNotArrivedAt, lost >= recovery.lostAt {
+            return tradingPhrases.together(
+                [localizer.format("outage.downFor", duration), localizer.string("outage.orderNotArrived")],
+                isFullWidth: localizer.language == .simplifiedChinese
+            )
+        }
         if found.isNothing { return phraseBook.outageRecoveryDetail(downFor: duration, bars: 0, fills: 0) }
         var parts: [String] = []
         switch (found.bars, found.fills) {

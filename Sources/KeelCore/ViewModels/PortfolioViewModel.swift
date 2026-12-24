@@ -2073,7 +2073,7 @@ extension KeelStore {
                 title: tab.localizedTitle(using: localizer),
                 count: c,
                 countText: isAccountUnknownWithoutConnection || (tab == .positions && isPortfolioKnown && !isPositionsCountKnown)
-                    ? KeelFormat.emDash : isPortfolioKnown ? String(c) : "",
+                    || c == 0 && isListAwaited(tab) ? KeelFormat.emDash : isPortfolioKnown ? String(c) : "",
                 isSelected: portfolioState.activeTab == tab
             )
         }
@@ -3364,6 +3364,8 @@ extension KeelStore {
             }
 
             let rawStatusDetail: String
+            let isCancelling = ord.status == .pendingCancel || ord.status == .preCancelled
+            let excess = isCancelling ? nil : moreThanHeld(by: ord)
             if let stopGap = grpInfo?.stopGap {
                 rawStatusDetail = stopGap.text
             } else if let cap = ord.priceCapSentence {
@@ -3373,7 +3375,8 @@ extension KeelStore {
             } else {
                 rawStatusDetail = desc.stateNote
             }
-            let statusDetail = localizer.language == .english ? rawStatusDetail : phrases.line(rawStatusDetail)
+            let statusDetail = excess.flatMap { grpInfo?.stopGap == nil ? localizer.format("standing.moreThanHeld", KeelFormat.quantity($0)) : nil }
+                ?? (localizer.language == .english ? rawStatusDetail : phrases.line(rawStatusDetail))
             let detailLine: String
             if localizer.language == .english {
                 detailLine = sentenceMode ? orderSentence(ord, quote: q, now: nowRef) : desc.detail
@@ -3402,14 +3405,15 @@ extension KeelStore {
                 hoursTooltip: phrases.text(desc.hoursText),
                 statusLabel: phrases.text(desc.state),
                 statusDetailText: statusDetail,
-                isStatusWarning: ord.status == .pendingCancel || ord.status == .preCancelled || grpInfo?.stopGap != nil,
+                isStatusWarning: isCancelling || excess != nil || grpInfo?.stopGap != nil,
                 isPlacedInAnotherApp: isOther,
                 placedInAnotherAppNote: isOther ? phraseBook.outsideKeel : nil,
                 groupId: grpInfo?.groupId,
                 groupRole: grpInfo?.role,
                 waitingReason: waiting,
                 stopGapWarning: grpInfo?.stopGap,
-                pendingModification: portfolioState.pendingModificationsByOrderId[ord.id],
+                // An order that IBKR is cancelling is not changed any more: the row says that it may still fill.
+                pendingModification: isCancelling ? nil : portfolioState.pendingModificationsByOrderId[ord.id],
                 isSelected: selection == .order(id: ord.id),
                 actions: [
                     PortfolioActionButtonViewModel(
@@ -3569,7 +3573,9 @@ extension KeelStore {
         if !tradeGate.isAllowed {
             cancelAllReason = tradeGate.reason
         } else if !canCancelAll {
-            cancelAllReason = localizer.string(workingOrderCount > 0 && allWorkingCount == 0 ? "review.cancelAlert.noneOfKeel" : "portfolio.cancelAllNone")
+            // A list that has not come is no list without orders (A114).
+            cancelAllReason = workingOrderCount == 0 ? ordersNotKnownText ?? localizer.string("portfolio.cancelAllNone")
+                : localizer.string(allWorkingCount == 0 ? "review.cancelAlert.noneOfKeel" : "portfolio.cancelAllNone")
         } else {
             cancelAllReason = nil
         }

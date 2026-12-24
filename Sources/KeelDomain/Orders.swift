@@ -915,7 +915,7 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
 
         let currentSession = resolvedSchedule.session(at: now)
         let choice = order.effectiveTradingHoursChoice
-        let requiresRegularSession = order.worksRegularHoursOnly
+        let requiresRegularSession = order.worksRegularHoursOnly || order.fillingHours == .regular
             || (order.menuEntryId?.entry.isRegularHoursOnly == true)
         if requiresRegularSession {
             if currentSession != .regular {

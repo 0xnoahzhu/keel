@@ -86,6 +86,13 @@ public struct TradingWorkspace: Sendable {
     var toldEnds: Set<String> = []
     /// The orders that the question of Cancel All on the screen names.
     var ordersInCancelAll: Set<String> = []
+    /// When Keel learned last that an order of its own never reached IBKR (A114).
+    var lastNotArrivedAt: Date?
+    /// The closing orders that wait for their cancels, those that were not sent and have an open cancel, and those of an earlier run that
+    /// the lists are asked about, by the id of their entry on the disk (A114).
+    var closingsUnderWay: [String: OrderQuestion] = [:]
+    var closingsOnTheDisk: [String: ClosingOnTheDisk] = [:]
+    var closingsLookedFor: Set<String> = []
 }
 
 struct FailedClose: Sendable {
@@ -175,6 +182,12 @@ extension KeelStore {
         environment.areServersAway = areServersAway
         environment.arePositionsKnown = arePositionsKnown || !connectionState.isConnected || replayEngine.isReplaying
         environment.isHalted = isTradingHalted(contract)
+        environment.waitsForCancels = trading.closingsUnderWay.values.contains { $0.told?.contract.id == contract.id }
+        environment.areOrdersKnown = areOrdersKnown || !connectionState.isConnected || replayEngine.isReplaying
+        if environment.quote?.bid == nil || environment.quote?.ask == nil {
+            environment.lastKnownPrice = lastKnownPrice(of: contract, position: environment.position)
+            environment.reasonForNoPrice = reasonForNoPrice(of: contract)
+        }
         let held = environment.position?.quantity ?? 0
         let sent = openExercises(of: shownAccount) { $0.id == contract.id ? held : nil }.filter { $0.request.contract.id == contract.id }
         environment.ordersWithoutWord = ordersWithoutWord(for: contract)
@@ -182,6 +195,7 @@ extension KeelStore {
         environment.soldCallCover = SoldCallCover(
             of: contract.symbol, positions: effectivePositions, workingOrders: effectiveOpenOrders, beside: [contract]
         )
+        environment.sharesBesideExercise = sharesBesideExercise(of: contract)
         environment.exercisesSentToday = sent.reduce(0) { $0 + $1.request.quantity }
         environment.areExercisesOfToday = sent.allSatisfy { EasternWallTime(date: $0.sentAt).calendarDate == EasternWallTime(date: clock.now).calendarDate }
         return environment
@@ -304,7 +318,7 @@ extension KeelStore {
     /// it, and only the end of Keel or another account ends it.
     var isReviewBeingSent: Bool {
         guard let session = trading.review, isOrderReviewOpen else { return false }
-        return session.outcome == nil && session.review.arming.isSending
+        return session.outcome == nil && session.review.arming.isSending && !session.wasLeft
     }
 
     /// Why an order of this contract has to wait: another one has no answer yet.
@@ -554,7 +568,7 @@ extension KeelStore {
         parkOrderDraft(nil, key: contractId)
     }
 
-    private func postTradingNote(_ text: String?, in area: UndoArea, kind: InlineNoteKind = .info) async {
+    func postTradingNote(_ text: String?, in area: UndoArea, kind: InlineNoteKind = .info) async {
         guard let text else { return }
         await undoStack.postNote(in: area, text: text, kind: kind)
         await refreshTradingNotes()
@@ -736,6 +750,7 @@ extension KeelStore {
                     await self.followCancels(ofFailedClose: error, among: toReplace, in: account)
                     guard !error.cancelledByClosing.isEmpty else { throw error }
                     let failed = FailedClose(order: review.reviewedDraft, error: error)
+                    session?.failedClose = failed
                     if account == self.shownAccount { self.trading.failedClose = failed } else { await self.tell(failed, in: account) }
                     throw error
                 }
@@ -784,7 +799,7 @@ extension KeelStore {
         }
     }
 
-    private func endReview() {
+    func endReview() {
         let session = trading.review
         trading.review = nil
         trading.reviewSheet = nil
@@ -829,7 +844,7 @@ extension KeelStore {
 
     /// Back from the review to the order window, or out of the sheet. The draft stays.
     public func cancelReview() {
-        guard let session = trading.review, !session.review.arming.isSending else { return }
+        guard let session = trading.review, !session.review.arming.isSending else { return leaveSendingReview() }
         endReview()
         if session.review.isAnswerUnknown {
             closeOrderWindowParkingDraft()
@@ -881,6 +896,8 @@ extension KeelStore {
                 hasWord ? text : localizer.format("sent.note.unconfirmed", session.review.sentence), in: Self.orderNotes, kind: hasWord ? .info : .warning
             )
             await startFollowingSentOrder(id: sentId, sentence: session.review.sentence)
+        } else if session.wasLeft {
+            await tellLeftClosing(session, isCurrent: isCurrent)
         } else if isCurrent, !isReviewOnScreen {
             let reason = session.review.preview.refusalText
             endReview()

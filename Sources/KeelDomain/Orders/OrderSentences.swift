@@ -493,6 +493,8 @@ public enum OrderDescriber: Sendable {
         let tif: TimeInForce
         let goodTillDate: String?
         let tradingHours: TradingHoursChoice
+        /// Extended hours were chosen, and the order fills in regular ones only.
+        let ignoredHoursText: String?
         let algoStrategy: String?
         let adaptivePriority: String?
         let conditions: [OrderConditionSpec]
@@ -539,7 +541,8 @@ public enum OrderDescriber: Sendable {
             priceCap: draft.priceCap,
             tif: draft.tif,
             goodTillDate: draft.goodTillDate,
-            tradingHours: draft.tradingHours,
+            tradingHours: draft.fillingHours,
+            ignoredHoursText: draft.ignoredHoursText,
             algoStrategy: draft.algoStrategy,
             adaptivePriority: draft.adaptivePriority?.rawValue,
             conditions: activeConds,
@@ -649,7 +652,8 @@ public enum OrderDescriber: Sendable {
             priceCap: priceCap,
             tif: order.tif,
             goodTillDate: order.goodTillDate,
-            tradingHours: hours,
+            tradingHours: hours.filling(order.orderType),
+            ignoredHoursText: HoursSentences.ignoredExtendedHours(of: order.orderType, chosen: hours),
             algoStrategy: order.algoStrategy,
             adaptivePriority: order.algoParams["adaptivePriority"],
             conditions: order.conditions,
@@ -1272,6 +1276,10 @@ public enum OrderDescriber: Sendable {
             )
         }
 
+        if let ignored = input.ignoredHoursText, !isOpt || input.contract.sessionSchedule().hasExtendedSessions {
+            out.append(ReviewWarning(id: "hours", text: ignored, mustTick: false))
+        }
+
         // Closing position cancels working orders on that position.
         if isClosingPosition {
             for working in context.ordersCancelledByClose
@@ -1530,7 +1538,7 @@ public enum OrderDescriber: Sendable {
     /// When an order works: what the schedule says about its hours, and before that the time it is not to work before.
     public static func timing(of draft: OrderDraft, schedule: SessionSchedule, now: Date) -> (sentence: String, waitsForTime: Bool) {
         // Accepted at once, but it waits for the auction like the opening ones, which their time in force tells (`REH-O5`).
-        if draft.tradingHours == .regular, let auction = auctionTiming(of: draft, schedule: schedule, now: now), auction.kind == .closing {
+        if draft.fillingHours == .regular, let auction = auctionTiming(of: draft, schedule: schedule, now: now), auction.kind == .closing {
             let minute = schedule.regularCloseMinute(on: auction.tradeDate) ?? 960
             let when = schedule.relativeTimePhrase(
                 fromDay: EasternWallTime(date: now).calendarDate,
@@ -1538,12 +1546,12 @@ public enum OrderDescriber: Sendable {
             )
             return ("Waits for the closing auction \(when).", true)
         }
-        func status(at moment: Date) -> String { schedule.statusSentence(choice: draft.tradingHours, tif: draft.tif, now: moment) }
+        func status(at moment: Date) -> String { schedule.statusSentence(choice: draft.fillingHours, tif: draft.tif, now: moment) }
         let start = draft.goodAfterTime.flatMap { TypedTime.moment(of: $0, now: now) }.flatMap { $0 > now ? $0 : nil }
         // Conditions hold an order back in its hours too, each with its number (`REH-O22`).
         if !draft.conditions.isEmpty, !draft.allConditions.isCancel, let awaited = awaited(by: draft, now: now) {
             if let time = draft.goodAfterTime, start != nil, draft.tif == .day,
-               endsBefore(goodAfterTime: time, hours: draft.tradingHours, of: draft.contract, at: now) {
+               endsBefore(goodAfterTime: time, hours: draft.fillingHours, of: draft.contract, at: now) {
                 return (dayEndsText(time), true)
             }
             let hours = status(at: start ?? now)
@@ -1555,7 +1563,7 @@ public enum OrderDescriber: Sendable {
         guard let time = draft.goodAfterTime, let start else {
             return (status(at: now), false)
         }
-        if draft.tif == .day, endsBefore(goodAfterTime: time, hours: draft.tradingHours, of: draft.contract, at: now) {
+        if draft.tif == .day, endsBefore(goodAfterTime: time, hours: draft.fillingHours, of: draft.contract, at: now) {
             return (dayEndsText(time), true)
         }
         let atStart = status(at: start)

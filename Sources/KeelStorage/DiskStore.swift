@@ -564,8 +564,9 @@ public actor DiskStore {
         try allOrderQuestions().filter { $0.account == account }
     }
 
-    public func keepOrderQuestion(_ question: OrderQuestion) throws(StorageError) {
-        let others = try allOrderQuestions().filter { !($0.id == question.id && $0.account == question.account) }
+    /// `former`: the entry that this one takes the place of, in the same write.
+    public func keepOrderQuestion(_ question: OrderQuestion, replacing former: String? = nil) throws(StorageError) {
+        let others = try allOrderQuestions().filter { !(($0.id == question.id || $0.id == former) && $0.account == question.account) }
         // A file that is left alone is not written. That is an error here: a question that is not kept is asked by nobody after a restart.
         guard !isLeftAlone(questionsFileURL) else {
             throw .ioFailure(path: questionsFileURL.path(percentEncoded: false), detail: "Keel leaves this file alone.")

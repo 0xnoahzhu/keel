@@ -150,7 +150,7 @@ extension KeelStore {
 
     /// Positions have come, or the broker has said that its list is whole: the one place that answers `arePositionsKnown`.
     func positionsCame() {
-        alertWatch.hasLivePositions = connectionState.isConnected && gatewayInfo?.knowsPositions != false
+        alertWatch.hasLivePositions = connectionState.isConnected && gatewayInfo?.knowsPositions != false && alertWatch.havePositionsCome
         guard alertWatch.hasLivePositions else { return }
         alertWatch.positionsSeen.formUnion(livePositions.map(\.id))
         anotherMac.positionsCame()
@@ -159,13 +159,14 @@ extension KeelStore {
     /// The same for `areOrdersKnown`.
     func ordersCame() {
         alertWatch.hasLiveOrders = connectionState.isConnected && gatewayInfo?.showsOrders != false && gatewayInfo?.knowsOrders != false
+            && alertWatch.haveOrdersCome
     }
 
     /// IB Gateway said something about itself: a list can be whole now that was not before, or orders are hidden.
     /// Returns whether an answer is another one than before.
     func listsMayBeWhole() -> Bool {
         let before = (alertWatch.hasLivePositions, alertWatch.hasLiveOrders)
-        let arePositionsWhole = connectionState.isConnected && gatewayInfo?.knowsPositions != false
+        let arePositionsWhole = connectionState.isConnected && gatewayInfo?.knowsPositions != false && alertWatch.havePositionsCome
         if arePositionsWhole != before.0 { positionsCame() }
         ordersCame()
         return before != (alertWatch.hasLivePositions, alertWatch.hasLiveOrders)

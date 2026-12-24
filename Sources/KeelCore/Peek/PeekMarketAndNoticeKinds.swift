@@ -880,6 +880,10 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             ? context.openOrders.filter { $0.contract.symbol == chartSym && $0.isOnShares && $0.status.isWorking }
             : []
 
+        // A list that has not come after the connection is not an empty one (A114).
+        let noPosition = context.arePositionsKnown ? "None" : KeelFormat.emDash
+        let noOrder = context.ordersNotKnownText == nil ? "None" : KeelFormat.emDash
+
         let engine = EngineText(localizer: context.localizer, now: context.clock.timestamp)
         let told = PeekNoticeWords(n, engine: engine)
         let shownTitle = told.title
@@ -1040,7 +1044,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
 
             let orderChip = "\(rj.side) stop \(KeelFormat.price(rj.stopPrice)) \u{00D7} \(KeelFormat.integer(rj.quantity))"
             let stopsText = workingStops.isEmpty
-                ? (context.ordersNotKnownText == nil ? "None" : KeelFormat.emDash)
+                ? noOrder
                 : workingStops.compactMap { PeekPositionKinds.primaryOrderPrice($0).map { KeelFormat.price($0) } }.joined(separator: ", ")
             let workingTip = workingOrdersOnSym.isEmpty
                 ? context.ordersNotKnownText ?? "No working orders on \(chartSym)"
@@ -1071,7 +1075,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 PeekStageBuilder.textFact(
                     id: "f-held",
                     label: "Held now",
-                    value: stockPos.map { "\(KeelFormat.quantity($0.quantity)) shares" } ?? "None",
+                    value: stockPos.map { "\(KeelFormat.quantity($0.quantity)) shares" } ?? noPosition,
                     note: stockPos.map { "@ \(KeelFormat.averagePrice($0.averagePrice))" }
                 ),
                 PeekStageBuilder.textFact(
@@ -1102,7 +1106,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                         PeekStageBuilder.textFact(
                             id: "dnow-held",
                             label: "Held",
-                            value: stockPos.map { "\(KeelFormat.quantity($0.quantity)) @ \(KeelFormat.averagePrice($0.averagePrice))" } ?? "None"
+                            value: stockPos.map { "\(KeelFormat.quantity($0.quantity)) @ \(KeelFormat.averagePrice($0.averagePrice))" } ?? noPosition
                         ),
                         PeekStageBuilder.textFact(
                             id: "dnow-stop",
@@ -1114,7 +1118,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                             id: "dnow-work",
                             label: "Working on \(chartSym)",
                             value: workingOrdersOnSym.isEmpty
-                                ? "None"
+                                ? noOrder
                                 : workingOrdersOnSym.map { "\(PeekPositionKinds.orderTitle($0)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity))" }.joined(separator: ", "),
                             isWide: true
                         )
@@ -1162,7 +1166,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 ]
             )
 
-            let heldCountStr = stockPos.map { KeelFormat.quantity($0.quantity) } ?? "0"
+            let heldCountStr = stockPos.map { KeelFormat.quantity($0.quantity) } ?? (context.arePositionsKnown ? "0" : KeelFormat.emDash)
             let otherClause = otherWorking.first.map {
                 "; \(PeekPositionKinds.orderTitle($0)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity)) is working."
             } ?? "."
@@ -1300,7 +1304,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         var shownFacts = told.facts.map { (key: $0.label, value: $0.value) }
         if hasOwnSymbol {
             if n.kind != .optionRisk {
-                let heldVal = stockPos.map { "\(KeelFormat.quantity($0.quantity)) @ \(KeelFormat.averagePrice($0.averagePrice))" } ?? "None"
+                let heldVal = stockPos.map { "\(KeelFormat.quantity($0.quantity)) @ \(KeelFormat.averagePrice($0.averagePrice))" } ?? noPosition
                 candidates.append(("Held now", heldVal, nil))
             }
             candidates.append(("\(chartSym) then", KeelFormat.price(pxAtMoment), "At \(whenText) ET, \(dayWord == "Today" ? "today" : dayWord)"))
@@ -1389,7 +1393,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 PeekStageBuilder.textFact(
                     id: "dnow-held",
                     label: "Held",
-                    value: stockPos.map { "\(KeelFormat.quantity($0.quantity)) @ \(KeelFormat.averagePrice($0.averagePrice))" } ?? "None"
+                    value: stockPos.map { "\(KeelFormat.quantity($0.quantity)) @ \(KeelFormat.averagePrice($0.averagePrice))" } ?? noPosition
                 )
             ]
             if let lvPx = levelPrice {
@@ -1407,7 +1411,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                     id: "dnow-work",
                     label: "Working on \(chartSym)",
                     value: workingOrdersOnSym.isEmpty
-                        ? "None"
+                        ? noOrder
                         : workingOrdersOnSym.map { "\(PeekPositionKinds.orderTitle($0)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity))" }.joined(separator: ", "),
                     isWide: true
                 )

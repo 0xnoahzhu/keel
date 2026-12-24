@@ -2930,11 +2930,13 @@ public actor IBClient {
         case .connectivityRestoredDataLost:
             // `1101`: upstream IBKR link restored, subscriptions were wiped -> full restore replay!
             takeFarms(namedIn: classified.message)
+            failAnswersOfTheOutage()
             await handleUpstreamRestored(subscriptionsPreservedByGateway: false)
 
         case .connectivityRestoredDataMaintained:
             // `1102`: upstream IBKR link restored, subscriptions were kept by IB Gateway -> do NOT re-subscribe lines!
             takeFarms(namedIn: classified.message)
+            failAnswersOfTheOutage()
             await handleUpstreamRestored(subscriptionsPreservedByGateway: true)
 
         case .clientIdInUse, .socketPortReset, .transportDisconnected:
@@ -3447,6 +3449,11 @@ public actor IBClient {
             if reason != .clientRequested { emit(.outageBegan(at: lostAt)) }
             emit(.sessionStateChanged(state))
         }
+    }
+
+    /// What was asked while IBKR's servers were away gets no answer either: nobody waits a minute for it (A114).
+    private func failAnswersOfTheOutage() {
+        if case .upstreamOutage = state { failAllAnswers(with: IBClientError.notConnected) }
     }
 
     private func failAllOneShotWaiters(with error: any Error) {

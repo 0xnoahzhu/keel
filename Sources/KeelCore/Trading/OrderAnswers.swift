@@ -19,6 +19,8 @@ struct OrderAnswers: Sendable {
         var isLost = false
         /// IBKR had time enough to answer.
         var isDue = false
+        /// The entry is gone, and its parts got the time once more: IBKR cancels them after it (A114).
+        var hasWaitedForParts = false
 
         var account: AccountNumber? { orders.first?.accountId }
     }
@@ -57,8 +59,12 @@ extension KeelStore {
             return
         }
         let number = ask(about: [order], isAll: false)
+        // What was said about an earlier cancel of this order is old.
+        if let note = trading.answers.note, note.question.orders.contains(where: { $0.id == id }), !note.question.isAll { await dismissCancelNote() }
         do {
             try await cancelOrder(id: id, in: order.accountId)
+            // A change that waits for its review has nothing to change any more.
+            portfolioState.pendingModificationsByOrderId.removeValue(forKey: id)
             startWaiting(for: number)
         } catch {
             await cancelFailed(number, error)
@@ -163,6 +169,8 @@ extension KeelStore {
     }
 
     private func notifyStillWorking(_ order: Order, reason: String?, neverArrived: Bool = false) async {
+        // It works on: a later end is one of its own, and not what a failed close took away (A114).
+        trading.stopsOfFailedClose[order.id] = nil
         let english = Localizer.english
         await notify(
             .cancelRefused, order, tellsOrder: false,
@@ -186,6 +194,7 @@ extension KeelStore {
         if case .ordersSnapshot = event { listsAreNew = true }
         await followClosingOrders(listsAreNew: listsAreNew)
         await followStopsGone()
+        await forgetSettledClosings()
         dropChangesInForce()
         await followPartsOfAnotherSize()
         if !trading.answers.notices.isEmpty {
@@ -226,6 +235,13 @@ extension KeelStore {
                 await tellEndsAfterOutage(of: question)
                 for order in left { await notifyStillWorking(order, reason: nil, neverArrived: true) }
                 await postCancelNote(about: trading.answers.settled(question), left: left)
+                continue
+            }
+            if question.isDue, !question.hasWaitedForParts, left.count < question.orders.count,
+               left.allSatisfy({ OrderWaitingReason.hasChildHold($0.whyHeld) && question.reasons[$0.id] == nil }) {
+                trading.answers.questions[place].hasWaitedForParts = true
+                trading.answers.questions[place].isDue = false
+                startWaiting(for: question.number)
                 continue
             }
             let isAnswered = left.allSatisfy { question.reasons[$0.id] != nil }
@@ -442,6 +458,13 @@ extension KeelStore {
         await saveSentExercises()
     }
 
+    /// The bell has said that nobody knows whether it arrived: another account at IB Gateway does not say it once more (A114).
+    func noteToldAsLost(_ sent: SentExercise) async {
+        guard let place = trading.sentExercises.lastIndex(of: sent) else { return }
+        trading.sentExercises[place].isToldAsLost = true
+        await saveSentExercises()
+    }
+
     /// Those of an earlier run, of every account: the next review counts them. From then on the list of this run is the one that holds.
     func readSentExercises() async {
         guard !trading.areSentExercisesRead else { return }
@@ -501,6 +524,13 @@ extension KeelStore {
         if isRefused {
             if let place = trading.sentExercises.lastIndex(where: { $0.request == exercise }) { trading.sentExercises.remove(at: place) }
             await saveSentExercises()
+            if account == shownAccount {
+                // In place of the note that it was sent.
+                await postTradingNote(
+                    localizer.format(exercise.action == .lapse ? "exercise.note.lapseRefused" : "exercise.note.refused", exercise.name),
+                    in: Self.orderNotes, kind: .warning
+                )
+            }
         }
         let english = Localizer.english
         let name = exercise.name
@@ -554,7 +584,7 @@ extension KeelStore {
     }
 }
 
-private extension OptionExerciseRequest {
+extension OptionExerciseRequest {
     /// `"2 NVDA Dec 18 180 C"`.
     var name: String { "\(KeelFormat.integer(quantity)) \(contract.displayLabel)" }
 }

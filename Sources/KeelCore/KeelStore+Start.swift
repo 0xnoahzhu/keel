@@ -227,7 +227,9 @@ extension KeelStore {
         if connectionState.isConnected { await findClosingOrders() }
         guard let account = shownAccount, connectionState.accountId == account,
               let kept = (await log.attempt("read the questions about orders") { try await accountsDisk.orderQuestions(of: account) }), account == shownAccount else { return }
-        let questions = kept.filter { trading.unanswered[$0.id] == nil && trading.withoutWord[$0.id] == nil && !trading.writtenDownNow.contains($0.id) }
+        let open = kept.filter { trading.unanswered[$0.id] == nil && trading.withoutWord[$0.id] == nil && !trading.writtenDownNow.contains($0.id) }
+        findUnsentClosings(open.filter(\.isClosingUnderWay), in: account)
+        let questions = open.filter { !$0.isClosingUnderWay }
         guard !questions.isEmpty else { return }
         for question in questions { trading.unanswered[question.id] = UnansweredOrder(question) }
         Task { [weak self] in await self?.find(questions, in: account) }

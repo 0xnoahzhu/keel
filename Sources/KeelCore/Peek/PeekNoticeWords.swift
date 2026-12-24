@@ -77,6 +77,8 @@ struct PeekNoticeWords: Sendable {
         "notifications.text.serversLostTimes": "peek.fact.n.connectionLost",
         "notifications.fact.exerciseLost": "peek.notice.short.unconfirmed",
         "notifications.fact.lapseLost": "peek.notice.short.unconfirmed",
+        "notifications.fact.exerciseSent": "peek.notice.short.exerciseSent",
+        "notifications.fact.lapseSent": "peek.notice.short.exerciseSent",
         "notifications.fact.exerciseWords": "peek.notice.short.message",
         "notifications.fact.lapseWords": "peek.notice.short.message"
     ]

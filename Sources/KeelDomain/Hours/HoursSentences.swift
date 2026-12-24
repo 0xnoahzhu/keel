@@ -272,8 +272,8 @@ public enum HoursSentences: Sendable {
         }
 
         var warnings: [String] = []
-        if normalizedType == "MKT" && resolvedChoice == .extended && (!isOption || optionSupportsExtended) {
-            warnings.append(marketInExtendedWarning)
+        if let ignored = ignoredExtendedHours(of: normalizedType, chosen: resolvedChoice), !isOption || optionSupportsExtended {
+            warnings.append(ignored)
         }
 
         let lockedReason: String?

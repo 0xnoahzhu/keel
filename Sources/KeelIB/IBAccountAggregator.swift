@@ -142,8 +142,11 @@ struct IBPositionBook {
 
     init(accountId: AccountNumber?) { self.accountId = accountId }
 
-    /// The positions are asked for anew: the answer replaces what is here.
-    mutating func beginList() { listed = [] }
+    /// The positions are asked for anew: the answer replaces what is here. Their prices are those of before, and count as none (A114).
+    mutating func beginList() {
+        listed = []
+        for conId in rows.keys { rows[conId]?.marketPrice = nil }
+    }
 
     /// Nothing is sent anew after all: IB kept its subscriptions.
     mutating func keepList() { listed = nil }

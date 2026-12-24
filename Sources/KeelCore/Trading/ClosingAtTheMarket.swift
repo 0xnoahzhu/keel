@@ -13,7 +13,8 @@ enum ClosingPrice: Sendable, Hashable {
     case old(Double, since: Date?)
     case delayed(Double, since: Date?)
     case missing
-    /// The bid is 0.00: nobody buys at this moment. The order would wait at this price, the lower of the last one and the ask (A105).
+    /// The bid is 0.00, or IBKR sends an ask and no bid: nobody buys at this moment. The order would wait at this price, the lower of the
+    /// last one and the ask (A105). Buying back without an ask is the same the other way round (A114).
     case nobody(Double?)
 
     /// `side` is that of the closing order: a sale goes to the bid, buying back to the ask.
@@ -21,6 +22,10 @@ enum ClosingPrice: Sendable, Hashable {
         let quote = environment.quote
         if side == .sell, let quote, quote.bid == 0 {
             self = .nobody([quote.last, quote.ask].compactMap(\.self).filter { $0.isFinite && $0 > 0 }.min())
+            return
+        }
+        if let quote, let price = Self.withoutTheOtherSide(side, quote) {
+            self = .nobody(price)
             return
         }
         guard let quote, let price = side == .sell ? quote.bid : quote.ask, price.isFinite, price > 0 else {
@@ -36,11 +41,27 @@ enum ClosingPrice: Sendable, Hashable {
         }
     }
 
+    /// IBKR names no price for an empty side of the book: the other side is there and moves, and this one is not.
+    private static func withoutTheOtherSide(_ side: OrderSide, _ quote: Quote) -> Double? {
+        guard !quote.feedKind.isFrozen, let other = side == .sell ? quote.ask : quote.bid, other.isFinite, other > 0,
+              (side == .sell ? quote.bid : quote.ask).map({ !$0.isFinite || $0 <= 0 }) ?? true else { return nil }
+        let last = quote.last.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? other
+        return side == .sell ? min(last, other) : max(last, other)
+    }
+
     var price: Double? {
         switch self {
         case .live(let price), .old(let price, _), .delayed(let price, _): price
         case .missing, .nobody: nil
         }
+    }
+
+    var isNobody: Bool { if case .nobody = self { true } else { false } }
+
+    /// The bid has gone and the ask is still there: a limit taken from the bid of before stays as long as it is not above the ask (A114).
+    static func isWithin(_ limit: Double, _ side: OrderSide, _ quote: Quote?) -> Bool {
+        guard let quote, let other = side == .sell ? quote.ask : quote.bid, other > 0, (side == .sell ? quote.bid : quote.ask) == nil else { return false }
+        return side == .sell ? limit <= other : limit >= other
     }
 
     /// The limit goes along with it.
@@ -87,14 +108,19 @@ extension OrderReviewViewModel {
         case .delayed(let price, let since):
             lines.append(ReviewWarning(id: "price", text: text("delayed", phrases.price(price), time(since)), mustTick: false))
         case .missing:
-            lines.append(ReviewWarning(id: "price", text: text("missing"), mustTick: false))
+            // Without a limit there is nothing that could follow: the foot says what the order waits for.
+            if draft.limitPrice != nil { lines.append(ReviewWarning(id: "price", text: text("missing"), mustTick: false)) }
         case .nobody:
+            let hasZeroBid = draft.side == .sell && quoteAtReview?.bid == 0
             guard let limit = draft.limitPrice else {
-                lines.append(ReviewWarning(id: "price", text: localizer.string("close.nobodyBuysNoPrice"), mustTick: false))
+                lines.append(ReviewWarning(
+                    id: "price", text: localizer.string(hasZeroBid ? "close.nobodyBuysNoPrice" : "notKnown.close.nobodyNoPrice"), mustTick: false
+                ))
                 break
             }
             let stops = protection(among: cancelledOrders, of: draft)
-            let waits = localizer.format("close.nobodyBuys", phrases.price(limit))
+            let key = hasZeroBid ? "close.nobodyBuys" : draft.side == .sell ? "notKnown.close.noBid" : "notKnown.close.noAsk"
+            let waits = localizer.format(key, phrases.price(limit))
             lines.append(ReviewWarning(id: "price", text: stops.isEmpty ? waits : phrases.together(
                 [waits, localizer.format("review.close.beyondStop", Self.names(of: stops, phrases: phrases))],
                 isFullWidth: localizer.language == .simplifiedChinese

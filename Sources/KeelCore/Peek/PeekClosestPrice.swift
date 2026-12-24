@@ -21,7 +21,7 @@ struct PeekClosestPrice: Equatable {
         schedule: SessionSchedule
     ) -> PeekClosestPrice? {
         guard let placedAt else { return nil }
-        let hours = order.effectiveTradingHoursChoice
+        let hours = order.fillingHours
         func price(_ bar: Bar) -> Double { waitsForLower ? bar.low : bar.high }
         var candidates = fiveMinuteBars
             .filter { $0.timestamp >= placedAt && worksAt($0.timestamp, hours, schedule) }

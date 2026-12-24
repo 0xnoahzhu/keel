@@ -851,8 +851,9 @@ struct OrderValidationTests {
             OrderDraft(contract: nvda, side: .buy, orderType: "STP", quantity: 100, stopPrice: 186.00, tradingHours: .extended),
             quoteAtReview: q
         )
-        #expect(w10.map(\.id) == ["hours", "W10"])
-        #expect(w10[1].text == "No IB answer is on record for a stop outside regular hours. The IB preview checks it.")
+        // One word about the hours (A114): a stop becomes a market order, and that fills in regular hours only.
+        #expect(w10.map(\.id) == ["hours"])
+        #expect(w10.first?.text == HoursSentences.stopInExtendedWarning)
 
         // 0.6 s review arming gate via TestClock
         let clock = TestClock()

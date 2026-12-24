@@ -2183,7 +2183,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 let conn = buildConnectionState()
                 let gw = buildGatewayInfoSnapshot()
                 eventHub.publish(
-                    [.connectionChanged(conn), .gatewayInfoUpdated(gw)]
+                    [.connectionChanged(conn), .gatewayInfoUpdated(gw)] + listsOfAccount()
                         + currentStreamEvents(atTick: effectiveQuoteTick, at: currentSimulationTimestamp(forTick: currentTick))
                 )
             }
@@ -2571,6 +2571,14 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         eventHub.publish(tickEvents)
     }
 
+    /// The positions and the orders of now, as a Gateway sends them after a connection.
+    private func listsOfAccount() -> [BrokerEvent] {
+        [
+            .positionsUpdated(accountId: accountId, positions: buildPositions(atTick: effectiveQuoteTick)),
+            .ordersSnapshot(accountId: accountId, open: currentOpenOrdersList(), completed: completedOrderRecords)
+        ]
+    }
+
     /// Everything that is subscribed as it stands now: a connection that comes back brings it without being asked.
     private func currentStreamEvents(atTick tick: Int, at now: Date) -> [BrokerEvent] {
         guard !subscriptions.isPausedByCompetingSession else { return [] }
@@ -2625,7 +2633,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         var recoveryEvents: [BrokerEvent] = [
             .connectionChanged(buildConnectionState()),
             .gatewayInfoUpdated(buildGatewayInfoSnapshot())
-        ]
+        ] + listsOfAccount()
 
         // Replay working orders across every tick that occurred at IBKR while Keel was disconnected (`core.js` line 631).
         var caughtUpFills = 0

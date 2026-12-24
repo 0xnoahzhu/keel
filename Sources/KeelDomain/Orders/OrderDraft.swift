@@ -1232,7 +1232,10 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
         rule: PriceIncrementRule? = nil
     ) -> Double? {
         guard let quote else { return nil }
-        let raw = (side == .buy) ? (quote.ask ?? quote.last) : (quote.bid ?? quote.last)
+        // The last price can be hours old: beside a bid or an ask it is never on the wrong side of it (A114).
+        let raw = side == .buy
+            ? quote.ask ?? [quote.last, quote.bid].compactMap(\.self).max()
+            : quote.bid ?? [quote.last, quote.ask].compactMap(\.self).filter { $0 > 0 }.min()
         guard let raw, raw > 0 else { return nil }
         return OrderPriceGrid.snap(raw, contract: contract, rule: rule)
     }

@@ -425,7 +425,7 @@ extension OrderTicketViewModel {
     /// What a time in force means. A day order sent after the close ends with the session of another day.
     public func timeInForceHelp(_ id: String) -> String {
         guard id == TimeInForce.day.rawValue else { return t("ticket.tif.note.\(id)") }
-        let day = environment.schedule.workingDay(for: draft.isCombo ? .regular : draft.tradingHours, from: environment.now)
+        let day = environment.schedule.workingDay(for: draft.isCombo ? .regular : draft.fillingHours, from: environment.now)
         return phrases.onItsDay("ticket.tif.note.DAY", day, seenFrom: environment.now)
     }
 
@@ -504,7 +504,7 @@ extension OrderTicketViewModel {
         }
         // The bar is that of the day in which the order works, or of its auction.
         let day = OrderDescriber.auctionTiming(of: draft, schedule: schedule, now: now)?.tradeDate
-            ?? schedule.workingDay(for: draft.tradingHours, from: now)
+            ?? schedule.workingDay(for: draft.fillingHours, from: now)
         // A stock that is not traded 24/7 has its reason as the problem; the status does not say it a second time.
         let timing = OrderDescriber.timing(of: draft, schedule: schedule, now: now).sentence
         let status = environment.statusInHalt(phrases.text(timing), of: timing)

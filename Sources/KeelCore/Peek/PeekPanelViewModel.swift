@@ -405,6 +405,8 @@ internal struct PeekBuildContext: Sendable {
     var lostText: String?
     /// Why no working order is shown while Keel does not know them (`A107`).
     var ordersNotKnownText: String?
+    /// `false`: IBKR's list of the positions has not come on this connection, and none in it means nothing.
+    var arePositionsKnown = true
     /// Of the stock position in the preview, in the user's language.
     var dilutedCost: DilutedCostViewModel?
     /// Why a symbol has no price of this moment (`A94`); empty in a replay and without a connection.
@@ -1503,6 +1505,7 @@ extension KeelStore {
             areServersAway: areServersAway,
             lostText: connectionState.isConnected ? nil : currentLostConnectionClockLabel(),
             ordersNotKnownText: ordersNotKnownText,
+            arePositionsKnown: arePositionsKnown || !connectionState.isConnected || replayEngine.isReplaying,
             dilutedCost: previewed.flatMap(dilutedCostViewModel),
             priceReasons: peekPriceReasons(of: marketData),
             isPositionStanding: standingOfAll(posRows.filter { shownPositionIds.contains($0.id) }) != nil

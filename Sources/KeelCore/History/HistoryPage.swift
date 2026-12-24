@@ -41,6 +41,8 @@ enum HistoryHoldings: Sendable, Hashable {
     case known([String: Decimal])
     /// Nobody is connected to this account.
     case notConnected
+    /// IB Gateway has not sent the positions of this connection yet (A114).
+    case awaited
     /// IB Gateway is signed in to another account.
     case otherAccount
 }
@@ -344,6 +346,7 @@ public struct HistoryViewModel: Sendable {
         }
         switch key.holdings {
         case .notConnected: return tile(KeelFormat.emDash, help: localizer.string("history.tile.held.notConnected"))
+        case .awaited: return tile(KeelFormat.emDash, help: localizer.string("portfolio.positionsAwaited"))
         case .otherAccount: return tile(KeelFormat.emDash, help: localizer.string("history.tile.held.otherAccount"))
         case .known(let shares):
             guard let stock = key.state.stock else {

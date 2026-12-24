@@ -547,7 +547,8 @@ public enum OrderValidator: Sendable {
         }
         if let currentEntry,
            currentEntry.hasExtendedHoursUnrecordedNote,
-           hours == .extended,
+           // What fills in regular hours only has its own line about them (A114).
+           hours.filling(currentEntry.apiOrderType) == .extended,
            !isOption,
            !isIndex {
             warnings.append(

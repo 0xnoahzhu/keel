@@ -278,7 +278,8 @@ public struct WireOrderBookEngine: Sendable {
     }
 
     static let triggered: Set<String> = ["STP", "STP LMT", "TRAIL", "TRAIL LIMIT", "TRAIL MIT", "TRAIL LIT", "MIT", "LIT"]
-    static let regularOnly: Set<String> = ["MOC", "LOC", "MIT", "MTL", "MIDPRICE"]
+    /// The market orders, and what becomes one, are held until 9:30 AM as well (A114): IBKR's 2109 says that it ignores the attribute.
+    static let regularOnly: Set<String> = ["MOC", "LOC", "MIT", "MTL", "MIDPRICE", "MKT", "STP", "TRAIL", "TRAIL MIT"]
 
     /// Whether an order could execute at this moment: its hours are open. The hours of an order come from the venue and two flags.
     func canTradeNow(_ order: WireMessage, _ contract: WireMessage, _ conId: Int, in market: WireScenario, at now: Date) -> Bool {
@@ -799,7 +800,7 @@ public struct WireOrderBookEngine: Sendable {
     /// limit at exactly the bid stayed unfilled for two minutes, so "equal" does not fill.
     private mutating func fillIfPossible(_ permId: Int64, in market: WireScenario, at now: Date) -> [Effect] {
         guard market.answers.fillsMarketableOrders, let booked = working.first(where: { $0.permId == permId }),
-              booked.status == "Submitted", let instrument = market.instrument(booked.conId, at: now),
+              booked.status == "Submitted", let instrument = market.instrument(booked.conId, at: now), !instrument.quote.isHalted,
               let side = booked.isBuy ? instrument.quote.ask : instrument.quote.bid else { return [] }
         let limit = booked.order.real("lmtPrice")
         switch booked.worksAs ?? booked.type {

@@ -26,6 +26,8 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
     public var onSelectHoursFix: ((TradingHoursChoice) -> Void)?
     public var onUseSuggestedSize: (() -> Void)?
     public var onAskPreviewAgain: (() -> Void)?
+    /// `Enter a Price…` in the review of a closing order without one (A114).
+    public var onEnterPrice: (() -> Void)?
     var onTypeContracts: ((String) -> Void)?
     var onStepContracts: ((_ direction: Int, _ isLarge: Bool) -> Void)?
 
@@ -319,6 +321,16 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
         if let title = pv.askAgainTitle {
             let card = rows.view("ask again") {
                 ReviewSuggestedSizeView(text: pv.askAgainText ?? "", buttonTitle: title, theme: theme, onUseSize: { [weak self] in self?.onAskPreviewAgain?() })
+            }
+            y += Self.previewGap
+            let height = KeelControlSize.small.height + 12
+            card.frame = CGRect(x: padX, y: y, width: contentW, height: height)
+            y += height
+        }
+
+        if let title = pv.enterPriceTitle {
+            let card = rows.view("enter price") {
+                ReviewSuggestedSizeView(text: pv.enterPriceText ?? "", buttonTitle: title, theme: theme, onUseSize: { [weak self] in self?.onEnterPrice?() })
             }
             y += Self.previewGap
             let height = KeelControlSize.small.height + 12

@@ -172,7 +172,7 @@ public actor IBBroker: KeelBroker {
     private var isAnnounced = false
     var skippedMessages = 0
     /// What the client last said of itself.
-    private var clientState: IBClientSessionState = .disconnected(reason: .clientRequested)
+    private(set) var clientState: IBClientSessionState = .disconnected(reason: .clientRequested)
     /// Every load and every recovery has a number. One that is not the latest any more changes nothing.
     private var loadNumber = 0
     private var upstreamLosses = 0
@@ -766,6 +766,7 @@ public actor IBBroker: KeelBroker {
             await askForPositionsAgain()
         }
         await readOrdersAndFills()
+        if preserved { await askForPositionsAfterFills() }
         await catchUp()
         let now = await client.state
         // Lost once more: the next word of the Gateway starts this anew.
@@ -945,12 +946,12 @@ public actor IBBroker: KeelBroker {
             arrive(.positions)
             // They came later than the first load waited for them: now the list is one, an empty one too.
             if isFirst, isAnnounced, let account {
-                // Before the list itself: whoever reads it knows then that it is whole.
-                hub.publish(.gatewayInfoUpdated(makeGatewayInfo()))
-                if lastPositions.isEmpty {
-                    lastPositions = currentPositions()
-                    hub.publish(.positionsUpdated(accountId: account.accountId, positions: lastPositions))
-                }
+                // Before the list itself: whoever reads it knows then that it is whole. The list comes in any case: the one on show can be that
+                // of before the outage, and Keel takes it for whole only when this one is here (A114).
+                lastPositions = currentPositions()
+                hub.publish([
+                    .gatewayInfoUpdated(makeGatewayInfo()), .positionsUpdated(accountId: account.accountId, positions: lastPositions)
+                ])
             }
         case .portfolioValue(let value): positionBook.apply(value)
         case .openOrder(let event):

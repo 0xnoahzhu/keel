@@ -46,19 +46,19 @@ struct OrderTally: Sendable, Hashable {
 extension KeelStore {
     /// Whether the account holds what an order on this side would close, and no stop works for it. `nil` as long as the positions or the
     /// orders are not known: after the start and after an outage they come one after the other.
-    func isHeldWithoutStop(_ contract: Contract, exit side: OrderSide, besides id: String? = nil) -> Bool? {
+    func isHeldWithoutStop(_ contract: Contract, exit side: OrderSide, besides ids: [String] = []) -> Bool? {
         guard connectionState.isConnected, alertWatch.hasLivePositions, alertWatch.hasLiveOrders else { return nil }
         guard let held = livePositions.first(where: { $0.contract.holdingKey == contract.holdingKey })?.quantity,
               side == .sell ? held > 0 : held < 0 else { return false }
         return !liveOpenOrders.contains {
-            $0.id != id && $0.isProtectiveStopOrder && $0.remaining(side, of: contract) > 0 && !OrderWaitingReason.hasChildHold($0.whyHeld)
+            !ids.contains($0.id) && $0.isProtectiveStopOrder && $0.remaining(side, of: contract) > 0 && !OrderWaitingReason.hasChildHold($0.whyHeld)
         }
     }
 
     /// Puts into the notice what went for an order that has not filled: the stops as those that the position lacks, as long as it has no
     /// other one. While nobody knows that, they are named as cancelled and no more is said.
     func nameGone(_ replaced: [Order], for order: OrderDraft, besides id: String? = nil, in notice: inout OrderNotice) {
-        let isHeldWithoutStop = isHeldWithoutStop(order.contract, exit: order.side, besides: id)
+        let isHeldWithoutStop = isHeldWithoutStop(order.contract, exit: order.side, besides: [id].compactMap(\.self))
         let isStop = { (other: Order) in
             other.contract.holdingKey == order.contract.holdingKey && other.side == order.side && other.isProtectiveStopOrder
         }
@@ -243,10 +243,15 @@ extension OrderReviewViewModel {
             calls = combo?.builder?.callsLeftNaked ?? 0
             isOfShares = false
         } else {
-            guard kind == .place || kind == .close, let draft = reviewedDraft, draft.side == .sell, !draft.isCombo,
-                  let cover = environment.soldCallCover else { return [] }
+            // A change counts with what it sells more than the order as it works now (`JN4-O-X2`).
+            let before = kind == .modify ? ticket?.modifiedOrder?.remainingQuantity.wholeShares : 0
+            guard kind == .place || kind == .close || kind == .modify && ticket?.patch.quantity != nil, let before,
+                  let draft = remainingDraft, draft.side == .sell, !draft.isCombo, let cover = environment.soldCallCover else { return [] }
             isOfShares = !draft.isOption
-            calls = cover.callsLeftNaked(after: [StrategyLeg(tradedBy: draft)], besideOthers: kind == .place)
+            var asItWorks = draft
+            asItWorks.quantity = before
+            let already = before > 0 ? cover.callsLeftNaked(after: [StrategyLeg(tradedBy: asItWorks)]) : 0
+            calls = cover.callsLeftNaked(after: [StrategyLeg(tradedBy: draft)], besideOthers: kind == .place) - already
         }
         guard calls > 0 else { return [] }
         let text = isOfShares

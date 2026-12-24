@@ -180,7 +180,7 @@ extension KeelStore {
         guard note != before else { return }
         if note.fate != .working, note.namesStopsGone,
            let order = ([update].compactMap(\.self) + liveCompletedOrders.map(\.order) + liveOpenOrders).first(where: { $0.id == note.orderId }),
-           isHeldWithoutStop(order.contract, exit: order.side, besides: order.id) == false { note.hasStopAgain() }
+           isHeldWithoutStop(order.contract, exit: order.side, besides: [order.id]) == false { note.hasStopAgain() }
         trading.sentNote = note
         // What filled is counted, and has no words of its own before the order has waited or ended.
         guard note.text(localizer) != before.text(localizer) || note.kind != before.kind else { return }
