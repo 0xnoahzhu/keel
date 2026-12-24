@@ -39,11 +39,6 @@ extension Localizer {
     }
 }
 
-extension Quote {
-    /// Something of it can be read as a price. IB also sends a quote that has none.
-    var hasPrice: Bool { last != nil || bid != nil || ask != nil }
-}
-
 extension KeelStore {
     /// `nil` while prices come, while the first ones are awaited, in a replay, and without a connection, which is said above the pages.
     func priceReason(for contract: Contract?) -> PriceReason? {
