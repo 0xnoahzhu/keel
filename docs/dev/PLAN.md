@@ -1568,6 +1568,13 @@ The most serious faults that the final audit (`docs/dev/reviews/AUDIT-1.md`) and
 11. `Cancel All…` is lit as long as an order works that Keel can cancel, whatever the filter shows (`REH-P9`), and its question comes from the one place that knows which these are (`PORTFOLIO-X1`).
 12. **Not to exercise** (`ORDERS-X2`): the review for it is there and nothing leads to it. `Do Not Exercise…` stands beside `Exercise…` in the menu of a long option position, and only there.
 
+**Added while the step was being built** (the last finds of the tester of orders). Whoever builds or checks this step does these too:
+
+13. `Exercise…` asks for the number of contracts (all of them is proposed), says when the money for the shares is not there, and calls commission and margin Keel's estimate, not IBKR's preview (`REH-O24`). `Do Not Exercise…` has the same field.
+14. `Cancel All…` asks once (`REH-O32`): the button opens the dialog, which names the orders. When it is done, the note on top says how many were cancelled; it takes the place of an older note that is no longer true, as every newer note does (`REH-O31`).
+15. The review of a closing order lists the orders that are cancelled for it once, the protective stop first, with one tick for all of them (`REH-O33`).
+16. A second Return on `Confirm` does not reach the window behind the review.
+
 - **Not yours:** the wording of both languages as a whole (`A81`), orders after Confirm and unknown answers (`A83`), the order window itself (`A88`), the tables and History (`A89`).
 - **Tests:** one for each point, with the real window for 1, 2, 3, 5 and 11, and an account that holds shares and two options of one stock, a short position and an order of another program.
 
@@ -1585,6 +1592,16 @@ From `AUDIT-1.md` and `REHEARSAL-1.md`; look at each in the code first.
 9. The menu `Order type` gives VoiceOver its entries (`REH-O12`); so do the other menus that are drawn the same way.
 10. A share of a net liquidation that is zero or less is a dash (`REH-P24`).
 11. In the table of orders `TIF` and `Hours` stay; a long name of an order type is shortened, with a help tag (`REH-O6`).
+
+**Added while the step was being built** (the last finds of the tester of orders). Whoever builds or checks this step does these too, the first one before all others:
+
+12. **No stop and target by themselves on an order that reduces or closes a position** (`REH-O21`). Today selling 100 of 200 held shares attaches standing buy orders without a word. They are attached by themselves only when the order opens a position or adds to one, and the question is asked again when side, quantity or account of the draft change. Switched on by hand for a reducing order, the window says in words that the attached orders buy the shares back (or sell them again), and that needs a tick.
+13. An order that waits says for what (`REH-O22`, `REH-O5`): "Waits for SPY above 620.00 and 2:30 PM ET", in the row, the badge, the preview, the window and the review; never `Working now`.
+14. A limit more than ten percent through the market needs a tick (`REH-O25`).
+15. Point 5 holds for every type of order, not only for auctions: this one note is routine (`REH-O18`).
+16. A typed fraction of a share says what became of it, like a rounded price (`REH-O29`).
+17. Stops and trails proposed for an option stand ten percent away and at least three times the spread (`REH-O34`).
+18. The line under a field has its room from the start, so that no button moves away under the pointer (`REH-O35`).
 
 - **Not yours:** `A87` changes the review of a closing order, the notes after sending and the preview of orders; `A89` the tables of positions and History.
 - **Tests:** one for each point; the real window for 1, 6, 7 and 9.
@@ -1616,6 +1633,7 @@ From `AUDIT-1.md`; look at each in the code first.
 8. Alerts on volume and turnover propose figures of the stock's own size, and what is shown is what is watched (`ALERTS-1`); alerts that could not be watched say so after a gap (`ALERTS-2`); the three channels of a bulletin are independent (`ALERTS-3`); an alert on headlines without a provider of news, and one on a stop that is gone, say what is the matter (`ALERTS-X1`, `ALERTS-X2`).
 9. A list scrolls while something is dragged to its end, in all three places (`TRADE-2`).
 10. Prices in a list have the decimals of `KeelFormat` (`TRADE-3`).
+11. Seen once in the rehearsal, cause not found: the number at the bell stood still at 34 while three fills came with Keel in the background. Find out what the number counts by `ANSWERS.md` and the prototype, and whether it does.
 
 - **Tests:** one for each point; the real window for 2, 3 and 9.
 
@@ -1656,7 +1674,7 @@ From `AUDIT-1.md` and `REHEARSAL-1.md`; look at each in the code first.
 3. An adjusted option that is held or ordered has its row with `Adj`; quotes find their row by contract (`IB-9`).
 4. Option rows of Portfolio show bid, ask, range, volume and the realized result of their own quote (`REH-P4`), and the distance of an option order (`REH-P10`).
 5. The preview of an option takes bid, ask, last and volume from the option's own line at once, and the chain only for what that lacks; the chain does not wait for the history of the volatility (`REH-P20`). It names the working order of the contract, as the preview of a stock does (`REH-P11`).
-6. The estimate of the margin of a covered short option is not that of a naked one (`REH-P5`): net long against short and held shares of the same underlying, else a dash. The strategy panel estimates the buying power of its shares as the order window does (`REH-F13`).
+6. The estimate of the margin of a covered short option is not that of a naked one (`REH-P5`): net long against short and held shares of the same underlying, else a dash. The line about the margin preview names no version of the Gateway (`REH-O28`).
 
 - **Tests:** over `IBBroker` and the mock gateway, with tick 24 at 45 % and the money at 90 %, without tick 58, with an adjusted contract; the real window for 4 and 5.
 
@@ -1670,9 +1688,20 @@ From `REHEARSAL-1.md` and `AUDIT-1.md`; this is the first thing the owner does w
 5. With the toolbar hidden the window still says PAPER or LIVE and the account, the way macOS shows a title then (`FRAME-X4`).
 6. When several banners apply, the one about orders and money comes first; `View only` is not hidden behind the news about the alerts of the demo market (`REH-F11`).
 7. One question for finished orders after a cancel, not two (`REH-P15`).
-8. A question for history that nobody waits for any more leaves the queue and is never sent (`REH-F1`). `A82` works on this: look first whether the task that waits for its turn is really ended with the waiter, and write the test that fills the allowance, takes a waiting question back and moves the clock by ten minutes.
+8. A question for history that nobody waits for any more leaves the queue and is never sent (`REH-F1`). `A82` works on this: look first whether the task that waits for its turn is really ended with the waiter, and write the test that fills the allowance, takes a waiting question back and moves the clock by ten minutes. The same for the limit of messages at the opening of an option chain (`REH-O26`).
 
 - **Tests:** over the mock gateway behind a socket; the real window for 1, 2, 3 and 5, and in Chinese.
+
+### A95 Orders Across a Restart (`ui`, after `A83`, `A84`, `A87`)
+From `REHEARSAL-1.md`; look at each in the code first.
+
+1. **An order is written down before it leaves** (`REH-O23`), with its account, its sentence and the time, and struck out when the answer has come. After the next start and the first list of open orders a banner names it by its sentence: it is working, it was filled, or it did not reach IBKR. The line at the bell says the same and leads to it. Quitting while an order is being sent asks first.
+2. The time at which Keel sent an order is kept by the number that identifies it, and is the time of placing wherever that is shown, after a restart too (`REH-O30`).
+3. What a strategy takes from the buying power is the change of the margin less the change of the equity with loan value: a debit takes at least its price (`REH-O27`). Shares in the strategy panel are estimated as in the order window (`REH-F13`).
+4. **The mock can lose the answer of an order that has arrived**, keeps its orders when the program is opened again, and can refuse a cancel (`135`, `202`, `10147`). With it the most dangerous case is tried in the opened app: the order arrived, its answer was lost, Keel was closed and opened again. Nothing is sent twice, and Keel finds the order.
+5. What the reports of `A83` and `A84` leave open about orders without an answer.
+
+- **Tests:** over the mock gateway behind a socket, with the program ended hard between Confirm and the answer; the real window for the banner and the question at quitting.
 
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 

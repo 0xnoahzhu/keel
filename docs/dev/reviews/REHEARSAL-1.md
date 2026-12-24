@@ -333,7 +333,7 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 
 ### REH-O1 (3) Close Position sends a limit that stood still since the review opened, takes the stop away first, and says nothing when the close does not fill
 
-- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; Portfolio, click NVDA (600 shares, sell stop 173.29 beside it), Close…; wait some seconds or `gateway.sh mock-orders-1 price NVDA 183.40`; tick the boxes, Confirm
+- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; Portfolio, click NVDA (600 shares, sell stop 173.29 beside it), Close…; wait some seconds or `gateway.sh mock-orders-1 price NVDA 183.40`; tick the boxes, Confirm. Without touching anything: SPY, Close… shows limit 613.52 against a bid of 613.46 after one second
 - **Seen:** Review 'Sell 621 NVDA, limit 184.67' keeps the bid of the moment it opened (184.67) although the header beside it shows 184.59 and then 183.40. Confirm cancels the stop 173.29 x 596 and all other orders, then sends the limit 184.67, 1.27 above the market. It stays working; 621 shares stand without any stop. The line on top only says 'Sent to IBKR: Sell 621 NVDA, limit 184.67'.
 - **Expected:** A close is meant to end the position. The price follows the bid (ask when buying back) until Confirm, or the review says that the limit is no longer reachable ('above the bid 183.40: it will wait, and your stop is gone') with a tick; after the send a word that the position has no stop until the order fills.
 - **Where:** Sources/KeelCore/Trading/OrderReviewViewModel.swift:269-276
@@ -352,7 +352,7 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 - **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; AMD: buy 89 limit with stop and target, then Modify… the entry to 50 and confirm
 - **Seen:** Stop and target stay for 89. Only a line in the bell says so, titled 'Buy limit 140.10 × 50 AMD: message from IBKR' although Keel wrote it; no banner, not among Needs Action. After the entry filled with 50 the sell orders for 89 stand there without another word (39 more than bought).
 - **Expected:** Title says it is Keel's; a banner; Needs Action until the sizes agree; a word when the entry has filled
-- **Where:** Sources/KeelCore/Trading/OrderAnswers.swift:374; en.lproj/Localizable.strings:3803, 4580
+- **Where:** Sources/KeelCore/Trading/OrderAnswers.swift:374; Sources/KeelCore/Resources/en.lproj/Localizable.strings:3803, 4580
 - **Repair:** Own title for Keel's facts, raise it as needing action, check once more on the fill
 
 ### REH-O4 (2) Preview of a waiting order: 'closest 2.97 above' is wrong in side and in time
@@ -363,15 +363,15 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 - **Where:** Sources/KeelCore/Peek/PeekOrderAndFillKinds.swift:117-126, 191, 415-421
 - **Repair:** Do not take abs(); filter the samples by the order's time and hours
 
-### REH-O5 (1) On-close and on-open orders are said to be 'Working now'
+### REH-O5 (1) On-close, on-open and conditional orders are said to be 'Working now' in form and review
 
-- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; order window NVDA, type Market on Close or Limit on Close (then on Open), Review…
-- **Seen:** 'Working now. Ends at 4:00 PM ET.' for MOC/LOC though it waits for the closing auction (the Orders tab says that rightly). For MOO/LOO the time bar marks today's regular hours although the order works only tomorrow at 9:30.
-- **Expected:** 'Waits for the closing auction (4:00 PM ET).' and the bar marked at the auction
-- **Where:** not found (hours note of the review; string ticket.fact.workingNow, en.lproj/Localizable.strings:1544)
-- **Repair:** Use the text the Orders tab has for the auctions in the form and review too
+- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; order window NVDA, type Market on Close or Limit on Close (then on Open), Review…; or More from IB, Condition SPY above 620
+- **Seen:** 'Working now. Ends at 4:00 PM ET.' for MOC/LOC though it waits for the closing auction (the Orders tab says that rightly). For MOO/LOO the time bar marks today's regular hours although the order works only tomorrow at 9:30. With 'only if SPY is above 620' the form says 'Working now. Ends at 8:00 PM ET.' as long as no time is set.
+- **Expected:** 'Waits for the closing auction (4:00 PM ET).' and the bar marked at the auction; 'Waits for SPY above 620.00'
+- **Where:** Sources/KeelDomain/Hours/SessionSchedule.swift:1349, 1376; Sources/KeelDomain/Orders/OrderSentences.swift:1506
+- **Repair:** Let the sentence of the hours know auctions and conditions; the Orders tab has the right text for the auctions
 
-### REH-O6 (1) Orders list drops the columns TIF and Hours as soon as one long order name is in it
+### REH-O6 (1) Orders list drops the columns Distance, TIF and Hours as soon as one long order name is in it
 
 - **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; send Buy NVDA trailing stop limit (its name is long), look at Portfolio, Orders; cancel it and look again
 - **Seen:** TIF and Hours (EXT, 24/7) are gone for ALL orders while the long text is there, and nothing says so; on the Trade chart Extended has '· EXT' but 24/7 has no mark, and the chart in the order window has none at all
@@ -384,7 +384,7 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 - **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; send a GTD order until Dec 30, Orders, Space on the row
 - **Seen:** Header and 'Time in force' say 'Good till date' and nothing more
 - **Expected:** 'Good till Dec 30, 4:00 PM ET'
-- **Where:** Sources/KeelCore/Peek/PeekOrderAndFillKinds.swift (line not found)
+- **Where:** Sources/KeelCore/Peek/PeekOrderAndFillKinds.swift:369, 502, 1124, 1155
 - **Repair:** Add goodTillDate to both texts
 
 ### REH-O8 (1) An order that was really sent and refused stands in the review as a refused preview
@@ -397,18 +397,18 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 
 ### REH-O9 (2) A refusal that comes as status Inactive with a warning code is told as 'IBKR gave no reason' / 'IBKR says: Rejected.'
 
-- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; `refuse 399 "Order Message:\nBUY 7 QQQ …Warning: your order will not be placed at the exchange until …"` (or 2109) after the preview, Confirm
+- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; `gateway.sh mock-orders-1 refuse 399 "Order Message: BUY 7 QQQ … Warning: your order will not be placed at the exchange until …"` (or 2109) after the preview, Confirm
 - **Seen:** Review after 3 s: 'Rejected by IBKR: IBKR gave no reason.'; banner '… IBKR says: Rejected.' IBKR's words had arrived; they stand only in a separate notification 'message from IBKR'. (That IBKR sets an order inactive with these codes is the mock's doing; a real one may use others.)
 - **Expected:** The last words IBKR sent for this order stand in the review, the banner and the row
 - **Where:** Sources/KeelCore/Trading/SentOrderNote.swift:70-71; Sources/KeelCore/ViewModels/PortfolioViewModel.swift:4291
 - **Repair:** Keep the last notice for the order id and use it as the reason when the status ends in Inactive
 
-### REH-O10 (1) Marks of the time line lie in the future
+### REH-O10 (2) Marks of the time line lie in the future
 
 - **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; send some twenty orders, look at the strip under the chart in Trade
-- **Seen:** Every placed order is a red square; the marks are pushed apart so far that a third of them lies right of 'now' (10:46 AM) up to about 6 PM, as if they were still to come
-- **Expected:** Marks of the same minutes are stacked or joined ('12 orders'), none right of now; a placed order is not red
-- **Where:** Sources/KeelUI/Chart/ChartOverlays.swift or the day strip (line not found)
+- **Seen:** Every placed order is a red square. The marks are pushed apart: after some forty orders they fill the whole strip from 8 PM to 8 PM, more than half of them right of 'now' (10:54 AM), as if they were still to come; none stands at its time any more.
+- **Expected:** Each mark at its time; marks of the same minutes joined into one ('12 orders'); none right of now; a placed order is not red
+- **Where:** not found (day strip under the Trade chart, perhaps Sources/KeelUI/Chart/ChartOverlays.swift)
 - **Repair:** Join marks that would overlap; never move one past now
 
 ### REH-O11 (1) Order tags cover the candles
@@ -416,7 +416,7 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 - **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; ten or more working orders in one stock, open the order window
 - **Seen:** The tags of the working orders cover the right half of the small chart, one below the other; the draft's own tag stands among them
 - **Expected:** Only the draft and the nearest one or two orders have a text, the others a line
-- **Where:** Sources/KeelUI/Chart/ChartOverlays.swift (line not found)
+- **Where:** not found (chart overlays, perhaps Sources/KeelUI/Chart/ChartOverlays.swift)
 - **Repair:** Shorten to price only from the fourth tag on in the small chart
 
 ### REH-O12 (1) VoiceOver finds the menu 'Order type' without its entries
@@ -451,10 +451,10 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 - **Where:** not found
 - **Repair:** Leave the text at the field
 
-### REH-O16 (1) 'Margin outside regular hours (IBKR estimate)' is a line that is always empty
+### REH-O16 (1) 'Margin outside regular hours (IBKR estimate)' promises a value that never comes
 
-- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; review with Extended hours
-- **Seen:** Label cut off, value '— IBKR sent none'; IBKR has not sent these fields so far (GATEWAY-FACTS)
+- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; order window and review with Extended hours
+- **Seen:** Form: 'In the review. IBKR sends it with the preview.' Review: '— IBKR sent none', and once more 'IBKR sent no outside-hours margin for this order.' IBKR has not sent these fields so far (GATEWAY-FACTS). With stop and target the label is cut off.
 - **Expected:** The line only when IBKR sends a value
 - **Where:** Sources/KeelCore/Trading/OrderReviewViewModel.swift:1171
 - **Repair:** Leave the cell out while it is empty
@@ -467,13 +467,13 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 - **Where:** Sources/KeelApp/Portfolio/PortfolioTableView.swift:3069, 3203
 - **Repair:** Use the chart symbol alone as in working rows
 
-### REH-O18 (1) The note of IBKR that an order cannot execute at once has to be ticked every time
+### REH-O18 (2) IBKR's routine note 'If your order is not immediately executable…' must be ticked for every option order
 
-- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; review MOO, LOO, MOC or LOC
-- **Seen:** 'IB preview: If your order is not immediately executable, …' needs a tick for each such order
+- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; any order in an option (all ten types, market orders too), a spread, MOO, LOO, MOC, LOC; Review…
+- **Seen:** Each of twelve option orders needed the tick, also a market order that filled at once. The real Gateway sends this note for every order that cannot execute at once: regular hours at night, an option, a spread (GATEWAY-FACTS line 73). Whoever ticks the same box each time will tick the one that matters too.
 - **Expected:** Shown, without a tick, for a routine note
-- **Where:** Sources/KeelCore/Trading/OrderReviewViewModel.swift:802
-- **Repair:** mustTick false for this known text
+- **Where:** Sources/KeelCore/Trading/OrderReviewViewModel.swift:497-501
+- **Repair:** mustTick false for this known text; show it as a quiet line
 
 ### REH-O19 (1) mock: buy TRAIL MIT has its trigger above the market
 
@@ -487,8 +487,128 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 ### REH-O20 (1) mock: the margins 'Before' of the preview never move
 
 - **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; previews over 20 minutes against the account's Initial margin
-- **Seen:** Before 155,233.86 for the whole run while the account said 157,009.89 to 161,228.46
+- **Seen:** Before 155,233.86 for the whole run while the account said 157,009.89 to 163,028.04
 - **Expected:** The account's present figure
-- **Where:** Sources/KeelMock (what-if answer, line not found)
+- **Where:** not found (what-if answer in Sources/KeelMock)
 - **Repair:** Take the live figure
 - A fault of the mock, not of Keel.
+
+### REH-O21 (3) Selling held shares with stop and target attaches standing BUY orders, silently when the setting is on
+
+- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; Settings > Trading > 'Attach a stop and a target to new orders' on; Portfolio, SPY (200 held), Reduce…, Review…. Also without the setting: Sell window, switch 'Stop and target' on. Seen up to the review, not sent
+- **Seen:** Sell 100 of 200 held SPY carries 'Buy stop 625.49, then limit 625.49 and Buy limit 588.70', good till cancelled. No warning, no tick, Confirm is ready. The window calls them 'Loss at the stop -$1,226' and 'Gain at the target +$2,453' although no short position arises: afterwards 100 shares are held and one of the two orders buys 100 back, days later perhaps.
+- **Expected:** No bracket by default on an order that reduces or closes a position (Close Position does it right); switched on by hand it says that the attached orders buy the shares back
+- **Where:** Sources/KeelCore/Trading/OrderTicketViewModel.swift:113-121 (only the order type is asked, not whether it reduces); reason text at :552
+- **Repair:** In freshDraft attach only when the side opens or adds (compare with heldQuantity); give bracketReason a text for reducing orders; the same when the side is switched in the window
+
+### REH-O22 (2) A conditional or timed order stands as plain 'Working' in Orders
+
+- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; Buy 5 QQQ limit 515, extended, More from IB: Good after 14:30, Condition SPY above 620, Show only 2; Confirm; Portfolio, Orders
+- **Seen:** Row: 'Buy limit 515.00 … Working'. Nothing says that it waits until 2:30 PM and for SPY above 620. The preview panel shows the whole sentence and right below it 'Working now. Ends at 8:00 PM ET.', badge 'Working'.
+- **Expected:** 'Waits for SPY above 620.00 and 2:30 PM ET' in the row, the badge and the panel
+- **Where:** Sources/KeelCore/ViewModels/PortfolioViewModel.swift (state text, line not found); Sources/KeelDomain/Hours/SessionSchedule.swift:1349
+- **Repair:** Build the state from the order's goodAfterTime and conditions as the review does
+
+### REH-O23 (2) After a restart an order that was confirmed but not answered is hardly told, or not at all
+
+- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; Buy 21 AMD limit 130, Review, `gateway.sh mock-orders-1 sleep`, Confirm, end Keel at once (quit.sh); open again without new. The same with menu Keel > Quit Keel
+- **Seen:** Ended hard: at the next start nothing at all, no line in the bell, nothing in the Orders tab. Quit normally while 'Sending…' stands there: Keel closes without asking; at the next start only the bell says 'An order did not reach IBKR', without saying which one; a click on it closes the bell and shows nothing (the text with the order stands only in the full notifications page). No order went out twice.
+- **Expected:** The order is written down before it is sent; at the next start a banner names it: 'Buy 22 AMD, limit 129.00 did not reach IBKR' or 'is working'
+- **Where:** Sources/KeelApp/AppDelegate.swift:341; Sources/KeelCore/KeelStore.swift:3526; Sources/KeelCore/Resources/en.lproj/Localizable.strings:3530
+- **Repair:** Write the pending order to disk before placeOrder, take it off with the answer, resolve it after the first list of open orders; put the order's sentence into the title; ask before quitting while an order is being sent
+
+### REH-O24 (2) Exercise… always takes all contracts
+
+- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; Portfolio, right click on a held call, Exercise…
+- **Seen:** 'Exercise 60 NVDA Jan 15 192.5 C: buys 6,000 NVDA', cash falls by $1,155,000 with a buying power of 343,785; the number cannot be changed and nothing says that the money is not there. 'IB preview · Commission Est. $0.00' although IBKR was never asked. There is no place for 'let it expire' (lapse).
+- **Expected:** A field for the number of contracts, a warning when the cash falls below the buying power, 'Keel estimate' instead of 'IB preview'
+- **Where:** Sources/KeelCore/Trading/OrderReviewViewModel.swift:322-347 (quantity is there, nobody passes it), 400-404
+- **Repair:** Pass a quantity from a field in the review; compare the cost with buying power; label by origin
+
+### REH-O25 (2) A price ten times off needs no tick
+
+- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; Buy 5 QQQ, limit typed 5180 instead of 518, Review…
+- **Seen:** 'Limit is 865.0% through the market: it would fill at once near 536.79.' stands there as a quiet line and Confirm is ready, while routine notes need a tick
+- **Expected:** From some 10 % on a tick is needed
+- **Where:** Sources/KeelDomain/Orders/TicketCalculator.swift:941-951
+- **Repair:** mustTick when the share is above a limit
+
+### REH-O26 (2) Opening an option chain breaks IB's limit of 50 messages a second
+
+- **Steps:** open.sh mock-orders-1 rehearse at 2026-12-22T11:20 orders; Portfolio, SPY, Options; then `gateway.sh mock-orders-1 faults` and `messages`
+- **Seen:** Twelve times code 100 'Max rate of messages per second has been exceeded'; the mock counted 62 in one second. Keel sent 41 at 11:21:17.8 and 17 more exactly one second later, so what arrives a little late falls into the same second. A real Gateway may end the connection for this. Seen once, with a load of the Mac of about 50.
+- **Expected:** Never more than 50 in any second at the other end
+- **Where:** Sources/KeelIB/PacingScheduler.swift:49, 300-313, 554-565
+- **Repair:** Window of 1.2 s, or spread the 45 over the second (one every 22 ms)
+
+### REH-O27 (2) 'Buying power used $0' for strategies that cost money
+
+- **Steps:** open.sh mock-orders-1 rehearse at 2026-12-22T11:20 orders; SPY, Options, Long call (net debit $508) or Bull call spread ($327)
+- **Seen:** 'Buying power used $0' beside 'Net debit $327'; Keel takes only the change of the initial margin from the preview, which the mock gives as 0 for a debit (what the real Gateway gives here was not compared)
+- **Expected:** At least the debit: change of margin plus fall of equity with loan
+- **Where:** Sources/KeelCore/Trading/StrategyBuilderViewModel.swift:775
+- **Repair:** initMarginChange minus equityWithLoanChange
+
+### REH-O28 (1) The strategy panel names a Gateway version: 'IB margin preview (IB Gateway 10.53+)'
+
+- **Steps:** open.sh mock-orders-1 rehearse at 2026-12-22T11:20 orders; SPY, Options, Bull call spread
+- **Seen:** The line stands under a preview that has just worked; the owner's Gateway is 10.50, which gave a vertical spread its margin too (GATEWAY-FACTS line 75)
+- **Expected:** 'Margin: IB preview'
+- **Where:** Sources/KeelCore/Trading/StrategyBuilderViewModel.swift:805; Sources/KeelCore/Resources/en.lproj/Localizable.strings:1906
+- **Repair:** Drop the version from the text
+
+### REH-O29 (1) 10.5 shares becomes 10 without a word
+
+- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; order window, quantity field, type 10.5, Tab
+- **Seen:** The field shows 10, no note (a price is rounded with a note)
+- **Expected:** 'Whole shares only: 10'
+- **Where:** not found (quantity field of the order window)
+- **Repair:** The same note as for prices
+
+### REH-O30 (1) 'Placed: Not in the record' for an order Keel sent itself half a minute ago
+
+- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; send an order, Portfolio, Orders, Space, Details
+- **Seen:** 'Placed Not in the record'
+- **Expected:** The time Keel sent it, 'Placed 10:56 AM'
+- **Where:** Sources/KeelCore/Resources/en.lproj/Localizable.strings:3103-3104
+- **Repair:** Keep the time of sending by order id
+
+### REH-O31 (1) Notes on top stay when they are no longer true
+
+- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; cancel an order that has just filled, then Cancel All
+- **Seen:** 'Not cancelled: Buy limit 518.00 × 9 QQQ had filled already.' still stands there after Cancel All took off twelve orders; Cancel All itself says nothing
+- **Expected:** '12 orders cancelled' takes its place
+- **Where:** Sources/KeelCore/Trading/KeelStoreTrading.swift:432 (postTradingNote)
+- **Repair:** Post a note when Cancel All is done
+
+### REH-O32 (1) Cancel All asks twice
+
+- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; Orders, Cancel All…
+- **Seen:** First 'Keep / Cancel 15 Orders?' in the bar, then a dialog 'Cancel all 14 working orders?' with the same question
+- **Expected:** One question; the dialog has the better words (it says orders of other apps are included)
+- **Where:** not found (Cancel All control in Sources/KeelApp/Portfolio)
+- **Repair:** Open the dialog at once
+
+### REH-O33 (1) Closing with many orders in the same stock needs one tick for each
+
+- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; 17 working NVDA orders, Close…
+- **Seen:** 18 boxes; the buy orders of the same stock are cancelled too; all orders are listed twice
+- **Expected:** One box for all with the list above it, the protective stop named first
+- **Where:** Sources/KeelCore/Trading/OrderReviewViewModel.swift (warnings of the closing review, line not found)
+- **Repair:** Join them
+
+### REH-O34 (1) Stops and trails proposed for options are as narrow as the spread
+
+- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; Add… on the NVDA call, Stop or Trailing Stop
+- **Seen:** Proposed 1 % away: stop 5.63 at 5.57, trail 0.06 with a spread of 0.06; two of four filled within seconds
+- **Expected:** A distance that fits options, for example 10 %, or an empty field
+- **Where:** not found (default levels in TicketCalculator)
+- **Repair:** Own default for options
+
+### REH-O35 (1) Buttons move away when a line of text appears
+
+- **Steps:** open.sh mock-orders-1 new rehearse at 2026-12-22T10:30 orders; Modify… popover: type a price; condition popover: type a price
+- **Seen:** Review… and Done jump down by 16 to 18 points as soon as the sentence comes; a click at the old place hits nothing. The popover's second line is cut off ('not before…').
+- **Expected:** Room for the line from the start
+- **Where:** not found
+- **Repair:** Reserve the height
