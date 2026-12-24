@@ -209,6 +209,10 @@ struct ClosingAndTellingTests {
         #expect(ProtectiveStop.proposedPrice(for: long, quote: quote) == 98)
         #expect(ProtectiveStop.proposedPrice(for: short, quote: quote) == 112.2)
         #expect(ProtectiveStop.proposedPrice(for: long, quote: Quote(symbol: "NVDA")) == nil)
+        // An option's has more room, and an old last trade does not move it to the wrong side of the market (`REH-O34`).
+        let call = try TradingFixture.call(), wide = Quote(symbol: "NVDA", last: 9, bid: 4.50, ask: 4.70)
+        #expect(ProtectiveStop.proposedPrice(for: try Position(contract: call, quantity: 2, averagePrice: 4), quote: wide) == 3.90)
+        #expect(ProtectiveStop.proposedPrice(for: try Position(contract: call, quantity: -2, averagePrice: 4), quote: wide) == 5.30)
         let stop = try TradingFixture.workingOrder()
         #expect(ProtectiveStop.working(for: long, in: [stop], clientId: 0)?.id == stop.id)
         #expect(ProtectiveStop.working(for: short, in: [stop], clientId: 0) == nil)

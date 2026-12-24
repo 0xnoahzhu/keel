@@ -209,7 +209,7 @@ extension KeelStore {
         for (id, parked) in portfolioState.pendingModificationsByOrderId where !(isReviewBeingSent && idOfOrderInChange == id) {
             guard !parked.patch.isEmpty, let order = liveOpenOrders.first(where: { $0.id == id && $0.status.isWorking }),
                   changeTicket(for: order)?.patch.isEmpty == true else { continue }
-            log.write(.order, "parked-change-in-force", ["id": id])
+            orderThreads.told("parked-change-in-force", orderId: id, [:])
             dropPendingOrderModification(orderId: id)
         }
     }

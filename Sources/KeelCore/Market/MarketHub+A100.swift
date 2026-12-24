@@ -228,6 +228,12 @@ extension MarketHub {
         }
     }
 
+    /// Whether the broker has a reader for a running series that was asked for after the loss, or its question is on its way: the loss
+    /// has struck out every line of before (`leaveBarsBehind`).
+    func runsSinceTheOutage(_ key: MarketBarSeriesKey) -> Bool {
+        activeTaskByGenerationKey[Self.barsGenKey(for: key)] != nil || liveBarLines[key]?.isAsked == true
+    }
+
     /// Whether the candles of what is out of sight still wait after an outage: one short interruption after the other would ask for
     /// them each time, and the ceiling is used up before anybody has looked at them.
     func waitsForCalm(_ key: MarketBarSeriesKey, rank: BrokerAttention.Rank?) -> Bool {

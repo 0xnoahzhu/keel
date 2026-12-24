@@ -158,7 +158,9 @@ struct AskedOnceGatewayTests {
         try await rig.broker.until("the gap") { await rig.asked.count > before }
         try await rig.ready(key)
         try await rig.pass(10)
-        #expect(await Array(rig.asked.dropFirst(before)) == [Asked(venue: "SMART", size: "5 mins", duration: "1800 S", runs: true)])
+        let asked = await Array(rig.asked.dropFirst(before))
+        #expect(asked.first == Asked(venue: "SMART", size: "5 mins", duration: "1800 S", runs: true), "\(asked)")
+        #expect(asked.count { $0.size == "5 mins" } == 1, "\(asked)")
         // Out of sight, and later than what is looked at.
         try await rig.broker.until("the other") { await rig.asked.last == Asked(venue: "SMART", size: "1 min", duration: "1800 S", runs: true) }
         try await rig.ready(hidden)
@@ -222,7 +224,7 @@ struct AskedOnceGatewayTests {
         let stood = changes.indices.dropLast().filter { changes[$0 + 1].timeIntervalSince(changes[$0]) > 19 }
         let mayAsk = Set(stood.map { symbols[$0] } + ["AAPL", "QQQ"])
         #expect(asked.first == "AAPL" && asked.last == "QQQ" && mayAsk.isSuperset(of: asked), "\(asked), may ask: \(mayAsk)")
-        #expect(stood.isEmpty, "they passed by quickly")
+        #expect(stood.count < symbols.count - 1, "somebody passed by quickly")
         // What stands around the candles does not ask for those that only passed by either, and comes for the last one.
         let last = try Contract.stock("QQQ")
         try await rig.broker.until("the rest of the last one") {

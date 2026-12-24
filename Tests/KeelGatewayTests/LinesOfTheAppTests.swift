@@ -247,8 +247,9 @@ struct LinesOfTheAppTests {
                 guard let chain = chain.viewModel.snapshot?.chain else { return false }
                 return chain.rows[chain.atmIndex].call.ask != nil && chain.rows[chain.atmIndex].put.ask != nil
             }
+            // It is asked for as soon as both legs have a price of now: those of a moment ago stand still.
             #expect(await chain.applyStrategyTemplate(.straddle))
-            await comes("the margin") { drawn(); return chain.viewModel.builder.previewSubject == nil }
+            await comes("the margin") { drawn(); return chain.viewModel.builder.preview != nil }
             try? await Task.sleep(for: .seconds(1))
             var previews = await gateway.requests(named: "PlaceOrderRequest").count
             #expect(previews == 1, "\(previews)")
@@ -262,7 +263,7 @@ struct LinesOfTheAppTests {
             previews = await gateway.requests(named: "PlaceOrderRequest").count
             #expect(previews == 2, "\(previews)")
             #expect(await chain.applyStrategyTemplate(.longCall))
-            await comes("the margin of the next one") { drawn(); return chain.viewModel.builder.previewSubject == nil }
+            await comes("the margin of the next one") { drawn(); return chain.viewModel.builder.preview != nil }
             previews = await gateway.requests(named: "PlaceOrderRequest").count
             #expect(previews == 3, "\(previews)")
         }

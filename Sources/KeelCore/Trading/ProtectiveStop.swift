@@ -21,11 +21,17 @@ public enum ProtectiveStop {
     }
 
     /// Two percent below the bid, or above the ask for a short position; from the last price where there is neither. `nil` without one.
+    /// An option's stop needs more room (`REH-O34`): ten percent, and at least three times the spread.
     static func proposedPrice(
         for position: Position, quote: Quote?, last: Double? = nil, rule: PriceIncrementRule? = nil
     ) -> Double? {
         let isLong = position.quantity > 0
         guard let start = (isLong ? quote?.bid : quote?.ask) ?? quote?.last ?? last, start.isFinite, start > 0 else { return nil }
+        if position.contract.kind == .option {
+            // From the near side as well: the last trade of an option can be hours old.
+            let near = Quote(symbol: position.contract.symbol, last: start, bid: quote?.bid, ask: quote?.ask)
+            return OrderDraft.defaultStopPrice(side: isLong ? .sell : .buy, quote: near, contract: position.contract, rule: rule)
+        }
         return OrderPriceGrid.snap(start * (isLong ? 1 - distance : 1 + distance), contract: position.contract, rule: rule)
     }
 }

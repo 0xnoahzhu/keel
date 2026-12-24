@@ -1109,7 +1109,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         )
         let marketFacts = isOptionOrCombo ? [
             PeekStageBuilder.textFact(id: "f-px", label: "Price", value: priceText ?? "Market", tooltip: "The order\u{2019}s price for the option"),
-            PeekStageBuilder.textFact(id: "f-tif", label: "Time in force", value: ord.tif.label, tooltip: ord.tif.note),
+            PeekStageBuilder.textFact(id: "f-tif", label: "Time in force", value: tifLabel, tooltip: ord.tif.note),
             underlyingFact,
             PeekStageBuilder.textFact(
                 id: "f-filled", label: "Filled",

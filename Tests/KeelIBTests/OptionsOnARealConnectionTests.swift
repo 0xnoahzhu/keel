@@ -334,6 +334,7 @@ struct OptionsOnARealConnectionTests {
         #expect(page.contract(strike: strike, right: .call)?.id != held.id)
 
         // The stock rises: the line of the adjusted contract tells a new price, which goes into its own row.
+        try await desk.until("its line has a price") { desk.chain?.quote(of: held)?.ask != nil }
         let before = try #require(desk.chain?.quote(of: held)?.ask)
         await desk.rig.gateway.trade("AAPL", price: 226.4)
         try await desk.until("its row moved") { (desk.chain?.quote(of: held)?.ask ?? 0) > before + 0.5 }

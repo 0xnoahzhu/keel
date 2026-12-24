@@ -208,6 +208,14 @@ final class OrderThreads {
         write(isAgain ? "fill-corrected" : "fill", number ?? 0, fill.contract, LogFields(fill: fill).with(["id": orderId]))
     }
 
+    /// The broker has named the order that is being sent, and the name is on the disk before its first byte leaves.
+    func writtenDown(_ orderId: String, _ order: OrderDraft?, isChange: Bool) {
+        if !isChange, numbers[.order(id: orderId)] == nil, let order, let on = onTheirWay.last(where: { $0.request.contract.id == order.contract.id }) {
+            numbers[.order(id: orderId)] = on.number
+        }
+        told("written-down", orderId: orderId, ["isChange": isChange, "symbol": order?.contract.symbol])
+    }
+
     func told(_ event: String, orderId: String, _ fields: LogFields) {
         write(event, number(of: .order(id: orderId)), nil, fields.with(["id": orderId]))
     }

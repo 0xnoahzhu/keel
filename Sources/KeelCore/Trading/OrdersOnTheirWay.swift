@@ -71,7 +71,7 @@ extension KeelStore {
         let question = slip.question(id)
         do {
             try await accountsDisk.keepOrderQuestion(question)
-            log.write(.order, "written-down", ["id": id, "isChange": question.isChange, "symbol": question.told?.contract.symbol])
+            orderThreads.writtenDown(id, question.told, isChange: question.isChange)
         } catch {
             // It goes all the same: nothing may keep a person from closing a position. The notice does not hold it up either.
             log.failed("write an order down before it leaves", error)

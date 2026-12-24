@@ -1964,8 +1964,9 @@ public final class MarketHub {
                 let hasHole = heldBars[key]?.brokenAt != nil && seriesStore.reading(for: key).isReady
                 let shouldFetch = (forceAfterReconnect || comesBack || hasHole) && !key.isLive
                     && activeTaskByGenerationKey[genKey] == nil && !comesBackWhole(key, count: desired.count)
-                    // The outage has ended every running series, also one that somebody asked for while nothing answered.
-                    || (key.isLive && (!existingLease.isLiveSubscribed || forceAfterReconnect))
+                    // The outage has ended every running series, also one that somebody asked for while nothing answered. One that was asked
+                    // for since then, in the moment before this news, runs already or is on its way.
+                    || (key.isLive && (!existingLease.isLiveSubscribed || (forceAfterReconnect && !runsSinceTheOutage(key))))
                     || needsMoreBars
                     || isWaitingForNothing
 
@@ -2058,7 +2059,7 @@ public final class MarketHub {
             && !waitsForHistory(key)
     }
 
-    func fetchBarSeries(key: MarketBarSeriesKey, count: Int, isTrial: Bool = false, after pause: TimeInterval = 0) {
+    func fetchBarSeries(key: MarketBarSeriesKey, count: Int, isTrial: Bool = false, after pause: TimeInterval = 0, isAgain: Bool = false) {
         let genKey = Self.barsGenKey(for: key)
         let room = key.isLive ? linesOnTheirWayBack : []
         let line = LiveBarLine()
@@ -2092,6 +2093,10 @@ public final class MarketHub {
             } catch {
                 guard let self, isCurrent() else { return }
                 self.didNotCome(error)
+                // Asked while there was no connection, and told so when there is one again: nobody else would ask once more.
+                if case .notConnected = Self.asBrokerError(error), self.connectionState.isConnected, !isAgain {
+                    return self.fetchBarSeries(key: key, count: count, isTrial: isTrial, isAgain: true)
+                }
                 self.barsDidNotCome(Self.asBrokerError(error), key: key, count: count)
                 self.activeTaskByGenerationKey.removeValue(forKey: genKey)
                 self.notifyChanged()
