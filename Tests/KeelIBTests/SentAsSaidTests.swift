@@ -184,6 +184,8 @@ struct SentAsSaidTests {
         await #expect(throws: BrokerError.self) { _ = try await rig.broker.placeOrder(Self.bracket) }
         let number = try #require(await rig.gateway.requests(named: "PlaceOrderRequest").last?.integer("orderId"))
         await rig.gateway.keepUntransmitted(orderId: number, clientId: rig.broker.gatewayInfo().clientId)
+        // The order hears of the end before the broker does: who connects in between is still connected, and nothing happens.
+        try await rig.until("the outage is noticed") { await !rig.broker.connectionState().isConnected }
         let start = await rig.log.count
         try await rig.broker.connect()
         let entry: Order? = try await rig.log.first(from: start) {
