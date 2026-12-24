@@ -5176,7 +5176,7 @@
 /* A113 */
 "options.strike.lookedUp" = "正在向 IBKR 查询这个到期日有没有这个行权价…";
 "options.template.lookedUp" = "附近的行权价还在查询中。";
-"options.closed.help" = "期权只在常规交易时段交易，这些是最后的价格。";
+"options.closed.help" = "这些期权现在不在交易时段，显示的是最后的价格。";
 "peek.adjusted" = "调整后的合约，对应 %@ 股";
 
 /* A109: orders, after the proof by hand */
@@ -5193,18 +5193,18 @@
 "peek.notice.mark.leftWithoutStop" = "%@ 起没有止损";
 
 /* A110 */
-"chart.note.historySilentSince" = "IBKR 的历史数据自%@起没有响应，K 线到%@为止。";
-"market.historySilentSince" = "IBKR 的历史数据自%@起没有响应，Keel 会再次询问。";
+"chart.note.historySilentSince" = "IBKR 的历史数据自%@ 起没有响应，K 线到%@为止。";
+"market.historySilentSince" = "IBKR 的历史数据自%@ 起没有响应，Keel 会再次询问。";
 "chart.note.endsWithoutConnection" = "%@K 线到%@为止。";
 "chart.tile.until" = "K 线到%@为止。";
-"chart.tile.historyAway" = "%@起没有 IBKR 历史数据。";
+"chart.tile.historyAway" = "%@ 起没有 IBKR 历史数据。";
 "portfolio.replay.ordersOfNow" = "这些是现在的挂单。IBKR 不提供这一时刻还有哪些挂单。";
 "charts.emptyAlertSet" = "“%@”当前没有代码。设有提醒的代码会显示在这里。";
-"watchlist.scansAway" = "IBKR 的扫描自%@起没有响应，Keel 会再次询问。";
+"watchlist.scansAway" = "IBKR 的扫描自%@ 起没有响应，Keel 会再次询问。";
 "tradeDetail.fact.historyAway" = "IBKR 历史数据";
-"tradeDetail.fact.noAnswerSince" = "%@起没有响应";
+"tradeDetail.fact.noAnswerSince" = "%@ 起没有响应";
 "tradeDetail.tip.historyAway" = "隐含波动率、历史波动率和借券费率都来自这里，Keel 会自动再次询问。";
-"detail.tapeHistoryAway" = "IBKR 的历史数据自%@起没有响应。逐笔成交也来自那里，Keel 会再次询问。";
+"detail.tapeHistoryAway" = "IBKR 的历史数据自%@ 起没有响应。逐笔成交也来自那里，Keel 会再次询问。";
 
 /* A114 */
 "closing.fact.notSent" = "Keel 在平仓单发出之前就结束了：平仓单没有发出。";
@@ -5221,7 +5221,7 @@
 "closing.quit.exerciseTitle" = "有一条指令正在发往 IBKR";
 "closing.quit.exercise" = "IBKR 尚未确认。如果现在退出，要等 IBKR 晚上处理之后，持仓才会显示结果。";
 "closing.action.leave" = "离开";
-"closing.note.goesOn" = "平仓仍在进行：Keel 在等 IBKR 撤销它前面的订单。%@";
+"closing.note.goesOn" = "平仓仍在进行：%@。Keel 在等 IBKR 撤销它前面的订单。";
 "hours.fact.stopRegularFill" = "止损单触发后变成市价单，而市价单只在常规时段成交。";
 "hours.fact.trailRegularFill" = "移动止损单触发后变成市价单，而市价单只在常规时段成交。";
 "hours.fact.useStopLimitOutside" = "要在常规时段外交易，请用止损限价单。";

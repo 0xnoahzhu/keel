@@ -524,6 +524,8 @@ public struct PortfolioPositionsTableRowViewModel: Sendable, Hashable, Codable, 
     public let workingOrderChipTooltip: String?
     /// `Exercise sent`, as it is read aloud with the name of the position (A104).
     public var exerciseText: String?
+    /// The option stands for something else than 100 shares (A113).
+    public var isAdjusted = false
     public let primaryWorkingOrderId: String?
     public let cells: [PortfolioPositionCellViewModel]
     public let hoverActions: [PortfolioActionButtonViewModel]
@@ -651,6 +653,8 @@ public struct PortfolioOrdersTabViewModel: Sendable, Hashable, Codable {
     public let cancellableOrderCount: Int
     public let canCancelAll: Bool
     public let cancelAllDisabledReason: String?
+    /// Above the orders: which ones they are, when that is not plain.
+    public var caption: String?
 }
 
 /// Inline `Modify…` popover (`popover id: "portfolio.modify"`), driven by `PortfolioModifyFieldSpec` (`MODK`).
@@ -2201,7 +2205,7 @@ extension KeelStore {
             gallery: gallery,
             columnChooser: columnChooser,
             modifyPopover: modifyPopover,
-            ordersInlineNote: shownNote(for: .orders) ?? ordersOfNowNote,
+            ordersInlineNote: shownNote(for: .orders),
             columnsInlineNote: shownNote(for: .columns)
         )
     }
@@ -2604,6 +2608,7 @@ extension KeelStore {
                         workingOrderMoreBadge: (showChip && row.workingOrders.count > 1) ? "+\(row.workingOrders.count - 1)" : nil,
                         workingOrderChipTooltip: exercise.map { [$0.help, chipTooltip].compactMap(\.self).joined(separator: "\n") } ?? chipTooltip,
                         exerciseText: exercise?.text,
+                        isAdjusted: row.contract.isAdjustedOption,
                         primaryWorkingOrderId: firstWorking?.id,
                         cells: cells,
                         hoverActions: hoverActs,
@@ -3604,7 +3609,8 @@ extension KeelStore {
             emptyText: emptyOrdersText,
             cancellableOrderCount: allWorkingCount,
             canCancelAll: canCancelAll,
-            cancelAllDisabledReason: cancelAllReason
+            cancelAllDisabledReason: cancelAllReason,
+            caption: workingRows.isEmpty ? nil : ordersOfNowText
         )
     }
 
@@ -4088,7 +4094,8 @@ extension KeelStore {
                         : phrases.contractName(extra.contract).replacingOccurrences(of: "\(group.underlyingSymbol) ", with: "")
                     let sidePrefix = localizer.language == .english
                         ? (extra.quantity < 0 ? localizer.string("portfolio.shortPrefix") : localizer.string("portfolio.longPrefix")) + KeelFormat.quantity(abs(extra.quantity))
-                        : formatPositionQuantity(extra)
+                        // Below its stock a bought option needs no word for "held", and the line has little room.
+                        : extra.isOption && extra.quantity > 0 ? KeelFormat.quantity(extra.quantity) : formatPositionQuantity(extra)
                     let legName = galleryName(quantity: sidePrefix, contract: optPart)
                     let unr = extra.unrealizedPnL
                     lines.append(

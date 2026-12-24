@@ -480,6 +480,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         if vm.ordersTab.workingRows.isEmpty {
             ordersFlatEntries.append(.emptyWorking(vm.ordersTab.emptyText))
         } else {
+            if let caption = vm.ordersTab.caption { ordersFlatEntries.append(.doneCaption(caption)) }
             for r in vm.ordersTab.workingRows {
                 ordersFlatEntries.append(.working(r))
             }
@@ -1944,7 +1945,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             }
             let r = rows[row]
             if colIndex == 0 {
-                return r.exerciseText.map { [r.symbolTitle, $0].spokenList() } ?? r.symbolTitle
+                return [r.symbolTitle, r.isAdjusted ? owner.localizer.string("options.tag.adjusted") : nil, r.exerciseText].compactMap(\.self).spokenList()
             }
             guard owner.positionsFittedColumnIndices.indices.contains(colIndex) else { return "" }
             let cellIdx = owner.positionsFittedColumnIndices[colIndex] - 1
@@ -2706,9 +2707,11 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             }
 
             let symFont = Self.nameFont(of: r)
-            let symColor = isFocusedSel ? theme.onTint : (r.kind == .groupSubtotal ? theme.muted : theme.text)
             let nameX = symX + 4
             let nameRoom = max(20, symX + symTrack.width - 4 - nameX)
+            // Beside a preview the column can have no room for `Adj`: the name has its color then, as in the chain.
+            let isMarkedByColor = r.isAdjusted && !Self.hasRoomForFirstTag(r, room: nameRoom, owner: owner)
+            let symColor = isFocusedSel ? theme.onTint : isMarkedByColor ? theme.warning : (r.kind == .groupSubtotal ? theme.muted : theme.text)
             KeelTypography.drawSingleLine(
                 r.symbolTitle,
                 in: CGRect(x: nameX, y: rowRect.minY, width: nameRoom, height: rowRect.height),
@@ -2716,9 +2719,10 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 color: symColor,
                 alignment: .left
             )
-            if let tag = Self.delayedTag(of: r, owner: owner) {
+            var x = nameX + KeelTypography.measureSingleLine(r.symbolTitle, font: symFont).width + 6
+            for tag in Self.nameTags(of: r, owner: owner) {
                 let size = KeelTagView.measuredSize(for: tag)
-                let x = nameX + KeelTypography.measureSingleLine(r.symbolTitle, font: symFont).width + 6
+                defer { x += size.width + 4 }
                 if x + size.width <= nameX + nameRoom {
                     KeelTagView.draw(
                         model: tag,
@@ -2803,8 +2807,16 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         row.kind != .position || row.primaryWorkingOrderId != nil
     }
 
-    private static func delayedTag(of row: PortfolioPositionsTableRowViewModel, owner: PortfolioTableView) -> KeelTagModel? {
-        row.isDelayed ? KeelTagModel(text: owner.localizer.string("phrase.delayed"), tone: .warning, isCompact: true) : nil
+    /// What stands behind the name: that the contract is adjusted, that its price is delayed.
+    private static func nameTags(of row: PortfolioPositionsTableRowViewModel, owner: PortfolioTableView) -> [KeelTagModel] {
+        [row.isAdjusted ? "options.tag.adjusted" : nil, row.isDelayed ? "phrase.delayed" : nil].compactMap(\.self).map {
+            KeelTagModel(text: owner.localizer.string($0), tone: .warning, isCompact: true)
+        }
+    }
+
+    private static func hasRoomForFirstTag(_ row: PortfolioPositionsTableRowViewModel, room: CGFloat, owner: PortfolioTableView) -> Bool {
+        guard let tag = nameTags(of: row, owner: owner).first else { return true }
+        return KeelTypography.measureSingleLine(row.symbolTitle, font: nameFont(of: row)).width + 6 + KeelTagView.measuredSize(for: tag).width <= room
     }
 
     /// So much narrower a label still shows all of its text.
@@ -2814,7 +2826,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
     fileprivate static func needsTwoLines(_ row: PortfolioPositionsTableRowViewModel, column: CGFloat, owner: PortfolioTableView) -> Bool {
         guard let chip = orderChip(of: row) else { return false }
         var width = 4 + KeelTypography.measureSingleLine(row.symbolTitle, font: nameFont(of: row)).width + 6
-        if let tag = delayedTag(of: row, owner: owner) { width += KeelTagView.measuredSize(for: tag).width + 4 }
+        for tag in nameTags(of: row, owner: owner) { width += KeelTagView.measuredSize(for: tag).width + 4 }
         return width + KeelTagView.measuredSize(for: chip).width - chipGive > column - 4
     }
 
@@ -2845,7 +2857,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             return CGRect(x: symX + 4, y: rowRect.minY + Self.lineHeight - 3, width: size.width, height: 20)
         }
         var chipX = symX + 4 + KeelTypography.measureSingleLine(row.symbolTitle, font: Self.nameFont(of: row)).width + 6
-        if let tag = Self.delayedTag(of: row, owner: owner) { chipX += KeelTagView.measuredSize(for: tag).width + 4 }
+        for tag in Self.nameTags(of: row, owner: owner) { chipX += KeelTagView.measuredSize(for: tag).width + 4 }
         let width = min(size.width, max(size.width - Self.chipGive, symX + symTrack.width - 4 - chipX))
         return CGRect(x: chipX, y: firstLine(of: rowRect).midY - 10, width: width, height: 20)
     }

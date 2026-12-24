@@ -470,6 +470,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
                     quantityRect: qtyR,
                     plusButtonRect: plusR,
                     nameRect: nameR,
+                    shownName: KeelTypography.measureSingleLine(leg.nameText, font: legFont).width <= nameR.width ? leg.nameText : leg.shortNameText,
                     priceRect: priceR,
                     removeButtonRect: removeR
                 )
@@ -819,6 +820,8 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
         let quantityRect: CGRect
         let plusButtonRect: CGRect
         let nameRect: CGRect
+        /// The whole name, or the short one where the whole one would lose its last word: call or put.
+        let shownName: String
         let priceRect: CGRect
         let removeButtonRect: CGRect
     }
@@ -1148,7 +1151,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
                 drawPlusGlyph(in: row.plusButtonRect, color: theme.text.withAlphaComponent(canPlus ? 1.0 : 0.40))
 
                 // Name & Price
-                KeelTypography.drawSingleLine(leg.nameText, in: row.nameRect, font: legFont, color: theme.text, alignment: .left)
+                KeelTypography.drawSingleLine(row.shownName, in: row.nameRect, font: legFont, color: theme.text, alignment: .left)
                 KeelTypography.drawSingleLine(leg.priceText, in: row.priceRect, font: legFont, color: leg.standingHelp == nil ? theme.text : theme.muted, alignment: .right)
 
                 if leg.isDelayed {

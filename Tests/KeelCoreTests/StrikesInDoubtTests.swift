@@ -131,4 +131,61 @@ struct StrikesInDoubtTests {
             #expect(words() == ["Closed"])
         }
     }
+
+    @Test("Closed goes by the hours of these options: some trade from 7:30 AM and until 4:15 PM, others in the regular session only")
+    func hoursOfTheseOptions() async throws {
+        try await Self.withPage { page, store in
+            let day = try #require(TradeDate(yyyymmdd: "20261222"))
+            @MainActor func isClosed(_ hour: Int, _ minute: Int, _ environment: OptionChainEnvironment) -> Bool {
+                var environment = environment
+                environment.now = day.easternDate(hour: hour, minute: minute)
+                environment.strikeLines = nil
+                page.receive(environment)
+                return page.header.notices.map(\.text).contains("Closed")
+            }
+            /// The page of a chain whose contracts came with these hours, as IBKR writes them.
+            @MainActor func environment(_ trading: String, _ liquid: String) throws -> OptionChainEnvironment {
+                let whole = try #require(page.environment.chains[Self.long.expiryId])
+                let named = try Contract.option(
+                    underlying: "NVDA", expiry: Self.long.expiryId, strike: whole.chain.rows[0].strike, right: .call,
+                    tradingHours: trading, liquidHours: liquid
+                )
+                let old = whole.chain
+                var rows = old.rows
+                rows[0] = OptionChainRow(
+                    strike: rows[0].strike, call: rows[0].call, put: rows[0].put, spot: old.spot, expectedMove: old.expectedMove, callContract: named
+                )
+                store.trading.chains["NVDA"] = [Self.long.expiryId: OptionChainSnapshot(
+                    chain: OptionChain(
+                        symbol: old.symbol, expiryId: old.expiryId, expiryDate: old.expiryDate, expiryLabel: old.expiryLabel, dte: old.dte,
+                        spot: old.spot, impliedVolatility: old.impliedVolatility, ivRank: old.ivRank, expectedMove: old.expectedMove,
+                        strikeStep: old.strikeStep, rows: rows
+                    ),
+                    historicalVolatility: whole.historicalVolatility, feedKind: whole.feedKind, asOfTimestamp: whole.asOfTimestamp
+                )]
+                return try #require(store.optionChainEnvironment(for: page.environment.underlying))
+            }
+            // Nothing is said wrongly while nobody has named the hours yet.
+            let unnamed = page.environment
+            #expect(!unnamed.areHoursNamed && !isClosed(8, 0, unnamed) && isClosed(17, 0, unnamed) && isClosed(6, 0, unnamed))
+            let long = try environment("20261222:0730-20261222:0925;20261222:0930-20261222:1615", "20261222:0930-20261222:1600")
+            #expect(long.areHoursNamed)
+            #expect([(7, 0), (9, 27), (16, 20)].allSatisfy { isClosed($0.0, $0.1, long) })
+            #expect([(8, 0), (12, 0), (16, 10)].allSatisfy { !isClosed($0.0, $0.1, long) })
+            let regular = try environment("20261222:0930-20261222:1600", "20261222:0930-20261222:1600")
+            #expect(isClosed(8, 0, regular) && isClosed(16, 10, regular) && !isClosed(12, 0, regular))
+        }
+    }
+
+    @Test("A leg has a short name that keeps the day, the strike and the side")
+    func shortNames() async throws {
+        try await Self.withPage { page, _ in
+            let strike = try #require(page.environment.chains[Self.long.expiryId]?.chain.rows.first?.strike)
+            let isAdded = page.clickCell(strike: strike, right: .put, side: .buy)
+            #expect(isAdded)
+            let row = try #require(page.builder.legRows.first)
+            #expect(row.shortNameText == "1/15 \(KeelFormat.decimal(strike, decimals: 0)) Put", "\(row.shortNameText)")
+            #expect(row.nameText == "Jan 15 \(KeelFormat.decimal(strike, decimals: 0)) Put", "\(row.nameText)")
+        }
+    }
 }

@@ -351,6 +351,13 @@ class HistoryRowsTableView: NSTableView, NSTableViewDataSource, NSTableViewDeleg
 
     var hasLines: Bool { true }
 
+    /// A name that has not enough room is a little smaller rather than cut: strike and right stand at its end (A111).
+    static func font(for cell: Cell, width: CGFloat) -> NSFont {
+        let usual = KeelTypography.systemFont(ofSize: 13, weight: cell.isBold ? .semibold : .regular, tabularDigits: true)
+        guard cell.isBold, !KeelTypography.fits(cell.text, font: usual, width: width) else { return usual }
+        return KeelTypography.systemFont(ofSize: 11.5, weight: .semibold, tabularDigits: true)
+    }
+
     private func drawCells(of row: Int, in rect: CGRect) {
         let isChosen = row == chosen, isOnTint = isChosen && !theme.isWindowInactive
         let pill = CGRect(x: visibleRect.minX, y: rect.minY, width: visibleRect.width, height: rect.height - (hasLines ? 1 : 0))
@@ -368,8 +375,8 @@ class HistoryRowsTableView: NSTableView, NSTableViewDataSource, NSTableViewDeleg
             case .rise: theme.rise
             case .fall: theme.fall
             }
-            let font = KeelTypography.systemFont(ofSize: 13, weight: cell.isBold ? .semibold : .regular, tabularDigits: true)
             var area = CGRect(x: column.x + 5, y: rect.minY, width: column.width - 10, height: rect.height)
+            let font = Self.font(for: cell, width: area.width)
             if isRefused, column.id == HistoryPageState.TradeColumn.symbol.rawValue {
                 let width = min(area.width - 16, ceil(KeelTypography.measureSingleLine(cell.text, font: font).width) + 1)
                 KeelDrawing.drawSymbol(

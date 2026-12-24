@@ -196,6 +196,61 @@ struct StrikesOneByOneTests {
         await rig.end()
     }
 
+    @Test("Where IBKR gives no price of the stock the strikes do not wait eleven seconds for one, and a price that comes late is taken")
+    func withoutAPrice() async throws {
+        let day = try Day()
+        let rig = try await Self.connected(day)
+        await rig.gateway.setAccess("AAPL", .none)
+        var timing = Self.slow()
+        timing.snapshotEnd = 11
+        await rig.gateway.setTiming(timing)
+        let shown = Mutex<[OptionChainSnapshot]>([])
+        let isDone = Mutex(false)
+        let reading = Task {
+            for try await snapshot in rig.broker.optionChainUpdates(underlying: "AAPL", expiryId: day.wide) { shown.withLock { $0.append(snapshot) } }
+            isDone.withLock { $0 = true }
+        }
+        let took = try await Self.seconds(rig, atMost: 30) { shown.withLock { !$0.isEmpty } }
+        #expect(took < 3.5, "\(took) s")
+        #expect(try await Self.seconds(rig, atMost: 60) { isDone.withLock { $0 } } < 60)
+        #expect(shown.withLock { $0.last?.rows.count } == 21)
+        _ = try await reading.value
+        await rig.end()
+    }
+
+    @Test("An expiry that was left before all its strikes were known goes on around the price of now")
+    func leftAndOpenedAgain() async throws {
+        let day = try Day()
+        let rig = try await Self.connected(day)
+        await rig.broker.subscribeQuotes([BrokerRig.apple])
+        func price() async -> Double? {
+            await rig.log.all.reversed().lazy.compactMap { event -> Double? in
+                if case .quoteUpdated(BrokerRig.apple.id, let quote) = event { quote.last } else { nil }
+            }.first
+        }
+        try await Self.seconds(rig, atMost: 10) { await price() != nil }
+        let first = Task { for try await _ in rig.broker.optionChainUpdates(underlying: "AAPL", expiryId: day.wide) {} }
+        try await Self.seconds(rig, atMost: 30) { await Self.questions(rig).count >= IBBroker.strikesAtFirst }
+        first.cancel()
+        _ = try? await first.value
+        try await Self.seconds(rig, atMost: 3) { false }
+        let before = await Self.questions(rig).count
+        #expect(before == IBBroker.strikesAtFirst, "nothing more is asked for nobody")
+        await rig.gateway.trade("AAPL", price: 256)
+        try await Self.seconds(rig, atMost: 10) { await price() == 256 }
+        let shown = Mutex<[OptionChainSnapshot]>([])
+        let second = Task {
+            for try await snapshot in rig.broker.optionChainUpdates(underlying: "AAPL", expiryId: day.wide) { shown.withLock { $0.append(snapshot) } }
+        }
+        try await Self.seconds(rig, atMost: 30) { await Self.questions(rig).count > before }
+        #expect(shown.withLock { $0.first?.chain.spot } == 256)
+        let next = await Self.questions(rig).dropFirst(before).compactMap { Double($0.text("strike")) }
+        #expect(next.contains(256) && !next.contains(180), "\(next)")
+        second.cancel()
+        _ = try? await second.value
+        await rig.end()
+    }
+
     // MARK: - What stays
 
     @Test("What was learnt stays for the trade date, over a new start too; the next one finds a strike that has been listed since")

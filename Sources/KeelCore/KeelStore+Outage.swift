@@ -132,7 +132,7 @@ extension KeelStore {
                 // It has not said yet what it stands there for.
                 if findings(of: summary).alerts == .beingLookedUp { continue }
                 // The rows would move up under the pointer: a click then meets another position (A111).
-                if portfolioState.isPositionsTableHovered { continue }
+                if activePage == .portfolio, portfolioState.isPositionsTableHovered { continue }
                 lastOutageRecovery = nil
                 return notifyT16StateChanged()
             }

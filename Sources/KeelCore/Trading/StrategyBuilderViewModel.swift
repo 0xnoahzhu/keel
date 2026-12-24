@@ -27,6 +27,8 @@ public struct StrategyLegRow: Sendable, Hashable, Identifiable {
     /// Since when and why its price stands still; `nil` for a live one.
     public var standingHelp: String?
     public var isDelayed = false
+    /// `12/31 185 Call`, for a line that has no room for the whole name.
+    public var shortNameText = ""
 }
 
 public enum StrategyFigureId: String, Sendable, Hashable, CaseIterable {
@@ -896,17 +898,19 @@ extension StrategyBuilderViewModel {
                     return phrases.legPrice(ofOption: price, contract: own, rule: own.flatMap { environment.priceRules[$0.id] })
                 } ?? KeelFormat.emDash,
                 standingHelp: standing(of: leg).map { environment.localizer.standingHelp($0, now: environment.now) },
-                isDelayed: isDelayed(leg)
+                isDelayed: isDelayed(leg),
+                shortNameText: leg.isHeld ? t("options.leg.sharesHeld") : legWords(leg, isShort: true)
             )
         }
     }
 
     /// `"Dec 11 185 Call"`, or `"shares"`.
-    private func legWords(_ leg: StrategyLeg) -> String {
+    private func legWords(_ leg: StrategyLeg, isShort: Bool = false) -> String {
         guard leg.kind == .option, let strike = leg.strike else { return t("options.leg.shares") }
+        let short = isShort ? leg.expiryId.flatMap(TradeDate.init(yyyymmdd:)).map { "\($0.month)/\($0.day)" } : nil
         return t(
             leg.right == .put ? "options.leg.put" : "options.leg.call",
-            phrases.expiryDay(leg.expiryId ?? ""),
+            short ?? phrases.expiryDay(leg.expiryId ?? ""),
             KeelFormat.decimal(strike, decimals: OptionChainViewModel.strikeDecimals(step: strike))
         )
     }

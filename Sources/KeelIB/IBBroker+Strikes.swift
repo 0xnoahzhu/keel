@@ -1,6 +1,7 @@
 import Foundation
 import KeelDomain
 import KeelWire
+import Synchronization
 
 // Which strikes an expiry has (`PLAN.md` `A113`). The contracts of a whole expiry are never asked for: that question can hang for more than a
 // minute, and every other one about the same stock's options with it (`GATEWAY-FACTS.md`). One strike without a side is answered in two
@@ -10,8 +11,11 @@ import KeelWire
 struct StrikeSearch {
     let listing: Contract
     let day: TradeDate
-    let spot: Double
-    let schedule: SessionSchedule
+    /// The price of the stock when somebody last opened the expiry; 0 while nobody knows one.
+    var spot: Double
+    /// It has been asked for and has not come yet. The strikes do not wait for it, but nothing is over without it.
+    var isPriceOpen: Bool
+    var schedule: SessionSchedule
     /// What an adjusted class alone lists: asked for when the expiry turns out to have no standard contract.
     var strikesOfOtherClasses: [Double]
     var followers: [UUID: AsyncThrowingStream<OptionChainSnapshot, any Error>.Continuation] = [:]
@@ -35,6 +39,8 @@ extension IBBroker {
     static let trialsForAStrike = 2
     /// Answers that come together are told together.
     static let secondsUntilStrikesAreTold = 0.1
+    /// How long the strikes wait for a price that has to be asked for. Without a subscription it takes eleven seconds, and none comes.
+    static let secondsForThePrice: TimeInterval = 1
 
     static func listingKey(_ symbol: String, _ expiry: String) -> String { "\(symbol)-\(expiry)" }
 
@@ -71,20 +77,58 @@ extension IBBroker {
         guard listing.kind != .index else { throw BrokerError.scopeViolation(.indexNotTradable(symbol: listing.symbol)) }
         guard let day = TradeDate(yyyymmdd: String(expiryId.prefix(8))) else { throw BrokerError.unknownSymbol(expiryId) }
         let key = Self.listingKey(listing.symbol, day.yyyymmdd)
-        async let level = marketLevel(of: listing)
+        let answer = PriceAnswer()
+        async let waited: Void = waitForPrice(of: listing, key, answer)
         let others = try await prepareListing(of: listing, on: day)
         let schedule = await self.schedule(for: listing)
-        let spot = await level.spot
+        await waited
         try Task.checkCancellation()
+        // From here on nothing comes in between: the price is known, or `priceCame` finds the search.
+        let price = answer.price.withLock { $0 }
+        let spot = price ?? 0
         for contract in ownContracts() where contract.symbol == listing.symbol && contract.option?.expiry == day.yyyymmdd {
             optionListings[key]?.add(contract)
         }
         if strikeSearches[key] == nil {
-            strikeSearches[key] = StrikeSearch(listing: listing, day: day, spot: spot, schedule: schedule, strikesOfOtherClasses: others)
+            strikeSearches[key] = StrikeSearch(
+                listing: listing, day: day, spot: spot, isPriceOpen: price == nil, schedule: schedule, strikesOfOtherClasses: others
+            )
+        } else {
+            // It was left before every strike was known: the price is that of now, and what was not answered then is asked for again.
+            if spot > 0 { strikeSearches[key]?.spot = spot }
+            strikeSearches[key]?.isPriceOpen = price == nil
+            strikeSearches[key]?.schedule = schedule
+            if strikeSearches[key]?.followers.isEmpty == true { strikeSearches[key]?.late = [:] }
         }
         strikeSearches[key]?.followers[id] = continuation
         // The page can show the expiry at once, whatever is known of it.
         if let snapshot = chainSnapshot(key), !snapshot.rows.isEmpty { continuation.yield(snapshot) }
+        askForStrikes(key)
+    }
+
+    /// Holds the price of the stock as soon as it is known or has been asked for in vain (0).
+    private final class PriceAnswer: Sendable { let price = Mutex<Double?>(nil) }
+
+    /// Waits a moment for the price of the stock. When it comes later, the search is told.
+    private func waitForPrice(of listing: Contract, _ key: String, _ answer: PriceAnswer) async {
+        let known = knownLevel(of: listing).spot
+        guard known == 0 else { return answer.price.withLock { $0 = known } }
+        let arrival = Milestone.mark(UUID())
+        await reach(arrival, within: Self.secondsForThePrice) {
+            let spot = await self.marketLevel(of: listing).spot
+            answer.price.withLock { $0 = spot }
+            await self.arrive(arrival)
+            await self.priceCame(spot, key)
+        }
+    }
+
+    private func priceCame(_ spot: Double, _ key: String) {
+        guard strikeSearches[key]?.isPriceOpen == true else { return }
+        strikeSearches[key]?.isPriceOpen = false
+        if spot > 0 {
+            strikeSearches[key]?.spot = spot
+            tellChainSoon(key)
+        }
         askForStrikes(key)
     }
 
@@ -109,7 +153,8 @@ extension IBBroker {
                 }
             }
         }
-        if let known = optionListings[key], known.isWhole { return [] }
+        // Whole without a standard contract: what an adjusted class lists may still be missing.
+        if let known = optionListings[key], known.isWhole, known.contracts.contains(where: { !Self.isAdjusted($0) }) { return [] }
         let parts = try await optionClasses(of: listing).filter { $0.expirations.contains(day.yyyymmdd) }
         let standard = Set(parts.filter { Self.isStandard($0, of: listing) }.flatMap(\.strikes))
         let all = Set(parts.flatMap(\.strikes))
@@ -118,7 +163,7 @@ extension IBBroker {
         let known = optionListings[key]?.strikes ?? []
         optionListings[key]?.strikes = strikes.union(known).sorted()
         guard optionListings[key]?.strikes.isEmpty == false else { throw BrokerError.unknownSymbol("\(listing.symbol) \(day.fullLabel)") }
-        return all.subtracting(strikes).sorted()
+        return all.subtracting(optionListings[key]?.strikes ?? []).sorted()
     }
 
     // MARK: - Asking
@@ -155,7 +200,7 @@ extension IBBroker {
                 })) } catch { self.strikeAnswered(key, strike, .failure(error)) }
             }
         }
-        if strikeSearches[key]?.asked.isEmpty == true { strikesAreKnown(key) }
+        if strikeSearches[key]?.asked.isEmpty == true, strikeSearches[key]?.isPriceOpen == false { strikesAreKnown(key) }
     }
 
     /// Somebody no longer waits for an exact option: the strikes get their places back.

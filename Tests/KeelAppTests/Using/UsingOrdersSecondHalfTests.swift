@@ -36,6 +36,22 @@ struct UsingOrdersSecondHalfTests {
         }
     }
 
+    @Test("Notifications says in the language of the app that a lapse was sent", arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    func lapseAtTheBell(_ language: AppLanguageChoice) async throws {
+        try await AppUser.opensKeel(settings: KeelSettings(language: language)) { user in
+            let store = user.store, account = try #require(store.shownAccount)
+            let call = try Contract.option(underlying: "SPY", expiry: "20270115", strike: 620, right: .call)
+            await store.tellOfExercise(OptionExerciseRequest(accountId: account, contract: call, action: .lapse, quantity: 5), isLost: false)
+            let title = language == .english ? "Lapse sent: 5 SPY Jan 15 620 C"
+                : "\u{5DF2}\u{53D1}\u{51FA}\u{653E}\u{5F03}\u{884C}\u{6743}\u{FF1A}5 SPY 1\u{6708}15\u{65E5} 620 C"
+            let shown = store.notificationEntries.first.map { store.engineText.title(of: $0.item) }
+            #expect(shown == title, "Lapse sent, 5 contracts, in the language of the app")
+            await store.navigate(to: .notifications)
+            try await user.click(.named(language == .english ? "All, " : "\u{5168}\u{90E8}", in: NotificationCategoriesView.self))
+            #expect(await user.nowSees(.named(title, in: NotificationListView.self)), "\(user.describesWindow())")
+        }
+    }
+
     @Test("Esc at the question about the closing order that is on its way stays in Keel")
     func staysAtTheQuestion() async throws {
         try await AppUser.opensKeel { user in

@@ -359,7 +359,7 @@ public struct EngineText: Sendable, Hashable {
         case .optionRisk:
             return translated(item.body, from: Self.riskTextKeys + ["notifications.text.riskOutsideBody"]) ?? item.body
         case .order, .reject:
-            return item.body
+            return Self.exerciseBodyKeys.first { Localizer.english.string($0) == item.body }.map { localizer.string($0) } ?? item.body
         }
     }
 

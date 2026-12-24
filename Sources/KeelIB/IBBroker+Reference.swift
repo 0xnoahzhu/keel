@@ -321,7 +321,7 @@ extension IBBroker {
     }
 
     /// The price of a listing and the implied volatility of its options, from its open line. 0 for what it does not say.
-    private func knownLevel(of listing: Contract) -> (spot: Double, volatility: Double) {
+    func knownLevel(of listing: Contract) -> (spot: Double, volatility: Double) {
         let line = quoteLines.values.first { $0.target?.contractId == listing.id }
         return (line?.snapshot.last ?? line?.snapshot.markPrice ?? 0, line?.impliedVolatility ?? 0)
     }

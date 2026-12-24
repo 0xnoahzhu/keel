@@ -886,6 +886,8 @@ public struct TradingPhrases: Sendable, Hashable {
         guard depth < 5 else { return nil }
         for template in Self.book.templates {
             guard let captures = template.captures(in: english) else { continue }
+            // `Moved Days to expiry.`: the name of a column is one value, not a name and a place (A111).
+            if captures.count == 2, Self.book.exact["\(captures[0]) to \(captures[1])"] != nil { continue }
             // Inside a value a list is read item by item: `"Dec 3, trading day"` is no number of days.
             if depth > 0, template.pieces[0].isEmpty, captures[0].contains(", ") { continue }
             let quoted = Self.gapsOfIBKR[template.key]

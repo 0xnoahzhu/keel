@@ -625,6 +625,23 @@ struct UsingPortfolioTests {
         }
     }
 
+    @Test("PRF-fates-3: in a replay a line above the working orders says that they are those of now")
+    func workingOrdersOfAReplay() async throws {
+        try await AppUser.opensKeel(width: 960, height: 600) { user in
+            let sentence = user.store.localizer.string("portfolio.replay.ordersOfNow")
+            @MainActor func isThere() -> Bool { user.drawnTexts(in: user.portfolio.tableView).contains { $0.text == sentence } }
+            try await user.click("Orders 4")
+            #expect(!isThere())
+            #expect(user.store.enterReplay(dayOffset: 0, relativeMinuteET: 800))
+            #expect(await user.waits { isThere() })
+            #expect(user.portfolio.tableView.portfolioViewModel.ordersInlineNote == nil, "it is no message to be closed")
+            // The orders stand below it and can be chosen as ever.
+            let order = try #require(user.store.effectiveOpenOrders.first { $0.contract.symbol == "AAPL" })
+            try await user.click(.row("AAPL", in: PortfolioTableView.self))
+            #expect(user.store.selection == .order(id: order.id))
+        }
+    }
+
     @Test("N8: What-If is dimmed in a replay, says why, and opens again today")
     func whatIfInAReplay() async throws {
         try await AppUser.opensKeel { user in

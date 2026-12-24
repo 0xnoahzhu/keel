@@ -279,6 +279,7 @@ public final class OrderWindowSheetController: NSViewController {
         )
         guard isVisible else {
             activeTicket = nil
+            leftColumnView.forgetPinnedCandle()
             store.setUnreadDraftFields(of: nil)
             closeOrderTypeMenu()
             isGoodTillDatePopoverOpen = false

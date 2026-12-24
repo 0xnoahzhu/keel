@@ -764,10 +764,12 @@ final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                 } else {
                     lineColor = theme.text
                 }
+                // Smaller rather than cut: strike and right stand at the end of the line (A111).
+                let textWidth = max(0, innerX + innerW - rw - lx - 4)
                 KeelTypography.drawSingleLine(
                     line.text,
-                    in: CGRect(x: lx, y: y, width: max(0, innerX + innerW - rw - lx - 4), height: 16),
-                    font: rowFont,
+                    in: CGRect(x: lx, y: y, width: textWidth, height: 16),
+                    font: KeelTypography.fits(line.text, font: rowFont, width: textWidth) ? rowFont : subFont,
                     color: lineColor,
                     alignment: .left
                 )

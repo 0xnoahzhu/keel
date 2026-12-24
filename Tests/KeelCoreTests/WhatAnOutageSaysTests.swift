@@ -200,6 +200,27 @@ struct WhatAnOutageSaysTests {
         await f.close()
     }
 
+    @Test("PRF-fates-20: the line waits while the pointer is over the positions, and on no other page")
+    func lineWaitsForThePointer() async throws {
+        let f = try await Fixture()
+        await f.store.navigate(to: .portfolio)
+        await f.interrupt(for: 34)
+        f.store.setPortfolioPositionsHovered(true)
+        await f.pass(80)
+        #expect(f.body == "The connection was down for 0:34. Nothing was missed.")
+        f.store.setPortfolioPositionsHovered(false)
+        await f.pass(10)
+        #expect(f.store.connectionBanner == nil)
+
+        // Another page by a key, with the pointer where it was: nothing lies under it that could be hit by mistake.
+        f.store.setPortfolioPositionsHovered(true)
+        await f.interrupt(for: 34)
+        await f.store.navigate(to: .trade)
+        await f.pass(70)
+        #expect(f.store.connectionBanner == nil)
+        await f.close()
+    }
+
     @Test("Interruptions within ten minutes are one entry with their number, and a hiccup is not heard")
     func oneEntry() async throws {
         let f = try await Fixture()

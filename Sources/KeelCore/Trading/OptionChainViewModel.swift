@@ -38,6 +38,8 @@ public struct OptionChainEnvironment: Sendable, Hashable {
     public var chainRefusals: [String: String] = [:]
     /// How many of the options in sight have a line; `nil` while none is in sight.
     public var strikeLines: StrikeLines?
+    /// `schedule` is that of a contract IBKR has named, and not what most options keep to (`A113`).
+    public var areHoursNamed = false
     /// The history that ranks the volatility is there. Without it there is no rank.
     public var isVolatilityRanked = true
     /// Why there is no history to rank it by, in one sentence.
@@ -627,8 +629,7 @@ extension OptionChainViewModel {
             notices.append(TicketNotice(t("phrase.delayed"), isRefusal: false))
             noticeHelps[t("phrase.delayed")] = t("options.help.delayed")
         }
-        // The hours of the options are those of the regular session.
-        if !environment.isReplaying, environment.frozenSince == nil, environment.schedule.session(at: environment.now) != .regular {
+        if !environment.isReplaying, environment.frozenSince == nil, areOptionsClosed {
             notices.append(TicketNotice(t("strip.closedTag"), isRefusal: false))
             noticeHelps[t("strip.closedTag")] = t("options.closed.help")
         }
@@ -907,11 +908,20 @@ extension OptionChainViewModel {
 // MARK: - Clicks, Menu and Keys
 
 extension OptionChainViewModel {
+    /// The hours options have at the most, 7:30 to 9:25 AM and 9:30 AM to 4:15 PM (`HOURS-SPEC.md`): what stands until IBKR has named a
+    /// contract of this stock with its own.
+    private static let longestHours = SessionSchedule(profile: .extendedOptions, hasEarlySession: false)
+
+    private var areOptionsClosed: Bool {
+        environment.schedule.session(at: environment.now) == .closed
+            && (environment.areHoursNamed || Self.longestHours.session(at: environment.now) == .closed)
+    }
+
     /// A click on Ask buys one contract into the strategy, on Bid sells one: the same cell again stacks, the other one
     /// nets, and at zero the leg is gone.
     @discardableResult
     public mutating func clickCell(strike: Double, right: OptionRight, side: OrderSide) -> Bool {
-        guard let chain, let expiry, let row = chain.row(at: strike) else { return false }
+        guard let chain, let expiry, let row = chain.row(at: strike), !row.isBeingLookedUp else { return false }
         cursor = OptionChainCursor(strike: strike, cell: Self.cell(right: right, side: side))
         // An adjusted contract delivers something else than 100 shares: no payoff can be drawn with the others (`A93`).
         guard !row.isAdjustedNonStandard, row.isListed(right) else { return false }

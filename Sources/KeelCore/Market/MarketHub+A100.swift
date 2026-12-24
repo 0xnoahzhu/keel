@@ -168,7 +168,11 @@ extension MarketHub {
             lease.graceTask?.cancel()
             barLeasesByKey[lease.key] = nil
             holdRunningBars(lease.key, until: clock.now)
-            let end = stopLiveBars(lease.key)
+            // Its question can stay without an answer for a minute, and whoever needs the line would wait with it (`A110`).
+            let genKey = Self.barsGenKey(for: lease.key)
+            let question = activeTaskByGenerationKey[genKey]?.task
+            cancelGenerationTask(for: genKey)
+            let end = stopLiveBars(lease.key, after: question)
             leaveBarQuestion(lease.key)
             return end
         }

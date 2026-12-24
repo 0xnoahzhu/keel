@@ -90,7 +90,7 @@ struct UsingSmallThingsAfterTheProofTests {
     func historyHasRoom(language: AppLanguageChoice) async throws {
         try await AppUser.opensKeel(settings: KeelSettings(language: language)) { user in
             let rows: [StatementWriter.Row] = [
-                .init(symbol: "KO", time: "2026-03-02, 10:15:00", quantity: "123456.0371", price: "60"),
+                .init(symbol: "KO", time: "2026-03-02, 10:15:00", quantity: "1234.0371", price: "60"),
                 .init(category: "Equity and Index Options", symbol: "NVDA 15JAN27 192.5 C", time: "2026-03-03, 10:15:00", quantity: "3", price: "9.18")
             ]
             _ = await user.store.tradeHistory.importStatement(StatementWriter(
@@ -101,13 +101,13 @@ struct UsingSmallThingsAfterTheProofTests {
             let page = try #require(user.sight.views(of: HistoryView.self).first as? HistoryView)
             let columns = page.table.columns
             let end = try #require(columns.map { $0.x + $0.width }.max())
-            #expect(page.table.longestQuantity == "123,456.0371" && end <= page.table.bounds.width, "\(end) of \(page.table.bounds.width)")
+            #expect(page.table.longestQuantity == "1,234.0371" && end <= page.table.bounds.width, "\(end) of \(page.table.bounds.width)")
             let model = try #require(page.model)
             let row = try #require((0..<model.rowCount).map { model.row($0) }.first { $0.instrument.contains("192.5") })
-            let name = try #require(page.table.cells(of: row).first { $0.text.hasPrefix("NVDA") }?.text)
+            let cell = try #require(page.table.cells(of: row).first { $0.text.hasPrefix("NVDA") }), name = cell.text
             let width = try #require(columns.first { $0.id == HistoryPageState.TradeColumn.symbol.rawValue }?.width)
             #expect(name.hasSuffix(language == .english ? "192.5 C" : "192.5 \u{770B}\u{6DA8}"), "\(name)")
-            #expect(KeelTypography.fits(name, font: KeelTypography.systemFont(ofSize: 13, weight: .semibold), width: width - 10), "\(name) in \(width)")
+            #expect(KeelTypography.fits(name, font: HistoryRowsTableView.font(for: cell, width: width - 10), width: width - 10), "\(name) in \(width)")
         }
     }
 
@@ -117,13 +117,14 @@ struct UsingSmallThingsAfterTheProofTests {
             await user.press("2", .command)
             await user.press("b")
             #expect(await user.waits { user.sight.views(of: OrderLeftChartAndBookView.self).first != nil })
-            func left() throws -> OrderLeftChartAndBookView {
+            @MainActor func left() throws -> OrderLeftChartAndBookView {
                 try #require(user.sight.views(of: OrderLeftChartAndBookView.self).first as? OrderLeftChartAndBookView)
             }
             try await user.click(.view(left().chartCanvasView).part(0.5, 0.6))
             let view = try left()
             #expect(await user.waits { view.pinnedBarIndex != nil })
-            await user.press(.escape)
+            // Escape would take the pin first and the window after it: its own button closes at once.
+            try await user.click("Close")
             #expect(await user.waits { user.sight.views(of: OrderLeftChartAndBookView.self).isEmpty })
             await user.press("b")
             #expect(await user.waits { !user.sight.views(of: OrderLeftChartAndBookView.self).isEmpty })

@@ -34,6 +34,8 @@ public struct TradingWorkspace: Sendable {
     public internal(set) var orderChartIntervalId = "5m"
     /// The questions IB's option model was asked last, each with the price of the underlying it was asked at.
     var modelAsks: [OptionModelQuestion: OptionModelAsk] = [:]
+    /// The hours that the contracts of the chains came with, read once (`A113`).
+    var optionHours: (text: String, schedule: SessionSchedule)?
     /// The order that the review sent last, and the note that says so (A21).
     var sentOrderId: String?
     var sentNote: SentOrderNote?
@@ -1209,6 +1211,20 @@ extension KeelStore {
         liveAccount == nil ? nil : chainEnvironment(for: contract)
     }
 
+    /// The hours of these options as IBKR names them; they differ from stock to stock (`HOURS-SPEC.md`).
+    private func optionHours(among chains: [String: OptionChainSnapshot]) -> SessionSchedule? {
+        for snapshot in chains.values {
+            guard let named = snapshot.rows.lazy.compactMap({ $0.callContract ?? $0.putContract }).first(where: { $0.tradingHours?.isEmpty == false })
+            else { continue }
+            let text = "\(named.tradingHours ?? "") \(named.liquidHours ?? "")"
+            if let known = trading.optionHours, known.text == text { return known.schedule }
+            let schedule = named.sessionSchedule()
+            trading.optionHours = (text, schedule)
+            return schedule
+        }
+        return nil
+    }
+
     /// The same before the account is known: the chain waits, and nothing is made up for it.
     public func chainEnvironment(for contract: Contract) -> OptionChainEnvironment {
         let now = clock.now
@@ -1250,6 +1266,7 @@ extension KeelStore {
             }
             return expiry.counted(at: now, spot: chain.spot, newest: chain.impliedVolatility)
         }
+        let hours = optionHours(among: chains)
         var environment = OptionChainEnvironment(
             underlying: contract,
             // The chain is one of now, also in a replay: its share price is too (`A110`).
@@ -1265,11 +1282,12 @@ extension KeelStore {
             optionVolumeToday: live?.optionVolumeToday,
             optionVolumeAverage: live?.optionVolumeAverage,
             serverVersion: gatewayInfo?.serverVersion,
-            schedule: sample?.sessionSchedule() ?? .usOptions,
+            schedule: hours ?? sample?.sessionSchedule() ?? .usOptions,
             now: clock.now,
             settings: settings,
             localizer: localizer
         )
+        environment.areHoursNamed = hours != nil
         environment.areServersAway = areServersAway
         environment.isWaitingForExpirations = expirations.isEmpty && listed.isWaiting
         environment.expirationsRefusal = expirations.isEmpty ? listed.error.map { refusalText(for: $0) } : nil

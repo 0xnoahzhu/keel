@@ -5176,7 +5176,7 @@
 /* A113 */
 "options.strike.lookedUp" = "Asking IBKR whether this expiry has the strike…";
 "options.template.lookedUp" = "The strikes around it are still being looked up.";
-"options.closed.help" = "Options trade in the regular hours only. These prices are the last ones.";
+"options.closed.help" = "These options are not traded at this hour. The prices are the last ones.";
 "peek.adjusted" = "adjusted, stands for %@ shares";
 
 /* A109: orders, after the proof by hand */
@@ -5221,7 +5221,7 @@
 "closing.quit.exerciseTitle" = "An instruction is on its way to IBKR";
 "closing.quit.exercise" = "IBKR has not confirmed it yet. If you quit now, the position shows it after IBKR has worked on it in the evening.";
 "closing.action.leave" = "Leave";
-"closing.note.goesOn" = "Closing goes on: Keel waits until IBKR has cancelled the orders in front of it. %@";
+"closing.note.goesOn" = "Closing goes on: %@. Keel waits until IBKR has cancelled the orders in front of it.";
 "hours.fact.stopRegularFill" = "A stop order becomes a market order when it is triggered, and that fills in regular hours only.";
 "hours.fact.trailRegularFill" = "A trailing stop becomes a market order when it is triggered, and that fills in regular hours only.";
 "hours.fact.useStopLimitOutside" = "Use a stop limit to trade outside them.";
@@ -5242,8 +5242,8 @@
 "notKnown.close.noBid" = "There is no bid now: nobody is buying. The order waits at %@ for a buyer.";
 "notKnown.close.noAsk" = "There is no ask now: nobody is selling. The order waits at %@ for a seller.";
 "notKnown.close.nobodyNoPrice" = "Nobody is on the other side now, and there is no other price for the limit.";
-"notifications.fact.exerciseSent" = "Exercise of %@ sent";
-"notifications.fact.lapseSent" = "Lapse of %@ sent";
+"notifications.fact.exerciseSent" = "Exercise sent: %@";
+"notifications.fact.lapseSent" = "Lapse sent: %@";
 "exercise.sent.text" = "IBKR confirms no such instruction. The position shows it after IBKR has worked on it in the evening.";
 "exercise.title.lapse" = "Let the Option Lapse";
 "exercise.lost.text" = "The connection broke before IBKR answered. Look in TWS or in the Client Portal before you send it again.";

@@ -34,6 +34,7 @@ extension EngineText {
     static let guidanceKeys = ["retrying", "resend", "riskGuide"].map { "notifications.text.\($0)" } + ["outage.serversComeBack"]
     /// These hold `%@` and are read by their beginning, not by slots.
     static let exerciseTitleKeys = ["exerciseWords", "lapseWords", "exerciseLost", "lapseLost", "exerciseSent", "lapseSent"].map { "notifications.fact.\($0)" }
+    static let exerciseBodyKeys = ["exercise.sent.text", "exercise.lost.text", "notifications.fact.exerciseLeft"]
     static let restartTitleKeys: Set<String> = ["notifications.text.restarted", "notifications.fact.sample.restart"]
 
     /// Every text that a finished English line is read back with, slot by slot. A test holds that each of them can match.

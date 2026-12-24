@@ -157,16 +157,16 @@ struct HistoryAwayAndReplayTests {
         defer { try? FileManager.default.removeItem(at: root) }
         try await store.start()
         let order = try #require(store.liveOpenOrders.first)
-        #expect(store.ordersOfNowNote == nil)
+        #expect(await store.portfolioViewModel().ordersTab.caption == nil)
         #expect(store.enterReplay(dayOffset: 0, relativeMinuteET: 600))
         await store.market.settled()
         #expect(store.effectiveOpenOrders.contains { $0.id == order.id })
-        #expect(await store.portfolioViewModel().ordersInlineNote?.text.contains("work now") == true)
+        #expect(await store.portfolioViewModel().ordersTab.caption?.contains("work now") == true)
         store.ordersCameAt[order.id] = store.clock.now
         #expect(!store.effectiveOpenOrders.contains { $0.id == order.id })
         _ = store.returnToLive()
         #expect(store.effectiveOpenOrders.contains { $0.id == order.id })
-        #expect(await store.portfolioViewModel().ordersInlineNote == nil)
+        #expect(await store.portfolioViewModel().ordersTab.caption == nil)
         await store.shutdown()
     }
 

@@ -46,8 +46,12 @@ struct CandlesAlwaysGoOnTests {
         }
     }
 
-    private func rig(_ scenario: WireScenario = WireScenarioBuilder.paperDay(), answerSeconds: Double = 1_000_000) async throws -> Rig {
-        let broker = try await BrokerRig.connected(scenario, configure: { @Sendable in $0.answerSeconds = answerSeconds })
+    private func rig(
+        _ scenario: WireScenario = WireScenarioBuilder.paperDay(), answerSeconds: Double = 1_000_000, lines: Int? = nil
+    ) async throws -> Rig {
+        var budget = IBMarketDataBudgetConfiguration()
+        if let lines { budget.softMarketDataLinesLimit = lines }
+        let broker = try await BrokerRig.connected(scenario, budget: budget, configure: { @Sendable in $0.answerSeconds = answerSeconds })
         let folder = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-goes-on")
         let hub = MarketHub(broker: broker.broker, clock: broker.clock, diskStore: try DiskStore(rootDirectory: folder), configuration: .ofTheApp)
         await hub.start()
@@ -351,6 +355,27 @@ struct CandlesAlwaysGoOnTests {
         await gateway.setHistoryFarm(isConnected: true)
         try await rig.broker.until("it is back") { !hub.isHistoryFarmAway }
         #expect(await gateway.requests(named: "TickByTickRequest").count == 2)
+        await rig.end()
+    }
+
+    @Test("Prices that need the line of a chart nobody sees any more do not wait for its candles, which do not come")
+    func linesOfAQuestionWithoutAnswer() async throws {
+        let rig = try await rig(lines: 10)
+        let (hub, gateway) = (rig.hub, rig.broker.gateway)
+        rig.shows(Self.other, on: .tradeChart)
+        try await rig.runs(Self.other, at: 231, "before")
+        await gateway.losesHistory()
+        let asked = await rig.questions().count
+        rig.shows(Self.chart, on: .tradeChart)
+        try await rig.broker.until("the trial asks") { await rig.questions().count > asked }
+        rig.shows(nil, on: .tradeChart)
+        let contracts = try ["AAPL", "NVDA", "MSFT", "TSLA", "AMD", "META", "SPY", "QQQ", "TSM", "GOOGL"].map { try Contract.stock($0) }
+        let left = rig.broker.clock.now
+        hub.setNeeds(Set(contracts.map { .quote($0) }), for: .optionChain)
+        #expect(hub.marketDataLinesLimit == 10)
+        try await rig.broker.until("the lines are asked for") { await gateway.requests(named: "MarketDataRequest").count >= contracts.count }
+        #expect(rig.broker.clock.now.timeIntervalSince(left) < 10)
+        #expect(!(await gateway.requests(named: "CancelHistoricalData").isEmpty))
         await rig.end()
     }
 

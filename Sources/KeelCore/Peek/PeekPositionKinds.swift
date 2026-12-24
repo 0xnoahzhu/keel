@@ -911,7 +911,8 @@ public enum PeekPositionKinds: Sendable {
             answerWord: "unrealized",
             pillText: unrealizedPct.isFinite ? KeelFormat.percent(unrealizedPct, decimals: 2) : nil,
             pillTone: PeekSemanticTone.directional(unrealizedPct),
-            sentence: "\(sideWord) \(absContracts) @ \(KeelFormat.averagePrice(position.averagePrice, isOption: true)) \u{00B7} mark \(KeelFormat.price(mark, isOption: true)) \u{00B7} \(dte) \(dte == 1 ? "day" : "days") left",
+            sentence: "\(sideWord) \(absContracts) @ \(KeelFormat.averagePrice(position.averagePrice, isOption: true)) \u{00B7} mark \(KeelFormat.price(mark, isOption: true)) \u{00B7} \(dte) \(dte == 1 ? "day" : "days") left"
+                + (isAdjusted ? " \u{00B7} \(context.localizer.format("peek.adjusted", KeelFormat.integer(mult)))" : ""),
             rightColumnMode: .quote,
             quotedSymbol: und,
             isMutedAName: true

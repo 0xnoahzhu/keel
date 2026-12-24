@@ -9,9 +9,9 @@ extension KeelStore {
     func hadBeenPlaced(_ order: Order) -> Bool { ordersCameAt[order.id].map(isKnownYet) ?? true }
 
     /// In a replay of today: which orders these are. Those that worked then and have ended are not among them.
-    var ordersOfNowNote: InlineNote? {
+    var ordersOfNowText: String? {
         guard replayEngine.isReplaying, isPortfolioKnown, !effectiveOpenOrders.isEmpty else { return nil }
-        return InlineNote(area: .orders, text: localizer.string("portfolio.replay.ordersOfNow"))
+        return localizer.string("portfolio.replay.ordersOfNow")
     }
 
     /// Why nothing happened in a symbol on the day that is replayed: IBKR keeps no orders and fills of it.

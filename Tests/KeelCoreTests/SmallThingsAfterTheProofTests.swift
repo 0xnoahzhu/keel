@@ -66,7 +66,8 @@ struct SmallThingsAfterTheProofTests {
     func noteNamesTheColumn() {
         let engine = EngineText(localizer: Self.chinese, now: Fixture.now)
         for column in PortfolioColumnId.allCases {
-            let head = column.localizedLabel(using: Self.chinese)
+            // `IV` stays as it is: the list of the stocks, whose notes say the same, has it over its column in both languages.
+            let head = column == .impliedVolatility ? "IV" : column.localizedLabel(using: Self.chinese)
             for note in ["Moved \(column.label).", "\(column.label) is hidden.", "\(column.label) is 88 px wide."] {
                 #expect(engine.note(note).contains(head), "\(engine.note(note)) lacks \(head)")
             }
@@ -96,6 +97,7 @@ struct SmallThingsAfterTheProofTests {
         ))
         await store.flushBrokerEvents()
         await store.navigate(to: .notifications)
+        store.notificationsCategory = .all
         store.setSelection(.notification(id: "n3"))
         store.openPeek()
         let texts = "\(await store.settledPeekPanel())"
@@ -163,7 +165,8 @@ struct SmallThingsAfterTheProofTests {
             return reader.facts.map(\.label)
         }
         #expect(try labels("n5").contains("Time reported by IB Gateway"))
-        #expect(try labels("n3").contains("Time") && !labels("n3").contains("Time reported by IB Gateway"))
+        let own = try labels("n4")
+        #expect(own.contains("Time") && !own.contains("Time reported by IB Gateway"), "\(own)")
         await store.shutdown()
     }
 

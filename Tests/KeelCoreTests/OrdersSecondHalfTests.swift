@@ -363,8 +363,20 @@ struct OrdersSecondHalfStoreTests {
             do { try await store.exerciseOption(request) } catch { #expect(isLost) }
             let entry = try #require(store.notificationEntries.first { $0.item.id.hasPrefix("ex") }?.item)
             #expect(entry.isUnread && entry.needsAction == isLost, "\(entry.title)")
-            #expect(entry.title.hasPrefix(isLost ? "Not confirmed: the exercise of 1" : "Exercise of 1"), "\(entry.title)")
+            #expect(entry.title.hasPrefix(isLost ? "Not confirmed: the exercise of 1" : "Exercise sent: 1"), "\(entry.title)")
+            let words = Localizer(language: .simplifiedChinese), chinese = EngineText(localizer: words, now: entry.timestamp)
+            let start = words.string(isLost ? "notifications.fact.exerciseLost" : "notifications.fact.exerciseSent").components(separatedBy: "%@")[0]
+            #expect(!start.isEmpty && chinese.title(of: entry).hasPrefix(start), "\(chinese.title(of: entry))")
+            #expect(chinese.body(of: entry) == words.string(isLost ? "exercise.lost.text" : "exercise.sent.text"), "\(chinese.body(of: entry))")
             await store.shutdown()
+        }
+    }
+
+    @Test("Every title about an exercise ends with what is exercised: the bell reads it back by how it begins")
+    func titlesOfExercisesAreReadBack() {
+        for key in EngineText.exerciseTitleKeys {
+            #expect(Localizer.english.string(key).hasSuffix("%@"), "\(key)")
+            #expect(Localizer(language: .simplifiedChinese).string(key) != Localizer.english.string(key), "\(key)")
         }
     }
 
@@ -478,13 +490,15 @@ struct OrdersSecondHalfStoreTests {
                 .ordersSnapshot(accountId: CanonicalMarket.accountId, open: [], completed: [])
             ])
             await store.flushBrokerEvents()
-            @MainActor func count(_ tab: PortfolioTabId) -> String? { store.portfolioViewModel().tabs.first { $0.id == tab }?.countText }
-            #expect(count(.positions) == "0" && count(.orders) == "0")
+            @MainActor func count(_ tab: PortfolioTabId) async -> String? { await store.portfolioViewModel().tabs.first { $0.id == tab }?.countText }
+            #expect(await count(.positions) == "0")
+            #expect(await count(.orders) == "0")
             store.alertWatch.lineWasLost()
             store.positionsCame()
             store.ordersCame()
-            #expect(count(.positions) == KeelFormat.emDash && count(.orders) == KeelFormat.emDash)
-            let reason = store.portfolioViewModel().ordersTab.cancelAllDisabledReason
+            #expect(await count(.positions) == KeelFormat.emDash)
+            #expect(await count(.orders) == KeelFormat.emDash)
+            let reason = await store.portfolioViewModel().ordersTab.cancelAllDisabledReason
             #expect(reason != nil && reason == store.ordersNotKnownText, "\(reason ?? "none")")
             await store.shutdown()
         }

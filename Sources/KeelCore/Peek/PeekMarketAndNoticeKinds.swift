@@ -742,7 +742,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             answerWord: "ask",
             pillText: contractCost.isFinite ? "\(KeelFormat.decimal(contractCost, decimals: 2)) a contract" : nil,
             pillTone: .accent,
-            sentence: "Breakeven \(KeelFormat.averagePrice(breakeven)) at expiry \u{00B7} \u{0394} \(KeelFormat.decimal(delta, decimals: 2)) \u{00B7} \(dte) \(dte == 1 ? "day" : "days") left",
+            sentence: "\(isAdjusted ? "\(context.localizer.format("peek.adjusted", KeelFormat.integer(mult))) \u{00B7} " : "Breakeven \(KeelFormat.averagePrice(breakeven)) at expiry \u{00B7} ")\u{0394} \(KeelFormat.decimal(delta, decimals: 2)) \u{00B7} \(dte) \(dte == 1 ? "day" : "days") left",
             rightColumnMode: .quote,
             quotedSymbol: und,
             isMutedAName: true

@@ -607,11 +607,8 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
 
     // MARK: - Layout & Dividers
 
-    /// The window of the next order begins with the latest candle, for the same stock too (A111).
-    public override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if window == nil { pinnedBarIndex = nil }
-    }
+    /// The order window closed: the next one begins with the latest candle, for the same stock too (A111).
+    func forgetPinnedCandle() { pinnedBarIndex = nil }
 
     override public func layout() {
         super.layout()
