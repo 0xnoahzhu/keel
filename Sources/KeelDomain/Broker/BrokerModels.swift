@@ -143,7 +143,7 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
             case .localNetwork: return "IB Gateway cannot be reached, or macOS does not let Keel use the local network."
             case .endedAtOnce: return "IB Gateway ended the connection at once."
             case .namedNoAccount: return "IB Gateway named no account."
-            case .serversAway: return "IB Gateway has no connection to IBKR's servers."
+            case .serversAway: return "IB Gateway has no connection to IBKR’s servers."
             case .clientNumberInUse: return "Another program is connected to IB Gateway under the same client number."
             case .notPaper: return "This IB Gateway is signed in to a live account. Keel has closed the connection."
             case .tooOld: return "This IB Gateway is too old for Keel."

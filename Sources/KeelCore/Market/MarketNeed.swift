@@ -478,8 +478,9 @@ public struct MarketHubConfiguration: Sendable, Equatable {
     /// So many running series at most, those of the alerts included, before the oldest one that nobody sees ends. IB's older
     /// documentation allows 50 open questions for history.
     public var maxRunningSeries = 36
-    /// Seconds that the chart in front waits before it asks for another symbol: the next one may follow at once.
-    public var symbolPauseSeconds: TimeInterval = 1.0 / 3
+    /// Seconds that the chart in front waits before it asks for another symbol: the next one may follow at once. The app waits
+    /// (`ofTheApp`); in a test and in a picture the clock can stand still.
+    public var symbolPauseSeconds: TimeInterval = 0
     /// How long an outage must be over before the candles of what is out of sight are asked for.
     public var calmSeconds: Double = 30
     /// How long the trades of a contract that was left are kept as long as there is a free place (`15 s`).
@@ -525,6 +526,13 @@ public struct MarketHubConfiguration: Sendable, Equatable {
         self.searchSpacingSeconds = max(0, searchSpacingSeconds)
         self.scanRepeatSeconds = max(1, scanRepeatSeconds)
         self.defaultBarCount = max(1, defaultBarCount)
+    }
+
+    /// As the app runs: a person who goes through a list with the arrow keys asks for the candles of the last symbol only.
+    public static var ofTheApp: MarketHubConfiguration {
+        var configuration = MarketHubConfiguration()
+        configuration.symbolPauseSeconds = 1.0 / 3
+        return configuration
     }
 }
 

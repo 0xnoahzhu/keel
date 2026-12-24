@@ -113,7 +113,7 @@ public enum TradingHoursChoice: String, CaseIterable, Sendable, Hashable, Codabl
         case .always:
             return "Day and night, weekends too. Limit orders only. At the weekend IBKR sends them to one venue, where few trade."
         case .earlyVenueOnly:
-            return "Another program sent this order to IBKR's Early venue alone."
+            return "Another program sent this order to IBKR’s Early venue alone."
         }
     }
 

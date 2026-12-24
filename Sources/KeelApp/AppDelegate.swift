@@ -269,7 +269,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             firstStart: market.firstStart,
             useIsolatedSampleDayFolder: isolateSampleDay,
             refreshInterval: .milliseconds(200),
-            gateway: market.gateway
+            gateway: market.gateway,
+            marketConfiguration: .ofTheApp
         ), market)
     }
 

@@ -125,7 +125,7 @@ struct OrderValidationTests {
         let paperTypes = OrderMenu.entries.filter { $0.evidence == .paper }.map(\.id)
         #expect(paperTypes == [.trailingMarketIfTouched, .snapToMidpoint, .snapToMarket])
         for id in paperTypes {
-            #expect(id.entry.paperNote == "Not in IB's API documentation. IB accepted it on a paper account; the IB preview checks it before anything is sent.")
+            #expect(id.entry.paperNote == "Not in IB’s API documentation. IB accepted it on a paper account; the IB preview checks it before anything is sent.")
         }
 
         // MKT+OPG / LMT+OPG derivation
@@ -718,7 +718,7 @@ struct OrderValidationTests {
         )
         #expect(
             OrderDescriber.sentence(OrderDraft(contract: nvda, side: .sell, orderType: "LOC", quantity: 100, limitPrice: 185.00), context: ctx)
-            == "Sell 100 NVDA, limit on close 185.00, in today's closing auction at 4:00 PM ET"
+            == "Sell 100 NVDA, limit on close 185.00, in today’s closing auction at 4:00 PM ET"
         )
         // Black Friday half-day closing auction at 1:00 PM ET
         let blackFridayNoon = TradeDate(year: 2026, month: 11, day: 27).easternDate(hour: 12, minute: 0)
@@ -726,7 +726,7 @@ struct OrderValidationTests {
             OrderDescriber.sentence(
                 OrderDraft(contract: nvda, side: .buy, orderType: "MOC", quantity: 100),
                 context: OrderDescriptionContext(quote: q, now: blackFridayNoon)
-            ) == "Buy 100 NVDA, market on close, in today's closing auction at 1:00 PM ET"
+            ) == "Buy 100 NVDA, market on close, in today’s closing auction at 1:00 PM ET"
         )
         #expect(
             OrderDescriber.sentence(
@@ -760,7 +760,7 @@ struct OrderValidationTests {
             OrderDraft(contract: nvda, side: .buy, orderType: "SNAP MID", quantity: 100, offsetValue: 0.0),
             context: ctx
         )
-        #expect(snapRows.contains(ReviewDetailRow(label: "Checked by", value: "The IB preview. This type is not in IB's API documentation.")))
+        #expect(snapRows.contains(ReviewDetailRow(label: "Checked by", value: "The IB preview. This type is not in IB’s API documentation.")))
 
         // Warnings W1–W10 verbatim
         // W1: Market (mustTick = true)
@@ -844,7 +844,7 @@ struct OrderValidationTests {
         #expect(optWarns.map(\.id) == ["short", "W4", "W9"])
         #expect(optWarns[0].text == "You hold no NVDA Dec 11 185 Call: this opens a short option position, and IBKR may assign you.")
         #expect(optWarns[0].mustTick)
-        #expect(optWarns[2].text == "Option stops trigger on the bid and ask (double bid/ask), IBKR's default for options.")
+        #expect(optWarns[2].text == "Option stops trigger on the bid and ask (double bid/ask), IBKR’s default for options.")
 
         // W10: Unrecorded Extended hours note on N1 types
         let w10 = OrderDescriber.warnings(

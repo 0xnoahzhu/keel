@@ -2387,11 +2387,13 @@ extension KeelStore {
     // MARK: - Quote Header, Toolbar, Lines, Zones, Tool Overlay, & Gallery Builders
 
     func chartPriceDecimals(forSymbol symbol: String) -> Int {
-        let contract = chartContract(forSymbol: symbol)
-        let decimals = contract?.priceDecimals ?? 2
+        let contract = chartContract(forSymbol: symbol), last = chartQuote(forSymbol: symbol)?.last
+        // IBKR's rule for this price can have finer steps than the one step of the contract (`JOIN2-X5`).
+        let hasFineSteps = contract.map { priceStep(of: $0, at: last) < 0.009 } ?? false
+        let decimals = max(contract?.priceDecimals ?? 2, hasFineSteps ? 4 : 2)
         // IB can give a step of a cent for a share under a dollar, which trades in hundredths of one (`TRADE-4`). From a dollar on
         // a single trade between two cents does not change the scale.
-        guard contract?.kind != .index, let last = chartQuote(forSymbol: symbol)?.last, abs(last) < 1 else { return decimals }
+        guard contract?.kind != .index, let last, abs(last) < 1 else { return decimals }
         return max(decimals, KeelFormat.priceDecimals(last))
     }
 

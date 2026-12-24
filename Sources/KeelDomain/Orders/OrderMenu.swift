@@ -295,11 +295,11 @@ public enum OrderMenu: Sendable {
     public static let pendingOptionTestReason =
         "Not for options yet: IB has accepted it for stocks only. It waits for a test on an option."
     public static let optionDefaultTriggerNote =
-        "Triggers on the bid and ask (IBKR's default for options)."
+        "Triggers on the bid and ask (IBKR’s default for options)."
     public static let paperAcceptedNote =
-        "Not in IB's API documentation. IB accepted it on a paper account; the IB preview checks it before anything is sent."
+        "Not in IB’s API documentation. IB accepted it on a paper account; the IB preview checks it before anything is sent."
     public static let reviewCheckedByPaperValue =
-        "The IB preview. This type is not in IB's API documentation."
+        "The IB preview. This type is not in IB’s API documentation."
     public static let workingOrderKeepsTypeReason =
         "A working order keeps its order type: cancel it and place a new order to change it."
     public static let notOfferedForContractReason =

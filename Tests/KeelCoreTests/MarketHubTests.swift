@@ -42,7 +42,7 @@ struct MarketHubTests {
     @Test("A question in its pause is not on its way: settled() returns on a clock that stands still, and waits when the pause is over", .timeLimit(.minutes(1)))
     @MainActor
     func settledDoesNotWaitForAPause() async throws {
-        let (clock, _, _, hub, rootURL) = try await makeHarness()
+        let (clock, _, _, hub, rootURL) = try await makeHarness(configuration: .ofTheApp)
         defer { try? FileManager.default.removeItem(at: rootURL) }
         let (first, second) = (OtherMarketBroker.contract(for: "ZZTA"), OtherMarketBroker.contract(for: "QRNX"))
 

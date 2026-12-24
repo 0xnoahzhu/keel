@@ -291,7 +291,7 @@ public struct ReviewArmingState: Sendable, Hashable, Codable {
 /// Plain-English order sentence generator, review detail rows, and `W1`–`W10` warning engine (`ORDER-WINDOW-TYPES.md` §4 & §12).
 public enum OrderDescriber: Sendable {
     public static let closingAuctionCutoffWarning =
-        "IBKR must pass it on before the exchange's closing-auction cut-off: Nasdaq 3:55 PM ET; NYSE 3:50 PM ET, which IBKR passes on at 3:45 PM ET. On a half day the cut-off is earlier; the IB preview checks it."
+        "IBKR must pass it on before the exchange’s closing-auction cut-off: Nasdaq 3:55 PM ET; NYSE 3:50 PM ET, which IBKR passes on at 3:45 PM ET. On a half day the cut-off is earlier; the IB preview checks it."
     public static let anyHourWarning =
         "Can fill at any hour, weekends too, when few trade and spreads are wide."
     public static let outsideRegularHoursWarning =
@@ -299,7 +299,7 @@ public enum OrderDescriber: Sendable {
     public static let liveAccountWarning =
         "LIVE account: this order trades real money."
     public static let optionDefaultTriggerWarning =
-        "Option stops trigger on the bid and ask (double bid/ask), IBKR's default for options."
+        "Option stops trigger on the bid and ask (double bid/ask), IBKR’s default for options."
 
     // MARK: - Required Public Entry Points (`PLAN.md` T03)
 
@@ -457,7 +457,7 @@ public enum OrderDescriber: Sendable {
             let timeStr = KeelFormat.timeOfDay(minute: closeMin)
             let dayStr = targetDate.label(relativeToYear: calDay.year)
             let clause = isSameDay
-                ? "in today's closing auction at \(timeStr) ET"
+                ? "in today’s closing auction at \(timeStr) ET"
                 : "in the closing auction at \(timeStr) ET on \(dayStr)"
             return OrderAuctionTiming(
                 kind: .closing,

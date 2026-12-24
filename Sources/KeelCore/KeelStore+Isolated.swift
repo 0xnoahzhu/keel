@@ -7,7 +7,6 @@ extension KeelStore {
     /// Creates a `KeelStore` in a temporary folder on `clock`. Who calls it chooses the broker and what a first start holds.
     /// `keepsMarketsApart`: as in the app, a simulated market has folders of its own, and a folder of before is put in order. Otherwise all
     /// of the folder belongs to `broker`.
-    /// `symbolPause`: the seconds that a chart waits before it asks for another symbol. None here: the clock of a picture stands still.
     public static func makeIsolated(
         broker: any KeelBroker,
         simulationControl: (any BrokerSimulationControl)? = nil,
@@ -22,8 +21,7 @@ extension KeelStore {
         refreshInterval: Duration = .zero,
         waitsForFirstAnswers: Bool = false,
         keepsMarketsApart: Bool = false,
-        gateway: GatewayRun = GatewayRun(),
-        symbolPause: TimeInterval = 0
+        gateway: GatewayRun = GatewayRun()
     ) async throws -> (store: KeelStore, rootDirectory: URL) {
         let rootURL = try rootDirectory ?? DiskStore.makeTemporaryRootDirectory(prefix: "keel-core-store")
         let disk = try DiskStore(rootDirectory: rootURL, clock: clock, logWriter: logWriter)
@@ -52,8 +50,6 @@ extension KeelStore {
         if let initialPIN {
             _ = try await lockManager.setInitialPIN(initialPIN, lockImmediately: lockOnLaunch)
         }
-        var marketConfiguration = MarketHubConfiguration()
-        marketConfiguration.symbolPauseSeconds = symbolPause
         let store = try KeelStore(
             broker: broker,
             simulationControl: simulationControl,
@@ -67,8 +63,7 @@ extension KeelStore {
             firstStart: firstStart,
             useIsolatedSampleDayFolder: keepsMarketsApart && simulationControl != nil,
             refreshInterval: refreshInterval,
-            gateway: gateway,
-            marketConfiguration: marketConfiguration
+            gateway: gateway
         )
         store.waitsForFirstAnswers = waitsForFirstAnswers
         return (store, rootURL)

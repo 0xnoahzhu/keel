@@ -1454,8 +1454,8 @@
 "ticket.fact.ineligible" = "IB says your account cannot trade this: %@.";
 "ticket.fact.optionTypeUntested" = "Not for options yet: IB has accepted it for stocks only.";
 "ticket.fact.optionTypeWaits" = "It waits for a test on an option.";
-"ticket.fact.optionTrigger" = "Triggers on the bid and ask (IBKR's default for options).";
-"ticket.fact.notDocumented" = "Not in IB's API documentation.";
+"ticket.fact.optionTrigger" = "Triggers on the bid and ask (IBKR’s default for options).";
+"ticket.fact.notDocumented" = "Not in IB’s API documentation.";
 "ticket.fact.acceptedOnPaper" = "IB accepted it on a paper account; the IB preview checks it before anything is sent.";
 "ticket.fact.workingKeepsType" = "A working order keeps its order type: cancel it and place a new order to change it.";
 "ticket.fact.notOffered" = "Not offered by IBKR for this contract.";
@@ -1605,9 +1605,9 @@
 "ticket.note.rounded" = "rounded to %@";
 "ticket.note.moved" = "%@ from %@";
 "review.fact.marketToLimit" = "Market to limit: the part that does not fill at once waits as a limit at its first price.";
-"review.fact.closingCutoff" = "IBKR must pass it on before the exchange's closing-auction cut-off: Nasdaq 3:55 PM ET; NYSE 3:50 PM ET, which IBKR passes on at 3:45 PM ET.";
+"review.fact.closingCutoff" = "IBKR must pass it on before the exchange’s closing-auction cut-off: Nasdaq 3:55 PM ET; NYSE 3:50 PM ET, which IBKR passes on at 3:45 PM ET.";
 "review.fact.closingHalfDay" = "On a half day the cut-off is earlier; the IB preview checks it.";
-"review.fact.optionStopTrigger" = "Option stops trigger on the bid and ask (double bid/ask), IBKR's default for options.";
+"review.fact.optionStopTrigger" = "Option stops trigger on the bid and ask (double bid/ask), IBKR’s default for options.";
 "review.fact.outsideHours" = "Can fill outside regular hours, when prices jump and spreads are wide.";
 "review.fact.shortPart" = "Sells %@ more than you hold: that part is a short sale.";
 "review.fact.shortAll" = "You hold no %@: this is a short sale.";
@@ -1671,7 +1671,7 @@
 "review.fact.withAsk" = "with the ask";
 "review.fact.setWhenReceived" = "about %@ when IB receives it, then it does not move";
 "review.fact.checkedByPreview" = "The IB preview.";
-"review.fact.typeNotDocumented" = "This type is not in IB's API documentation.";
+"review.fact.typeNotDocumented" = "This type is not in IB’s API documentation.";
 "review.fact.notConnected" = "Not connected to IB Gateway. Orders cannot be sent until the connection is back.";
 "review.fact.readOnly" = "View only: the Read-Only API is on in IB Gateway. Orders cannot be sent, changed or cancelled.";
 "review.fact.noChange" = "No change: the order already has these values.";
@@ -3801,7 +3801,7 @@
 "ticket.fact.hintAlways" = "Day and night, weekends too.";
 "ticket.fact.hintAlwaysLimit" = "Limit orders only.";
 "ticket.fact.hintAlwaysVenue" = "At the weekend IBKR sends them to one venue, where few trade.";
-"ticket.fact.hintEarlyVenue" = "Another program sent this order to IBKR's Early venue alone.";
+"ticket.fact.hintEarlyVenue" = "Another program sent this order to IBKR’s Early venue alone.";
 "ticket.fact.throughWeekend" = "Working now, through the weekend.";
 "ticket.fact.gtcWeekend" = "GTC goes on through the weekend.";
 "ticket.fact.alwaysNow" = "Working now, day and night, weekends too, until it fills or you cancel it.";
@@ -4888,7 +4888,7 @@
 "sent.found.ended" = "Cancelled or expired: %@";
 "sent.found.rejected" = "Refused by IBKR: %@";
 "sent.found.notArrived" = "Did not reach IBKR: %@";
-"sent.found.unknown" = "IBKR's lists do not tell what became of it: %@";
+"sent.found.unknown" = "IBKR’s lists do not tell what became of it: %@";
 "sent.found.change.working" = "The change reached IBKR: %@";
 "sent.found.change.filled" = "Filled: %@";
 "sent.found.change.ended" = "Cancelled or expired: %@";
@@ -4896,7 +4896,7 @@
 "sent.found.change.notArrived" = "The change did not reach IBKR: %@";
 "sent.found.change.unknown" = "Not known whether the change arrived: %@";
 "sent.found.many" = "%@ orders were sent without an answer";
-"sent.found.why" = "Keel had sent it and did not get IBKR's answer.";
+"sent.found.why" = "Keel had sent it and did not get IBKR’s answer.";
 "sent.found.anOrder" = "an order";
 "sent.quit.title" = "An order is on its way to IBKR";
 "sent.quit.text" = "IBKR has not confirmed it yet. If you quit now, Keel looks for it at the next start.";
@@ -4906,7 +4906,7 @@
 "sent.preview.nothingSent" = "This order was not sent.";
 "sent.review.withoutWord" = "IBKR has not confirmed this order yet: %@. The one in this review would be a second order.";
 /* A93 */
-"options.help.thirtyDays" = "From the 30-day implied volatility of the stock: IB has given no figure of this expiry's own options yet.";
+"options.help.thirtyDays" = "From the 30-day implied volatility of the stock: IB has given no figure of this expiry’s own options yet.";
 "options.adjusted.notInStrategy" = "An adjusted contract cannot be part of a strategy. It can only be traded by itself.";
 "ticket.optionQuote.noteAdjusted" = "From IB. Prices are per share. This contract is adjusted: it stands for %@ shares.";
 "peek.chart.payoffAdjusted" = "No payoff: an adjusted contract delivers something else than 100 shares.";
@@ -4950,7 +4950,7 @@
 "outage.serversAway" = "IB Gateway has had no connection to IBKR since %@.";
 "outage.serversComeBack" = "It comes back by itself.";
 "outage.notReached" = "Attempt %d did not reach it. Keel tries again by itself.";
-"gateway.fact.serversAway" = "IB Gateway has no connection to IBKR's servers.";
+"gateway.fact.serversAway" = "IB Gateway has no connection to IBKR’s servers.";
 "outage.downFor" = "The connection was down for %@.";
 "outage.noFills" = "No fills while away.";
 "outage.fillsNotRead" = "The fills could not be read yet.";
@@ -5056,7 +5056,7 @@
 "became.cancel.notKnown" = "It is not known whether IBKR cancels its stop and target with the rest: %@. Keel looks afterwards and tells you.";
 "became.calls.one" = "After this sale %@ %@ call that you have sold or offer for sale has no shares behind it: its loss has no limit if the stock keeps rising.";
 "became.calls.many" = "After this sale %@ %@ calls that you have sold or offer for sale have no shares behind them: their loss has no limit if the stock keeps rising.";
-"became.fact.unseen" = "It ended while Keel was not connected, and IBKR's lists do not tell how.";
+"became.fact.unseen" = "It ended while Keel was not connected, and IBKR’s lists do not tell how.";
 "became.stopWentWithEntry" = "%@ ended with it: the position has no stop.";
 "became.all.part" = "%@ of %@ had filled: %@.";
 "became.all.partMany" = "%@ of them had filled in part.";
