@@ -193,11 +193,11 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         let stockContract = store.market.facts(underlyingSymbol).value?.contract
             ?? store.equityOrIndexContract(forSymbol: underlyingSymbol)
             ?? contract
-        let tick = stockContract.minTick
+        let stockQuote = store.quote(for: stockContract)
+        let tick = min(stockContract.minTick, store.priceStep(of: stockContract, at: stockQuote?.last))
         let dp: Int = (tick > 0 && tick < 0.009) ? 4 : 2
         self.currentDecimals = dp
 
-        let stockQuote = store.quote(for: stockContract)
 
         // 1. The bars that IB has sent so far; the frame stands and says so while there are none.
         let isReplaying = store.replayEngine.isReplaying
@@ -393,7 +393,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             .regular: localizer.string("session.regular"),
             .after: localizer.string("session.after")
         ]
-        let priceStep = stockContract.defaultPriceIncrement(forPrice: max(0.01, lastPrice))
+        let priceStep = store.priceStep(of: stockContract, at: max(0.01, lastPrice))
 
         chartCanvasView.model = ChartCanvasModel(
             bars: bars,

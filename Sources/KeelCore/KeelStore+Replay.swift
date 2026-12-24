@@ -31,7 +31,7 @@ public final class ReplayHistorySource: ReplayDataSource {
 
     // MARK: - What Is Known
 
-    /// Those since midnight in New York.
+    /// Those since midnight in New York, and of the evening before what counts to the running trade date.
     private var fills: [OrderExecution] { store?.liveExecutions ?? [] }
 
     /// Trade dates with fills that IB gives: today, and after 8:00 PM the one that has begun. The account is worked back to midnight.
@@ -283,12 +283,20 @@ public final class ReplayHistorySource: ReplayDataSource {
         )
     }
 
+    /// IB's fills of the date. Those of the evening before count only until a statement has them.
+    private func ibFills(on tradeDate: TradeDate) -> [OrderExecution] {
+        guard let store else { return [] }
+        let midnight = midnight(store), isImported = !importedTrades(on: tradeDate).isEmpty
+        return fills.filter {
+            SessionSchedule.usEquities.tradeDate(at: $0.timestamp) == tradeDate && ($0.timestamp >= midnight || !isImported)
+        }
+    }
+
     /// The imported trades of the date and, as far as it is today, IB's fills.
     public func replayTradeCount(on tradeDate: TradeDate) -> Int {
         guard let store else { return 0 }
-        let schedule = SessionSchedule.usEquities
-        return importedTrades(on: tradeDate).count + (knownDates.contains(tradeDate)
-            ? store.shownFills.filter { schedule.tradeDate(at: $0.timestamp) == tradeDate }.count : 0)
+        return importedTrades(on: tradeDate).count + (store.isPortfolioKnown && knownDates.contains(tradeDate)
+            ? ibFills(on: tradeDate).count { store.isKnownYet($0.timestamp) } : 0)
     }
 
     /// Without those of today, which IB gives itself.
@@ -384,7 +392,7 @@ public final class ReplayHistorySource: ReplayDataSource {
                 referenceId: id
             ))
         }
-        for fill in fills {
+        for fill in ibFills(on: tradeDate) {
             let verb = fill.side == .buy ? "Bought" : "Sold"
             let price = KeelFormat.price(fill.price, isOption: fill.contract.kind == .option)
             add(fill.timestamp, .fill, fill.contract.symbol, "\(verb) \(KeelFormat.quantity(fill.quantity)) \(fill.contract.displayLabel) @ \(price)", fill.id)

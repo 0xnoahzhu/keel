@@ -986,7 +986,7 @@ extension OrderTicketViewModel {
             if held > 0 {
                 value = converted((Double(held) * typed / 100).rounded(.down), from: .shares)
                 note = localizer.format("ticket.size.shareOfPosition", share, KeelFormat.quantity(held))
-            } else if environment.account.buyingPower > 0 {
+            } else if environment.account.buyingPower > 0, !environment.account.missing.contains(.buyingPower) {
                 value = converted(environment.account.buyingPower * typed / 100, from: .dollars)
                 note = localizer.format("ticket.size.shareOfBuyingPower", share)
             } else {

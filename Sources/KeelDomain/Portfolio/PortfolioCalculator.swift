@@ -1188,7 +1188,7 @@ public enum PortfolioCalculator: Sendable {
                     return acc + units * (exactDecimal(last) - exactDecimal(base))
                 }
                 adjusted = roundDecimalToDouble(exactDecimal(account.netLiquidation) + tickDelta, decimals: 2)
-            } else if !partials.isEmpty && partials.allSatisfy({ $0.dayPnL != nil }) {
+            } else if !partials.isEmpty, !account.missing.contains(.dayPnL), partials.allSatisfy({ $0.dayPnL != nil }) {
                 let sumDayPnL = partials.reduce(Decimal.zero) { $0 + exactDecimal($1.dayPnL ?? 0.0) }
                 adjusted = roundDecimalToDouble(
                     exactDecimal(account.netLiquidation) + sumDayPnL - exactDecimal(account.dayPnL),

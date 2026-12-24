@@ -225,6 +225,7 @@ extension MockGateway {
     }
 
     func sendProfit(_ reqId: Int, to id: Int) {
+        guard !holdsBackProfit else { return }
         let now = figures
         send(WireMessage("PnL", [
             "reqId": reqId, "dailyPnL": now.daily, "unrealizedPnL": now.unrealized, "realizedPnL": now.realized

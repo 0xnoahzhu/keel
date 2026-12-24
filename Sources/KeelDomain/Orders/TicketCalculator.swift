@@ -181,6 +181,8 @@ public struct TicketMetrics: Sendable, Hashable, Codable {
     public let validation: OrderCheckResult
     /// Plain-English line shown immediately below the form's price fields (`ORDER-WINDOW-TYPES.md` §2.2).
     public let fieldSummaryLine: String
+    /// What a stock order changes in the initial margin with what it can still fill: the same figure that the buying power is reckoned with.
+    public internal(set) var marginChange: Double = 0
 
     public init(
         shares: Int,
@@ -540,7 +542,7 @@ public enum TicketCalculator: Sendable {
             schedule: resolvedSchedule
         )
 
-        return TicketMetrics(
+        var metrics = TicketMetrics(
             shares: units,
             price: refPrice,
             notional: notional,
@@ -563,6 +565,8 @@ public enum TicketCalculator: Sendable {
             validation: validation,
             fieldSummaryLine: summaryLine
         )
+        metrics.marginChange = fundsTaken
+        return metrics
     }
 
     /// Computes price levels, pegs, trailing start levels, reference price, and `F1`–`F8` field errors for `draft` (`ORDER-WINDOW-TYPES.md` §2.1 & §2.2).

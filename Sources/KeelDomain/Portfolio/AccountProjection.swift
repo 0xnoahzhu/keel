@@ -630,6 +630,9 @@ public enum AccountProjection: Sendable {
         let resolvedDay: Double
         let resolvedUnrealized: Double
         let resolvedRealized: Double
+        // Without a day's result in the snapshot its unrealized figure is IBKR's own and holds the day already: nothing is added to it.
+        let isDayInSnapshot = !snapshot.missing.contains(.dayPnL)
+        var isDayKnown = isDayInSnapshot
 
         if let liveDay = sanitizeIBPnL(livePnL?.dayPnL) {
             resolvedDay = PortfolioCalculator.cleanDecimal(liveDay, decimals: 2)
@@ -637,15 +640,17 @@ public enum AccountProjection: Sendable {
             if let liveUnr = sanitizeIBPnL(livePnL?.unrealizedPnL) {
                 resolvedUnrealized = PortfolioCalculator.cleanDecimal(liveUnr, decimals: 2)
             } else {
-                resolvedUnrealized = PortfolioCalculator.addMoney(snapshot.unrealizedPnL, deltaFromSnapshot)
+                resolvedUnrealized = isDayInSnapshot ? PortfolioCalculator.addMoney(snapshot.unrealizedPnL, deltaFromSnapshot) : snapshot.unrealizedPnL
             }
+            isDayKnown = true
             resolvedRealized = sanitizeIBPnL(livePnL?.realizedPnL)
                 .map { PortfolioCalculator.cleanDecimal($0, decimals: 2) }
                 ?? snapshot.realizedPnL
-        } else if let positionRows, case let totals = PortfolioCalculator.totals(for: positionRows), totals.missing[.dayPnL] == nil {
-            let delta = PortfolioCalculator.subtractMoney(totals.dayPnL, snapshot.dayPnL)
-            resolvedDay = totals.dayPnL
-            resolvedUnrealized = PortfolioCalculator.addMoney(snapshot.unrealizedPnL, delta)
+        } else if let positionRows, let sum = dayPnL(ofRows: positionRows, snapshot: snapshot, livePnL: livePnL) {
+            let delta = PortfolioCalculator.subtractMoney(sum, snapshot.dayPnL)
+            resolvedDay = sum
+            resolvedUnrealized = isDayInSnapshot ? PortfolioCalculator.addMoney(snapshot.unrealizedPnL, delta) : snapshot.unrealizedPnL
+            isDayKnown = true
             resolvedRealized = sanitizeIBPnL(livePnL?.realizedPnL)
                 .map { PortfolioCalculator.cleanDecimal($0, decimals: 2) }
                 ?? snapshot.realizedPnL
@@ -660,7 +665,7 @@ public enum AccountProjection: Sendable {
         }
 
         var missing = snapshot.missing
-        if sanitizeIBPnL(livePnL?.dayPnL) != nil || !(positionRows ?? []).isEmpty { missing.remove(.dayPnL) }
+        if isDayKnown { missing.remove(.dayPnL) }
         if sanitizeIBPnL(livePnL?.unrealizedPnL) != nil { missing.remove(.unrealizedPnL) }
         if sanitizeIBPnL(livePnL?.realizedPnL) != nil { missing.remove(.realizedPnL) }
 
@@ -701,6 +706,16 @@ public enum AccountProjection: Sendable {
             lookAhead: snapshot.lookAhead,
             postExpiration: snapshot.postExpiration
         ).marked(missing: missing, isAccountReady: snapshot.isAccountReady)) ?? snapshot
+    }
+
+    /// What the rows make together stands for the day of the account only while every row has its figure and nothing was closed today:
+    /// the result of what is gone is in no row.
+    private static func dayPnL(ofRows rows: [PositionRow], snapshot: AccountFigures, livePnL: LiveAccountPnLUpdate?) -> Double? {
+        guard !rows.isEmpty, rows.allSatisfy({ ($0.realizedTodayPnL ?? 0) == 0 }) else { return nil }
+        let realized = sanitizeIBPnL(livePnL?.realizedPnL) ?? (snapshot.missing.contains(.realizedPnL) ? nil : snapshot.realizedPnL)
+        guard let realized, realized == 0 else { return nil }
+        let totals = PortfolioCalculator.totals(for: rows)
+        return totals.missing[.dayPnL] == nil ? totals.dayPnL : nil
     }
 
     // MARK: - Full 18-Figure `AccountView` Projection
@@ -768,9 +783,9 @@ public enum AccountProjection: Sendable {
         let postExpirationTitle = peLabel.map { "After the options expiring \($0)" } ?? "After expiration"
 
         func scenarioArrow(_ value: Double?, signed: Bool = false) -> String? {
-            guard effectiveScenario != nil, let value, value.isFinite else { return nil }
+            guard let effectiveScenario, effectiveScenario.isTotalKnown, let value, value.isFinite else { return nil }
             let text = signed ? KeelFormat.signed(value, decimals: 2) : KeelFormat.decimal(value, decimals: 2)
-            return "\u{2192} \(text)"
+            return "\u{2192} \(effectiveScenario.mark)\(text)"
         }
 
         let heroNetLiq = AccountFigureEntry(

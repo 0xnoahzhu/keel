@@ -397,7 +397,7 @@ extension KeelStore {
         registerT16Contract(contract)
 
         let orderSide: OrderSide = (side == .ask) ? .buy : .sell
-        let snapped = OrderPriceGrid.snap(price, contract: contract)
+        let snapped = OrderPriceGrid.snap(price, contract: contract, rule: priceRule(of: contract))
 
         if let existing = activeOrderDraft, existing.contract.symbol == sym, !existing.isOption, !existing.isCombo {
             let quote = quote(for: contract)

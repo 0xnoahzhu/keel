@@ -22,9 +22,9 @@ extension IBBroker {
         if connection.isConnected, !hasReadFills { await readFills() }
         // Another account may be on show by now.
         guard number == account?.accountId else { return [] }
-        let today = EasternWallTime(date: clock.now).calendarDate
+        let now = clock.now
         return fillOrder.compactMap { fills[$0]?.execution }
-            .filter { EasternWallTime(date: $0.timestamp).calendarDate == today }
+            .filter { $0.isOfRunningDay(at: now) }
             .sorted { $0.timestamp > $1.timestamp }
     }
 

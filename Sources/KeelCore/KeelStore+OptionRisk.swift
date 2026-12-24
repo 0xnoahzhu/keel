@@ -22,12 +22,20 @@ final class OptionRiskWatch {
     fileprivate var isLooking = false
     /// Something changed within the pause: the next price of any symbol looks, or the clock of the alerts (`alertClockTicked`).
     fileprivate(set) var isDue = false
+    /// The day of the last look at the clock: the days to an expiry are counted by the calendar, not by trade dates.
+    private var day: TradeDate?
+
+    /// Whether another calendar day has begun in New York since the last call.
+    func hasDayChanged(to today: TradeDate) -> Bool {
+        defer { day = today }
+        return day.map { $0 != today } ?? false
+    }
 }
 
 /// A held option may be assigned, expires, or stands at its strike before the expiry. Each of these is told once for each account,
-/// contract and trade date, and once more when it becomes urgent (`FEATURE-SPEC.md` 1, 6 and 7).
+/// contract and calendar day in New York, and once more when it becomes urgent (`FEATURE-SPEC.md` 1, 6 and 7).
 extension KeelStore {
-    /// One risk of one contract in one account. Its notice of a trade date has the same id every time, so a more urgent one takes
+    /// One risk of one contract in one account. Its notice of a day has the same id every time, so a more urgent one takes
     /// the place of the earlier one, in the lists and in Notification Center.
     private struct RiskOfPosition {
         let alert: RiskAlert
@@ -82,8 +90,7 @@ extension KeelStore {
         if livePositions.contains(where: { $0.contract.kind == .option && hasPriceOfNow($0) }) { watch.lastLook = clock.now }
         guard let kept = try? await notificationStore.allEntries(for: account), account == shownAccount else { return false }
 
-        let calendar = SessionSchedule.usEquities
-        let today = calendar.tradeDate(at: clock.now)
+        let today = newYorkDay
         let notices = kept.filter { $0.item.kind == .optionRisk }
         let options = livePositions.filter { $0.contract.kind == .option && $0.accountId == account }
         let watched = options.filter(hasPriceOfNow)
@@ -98,7 +105,7 @@ extension KeelStore {
             let id = risk.stem + today.yyyymmdd
             // A notice of the day about the same contract that does not come from here has said it too.
             let earlier = notices.first { $0.id == id } ?? notices.first {
-                !Self.isFromHere($0) && Self.names(risk.position.contract, in: $0.item) && calendar.tradeDate(at: $0.item.timestamp) == today
+                !Self.isFromHere($0) && Self.names(risk.position.contract, in: $0.item) && TradeDate(easternCalendarDateOf: $0.item.timestamp) == today
             }
             let wasUrgent = [watch.told[id], earlier?.originallyNeededAction].compactMap { $0 }.max { !$0 && $1 }
             guard wasUrgent == nil || (risk.alert.isUrgent && wasUrgent == false) else {
@@ -139,7 +146,7 @@ extension KeelStore {
         guard let position else { return alertWatch.hasLivePositions ? true : nil }
         guard watched.contains(where: { $0.id == position.id }) else { return nil }
         // The notice of today says what is to be done; that of an earlier day has nothing to add.
-        guard SessionSchedule.usEquities.tradeDate(at: entry.item.timestamp) == today else { return true }
+        guard TradeDate(easternCalendarDateOf: entry.item.timestamp) == today else { return true }
         return !risks.contains { risk in
             guard risk.position.id == position.id else { return false }
             return isFromHere ? entry.id.hasPrefix(risk.stem) : risk.alert.kind != .expiration

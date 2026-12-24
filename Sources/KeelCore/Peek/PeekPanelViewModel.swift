@@ -1371,7 +1371,7 @@ extension KeelStore {
             staleAsOf: stalePeekReadings()
         )
         let dayContracts: [Contract] = if case .tradingDay(let date) = resolved {
-            peekDayContracts(date, executions: allExecutions)
+            peekDayContracts(date, executions: fillsOfRunningDay)
         } else {
             []
         }
@@ -1393,7 +1393,7 @@ extension KeelStore {
             present: PeekPresentAccount(
                 account: liveAccount,
                 positions: livePositions,
-                executions: allExecutions,
+                executions: fillsOfRunningDay,
                 since: newYorkDay.easternDate(minuteOfDay: 0),
                 contracts: dayContracts,
                 now: now

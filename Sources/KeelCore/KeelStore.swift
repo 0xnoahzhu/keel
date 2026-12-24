@@ -473,6 +473,14 @@ public final class KeelStore {
     var accountOfThisMoment: AccountFigures? {
         liveAccount.map { AccountProjection.mergingLivePnL(snapshot: $0, livePnL: liveAccountPnL) }
     }
+    /// The result of the running day as the header shows it, `nil` while nobody has said one. In the figures themselves a missing one is a zero.
+    var knownDayPnL: Double? {
+        guard var account = accountOfThisMoment else { return liveAccountPnL?.dayPnL }
+        if account.missing.contains(.dayPnL), !replayEngine.isReplaying {
+            account = currentEffectiveAccountFigures(positionRows: currentPortfolioPositionRows())
+        }
+        return account.missing.contains(.dayPnL) ? nil : account.dayPnL
+    }
     public private(set) var livePositions: [Position] = [] { didSet { followSelection(gone: oldValue) } }
     public private(set) var liveOpenOrders: [Order] = [] { didSet { followSelection(gone: oldValue) } }
     public private(set) var liveCompletedOrders: [CompletedOrder] = [] { didSet { followSelection() } }
@@ -1324,7 +1332,7 @@ public final class KeelStore {
         return replayEngine.timelineViewModel(
             trackWidth: trackWidth,
             trackHeight: trackHeight,
-            liveDayPnL: liveAccountPnL?.dayPnL ?? liveAccount?.dayPnL,
+            liveDayPnL: knownDayPnL,
             areTradeDetailsVisible: settings.showTradeDetails,
             localizer: localizer
         )
@@ -3219,8 +3227,8 @@ public final class KeelStore {
 
     /// The day in New York has changed (`beginNewDayAtMidnight`).
     func readTodaysLists() async {
-        let day = newYorkDay
-        liveExecutions.removeAll { EasternWallTime(date: $0.timestamp).calendarDate < day }
+        let now = clock.now
+        liveExecutions.removeAll { !$0.isOfRunningDay(at: now) }
         bumpVersion()
         guard let account = shownAccount else { return }
         // A fill can arrive while the broker answers.
@@ -3718,8 +3726,9 @@ public final class KeelStore {
             unwatchedAlertIdsNoLine: alertIdsWithoutLine,
             expiredContractLabelsById: onlyAccount ? [:] : expiredAlertContractLabels,
             closedPositionIds: onlyAccount ? [] : closedAlertPositionIds,
-            // Until IB has sent it the account carries a zero.
-            isDayPnLKnown: alertWatch.hasLiveDayPnL || (liveAccount?.dayPnL ?? 0) != 0,
+            // As `knownDayPnL`, but only of what came on this line, and not from the rows. An account that says a bare zero before the first
+            // live figure is not believed either: a loss that ends in it would sound again.
+            isDayPnLKnown: alertWatch.hasLiveDayPnL || accountForAlerts.map { !$0.missing.contains(.dayPnL) && $0.dayPnL != 0 } ?? false,
             arePositionsKnown: !onlyAccount && alertWatch.hasLivePositions
         )
     }
@@ -4282,7 +4291,23 @@ public final class KeelStore {
 
     /// A draft that Keel filled in, with its prices on the contract's steps.
     private func onPriceSteps(_ draft: OrderDraft) -> OrderDraft {
-        draft.onPriceSteps(rule: (trading.facts[draft.contract.id] ?? market.facts(draft.contract).value)?.priceIncrementRule)
+        draft.onPriceSteps(rule: priceRule(of: draft.contract))
+    }
+
+    /// The step of the prices on a chart at `price`, as IBKR gave it.
+    public func chartPriceStep(forSymbol symbol: String, at price: Double?) -> Double {
+        guard let contract = chartContract(forSymbol: symbol) else { return 0.01 }
+        return priceStep(of: contract, at: price)
+    }
+
+    public func priceStep(of contract: Contract, at price: Double?) -> Double {
+        let step = OrderPriceGrid.increment(forPrice: price ?? 1, contract: contract, rule: priceRule(of: contract))
+        return step > 0 ? step : 0.01
+    }
+
+    /// The price steps that IBKR sent for a contract; `nil` until it has.
+    func priceRule(of contract: Contract) -> PriceIncrementRule? {
+        (trading.facts[contract.id] ?? market.facts(contract).value)?.priceIncrementRule
     }
 
     internal func parkOrderDraftDirectly(_ draft: OrderDraft) {

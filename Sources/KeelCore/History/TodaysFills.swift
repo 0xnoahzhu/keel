@@ -107,7 +107,19 @@ extension KeelStore {
 
     /// The fills of today, at the moment on show.
     var shownFills: [OrderExecution] {
+        isPortfolioKnown ? todaysFills.filter { isKnownYet($0.timestamp) } : []
+    }
+
+    /// With those of the evening before that count to the running trade date: what the curve of the day is worked back with.
+    var fillsOfRunningDay: [OrderExecution] {
         isPortfolioKnown ? liveExecutions.filter { isKnownYet($0.timestamp) } : []
+    }
+
+    /// Those of the calendar day. `liveExecutions` keeps the ones of the evening before too, as long as their trade date runs: the day's
+    /// result and Realized today count from 8:00 PM.
+    var todaysFills: [OrderExecution] {
+        let day = newYorkDay
+        return liveExecutions.filter { EasternWallTime(date: $0.timestamp).calendarDate >= day }
     }
 
     /// At midnight in New York IB begins its lists of fills and of ended orders anew. Keel asks for them again then, whether or

@@ -585,7 +585,7 @@ public final class TradePageViewController: NSViewController {
         let spec = ChartIntervalCatalog.spec(for: vm.toolbar.activeIntervalId)
         let schedule = store.chartSchedule(forSymbol: vm.symbol)
         let quote = store.chartQuote(forSymbol: vm.symbol)
-        let minTick = store.chartContract(forSymbol: vm.symbol)?.minTick ?? 0.01
+        let minTick = store.chartPriceStep(forSymbol: vm.symbol, at: quote?.last)
 
         let sessionLabels: [SessionKind: String] = vm.toolbar.isExtendedHoursEnabled
             ? [
@@ -709,7 +709,7 @@ public final class TradePageViewController: NSViewController {
         var model = ChartCanvasModel(
             bars: vm.bars,
             interval: spec.barInterval,
-            decimals: 2,
+            decimals: minTick < 0.009 ? 4 : 2,
             priceStep: minTick,
             seriesMode: store.tradeChartState.chartMode == .line ? .line : .candles,
             candleFillStyle: vm.toolbar.isHollowRisingCandles ? .hollow : .filled,

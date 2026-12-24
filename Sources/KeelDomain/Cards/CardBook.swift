@@ -19,12 +19,22 @@ public struct CardAccount: Sendable, Hashable {
     public var netLiquidation: Decimal?
     /// Diluted cost of a share, by the identity of the position (`TrueCost`, step `A58`).
     public var dilutedCosts: [String: Decimal]
+    /// The close of the day before out of the quotes, by the identity of the position: IBKR sends none with a position.
+    public var previousCloses: [String: Double]
 
-    public init(positions: [Position] = [], dayResult: Decimal? = nil, netLiquidation: Decimal? = nil, dilutedCosts: [String: Decimal] = [:]) {
+    public init(
+        positions: [Position] = [], dayResult: Decimal? = nil, netLiquidation: Decimal? = nil, dilutedCosts: [String: Decimal] = [:],
+        previousCloses: [String: Double] = [:]
+    ) {
         self.positions = positions
         self.dayResult = dayResult
         self.netLiquidation = netLiquidation
         self.dilutedCosts = dilutedCosts
+        self.previousCloses = previousCloses
+    }
+
+    func previousClose(of position: Position) -> Decimal? {
+        (position.previousClose ?? previousCloses[position.id]).flatMap(CardBook.decimal).flatMap { $0 > 0 ? $0 : nil }
     }
 }
 
@@ -37,13 +47,15 @@ public struct CardBook: Sendable {
     public let closings: CardClosings
     private let schedule: SessionSchedule
 
-    /// - Parameter trades: of one account. Trades of today that are in no statement yet stand among them.
-    public init(trades: [RecordedTrade], returns: [CardReturn] = [], today: TradeDate, schedule: SessionSchedule = .usEquities) {
+    /// - Parameters:
+    ///   - trades: of one account. Trades of today that are in no statement yet stand among them.
+    ///   - turned: what was held before a trade of today that turned the holding (`CardClosings.turning`).
+    public init(trades: [RecordedTrade], returns: [CardReturn] = [], turned: [RecordedTrade.ID: Decimal] = [:], today: TradeDate, schedule: SessionSchedule = .usEquities) {
         self.trades = trades.sorted { $0.time < $1.time }
         self.returns = returns
         self.today = today
         self.schedule = schedule
-        closings = CardClosings(trades)
+        closings = CardClosings(trades, turned: turned)
     }
 
     /// The years that have trades, the latest first.
@@ -110,7 +122,7 @@ public struct CardBook: Sendable {
         let basis = abs(average * position.quantity * Decimal(option?.multiplier ?? 1))
         guard let result = position.unrealizedPnL.flatMap(Self.decimal) else { return .failure(.noPrice) }
         let began = CardClosings.beginning(of: RecordedContract(position.contract), holding: position.quantity, in: trades)
-        let change = position.previousClose.flatMap(Self.decimal).flatMap { $0 > 0 ? (last - $0) / $0 * 100 : nil }
+        let change = account.previousClose(of: position).map { (last - $0) / $0 * 100 }
         let third: CardLine = account.dilutedCosts[id].map { .dilutedCost($0) } ?? option.flatMap { TradeDate(yyyymmdd: $0.expiry) }.map { .expires($0) } ?? .changeToday(change)
         return .success(CardFacts(
             title: .symbol(symbol),
@@ -217,7 +229,7 @@ public struct CardBook: Sendable {
         let before = value - result
         let best = account.positions.filter { $0.contract.option == nil && ($0.dayPnL ?? 0) > 0 }.max { ($0.dayPnL ?? 0) < ($1.dayPnL ?? 0) }
         let change = best.flatMap { best -> Decimal? in
-            guard let last = best.marketPrice.flatMap(Self.decimal), let close = best.previousClose.flatMap(Self.decimal), close > 0, last > close
+            guard let last = best.marketPrice.flatMap(Self.decimal), let close = account.previousClose(of: best), last > close
             else { return nil }
             return (last - close) / close * 100
         }

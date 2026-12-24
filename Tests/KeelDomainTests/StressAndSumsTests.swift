@@ -28,7 +28,7 @@ struct StressAndSumsTests {
     }
 
     private func profit(_ row: PositionRow, _ move: Double) -> Double {
-        WhatIfEngine.rawPositionShockPnL(for: row, movePercent: move, now: Self.now)
+        WhatIfEngine.rawPositionShockPnL(for: row, movePercent: move, now: Self.now) ?? .nan
     }
 
     @Test("A put gains what it is worth at the moved price, and never more than the stock falls")

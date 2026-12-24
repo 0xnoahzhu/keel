@@ -48,8 +48,23 @@ public struct CardClosings: Sendable {
 
     public subscript(id: RecordedTrade.ID) -> CardClosing? { byTrade[id] }
 
-    /// - Parameter trades: of one account, in any order.
-    public init(_ trades: [RecordedTrade]) {
+    /// The fills that closed all that was held and opened the other way round, by their id, with what was held before them. IBKR does not
+    /// say it of a fill: it follows from the positions of now, going back over the fills.
+    public static func turning(fills: [OrderExecution], positions: [Position]) -> [String: Decimal] {
+        var held = Dictionary(positions.map { ($0.contract.id, $0.quantity) }) { first, _ in first }, turned: [String: Decimal] = [:]
+        for fill in fills.enumerated().sorted(by: { ($1.element.timestamp, $0.offset) < ($0.element.timestamp, $1.offset) }).map(\.element) {
+            let signed = fill.side == .sell ? -abs(fill.quantity) : abs(fill.quantity)
+            let before = held[fill.contract.id, default: 0] - signed
+            held[fill.contract.id] = before
+            if before != 0, (before > 0) != (signed > 0), abs(signed) > abs(before) { turned[fill.id] = before }
+        }
+        return turned
+    }
+
+    /// - Parameters:
+    ///   - trades: of one account, in any order.
+    ///   - turned: what was held before a trade of today that turned the holding, whether or not the history knows it.
+    public init(_ trades: [RecordedTrade], turned: [RecordedTrade.ID: Decimal] = [:]) {
         var holdings: [Holding] = [], places: [Name: Int] = [:], found: [RecordedTrade.ID: CardClosing] = [:]
         // Of two in the same second the one that opens goes first.
         let ordered = trades.enumerated().sorted {
@@ -61,10 +76,11 @@ public struct CardClosings: Sendable {
             if place == holdings.count { holdings.append(Holding()) }
             for name in names { places[name] = place }
 
+            if let held = turned[trade.id], held != holdings[place].quantity { holdings[place] = Holding(quantity: held) }
             let before = holdings[place].quantity
             let isAgainst = before != 0 && (before > 0) != (trade.signedQuantity > 0)
             // Only a trade that says so turns a holding. Without the code the holding was changed by something that is no trade (a split).
-            let turns = isAgainst && trade.opens && trade.quantity > abs(before)
+            let turns = isAgainst && (trade.opens || turned[trade.id] != nil) && trade.quantity > abs(before)
             var after = before + trade.signedQuantity
             // More went than anybody saw come: the day of the purchase is not known.
             let isMoreThanKnown = isAgainst && !turns && trade.quantity > abs(before)

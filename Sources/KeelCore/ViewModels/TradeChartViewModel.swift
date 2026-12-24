@@ -1205,13 +1205,15 @@ extension KeelStore {
         instanceId: String = ChartInstanceState.mainInstanceId
     ) {
         let hasMoved = abs(price - initialPrice) >= 1e-6
+        // The canvas keeps to the step at the last price; the line may stand where another one holds.
+        let step = chartPriceStep(forSymbol: resolveTradeChartSymbol(nil), at: price)
         tradeChartState.tagDrag = ChartTagDragState(
             instanceId: instanceId,
             target: target,
             initialPrice: initialPrice,
             startY: 0,
             currentY: hasMoved ? 12 : 0,
-            currentPrice: price,
+            currentPrice: hasMoved ? max(step, ChartGeometry.snap(price, to: step)) : price,
             hasMoved: hasMoved
         )
         notifyT16StateChanged()
@@ -1231,8 +1233,8 @@ extension KeelStore {
         let computed = computeChartBarsAndFrame(symbol: sym, instanceId: drag.instanceId, box: box)
         let y0 = computed.frame.y(forPrice: drag.initialPrice)
         let rawPx = computed.frame.price(atY: y0 + dy)
-        let minTick = chartContract(forSymbol: sym)?.minTick ?? 0.01
-        let snapped = max(minTick, ChartGeometry.snap(rawPx, to: minTick))
+        let step = chartPriceStep(forSymbol: sym, at: rawPx)
+        let snapped = max(step, ChartGeometry.snap(rawPx, to: step))
         drag.currentY = currentY
         drag.currentPrice = snapped
         tradeChartState.tagDrag = drag
@@ -2874,7 +2876,7 @@ extension KeelStore {
            !draft.isCombo,
            let entryId = draft.menuEntryId {
             let acct = currentEffectiveAccountFigures(positionRows: [])
-            let metrics = TicketCalculator.evaluate(draft, quote: quote, account: acct, now: clock.now)
+            let metrics = TicketCalculator.evaluate(draft, quote: quote, account: acct, rule: priceRule(of: draft.contract), now: clock.now)
             let levels = metrics.levels
             let buy = (draft.side == .buy)
             let sidePrefix = buy ? "Buy " : "Sell "
@@ -3092,7 +3094,7 @@ extension KeelStore {
         }
 
         let acct = currentEffectiveAccountFigures(positionRows: [])
-        let metrics = TicketCalculator.evaluate(draft, quote: quote, account: acct, now: clock.now)
+        let metrics = TicketCalculator.evaluate(draft, quote: quote, account: acct, rule: priceRule(of: draft.contract), now: clock.now)
 
         let entryPrice = rawLines.first(where: {
             $0.id == "d:entry" || $0.id == "d:stopPrice" || $0.id == "d:trigger"
@@ -3475,8 +3477,9 @@ extension KeelStore {
     private func applyDraggedPriceToActiveOrderDraft(target: ChartDraggableTagTarget, price: Double) {
         guard let draft = activeOrderDraft, price.isFinite, price > 0.0 else { return }
         let quote = quote(for: draft.contract)
-        let minTick = draft.contract.minTick > 0 ? draft.contract.minTick : 0.01
-        let snapped = OrderPriceGrid.snap(price, contract: draft.contract)
+        let rule = priceRule(of: draft.contract)
+        let snapped = OrderPriceGrid.snap(price, contract: draft.contract, rule: rule)
+        let minTick = OrderPriceGrid.increment(forPrice: snapped, contract: draft.contract, rule: rule)
 
         let updated = draft.editing { d in
             switch target {
@@ -3502,7 +3505,7 @@ extension KeelStore {
                 d.initialStop = nil
             case .draftLimitOffset:
                 let acct = currentEffectiveAccountFigures(positionRows: [])
-                let levels = TicketCalculator.evaluate(d, quote: quote, account: acct, now: clock.now).levels
+                let levels = TicketCalculator.evaluate(d, quote: quote, account: acct, rule: rule, now: clock.now).levels
                 let anchor = levels.start ?? snapped
                 d.limitOffset = max(0.0, OrderPriceGrid.snap(abs(snapped - anchor), increment: minTick))
             case .draftPriceCap:

@@ -737,11 +737,7 @@ extension OrderTicketViewModel {
             ))
         }
         cells.append(cell("commission", commissionText, t("phrase.estimate")))
-        let margin = OrderEstimates.stockMarginChange(
-            contract: draft.contract, side: draft.side, held: environment.heldQuantity, quantity: metrics.shares, price: metrics.price,
-            account: environment.account
-        )
-        cells.append(cell("margin", KeelFormat.signed(margin), t("phrase.estimate")))
+        cells.append(cell("margin", KeelFormat.signed(metrics.marginChange), t("phrase.estimate")))
         if draft.tradingHours != .regular {
             cells.append(cell("outsideMargin", t("ticket.impact.inReview"), t("ticket.impact.withPreview")))
         }

@@ -158,7 +158,7 @@ extension KeelStore {
             if trade.contract.contract != nil { needs.add(trade.contract.symbol, eventSeries(at: trade.time)) }
 
         case .tradingDay(let date):
-            for contract in peekDayContracts(date, executions: executions) {
+            for contract in peekDayContracts(date, executions: fillsOfRunningDay) {
                 needs.addDay(contract, date: date, today: today, liveDate: schedule.tradeDate(at: clock.now))
             }
         }

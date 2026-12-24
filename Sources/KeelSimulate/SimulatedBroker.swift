@@ -482,9 +482,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     public func executions(of account: AccountNumber) async -> [OrderExecution] {
         catchUpAutomaticClockIfDue()
         guard isOnShow(account) else { return [] }
-        let today = EasternWallTime(date: currentSimulationTimestamp(forTick: currentTick)).calendarDate
-        return (sessionExecutionsNewestFirst + book.openingExecutions)
-            .filter { EasternWallTime(date: $0.timestamp).calendarDate == today }
+        let now = currentSimulationTimestamp(forTick: currentTick), today = EasternWallTime(date: now).calendarDate
+        // Of what was there before the connection IB gives the calendar day alone.
+        return sessionExecutionsNewestFirst.filter { $0.isOfRunningDay(at: now) }
+            + book.openingExecutions.filter { EasternWallTime(date: $0.timestamp).calendarDate == today }
     }
 
     public func quoteAtFill(contract: Contract, at timestamp: Date) async -> BidAskSnapshot? {

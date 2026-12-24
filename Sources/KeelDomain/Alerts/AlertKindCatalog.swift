@@ -1277,7 +1277,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             guard let mid = context.optionQuote?.midpoint ?? context.optionQuote?.markPrice else { return "" }
             return "mid now \(KeelFormat.decimal(mid, decimals: 2))"
         case .accountDayPnLAbove, .accountDayPnLBelow:
-            guard let acct = context.account else { return "" }
+            guard let acct = context.account, !acct.missing.contains(.dayPnL) else { return "" }
             return "now \(Self.formatUSD(acct.dayPnL, signed: true))"
         case .marginCushionBelow:
             guard let acct = context.account else { return "" }

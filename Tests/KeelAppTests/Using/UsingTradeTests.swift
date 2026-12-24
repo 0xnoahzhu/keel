@@ -162,6 +162,26 @@ struct UsingTradeTests {
         }
     }
 
+    @Test("JOIN2-X5: where IBKR's price steps are finer than a cent, the tag of a dragged line shows the whole price")
+    func draggedTagShowsFinePrice() async throws {
+        try await AppUser.opensKeel { user in
+            let store = user.store
+            let contract = try #require(store.chartContract(forSymbol: "NVDA"))
+            store.trading.facts[contract.id] = ContractMetadata(contract: contract, priceIncrementRule: try PriceIncrementRule(
+                ruleId: 26, bands: [PriceIncrementBand(lowEdge: 0, increment: 0.0005)]
+            ))
+            try await user.chooses("View", "Trade")
+            let chart = user.controller.tradePageViewController.chartCanvasView
+            #expect(await user.waits { chart.model.priceStep == 0.0005 && chart.model.decimals == 4 })
+            try await user.holdMouse(on: .named("Sell stop 172", in: ChartCanvasView.self))
+            await user.dragPointer(by: CGVector(dx: 0, dy: 20))
+            let price = try #require(store.tradeChartState.tagDrag?.currentPrice)
+            #expect(await user.nowSees(.named(KeelFormat.decimal(price, decimals: 4), in: ChartCanvasView.self)))
+            await user.press(.escape)
+            await user.letGo()
+        }
+    }
+
     @Test("T16: after a half day the chart names its real close")
     func halfDayNamesItsClose() async throws {
         try await AppUser.opensKeel { user in

@@ -163,7 +163,8 @@ public enum OptionRiskEvaluator: Sendable {
         rows: [PositionRow],
         account: AccountFigures? = nil,
         netLiquidationOverride: Double? = nil,
-        thresholds: RiskEvaluationThresholds = .standard
+        thresholds: RiskEvaluationThresholds = .standard,
+        now: Date? = nil
     ) -> [RiskAlert] {
         let netLiq: Double?
         if let overrideNL = netLiquidationOverride, overrideNL.isFinite, overrideNL > 0 {
@@ -185,8 +186,12 @@ public enum OptionRiskEvaluator: Sendable {
                 let isITM = (otm ?? 1.0) < 0.0
                 let dte = row.daysToExpiry
 
-                // Already-expired contracts (`dte < 0`) do not emit active assignment, expiry, or pin-risk alerts.
-                let isExpired = (dte ?? 0) < 0
+                // Already-expired contracts (`dte < 0`) do not emit active assignment, expiry, or pin-risk alerts, nor does one that has
+                // stopped trading on its last day: nothing can be closed or rolled any more.
+                let hasStopped = now.flatMap { now in
+                    TradeDate(yyyymmdd: optSpec.expiry).map { OptionExpiryTime.secondsLeft(until: $0, at: now) <= 0 }
+                } ?? false
+                let isExpired = (dte ?? 0) < 0 || hasStopped
                 if !isExpired {
                     let strikeDistancePct: Double?
                     if let spot, optSpec.strike > 0 {
@@ -363,6 +368,6 @@ public enum OptionRiskEvaluator: Sendable {
             referenceTradeDate: referenceTradeDate,
             now: now
         )
-        return evaluate(rows: rows, account: account, thresholds: thresholds)
+        return evaluate(rows: rows, account: account, thresholds: thresholds, now: now)
     }
 }

@@ -24,15 +24,17 @@ public struct StressPositionRow: Sendable, Hashable, Codable, Identifiable {
     public let quantity: Decimal
     public let multiplier: Int
     public let beta: Double
+    /// Nobody could work out a beta yet: the row is reckoned with 1.
+    public let isBetaAssumed: Bool
     public let currentPrice: Double?
     /// Projected scenario price per share (`currentPrice + scenarioPnL / (quantity * multiplier)`).
     public let scenarioPrice: Double?
-    /// Projected P&L delta in USD for this position under the market move.
-    public let scenarioPnL: Double
+    /// Projected P&L delta in USD for this position under the market move; `nil` without a price to move.
+    public let scenarioPnL: Double?
     /// Projected P&L delta as a percentage of `abs(marketValue)`.
-    public let percentOfMarketValue: Double
+    public let percentOfMarketValue: Double?
     /// Percentage share of the whole-account scenario move (`(scenarioPnL / totalPnL) * 100`).
-    public let shareOfMovePercent: Double
+    public let shareOfMovePercent: Double?
 
     public init(
         id: String,
@@ -42,11 +44,12 @@ public struct StressPositionRow: Sendable, Hashable, Codable, Identifiable {
         quantity: Decimal,
         multiplier: Int,
         beta: Double,
+        isBetaAssumed: Bool = false,
         currentPrice: Double?,
         scenarioPrice: Double?,
-        scenarioPnL: Double,
-        percentOfMarketValue: Double,
-        shareOfMovePercent: Double
+        scenarioPnL: Double?,
+        percentOfMarketValue: Double?,
+        shareOfMovePercent: Double?
     ) {
         self.id = id
         self.underlyingSymbol = underlyingSymbol
@@ -55,6 +58,7 @@ public struct StressPositionRow: Sendable, Hashable, Codable, Identifiable {
         self.quantity = quantity
         self.multiplier = multiplier
         self.beta = beta
+        self.isBetaAssumed = isBetaAssumed
         self.currentPrice = currentPrice
         self.scenarioPrice = scenarioPrice
         self.scenarioPnL = scenarioPnL
@@ -87,16 +91,24 @@ public struct StressScenario: Sendable, Hashable, Codable {
     public let focusedPnL: Double
     /// Estimated net liquidation after `movePercent` (`netLiquidation + totalPnL`).
     public let netLiquidationAfter: Double
-    /// Estimated daily P&L after `movePercent` (`dayPnL + totalPnL`).
-    public let dayPnLAfter: Double
-    /// Estimated unrealized P&L after `movePercent` (`unrealizedPnL + totalPnL`).
-    public let unrealizedPnLAfter: Double
+    /// Estimated daily P&L after `movePercent` (`dayPnL + totalPnL`); `nil` while IBKR has not sent the day's.
+    public let dayPnLAfter: Double?
+    /// Estimated unrealized P&L after `movePercent` (`unrealizedPnL + totalPnL`); `nil` while IBKR has not sent it.
+    public let unrealizedPnLAfter: Double?
     /// Keel-estimated excess liquidity after `movePercent` (`excessLiquidity + totalPnL - 0.20 * stockShockPnL`).
     public let excessLiquidityAfter: Double
     /// Keel's estimate of the buying power after `movePercent`, as `OrderEstimates` reckons it; `nil` when nothing is available.
     public let buyingPowerAfter: Double?
     /// Margin cushion band (`comfortable` / `watch` / `low`) after the simulated move.
     public let cushionBandAfter: MarginCushionBand
+    /// Positions without a price to move: they are in no sum and not in the curve.
+    public var unmovedPositionIds: [String] { rows.filter { $0.scenarioPnL == nil }.map(\.id) }
+    /// Positions that are in the sums with a beta of 1, because nobody could work out theirs.
+    public var assumedBetaPositionIds: [String] { rows.filter { $0.scenarioPnL != nil && $0.isBetaAssumed }.map(\.id) }
+    /// Stands before every sum that lacks a position or takes a beta as 1, as before the sums of the table.
+    public var mark: String { rows.contains { $0.scenarioPnL == nil || $0.isBetaAssumed } ? "* " : "" }
+    /// Whether anything at all could be moved, or there is nothing to move.
+    public var isTotalKnown: Bool { rows.isEmpty || rows.contains { $0.scenarioPnL != nil } }
     /// Sampled P&L curve across `−20%..+20%` (whole account, or focused underlying's combined shares + options when `focusUnderlyingSymbol != nil`).
     public let curve: [StressCurvePoint]
 
@@ -112,8 +124,8 @@ public struct StressScenario: Sendable, Hashable, Codable {
         totalPnL: Double,
         focusedPnL: Double,
         netLiquidationAfter: Double,
-        dayPnLAfter: Double,
-        unrealizedPnLAfter: Double,
+        dayPnLAfter: Double?,
+        unrealizedPnLAfter: Double?,
         excessLiquidityAfter: Double,
         buyingPowerAfter: Double?,
         cushionBandAfter: MarginCushionBand,
@@ -213,7 +225,7 @@ public enum WhatIfEngine: Sendable {
         return "0.0%"
     }
 
-    /// The unrounded profit or loss of a position when the market moves by `movePercent`.
+    /// The unrounded profit or loss of a position when the market moves by `movePercent`; `nil` without a price to start from.
     /// - Shares move by the market times their beta; no price falls below zero.
     /// - Options are priced anew by Black-Scholes at the moved price, at the volatility of the contract and with the time to the close
     ///   of its expiry (`A75`). So none loses more than its price or gains more than it can.
@@ -223,7 +235,7 @@ public enum WhatIfEngine: Sendable {
         ivShiftPoints: Double = 0.0,
         daysElapsed: Double = 0.0,
         now: Date
-    ) -> Double {
+    ) -> Double? {
         ShockedPosition(row, now: now).profit(movePercent: movePercent, ivShiftPoints: ivShiftPoints, daysElapsed: daysElapsed)
     }
 
@@ -251,17 +263,19 @@ public enum WhatIfEngine: Sendable {
             }
         }
 
-        func profit(movePercent: Double, ivShiftPoints: Double, daysElapsed: Double) -> Double {
-            guard movePercent.isFinite, let spot = row.underlyingLastPrice, spot.isFinite, spot > 0 else { return 0.0 }
+        func profit(movePercent: Double, ivShiftPoints: Double, daysElapsed: Double) -> Double? {
+            guard row.quantity != 0 else { return 0.0 }
+            guard movePercent.isFinite, let spot = row.underlyingLastPrice, spot.isFinite, spot > 0 else { return nil }
             let beta = (row.beta?.isFinite == true) ? (row.beta ?? 1.0) : 1.0
             let move = max(-spot, spot * beta * (movePercent / 100.0))
             let units = Double(row.quantity) * Double(row.multiplier)
             guard row.isOption else { return units * move }
 
-            let price = max(0.0, row.lastPrice ?? row.averagePrice)
+            guard let last = row.lastPrice else { return nil }
+            let price = max(0.0, last)
             let shift = ivShiftPoints.isFinite ? ivShiftPoints : 0.0
             let days = daysElapsed.isFinite ? daysElapsed : 0.0
-            guard let option = row.contract.option else { return 0.0 }
+            guard let option = row.contract.option else { return nil }
             let change: Double
             if let volatility {
                 func value(_ spot: Double, _ years: Double, _ volatility: Double) -> Double {
@@ -327,13 +341,14 @@ public enum WhatIfEngine: Sendable {
 
         var unroundedTotal = 0.0
         var unroundedAbsStockMVChange = 0.0
-        var rawPerRow: [Double] = []
+        var rawPerRow: [Double?] = []
         rawPerRow.reserveCapacity(rows.count)
 
         let shocked = rows.map { ShockedPosition($0, now: now) }
         for (row, position) in zip(rows, shocked) {
             let shock = position.profit(movePercent: clampedMove, ivShiftPoints: ivShiftPoints, daysElapsed: daysElapsed)
             rawPerRow.append(shock)
+            guard let shock else { continue }
             unroundedTotal += shock
             if !row.isOption {
                 // Maintenance/initial margin tracks `abs(stockMarketValue)`: a rally on a short stock (`quantity < 0, shock < 0`) increases `abs(marketValue)` and margin required.
@@ -349,24 +364,22 @@ public enum WhatIfEngine: Sendable {
 
         for (idx, row) in rows.enumerated() {
             let rawShock = rawPerRow[idx]
-            let roundedPnL = PortfolioCalculator.cleanDecimal(rawShock, decimals: 2)
-            let beta = row.beta ?? 1.0
+            let roundedPnL = rawShock.map { PortfolioCalculator.cleanDecimal($0, decimals: 2) }
+            let known = row.beta.flatMap { $0.isFinite ? $0 : nil }
             let units = row.quantity * Decimal(row.multiplier)
             let scenarioPrice: Double?
-            if let last = row.lastPrice, units != 0 {
+            if let last = row.lastPrice, let roundedPnL, units != 0 {
                 scenarioPrice = max(0.0, PortfolioCalculator.cleanDecimal(last + (roundedPnL / Double(units)), decimals: 2))
             } else {
                 scenarioPrice = nil
             }
             let mvAbs = abs(row.marketValue ?? 0.0)
-            let pctOfMV = mvAbs > 1e-9
-                ? PortfolioCalculator.cleanDecimal((rawShock / mvAbs) * 100.0, decimals: 2)
-                : 0.0
-            let shareOfMove = abs(totalPnL) > 1e-9
-                ? PortfolioCalculator.cleanDecimal((roundedPnL / totalPnL) * 100.0, decimals: 1)
-                : 0.0
+            let pctOfMV = rawShock.map { mvAbs > 1e-9 ? PortfolioCalculator.cleanDecimal(($0 / mvAbs) * 100.0, decimals: 2) : 0.0 }
+            let shareOfMove = roundedPnL.map {
+                abs(totalPnL) > 1e-9 ? PortfolioCalculator.cleanDecimal(($0 / totalPnL) * 100.0, decimals: 1) : 0.0
+            }
 
-            if let normalizedFocus, row.underlyingSymbol == normalizedFocus {
+            if let roundedPnL, let normalizedFocus, row.underlyingSymbol == normalizedFocus {
                 focusedSum += roundedPnL
             }
 
@@ -378,7 +391,8 @@ public enum WhatIfEngine: Sendable {
                     label: row.label,
                     quantity: row.quantity,
                     multiplier: row.multiplier,
-                    beta: beta,
+                    beta: known ?? 1.0,
+                    isBetaAssumed: known == nil,
                     currentPrice: row.lastPrice,
                     scenarioPrice: scenarioPrice,
                     scenarioPnL: roundedPnL,
@@ -394,9 +408,10 @@ public enum WhatIfEngine: Sendable {
 
         let topContributors = Array(
             scenarioRows
+                .filter { $0.scenarioPnL != nil }
                 .sorted { lhs, rhs in
-                    let lAbs = abs(lhs.scenarioPnL)
-                    let rAbs = abs(rhs.scenarioPnL)
+                    let lAbs = abs(lhs.scenarioPnL ?? 0)
+                    let rAbs = abs(rhs.scenarioPnL ?? 0)
                     if lAbs == rAbs { return lhs.id < rhs.id }
                     return lAbs > rAbs
                 }
@@ -404,8 +419,10 @@ public enum WhatIfEngine: Sendable {
         )
 
         let netLiqAfter = PortfolioCalculator.cleanDecimal(account.netLiquidation + totalPnL, decimals: 2)
-        let dayPnLAfter = PortfolioCalculator.cleanDecimal(account.dayPnL + totalPnL, decimals: 2)
-        let unrAfter = PortfolioCalculator.cleanDecimal(account.unrealizedPnL + totalPnL, decimals: 2)
+        let dayPnLAfter = account.missing.contains(.dayPnL)
+            ? nil : PortfolioCalculator.cleanDecimal(account.dayPnL + totalPnL, decimals: 2)
+        let unrAfter = account.missing.contains(.unrealizedPnL)
+            ? nil : PortfolioCalculator.cleanDecimal(account.unrealizedPnL + totalPnL, decimals: 2)
         let excessAfter = PortfolioCalculator.cleanDecimal(
             account.excessLiquidity + totalPnL - 0.20 * unroundedAbsStockMVChange,
             decimals: 2
@@ -434,12 +451,12 @@ public enum WhatIfEngine: Sendable {
                         .filter { $0.row.underlyingSymbol == normalizedFocus }
                         .reduce(0.0) { acc, position in
                             let one = position.profit(movePercent: sampleMove, ivShiftPoints: ivShiftPoints, daysElapsed: daysElapsed)
-                            return acc + PortfolioCalculator.cleanDecimal(one, decimals: 2)
+                            return acc + PortfolioCalculator.cleanDecimal(one ?? 0, decimals: 2)
                         }
                     curvePnL = PortfolioCalculator.cleanDecimal(sumFocused, decimals: 2)
                 } else {
                     let sumAll = shocked.reduce(0.0) { acc, position in
-                        acc + position.profit(movePercent: sampleMove, ivShiftPoints: ivShiftPoints, daysElapsed: daysElapsed)
+                        acc + (position.profit(movePercent: sampleMove, ivShiftPoints: ivShiftPoints, daysElapsed: daysElapsed) ?? 0)
                     }
                     curvePnL = PortfolioCalculator.cleanDecimal(sumAll, decimals: 2)
                 }

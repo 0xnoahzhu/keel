@@ -61,6 +61,7 @@ public final class CardDesk {
     private struct BookKey: Hashable {
         let revision: Int
         let fills: [String]
+        let turned: [String: Decimal]
         let account: AccountNumber?
         let today: TradeDate
     }
@@ -90,14 +91,21 @@ public final class CardDesk {
     var book: CardBook {
         let history = history, isOther = isOfOtherAccount
         let fills = store.replayEngine.isReplaying || isOther ? [] : store.liveExecutions.filter { store.shownAccount == nil || $0.accountId == store.shownAccount }
+        let turned = fills.isEmpty ? [:] : CardClosings.turning(fills: fills, positions: store.livePositions)
         let key = BookKey(
-            revision: store.tradeHistory.revision, fills: fills.map { "\($0.id)|\($0.realizedPnL ?? 0)|\($0.commission ?? 0)" },
+            revision: store.tradeHistory.revision, fills: fills.map { "\($0.id)|\($0.realizedPnL ?? 0)|\($0.commission ?? 0)" }, turned: turned,
             account: isOther ? history.account : store.shownAccount, today: today
         )
         if let kept, kept.key == key { return kept.book }
         let days = Set(history.trades.map(\.tradeDate))
-        let new = fills.compactMap { RecordedTrade($0, tradeDate: SessionSchedule.usEquities.tradeDate(at: $0.timestamp)) }.filter { !days.contains($0.tradeDate) }
-        let book = CardBook(trades: history.trades + new, returns: history.returns, today: today)
+        var turnedTrades: [RecordedTrade.ID: Decimal] = [:]
+        let new = fills.compactMap { fill -> RecordedTrade? in
+            let trade = RecordedTrade(fill, tradeDate: SessionSchedule.usEquities.tradeDate(at: fill.timestamp))
+            guard let trade, !days.contains(trade.tradeDate) else { return nil }
+            turnedTrades[trade.id] = turned[fill.id]
+            return trade
+        }
+        let book = CardBook(trades: history.trades + new, returns: history.returns, turned: turnedTrades, today: today)
         kept = (key, book)
         settled = [:]
         return book
@@ -106,9 +114,15 @@ public final class CardDesk {
     private var account: CardAccount {
         guard !isOfOtherAccount, !store.replayEngine.isReplaying, store.isPortfolioKnown else { return CardAccount() }
         let figures = store.liveAccount
+        let closes = store.livePositions.compactMap { position -> (String, Double)? in
+            let contract = position.contract
+            let quote = contract.kind == .option ? store.quote(for: contract) : store.equityOrIndexQuote(forSymbol: contract.symbol)
+            return quote?.previousClose.map { (position.id, $0) }
+        }
         return CardAccount(
-            positions: store.livePositions, dayResult: (store.liveAccountPnL?.dayPnL ?? figures?.dayPnL).flatMap(Self.decimal),
-            netLiquidation: figures.flatMap { Self.decimal($0.netLiquidation) }
+            positions: store.livePositions, dayResult: store.knownDayPnL.flatMap(Self.decimal),
+            netLiquidation: figures.flatMap { Self.decimal($0.netLiquidation) },
+            previousCloses: Dictionary(closes) { first, _ in first }
         )
     }
 

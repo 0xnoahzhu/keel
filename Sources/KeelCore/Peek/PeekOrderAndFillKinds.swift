@@ -1328,12 +1328,13 @@ public enum PeekOrderAndFillKinds: Sendable {
         let closeMinute = context.clock.closeMinuteET(on: tradeDate)
         let isBeforeClose = isRunning && context.clock.timestamp < tradeDate.easternDate(minuteOfDay: closeMinute)
         // The running day has a figure of IB's own, whether or not its fills are known.
-        let closePnL = (isBeforeClose ? context.account.dayPnL : day.closePnL) ?? .nan
+        let accountPnL = context.account.missing.contains(.dayPnL) ? nil : context.account.dayPnL
+        let closePnL = (isBeforeClose ? accountPnL : day.closePnL) ?? .nan
         let closeLine2 = isBeforeClose
             ? "at \(context.clock.formattedTime)"
             : "at the \(KeelFormat.timeOfDay(minute: closeMinute)) close"
         // `Now` is the account's number, the one the header shows; the curve ends at its last bar.
-        let endOfDayPnL = isRunning ? context.account.dayPnL : (values.last ?? .nan)
+        let endOfDayPnL = (isRunning ? accountPnL : values.last) ?? .nan
 
         var levels: [PeekStageLevelSpec] = day.points.isEmpty ? [] : [
             PeekStageLevelSpec(

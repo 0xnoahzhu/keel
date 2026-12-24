@@ -718,7 +718,7 @@ struct PortfolioAndAccountTests {
         #expect(nvdaShock.scenarioPnL == -9_512.46)
         let tslaShock = try #require(minusFive.rows.first(where: { $0.id == "TSLA-P340" }))
         // 2 × 100 × (Black-Scholes at 311.23 less that at 346.77, 14.09 days, 46 %, 4 %), reckoned apart from Keel.
-        #expect(abs(tslaShock.scenarioPnL - -4_364.13) < 0.05)
+        #expect(abs((tslaShock.scenarioPnL ?? 0) - -4_364.13) < 0.05)
         #expect(minusFive.topContributors.count == 4)
         #expect(minusFive.netLiquidationAfter == PortfolioCalculator.cleanDecimal(fixture.account.netLiquidation + minusFive.totalPnL, decimals: 2))
 
@@ -758,8 +758,8 @@ struct PortfolioAndAccountTests {
         #expect(focused.focusUnderlyingSymbol == "NVDA")
         #expect(focused.chartTitle == "NVDA shares and options: P&L by market move")
         #expect(focused.curve.count == 81)
-        let nvdaStockPlus5 = try #require(focused.rows.first(where: { $0.id == "NVDA" })).scenarioPnL
-        let nvdaCallPlus5 = try #require(focused.rows.first(where: { $0.id == "NVDA-C185" })).scenarioPnL
+        let nvdaStockPlus5 = try #require(focused.rows.first(where: { $0.id == "NVDA" })?.scenarioPnL)
+        let nvdaCallPlus5 = try #require(focused.rows.first(where: { $0.id == "NVDA-C185" })?.scenarioPnL)
         #expect(focused.focusedPnL == PortfolioCalculator.cleanDecimal(nvdaStockPlus5 + nvdaCallPlus5, decimals: 2))
 
         // AccountView scenario arrow overlay (`→ ...`) and input helpers.

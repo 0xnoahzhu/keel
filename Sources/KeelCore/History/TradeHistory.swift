@@ -57,7 +57,7 @@ public final class TradeHistory {
         let own = content.account
         return (hasOwnTrades ? [own].compactMap(\.self) : []) + accounts.filter { $0 != own }
     }
-    private var hasOwnTrades: Bool { Self.hasTrades(content, fills: store?.liveExecutions) }
+    private var hasOwnTrades: Bool { Self.hasTrades(content, fills: store?.todaysFills) }
 
     private static func hasTrades(_ content: Content, fills: [OrderExecution]?) -> Bool {
         !content.trades.isEmpty || !content.statements.isEmpty || fills?.contains { $0.accountId == content.account } == true
@@ -137,7 +137,7 @@ public final class TradeHistory {
         let number = loadNumber
         let (next, accounts) = await read(nil)
         let others = (accounts ?? self.accounts).filter { $0 != next.account }
-        let other = others.first { $0 == chosenAccount } ?? (Self.hasTrades(next, fills: store?.liveExecutions) ? nil : others.first)
+        let other = others.first { $0 == chosenAccount } ?? (Self.hasTrades(next, fills: store?.todaysFills) ? nil : others.first)
         let looked: Content? = if let other { await read(other).0 } else { nil }
         guard number == loadNumber else { return }
         content = next

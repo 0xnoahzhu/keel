@@ -254,6 +254,38 @@ struct OptionRiskTests {
         }
     }
 
+    @Test("JOIN2-2: an option that stopped trading at 4:00 PM is not told again when the next trade date begins")
+    func notToldAfterItsEnd() async throws {
+        try await withDesk { desk in
+            await desk.hold([try desk.call(expiry: "20261204", strike: 185)])
+            desk.clock.setNow(TradeDate(year: 2026, month: 12, day: 4).easternDate(hour: 15, minute: 0))
+            try await desk.nvda(at: 185.2)
+            let (told, sounds) = (Set(desk.risks.map(\.id)), desk.riskSounds)
+            #expect(told.count == 2 && sounds > 0)
+
+            desk.clock.setNow(TradeDate(year: 2026, month: 12, day: 4).easternDate(hour: 20, minute: 10))
+            await desk.store.alertClockTicked()
+            try await desk.nvda(at: 185.3)
+            #expect(Set(desk.risks.map(\.id)) == told && desk.riskSounds == sounds)
+            #expect(desk.risks.allSatisfy { !$0.activeNeedsAction }, "nothing can be done about it any more")
+        }
+    }
+
+    @Test("JOIN2-2: what was told on Thursday evening as `this week` is told on Friday as `today`")
+    func toldAgainOnItsDay() async throws {
+        try await withDesk { desk in
+            await desk.hold([try desk.call(expiry: "20261211", strike: 195, quantity: 2)])
+            desk.clock.setNow(TradeDate(year: 2026, month: 12, day: 10).easternDate(hour: 20, minute: 10))
+            try await desk.nvda(at: 185)
+            let evening = try #require(desk.risks.first)
+            #expect(desk.risks.count == 1 && !evening.item.title.contains("today"), "\(evening.item.title)")
+
+            desk.clock.setNow(TradeDate(year: 2026, month: 12, day: 11).easternDate(hour: 9, minute: 31))
+            try await desk.nvda(at: 185)
+            #expect(desk.risks.count == 2 && desk.risks.contains { $0.item.title.contains("expires today") })
+        }
+    }
+
     @Test("Each switch of Option Risk turns off its own way of telling", arguments: ["inKeel", "sound", "macOS", "allOfMacOS"])
     func switches(off: String) async throws {
         try await withDesk { desk in

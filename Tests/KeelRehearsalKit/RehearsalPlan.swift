@@ -11,6 +11,8 @@ package struct RehearsalPlan: Sendable {
         /// No permission for prices, live or delayed.
         case noprices
         case delayed
+        /// The profit of the account does not come until `profit on`, as in the moment after the start.
+        case noprofit
         /// The Read-Only API of the Gateway.
         case readonly
         /// An account that does not start with D.
@@ -81,6 +83,7 @@ package struct RehearsalPlan: Sendable {
         }
         let gateway = MockGateway(scenario, serverVersion: words.contains(.old) ? 176 : 228, clock: clock, timing: .recorded)
         if words.contains(.readonly) { await gateway.setReadOnly(true) }
+        if words.contains(.noprofit) { await gateway.holdBackProfit(true) }
         await gateway.startLiving()
         return gateway
     }

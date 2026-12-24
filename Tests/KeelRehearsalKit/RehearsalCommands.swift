@@ -10,6 +10,7 @@ package enum RehearsalCommands {
         server off | on | on lost           1100; 1102; 1101
         data off | on                       2103; 2104
         history off | on                    2105 and every question fails; 2106
+        profit off | on                     the profit of the account does not come; it comes
         restart                             the nightly restart: away for twenty seconds
         sleep | wake                        nothing answers; what was asked meanwhile is answered
         fill SYMBOL PRICE [SHARES]          fills the working order of this symbol
@@ -59,6 +60,7 @@ package enum RehearsalCommands {
             if isOn { await gateway.restoreServer(keepingData: rest.dropFirst().first != "lost") } else { await gateway.loseServer() }
         case "data": await gateway.setPriceFarm(isConnected: try isOn(rest))
         case "history": await gateway.setHistoryFarm(isConnected: try isOn(rest))
+        case "profit": await gateway.holdBackProfit(try !isOn(rest))
         case "restart": await gateway.restart()
         case "sleep": await gateway.hang()
         case "wake": await gateway.resume()

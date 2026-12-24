@@ -167,7 +167,9 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
     @objc func view(
         _ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?
     ) -> String {
-        localizer.string("portfolio.whatif.tip.margin")
+        let note = viewModel.sumNote
+        guard marginFrame.contains(point) else { return note ?? "" }
+        return [localizer.string("portfolio.whatif.tip.margin"), note].compactMap(\.self).joined(separator: "\n")
     }
 
     private func rebuildPresetButtons() {
@@ -273,6 +275,9 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         }
         removeAllToolTips()
         addToolTip(marginFrame, owner: self, userData: nil)
+        if viewModel.sumNote != nil {
+            addToolTip(CGRect(x: rightColFrame.minX, y: rightColFrame.minY - 2, width: rightColFrame.width, height: 20), owner: self, userData: nil)
+        }
     }
 
     override public func updateTrackingAreas() {

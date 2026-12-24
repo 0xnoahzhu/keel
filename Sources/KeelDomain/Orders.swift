@@ -1543,3 +1543,13 @@ public struct OrderWhatIfPreview: Sendable, Hashable, Codable {
         return value
     }
 }
+
+extension OrderExecution {
+    /// Whether the fill belongs to the calendar day in New York at `now` or to the trade date that runs then: one of 9:30 PM counts to
+    /// the day's result until 8:00 PM of the next day.
+    public func isOfRunningDay(at now: Date) -> Bool {
+        let schedule = SessionSchedule.usEquities
+        return TradeDate(easternCalendarDateOf: timestamp) == TradeDate(easternCalendarDateOf: now)
+            || schedule.tradeDate(at: timestamp) == schedule.tradeDate(at: now)
+    }
+}

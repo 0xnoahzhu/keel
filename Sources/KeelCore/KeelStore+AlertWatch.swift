@@ -207,7 +207,7 @@ extension KeelStore {
            await runLiveAlertEvaluation() {
             tradingDidChange()
         }
-        if isNewDay || optionRiskWatch.isDue, await lookAtOptionRisks() { tradingDidChange() }
+        if optionRiskWatch.hasDayChanged(to: newYorkDay) || optionRiskWatch.isDue, await lookAtOptionRisks() { tradingDidChange() }
         if areRunningAlertValuesDue { await saveRunningAlertValues() }
         lookAgainWhenDue()
         if alertWatch.lastSaved.map({ now.timeIntervalSince($0) >= 60 }) ?? true {

@@ -344,6 +344,8 @@ public struct WhatIfStressViewModel: Sendable, Hashable, Codable {
     public let topContributors: [WhatIfContributorRowViewModel]
     public let afterAccountMetrics: [WhatIfAfterMetricViewModel]
     public let provenanceNote: String
+    /// What the mark before the sums means; `nil` without a mark.
+    public var sumNote: String?
 }
 
 /// Complete testable presentation model for the Portfolio Account header, collapsible detail figures, Margin Outlook popover, and What-If stress pane (`PLAN.md` T16).
@@ -478,7 +480,8 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
         ) -> AccountHeroTileViewModel {
             let entry = heroById[id]
             let baseHelp = entry?.helpText ?? id.helpText()
-            let help = extraTipSuffix.map { "\(baseHelp) \($0)" } ?? baseHelp
+            let note = entry?.scenarioProjectionText == nil ? nil : scenario?.note(localizer: localizer)
+            let help = [baseHelp, extraTipSuffix, note].compactMap(\.self).joined(separator: " ")
             return AccountHeroTileViewModel(
                 id: id,
                 caption: localizer.string(captionKey),
@@ -734,14 +737,15 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
         }
 
         let contributors: [WhatIfContributorRowViewModel] = scenario.topContributors.map { row in
-            let tone = SemanticValueTone.forSignedNumber(row.scenarioPnL)
+            let pnl = row.scenarioPnL ?? 0
+            let tone = SemanticValueTone.forSignedNumber(pnl)
             // From the amounts: the share of the table is rounded already, and 26.47 % is not 27 %.
-            let share = abs(scenario.totalPnL) > 1e-9 ? row.scenarioPnL / scenario.totalPnL * 100 : 0
+            let share = abs(scenario.totalPnL) > 1e-9 ? pnl / scenario.totalPnL * 100 : 0
             return WhatIfContributorRowViewModel(
                 id: row.id,
                 underlyingSymbol: row.underlyingSymbol,
                 label: engineText.explained(row.label),
-                formattedPnL: KeelFormat.signed(row.scenarioPnL, decimals: 2),
+                formattedPnL: KeelFormat.signed(pnl, decimals: 2),
                 tone: tone,
                 colorRole: tone.colorRole(riseAndFall: riseAndFall),
                 shareText: "\(KeelFormat.decimal(share, decimals: 0))%",
@@ -749,21 +753,29 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
             )
         }
 
+        /// A sum that lacks a position bears the mark; without any price to move there is none.
+        func marked(_ value: Double?, focus: String? = nil, _ text: (Double) -> String) -> String {
+            let rows = scenario.rows.filter { focus == nil || $0.underlyingSymbol == focus }
+            guard let value, rows.isEmpty || rows.contains(where: { $0.scenarioPnL != nil }) else { return KeelFormat.emDash }
+            return (rows.contains { $0.scenarioPnL == nil || $0.isBetaAssumed } ? scenario.mark : "") + text(value)
+        }
+        func plain(_ value: Double) -> String { KeelFormat.decimal(value, decimals: 2) }
+
         let afterMetrics: [WhatIfAfterMetricViewModel] = [
             WhatIfAfterMetricViewModel(
                 id: "nl",
                 caption: localizer.string("account.netLiquidation"),
-                formattedValue: KeelFormat.decimal(scenario.netLiquidationAfter, decimals: 2)
+                formattedValue: marked(scenario.netLiquidationAfter, plain)
             ),
             WhatIfAfterMetricViewModel(
                 id: "ex",
                 caption: localizer.string("account.excessLiquidity"),
-                formattedValue: KeelFormat.decimal(scenario.excessLiquidityAfter, decimals: 2)
+                formattedValue: marked(scenario.excessLiquidityAfter, plain)
             ),
             WhatIfAfterMetricViewModel(
                 id: "bp",
                 caption: localizer.string("account.buyingPower"),
-                formattedValue: isBuyingPowerMissing ? KeelFormat.emDash : KeelFormat.decimal(scenario.buyingPowerAfter, decimals: 2)
+                formattedValue: isBuyingPowerMissing ? KeelFormat.emDash : marked(scenario.buyingPowerAfter, plain)
             )
         ]
 
@@ -784,14 +796,31 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
             currentMoveX: xFor(scenario.movePercent),
             yHighLabel: KeelFormat.signed(hi, decimals: 0),
             yLowLabel: KeelFormat.signed(lo, decimals: 0),
-            currentCurvePnLText: KeelFormat.signed(scenario.focusedPnL, decimals: 0),
+            currentCurvePnLText: marked(scenario.focusedPnL, focus: scenario.focusUnderlyingSymbol) { KeelFormat.signed($0, decimals: 0) },
             currentCurveTone: currentTone,
-            totalPnLText: KeelFormat.signed(scenario.totalPnL, decimals: 2),
+            totalPnLText: marked(scenario.totalPnL) { KeelFormat.signed($0, decimals: 2) },
             totalTone: totalTone,
             presetSteps: presets,
             topContributors: contributors,
             afterAccountMetrics: afterMetrics,
-            provenanceNote: WhatIfEngine.provenanceNote
+            provenanceNote: WhatIfEngine.provenanceNote,
+            sumNote: scenario.note(localizer: localizer)
         )
+    }
+}
+
+extension StressScenario {
+    /// What the mark before a sum of What If means: positions that are not in it, and positions reckoned with a beta of 1.
+    /// `ids`: the positions of the sum; all of them when `nil`.
+    func note(for ids: Set<String>? = nil, localizer: Localizer) -> String? {
+        func sentence(_ all: [String], _ one: String, _ many: String) -> String? {
+            let count = all.count { ids?.contains($0) ?? true }
+            return count == 0 ? nil : count == 1 ? localizer.string(one) : localizer.format(many, String(count))
+        }
+        let sentences = [
+            sentence(unmovedPositionIds, "portfolio.whatif.unmovedOne", "portfolio.whatif.unmovedMany"),
+            sentence(assumedBetaPositionIds, "portfolio.whatif.betaOne", "portfolio.whatif.betaMany")
+        ].compactMap(\.self)
+        return sentences.isEmpty ? nil : sentences.joined(separator: "\n")
     }
 }

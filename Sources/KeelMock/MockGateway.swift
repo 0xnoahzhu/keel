@@ -244,6 +244,7 @@ public actor MockGateway {
     var historyTimes: [(at: Date, key: String, target: String, weight: Int)] = []
     var isServerLost = false
     var isHung = false
+    var holdsBackProfit = false
     var hasCompetitor = false
     var scripted: [(name: String, code: Int, text: String)] = []
     var takenClientIds: Set<Int> = []
@@ -674,6 +675,13 @@ public actor MockGateway {
         let waiting = unanswered
         unanswered = []
         for (id, message) in waiting where sessions[id] != nil { answer(message, to: id) }
+        flush()
+    }
+
+    /// The profit of the account (`PnL`) does not come, as in the moment after the start, until this is taken back. That of each position does.
+    public func holdBackProfit(_ isHeld: Bool) {
+        holdsBackProfit = isHeld
+        if !isHeld { tellProfits() }
         flush()
     }
 

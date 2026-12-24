@@ -4451,6 +4451,12 @@
 "portfolio.whatif.tip.slider" = "拖动以设置大盘变动";
 "portfolio.whatif.tip.wholeAccount" = "重新显示整个账户";
 "portfolio.whatif.tip.margin" = "IB 一次只为一笔委托预估保证金，因此这些数字由 Keel 按压力测试估算";
+"portfolio.whatif.unmovedOne" = "有 1 个持仓缺少自身或正股的价格，未计入合计。";
+"portfolio.whatif.unmovedMany" = "有 %@ 个持仓缺少自身或正股的价格，未计入合计。";
+"portfolio.whatif.betaOne" = "有 1 个持仓的日线暂缺，按 Beta 1 计算。";
+"portfolio.whatif.betaMany" = "有 %@ 个持仓的日线暂缺，按 Beta 1 计算。";
+"portfolio.whatif.betaAssumed" = "日线暂缺，按 Beta 1 计算。";
+"portfolio.whatif.noPrice" = "缺少价格，无法推算该持仓。期权需要自身和正股的价格。";
 "ticket.tip.interval" = "切换到下一个周期（%@）";
 "ticket.optionQuote.tip.bid" = "该合约的最优买价";
 "ticket.optionQuote.tip.ask" = "该合约的最优卖价";
@@ -4547,7 +4553,7 @@
 "portfolio.gallery.tipDayStrip" = "交易日从 %@ 到 %@ ET；较粗的一段是常规时段 %@。每个三角是一笔成交：向上是买入，向下是卖出。";
 "portfolio.gallery.tipSource" = "来自 IB Gateway，它只返回今天的记录。";
 "portfolio.gallery.tipEnded" = "结束于 %@";
-"portfolio.margin.cushionSource" = "（IB 给出的数值）";
+"portfolio.margin.cushionSource" = "（超额流动性 / 净清算价值）";
 /* A73 */
 "account.stampResetting" = "截至 %@ · IB 正在重置账户数据";
 "options.cell.standing" = "这是 %@ 的数字，现在没有行情线路更新它。";

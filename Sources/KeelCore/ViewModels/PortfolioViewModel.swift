@@ -2363,6 +2363,15 @@ extension KeelStore {
         } else {
             scenarioRowMap = [:]
         }
+        /// `nan` when none of the positions could be moved.
+        func scenarioSum(_ rows: [PositionRow]) -> Double? {
+            guard scenario != nil else { return nil }
+            let known = rows.compactMap { scenarioRowMap[$0.id]?.scenarioPnL }
+            return known.isEmpty && !rows.isEmpty ? .nan : known.reduce(0.0, +)
+        }
+        func scenarioNote(_ rows: [PositionRow]) -> String? {
+            scenario?.note(for: Set(rows.map(\.id)), localizer: localizer)
+        }
 
         var tableRows: [PortfolioPositionsTableRowViewModel] = []
 
@@ -2639,9 +2648,7 @@ extension KeelStore {
             }
 
             if group.showsSubtotalRow {
-                let groupScenPnL: Double? = scenario.map { _ in
-                    group.rows.reduce(0.0) { $0 + (scenarioRowMap[$1.id]?.scenarioPnL ?? 0.0) }
-                }
+                let groupScenPnL = scenarioSum(group.rows)
                 tableRows.append(
                     buildTotalsRow(
                         id: "pf-sub-\(group.underlyingSymbol)",
@@ -2650,6 +2657,7 @@ extension KeelStore {
                         title: localizer.format("portfolio.symbolSubtotal", group.underlyingSymbol),
                         totals: group.subtotal,
                         scenarioPnL: groupScenPnL,
+                        scenarioNote: scenarioNote(group.rows),
                         headers: Array(headers.dropFirst()),
                         isFrozen: isFrozen
                     )
@@ -2763,9 +2771,7 @@ extension KeelStore {
             }
         }
 
-        let totalScenPnL: Double? = scenario.map { _ in
-            projection.rows.reduce(0.0) { $0 + (scenarioRowMap[$1.id]?.scenarioPnL ?? 0.0) }
-        }
+        let totalScenPnL = scenarioSum(projection.rows)
         let totalTitle = projection.rows.count == 1
             ? localizer.string("portfolio.totalPositionsOne")
             : localizer.format("portfolio.totalPositionsMany", projection.rows.count)
@@ -2776,6 +2782,7 @@ extension KeelStore {
             title: totalTitle,
             totals: projection.totals,
             scenarioPnL: totalScenPnL,
+            scenarioNote: scenarioNote(projection.rows),
             headers: Array(headers.dropFirst()),
             isFrozen: isFrozen
         )
@@ -2857,7 +2864,7 @@ extension KeelStore {
                         text = KeelFormat.emDash
                     }
                 case "pf-th-share":
-                    text = scenarioRow.map { "\(KeelFormat.decimal($0.shareOfMovePercent, decimals: 1))%" } ?? KeelFormat.emDash
+                    text = scenarioRow?.shareOfMovePercent.map { "\(KeelFormat.decimal($0, decimals: 1))%" } ?? KeelFormat.emDash
                 default:
                     text = KeelFormat.emDash
                 }
@@ -2877,7 +2884,11 @@ extension KeelStore {
                     pendingFromText: nil,
                     pendingToText: nil,
                     extraLegCountBadge: nil,
-                    tooltip: nil
+                    tooltip: scenarioRow.flatMap { moved in
+                        guard ["pf-th-spx", "pf-th-spnl", "pf-th-share"].contains(header.id) else { return nil }
+                        return moved.scenarioPnL == nil ? localizer.string("portfolio.whatif.noPrice")
+                            : moved.isBetaAssumed ? localizer.string("portfolio.whatif.betaAssumed") : nil
+                    }
                 )
             }
 
@@ -3042,6 +3053,7 @@ extension KeelStore {
         title: String,
         totals: PortfolioTotals,
         scenarioPnL: Double?,
+        scenarioNote: String? = nil,
         headers: [PortfolioPositionsHeaderCellViewModel],
         isFrozen: Bool
     ) -> PortfolioPositionsTableRowViewModel {
@@ -3065,7 +3077,11 @@ extension KeelStore {
             }
             if header.id == "pf-th-spnl", let scenarioPnL {
                 text = KeelFormat.signed(scenarioPnL, decimals: 2)
-                tone = .forSignedNumber(scenarioPnL)
+                tone = scenarioPnL.isFinite ? .forSignedNumber(scenarioPnL) : .neutral
+                if let scenarioNote {
+                    if scenarioPnL.isFinite { text = "* " + text }
+                    tooltip = scenarioNote
+                }
             } else if let col = header.columnId {
                 switch col {
                 case .dayPnL:

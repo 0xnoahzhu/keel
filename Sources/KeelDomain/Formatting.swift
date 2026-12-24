@@ -83,11 +83,12 @@ public enum KeelFormat: Sendable {
     public static func compact(_ value: Double?) -> String {
         guard let value, value.isFinite else { return emDash }
         let magnitude = abs(value)
-        if magnitude >= 999.95e6 {
+        // The limits are where the smaller unit would be written as 1000: from 100 on there are no decimals.
+        if magnitude >= 999.5e6 {
             let sign = value < 0 ? minusSign : ""
             return sign + cutCompactScaled(magnitude / 1e9) + "B"
         }
-        if magnitude >= 999_950 {
+        if magnitude >= 999_500 {
             let sign = value < 0 ? minusSign : ""
             return sign + cutCompactScaled(magnitude / 1e6) + "M"
         }

@@ -4451,6 +4451,12 @@
 "portfolio.whatif.tip.slider" = "Drag to set the market move";
 "portfolio.whatif.tip.wholeAccount" = "Show the whole account again";
 "portfolio.whatif.tip.margin" = "IB previews margin for one order at a time, so Keel estimates these from the stress test";
+"portfolio.whatif.unmovedOne" = "One position is not in this sum: its price or the price of its stock is missing.";
+"portfolio.whatif.unmovedMany" = "%@ positions are not in this sum: their price or the price of their stock is missing.";
+"portfolio.whatif.betaOne" = "One position is reckoned with a beta of 1, because its daily bars are not there yet.";
+"portfolio.whatif.betaMany" = "%@ positions are reckoned with a beta of 1, because their daily bars are not there yet.";
+"portfolio.whatif.betaAssumed" = "Reckoned with a beta of 1, because the daily bars are not there yet.";
+"portfolio.whatif.noPrice" = "A price is missing, so this position cannot be moved. An option needs its own and that of its stock.";
 "ticket.tip.interval" = "Show the next interval (%@)";
 "ticket.optionQuote.tip.bid" = "The best bid for this contract";
 "ticket.optionQuote.tip.ask" = "The best ask for this contract";
@@ -4547,7 +4553,7 @@
 "portfolio.gallery.tipDayStrip" = "The trade date from %@ to %@ ET; the thicker part is the regular session, %@. Each triangle is a fill: pointing up bought, pointing down sold.";
 "portfolio.gallery.tipSource" = "From IB Gateway, which returns today only.";
 "portfolio.gallery.tipEnded" = "Ended %@";
-"portfolio.margin.cushionSource" = "(IB’s figure)";
+"portfolio.margin.cushionSource" = "(excess liquidity / net liquidation)";
 /* A73 */
 "account.stampResetting" = "as of %@ · IB is resetting account values";
 "options.cell.standing" = "From %@: no line keeps it up to date.";
