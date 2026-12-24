@@ -41,7 +41,7 @@ extension MockGateway {
             if let number = parts.first.flatMap({ Int($0) }) { extras.insert(number) }
             if parts.count == 2 { providers += parts[1].split(separator: "+").map(String.init) }
         }
-        let wrong = extras.intersection(Self.refusedExtras)
+        let wrong = extras.intersection(Self.refusedExtras.union(market.refusesFundValueTicks ? [577, 623] : []))
         guard wrong.isEmpty else {
             refuse(id, reqId, 321, "Error validating request.-'bW' : cause - Incorrect generic tick list of "
                 + "\(wrong.sorted().map(String.init).joined(separator: ",")). Legal ones for (\(contract.text("secType"))) are: "
@@ -170,15 +170,15 @@ extension MockGateway {
                 if !isQuiet, instrument.kind != .index {
                     size(0, quote.bidSize)
                     size(3, quote.askSize)
-                    text(32, quote.bidVenue)
-                    text(33, quote.askVenue)
+                    text(32, Self.letters(of: quote.bidVenue))
+                    text(33, Self.letters(of: quote.askVenue))
                 }
             }
             if parts.contains(.trade) {
                 price(4, quote.last, quote.lastSize)
                 if instrument.kind != .index {
                     size(5, quote.lastSize)
-                    text(84, quote.lastVenue)
+                    text(84, Self.letters(of: quote.lastVenue))
                 }
                 text(45, String(Int(quote.lastAt.timeIntervalSince1970)))
                 if !isQuiet { generic(49, quote.isHalted ? 1 : 0) }
@@ -273,8 +273,14 @@ extension MockGateway {
             size(21, Decimal(instrument.averageVolume))
         }
         if wants.contains(225) {
-            size(34, 0)
-            size(36, 0)
+            size(34, instrument.auction?.shares ?? 0)
+            size(36, instrument.auction?.imbalance ?? 0)
+            if let price = instrument.auction?.price { result.append(WireMessage("TickPrice", ["reqId": reqId, "tickType": 35, "price": price, "size": Decimal(0), "attrMask": 0])) }
+            if let regulatory = instrument.auction?.regulatoryImbalance { size(61, regulatory) }
+        }
+        if let value = instrument.indicativeValue {
+            if wants.contains(577) { price(96, value) }
+            if wants.contains(623) { price(97, value) }
         }
         if wants.contains(236) {
             generic(46, instrument.shortable)
@@ -596,6 +602,20 @@ extension MockGateway {
         market.instruments[instrument.id] = instrument
         tell(instrument.id, trade: nil)
         carryOut(book.marketMoved(instrument.id, price: nil, in: market, at: clock.now))
+        flush()
+    }
+
+    /// What a Gateway sends when it likes: the figures of an auction, the value of a fund, its word on the dividends (`A92`).
+    public func change(_ symbol: String, _ change: @Sendable (inout WireInstrument) -> Void) {
+        performDue()
+        guard var instrument = market.instrument(symbol) else { return }
+        change(&instrument)
+        market.instruments[instrument.id] = instrument
+        for id in sessions.keys.sorted() {
+            for (reqId, line) in (sessions[id]?.quotes ?? [:]).sorted(by: { $0.key < $1.key }) where line.conId == instrument.id {
+                sendQuote(reqId, line, to: id, parts: [.extras])
+            }
+        }
         flush()
     }
 

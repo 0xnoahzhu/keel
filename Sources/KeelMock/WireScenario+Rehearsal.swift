@@ -32,6 +32,11 @@ extension WireScenarioBuilder {
         scenario.finishBuilding()
         scenario.moveNews(from: designDay)
         scenario.fillRehearsalAccount(today: today)
+        // Every stock has its next earnings within the next four months, at one of the two hours IBKR names or without one.
+        for (place, id) in scenario.instruments.values.filter({ $0.kind == .stock }).map(\.id).sorted().enumerated() {
+            let minutes = [960, 570, 0]
+            scenario.instruments[id]?.earningsAt = today.addingCalendarDays(9 + place * 17 % 100).easternDate(minuteOfDay: minutes[place % 3])
+        }
         return scenario
     }
 

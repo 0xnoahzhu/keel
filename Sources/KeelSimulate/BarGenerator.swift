@@ -1345,7 +1345,7 @@ public enum BarGenerator: Sendable {
             lastTradeTimestamp: timestamp,
             optionVolumeToday: optionVolume?.today,
             optionVolumeAverage: optionVolume?.average
-        )
+        ).with(QuoteExtras(venues: S.kind == .index ? nil : ChainAndBookGenerator.venues(symbol: normalized, tick: k)))
         return quoteCache.withLock { state in
             if k == 0 {
                 if let existing = state.tickZero[normalized] {

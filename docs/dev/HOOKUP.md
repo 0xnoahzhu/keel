@@ -26,6 +26,11 @@ For the coordinator, with a hidden copy `real-1`, after all three steps are acce
 10. **An outage and sleep.** The coordinator ends and opens the copy; a copy left open over the night shows the restart of the Gateway, midnight ET, 8:00 to 9:00 PM and, from Dec 25, 8:00 PM ET, the weekend.
 11. **At the end.** **Stop and tell the owner at once** if the log has a `placeOrder` without `whatIf`, a cancel, a global cancel or an exercise, or if the open orders are not those of point 3 but for what others did. Answers go into `GATEWAY-FACTS.md` with invented numbers and amounts; faults become steps. The repository is searched for the real address, account and order numbers from a local file. `quit.sh real-1 forget`.
 12. **History under IB's limits (A82).** Read from the log: in the lines `gateway` `traffic` the most `largerHistoryAnswered` within ten minutes, and whether `question` `counts-all-history` or an error 162 with "pacing violation" ever came. IB's documentation names the 60 only for candles of 30 seconds or less; more than 60 answered larger ones without a 162 show that it is so. Also whether an error 100 came, and with which number it names a request (`about`).
+13. **The value of a fund (A92).** The facts of SPY and of QQQ open for a minute during regular hours: is there a row "Indicative NAV"? In the log: `tickPrice` 96 or 97 after the request with 577 and 623, or `without-figures` with a 321. Without a value the row never comes and nothing is lost.
+14. **Auctions (A92).** The facts of a stock listed at NYSE and of one listed at NASDAQ open from 9:20 to 9:31 AM and from 3:45 to 4:01 PM ET: do 34, 35, 36 and 61 come with more than a zero, from which minute, and do they come from the exchange the stock is listed at? The paper Gateway of Dec 22 sent zeros for 34 and 36 at 2:00 AM.
+15. **The exchanges at bid and ask (A92).** The line under the book of AAPL beside TWS; `smartComponents` answers only while the exchange is open: is the map there in the first minute, and also when Keel was opened at night?
+16. **The date of the earnings (A92).** No official page names the scan `SCAN_nextEarningsDateTime_ASC`. AAPL, KO and a small stock beside the dates of TWS: in the log `earnings-found` with the number of scans, or 162 "Scanner type … is disabled", which is a dash for the day. Do the scans of the lists go on meanwhile?
+17. **What comes late (A92).** Which stocks have tick 59, and how long after the line was opened; a stock that pays none sends `0,0,,` or nothing? A `mktCapPrice` in an order status, seen only on an order of the owner.
 
 **What only the Gateway can say about numbers and time (`A75`)**, written down with the time ET whenever it is seen: when the results of the day begin again, and whether day, unrealized and realized P&L then come unset; the date of the running weekly and monthly bar; whether hourly bars of regular hours begin at 9:30 (point 6); when the previous close changes in the evening and at the weekend; whether `LookAheadNextChange` comes, and as what; whether the hourly bars of the weekend stand on the hour.
 
@@ -44,7 +49,7 @@ For the coordinator, with a hidden copy `real-1`, after all three steps are acce
 - The chart says that IB's history server is away (2105) instead of waiting for a minute.
 - Strikes that are listed later: forget the contracts of an expiry on a new trade date (`IBBroker+Reference.swift:397`).
 - Keel's account summary goes when the trial shows 322 or 2100 with Tape beside it.
-- Rows of scanners have a price only when a line of the symbol is open; fills without the quote at their moment. Blank is honest until then.
+- Rows of scanners have a price and a figure only when a line of the symbol is open; fills without the quote at their moment. Blank is honest until then.
 - Raising the limits of lines and one-time quotes after the measurement; opening nine charts within the 60 questions in ten minutes.
 - `gatewayHost`, `gatewayPort` and `gatewayClientId` leave `settings.json`.
 - A second Mac on the same Gateway needs its own client number; the file for another Mac does not carry one.

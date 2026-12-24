@@ -288,6 +288,13 @@ struct PeekOtherMarketTests {
         store.selectPeekTab(.news)
         _ = await store.settledPeekPanel()
         #expect(kinds(store) == ["facts", "quote", "news"])
+        // Only Details names the earnings.
+        store.selectPeekTab(.details)
+        _ = await store.settledPeekPanel()
+        #expect(store.market.needs(for: .peek).contains(.earnings("ZZTA")))
+        store.selectPeekTab(.news)
+        _ = await store.settledPeekPanel()
+        #expect(kinds(store) == ["facts", "quote", "news"])
 
         // A symbol nobody writes about: only then the headlines of the whole market.
         store.setSelection(.symbol("BRMX"))

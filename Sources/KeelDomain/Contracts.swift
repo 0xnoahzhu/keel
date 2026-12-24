@@ -311,7 +311,8 @@ public struct EarningsEstimate: Sendable, Hashable, Codable {
     public let dateLabel: String
     public let shortLabel: String
     public let daysToEarnings: Int
-    public let timing: EarningsTiming
+    /// Missing when only the day is known.
+    public let timing: EarningsTiming?
     public let isEstimated: Bool
 
     public init(
@@ -319,7 +320,7 @@ public struct EarningsEstimate: Sendable, Hashable, Codable {
         dateLabel: String,
         shortLabel: String,
         daysToEarnings: Int,
-        timing: EarningsTiming,
+        timing: EarningsTiming?,
         isEstimated: Bool = true
     ) {
         self.tradeDate = tradeDate
@@ -339,7 +340,7 @@ public struct EarningsEstimate: Sendable, Hashable, Codable {
             dateLabel: try container.decode(String.self, forKey: .dateLabel),
             shortLabel: try container.decode(String.self, forKey: .shortLabel),
             daysToEarnings: try container.decode(Int.self, forKey: .daysToEarnings),
-            timing: try container.decode(EarningsTiming.self, forKey: .timing),
+            timing: try container.decodeIfPresent(EarningsTiming.self, forKey: .timing),
             isEstimated: try container.decodeIfPresent(Bool.self, forKey: .isEstimated) ?? true
         )
     }
@@ -445,8 +446,8 @@ public struct Contract: Sendable, Hashable, Codable, Identifiable {
     public let industry: String?
     public let category: String?
     public let subcategory: String?
-    public let dividend: DividendInfo?
-    public let earnings: EarningsEstimate?
+    public internal(set) var dividend: DividendInfo?
+    public internal(set) var earnings: EarningsEstimate?
     public let proxyETFSymbol: String?
 
     public init(

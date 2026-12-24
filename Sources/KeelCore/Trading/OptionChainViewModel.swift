@@ -34,6 +34,8 @@ public struct OptionChainEnvironment: Sendable, Hashable {
     public var isVolatilityRanked = true
     /// The price steps that IBKR has named, by `Contract.id`: for an order of a single leg.
     public var priceRules: [String: PriceIncrementRule] = [:]
+    /// The estimated day of the next earnings, which may come after the expiries (`A92`).
+    public var earnings: EarningsEstimate?
     public var serverVersion: Int?
     public var schedule: SessionSchedule
     public var now: Date
@@ -444,6 +446,7 @@ extension OptionChainViewModel {
         let phrases = phrases
         let chips = environment.expirations[range].map { spec in
             let isKnown = spec.expectedMove > 0
+            let hasEarnings = spec.spansEarnings || environment.earnings?.fallsBefore(spec.tradeDate) == true
             let move = isKnown ? "\u{00B1}\(KeelFormat.decimal(spec.expectedMove))" : KeelFormat.emDash
             return OptionExpiryChip(
                 id: spec.id,
@@ -451,7 +454,7 @@ extension OptionChainViewModel {
                 daysText: spec.dte == 0 ? t("options.expiry.today") : t("options.expiry.days", String(spec.dte)),
                 moveText: move,
                 kindText: t("options.expiry.\(spec.kind.rawValue)"),
-                hasEarnings: spec.spansEarnings,
+                hasEarnings: hasEarnings,
                 isSelected: spec.id == expiryId,
                 help: t(
                     "options.expiry.help",
@@ -461,7 +464,7 @@ extension OptionChainViewModel {
                     isKnown ? "\u{00B1}\(KeelFormat.decimal(spec.expectedMovePercent, decimals: 1))%" : KeelFormat.emDash,
                     KeelFormat.timeOfDay(minute: spec.lastTradeMinuteET)
                 ),
-                earningsHelp: spec.spansEarnings ? t("options.expiry.earnings") : nil
+                earningsHelp: hasEarnings ? t("options.expiry.earnings") : nil
             )
         }
         return OptionExpiryStrip(

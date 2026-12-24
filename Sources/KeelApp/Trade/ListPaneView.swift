@@ -1205,15 +1205,18 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
                 lastRenderedPricesBySymbol[sym] = last
             }
             let scannerRow = scannerRows[sym]
+            // IBKR sends ranks only: the figure is worked out of the quote of the row (`A92`).
+            let scannerFigure = WatchlistScannerPreset.preset(forScannerCode: list.scannerCode)?
+                .figure(of: quote, fallback: scannerRow?.metricValue)
             let changeColText = formatThirdColumn(
                 scannerCode: list.scannerCode,
-                scannerMetricValue: scannerRow?.metricValue,
+                scannerMetricValue: scannerFigure,
                 change: chg,
                 decimals: decimals
             )
             let thirdSortValue = thirdColumnNumericValue(
                 scannerCode: list.scannerCode,
-                scannerMetricValue: scannerRow?.metricValue,
+                scannerMetricValue: scannerFigure,
                 change: chg
             )
 
@@ -1318,7 +1321,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         guard let code = scannerCode, let preset = WatchlistScannerPreset(rawValue: code), preset.usesScannerFigureColumn else {
             return KeelFormat.signed(change, decimals: decimals)
         }
-        // The figure is the scanner's own; IB does not always send one.
+        // Until the quote of the row has come there is no figure.
         guard let metric = scannerMetricValue, metric.isFinite else { return KeelFormat.emDash }
         switch preset {
         case .mostActive:

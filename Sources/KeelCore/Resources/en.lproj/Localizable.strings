@@ -2067,7 +2067,7 @@
 "ticket.ui.atBidAsk" = "At bid: %@ · At ask: %@";
 "ticket.ui.atBidAskLast" = "At bid: %@ · At ask: %@ · Last: %@";
 "ticket.ui.smartBookFrom" = "SMART book from %@";
-"ticket.ui.topOfBookOnlyNote" = "Top of book only. A full book needs NYSE OpenBook at IB.";
+"ticket.ui.topOfBookOnlyNote" = "Top of book only.";
 "ticket.ui.depthLines" = "Depth lines %d of %d (shared with TWS)";
 "ticket.ui.noOrderBook" = "No order book.";
 "ticket.ui.indexNoBook" = "An index has no order book.";
@@ -4811,3 +4811,11 @@
 "portfolio.figure.help.cushion" = "Excess liquidity as a share of net liquidation: the room before a margin call.";
 "portfolio.figure.help.dayTradesLeft" = "Day trades you can still make in five days before the pattern day trader rule applies (IB: Day Trades Remaining).";
 "portfolio.figure.help.click" = "Click for the margin outlook.";
+
+/* A92 */
+"tradeDetail.auction.sharesAt" = "%1$@ at %2$@";
+"tradeDetail.auction.shares" = "%@ shares";
+"tradeDetail.auction.imbalance" = "imbalance %@";
+"tradeDetail.auction.regulatory" = "regulatory imbalance %@";
+"portfolio.fact.priceCapped" = "IBKR capped this order’s price at %@; it may not fill";
+"peek.fact.p.estDay" = "%@ (est.)";

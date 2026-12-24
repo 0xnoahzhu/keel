@@ -282,6 +282,8 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
     public private(set) var status: IBOrderStatus
     public private(set) var whyHeld: String?
     public private(set) var rejectReason: String?
+    /// IBKR has put a cap on the price of this order (`mktCapPrice`, `A92`). `marketCapPrice` is the cap the person set.
+    public private(set) var brokerPriceCap: Double?
 
     public init(
         id: String? = nil,
@@ -501,6 +503,7 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
             whyHeld: try container.decodeIfPresent(String.self, forKey: .whyHeld),
             rejectReason: try container.decodeIfPresent(String.self, forKey: .rejectReason)
         )
+        brokerPriceCap = try container.decodeIfPresent(Double.self, forKey: .brokerPriceCap)
     }
 
     public var remainingQuantity: Decimal {
@@ -609,11 +612,24 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
         }
     }
 
+    /// What a capped price means, for the row of the order and for its preview.
+    public var priceCapSentence: String? {
+        brokerPriceCap.map { "IBKR capped this order\u{2019}s price at \(KeelFormat.price($0, isOption: contract.kind == .option)); it may not fill" }
+    }
+
+    /// This order with the cap IBKR put on its price, or without one.
+    public func capped(at price: Double?) -> Order {
+        var order = self
+        order.brokerPriceCap = price
+        return order
+    }
+
     /// This order at its end: nothing holds it any more, and a refusal has its reason.
     internal func ended(as status: IBOrderStatus, rejectReason: String? = nil) -> Order {
         var order = self
         order.status = status
         order.whyHeld = nil
+        order.brokerPriceCap = nil
         order.rejectReason = rejectReason ?? self.rejectReason
         return order
     }

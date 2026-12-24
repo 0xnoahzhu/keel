@@ -18,6 +18,8 @@ public struct WireBookedOrder: Sendable, Hashable {
     public var averagePrice = 0.0
     public var lastPrice = 0.0
     public var whyHeld = ""
+    /// The price IBKR has capped the order at (`mktCapPrice`); 0 for none.
+    public var priceCap = 0.0
     /// Set once the order is finished.
     public var completedAt: Date?
     /// `Cancelled by Trader`, `Filled Size: 100`
@@ -753,15 +755,15 @@ public struct WireOrderBookEngine: Sendable {
     /// Follows the price with a trailing stop, and turns an order whose trigger is reached into the order behind it.
     private mutating func wake(_ place: Int, at price: Double) -> [Effect] {
         var booked = working[place]
-        let isTouch = booked.type == "MIT" || booked.type == "LIT"
+        let isAbove = isAboveMarket(booked)
         if booked.type.hasPrefix("TRAIL") {
             let follows = trailed(booked, from: price)
             let stop = booked.order.real("trailStopPrice") ?? follows
-            booked.order.set("trailStopPrice", WireNumber.rounded(booked.isBuy ? min(stop, follows) : max(stop, follows)))
+            booked.order.set("trailStopPrice", WireNumber.rounded(isAbove ? min(stop, follows) : max(stop, follows)))
             working[place] = booked
         }
         guard let trigger = booked.type.hasPrefix("TRAIL") ? booked.order.real("trailStopPrice") : booked.order.real("auxPrice"),
-              (booked.isBuy != isTouch) ? price >= trigger : price <= trigger else { return [] }
+              isAbove ? price >= trigger : price <= trigger else { return [] }
         booked.worksAs = ["STP", "TRAIL", "MIT", "TRAIL MIT"].contains(booked.type) ? "MKT" : "LMT"
         booked.whyHeld = ""
         booked.status = "Submitted"
@@ -771,7 +773,19 @@ public struct WireOrderBookEngine: Sendable {
 
     private func trailed(_ booked: WireBookedOrder, from price: Double) -> Double {
         let distance = booked.order.real("trailingPercent").map { price * $0 / 100 } ?? booked.order.real("auxPrice") ?? 0
-        return booked.isBuy ? price + distance : price - distance
+        return isAboveMarket(booked) ? price + distance : price - distance
+    }
+
+    /// A stop to buy waits above the market. An order that is touched waits on the other side: one to buy waits for a lower price.
+    private func isAboveMarket(_ booked: WireBookedOrder) -> Bool {
+        booked.isBuy != (booked.type.hasSuffix("MIT") || booked.type.hasSuffix("LIT"))
+    }
+
+    /// The price IBKR caps an order at, or 0 to take that back.
+    mutating func cap(orderId: Int, at price: Double) -> [Effect] {
+        guard let place = working.firstIndex(where: { $0.orderId == orderId }) else { return [] }
+        working[place].priceCap = price
+        return [.status(working[place])]
     }
 
     // MARK: - Cancelling

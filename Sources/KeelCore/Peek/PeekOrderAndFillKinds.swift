@@ -334,6 +334,9 @@ public enum PeekOrderAndFillKinds: Sendable {
                 id: "do-notice", text: context.localizer.format("notifications.order.ibkrSaid", notice.message)
             ))
         }
+        if let cap = order.priceCapSentence {
+            orderDetailRows.append(PeekStageBuilder.sentenceFact(id: "do-cap", text: cap, tone: .warn))
+        }
         if let waiting {
             orderDetailRows.append(
                 PeekStageBuilder.sentenceFact(id: "do-wait", text: waiting.text, tone: .muted)

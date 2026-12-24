@@ -19,6 +19,8 @@ struct IBOrderRegistry {
         var filled: Decimal?
         var averageFillPrice: Double?
         var whyHeld: String?
+        /// The price IBKR capped the order at (`mktCapPrice`), as long as it says so.
+        var priceCap: Double?
         var rejectReason: String?
         /// The last words IB sent about it that were no refusal. When it ends as inactive without a reason, they are the reason.
         var lastNotice: String?
@@ -301,6 +303,7 @@ struct IBOrderRegistry {
         if let filled = event.filled { entry.filled = filled }
         if let price = event.avgFillPrice, price > 0 { entry.averageFillPrice = price }
         entry.whyHeld = event.whyHeld
+        entry.priceCap = event.mktCapPrice.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         entry.isAcknowledged = true
         entry.isKnownToIB = true
         return store(&entry, book: book, now: now)
@@ -425,7 +428,7 @@ struct IBOrderRegistry {
                 rejectReason: entry.rejectReason ?? (entry.status == .inactive ? entry.lastNotice : nil)
             ),
             book: book
-        )
+        ).capped(at: entry.status.isWorking ? entry.priceCap : nil)
     }
 
     private mutating func store(_ entry: inout Entry, book: IBContractBook, now: Date) -> Change {

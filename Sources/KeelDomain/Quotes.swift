@@ -109,6 +109,8 @@ public struct Quote: Sendable, Hashable, Codable {
     public let lastTradeTimestamp: Date?
     /// The line of this quote is open and has said nothing about bid and ask yet, not even that there is none.
     public private(set) var awaitsPrices = false
+    /// Venues, auction and dividends (`A92`).
+    public internal(set) var extras = QuoteExtras()
 
     public init(
         symbol: String,
@@ -226,6 +228,7 @@ public struct Quote: Sendable, Hashable, Codable {
             optionVolumeToday: try container.decodeIfPresent(Int.self, forKey: .optionVolumeToday),
             optionVolumeAverage: try container.decodeIfPresent(Int.self, forKey: .optionVolumeAverage)
         )
+        extras = try container.decodeIfPresent(QuoteExtras.self, forKey: .extras) ?? QuoteExtras()
     }
 
     public var midpoint: Double? {
@@ -407,7 +410,7 @@ public enum OrderBookLimitation: String, Sendable, Hashable, Codable, CaseIterab
         case .indexHasNoOrderBook:
             return "An index has no order book."
         case .nyseTopOfBookOnly:
-            return "Top of book only. A full book needs NYSE OpenBook at IB."
+            return "Top of book only."
         }
     }
 
@@ -418,7 +421,7 @@ public enum OrderBookLimitation: String, Sendable, Hashable, Codable, CaseIterab
         }
         if lower.contains("index") {
             self = .indexHasNoOrderBook
-        } else if lower.contains("top of book") || lower.contains("nyse") {
+        } else if lower.contains("top of book") {
             self = .nyseTopOfBookOnly
         } else {
             return nil
@@ -540,6 +543,6 @@ extension Quote {
             shortableLevel: shortableLevel, borrowFeeRate: borrowFeeRate, indicativeNAV: indicativeNAV, greeks: greeks, isHalted: isHalted,
             tickDirection: tickDirection, feedKind: feedKind.isDelayed ? .delayedFrozen : .frozen, lastTradeTimestamp: lastTradeTimestamp,
             optionVolumeToday: optionVolumeToday, optionVolumeAverage: optionVolumeAverage
-        ).awaitingPrices(awaitsPrices)
+        ).awaitingPrices(awaitsPrices).with(extras)
     }
 }

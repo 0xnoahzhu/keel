@@ -439,24 +439,11 @@ struct EverySentenceTests {
         """,
         // Help of the account figures: the page and the preview take it from keys of their own.
         """
-        A Reg T credit line that grows when your positions gain (IB: Special Memorandum Account).
         Against SPY, computed by Keel from IB daily bars; IB Gateway has no beta
         Day trades left
-        Day trades you can still make in five days before the pattern day trader rule applies (IB: Day Trades Remaining).
-        Dividends you have earned that IB has not paid in yet (IB: Accrued Dividend).
-        Everything you hold, long and short, divided by net liquidation (IB: Gross Position Value over Net Liquidation).
-        Gain or loss locked in by today’s closing trades, after commission (IB: Realized P&L).
-        Gain or loss on what you still hold, against what you paid for it (IB: Unrealized P&L).
-        How much more stock you could buy on margin right now.
         IB is resetting account values
         IB sends no margin per position: Keel estimates it (25% of a stock, 20% of the underlying for a short option)
-        The margin IB asks for to open what you hold (IB: Initial Margin Requirement).
-        The margin you must keep to hold what you have (IB: Maintenance Margin Requirement).
         The position’s delta in SPY shares, weighted by beta. Beta is computed by Keel from IB daily bars; IB Gateway has no beta
-        What the account made or lost today, counted from yesterday’s close (IB: Daily P&L).
-        What the account would be worth if you closed everything now (IB: Net Liquidation Value).
-        What your options are worth at their marks; short options count against you (IB: Option Market Value).
-        What your shares are worth at the last price (IB: Stock Market Value).
         """,
         // Found again by its parts, or by a longer sentence, in words that change.
         """
@@ -499,6 +486,8 @@ struct EverySentenceTests {
         """,
         // Lines of the log of the connection, and an error that is told in the words of a problem of IB Gateway.
         """
+        No price of … yet.
+        The earnings scan of … did not end.
         IBKR refused larger candles for their pace
         Keel's own ceiling for larger candles at once
         IBKR's servers are away

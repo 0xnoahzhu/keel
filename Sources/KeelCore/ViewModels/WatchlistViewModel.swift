@@ -1709,7 +1709,8 @@ extension KeelStore {
 
             let cells: [WatchlistRowCellViewModel] = resolvedCols.visibleColumns.dropFirst().map { col in
                 if col == .change, let preset = scannerPreset, preset.usesScannerFigureColumn {
-                    let figText = (scannerRowBySym[sym]?.metricValue).flatMap { preset.formatScannerFigure($0) } ?? ""
+                    let figText = preset.figure(of: q, fallback: scannerRowBySym[sym]?.metricValue).flatMap { preset.formatScannerFigure($0) }
+                        ?? KeelFormat.emDash
                     return WatchlistRowCellViewModel(
                         id: col,
                         text: figText,
@@ -1891,6 +1892,7 @@ extension KeelStore {
         }
 
         let dir = sortState.ascending ? 1 : -1
+        let preset = WatchlistScannerPreset.preset(forScannerCode: scannerRowBySymbol.values.first?.scannerCode)
         return baseSymbols.enumerated().sorted { lhs, rhs in
             if sortState.field == .symbol {
                 if lhs.element != rhs.element {
@@ -1898,9 +1900,12 @@ extension KeelStore {
                 }
                 return lhs.offset < rhs.offset
             }
-            let lv = numericSortKey(symbol: lhs.element, field: sortState.field, scannerRowBySymbol: scannerRowBySymbol)
-            let rv = numericSortKey(symbol: rhs.element, field: sortState.field, scannerRowBySymbol: scannerRowBySymbol)
+            let lv = numericSortKey(symbol: lhs.element, field: sortState.field, scannerRowBySymbol: scannerRowBySymbol, preset: preset)
+            let rv = numericSortKey(symbol: rhs.element, field: sortState.field, scannerRowBySymbol: scannerRowBySymbol, preset: preset)
             if lv != rv {
+                // What is not known stands at the end, whichever way the column is sorted (`A92`).
+                let missing = -Double.greatestFiniteMagnitude
+                if lv == missing || rv == missing { return rv == missing }
                 return dir > 0 ? (lv < rv) : (lv > rv)
             }
             return lhs.offset < rhs.offset
@@ -1910,10 +1915,12 @@ extension KeelStore {
     private func numericSortKey(
         symbol: String,
         field: WatchlistSortField,
-        scannerRowBySymbol: [String: ScannerRow]
+        scannerRowBySymbol: [String: ScannerRow],
+        preset: WatchlistScannerPreset?
     ) -> Double {
         if field == .scannerFigure {
-            return scannerRowBySymbol[symbol]?.metricValue ?? 0.0
+            return preset?.figure(of: equityOrIndexQuote(forSymbol: symbol), fallback: scannerRowBySymbol[symbol]?.metricValue)
+                ?? -Double.greatestFiniteMagnitude
         }
         guard let q = equityOrIndexQuote(forSymbol: symbol) else {
             return -Double.greatestFiniteMagnitude

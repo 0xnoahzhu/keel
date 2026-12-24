@@ -873,32 +873,9 @@ extension KeelStore {
             spreadText = nil
         }
 
-        let bestBidPx = depthGeom.bids.first?.price
-        let bestAskPx = depthGeom.asks.first?.price
-        var atBidVenues: [String] = []
-        if let bestBidPx {
-            for lvl in rawBook.bids where abs(lvl.price - bestBidPx) < 1e-9 {
-                let v = TradeDetailViewModel.venueDisplayName(lvl.marketMaker)
-                if !atBidVenues.contains(v) { atBidVenues.append(v) }
-            }
-        }
-        var atAskVenues: [String] = []
-        if let bestAskPx {
-            for lvl in rawBook.asks where abs(lvl.price - bestAskPx) < 1e-9 {
-                let v = TradeDetailViewModel.venueDisplayName(lvl.marketMaker)
-                if !atAskVenues.contains(v) { atAskVenues.append(v) }
-            }
-        }
-        let latestPrint = contract.flatMap { market.trades($0).value?.first }
-        let lastVenueClause = latestPrint.map {
-            localizer.format("tradeDetail.venuesLastSuffix", TradeDetailViewModel.venueDisplayName($0.venue))
-        } ?? ""
-        let noneWord = localizer.string("tradeDetail.venueNone")
-        let venuesLine = localizer.format(
-            "tradeDetail.venuesAtBidAsk",
-            atBidVenues.isEmpty ? noneWord : localizer.list(atBidVenues),
-            atAskVenues.isEmpty ? noneWord : localizer.list(atAskVenues)
-        ) + lastVenueClause
+        // The rows of the book do not know the best price of the market when the account lacks the depth of an exchange: only IBKR's
+        // own ticks name the venues, and without them there is no line (`A92`).
+        let venuesLine = contract.flatMap { venuesLine(of: $0) }
 
         var allBookVenues: [String] = []
         for lvl in (rawBook.bids + rawBook.asks) {
@@ -915,12 +892,9 @@ extension KeelStore {
         let limitDepth = max(1, dataBudget.depthLinesLimit)
         let budgetLine = localizer.format("tradeDetail.depthLinesShared", usedDepth, limitDepth)
 
-        let footers: [TradeOrderBookFooterLineViewModel] = [
-            TradeOrderBookFooterLineViewModel(
-                id: "venues",
-                text: venuesLine,
-                tooltip: localizer.string("tradeDetail.tip.venues")
-            ),
+        let footers: [TradeOrderBookFooterLineViewModel] = (venuesLine.map {
+            [TradeOrderBookFooterLineViewModel(id: "venues", text: $0, tooltip: localizer.string("tradeDetail.tip.venues"))]
+        } ?? []) + [
             TradeOrderBookFooterLineViewModel(
                 id: "source",
                 text: sourceLine,
@@ -1368,21 +1342,18 @@ extension KeelStore {
                     markPct: markPosition
                 )
             ]
-            if isETF {
-                var navText = KeelFormat.emDash
-                if let nav = quote?.indicativeNAV, nav > 0.0, let lastPx, lastPx > 0.0 {
-                    let premium = ((lastPx / nav) - 1.0) * 100.0
-                    navText = localizer.format(
-                        "tradeDetail.fact.navPremium",
-                        KeelFormat.decimal(nav, decimals: 2),
-                        KeelFormat.percent(premium, decimals: 2, signed: true)
-                    )
-                }
+            // Nobody has seen IBKR send this figure yet: the row comes with it (`A92`).
+            if isETF, let nav = quote?.indicativeNAV, nav > 0.0, let lastPx, lastPx > 0.0 {
+                let premium = ((lastPx / nav) - 1.0) * 100.0
                 priceRows.append(
                     makeRow(
                         id: "price:nav",
                         label: localizer.string("tradeDetail.fact.indicativeNAV"),
-                        value: navText,
+                        value: localizer.format(
+                            "tradeDetail.fact.navPremium",
+                            KeelFormat.decimal(nav, decimals: 2),
+                            KeelFormat.percent(premium, decimals: 2, signed: true)
+                        ),
                         tooltip: localizer.string("tradeDetail.tip.nav")
                     )
                 )
@@ -1472,7 +1443,8 @@ extension KeelStore {
 
             if !isIndex {
                 var eventRows: [TradeFactRowViewModel] = []
-                if let div = meta?.dividend {
+                let nextDividend = meta?.nextDividend(on: liveTradeDate) ?? .unknown
+                if case .expected(let div) = nextDividend {
                     eventRows.append(
                         makeRow(
                             id: "evt:div",
@@ -1481,28 +1453,37 @@ extension KeelStore {
                             tooltip: localizer.string("tradeDetail.tip.nextDividend")
                         )
                     )
-                    if let lastPx, lastPx > 0.0 {
-                        let yld = (div.nextTwelveMonths / lastPx) * 100.0
-                        eventRows.append(
-                            makeRow(
-                                id: "evt:yield",
-                                label: localizer.string("tradeDetail.fact.yield12m"),
-                                value: "\(KeelFormat.decimal(yld, decimals: 2))%",
-                                tooltip: localizer.string("tradeDetail.tip.yield")
-                            )
-                        )
-                    }
                 } else {
+                    // Not sent yet is a dash; none is what IBKR said.
                     eventRows.append(
-                        makeRow(id: "evt:divNone", label: localizer.string("tradeDetail.fact.dividend"), value: meta == nil ? KeelFormat.emDash : localizer.string("tradeDetail.fact.dividendNone"))
+                        makeRow(
+                            id: "evt:divNone", label: localizer.string("tradeDetail.fact.dividend"),
+                            value: nextDividend == .none ? localizer.string("tradeDetail.fact.dividendNone") : KeelFormat.emDash
+                        )
                     )
                 }
-                if !isETF, let earn = meta?.earnings {
+                if let coming = meta?.dividendReport?.nextTwelveMonths ?? meta?.dividend?.nextTwelveMonths, coming > 0.0,
+                   let lastPx, lastPx > 0.0 {
+                    eventRows.append(
+                        makeRow(
+                            id: "evt:yield",
+                            label: localizer.string("tradeDetail.fact.yield12m"),
+                            value: "\(KeelFormat.decimal((coming / lastPx) * 100.0, decimals: 2))%",
+                            tooltip: localizer.string("tradeDetail.tip.yield")
+                        )
+                    )
+                }
+                if !isETF {
+                    // What the scan does not find is not known: a dash.
+                    let words = meta?.earnings.map { earn in
+                        ([dayNames.translated(earn.shortLabel)] + (earn.timing.map { [$0.localizedLabel(using: localizer)] } ?? []))
+                            .joined(separator: ", ") + " (\(phraseBook.est))"
+                    }
                     eventRows.append(
                         makeRow(
                             id: "evt:earn",
                             label: localizer.string("tradeDetail.fact.nextEarnings"),
-                            value: "\(dayNames.translated(earn.shortLabel)), \(earn.timing.localizedLabel(using: localizer)) (\(phraseBook.est))",
+                            value: words ?? KeelFormat.emDash,
                             tooltip: localizer.string("tradeDetail.tip.earnings")
                         )
                     )
@@ -1555,31 +1536,20 @@ extension KeelStore {
         let wallNow = EasternWallTime(date: refTimestamp)
         let owningTD = schedule.tradeDate(wallTime: wallNow)
 
-        if !isIndex && !isOption,
-           let open = schedule.regularOpenMinute(on: owningTD),
-           let close = schedule.regularCloseMinute(on: owningTD),
-           wallNow.calendarDate == owningTD {
-            let m = wallNow.minuteOfDay
-            let nearOpen = (m >= open - 10 && m < open)
-            let nearClose = (m >= close - 10 && m < close)
-            let auctionRow: TradeFactRowViewModel
-            if nearOpen || nearClose {
-                // The connection passes no auction figures on, and none are made up.
-                auctionRow = makeRow(
-                    id: "auction:ind",
-                    label: localizer.string(nearClose ? "tradeDetail.fact.closingAuction" : "tradeDetail.fact.openingAuction"),
-                    value: KeelFormat.emDash,
-                    tooltip: localizer.string("tradeDetail.tip.auction")
-                )
-            } else {
-                auctionRow = makeRow(
-                    id: "auction:when",
-                    label: localizer.string("tradeDetail.fact.indicativeFigures"),
-                    value: localizer.format("tradeDetail.fact.auctionFrom", KeelFormat.timeOfDay(minute: open - 10), KeelFormat.timeOfDay(minute: close - 10)),
-                    tooltip: localizer.string("tradeDetail.tip.auctionFrom")
-                )
-            }
-            sections.append(TradeFactSectionViewModel(id: "auction", title: localizer.string("tradeDetail.factSection.auction"), rows: [auctionRow]))
+        // The figures of an auction stand here once IBKR has sent one, and nothing promises them before (`A92`).
+        if !isIndex && !isOption, !replayEngine.isReplaying, let auction = quote?.extras.auction, auction.hasFigure,
+           let open = schedule.regularOpenMinute(on: owningTD) {
+            let isOpening = wallNow.calendarDate == owningTD && wallNow.minuteOfDay < open
+            sections.append(TradeFactSectionViewModel(
+                id: "auction", title: localizer.string("tradeDetail.factSection.auction"), rows: [
+                    makeRow(
+                        id: "auction:ind",
+                        label: localizer.string(isOpening ? "tradeDetail.fact.openingAuction" : "tradeDetail.fact.closingAuction"),
+                        value: auctionWords(auction, decimals: dp),
+                        tooltip: localizer.string("tradeDetail.tip.auction")
+                    )
+                ]
+            ))
         }
 
         let segs = schedule.segments(for: owningTD).filter { $0.kind != .closed }

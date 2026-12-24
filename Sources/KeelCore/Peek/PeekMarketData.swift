@@ -20,10 +20,12 @@ internal struct PeekInstrument: Sendable {
     let shortableShares: Int?
     let week52: Week52Range?
     let proxyETFSymbol: String?
+    /// IBKR has said that no dividend is expected (`A92`).
+    let expectsNoDividend: Bool
     /// IB's facts have arrived, so that a value they leave out does not exist.
     let hasFacts: Bool
 
-    init(symbol: String, contract: Contract?, facts: ContractMetadata?) {
+    init(symbol: String, contract: Contract?, facts: ContractMetadata?, today: TradeDate?) {
         let source = facts?.contract ?? contract
         hasFacts = facts != nil
         self.symbol = symbol
@@ -32,7 +34,12 @@ internal struct PeekInstrument: Sendable {
         kind = source?.kind ?? .stock
         primaryExchange = source?.primaryExchange ?? contract?.primaryExchange
         industry = source?.category ?? source?.industry
-        dividend = facts?.dividend ?? source?.dividend
+        switch facts?.nextDividend(on: today) {
+        case .expected(let next): (dividend, expectsNoDividend) = (next, false)
+        case .some(.none): (dividend, expectsNoDividend) = (nil, true)
+        case .unknown: (dividend, expectsNoDividend) = (nil, false)
+        case nil: (dividend, expectsNoDividend) = (source?.dividend, false)
+        }
         earnings = facts?.earnings ?? source?.earnings
         averageVolume = facts?.averageVolume
         impliedVolatility = facts?.optionImpliedVolatility
@@ -124,6 +131,8 @@ internal struct PeekMarketData: Sendable {
     private var headlinesBySymbol: [String: MarketReading<[NewsHeadline]>] = [:]
     /// The trade date that is replayed, `nil` while live.
     let replayDate: TradeDate?
+    /// The trade date of now, `nil` as long as nothing was asked for: a dividend whose day is over is none.
+    private var today: TradeDate?
     /// Something the open tab shows has neither arrived nor been refused.
     private(set) var isIncomplete = false
 
@@ -134,6 +143,7 @@ internal struct PeekMarketData: Sendable {
     @MainActor
     init(needs: Set<MarketNeed>, hub: MarketHub, replayDate: TradeDate?, staleAsOf: [String: Date]) {
         self.replayDate = replayDate
+        today = SessionSchedule.usEquities.tradeDate(at: hub.clock.now)
         /// A value that stopped moving when it was given back is waited for again.
         func current<Value: Sendable>(_ reading: MarketReading<Value>, of need: MarketNeed) -> MarketReading<Value> {
             guard let asOf = reading.asOf, let key = Self.movingKey(of: need), staleAsOf[key] == asOf else { return reading }
@@ -203,7 +213,7 @@ internal struct PeekMarketData: Sendable {
     func instrument(_ symbol: String) -> PeekInstrument? {
         let facts = factsBySymbol[symbol]?.value
         guard facts != nil || contracts[symbol] != nil else { return nil }
-        return PeekInstrument(symbol: symbol, contract: contracts[symbol], facts: facts)
+        return PeekInstrument(symbol: symbol, contract: contracts[symbol], facts: facts, today: today)
     }
 
     func schedule(_ symbol: String) -> SessionSchedule {

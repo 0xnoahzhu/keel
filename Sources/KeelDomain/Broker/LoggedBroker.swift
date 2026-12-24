@@ -310,6 +310,14 @@ extension LoggingBroker {
         try await asked("contractMetadata", LogFields(contract: contract)) { try await base.contractMetadata(for: contract) }
     }
 
+    public func followFigures(of contracts: [Contract]) async { await base.followFigures(of: contracts) }
+
+    public func nextEarnings(of contract: Contract) async throws -> EarningsSearch? {
+        try await asked("nextEarnings", LogFields(contract: contract), { ["day": $0?.day?.isoDateString] }) {
+            try await base.nextEarnings(of: contract)
+        }
+    }
+
     // MARK: - Orders
 
     private func order(_ contract: Contract) -> LogFields {

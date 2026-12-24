@@ -33,7 +33,16 @@ extension IBBroker {
         var averageOptionVolume: Int?
         var shortableShares: Int?
         var shortableLevel: Double?
-        var dividend: DividendInfo?
+        var dividend: DividendReport?
+        /// The code of the map that names its exchanges (`tickReqParams`).
+        var venueCode: String?
+        /// The line also asks for the figures of an auction and of a fund's value (`A92`).
+        var hasFigures = false
+        var auctionShares: Int?
+        var auctionPrice: Double?
+        var auctionImbalance: Int?
+        var regulatoryImbalance: Int?
+        var indicativeValue: Double?
         var direction = 0
         var hasAskedForDelayed = false
         /// A price has come since the line was refused last.
@@ -50,6 +59,11 @@ extension IBBroker {
         var optionVolumeToday: Int? {
             guard let callOptionVolume, let putOptionVolume else { return nil }
             return callOptionVolume + putOptionVolume
+        }
+
+        /// The figures of an auction and of a fund's value are of now or they are none.
+        mutating func forgetFigures() {
+            (auctionShares, auctionPrice, auctionImbalance, regulatoryImbalance, indicativeValue) = (nil, nil, nil, nil, nil)
         }
     }
 
@@ -86,7 +100,7 @@ extension IBBroker {
 
     /// Option volume by side (100) and on an average day (105), average volume and 52 weeks (165), mark price (221), volume and VWAP (233), shortable shares (236), last regular price (318),
     /// real-time historical volatility (411), dividends (456), implied volatility (106), news (292).
-    private static let stockTicks = "100,105,106,165,221,233,236,292,318,411,456"
+    static let stockTicks = "100,105,106,165,221,233,236,292,318,411,456"
     /// Option volume (100), open interest (101), mark price (221). Not 106: that is the volatility of the underlying. The option's own
     /// comes with its model.
     private static let optionTicks = "100,101,221"
@@ -199,7 +213,10 @@ extension IBBroker {
     private func stepQuote(_ id: String) async {
         if connection.isConnected { await leaveOldVenue(id) }
         guard let line = quoteLines[id] else { return }
-        if line.isWanted, connection.isConnected { await openQuote(id) }
+        if line.isWanted, connection.isConnected {
+            await openQuote(id)
+            await widenQuote(id)
+        }
         guard let target = quoteLines[id]?.target else {
             if quoteLines[id]?.isWanted == false { quoteLines[id] = nil }
             return
@@ -223,6 +240,8 @@ extension IBBroker {
         quoteLines[id]?.target = nil
         quoteLines[id]?.held = []
         quoteLines[id]?.hasLine = true
+        quoteLines[id]?.hasFigures = false
+        quoteLines[id]?.forgetFigures()
         quoteLines[id]?.hasAskedForDelayed = false
         quoteLines[id]?.hasBidOrAsk = false
         for role in line.held { try? await client.unsubscribeMarketData(target: target, role: role) }
@@ -245,6 +264,9 @@ extension IBBroker {
                 quoteLines[id]?.callOptionVolume = twin.callOptionVolume
                 quoteLines[id]?.putOptionVolume = twin.putOptionVolume
                 quoteLines[id]?.averageOptionVolume = twin.averageOptionVolume
+                quoteLines[id]?.venueCode = twin.venueCode
+                quoteLines[id]?.dividend = twin.dividend
+                quoteLines[id]?.hasFigures = twin.hasFigures
                 quoteLines[id]?.hasLine = twin.hasLine
                 quoteLines[id]?.target = target
                 if twin.published != nil { publishQuote(id) }
@@ -269,7 +291,7 @@ extension IBBroker {
         if quoteLines[id]?.hasLine == false { try? await client.claimMarketData(target: target) }
     }
 
-    private func quoteIds(of target: IBSubscriptionTarget) -> [String] {
+    func quoteIds(of target: IBSubscriptionTarget) -> [String] {
         // One instrument may have two names here: an ETF, and the same symbol before IB said that it is one.
         quoteLines.filter { $0.value.target?.key == target.key }.map(\.key)
     }
@@ -288,13 +310,14 @@ extension IBBroker {
         }
     }
 
-    private func publishQuote(_ id: String) {
+    func publishQuote(_ id: String) {
         guard let line = quoteLines[id] else { return }
-        let quote = if let before = line.before {
+        let price = if let before = line.before {
             line.isCurrent ? Self.quote(of: line).withFigures(of: before) : before.standing
         } else {
             Self.quote(of: line)
         }
+        let quote = price.with(extras(of: line))
         guard quote != line.published else { return }
         quoteLines[id]?.published = quote
         hub.publish(.quoteUpdated(contractId: id, quote: quote))
@@ -326,6 +349,9 @@ extension IBBroker {
                     quoteLines[id]?.snapshot = IBLiveQuoteSnapshot()
                     quoteLines[id]?.greeks = nil
                     quoteLines[id]?.hasBidOrAsk = false
+                    // What was asked for over the line before, and has not come again, counts no more.
+                    quoteLines[id]?.forgetFigures()
+                    if symbolsWithOpenFacts.contains(target.symbol) { Task { [weak self] in await self?.widenQuote(id) } }
                 }
                 if had != hasLine { hub.publish(.marketLineChanged(contractId: id, line: .quote, hasLine: hasLine)) }
             }
@@ -384,7 +410,7 @@ extension IBBroker {
             volume: IBOrderMapper.whole(now.volume), averageVolume: IBOrderMapper.whole(now.averageVolume), openInterest: line.openInterest,
             week52High: line.week52High, week52Low: line.week52Low, historicalVolatility: line.historicalVolatility,
             optionImpliedVolatility: line.impliedVolatility ?? line.greeks?.impliedVolatility, shortableShares: line.shortableShares,
-            shortableLevel: line.shortableLevel, greeks: line.greeks, isHalted: now.isHalted, tickDirection: line.direction,
+            shortableLevel: line.shortableLevel, indicativeNAV: line.indicativeValue, greeks: line.greeks, isHalted: now.isHalted, tickDirection: line.direction,
             feedKind: MarketDataFeedKind(ibMarketDataType: Int(now.marketDataType.rawValue)) ?? .live,
             lastTradeTimestamp: now.lastTradeTimestamp.map { Date(timeIntervalSince1970: TimeInterval($0)) },
             optionVolumeToday: line.optionVolumeToday, optionVolumeAverage: line.averageOptionVolume
@@ -406,6 +432,7 @@ extension IBBroker {
     private func handleQuote(_ target: IBSubscriptionTarget, _ event: IBEvent) {
         if case .errorMessage(let message) = event {
             let error = IBErrorClassifier.classify(message)
+            if figuresRefused(target, error) { return }
             if error.category == .unknownContract, target.wireContract.exchange == Self.earlyVenue {
                 earlyQuoteRefused(target, ids: quoteIds(of: target))
             } else if error.shouldFallbackToDelayedMarketData {
@@ -431,6 +458,10 @@ extension IBBroker {
         if case .tickPrice(let tick) = event, tick.tickKind?.isTradable == true {
             for id in quoteIds(of: target) { quoteLines[id]?.isCurrent = true }
         }
+        if case .tickReqParams(let first) = event {
+            noteVenueCode(target, first.bboExchange)
+            return
+        }
         if case .tickNews(let news) = event {
             headlineCame(news, symbol: target.symbol)
             return
@@ -452,12 +483,17 @@ extension IBBroker {
             switch tick.tickKind {
             case .high52Week: line.week52High = tick.price
             case .low52Week: line.week52Low = tick.price
+            case .auctionPrice: line.auctionPrice = tick.price
+            case .etfNavLast, .etfFrozenNavLast: line.indicativeValue = tick.price.flatMap { $0 > 0 ? $0 : nil }
             default: return false
             }
         case .tickSize(let tick):
             let size = IBOrderMapper.whole(tick.size)
             switch tick.tickKind {
             case .shortableShares: line.shortableShares = size
+            case .auctionVolume: line.auctionShares = size
+            case .auctionImbalance: line.auctionImbalance = size
+            case .regulatoryImbalance: line.regulatoryImbalance = size
             // IB sends the figures of calls and puts together: on an option only its own side counts.
             case .optionCallOpenInterest where line.contract.option?.right == .call: line.openInterest = size
             case .optionPutOpenInterest where line.contract.option?.right == .put: line.openInterest = size
@@ -481,7 +517,11 @@ extension IBBroker {
                 let parts = tick.value.split(separator: ";", omittingEmptySubsequences: false)
                 guard parts.count > 4, let vwap = Double(parts[4]), vwap > 0 else { return false }
                 line.vwap = vwap
-            case .ibDividends: line.dividend = dividend(tick.value)
+            case .ibDividends:
+                guard let report = dividendReport(tick.value) else { return false }
+                line.dividend = report
+            // The exchanges are in the snapshot, which came before: here they only cause the quote to be told.
+            case .bidExch, .askExch, .lastExch: break
             default: return false
             }
         case .tickOptionComputation(let tick):
@@ -496,16 +536,6 @@ extension IBBroker {
         OptionGreeks(
             impliedVolatility: tick.impliedVol, delta: tick.delta, gamma: tick.gamma, theta: tick.theta, vega: tick.vega,
             optionPrice: tick.optPrice, underlyingPrice: tick.undPrice
-        )
-    }
-
-    /// `"0.83,0.92,20270219,0.23"`: the last twelve months, the next twelve, the next ex-date and its amount.
-    static func dividend(_ text: String) -> DividendInfo? {
-        let parts = text.split(separator: ",", omittingEmptySubsequences: false)
-        guard parts.count == 4, let past = Double(parts[0]), let next = Double(parts[1]), let day = TradeDate(yyyymmdd: String(parts[2])),
-              let amount = Double(parts[3]) else { return nil }
-        return DividendInfo(
-            trailingTwelveMonths: past, nextTwelveMonths: next, nextExDate: day.fullLabel, nextExTradeDate: day, nextAmount: amount
         )
     }
 
@@ -642,10 +672,7 @@ extension IBBroker {
     /// IB names the exchanges whose depth the account does not get (`2152`).
     func noteMissingDepth(_ target: IBSubscriptionTarget, exchanges: [String]) {
         guard let id = depthLines.first(where: { $0.value.target?.key == target.key })?.key else { return }
-        let isNYSE = book.listing(target.symbol)?.primaryExchange == "NYSE" && exchanges.contains { $0.uppercased().contains("NYSE") }
-        depthLines[id]?.limitation = isNYSE ? .nyseTopOfBookOnly : nil
-        depthLines[id]?.note = isNYSE ? OrderBookLimitation.nyseTopOfBookOnly.note
-            : exchanges.isEmpty ? nil : "Without the depth of \(exchanges.joined(separator: ", "))."
+        depthLines[id]?.note = exchanges.isEmpty ? nil : "Without the depth of \(exchanges.joined(separator: ", "))."
         publishBook(id)
     }
 
@@ -740,6 +767,8 @@ extension IBBroker {
                 quoteLines[id]?.held = []
                 quoteLines[id]?.hasLine = true
                 quoteLines[id]?.hasBidOrAsk = false
+                quoteLines[id]?.hasFigures = false
+                quoteLines[id]?.forgetFigures()
                 standStill(id)
             }
             for id in depthLines.keys {
@@ -834,6 +863,6 @@ private extension Quote {
             tickDirection: tickDirection, feedKind: feedKind, lastTradeTimestamp: lastTradeTimestamp,
             optionVolumeToday: optionVolumeToday ?? before.optionVolumeToday,
             optionVolumeAverage: optionVolumeAverage ?? before.optionVolumeAverage
-        ).awaitingPrices(awaitsPrices)
+        ).awaitingPrices(awaitsPrices).with(extras)
     }
 }

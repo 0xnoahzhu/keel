@@ -338,7 +338,7 @@ public struct OptionExpirySummary: Sendable, Hashable, Codable, Identifiable {
         let spansEarn: Bool
         if let earnings {
             spansEarn = dte > earnings.daysToEarnings
-                || (dte == earnings.daysToEarnings && earnings.timing == .beforeOpen)
+                || (dte == earnings.daysToEarnings && earnings.timing != .afterClose)
         } else {
             spansEarn = false
         }

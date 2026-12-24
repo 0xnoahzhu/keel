@@ -154,7 +154,8 @@ extension MockGateway {
             send(WireMessage("AccountValue", ["key": key, "value": value, "currency": currency, "accountName": number]), to: id)
         }
         row("AccountCode", number, "")
-        for tag in market.account.plain.keys.sorted() { row(tag, market.account.plain[tag] ?? "", "") }
+        let plain = market.plainOfCashAccount()
+        for tag in plain.keys.sorted() { row(tag, plain[tag] ?? "", "") }
         for (tag, value) in cashRows(cash) { row(tag, value, market.account.currency) }
         send(WireMessage("AccountUpdateTime", ["timeStamp": WireTime.text(clock.now, "HH:mm", "US/Eastern")]), to: id)
         send(WireMessage("AccountDataEnd", ["accountName": number]), to: id)
@@ -206,6 +207,10 @@ extension MockGateway {
         }
         // The group "All" is every account of the sign-in.
         for account in market.cashAccounts {
+            for (tag, value) in market.plainOfCashAccount().sorted(by: { $0.key < $1.key })
+            where tags.contains(tag) && !market.account.missingInSummary.contains(tag) {
+                send(WireMessage("AccountSummary", ["reqId": reqId, "account": account.number, "tag": tag, "value": value, "currency": ""]), to: id)
+            }
             for (tag, value) in cashRows(account.cash) where tags.contains(tag) && !market.account.missingInSummary.contains(tag) {
                 send(WireMessage("AccountSummary", [
                     "reqId": reqId, "account": account.number, "tag": tag, "value": value, "currency": market.account.currency
@@ -270,7 +275,7 @@ extension MockGateway {
         WireMessage("OrderStatus", [
             "orderId": booked.orderId ?? 0, "status": booked.status, "filled": booked.filled, "remaining": booked.remaining,
             "avgFillPrice": booked.averagePrice, "permId": booked.permId, "parentId": booked.order.integer("parentId") ?? 0,
-            "lastFillPrice": booked.lastPrice, "clientId": booked.clientId ?? 0, "whyHeld": booked.whyHeld, "mktCapPrice": 0.0
+            "lastFillPrice": booked.lastPrice, "clientId": booked.clientId ?? 0, "whyHeld": booked.whyHeld, "mktCapPrice": booked.priceCap
         ])
     }
 
@@ -361,8 +366,15 @@ extension MockGateway {
             return
         }
         if request.has("attachedOrders") { wireFaults.append("The mock gateway does not know attached orders") }
+        // The margins of a preview start from the figures of this moment, and from those of the account the order names (`A92`).
+        var now = market
+        if let account = market.cashAccounts.first(where: { $0.number == order.text("account") }) {
+            now.account.money = Dictionary(cashRows(account.cash).map { ($0.tag, Double($0.value) ?? 0) }) { first, _ in first }
+        } else {
+            now.account.money.merge(figures.money) { _, live in live }
+        }
         carryOut(book.place(
-            orderId: orderId, clientId: session.clientId ?? 0, contract: contract, order: order, in: market,
+            orderId: orderId, clientId: session.clientId ?? 0, contract: contract, order: order, in: now,
             serverVersion: session.version, at: clock.now
         ))
     }
@@ -543,6 +555,12 @@ extension MockGateway {
     /// The next order or preview is refused with this answer. An order comes back `Inactive` first, as after a real 201.
     public func refuseNextOrder(code: Int, text: String) {
         book.nextRefusal = (code, text)
+    }
+
+    /// IBKR caps the price of an order; 0 takes that back.
+    public func capPrice(ofOrder orderId: Int, at price: Double) {
+        carryOut(book.cap(orderId: orderId, at: price))
+        flush()
     }
 
     /// Looks at the clock again: orders that waited for the bell go to work. Call it after moving the clock past an opening.

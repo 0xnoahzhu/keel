@@ -832,7 +832,8 @@ public enum PeekStageBuilder: Sendable {
     static func dividendText(_ instrument: PeekInstrument?) -> String {
         guard let instrument else { return KeelFormat.emDash }
         guard let dividend = instrument.dividend else {
-            return instrument.hasFacts ? "No dividend" : KeelFormat.emDash
+            // IBKR has not said anything yet: a dash. "No dividend" is its own word (`A92`).
+            return instrument.expectsNoDividend ? "No dividend" : KeelFormat.emDash
         }
         return "\(KeelFormat.decimal(dividend.nextAmount, decimals: 2)) on \(dividend.nextExDate)"
     }

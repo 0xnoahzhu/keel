@@ -74,6 +74,9 @@ public struct CachedContractFacts: Sendable, Hashable, Codable {
     public let borrowFeeRate: Double?
     public let feedKind: MarketDataFeedKind
     public let isCoreUniverseSymbol: Bool
+    public let dividendReport: DividendReport?
+    public let earningsSearch: EarningsSearch?
+    public let isBorrowFeeOpen: Bool?
 
     public init(_ metadata: ContractMetadata) {
         validExchanges = metadata.validExchanges
@@ -90,6 +93,9 @@ public struct CachedContractFacts: Sendable, Hashable, Codable {
         borrowFeeRate = metadata.borrowFeeRate
         feedKind = metadata.feedKind
         isCoreUniverseSymbol = metadata.isCoreUniverseSymbol
+        dividendReport = metadata.dividendReport
+        earningsSearch = metadata.earningsSearch
+        isBorrowFeeOpen = metadata.isBorrowFeeOpen
     }
 }
 

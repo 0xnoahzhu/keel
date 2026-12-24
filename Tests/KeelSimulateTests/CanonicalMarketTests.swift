@@ -901,7 +901,7 @@ struct CanonicalMarketTests {
             #expect(!nyseBook.isFullDepthSubscribed)
             #expect(nyseBook.bids.count == 1)
             #expect(nyseBook.asks.count == 1)
-            #expect(nyseBook.note == "Top of book only. A full book needs NYSE OpenBook at IB.")
+            #expect(nyseBook.note == "Without the depth of NYSE.")
         }
 
         let spxBook = ChainAndBookGenerator.orderBook(symbol: "SPX", tick: 0, levels: 10)

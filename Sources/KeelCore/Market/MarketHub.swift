@@ -200,6 +200,11 @@ public final class MarketHub {
     private var currentGenerationByKey: [String: UInt64] = [:]
     internal var activeTaskByGenerationKey: [String: (token: UInt64, task: Task<Void, Never>)] = [:]
     private var inFlightFactsKeys: Set<String> = []
+    /// The contracts whose figures the broker follows, and the searches for earnings by symbol (`A92`).
+    var followedFigures: Set<String> = []
+    var earningsSearches: [String: Task<Void, Never>] = [:]
+    var lateFactsTask: Task<Void, Never>?
+    var openFactsTask: Task<Void, Never>?
     /// What IB said of contracts and is not on the disk yet (`A74`).
     private var factsToKeep: (contracts: [CachedContractRecord], rules: [CachedMarketRuleRecord]) = ([], [])
     var inFlightLoadOlderKeys: Set<MarketBarSeriesKey> = []
@@ -277,6 +282,7 @@ public final class MarketHub {
     /// Cancels all active tasks, grace timers, and event listeners, clearing wire-subscription state cleanly.
     public func stop() async {
         await keepFacts()
+        stopOpenListings()
         eventStreamTask?.cancel()
         eventStreamTask = nil
         isProcessingDirectEvent = false
@@ -384,6 +390,7 @@ public final class MarketHub {
                 asOf: now
             )
             updateCachedChainWithOptionQuote(contractId: contractId, quote: mergedQuote, asOf: now)
+            takeDividend(of: mergedQuote)
             notifyChanged()
 
         case .depthUpdated(let contractId, let snapshot):
@@ -1095,6 +1102,7 @@ public final class MarketHub {
         reconcileScans(forceAfterReconnect: forceAfterReconnect)
         reconcileScannerDescriptors(forceAfterReconnect: forceAfterReconnect)
         reconcileNewsProviders(forceAfterReconnect: forceAfterReconnect)
+        reconcileOpenListings()
     }
 
     private func handleConnectionLost() {
@@ -1121,6 +1129,8 @@ public final class MarketHub {
 
     // MARK: 1. Facts (`once a trade date` + `contracts.json` & `market-rules.json`)
 
+    func reconcileFactsAgain() { reconcileFacts() }
+
     private func reconcileFacts() {
         let today = SessionSchedule.usEquities.tradeDate(at: clock.now)
         var requestedSymbols: Set<String> = []
@@ -1145,7 +1155,8 @@ public final class MarketHub {
         for sym in requestedSymbols {
             let factsKey = SymbolDirectory.symbolFactsKey(for: sym)
             guard !inFlightFactsKeys.contains(factsKey),
-                  symbolDirectory.shouldFetchFacts(forKey: factsKey, currentTradeDate: today) else {
+                  symbolDirectory.shouldFetchFacts(forKey: factsKey, currentTradeDate: today, now: clock.now) else {
+                if symbolDirectory.isBorrowFeeOpen(forKey: factsKey) { askLaterForOpenFacts() }
                 continue
             }
             switch symbolDirectory.makeMetadataProbeContract(forSymbol: sym) {
@@ -1165,7 +1176,8 @@ public final class MarketHub {
         for (cid, contract) in requestedContracts {
             let factsKey = SymbolDirectory.contractIdFactsKey(cid)
             guard !inFlightFactsKeys.contains(factsKey),
-                  symbolDirectory.shouldFetchFacts(forKey: factsKey, currentTradeDate: today) else {
+                  symbolDirectory.shouldFetchFacts(forKey: factsKey, currentTradeDate: today, now: clock.now) else {
+                if symbolDirectory.isBorrowFeeOpen(forKey: factsKey) { askLaterForOpenFacts() }
                 continue
             }
             fetchFacts(
@@ -1197,9 +1209,12 @@ public final class MarketHub {
                     asOf: now
                 )
                 self.factsToKeep.contracts.append(CachedContractRecord(
-                    contract: toPersist.contractToCache, timeZoneId: metadata.timeZoneId, cachedAt: now, facts: CachedContractFacts(metadata)
+                    contract: toPersist.contractToCache, timeZoneId: metadata.timeZoneId, cachedAt: now, facts: CachedContractFacts(toPersist.facts)
                 ))
                 self.factsToKeep.rules.append(CachedMarketRuleRecord(rule: toPersist.ruleToCache, cachedAt: now))
+                if let quote = self.quote(symbol: metadata.contract.symbol).value { self.takeDividend(of: quote) }
+                self.reconcileOpenListings()
+                if metadata.isBorrowFeeOpen == true { self.askLaterForOpenFacts() }
                 if self.inFlightFactsKeys.isEmpty || self.factsToKeep.contracts.count >= 50 { await self.keepFacts() }
                 self.notifyChanged()
             } catch {
@@ -1219,8 +1234,10 @@ public final class MarketHub {
         }
     }
 
+    func addFactsToKeep(_ record: CachedContractRecord) { factsToKeep.contracts.append(record) }
+
     /// Writes what IB said of contracts since the last time, in one piece: the file is written whole each time (`A74`).
-    private func keepFacts() async {
+    func keepFacts() async {
         guard !factsToKeep.contracts.isEmpty else { return }
         let (contracts, rules) = factsToKeep
         factsToKeep = ([], [])
@@ -3104,7 +3121,7 @@ public final class MarketHub {
             lastTradeTimestamp: quote.lastTradeTimestamp,
             optionVolumeToday: quote.optionVolumeToday,
             optionVolumeAverage: quote.optionVolumeAverage
-        )
+        ).with(quote.extras)
     }
 
     private static func extractHistoricalSchedules(

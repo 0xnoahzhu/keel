@@ -237,7 +237,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             rootURL = Self.standardRootDirectory
         }
 
-        let disk = try DiskStore(rootDirectory: rootURL, logWriter: logWriter)
+        let disk = try DiskStore(rootDirectory: rootURL, clock: rehearsal?.clock ?? SystemClock(), logWriter: logWriter)
         try await disk.proveUsable()
         let effects: SystemEffects
         if let customEffects {

@@ -884,7 +884,9 @@ public enum CanonicalMarket: Sendable {
             earnings: spec.earnings,
             feedKind: spec.feedKind,
             isCoreUniverseSymbol: spec.isCore
-        )
+        ).with(DividendReport(
+            trailingTwelveMonths: spec.dividend?.trailingTwelveMonths, nextTwelveMonths: spec.dividend?.nextTwelveMonths, next: spec.dividend
+        ))
     }
 
     // MARK: - Lock Screen `SC` Scales (`lock.js` line 11)

@@ -2067,7 +2067,7 @@
 "ticket.ui.atBidAsk" = "最优买：%@ · 最优卖：%@";
 "ticket.ui.atBidAskLast" = "最优买：%@ · 最优卖：%@ · 最近成交：%@";
 "ticket.ui.smartBookFrom" = "SMART 综合盘口：%@";
-"ticket.ui.topOfBookOnlyNote" = "仅最优一档。完整盘口需在 IB 订阅 NYSE OpenBook。";
+"ticket.ui.topOfBookOnlyNote" = "仅显示最优一档。";
 "ticket.ui.depthLines" = "深度订阅 %d / %d（与 TWS 共用）";
 "ticket.ui.noOrderBook" = "没有盘口。";
 "ticket.ui.indexNoBook" = "指数没有盘口。";
@@ -4811,3 +4811,11 @@
 "portfolio.figure.help.cushion" = "剩余流动性占净清算价值的比例：离追加保证金还有多少余地。";
 "portfolio.figure.help.dayTradesLeft" = "在受到典型日内交易者规则限制之前，五天内还能做几次日内交易（IB：剩余日内交易次数）。";
 "portfolio.figure.help.click" = "点按可查看保证金展望。";
+
+/* A92 */
+"tradeDetail.auction.sharesAt" = "%1$@，价格 %2$@";
+"tradeDetail.auction.shares" = "%@ 股";
+"tradeDetail.auction.imbalance" = "不平衡 %@";
+"tradeDetail.auction.regulatory" = "监管不平衡 %@";
+"portfolio.fact.priceCapped" = "IBKR 将此订单的价格限制在 %@，可能无法成交";
+"peek.fact.p.estDay" = "%@（估算）";

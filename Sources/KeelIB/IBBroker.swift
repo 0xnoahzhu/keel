@@ -224,6 +224,15 @@ public actor IBBroker: KeelBroker {
     /// What IB said of a stock on the exchange `EARLY`.
     var aroundTheClock: [String: (day: TradeDate, hours: AroundTheClockHours)] = [:]
     var borrowFees: [String: (day: TradeDate, percent: Double?)] = [:]
+    /// The letters of the exchanges, by the code of their map (`A92`).
+    var venueLetters: [String: VenueLetters] = [:]
+    /// The listings whose facts are open: their lines carry more.
+    var symbolsWithOpenFacts: Set<String> = []
+    /// This Gateway does not know a tick of an auction or of a fund's value. Nobody asks for them again.
+    var hasRefusedFigures = false
+    /// The searches for the dates of earnings that run, and those that wait.
+    var earningsScans = 0
+    var earningsWaiters: [CheckedContinuation<Void, Never>] = []
     var chains: [String: [Contract]] = [:]
     /// Contracts IB gave no details of.
     var unknownConIds: Set<Int32> = []

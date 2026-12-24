@@ -386,9 +386,10 @@ public enum PeekPositionKinds: Sendable {
         let yearRange = context.week52Range(sym, quote: q)
         let earnText: String
         if let earn = inst?.earnings {
-            earnText = "\(earn.shortLabel), \(earn.timing.rawValue) (est.)"
+            earnText = "\(earn.shortLabel)\(earn.timing.map { ", \($0.rawValue)" } ?? "") (est.)"
         } else {
-            earnText = inst?.hasFacts == true ? "None given" : KeelFormat.emDash
+            // A scan that does not name the stock is no word of IBKR that there is no date.
+            earnText = KeelFormat.emDash
         }
 
         detailGroups.append(

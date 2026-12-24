@@ -3311,6 +3311,8 @@ extension KeelStore {
             let rawStatusDetail: String
             if let stopGap = grpInfo?.stopGap {
                 rawStatusDetail = stopGap.text
+            } else if let cap = ord.priceCapSentence {
+                rawStatusDetail = cap
             } else if let waiting, !desc.stateNote.contains("held at IB until") {
                 rawStatusDetail = waiting.text
             } else {

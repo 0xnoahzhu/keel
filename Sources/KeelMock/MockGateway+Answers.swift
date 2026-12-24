@@ -306,9 +306,19 @@ extension MockGateway {
         }]), to: id)
     }
 
+    /// The letters of the ticks 32, 33 and 84.
+    static let venueLetters = [
+        ("AMEX", "A"), ("NYSE", "N"), ("ARCA", "P"), ("NASDAQ", "Q"), ("BATS", "Z"), ("IEX", "V"), ("MEMX", "U"), ("CBOE", "C"),
+        ("EDGEA", "J"), ("DRCTEDGE", "K"), ("BYX", "Y"), ("PHLX", "X"), ("ISE", "I"), ("BOX", "B"), ("PEARL", "H")
+    ]
+
+    /// `NASDAQ,IEX` as a Gateway sends it: `QV`.
+    static func letters(of venues: String) -> String {
+        venues.split(separator: ",").compactMap { venue in venueLetters.first { $0.0 == venue }?.1 }.joined()
+    }
+
     private func smartComponents(_ reqId: Int, on id: Int) {
-        let venues = [("AMEX", "A"), ("NYSE", "N"), ("ARCA", "P"), ("NASDAQ", "Q"), ("BATS", "Z"), ("IEX", "V"), ("MEMX", "U")]
-        send(WireMessage("SmartComponents", ["reqId": reqId, "smartComponents": venues.enumerated().map { index, venue in
+        send(WireMessage("SmartComponents", ["reqId": reqId, "smartComponents": Self.venueLetters.enumerated().map { index, venue in
             WireMessage("SmartComponent", ["bitNumber": index, "exchange": venue.0, "exchangeLetter": venue.1])
         }]), to: id)
     }
@@ -435,7 +445,8 @@ extension MockGateway {
             refuse(id, reqId, 162, "Historical Market Data Service error message:Max number of scanner subscriptions has been reached")
             return
         }
-        guard market.scans[subscription.text("scanCode")] != nil else {
+        let knowsEarnings = subscription.text("scanCode") == Self.earningsScan && market.instruments.values.contains { $0.earningsAt != nil }
+        guard market.scans[subscription.text("scanCode")] != nil || knowsEarnings else {
             refuse(id, reqId, 162, "Historical Market Data Service error message:Scanner type with code \(subscription.text("scanCode")) is disabled")
             return
         }
@@ -443,9 +454,23 @@ extension MockGateway {
         sendScan(reqId, to: id)
     }
 
+    private static let earningsScan = "SCAN_nextEarningsDateTime_ASC"
+
+    /// Every stock with a date between the two bounds, the earliest first. The bounds are seconds since 1970; a bound does not count itself.
+    private func earnings(_ subscription: WireMessage) -> [WireInstrument] {
+        let bounds = subscription.pairs("scannerSubscriptionFilterOptions")
+        func seconds(_ name: String) -> Double? { bounds[name].flatMap(Double.init) }
+        return market.instruments.values.filter { instrument in
+            guard instrument.kind == .stock, let at = instrument.earningsAt?.timeIntervalSince1970 else { return false }
+            return at > seconds("nextEarningsDateTimeAbove") ?? 0 && at < seconds("nextEarningsDateTimeBelow") ?? .infinity
+        }.sorted { ($0.earningsAt ?? .distantFuture, $0.id) < ($1.earningsAt ?? .distantFuture, $1.id) }
+    }
+
     private func sendScan(_ reqId: Int, to id: Int) {
         guard let subscription = sessions[id]?.scans[reqId]?.subscription else { return }
-        let found = (market.scans[subscription.text("scanCode")] ?? []).compactMap { market.instrument($0) }.filter { instrument in
+        let ranked = subscription.text("scanCode") == Self.earningsScan
+            ? earnings(subscription) : (market.scans[subscription.text("scanCode")] ?? []).compactMap { market.instrument($0) }
+        let found = ranked.filter { instrument in
             let price = instrument.quote.last
             let volume = NSDecimalNumber(decimal: instrument.quote.volume).doubleValue
             return price >= (subscription.real("abovePrice") ?? 0) && price <= (subscription.real("belowPrice") ?? .infinity)

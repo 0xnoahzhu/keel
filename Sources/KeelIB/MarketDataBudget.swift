@@ -585,6 +585,17 @@ public struct MarketDataBudget: Sendable {
         return Self.makeQuoteRequest(for: activeQuoteLines[place], reqId: reqId)
     }
 
+    /// The requests that give an open line these generic ticks and no others (`A92`). None while it has them, or has no line.
+    public mutating func setQuoteTicks(_ ticks: String, target: IBSubscriptionTarget, allocateReqId: () -> Int32) -> [IBRequest] {
+        let list = Self.mergeGenericTickLists("", ticks)
+        guard let place = activeQuoteLines.firstIndex(where: { $0.target.key == target.key }), let old = activeQuoteLines[place].reqId,
+              activeQuoteLines[place].genericTickList != list else { return [] }
+        let reqId = allocateReqId()
+        activeQuoteLines[place].reqId = reqId
+        activeQuoteLines[place].genericTickList = list
+        return [.cancelMktData(IBCancelMarketDataRequest(reqId: old)), Self.makeQuoteRequest(for: activeQuoteLines[place], reqId: reqId)]
+    }
+
     public func quoteEntry(for target: IBSubscriptionTarget) -> IBQuoteLineEntry? {
         if let active = activeQuoteLines.first(where: { $0.target.key == target.key }) {
             return active

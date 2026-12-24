@@ -285,6 +285,10 @@ public enum MarketNeed: Sendable {
     case scannerDescriptors
     /// Available news provider descriptors.
     case newsProviders
+    /// The figures of an auction and of a fund's value, while the facts of `Contract` are open (`A92`).
+    case figures(Contract)
+    /// The estimated day of the next earnings of a stock.
+    case earnings(String)
 
     // MARK: - Ergonomic Factories
 
@@ -370,6 +374,10 @@ extension MarketNeed: Equatable {
         case (.scannerDescriptors, .scannerDescriptors),
              (.newsProviders, .newsProviders):
             return true
+        case (.figures(let a), .figures(let b)):
+            return a.id == b.id
+        case (.earnings(let a), .earnings(let b)):
+            return Self.cleanSymbol(a) == Self.cleanSymbol(b)
         default:
             return false
         }
@@ -448,6 +456,12 @@ extension MarketNeed: Hashable {
             hasher.combine(14)
         case .newsProviders:
             hasher.combine(15)
+        case .figures(let c):
+            hasher.combine(16)
+            hasher.combine(c.id)
+        case .earnings(let sym):
+            hasher.combine(17)
+            hasher.combine(Self.cleanSymbol(sym))
         }
     }
 }

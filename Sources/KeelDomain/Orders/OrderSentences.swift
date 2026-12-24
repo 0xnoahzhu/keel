@@ -499,6 +499,7 @@ public enum OrderDescriber: Sendable {
         let adjustment: OneTimeStopAdjustment?
         let status: IBOrderStatus
         let whyHeld: String?
+        let priceCapSentence: String?
         let rejectReason: String?
         let levels: OrderLevels
 
@@ -543,6 +544,7 @@ public enum OrderDescriber: Sendable {
             adjustment: draft.adjustableStop,
             status: !activeConds.isEmpty ? .preSubmitted : .submitted,
             whyHeld: nil,
+            priceCapSentence: nil,
             rejectReason: nil,
             levels: levels
         )
@@ -651,6 +653,7 @@ public enum OrderDescriber: Sendable {
             adjustment: OneTimeStopAdjustment(of: order),
             status: order.status,
             whyHeld: order.whyHeld,
+            priceCapSentence: order.priceCapSentence,
             rejectReason: order.rejectReason,
             levels: levels
         )
@@ -871,6 +874,8 @@ public enum OrderDescriber: Sendable {
             stateNote = "Cancelling: may still fill"
         } else if isShortLocateHeld {
             stateNote = "Held: IBKR is locating shares to borrow"
+        } else if let cap = input.priceCapSentence {
+            stateNote = cap
         } else if isChildHeld {
             stateNote = "Waits for the entry to fill"
         } else if isPartiallyFilled && input.status.isTerminal {

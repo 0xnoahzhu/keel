@@ -488,7 +488,7 @@ public enum ChainAndBookGenerator: Sendable {
                 greeks: greeks,
                 feedKind: spec.feedKind,
                 lastTradeTimestamp: asOfTimestamp
-            )
+            ).with(QuoteExtras(venues: QuoteVenues(bid: ["CBOE"], ask: ["CBOE"])))
         }
 
         let optSchedule: SessionSchedule
@@ -535,7 +535,7 @@ public enum ChainAndBookGenerator: Sendable {
                 greeks: greeks,
                 feedKind: spec.feedKind,
                 lastTradeTimestamp: timestamp
-            )
+            ).with(QuoteExtras(venues: QuoteVenues(bid: ["CBOE"], ask: ["CBOE"])))
         }
 
         let sideTemplate = side
@@ -917,7 +917,8 @@ public enum ChainAndBookGenerator: Sendable {
                 bids: bids,
                 asks: asks,
                 isFullDepthSubscribed: false,
-                note: "Top of book only. A full book needs NYSE OpenBook at IB."
+                limitation: .nyseTopOfBookOnly,
+                note: "Without the depth of NYSE."
             )
         }
     }
@@ -1121,5 +1122,16 @@ public enum ChainAndBookGenerator: Sendable {
         let bid = KDMath.rd(mid - spTicks * spec.minTick * 0.5, spec.decimals)
         let ask = max(bid + spec.minTick, KDMath.rd(mid + spTicks * spec.minTick * 0.5, spec.decimals))
         return BidAskSnapshot(timestamp: timestamp, bid: bid, ask: ask, bidSize: 200, askSize: 200)
+    }
+}
+
+extension ChainAndBookGenerator {
+    /// The exchanges at the best bid and ask and of the last trade: those of the first rows of the made-up book and its newest print.
+    static func venues(symbol: String, tick: Int) -> QuoteVenues {
+        let book = orderBook(symbol: symbol, tick: tick, levels: 1)
+        return QuoteVenues(
+            bid: book.bids.prefix(1).map(\.marketMaker), ask: book.asks.prefix(1).map(\.marketMaker),
+            last: timeAndSales(symbol: symbol, tick: tick, count: 1).prefix(1).map(\.venue)
+        )
     }
 }

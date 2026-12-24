@@ -1119,6 +1119,7 @@ extension KeelStore {
         environment.isWaitingForExpirations = expirations.isEmpty && listed.isWaiting
         environment.expirationsRefusal = expirations.isEmpty ? listed.error.map { refusalText(for: $0) } : nil
         environment.chainRefusals = refusals
+        environment.earnings = market.facts(contract.symbol).value?.earnings
         environment.isVolatilityRanked = BarStatistics.ivRank(values: history) != nil
         environment.priceRules = trading.facts.values.reduce(into: [:]) { rules, facts in
             if facts.contract.symbol == contract.symbol { rules[facts.contract.id] = facts.priceIncrementRule }

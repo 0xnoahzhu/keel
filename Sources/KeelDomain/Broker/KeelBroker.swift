@@ -96,6 +96,10 @@ public protocol KeelBroker: Sendable {
     func runScanner(code: String, limit: Int) async throws -> [ScannerRow]
     func searchSymbols(query: String) async throws -> [SymbolSearchMatch]
     func contractMetadata(for contract: Contract) async throws -> ContractMetadata
+    /// The listings whose facts are open: their quotes also bring the figures of an auction and of a fund's value (`A92`).
+    func followFigures(of contracts: [Contract]) async
+    /// The estimated day of the next earnings of a stock. `nil` when the broker has no way to look for it.
+    func nextEarnings(of contract: Contract) async throws -> EarningsSearch?
 
     // An order names its account itself. A broker refuses one for an account that it does not show (`BrokerError.anotherAccount`).
     func previewOrder(_ request: BrokerOrderRequest) async throws -> OrderWhatIfPreview
@@ -148,6 +152,10 @@ extension KeelBroker {
             contract: contract, interval: interval, query: query, extendedHours: extendedHours, keepUpToDate: keepUpToDate
         ))
     }
+
+    public func followFigures(of contracts: [Contract]) async {}
+
+    public func nextEarnings(of contract: Contract) async throws -> EarningsSearch? { nil }
 
     public func subscribeQuotes(_ contracts: [Contract], for role: QuoteReaderRole) async {
         _ = role

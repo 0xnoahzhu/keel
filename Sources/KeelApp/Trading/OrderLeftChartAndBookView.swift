@@ -459,12 +459,11 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
                 limitation: nil,
                 note: nil
             )
-            let lastPrint = store.market.trades(stockContract).value?.first
             orderBookView.configure(
                 book: book,
                 sourceNote: book.note.map(store.explained),
                 missingBookText: reading.error.map { store.refusalText(for: $0) } ?? (reading.isWaiting ? KeelFormat.emDash : nil),
-                lastVenue: lastPrint?.venue,
+                venuesLine: store.venuesLine(of: stockContract),
                 decimals: dp,
                 isDelayed: stockQuote?.feedKind.isDelayed == true,
                 isFrozen: isFrozen,
@@ -856,7 +855,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         book: OrderBookSnapshot,
         sourceNote: String?,
         missingBookText: String?,
-        lastVenue: String?,
+        venuesLine: String?,
         decimals dp: Int,
         isDelayed: Bool,
         isFrozen: Bool,
@@ -955,28 +954,6 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
             self.spreadText = ""
         }
 
-        let noneWord = localizer.string("ticket.ui.noneWord")
-        let bestBidPx = book.bids.first?.price
-        let bestAskPx = book.asks.first?.price
-        var atBidVenues: [String] = []
-        for row in book.bids where row.price == bestBidPx {
-            let v = Self.displayVenueName(row.marketMaker)
-            if !atBidVenues.contains(v) { atBidVenues.append(v) }
-        }
-        var atAskVenues: [String] = []
-        for row in book.asks where row.price == bestAskPx {
-            let v = Self.displayVenueName(row.marketMaker)
-            if !atAskVenues.contains(v) { atAskVenues.append(v) }
-        }
-        let atBidStr = atBidVenues.isEmpty ? noneWord : localizer.list(atBidVenues)
-        let atAskStr = atAskVenues.isEmpty ? noneWord : localizer.list(atAskVenues)
-        let line1: String
-        if let lastVenue, !lastVenue.isEmpty {
-            line1 = localizer.format("ticket.ui.atBidAskLast", atBidStr, atAskStr, Self.displayVenueName(lastVenue))
-        } else {
-            line1 = localizer.format("ticket.ui.atBidAsk", atBidStr, atAskStr)
-        }
-
         let line2: String
         if let sourceNote {
             // Which exchanges give no depth is IB's own sentence (2152).
@@ -993,9 +970,9 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         }
 
         let line3 = localizer.format("ticket.ui.depthLines", depthUsed, depthMax)
-        self.footerLines = [line1, line2, line3]
-        self.footerHelp = [
-            localizer.string("tradeDetail.tip.venues"),
+        // Without IBKR's own word for the venues there is no line (`A92`).
+        self.footerLines = (venuesLine.map { [$0] } ?? []) + [line2, line3]
+        self.footerHelp = (venuesLine == nil ? [] : [localizer.string("tradeDetail.tip.venues")]) + [
             localizer.string(book.isFullDepthSubscribed ? "tradeDetail.tip.depthSmart" : "tradeDetail.tip.depthSubscription"),
             localizer.format("tradeDetail.tip.depthLimit", String(depthMax))
         ]

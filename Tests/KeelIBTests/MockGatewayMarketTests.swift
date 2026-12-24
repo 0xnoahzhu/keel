@@ -155,7 +155,7 @@ struct MockGatewayMarketTests {
         #expect(prices(first)[9] == 226.10)
         #expect(sizes(first)[21] == 54_200_000)
         #expect(sizes(first)[89] == 112_700_000)
-        #expect(texts(first)[84] == "NASDAQ" && texts(first)[59] == "1.04,1.06,20270208,0.26")
+        #expect(texts(first)[84] == "Q" && texts(first)[59] == "1.04,1.06,20270208,0.26")
         #expect(texts(first)[45] == "1796410320")
         #expect(numbers(first)[24] == 0.27 && numbers(first)[46] == 3.0 && numbers(first)[49] == 0)
         let low = try #require(prices(first)[19]), high = try #require(prices(first)[20])
@@ -169,7 +169,7 @@ struct MockGatewayMarketTests {
         let volume = try #require(sizes(first)[8])
         let traded = try await rig.heard { await rig.gateway.trade("AAPL", price: 221.27, size: 250, venue: "ARCA") }
         #expect(prices(traded)[4] == 221.27 && sizes(traded)[5] == 250 && sizes(traded)[8] == volume + 250)
-        #expect(texts(traded)[84] == "ARCA" && texts(traded)[45] == "1796410327")
+        #expect(texts(traded)[84] == "P" && texts(traded)[45] == "1796410327")
         #expect(texts(traded)[48]?.hasPrefix("221.27;250.0000000000000000;1796410327000;") == true)
         #expect(prices(traded)[1] == nil, "The quote did not move.")
 
@@ -179,7 +179,7 @@ struct MockGatewayMarketTests {
 
         // No bid: price -1 and size 0.
         let empty = try await rig.heard { await rig.gateway.quote("AAPL", bid: nil, ask: 222.45, askSize: 900, askVenue: "BATS") }
-        #expect(prices(empty)[1] == -1 && prices(empty)[2] == 222.45 && sizes(empty)[3] == 900 && texts(empty)[33] == "BATS")
+        #expect(prices(empty)[1] == -1 && prices(empty)[2] == 222.45 && sizes(empty)[3] == 900 && texts(empty)[33] == "Z")
         #expect(empty.contains { if case .tickPrice(let tick) = $0 { tick.tickType == 1 && tick.isNoQuote && tick.size == 0 } else { false } })
         #expect(await rig.client.quoteSnapshot(for: target)?.bid == nil)
 

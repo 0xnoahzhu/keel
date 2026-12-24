@@ -597,7 +597,7 @@ struct BrokerEventHubTests {
             bids: [],
             asks: [],
             isFullDepthSubscribed: false,
-            note: "Top of book only. A full book needs NYSE OpenBook at IB."
+            note: "Top of book only."
         )
         #expect(nyseBook.limitation == .nyseTopOfBookOnly)
     }

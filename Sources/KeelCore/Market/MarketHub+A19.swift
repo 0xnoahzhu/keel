@@ -167,6 +167,8 @@ extension KeelStore {
                 if contract.kind != .index {
                     needs.insert(.volatility(contract, kind: .implied, lastDays: 252))
                 }
+                if contract.kind == .stock || contract.kind == .etf { needs.insert(.figures(contract)) }
+                if contract.kind == .stock { needs.insert(.earnings(symbol)) }
             }
         case .activity:
             break
@@ -350,6 +352,7 @@ extension KeelStore {
             needs.insert(.quote(contract))
             if contract.isTradable {
                 needs.insert(.expirations(contract.symbol))
+                if contract.kind == .stock { needs.insert(.earnings(contract.symbol)) }
                 needs.insert(.volatility(contract, kind: .implied, lastDays: 252))
                 for id in expiryIds { needs.insert(.chain(contract.symbol, expiry: id)) }
                 for option in visibleContracts { needs.insert(.quote(option)) }

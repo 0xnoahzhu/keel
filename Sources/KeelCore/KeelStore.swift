@@ -4236,7 +4236,7 @@ public final class KeelStore {
             lastTradeTimestamp: quote.lastTradeTimestamp,
             optionVolumeToday: quote.optionVolumeToday,
             optionVolumeAverage: quote.optionVolumeAverage
-        )
+        ).with(quote.extras)
     }
 
     private static func mapToLockKey(_ key: ShortcutKey) -> LockKey {

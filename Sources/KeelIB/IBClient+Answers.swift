@@ -138,6 +138,7 @@ extension IBClient {
         case .tickString(let tick): return quote(tick.reqId)
         case .tickOptionComputation(let tick): return quote(tick.reqId)
         case .tickNews(let news): return quote(news.reqId)
+        case .tickReqParams(let first): return quote(first.reqId)
         case .marketDataType(let type): return quote(type.reqId)
         case .marketDepth(let row): return depth(row.reqId)
         case .tickByTick(let tick): return tape(tick.reqId)

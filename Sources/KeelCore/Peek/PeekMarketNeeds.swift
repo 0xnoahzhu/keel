@@ -94,7 +94,9 @@ extension KeelStore {
         case .stockPosition(_, let symbol):
             switch peekState.preferredTab {
             case .overview: needs.add(symbol, [rangeSeries(range)])
-            case .details: needs.add(symbol, [.today, .daily])
+            case .details:
+                needs.add(symbol, [.today, .daily])
+                needs.addEarnings(symbol)
             case .book: needs.addBook(symbol)
             case .news: needs.addNews(symbol, isOwnEmpty: hasNoOwnPeekHeadlines(symbol))
             }
@@ -102,7 +104,9 @@ extension KeelStore {
         case .symbol(let symbol):
             switch peekState.preferredTab {
             case .overview: needs.add(symbol, [rangeSeries(range), .daily])
-            case .details: needs.add(symbol, [.today, .daily])
+            case .details:
+                needs.add(symbol, [.today, .daily])
+                needs.addEarnings(symbol)
             case .book: needs.addBook(symbol)
             case .news: needs.addNews(symbol, isOwnEmpty: hasNoOwnPeekHeadlines(symbol))
             }
@@ -130,7 +134,7 @@ extension KeelStore {
 
         case .index(let symbol):
             needs.add(symbol, [rangeSeries(range), .daily])
-            if let proxy = PeekInstrument(symbol: symbol, contract: market.knownContract(symbol), facts: market.facts(symbol).value).proxyETFSymbol {
+            if let proxy = PeekInstrument(symbol: symbol, contract: market.knownContract(symbol), facts: market.facts(symbol).value, today: today).proxyETFSymbol {
                 needs.add(proxy, [])
             }
             needs.add(PeekMarketAndNoticeKinds.companionIndex(of: symbol), [])
@@ -248,6 +252,13 @@ private struct PeekNeedBuilder {
         for one in replayDate == nil ? series : series.union([.minutes, .today, .daily]) {
             needs.insert(one.need(for: contract, replayDate: replayDate))
         }
+    }
+
+    /// The estimated day of the next earnings, of the one stock the panel is about.
+    mutating func addEarnings(_ rawSymbol: String) {
+        let symbol = PeekBuildContext.normalized(rawSymbol)
+        guard replayDate == nil, contract(symbol)?.kind == .stock else { return }
+        needs.insert(.earnings(symbol))
     }
 
     /// IB keeps no book of the past: a replay asks for none.

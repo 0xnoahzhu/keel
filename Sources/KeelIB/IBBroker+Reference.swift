@@ -173,9 +173,9 @@ extension IBBroker {
         let details = book.details(of: known)
         let rule = try await priceRule(of: known)
         let schedule = await self.schedule(for: known)
-        let fee = known.kind == .stock || known.kind == .etf ? await borrowFee(known) : nil
+        let fee = known.kind == .stock || known.kind == .etf ? await borrowFee(known) : (percent: nil, isOpen: false)
         let line = quoteLines[contract.id] ?? quoteLines[known.id]
-        return ContractMetadata(
+        var metadata = ContractMetadata(
             contract: known,
             // The mapper has turned the hours of `known` into New York time.
             timeZoneId: "America/New_York",
@@ -186,10 +186,13 @@ extension IBBroker {
             averageVolume: IBOrderMapper.whole(line?.snapshot.averageVolume),
             week52High: line?.week52High, week52Low: line?.week52Low, optionImpliedVolatility: line?.impliedVolatility,
             historicalVolatility: line?.historicalVolatility, shortableShares: line?.shortableShares, shortableLevel: line?.shortableLevel,
-            borrowFeeRate: fee, dividend: line?.dividend,
+            borrowFeeRate: fee.percent,
             feedKind: line?.published?.feedKind ?? .live,
             isCoreUniverseSymbol: false
         )
+        if let report = line?.dividend { metadata = metadata.with(report) }
+        if fee.isOpen { metadata.isBorrowFeeOpen = true }
+        return metadata
     }
 
     /// The price steps of a contract. Without a rule its smallest step counts at every price.
@@ -220,14 +223,21 @@ extension IBBroker {
 
     /// What it costs to borrow a stock, in percent a year; the wire has a fraction. A history request, so once a day for each stock, and
     /// only while there is room for the history the app itself asks for.
-    private func borrowFee(_ contract: Contract) async -> Double? {
+    /// `isOpen`: it was not asked for, or IBKR did not answer. That is no answer for the day (`A92`).
+    private func borrowFee(_ contract: Contract) async -> (percent: Double?, isOpen: Bool) {
         let today = SessionSchedule.usEquities.tradeDate(at: clock.now)
-        if let known = borrowFees[contract.symbol], known.day == today { return known.percent }
-        guard budget.historyRequestsLast10Min * 2 < budget.historyRequestsPer10MinLimit else { return nil }
-        guard let bars = try? await dailyValues(contract, show: "FEE_RATE", days: 2) else { return nil }
+        if let known = borrowFees[contract.symbol], known.day == today { return (known.percent, false) }
+        guard budget.historyRequestsLast10Min * 2 < budget.historyRequestsPer10MinLimit else { return (nil, true) }
+        let bars: [VolatilityPoint]
+        do { bars = try await dailyValues(contract, show: "FEE_RATE", days: 2) } catch {
+            // "No data" is an empty list. Of what fails only a missing permission is an answer: the pace and a history that is away pass.
+            guard case BrokerError.gatewayError(let code, let message) = error, code == 162, message.localizedCaseInsensitiveContains("permission")
+            else { return (nil, true) }
+            bars = []
+        }
         let percent = bars.last.map { ($0.value * 1_000_000).rounded() / 10_000 }
         borrowFees[contract.symbol] = (today, percent)
-        return percent
+        return (percent, false)
     }
 
     // MARK: - Option chains
@@ -304,6 +314,9 @@ extension IBBroker {
         }
         return level
     }
+
+    /// Around this price the earnings scan looks for the listing; 0 when nobody knows one.
+    func priceForScan(of listing: Contract) async -> Double { await marketLevel(of: listing).spot }
 
     private func dailyValues(_ contract: Contract, show: String, days: Int) async throws -> [VolatilityPoint] {
         try await dailyPoints(IBContractMapper.wire(contract), show: show, days: days)

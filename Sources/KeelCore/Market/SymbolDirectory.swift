@@ -44,7 +44,13 @@ public final class SymbolDirectory {
         let cachedContracts = (try? await diskStore.allCachedContracts()) ?? []
         for record in cachedContracts {
             registerContract(record.contract, asOf: record.cachedAt, overwriteRicherOnly: false)
-            let metadata = reconstructMetadata(from: record)
+            var metadata = reconstructMetadata(from: record)
+            // What was found lately counts for this day, too: the days until then are counted anew (`A92`).
+            if let report = record.facts?.dividendReport { metadata = metadata.with(report) }
+            if let search = record.facts?.earningsSearch {
+                metadata = metadata.with(search, on: SessionSchedule.usEquities.tradeDate(at: now))
+            }
+            metadata.isBorrowFeeOpen = record.facts?.isBorrowFeeOpen
             let fetchedDay = SessionSchedule.usEquities.tradeDate(at: record.cachedAt)
             let entry = FactsEntry(
                 reading: .ready(metadata, asOf: record.cachedAt),
@@ -86,17 +92,18 @@ public final class SymbolDirectory {
     /// Stores a fetched `ContractMetadata` snapshot in memory and returns the enriched `Contract` and `PriceIncrementRule`
     /// ready to be persisted to `contracts.json` and `market-rules.json`.
     public func storeFacts(
-        _ metadata: ContractMetadata,
+        _ incoming: ContractMetadata,
         requestedSymbol: String?,
         asOf: Date
-    ) -> (contractToCache: Contract, ruleToCache: PriceIncrementRule) {
+    ) -> (contractToCache: Contract, ruleToCache: PriceIncrementRule, facts: ContractMetadata) {
+        let metadata = keepingWhatWasSaid(incoming, asOf: asOf)
         let rule = metadata.priceIncrementRule
         marketRulesById[rule.ruleId] = rule
 
         let enrichedContract = Self.enrichContract(metadata.contract, with: metadata)
         registerContract(enrichedContract, asOf: asOf, overwriteRicherOnly: false)
 
-        let enrichedMetadata = ContractMetadata(
+        var enrichedMetadata = ContractMetadata(
             contract: enrichedContract,
             timeZoneId: metadata.timeZoneId,
             tradingHours: metadata.tradingHours,
@@ -121,6 +128,11 @@ public final class SymbolDirectory {
             feedKind: metadata.feedKind,
             isCoreUniverseSymbol: metadata.isCoreUniverseSymbol
         )
+        if let report = metadata.dividendReport { enrichedMetadata = enrichedMetadata.with(report) }
+        if let search = metadata.earningsSearch {
+            enrichedMetadata = enrichedMetadata.with(search, on: SessionSchedule.usEquities.tradeDate(at: asOf))
+        }
+        enrichedMetadata.isBorrowFeeOpen = metadata.isBorrowFeeOpen
 
         let tradeDate = SessionSchedule.usEquities.tradeDate(at: asOf)
         let entry = FactsEntry(
@@ -140,7 +152,36 @@ public final class SymbolDirectory {
             contractRefusalBySymbol.removeValue(forKey: norm)
         }
 
-        return (enrichedContract, rule)
+        return (enrichedMetadata.contract, rule, enrichedMetadata)
+    }
+
+    /// How long a fact that IBKR has not answered yet is left alone.
+    static let openFactsPause: TimeInterval = 60
+
+    /// IBKR says the next dividend when it likes, and the earnings are searched for apart: new facts that lack them do not take them
+    /// away (`A92`).
+    private func keepingWhatWasSaid(_ incoming: ContractMetadata, asOf: Date) -> ContractMetadata {
+        guard incoming.contract.kind != .option, let old = facts(forSymbol: incoming.contract.symbol).value else { return incoming }
+        var kept = incoming
+        if incoming.dividendReport == nil, let report = old.dividendReport { kept = kept.with(report) }
+        if incoming.earningsSearch == nil, let search = old.earningsSearch {
+            kept = kept.with(search, on: SessionSchedule.usEquities.tradeDate(at: asOf))
+        }
+        return kept
+    }
+
+    /// Changes the facts of a symbol that are there. They stay as old as they were: the rest of them has not come anew. Returns what
+    /// belongs on the disk.
+    func take(_ change: (ContractMetadata) -> ContractMetadata, of rawSymbol: String) -> CachedContractRecord? {
+        guard case .ready(let old, let asOf) = facts(forSymbol: rawSymbol) else { return nil }
+        let new = change(old)
+        guard new != old else { return nil }
+        for key in [Self.contractFactsKey(for: new.contract), Self.symbolFactsKey(for: rawSymbol)] {
+            guard factsByKey[key] != nil else { continue }
+            factsByKey[key]?.reading = .ready(new, asOf: asOf)
+        }
+        contractsById[new.contract.id]?.contract = new.contract
+        return CachedContractRecord(contract: new.contract, timeZoneId: new.timeZoneId, cachedAt: asOf, facts: CachedContractFacts(new))
     }
 
     /// Records a broker failure for a facts query, keeping any previously `.ready` facts intact across connection drops.
@@ -169,14 +210,20 @@ public final class SymbolDirectory {
 
     // MARK: - Synchronous Lookup
 
+    /// Whether the borrow fee in the facts for `key` waits for an answer (`A92`).
+    func isBorrowFeeOpen(forKey key: String) -> Bool { factsByKey[key]?.reading.value?.isBorrowFeeOpen == true }
+
     /// Whether facts for `key` still need to be requested from the broker on `currentTradeDate` (`once a trade date`).
-    public func shouldFetchFacts(forKey key: String, currentTradeDate: TradeDate) -> Bool {
+    /// `now` lets facts with an open answer be asked for again after a pause.
+    public func shouldFetchFacts(forKey key: String, currentTradeDate: TradeDate, now: Date? = nil) -> Bool {
         guard let entry = factsByKey[key] else {
             return true
         }
         guard entry.reading.isReady, let fetchedDay = entry.fetchedTradeDate else {
             return true
         }
+        if case .ready(let facts, let asOf) = entry.reading, facts.isBorrowFeeOpen == true, let now,
+           now.timeIntervalSince(asOf) >= Self.openFactsPause { return true }
         return fetchedDay < currentTradeDate
     }
 

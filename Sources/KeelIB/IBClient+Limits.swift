@@ -279,3 +279,15 @@ extension IBClient {
         ]
     }
 }
+
+// MARK: - More ticks over an open line (`A92`)
+
+extension IBClient {
+    /// Asks for an open quote line again with these generic ticks and no others. Its readers stay. Nothing happens while it has no line.
+    func setTicks(_ ticks: String, of target: IBSubscriptionTarget) async throws {
+        guard state.isConnectedToGateway else { throw IBClientError.notConnected }
+        let requests = marketDataBudget.setQuoteTicks(ticks, target: target, allocateReqId: { self.allocateRequestId() })
+        guard !requests.isEmpty else { return }
+        try await sendRenewed(requests)
+    }
+}

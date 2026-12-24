@@ -94,6 +94,12 @@ public struct WireInstrument: Sendable, Hashable, Identifiable {
     public var borrowFee = 0.0025
     /// Past year, next year, date and amount of the next one, as IB writes it: `0.83,0.92,20130219,0.23`.
     public var dividends = ""
+    /// The figures of an auction in progress (`A92`). Nobody has recorded one yet: without them only two zeros go out.
+    public var auction: WireAuction?
+    /// The value of what a fund holds. Not recorded either; `nil` sends nothing.
+    public var indicativeValue: Double?
+    /// The next earnings, as the scanner knows them.
+    public var earningsAt: Date?
     public var firstTrade = "19990122-14:30:00"
     /// Reasons why the account may not trade this, as pairs of number and text.
     public var ineligibility: [String: String] = [:]
@@ -227,6 +233,18 @@ public struct WireBulletin: Sendable, Hashable {
     }
 }
 
+/// Ticks 34, 35, 36 and 61.
+public struct WireAuction: Sendable, Hashable {
+    public var shares: Decimal
+    public var price: Double?
+    public var imbalance: Decimal
+    public var regulatoryImbalance: Decimal?
+
+    public init(shares: Decimal, price: Double? = nil, imbalance: Decimal = 0, regulatoryImbalance: Decimal? = nil) {
+        (self.shares, self.price, self.imbalance, self.regulatoryImbalance) = (shares, price, imbalance, regulatoryImbalance)
+    }
+}
+
 /// The figures of the account, by IB's names.
 public struct WireAccount: Sendable, Hashable {
     /// In US dollars, by tag (`NetLiquidation`).
@@ -273,6 +291,17 @@ public struct WireScenario: Sendable {
     public var accountId = "DU0000000"
     /// Further accounts of the same sign-in, with their cash and nothing else in them.
     public var cashAccounts: [(number: String, cash: Double)] = []
+
+    /// The figures of such an account that are no money: they are its own, not those of the first one.
+    func plainOfCashAccount() -> [String: String] {
+        var plain = account.plain
+        plain["Cushion"] = "1"
+        plain["Leverage-S"] = "0.00"
+        // The count of day trades is one of a margin account.
+        for tag in plain.keys where tag.hasPrefix("DayTradesRemaining") { plain[tag] = nil }
+        return plain
+    }
+
     public var clientId = 0
     public var nextOrderId = 5_000
     public var instruments: [Int: WireInstrument] = [:]
@@ -291,6 +320,8 @@ public struct WireScenario: Sendable {
     public var otherSearchRows: [WireMessage] = []
     /// Exchanges whose depth the account has no subscription for: notice 2152 names them.
     public var missingDepth: [String] = []
+    /// The Gateway does not know the ticks of a fund's value (577 and 623) and refuses the whole line, as it does with every tick it does not know.
+    public var refusesFundValueTicks = false
     /// The answer to a `ConfigRequest`, without its request number.
     public var settings = WireMessage("ConfigResponse")
     public var answers = OrderAnswers()

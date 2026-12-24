@@ -1553,7 +1553,7 @@ public struct SymbolSearchMatch: Sendable, Hashable, Codable, Identifiable {
 
 /// Full contract details, hours schedule, tick-increment rule, fundamental/quote facts, and trading ineligibility reasons (`reqContractDetails` + `reqMarketRule`, `KD.SY`).
 public struct ContractMetadata: Sendable, Hashable, Codable {
-    public let contract: Contract
+    public internal(set) var contract: Contract
     public let timeZoneId: String
     public let tradingHours: String?
     public let liquidHours: String?
@@ -1572,10 +1572,16 @@ public struct ContractMetadata: Sendable, Hashable, Codable {
     public let shortableShares: Int?
     public let shortableLevel: Double?
     public let borrowFeeRate: Double?
-    public let dividend: DividendInfo?
-    public let earnings: EarningsEstimate?
+    public internal(set) var dividend: DividendInfo?
+    public internal(set) var earnings: EarningsEstimate?
     public let feedKind: MarketDataFeedKind
     public let isCoreUniverseSymbol: Bool
+    /// What IBKR said of the dividends; missing when it has said nothing (`A92`).
+    public internal(set) var dividendReport: DividendReport?
+    /// The search for the next earnings; missing when nobody has searched.
+    public internal(set) var earningsSearch: EarningsSearch?
+    /// The borrow fee was not asked for or not answered: that is no answer for the day.
+    public var isBorrowFeeOpen: Bool?
 
     public init(
         contract: Contract,
