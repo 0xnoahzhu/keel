@@ -309,6 +309,7 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
             iv: leadingChain?.impliedVolatility ?? averageVolatility ?? 0.3,
             dte: Double(leadingChain?.dte ?? 0),
             currentMinuteET: minuteNow,
+            now: environment.now,
             schedule: environment.schedule
         )
     }
@@ -440,6 +441,7 @@ extension StrategyBuilderViewModel {
             strikeStep: chain.strikeStep,
             strikes: strikes,
             heldShares: usableShares(for: template),
+            now: environment.now,
             schedule: environment.schedule
         ).first { $0.id == template }
         guard let legs = found?.legs.map({ leg -> StrategyLeg in
@@ -937,7 +939,7 @@ extension StrategyBuilderViewModel {
         guard let range = payoffRange, let summary, let spot, let chain = leadingChain else { return nil }
         let points = StrategyCalculator.payoff(
             legs: calculatedLegs, spot: spot, iv: chain.impliedVolatility, dte: Double(chain.dte), currentMinuteET: minuteNow,
-            lowPrice: range.low, highPrice: range.high, sampleCount: 80, schedule: environment.schedule
+            lowPrice: range.low, highPrice: range.high, sampleCount: 80, now: environment.now, schedule: environment.schedule
         )
         let geometry = ChartGeometry.payoff(points: points, box: box)
         let values = points.flatMap { [$0.atExpiry, $0.today ?? $0.atExpiry] }

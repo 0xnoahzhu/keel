@@ -390,8 +390,8 @@ struct TileRow {
 // MARK: - Scroll areas
 
 extension NSScrollView {
-    /// Sizes the document to the width that is free beside the scroll bar: with a mouse, or with `Show scroll bars:
-    /// Always`, the bar takes a strip of the view, and it does so even after a style of its own was asked for.
+    /// Sizes the document to the width that is free beside the scroll bar: with `Show scroll bars: Always` the bar takes a strip
+    /// of the view (`KeelScrollView`).
     func fitDocument(heightForWidth: (CGFloat) -> CGFloat) {
         guard let documentView else { return }
         documentView.autoresizingMask = [.width]

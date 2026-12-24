@@ -113,7 +113,7 @@ final class ProblemSheetView: KeelFlippedView {
     let exportButton: KeelButton
     let cancelButton: KeelButton
     let saveButton: KeelButton
-    private let scrollView = NSScrollView()
+    private let scrollView = KeelScrollView()
     private var localizer: Localizer
 
     private static let edge: CGFloat = 20
@@ -136,7 +136,6 @@ final class ProblemSheetView: KeelFlippedView {
         scrollView.borderType = .noBorder
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
-        scrollView.scrollerStyle = .overlay
         addSubview(scrollView)
         pictureSwitch.onToggle = { [weak self] _ in self?.onChange?() }
         for view in [pictureSwitch, exportButton, cancelButton, saveButton] { addSubview(view) }

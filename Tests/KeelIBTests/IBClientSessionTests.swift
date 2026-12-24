@@ -209,7 +209,8 @@ struct IBClientSessionTests {
         }
 
         let (greeting, startApi) = try await peerA.acceptGreetingAndReadStartApi()
-        #expect(greeting.minVersion == .keelMinimum)
+        // Any version: a Gateway that is too old would hang up otherwise, without naming its own (`A84`).
+        #expect(greeting.minVersion == .v100Envelope)
         #expect(greeting.maxVersion == .keelMaximum)
         #expect(startApi.clientId == 7)
 

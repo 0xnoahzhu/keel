@@ -151,8 +151,10 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             switch band {
             case .comfortable: cushionMeterView.tone = .normal
             case .watch: cushionMeterView.tone = .warning
-            case .low: cushionMeterView.tone = .critical
+            case .low, .belowZero: cushionMeterView.tone = .critical
             }
+            // The bar is empty then: its word says it in the colour of danger.
+            cushionMeterView.captionTone = band == .belowZero ? .critical : nil
             cushionMeterView.captionText = excessTile.cushionBandWord
             cushionMeterView.setAccessibilityLabel(
                 [excessTile.caption, excessTile.cushionBandWord].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
@@ -442,6 +444,35 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             }
         }
         super.mouseDown(with: event)
+    }
+
+    // MARK: - VoiceOver
+
+    /// Every figure is read with its name, the word of the bar with the figure it belongs to.
+    override public func accessibilityChildren() -> [Any]? {
+        var children: [Any] = viewModel.tiles.compactMap { tile in
+            guard let rect = computedTileRects[tile.id] else { return nil }
+            let value = [
+                tile.formattedValue, tile.subtitle, hasMeter(tile) ? tile.cushionBandWord : nil, tile.scenarioProjectionText
+            ].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
+            let press: @MainActor () -> Void = { [weak self] in self?.onToggleMarginOutlook?(tile.id, rect) }
+            let element = PageAccessibilityElement.make(
+                label: tile.caption, value: value, rect: rect, in: self, onPress: tile.opensMarginOutlookPopover ? press : nil
+            )
+            element.setAccessibilityHelp(tile.helpTooltip)
+            return element
+        }
+        if !makeCardButton.isHidden { children.append(makeCardButton) }
+        if !viewModel.freshnessStamp.isEmpty {
+            children.append(PageAccessibilityElement.make(label: viewModel.freshnessStamp, rect: computedStampRect, in: self))
+        }
+        for (item, rect) in computedDetailItemsLayout {
+            let element = PageAccessibilityElement.make(label: item.caption, value: item.formattedValue, rect: rect, in: self)
+            element.setAccessibilityHelp(item.helpTooltip)
+            children.append(element)
+        }
+        if !hintNoteView.isHidden { children.append(hintNoteView) }
+        return children
     }
 
     private func resolvedValueColor(for tone: SemanticValueTone, isDimmed: Bool) -> NSColor {

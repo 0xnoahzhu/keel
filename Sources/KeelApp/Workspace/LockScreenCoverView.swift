@@ -1124,7 +1124,7 @@ private final class LockPickerDropdownView: KeelFlippedView, KeelThemeable {
     }
 
     private let surface = KeelLayerSurfaceView(kind: .menu, theme: .default)
-    private let scrollView = NSScrollView()
+    private let scrollView = KeelScrollView()
     private let rowsView: LockPickerMenuRowsView
 
     init(

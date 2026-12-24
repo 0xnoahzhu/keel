@@ -161,7 +161,7 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
     }
 
     private let headerView: OptionChainHeaderRowView
-    private let scrollView = NSScrollView()
+    private let scrollView = KeelScrollView()
     private let documentView: OptionChainRowsDocumentView
     private var lastAutoScrolledKey: String = ""
 

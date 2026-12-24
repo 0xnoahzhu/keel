@@ -61,7 +61,7 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
     private let tabBar: KeelTabBar
     private let assetFilterSegment: KeelSegmentedControl
     private let symbolFilterChip: KeelChip
-    private let scrollView = NSScrollView()
+    private let scrollView = KeelScrollView()
     let gridDocumentView: GalleryTilesDocumentView
 
     public init(

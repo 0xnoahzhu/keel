@@ -38,7 +38,10 @@ public struct OrderTicketViewModel: Sendable, Hashable {
 
     /// A window that changes a working order. Its side, type and trading hours stay as they are.
     public init(modifying order: Order, environment: OrderTicketEnvironment) {
-        self.init(draft: Self.draft(for: order), order: order, environment: environment)
+        var draft = Self.draft(for: order)
+        // The time alone would name the coming evening when IBKR's lies in the past: then its day stands with it.
+        if let moment = order.goodAfterMoment { draft.goodAfterTime = TypedTime.label(of: moment, now: environment.now) }
+        self.init(draft: draft, order: order, environment: environment)
     }
 
     private init(draft: OrderDraft, order: Order?, environment: OrderTicketEnvironment) {
@@ -388,6 +391,9 @@ public struct OrderTicketViewModel: Sendable, Hashable {
 
     /// Whether `field` holds typed text that was not taken yet by Return or by leaving the field.
     public func hasUnreadText(in field: OrderTicketField) -> Bool { typedText[field] != nil }
+
+    /// The price fields that hold text which is no price.
+    var unreadPriceFields: Set<OrderTicketField> { Set(fieldErrors.keys).subtracting([.size, .displaySize, .goodAfterTime]) }
 
     /// Reads every field that still holds typed text. False when one of them cannot be read.
     @discardableResult
@@ -909,7 +915,8 @@ extension OrderTicketViewModel {
             return .success(FieldInput(value: value, note: ""))
         case .goodAfterTime:
             if trimmed.isEmpty { return .success(FieldInput(value: nil, note: "")) }
-            guard let minute = Self.minute(ofClockText: trimmed) else { return problem("ticket.more.goodAfterBad") }
+            let clock = trimmed == draft.goodAfterTime ? TypedTime.dated(trimmed)?.clock ?? trimmed : trimmed
+            guard let minute = Self.minute(ofClockText: clock) else { return problem("ticket.more.goodAfterBad") }
             return .success(FieldInput(value: Double(minute), note: ""))
         case .displaySize:
             if trimmed.isEmpty { return .success(FieldInput(value: nil, note: "")) }
@@ -1057,7 +1064,11 @@ extension OrderTicketViewModel {
             case .priceCap: draft.priceCap = value
             case .bracketStop: draft.bracketStopPrice = value
             case .bracketTarget: draft.bracketTargetPrice = value
-            case .goodAfterTime: draft.goodAfterTime = value.map { KeelFormat.timeOfDay(minute: Int($0)) }
+            case .goodAfterTime:
+                let clock = value.map { KeelFormat.timeOfDay(minute: Int($0)) }
+                // The field was left as it was: its day stays.
+                if let old = draft.goodAfterTime.flatMap(TypedTime.dated), old.clock == clock { break }
+                draft.goodAfterTime = clock
             case .displaySize: draft.displaySize = value.map { Int($0) }
             case .adjustTrigger, .adjustStop:
                 let current = draft.adjustableStop

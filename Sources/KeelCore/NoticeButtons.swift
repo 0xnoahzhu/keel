@@ -74,7 +74,7 @@ extension KeelStore {
         guard !isLocked else { return true }
         raiseAlert(
             .informational, title: localizer.format("notifications.otherAccount.title", fullName(of: account)),
-            message: localizer.string("notifications.otherAccount.text")
+            message: localizer.string(accountsOfLogin.contains(account) ? "notifications.otherAccount.inLogin" : "notifications.otherAccount.text")
         )
         return true
     }

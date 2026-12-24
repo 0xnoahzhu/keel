@@ -230,7 +230,7 @@ final class MakeCardView: KeelFlippedView {
     /// What Copy or Save did.
     private(set) var said = ""
     var isWorking = false { didSet { syncButtons() } }
-    private let scroll = NSScrollView()
+    private let scroll = KeelScrollView()
     private let status = KeelFlippedView()
     private let foot: CardFootnoteView
     private var localizer: Localizer
@@ -255,7 +255,6 @@ final class MakeCardView: KeelFlippedView {
         scroll.borderType = .noBorder
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
         status.setAccessibilityElement(true)
         status.setAccessibilityRole(.staticText)
         // The page lies on the two left corners of the sheet, inside its edge. What cuts them is wider than the page, so that its right
@@ -374,7 +373,7 @@ final class MakeCardView: KeelFlippedView {
         foot.frame = CGRect(x: 12, y: bounds.height - 34, width: Self.left - 24, height: 18)
         let bottom = bounds.height - 68, showing = bottom - 40
         scroll.frame = CGRect(x: x + caption - 5, y: 102, width: bounds.width - x - caption + 3, height: max(80, showing - 8 - 102))
-        picker.frame = CGRect(x: 0, y: 0, width: scroll.frame.width, height: picker.neededHeight)
+        scroll.fitDocument { _ in picker.neededHeight }
         let size = amountSwitch.intrinsicContentSize
         amountSwitch.frame = CGRect(x: x + caption, y: showing + (40 - size.height) / 2, width: size.width, height: size.height)
         let second = amountSwitch.frame.maxX + 8 + KeelTypography.measureSingleLine(localizer.string("cards.amount"), font: Self.font).width + 24

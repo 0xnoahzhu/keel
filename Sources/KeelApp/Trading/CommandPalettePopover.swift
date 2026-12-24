@@ -257,7 +257,7 @@ final class SearchPanelView: KeelFlippedView, KeelThemeable {
     var onHoverRow: ((String) -> Void)?
     var onSelectRow: ((PaletteRow) -> Void)?
 
-    private let scroll = NSScrollView()
+    private let scroll = KeelScrollView()
     private let results = KeelFlippedView()
     private lazy var kept = KeptViews(in: results)
     private var shown: CommandPaletteViewModel?
@@ -273,7 +273,6 @@ final class SearchPanelView: KeelFlippedView, KeelThemeable {
         scroll.borderType = .noBorder
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
         scroll.documentView = results
         addSubview(scroll)
         applyShadow()
@@ -348,7 +347,9 @@ final class SearchPanelView: KeelFlippedView, KeelThemeable {
         super.layout()
         field.frame = CGRect(x: 0, y: 0, width: bounds.width, height: Self.fieldHeight)
         scroll.frame = CGRect(x: 0, y: Self.fieldHeight, width: bounds.width, height: max(0, bounds.height - Self.fieldHeight))
-        fill(width: bounds.width)
+        fill(width: scroll.contentSize.width)
+        // A bar that is always there took its room only now.
+        if results.frame.width != scroll.contentSize.width { fill(width: scroll.contentSize.width) }
         // The arrow keys walk past the edge.
         if let row = shown?.highlightedRow, let view = results.subviews.first(where: { ($0 as? SearchRowView)?.row?.id == row.id }) {
             results.scrollToVisible(view.frame)

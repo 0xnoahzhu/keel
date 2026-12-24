@@ -412,10 +412,16 @@ public struct TradingPhrases: Sendable, Hashable {
         return joined(parts + extras(of: draft))
     }
 
+    /// `"Dec 21, 9:30 PM"` with the day in the language of the person; a time alone stays as it is.
+    func timeWithDay(_ time: String) -> String {
+        guard let (_, _, clock) = TypedTime.dated(time) else { return time }
+        return "\(WorkspaceDayNames(language: localizer.language).translated(String(time.dropLast(clock.count + 2)))), \(clock)"
+    }
+
     /// What was set beside price and time: the start, the shown part, IBKR's algorithm, the conditions.
     private func extras(of draft: OrderDraft) -> [String] {
         var parts: [String] = []
-        if let time = draft.goodAfterTime, !time.isEmpty { parts.append(t("ticket.sentence.goodAfter", time)) }
+        if let time = draft.goodAfterTime, !time.isEmpty { parts.append(t("ticket.sentence.goodAfter", timeWithDay(time))) }
         if let shown = draft.displaySize, shown > 0 { parts.append(t("ticket.sentence.showsOnly", KeelFormat.integer(shown))) }
         if let move = draft.adjustableStop?.complete {
             let key = Self.adjustmentKey(draft.menuEntryId, "ticket.sentence.stopMoves")

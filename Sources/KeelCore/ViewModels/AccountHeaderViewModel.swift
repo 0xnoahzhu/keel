@@ -34,7 +34,7 @@ public enum SemanticValueTone: String, Sendable, Hashable, Codable, CaseIterable
         switch band {
         case .comfortable: return .positive
         case .watch: return .warning
-        case .low: return .critical
+        case .low, .belowZero: return .critical
         }
     }
 
@@ -455,7 +455,10 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
         case .comfortable: bandWord = localizer.string("account.band.comfortable")
         case .watch: bandWord = localizer.string("account.band.watch")
         case .low: bandWord = localizer.string("account.band.low")
+        case .belowZero: bandWord = localizer.string("account.band.belowZero")
         }
+        let isBelowZero = projected.cushionBand == .belowZero && !isReplay
+        let bandTip = layout == .line && !isReplay ? localizer.format("account.bandNow", bandWord) : nil
 
         let heroById = Dictionary(uniqueKeysWithValues: projected.heroTiles.map { ($0.id, $0) })
 
@@ -535,12 +538,12 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
             makeTile(
                 .excessLiquidity,
                 captionKey: layout == .line ? "account.excessLiqShort" : "account.excessLiquidity",
-                tone: .neutral,
+                tone: isBelowZero ? .critical : .neutral,
                 opensMargin: true,
                 band: (isReplay || layout == .line) ? nil : projected.cushionBand,
                 word: (isReplay || layout == .line) ? nil : bandWord,
                 barPct: (isReplay || layout == .line) ? nil : projected.cushionBarPercent,
-                extraTipSuffix: (layout == .line && !isReplay) ? localizer.format("account.bandNow", bandWord) : nil
+                extraTipSuffix: isBelowZero ? localizer.string("account.belowZero.help") : bandTip
             ),
             makeTile(
                 .buyingPower,

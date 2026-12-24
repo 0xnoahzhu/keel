@@ -332,6 +332,21 @@ public enum ChartDraggableTagTarget: Sendable, Hashable, Codable {
     case draftBracketStop
     case draftBracketTarget
 
+    /// The fields of the order window that a line of the draft stands for.
+    var draftFields: Set<OrderTicketField> {
+        switch self {
+        case .workingOrder, .alert: []
+        case .draftLimit: [.limitPrice]
+        case .draftStop: [.stopPrice]
+        case .draftTrigger: [.triggerPrice]
+        case .draftTrailing: [.trailing, .initialStop]
+        case .draftLimitOffset: [.limitOffset]
+        case .draftPriceCap: [.priceCap]
+        case .draftBracketStop: [.bracketStop]
+        case .draftBracketTarget: [.bracketTarget]
+        }
+    }
+
     public var tagId: String {
         switch self {
         case .workingOrder(let orderId, _, _): return "o:\(orderId)"
@@ -2898,7 +2913,8 @@ extension KeelStore {
                 tipFieldWord: String,
                 labelBuilder: (Double) -> String
             ) {
-                guard let px = resolveDraftPx(target, fallback: fallbackPrice),
+                guard target.draftFields.isDisjoint(with: trading.unreadDraftFields),
+                      let px = resolveDraftPx(target, fallback: fallbackPrice),
                       px.isFinite,
                       px > 0.0 else {
                     return
@@ -3096,6 +3112,9 @@ extension KeelStore {
         let acct = currentEffectiveAccountFigures(positionRows: [])
         let metrics = TicketCalculator.evaluate(draft, quote: quote, account: acct, rule: priceRule(of: draft.contract), now: clock.now)
 
+        // Without a price that can be read for the entry nothing is at stake yet, as in the order window.
+        let entryFields: Set<OrderTicketField> = [.limitPrice, .stopPrice, .triggerPrice, .trailing, .initialStop]
+        guard trading.unreadDraftFields.isDisjoint(with: entryFields) else { return zones }
         let entryPrice = rawLines.first(where: {
             $0.id == "d:entry" || $0.id == "d:stopPrice" || $0.id == "d:trigger"
         })?.price ?? (metrics.price > 0.0 ? metrics.price : nil)

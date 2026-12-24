@@ -56,7 +56,7 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
 
     public var hasNewListButton: Bool { false }
 
-    private let scrollView = NSScrollView()
+    private let scrollView = KeelScrollView()
     private let rowsContainerView: ManageListsRowsCanvasView
     private let gestures = OrderedWork()
     private let doneButton: KeelButton

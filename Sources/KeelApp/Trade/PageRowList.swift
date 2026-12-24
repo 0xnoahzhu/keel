@@ -77,7 +77,7 @@ final class PageRowList: KeelFlippedView, KeelThemeable {
     var onRowWidth: (() -> Void)?
     private var toldRowWidth: CGFloat = 0
 
-    let scrollView = NSScrollView()
+    let scrollView = KeelScrollView()
     private let documentView: PageRowsDocumentView
 
     init(accessibilityLabel: String, theme: KeelTheme) {
@@ -89,7 +89,6 @@ final class PageRowList: KeelFlippedView, KeelThemeable {
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
-        scrollView.scrollerStyle = .overlay
         scrollView.documentView = documentView
         addSubview(scrollView)
         documentView.owner = self

@@ -188,6 +188,16 @@ public struct TradeBulletinViewModel: Sendable, Hashable, Codable, Identifiable 
     public let timestampLabel: String
 }
 
+extension TradeDetailViewModel {
+    /// A bulletin of IBKR has no headline of its own: Keel takes the beginning of its text. What the headline says is not said again.
+    static func bulletinWords(title: String, text: String) -> (title: String, body: String) {
+        let (title, text) = (stripIBHeadlineMetadata(title), stripIBHeadlineMetadata(text))
+        guard !title.isEmpty, text.hasPrefix(title) else { return (title.isEmpty ? text : title, title.isEmpty ? "" : text) }
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return (lines.first ?? title, lines.dropFirst().joined(separator: " "))
+    }
+}
+
 /// Complete `News` tab presentation model (`detail.js` `news`).
 public struct TradeNewsViewModel: Sendable, Hashable, Codable {
     public let caption: String
@@ -1185,11 +1195,12 @@ extension KeelStore {
             let dayPrefix = wall.calendarDate == today
                 ? localizer.string("portfolio.range.today")
                 : dayNames.translated(wall.calendarDate.shortLabel)
+            let (title, body) = TradeDetailViewModel.bulletinWords(title: b.title, text: b.text)
             return TradeBulletinViewModel(
                 id: b.id,
                 kind: b.kind,
-                title: TradeDetailViewModel.stripIBHeadlineMetadata(b.title),
-                body: TradeDetailViewModel.stripIBHeadlineMetadata(b.text),
+                title: title,
+                body: body,
                 timestampLabel: localizer.format("portfolio.dayAndTimeET", dayPrefix, KeelFormat.timeOfDay(minute: wall.minuteOfDay))
             )
         }
@@ -1637,6 +1648,9 @@ extension KeelStore {
         } else if replayEngine.isReplaying {
             dataValue = localizer.string("tradeDetail.fact.dataHistory")
             dataTip = localizer.string("tradeDetail.tip.replayData")
+        } else if !connectionState.isConnected {
+            dataValue = localizer.string("common.frozen")
+            dataTip = localizer.string("replay.frozenTooltip")
         } else {
             dataValue = localizer.string("replay.live")
             dataTip = localizer.string("tradeDetail.tip.streaming")

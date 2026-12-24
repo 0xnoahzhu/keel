@@ -302,8 +302,11 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         speedButton.customToolTip = loc.string("replayBar.speedTip")
         speedButton.accessibilityTitle = "\(loc.string("replayBar.speed")), \(vm.speed.label)"
 
-        liveTag.text = loc.string("replay.live")
-        liveTag.toolTip = loc.string("replay.liveTooltip")
+        // Without a connection nothing is live: the bar stands where the last price came in.
+        let isConnected = store.connectionState.isConnected
+        liveTag.isFrozen = !isConnected
+        liveTag.text = loc.string(isConnected ? "replay.live" : "common.frozen")
+        liveTag.toolTip = loc.string(isConnected ? "replay.liveTooltip" : "replay.frozenTooltip")
 
         let detailsSymbol = vm.areTradeDetailsVisible ? "chevron.down" : "chevron.up"
         if detailsButton.symbolName != detailsSymbol {
@@ -324,7 +327,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         setAccessibilityLabel(
             labels.replayTimelineLabel(
                 dateLabel: isLive ? vm.dateLabel : WorkspaceDayNames(language: loc.language).translated(store.replayEngine.moment.calendarDate.label),
-                timeLabel: vm.timeLabelET, isLive: isLive
+                timeLabel: vm.timeLabelET, isLive: isLive, isConnected: isConnected
             )
         )
     }
@@ -909,6 +912,11 @@ final class ReplayLiveTagView: KeelFlippedView, KeelThemeable {
         didSet { needsDisplay = true }
     }
 
+    /// Without a connection the word has the colour of every other "Frozen", not green.
+    var isFrozen = false {
+        didSet { needsDisplay = true }
+    }
+
     private static var font: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false) }
 
     init(theme: KeelTheme) {
@@ -928,7 +936,7 @@ final class ReplayLiveTagView: KeelFlippedView, KeelThemeable {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        KeelDrawing.fillRoundedRect(bounds, radius: 5, color: theme.baseGreenSoft)
-        KeelTypography.drawSingleLine(text, in: bounds, font: Self.font, color: theme.baseGreen, alignment: .center)
+        KeelDrawing.fillRoundedRect(bounds, radius: 5, color: isFrozen ? theme.warningSoft : theme.baseGreenSoft)
+        KeelTypography.drawSingleLine(text, in: bounds, font: Self.font, color: isFrozen ? theme.warning : theme.baseGreen, alignment: .center)
     }
 }

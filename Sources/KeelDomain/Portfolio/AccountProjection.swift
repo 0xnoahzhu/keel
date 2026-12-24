@@ -8,8 +8,10 @@ public enum MarginCushionBand: String, Sendable, Hashable, Codable, CaseIterable
     case comfortable
     /// `10% <= excessLiquidity / netLiquidation < 25%` (`0.10..<0.25`).
     case watch
-    /// `excessLiquidity / netLiquidation < 10%` (`< 0.10`).
+    /// `0 <= excessLiquidity / netLiquidation < 10%` (`0..<0.10`).
     case low
+    /// `excessLiquidity < 0`: the account does not meet its margin requirement.
+    case belowZero
 
     public static let comfortableThreshold: Double = 0.25
     public static let watchThreshold: Double = 0.10
@@ -18,6 +20,7 @@ public enum MarginCushionBand: String, Sendable, Hashable, Codable, CaseIterable
 
     /// Classifies `excessLiquidity / netLiquidation` against the `25%` and `10%` edges (`account.js` line 22).
     public static func classify(excessLiquidity: Double, netLiquidation: Double) -> MarginCushionBand {
+        if excessLiquidity < 0 { return .belowZero }
         guard excessLiquidity.isFinite, netLiquidation.isFinite, netLiquidation > 0 else {
             return .low
         }
@@ -33,7 +36,7 @@ public enum MarginCushionBand: String, Sendable, Hashable, Codable, CaseIterable
         if cushionFraction >= watchThreshold {
             return .watch
         }
-        return .low
+        return cushionFraction < 0 ? .belowZero : .low
     }
 }
 

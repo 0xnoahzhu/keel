@@ -415,7 +415,7 @@ public final class PeekOverviewLowerView: KeelFlippedView, KeelThemeable {
 
     private var placedFacts: [PeekFactGridRenderer.PlacedFactItem] = []
     private var timeLeftRowRect: CGRect = .zero
-    private let severalScrollView = NSScrollView()
+    private let severalScrollView = KeelScrollView()
     private let severalRowsDocView: PeekSeveralRowsDocumentView
     private var trackingAreaRef: NSTrackingArea?
     private var activeTooltip: String?
@@ -488,7 +488,7 @@ public final class PeekOverviewLowerView: KeelFlippedView, KeelThemeable {
                 width: contentW,
                 height: visibleRowsH
             )
-            severalRowsDocView.frame = CGRect(x: 0, y: 0, width: contentW, height: totalRowsH)
+            severalScrollView.fitDocument { _ in totalRowsH }
             measuredContentHeight = topMargin + headerH + visibleRowsH
             return
         }
@@ -813,7 +813,7 @@ public final class PeekDetailsScrollView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    public let scrollView = NSScrollView()
+    public let scrollView = KeelScrollView()
     private let documentView: PeekDetailsDocumentView
 
     public init(groups: [PeekDetailGroupViewModel] = [], theme: KeelTheme = .default) {
@@ -826,7 +826,6 @@ public final class PeekDetailsScrollView: KeelFlippedView, KeelThemeable {
         scrollView.borderType = .noBorder
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
-        scrollView.scrollerStyle = .overlay
         scrollView.hasHorizontalScroller = false
         scrollView.documentView = documentView
         addSubview(scrollView)

@@ -1,5 +1,6 @@
 import AppKit
 import KeelCore
+import KeelStorage
 import KeelUI
 
 /// Modal `Change PIN…` / `Set PIN…` sheet inside `Settings › Privacy and Security`
@@ -223,6 +224,13 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
             return
         }
         super.keyDown(with: event)
+    }
+
+    /// A PIN ends at six characters, as in the field of the lock screen: what comes after them is not taken.
+    public func controlTextDidChange(_ notification: Notification) {
+        guard let field = notification.object as? NSSecureTextField, field.stringValue.count > LockManager.pinLength else { return }
+        field.stringValue = String(field.stringValue.prefix(LockManager.pinLength))
+        field.currentEditor()?.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)
     }
 
     public func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {

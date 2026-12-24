@@ -108,7 +108,7 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable, Aux
     var onUserActivity: (() -> Void)?
 
     let searchField: KeelSearchField
-    private let scrollView = NSScrollView()
+    private let scrollView = KeelScrollView()
     private let columnsDocumentView: ShortcutsColumnsDocumentView
 
     init(viewModel: ShortcutsViewModel, theme: KeelTheme) {
@@ -142,7 +142,6 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable, Aux
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
-        scrollView.scrollerStyle = .overlay
         scrollView.borderType = .noBorder
         scrollView.documentView = columnsDocumentView
 

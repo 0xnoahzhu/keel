@@ -57,7 +57,7 @@ public final class PeekContainerController: NSViewController {
     private let overviewContainerView = KeelFlippedView()
     /// The middle of the panel; it scrolls when the window is too low for all of it (`PLAN.md` A30). `Details` and the news
     /// scroll by themselves.
-    let middleScrollView = NSScrollView()
+    let middleScrollView = KeelScrollView()
     private let middleView = KeelFlippedView()
     /// What the middle shows: another row or tab begins at its top.
     private var middleContent: MiddleContent?
@@ -318,7 +318,6 @@ public final class PeekContainerController: NSViewController {
         middleScrollView.borderType = .noBorder
         middleScrollView.hasVerticalScroller = true
         middleScrollView.autohidesScrollers = true
-        middleScrollView.scrollerStyle = .overlay
         middleScrollView.verticalScrollElasticity = .none
         middleScrollView.horizontalScrollElasticity = .none
         middleScrollView.documentView = middleView

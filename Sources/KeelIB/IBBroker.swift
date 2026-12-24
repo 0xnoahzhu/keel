@@ -405,7 +405,9 @@ public actor IBBroker: KeelBroker {
             positionBook = IBPositionBook(accountId: accountId)
             registry = IBOrderRegistry(accountId: accountId, log: log, clock: clock)
             lostAnswers = []
-            (exercises, doubts, changeDoubts) = ([:], [:], [:])
+            // IBKR can still refuse those of the other accounts of this login. Another login has numbers of its own.
+            exercises = exercises.filter { named.contains($0.value.request.accountId) }
+            (doubts, changeDoubts) = ([:], [:])
             (fills, fillOrder, positionLines, lastFigures, lastPositions) = ([:], [], [:], nil, [])
         }
         let config = await log.attempt("read the settings of IB Gateway") { try await client.fetchConfig() }

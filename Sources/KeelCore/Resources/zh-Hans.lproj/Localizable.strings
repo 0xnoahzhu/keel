@@ -4027,7 +4027,7 @@
 "gateway.problem.namedNoAccount" = "IB Gateway 没有给出账户。请确认它已登录。";
 "gateway.problem.clientNumberInUse" = "另一个程序正以客户端 ID %@ 连接 IB Gateway。请关闭它，或在设置中为 Keel 换一个 ID。";
 "gateway.problem.notPaper" = "Keel 目前只支持模拟盘账户，已断开连接。这个 IB Gateway 登录的是实盘账户。";
-"gateway.problem.tooOld" = "这个 IB Gateway 版本过旧，请安装较新的版本。";
+"gateway.problem.tooOld" = "Keel 需要 IB Gateway 10.50 或更新的版本，这个版本较旧。请从 IBKR 安装当前的稳定版，然后重新连接。";
 "gateway.problem.notInDollars" = "此账户不以美元计价。Keel 只支持美元账户。";
 "gateway.fact.viewOnly" = "Keel 已设为仅查看，无法发送、修改或撤销订单。";
 "gateway.fact.refused" = "IB Gateway 拒绝了连接。";
@@ -4746,3 +4746,17 @@
 "ticket.fact.snapOffset" = "吸附订单的偏移必须是不小于 0 的金额。";
 "ticket.fact.gtdFutureExample" = "GTD 需要一个将来的日期，例如 gtd fri 或 gtd dec 18。";
 "ticket.fact.gtdPassed" = "GTD 需要一个将来的日期：%@ 已经过去。";
+
+/* A84 */
+"account.band.belowZero" = "不足";
+"account.belowZero.help" = "低于零：账户未满足 IBKR 的保证金要求，IBKR 可能不经询问就平掉持仓。";
+"notifications.text.belowZero" = "剩余流动性低于零";
+"notifications.text.belowZeroBody" = "剩余流动性为 %@。账户未满足 IBKR 的保证金要求，IBKR 可能不经询问就平掉持仓。";
+"alerts.status.noHistory" = "监控中。未检查错过的提醒：IBKR 不提供此代码的历史数据";
+"notifications.otherAccount.inLogin" = "在窗口标题处选择这个账户，即可打开这条通知。";
+"replay.frozenTooltip" = "未连接：停在收到最后一个价格的地方";
+"a11y.replayTimelineFrozen" = "交易日回放时间轴，未连接，%@，%@";
+"notifications.fact.exerciseLost" = "未确认：%@ 的行权";
+"notifications.fact.lapseLost" = "未确认：%@ 的放弃行权";
+"notifications.fact.exerciseLeft" = "在 IBKR 处理之前，IB Gateway 登录了另一个账户，如果被拒绝，Keel 不会收到消息。请在到期之前到 IBKR 查看它是否有效。";
+"review.exercise.sentBefore" = "已提交过其中 %@ 张合约的行权或放弃行权，IBKR 尚未处理。处理之后，持仓才会变化。";

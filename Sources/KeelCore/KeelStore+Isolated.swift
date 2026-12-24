@@ -32,7 +32,10 @@ extension KeelStore {
         let broker = broker.logged(by: disk.log, clock: clock)
         let undo = UndoStack(log: disk.log)
         let settingsStore = SettingsStore(diskStore: disk, undoStack: undo)
-        let lockSymbols = LockSymbolList(diskStore: disk, undoStack: undo, hasInventedNumbers: simulationControl != nil)
+        let lockSymbols = LockSymbolList(
+            diskStore: disk, undoStack: undo,
+            defaultUserSymbols: simulationControl == nil ? [] : LockSymbolList.canonicalDefaultUserSymbols, hasInventedNumbers: simulationControl != nil
+        )
         let lockManager = LockManager(
             diskStore: disk,
             secretStore: effects.secretStore,

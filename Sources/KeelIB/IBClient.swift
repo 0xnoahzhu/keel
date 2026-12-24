@@ -1056,7 +1056,7 @@ public actor IBClient {
 
         state = .connecting
         emit(.sessionStateChanged(state))
-        let versions = configuration.minServerVersion ... configuration.maxServerVersion
+        let versions = min(.v100Envelope, configuration.minServerVersion) ... configuration.maxServerVersion
         let beganAt = clock.now
         logbook.connecting(attempt: max(1, outageRetryAttempts), clientId: clientId, versions: versions)
 
@@ -1225,7 +1225,9 @@ public actor IBClient {
     private func wrapSendHandshake(on connection: IBFrameConnection) async throws {
         do {
             try await connection.sendClientHandshake(
-                minVersion: configuration.minServerVersion,
+                // A Gateway that is older than every version asked for hangs up without a word. Asked for any version, it names its own, and Keel
+                // can say that it is too old (`establishSession`).
+                minVersion: min(.v100Envelope, configuration.minServerVersion),
                 maxVersion: configuration.maxServerVersion,
                 connectOptions: configuration.connectOptions
             )

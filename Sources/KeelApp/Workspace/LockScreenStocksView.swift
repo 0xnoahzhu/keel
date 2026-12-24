@@ -404,7 +404,7 @@ public final class LockStocksSearchPopoverContentView: KeelFlippedView, KeelThem
     public var onUserActivity: (() -> Void)?
 
     public let searchField: KeelSearchField
-    private let scrollView = NSScrollView()
+    private let scrollView = KeelScrollView()
     private let resultsView: SearchResultsDocumentView
 
     public init(viewModel: LockStocksViewModel, theme: KeelTheme = .default) {

@@ -185,7 +185,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
     var onUserActivity: (() -> Void)?
 
     private let sidebarView: SettingsSidebarView
-    private let scrollView = NSScrollView()
+    private let scrollView = KeelScrollView()
     private let formDocumentView = KeelFlippedView()
 
     private var noteBarView: KeelNoteBarView?
@@ -235,7 +235,6 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
         // Over the page: a bar that takes room of its own would make every group narrower.
-        scrollView.scrollerStyle = .overlay
         scrollView.borderType = .noBorder
         scrollView.documentView = formDocumentView
         addSubview(scrollView)

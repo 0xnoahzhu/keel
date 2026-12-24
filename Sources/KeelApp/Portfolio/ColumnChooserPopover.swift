@@ -162,9 +162,9 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
     let reorderController: KeelReorderController
     private let resetButton: KeelButton
     private let doneButton: KeelButton
-    private let shownScrollView = NSScrollView()
+    private let shownScrollView = KeelScrollView()
     private let shownListView: ShownColumnsDocumentView
-    private let addableScrollView = NSScrollView()
+    private let addableScrollView = KeelScrollView()
     private let addableListView: AddableColumnsDocumentView
     private var noteBarView: KeelNoteBarView?
 
@@ -205,7 +205,6 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
             sv.hasVerticalScroller = true
             sv.hasHorizontalScroller = false
             sv.autohidesScrollers = true
-            sv.scrollerStyle = .overlay
         }
         shownScrollView.documentView = shownListView
         addableScrollView.documentView = addableListView

@@ -79,7 +79,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
     public let reviewButton: KeelButton
     public private(set) var noteBarView: KeelNoteBarView?
 
-    private let scrollView = NSScrollView()
+    private let scrollView = KeelScrollView()
     private let documentView: StrategyDocumentView
     private let netInputField: NetLimitFieldView
     /// What the user typed last, before the model read it.

@@ -411,6 +411,27 @@ struct SentAsSaidTests {
         await rig.end()
     }
 
+    @Test("A refusal that comes after the trade date of the exercise is told; a mere word about it is not (JOIN2-7)", arguments: [(201, true), (9_999, false)])
+    func exerciseRefusedInTheEvening(_ code: Int, _ isTold: Bool) async throws {
+        var scenario = WireScenarioBuilder.paperDay()
+        let call = try #require(scenario.option("NVDA", "20261218", 180, isCall: true))
+        scenario.positions.append(WirePosition(conId: call.id, quantity: 3, averageCost: 800))
+        let rig = try await BrokerRig.connected(scenario) { $0.orderAnswerSeconds = 2 }
+        let long = try #require(await rig.broker.positions().first { $0.contract.kind == .option && $0.quantity == 3 })
+        let day = SessionSchedule.usEquities.tradeDate(at: rig.clock.now)
+        try await rig.broker.exerciseOption(OptionExerciseRequest(accountId: long.accountId, contract: long.contract, quantity: 2))
+        let number = try #require(await rig.gateway.exercises.last?.integer("orderId"))
+        rig.clock.advance(by: .seconds(86_400))
+        #expect(SessionSchedule.usEquities.tradeDate(at: rig.clock.now) != day)
+        try await rig.until("Keel is connected") { await rig.broker.connectionState().isConnected }
+        let start = await rig.log.count
+        await rig.gateway.notify(code, "Not today.", id: number)
+        await rig.gateway.notify(2_148, "A mark for the test.")
+        _ = try await rig.log.first(from: start) { if case .marginWarning = $0 { true } else { nil } }
+        #expect(await rig.log.since(start).contains { if case .exerciseAnswered = $0 { true } else { false } } == isTold)
+        await rig.end()
+    }
+
     @Test("An exercise that IBKR shows as an order is no order of Keel, neither while it is listed nor when it is gone (OUT-X2)")
     func exerciseIsNoOrder() async throws {
         var scenario = WireScenarioBuilder.paperDay()

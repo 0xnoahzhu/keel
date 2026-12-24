@@ -279,6 +279,7 @@ public final class OrderWindowSheetController: NSViewController {
         )
         guard isVisible else {
             activeTicket = nil
+            store.setUnreadDraftFields(of: nil)
             closeOrderTypeMenu()
             isGoodTillDatePopoverOpen = false
             conditionsPopover.isHidden = true
@@ -454,6 +455,7 @@ public final class OrderWindowSheetController: NSViewController {
         } else if store.activeOrderDraft != vm.draft {
             store.updateOrderDraft(vm.draft)
         }
+        store.setUnreadDraftFields(of: vm)
         reloadFromStore()
     }
 

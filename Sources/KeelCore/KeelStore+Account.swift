@@ -30,6 +30,8 @@ public struct AccountDesk: Sendable {
     var keptOrders: [AccountNumber: [String: OrderDraft]] = [:]
     var ordersOnTheirWay = 0
     var waitingForAnswers: [CheckedContinuation<Void, Never>] = []
+    /// The accounts whose excess liquidity is below zero, and when that was told last (`KeelStore+MarginWatch.swift`).
+    var belowZero: [AccountNumber: MarginBelowZero] = [:]
 }
 
 /// IB Gateway was signed in to another account.
@@ -215,7 +217,12 @@ extension KeelStore {
     private func leave(for next: AccountNumber) async {
         let former = shownAccount
         await saveRunningAlertValues()
-        let lost = trading.unanswered.values.map(\.order)
+        let lost = Array(trading.unanswered.values)
+        // Another account of the same login still hears of its exercises. A position that is not known says nothing.
+        let positions = alertWatch.hasLivePositions ? livePositions : nil
+        let exercises = accountDesk.login.contains { $0 == former } ? [] : openExercises(of: former) { contract in
+            positions.map { $0.first { $0.contract.id == contract.id }?.quantity ?? 0 }
+        }
         let openCancels = ordersWithOpenCancel
         let alerts = (await log.attempt("read the alerts") { try await keptAlerts(of: next) }) ?? []
         await undoStack.clearAll()
@@ -223,11 +230,12 @@ extension KeelStore {
         leaveAccount(for: next, with: alerts)
         // Once more, for a note that was on its way there.
         await undoStack.clearAll()
-        if let former { for order in lost { await tellOfLostAnswer(order, in: former) } }
+        if let former { for lost in lost { await tellOfLostAnswer(lost.order, in: former, cancelled: lost.cancelled) } }
         if let former, let failedClose { await tell(failedClose, in: former) }
+        await tellOfLeftExercises(exercises)
         for order in openCancels {
             await tellOfLostAnswer(
-                OrderTicketViewModel.draft(for: order), in: order.accountId, detail: "cancel.fact.accountChanged", quantity: order.totalQuantity
+                OrderTicketViewModel.draft(for: order), in: order.accountId, detail: "cancel.fact.accountChanged", quantity: order.totalQuantity, cancelled: []
             )
         }
     }
@@ -277,7 +285,7 @@ extension KeelStore {
     /// Nobody waits any more for the answer about an order of an account that Keel has left: its notices say where to look.
     func tellOfLostAnswer(
         _ order: OrderDraft?, in account: AccountNumber, detail key: String = "review.fact.accountChanged", quantity: Decimal? = nil,
-        cancelled: [Order] = []
+        cancelled: [Order]
     ) async {
         let english = TradingPhrases(localizer: .english, now: clock.now)
         let detail = Localizer.english.string(key)

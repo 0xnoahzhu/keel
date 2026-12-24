@@ -145,7 +145,7 @@ public final class KeelTableView: NSView, KeelThemeable {
     public let rowReorderController: KeelReorderController
 
     private let headerView = TableHeaderSurfaceView()
-    private let scrollView = NSScrollView()
+    private let scrollView = KeelScrollView()
     private let bodyDocumentView = TableBodyDocumentView()
     private let footerView = TableFooterSurfaceView()
 

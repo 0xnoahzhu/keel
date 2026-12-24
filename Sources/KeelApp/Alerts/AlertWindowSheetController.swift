@@ -320,7 +320,7 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
     let cancelButton: KeelButton
     let saveButton: KeelButton
     let refusalLabel: AlertsTextView
-    private let formScroll = NSScrollView()
+    private let formScroll = KeelScrollView()
     private var isRefusal = false
 
     override init(theme: KeelTheme) {
@@ -341,7 +341,6 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         formScroll.drawsBackground = false
         formScroll.hasVerticalScroller = true
         formScroll.autohidesScrollers = true
-        formScroll.scrollerStyle = .overlay
         formScroll.verticalScrollElasticity = .none
         formScroll.documentView = form
 

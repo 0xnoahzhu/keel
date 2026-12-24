@@ -1537,6 +1537,7 @@ What the reports of `A71` to `A80` and the first walk of the rehearsal (`A77`) n
 
 - **Not yours:** the wording of both languages (`A81`), the limits of IB and lost connections (`A82`: `MarketHub`, `IBClient`), the reading direction (`A23`), orders after Confirm and the strategy builder (`A83`).
 - **Tests:** one for each point that can be seen or read by a test, with the real window for 1, 5, 7, 9, 12, 16 and 17. The pictures of the pages with a scroll bar are looked at before and after.
+- **Decided by the coordinator while the step was being built:** *point 6:* an alert whose symbol has no history shows its distance from the market like every other one as soon as a price is there; that the time before could not be looked back stands in the row only until then, and afterwards in the help tag of the row. *Point 2* holds for the notifications page and the panel at the bell as well: a bulletin never shows its text twice. *Point 17:* the figure of the day gives way only where the buttons really need the room.
 
 ### A85 Numbers and Joins, Read Again (`ui`, after `A62`, `A72` to `A76`)
 From the last two areas of `docs/dev/reviews/READ-2.md`: `NUM2-1`, `NUM2-2`, `NUM2-4`, `NUM2-5`, `NUM2-6`, `NUM2-X1`, `NUM2-X2`, `NUM2-X3`, `JOIN2-2`, `JOIN2-9`, `JOIN2-X4`, `JOIN2-X5`. `JOIN2-1` is `NUM2-1`, `JOIN2-3` is `NUM2-2`, `JOIN2-5` is `NUM2-6`.

@@ -4027,7 +4027,7 @@
 "gateway.problem.namedNoAccount" = "IB Gateway named no account. Check that it is signed in.";
 "gateway.problem.clientNumberInUse" = "Another program is connected to IB Gateway under client ID %@. Close it, or give Keel another number in Settings.";
 "gateway.problem.notPaper" = "Keel works with paper accounts only for now, and has closed the connection. This IB Gateway is signed in to a live account.";
-"gateway.problem.tooOld" = "This IB Gateway is too old for Keel. Install a newer version.";
+"gateway.problem.tooOld" = "Keel needs IB Gateway 10.50 or newer, and this one is older. Install the current Stable version from IBKR, then connect again.";
 "gateway.problem.notInDollars" = "This account is not kept in US dollars. Keel works with accounts in US dollars only.";
 "gateway.fact.viewOnly" = "Keel is set to view only. Orders cannot be sent, changed or cancelled.";
 "gateway.fact.refused" = "IB Gateway refused the connection.";
@@ -4746,3 +4746,17 @@
 "ticket.fact.snapOffset" = "Snap orders take a dollar offset of 0 or more.";
 "ticket.fact.gtdFutureExample" = "GTD needs a date in the future, for example gtd fri or gtd dec 18.";
 "ticket.fact.gtdPassed" = "GTD needs a date in the future: %@ has passed.";
+
+/* A84 */
+"account.band.belowZero" = "deficit";
+"account.belowZero.help" = "Below zero: the account does not meet the margin that IBKR requires, and IBKR may close positions without asking first.";
+"notifications.text.belowZero" = "Excess liquidity is below zero";
+"notifications.text.belowZeroBody" = "Excess liquidity is %@. The account does not meet the margin that IBKR requires, and IBKR may close positions without asking first.";
+"alerts.status.noHistory" = "Watching. Missed alerts not checked: IBKR gives no history for this symbol";
+"notifications.otherAccount.inLogin" = "Choose this account in the title of the window to open the notice.";
+"replay.frozenTooltip" = "No connection: this is where the last price came in";
+"a11y.replayTimelineFrozen" = "Day replay timeline, no connection, %@, %@";
+"notifications.fact.exerciseLost" = "Not confirmed: the exercise of %@";
+"notifications.fact.lapseLost" = "Not confirmed: the lapse of %@";
+"notifications.fact.exerciseLeft" = "IB Gateway was signed in to another account before IBKR had processed it, so Keel would not hear of a refusal. Before the expiry, look at IBKR whether it stands.";
+"review.exercise.sentBefore" = "An exercise or lapse of %@ of these contracts was already sent, and IBKR has not processed it yet. The position changes only then.";

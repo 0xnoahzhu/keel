@@ -24,6 +24,8 @@ struct AlertWatching {
 
     /// What the history did not answer for. It stands in the file too, until it is looked up.
     var notLookedUp: [Stretch] = []
+    /// The symbols for which IBKR said that it has no history. They are not asked for again before the next start (`A84`).
+    var withoutHistory: Set<String> = []
     /// When it is asked for again, after a pause that grows.
     var nextLook: Date?
     var looks = 0
@@ -318,6 +320,24 @@ extension KeelStore {
 
     static let notWatchedWhileClosedStatus = "Not watched while Keel was closed"
     static let notLookedUpStatus = "Missed alerts not checked yet: IBKR\u{2019}s history does not answer"
+    static let noHistoryStatus = "Watching. Missed alerts not checked: IBKR gives no history for this symbol"
+
+    /// Whether IBKR said that there is nothing to look back in for `rule`, which would be looked back for otherwise.
+    func hasNoHistory(_ rule: AlertRule) -> Bool {
+        guard rule.isEnabled, let symbol = rule.subject.underlyingSymbol, alertWatch.withoutHistory.contains(symbol) else { return false }
+        return MissedAlertScanner.readsBars(of: rule.condition.kind) || AlertEvaluator.measuresDayExtreme(rule.condition.kind)
+    }
+
+    /// Whether the refusal is IBKR's last word: it knows no such stock, or has no history of it for this login. Everything else is asked again.
+    nonisolated static func saysThereIsNoHistory(_ error: any Error) -> Bool {
+        switch error as? BrokerError {
+        case .unknownSymbol: true
+        case .gatewayError(200, _): true
+        case .gatewayError(162, let message):
+            ["no data", "no historical data", "no market data permissions"].contains { message.localizedCaseInsensitiveContains($0) }
+        default: false
+        }
+    }
 
     /// Whether the history still owes what happened to `rule`: in a stretch that nobody watched, or today before now.
     func isNotLookedUp(_ rule: AlertRule) -> Bool {
@@ -488,15 +508,18 @@ extension KeelStore {
     }
 
     /// Bars of the symbols, three questions at a time: the charts share the same allowance. A symbol for which IB has nothing has an empty
-    /// list; one whose question failed is not in the answer, and has to be asked for again.
+    /// list, also when it said so with a refusal, and is not asked for again; one whose question failed is not in the answer, and has to be
+    /// asked for again.
     private func alertBars(of symbols: Set<String>, interval: BarInterval, query: BarQuery) async -> [String: [Bar]] {
         // After a start nobody may have asked for the symbol yet; the alert itself still knows its stock.
         let ofAlerts = Dictionary(
             alertEngineState.rules.compactMap(\.subject.contract).filter { $0.kind != .option }.map { ($0.symbol, $0) }
         ) { first, _ in first }
-        var waiting = symbols.sorted().map { ($0, equityOrIndexContract(forSymbol: $0) ?? ofAlerts[$0]) }[...]
-        var found: [String: [Bar]] = [:]
-        await withTaskGroup(of: (String, [Bar]?).self) { [broker, log] group in
+        let known = alertWatch.withoutHistory
+        var waiting = symbols.subtracting(known).sorted().map { ($0, equityOrIndexContract(forSymbol: $0) ?? ofAlerts[$0]) }[...]
+        var found = Dictionary(uniqueKeysWithValues: symbols.intersection(known).map { ($0, [Bar]()) })
+        var without: Set<String> = []
+        await withTaskGroup(of: (String, [Bar]?, isWithout: Bool).self) { [broker, log] group in
             func askNext() {
                 while let (symbol, contract) = waiting.popFirst() {
                     guard let contract else {
@@ -510,21 +533,24 @@ extension KeelStore {
                                 try await broker.bars(
                                     contract: contract, interval: interval, query: query, extendedHours: interval != .day1, keepUpToDate: false
                                 )
-                            })
+                            }, false)
                         } catch {
                             log.failed("bars for an alert", error)
-                            return (symbol, nil)
+                            return (symbol, nil, Self.saysThereIsNoHistory(error))
                         }
                     }
                     return
                 }
             }
             for _ in 0..<3 { askNext() }
-            while let (symbol, bars) = await group.next() {
+            while let (symbol, bars, isWithout) = await group.next() {
                 if let bars { found[symbol] = bars }
+                if isWithout { (found[symbol], _) = ([], without.insert(symbol)) }
                 askNext()
             }
         }
+        // A search that was ended belongs to an account that has left.
+        if !Task.isCancelled { alertWatch.withoutHistory.formUnion(without) }
         return found
     }
 

@@ -47,6 +47,11 @@ struct UsingSentAsSaidTests {
             #expect(await user.waits { user.store.effectivePositions.contains { $0.contract.option?.strike == 170 } })
             let held = try #require(user.store.effectivePositions.first { $0.contract.option?.strike == 170 })
             try await user.store.exerciseOption(OptionExerciseRequest(accountId: held.accountId, contract: held.contract, quantity: 1))
+            // The simulated market has worked on it at once: the position is smaller, and nothing is open.
+            #expect(await user.waits { user.store.effectivePositions.first { $0.contract.option?.strike == 170 }?.quantity == 2 })
+            #expect(user.store.orderTicketEnvironment(for: held.contract)?.exercisesSentToday == 0)
+            // IBKR works on it at night: until then the position is as it was.
+            await user.store.noteSentExercise(OptionExerciseRequest(accountId: held.accountId, contract: held.contract, quantity: 1), held: 2)
             #expect(await user.store.openExerciseReview(held.contract) == nil)
             #expect(await user.nowSees("Exercise Option"))
             #expect(await user.waits { user.seesText("An exercise or lapse of 1 of these contracts was already sent today.") })

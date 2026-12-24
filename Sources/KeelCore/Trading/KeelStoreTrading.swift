@@ -7,6 +7,8 @@ import KeelStorage
 
 /// What the trading views need beside the account and the quotes.
 public struct TradingWorkspace: Sendable {
+    /// The price fields of the open order window whose text cannot be read: the chart of Trade behind it draws no line for them.
+    var unreadDraftFields: Set<OrderTicketField> = []
     /// What IBKR says about a contract, by `Contract.id`: price steps, order types, hours.
     public internal(set) var facts: [String: ContractMetadata] = [:]
     /// The trade date each of them was asked for: hours and order types are asked for again on the next one.
@@ -40,8 +42,9 @@ public struct TradingWorkspace: Sendable {
     var unanswered: [String: UnansweredOrder] = [:]
     /// The orders a closing order took the place of, by the id of the closing order: a refusal that comes late names them.
     var replacedOrders: [String: [Order]] = [:]
-    /// The exercises and lapses that Keel has sent, with their trade date.
-    var sentExercises: [(request: OptionExerciseRequest, day: TradeDate)] = []
+    /// The exercises and lapses that Keel has sent, of every account: another one may come back.
+    var sentExercises: [SentExercise] = []
+    var areSentExercisesRead = false
     /// What IBKR answered to cancels, and what it said about working orders (G01).
     var answers = OrderAnswers()
     /// The contract that the note about a draft is about, with the text of that note.
@@ -133,8 +136,10 @@ extension KeelStore {
             conditionQuotes: quotes(for: known),
             localizer: localizer
         )
-        environment.exercisesSentToday = trading.sentExercises
-            .filter { $0.request.contract.id == contract.id && $0.day == currentTradeDate }.reduce(0) { $0 + $1.request.quantity }
+        let held = environment.position?.quantity ?? 0
+        let sent = openExercises(of: shownAccount) { $0.id == contract.id ? held : nil }.filter { $0.request.contract.id == contract.id }
+        environment.exercisesSentToday = sent.reduce(0) { $0 + $1.request.quantity }
+        environment.areExercisesOfToday = sent.allSatisfy { EasternWallTime(date: $0.sentAt).calendarDate == EasternWallTime(date: clock.now).calendarDate }
         return environment
     }
 
@@ -175,6 +180,14 @@ extension KeelStore {
         let change = PortfolioPendingOrderModification.make(orderId: id, patch: ticket.patch, isOption: ticket.isOption, localizer: localizer)
         guard change?.patch != portfolioState.pendingModificationsByOrderId[id]?.patch else { return }
         portfolioState.pendingModificationsByOrderId[id] = change
+        tradingDidChange()
+    }
+
+    /// The order window tells what of its draft cannot be read just now; nothing once it is closed.
+    public func setUnreadDraftFields(of ticket: OrderTicketViewModel?) {
+        let fields = ticket.map { $0.isModifying ? [] : $0.unreadPriceFields } ?? []
+        guard trading.unreadDraftFields != fields else { return }
+        trading.unreadDraftFields = fields
         tradingDidChange()
     }
 
@@ -845,7 +858,7 @@ extension KeelStore {
     /// The lists of IBKR cannot tell any more what became of it: a notice says where to look, and nothing is offered again.
     func leaveOrderUnknown(id: String) async {
         guard let lost = trading.unanswered.removeValue(forKey: id), let account = shownAccount else { return }
-        await tellOfLostAnswer(lost.order, in: account, detail: "start.question.unknown")
+        await tellOfLostAnswer(lost.order, in: account, detail: "start.question.unknown", cancelled: lost.cancelled)
         await forgetQuestion(id, of: account)
     }
 

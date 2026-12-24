@@ -9,7 +9,14 @@ public enum TypedTime: Sendable {
     /// The moment of `"9:35 AM"` or `"14:30"` typed at `now`; `nil` for text that is no time.
     /// - From 8 PM on it is tonight while that is still to come on the calendar in New York.
     /// - Every other time lies in the trade date that runs: from 8 PM on that is the next one, whose evening is the one before it.
+    /// - With its day (`label(of:now:)`) it is that day, the nearest one of that name.
     public static func moment(of raw: String, now: Date) -> Date? {
+        if let (month, day, clock) = dated(raw) {
+            guard let minute = minuteOfDay(clock) else { return nil }
+            let year = EasternWallTime(date: now).calendarDate.year
+            return (year - 1...year + 1).compactMap { TradeDate(validatingYear: $0, month: month, day: day)?.easternDate(minuteOfDay: minute) }
+                .min { abs($0.timeIntervalSince(now)) < abs($1.timeIntervalSince(now)) }
+        }
         guard let minute = minuteOfDay(raw) else { return nil }
         let wall = EasternWallTime(date: now)
         let today = wall.calendarDate
@@ -23,6 +30,26 @@ public enum TypedTime: Sendable {
         }
         return (minute >= TradeDate.rollMinuteET ? tradeDate.addingCalendarDays(-1) : tradeDate).easternDate(minuteOfDay: minute)
     }
+
+    /// How `moment` is written at `now`: the time alone while that means this moment, and with its day otherwise (`"Dec 21, 9:30 PM"`).
+    public static func label(of moment: Date, now: Date) -> String {
+        let wall = EasternWallTime(date: moment)
+        let clock = KeelFormat.timeOfDay(minute: wall.minuteOfDay)
+        let meant = Self.moment(of: clock, now: now).map { abs($0.timeIntervalSince(moment)) < 60 } ?? false
+        return meant ? clock : "\(wall.calendarDate.shortLabel), \(clock)"
+    }
+
+    /// Whether `raw` names a day beside its time.
+    public static func namesDay(_ raw: String) -> Bool { dated(raw) != nil }
+
+    /// `"Dec 21, 9:30 PM"` in its parts.
+    public static func dated(_ raw: String) -> (month: Int, day: Int, clock: String)? {
+        guard let match = raw.trimmingCharacters(in: .whitespaces).wholeMatch(of: #/([A-Z][a-z]{2}) (\d{1,2}), (.+)/#),
+              let month = months.firstIndex(of: String(match.1)), let day = Int(match.2) else { return nil }
+        return (month + 1, day, String(match.3))
+    }
+
+    private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
     /// The minute of the day of `"9:35 AM"`, `"3:45pm"`, `"14:30"` or `"09:35:00"`.
     public static func minuteOfDay(_ raw: String) -> Int? {

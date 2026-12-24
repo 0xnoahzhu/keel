@@ -308,7 +308,7 @@ extension OrderTicketViewModel {
         case .trailing: return draft.trailing.map { phrases.offset($0.value) } ?? ""
         case .limitOffset: return phrases.offset(draft.limitOffset ?? 0)
         case .offset: return phrases.offset(draft.offsetValue ?? 0)
-        case .goodAfterTime: return draft.goodAfterTime ?? ""
+        case .goodAfterTime: return draft.goodAfterTime.map(phrases.timeWithDay) ?? ""
         case .displaySize: return draft.displaySize.map { KeelFormat.integer($0) } ?? ""
         default: return price(in: field).map(phrases.price) ?? ""
         }

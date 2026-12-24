@@ -629,7 +629,8 @@ extension IBBroker {
             for id in waiters.keys { stopWaiting(for: error.id, id, error: Self.refusal(error)) }
             return
         }
-        guard exercise.tradeDate == SessionSchedule.usEquities.tradeDate(at: clock.now) else {
+        // A refusal is always told: IBKR may work on it only after the trade date in which it was sent.
+        guard isRefused || exercise.tradeDate == SessionSchedule.usEquities.tradeDate(at: clock.now) else {
             return made("not told: the exercise is of an earlier day", of: error)
         }
         made(isRefused ? "the exercise is refused later" : "a notice about an exercise", of: error)

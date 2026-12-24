@@ -581,6 +581,19 @@ public actor DiskStore {
         configDirectory.appendingPathComponent("unanswered-orders.json", isDirectory: false)
     }
 
+    // MARK: - Exercises That Were Sent (`config/sent-exercises.json`)
+
+    /// Those of every account: the store keeps them all and writes the whole list again.
+    public func sentExercises() throws(StorageError) -> [SentExercise] {
+        try readKept([SentExercise].self, at: exercisesFileURL, defaults: []) ?? []
+    }
+
+    public func saveSentExercises(_ list: [SentExercise]) throws(StorageError) { try writeJSON(list, to: exercisesFileURL) }
+
+    private nonisolated var exercisesFileURL: URL {
+        configDirectory.appendingPathComponent("sent-exercises.json", isDirectory: false)
+    }
+
     // MARK: - The Folder Itself
 
     /// Whether Keel can keep anything at all: makes its folder when it is not there, and writes, reads and deletes a file in it. The error has

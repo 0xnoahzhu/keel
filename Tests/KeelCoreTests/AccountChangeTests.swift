@@ -438,6 +438,83 @@ struct AccountChangeTests {
         }
     }
 
+    /// A held option, and an exercise of one contract of it that IBKR has not worked on.
+    private func exercise(_ store: KeelStore) async throws -> OptionExerciseRequest {
+        let call = try Contract.option(underlying: "NVDA", expiry: "20261211", strike: 170, right: .call), market = try broker(store)
+        _ = try await market.placeOrder(BrokerOrderRequest(contract: call, side: .buy, orderType: "MKT", quantity: 3))
+        for _ in 0..<3 { await market.stepTick() }
+        await store.flushBrokerEvents()
+        let held = try #require(store.livePositions.first { $0.contract.option?.strike == 170 && $0.quantity == 3 })
+        let request = OptionExerciseRequest(accountId: held.accountId, contract: held.contract, quantity: 1)
+        await store.noteSentExercise(request, held: held.quantity)
+        return request
+    }
+
+    @Test("Exercises count for the account they were sent in, still after 8:00 PM, and a refusal is told there although another one is on show (JOIN2-7, JOIN2-8, JOIN2-X3)")
+    func exercisesByAccount() async throws {
+        try await Fixture.run(login: Self.both) { store, clock in
+            let request = try await exercise(store)
+            @MainActor func sent() -> Int? { store.orderTicketEnvironment(for: request.contract)?.exercisesSentToday }
+            #expect(sent() == 1)
+            await store.changeAccount(to: Self.live)
+            await store.flushBrokerEvents()
+            #expect(store.shownAccount == Self.live && sent() == 0)
+            #expect(store.trading.sentExercises.allSatisfy { !$0.isToldAsLost }, "The login still has the account: a refusal reaches Keel.")
+            await store.changeAccount(to: Self.paper)
+            await store.flushBrokerEvents()
+            #expect(sent() == 1)
+            clock.advance(by: .seconds(7 * 3_600))
+            #expect(EasternWallTime(date: clock.now).minuteOfDay > TradeDate.rollMinuteET && sent() == 1)
+            await store.changeAccount(to: Self.live)
+            try await broker(store).say([
+                .exerciseAnswered(accountId: Self.paper, exercise: request, code: 201, message: "Not today", isRefused: true)
+            ])
+            await store.flushBrokerEvents()
+            #expect(store.trading.sentExercises.isEmpty && !store.notificationEntries.contains { $0.item.body == "IBKR: Not today." })
+            await store.changeAccount(to: Self.paper)
+            await store.flushBrokerEvents()
+            let told = try #require(store.notificationEntries.first { $0.item.body == "IBKR: Not today." })
+            #expect(told.owner == .account(Self.paper) && told.item.kind == .reject && sent() == 0)
+        }
+    }
+
+    @Test("The login changes: the account that is left is told once of an exercise that IBKR has not worked on (JOIN2-X3)")
+    func exerciseOfTheFormerLogin() async throws {
+        try await Fixture.run(login: Self.both) { store, _ in
+            let request = try await exercise(store)
+            for _ in 0..<2 {
+                await store.gatewaySignsIn(to: [Self.third])
+                await store.flushBrokerEvents()
+                #expect(store.shownAccount == Self.third)
+                await store.gatewaySignsIn(to: [Self.paper])
+                await store.flushBrokerEvents()
+                #expect(store.shownAccount == Self.paper)
+            }
+            let told = store.notificationEntries.filter { $0.item.title.hasPrefix("Not confirmed: the exercise of 1 \(request.contract.symbol)") }
+            #expect(told.count == 1 && told.first?.owner == .account(Self.paper) && told.first?.item.needsAction == true)
+            #expect(store.orderTicketEnvironment(for: request.contract)?.exercisesSentToday == 1, "It may stand.")
+            let item = try #require(told.first?.item), chinese = EngineText(localizer: Localizer(language: .simplifiedChinese), now: item.timestamp)
+            #expect(chinese.title(of: item).hasPrefix("\u{672A}\u{786E}\u{8BA4}"), "Not confirmed: \(chinese.title(of: item))")
+            #expect(chinese.body(of: item) == Localizer(language: .simplifiedChinese).string("notifications.fact.exerciseLeft"))
+        }
+    }
+
+    @Test("A closing order without an answer, and the login changes: the notice names the stop that was cancelled for it (JOIN2-4)")
+    func cancelledForALostClose() async throws {
+        try await Fixture.run(login: Self.both) { store, clock in
+            let stop = try TradingFixture.workingOrder()
+            let close = OrderDraft(contract: Self.nvda, side: .sell, orderType: "MKT", quantity: 300, isTouched: true)
+            store.trading.unanswered["order-7"] = UnansweredOrder(
+                draft: close, sentence: "", order: close, sentAt: clock.now, cancelled: [stop]
+            )
+            await store.gatewaySignsIn(to: [Self.third])
+            await store.gatewaySignsIn(to: [Self.paper])
+            await store.flushBrokerEvents()
+            let told = try #require(store.notificationEntries.first { $0.item.order?.news == .answerLost })
+            #expect(told.owner == .account(Self.paper) && told.item.body.contains("Cancelled before that, and no longer working: "), "\(told.item.body)")
+        }
+    }
+
     @Test("What IBKR says about an order, and its warning about the margin, stand in the account they are about and in no other")
     func wordsOfIBKR() async throws {
         try await Fixture.run(login: Self.both) { store, clock in

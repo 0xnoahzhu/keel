@@ -476,8 +476,9 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             leg = nil
         }
         let minuteNow = context.clock.calendarMinuteET
+        let moment = context.clock.isLive ? context.present.now : nil
         let summary = leg.map {
-            StrategyCalculator.evaluate(legs: [$0], spot: spot, iv: optIV ?? 0.0, dte: Double(dte), currentMinuteET: minuteNow)
+            StrategyCalculator.evaluate(legs: [$0], spot: spot, iv: optIV ?? 0.0, dte: Double(dte), currentMinuteET: minuteNow, now: moment)
         }
         let breakeven = summary?.breakevens.first ?? (isCall ? (strike + optAsk) : (strike - optAsk))
         let maxLoss = summary?.maxLoss ?? (-contractCost)
@@ -508,7 +509,8 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 currentMinuteET: minuteNow,
                 lowPrice: lowBound,
                 highPrice: highBound,
-                sampleCount: 80
+                sampleCount: 80,
+                now: moment
             )
             let pf = ChartGeometry.payoff(points: pts, box: plot)
             let vlines: [PeekStageVerticalLineSpec] = [

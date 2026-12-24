@@ -321,6 +321,7 @@ public enum StrategyCalculator: Sendable {
         iv: Double,
         dte: Int,
         currentMinuteET: Int,
+        now: Date? = nil,
         schedule: SessionSchedule = .usEquities,
         riskFreeRate: Double = BlackScholes.defaultRiskFreeRate
     ) -> StrategySummary {
@@ -330,6 +331,7 @@ public enum StrategyCalculator: Sendable {
             iv: iv,
             dte: Double(max(0, dte)),
             currentMinuteET: currentMinuteET,
+            now: now,
             schedule: schedule,
             riskFreeRate: riskFreeRate
         )
@@ -342,6 +344,7 @@ public enum StrategyCalculator: Sendable {
         iv: Double,
         dte: Double,
         currentMinuteET: Int,
+        now: Date? = nil,
         schedule: SessionSchedule = .usEquities,
         riskFreeRate: Double = BlackScholes.defaultRiskFreeRate
     ) -> StrategySummary {
@@ -377,6 +380,7 @@ public enum StrategyCalculator: Sendable {
             iv: cleanIV,
             defaultDTE: cleanDTE,
             currentMinuteET: currentMinuteET,
+            now: now,
             schedule: schedule,
             riskFreeRate: riskFreeRate
         )
@@ -625,6 +629,7 @@ public enum StrategyCalculator: Sendable {
         lowPrice: Double? = nil,
         highPrice: Double? = nil,
         sampleCount: Int = 80,
+        now: Date? = nil,
         schedule: SessionSchedule = .usEquities,
         riskFreeRate: Double = BlackScholes.defaultRiskFreeRate
     ) -> [PayoffPoint] {
@@ -653,6 +658,7 @@ public enum StrategyCalculator: Sendable {
             iv: cleanIV,
             defaultDTE: cleanDTE,
             currentMinuteET: currentMinuteET,
+            now: now,
             schedule: schedule,
             riskFreeRate: riskFreeRate
         )
@@ -750,6 +756,7 @@ public enum StrategyCalculator: Sendable {
         strikeStep: Double? = nil,
         strikes: [Double] = [],
         heldShares: Int = 0,
+        now: Date? = nil,
         schedule: SessionSchedule = .usEquities,
         riskFreeRate: Double = BlackScholes.defaultRiskFreeRate
     ) -> [StrategyTemplate] {
@@ -759,7 +766,7 @@ public enum StrategyCalculator: Sendable {
         let T = optionTimeYears(
             dteDays: max(0.0, dte),
             currentMinuteET: currentMinuteET,
-            closingMinuteET: closingMinute(ofExpiry: expiryId, schedule: schedule)
+            closingMinuteET: closingMinute(ofExpiry: expiryId, schedule: schedule) - clockChange(from: now, toExpiry: expiryId)
         )
         let em = spot * iv * T.squareRoot()
 
@@ -879,6 +886,14 @@ public enum StrategyCalculator: Sendable {
         return min(960, day.flatMap { schedule.regularCloseMinute(on: $0) } ?? 960)
     }
 
+    /// The minutes by which the clocks of New York go forward between `now` and the day of expiry: that much less time is left than the
+    /// days and minutes say. Below zero where they go back.
+    private static func clockChange(from now: Date?, toExpiry expiryId: String?) -> Int {
+        guard let now, let day = expiryId.flatMap({ TradeDate(yyyymmdd: String($0.prefix(8))) }) else { return 0 }
+        let newYork = TradeDate.easternTimeZone
+        return (newYork.secondsFromGMT(for: day.easternDate(minuteOfDay: 720)) - newYork.secondsFromGMT(for: now)) / 60
+    }
+
     /// The time from `currentMinuteET` of today to `closingMinuteET` of the day that is `dteDays` whole days away.
     private static func optionTimeYears(
         dteDays: Double,
@@ -912,6 +927,7 @@ public enum StrategyCalculator: Sendable {
         iv: Double,
         defaultDTE: Double,
         currentMinuteET: Int,
+        now: Date?,
         schedule: SessionSchedule,
         riskFreeRate: Double
     ) -> ResolvedStrategyContext {
@@ -926,7 +942,7 @@ public enum StrategyCalculator: Sendable {
             let legT = optionTimeYears(
                 dteDays: legDTE,
                 currentMinuteET: currentMinuteET,
-                closingMinuteET: closingMinute(ofExpiry: leg.expiryId, schedule: schedule)
+                closingMinuteET: closingMinute(ofExpiry: leg.expiryId, schedule: schedule) - clockChange(from: now, toExpiry: leg.expiryId)
             )
             let right = leg.right ?? .call
             let strike = max(0.01, leg.strike ?? spot)

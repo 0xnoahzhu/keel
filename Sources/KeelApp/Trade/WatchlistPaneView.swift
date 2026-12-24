@@ -430,7 +430,7 @@ private final class WatchlistPickerCardView: KeelFlippedView, KeelThemeable {
     var onOpenScannerSubmenu: ((CGRect) -> Void)?
     var onManageLists: (() -> Void)?
 
-    private let scrollView = NSScrollView()
+    private let scrollView = KeelScrollView()
     private let rowsCanvas: WatchlistPickerRowsCanvasView
     private var hoveredFooterIndex: Int?
     private var trackingAreaRef: NSTrackingArea?

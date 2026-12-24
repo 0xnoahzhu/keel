@@ -155,6 +155,25 @@ struct IBBrokerAccountTests {
         await rig.end()
     }
 
+    @Test("IBKR refuses an exercise of an account of this login that is not on show any more: it is told, with the account it is of (JOIN2-X3)")
+    func exerciseOfTheOtherAccount() async throws {
+        var scenario = Self.twoAccounts
+        let call = try #require(scenario.option("NVDA", "20261218", 180, isCall: true))
+        scenario.positions.append(WirePosition(conId: call.id, quantity: 3, averageCost: 800))
+        let rig = try await BrokerRig.connected(scenario) { $0.orderAnswerSeconds = 2 }
+        let long = try #require(await rig.broker.positions().first { $0.contract.kind == .option && $0.quantity == 3 })
+        try await rig.broker.exerciseOption(OptionExerciseRequest(accountId: .sample, contract: long.contract, quantity: 2))
+        let number = try #require(await rig.gateway.exercises.last?.integer("orderId"))
+        try await rig.broker.showAccount(Self.second)
+        let start = await rig.log.count
+        await rig.gateway.notify(201, "Not today.", id: number)
+        let owner = try await rig.log.first(from: start) {
+            if case .exerciseAnswered(let account, _, _, _, true) = $0 { account } else { nil }
+        }
+        #expect(owner == .sample)
+        await rig.end()
+    }
+
     @Test("Cancel All with two accounts goes order by order, and leaves alone what TWS placed under the number 0")
     func cancelAllOfOneAccount() async throws {
         let rig = try await BrokerRig.connected(Self.twoAccounts)

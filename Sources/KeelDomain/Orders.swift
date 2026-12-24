@@ -250,6 +250,8 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
     public let tif: TimeInForce
     public let goodTillDate: String?
     public let goodAfterTime: String?
+    /// The moment that `goodAfterTime` names, with its day, as IBKR sent it (`A84`).
+    public let goodAfterMoment: Date?
     public let tradingHours: String
     public let outsideRth: Bool
     public let includeEarly: Bool
@@ -306,6 +308,7 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
         tif: TimeInForce = .day,
         goodTillDate: String? = nil,
         goodAfterTime: String? = nil,
+        goodAfterMoment: Date? = nil,
         tradingHours: String = "regular",
         outsideRth: Bool = false,
         includeEarly: Bool = false,
@@ -408,6 +411,7 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
         self.tif = tif
         self.goodTillDate = goodTillDate
         self.goodAfterTime = goodAfterTime
+        self.goodAfterMoment = goodAfterMoment
         self.tradingHours = tradingHours
         self.outsideRth = outsideRth
         self.includeEarly = includeEarly
@@ -466,6 +470,7 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
             tif: try container.decode(TimeInForce.self, forKey: .tif),
             goodTillDate: try container.decodeIfPresent(String.self, forKey: .goodTillDate),
             goodAfterTime: try container.decodeIfPresent(String.self, forKey: .goodAfterTime),
+            goodAfterMoment: try container.decodeIfPresent(Date.self, forKey: .goodAfterMoment),
             tradingHours: try container.decodeIfPresent(String.self, forKey: .tradingHours) ?? "regular",
             outsideRth: try container.decodeIfPresent(Bool.self, forKey: .outsideRth) ?? false,
             includeEarly: try container.decodeIfPresent(Bool.self, forKey: .includeEarly) ?? false,

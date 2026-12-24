@@ -56,7 +56,7 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    private let newsScrollView = NSScrollView()
+    private let newsScrollView = KeelScrollView()
     private let newsDocumentView: PeekNewsDocumentView
 
     public init(
@@ -85,7 +85,6 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
         newsScrollView.borderType = .noBorder
         newsScrollView.hasVerticalScroller = true
         newsScrollView.autohidesScrollers = true
-        newsScrollView.scrollerStyle = .overlay
         newsScrollView.hasHorizontalScroller = false
         newsScrollView.documentView = newsDocumentView
         addSubview(newsScrollView)

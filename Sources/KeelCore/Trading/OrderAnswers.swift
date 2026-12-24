@@ -377,17 +377,75 @@ extension KeelStore {
         }
     }
 
-    func noteSentExercise(_ request: OptionExerciseRequest) {
-        if request.accountId == shownAccount { trading.sentExercises.append((request, currentTradeDate)) }
+    /// `held`: how many contracts the account had when it was sent.
+    func noteSentExercise(_ request: OptionExerciseRequest, held: Decimal?) async {
+        trading.sentExercises.append(SentExercise(request: request, sentAt: clock.now, held: held))
+        await readSentExercises()
+        await saveSentExercises()
+    }
+
+    /// Those of an earlier run, of every account: the next review counts them. From then on the list of this run is the one that holds.
+    func readSentExercises() async {
+        guard !trading.areSentExercisesRead else { return }
+        let accountsDisk = accountsDisk
+        guard let kept = (await log.attempt("read the exercises that were sent") { try await accountsDisk.sentExercises() }),
+              !trading.areSentExercisesRead else { return }
+        trading.areSentExercisesRead = true
+        // One that was sent while the file was read stands behind those of the file.
+        trading.sentExercises = kept.filter { !$0.isOver(at: clock.now) } + trading.sentExercises
+    }
+
+    private func saveSentExercises() async {
+        // A file that could not be read is not written over.
+        guard trading.areSentExercisesRead else { return }
+        trading.sentExercises.removeAll { $0.isOver(at: clock.now) }
+        let accountsDisk = accountsDisk, list = trading.sentExercises
+        await log.attempt("keep the exercises that were sent") { try await accountsDisk.saveSentExercises(list) }
+    }
+
+    /// The exercises of `account` that IBKR has not worked on yet, as far as Keel can know. `heldNow` tells its position in a contract.
+    func openExercises(of account: AccountNumber?, heldNow: (Contract) -> Decimal?) -> [SentExercise] {
+        trading.sentExercises.filter { $0.request.accountId == account && $0.isOpen(at: clock.now, heldNow: heldNow($0.request.contract)) }
+    }
+
+    /// IB Gateway was signed in to another account: a refusal of these cannot reach Keel any more. Each is told once in the account it is of.
+    func tellOfLeftExercises(_ list: [SentExercise]) async {
+        guard !list.isEmpty else { return }
+        let english = Localizer.english
+        for sent in list where !sent.isToldAsLost {
+            if let place = trading.sentExercises.firstIndex(of: sent) { trading.sentExercises[place].isToldAsLost = true }
+            let exercise = sent.request
+            await deliverCategoryNotification(
+                preferenceKind: .order,
+                soundCue: .order,
+                owner: .account(exercise.accountId),
+                item: NotificationItem(
+                    id: nextGeneratedNotificationId(prefix: "ex"),
+                    timestamp: clock.now,
+                    kind: .order,
+                    symbol: exercise.contract.symbol,
+                    title: english.format("notifications.fact.\(exercise.action == .lapse ? "lapse" : "exercise")Lost", exercise.name),
+                    body: english.string("notifications.fact.exerciseLeft"),
+                    destination: "positions",
+                    actionLabel: "Show in Positions",
+                    needsAction: true,
+                    isUnread: true
+                )
+            )
+        }
+        await saveSentExercises()
     }
 
     /// IBKR says something about an exercise that was sent: a refusal can come long after it was told as sent.
     func exerciseWasAnswered(
         _ exercise: OptionExerciseRequest, code: Int, message: String, isRefused: Bool, in account: AccountNumber
     ) async {
-        if isRefused, let place = trading.sentExercises.lastIndex(where: { $0.request == exercise }) { trading.sentExercises.remove(at: place) }
+        if isRefused {
+            if let place = trading.sentExercises.lastIndex(where: { $0.request == exercise }) { trading.sentExercises.remove(at: place) }
+            await saveSentExercises()
+        }
         let english = Localizer.english
-        let name = "\(KeelFormat.integer(exercise.quantity)) \(exercise.contract.displayLabel)"
+        let name = exercise.name
         let isLapse = exercise.action == .lapse
         await deliverCategoryNotification(
             preferenceKind: isRefused ? .reject : .order,
@@ -434,4 +492,9 @@ extension KeelStore {
         let isAboutMargin = ["margin", "equity", "buying power"].contains { reason.localizedCaseInsensitiveContains($0) }
         return Localizer.english.string(isAboutMargin ? "notifications.fact.live.reduceSize" : "notifications.fact.live.changeOrder")
     }
+}
+
+private extension OptionExerciseRequest {
+    /// `"2 NVDA Dec 18 180 C"`.
+    var name: String { "\(KeelFormat.integer(quantity)) \(contract.displayLabel)" }
 }

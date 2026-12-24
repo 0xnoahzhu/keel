@@ -643,7 +643,8 @@ public final class KeelStore {
         )
         let resolvedNotificationStore = notificationStore ?? NotificationStore(diskStore: transientAccountDisk, undoStack: undoStack)
         let resolvedLockSymbols = lockSymbolList ?? LockSymbolList(
-            diskStore: diskStore, undoStack: undoStack, hasInventedNumbers: simulationControl != nil
+            diskStore: diskStore, undoStack: undoStack,
+            defaultUserSymbols: simulationControl == nil ? [] : LockSymbolList.canonicalDefaultUserSymbols, hasInventedNumbers: simulationControl != nil
         )
         let resolvedLockManager = lockManager ?? LockManager(
             diskStore: diskStore,
@@ -2373,11 +2374,14 @@ public final class KeelStore {
         return changed
     }
 
+    /// Where the bar of the day stands: now, or where the last price came in while there is no connection.
+    private var liveMoment: Date { connectionState.isConnected ? clock.now : lastDisconnectedAt ?? clock.now }
+
     @discardableResult
     public func returnToLive() -> Bool {
         let act = LoggedAct(log, "return-to-live"); defer { act.end() }
         pauseReplayPlayback()
-        replayEngine.updateLiveClock(date: clock.now)
+        replayEngine.updateLiveClock(date: liveMoment)
         let changed = replayEngine.returnToLive()
         bumpVersion()
         return changed
@@ -2425,7 +2429,7 @@ public final class KeelStore {
     public func startReplayPlayback() {
         let act = LoggedAct(log, "start-replay-playback"); defer { act.end() }
         guard !isReviewBeingSent else { act.no("!isReviewBeingSent"); return }
-        replayEngine.updateLiveClock(date: clock.now)
+        replayEngine.updateLiveClock(date: liveMoment)
         guard replayEngine.startPlaying() else { act.no("replayEngine.startPlaying()"); return }
         if isOrderReviewOpen {
             isOrderReviewOpen = false
@@ -2691,7 +2695,8 @@ public final class KeelStore {
                     return try await broker.placeOrder(request)
                 } catch BrokerError.answerUnknown(let id, let isChange, let cancelled) {
                     await keepQuestion(OrderQuestion(
-                        id: id, account: request.accountId, sentAt: sentAt, message: .order(request), draft: draft, told: told
+                        id: id, account: request.accountId, sentAt: sentAt, message: .order(request), draft: draft, told: told,
+                        cancelled: cancelled.isEmpty ? nil : cancelled
                     ))
                     throw BrokerError.answerUnknown(id: id, isChange: isChange, cancelled: cancelled)
                 }
@@ -2728,7 +2733,7 @@ public final class KeelStore {
                             id: name, account: account, sentAt: sentAt, message: .change(before: before, patch), draft: nil, told: told
                         ))
                     } else {
-                        await tellOfLostAnswer(told, in: account, detail: "start.question.notKept")
+                        await tellOfLostAnswer(told, in: account, detail: "start.question.notKept", cancelled: [])
                     }
                     throw BrokerError.answerUnknown(id: name, isChange: isChange)
                 }
@@ -2780,14 +2785,16 @@ public final class KeelStore {
         let number = orderThreads.sending("exercising", contract: request.contract, [
             "action": String(describing: request.action), "quantity": request.quantity
         ])
+        // What it changes is seen by this: the simulated market does it at once.
+        let held = livePositions.first { $0.contract.id == request.contract.id && $0.accountId == request.accountId }?.quantity
         do {
             try await logged(number, "exercise") { try await sending(in: request.accountId) { try await broker.exerciseOption(request) } }
         } catch BrokerError.exerciseNotAllowed(let reason) where reason == BrokerError.exerciseUnanswered {
             // It may have arrived: the next review has to say so.
-            noteSentExercise(request)
+            await noteSentExercise(request, held: held)
             throw BrokerError.exerciseNotAllowed(reason: reason)
         }
-        noteSentExercise(request)
+        await noteSentExercise(request, held: held)
         bumpVersion()
     }
 
@@ -3243,10 +3250,14 @@ public final class KeelStore {
     }
 
     private func processBrokerEvent(_ event: BrokerEvent) async {
-        replayEngine.updateLiveClock(date: clock.now)
+        replayEngine.updateLiveClock(date: liveMoment)
         if let owner = event.accountId {
             // A late answer of an account that is not on show any more, or not yet: its lists are read when it is.
             guard owner == shownAccount else {
+                // An exercise can be refused hours later: the account it was sent in is told, whichever one is on show.
+                if case .exerciseAnswered(_, let exercise, let code, let message, let isRefused) = event {
+                    return await exerciseWasAnswered(exercise, code: code, message: message, isRefused: isRefused, in: owner)
+                }
                 return logLateAnswer(LogFields.naming(event).name, account: owner)
             }
             accountMessageCount &+= 1
@@ -3363,8 +3374,9 @@ public final class KeelStore {
         case .accountUpdated(let acct):
             liveAccount = acct
             alertWatch.hasLiveAccount = true
+            let toldMargin = await marginMayHaveChanged()
             let sounded = await runLiveAlertEvaluation(onlyAccount: true)
-            if !sounded {
+            if !sounded, !toldMargin {
                 recordCollectedNumberChange()
                 return
             }
@@ -4630,6 +4642,7 @@ public final class KeelStore {
                 if rule.isEnabled, alertWatch.unwatchedWhileClosed.contains(rule.id), !line.hasPrefix("Not watch") {
                     return (rule.id, Self.notWatchedWhileClosedStatus)
                 }
+                if line.hasPrefix("Watching") || line.contains(" the market"), hasNoHistory(rule) { return (rule.id, Self.noHistoryStatus) }
                 // The engine says "Watching" also while the bars it measures on are missing.
                 return (rule.id, line == "Watching" && !hasBars(for: rule) ? "Waiting for live data" : line)
             },

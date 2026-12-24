@@ -2675,6 +2675,23 @@ struct PreviewAndAccountTests {
         }
     }
 
+    @Test("A84: a sale of shares or of an option pays the fees of a sale, as its preview said; a purchase does not")
+    func feesOfASale() async throws {
+        let broker = try await connected()
+        let nvda = try #require(CanonicalMarket.contract(for: "NVDA"))
+        let sold = try await outcome(BrokerOrderRequest(contract: nvda, side: .sell, orderType: "MKT", quantity: 100), in: broker)
+        let price = try #require(await broker.executions().first { $0.contract.id == nvda.id && $0.quantity == 100 }?.price)
+        #expect(sold.commission > TicketCalculator.stockTieredCommission(shares: 100, price: price) + 0.3)
+        #expect(abs(sold.paid - sold.commission) < 0.011)
+        let bought = try await outcome(BrokerOrderRequest(contract: nvda, side: .buy, orderType: "MKT", quantity: 100), in: broker)
+        #expect(abs(bought.paid - TicketCalculator.stockTieredCommission(shares: 100, price: price)) < 0.011)
+
+        let call = try CanonicalMarket.optionContract(underlying: "NVDA", expiry: "20261211", strike: 170, right: .call)
+        _ = try await outcome(BrokerOrderRequest(contract: call, side: .buy, orderType: "MKT", quantity: 3), in: broker)
+        let closed = try await outcome(BrokerOrderRequest(contract: call, side: .sell, orderType: "MKT", quantity: 3), in: broker)
+        #expect(closed.paid > TicketCalculator.optionCommission(contracts: 3).low + 0.05 && abs(closed.paid - closed.commission) < 0.011)
+    }
+
     @Test("O13: calls sold on shares need no margin until the shares run out")
     func coveredCalls() async throws {
         let broker = try await connected()

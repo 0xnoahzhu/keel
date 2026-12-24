@@ -65,7 +65,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
     let stockHead: HistoryHeadView, tradeHead: HistoryHeadView
     let stocks = HistoryStocksTableView()
     let table = HistoryTableView()
-    let stockScroll = NSScrollView(), tradeScroll = NSScrollView()
+    let stockScroll = KeelScrollView(), tradeScroll = KeelScrollView()
     let tiles: HistoryTilesView
     let curve: HistoryCurveView
     private(set) var noteBar: KeelNoteBarView?
@@ -134,7 +134,6 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         scroll.borderType = .noBorder
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
         scroll.documentView = rows
         scroll.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(self, selector: #selector(didScroll), name: NSView.boundsDidChangeNotification, object: scroll.contentView)

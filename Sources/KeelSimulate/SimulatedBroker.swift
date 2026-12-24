@@ -2812,6 +2812,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     /// What a filled option order or combination costs: margin and commission as its preview said them.
     private struct OptionOrderCost {
         var commissionPerContract = 0.65
+        /// A sale of one contract pays the SEC as well. The preview of a combination leaves the cents of its sold legs out, so its fills do.
+        var hasSaleFees = true
         /// The new initial margin, shared out over the contracts that were opened.
         var marginByKey: [String: Double] = [:]
     }
@@ -2844,6 +2846,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 ? order.comboLegs.reduce(0) { $0 + ($1.contract?.kind == .option ? $1.ratio * order.totalQuantity.wholeShares : 0) }
                 : order.totalQuantity.wholeShares
         } ?? 0
+        cost.hasSaleFees = order?.isCombo != true
         if total > 0 { cost.commissionPerContract = TicketCalculator.optionCommission(contracts: total).low / Double(total) }
 
         guard let order, let first = slices.first else { return cost }
@@ -2906,11 +2909,15 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let commission: Double
         let marginChange: SimulatedMargin
         if isOption {
-            commission = KDMath.r2((orderCost?.commissionPerContract ?? 0.65) * Double(slice.quantity))
+            let own = (orderCost?.commissionPerContract ?? 0.65) * Double(slice.quantity)
+            let sale = orderCost?.hasSaleFees == false ? 0 : OrderEstimates.optionSaleFees(
+                contracts: slice.quantity, price: slice.price, multiplier: mult, side: slice.side
+            )
+            commission = KDMath.r2(own + sale)
             marginChange = SimulatedMargin(opening: orderCost?.marginByKey[key] ?? 0)
                 - releasedMargin(of: existing, closing: closedUnits(held: prevQty, by: signedQty))
         } else {
-            commission = TicketCalculator.stockTieredCommission(shares: slice.quantity, price: slice.price)
+            commission = OrderEstimates.stockCommission(shares: slice.quantity, price: slice.price, side: slice.side).low
             marginChange = stockMarginChange(contract, by: signedQty, price: slice.price)
         }
 
@@ -4073,7 +4080,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             spot: spot,
             iv: defaultIV,
             dte: defaultDTE,
-            currentMinuteET: EasternWallTime(date: now).minuteOfDay
+            currentMinuteET: EasternWallTime(date: now).minuteOfDay,
+            now: now
         )
         return KDMath.r2(summary.buyingPower)
     }

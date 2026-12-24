@@ -212,7 +212,7 @@ struct SentAsSaidStoreTests {
             let contract = try Contract.option(underlying: "NVDA", expiry: "20261218", strike: 180, right: .call)
             let account = try #require(store.shownAccount)
             let request = OptionExerciseRequest(accountId: account, contract: contract, quantity: 2)
-            store.trading.sentExercises = [(request, store.currentTradeDate)]
+            store.trading.sentExercises = [SentExercise(request: request, sentAt: store.clock.now, held: nil)]
             for isRefused in [false, true] {
                 #expect(store.orderTicketEnvironment(for: contract)?.exercisesSentToday == 2)
                 await broker.say([.exerciseAnswered(accountId: account, exercise: request, code: 201, message: "Not today", isRefused: isRefused)])
@@ -221,6 +221,9 @@ struct SentAsSaidStoreTests {
                     $0.body == "IBKR: Not today." && $0.kind == (isRefused ? .reject : .order)
                 })
                 #expect(item.needsAction == isRefused && item.title.contains(isRefused ? "Exercise refused" : "IBKR about the exercise"))
+                let chinese = EngineText(localizer: Localizer(language: .simplifiedChinese), now: item.timestamp).title(of: item)
+                // The word for exercise, and the day as Chinese writes it.
+                #expect(chinese.contains("\u{884C}\u{6743}") && chinese.contains("12\u{6708}18\u{65E5}"), "\(chinese)")
             }
             #expect(store.orderTicketEnvironment(for: contract)?.exercisesSentToday == 0)
         }

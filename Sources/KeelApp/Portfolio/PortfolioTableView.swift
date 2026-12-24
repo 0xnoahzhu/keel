@@ -154,10 +154,10 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     public let filledTableView: PortfolioCanvasNSTableView
     public let cancelledTableView: PortfolioCanvasNSTableView
 
-    private let positionsScrollView = NSScrollView()
-    private let ordersScrollView = NSScrollView()
-    private let filledScrollView = NSScrollView()
-    private let cancelledScrollView = NSScrollView()
+    private let positionsScrollView = KeelScrollView()
+    private let ordersScrollView = KeelScrollView()
+    private let filledScrollView = KeelScrollView()
+    private let cancelledScrollView = KeelScrollView()
 
     /// What the page's own buttons take at the end of the first row (A60).
     var roomForTools: CGFloat = 0 {
@@ -219,6 +219,9 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     fileprivate var isDockedCompact: Bool { bounds.width - 28 < 720 }
     /// Too narrow even for that (`.pk-tight`): the buttons lie over the row while the pointer is on it.
     fileprivate var isDockedTight: Bool { bounds.width - 28 - 8 < 600 }
+    /// Beside the docked preview the figures and the buttons may not fit side by side, with Large text above all: then the
+    /// buttons of the selected row have a line of their own under its figures.
+    fileprivate private(set) var positionsActionsHaveOwnLine = false
     fileprivate var positionsDropPercent = false
     fileprivate private(set) var twoLinePositionRows = IndexSet()
     fileprivate var ordersTracks: [ResolvedTrack] = []
@@ -756,8 +759,13 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             posX += w
         }
         positionsTracks = pTracks
+        // Still narrower, only the pointer brings the buttons, over the row. With Large text they would hide its figures for good.
+        let roomForActions = isTight && KeelTypography.textStep <= 0 ? 0 : positionsActionsWidth
+        positionsActionsHaveOwnLine = isDockedCompact && roomForActions > 0 && posX + 4 + roomForActions > availW
         let twoLineRows = IndexSet(vm.positionsTab.rows.indices.filter {
-            PortfolioCanvasNSTableView.needsTwoLines(vm.positionsTab.rows[$0], column: pTracks.first?.width ?? 0, owner: self)
+            let row = vm.positionsTab.rows[$0]
+            return PortfolioCanvasNSTableView.needsTwoLines(row, column: pTracks.first?.width ?? 0, owner: self)
+                || (positionsActionsHaveOwnLine && row.isSelected && !row.hoverActions.isEmpty)
         })
         if twoLineRows != twoLinePositionRows {
             let changed = twoLineRows.symmetricDifference(twoLinePositionRows).filteredIndexSet { $0 < positionsTableView.numberOfRows }
@@ -767,7 +775,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
                 positionsTableView.noteHeightOfRows(withIndexesChanged: changed)
             }
         }
-        let actionTailW: CGFloat = isTight ? 0 : max(isWhatIf ? 24 : 0, positionsActionsWidth)
+        let actionTailW: CGFloat = isTight ? 0 : max(isWhatIf ? 24 : 0, positionsActionsHaveOwnLine ? 0 : positionsActionsWidth)
         positionsContentWidth = max(availW, posX + 4 + actionTailW)
         positionsTableView.contentWidth = positionsContentWidth
 
@@ -1010,6 +1018,16 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         }
         return widest == 0 ? 0 : max(Self.dockedActionsWidth, widest + 16)
     }
+
+    /// The buttons show in the selected row and in the one under the pointer. Too narrow for them, only the pointer brings them; with
+    /// a line of their own, only the selection does, so that no row grows under a moving pointer.
+    fileprivate func showsActions(of row: PortfolioPositionsTableRowViewModel, isHovered: Bool) -> Bool {
+        guard !row.hoverActions.isEmpty else { return false }
+        return positionsActionsHaveOwnLine ? row.isSelected : (row.isSelected && !isDockedTight) || isHovered
+    }
+
+    /// The buttons that a row of Positions shows now, and that row, in the coordinates of the table (for tests).
+    func shownActionRects(ofRow row: Int) -> (row: CGRect, buttons: [CGRect]) { positionsTableView.shownActionRects(ofRow: row, in: self) }
 
     private func syncNSTableColumns(_ tableView: NSTableView, tracks: [ResolvedTrack]) {
         while tableView.tableColumns.count > tracks.count {
@@ -2135,8 +2153,9 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         case .positions:
             let rows = owner.portfolioViewModel.positionsTab.rows
             guard rows.indices.contains(row) else { return (nil, nil) }
-            let item = rows[row], line = firstLine(of: place)
-            if !item.hoverActions.isEmpty {
+            let item = rows[row]
+            if owner.showsActions(of: item, isHovered: true) {
+                let line = actionLine(of: place, owner: owner)
                 let buttons = item.kind == .position
                     ? positionActionButtonRects(for: item, in: line, owner: owner) : genericRowActionRects(actions: item.hoverActions, in: line)
                 if let button = buttons.first(where: { $0.0.contains(point) }) {
@@ -2280,13 +2299,14 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         let r = rows[rowIndex]
         let wholeRow = rect(ofRow: rowIndex)
         let rowRect = firstLine(of: wholeRow)
+        let buttonLine = actionLine(of: wholeRow, owner: owner)
+        let canPressButtons = !owner.positionsActionsHaveOwnLine || r.isSelected
 
         switch r.kind {
         case .position:
             guard let pid = r.positionId else { return }
-            let isRowVisibleActions = (r.isSelected && !owner.isDockedTight) || (owner.hoveredRowKey == "positions:\(rowIndex)")
-            if isRowVisibleActions, !r.hoverActions.isEmpty {
-                for (btnRect, action) in positionActionButtonRects(for: r, in: rowRect, owner: owner) where btnRect.contains(point) {
+            if owner.showsActions(of: r, isHovered: owner.hoveredRowKey == "positions:\(rowIndex)") {
+                for (btnRect, action) in positionActionButtonRects(for: r, in: buttonLine, owner: owner) where btnRect.contains(point) {
                     guard action.isEnabled else { return }
                     owner.onSelectWorkspaceItem?(.position(id: pid), [])
                     if action.id.hasPrefix("pf-add-") {
@@ -2344,7 +2364,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
 
         case .draft:
             guard let dKey = r.draftKey else { return }
-            for (btnRect, action) in genericRowActionRects(actions: r.hoverActions, in: rowRect) where btnRect.contains(point) {
+            for (btnRect, action) in genericRowActionRects(actions: r.hoverActions, in: buttonLine) where canPressButtons && btnRect.contains(point) {
                 guard action.isEnabled else { return }
                 if action.id.hasPrefix("pf-res-") {
                     owner.onResumeDraft?(dKey)
@@ -2359,7 +2379,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
 
         case .loneWorkingOrder, .orderSentenceSubrow:
             guard let oid = r.orderId else { return }
-            for (btnRect, action) in genericRowActionRects(actions: r.hoverActions, in: rowRect) where btnRect.contains(point) {
+            for (btnRect, action) in genericRowActionRects(actions: r.hoverActions, in: buttonLine) where canPressButtons && btnRect.contains(point) {
                 guard action.isEnabled else { return }
                 if action.id.hasPrefix("pf-wm-") {
                     owner.onOpenModifyOrderPopover?(oid, owner.convert(btnRect, from: self))
@@ -2698,12 +2718,12 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         }
 
         // Trailing Hover / Selected Row Action Buttons (`Add` / `Reduce` / `Close…` / `Options`)
-        let showActions = !r.hoverActions.isEmpty && ((r.isSelected && !owner.isDockedTight) || isHovered)
-        if showActions {
+        if owner.showsActions(of: r, isHovered: isHovered) {
+            let buttonLine = actionLine(of: wholeRow, owner: owner)
             let pairs = (r.kind == .position)
-                ? positionActionButtonRects(for: r, in: rowRect, owner: owner)
-                : genericRowActionRects(actions: r.hoverActions, in: rowRect)
-            if let first = pairs.first?.0, let lastTrack = owner.positionsTracks.last, first.minX - 5 < lastTrack.x + lastTrack.width {
+                ? positionActionButtonRects(for: r, in: buttonLine, owner: owner)
+                : genericRowActionRects(actions: r.hoverActions, in: buttonLine)
+            if !owner.positionsActionsHaveOwnLine, let first = pairs.first?.0, let lastTrack = owner.positionsTracks.last, first.minX - 5 < lastTrack.x + lastTrack.width {
                 // Scrolled to the side the buttons stand over other columns, which give way as a whole: no half figure
                 // looks out beside them.
                 let edge = first.minX - 5
@@ -2780,6 +2800,12 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         CGRect(x: rowRect.minX, y: rowRect.minY, width: rowRect.width, height: min(rowRect.height, Self.lineHeight))
     }
 
+    /// The line the buttons of a row of Positions stand in: that of its figures, or the one below where they have one of their own.
+    private func actionLine(of rowRect: CGRect, owner: PortfolioTableView) -> CGRect {
+        guard owner.positionsActionsHaveOwnLine, rowRect.height > Self.lineHeight else { return firstLine(of: rowRect) }
+        return CGRect(x: rowRect.minX, y: rowRect.minY + Self.lineHeight - 3, width: rowRect.width, height: 20)
+    }
+
     /// Where the label of the working order stands, for drawing it and for clicking it.
     private func positionOrderChipRect(
         for row: PortfolioPositionsTableRowViewModel,
@@ -2789,13 +2815,25 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         guard let chip = Self.orderChip(of: row), let symTrack = owner.positionsTracks.first else { return nil }
         let symX = symTrack.x + (enclosingScrollView?.contentView.bounds.origin.x ?? 0)
         let size = KeelTagView.measuredSize(for: chip)
-        if rowRect.height > Self.lineHeight {
+        if rowRect.height > Self.lineHeight, Self.needsTwoLines(row, column: symTrack.width, owner: owner) {
             return CGRect(x: symX + 4, y: rowRect.minY + Self.lineHeight - 3, width: size.width, height: 20)
         }
         var chipX = symX + 4 + KeelTypography.measureSingleLine(row.symbolTitle, font: Self.nameFont(of: row)).width + 6
         if let tag = Self.delayedTag(of: row, owner: owner) { chipX += KeelTagView.measuredSize(for: tag).width + 4 }
         let width = min(size.width, max(size.width - Self.chipGive, symX + symTrack.width - 4 - chipX))
-        return CGRect(x: chipX, y: rowRect.midY - 10, width: width, height: 20)
+        return CGRect(x: chipX, y: firstLine(of: rowRect).midY - 10, width: width, height: 20)
+    }
+
+    fileprivate func shownActionRects(ofRow index: Int, in owner: PortfolioTableView) -> (row: CGRect, buttons: [CGRect]) {
+        let place = rect(ofRow: index), rows = owner.portfolioViewModel.positionsTab.rows
+        guard rows.indices.contains(index), owner.showsActions(of: rows[index], isHovered: owner.hoveredRowKey == "positions:\(index)") else {
+            return (place, [])
+        }
+        let line = actionLine(of: place, owner: owner)
+        let pairs = rows[index].kind == .position
+            ? positionActionButtonRects(for: rows[index], in: line, owner: owner)
+            : genericRowActionRects(actions: rows[index].hoverActions, in: line)
+        return (place, pairs.map(\.0))
     }
 
     fileprivate func actionsWidth(of row: PortfolioPositionsTableRowViewModel, in owner: PortfolioTableView) -> CGFloat {
@@ -2826,7 +2864,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         // Where hardly more than the symbols is left beside the preview, the buttons would hide what the row is about.
         let visible = enclosingScrollView?.contentView.bounds ?? rowRect
         let symbols = owner.positionsTracks.first.map { $0.x + $0.width } ?? 0
-        if !isMeasuring, let first = out.last?.0, first.minX < visible.minX + symbols { return [] }
+        if !isMeasuring, !owner.positionsActionsHaveOwnLine, let first = out.last?.0, first.minX < visible.minX + symbols { return [] }
         return out.reversed()
     }
 

@@ -104,7 +104,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     private var addSymbolField: KeelTextField?
     private var headerButtons: [WatchlistColumnHeaderButtonView] = []
     private var noteBarView: KeelNoteBarView?
-    private let scrollView = NSScrollView()
+    private let scrollView = KeelScrollView()
     private let rowsView: ListRowsContentView
     /// Whether the row of the selected symbol is marked because the preview panel shows it.
     var marksPreviewedRow: Bool { rowsView.isSelectionPreviewed }

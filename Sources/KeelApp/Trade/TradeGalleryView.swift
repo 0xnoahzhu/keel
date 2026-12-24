@@ -28,7 +28,7 @@ public final class TradeGalleryView: KeelFlippedView, KeelThemeable {
 
     let tilesView: TradeGalleryTilesView
     let tileMenu: PageMenuOverlayView
-    private let scrollView = NSScrollView()
+    private let scrollView = KeelScrollView()
     private var observerToken: UUID?
     private var isSyncing = false
 
@@ -45,7 +45,6 @@ public final class TradeGalleryView: KeelFlippedView, KeelThemeable {
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
-        scrollView.scrollerStyle = .overlay
         scrollView.documentView = tilesView
         addSubview(scrollView)
         scrollView.contentView.postsBoundsChangedNotifications = true

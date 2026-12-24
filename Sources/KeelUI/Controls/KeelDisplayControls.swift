@@ -527,6 +527,11 @@ public final class KeelMeterView: NSView, KeelThemeable {
         }
     }
 
+    /// The colour of the word beside the bar; without it the word is quiet.
+    public var captionTone: KeelMeterTone? {
+        didSet { needsDisplay = true }
+    }
+
     public var theme: KeelTheme {
         didSet { needsDisplay = true }
     }
@@ -604,7 +609,12 @@ public final class KeelMeterView: NSView, KeelThemeable {
 
         if let captionText, !captionText.isEmpty {
             let capRect = CGRect(x: trackRect.maxX + 8, y: rect.minY, width: max(0, rect.width - trackRect.width - 8), height: rect.height)
-            KeelTypography.drawSingleLine(captionText, in: capRect, font: KeelTypography.font(.subheadline), color: theme.muted, alignment: .left)
+            let ink: NSColor = switch captionTone {
+            case .critical: theme.danger
+            case .warning: theme.warning
+            default: theme.muted
+            }
+            KeelTypography.drawSingleLine(captionText, in: capRect, font: KeelTypography.font(.subheadline), color: ink, alignment: .left)
         }
     }
 }

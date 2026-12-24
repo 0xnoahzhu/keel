@@ -592,14 +592,13 @@ final class AlertsNoteStripView: AlertsSurfaceView {
 
 /// A column whose contents may be longer than its frame.
 @MainActor
-final class AlertsScrollColumn: NSScrollView {
+final class AlertsScrollColumn: KeelScrollView {
     init(documentView: NSView) {
         super.init(frame: .zero)
         drawsBackground = false
         borderType = .noBorder
         hasVerticalScroller = true
         autohidesScrollers = true
-        scrollerStyle = .overlay
         verticalScrollElasticity = .allowed
         self.documentView = documentView
     }

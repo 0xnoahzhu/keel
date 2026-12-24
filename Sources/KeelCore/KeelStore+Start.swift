@@ -185,7 +185,7 @@ extension KeelStore {
         do {
             try await accountsDisk.keepOrderQuestion(question)
         } catch {
-            await tellOfLostAnswer(question.told, in: question.account, detail: "start.question.notKept")
+            await tellOfLostAnswer(question.told, in: question.account, detail: "start.question.notKept", cancelled: question.cancelled ?? [])
         }
     }
 
@@ -198,6 +198,7 @@ extension KeelStore {
     func findKeptOrders() async {
         // One whose answer was lost this moment is on its way to the disk.
         await ordersAnswered()
+        await readSentExercises()
         guard let account = shownAccount, connectionState.accountId == account,
               let kept = (await log.attempt("read the questions about orders") { try await accountsDisk.orderQuestions(of: account) }), account == shownAccount else { return }
         let questions = kept.filter { trading.unanswered[$0.id] == nil }
@@ -245,7 +246,7 @@ extension KeelStore {
 extension UnansweredOrder {
     /// One of an earlier run: no review is open on it.
     init(_ question: OrderQuestion) {
-        self.init(draft: question.draft, sentence: "", order: question.told, sentAt: question.sentAt)
+        self.init(draft: question.draft, sentence: "", order: question.told, sentAt: question.sentAt, cancelled: question.cancelled ?? [])
     }
 }
 

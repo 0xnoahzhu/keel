@@ -18,18 +18,54 @@ public struct OrderQuestion: Sendable, Hashable, Codable, Identifiable {
     public let draft: OrderDraft?
     /// The order as its notification tells it.
     public let told: OrderDraft?
+    /// The working orders that were cancelled for this one before it left. A file of before `A84` does not have them.
+    public let cancelled: [Order]?
 
-    public init(id: String, account: AccountNumber, sentAt: Date, message: Message, draft: OrderDraft?, told: OrderDraft?) {
+    public init(
+        id: String, account: AccountNumber, sentAt: Date, message: Message, draft: OrderDraft?, told: OrderDraft?, cancelled: [Order]? = nil
+    ) {
         self.id = id
         self.account = account
         self.sentAt = sentAt
         self.message = message
         self.draft = draft
         self.told = told
+        self.cancelled = cancelled
     }
 
     public var isChange: Bool {
         if case .change = message { true } else { false }
+    }
+}
+
+/// An exercise or a lapse that Keel has sent. IBKR confirms none and has no list of them: until it has worked on it only Keel knows (`A84`).
+public struct SentExercise: Sendable, Hashable, Codable {
+    public let request: OptionExerciseRequest
+    public let sentAt: Date
+    /// How many contracts the account held then, when Keel knew it.
+    public let held: Decimal?
+    /// The account was left before IBKR had worked on it, and a notice has said so.
+    public var isToldAsLost = false
+
+    public init(request: OptionExerciseRequest, sentAt: Date, held: Decimal?) {
+        self.request = request
+        self.sentAt = sentAt
+        self.held = held
+    }
+
+    /// IBKR works on exercises in the evening and at night: with the first regular session after the trade date in which it was sent, it
+    /// has done so.
+    public func isOver(at now: Date, schedule: SessionSchedule = .usEquities) -> Bool {
+        let next = schedule.nextTradingDay(after: schedule.tradeDate(at: sentAt))
+        return now >= next.easternDate(minuteOfDay: schedule.regularOpenMinute(on: next) ?? 570)
+    }
+
+    /// Whether IBKR may still have to work on it. `heldNow` is `nil` while the positions are not known. A sale of a few contracts of the same
+    /// position is not what the exercise does to it.
+    public func isOpen(at now: Date, heldNow: Decimal?, schedule: SessionSchedule = .usEquities) -> Bool {
+        if isOver(at: now, schedule: schedule) { return false }
+        guard let held, let heldNow else { return true }
+        return heldNow > held - Decimal(request.quantity)
     }
 }
 

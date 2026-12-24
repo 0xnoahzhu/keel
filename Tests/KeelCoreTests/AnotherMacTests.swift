@@ -113,7 +113,7 @@ struct AnotherMacTests {
             #expect(window.title == "Import from Desk" && window.canImport)
             #expect(try row("lists", window).text == "AVGO was added to Mine." && row("lists", window).status == "1 change")
             #expect(try row("alerts", window).status == "1 new" && row("alerts", window).text.contains("AMD"))
-            #expect(try row("trades", window).status == "2 new" && row("trades", window).text == "For PAPER DU\u{2022}\u{2022}\u{2022}0000.")
+            #expect(try row("trades", window).status == "2 new" && row("trades", window).text == "For DEMO.")
             #expect(try row("settings", window).text == "ORCL was added to the lock screen stocks. Changed: appearance.")
             #expect(await two.store.anotherMac.confirmImport())
 
@@ -383,7 +383,7 @@ struct AnotherMacTests {
             ))
 
             let window = try await two.takeIn(try await one.export())
-            #expect(try row("trades", window).text == "For PAPER DU\u{2022}\u{2022}\u{2022}0000: 2 new. For LIVE U\u{2022}\u{2022}\u{2022}7306: 3 new.")
+            #expect(try row("trades", window).text == "For DEMO: 2 new. For LIVE U\u{2022}\u{2022}\u{2022}7306: 3 new.")
             #expect(try row("alerts", window).text.hasSuffix("Keel watches it as soon as the position is here."))
             #expect(try await two.store.tradeHistory.database.trades(account: CanonicalMarket.accountId).count == 2)
             #expect(try await two.store.tradeHistory.database.trades(account: live).count == 3)

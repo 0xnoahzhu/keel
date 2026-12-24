@@ -251,6 +251,7 @@ public enum IBOrderMapper {
             tif: wire.tif.flatMap { TimeInForce(rawValue: $0.uppercased()) } ?? .day,
             goodTillDate: IBContractMapper.text(wire.goodTillDate).map { String($0.prefix(8)) },
             goodAfterTime: IBContractMapper.text(wire.goodAfterTime).map(clockLabel),
+            goodAfterMoment: IBContractMapper.text(wire.goodAfterTime).flatMap(IBTimeText.moment),
             tradingHours: hours.rawValue,
             outsideRth: wire.outsideRth ?? false,
             includeEarly: wire.includeEarly ?? false,

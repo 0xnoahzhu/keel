@@ -196,21 +196,28 @@ public final class NewsReaderView: KeelFlippedView, KeelThemeable {
     }
 
     private func bulletinItem(_ bulletin: TradeBulletinViewModel) -> PageRowList.Item {
-        PageRowList.Item(
+        // Its text is its headline: two lines at most, then when it came, and what the headline does not say.
+        let font = KeelTypography.font(.body)
+        let isTwoLines = KeelTypography.measureSingleLine(bulletin.title, font: font).width > max(80, list.rowWidth - 34)
+        let second = [bulletin.timestampLabel, bulletin.body].filter { !$0.isEmpty }
+        return PageRowList.Item(
             id: Self.bulletinPrefix + bulletin.id,
-            height: 44,
-            toolTip: bulletin.body,
-            label: "\(bulletin.title), \(bulletin.timestampLabel), \(bulletin.body)"
+            height: isTwoLines ? 61 : 44,
+            toolTip: [bulletin.title, bulletin.body].filter { !$0.isEmpty }.joined(separator: "\n"),
+            label: ([bulletin.title] + second).joined(separator: ", ")
         ) { row in
-            row.place.draw(
-                bulletin.title,
-                in: row.box(x: 17, y: 5, width: row.frame.width - 34, height: 17),
-                font: KeelTypography.font(.body),
-                color: row.theme.text
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.minimumLineHeight = 17
+            paragraph.maximumLineHeight = 17
+            paragraph.alignment = row.place.leading
+            (bulletin.title as NSString).draw(
+                with: row.box(x: 17, y: 5, width: row.frame.width - 34, height: isTwoLines ? 34 : 17),
+                options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                attributes: [.font: font, .foregroundColor: row.theme.text, .paragraphStyle: paragraph]
             )
             row.place.draw(
-                "\(bulletin.timestampLabel) \u{00B7} \(bulletin.body)",
-                in: row.box(x: 17, y: 23, width: row.frame.width - 34, height: 16),
+                second.joined(separator: " \u{00B7} "),
+                in: row.box(x: 17, y: isTwoLines ? 40 : 23, width: row.frame.width - 34, height: 16),
                 font: KeelTypography.font(.callout),
                 color: row.theme.muted
             )
@@ -295,7 +302,7 @@ final class NewsArticleTextView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    private let scrollView = NSScrollView()
+    private let scrollView = KeelScrollView()
     private let textView = ArticleBodyTextView(frame: .zero)
     private var article: TradeNewsArticleReaderViewModel?
 
@@ -313,7 +320,6 @@ final class NewsArticleTextView: KeelFlippedView, KeelThemeable {
         scrollView.borderType = .noBorder
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
-        scrollView.scrollerStyle = .overlay
         scrollView.documentView = textView
         addSubview(scrollView)
     }

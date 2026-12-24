@@ -19,7 +19,7 @@ final class HistoryStatementsPopover: KeelFlippedView, KeelThemeable {
     var onClose: (() -> Void)?
 
     let list: HistoryStatementsListView
-    private let scroll = NSScrollView()
+    private let scroll = KeelScrollView()
     private let popoverView: KeelPopoverView
 
     init(theme: KeelTheme) {

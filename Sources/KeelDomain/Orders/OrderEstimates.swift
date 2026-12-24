@@ -44,8 +44,13 @@ public enum OrderEstimates: Sendable {
     /// The commission for an option order of one contract, at a premium of `price`.
     public static func optionCommission(contracts: Int, price: Double, multiplier: Int, side: OrderSide) -> CommissionRange {
         let own = TicketCalculator.optionCommission(contracts: contracts)
-        let sale = side == .sell && price.isFinite ? secFeeRate * abs(price) * Double(contracts) * Double(multiplier) : 0
+        let sale = optionSaleFees(contracts: contracts, price: price, multiplier: multiplier, side: side)
         return CommissionRange(low: cents(own.low + sale), high: cents(own.high + sale))
+    }
+
+    /// What the SEC takes of a sale of options, beside the commission.
+    public static func optionSaleFees(contracts: Int, price: Double, multiplier: Int, side: OrderSide) -> Double {
+        side == .sell && price.isFinite ? secFeeRate * abs(price) * Double(contracts) * Double(multiplier) : 0
     }
 
     /// The commission for `units` shares, contracts or combinations of `draft` at `price`.

@@ -220,8 +220,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
     public var onUndoDraftNote: (() -> Void)?
     public var onDismissDraftNote: (() -> Void)?
 
-    private let col1ScrollView = NSScrollView()
-    private let col2ScrollView = NSScrollView()
+    private let col1ScrollView = KeelScrollView()
+    private let col2ScrollView = KeelScrollView()
     private let col1DocumentView = KeelFlippedView()
     private let col2DocumentView = KeelFlippedView()
 
@@ -250,7 +250,6 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             scroll.hasVerticalScroller = true
             scroll.hasHorizontalScroller = false
             scroll.autohidesScrollers = true
-            scroll.scrollerStyle = .overlay
             scroll.documentView = doc
             addSubview(scroll)
         }

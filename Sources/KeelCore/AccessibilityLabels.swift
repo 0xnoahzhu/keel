@@ -132,8 +132,8 @@ public struct AccessibilityLabels: Sendable, Hashable {
 
     // MARK: - Day Replay Timeline
 
-    public func replayTimelineLabel(dateLabel: String, timeLabel: String, isLive: Bool) -> String {
-        let key = isLive ? "a11y.replayTimelineLive" : "a11y.replayTimelineReplaying"
+    public func replayTimelineLabel(dateLabel: String, timeLabel: String, isLive: Bool, isConnected: Bool = true) -> String {
+        let key = !isLive ? "a11y.replayTimelineReplaying" : isConnected ? "a11y.replayTimelineLive" : "a11y.replayTimelineFrozen"
         return localizer.format(key, dateLabel, timeLabel)
     }
 

@@ -232,6 +232,8 @@ struct UsingAlertsTests {
             #expect(await user.waits { spokenTexts(user).contains { $0.contains(version) } }, "\(spokenTexts(user))")
             #expect(spokenTexts(user).contains { $0.contains("DU\u{2022}\u{2022}\u{2022}0000") } && !spokenTexts(user).contains { $0.contains("DU0000000") })
 
+            // Outside the simulated market the part Added by You begins empty (A84).
+            for entry in LockSymbolList.canonicalDefaultUserSymbols { try await user.store.addLockSymbol(entry) }
             try await opensSettings(.privacyAndSecurity, user)
             #expect(await user.waits { spokenTexts(user).contains { $0.hasPrefix("AMD") } }, "\(spokenTexts(user))")
             #expect(spokenTexts(user).contains { $0.hasPrefix("SPY") })

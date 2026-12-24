@@ -769,7 +769,7 @@ extension OrderReviewViewModel {
         let sent = environment.exercisesSentToday
         guard sent > 0 else { return exerciseLossWarnings }
         // The position stays as it was until IBKR has worked on it: nothing else on the screen says that this was sent before.
-        return [ReviewWarning(id: "exerciseSent", text: t("review.exercise.alreadySent", KeelFormat.integer(sent)), mustTick: true)]
+        return [ReviewWarning(id: "exerciseSent", text: t(environment.areExercisesOfToday ? "review.exercise.alreadySent" : "review.exercise.sentBefore", KeelFormat.integer(sent)), mustTick: true)]
             + exerciseLossWarnings
     }
 

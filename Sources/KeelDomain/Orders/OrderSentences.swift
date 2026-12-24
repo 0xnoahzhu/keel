@@ -1292,7 +1292,7 @@ public enum OrderDescriber: Sendable {
         }
 
         // `Good after` with a time that is over holds nothing back.
-        if input.comboLegs.isEmpty, let now = context.now, let time = input.goodAfterTime {
+        if input.comboLegs.isEmpty, let now = context.now, let time = input.goodAfterTime, !TypedTime.namesDay(time) {
             if isOver(goodAfterTime: time, at: now) {
                 out.append(ReviewWarning(id: "W11", text: "\(time) ET has passed today: IBKR works this order at once.", mustTick: true))
             } else if input.tif == .day, endsBefore(goodAfterTime: time, hours: input.tradingHours, of: input.contract, at: now) {

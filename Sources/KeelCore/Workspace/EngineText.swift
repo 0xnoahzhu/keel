@@ -294,13 +294,24 @@ public struct EngineText: Sendable, Hashable {
         case .reject:
             return translated(item.title, from: ["rejectedFor", "rejected", "exerciseRefused", "lapseRefused"].map { "notifications.text.\($0)" }) ?? lockedTitle(item)
         case .connection, .system:
-            let keys = ["lostFor", "lost", "restarted", "noLine", "files"].map { "notifications.text.\($0)" }
+            let keys = ["lostFor", "lost", "restarted", "noLine", "files", "belowZero"].map { "notifications.text.\($0)" }
             return translated(item.title, from: keys) ?? lockedTitle(item)
         case .optionRisk:
             return translated(item.title, from: Self.riskTitleKeys + ["notifications.text.riskOutside"]) ?? lockedTitle(item)
         case .order:
-            return lockedTitle(item)
+            return exerciseTitle(item) ?? lockedTitle(item)
         }
+    }
+
+    /// An exercise is no order and has no values of its own: its title ends with what is exercised.
+    private func exerciseTitle(_ item: NotificationItem) -> String? {
+        for key in ["exerciseWords", "lapseWords", "exerciseLost", "lapseLost"].map({ "notifications.fact.\($0)" }) {
+            let start = Localizer.english.string(key).replacingOccurrences(of: "%@", with: "")
+            guard item.title.hasPrefix(start) else { continue }
+            let phrases = TradingPhrases(localizer: localizer, now: item.timestamp)
+            return localizer.format(key, phrases.withDays(ofContractsIn: String(item.title.dropFirst(start.count))))
+        }
+        return nil
     }
 
     /// The second line of a notification. The reason IB gives for a rejection stays in IB's words.
@@ -328,7 +339,7 @@ public struct EngineText: Sendable, Hashable {
         case .fill:
             return translated(item.body, from: ["notifications.text.filledOn"]) ?? item.body
         case .connection, .system:
-            let keys = ["frozenSince", "backSince", "reconnectedAfter", "noLineBody"].map { "notifications.text.\($0)" }
+            let keys = ["frozenSince", "backSince", "reconnectedAfter", "noLineBody", "belowZeroBody"].map { "notifications.text.\($0)" }
             let ofFiles = ["filesDamaged", "historyDamaged", "filesNewer", "filesUnreadable"].map { "notifications.text.\($0)" }
             return translated(item.body, from: keys)
                 ?? item.body.components(separatedBy: "\n").map { translated($0, from: ofFiles) ?? $0 }.joined(separator: "\n")
@@ -559,7 +570,7 @@ public struct EngineText: Sendable, Hashable {
         "soundedAgainFrom", "soundedAgainAfter", "soundedQuietUntil", "soundedWatching",
         "crossedWhileClosed", "aboveNow", "belowNow",
         "aboveMarketDelayed", "belowMarketDelayed", "aboveMarket", "belowMarket",
-        "watchingDelayed", "watching", "notLookedUp"
+        "watchingDelayed", "watching", "notLookedUp", "noHistory"
     ].map { "alerts.status.\($0)" }
 
     static let rearmKeys: [String] = [

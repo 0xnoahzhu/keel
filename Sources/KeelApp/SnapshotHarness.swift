@@ -121,6 +121,11 @@ public enum SnapshotHarness {
             + CardSnapshots.cases
     }
 
+    /// The names asked for that no picture has.
+    static func unknownNames(in names: Set<String>?) -> [String] {
+        (names ?? []).subtracting(allCases.map(\.name)).sorted()
+    }
+
     /// Renders every registered `SnapshotCase` (or those matching `filterNames`) in `.aqua` (`<name>-light.png`)
     /// and `.darkAqua` (`<name>-dark.png`) at 2x Retina into `outputDirectory` with zero windows, audio,
     /// Notification Center, or `~/Library` side effects (`RULES.md` Rule 15).

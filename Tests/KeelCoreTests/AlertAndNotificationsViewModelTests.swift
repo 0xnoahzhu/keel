@@ -515,8 +515,8 @@ struct AlertAndNotificationsViewModelTests {
                 snapshot(of: store) { Self.quote($0, feed: .delayed) },
                 snapshot(of: store) { Self.quote($0, times: 1.2) }, snapshot(of: store) { Self.quote($0, times: 0.8) }
             ]
-            // The last two are written by the store (`AlertsNotLookedUpTests`, `AlertsNotWatchedTests`).
-            var lines: Set<String> = ["Sounded 1:51 PM \u{00B7} again after trading halts", KeelStore.notLookedUpStatus, KeelStore.notWatchedWhileClosedStatus]
+            // The last three are written by the store (`AlertsNotLookedUpTests`, `AlertsNotWatchedTests`).
+            var lines: Set<String> = ["Sounded 1:51 PM \u{00B7} again after trading halts", KeelStore.notLookedUpStatus, KeelStore.notWatchedWhileClosedStatus, KeelStore.noHistoryStatus]
             for rule in rules {
                 for life in Self.lives(of: rule, at: now) {
                     for (index, market) in snapshots.enumerated() {

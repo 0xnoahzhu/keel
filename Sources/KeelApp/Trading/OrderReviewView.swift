@@ -30,7 +30,7 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
     private static let blockGap: CGFloat = 12
     private static let previewGap: CGFloat = 6
 
-    private let scrollView = NSScrollView()
+    private let scrollView = KeelScrollView()
     private let documentView = KeelFlippedView()
     private weak var refusalCard: ReviewRefusalCardView?
     private weak var shownRefusalCard: ReviewRefusalCardView?
@@ -49,7 +49,6 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
-        scrollView.scrollerStyle = .overlay
         scrollView.documentView = documentView
         addSubview(scrollView)
     }

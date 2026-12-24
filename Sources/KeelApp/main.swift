@@ -10,7 +10,7 @@ public enum KeelCommandLineMode: Sendable, Equatable {
     case interactive
     case snapshot(outputDirectory: URL, filterNames: Set<String>?, language: AppLanguageChoice = .english)
 
-    static let usage = "KeelApp --snapshot <folder> [--only <name>] [--language en|zh-Hans]"
+    static let usage = "KeelApp --snapshot <folder> [--only <name> ...] [--language en|zh-Hans]"
 
     /// Why Keel does not open. The bare program of a build folder would open the files of the person who builds it, and once did.
     static func refusal(toOpenAs bundleIdentifier: String?) -> String? {
@@ -43,8 +43,12 @@ public enum KeelCommandLineMode: Sendable, Equatable {
                         userInfo: [NSLocalizedDescriptionKey: "Missing <name> argument after --only"]
                     )
                 }
-                filterNames.insert(arguments[idx + 1])
-                idx += 2
+                // One name or several: everything up to the next option.
+                idx += 1
+                while idx < arguments.count, !arguments[idx].hasPrefix("-") {
+                    filterNames.insert(arguments[idx])
+                    idx += 1
+                }
             } else if arg == "--language" {
                 guard idx + 1 < arguments.count,
                       let choice = AppLanguageChoice(rawValue: arguments[idx + 1]) else {
@@ -92,6 +96,11 @@ private func runKeelApplication() {
         OffscreenRenderer.prepareHeadlessApplication()
         Task { @MainActor in
             do {
+                let unknown = SnapshotHarness.unknownNames(in: filterNames)
+                if !unknown.isEmpty {
+                    FileHandle.standardError.write(Data("KeelApp: no picture is called \(unknown.joined(separator: ", "))\n".utf8))
+                    Darwin.exit(2)
+                }
                 let records = try await SnapshotHarness.runAll(
                     outputDirectory: outputDirectory,
                     filterNames: filterNames,
