@@ -299,7 +299,8 @@ struct OptionRiskTests {
             }
             await desk.hold([try desk.call()])
             for price in [192.0, 193, 194] { try await desk.nvda(at: price) }
-            #expect(desk.risks.count == (off == "inKeel" ? 0 : 1))
+            // What needs action stays in Keel, whatever the switches say (`A107`).
+            #expect(desk.risks.count == 1)
             #expect(desk.riskSounds == (off == "sound" ? 0 : 1))
             #expect(desk.notifier.postedRequests.filter { $0.kind == .optionRisk }.count == (off.hasSuffix("macOS") || off == "allOfMacOS" ? 0 : 1))
         }

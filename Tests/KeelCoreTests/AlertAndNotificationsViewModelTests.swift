@@ -516,7 +516,7 @@ struct AlertAndNotificationsViewModelTests {
                 snapshot(of: store) { Self.quote($0, times: 1.2) }, snapshot(of: store) { Self.quote($0, times: 0.8) }
             ]
             // The last three are written by the store (`AlertsNotLookedUpTests`, `AlertsNotWatchedTests`).
-            var lines: Set<String> = ["Sounded 1:51 PM \u{00B7} again after trading halts", KeelStore.notLookedUpStatus, KeelStore.notWatchedWhileClosedStatus, KeelStore.noHistoryStatus]
+            var lines: Set<String> = ["Sounded 1:51 PM \u{00B7} again after trading halts", KeelStore.notLookedUpStatus, KeelStore.notWatchedWhileClosedStatus, KeelStore.noHistoryStatus, KeelStore.optionNotCheckedStatus("1:40 to 1:52 PM")]
             // And one more, while Keel itself holds the question back (`A100`).
             lines.insert("Missed alerts not checked yet: Keel asks IBKR for the candles again at about 1:51 PM")
             for rule in rules {
@@ -641,6 +641,19 @@ struct AlertAndNotificationsViewModelTests {
                         oneMinuteBarsBySymbol: bars, previousCloseBySymbolAndTradeDate: closes
                     )
                 ].compactMap(\.silentSummaryNotification)
+            }
+            // Closed for longer than there are one-minute candles: the days before them (A107).
+            let days = [18, 19, 20, 23].map { TradeDate(year: 2026, month: 11, day: $0) }
+            let wildDays = zip(days, wild).map { day, bar in
+                Bar(timestamp: day.easternDate(hour: 0, minute: 0), open: bar.open, high: bar.high, low: bar.low, close: bar.close,
+                    volume: 1_000, interval: .day1)
+            }
+            let closesOfDays = ["NVDA": Dictionary(uniqueKeysWithValues: days.map { ($0, 178.39) })]
+            for rule in rules {
+                items += [MissedAlertScanner.scanClosedGap(
+                    rules: [rule], closedAt: days[0].easternDate(hour: 8, minute: 0), openedAt: now, oneMinuteBarsBySymbol: [:],
+                    previousCloseBySymbolAndTradeDate: closesOfDays, dailyBarsBySymbol: ["NVDA": wildDays, "TSLA": wildDays]
+                )].compactMap(\.silentSummaryNotification)
             }
             // A reminder whose time came while Keel was closed (A37).
             let reminder = try AlertRule(

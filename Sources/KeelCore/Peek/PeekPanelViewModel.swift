@@ -399,7 +399,10 @@ internal struct PeekBuildContext: Sendable {
     let phraseBook: PhraseBook
     /// Keel is not connected and shows today. `lostText` is the time the connection was lost.
     var isDisconnected = false
+    var areServersAway = false
     var lostText: String?
+    /// Why no working order is shown while Keel does not know them (`A107`).
+    var ordersNotKnownText: String?
     /// Of the stock position in the preview, in the user's language.
     var dilutedCost: DilutedCostViewModel?
     /// Why a symbol has no price of this moment (`A94`); empty in a replay and without a connection.
@@ -429,7 +432,9 @@ internal struct PeekBuildContext: Sendable {
         var column = column
         column.isFrozen = true
         column.sessionLabel = localizer.string("common.frozen")
-        column.sessionTooltip = localizer.string(isDisconnected && lostText != nil ? "trade.frozenTip" : "common.frozenHelp")
+        column.sessionTooltip = localizer.string(
+            isDisconnected && lostText != nil ? (areServersAway ? "trade.serversAwayTip" : "trade.frozenTip") : "common.frozenHelp"
+        )
         if !isDisconnected || lostText == nil, let standing = quote.standstill {
             column.sessionTooltip = localizer.standingHelp(standing, now: clock.timestamp)
         }
@@ -1476,7 +1481,9 @@ extension KeelStore {
             localizer: localizer,
             phraseBook: phraseBook,
             isDisconnected: moment.isLive && !connectionState.isConnected,
+            areServersAway: areServersAway,
             lostText: connectionState.isConnected ? nil : currentLostConnectionClockLabel(),
+            ordersNotKnownText: ordersNotKnownText,
             dilutedCost: previewed.flatMap(dilutedCostViewModel),
             priceReasons: peekPriceReasons(of: marketData),
             isPositionStanding: standingOfAll(posRows.filter { shownPositionIds.contains($0.id) }) != nil

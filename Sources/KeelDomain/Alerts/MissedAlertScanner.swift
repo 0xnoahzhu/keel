@@ -43,6 +43,12 @@ public struct MissedAlertScanResult: Sendable, Hashable, Codable {
     public let silentSummaryNotification: NotificationItem?
     /// Alerts that are still past their level: their first live value sounds, so they are not told as missed (`A99`).
     public var soundsNow: Set<String> = []
+    /// What to tell of `soundsNow` when that first value does not sound after all (`A107`).
+    public var awaited: [MissedAlertCrossing] = []
+    /// Those of `crossings` whose first value can still sound for a price that came back once more.
+    public var undecided: Set<String> = []
+    /// Those of `crossings` that stand past their level at the end.
+    public var standing: Set<String> = []
 
     public init(
         rules: [AlertRule],
@@ -71,7 +77,10 @@ public enum MissedAlertScanner: Sendable {
         schedule: SessionSchedule = .usEquities,
         isEnabled: Bool = true,
         positionsById: [String: Position] = [:],
-        toldUntil: [String: Date] = [:]
+        toldUntil: [String: Date] = [:],
+        dailyBarsBySymbol: [String: [Bar]] = [:],
+        present: [String: AlertRule] = [:],
+        now: Date? = nil
     ) -> MissedAlertScanResult {
         guard isEnabled, openedAt > closedAt else {
             return MissedAlertScanResult(
@@ -89,10 +98,12 @@ public enum MissedAlertScanner: Sendable {
             oneMinuteBarsBySymbol: oneMinuteBarsBySymbol,
             previousCloseBySymbolAndTradeDate: previousCloseBySymbolAndTradeDate,
             schedule: schedule,
-            leadPrefix: "While Keel was closed",
-            notificationIdPrefix: "missed-closed",
+            why: .closed,
             positionsById: positionsById,
-            toldUntil: toldUntil
+            toldUntil: toldUntil,
+            dailyBarsBySymbol: dailyBarsBySymbol,
+            present: present,
+            now: now
         )
     }
 
@@ -105,7 +116,10 @@ public enum MissedAlertScanner: Sendable {
         previousCloseBySymbolAndTradeDate: [String: [TradeDate: Double]] = [:],
         schedule: SessionSchedule = .usEquities,
         positionsById: [String: Position] = [:],
-        toldUntil: [String: Date] = [:]
+        toldUntil: [String: Date] = [:],
+        dailyBarsBySymbol: [String: [Bar]] = [:],
+        present: [String: AlertRule] = [:],
+        now: Date? = nil
     ) -> MissedAlertScanResult {
         guard backAt > leftAt else {
             return MissedAlertScanResult(rules: rules, crossings: [], unwatchedAlertNotesById: [:], silentSummaryNotification: nil)
@@ -117,10 +131,12 @@ public enum MissedAlertScanner: Sendable {
             oneMinuteBarsBySymbol: oneMinuteBarsBySymbol,
             previousCloseBySymbolAndTradeDate: previousCloseBySymbolAndTradeDate,
             schedule: schedule,
-            leadPrefix: "While this account was not signed in",
-            notificationIdPrefix: "missed-away",
+            why: .away,
             positionsById: positionsById,
-            toldUntil: toldUntil
+            toldUntil: toldUntil,
+            dailyBarsBySymbol: dailyBarsBySymbol,
+            present: present,
+            now: now
         )
     }
 
@@ -133,7 +149,10 @@ public enum MissedAlertScanner: Sendable {
         previousCloseBySymbolAndTradeDate: [String: [TradeDate: Double]] = [:],
         schedule: SessionSchedule = .usEquities,
         positionsById: [String: Position] = [:],
-        toldUntil: [String: Date] = [:]
+        toldUntil: [String: Date] = [:],
+        dailyBarsBySymbol: [String: [Bar]] = [:],
+        present: [String: AlertRule] = [:],
+        now: Date? = nil
     ) -> MissedAlertScanResult {
         guard restoredAt > lostAt else {
             return MissedAlertScanResult(
@@ -151,10 +170,12 @@ public enum MissedAlertScanner: Sendable {
             oneMinuteBarsBySymbol: oneMinuteBarsBySymbol,
             previousCloseBySymbolAndTradeDate: previousCloseBySymbolAndTradeDate,
             schedule: schedule,
-            leadPrefix: "While the connection was down",
-            notificationIdPrefix: "missed-outage",
+            why: .outage,
             positionsById: positionsById,
-            toldUntil: toldUntil
+            toldUntil: toldUntil,
+            dailyBarsBySymbol: dailyBarsBySymbol,
+            present: present,
+            now: now
         )
     }
 
@@ -195,15 +216,19 @@ public enum MissedAlertScanner: Sendable {
         oneMinuteBarsBySymbol: [String: [Bar]],
         previousCloseBySymbolAndTradeDate: [String: [TradeDate: Double]],
         schedule: SessionSchedule,
-        leadPrefix: String,
-        notificationIdPrefix: String,
+        why: Gap,
         positionsById: [String: Position],
-        toldUntil: [String: Date]
+        toldUntil: [String: Date],
+        dailyBarsBySymbol: [String: [Bar]],
+        present: [String: AlertRule],
+        now: Date?
     ) -> MissedAlertScanResult {
         var updatedRules = rules
         var crossings: [MissedAlertCrossing] = []
         var unwatchedNotes: [String: String] = [:]
         var soundsNow: Set<String> = []
+        var awaited: [MissedAlertCrossing] = []
+        var (undecided, standing) = (Set<String>(), Set<String>())
 
         for idx in updatedRules.indices {
             let rule = updatedRules[idx]
@@ -224,28 +249,15 @@ public enum MissedAlertScanner: Sendable {
             }
 
             let rawBars = (oneMinuteBarsBySymbol[sym] ?? []).sorted { $0.timestamp < $1.timestamp }
-            guard !rawBars.isEmpty else { continue }
-
-            let ruleSchedule: SessionSchedule
-            if rule.subject.category == .option && rule.condition.kind.watchesOptionContract {
-                if let contract = rule.subject.contract,
-                   (contract.tradingHours != nil || contract.liquidHours != nil) {
-                    ruleSchedule = SessionSchedule.schedule(for: contract)
-                } else {
-                    ruleSchedule = (schedule.profile != .usEquities) ? schedule : .usOptions
-                }
-            } else if let contract = rule.subject.contract,
-                      contract.kind != .option,
-                      (contract.tradingHours != nil || contract.liquidHours != nil) {
-                ruleSchedule = SessionSchedule.schedule(for: contract)
-            } else {
-                ruleSchedule = schedule
-            }
+            let ruleSchedule = Self.schedule(of: rule, else: schedule)
 
             let previousCloses = previousCloseBySymbolAndTradeDate[sym] ?? [:]
             let position = rule.subject.position.map { positionsById[$0.id] ?? $0 }
             // Every candle that ends after the start of the gap. The first of them can hold minutes that the alert has seen.
-            let gapBars = rawBars.filter { $0.timestamp.addingTimeInterval(barSeconds) > start && $0.timestamp <= end }
+            let minuteBars = rawBars.filter { $0.timestamp.addingTimeInterval(barSeconds) > start && $0.timestamp <= end }
+            // Of a stretch longer than the one-minute candles that were asked for, the part before them is looked through by days (`A107`).
+            let dayBars = days(of: dailyBarsBySymbol[sym] ?? [], from: start, to: end, before: rawBars.first?.timestamp, schedule: ruleSchedule)
+            let gapBars = dayBars + minuteBars
             guard !gapBars.isEmpty else { continue }
             let baselinePrice = lastPrice(
                 before: start, seenBy: rule, bars: rawBars, day: ruleSchedule.tradeDate(at: start), previousCloses: previousCloses, position: position
@@ -256,20 +268,31 @@ public enum MissedAlertScanner: Sendable {
                 rule: rule,
                 symbol: sym,
                 gapBars: gapBars,
+                dayCount: dayBars.count,
                 broken: broken,
                 initialPrice: baselinePrice,
                 previousCloses: previousCloses,
                 schedule: ruleSchedule,
                 position: position
             ) {
+                let isStanding = gapBars.last.map { last in
+                    isPast(
+                        rule, price: last.close, before: baselinePrice, day: ruleSchedule.tradeDate(at: last.timestamp),
+                        previousCloses: previousCloses, position: position
+                    )
+                } ?? false
                 // After an outage the alert's first live value sounds when it is still past its level (`ALERTS.md` section 5): what
                 // sounds is not told as missed.
-                if rule.watch.outageStart != nil, rule.isArmed, let last = gapBars.last, isPast(
-                    rule, price: last.close, before: baselinePrice,
-                    day: ruleSchedule.tradeDate(at: last.timestamp), previousCloses: previousCloses, position: position
-                ) {
+                switch (present[rule.id] ?? rule).crossing(inGapEndedAt: end, at: now ?? end, schedule: ruleSchedule) {
+                case .sounded:
                     soundsNow.insert(rule.id)
                     continue
+                case .canStillSound where isStanding:
+                    soundsNow.insert(rule.id)
+                    awaited.append(hit)
+                    continue
+                case .canStillSound: undecided.insert(rule.id)
+                case .hasToBeTold: if isStanding { standing.insert(rule.id) }
                 }
                 crossings.append(hit)
                 // Keep alert's active/repeat state unchanged, recording only the missed-crossing summary (`ALERTS.md` §5).
@@ -279,54 +302,25 @@ public enum MissedAlertScanner: Sendable {
             }
         }
 
-        guard !crossings.isEmpty else {
-            var nothing = MissedAlertScanResult(
-                rules: updatedRules,
-                crossings: [],
-                unwatchedAlertNotesById: unwatchedNotes,
-                silentSummaryNotification: nil
-            )
-            nothing.soundsNow = soundsNow
-            return nothing
-        }
-
-        let windowText = formatGapWindow(from: start, to: end)
-        let joinedClauses = crossings.map(\.descriptionClause).joined(separator: "; ")
-        let body = "\(leadPrefix) (\(windowText)): \(joinedClauses). Nothing sounded then."
-        let title: String
-        if crossings.count == 1, let only = crossings.first {
-            title = "\(leadPrefix): \(only.descriptionClause)"
-        } else {
-            title = "\(leadPrefix): \(crossings.count) alerts crossed"
-        }
-
-        let facts = [NotificationFact(label: "Gap", value: windowText)] + crossings.map { hit in
-            NotificationFact(label: hit.symbol, value: hit.descriptionClause)
-        }
-
-        let summaryItem = NotificationItem(
-            id: "\(notificationIdPrefix)-\(Int(end.timeIntervalSince1970))",
-            timestamp: end,
-            kind: .priceAlert,
-            symbol: crossings.count == 1 ? crossings.first?.symbol : nil,
-            title: title,
-            body: body,
-            lead: body,
-            destination: crossings.count == 1 ? "chart" : "notifications",
-            actionLabel: crossings.count == 1 ? (crossings.first.map { "Show \($0.symbol) Chart" } ?? "") : "",
-            facts: facts,
-            needsAction: false,
-            isUnread: true
-        )
-
         var result = MissedAlertScanResult(
             rules: updatedRules,
             crossings: crossings,
             unwatchedAlertNotesById: unwatchedNotes,
-            silentSummaryNotification: summaryItem
+            silentSummaryNotification: summary(of: crossings, from: start, to: end, why: why)
         )
-        result.soundsNow = soundsNow
+        (result.soundsNow, result.awaited, result.undecided, result.standing) = (soundsNow, awaited, undecided, standing)
         return result
+    }
+
+    /// The candles of whole days between the start of the gap and the first one-minute candle. IBKR's days have the regular session only.
+    private static func days(of daily: [Bar], from start: Date, to end: Date, before firstMinute: Date?, schedule: SessionSchedule) -> [Bar] {
+        guard !daily.isEmpty else { return [] }
+        let startDay = schedule.tradeDate(at: start), limit = firstMinute.map(schedule.tradeDate(at:)) ?? schedule.tradeDate(at: end)
+        return daily.sorted { $0.timestamp < $1.timestamp }.filter { bar in
+            let day = TradeDate(easternCalendarDateOf: bar.timestamp)
+            guard day >= startDay, day < limit else { return false }
+            return day > startDay || schedule.session(at: start) != .after
+        }
     }
 
     // MARK: - The Minute in Which the Gap Begins (`A99`)
@@ -438,6 +432,7 @@ public enum MissedAlertScanner: Sendable {
         rule: AlertRule,
         symbol: String,
         gapBars: [Bar],
+        dayCount: Int,
         broken: BrokenBar?,
         initialPrice: Double?,
         previousCloses: [TradeDate: Double],
@@ -453,10 +448,11 @@ public enum MissedAlertScanner: Sendable {
         var lastPrice = initialPrice
         var hit: MissedAlertCrossing?
 
-        for bar in gapBars {
+        for (index, bar) in gapBars.enumerated() {
+            let isDay = index < dayCount
             let wall = EasternWallTime(date: bar.timestamp)
-            let session = bar.session.flatMap(SessionKind.init(rawValue:)) ?? ruleScheduleOrDefault(schedule, bar: bar)
-            let td = schedule.tradeDate(wallTime: wall)
+            let session = isDay ? .regular : bar.session.flatMap(SessionKind.init(rawValue:)) ?? ruleScheduleOrDefault(schedule, bar: bar)
+            let td = isDay ? wall.calendarDate : schedule.tradeDate(wallTime: wall)
             if resetsDaily && currentScanTD != nil && td != currentScanTD {
                 wasNotMetConfirmed = false
             }
@@ -510,7 +506,7 @@ public enum MissedAlertScanner: Sendable {
                     wasNotMetConfirmed = false
                 } else if wasNotMetConfirmed, hit == nil {
                     let timeStr = KeelFormat.timeOfDay(minute: wall.minuteOfDay)
-                    let clause = "\(symbol) \(eval.verbPhrase(dp: dp)) at about \(timeStr)"
+                    let clause = "\(symbol) \(eval.verbPhrase(dp: dp)) \(isDay ? "on \(td.shortLabel)" : "at about \(timeStr)")"
                     hit = MissedAlertCrossing(
                         alertId: rule.id,
                         symbol: symbol,

@@ -69,12 +69,16 @@ extension AlertRule {
         var watch = watch
         watch.knowsSide = false
         watch.level = []
+        // Its next value only takes the side, so it says nothing about an outage (`A107`).
+        (watch.outageStart, watch.outageEnd) = (nil, nil)
         return copying(isArmed: true, lastEvaluatedValue: .some(nil), lastCrossSide: .some(nil), lastHaltedState: .some(nil), watch: watch)
     }
 
     /// The alert after an outage. It knows its last value, so the first one after the outage decides (`ALERTS.md` section 5). A fast
     /// move is measured on what was seen without a break, and IB does not say with the first quote whether trading is halted.
     func afterOutage(from lostAt: Date, to restoredAt: Date) -> AlertRule {
+        // The Mac slept before or during the outage, or the alert is back with its account: the first value sounds for nothing.
+        guard watch.knowsSide || !AlertEvaluator.hasSide(condition.kind) else { return self }
         var watch = watch
         watch.outageStart = watch.outageStart ?? lostAt
         watch.outageEnd = restoredAt

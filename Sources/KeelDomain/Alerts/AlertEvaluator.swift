@@ -458,6 +458,8 @@ public struct AlertNotificationDelivery: Sendable, Hashable, Codable {
     public let actions: [AlertPostFireAction]
     /// True when this delivery is a `"N more alerts triggered"` burst-coalesced summary (`ALERT-CONDITIONS.md`).
     public let isCoalescedOverflowSummary: Bool
+    /// The alerts that a collective notice is about: all of one account, or none of any (`A107`).
+    public let collectedAlertIds: [String]
 
     public init(
         alertId: String?,
@@ -467,9 +469,11 @@ public struct AlertNotificationDelivery: Sendable, Hashable, Codable {
         replacementKey: String,
         isTimeSensitive: Bool,
         actions: [AlertPostFireAction],
+        collectedAlertIds: [String] = [],
         isCoalescedOverflowSummary: Bool = false
     ) {
         self.alertId = alertId
+        self.collectedAlertIds = collectedAlertIds
         self.inAppNotification = inAppNotification
         self.systemNotification = systemNotification
         self.shouldPlaySound = shouldPlaySound
@@ -614,13 +618,12 @@ public enum AlertEvaluator: Sendable {
 
         // One system notice per run when IB error 101 sheds alert market-data lines (ALERTS.md §5).
         if !snapshot.unwatchedAlertIdsNoLine.isEmpty && !nextState.reportedNoLineThisRun {
-            let affected = nextState.rules
-                .filter { snapshot.unwatchedAlertIdsNoLine.contains($0.id) }
-                .map(\.summaryText)
-            if !affected.isEmpty {
+            // What an alert on a position says belongs to its account, the rest to nobody (`A107`).
+            for group in groups(of: nextState.rules.filter { snapshot.unwatchedAlertIdsNoLine.contains($0.id) }) {
+                let affected = group.rules.map(\.summaryText)
                 nextState.reportedNoLineThisRun = true
                 let notice = NotificationItem(
-                    id: "alert-noline-\(Int(snapshot.timestamp.timeIntervalSince1970))",
+                    id: "alert-noline-\(Int(snapshot.timestamp.timeIntervalSince1970))\(group.suffix)",
                     timestamp: snapshot.timestamp,
                     kind: .system,
                     symbol: nil,
@@ -640,7 +643,8 @@ public enum AlertEvaluator: Sendable {
                         shouldPlaySound: false,
                         replacementKey: notice.id,
                         isTimeSensitive: false,
-                        actions: []
+                        actions: [],
+                        collectedAlertIds: group.rules.map(\.id)
                     )
                 )
             }
@@ -650,6 +654,7 @@ public enum AlertEvaluator: Sendable {
         let oneMinuteAgo = snapshot.timestamp.addingTimeInterval(-60.0)
         nextState.recentSoundTimestamps.removeAll { $0 <= oneMinuteAgo }
         var overflowSoundedRules: [AlertRule] = []
+        var overflowEntries: [String: NotificationItem] = [:]
         var evaluatedRuleCount = 0
         var measurements: [AlertMeasurement] = []
 
@@ -968,6 +973,7 @@ public enum AlertEvaluator: Sendable {
 
                     if !withinMinuteCap && !dndActive {
                         overflowSoundedRules.append(rule)
+                        overflowEntries[rule.id] = inApp
                     } else {
                         let sysNotif = buildSystemNotification(
                             from: inApp,
@@ -1063,16 +1069,25 @@ public enum AlertEvaluator: Sendable {
         }
 
         // Fold > 20 alerts/min overflow into one coalesced summary notification (`"N more alerts triggered"`, ALERT-CONDITIONS.md).
-        if !overflowSoundedRules.isEmpty {
+        // Those of the account apart; and whoever is not named in it keeps an entry of its own (`A107`).
+        for (place, group) in groups(of: overflowSoundedRules).enumerated() {
+            let overflowSoundedRules = group.rules
+            for rule in overflowSoundedRules.dropFirst(namedInSummary) {
+                guard let entry = overflowEntries[rule.id] else { continue }
+                deliveries.append(AlertNotificationDelivery(
+                    alertId: rule.id, inAppNotification: entry, systemNotification: nil, shouldPlaySound: false,
+                    replacementKey: "\(rule.id):\(TradeDate(easternCalendarDateOf: snapshot.timestamp).yyyymmdd)", isTimeSensitive: false, actions: []
+                ))
+            }
             let extraCount = overflowSoundedRules.count
-            let summaryId = "alert-coalesced-\(Int(snapshot.timestamp.timeIntervalSince1970))"
+            let summaryId = "alert-coalesced-\(Int(snapshot.timestamp.timeIntervalSince1970))\(group.suffix)"
             let summaryItem = NotificationItem(
                 id: summaryId,
                 timestamp: snapshot.timestamp,
                 kind: .priceAlert,
                 symbol: nil,
                 title: "\(extraCount) more \(extraCount == 1 ? "alert" : "alerts") triggered",
-                body: overflowSoundedRules.prefix(4).map(\.summaryText).joined(separator: ", "),
+                body: overflowSoundedRules.prefix(namedInSummary).map(\.summaryText).joined(separator: ", "),
                 destination: "notifications",
                 actionLabel: "See All",
                 needsAction: false,
@@ -1114,10 +1129,11 @@ public enum AlertEvaluator: Sendable {
                     alertId: nil,
                     inAppNotification: summaryItem,
                     systemNotification: sysSummary,
-                    shouldPlaySound: nextState.recentSoundTimestamps.count <= nextState.configuration.coalesceLimitPerMinute,
-                    replacementKey: "alert-coalesced-burst",
+                    shouldPlaySound: place == 0 && nextState.recentSoundTimestamps.count <= nextState.configuration.coalesceLimitPerMinute,
+                    replacementKey: "alert-coalesced-burst\(group.suffix)",
                     isTimeSensitive: nextState.configuration.letAlertsThroughFocus,
                     actions: [],
+                    collectedAlertIds: overflowSoundedRules.map(\.id),
                     isCoalescedOverflowSummary: true
                 )
             )
@@ -1130,6 +1146,16 @@ public enum AlertEvaluator: Sendable {
             evaluatedRuleCount: evaluatedRuleCount,
             measurements: measurements
         )
+    }
+
+    // MARK: - Collective Notices
+
+    /// How many alerts a collective notice names.
+    private static let namedInSummary = 4
+
+    /// The alerts that everybody may see, and those of the account, for a notice each.
+    private static func groups(of rules: [AlertRule]) -> [(rules: [AlertRule], suffix: String)] {
+        [(rules.filter { !$0.belongsToAccount }, ""), (rules.filter(\.belongsToAccount), "-account")].filter { !$0.0.isEmpty }
     }
 
     // MARK: - The Side an Alert Stands On (A37)

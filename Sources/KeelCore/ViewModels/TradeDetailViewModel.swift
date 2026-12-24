@@ -766,7 +766,7 @@ extension KeelStore {
 
     private func whyNoRows(of contract: Contract?) -> String {
         if let why = priceReason(for: contract) { return localizer.sentence(why, now: clock.now) }
-        return connectionState.isConnected || replayEngine.isReplaying ? KeelFormat.emDash : localizer.string("market.notConnected")
+        return connectionState.isConnected || replayEngine.isReplaying ? KeelFormat.emDash : noConnectionText
     }
 
     private func buildOrderBook(

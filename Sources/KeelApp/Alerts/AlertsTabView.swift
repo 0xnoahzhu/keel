@@ -417,6 +417,8 @@ final class AlertListRowView: AlertsTabRowView {
         sentenceLabel.strength = next.isOn ? 1 : 0.55
         noteLabel.text = next.note
         stateLabel.text = next.stateText
+        stateLabel.toolTip = next.stateHelp
+        setAccessibilityHelp(next.stateHelp)
         editButton.toolTip = editTitle
         editButton.setAccessibilityLabel(editTitle)
         onSwitch.isOn = next.isOn

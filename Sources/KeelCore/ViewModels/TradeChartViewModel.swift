@@ -2513,7 +2513,7 @@ extension KeelStore {
             let mark = replayEngine.isReplaying ? nil : quote?.standstill.map { localizer.standingMark($0, now: clock.now) }
             frozenText = why.flatMap { $0 == .standsStill ? nil : localizer.words($0) } ?? lostLabel.map(phraseBook.frozenSince) ?? mark
                 ?? localizer.string("common.frozen")
-            frozenTip = lostLabel.map { _ in localizer.string("trade.frozenTip") } ?? standingHelp(quote)
+            frozenTip = lostLabel.map { _ in localizer.string(areServersAway ? "trade.serversAwayTip" : "trade.frozenTip") } ?? standingHelp(quote)
                 ?? localizer.sentence(why ?? .standsStill, now: clock.now)
         } else {
             frozenText = why.map(localizer.words)

@@ -37,6 +37,10 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
     public var now: Date
     /// Clock text (`"1:40 PM ET"`) of the moment the connection was lost.
     public var frozenSince: String?
+    /// IB Gateway is there, and its own connection to IBKR is not (`A107`).
+    public var areServersAway = false
+    /// IBKR has named all positions. Before that nobody says that there is none (`A107`).
+    public var arePositionsKnown = true
     public var isReplaying: Bool
     /// Keel's own market: DEMO, and nothing goes to IBKR.
     public var isDemo: Bool

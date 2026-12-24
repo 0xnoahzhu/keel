@@ -144,7 +144,10 @@ struct SmallThingsOfTheSecondListTests {
         try await life.start()
         life.store.startAlertClock()
         await life.settle()
-        #expect(life.store.alertStatusLines()["a"] == KeelStore.noHistoryStatus, "\(life.store.alertStatusLines())")
+        // The remark stands in the help of the row, and the line shows where the market is (`A107`, JN3-A8).
+        let kept = try #require(life.store.alertEngineState.rules.first)
+        #expect(life.store.alertRemark(kept) == KeelStore.noHistoryStatus)
+        #expect(life.store.alertStatusLines()["a"]?.contains("the market") == true, "\(life.store.alertStatusLines())")
         let asked = await life.broker.counts().bars
         for _ in 0..<60 {
             life.clock.advance(by: .seconds(5))

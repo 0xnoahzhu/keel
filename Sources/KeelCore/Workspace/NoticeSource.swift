@@ -27,7 +27,9 @@ extension EngineText {
     static let systemTitleKeys = [
         "lostFor", "lost", "lostTimes", "serversLostFor", "serversLost", "serversLostTimes", "restarted", "noLine", "files", "belowZero", "bulletin"
     ].map { "notifications.text.\($0)" }
-    static let systemBodyKeys = ["frozenSince", "backSince", "backAgain", "reconnectedAfter", "noLineBody", "belowZeroBody"].map { "notifications.text.\($0)" }
+    static let systemBodyKeys = [
+        "frozenSince", "backSince", "backAgain", "reconnectedAfter", "noLineBody", "belowZeroBody", "closedInOutage"
+    ].map { "notifications.text.\($0)" }
     static let filesBodyKeys = ["filesDamaged", "historyDamaged", "filesNewer", "filesUnreadable"].map { "notifications.text.\($0)" }
     static let guidanceKeys = ["retrying", "resend", "riskGuide"].map { "notifications.text.\($0)" } + ["outage.serversComeBack"]
     /// These hold `%@` and are read by their beginning, not by slots.

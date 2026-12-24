@@ -491,7 +491,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         if pictureMode == .payoff, leg == nil {
             let status: String
             if let error = chainReading.error ?? context.market.refusal(und) {
-                status = context.localizer.refusalSentence(error, now: context.present.now)
+                status = context.localizer.refusalSentence(error, now: context.present.now, areServersAway: context.areServersAway)
             } else if !context.clock.isLive {
                 status = context.localizer.string("peek.chart.payoffLiveOnly")
             } else if isAdjusted {
@@ -1040,10 +1040,10 @@ public enum PeekMarketAndNoticeKinds: Sendable {
 
             let orderChip = "\(rj.side) stop \(KeelFormat.price(rj.stopPrice)) \u{00D7} \(KeelFormat.integer(rj.quantity))"
             let stopsText = workingStops.isEmpty
-                ? "None"
+                ? (context.ordersNotKnownText == nil ? "None" : KeelFormat.emDash)
                 : workingStops.compactMap { PeekPositionKinds.primaryOrderPrice($0).map { KeelFormat.price($0) } }.joined(separator: ", ")
             let workingTip = workingOrdersOnSym.isEmpty
-                ? "No working orders on \(chartSym)"
+                ? context.ordersNotKnownText ?? "No working orders on \(chartSym)"
                 : "Working on \(chartSym): " + workingOrdersOnSym.map {
                     "\(PeekPositionKinds.orderTitle($0)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity))"
                 }.joined(separator: ", ")
@@ -1167,9 +1167,9 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 "; \(PeekPositionKinds.orderTitle($0)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity)) is working."
             } ?? "."
             // Another stop may work: then the position has one, whatever became of this order.
-            let footText = workingStops.isEmpty
+            let footText = context.ordersNotKnownText ?? (workingStops.isEmpty
                 ? "Held \(heldCountStr) \(chartSym) with no stop at IB\(otherClause)"
-                : context.localizer.format("peek.notice.stopStands", heldCountStr, chartSym, stopsText)
+                : context.localizer.format("peek.notice.stopStands", heldCountStr, chartSym, stopsText))
             let said = headParts.dropFirst() + [w(whenText)] + (errorCode.map { [w("IBKR \($0.lowercased())")] } ?? [])
 
             let head = context.makeHead(

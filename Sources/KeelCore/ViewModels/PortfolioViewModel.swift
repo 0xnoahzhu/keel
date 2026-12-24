@@ -3193,7 +3193,7 @@ extension KeelStore {
                 "orders",
                 row.id,
                 localizer.format("portfolio.menu.showOrdersForSymbol", sym),
-                unless: row.workingOrders.isEmpty ? localizer.format("portfolio.emptyOrdersSymbol", sym) : nil
+                unless: row.workingOrders.isEmpty ? ordersNotKnownText ?? localizer.format("portfolio.emptyOrdersSymbol", sym) : nil
             ),
             menuSeparator(4),
             menuItem("card", row.id, localizer.string("cards.menu"), unless: cards.refusal(ofPosition: row.id))
@@ -3551,8 +3551,8 @@ extension KeelStore {
         }
 
         let emptyOrdersText: String
-        if let ordersHiddenText {
-            emptyOrdersText = ordersHiddenText
+        if let ordersNotKnownText {
+            emptyOrdersText = ordersNotKnownText
         } else if let filterSym {
             emptyOrdersText = localizer.format("portfolio.emptyOrdersSymbol", filterSym)
         } else {
@@ -4087,7 +4087,7 @@ extension KeelStore {
                         sentenceText: nil,
                         sparkline: spark,
                         dashedOrderLevelY: nil,
-                        hasNoProtectiveStopWarning: !main.isOption && !hasStop,
+                        hasNoProtectiveStopWarning: !main.isOption && !hasStop && (areOrdersKnown || replayEngine.isReplaying),
                         averageCostLabel: !main.isOption ? KeelFormat.averagePrice(main.averagePrice) : nil,
                         lines: lines,
                         footerLeftText: nil,
@@ -4355,7 +4355,7 @@ extension KeelStore {
                 emptyText = localizer.string("portfolio.emptyPositionsStocks")
             }
         case .orders:
-            emptyText = ordersHiddenText ?? localizer.string("portfolio.emptyOrdersShort")
+            emptyText = ordersNotKnownText ?? localizer.string("portfolio.emptyOrdersShort")
         case .filled:
             emptyText = ordersHiddenText ?? localizer.string("portfolio.noFillsToday")
         case .cancelled:

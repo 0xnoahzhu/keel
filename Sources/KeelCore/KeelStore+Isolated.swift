@@ -21,6 +21,8 @@ extension KeelStore {
         refreshInterval: Duration = .zero,
         waitsForFirstAnswers: Bool = false,
         keepsMarketsApart: Bool = false,
+        // The clock of such a store stands still between two steps: a pause before a question would never end (A100).
+        symbolPause: TimeInterval = 0,
         gateway: GatewayRun = GatewayRun()
     ) async throws -> (store: KeelStore, rootDirectory: URL) {
         let rootURL = try rootDirectory ?? DiskStore.makeTemporaryRootDirectory(prefix: "keel-core-store")
@@ -66,6 +68,7 @@ extension KeelStore {
             gateway: gateway
         )
         store.waitsForFirstAnswers = waitsForFirstAnswers
+        store.market.configuration.symbolPauseSeconds = symbolPause
         return (store, rootURL)
     }
 }

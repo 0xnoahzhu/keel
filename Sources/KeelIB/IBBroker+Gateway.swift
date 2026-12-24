@@ -42,6 +42,13 @@ extension IBBroker: BrokerGatewayControl {
         if isLoaded { publishConnectionDetails() }
     }
 
+    /// The first whole list of open orders on this connection. When it comes later than the account, whoever waits for it is told.
+    func noteOrdersAreRead() {
+        guard !hasReadOrders else { return }
+        hasReadOrders = true
+        if isLoaded, connection.isConnected { hub.publish([.gatewayInfoUpdated(makeGatewayInfo())] + orderLists) }
+    }
+
     // MARK: - The place
 
     public func use(_ place: GatewayPlace) async throws {

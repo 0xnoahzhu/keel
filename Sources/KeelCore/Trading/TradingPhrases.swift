@@ -1029,7 +1029,7 @@ public struct TradingPhrases: Sendable, Hashable {
     /// Keys of earlier steps whose English text the domain and the broker also use.
     private static let sharedKeys = [
         "phrase.indexNotTradable", "phrase.heldAtIB", "phrase.outsideKeel", "phrase.cancelling", "phrase.arming",
-        "phrase.gateLocked", "phrase.gateDisconnected", "phrase.gateViewOnly",
+        "phrase.gateLocked", "phrase.gateDisconnected", "phrase.gateServersAway", "phrase.gateViewOnly",
         "phrase.cancelledTodayOnly", "phrase.watchesWhileOpen", "phrase.makeOrderCondition", "ticket.ui.topOfBookOnlyNote",
         "start.question.unknown", "start.question.notKept", "ticket.hours.span",
         "ticket.tif.words.IOC", "ticket.tif.words.FOK", "ticket.tif.words.GTD", "ticket.tif.words.OPG",

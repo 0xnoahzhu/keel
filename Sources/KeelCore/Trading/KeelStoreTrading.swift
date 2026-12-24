@@ -101,6 +101,8 @@ struct UnansweredOrder: Sendable {
     var cancelled: [Order] = []
     /// The review that sent it: its words can change while the answer is away.
     var session: UUID?
+    /// Its account was left before, and a notice has said that nobody knows.
+    var wasToldAsLost = false
 }
 
 // MARK: - Order Window
@@ -166,6 +168,8 @@ extension KeelStore {
             localizer: localizer
         )
         environment.conditionLookup = conditionLookup
+        environment.areServersAway = areServersAway
+        environment.arePositionsKnown = arePositionsKnown || !connectionState.isConnected || replayEngine.isReplaying
         let held = environment.position?.quantity ?? 0
         let sent = openExercises(of: shownAccount) { $0.id == contract.id ? held : nil }.filter { $0.request.contract.id == contract.id }
         environment.ordersWithoutWord = ordersWithoutWord(for: contract)
@@ -1242,6 +1246,7 @@ extension KeelStore {
             settings: settings,
             localizer: localizer
         )
+        environment.areServersAway = areServersAway
         environment.isWaitingForExpirations = expirations.isEmpty && listed.isWaiting
         environment.expirationsRefusal = expirations.isEmpty ? listed.error.map { refusalText(for: $0) } : nil
         environment.chainRefusals = refusals

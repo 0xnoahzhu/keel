@@ -761,8 +761,14 @@ public final class AlertWindowViewModel {
         }
     }
 
+    /// Why a kind is dimmed. While Keel does not know the orders it does not say that there is no stop (`A107`).
+    private func offReason(_ id: AlertKindId, _ context: AlertSubjectContext) -> String? {
+        guard let reason = texts.offReason(id, context: context, catalog: catalog) else { return nil }
+        return id == .nearMyStop ? store.ordersNotKnownText ?? reason : reason
+    }
+
     private func button(for id: AlertKindId, live: AlertSubjectContext) -> AlertKindButton {
-        let reason = texts.offReason(id, context: live, catalog: catalog)
+        let reason = offReason(id, live)
         return AlertKindButton(
             id: id,
             title: texts.kindTitle(id, parameters: readableParameters(for: id), context: openingContext, catalog: catalog),
@@ -1246,7 +1252,7 @@ public final class AlertWindowViewModel {
     private func soundedText(_ result: AlertPreviewResult, days: WorkspaceDayNames) -> String {
         guard result.hasCount else {
             if isLoadingHistory && subject.category != .account { return "" }
-            return texts.offReason(kind, context: makeContext(), catalog: catalog) ?? texts.noCountReason(kind)
+            return offReason(kind, makeContext()) ?? texts.noCountReason(kind)
         }
         let moments = result.events.filter(\.soundsUnderSelectedRule).map { event in
             "\(days.date(event.calendarDate)) \(KeelFormat.timeOfDay(minute: event.minuteOfDayET))"

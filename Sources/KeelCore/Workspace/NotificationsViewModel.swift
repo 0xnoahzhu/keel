@@ -157,6 +157,8 @@ public struct AlertListRow: Sendable, Hashable, Identifiable {
     public let note: String
     /// `"3.1% above the market · Only Once"`.
     public let stateText: String
+    /// What Keel could not look up for this alert, once the state line shows where the market is.
+    public var stateHelp: String?
     public let isDelayed: Bool
     public let isOn: Bool
     public let isSelected: Bool
@@ -1208,12 +1210,15 @@ public final class NotificationsViewModel {
             let symbol = rule.subject.underlyingSymbol
             let quote = symbol.flatMap { store.equityOrIndexContract(forSymbol: $0) }.flatMap(store.liveQuote)
             let offers = rule.sounds(on: today).isEmpty ? [] : rule.postFireActions(on: today)
+            // The remark that made place for the distance to the market stands in the help (`A107`).
+            let remark = store.alertRemark(rule).map { engine.alertStatus($0) }
             return AlertListRow(
                 id: rule.id,
                 symbol: symbol,
                 sentence: engine.alertSentence(rule).withSignsKept,
                 note: rule.note,
                 stateText: [state, texts.repeatTitle(rule.repeatRule)].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "),
+                stateHelp: remark == state ? nil : remark,
                 isDelayed: quote?.feedKind == .delayed,
                 isOn: rule.isEnabled,
                 isSelected: store.selection == .alert(id: rule.id),

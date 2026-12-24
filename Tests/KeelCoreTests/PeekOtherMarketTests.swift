@@ -32,6 +32,8 @@ struct PeekOtherMarketTests {
             broker: broker, clock: clock, diskStore: disk, effects: .silent(),
             firstStart: .empty, refreshInterval: .zero
         )
+        // This clock stands still between two steps: the pause of a new symbol would never end.
+        store.market.configuration.symbolPauseSeconds = 0
         try await store.start()
         store.openPeek()
         return Desk(store: store, broker: broker, clock: clock, root: root)

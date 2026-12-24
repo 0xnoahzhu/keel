@@ -143,7 +143,7 @@ extension KeelStore {
         let position = options.first { position in
             isFromHere ? entry.id.hasPrefix(Self.noticeStem(of: position)) : Self.names(position.contract, in: entry.item)
         }
-        guard let position else { return alertWatch.hasLivePositions ? true : nil }
+        guard let position else { return arePositionsKnown ? true : nil }
         guard watched.contains(where: { $0.id == position.id }) else { return nil }
         // The notice of today says what is to be done; that of an earlier day has nothing to add.
         guard TradeDate(easternCalendarDateOf: entry.item.timestamp) == today else { return true }

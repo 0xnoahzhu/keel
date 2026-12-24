@@ -22,6 +22,8 @@ public struct OptionChainEnvironment: Sendable, Hashable {
     public var isReplaying: Bool
     /// The connection is lost: quotes and the chain stand still since then.
     public var frozenSince: Date?
+    /// IB Gateway is there, and its own connection to IBKR is not (`A107`).
+    public var areServersAway = false
     /// Why IBKR gives no price of the underlying, in the user's language.
     public var priceRefusal: String?
     /// The last daily close: without a price of now the chain opens there.
@@ -603,7 +605,7 @@ extension OptionChainViewModel {
             let time = PhraseBook.easternClockLabel(for: since)
             let text = t("phrase.frozenSince", t("ticket.when.time", time))
             notices.append(TicketNotice(text, isRefusal: false))
-            noticeHelps[text] = t("options.help.frozen", time)
+            noticeHelps[text] = t(environment.areServersAway ? "options.help.serversAway" : "options.help.frozen", time)
         } else if let standing = environment.standing {
             let text = environment.localizer.standingMark(standing, now: environment.now)
             notices.append(TicketNotice(text, isRefusal: false))

@@ -94,7 +94,7 @@ public final class MarketHub {
     var log: KeelLog { diskStore.log }
     /// Whose needs are being looked after at the moment: who asked, for the questions that start now.
     private var askingSurface: String?
-    public let configuration: MarketHubConfiguration
+    public internal(set) var configuration: MarketHubConfiguration
     public let seriesStore: SeriesStore
     public let symbolDirectory: SymbolDirectory
 

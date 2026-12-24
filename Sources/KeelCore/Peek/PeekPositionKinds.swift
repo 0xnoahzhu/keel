@@ -428,7 +428,7 @@ public enum PeekPositionKinds: Sendable {
                 ? "Closing cancels the \(exitOrders.count) \(sides.contains(.sell) ? "sell" : "buy") orders on \(sym)."
                 : "Closing cancels the \(exitOrders.count) orders on \(sym)."
         } else {
-            footText = "No working order on \(sym)."
+            footText = context.ordersNotKnownText ?? "No working order on \(sym)."
         }
 
         let reduceQty = min(100, max(1, wholeQty))

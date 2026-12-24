@@ -106,12 +106,18 @@ extension KeelStore {
         gatewayInfo?.showsOrders == false ? localizer.string("portfolio.ordersHidden") : nil
     }
 
+    /// Where no working order is shown: IB Gateway keeps them to itself, or has not sent its list yet. Nil when there really is none.
+    var ordersNotKnownText: String? {
+        let isAwaited = connectionState.isConnected && !areOrdersKnown && !replayEngine.isReplaying
+        return ordersHiddenText ?? (isAwaited ? localizer.string("portfolio.ordersAwaited") : nil)
+    }
+
     /// The page without a position: there is none, or IB Gateway has not named them yet.
     var noPositionsText: String {
         if replayEngine.isReplaying {
             return localizer.string(replayEngine.arePositionsKnown ? "portfolio.emptyPositionsThen" : "portfolio.positionsThenUnknown")
         }
-        let isAwaited = connectionState.isConnected && !alertWatch.hasLivePositions
+        let isAwaited = connectionState.isConnected && !arePositionsKnown
         return localizer.string(isAwaited ? "portfolio.positionsAwaited" : "portfolio.emptyPositionsNone")
     }
 

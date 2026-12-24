@@ -25,17 +25,24 @@ extension KeelStore {
         guard account.excessLiquidity < 0 else {
             (watch.isTold, watch.wasAbove) = (false, true)
             accountDesk.belowZero[number] = watch
-            return false
+            // Nothing is left to do about it (`A107`).
+            return await setMarginNotices(over: true, of: number)
         }
-        if let toldAt = watch.toldAt, clock.now.timeIntervalSince(toldAt) < MarginBelowZero.pause { return false }
         guard !watch.isTold else { return false }
+        if let toldAt = watch.toldAt, clock.now.timeIntervalSince(toldAt) < MarginBelowZero.pause {
+            // Too soon for another sound, but it is not over either.
+            return await setMarginNotices(over: false, of: number)
+        }
         (watch.isTold, watch.toldAt) = (true, clock.now)
         // Kept before anything is waited for: the next figures come while this is being told.
         accountDesk.belowZero[number] = watch
         // Keel was opened again on the same day: that notice still stands in the list.
-        let id = "margin-below-\(SessionSchedule.usEquities.tradeDate(at: clock.now).yyyymmdd)"
-        let isInList = (try? await notificationStore.allEntries(for: number))?.contains { $0.item.id == id } == true
-        guard watch.wasAbove || !isInList else { return false }
+        let stem = "\(Self.marginNotice)\(SessionSchedule.usEquities.tradeDate(at: clock.now).yyyymmdd)"
+        let earlier = ((try? await notificationStore.allEntries(for: number)) ?? []).filter { $0.id.hasPrefix(stem) }
+        guard watch.wasAbove || !earlier.contains(where: { !$0.isOver }) else { return false }
+        // Every shortfall has an entry of its own, and only the last one can still be open.
+        _ = await setMarginNotices(over: true, of: number)
+        let id = earlier.isEmpty ? stem : "\(stem)-\(earlier.count + 1)"
         let english = Localizer.english
         await deliverCategoryNotification(
             preferenceKind: .marginWarning,
@@ -51,6 +58,20 @@ extension KeelStore {
                 isUnread: true
             )
         )
+        return true
+    }
+
+    private static let marginNotice = "margin-below-"
+
+    /// Ends the open notices, or opens the last one again. Returns whether anything has changed.
+    private func setMarginNotices(over: Bool, of account: AccountNumber) async -> Bool {
+        let notices = notificationEntries.filter { $0.owner == .account(account) && $0.id.hasPrefix(Self.marginNotice) && !$0.isHandled }
+            .sorted { $0.item.timestamp < $1.item.timestamp }
+        let changed = (over ? notices : notices.suffix(1)).filter { $0.isOver != over }
+        guard !changed.isEmpty else { return false }
+        let isOver = Dictionary(changed.map { ($0.id, over) }) { first, _ in first }
+        await log.attempt("settle a notice about the margin") { try await notificationStore.setOver(isOver, in: account) }
+        await refreshNotificationsAndUndoState()
         return true
     }
 }

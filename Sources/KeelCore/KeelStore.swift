@@ -782,6 +782,8 @@ public final class KeelStore {
             rules: await reading(marketDisk.alerts.alertsFileURL) { try await keptAlerts(of: shownAccount) } ?? [],
             configuration: loadedSettings.alertConfiguration
         )
+        await refreshNotificationsAndUndoState()
+        await endOutagesOfEarlierRuns()
 
         _ = await reading(diskStore.lockSymbolsFileURL) { try await lockSymbolList.load() }
         await beginChangeBook()
@@ -1187,6 +1189,7 @@ public final class KeelStore {
             replayCalendarMinuteET: m.calendarMinuteET,
             // While Keel goes to another account nothing can be sent in either.
             isConnected: connectionState.isConnected && connectionState.accountId == shownAccount,
+            areServersAway: isOnlyIBKRAway,
             isReadOnly: isReadOnlyAPI,
             readOnlyReasons: readOnlyReasons,
             targetAssetKind: assetKind,
@@ -1275,6 +1278,7 @@ public final class KeelStore {
             replayMoment: m.isLive ? nil : m,
             instruments: marketStripInstruments(),
             isConnected: connectionState.isConnected,
+            areServersAway: areServersAway,
             lostConnectionTimeText: lostText,
             isPeekOpen: overlays.isPeekOpen,
             peekSelectedIndexSymbol: peekIdx,
@@ -3213,7 +3217,7 @@ public final class KeelStore {
             registerContract(contract)
         }
         alertWatch.hasLiveAccount = liveAccount != nil
-        alertWatch.hasLiveOrders = connectionState.isConnected
+        ordersCame()
         positionsCame()
     }
 
@@ -3357,6 +3361,10 @@ public final class KeelStore {
             let previous = gatewayInfo
             gatewayInfo = info
             dataBudget = info.budget
+            if listsMayBeWhole() {
+                await runLiveAlertEvaluation()
+                _ = await optionRisksMayHaveChanged()
+            }
             let onlyBudgetChanged: Bool
             if let previous {
                 let normalizedInfo = GatewayInfoSnapshot(
@@ -3380,7 +3388,9 @@ public final class KeelStore {
                     unreadMessages: info.unreadMessages,
                     readOnlyReasons: info.readOnlyReasons,
                     problem: info.problem,
-                    showsOrders: info.showsOrders
+                    showsOrders: info.showsOrders,
+                    knowsPositions: info.knowsPositions,
+                    knowsOrders: info.knowsOrders
                 )
                 onlyBudgetChanged = (normalizedInfo == previous)
             } else {
@@ -3464,7 +3474,7 @@ public final class KeelStore {
             for comp in completed { registerContract(comp.order.contract) }
             liveOpenOrders = open
             liveCompletedOrders = completed
-            alertWatch.hasLiveOrders = connectionState.isConnected
+            ordersCame()
             for order in open + completed.map(\.order) { orderThreads.statusCame(order) }
             await followSentOrder()
 
@@ -3734,7 +3744,7 @@ public final class KeelStore {
             }
         }
         var positionsById: [String: Position] = [:]
-        if !onlyAccount, alertWatch.hasLivePositions {
+        if !onlyAccount, arePositionsKnown {
             for pos in livePositions where onlySymbol == nil || pos.contract.symbol == onlySymbol {
                 positionsById[pos.id] = pos
             }
@@ -3767,8 +3777,8 @@ public final class KeelStore {
             // As `knownDayPnL`, but only of what came on this line, and not from the rows. An account that says a bare zero before the first
             // live figure is not believed either: a loss that ends in it would sound again.
             isDayPnLKnown: alertWatch.hasLiveDayPnL || accountForAlerts.map { !$0.missing.contains(.dayPnL) && $0.dayPnL != 0 } ?? false,
-            arePositionsKnown: !onlyAccount && alertWatch.hasLivePositions,
-            areOrdersKnown: !onlyAccount && alertWatch.hasLiveOrders
+            arePositionsKnown: !onlyAccount && arePositionsKnown,
+            areOrdersKnown: !onlyAccount && areOrdersKnown
         )
     }
 
@@ -3860,8 +3870,9 @@ public final class KeelStore {
         alertWatch.forgetUnwatched(measuredIn: stepResult.measurements)
         logAlerts(stepResult, before: previousRules, snapshot: snapshot)
         await saveAlertRules(changedFrom: previousRules)
+        let toldMissed = await settleAwaitedCrossings()
 
-        guard !stepResult.deliveries.isEmpty else { return false }
+        guard !stepResult.deliveries.isEmpty else { return toldMissed }
         let channels = settings.channels(for: .priceAlert)
 
         for delivery in stepResult.deliveries {
@@ -3925,21 +3936,25 @@ public final class KeelStore {
         item: NotificationItem,
         isKept: Bool = false
     ) async {
-        let channels = settings.channels(for: preferenceKind)
-        if channels.inKeel, !isKept {
+        // What needs action, and an order that failed, is always kept, and is as loud as a rejection (`A107`).
+        let isFailure = item.isFailureOfOrder
+        let channels = settings.channels(for: isFailure ? .reject : preferenceKind)
+        let soundCue = isFailure ? .reject : soundCue
+        let isInKeel = channels.inKeel || item.needsAction || isFailure
+        if isInKeel, !isKept {
             await log.attempt("keep a notification") { try await notificationStore.append(item, of: owner, asOf: clock.now) }
         }
         // Of another account only its own list tells, for the time when it is on show again.
         guard owner.isVisible(in: shownAccount) else {
             return logDelivery(
-                .do, id: nil, item: item, inKeel: channels.inKeel, sound: false, wantsSound: false, macOS: false, wantsMacOS: false
+                .do, id: nil, item: item, inKeel: isInKeel, sound: false, wantsSound: false, macOS: false, wantsMacOS: false
             )
         }
         if channels.sound {
             effectsDesk.play(soundCue)
         }
         logDelivery(
-            .do, id: nil, item: item, inKeel: channels.inKeel, sound: channels.sound, wantsSound: true,
+            .do, id: nil, item: item, inKeel: isInKeel, sound: channels.sound, wantsSound: true,
             macOS: !isAppInForeground && settings.enableMacOSNotifications && channels.macOS, wantsMacOS: true
         )
         if !isAppInForeground && settings.enableMacOSNotifications && channels.macOS {
@@ -4661,7 +4676,10 @@ public final class KeelStore {
                 if rule.isEnabled, alertWatch.unwatchedWhileClosed.contains(rule.id), !line.hasPrefix("Not watch") {
                     return (rule.id, Self.notWatchedWhileClosedStatus)
                 }
-                if line.hasPrefix("Watching") || line.contains(" the market"), hasNoHistory(rule) { return (rule.id, Self.noHistoryStatus) }
+                // Only until there is a price: then the distance stands here, and the remark in the help (`alertRemark`).
+                if line == "Watching" || line == "Waiting for live data", hasNoHistory(rule) { return (rule.id, Self.noHistoryStatus) }
+                // The price of an option has no distance to show: the remark stands beside the word that the alert is watched again.
+                if line == "Watching", let remark = optionNotCheckedStatus(rule) { return (rule.id, remark) }
                 // The engine says "Watching" also while the bars it measures on are missing.
                 return (rule.id, line == "Watching" && !hasBars(for: rule) ? "Waiting for live data" : line)
             },

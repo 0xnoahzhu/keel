@@ -217,9 +217,10 @@ extension KeelStore {
     private func leave(for next: AccountNumber) async {
         let former = shownAccount
         await saveRunningAlertValues()
-        let lost = Array(trading.unanswered.values)
+        // One question that nobody can answer is told at the first change of the login, not at every one (`A107`).
+        let lost = trading.unanswered.filter { !$0.value.wasToldAsLost }
         // Another account of the same login still hears of its exercises. A position that is not known says nothing.
-        let positions = alertWatch.hasLivePositions ? livePositions : nil
+        let positions = arePositionsKnown ? livePositions : nil
         let exercises = accountDesk.login.contains { $0 == former } ? [] : openExercises(of: former) { contract in
             positions.map { $0.first { $0.contract.id == contract.id }?.quantity ?? 0 }
         }
@@ -230,7 +231,12 @@ extension KeelStore {
         leaveAccount(for: next, with: alerts)
         // Once more, for a note that was on its way there.
         await undoStack.clearAll()
-        if let former { for lost in lost { await tellOfLostAnswer(lost.order, in: former, cancelled: lost.cancelled) } }
+        if let former {
+            for (id, lost) in lost {
+                await tellOfLostAnswer(lost.order, in: former, cancelled: lost.cancelled)
+                await noteQuestionWasTold(id, of: former)
+            }
+        }
         if let former, let failedClose { await tell(failedClose, in: former) }
         await tellOfLeftExercises(exercises)
         for order in openCancels {
@@ -316,8 +322,9 @@ extension KeelStore {
 
     func owner(of delivery: AlertNotificationDelivery, among rules: [AlertRule], in account: AccountNumber?) -> DataOwner {
         guard let account else { return .everyone }
-        guard let id = delivery.alertId, let rule = rules.first(where: { $0.id == id }) else { return .everyone }
-        return rule.belongsToAccount ? .account(account) : .everyone
+        // A collective notice is about alerts of one kind only: all of the account, or none.
+        let ids = delivery.alertId.map { [$0] } ?? delivery.collectedAlertIds
+        return rules.contains { ids.contains($0.id) && $0.belongsToAccount } ? .account(account) : .everyone
     }
 
     // MARK: - What Is Said
@@ -388,8 +395,10 @@ extension PeekWorkspaceState {
 
 extension AlertWatching {
     mutating func leaveAccount() {
-        (hasLiveAccount, hasLiveDayPnL, hasLivePositions) = (false, false, false)
+        (hasLiveAccount, hasLiveDayPnL, hasLivePositions, hasLiveOrders) = (false, false, false, false)
         positionsSeen = []
+        // "No market data permissions" is said to a login: the next one is asked anew.
+        withoutHistory = []
         // It looks back for the alerts of the former account. The gap stays, and is asked for again when the next one is there.
         search?.cancel()
         search = nil

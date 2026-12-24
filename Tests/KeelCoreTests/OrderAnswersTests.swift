@@ -269,10 +269,11 @@ struct OrderAnswersTests {
             let words = "Your account is close to its margin requirement."
             try await broker(store).say([.marginWarning(accountId: .sample, message: words, timestamp: clock.now)])
             await store.flushBrokerEvents()
-            await Fixture.settle { off == "list" || store.notificationEntries.contains { $0.item.body == words } }
+            await Fixture.settle { store.notificationEntries.contains { $0.item.body == words } }
             await Fixture.settle { off == "sound" || sound.playedCues.contains(.marginWarning) }
             let entry = store.notificationEntries.first { $0.item.body == words }
-            #expect((entry != nil) == (off != "list"), "\(off ?? "all on")")
+            // What needs action stays in Keel, whatever the switches say (`A107`).
+            #expect(entry?.item.needsAction == true, "\(off ?? "all on")")
             #expect(sound.playedCues.contains(.marginWarning) == (off != "sound"), "\(off ?? "all on")")
             await Fixture.settle { off == "macOS" || notifier.postedRequests.contains { $0.body == words } }
             #expect(notifier.postedRequests.contains { $0.body == words } == (off != "macOS"), "\(off ?? "all on")")

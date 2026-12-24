@@ -1685,7 +1685,7 @@ extension KeelStore {
             horizontalLevels: tileLevels,
             syncedCrosshair: syncedCrosshair,
             // Short: a tile can be narrow, and its text has one line there.
-            messageText: series.status == .refused(.notConnected) ? localizer.string("market.notConnected") : chartSeriesMessage(series),
+            messageText: series.status == .refused(.notConnected) ? noConnectionText : chartSeriesMessage(series),
             endsNow: series.endsNow,
             closeBefore: series.closeBefore
         )

@@ -594,7 +594,7 @@ public struct EngineText: Sendable, Hashable {
         "soundedAgainFrom", "soundedAgainAfter", "soundedQuietUntil", "soundedWatching",
         "crossedWhileClosed", "aboveNow", "belowNow",
         "aboveMarketDelayed", "belowMarketDelayed", "aboveMarket", "belowMarket",
-        "watchingDelayed", "watching", "notLookedUp", "noHistory", "keelWaits"
+        "watchingDelayed", "watching", "notLookedUp", "noHistory", "keelWaits", "optionNotChecked"
     ].map { "alerts.status.\($0)" }
 
     static let rearmKeys: [String] = [
@@ -626,7 +626,10 @@ public struct EngineText: Sendable, Hashable {
 
     static let missedBodyKeys: [String] = ["closed", "down", "away"].map { "notifications.missed.\($0).body" }
 
-    static let missedClauseKeys: [String] = ["rose", "fell", "crossed", "entered", "wasUp", "wasDown", "reminder"]
+    static let missedClauseKeys: [String] = [
+        "rose", "fell", "crossed", "entered", "wasUp", "wasDown", "reminder",
+        "roseOn", "fellOn", "crossedOn", "enteredOn", "wasUpOn", "wasDownOn"
+    ]
         .map { "notifications.missed.\($0)" }
 
     static let factLabelKeys: [String] = [

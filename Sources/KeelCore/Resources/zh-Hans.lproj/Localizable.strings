@@ -5124,3 +5124,21 @@
 "peek.fact.o.shortContracts" = "做空 %@ 张";
 "became.fact.partial" = "部分成交 %@ / %@";
 "became.fact.partialInside" = "部分成交 %@ / %@";
+
+/* A107: alerts are told once, and what Keel does not know it does not claim */
+"notifications.missed.roseOn" = "{sym} 于 {day}升破 {v}";
+"notifications.missed.fellOn" = "{sym} 于 {day}跌破 {v}";
+"notifications.missed.crossedOn" = "{sym} 于 {day}穿过 {v}";
+"notifications.missed.enteredOn" = "{sym} 于 {day}进入 {lo} 至 {hi}";
+"notifications.missed.wasUpOn" = "{sym} 于 {day}涨幅超过 {p}";
+"notifications.missed.wasDownOn" = "{sym} 于 {day}跌幅超过 {p}";
+"notifications.text.closedInOutage" = "价格自 {t} 起停止更新。恢复连接前 Keel 已关闭。";
+"alerts.status.optionNotChecked" = "监控中。{window} 未检查：IBKR 不提供期权价格的历史数据";
+"phrase.gateServersAway" = "IB Gateway 没有连接到 IBKR。恢复连接前无法发送订单。";
+"strip.serversAwayTooltip" = "自 %@ 起价格已冻结：IB Gateway 没有连接到 IBKR";
+"ticket.mark.serversAwayHelp" = "自 %@ 起冻结：IB Gateway 没有连接到 IBKR。";
+"options.help.serversAway" = "IB Gateway 没有连接到 IBKR：报价和期权链停在美东 %@。";
+"trade.serversAwayTip" = "IB Gateway 与 IBKR 的连接断开后，价格已停止更新";
+"portfolio.ordersAwaited" = "IB Gateway 还没有发来订单。";
+"market.serversAway" = "IB Gateway 没有连接到 IBKR。";
+"tradeDetail.refused.serversAway" = "IB Gateway 没有连接到 IBKR。恢复连接后会在这里显示。";

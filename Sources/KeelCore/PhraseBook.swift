@@ -271,6 +271,7 @@ public struct PhraseBook: Sendable, Hashable {
         replayDayLabel: String,
         replayCalendarMinuteET: Int,
         isConnected: Bool,
+        areServersAway: Bool = false,
         isReadOnly: Bool,
         readOnlyReasons: Set<ReadOnlyReason> = [.gateway],
         targetAssetKind: AssetKind? = nil,
@@ -312,7 +313,7 @@ public struct PhraseBook: Sendable, Hashable {
             return TradeActionGate(
                 isAllowed: false,
                 blockReason: .disconnected,
-                reason: localizer.string("phrase.gateDisconnected")
+                reason: localizer.string(areServersAway ? "phrase.gateServersAway" : "phrase.gateDisconnected")
             )
         }
         if isReadOnly {

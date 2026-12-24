@@ -265,6 +265,7 @@ extension UnansweredOrder {
     /// One of an earlier run: no review is open on it.
     init(_ question: OrderQuestion) {
         self.init(draft: question.draft, sentence: "", order: question.told, sentAt: question.sentAt, cancelled: question.cancelled ?? [])
+        wasToldAsLost = question.wasToldAsLost == true
     }
 
     var isOfEarlierRun: Bool { sentence.isEmpty }

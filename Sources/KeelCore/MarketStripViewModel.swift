@@ -134,6 +134,7 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
         replayMoment: ReplayMoment?,
         instruments: [String: MarketStripInstrument] = [:],
         isConnected: Bool = true,
+        areServersAway: Bool = false,
         lostConnectionTimeText: String? = nil,
         isPeekOpen: Bool = false,
         peekSelectedIndexSymbol: String? = nil,
@@ -166,7 +167,8 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
             frozenTip = localizer.standingHelp(first, now: timestamp)
         } else if isFrozen {
             // Without a time no connection has stood yet.
-            frozenTip = lostConnectionTimeText.map { localizer.format("strip.frozenTooltip", $0) } ?? localizer.string("toolbar.notConnected")
+            frozenTip = lostConnectionTimeText.map { localizer.format(areServersAway ? "strip.serversAwayTooltip" : "strip.frozenTooltip", $0) }
+                ?? localizer.string("toolbar.notConnected")
         } else {
             frozenTip = nil
         }

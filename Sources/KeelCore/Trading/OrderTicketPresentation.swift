@@ -59,7 +59,7 @@ extension OrderTicketViewModel {
             marks.append(TicketMark(title: t("ticket.mark.replay"), help: t("ticket.mark.replayHelp")))
         }
         if let since = environment.frozenSince {
-            marks.append(TicketMark(title: t("phrase.frozen"), help: t("ticket.mark.frozenHelp", since)))
+            marks.append(TicketMark(title: t("phrase.frozen"), help: t(environment.areServersAway ? "ticket.mark.serversAwayHelp" : "ticket.mark.frozenHelp", since)))
         } else if environment.quote?.feedKind.isFrozen == true {
             let help = environment.quote?.standstill.map { environment.localizer.standingHelp($0, now: environment.now) }
             marks.append(TicketMark(title: t("phrase.frozen"), help: help ?? t("common.frozenHelp")))
@@ -113,6 +113,7 @@ extension OrderTicketViewModel {
         let held = environment.heldQuantity
         let amount = KeelFormat.quantity(abs(held))
         let sign = held > 0 ? 1 : held < 0 ? -1 : 0
+        guard sign != 0 || environment.arePositionsKnown else { return t("portfolio.positionsAwaited") }
         if isOption {
             let units = t(abs(held) == 1 ? "ticket.word.contract" : "ticket.word.contracts")
             switch (isBuying, sign) {

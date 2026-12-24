@@ -212,6 +212,7 @@ extension IBBroker {
             await readFills()
         }
         settleDoubts(doubtful)
+        noteOrdersAreRead()
         return true
     }
 

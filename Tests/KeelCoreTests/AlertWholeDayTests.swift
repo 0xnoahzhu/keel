@@ -352,7 +352,7 @@ struct AlertWholeDayTests {
         // The fall to 99.00 during the outage is in one entry, without a sound.
         let missed = store.notificationEntries.filter { $0.item.id.hasPrefix("missed-") }
         // What it meant for the position is of the account, and stands in an entry of its own.
-        #expect(missed.count == 2 && missed.allSatisfy { $0.item.body.hasPrefix("While the connection was down") })
+        #expect(missed.count == 2 && missed.allSatisfy { $0.item.body.hasPrefix("While the connection was down") }, "\(missed.map(\.item.body))")
         #expect(missed.first { $0.owner == .everyone }?.item.body.contains("99.50") == true)
         #expect(missed.first { $0.owner == .account(OtherMarketBroker.accountId) }?.item.body.contains("99.50") == false)
         #expect(store.alertEngineState.rules.filter { !$0.isEnabled }.isEmpty)

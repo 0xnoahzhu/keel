@@ -64,7 +64,7 @@ extension KeelStore {
         case .gatewayError(let code, _) where code != 0 && MarketHub.isSilence(refusal):
             return localizer.string("market.historySilent")
         case .notConnected:
-            return localizer.string("tradeDetail.refused.offline")
+            return localizer.string(isOnlyIBKRAway ? "tradeDetail.refused.serversAway" : "tradeDetail.refused.offline")
         case .articleIsPDF:
             return localizer.string("tradeDetail.refused.pdf")
         default:

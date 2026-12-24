@@ -99,7 +99,9 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
                     unreadMessages: gw.unreadMessages,
                     readOnlyReasons: gw.readOnlyReasons,
                     problem: gw.problem,
-                    showsOrders: gw.showsOrders
+                    showsOrders: gw.showsOrders,
+                    knowsPositions: gw.knowsPositions,
+                    knowsOrders: gw.knowsOrders
                 )
             }
 

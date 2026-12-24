@@ -288,7 +288,7 @@ extension KeelStore {
 
     /// What IB Gateway does not give, in one sentence.
     public func refusalSentence(_ error: BrokerError) -> String {
-        localizer.refusalSentence(error, now: clock.now)
+        localizer.refusalSentence(error, now: clock.now, areServersAway: isOnlyIBKRAway)
     }
 
     // MARK: - What the Hub Has Changed
@@ -328,12 +328,12 @@ extension KeelStore {
 
 extension Localizer {
     /// What IB Gateway does not give, in one sentence: the same in the lists, the strip and the preview panel.
-    func refusalSentence(_ error: BrokerError, now: Date) -> String {
+    func refusalSentence(_ error: BrokerError, now: Date, areServersAway: Bool = false) -> String {
         switch error {
         case .unknownSymbol(let symbol) where !symbol.isEmpty:
             return format("market.unknownSymbol", symbol)
         case .notConnected:
-            return string("market.notConnected")
+            return string(areServersAway ? "market.serversAway" : "market.notConnected")
         case .gatewayError(-1, _):
             // No refusal of IBKR: the question what the symbol is has had no answer so far.
             return string("market.askedAgain")

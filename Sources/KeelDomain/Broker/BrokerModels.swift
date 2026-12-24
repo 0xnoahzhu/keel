@@ -451,6 +451,10 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
     public let problem: GatewayProblem?
     /// `false` when IB Gateway refused to show orders: a list without orders does not mean that there are none.
     public let showsOrders: Bool
+    /// `false` until IBKR has named all positions of the account on this connection (`A107`): before that no list says that there are none.
+    public let knowsPositions: Bool
+    /// The same for its open orders.
+    public let knowsOrders: Bool
 
     public init(
         host: String = "127.0.0.1",
@@ -474,7 +478,9 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
         unreadMessages: Int = 0,
         readOnlyReasons: Set<ReadOnlyReason> = [],
         problem: GatewayProblem? = nil,
-        showsOrders: Bool = true
+        showsOrders: Bool = true,
+        knowsPositions: Bool = true,
+        knowsOrders: Bool = true
     ) {
         _ = accountMode
         self.host = host
@@ -522,6 +528,8 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
         self.readOnlyReasons = readOnlyReasons
         self.problem = problem
         self.showsOrders = showsOrders
+        self.knowsPositions = knowsPositions
+        self.knowsOrders = knowsOrders
     }
 
     public init(from decoder: any Decoder) throws {
@@ -548,7 +556,9 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
             unreadMessages: try container.decodeIfPresent(Int.self, forKey: .unreadMessages) ?? 0,
             readOnlyReasons: try container.decodeIfPresent(Set<ReadOnlyReason>.self, forKey: .readOnlyReasons) ?? [],
             problem: try container.decodeIfPresent(GatewayProblem.self, forKey: .problem),
-            showsOrders: try container.decodeIfPresent(Bool.self, forKey: .showsOrders) ?? true
+            showsOrders: try container.decodeIfPresent(Bool.self, forKey: .showsOrders) ?? true,
+            knowsPositions: try container.decodeIfPresent(Bool.self, forKey: .knowsPositions) ?? true,
+            knowsOrders: try container.decodeIfPresent(Bool.self, forKey: .knowsOrders) ?? true
         )
     }
 }

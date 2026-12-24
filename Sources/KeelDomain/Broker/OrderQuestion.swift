@@ -22,6 +22,8 @@ public struct OrderQuestion: Sendable, Hashable, Codable, Identifiable {
     public let cancelled: [Order]?
     /// The client that sent it: IBKR counts the numbers of orders for each client. A file of before `A95` does not have it.
     public let clientId: Int?
+    /// The account was left while nobody could tell, and a notice has said so (`A107`). A file of before has no such word.
+    public var wasToldAsLost: Bool?
 
     public init(
         id: String, account: AccountNumber, sentAt: Date, message: Message, draft: OrderDraft?, told: OrderDraft?, cancelled: [Order]? = nil,

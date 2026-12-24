@@ -5124,3 +5124,21 @@
 "peek.fact.o.shortContracts" = "Short %@ contracts";
 "became.fact.partial" = "Partial %@ / %@";
 "became.fact.partialInside" = "partial %@ / %@";
+
+/* A107: alerts are told once, and what Keel does not know it does not claim */
+"notifications.missed.roseOn" = "{sym} rose above {v} on {day}";
+"notifications.missed.fellOn" = "{sym} fell below {v} on {day}";
+"notifications.missed.crossedOn" = "{sym} crossed {v} on {day}";
+"notifications.missed.enteredOn" = "{sym} entered {lo} to {hi} on {day}";
+"notifications.missed.wasUpOn" = "{sym} was up more than {p} on {day}";
+"notifications.missed.wasDownOn" = "{sym} was down more than {p} on {day}";
+"notifications.text.closedInOutage" = "Prices stopped at {t}. Keel was closed before the connection was back.";
+"alerts.status.optionNotChecked" = "Watching. Not checked {window}: IBKR has no history of an option’s price";
+"phrase.gateServersAway" = "IB Gateway has no connection to IBKR. Orders cannot be sent until it is back.";
+"strip.serversAwayTooltip" = "Prices are frozen since %@: IB Gateway has no connection to IBKR";
+"ticket.mark.serversAwayHelp" = "Frozen since %@: IB Gateway has no connection to IBKR.";
+"options.help.serversAway" = "IB Gateway has no connection to IBKR: quotes and the chain stopped at %@ ET.";
+"trade.serversAwayTip" = "Prices stopped when IB Gateway lost its connection to IBKR";
+"portfolio.ordersAwaited" = "IB Gateway has not sent the orders yet.";
+"market.serversAway" = "IB Gateway has no connection to IBKR.";
+"tradeDetail.refused.serversAway" = "IB Gateway has no connection to IBKR. This comes when it is back.";
