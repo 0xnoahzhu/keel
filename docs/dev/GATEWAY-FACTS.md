@@ -52,6 +52,22 @@ Keel was connected for the first time, forced to read only; the coordinator's ow
 - **A halted stock.** One scan with the code `HALTED` gave 21 rows; the note 165 `10 out of 21 items retrieved` came before the first of them, so a note is not the end of an answer. A stock that is halted for good may have no price at all: no last, bid and ask -1, no candles, and `Halted` (49) with 1. Its contract details carry the reason why an account cannot open a position (`No Opening Trades`, with IBKR's explanation behind it). It has no options.
 - **IBKR's lists of open orders, positions and completed orders** came 0.9 to 3.1 seconds after each of six logins.
 
+## The First Orders Sent From Keel, 2026-12-24
+
+The owner sent them by hand from the app on the paper account; the coordinator read Keel's log afterwards. The numbers here are invented, the messages are as they came. No order was changed or cancelled, so what IBKR answers then is not known yet.
+
+- **What the preview said is what it cost.** The commissions of the fills add up to those of the previews.
+- **One order, several fills, one minimum.** The commission report of the first fill carries the minimum (`1.00`), those of the others only the rest (`0.02`). Only the sum is the commission of the order.
+- **A status says nothing about fills.** A limit order to sell was still `PreSubmitted` when the executions of its first parts were already there.
+- **A market order comes back with prices of its own:** its `openOrder` carries an `lmtPrice` and a `trailStopPrice` that nobody typed. As above: read a field only when the type of the order uses it.
+- **A filled order comes a second time** among the finished orders, right after its last fill. It is the same order (`permId`), not another one.
+- **The exchanges of an option's best bid and ask** (`reqSmartComponents`) are refused with code 0, `Unable to retrieve smart components for BBO exchange c7 and security type OPT`. It is no fault of the option and nothing for the person.
+- **Keel's own cancels answer with an error**: a question for candles that Keel takes back brings 162 `API historical data query cancelled`, or 366 `No historical data query found for ticker id:12` when it was finished already. Neither is a fault.
+- **162 `HMDS query returned no data: ABCD@SMART Trades`** comes for a stock that did not trade in the time asked for, on `EARLY` more often than not.
+- **What a login has no subscription for** answers 354 to the question for live prices and then comes with `marketDataType` 3 (delayed). That is said for each contract: the others beside it stay at 1.
+- **How long answers took** in regular hours: the candles of a tile up to 15 s, five-minute candles of a stock that is asked for the first time 8 s, the expirations and strikes of a chain 7 to 12 s, the estimated day of the earnings 8 to 13 s.
+- **The hours around a holiday** (AAPL, asked at 12:44 PM ET). `SMART` `tradingHours`: `20261223:2100-20261224:1700;20261225:CLOSED;20261226:CLOSED;20261227:2100-20261228:2000;20261228:2100-20261229:2000;20261229:2100-20261230:2000`. `liquidHours`: `20261224:0930-20261224:1300;20261225:CLOSED;20261226:CLOSED;20261227:CLOSED;20261228:0930-20261228:1600;20261229:0930-20261229:1600;20261229:2100-20261230:2000`; here too the last day repeats the whole span and is not regular hours. `EARLY`: `20261223:2000-20261223:2100;20261225:2000-20261227:2100;20261228:2000-20261228:2100;20261229:2000-20261229:2100`. Nothing trades from Thursday 5:00 PM to Friday 8:00 PM.
+
 ## After the upgrade in the evening of 2026-12-22 (Stable 10.50.1j to 10.50.1l)
 
 The owner brought the paper Gateway from build j (of Dec 4) to build l (of Dec 16). Everything below was asked again between 2:10 and 2:25 AM New York time; reading and previews only, no open order before or after. **Nothing that Keel uses changed its form:** server version 228 as before, the same settings, contracts, hours, price steps, quotes, depth, prints, account values, option parameters, news, scanners and candles. IBKR publishes no notes for the letters. What is new is IBKR's own weekend trading (since 2026-12-17), and this version knows it.
