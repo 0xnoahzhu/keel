@@ -856,6 +856,7 @@ public actor IBBroker: KeelBroker {
             setPaused(true)
             quotesPaused()
             hub.publish(.brokerNotice(code: 10_197, message: message, timestamp: clock.now))
+        case .quoteStopped(let target): quoteStopped(target)
         case .budgetUpdated(let next):
             budget = next
             if isLoaded { hub.publish(.dataBudgetUpdated(next)) }

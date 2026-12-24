@@ -396,6 +396,11 @@ extension IBBroker {
         for id in quoteLines.keys { standStill(id) }
     }
 
+    /// IB has no price for this one contract at the moment.
+    func quoteStopped(_ target: IBSubscriptionTarget) {
+        for id in quoteIds(of: target) { standStill(id) }
+    }
+
     // MARK: - Lines that come and go
 
     func lineChanged(_ owner: IBLineOwner, hasLine: Bool) {

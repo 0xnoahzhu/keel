@@ -458,6 +458,8 @@ public enum IBClientEvent: Sendable, Equatable {
     case farmStatusUpdated(BrokerDataFarmStatus)
     case readOnlyDetected(code: Int, message: String)
     case competingSessionPaused(message: String)
+    /// `10197` for this one line: it stands still, and the others go on.
+    case quoteStopped(IBSubscriptionTarget)
     case messageRateHalved(newMaxPerSecond: Int)
     case quoteLineShed(IBShedQuoteRecord)
     /// A quote, a book, a tape or a running series has got a line, also when it got another one, or it has lost its line and waits.
@@ -756,6 +758,10 @@ public actor IBClient {
     /// Raises the ceiling an error 101 has set, step by step.
     private var ceilingTask: Task<Void, Never>?
     private var tapeRetryTask: Task<Void, Never>?
+    /// The open lines refused with `10197`, each until its next price.
+    private var stoppedLines: Set<Int32> = []
+    private var competitionTask: Task<Void, Never>?
+    private var hasPriceSinceRefusal = false
     var liveness = IBLiveness()
     public private(set) var missedHeartbeatCount: Int = 0
     public private(set) var heartbeatsSentCount: Int = 0
@@ -922,6 +928,7 @@ public actor IBClient {
         ceilingTask?.cancel()
         tapeRetryTask?.cancel()
         tapeRetryTask = nil
+        competitionTask?.cancel()
         slowQuestionsTask?.cancel()
         activeHandshake?.fallbackTask?.cancel()
         for (_, preview) in orderPreviewWaiters {
@@ -2536,11 +2543,7 @@ public actor IBClient {
             if marketDataBudget.depthEntry(forReqId: row.reqId) != nil { startedDepthLines.insert(row.reqId) }
 
         case .tickPrice(let tickPrice):
-            // IB does not say when the other session of the login has ended: the prices come again.
-            if case .connected(let session) = state, session.isPausedByCompetingSession {
-                updateSessionCompetingPause(false)
-                await emitBudgetSnapshot()
-            }
+            await priceCame(overLine: tickPrice.reqId)
             handleQuoteTick(reqId: tickPrice.reqId) { $0.applyTickPrice(tickPrice) }
 
         case .tickSize(let tickSize):
@@ -2876,11 +2879,13 @@ public actor IBClient {
             failPendingRequestWaiters(forReqId: event.id, classified: classified)
 
         case .competingLiveSession:
-            updateSessionCompetingPause(true)
-            emit(.competingSessionPaused(message: classified.message))
-            // Also said to one request by its number (`162` about the trading days): nobody waits for its answer any longer.
+            // Said to one request by its number (also `162` about the trading days): nobody waits for its answer any longer.
             failPendingRequestWaiters(forReqId: event.id, classified: classified)
-            await emitBudgetSnapshot()
+            if event.id == IBWireSentinels.noValidId {
+                await pricesAreTaken(classified.message)
+            } else {
+                lineStopped(event.id, classified.message)
+            }
 
         case .dataFarmStatus:
             if let farm = classified.farmStatus {
@@ -2950,6 +2955,66 @@ public actor IBClient {
         default:
             failPendingRequestWaiters(forReqId: event.id, classified: classified)
         }
+    }
+
+    // MARK: - Another session of the login has the prices
+
+    /// The real Gateway says `10197` of one request at a time, and not only when another session has the prices: also of a contract without
+    /// any, of a one-time quote and of a line given up before its first price, while every other line goes on (`GATEWAY-FACTS.md`). So the
+    /// line that is named stands still, and the login is judged when no further refusal has come for a while.
+    private func lineStopped(_ reqId: Int32, _ message: String) {
+        guard let line = marketDataBudget.quoteEntry(forReqId: reqId) else { return }
+        stoppedLines.insert(reqId)
+        hasPriceSinceRefusal = false
+        emit(.quoteStopped(line.target))
+        competitionTask?.cancel()
+        competitionTask = Task { [weak self, clock] in
+            guard (try? await clock.sleep(seconds: Self.secondsOfSilence)) != nil, !Task.isCancelled else { return }
+            await self?.judgeSilence(message)
+        }
+    }
+
+    /// So long no line may bring a price behind the last refusal, before Keel says that another session has the prices.
+    private static let secondsOfSilence = 3.0
+
+    private func judgeSilence(_ message: String) async {
+        competitionTask = nil
+        let lines = tellingLines
+        stoppedLines.formIntersection(marketDataBudget.activeQuoteLines.compactMap(\.reqId))
+        guard case .connected = state, !hasPriceSinceRefusal, lines.count(where: stoppedLines.contains) * 2 > lines.count else { return }
+        await pricesAreTaken(message)
+    }
+
+    private func pricesAreTaken(_ message: String) async {
+        updateSessionCompetingPause(true)
+        emit(.competingSessionPaused(message: message))
+        await emitBudgetSnapshot()
+    }
+
+    /// The lines whose prices tell whether the login has them. Delayed ones can go on beside another session: they count when there are
+    /// no others.
+    private var tellingLines: [Int32] {
+        let lines = marketDataBudget.activeQuoteLines.compactMap { line in line.reqId.map { (number: $0, key: line.target.key) } }
+        let live = lines.filter { line in
+            switch quoteSnapshotsByTargetKey[line.key]?.marketDataType {
+            case .delayed, .delayedFrozen: false
+            case .realTime, .frozen, nil: true
+            }
+        }
+        return (live.isEmpty ? lines : live).map(\.number)
+    }
+
+    /// IB does not say when the other session of the login has ended: the prices come again.
+    private func priceCame(overLine reqId: Int32) async {
+        let isPaused = if case .connected(let session) = state { session.isPausedByCompetingSession } else { false }
+        guard isPaused || competitionTask != nil || !stoppedLines.isEmpty else { return }
+        stoppedLines.remove(reqId)
+        guard isPaused || competitionTask != nil, tellingLines.contains(reqId) else { return }
+        hasPriceSinceRefusal = true
+        guard isPaused else { return }
+        stoppedLines = []
+        updateSessionCompetingPause(false)
+        await emitBudgetSnapshot()
     }
 
     /// A book or a tape the Gateway refuses holds no line. When there were too many, it waits for one of the others to close; a book that
@@ -3430,6 +3495,7 @@ public actor IBClient {
         if clearSubscriptions {
             marketDataBudget.removeAll()
             quoteSnapshotsByTargetKey.removeAll()
+            stoppedLines.removeAll()
             announcedLines.removeAll()
             depthUnsubscribedExchangesByTargetKey.removeAll()
             desiredMarketDataType = nil

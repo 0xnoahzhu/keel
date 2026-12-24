@@ -738,6 +738,20 @@ public actor MockGateway {
         flush()
     }
 
+    /// The real Gateway says 10197 also of one request alone, while every other line goes on: of a line whose contract has no prices, and
+    /// (`nil`) of a one-time quote or a line that was given up before its first price.
+    public func stopQuote(_ symbol: String?) {
+        let text = "No market data during competing live session"
+        let conId = symbol.flatMap { market.instrument($0)?.id }
+        for id in sessions.keys.sorted() {
+            guard symbol != nil else { refuse(id, 999_999_999, 10197, text); continue }
+            for (reqId, line) in (sessions[id]?.quotes ?? [:]).sorted(by: { $0.key < $1.key }) where line.conId == conId {
+                refuse(id, reqId, 10197, text)
+            }
+        }
+        flush()
+    }
+
     /// Another session of the login takes the market data (10197): the lines stay, their data stops until the other one leaves.
     public func compete(_ isCompeting: Bool) {
         hasCompetitor = isCompeting

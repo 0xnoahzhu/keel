@@ -283,6 +283,56 @@ struct MarketLineTests {
         await rig.end()
     }
 
+    @Test("10197 for one line, or for a request that is over: this line stands still, the others go on, and nothing is said of the login")
+    func oneLineStops() async throws {
+        let rig = try await BrokerRig.connected()
+        let all = [Self.apple, Self.nvidia, Self.tesla]
+        await rig.broker.subscribeQuotes(all)
+        for contract in all { try await rig.until("\(contract.symbol) is live") { await Self.isLive(rig, contract) } }
+        let start = await rig.log.count
+
+        await rig.gateway.stopQuote(nil)
+        await rig.gateway.stopQuote("AAPL")
+        try await rig.until("Apple stands") { await Self.lastQuote(rig, Self.apple)?.feedKind == .frozen }
+        try await rig.clock.sleep(seconds: 20)
+        #expect(await rig.broker.gatewayInfo().usEquitiesPermission == .streaming)
+        #expect(await rig.client.currentDataBudget().isPausedByCompetingSession == false)
+        for contract in [Self.nvidia, Self.tesla] {
+            #expect(await Self.lastQuote(rig, contract, since: start) == nil, "Nothing has become of \(contract.symbol).")
+        }
+        let notices = await rig.log.since(start).filter { if case .brokerNotice(10_197, _, _) = $0 { true } else { false } }
+        #expect(notices.isEmpty)
+
+        await rig.gateway.trade("AAPL", price: 221.40)
+        try await rig.until("its next price") { await Self.lastQuote(rig, Self.apple).map { $0.last == 221.40 && $0.feedKind == .live } ?? false }
+        await rig.end()
+    }
+
+    @Test("10197 for most of the lines: the others still bring prices, or nothing comes any more", arguments: [true, false])
+    func mostLinesStop(_ onePriceComes: Bool) async throws {
+        let rig = try await BrokerRig.connected()
+        await rig.broker.subscribeQuotes([Self.apple, Self.nvidia, Self.tesla])
+        for contract in [Self.apple, Self.nvidia, Self.tesla] { try await rig.until("\(contract.symbol) is live") { await Self.isLive(rig, contract) } }
+        rig.holdsClock(true)
+        await rig.gateway.stopQuote("AAPL")
+        await rig.gateway.stopQuote("NVDA")
+        for contract in [Self.apple, Self.nvidia] {
+            try await rig.until("\(contract.symbol) stands") { await Self.lastQuote(rig, contract)?.feedKind == .frozen }
+        }
+        if onePriceComes {
+            await rig.gateway.trade("TSLA", price: 250.10)
+            try await rig.until("Tesla goes on") { await Self.lastQuote(rig, Self.tesla)?.last == 250.10 }
+        }
+        rig.holdsClock(false)
+        if onePriceComes {
+            try await rig.clock.sleep(seconds: 20)
+            #expect(await rig.broker.gatewayInfo().usEquitiesPermission == .streaming)
+        } else {
+            try await rig.until("the login has lost them") { await rig.broker.gatewayInfo().usEquitiesPermission == .competingSessionPaused }
+        }
+        await rig.end()
+    }
+
     // MARK: - What comes over the lines
 
     @Test("client-13: a farm keeps its whole name")
