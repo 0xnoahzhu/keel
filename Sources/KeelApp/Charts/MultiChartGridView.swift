@@ -350,6 +350,8 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
     private(set) var hoveredBar: Int? {
         didSet {
             guard oldValue != hoveredBar else { return }
+            // The interval stands behind the change, which can give way in a small head.
+            if showsCandles, isCompact, (oldValue == nil) != (hoveredBar == nil) { needsLayout = true }
             applyCrosshair()
             needsDisplay = true
             let bars = content.tile.bars
@@ -362,6 +364,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         didSet {
             guard oldValue != pinnedMoment else { return }
             if canvas != nil { canvas?.model = canvasModel() }
+            needsLayout = true
             needsDisplay = true
             onPinChange?()
         }
@@ -515,7 +518,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
     private var isOnPage: Bool { tile.hostId == ChartsPageViewController.mainHostId }
 
     private func applyActionVisibility() {
-        let isActive = isOnPage && (isPointerInside || (tile.isSelected && !showsCandles))
+        let isActive = (isOnPage || showsCandles) && (isPointerInside || (tile.isSelected && !showsCandles))
         openButton.isHidden = showsCandles || !isActive
         removeButton.isHidden = !isActive || (showsCandles && !tile.canRemoveFromSet)
         // A small tile whose interval follows the tools row shows it as plain text (`grid.css` `gr-iv.fixed`).
@@ -540,6 +543,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             bars: tile.bars,
             interval: tile.interval.barInterval,
             decimals: tile.frame.decimals,
+            priceStep: tile.frame.decimals > 2 ? 0.0001 : 0.01,
             candleFillStyle: content.isHollowRising ? .hollow : .filled,
             sessionLabels: content.sessionLabels,
             schedule: content.context.schedule,
@@ -659,6 +663,14 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         }
 
         @MainActor
+        func withoutChange(of tile: ChartsGridTileViewModel) -> HeadTexts {
+            var head = self
+            head.showsChange = false
+            head.width = Self.width([(tile.symbol, symbolFont), (tile.lastText, priceFont)])
+            return head
+        }
+
+        @MainActor
         private static func width(_ parts: [(String, NSFont)]) -> CGFloat {
             parts.reduce(0) { $0 + ceil(KeelTypography.measureSingleLine($1.0, font: $1.1).width) + gap }
         }
@@ -688,7 +700,25 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
     /// Before the interval; the button that removes the tile stands at the end.
     private var candleHead: HeadTexts {
         let taken = intervalWidth + 26 + 14
-        return HeadTexts(tile: tile, isOverCandles: true, room: tileRect.width - taken)
+        let head = HeadTexts(tile: tile, isOverCandles: true, room: tileRect.width - taken)
+        // The time and the close of a bar that is pointed at come before the change of the day (`A91`).
+        guard isCompact, head.showsChange, hoveredBar ?? pinnedBar != nil, compactHeadTime(beside: head) == nil else { return head }
+        return head.withoutChange(of: tile)
+    }
+
+    /// The time of the bar for the end of a small head, only where it stands whole beside the rest.
+    var compactHeadTime: String? { showsCandles ? compactHeadTime(beside: candleHead) : nil }
+
+    private func compactHeadTime(beside head: HeadTexts) -> String? {
+        guard isCompact, let readout else { return nil }
+        let time = shownTime(readout)
+        let marksWidth = markTexts.reduce(0) { $0 + KeelTagView.measuredSize(for: KeelTagModel(text: $1.0, tone: $1.1)).width + 6 }
+        let taken = head.width + intervalWidth + 6 + marksWidth + 26 + Self.noteWidth(readout.close) + 6
+        return tileRect.width - 14 - taken >= Self.noteWidth(time) ? time : nil
+    }
+
+    private static func noteWidth(_ text: String) -> CGFloat {
+        ceil(KeelTypography.measureSingleLine(text, font: noteFont).width)
     }
 
     /// The change is written out at the head of the tile.
@@ -828,7 +858,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
     }
 
     /// `Delayed`, `Index` and `Frozen`, below the head of a small tile and in the head of a tile with candles.
-    private var marks: [Mark] {
+    private var markTexts: [(String, KeelTagTone, String)] {
         var texts: [(String, KeelTagTone, String)] = []
         if showsCandles {
             if let session = content.context.sessionTag { texts.append((session, .info, "")) }
@@ -841,9 +871,13 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         } else if tile.isFrozen, !hasFrozenInHead {
             texts.append((localizer.string("phrase.frozen"), .warning, tile.frozenTooltip))
         }
+        return texts
+    }
+
+    private var marks: [Mark] {
         let gap: CGFloat = showsCandles ? 6 : 4
         var x: CGFloat = showsCandles ? 8 + candleHead.width + intervalWidth + gap : 8
-        return texts.map { text, tone, toolTip in
+        return markTexts.map { text, tone, toolTip in
             let model = KeelTagModel(text: text, tone: tone)
             let size = KeelTagView.measuredSize(for: model)
             defer { x += size.width + gap }
@@ -942,10 +976,8 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         }
         if isCompact, let readout {
             row.skipTrailing(20 + 6)
-            row.trailing(readout.close, font: Self.noteFont, color: theme.text)
-            if row.room > 24 {
-                row.trailing(shownTime(readout), font: Self.noteFont, color: theme.muted)
-            }
+            if row.room >= Self.noteWidth(readout.close) { row.trailing(readout.close, font: Self.noteFont, color: theme.text) }
+            if let time = compactHeadTime(beside: head) { row.trailing(time, font: Self.noteFont, color: theme.muted) }
         }
     }
 
@@ -974,7 +1006,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             }
         }
         // While the newest candles are missing, the last one there is not the latest (`A82`).
-        if hoveredBar == nil, pinnedBar != nil || tile.messageText == nil {
+        if hoveredBar == nil, pinnedBar != nil || (tile.messageText == nil && tile.endsNow) {
             let tag = pinnedBar == nil
                 ? KeelTagModel(text: localizer.string("trade.latest"), tone: .neutral)
                 : KeelTagModel(text: localizer.string("trade.pinned"), tone: .info)

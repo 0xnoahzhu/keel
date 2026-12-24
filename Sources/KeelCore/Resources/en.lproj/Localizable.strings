@@ -2155,7 +2155,6 @@
 "tradeDetail.between" = "between";
 "tradeDetail.queued" = "%@ new";
 "tradeDetail.tapeStreams" = "Time & sales · 5 streams max (shared with TWS)";
-"tradeDetail.asOf" = "As of %@, %@";
 "tradeDetail.allProviders" = "All Providers";
 "tradeDetail.providerTip" = "Choose whose headlines to show";
 "tradeDetail.back" = "Back";
@@ -4819,3 +4818,21 @@
 "tradeDetail.auction.regulatory" = "regulatory imbalance %@";
 "portfolio.fact.priceCapped" = "IBKR capped this order’s price at %@; it may not fill";
 "peek.fact.p.estDay" = "%@ (est.)";
+
+/* A91 */
+"replayBar.atPointer" = "%1$@. Highest of the day %2$@ at %3$@, lowest %4$@ at %5$@.";
+"replayBar.comma" = ", ";
+"replayBar.marks.fromTo" = "%1$@ to %2$@";
+"replayBar.marks.more" = "and %d more";
+"replayBar.marks.fillOne" = "%d trade";
+"replayBar.marks.fillMany" = "%d trades";
+"replayBar.marks.orderOne" = "%d order";
+"replayBar.marks.orderMany" = "%d orders";
+"replayBar.marks.cancelOne" = "%d cancelled order";
+"replayBar.marks.cancelMany" = "%d cancelled orders";
+"replayBar.marks.alertOne" = "%d alert";
+"replayBar.marks.alertMany" = "%d alerts";
+"replayBar.marks.connectionOne" = "%d message about the connection";
+"replayBar.marks.connectionMany" = "%d messages about the connection";
+"replayBar.marks.newsOne" = "%d headline";
+"replayBar.marks.newsMany" = "%d headlines";

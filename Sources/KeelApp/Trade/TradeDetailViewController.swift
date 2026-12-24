@@ -343,7 +343,6 @@ public final class TradeDetailViewController: NSViewController {
             bookAndTapeView.tapePane.localizer = loc
             bookAndTapeView.isSideBySide = viewModel.isSideBySideLayout
             bookAndTapeView.bookPane.viewModel = viewModel.book
-            bookAndTapeView.bookPane.asOfText = asOfText(localizer: loc)
             bookAndTapeView.tapePane.viewModel = viewModel.tape
         case .news:
             newsView.localizer = loc
@@ -361,13 +360,6 @@ public final class TradeDetailViewController: NSViewController {
         factsView.isHidden = viewModel.activeTab != .facts
         activityView.isHidden = viewModel.activeTab != .activity
         surfaceView.setAccessibilityLabel(viewModel.title)
-    }
-
-    private func asOfText(localizer loc: Localizer) -> String {
-        guard store.replayEngine.isReplaying else { return "" }
-        // The day of the calendar: an evening and a weekend belong to a later trade date.
-        let moment = store.replayEngine.moment
-        return loc.format("tradeDetail.asOf", WorkspaceDayNames(language: loc.language).translated(moment.calendarDate.label), store.explained(moment.formattedTimeET))
     }
 
     // MARK: - Layout

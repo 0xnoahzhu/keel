@@ -127,9 +127,19 @@ internal struct ResolvedExtremeCallout: Sendable, Hashable {
     let anchorX: CGFloat
     let anchorY: CGFloat
     let leaderEndX: CGFloat
+    /// Level with the candle, or where the price stands that had to give way to a tag.
+    let leaderEndY: CGFloat
+    /// Empty where no place was free: the line alone marks the candle.
     let text: String
     let textRect: CGRect
     let alignment: NSTextAlignment
+
+    /// The text and the line to it, with a little room around both.
+    var drawnRect: CGRect {
+        CGRect(
+            x: min(anchorX, leaderEndX), y: min(anchorY, leaderEndY), width: abs(leaderEndX - anchorX), height: abs(leaderEndY - anchorY)
+        ).union(textRect).insetBy(dx: -4.0, dy: -4.0)
+    }
 }
 
 internal struct ResolvedPinnedColumn: Sendable, Hashable {
@@ -469,19 +479,22 @@ internal enum ChartOverlays {
                     width: textW,
                     height: 14.0
                 )
-                if !intersectsAny(textRect.insetBy(dx: -3, dy: -2), in: allTags) {
-                    extremeCallouts.append(
-                        ResolvedExtremeCallout(
-                            id: entry.id,
-                            anchorX: anchorX,
-                            anchorY: anchorY,
-                            leaderEndX: endX,
-                            text: entry.mark.label,
-                            textRect: textRect,
-                            alignment: dx < 0 ? .right : .left
-                        )
+                let place = extremePlace(of: textRect, anchorX: anchorX, isLow: entry.isLow, among: allTags, in: plotRect)
+                let isLeft = (place?.midX ?? textRect.midX) < anchorX
+                extremeCallouts.append(
+                    ResolvedExtremeCallout(
+                        id: entry.id,
+                        anchorX: anchorX,
+                        anchorY: anchorY,
+                        leaderEndX: isLeft ? anchorX - 22.0 : anchorX + 22.0,
+                        leaderEndY: place.map { $0.minY == textRect.minY ? anchorY : $0.midY } ?? anchorY,
+                        text: place == nil ? "" : entry.mark.label,
+                        textRect: place ?? CGRect(x: isLeft ? anchorX - 22.0 : anchorX, y: anchorY, width: 22.0, height: 1.0),
+                        alignment: isLeft ? .right : .left
                     )
-                    allTags.append(ChartPlacedTag(id: entry.id, category: .extremeCallout, text: entry.mark.label, frame: textRect))
+                )
+                if let place {
+                    allTags.append(ChartPlacedTag(id: entry.id, category: .extremeCallout, text: entry.mark.label, frame: place))
                 }
             }
         }
@@ -1231,12 +1244,15 @@ internal enum ChartOverlays {
             for callout in plan.extremeCallouts {
                 let py = ChartMath.pixelAligned(Double(callout.anchorY))
                 ctx.move(to: CGPoint(x: callout.anchorX, y: py))
-                ctx.addLine(to: CGPoint(x: callout.leaderEndX, y: py))
+                ctx.addLine(to: CGPoint(
+                    x: callout.leaderEndX,
+                    y: callout.leaderEndY == callout.anchorY ? py : ChartMath.pixelAligned(Double(callout.leaderEndY))
+                ))
             }
             ctx.strokePath()
             ctx.restoreGState()
 
-            for callout in plan.extremeCallouts {
+            for callout in plan.extremeCallouts where !callout.text.isEmpty {
                 KeelTypography.drawSingleLine(
                     callout.text,
                     in: callout.textRect,
@@ -2426,6 +2442,27 @@ internal enum ChartOverlays {
         default:
             return "\(day) \u{00B7} \(ChartGeometry.clockLabel(wall, interval: model.interval))"
         }
+    }
+
+    /// Where the price of the highest or the lowest candle stands: at `wanted`, on the other side of the candle, or past the tag
+    /// that stands there, toward the middle of the chart (`DECISIONS-X2`).
+    private static func extremePlace(
+        of wanted: CGRect, anchorX: CGFloat, isLow: Bool, among tags: [ChartPlacedTag], in plotRect: CGRect
+    ) -> CGRect? {
+        func isFree(_ rect: CGRect) -> Bool { !intersectsAny(rect.insetBy(dx: -3, dy: -2), in: tags) }
+        if isFree(wanted) { return wanted }
+        let mirrored = CGRect(x: 2 * anchorX - wanted.maxX, y: wanted.minY, width: wanted.width, height: wanted.height)
+        if plotRect.minX <= mirrored.minX, mirrored.maxX <= plotRect.maxX, isFree(mirrored) { return mirrored }
+        for side in [wanted, mirrored] where plotRect.minX <= side.minX && side.maxX <= plotRect.maxX {
+            var rect = side
+            // A few tags can stand one below the other.
+            for _ in 0..<4 {
+                guard let tag = tags.first(where: { $0.frame.intersects(rect.insetBy(dx: -3, dy: -2)) }) else { break }
+                rect.origin.y = isLow ? tag.frame.minY - rect.height - 3 : tag.frame.maxY + 3
+            }
+            if plotRect.minY <= rect.minY, rect.maxY <= plotRect.maxY, abs(rect.midY - side.midY) <= 70, isFree(rect) { return rect }
+        }
+        return nil
     }
 
     private static func intersectsAny(_ candidate: CGRect, in placed: [ChartPlacedTag]) -> Bool {

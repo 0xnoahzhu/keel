@@ -182,12 +182,11 @@ public struct ReplayAxis: Sendable, Hashable, Codable {
     }
 }
 
-/// De-collided event pin along the 24-hour Day Replay timeline (`timeline.js` `marks`).
+/// Event pin along the 24-hour Day Replay timeline (`timeline.js` `marks`).
 public struct ReplayTimelineEventPin: Sendable, Hashable, Codable, Identifiable {
     public let event: ReplayTimelineEvent
     public let relativeMinuteET: Int
     public let trueX: Double
-    public let spreadX: Double
     public let tooltip: String
 
     public var id: String { event.id }
@@ -303,6 +302,7 @@ public protocol ReplayDataSource: AnyObject {
     func replayQuote(symbol: String, at moment: ReplayMoment) -> Quote?
     /// The day P&L at each of `minutes`, counted from midnight of `tradeDate`.
     func replayDayPnLCurve(on tradeDate: TradeDate, minutes: [Int]) -> [Double?]
+    func replayDayPnLByMinute(on tradeDate: TradeDate, minutes: [Int]) -> [Double?]
     /// The marks of a trade date, oldest first.
     func replayEvents(on tradeDate: TradeDate) -> [ReplayTimelineEvent]
     /// The trades that Keel knows of a trade date: those of the history, and the fills of today.
@@ -599,6 +599,11 @@ public final class ReplayEngine {
         (event.dayOffset - day.calendarDays(from: liveTradeDate)) * 1_440 + event.minuteET
     }
 
+    /// The last minute of `day` that has a day P&L: now, or the close.
+    func lastKnownMinute(of day: TradeDate, on axis: ReplayAxis) -> Int {
+        day == liveTradeDate ? liveNowRelativeMinuteET : (axis.closedFromMinute ?? axis.endMinute)
+    }
+
     /// Builds the immutable presentation model for the 24-hour Day Replay bar (`timeline.js` `vals`).
     public func timelineViewModel(
         trackWidth: Double = 876.0,
@@ -636,7 +641,7 @@ public final class ReplayEngine {
             )
         }
 
-        let curveUntil = isToday ? liveNowRelativeMinuteET : (axis.closedFromMinute ?? axis.endMinute)
+        let curveUntil = lastKnownMinute(of: day, on: axis)
         let sampleMinutes = axis.sampleMinutes(until: curveUntil)
         let curve = source?.replayDayPnLCurve(on: day, minutes: sampleMinutes) ?? []
         let rawSamples: [(min: Int, pnl: Double)] = zip(sampleMinutes, curve).compactMap { minute, pnl in
@@ -656,21 +661,14 @@ public final class ReplayEngine {
             let rel = relativeMinute(of: ev, on: day)
             return axis.xPosition(forRelativeMinute: rel, trackWidth: safeW)
         }
-        let spreadPositions = LevelSpreader.spread(
-            rawPositions,
-            minGap: 18.0,
-            bounds: 6.0...max(6.0, safeW - 6.0)
-        )
         let pins: [ReplayTimelineEventPin] = activeEvents.enumerated().map { index, ev in
             let rel = relativeMinute(of: ev, on: day)
             let tx = rawPositions[index]
-            let sx = index < spreadPositions.count ? spreadPositions[index] : tx
             let hm = KeelFormat.timeOfDay(minute: ((rel % 1_440) + 1_440) % 1_440)
             return ReplayTimelineEventPin(
                 event: ev,
                 relativeMinuteET: rel,
                 trueX: tx,
-                spreadX: sx,
                 tooltip: "\(hm) ET \u{00B7} \(ev.text)"
             )
         }

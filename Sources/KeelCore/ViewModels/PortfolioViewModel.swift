@@ -825,6 +825,8 @@ public struct PortfolioGalleryTileViewModel: Sendable, Hashable, Codable, Identi
     public var levels: PortfolioGalleryLevelStrip?
     /// Of a trade date: where its regular session lies, from 0 at the start of the trade date to 1.
     public var regularSpan: ClosedRange<Double>?
+    /// Why there is no curve yet (`REH-P14`).
+    public var chartMessage: String?
     public var help = PortfolioGalleryTileHelp()
 }
 
@@ -3888,6 +3890,10 @@ extension KeelStore {
         knownContract(forSymbol: symbol).map { smallChart(for: $0, count: 202, extendedHours: tradeChartState.showExtendedHours) } ?? []
     }
 
+    private func galleryChartMessage(forSymbol symbol: String) -> String? {
+        smallChartMessage(for: knownContract(forSymbol: symbol), extendedHours: tradeChartState.showExtendedHours)
+    }
+
     /// Where a trade date begins and ends and what its regular session is, in words, and where in it a moment lies.
     private struct TradeDateSpan {
         let startText: String, endText: String, regularText: String
@@ -4055,6 +4061,7 @@ extension KeelStore {
                         levels: main.isOption ? nil : PortfolioGalleryLevelStrip(
                             dayRange: galleryDayRange(of: q), average: main.averagePrice, last: q?.last ?? main.lastPrice, orders: levels
                         ),
+                        chartMessage: sparkPts.isEmpty ? galleryChartMessage(forSymbol: group.underlyingSymbol) : nil,
                         help: PortfolioGalleryTileHelp(
                             title: knownContract(forSymbol: group.underlyingSymbol)?.name ?? (main.isOption ? nil : main.name),
                             value: group.rows.count > 1
@@ -4129,6 +4136,7 @@ extension KeelStore {
                         isSelected: selection == .order(id: ord.id),
                         happenedAt: nil,
                         contextMenuItems: buildWorkingOrderContextMenu(ord),
+                        chartMessage: hasChart ? nil : galleryChartMessage(forSymbol: ord.contract.symbol),
                         help: PortfolioGalleryTileHelp(
                             title: knownContract(forSymbol: ord.contract.symbol)?.name,
                             subtitle: sentTip,

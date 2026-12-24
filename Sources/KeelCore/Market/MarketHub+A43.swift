@@ -23,7 +23,7 @@ struct AnsweredBars {
 extension MarketHub {
     /// The finished candles of a series while its answer is on its way, or does not come. The newest are missing.
     public func keptBars(_ key: MarketBarSeriesKey) -> [Bar] {
-        seriesStore.keptBars(for: key)
+        seriesStore.barsBeforeTheAnswer(for: key)
     }
 
     /// Whether the history of IBKR does not answer at the moment.

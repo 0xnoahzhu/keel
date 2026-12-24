@@ -41,6 +41,14 @@ struct LanguageAndAccessibilityTests {
         !text.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) } && text.split(separator: " ").count > 5
     }
 
+    /// A mark of the timeline that joins several events has a line for each, the time in front ("ET 11:05 AM"): a headline of IB is
+    /// judged there as where it stands alone.
+    private static func statements(in text: String) -> [String] {
+        let lines = text.split(separator: "\n").map(String.init)
+        guard lines.count > 1 else { return [text] }
+        return lines.map { $0.replacing(#/^\u{7F8E}\u{4E1C} \d{1,2}:\d{2} [AP]M \u{00B7} /#, with: "") }
+    }
+
     private static func englishWords(in text: String) -> [String] {
         text.matches(of: #/[A-Za-z]{3,}/#).map { String($0.output) }
             .filter { $0.contains(where: \.isLowercase) && !sameInChinese.contains($0) && !companyWords.contains($0) }
@@ -59,7 +67,7 @@ struct LanguageAndAccessibilityTests {
     func surfaceInChinese(_ name: String) async throws {
         let record = try await render(name, language: .simplifiedChinese)
         let shown = record.drawnTexts.map(\.text) + record.spokenTexts
-        let english = shown.filter { !Self.isForeign($0) && !Self.englishWords(in: $0).isEmpty }
+        let english = shown.flatMap(Self.statements).filter { !Self.isForeign($0) && !Self.englishWords(in: $0).isEmpty }
         #expect(english.isEmpty, "\(name): \(Set(english).sorted().joined(separator: " | "))")
 
         // The search is as wide as its field: the name of a company of any length ends there, and its help tag says it in full.

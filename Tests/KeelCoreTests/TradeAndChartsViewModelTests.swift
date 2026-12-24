@@ -568,7 +568,7 @@ struct TradeAndChartsViewModelTests {
         #expect(frozenGrid.tiles.allSatisfy { $0.isFrozen })
         await store.setSimulatedConnection(up: true)
 
-        // Multiple simultaneous Pop Out windows (620x420 remembered frame, Keep on Top, Back to Main Window).
+        // Multiple simultaneous Pop Out windows (640x460 remembered frame, Keep on Top, Back to Main Window).
         #expect(await store.popOutChartsSet(id: "semis") == true)
         #expect(await store.popOutChartsSet(id: "etfs") == true)
         store.moveChartsPopOutWindow(setId: "semis", x: 512.0, y: 210.0)
@@ -580,8 +580,8 @@ struct TradeAndChartsViewModelTests {
         #expect(semisPop.keepOnTop == true)
         #expect(semisPop.keepOnTopButtonLabel == "Keep on Top: On")
         #expect(semisPop.frame.x == 512.0)
-        #expect(semisPop.frame.width == 620.0)
-        #expect(semisPop.frame.height == 420.0)
+        #expect(semisPop.frame.width == 640.0)
+        #expect(semisPop.frame.height == 460.0)
         #expect(twoPopGrid.visibleTabSets.first(where: { $0.setId == "semis" })?.isPoppedOut == true)
 
         // Close and re-pop remembers moved frame; Back to Main Window closes pop-out and focuses set on Charts without touching sidebar selection!

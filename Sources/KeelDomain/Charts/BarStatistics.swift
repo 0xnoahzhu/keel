@@ -394,7 +394,13 @@ public enum BarStatistics: Sendable {
         let shownDate = barTradeDate(of: selected[selected.count - 1], schedule: schedule)
         if isQuote(quote, of: shownDate, requestedDate: tradeDate, upTo: upTo, schedule: schedule),
            let live = livePrice(of: quote, after: selected.last, regularHoursOnly: regularHoursOnly, schedule: schedule) {
-            knots[knots.count - 1] = live
+            // A price of a later time is a point of its own: the last bar keeps its close (`A91`).
+            if let last = selected.last, let length = last.interval.durationSeconds, last.interval.isIntraday,
+               let time = quote?.lastTradeTimestamp, time.timeIntervalSince(last.timestamp) >= Double(length) {
+                knots.append(live)
+            } else {
+                knots[knots.count - 1] = live
+            }
         }
 
         let segmentCount = knots.count - 1

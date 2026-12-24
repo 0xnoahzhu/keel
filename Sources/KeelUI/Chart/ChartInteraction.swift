@@ -700,7 +700,8 @@ internal final class ChartInteractionController {
         guard rawPrice.isFinite else { return nil }
 
         let snapped = max(model.priceStep, ChartGeometry.snap(rawPrice, to: model.priceStep))
-        let alertTick = max(0.05, model.priceStep)
+        // Five cents; under a dollar that would be a tenth of the price, so there the step of the price.
+        let alertTick = model.decimals > 2 && rawPrice < 1 ? model.priceStep : max(0.05, model.priceStep)
         let alertSnapped = max(alertTick, ChartGeometry.snap(rawPrice, to: alertTick))
 
         let barIdx = frame.barIndex(atX: Double(point.x))

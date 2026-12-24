@@ -1850,11 +1850,7 @@ public final class MarketHub {
                     && !seriesStore.hasReachedEarliestHistory(for: key)
 
                 // Given back after a refusal and needed again before the lease ran out.
-                let isWaitingForNothing = !seriesStore.reading(for: key).isReady
-                    && seriesStore.reading(for: key).error == nil
-                    && activeTaskByGenerationKey[genKey] == nil
-                    && connectionState.isConnected
-                    && !waitsForHistory(key)
+                let isWaitingForNothing = self.isWaitingForNothing(key)
 
                 // Asked for again while it runs: the broker would count a second reader.
                 let endsRunningSeries = existingLease.isLiveSubscribed
@@ -1929,6 +1925,15 @@ public final class MarketHub {
             guard line?.isAsked != false else { return }
             await broker.stopLiveBars(contract: key.contract, interval: key.interval, extendedHours: key.extendedHours)
         }
+    }
+
+    /// Neither an answer nor a question on its way, though the broker could be asked.
+    func isWaitingForNothing(_ key: MarketBarSeriesKey) -> Bool {
+        !seriesStore.reading(for: key).isReady
+            && seriesStore.reading(for: key).error == nil
+            && !isFetchingBars(key)
+            && connectionState.isConnected
+            && !waitsForHistory(key)
     }
 
     func fetchBarSeries(key: MarketBarSeriesKey, count: Int, isTrial: Bool = false) {

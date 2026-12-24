@@ -40,8 +40,9 @@ public struct LockChart: Sendable, Hashable {
     /// The line at now and its tag on the time axis: the only clock of the screen.
     public let now: Mark
 
-    /// `lastPrice` closes the last candle, so the chart shows the price that the rest of the app shows.
-    public init(bars: [Bar], lastPrice: Double?, now date: Date, width: Double, height: Double) {
+    /// `lastPrice` closes the last candle, so the chart shows the price that the rest of the app shows; a price of a later time
+    /// has only its line (`A91`).
+    public init(bars: [Bar], lastPrice: Double?, closesLastCandle: Bool = true, now date: Date, width: Double, height: Double) {
         let lastX = max(width - min(Self.futureWidth, width * 0.2), Self.bodyWidth)
         let visible = bars.suffix(Int((lastX - Self.barSpacing / 2) / Self.barSpacing) + 1)
         let current = Self.slot(of: date)
@@ -71,7 +72,7 @@ public struct LockChart: Sendable, Hashable {
 
         candles = visible.enumerated().map { index, bar in
             let isNewest = index == visible.count - 1
-            let close = isNewest ? last : bar.close
+            let close = isNewest && closesLastCandle ? last : bar.close
             var bodyTop = y(max(bar.open, close))
             var bodyBottom = y(min(bar.open, close))
             if bodyBottom - bodyTop < 1 {
@@ -395,10 +396,11 @@ public final class LockScreenViewModel {
     // MARK: Candles
 
     public func chart(width: Double, height: Double) -> LockChart {
-        let quote = series?.contract.flatMap { store.liveQuote(for: $0)?.last }
+        let quote = series?.contract.flatMap { store.liveQuote(for: $0) }
         return LockChart(
             bars: bars,
-            lastPrice: quote.flatMap { $0 > 0 ? $0 : nil },
+            lastPrice: quote?.last.flatMap { $0 > 0 ? $0 : nil },
+            closesLastCandle: fetchedBars != nil && lastCandle?.holdsPrice != false,
             now: store.clock.now,
             width: width,
             height: height
@@ -407,10 +409,21 @@ public final class LockScreenViewModel {
 
     /// Why the chart is empty or ends in the past (`A82`). `nil` when the candles are there.
     public var chartNote: String? {
-        guard let key = series?.key, fetchedBars == nil else { return nil }
+        guard let key = series?.key else { return nil }
+        guard fetchedBars == nil else { return lastCandle?.isBehind == true ? store.silentHistoryNote(lastBar: bars.last) : nil }
         guard store.connectionState.isConnected else { return bars.isEmpty ? store.localizer.string("start.notConnected") : nil }
         if let last = bars.last { return store.silentHistoryNote(lastBar: last) }
         return store.market.bars(key).error.map { store.refusalText(for: $0) } ?? store.phraseBook.waitingHistory
+    }
+
+    /// How the last candle stands to the price; `nil` without a price.
+    private var lastCandle: LastCandle? {
+        guard let contract = series?.contract, let key = series?.key, let last = bars.last,
+              let quote = store.liveQuote(for: contract), quote.last != nil else { return nil }
+        return LastCandle(
+            last: last, interval: key.interval, extendedHours: key.extendedHours, trade: quote.lastTradeTimestamp, now: store.clock.now,
+            schedule: store.chartSchedule(for: contract)
+        )
     }
 
     /// The candles of the hub, which follow the market; those of the disk until they are there.
@@ -485,15 +498,17 @@ public final class LockScreenViewModel {
         store.market.release(.lockScreen)
     }
 
-    /// A lock lasts for hours: what IB refused is asked for once more every minute.
+    /// A lock lasts for hours: what IB refused is asked for once more every minute. What was taken back while the account was read
+    /// has no answer and no question on its way: it is asked for again at once (`REH-F7`).
     private func askAgainAfterRefusal() {
-        guard let key = series?.key, store.connectionState.isConnected, store.market.bars(key).error != nil else {
+        let isForgotten = series?.key.map { store.market.isWaitingForNothing($0) } ?? false
+        guard let key = series?.key, store.connectionState.isConnected, store.market.bars(key).error != nil || isForgotten else {
             series?.nextRequest = nil
             return
         }
         let now = store.clock.now
         guard let next = series?.nextRequest else {
-            series?.nextRequest = now.addingTimeInterval(Self.retrySeconds)
+            series?.nextRequest = now.addingTimeInterval(isForgotten ? 2 : Self.retrySeconds)
             return
         }
         guard now >= next else { return }

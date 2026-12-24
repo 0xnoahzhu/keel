@@ -66,6 +66,23 @@ public final class SeriesStore {
         return record.kept
     }
 
+    /// What can be shown until the answer comes. A tile and a preview want the same candles, one with and one without the live end:
+    /// what came for one serves the other (`REH-P14`).
+    func barsBeforeTheAnswer(for key: MarketBarSeriesKey) -> [Bar] {
+        let kept = keptBars(for: key)
+        guard let there = answerOfTheOther(key), let end = there.last?.timestamp,
+              end > (kept.last?.timestamp ?? .distantPast) else { return kept }
+        return there
+    }
+
+    /// The answer that came for the same candles with, or without, the live end, while `key` waits for its own.
+    func answerOfTheOther(_ key: MarketBarSeriesKey) -> [Bar]? {
+        guard key.tradeDate == nil, reading(for: key).isWaiting else { return nil }
+        return reading(for: MarketBarSeriesKey(
+            contract: key.contract, interval: key.interval, extendedHours: key.extendedHours, isLive: !key.isLive
+        )).value
+    }
+
     /// Shows `bars` until the answer comes. `false` when there is one already.
     func storeKept(_ bars: [Bar], for key: MarketBarSeriesKey) -> Bool {
         guard var record = seriesByKey[key], !record.reading.isReady else { return false }
@@ -370,7 +387,7 @@ public final class SeriesStore {
         return didChange
     }
 
-    private enum CandlePlace {
+    enum CandlePlace {
         case last
         /// The one that begins then.
         case next(Date)
@@ -379,7 +396,7 @@ public final class SeriesStore {
     }
 
     /// Which candle a trade belongs to: the last one, or one that begins after it. A finished candle keeps its prices (`A74`).
-    private static func candle(of trade: Date, after last: Bar, interval: BarInterval) -> CandlePlace {
+    nonisolated static func candle(of trade: Date, after last: Bar, interval: BarInterval) -> CandlePlace {
         let schedule = SessionSchedule.usEquities
         guard let length = interval.durationSeconds, interval.isIntraday else {
             let day = TradeDate(easternCalendarDateOf: trade), lastDay = TradeDate(easternCalendarDateOf: last.timestamp)
@@ -401,7 +418,7 @@ public final class SeriesStore {
     }
 
     /// Counts the days, weeks, months, quarters or years.
-    private static func periodNumber(of day: TradeDate, interval: BarInterval) -> Int {
+    private nonisolated static func periodNumber(of day: TradeDate, interval: BarInterval) -> Int {
         switch interval {
         // 1970-01-05 was a Monday.
         case .week1: Int((Double(day.calendarDays(from: TradeDate(year: 1970, month: 1, day: 5))) / 7).rounded(.down))

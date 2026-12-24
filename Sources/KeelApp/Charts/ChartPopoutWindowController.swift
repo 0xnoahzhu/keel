@@ -2,8 +2,9 @@ import AppKit
 import KeelCore
 import KeelUI
 
-/// One set of charts in a window of its own (`Pop Out`, `FEATURE-SPEC.md` §5, `grid.html` `gr-out`): 620 × 420, with
-/// `Keep on Top` and `Back to Main Window`. Every set can have one; its tiles are always the small lines.
+/// One set of charts in a window of its own (`Pop Out`, `FEATURE-SPEC.md` §5, `grid.html` `gr-out`): 640 × 460, with
+/// `Keep on Top` and `Back to Main Window`. Every set can have one; as on the page up to four symbols are candles, and lines
+/// where a cell has no room for them (`A91`).
 @MainActor
 public final class ChartPopoutWindowController: NSWindowController, NSWindowDelegate {
     public let setId: String
@@ -115,6 +116,11 @@ public final class ChartPopoutContentView: KeelFlippedView, KeelThemeable {
     /// The set has its own window, so the menu is not one of the main window's popovers.
     var menuRows: ((ChartsGridTileViewModel) -> [KeelMenuView.Row])?
     var onMenuItem: ((_ id: String, _ tile: ChartsGridTileViewModel) -> Void)?
+    /// The menu of the candles, for the price under the pointer.
+    var chartMenuRows: ((_ tile: ChartsGridTileViewModel, _ alertPrice: Double) -> [KeelMenuView.Row])?
+    var onChartMenuItem: ((_ id: String, _ tile: ChartsGridTileViewModel, _ alertPrice: Double) -> Void)?
+    /// Set while the menu that is open is the one of the candles.
+    private var menuPrice: Double?
     private var menuTile: ChartsGridTileViewModel?
 
     init(localizer: Localizer, theme: KeelTheme) {
@@ -132,9 +138,14 @@ public final class ChartPopoutContentView: KeelFlippedView, KeelThemeable {
         menuOverlay.onSelect = { [weak self] id in
             guard let self, let tile = self.menuTile else { return }
             self.menuOverlay.hide()
-            self.onMenuItem?(id, tile)
+            if let price = self.menuPrice {
+                self.onChartMenuItem?(id, tile, price)
+            } else {
+                self.onMenuItem?(id, tile)
+            }
         }
         gridView.onMenu = { [weak self] tile, rect in self?.openMenu(of: tile, at: rect) }
+        gridView.onChartMenu = { [weak self] tile, price, rect in self?.openMenu(of: tile, alertPrice: price, at: rect) }
     }
 
     @available(*, unavailable)
@@ -162,9 +173,10 @@ public final class ChartPopoutContentView: KeelFlippedView, KeelThemeable {
         gridView.show(tiles, linkedBar: linkedBar)
     }
 
-    private func openMenu(of tile: ChartsGridTileViewModel, at rect: CGRect) {
-        guard let rows = menuRows?(tile), !rows.isEmpty else { return }
+    private func openMenu(of tile: ChartsGridTileViewModel, alertPrice: Double? = nil, at rect: CGRect) {
+        guard let rows = alertPrice.map({ chartMenuRows?(tile, $0) }) ?? menuRows?(tile), !rows.isEmpty else { return }
         menuTile = tile
+        menuPrice = alertPrice
         let root = PageOverlaySupport.rootView(of: self)
         menuOverlay.show(rows: rows, at: root.convert(rect, from: gridView), in: root)
     }

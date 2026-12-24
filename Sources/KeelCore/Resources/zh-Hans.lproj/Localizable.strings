@@ -2155,7 +2155,6 @@
 "tradeDetail.between" = "两者之间";
 "tradeDetail.queued" = "%@ 笔新成交";
 "tradeDetail.tapeStreams" = "逐笔成交 · 最多 5 路（与 TWS 共用）";
-"tradeDetail.asOf" = "截至 %@ %@";
 "tradeDetail.allProviders" = "所有来源";
 "tradeDetail.providerTip" = "选择显示哪家的新闻";
 "tradeDetail.back" = "返回";
@@ -4819,3 +4818,21 @@
 "tradeDetail.auction.regulatory" = "监管不平衡 %@";
 "portfolio.fact.priceCapped" = "IBKR 将此订单的价格限制在 %@，可能无法成交";
 "peek.fact.p.estDay" = "%@（估算）";
+
+/* A91 */
+"replayBar.atPointer" = "%1$@。当日最高 %2$@（%3$@），最低 %4$@（%5$@）。";
+"replayBar.comma" = "，";
+"replayBar.marks.fromTo" = "%1$@至%2$@";
+"replayBar.marks.more" = "另有 %d 个";
+"replayBar.marks.fillOne" = "%d 笔成交";
+"replayBar.marks.fillMany" = "%d 笔成交";
+"replayBar.marks.orderOne" = "%d 笔订单";
+"replayBar.marks.orderMany" = "%d 笔订单";
+"replayBar.marks.cancelOne" = "%d 笔已撤订单";
+"replayBar.marks.cancelMany" = "%d 笔已撤订单";
+"replayBar.marks.alertOne" = "%d 个提醒";
+"replayBar.marks.alertMany" = "%d 个提醒";
+"replayBar.marks.connectionOne" = "%d 条连接消息";
+"replayBar.marks.connectionMany" = "%d 条连接消息";
+"replayBar.marks.newsOne" = "%d 条新闻";
+"replayBar.marks.newsMany" = "%d 条新闻";

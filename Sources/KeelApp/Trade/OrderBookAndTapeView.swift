@@ -168,11 +168,6 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
         didSet { needsDisplay = true }
     }
 
-    /// `As of Thu, Dec 3, 2:10 PM ET` while a past moment is replayed.
-    public var asOfText: String = "" {
-        didSet { needsDisplay = true }
-    }
-
     public var onPickLevel: ((TradeOrderBookRowViewModel) -> Void)?
     public var onFlashEnded: (() -> Void)?
 
@@ -357,15 +352,6 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
 
         let tags = vm.isDelayed ? [KeelTagModel(text: localizer.string("tradeDetail.delayed"), tone: .warning)] : []
         BookTabParts.drawHead(title: localizer.string("tradeDetail.orderBook"), tags: tags, place: place, theme: theme)
-        if !asOfText.isEmpty {
-            place.draw(
-                asOfText,
-                in: CGRect(x: bounds.width * 0.4, y: 0, width: bounds.width * 0.6 - BookTabParts.padding, height: BookTabParts.headHeight),
-                font: KeelTypography.font(.callout),
-                color: theme.muted,
-                atEnd: true
-            )
-        }
         let top = BookTabParts.drawNotes(vm.bannerNotes, place: place, theme: theme)
         if vm.isUnavailable {
             BookTabParts.drawEmpty(vm.unavailableMessage ?? "", top: top, height: bounds.height, width: bounds.width, theme: theme)

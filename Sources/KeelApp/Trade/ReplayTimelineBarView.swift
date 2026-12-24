@@ -41,6 +41,8 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
     private let dateLabel = PageLabelView(alignment: .center)
     private let timeLabel = PageLabelView()
     private let pnlLabel = PageLabelView()
+    /// The name of the figure, where the row has room for it.
+    let pnlNameLabel = PageLabelView()
     private let eventsLabel = PageLabelView()
     private let liveTag: ReplayLiveTagView
     private let eventMenu: PageMenuOverlayView
@@ -82,7 +84,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         // On top of its button, whose hover and press colors would cover it otherwise.
         dateLabel.letsClicksThrough = true
         for view in [
-            previousDayButton, dateButton, dateLabel, nextDayButton, trackView, timeLabel, pnlLabel, eventsLabel,
+            previousDayButton, dateButton, dateLabel, nextDayButton, trackView, timeLabel, pnlNameLabel, pnlLabel, eventsLabel,
             playButton, speedSegments, speedButton, liveTag, detailsButton
         ] as [NSView] {
             addSubview(view)
@@ -130,7 +132,12 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
             Task { @MainActor in await self.store.toggleTradeDetails() }
         }
 
-        trackView.markText = { [weak self] pin in self?.store.replayMarkText(pin) ?? ("", pin.tooltip) }
+        trackView.markText = { [weak self] mark in self?.store.replayMarkText(mark) ?? ("", "") }
+        trackView.trackText = { [weak self] minute in
+            guard let self else { return "" }
+            return self.store.replayTrackText(atMinute: minute, in: self.viewModel)
+        }
+        pnlNameLabel.setAccessibilityElement(false)
         trackView.onMoveToMinute = { [weak self] minute in self?.moveToMinute(minute) }
         trackView.onSelectEvent = { [weak self] pin in
             guard let self else { return }
@@ -284,6 +291,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
 
         timeLabel.text = vm.timeLabelET
         pnlLabel.text = vm.formattedDayPnL
+        pnlNameLabel.text = loc.string("account.dayPnL")
         pnlLabel.color = pnlColor
         pnlLabel.toolTip = loc.format("replayBar.dayPnL", vm.dateLabel)
         pnlLabel.setAccessibilityLabel(loc.format("replayBar.dayPnL", vm.dateLabel))
@@ -349,6 +357,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         dateLabel.color = theme.text
         timeLabel.color = theme.text
         eventsLabel.color = theme.muted
+        pnlNameLabel.color = theme.muted
         pnlLabel.color = pnlColor
         previousDayButton.symbolName = "chevron.left"
         nextDayButton.symbolName = "chevron.right"
@@ -371,6 +380,8 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         var smallestDate: CGFloat = 92
         var showsSpeed = true
         var showsPnL = true
+        /// The figure has its name in a row of 800 pt and more.
+        var showsPnLName = false
         var showsTrack = true
         /// The view of the track is 10 pt wider than the track on both sides, for the head of the playhead.
         var trackInset: CGFloat { max(10, gap * 2) }
@@ -380,6 +391,8 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         let date: CGFloat
         let time: CGFloat
         let pnl: CGFloat
+        /// The name in front of the figure with its gap; 0 without it.
+        let pnlName: CGFloat
         let speed: CGFloat
         let live: CGFloat
         /// What is left for the track.
@@ -391,20 +404,23 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         let date = max(form.smallestDate, ceil(dateLabel.measuredWidth) + 14)
         let time = max(70, timeLabel.measuredWidth)
         let pnl = pnlLabel.measuredWidth
+        let pnlName = form.showsPnLName ? ceil(pnlNameLabel.measuredWidth) + 6 : 0
         let speed = form.foldsSpeeds ? speedButton.intrinsicContentSize.width : speedSegments.intrinsicContentSize.width
         // The way back to today stands in the toolbar.
         let live = viewModel.moment.isLive ? liveTag.intrinsicContentSize.width + gap : 0
         let leading = 12 + 20 + gap + date + gap + 20 + form.trackInset
-        let trailing = gap * 2 + 4 + time + gap * 2 + (form.showsPnL ? pnl + gap : 0) + 20 + gap
+        let trailing = gap * 2 + 4 + time + gap * 2 + (form.showsPnL ? pnlName + pnl + gap : 0) + 20 + gap
             + (form.showsSpeed ? speed + gap : 0) + live + 20 + 12
-        return RowWidths(date: date, time: time, pnl: pnl, speed: speed, live: live, free: bounds.width - leading - trailing)
+        return RowWidths(date: date, time: time, pnl: pnl, pnlName: pnlName, speed: speed, live: live, free: bounds.width - leading - trailing)
     }
 
     private func rowForm() -> RowForm {
         var form = RowForm(foldsSpeeds: bounds.width < 720)
         // No figure stands there for a day whose profit is not known.
         form.showsPnL = viewModel.isDayPnLKnown
+        form.showsPnLName = form.showsPnL && bounds.width >= 800
         let steps: [(inout RowForm) -> Void] = [
+            { $0.showsPnLName = false },
             { $0.foldsSpeeds = true },
             { $0.gap = 4; $0.smallestDate = 76 },
             { $0.showsSpeed = false },
@@ -437,9 +453,15 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
             view.frame = CGRect(x: x, y: (midY - h * 0.5).rounded(), width: w, height: h)
         }
 
+        func placePnL(at x: CGFloat) {
+            place(pnlNameLabel, x: x, width: max(0, widths.pnlName - 6), height: 20)
+            place(pnlLabel, x: x + widths.pnlName, width: widths.pnl, height: 20)
+        }
+
         trackView.isHidden = isCollapsed || !form.showsTrack
         timeLabel.isHidden = isCollapsed
         playButton.isHidden = isCollapsed
+        pnlNameLabel.isHidden = !form.showsPnLName
         pnlLabel.isHidden = !viewModel.isDayPnLKnown || (!form.showsPnL && !isCollapsed)
         speedSegments.isHidden = isCollapsed || form.foldsSpeeds
         speedButton.isHidden = isCollapsed || !form.foldsSpeeds || !form.showsSpeed
@@ -455,10 +477,10 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         place(nextDayButton, x: x, width: 20, height: 20)
         x += 20 + form.trackInset
 
-        let eventsX = x + (viewModel.isDayPnLKnown ? widths.pnl + 12 : 0)
+        let eventsX = x + (viewModel.isDayPnLKnown ? widths.pnlName + widths.pnl + 12 : 0)
         let eventsWidth = ceil(eventsLabel.measuredWidth) + 2
         if isCollapsed {
-            place(pnlLabel, x: x, width: widths.pnl, height: 20)
+            placePnL(at: x)
             place(eventsLabel, x: eventsX, width: eventsWidth, height: 20)
         } else if form.showsTrack {
             trackView.placeTrack(CGRect(
@@ -472,8 +494,8 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         if !isCollapsed { place(timeLabel, x: x, width: widths.time, height: 20) }
         x += widths.time + gap * 2
         if form.showsPnL {
-            if !isCollapsed { place(pnlLabel, x: x, width: widths.pnl, height: 20) }
-            x += widths.pnl + gap
+            if !isCollapsed { placePnL(at: x) }
+            x += widths.pnlName + widths.pnl + gap
         }
         place(playButton, x: x, width: 20, height: 20)
         x += 20 + gap
@@ -570,13 +592,15 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
     }
 
     /// What a mark says in the user's language.
-    var markText: (ReplayTimelineEventPin) -> (time: String, text: String) = { ("", $0.tooltip) }
+    var markText: (ReplayTimelineMark) -> (time: String, text: String) = { ("", $0.pins.first?.tooltip ?? "") }
+    /// What the track says at a minute of the day.
+    var trackText: (Int) -> String = { _ in "" }
     var onMoveToMinute: ((Int) -> Void)?
     var onSelectEvent: ((ReplayTimelineEventPin) -> Void)?
     var onEventMenu: ((ReplayTimelineEventPin, CGPoint) -> Void)?
 
     private var isDraggingPlayhead = false
-    private var hoveredEventId: String?
+    private var hoveredMarkId: String?
     private var trackingAreaRef: NSTrackingArea?
 
     init(viewModel: ReplayTimelineViewModel, localizer: Localizer, theme: KeelTheme) {
@@ -617,31 +641,31 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
         )
     }
 
-    /// Marks spread so that neighbours stay apart, each still nearest to its own minute.
-    public var markPositions: [(pin: ReplayTimelineEventPin, x: CGFloat)] {
-        let pins = viewModel.eventPins
-        let width = Double(trackRect.width)
-        guard width > 12 else { return [] }
-        let spread = LevelSpreader.spread(pins.map(\.trueX), minGap: 9, bounds: 6...(width - 6))
-        return zip(pins, spread).map { ($0, trackRect.minX + CGFloat($1)) }
+    /// Marks at their times; neighbours that would touch are one mark.
+    public var markPositions: [(mark: ReplayTimelineMark, x: CGFloat)] {
+        viewModel.marks(trackWidth: Double(trackRect.width)).map { ($0, trackRect.minX + CGFloat($0.x)) }
     }
 
-    private func mark(at point: CGPoint) -> ReplayTimelineEventPin? {
+    private func mark(at point: CGPoint) -> ReplayTimelineMark? {
         let candidates = markPositions.filter { abs($0.x - point.x) <= 10 && abs(point.y - trackRect.midY) <= 10 }
-        return candidates.min { abs($0.x - point.x) < abs($1.x - point.x) }?.pin
+        return candidates.min { abs($0.x - point.x) < abs($1.x - point.x) }?.mark
     }
 
     override public func accessibilityChildren() -> [Any]? {
-        markPositions.map { pin, x in
-            let words = markText(pin)
+        markPositions.map { mark, x in
+            let words = markText(mark)
             return PageAccessibilityElement.make(
                 label: words.text,
                 value: words.time,
                 rect: CGRect(x: x - 5, y: trackRect.midY - 10, width: 10, height: 20),
                 in: self,
-                isSelected: pin.event.id == selectedEventId
-            ) { [weak self] in self?.onSelectEvent?(pin) }
+                isSelected: mark.pins.contains { $0.event.id == selectedEventId }
+            ) { [weak self] in self?.select(mark) }
         }
+    }
+
+    private func select(_ mark: ReplayTimelineMark) {
+        if let pin = mark.pin(after: selectedEventId) { onSelectEvent?(pin) }
     }
 
     private func minute(at point: CGPoint) -> Int {
@@ -668,10 +692,10 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
 
     override public func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        let pin = mark(at: point)
-        toolTip = pin.map(markText).map { "\($0.time) \u{00B7} \($0.text)" } ?? bandTooltip(at: point)
-        if pin?.event.id != hoveredEventId {
-            hoveredEventId = pin?.event.id
+        let mark = mark(at: point)
+        toolTip = mark.map(markText).map { "\($0.time) \u{00B7} \($0.text)" } ?? bandTooltip(at: point)
+        if mark?.id != hoveredMarkId {
+            hoveredMarkId = mark?.id
             needsDisplay = true
         }
     }
@@ -682,14 +706,11 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
            x >= viewModel.axis.xPosition(forRelativeMinute: closed, trackWidth: Double(trackRect.width)) {
             return localizer.format("replayBar.closedHalfDay", viewModel.dateLabel)
         }
-        if let band = viewModel.sessionBands.first(where: { x >= $0.x && x < $0.x + $0.width }) {
-            return "\(band.tooltip)\n\(localizer.string("replayBar.trackTip"))"
-        }
-        return localizer.string("replayBar.trackTip")
+        return "\(trackText(minute(at: point)))\n\(localizer.string("replayBar.trackTip"))"
     }
 
     override public func mouseExited(with event: NSEvent) {
-        hoveredEventId = nil
+        hoveredMarkId = nil
         needsDisplay = true
     }
 
@@ -707,15 +728,15 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
 
     override public func rightMouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if let pin = mark(at: point) {
+        if let mark = mark(at: point), let pin = mark.pins.first(where: { $0.event.id == selectedEventId }) ?? mark.pins.first {
             onEventMenu?(pin, point)
         }
     }
 
     func press(at point: CGPoint) {
-        if let pin = mark(at: point) {
+        if let mark = mark(at: point) {
             isDraggingPlayhead = false
-            onSelectEvent?(pin)
+            select(mark)
         } else {
             isDraggingPlayhead = true
             onMoveToMinute?(minute(at: point))
@@ -771,7 +792,7 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
         CGRect(x: playheadX - 1, y: track.minY, width: 2, height: track.height).fill()
 
         for mark in markPositions {
-            drawMark(mark.pin, atX: mark.x, midY: track.minY + 14)
+            drawMark(mark.mark, atX: mark.x, midY: track.minY + 14)
         }
 
         KeelDrawing.fillRoundedRect(
@@ -853,9 +874,9 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
         curve.stroke()
     }
 
-    private func drawMark(_ pin: ReplayTimelineEventPin, atX x: CGFloat, midY: CGFloat) {
-        let isSelected = pin.event.id == selectedEventId
-        if isSelected || pin.event.id == hoveredEventId {
+    private func drawMark(_ mark: ReplayTimelineMark, atX x: CGFloat, midY: CGFloat) {
+        let isSelected = mark.pins.contains { $0.event.id == selectedEventId }
+        if isSelected || mark.id == hoveredMarkId {
             KeelDrawing.fillRoundedRect(
                 CGRect(x: x - 10, y: midY - 10, width: 20, height: 20),
                 radius: 10,
@@ -866,11 +887,12 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
         var size = CGSize(width: 7, height: 7)
         var radius: CGFloat = 3.5
         let color: NSColor
-        switch pin.event.kind {
+        switch mark.kind {
         case .fill:
             color = theme.accent
         case .order:
-            color = theme.fallFill
+            // Not the red of a loss: a placed order is no bad news.
+            color = theme.text
             radius = 1
         case .cancel:
             color = theme.faint
@@ -886,6 +908,8 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
             size = CGSize(width: 5, height: 5)
             radius = 2.5
         }
+        // Several events in one mark make it wider.
+        if mark.pins.count > 1 { size.width += 3 }
         let dot = CGRect(x: x - size.width * 0.5, y: midY - size.height * 0.5, width: size.width, height: size.height)
         let ring: CGFloat = isSelected ? 2 : 1.5
         KeelDrawing.fillRoundedRect(

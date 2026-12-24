@@ -410,6 +410,7 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
         if model.isFrozen {
             parts.append(localizer.string("phrase.frozen"))
         }
+        if let message = model.chartMessage { parts.append(message) }
         return parts.joined(separator: ", ")
     }
 
@@ -484,9 +485,11 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
         }
         sub.leading(model.name, font: subFont, color: theme.muted)
 
-        MiniLineDrawing(frame: tile.frame, isRising: isGoodNews, alpha: alpha).draw(
-            in: CGRect(x: inner.minX, y: box.minY + 50, width: inner.width, height: TradeGalleryView.chartSize.height - 4),
-            theme: theme
-        )
+        let chart = CGRect(x: inner.minX, y: box.minY + 50, width: inner.width, height: TradeGalleryView.chartSize.height - 4)
+        if let message = model.chartMessage {
+            EmptyTileMessage.draw(message, in: chart, theme: theme)
+        } else {
+            MiniLineDrawing(frame: tile.frame, isRising: isGoodNews, alpha: alpha).draw(in: chart, theme: theme)
+        }
     }
 }

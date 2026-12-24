@@ -20,6 +20,8 @@ public final class ReplayHistorySource: ReplayDataSource {
     private weak var store: KeelStore?
     private var indexes: [MarketBarSeriesKey: (stamp: Int, index: BarPriceIndex)] = [:]
     private var curve = ReplayCurveMemory()
+    /// The same minute by minute, for the words at the pointer.
+    private var minuteCurve = ReplayCurveMemory()
     private var evaluated: (stamp: Int, evaluation: PastAccountEvaluation)?
     private var quotes: (stamp: Int, values: [String: Quote]) = (0, [:])
     private var schedules: (stamp: Int, schedule: SessionSchedule)?
@@ -267,6 +269,16 @@ public final class ReplayHistorySource: ReplayDataSource {
     }
 
     public func replayDayPnLCurve(on tradeDate: TradeDate, minutes: [Int]) -> [Double?] {
+        dayPnL(on: tradeDate, minutes: minutes, memory: \.curve)
+    }
+
+    public func replayDayPnLByMinute(on tradeDate: TradeDate, minutes: [Int]) -> [Double?] {
+        dayPnL(on: tradeDate, minutes: minutes, memory: \.minuteCurve)
+    }
+
+    private func dayPnL(
+        on tradeDate: TradeDate, minutes: [Int], memory: ReferenceWritableKeyPath<ReplayHistorySource, ReplayCurveMemory>
+    ) -> [Double?] {
         guard let store, let past, past.isTradeDateKnown(tradeDate) else { return minutes.map { _ in nil } }
         let midnight = midnight(store)
         var hasher = Hasher()
@@ -274,7 +286,7 @@ public final class ReplayHistorySource: ReplayDataSource {
         hasher.combine(pricesStamp(on: nil))
         hasher.combine(past.schedule)
         let bars = Dictionary(uniqueKeysWithValues: accountContracts.map { ($0.id, store.market.bars(minutesKey($0, on: tradeDate)).value) })
-        return curve.curve(
+        return self[keyPath: memory].curve(
             base: hasher.finalize(), bars: bars, minutes: minutes, instant: { tradeDate.easternDate(minuteOfDay: $0) },
             point: { instant in
                 guard instant >= midnight else { return nil }

@@ -565,7 +565,7 @@ struct UsingChartsTests {
             }
             await user.press("3", .command)
             try await user.opensChartWindow()
-            #expect(user.window.contentLayoutRect.size == CGSize(width: 620, height: 420) || user.window.frame.width == 620)
+            #expect(user.window.contentLayoutRect.size == CGSize(width: 640, height: 460) || user.window.frame.width == 640)
             let tiles = user.sight.views(of: ChartTileView.self, in: user.window.contentView).compactMap { $0 as? ChartTileView }
             #expect(tiles.count == 11)
             for tile in tiles {

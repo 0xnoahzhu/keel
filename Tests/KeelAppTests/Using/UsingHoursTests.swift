@@ -125,7 +125,7 @@ struct UsingHoursTests {
                 let x = track.minX + CGFloat(bar.viewModel.axis.xPosition(forRelativeMinute: minute, trackWidth: Double(track.width)))
                 return .view(bar.trackView).part(x / bar.trackView.bounds.width, track.midY / bar.trackView.bounds.height)
             }
-            #expect(bar.trackView.markPositions.allSatisfy { abs($0.pin.event.minuteET - 22 * 60) > 60 }, "Nothing happened on Sunday at 10 PM: \(bar.trackView.markPositions.map(\.pin.event.minuteET))")
+            #expect(bar.trackView.markPositions.flatMap(\.mark.pins).allSatisfy { abs($0.event.minuteET - 22 * 60) > 60 }, "Nothing happened on Sunday at 10 PM: \(bar.trackView.markPositions.flatMap(\.mark.pins).map(\.event.minuteET))")
             try await user.drag(spot(-2 * 60), to: spot(-2 * 1_440 + 12 * 60))
             #expect(await user.waits { user.store.replayEngine.isReplaying })
             let moment = user.store.replayEngine.moment

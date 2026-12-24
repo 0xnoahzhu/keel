@@ -97,10 +97,10 @@ public struct ChartsSetTabDragSession: Sendable, Hashable, Codable {
     }
 }
 
-/// Auxiliary popped-out multi-chart window state (`620 × 420` default frame, `Keep on Top`, `Back to Main Window`; `grid.js` `outs`).
+/// Auxiliary popped-out multi-chart window state (`640 × 460` default frame, so that four cells have room for candles; `Keep on Top`, `Back to Main Window`; `grid.js` `outs`).
 public struct ChartPopOutWindowState: Sendable, Hashable, Codable, Identifiable {
-    public static let defaultWidth: Double = 620.0
-    public static let defaultHeight: Double = 420.0
+    public static let defaultWidth: Double = 640.0
+    public static let defaultHeight: Double = 460.0
 
     public var id: String { setId }
     public let setId: String
@@ -340,6 +340,8 @@ public struct ChartsGridTileViewModel: Sendable, Hashable, Codable, Identifiable
     public let syncedCrosshair: ChartsTileSyncedCrosshairViewModel?
     /// Why the tile has no candles, or why the newest ones are missing: they are on their way, or IB refused them.
     public let messageText: String?
+    /// The last candle is the newest there can be (`Latest`).
+    public var endsNow = true
     /// The close of the bar before the first one of `bars`, when it is known.
     public let closeBefore: Double?
 }
@@ -396,6 +398,8 @@ public struct FittedChartsSetTabs: Sendable, Hashable, Codable {
 /// Complete immutable, `Sendable` presentation model for the `Charts` 1–16 multi-chart grid and its popped-out set windows (`PLAN.md` §2 T16).
 public struct ChartsGridViewModel: Sendable, Hashable, Codable {
     public static let maxTiles = GridLayout.maxTilesPerSet // 16
+    /// The room a tile of a set in its own window needs to show candles (`DECISIONS-X1`).
+    static let leastCandleCellInWindow: (width: Double, height: Double) = (300.0, 190.0)
 
     public let activeSetId: String?
     public let activeSetName: String
@@ -1002,7 +1006,7 @@ extension KeelStore {
         return true
     }
 
-    // MARK: - Multiple Simultaneous `Pop Out` Windows (`620 × 420` Remembered Frame, `Keep on Top`, `Back to Main Window`)
+    // MARK: - Multiple Simultaneous `Pop Out` Windows (`640 × 460` Remembered Frame, `Keep on Top`, `Back to Main Window`)
 
     /// Opens `setId` (the active `Charts` set by default) in an auxiliary pop-out window, or brings its existing pop-out window to the front (`grid.js` `popOut`).
     @discardableResult
@@ -1279,7 +1283,6 @@ extension KeelStore {
                 cell: cell,
                 totalCount: count,
                 lensFocusIndex: activeLensFocus,
-                forceMiniMode: false,
                 isFrozen: isFrozen
             )
         }
@@ -1370,9 +1373,9 @@ extension KeelStore {
                     symbol: setSyms[tIdx],
                     tileIndex: tIdx,
                     cell: cell,
-                    totalCount: max(setSyms.count, 5),
+                    totalCount: setSyms.count,
                     lensFocusIndex: nil,
-                    forceMiniMode: true,
+                    leastCandleCell: ChartsGridViewModel.leastCandleCellInWindow,
                     isFrozen: isFrozen
                 )
             }
@@ -1468,7 +1471,7 @@ extension KeelStore {
         cell: CellRect,
         totalCount: Int,
         lensFocusIndex: Int?,
-        forceMiniMode: Bool,
+        leastCandleCell: (width: Double, height: Double) = (0.0, 0.0),
         isFrozen: Bool
     ) -> ChartsGridTileViewModel {
         let contract = chartContract(forSymbol: symbol)
@@ -1480,7 +1483,8 @@ extension KeelStore {
 
         let effectiveIv = chartsTileInterval(symbol: symbol)
         let isFocused = (lensFocusIndex == tileIndex)
-        let renderMode: ChartsGridTileRenderMode = (!forceMiniMode && cell.usesDetailedTile(totalCount: totalCount))
+        let hasRoomForCandles = cell.width >= leastCandleCell.width && cell.height >= leastCandleCell.height
+        let renderMode: ChartsGridTileRenderMode = (hasRoomForCandles && cell.usesDetailedTile(totalCount: totalCount))
             ? .detailedCandles
             : .miniSparkline
 
@@ -1680,6 +1684,7 @@ extension KeelStore {
             horizontalLevels: tileLevels,
             syncedCrosshair: syncedCrosshair,
             messageText: chartSeriesMessage(series),
+            endsNow: series.endsNow,
             closeBefore: series.closeBefore
         )
     }

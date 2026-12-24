@@ -257,11 +257,15 @@ public final class CompactToolbarPullDownButton: ChartBarControl {
     }
 }
 
-/// `Extended Hours`: on and off look alike, as in the prototype; the chart shows which it is, the tip and VoiceOver say it.
+/// `Extended Hours`: a quiet tint of the accent colour while it is on, grey in a window that is not active (`A91`). The chosen
+/// interval has the full one.
 @MainActor
 public final class CompactToolbarToggleButton: ChartBarControl {
     public var isOn: Bool = true {
-        didSet { setAccessibilityValue(isOn ? 1 : 0) }
+        didSet {
+            setAccessibilityValue(isOn ? 1 : 0)
+            if oldValue != isOn { needsDisplay = true }
+        }
     }
 
     public var onToggle: (() -> Void)? {
@@ -279,8 +283,11 @@ public final class CompactToolbarToggleButton: ChartBarControl {
     }
 
     override public func draw(_ dirtyRect: NSRect) {
-        drawGround(fill: theme.controlFill)
-        KeelTypography.drawSingleLine(title, in: bounds.insetBy(dx: 4, dy: 0), font: Self.font, color: ink(theme.text), alignment: .center)
+        drawGround(fill: isOn ? (theme.isWindowInactive ? theme.tint.withAlphaComponent(theme.tint.alphaComponent * 0.6) : theme.accentSoft) : theme.controlFill)
+        KeelTypography.drawSingleLine(
+            title, in: bounds.insetBy(dx: 4, dy: 0), font: Self.font,
+            color: ink(isOn && !theme.isWindowInactive ? theme.accentInk : theme.text), alignment: .center
+        )
     }
 }
 

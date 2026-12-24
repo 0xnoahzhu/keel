@@ -125,6 +125,8 @@ struct ChartSeries: Sendable, Hashable {
     var closeBefore: Double?
     /// These are the finished candles that Keel has; those since then are asked for (`A43`).
     var lacksEnd = false
+    /// The last candle is the newest there can be: only then it may be called so (`A91`).
+    var endsNow = true
 
     static let waiting = ChartSeries(bars: [], status: .waiting)
 }
@@ -218,12 +220,16 @@ extension KeelStore {
         }
         usable = BarFolding.fold(usable, into: request.interval)
         var shown = request.shownBars(of: usable) { BarStatistics.barTradeDate(of: $0, schedule: schedule) }
-        // The price of now belongs to a candle that is not there yet.
-        if !lacksEnd, !replayEngine.isReplaying, let last = quote?.last, last.isFinite, let tail = shown.last, abs(tail.close - last) > 1e-9 {
-            shown[shown.count - 1] = tail.following(last)
+        var endsNow = !lacksEnd
+        // While the end is missing, the price of now belongs to a candle that is not there yet.
+        if !lacksEnd, !replayEngine.isReplaying {
+            let moved = followingPrice(
+                shown, quote: quote, interval: request.interval, extendedHours: request.extendedHours, of: request.contract
+            )
+            (shown, lacksEnd, endsNow) = (moved.bars, moved.isBehind, moved.isLatest)
         }
         let before = shown.first.flatMap { first in usable.last { $0.timestamp < first.timestamp } }
-        return ChartSeries(bars: shown, status: .ready, closeBefore: before?.close, lacksEnd: lacksEnd)
+        return ChartSeries(bars: shown, status: .ready, closeBefore: before?.close, lacksEnd: lacksEnd, endsNow: endsNow)
     }
 
     /// More candles on the left. The broker is asked only for those that are not there yet.
@@ -266,11 +272,29 @@ extension KeelStore {
         }
     }
 
+    /// What a tile without a curve says: its candles are on their way, or IB refused them. `nil` when they came.
+    func smallChartMessage(for contract: Contract?, extendedHours: Bool) -> String? {
+        guard let contract else { return nil }
+        let key = replayEngine.isReplaying
+            ? MarketBarSeriesKey(contract: contract, interval: .minute1, extendedHours: true, tradeDate: replayEngine.moment.tradeDate)
+            : MarketBarSeriesKey(contract: contract, interval: .minute5, extendedHours: extendedHours)
+        switch market.bars(key) {
+        case .ready: return nil
+        case .waiting: return phraseBook.waitingHistory
+        case .refused(let error): return refusalText(for: error)
+        }
+    }
+
     /// Why the candles end in the past: the rest is on its way, or the history of IBKR has not answered.
     func silentHistoryNote(lastBar: Bar?) -> String? {
         guard let lastBar else { return nil }
+        let day = BarStatistics.barTradeDate(of: lastBar, schedule: .usEquities)
+        // Candles of today that stop are named by their time.
+        let end = lastBar.interval.isIntraday && day == marketSchedule.tradeDate(at: clock.now)
+            ? TradingPhrases(localizer: localizer, now: clock.now).line("\(KeelFormat.timeOfDay(minute: EasternWallTime(date: lastBar.timestamp).minuteOfDay)) ET")
+            : chartDayLabel(day)
         // Without a silence the question waits for its turn or for its answer (`A82`).
-        return localizer.format(market.isHistorySilent ? "chart.note.historySilent" : "chart.note.historyWaiting", chartDayLabel(BarStatistics.barTradeDate(of: lastBar, schedule: .usEquities)))
+        return localizer.format(market.isHistorySilent ? "chart.note.historySilent" : "chart.note.historyWaiting", end)
     }
 
     /// `Fri, Dec 4` in the words of the language.

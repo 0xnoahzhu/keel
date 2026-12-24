@@ -674,6 +674,13 @@ final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                     alpha: frozenAlpha
                 )
                 y += sparkH + 4
+            } else if tile.sparkline != nil {
+                // The place of the chart stays, and says why it is empty.
+                let sparkH = Self.chartHeight(of: tile)
+                if let message = tile.chartMessage {
+                    EmptyTileMessage.draw(message, in: CGRect(x: innerX, y: y + 5, width: innerW, height: sparkH), theme: theme)
+                }
+                y += 5 + sparkH + 4
             }
 
             // Stock day-range strip & `Avg` / `No stop` legend (`pk-lv` & `pk-lg`)

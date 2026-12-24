@@ -55,7 +55,7 @@ extension MarketHub {
         }
         let key = MarketBarSeriesKey(contract: contract, interval: .minute5, extendedHours: extendedHours)
         return BarStatistics.sparkline(
-            bars: bars(key).value ?? [], count: count, quote: quote(contract).value, regularHoursOnly: !extendedHours
+            bars: bars(key).value ?? seriesStore.answerOfTheOther(key) ?? [], count: count, quote: quote(contract).value, regularHoursOnly: !extendedHours
         )
     }
 

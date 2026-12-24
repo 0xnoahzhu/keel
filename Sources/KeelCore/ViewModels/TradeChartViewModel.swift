@@ -736,6 +736,8 @@ public struct TradeGalleryTileViewModel: Sendable, Hashable, Codable, Identifiab
     public let heldPositionBadge: String?
     public let activeAlertCount: Int
     public let isSelected: Bool
+    /// Why there is no curve yet.
+    public var chartMessage: String?
 }
 
 /// Gallery presentation for the `Trade` page showing the selected watchlist's symbols as sparkline tiles (`Q-Peek.src.html` line 1007).
@@ -1396,7 +1398,7 @@ extension KeelStore {
             act.no("alerts on an index are off")
             return nil
         }
-        let snappedPrice = ChartGeometry.snap(rawPrice, to: TradeChartViewModel.instantAlertSnapIncrement)
+        let snappedPrice = ChartGeometry.snap(rawPrice, to: instantAlertStep(forSymbol: sym, at: rawPrice))
         guard snappedPrice > 0.0,
               let subject = try? AlertSubject.forContract(contract, allowIndex: allowIndex) else {
             act.no("the contract takes no alert")
@@ -1479,7 +1481,7 @@ extension KeelStore {
         let gate = currentTradeGate(forSymbol: sym)
         let computed = computeChartBarsAndFrame(symbol: sym, instanceId: instanceId, box: box)
         let cross = ChartGeometry.crosshair(in: computed.frame, px: x, py: y)
-        let snappedAlertPx = ChartGeometry.snap(cross.price, to: TradeChartViewModel.instantAlertSnapIncrement)
+        let snappedAlertPx = ChartGeometry.snap(cross.price, to: instantAlertStep(forSymbol: sym, at: cross.price))
         let dp = chartPriceDecimals(forSymbol: sym)
         let chartInst = tradeChartState.instance(for: instanceId)
 
@@ -2060,7 +2062,7 @@ extension KeelStore {
             readoutIndex = max(0, computed.bars.count - 1)
             readoutSource = .latest
             // While the newest candles are missing, the last one there is not the latest (`A82`).
-            readoutTag = computed.series.lacksEnd ? nil : localizer.string("trade.latest")
+            readoutTag = !computed.series.endsNow ? nil : localizer.string("trade.latest")
         }
 
         let readoutVM = chartReadout(
@@ -2372,7 +2374,24 @@ extension KeelStore {
     // MARK: - Quote Header, Toolbar, Lines, Zones, Tool Overlay, & Gallery Builders
 
     func chartPriceDecimals(forSymbol symbol: String) -> Int {
-        chartContract(forSymbol: symbol)?.priceDecimals ?? 2
+        let contract = chartContract(forSymbol: symbol)
+        let decimals = contract?.priceDecimals ?? 2
+        // IB can give a step of a cent for a share under a dollar, which trades in hundredths of one (`TRADE-4`). From a dollar on
+        // a single trade between two cents does not change the scale.
+        guard contract?.kind != .index, let last = chartQuote(forSymbol: symbol)?.last, abs(last) < 1 else { return decimals }
+        return max(decimals, KeelFormat.priceDecimals(last))
+    }
+
+    /// The step for an alert made with one gesture in the chart: five cents, and the step of the price under a dollar.
+    public func instantAlertStep(forSymbol symbol: String, at price: Double) -> Double {
+        chartPriceDecimals(forSymbol: symbol) > 2 && abs(price) < 1
+            ? chartPriceStep(forSymbol: symbol) : TradeChartViewModel.instantAlertSnapIncrement
+    }
+
+    /// The smallest step of the prices as the chart writes them.
+    public func chartPriceStep(forSymbol symbol: String) -> Double {
+        let step = chartContract(forSymbol: symbol)?.minTick ?? 0.01
+        return chartPriceDecimals(forSymbol: symbol) > 2 ? 0.0001 : max(0.01, step)
     }
 
     /// The quote a chart shows: the store's, or the hub's for a symbol the store does not follow.
@@ -3404,7 +3423,8 @@ extension KeelStore {
                 sparkline: spark,
                 heldPositionBadge: posBadge,
                 activeAlertCount: alertCount,
-                isSelected: isTileSelected
+                isSelected: isTileSelected,
+                chartMessage: galleryMessage(symbol: sym)
             )
         }
 
@@ -3438,6 +3458,12 @@ extension KeelStore {
         )
         request.needsWholeDay = true
         return request
+    }
+
+    private func galleryMessage(symbol: String) -> String? {
+        guard let contract = chartContract(forSymbol: symbol) else { return nil }
+        let series = chartSeries(galleryRequest(contract), quote: nil)
+        return series.bars.isEmpty ? chartSeriesMessage(series) : nil
     }
 
     private func galleryBars(symbol: String, quote: Quote?) -> [Bar] {

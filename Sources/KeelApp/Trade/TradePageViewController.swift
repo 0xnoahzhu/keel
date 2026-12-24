@@ -400,7 +400,7 @@ public final class TradePageViewController: NSViewController {
         let isIndex = store.chartContract(forSymbol: sym)?.kind == .index
         let gate = store.currentTradeGate(forSymbol: sym)
         let chartInst = store.tradeChartState.instance()
-        let formattedAlertPx = KeelFormat.decimal(ctxEvent.alertSnappedPrice, decimals: 2)
+        let formattedAlertPx = KeelFormat.decimal(ctxEvent.alertSnappedPrice, decimals: store.chartDecimals(forSymbol: sym))
 
         var items: [ContextMenuItemSpec] = []
         if !isIndex {
@@ -585,7 +585,6 @@ public final class TradePageViewController: NSViewController {
         let spec = ChartIntervalCatalog.spec(for: vm.toolbar.activeIntervalId)
         let schedule = store.chartSchedule(forSymbol: vm.symbol)
         let quote = store.chartQuote(forSymbol: vm.symbol)
-        let minTick = store.chartPriceStep(forSymbol: vm.symbol, at: quote?.last)
 
         let sessionLabels: [SessionKind: String] = vm.toolbar.isExtendedHoursEnabled
             ? [
@@ -709,8 +708,8 @@ public final class TradePageViewController: NSViewController {
         var model = ChartCanvasModel(
             bars: vm.bars,
             interval: spec.barInterval,
-            decimals: minTick < 0.009 ? 4 : 2,
-            priceStep: minTick,
+            decimals: store.chartDecimals(forSymbol: vm.symbol),
+            priceStep: store.chartPriceStep(forSymbol: vm.symbol, at: quote?.last),
             seriesMode: store.tradeChartState.chartMode == .line ? .line : .candles,
             candleFillStyle: vm.toolbar.isHollowRisingCandles ? .hollow : .filled,
             showsSessionBands: vm.toolbar.isExtendedHoursEnabled,

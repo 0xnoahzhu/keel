@@ -783,10 +783,10 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         // 4. Visible high/low callout boxes if the forming bar touched a new extreme text position
         if oldPlan.extremeCallouts != newPlan.extremeCallouts {
             for c in oldPlan.extremeCallouts {
-                rects.append(c.textRect.insetBy(dx: -26.0, dy: -4.0).intersection(bounds))
+                rects.append(c.drawnRect.intersection(bounds))
             }
             for c in newPlan.extremeCallouts {
-                rects.append(c.textRect.insetBy(dx: -26.0, dy: -4.0).intersection(bounds))
+                rects.append(c.drawnRect.intersection(bounds))
             }
         }
 

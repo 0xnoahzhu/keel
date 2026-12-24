@@ -54,6 +54,8 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
     private var closeBeforeFirstBar: Double?
     /// The newest candles are on their way.
     private var lacksEnd = false
+    /// The last candle is the newest there can be.
+    private var endsNow = true
     private var currentDecimals: Int = 2
     private var currentInterval: BarInterval = .minute5
     private var hoveredBarIndex: Int?
@@ -194,8 +196,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             ?? store.equityOrIndexContract(forSymbol: underlyingSymbol)
             ?? contract
         let stockQuote = store.quote(for: stockContract)
-        let tick = min(stockContract.minTick, store.priceStep(of: stockContract, at: stockQuote?.last))
-        let dp: Int = (tick > 0 && tick < 0.009) ? 4 : 2
+        let dp = store.chartDecimals(forSymbol: underlyingSymbol)
         self.currentDecimals = dp
 
 
@@ -204,32 +205,22 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         let moment = store.replayEngine.moment
         let series = store.orderChartBars(of: stockContract)
         var bars = series.value ?? []
-        let seriesNote: String?
+        var seriesNote: String?
         switch series {
         case .ready: seriesNote = store.orderChartEndNote(of: stockContract)
         case .waiting: seriesNote = localizer.string("phrase.waitingHistory")
         case .refused(let error): seriesNote = store.refusalText(for: error)
         }
 
-        // The price of now does not belong to a candle of the day before.
+        // The price of now goes only into the candle whose time holds it (`A91`).
         lacksEnd = series.isReady && seriesNote != nil
-        if !isReplaying, !lacksEnd, let liveLast = stockQuote?.last, liveLast.isFinite, !bars.isEmpty {
-            let tailIdx = bars.count - 1
-            let tail = bars[tailIdx]
-            if abs(tail.close - liveLast) > 1e-9 {
-                bars[tailIdx] = Bar(
-                    timestamp: tail.timestamp,
-                    open: tail.open,
-                    high: max(tail.high, liveLast),
-                    low: min(tail.low, liveLast),
-                    close: liveLast,
-                    volume: tail.volume,
-                    vwap: tail.vwap,
-                    interval: tail.interval,
-                    session: tail.session,
-                    tradeDayOffset: tail.tradeDayOffset
-                )
-            }
+        endsNow = !lacksEnd
+        if !isReplaying, !lacksEnd, !bars.isEmpty {
+            let moved = store.followingPrice(
+                bars, quote: stockQuote, interval: spec.barInterval, extendedHours: spec.barInterval.isIntraday, of: stockContract
+            )
+            (bars, lacksEnd, endsNow) = moved
+            if lacksEnd { seriesNote = store.historyEndNote(lastBar: bars.last) }
         }
         // The last candles, as many as fit at the width that Trade gives them; the ones before them only feed the averages.
         shownBarCount = store.orderChartBarCount(plotWidth: chartPlotWidth)
@@ -565,7 +556,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             badge = localizer.string("trade.pinned")
         } else {
             idx = currentBars.count - 1
-            badge = lacksEnd ? nil : localizer.string("trade.latest")
+            badge = !endsNow ? nil : localizer.string("trade.latest")
         }
 
         let bar = currentBars[idx]

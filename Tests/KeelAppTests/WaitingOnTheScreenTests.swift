@@ -79,4 +79,19 @@ struct WaitingOnTheScreenTests {
         #expect(try workspace.texts().contains(Self.note))
         await workspace.close()
     }
+
+    @Test("A91: a tile of the gallery without a curve says that it waits, and draws it with the candles that came for a preview")
+    func galleryTiles() async throws {
+        let workspace = try await WholeWorkspace(mode: .silent)
+        let store = workspace.store
+        await workspace.reset(to: .trade)
+        store.setDisplayMode(.gallery, for: .trade)
+        await workspace.settle()
+        #expect(try workspace.texts().contains(store.phraseBook.waitingHistory))
+        let tiles = store.tradeGalleryViewModelImmediate().tiles
+        #expect(!tiles.isEmpty && tiles.allSatisfy { $0.chartMessage == store.phraseBook.waitingHistory })
+        #expect(keepYesterday(in: store) > 0)
+        #expect(store.tradeGalleryViewModelImmediate().tiles.contains { $0.chartMessage == nil && !$0.sparkline.points.isEmpty })
+        await workspace.close()
+    }
 }
