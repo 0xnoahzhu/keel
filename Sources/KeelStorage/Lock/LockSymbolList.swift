@@ -273,7 +273,7 @@ private struct PersistedLockSymbolsEnvelope: Sendable, Codable {
 /// Persistent Lock Screen stock list (`data/lock-symbols.json`, surviving **Reset Keel** per `LOCK-SPEC.md` §5 and `PLAN.md` §1.5).
 ///
 /// Implements `r13/LOCK-SYMBOLS.md` and `ANSWERS.md` Q3:
-/// - 9 immutable built-in stocks (`AAPL, AMZN, AVGO, GOOGL, META, MSFT, NVDA, TSLA, TSM`).
+/// - 7 immutable built-in stocks (`AAPL, AMZN, GOOGL, META, MSFT, NVDA, TSLA`): the seven big US stocks (the owner, 2026-12-24).
 /// - Up to 20 user-added US stocks/ETFs in added order, edited solely in `Settings › Privacy and Security` while unlocked.
 /// - `NVDA` is shown first and is the automatic fallback whenever the currently displayed symbol is removed.
 /// - Every Settings add and remove records a reversible `.settings` inline note on `UndoStack`.
@@ -285,17 +285,21 @@ public actor LockSymbolList {
 
     internal static let builtInNVDA = makeStaticEntry("NVDA", "NVIDIA Corp", "NASDAQ", .stock, isBuiltIn: true)
 
-    /// The 9 immutable built-in US stocks (`ANSWERS.md` Q3, `locklist.js` `BUILT`).
+    /// The 7 immutable built-in US stocks (`ANSWERS.md` Q3, `locklist.js` `BUILT`).
     public static let builtInSymbols: [LockSymbolEntry] = [
         makeStaticEntry("AAPL", "Apple Inc", "NASDAQ", .stock, isBuiltIn: true),
         makeStaticEntry("AMZN", "Amazon.com Inc", "NASDAQ", .stock, isBuiltIn: true),
-        makeStaticEntry("AVGO", "Broadcom Inc", "NASDAQ", .stock, isBuiltIn: true),
         makeStaticEntry("GOOGL", "Alphabet Inc Class A", "NASDAQ", .stock, isBuiltIn: true),
         makeStaticEntry("META", "Meta Platforms Inc", "NASDAQ", .stock, isBuiltIn: true),
         makeStaticEntry("MSFT", "Microsoft Corp", "NASDAQ", .stock, isBuiltIn: true),
         builtInNVDA,
-        makeStaticEntry("TSLA", "Tesla Inc", "NASDAQ", .stock, isBuiltIn: true),
-        makeStaticEntry("TSM", "Taiwan Semiconductor ADR", "NYSE", .stock, isBuiltIn: true)
+        makeStaticEntry("TSLA", "Tesla Inc", "NASDAQ", .stock, isBuiltIn: true)
+    ]
+
+    /// Built in until 2026-12-24. Whoever has one of them on the lock screen keeps it, as a stock of their own.
+    internal static let formerBuiltInSymbols: [LockSymbolEntry] = [
+        makeStaticEntry("AVGO", "Broadcom Inc", "NASDAQ", .stock, isBuiltIn: false),
+        makeStaticEntry("TSM", "Taiwan Semiconductor ADR", "NYSE", .stock, isBuiltIn: false)
     ]
 
     /// Initial user symbols shipped in the canonical mockup (`locklist.js` `MINE0 = ['AMD', 'SPY']`).
@@ -304,10 +308,11 @@ public actor LockSymbolList {
         makeStaticEntry("SPY", "SPDR S&P 500 ETF Trust", "ARCA", .etf, isBuiltIn: false)
     ]
 
-    /// The 26 additional US stocks and ETFs in the mockup search catalog (`locklist.js` `CAT`), combined with `builtInSymbols` (35 total).
+    /// The 28 additional US stocks and ETFs in the mockup search catalog (`locklist.js` `CAT`), combined with `builtInSymbols` (35 total).
     public static let canonicalSearchCatalog: [LockSymbolEntry] = builtInSymbols + [
         makeStaticEntry("AMD", "Advanced Micro Devices", "NASDAQ", .stock, isBuiltIn: false),
         makeStaticEntry("ARM", "Arm Holdings ADR", "NASDAQ", .stock, isBuiltIn: false),
+        makeStaticEntry("AVGO", "Broadcom Inc", "NASDAQ", .stock, isBuiltIn: false),
         makeStaticEntry("BAC", "Bank of America Corp", "NYSE", .stock, isBuiltIn: false),
         makeStaticEntry("BRK B", "Berkshire Hathaway Inc Class B", "NYSE", .stock, isBuiltIn: false),
         makeStaticEntry("COST", "Costco Wholesale Corp", "NASDAQ", .stock, isBuiltIn: false),
@@ -328,6 +333,7 @@ public actor LockSymbolList {
         makeStaticEntry("QCOM", "Qualcomm Inc", "NASDAQ", .stock, isBuiltIn: false),
         makeStaticEntry("QQQ", "Invesco QQQ Trust", "NASDAQ", .etf, isBuiltIn: false),
         makeStaticEntry("SPY", "SPDR S&P 500 ETF Trust", "ARCA", .etf, isBuiltIn: false),
+        makeStaticEntry("TSM", "Taiwan Semiconductor ADR", "NYSE", .stock, isBuiltIn: false),
         makeStaticEntry("UBER", "Uber Technologies", "NYSE", .stock, isBuiltIn: false),
         makeStaticEntry("V", "Visa Inc Class A", "NYSE", .stock, isBuiltIn: false),
         makeStaticEntry("WMT", "Walmart Inc", "NASDAQ", .stock, isBuiltIn: false),
@@ -379,6 +385,10 @@ public actor LockSymbolList {
             userSymbols = Self.sanitizeUserEntries(persisted.userSymbols)
             realNumbers = Self.numbers(of: userSymbols)
             let normalizedActive = (try? Contract.normalizeUSSymbol(persisted.activeSymbol)) ?? Self.fallbackSymbol
+            if let former = Self.formerBuiltInSymbols.first(where: { $0.symbol == normalizedActive }),
+                !userSymbols.contains(where: { $0.symbol == former.symbol }), userSymbols.count < Self.maxUserSymbols {
+                userSymbols.append(former)
+            }
             if Self.builtInSymbolSet.contains(normalizedActive)
                 || userSymbols.contains(where: { $0.symbol == normalizedActive }) {
                 activeSymbol = normalizedActive

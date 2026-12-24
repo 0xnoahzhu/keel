@@ -429,9 +429,9 @@ struct LockAndPinTests {
         _ = try await lockManager.handleKey(LockKeyEvent(key: .space))
         st = try await lockManager.state()
         #expect(st.isPickerMenuOpen)
-        #expect(st.pickerItems.count == 11) // 9 built-in + AMD + SPY
-        // Separator appears strictly on index 9 (first user symbol AMD).
-        #expect(st.pickerItems.enumerated().filter { $0.element.hasSeparatorBefore }.map(\.offset) == [9])
+        #expect(st.pickerItems.count == 9) // 7 built-in + AMD + SPY
+        // Separator appears strictly on index 7 (first user symbol AMD).
+        #expect(st.pickerItems.enumerated().filter { $0.element.hasSeparatorBefore }.map(\.offset) == [7])
         #expect(st.pickerItems[st.highlightedPickerIndex].symbol == "NVDA")
 
         // Letter-jump 'm' cycles META -> MSFT -> META without closing the menu (`LOCK-SYMBOLS.md` §2).
@@ -448,22 +448,22 @@ struct LockAndPinTests {
         st = try await lockManager.state()
         #expect(st.pickerItems[st.highlightedPickerIndex].symbol == "META")
 
-        // From META (index 4), letter-jump 'a' scans forward and wraps: AMD (index 9) -> AAPL (0) -> AMZN (1) -> AVGO (2) -> AMD (9).
+        // From META (index 3), letter-jump 'a' scans forward and wraps: AMD (index 7) -> AAPL (0) -> AMZN (1) -> AMD (7).
         var aMatches: [String] = []
-        for _ in 1...5 {
+        for _ in 1...4 {
             _ = try await lockManager.handleKey(LockKeyEvent(key: .character("a")))
             let cur = try await lockManager.state()
             aMatches.append(cur.pickerItems[cur.highlightedPickerIndex].symbol)
         }
-        #expect(aMatches == ["AMD", "AAPL", "AMZN", "AVGO", "AMD"])
+        #expect(aMatches == ["AMD", "AAPL", "AMZN", "AMD"])
 
-        // ArrowDown from AMD (index 9) -> SPY (index 10) -> wraps to AAPL (index 0); ArrowUp wraps back to SPY (index 10).
+        // ArrowDown from AMD (index 7) -> SPY (index 8) -> wraps to AAPL (index 0); ArrowUp wraps back to SPY (index 8).
         _ = try await lockManager.handleKey(LockKeyEvent(key: .arrowDown))
-        #expect(try await lockManager.state().highlightedPickerIndex == 10)
+        #expect(try await lockManager.state().highlightedPickerIndex == 8)
         _ = try await lockManager.handleKey(LockKeyEvent(key: .arrowDown))
         #expect(try await lockManager.state().highlightedPickerIndex == 0)
         _ = try await lockManager.handleKey(LockKeyEvent(key: .arrowUp))
-        #expect(try await lockManager.state().highlightedPickerIndex == 10)
+        #expect(try await lockManager.state().highlightedPickerIndex == 8)
 
         // Return chooses SPY while preserving the 30 s lockout!
         _ = try await lockManager.handleKey(LockKeyEvent(key: .enter))
@@ -651,7 +651,31 @@ struct LockAndPinTests {
 
     // MARK: - 6. LockSymbolList: 9 Built-In, 20-Cap, BRK.B->BRK B, NVDA Fallback, Offline Guard, & Undo/Redo
 
-    @Test("LockSymbolList enforces 9 built-in stocks, 20-symbol cap, BRK.B->BRK B, NVDA fallback, offline guard, Settings-only editing, and Undo/Redo")
+    @Test("A stock that was built in until December 2026 stays on the lock screen of whoever had chosen it, as one of their own")
+    func formerBuiltInStockStays() async throws {
+        let (diskStore, rootURL) = try makeIsolatedDiskStore()
+        defer { cleanupTempRoot(rootURL) }
+        func write(_ active: String, own: String) throws {
+            let file = diskStore.lockSymbolsFileURL
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(#"{"schemaVersion":1,"activeSymbol":"\#(active)","userSymbols":[\#(own)]}"#.utf8).write(to: file)
+        }
+        try write("TSM", own: "")
+        let list = LockSymbolList(diskStore: diskStore, defaultUserSymbols: [])
+        var snap = try await list.load()
+        #expect(snap.activeSymbol == "TSM" && snap.userSymbols.map(\.symbol) == ["TSM"] && snap.userSymbols.allSatisfy { !$0.isBuiltIn })
+        // Taken out like any other, it is gone for good.
+        snap = try await list.removeSymbol("TSM")
+        #expect(snap.activeSymbol == "NVDA" && snap.userSymbols.isEmpty)
+        snap = try await LockSymbolList(diskStore: diskStore, defaultUserSymbols: []).load()
+        #expect(snap.activeSymbol == "NVDA" && snap.userSymbols.isEmpty)
+        // Who had chosen another one gets nothing added.
+        try write("AAPL", own: "")
+        snap = try await LockSymbolList(diskStore: diskStore, defaultUserSymbols: []).load()
+        #expect(snap.activeSymbol == "AAPL" && snap.userSymbols.isEmpty)
+    }
+
+    @Test("LockSymbolList enforces 7 built-in stocks, 20-symbol cap, BRK.B->BRK B, NVDA fallback, offline guard, Settings-only editing, and Undo/Redo")
     func lockSymbolListCapNormalizationFallbackOfflineAndUndoRedo() async throws {
         let (diskStore, rootURL) = try makeIsolatedDiskStore()
         defer { cleanupTempRoot(rootURL) }
@@ -674,8 +698,8 @@ struct LockAndPinTests {
         _ = try await lockManager.load()
         var snap = try await lockSymbolList.snapshot()
 
-        // 1. 9 built-in stocks in exact order + initial AMD & SPY user symbols + NVDA default active symbol.
-        #expect(snap.builtInSymbols.map(\.symbol) == ["AAPL", "AMZN", "AVGO", "GOOGL", "META", "MSFT", "NVDA", "TSLA", "TSM"])
+        // 1. 7 built-in stocks in exact order + initial AMD & SPY user symbols + NVDA default active symbol.
+        #expect(snap.builtInSymbols.map(\.symbol) == ["AAPL", "AMZN", "GOOGL", "META", "MSFT", "NVDA", "TSLA"])
         #expect(snap.userSymbols.map(\.symbol) == ["AMD", "SPY"])
         #expect(snap.activeSymbol == "NVDA")
         #expect(snap.countText == "2 of 20")
@@ -1106,14 +1130,14 @@ struct LockAndPinTests {
 
         // Pointer hover (`LOCK6-REVIEW.md` F1) moves the single shared highlight; modifier combos inside menu are swallowed;
         // Character("\r") chooses the hovered stock!
-        st = try await lockManager.hoverPickerIndex(2) // AVGO
-        #expect(st.pickerItems.filter(\.isHighlighted).map(\.symbol) == ["AVGO"])
+        st = try await lockManager.hoverPickerIndex(2) // GOOGL
+        #expect(st.pickerItems.filter(\.isHighlighted).map(\.symbol) == ["GOOGL"])
         _ = try await lockManager.handleKey(LockKeyEvent(key: .arrowDown, isOption: true))
         #expect(try await lockManager.state().highlightedPickerIndex == 2)
         _ = try await lockManager.handleKey(LockKeyEvent(key: .character("\r")))
         st = try await lockManager.state()
         #expect(!st.isPickerMenuOpen)
-        #expect(st.activeSymbol == "AVGO")
+        #expect(st.activeSymbol == "GOOGL")
         #expect(st.focusedControl == .stockPicker)
 
         // Escape clears focusedControl back to PIN cells cursor (`nil`); switching to `.pinOnly` clears `.touchID` focus ring.

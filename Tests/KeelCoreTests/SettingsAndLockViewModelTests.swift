@@ -482,7 +482,7 @@ struct SettingsAndLockViewModelTests {
         try await Support.withStore(clock: clock) { store in
             let list = SettingsViewModel(store: store).lockStocks
             await waitUntil { !list.rows.isEmpty }
-            #expect(list.builtInText == "AAPL, AMZN, AVGO, GOOGL, META, MSFT, NVDA, TSLA, TSM")
+            #expect(list.builtInText == "AAPL, AMZN, GOOGL, META, MSFT, NVDA, TSLA")
             #expect(list.rows.map(\.symbol) == ["AMD", "SPY"])
             #expect(list.countText == "2 of 20")
             list.openSearch()
@@ -819,7 +819,7 @@ struct SettingsAndLockViewModelTests {
             #expect(lock.pickerLabel == "Chart on the lock screen: NVDA, NVIDIA Corp. Choose a stock")
             await lock.togglePicker()
             #expect(lock.pickerItems.map(\.entry.symbol) == [
-                "AAPL", "AMZN", "AVGO", "GOOGL", "META", "MSFT", "NVDA", "TSLA", "TSM", "AMD", "SPY"
+                "AAPL", "AMZN", "GOOGL", "META", "MSFT", "NVDA", "TSLA", "AMD", "SPY"
             ])
             #expect(lock.pickerItems.first { $0.hasSeparatorBefore }?.entry.symbol == "AMD")
             @MainActor func highlighted() -> String? { lock.pickerItems.first { $0.isHighlighted }?.entry.symbol }
@@ -830,10 +830,10 @@ struct SettingsAndLockViewModelTests {
             #expect(highlighted() == "MSFT")
             await lock.handleKey(key(.arrowUp))
             await lock.pointAtPickerItem(8)
-            #expect(highlighted() == "TSM")
+            #expect(highlighted() == "SPY")
             #expect(lock.cells.allSatisfy { !$0.isFilled })
             await lock.handleKey(key(.return))
-            #expect(lock.symbol == "TSM")
+            #expect(lock.symbol == "SPY")
             #expect(!lock.isPickerOpen)
 
             await lock.togglePicker()
@@ -843,7 +843,7 @@ struct SettingsAndLockViewModelTests {
             await type("23456", in: lock)
             #expect(!store.isLocked)
             #expect(await store.lockWorkspace())
-            #expect(lock.symbol == "TSM")
+            #expect(lock.symbol == "SPY")
         }
     }
 

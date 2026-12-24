@@ -207,22 +207,22 @@ public enum CanonicalMarket: Sendable {
     /// All 44 symbols of `KD.UNIVERSE` in canonical order (`15` core + `25` wider + `4` indices).
     public static let dataKitUniverseSymbols: [String] = dataKitStockAndETFSymbols + indexSymbols
 
-    /// The 9 immutable built-in Lock Screen US stocks (`LOCK-SYMBOLS.md`, `ANSWERS.md` Q3, `locklist.js` `BUILT`).
+    /// The 7 immutable built-in Lock Screen US stocks (`LOCK-SYMBOLS.md`, `ANSWERS.md` Q3, `locklist.js` `BUILT`).
     public static let lockBuiltInSymbols: [String] = [
-        "AAPL", "AMZN", "AVGO", "GOOGL", "META", "MSFT", "NVDA", "TSLA", "TSM"
+        "AAPL", "AMZN", "GOOGL", "META", "MSFT", "NVDA", "TSLA"
     ]
 
     /// Default user-added Lock Screen symbols in the mockup (`locklist.js` `MINE0`).
     public static let lockDefaultUserSymbols: [String] = ["AMD", "SPY"]
 
-    /// The 26 addable US stocks and ETFs in the Lock Screen search catalog (`locklist.js` `CAT`).
+    /// The 28 addable US stocks and ETFs in the Lock Screen search catalog (`locklist.js` `CAT`).
     public static let lockAddableSymbols: [String] = [
-        "AMD", "ARM", "BAC", "BRK B", "COST", "CRM", "DIA", "DIS", "INTC", "IWM",
+        "AMD", "ARM", "AVGO", "BAC", "BRK B", "COST", "CRM", "DIA", "DIS", "INTC", "IWM",
         "JPM", "LLY", "MRVL", "MU", "NFLX", "ORCL", "PFE", "PLD", "PLTR", "QCOM",
-        "QQQ", "SPY", "UBER", "V", "WMT", "XOM"
+        "QQQ", "SPY", "TSM", "UBER", "V", "WMT", "XOM"
     ]
 
-    /// All 35 US stocks and ETFs in the Lock Screen stock catalog (`9` built-in + `26` addable; `LOCK-SYMBOLS.md` §4).
+    /// All 35 US stocks and ETFs in the Lock Screen stock catalog (`7` built-in + `28` addable; `LOCK-SYMBOLS.md` §4).
     public static let lockSearchSymbols: [String] = lockBuiltInSymbols + lockAddableSymbols
 
     /// The 5 US stocks present in `LOCK-SYMBOLS.md` outside the original 44-symbol `KD.UNIVERSE`.
@@ -709,7 +709,7 @@ public enum CanonicalMarket: Sendable {
         dataKitUniverseSymbols.compactMap { instrument(for: $0) }
     }
 
-    /// The 35 `LOCK-SYMBOLS.md` US stock and ETF catalog entries (`9` built-in + `26` addable).
+    /// The 35 `LOCK-SYMBOLS.md` US stock and ETF catalog entries (`7` built-in + `28` addable).
     public static var lockSearchCatalog: [CanonicalInstrument] {
         lockSearchSymbols.compactMap { instrument(for: $0) }
     }

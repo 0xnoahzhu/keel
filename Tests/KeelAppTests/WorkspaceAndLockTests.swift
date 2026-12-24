@@ -321,7 +321,7 @@ struct WorkspaceAndLockTests {
         await lockVM.togglePicker()
         winCtrl.lockScreenCoverView.reloadFromViewModel()
         #expect(lockVM.isPickerOpen)
-        #expect(lockVM.pickerItems.count == 11) // 9 built-in + 2 user-added (`AMD`, `SPY`)
+        #expect(lockVM.pickerItems.count == 9) // 7 built-in + 2 user-added (`AMD`, `SPY`)
         #expect(lockVM.pickerItems.contains(where: { $0.symbol == "AMD" && $0.hasSeparatorBefore }))
 
         await lockVM.chooseStock("AMD")
