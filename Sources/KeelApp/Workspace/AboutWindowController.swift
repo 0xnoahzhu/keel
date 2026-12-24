@@ -224,27 +224,27 @@ private final class AboutWindowCardView: KeelFlippedView, KeelThemeable, Auxilia
         func map(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
             CGRect(x: rect.minX + x * scale, y: rect.minY + y * scale, width: w * scale, height: h * scale)
         }
-        let tileFill = isDarkAppearance ? KeelTheme.srgb(0x26, 0x26, 0x2A) : KeelTheme.srgb(0xF0, 0xF0, 0xF4)
-        let tileRect = map(165, 165.5, 694, 694)
+        let tileFill = isDarkAppearance ? KeelTheme.srgb(0x16, 0x16, 0x1C) : KeelTheme.srgb(0xF4, 0xF6, 0xF4)
+        let tileRect = map(165, 165, 694, 694)
         KeelDrawing.fillRoundedRect(tileRect, radius: 155 * scale, color: tileFill)
         KeelDrawing.strokeRoundedRect(tileRect, radius: 155 * scale, lineWidth: 1.0, color: theme.line)
 
-        let greyCandleColor = isDarkAppearance ? KeelTheme.srgb(0x6C, 0x6C, 0x72) : KeelTheme.srgb(0x88, 0x88, 0x90)
-        let blueCandleColor = isDarkAppearance ? KeelTheme.srgb(0x81, 0xA6, 0xDE) : KeelTheme.srgb(0x3D, 0x6D, 0xB3)
+        let greyCandleColor = isDarkAppearance ? KeelTheme.srgb(0x77, 0x7A, 0x80) : KeelTheme.srgb(0xA3, 0xA5, 0xA8)
+        let blueCandleColor = isDarkAppearance ? KeelTheme.srgb(0x82, 0xA8, 0xDF) : KeelTheme.srgb(0x3D, 0x69, 0xA4)
 
         let greyParts: [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] = [
-            (280.04, 476.2, 31.92, 283.9, 15.96),
-            (244.4, 544.4, 103.2, 147.3, 20.5),
-            (423.74, 354.0, 31.92, 350.5, 15.96),
-            (388.1, 422.5, 103.2, 213.7, 20.5),
-            (567.29, 380.3, 31.92, 275.9, 15.96),
-            (531.6, 448.5, 103.3, 139.0, 20.5)
+            (280.52, 476.6, 31.6, 284.2, 15.8),
+            (244.57, 544.7, 103.5, 147.6, 20.6),
+            (424.18, 354.8, 31.6, 350.3, 15.8),
+            (388.23, 422.9, 103.5, 213.7, 20.6),
+            (567.83, 380.7, 31.6, 276.05, 15.8),
+            (531.88, 448.8, 103.5, 139.45, 20.6)
         ]
         for (x, y, w, h, rx) in greyParts {
             KeelDrawing.fillRoundedRect(map(x, y, w, h), radius: rx * scale, color: greyCandleColor)
         }
-        KeelDrawing.fillRoundedRect(map(710.89, 262.9, 31.92, 370.7), radius: 15.96 * scale, color: blueCandleColor)
-        KeelDrawing.fillRoundedRect(map(675.2, 331.1, 103.3, 234.1), radius: 20.5 * scale, color: blueCandleColor)
+        KeelDrawing.fillRoundedRect(map(711.48, 263.6, 31.6, 370.6), radius: 15.8 * scale, color: blueCandleColor)
+        KeelDrawing.fillRoundedRect(map(675.52, 331.7, 103.5, 234), radius: 20.6 * scale, color: blueCandleColor)
     }
 
     private static func loadBundledOrRepoIcon(named baseName: String) -> NSImage? {
