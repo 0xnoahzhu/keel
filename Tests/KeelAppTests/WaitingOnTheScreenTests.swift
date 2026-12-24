@@ -52,7 +52,7 @@ struct WaitingOnTheScreenTests {
     @Test("A history that is away is told in the language of the app, with the time, in one sentence for all its codes", arguments: [
         (AppLanguageChoice.english, "No IBKR history since %@.", "IBKR\u{2019}s history has not answered since %@. Keel asks again."),
         // The same, in Chinese.
-        (.simplifiedChinese, "%@\u{8D77}\u{6CA1}\u{6709} IBKR \u{5386}\u{53F2}\u{6570}\u{636E}\u{3002}", "IBKR \u{7684}\u{5386}\u{53F2}\u{6570}\u{636E}\u{81EA}%@\u{8D77}\u{6CA1}\u{6709}\u{54CD}\u{5E94}\u{FF0C}Keel \u{4F1A}\u{518D}\u{6B21}\u{8BE2}\u{95EE}\u{3002}")
+        (.simplifiedChinese, "%@ \u{8D77}\u{6CA1}\u{6709} IBKR \u{5386}\u{53F2}\u{6570}\u{636E}\u{3002}", "IBKR \u{7684}\u{5386}\u{53F2}\u{6570}\u{636E}\u{81EA}%@ \u{8D77}\u{6CA1}\u{6709}\u{54CD}\u{5E94}\u{FF0C}Keel \u{4F1A}\u{518D}\u{6B21}\u{8BE2}\u{95EE}\u{3002}")
     ])
     func silenceInBothLanguages(language: AppLanguageChoice, short: String, sentence: String) async throws {
         let workspace = try await WholeWorkspace(mode: .silent)

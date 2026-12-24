@@ -511,6 +511,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         environment.now = newEnvironment.now
         liveQuote = newEnvironment.quote
         environment.localizer = newEnvironment.localizer
+        let wasHalted = environment.isHalted
         environment.isHalted = newEnvironment.isHalted
         environment.arePositionsKnown = newEnvironment.arePositionsKnown
         environment.reasonForNoPrice = newEnvironment.reasonForNoPrice
@@ -521,7 +522,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         if let workingOrders { renewChange(of: workingOrders) }
         if let workingOrders { compare(with: workingOrders, finishedOrders: finishedOrders) }
         followTheWord(in: newEnvironment)
-        countAnew(in: newEnvironment)
+        countAnew(in: newEnvironment, wasHalted: wasHalted)
         takePosition(of: newEnvironment, positions: positions, workingOrders: workingOrders)
         let hadNoLimit = isWithoutLimit
         followTheMarket(in: newEnvironment)
@@ -611,16 +612,15 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     private static let arrivedBesideId = "arrivedBeside"
 
     /// The exercises sent and the calls sold since the review opened (A106). A line with another number has to be ticked anew.
-    private mutating func countAnew(in newEnvironment: OrderTicketEnvironment) {
+    private mutating func countAnew(in newEnvironment: OrderTicketEnvironment, wasHalted: Bool) {
         guard !arming.isSending, !isAnswerUnknown, newEnvironment.exercisesSentToday != environment.exercisesSentToday
             || newEnvironment.areExercisesOfToday != environment.areExercisesOfToday
-            || newEnvironment.soldCallCover != environment.soldCallCover || newEnvironment.isHalted != environment.isHalted
+            || newEnvironment.soldCallCover != environment.soldCallCover || newEnvironment.isHalted != wasHalted
             || newEnvironment.sharesBesideExercise != environment.sharesBesideExercise else { return }
         environment.sharesBesideExercise = newEnvironment.sharesBesideExercise
         environment.exercisesSentToday = newEnvironment.exercisesSentToday
         environment.areExercisesOfToday = newEnvironment.areExercisesOfToday
         environment.soldCallCover = newEnvironment.soldCallCover
-        environment.isHalted = newEnvironment.isHalted
         let ticked = arming.warnings.filter { arming.tickedWarningIds.contains($0.id) }
         let warnings = makeWarnings() + arming.warnings.filter { $0.id == Self.previewWarningId }
         arming.warnings = warnings
