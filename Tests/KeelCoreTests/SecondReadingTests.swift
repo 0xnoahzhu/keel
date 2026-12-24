@@ -333,7 +333,7 @@ struct OneOrderAtATimeTests {
             store.toggleReplayPlayback()
             #expect(!store.replayEngine.isReplaying && !store.replayEngine.isPlaying)
             #expect(!store.openOrderTicket(symbol: "AAPL", side: .buy) && !store.openOrderReview())
-            #expect(!store.openClosePositionReview(symbol: "NVDA"))
+            #expect(await !store.openClosingReview(contractId: "stock:NVDA"))
             #expect(await !store.openClosingReview(contractId: try Contract.stock("NVDA").id))
             #expect(store.openedReview() === session && session.review.arming.isSending && store.overlays.sheet == sheet)
             try await answer(store, sending)
@@ -350,16 +350,17 @@ struct OneOrderAtATimeTests {
             // Whatever may take the sheet away one day: here the review goes without its session being told.
             store.abortActiveReviewForShutdown()
             store.closeOrderWindowParkingDraft()
-            #expect(store.openClosePositionReview(symbol: "AMD") || store.overlays.confirmationAlert == nil, "Another contract does not wait.")
+            let isOpen = await store.openClosingReview(contractId: "stock:AMD")
+            #expect(isOpen || store.overlays.confirmationAlert == nil, "Another contract does not wait.")
             store.cancelReview()
-            #expect(!store.openClosePositionReview(symbol: "NVDA"))
+            #expect(await !store.openClosingReview(contractId: "stock:NVDA"))
             #expect(store.overlays.confirmationAlert?.message.contains("on its way to IBKR") == true)
             await store.answerConfirmationAlert(buttonIndex: 0)
 
             // One that was opened all the same does not get past Confirm before the answer is there.
             let waiting = store.trading.onTheirWay
             store.trading.onTheirWay = [:]
-            #expect(store.openClosePositionReview(symbol: "NVDA"))
+            #expect(await store.openClosingReview(contractId: "stock:NVDA"))
             store.trading.onTheirWay = waiting
             let second = try #require(store.openedReview())
             await Fixture.arm(second, clock)
@@ -438,7 +439,7 @@ struct FailedCloseTests {
 
     private func failedClose(_ store: KeelStore, _ clock: TestClock) async throws -> Order {
         let stop = try #require(store.liveOpenOrders.first { $0.orderType == "STP" && $0.contract.symbol == "NVDA" })
-        #expect(store.openClosePositionReview(symbol: "NVDA"))
+        #expect(await store.openClosingReview(contractId: "stock:NVDA"))
         let session = try #require(store.openedReview())
         await Fixture.arm(session, clock)
         try await #require(store.broker as? SimulatedBroker).meetNextOrder(with: .refused(code: 201, reason: "Margin exceeded"))

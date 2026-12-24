@@ -89,6 +89,8 @@ extension IBBroker {
         registry.learn(permId: wire.permId, clientId: wire.clientId, orderId: wire.orderId)
         let (key, correction) = Self.fillKey(wire.execId)
         let old = fills[key]
+        // Told again, by a list or with a correction, it is no new one.
+        if old == nil { noteFill(of: contract, at: moment) }
         if let old, old.correction > correction { return }
         let schedule = contract.sessionSchedule()
         let isSame = old?.correction == correction
@@ -279,6 +281,12 @@ extension IBBroker {
         if case .finished(let finished) = change {
             cancelsAsked.remove(finished.id)
             arrive(.cancellation(finished.id))
+            // The word that it has filled can come before the fill itself.
+            if finished.outcome == .filled {
+                for contract in finished.order.isCombo ? finished.order.comboLegs.compactMap(\.contract) : [finished.order.contract] {
+                    noteFill(of: contract, at: finished.completedAt ?? clock.now)
+                }
+            }
         }
         guard isLoaded else {
             // The whole list is told when everything is loaded.
@@ -761,6 +769,7 @@ extension IBBroker {
         guard request.contract.isTradable else { throw BrokerError.scopeViolation(.indexNotTradable(symbol: request.contract.symbol)) }
         guard request.quantity >= 1 else { throw BrokerError.invalidOrderRequest("Order quantity must be at least 1.") }
         let type = OrderMenuEntryId.canonicalAPIOrderType(request.orderType)
+        try Self.requireLimit(request, type: type)
         if !request.comboLegs.isEmpty {
             guard request.tradingHours == .regular else { throw BrokerError.invalidOrderRequest(OrderValidator.comboRegularOnlyReason) }
             guard ComboOrderKind(rawValue: type) != nil else { throw BrokerError.invalidOrderRequest(OrderValidator.comboAllowedTypesReason) }
@@ -869,6 +878,7 @@ extension IBBroker {
             let childCount = IBOrderMapper.wireChildren(of: request, account: request.accountId, parentId: 0).count
             if contract.conId == nil, contract.comboLegs.isEmpty { contract.conId = book.conId(of: request.contract).map(Int32.init) }
 
+            try await waitForPosition(behind: request)
             let cancelled = try await cancelSuperseded(request.cancelsWorkingOrderIds)
             // Whatever keeps the closing order from leaving now: the orders it takes the place of are gone, and that is told with it.
             func notSent(_ why: any Error) -> any Error {
@@ -876,6 +886,7 @@ extension IBBroker {
                 let known = Self.brokerError(why) as? BrokerError ?? .orderRejected(code: nil, reason: String(describing: why))
                 return BrokerError.closeNotSent(why: known, cancelled: cancelled)
             }
+            do { try await waitForPosition(behind: request) } catch { throw notSent(error) }
             // The number comes last: IB refuses one that is not above the last it saw, and a preview may have left while the cancels ran.
             await client.takeNumberTurn()
             let ids: [Int32]
@@ -886,6 +897,7 @@ extension IBBroker {
                 await OrderDeparture.isAboutToLeave("order-\(ids[0])")
                 // The account may have changed while IB answered.
                 guard account?.accountId == request.accountId else { throw ofAnotherAccount(request.accountId) }
+                try requirePosition(behind: request)
                 var parts = IBOrderMapper.wireChildren(of: request, account: request.accountId, parentId: ids[0])
                 parent.orderId = ids[0]
                 // Nothing works before the last part is there: an entry must not fill while its stop is still on the way.
@@ -973,16 +985,19 @@ extension IBBroker {
     }
 
     /// Cancels the orders a closing order takes the place of, all at once, and waits until each is gone: one that fills beside the
-    /// closing order would open a position the other way round. Keel's own ones only, and none that is held for an entry.
+    /// closing order would open a position the other way round. Keel's own ones only. A stop or a target that is held for an entry goes with
+    /// it, or it does not when a part of the entry has filled: it is waited for, cancelled itself when it stays, and named when it still
+    /// works then (JN3-C2).
     private func cancelSuperseded(_ names: [String]) async throws -> [Order] {
         guard let clientId = session?.clientId else { throw BrokerError.notConnected }
         var orders: [Order] = []
+        var held: [Order] = []
         for name in names {
             guard let entry = registry.entry(named: name, clientId: clientId), let order = entry.order, entry.clientId == clientId,
-                  !OrderWaitingReason.hasChildHold(order.whyHeld), !orders.contains(where: { $0.id == order.id }) else { continue }
-            orders.append(order)
+                  !(orders + held).contains(where: { $0.id == order.id }) else { continue }
+            if entry.finished == nil, OrderWaitingReason.hasChildHold(order.whyHeld) { held.append(order) } else { orders.append(order) }
         }
-        guard !orders.isEmpty else { return [] }
+        guard !orders.isEmpty || !held.isEmpty else { return [] }
         await withTaskGroup(of: Void.self) { group in
             for order in orders { group.addTask { await self.cancelAndWait(order.id) } }
         }
@@ -992,26 +1007,51 @@ extension IBBroker {
             guard let ended = registry[order.id]?.finished else { return false }
             return ended.outcome != .filled && ended.order.filledQuantity == order.filledQuantity
         }
-        let blocking = orders.first { !isGone($0) }
-        var reason = blocking.flatMap { cancelRefusals[$0.id] }
+        if !held.isEmpty, connection.isConnected, orders.allSatisfy(isGone) { await cancelHeld(held, afterEntry: !orders.isEmpty) }
+        orders += held
+        let left = orders.filter { !isGone($0) }
+        // One that has filled comes first, then one whose cancel has left and is not answered: nobody may say that it could not be
+        // cancelled (JN3-C3). Whoever hears of it without a reason follows it.
+        let blocking = left.first { registry[$0.id]?.finished != nil } ?? left.first { cancelRefusals[$0.id] == nil } ?? left.first
+        let reason = blocking.flatMap { cancelRefusals[$0.id] }
         for order in orders { cancelRefusals[order.id] = nil }
-        if !connection.isConnected { reason = BrokerError.notConnected.description }
-        let cancelled = orders.filter { isGone($0) && $0.status.isWorking }
+        // One that filled in part and was cancelled then is gone too: what is left of the position stands without it (JN3-C-X3).
+        let cancelled = orders.filter { order in
+            order.status.isWorking && registry[order.id]?.finished.map { $0.outcome != .filled } == true
+        }
         guard let stopping = blocking else {
             guard !connection.isConnected || Task.isCancelled else { return cancelled }
             // Every one of them is gone, and nothing takes their place.
             throw cancelled.isEmpty ? BrokerError.notConnected : BrokerError.closeNotSent(why: .notConnected, cancelled: cancelled)
         }
         throw BrokerError.closeStopped(
-            blocking: registry[stopping.id]?.order ?? stopping, reason: reason, cancelled: cancelled.filter { $0.id != stopping.id }
+            blocking: registry[stopping.id]?.order ?? stopping, reason: reason, cancelled: cancelled
         )
     }
 
-    private func cancelAndWait(_ id: String) async {
+    /// The stops and targets of an entry that is gone. IBKR ends them with it when nothing of it has filled; what it does after a part has
+    /// filled is not measured, so Keel looks, and cancels what is still there.
+    private func cancelHeld(_ held: [Order], afterEntry: Bool) async {
+        if afterEntry {
+            let patience = min(1, configuration.cancelAnswerSeconds)
+            await withTaskGroup(of: Void.self) { group in
+                for order in held where registry[order.id]?.finished == nil {
+                    group.addTask { await self.reach(.cancellation(order.id), within: patience) }
+                }
+            }
+            if held.contains(where: { registry[$0.id]?.finished == nil }) { await sweepOpenOrders() }
+        }
+        await withTaskGroup(of: Void.self) { group in
+            for order in held { group.addTask { await self.cancelAndWait(order.id, evenHeld: true) } }
+        }
+        if held.contains(where: { registry[$0.id]?.finished == nil }) { await sweepOpenOrders() }
+    }
+
+    private func cancelAndWait(_ id: String, evenHeld: Bool = false) async {
         guard registry[id]?.finished == nil else { return }
         cancelRefusals[id] = nil
         await reach(.cancellation(id), within: configuration.cancelAnswerSeconds) {
-            do { try await self.cancelOwnOrder(id) } catch { await self.cancellationFailed(id, error) }
+            do { try await self.cancelOwnOrder(id, evenHeld: evenHeld) } catch { await self.cancellationFailed(id, error) }
         }
     }
 
@@ -1112,9 +1152,9 @@ extension IBBroker {
         try await cancelOwnOrder(id)
     }
 
-    private func cancelOwnOrder(_ id: String) async throws {
+    private func cancelOwnOrder(_ id: String, evenHeld: Bool = false) async throws {
         let (entry, order, orderId) = try ownWorkingOrder(id)
-        guard !OrderWaitingReason.hasChildHold(order.whyHeld) else {
+        guard evenHeld || !OrderWaitingReason.hasChildHold(order.whyHeld) else {
             throw BrokerError.orderNotModifiable(id: order.id, reason: Self.heldReason)
         }
         guard order.status != .pendingCancel else { return }

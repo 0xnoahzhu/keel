@@ -86,14 +86,21 @@ public final class OrderReviewSession {
     }
 
     /// Takes the trade gate, the position and the working orders as they are now.
-    public func receive(_ environment: OrderTicketEnvironment, workingOrders: [Order]) {
-        update(in: round) { $0.receive(environment, workingOrders: workingOrders) }
+    public func receive(
+        _ environment: OrderTicketEnvironment, workingOrders: [Order], finishedOrders: [CompletedOrder]? = nil, positions: [Position]? = nil
+    ) {
+        var startsAnew = false
+        update(in: round) {
+            $0.receive(environment, workingOrders: workingOrders, finishedOrders: finishedOrders, positions: positions)
+            startsAnew = $0.takeMustStartAnew()
+        }
+        if startsAnew { start() }
     }
 
     /// See `OrderReviewViewModel.holdBackClosing`.
-    func holdBackClosing(_ environment: OrderTicketEnvironment, workingOrders: [Order]) -> Bool {
+    func holdBackClosing(_ environment: OrderTicketEnvironment, workingOrders: [Order], finishedOrders: [CompletedOrder]? = nil) -> Bool {
         var isHeldBack = false
-        update(in: round) { isHeldBack = $0.holdBackClosing(environment, workingOrders: workingOrders) }
+        update(in: round) { isHeldBack = $0.holdBackClosing(environment, workingOrders: workingOrders, finishedOrders: finishedOrders) }
         return isHeldBack
     }
 

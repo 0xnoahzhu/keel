@@ -356,6 +356,8 @@ extension TradingWorkspace {
         reviewSheet = nil
         cancelAlertRestsOn = nil
         failedClose = nil
+        stopsOfFailedClose = [:]
+        contractToClose = nil
         sentOrderId = nil
         sentNote = nil
         unanswered = [:]

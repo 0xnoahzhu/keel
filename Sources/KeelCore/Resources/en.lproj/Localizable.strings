@@ -5022,3 +5022,24 @@
 "history.keelWaitsSeconds" = "Keel has asked IBKR for as many candles as it may in ten minutes. These come in about %@ seconds.";
 "history.keelWaitsUntilSeconds" = "Keel has asked IBKR for as many candles as it may in ten minutes. Candles until %@, the rest in about %@ seconds.";
 "settings.budget.history.small" = "Requests for candles of 30 seconds or less in the last 10 minutes: {n} of {max}";
+
+/* A105: closing, and what works beside it */
+"close.leg.unnamed" = "a contract that IBKR has not named yet";
+"close.warning.cancelsStrategy" = "Closing cancels your working strategy %@.";
+"close.waits.end" = "Waiting for IBKR to say how this order ended: %@.";
+"close.waits.position" = "Not sent: this order has filled: %@. Waiting for the new position.";
+"close.noLimit" = "The order has no limit price yet.";
+"close.noLimitBid" = "No limit yet: waiting for the first bid.";
+"close.noLimitAsk" = "No limit yet: waiting for the first ask.";
+"close.preview.waits" = "The preview comes with the limit.";
+"close.nobodyBuys" = "The bid is 0.00: nobody is buying now. The order waits at %@ for a buyer.";
+"close.nobodyBuysNoPrice" = "The bid is 0.00: nobody is buying now, and there is no other price for the limit.";
+"close.sending" = "Waiting until IBKR has cancelled: %@.";
+"close.fact.positionChanged" = "The position has changed meanwhile. Nothing more was sent.";
+"close.fact.limitMissing" = "The order has no limit price yet.";
+"close.fact.stoppedInPart" = "Not sent: %@ of %@ filled meanwhile, and the rest was cancelled: %@.";
+"close.fact.restWithoutStop" = "The rest of the position no longer has this stop.";
+"close.fact.notSentThen" = "The closing order was not sent.";
+"close.fact.noStopNow" = "The position has no stop.";
+"peek.fact.p.closingCancelsStrategy" = "Closing cancels the strategy %@ × %@.";
+"peek.fact.p.closingCancelsBoth" = "Closing cancels the %@ orders on %@.";

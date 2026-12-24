@@ -281,10 +281,14 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
     /// loss, buying power and the curve are those of what the user then has.
     private var calculatedLegs: [StrategyLeg] {
         let held = heldOptions
-        let needed = StrategyCalculator.sharesNeededToCover(held + draft.legs, dte: Double(leadingChain?.dte ?? 0))
-        let used = draft.legs.filter(\.isHeld).reduce(0) { $0 + $1.quantity }
+        let taken = draft.legs.filter(\.isHeld).reduce(0) { $0 + $1.quantity }
+        // The shares that a template took can be sold since: they cover nothing any more (A105).
+        let used = min(taken, max(0, usableShares) / Self.sharesPerStep * Self.sharesPerStep)
+        let still = used == taken ? draft.legs : tradedLegs + (used > 0
+            ? [.stock(quantity: used, price: spot, isHeld: true, symbol: environment.underlying.symbol)] : [])
+        let needed = StrategyCalculator.sharesNeededToCover(held + still, dte: Double(leadingChain?.dte ?? 0))
         let covering = min(needed, max(0, environment.freeShares(for: tradedLegs) - used)) / Self.sharesPerStep * Self.sharesPerStep
-        guard covering > 0 else { return held + draft.legs }
+        guard covering > 0 else { return held + still }
         var legs = draft.legs.filter { !$0.isHeld }
         legs.insert(
             .stock(quantity: used + covering, price: spot, isHeld: true, symbol: environment.underlying.symbol), at: 0
@@ -297,8 +301,8 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
     private var heldOptions: [StrategyLeg] {
         tradedLegs.filter { $0.kind == .option && $0.quantity < 0 }.compactMap { leg in
             guard let contract = contract(of: leg) else { return nil }
-            let leaving = environment.workingOrders.filter { $0.contract.id == contract.id && $0.side == .sell && $0.status.isWorking }
-                .reduce(0) { $0 + $1.remainingQuantity.wholeShares }
+            // A single order or a leg of another strategy (A105).
+            let leaving = environment.workingOrders.reduce(Decimal.zero) { $0 + $1.remaining(.sell, of: contract) }.wholeShares
             let covering = min(-leg.quantity, environment.held(contract) - leaving)
             guard covering > 0, let right = leg.right, let strike = leg.strike else { return nil }
             return .option(
@@ -1069,7 +1073,9 @@ extension StrategyBuilderViewModel {
     /// The legs keep the sides the user trades. `SELL` with a price above zero says that money comes in.
     public var reviewSubject: ComboReviewSubject? {
         guard reviewDisabledReason == nil, let netPrice else { return nil }
-        return subject(at: netPrice)
+        var subject = subject(at: netPrice)
+        subject?.builder = self
+        return subject
     }
 
     /// What the user trades, as the legs of one order.
@@ -1086,7 +1092,7 @@ extension StrategyBuilderViewModel {
         }
     }
 
-    private func subject(at price: Double) -> ComboReviewSubject? {
+    func subject(at price: Double) -> ComboReviewSubject? {
         let traded = tradedLegs
         let count = units
         guard let first = traded.first, let target = contract(of: first) else { return nil }

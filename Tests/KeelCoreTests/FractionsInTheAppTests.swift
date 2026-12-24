@@ -63,7 +63,7 @@ struct FractionsInTheAppTests {
                 #expect(!button.isEnabled && button.disabledReason == reason && button.tooltip == reason, "\(button)")
             }
             // A command that comes all the same (the Trade menu) opens no review and says why.
-            _ = store.openClosePositionReview(symbol: "MSFT")
+            _ = await store.openClosingReview(contractId: "stock:MSFT")
             #expect(store.openedReview() == nil)
         }
     }
@@ -88,7 +88,7 @@ struct FractionsInTheAppTests {
     @Test("The review of a close sells 10, says what stays, and leaves 0.0371", arguments: [SupportedLanguage.english, .simplifiedChinese])
     func closing(language: SupportedLanguage) async throws {
         try await inStore(language) { store, clock in
-            #expect(store.openClosePositionReview(symbol: "NVDA"))
+            #expect(await store.openClosingReview(contractId: "stock:NVDA"))
             let session = try #require(store.openedReview())
             #expect(session.review.previewRequest?.quantity == 10)
             let text = TradingPhrases(localizer: store.localizer, now: store.clock.now).text(Self.stays)

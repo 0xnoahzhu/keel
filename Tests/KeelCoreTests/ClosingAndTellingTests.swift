@@ -49,11 +49,11 @@ struct ClosingAndTellingTests {
                 #expect(draft.contract.id == held.contract.id && draft.quantity == 3 && draft.side == .sell)
                 _ = await store.handleEscape()
             }
-            #expect(store.openClosePositionReview(symbol: "NVDA"))
+            #expect(await store.openClosingReview(contractId: "stock:NVDA"))
             #expect(store.openedReview()?.review.ticket?.draft.contract.kind == .stock)
             _ = await store.handleEscape()
-            // Of TSLA only an option is held: the symbol alone does not say which contract is meant.
-            #expect(!store.openClosePositionReview(symbol: "TSLA"))
+            // Of TSLA only an option is held: there are no shares to close.
+            #expect(await !store.openClosingReview(contractId: "stock:TSLA"))
         }
     }
 

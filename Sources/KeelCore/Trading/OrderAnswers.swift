@@ -85,6 +85,17 @@ extension KeelStore {
         return trading.answers.lastNumber
     }
 
+    /// The cancels of a closing order that was not sent: they had left, and are followed like any other (A105).
+    func followCancel(of orders: [Order]) {
+        let number = ask(about: orders, isAll: false)
+        guard connectionState.isConnected, let place = trading.answers.questions.firstIndex(where: { $0.number == number }) else {
+            if let place = trading.answers.questions.firstIndex(where: { $0.number == number }) { trading.answers.questions[place].isLost = true }
+            return
+        }
+        // Keel has waited for the answer already.
+        trading.answers.questions[place].isDue = true
+    }
+
     private func startWaiting(for number: Int) {
         let clock = clock
         Task { @MainActor [weak self] in

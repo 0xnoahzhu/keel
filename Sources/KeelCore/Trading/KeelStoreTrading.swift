@@ -55,6 +55,10 @@ public struct TradingWorkspace: Sendable {
     /// The closing order in the open review that failed after it had cancelled others. Its words stand in that review alone: when the
     /// account goes, they go out as a notification.
     var failedClose: FailedClose?
+    /// The orders whose cancel had left for a closing order that was not sent then, by order id: their end says so (A105).
+    var stopsOfFailedClose: [String: StopOfAFailedClose] = [:]
+    /// The contract whose closing is being prepared: its price is asked for before the sheet is there.
+    var contractToClose: Contract?
     /// The symbol in the condition editor, the one IBKR is asked about, and the pause between them while somebody types (A88).
     var conditionSymbol: String?
     var askedConditionSymbol: String?
@@ -574,16 +578,6 @@ extension KeelStore {
         held.first { $0.contract.symbol == symbol && $0.contract.kind != .option }
     }
 
-    /// Reviews the closing of the shares of a symbol, where nothing but a symbol is known. True when the review opened, or when a note says why it cannot.
-    @discardableResult
-    public func openClosePositionReview(symbol: String) -> Bool {
-        let act = LoggedAct(log, "open-close-position-review", ["symbol": symbol]); defer { act.end() }
-        guard let position = heldPosition(ofSymbol: symbol, in: effectivePositions.filter { $0.quantity != 0 }),
-              passesGate(for: position.contract) else { return act.no("let position = heldPosition(ofSymbol: symbol, in: effectivePositions.filter { $0.quanti...") }
-        reviewClosing(of: position)
-        return true
-    }
-
     private func reviewClosing(of position: Position) {
         guard let environment = reviewEnvironment(for: position.contract) else { return }
         switch OrderReviewViewModel.close(
@@ -605,10 +599,21 @@ extension KeelStore {
               passesGate(for: position.contract) else { return act.no("let position = effectivePositions.first(where: { $0.contract.id == contractId && $0.qua...") }
         // The price comes from the quote; the rest may arrive while the sheet is open.
         if quote(for: position.contract) == nil {
-            market.setNeeds([.quote(position.contract)], for: .orderWindow)
+            let (sheet, review) = (overlays.sheet, trading.review)
+            trading.contractToClose = position.contract
             await loadFacts(for: position.contract)
+            await waitForClosingPrice(of: position)
+            trading.contractToClose = nil
+            // The wait can take seconds: what was opened, sent or locked meanwhile is not covered by this review (JN3-S4).
+            guard !isLocked, !isReviewBeingSent, overlays.sheet == sheet, trading.review === review, passesGate(for: position.contract),
+                  let position = effectivePositions.first(where: { $0.contract.id == contractId && $0.quantity != 0 }) else {
+                syncOrderWindowNeeds()
+                return act.no("something else was opened, sent or locked while the price was awaited")
+            }
+            reviewClosing(of: position)
+        } else {
+            reviewClosing(of: position)
         }
-        reviewClosing(of: position)
         await loadFacts(for: position.contract)
         return true
     }
@@ -666,10 +671,13 @@ extension KeelStore {
                     self.trading.onTheirWay[contractId] = left > 0 ? left : nil
                     self.endQuitQuestionIfAnswered()
                 }
+                var toReplace: [Order] = []
                 do {
                     switch submission {
                     case .place(let request):
                         let replaced = self.liveOpenOrders.filter { request.cancelsWorkingOrderIds.contains($0.id) }
+                        toReplace = replaced
+                        for order in replaced { self.trading.stopsOfFailedClose[order.id] = nil }
                         let order = try await self.placeOrder(request, draft: draft, told: review.reviewedDraft)
                         if account == self.shownAccount {
                             self.trading.sentOrderId = order.id
@@ -700,7 +708,9 @@ extension KeelStore {
                     // The sheet was left meanwhile: its draft is kept back here, not offered.
                     if !self.isReviewOnScreen, let draft { self.forgetSentDraft(draft) }
                     throw BrokerError.answerUnknown(id: id, isChange: isChange, cancelled: cancelled)
-                } catch let error as BrokerError where !error.cancelledByClosing.isEmpty {
+                } catch let error as BrokerError where error.isCloseHeldBack {
+                    await self.followCancels(ofFailedClose: error, among: toReplace, in: account)
+                    guard !error.cancelledByClosing.isEmpty else { throw error }
                     let failed = FailedClose(order: review.reviewedDraft, error: error)
                     if account == self.shownAccount { self.trading.failedClose = failed } else { await self.tell(failed, in: account) }
                     throw error
@@ -745,7 +755,7 @@ extension KeelStore {
             if !session.review.arming.isSending, environment.gate.isAllowed, let reason = reasonToWait(for: environment.contract) {
                 environment.gate = TradeActionGate(isAllowed: false, reason: reason)
             }
-            session.receive(environment, workingOrders: liveOpenOrders)
+            session.receive(environment, workingOrders: liveOpenOrders, finishedOrders: liveCompletedOrders, positions: effectivePositions)
             if session.review.kind == .close, overlays.sheet?.id == Self.orderWindowSheetId, !session.review.arming.isSending { keepDraftOfReview() }
         }
     }
@@ -1080,6 +1090,7 @@ extension KeelStore {
         // "Cancelled by Trader" is what the title says already.
         let why = ended.statusText == "Cancelled by Trader" || ended.statusText == "Expired" ? "" : ended.statusText
         let detail = why.isEmpty || why.hasSuffix(".") ? why : why + "."
+        if await tellEndAfterFailedClose(ended, id: entryId) { return }
         await notify(ended.outcome == .expired ? .expired : .cancelled, ended.order, id: entryId, detail: detail)
     }
 }

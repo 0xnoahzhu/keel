@@ -122,7 +122,7 @@ struct OrdersStayTrueTests {
     func closeRefused(_ isLate: Bool) async throws {
         try await Fixture.run { store, clock in
             let stop = try #require(store.liveOpenOrders.first { $0.orderType == "STP" && $0.contract.symbol == "NVDA" })
-            #expect(store.openClosePositionReview(symbol: "NVDA"))
+            #expect(await store.openClosingReview(contractId: "stock:NVDA"))
             let session = try #require(store.openedReview())
             await Fixture.arm(session, clock)
             let broker = try broker(store)

@@ -385,6 +385,7 @@ extension KeelStore {
 extension KeelStore {
     /// The contract on the left side of the open order window or review. Nil while neither can be seen.
     private var contractInOrderWindow: Contract? {
+        if !isLocked, overlays.sheet == nil, let contract = trading.contractToClose { return contract }
         guard !isLocked, let sheet = overlays.sheet?.id,
               sheet == Self.orderWindowSheetId || sheet == Self.reviewSheetId else { return nil }
         if let order = orderInChange { return order.contract }

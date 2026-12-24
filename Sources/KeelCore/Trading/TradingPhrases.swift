@@ -718,7 +718,7 @@ public struct TradingPhrases: Sendable, Hashable {
         let start = levels.start ?? draft.initialStop
         let offset = abs(draft.offsetValue ?? 0)
         switch type {
-        case .limit: return key("limit", draft.limitPrice ?? levels.referencePrice)
+        case .limit: return key("limit", draft.limitPrice ?? (levels.referencePrice > 0 ? levels.referencePrice : nil))
         case .market: return key("market")
         case .marketToLimit: return key("marketToLimit")
         case .midPrice: return joined([key("midpoint")] + (cap.map { [$0] } ?? []))

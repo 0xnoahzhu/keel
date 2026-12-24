@@ -206,8 +206,9 @@ struct IBBrokerTruthTests {
         await rig.gateway.waitForRequest("CancelOrderRequest")
         await rig.gateway.fill(orderId: stop.orderId, shares: 100, price: 189)
         let error = await #expect(throws: BrokerError.self) { _ = try await sent.value }
-        guard case .closeStopped(let blocking, _, _)? = error else { Issue.record("\(String(describing: error))"); return }
+        guard case .closeStopped(let blocking, _, let cancelled)? = error else { Issue.record("\(String(describing: error))"); return }
         #expect(blocking.filledQuantity == 100)
+        #expect(cancelled.map(\.id) == [stop.id], "The rest of it is gone: what is left of the position has no stop (A105).")
         await rig.end()
     }
 

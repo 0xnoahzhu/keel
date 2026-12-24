@@ -172,7 +172,7 @@ public actor IBBroker: KeelBroker {
     private var reconnector: Task<Void, Never>?
     private var poller: Task<Void, Never>?
     private var flushes: [Flush: Task<Void, Never>] = [:]
-    private var reached: Set<Milestone> = []
+    private(set) var reached: Set<Milestone> = []
     private var milestoneWaiters: [Milestone: [UUID: CheckedContinuation<Void, Never>]] = [:]
 
     // The account
@@ -198,6 +198,8 @@ public actor IBBroker: KeelBroker {
     var cancelRefusals: [String: String] = [:]
     /// The orders whose cancel left Keel and is not answered yet: an error about one of them is a refusal of the cancel.
     var cancelsAsked: Set<String> = []
+    /// When a contract last filled while IBKR had not named its position again, by `Contract.holdingKey` (A105).
+    var fillsAheadOfPosition: [String: Date] = [:]
     /// What IB said about something just sent, with a code that can be a refusal or a warning: the orders tell which.
     var doubts: [Int32: Doubt] = [:]
     /// Words that can be the refusal of a change or a warning about it, until the change shows or does not.
@@ -411,6 +413,7 @@ public actor IBBroker: KeelBroker {
         // What was sent when the connection broke may never have arrived: the lists of orders decide.
         registry.doubtUnanswered(book: book)
         cancelsAsked = []
+        fillsAheadOfPosition = [:]
         // A new connection can know a contract that the one before did not.
         unknownConIds = []
         session = snapshot
@@ -868,6 +871,7 @@ public actor IBBroker: KeelBroker {
         case .position(let position):
             let size = position.contract.conId.flatMap { positionBook.rows[Int($0)]?.size } ?? 0
             positionBook.apply(position)
+            if let conId = position.contract.conId { notePosition(ofConId: Int(conId)) }
             later(.positions)
             // The fills of other programs are not pushed: the position that moved is the only sign of them.
             if position.position ?? 0 != size { later(.executions) }

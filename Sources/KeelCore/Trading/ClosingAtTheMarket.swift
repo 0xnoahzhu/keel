@@ -13,10 +13,16 @@ enum ClosingPrice: Sendable, Hashable {
     case old(Double, since: Date?)
     case delayed(Double, since: Date?)
     case missing
+    /// The bid is 0.00: nobody buys at this moment. The order would wait at this price, the lower of the last one and the ask (A105).
+    case nobody(Double?)
 
     /// `side` is that of the closing order: a sale goes to the bid, buying back to the ask.
     init(side: OrderSide, in environment: OrderTicketEnvironment) {
         let quote = environment.quote
+        if side == .sell, let quote, quote.bid == 0 {
+            self = .nobody([quote.last, quote.ask].compactMap(\.self).filter { $0.isFinite && $0 > 0 }.min())
+            return
+        }
         guard let quote, let price = side == .sell ? quote.bid : quote.ask, price.isFinite, price > 0 else {
             self = .missing
             return
@@ -33,7 +39,15 @@ enum ClosingPrice: Sendable, Hashable {
     var price: Double? {
         switch self {
         case .live(let price), .old(let price, _), .delayed(let price, _): price
-        case .missing: nil
+        case .missing, .nobody: nil
+        }
+    }
+
+    /// The limit goes along with it.
+    var isMoving: Bool {
+        switch self {
+        case .live, .nobody: true
+        case .old, .delayed, .missing: false
         }
     }
 }
@@ -74,6 +88,17 @@ extension OrderReviewViewModel {
             lines.append(ReviewWarning(id: "price", text: text("delayed", phrases.price(price), time(since)), mustTick: false))
         case .missing:
             lines.append(ReviewWarning(id: "price", text: text("missing"), mustTick: false))
+        case .nobody:
+            guard let limit = draft.limitPrice else {
+                lines.append(ReviewWarning(id: "price", text: localizer.string("close.nobodyBuysNoPrice"), mustTick: false))
+                break
+            }
+            let stops = protection(among: cancelledOrders, of: draft)
+            let waits = localizer.format("close.nobodyBuys", phrases.price(limit))
+            lines.append(ReviewWarning(id: "price", text: stops.isEmpty ? waits : phrases.together(
+                [waits, localizer.format("review.close.beyondStop", Self.names(of: stops, phrases: phrases))],
+                isFullWidth: localizer.language == .simplifiedChinese
+            ), mustTick: true))
         }
         if isBeyond, let limit = draft.limitPrice, let market = price.price {
             let stops = protection(among: cancelledOrders, of: draft)
@@ -116,7 +141,7 @@ extension KeelStore {
     func holdsBackClosing(_ session: OrderReviewSession) -> Bool {
         guard session.review.kind == .close, session.review.footer.isConfirmEnabled,
               let environment = reviewEnvironment(for: session.review.environment.contract) else { return false }
-        return session.holdBackClosing(environment, workingOrders: liveOpenOrders)
+        return session.holdBackClosing(environment, workingOrders: liveOpenOrders, finishedOrders: liveCompletedOrders)
     }
 }
 

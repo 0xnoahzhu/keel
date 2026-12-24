@@ -2210,7 +2210,7 @@ struct OrderStoreTests {
             let first = try #require(store.openedReview())
 
             // The menu command puts the closing review in the place of the window.
-            #expect(store.openClosePositionReview(symbol: "NVDA"))
+            #expect(await store.openClosingReview(contractId: "stock:NVDA"))
             let session = try #require(store.openedReview())
             #expect(session !== first)
             #expect(session.review.kind == .close)
@@ -2331,7 +2331,7 @@ struct OrderStoreTests {
             #expect(kept.map(\.totalQuantity) == [600])
             #expect(store.overlays.sheet == nil)
 
-            #expect(store.openClosePositionReview(symbol: "NVDA"))
+            #expect(await store.openClosingReview(contractId: "stock:NVDA"))
             #expect(store.openedReview() == nil)
             await Fixture.settle { note(store, KeelStore.orderNotes)?.kind == .warning }
             #expect(note(store, KeelStore.orderNotes)?.text == "A closing order for NVDA is already working.")

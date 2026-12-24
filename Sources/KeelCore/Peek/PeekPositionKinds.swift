@@ -408,9 +408,11 @@ public enum PeekPositionKinds: Sendable {
             )
         )
 
-        let exitOrders = workingOrders.filter { $0.side == exitSide }
+        // The orders that the review of the closing names, both sides and the strategies with a leg of these shares (A105).
+        let cancelled = OrderReviewViewModel.ordersCancelled(byClosing: position.contract, among: context.openOrders, clientId: context.ownClientId)
+        let staying = OrderReviewViewModel.ordersStaying(afterClosing: position.contract, among: context.openOrders, clientId: context.ownClientId)
+        let exitOrders = cancelled + staying
         let footText: String
-        let staying = exitOrders.filter { !$0.isPlacedByKeel(clientId: context.ownClientId) }
         if let other = staying.first {
             // Keel cannot cancel what another program placed: the review of the closing says the same.
             footText = staying.count < exitOrders.count
@@ -419,12 +421,12 @@ public enum PeekPositionKinds: Sendable {
                 ? "Closing leaves \(orderTitle(other)) \u{00D7} \(KeelFormat.quantity(other.remainingQuantity)) working: it was placed in another app."
                 : "Closing leaves \(staying.count) orders on \(sym) working: they were placed in other apps."
         } else if exitOrders.count == 1, let single = exitOrders.first {
-            footText = "Closing cancels \(orderTitle(single)) \u{00D7} \(KeelFormat.quantity(single.remainingQuantity))."
+            footText = "Closing cancels \(single.isCombo ? "the strategy " : "")\(orderTitle(single)) \u{00D7} \(KeelFormat.quantity(single.remainingQuantity))."
         } else if exitOrders.count > 1 {
-            let sideWord = exitSide == .sell ? "sell" : "buy"
-            footText = "Closing cancels the \(exitOrders.count) \(sideWord) orders on \(sym)."
-        } else if let ord = firstOrder {
-            footText = "Working on \(sym): \(orderTitle(ord)) \u{00D7} \(KeelFormat.quantity(ord.remainingQuantity))."
+            let sides = Set(exitOrders.map { $0.isCombo ? nil : $0.side })
+            footText = sides.count == 1 && sides.first != .some(nil)
+                ? "Closing cancels the \(exitOrders.count) \(sides.contains(.sell) ? "sell" : "buy") orders on \(sym)."
+                : "Closing cancels the \(exitOrders.count) orders on \(sym)."
         } else {
             footText = "No working order on \(sym)."
         }

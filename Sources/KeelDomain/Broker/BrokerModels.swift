@@ -58,6 +58,9 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
     public static let partNeverArrived = "It did not reach IBKR before the connection broke"
     /// An exercise that left Keel and may have arrived.
     public static let exerciseUnanswered = "The connection broke before IBKR answered. The position shows whether the exercise arrived."
+    /// A closing order that would sell or buy back more than is held by now.
+    public static let positionChanged = "The position has changed meanwhile. Nothing more was sent."
+    public static let limitMissing = "The order has no limit price yet."
     public static let defaultForeignClientOrderMessage =
         "Placed in another app. Keel can only cancel it with Cancel All."
 
@@ -67,6 +70,12 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
         case .closeStopped(_, _, let cancelled), .closeRefused(_, _, let cancelled), .closeNotSent(_, let cancelled): cancelled
         default: []
         }
+    }
+
+    /// A closing order that was held back or refused with something to tell about the orders it takes the place of.
+    public var isCloseHeldBack: Bool {
+        if case .closeStopped = self { return true }
+        return !cancelledByClosing.isEmpty
     }
 
     public var description: String {
