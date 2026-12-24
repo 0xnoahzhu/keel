@@ -87,7 +87,6 @@
 /* Menu Items — Trade */
 "menu.item.buySymbol" = "买入 %@…";
 "menu.item.sellSymbol" = "卖出 %@…";
-"menu.item.attachStopAndTarget" = "添加止损与止盈…";
 "menu.item.closePosition" = "平仓…";
 "menu.item.cancelAllOrders" = "全部撤单…";
 "menu.item.optionChain" = "期权链";
@@ -314,8 +313,6 @@
 "portfolio.action.modify" = "改单…";
 "portfolio.action.cancel" = "撤单…";
 "portfolio.cancelAllNone" = "没有可撤销的挂单。";
-"portfolio.cancelAllArmOne" = "撤销 1 笔挂单？";
-"portfolio.cancelAllArmMany" = "撤销全部 %d 笔挂单？";
 "portfolio.modifyTitle" = "修改 %@";
 "portfolio.modifyMarketNote" = "此订单由市场定价：此处仅可修改数量。";
 "portfolio.modifyReviewFooter" = "在复核页确认前，IBKR 上的订单不会改变。";
@@ -1687,9 +1684,6 @@
 "review.title.close" = "平仓";
 "review.title.combo" = "复核组合";
 "review.title.exercise" = "期权行权";
-"review.cancels" = "同时撤销：%@";
-"review.cancelledShares" = "%@（%@ 股）";
-"review.cancelledContracts" = "%@（%@ 张）";
 "review.realized" = "按此价格约实现盈亏 %@（Keel 估算）。";
 "review.bracket.both" = "作为附加订单一同发送，撤销前有效：%@和%@。其中一个成交后，另一个会被撤销。";
 "review.bracket.one" = "作为附加订单一同发送，撤销前有效：%@。";
@@ -1918,7 +1912,6 @@
 "portfolio.hideQuickLookHint" = "隐藏此提示";
 "portfolio.columnsEllipsis" = "列…";
 "portfolio.cancelAllEllipsis" = "全部撤单…";
-"portfolio.keep" = "保留";
 "portfolio.onlyFilterChip" = "仅看 %@";
 "portfolio.showAllSymbolsOrdersTip" = "显示所有代码的订单";
 "portfolio.action.addEllipsis" = "加仓…";
@@ -4760,3 +4753,43 @@
 "notifications.fact.lapseLost" = "未确认：%@ 的放弃行权";
 "notifications.fact.exerciseLeft" = "在 IBKR 处理之前，IB Gateway 登录了另一个账户，如果被拒绝，Keel 不会收到消息。请在到期之前到 IBKR 查看它是否有效。";
 "review.exercise.sentBefore" = "已提交过其中 %@ 张合约的行权或放弃行权，IBKR 尚未处理。处理之后，持仓才会变化。";
+
+/* A87: closing, changing and telling. */
+"menu.item.addStop" = "添加止损…";
+"menu.item.modifyStop" = "修改止损…";
+"portfolio.menu.doNotExercise" = "放弃行权…";
+"review.changed" = "已在 IBKR 改单：%@，%@。";
+"review.refusedAsSent" = "IBKR 拒绝了订单";
+"review.numberTaken" = "IBKR 已有一笔使用此编号的订单。请重新检查订单：Keel 会换用新编号。";
+"review.close.earlier" = "更早时";
+"review.close.movedBid" = "按下确认时，买价已跌到限价之下。没有撤销任何订单，也没有发送。限价已随之调整：请再次确认。";
+"review.close.movedAsk" = "按下确认时，卖价已升到限价之上。没有撤销任何订单，也没有发送。限价已随之调整：请再次确认。";
+"review.close.oldBid" = "买价 %@ 是%@的价格，不再变动：限价不会跟随市场。";
+"review.close.oldAsk" = "卖价 %@ 是%@的价格，不再变动：限价不会跟随市场。";
+"review.close.delayedBid" = "IBKR 只提供延迟行情。买价 %@ 于%@收到，实际时间更早：限价不会跟随市场。";
+"review.close.delayedAsk" = "IBKR 只提供延迟行情。卖价 %@ 于%@收到，实际时间更早：限价不会跟随市场。";
+"review.close.missingBid" = "IBKR 目前没有提供买价：限价不会跟随市场。";
+"review.close.missingAsk" = "IBKR 目前没有提供卖价：限价不会跟随市场。";
+"review.close.beyondBid" = "限价 %@ 高于买价 %@：订单将等待成交。";
+"review.close.beyondAsk" = "限价 %@ 低于卖价 %@：订单将等待成交。";
+"review.close.beyondStop" = "%@ 会先被撤销，在成交之前持仓没有止损。";
+"review.sent.noStop" = "已为此撤销 %@：在此订单成交之前，持仓没有止损。";
+"review.sent.stillNoStop" = "此前已为它撤销 %@：持仓没有止损。";
+"review.sent.waitsBid" = "尚未成交。买价 %@（%@）。";
+"review.sent.waitsAsk" = "尚未成交。卖价 %@（%@）。";
+"review.sent.waits" = "尚未成交，IBKR 目前没有提供价格。";
+"review.sent.changePrice" = "修改价格…";
+"notifications.fact.sample.partsDiffer" = "止损或止盈的数量不一致：%@";
+"notifications.fact.partsAfterFill" = "该订单已成交 %@，而其止损或止盈为 %@。请修改其数量，否则买卖的数量会与持仓不符。";
+"peek.fact.p.closingLeaves" = "平仓后 %@ × %@ 仍会继续挂单：它由其他程序提交。";
+"peek.fact.p.closingLeavesMany" = "平仓后 %2$@ 的 %1$@ 笔订单仍会继续挂单：它们由其他程序提交。";
+"peek.fact.p.closingCancelsSome" = "平仓将撤销 %3$@ 的 %2$@ 笔订单中的 %1$@ 笔：其余由其他程序提交。";
+"cancel.note.allDoneOne" = "全部撤单：已撤销 1 笔订单。";
+"cancel.note.allDone" = "全部撤单：已撤销 %@ 笔订单。";
+"cancel.note.allFilledOne" = "另有 1 笔此前已经成交。";
+"cancel.note.allFilled" = "另有 %@ 笔此前已经成交。";
+"review.cancelAlert.more" = "以及另外 %@ 笔";
+"review.warning.cancelsMany" = "平仓会撤销你的 %@ 笔订单（%@）：";
+"review.exercise.contracts" = "张数";
+"review.exercise.ofHeld" = "共持有 %@ 张";
+"review.exercise.noMoney" = "这需要 %@，而你的购买力为 %@：IBKR 可能拒绝行权，或卖出持仓来支付。";

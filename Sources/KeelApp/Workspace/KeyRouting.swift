@@ -67,8 +67,27 @@ final class KeyRouter {
     // MARK: - A press arrives
 
     func take(_ event: NSEvent) {
-        store.keyAnswers.press { [weak self] in self?.decide(event) }
+        let isForReview = isReturnForReview(event)
+        store.keyAnswers.press { [weak self] in
+            guard let self, !isForReview || store.overlays.sheet != nil else { return }
+            decide(event)
+        }
     }
+
+    /// When Return was last pressed while a review was open.
+    private var returnInReview: TimeInterval?
+
+    /// Return in an open review is the review's, and so is a second one right after it, or the same one held down. The answer of IBKR
+    /// can close the review in between, and then it would open whatever is selected in the page behind (A87).
+    private func isReturnForReview(_ event: NSEvent) -> Bool {
+        guard [36, 76].contains(event.keyCode) else { return false }
+        let isSecond = returnInReview.map { event.timestamp - $0 < Self.secondReturn } ?? false
+        guard store.isOrderReviewOpen || isSecond else { return false }
+        returnInReview = event.timestamp
+        return true
+    }
+
+    private static let secondReturn: TimeInterval = 1
 
     /// A Return that waits for IB ends with a click. A key ends it in its turn (`KeyAnswers.press`).
     func endHeldReturn(at event: NSEvent) { store.heldReturn.end(at: event) }

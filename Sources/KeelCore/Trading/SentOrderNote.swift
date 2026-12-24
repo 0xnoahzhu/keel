@@ -17,6 +17,12 @@ public struct SentOrderNote: Sendable, Hashable {
     /// `Buy 100 NVDA, limit 184.36, day order, …`, as the review said it.
     public let sentence: String
     public private(set) var fate: Fate = .working
+    /// The words the note began with, when they are not `Sent to IBKR: …`: a change is told as a change.
+    private var opening: String?
+    /// The stops that were cancelled for this closing order: until it fills the position has none (A87).
+    private var stopsGone: String?
+    /// What the note says once a closing order has worked for a while without filling.
+    public private(set) var waiting: String?
 
     /// Its price is that of an option contract.
     private var isOption = false
@@ -24,6 +30,17 @@ public struct SentOrderNote: Sendable, Hashable {
     public init(orderId: String, sentence: String) {
         self.orderId = orderId
         self.sentence = sentence
+    }
+
+    init(orderId: String, sentence: String, opening: String?, stopsGone: String?) {
+        self.init(orderId: orderId, sentence: sentence)
+        self.opening = opening
+        self.stopsGone = stopsGone
+    }
+
+    /// A closing order still works: with the price of now, and the note offers to change its limit.
+    mutating func wait(_ words: String) {
+        if fate == .working { waiting = words }
     }
 
     /// Takes the order as IBKR has it now. What ended does not start again, but a reason may still come.
@@ -60,6 +77,23 @@ public struct SentOrderNote: Sendable, Hashable {
     }
 
     public func text(_ localizer: Localizer) -> String {
+        let phrases = TradingPhrases(localizer: localizer, now: .distantPast)
+        let isFullWidth = localizer.language == .simplifiedChinese
+        switch fate {
+        case .working:
+            let gone = stopsGone.map { localizer.format("review.sent.noStop", $0) }
+            return phrases.together(
+                [opening ?? localizer.format("review.sent", sentence), gone, waiting].compactMap(\.self), isFullWidth: isFullWidth
+            )
+        case .cancelled, .expired, .rejected:
+            // The closing order ended and its stop is gone: the position is still held, without one.
+            let gone = stopsGone.map { localizer.format("review.sent.stillNoStop", $0) }
+            return phrases.together([textOfEnd(localizer), gone].compactMap(\.self), isFullWidth: isFullWidth)
+        case .filled: return textOfEnd(localizer)
+        }
+    }
+
+    private func textOfEnd(_ localizer: Localizer) -> String {
         switch fate {
         case .working: return localizer.format("review.sent", sentence)
         case .filled(let price?): return localizer.format("review.sent.filledAt", KeelFormat.price(price, isOption: isOption), sentence)
@@ -73,8 +107,12 @@ public struct SentOrderNote: Sendable, Hashable {
     }
 
     public var kind: InlineNoteKind {
-        if case .rejected = fate { return .warning }
-        return .info
+        switch fate {
+        case .rejected: return .warning
+        case .cancelled, .expired: return stopsGone == nil ? .info : .warning
+        case .working: return waiting == nil ? .info : .warning
+        case .filled: return .info
+        }
     }
 }
 
@@ -82,6 +120,7 @@ extension KeelStore {
     /// Remembers which order the note of a moment ago is about, and takes what happened to it while the note was made.
     func startFollowingSentOrder(id: String?, sentence: String) async {
         trading.sentNote = id.map { SentOrderNote(orderId: $0, sentence: sentence) }
+        if let id { await followClosing(id: id, sentence: sentence) }
         await followSentOrder()
     }
 

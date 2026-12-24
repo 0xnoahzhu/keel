@@ -193,10 +193,7 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
         case .executionRecorded(let execution):
             // The status of a filled order comes without a time: it is the time of its last fill.
             if let idx = completedOrders?.firstIndex(where: { finished in
-                finished.outcome == .filled
-                    && execution.orderId != 0
-                    && finished.order.orderId == execution.orderId
-                    && finished.order.clientId == execution.clientId
+                finished.outcome == .filled && finished.order.isOrder(of: execution)
             }), let finished = completedOrders?[idx], (finished.completedAt ?? .distantPast) < execution.timestamp {
                 completedOrders?[idx] = CompletedOrder(
                     order: finished.order,

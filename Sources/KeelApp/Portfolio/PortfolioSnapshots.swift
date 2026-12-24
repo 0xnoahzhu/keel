@@ -119,7 +119,7 @@ public enum PortfolioSnapshots {
             ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             ctx.store.selectPortfolioTab(.orders)
             ctx.store.setSelection(.order(id: "o1"))
-            _ = CancelOrderAlert.presentSingleOrderCancel(orderId: "o1", in: ctx.store)
+            _ = ctx.store.askCancelOrder(id: "o1")
         },
         // G01: IBKR refuses to cancel an order that the person asked to cancel.
         SnapshotCase(name: "orders-cancel-refused") { ctx in

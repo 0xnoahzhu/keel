@@ -50,6 +50,8 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
     public var exercisesSentToday = 0
     /// Whether all of that was today: it can also have been yesterday evening.
     var areExercisesOfToday = true
+    /// When the price in `quote` came. Only a review asks for it (A87).
+    public var quoteTime: Date?
 
     public init(
         contract: Contract,

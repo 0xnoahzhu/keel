@@ -185,7 +185,8 @@ struct PeekPanelViewModelTests {
         } else {
             Issue.record("Expected text fact for Placed")
         }
-        #expect(orderVM.stage.markers.contains(where: { $0.label.hasPrefix("Closest ") }))
+        // Without the time it was placed nobody knows which prices it has seen (REH-O4).
+        #expect(!orderVM.stage.markers.contains(where: { $0.label.hasPrefix("Closest ") }))
 
         // Coverage bar in Details (`Extended hours`, omitting `"9 PM"` collision tick at 488 pt)
         let hoursGroup = try #require(orderVM.detailGroups.first(where: { $0.id == "g-hours" }))

@@ -164,6 +164,7 @@ extension KeelStore {
             await followCancels(listsAreNew: true)
         default: return
         }
+        await followPartsOfAnotherSize()
         if !trading.answers.notices.isEmpty {
             let working = Set(liveOpenOrders.filter(\.status.isWorking).map(\.id))
             trading.answers.notices = trading.answers.notices.filter { working.contains($0.key) }
@@ -185,6 +186,7 @@ extension KeelStore {
             guard !left.isEmpty else {
                 trading.answers.questions.remove(at: place)
                 if question.isLost { await tellEndsAfterOutage(of: question) }
+                if question.isAll { await tellAllCancelled(question) }
                 continue
             }
             let isWaiting = left.contains { $0.status == .pendingCancel || $0.status == .preCancelled }
@@ -212,6 +214,22 @@ extension KeelStore {
             await postCancelNote(about: question, left: left, because: sharedReason(of: left, in: question))
         }
         await followCancelNote()
+    }
+
+    /// Nothing of a Cancel All works any more. The note says so in place of an older one, which may no longer be true (A87).
+    private func tellAllCancelled(_ question: OrderAnswers.Question) async {
+        let filled = question.orders.count { order in
+            liveCompletedOrders.contains { $0.order.id == order.id && $0.outcome == .filled }
+        }
+        let cancelled = question.orders.count - filled
+        let what = cancelled == 1 ? localizer.string("cancel.note.allDoneOne")
+            : localizer.format("cancel.note.allDone", KeelFormat.integer(cancelled))
+        let rest = filled == 0 ? nil : filled == 1 ? localizer.string("cancel.note.allFilledOne")
+            : localizer.format("cancel.note.allFilled", KeelFormat.integer(filled))
+        await postCancelNote(
+            answerPhrases.together([what, rest].compactMap(\.self), isFullWidth: localizer.language == .simplifiedChinese),
+            kind: .info, in: question.account
+        )
     }
 
     /// The new connection brought the lists and not the news: what ended while Keel was away is told here.
@@ -308,6 +326,14 @@ extension KeelStore {
 
     private func name(of order: Order) -> String { OrderReviewViewModel.name(of: order, phrases: answerPhrases) }
 
+    /// The lines of the question before Cancel All: each order by name, the last ones of a long list by their number.
+    func namesOfOrders(_ orders: [Order]) -> [String] {
+        let most = 12
+        let shown = orders.count <= most ? orders : Array(orders.prefix(most - 1))
+        let rest = orders.count - shown.count
+        return shown.map(name(of:)) + (rest == 0 ? [] : [localizer.format("review.cancelAlert.more", KeelFormat.integer(rest))])
+    }
+
     /// The orders whose cancel nobody has confirmed or refused yet.
     var ordersWithOpenCancel: [Order] {
         let ids = Set(trading.answers.questions.flatMap { question in question.orders.map(\.id).filter { question.reasons[$0] == nil } })
@@ -356,25 +382,6 @@ extension KeelStore {
             $0.orderId == parentId && $0.clientId == order.clientId && $0.contract.id == order.contract.id
         }
         return entry.flatMap { $0.status.isWorking || $0.filledQuantity > 0 ? $0 : nil }
-    }
-
-    /// After a change of the size of an entry: whether IBKR has changed the size of its stop and target too is not known before the
-    /// next list of the open orders.
-    func compareParts(of changed: Order) {
-        let clock = clock
-        Task { @MainActor [weak self] in
-            guard (try? await clock.sleep(for: .seconds(OrderAnswers.patience))) != nil, let self,
-                  await readOrders(of: changed.accountId), let entry = workingOrder(changed.id) else { return }
-            let parts = liveOpenOrders.filter {
-                $0.parentId == entry.orderId && entry.orderId != 0 && $0.clientId == entry.clientId && $0.status.isWorking
-                    && $0.contract.id == entry.contract.id
-            }
-            guard let other = parts.first(where: { $0.totalQuantity != entry.totalQuantity }) else { return }
-            let detail = Localizer.english.format(
-                "notifications.fact.partsSize", KeelFormat.quantity(other.totalQuantity), KeelFormat.quantity(entry.totalQuantity)
-            )
-            await notify(.message, entry, tellsOrder: false, detail: detail, isUnread: true)
-        }
     }
 
     /// `held`: how many contracts the account had when it was sent.

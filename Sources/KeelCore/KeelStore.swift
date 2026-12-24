@@ -1361,9 +1361,7 @@ public final class KeelStore {
         let isTradable = !sym.isEmpty && knownContract(forSymbol: sym)?.kind != .index
         let canAlert = isTradable || settings.alertConfiguration.allowIndexAlerts
         let hasPos = positionForTradeMenu != nil
-        let hasWorking = liveOpenOrders.contains { ord in
-            ord.status.isWorking
-        }
+        let hasWorking = !ordersOfCancelAll.isEmpty
         let modalBusy = (overlays.sheet != nil) || (overlays.confirmationAlert != nil) || isOrderReviewOpen
 
         return CommandMenuState(
@@ -1406,6 +1404,7 @@ public final class KeelStore {
             redoLabel: undoSnapshot.redoLabel.map(explained),
             hasPositionForSymbol: hasPos,
             hasWorkingOrders: hasWorking,
+            hasStopForPosition: stopForTradeMenu != nil,
             isLocked: isLocked,
             tradeGate: currentTradeGate(forSymbol: sym),
             canCopySelection: !modalBusy && copyableSelectionText() != nil,
@@ -1776,8 +1775,7 @@ public final class KeelStore {
             isReplayPlaying: replayEngine.isPlaying,
             isPeekMoreMenuOpen: overlays.isPeekMoreMenuOpen,
             isPeekOpen: overlays.isPeekOpen,
-            hasSelection: selection != nil,
-            asksToCancelAll: portfolioState.isCancelAllArmed && navigation.page == .portfolio && portfolioState.activeTab == .orders
+            hasSelection: selection != nil
         )
 
         let outcome = CommandRouter.evaluateEscape(stack)
@@ -1827,8 +1825,6 @@ public final class KeelStore {
             overlays.isPeekMoreMenuOpen = false
         case .closedPeekPanel:
             closeQuickLook()
-        case .keptOrders:
-            disarmPortfolioCancelAll()
         case .clearedSelection:
             selection = nil
             multiSelectedPositionIds.removeAll()
@@ -2610,7 +2606,9 @@ public final class KeelStore {
             raiseTradeGateDeniedAlert(reason: localizer.string("review.cancelAlert.noneOfKeel"))
             return act.no("none was sent by Keel, and the login has several accounts")
         }
-        overlays.confirmationAlert = CancelOrderAlerts.all(count: workingCount - staying, staying: staying, localizer: localizer)
+        overlays.confirmationAlert = CancelOrderAlerts.all(
+            count: workingCount - staying, staying: staying, orders: namesOfOrders(ordersOfCancelAll), localizer: localizer
+        )
         bumpVersion()
         return true
     }
@@ -4485,7 +4483,7 @@ public final class KeelStore {
         let closingSide: OrderSide = (position?.quantity ?? 1) > 0 ? .sell : .buy
         return liveOpenOrders.lazy.compactMap { order -> Double? in
             let type = order.orderType.uppercased()
-            guard order.contract.symbol == symbol, order.contract.kind != .option,
+            guard order.contract.symbol == symbol, order.isOnShares,
                   order.side == closingSide, order.status.isWorking,
                   type.hasPrefix("STP") || type.hasPrefix("TRAIL") else {
                 return nil

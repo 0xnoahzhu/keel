@@ -365,7 +365,6 @@ public struct PortfolioWorkspaceState: Sendable, Hashable, Codable {
     public var selectedCell: PortfolioSelectedCell?
     public var activeCellEdit: PortfolioActiveCellEdit?
     public var pendingModificationsByOrderId: [String: PortfolioPendingOrderModification]
-    public var isCancelAllArmed: Bool
     public var modifyPopoverOrderId: String?
     public var modifyPriceText: String
     public var modifyQuantityText: String
@@ -389,7 +388,6 @@ public struct PortfolioWorkspaceState: Sendable, Hashable, Codable {
         selectedCell: PortfolioSelectedCell? = nil,
         activeCellEdit: PortfolioActiveCellEdit? = nil,
         pendingModificationsByOrderId: [String: PortfolioPendingOrderModification] = [:],
-        isCancelAllArmed: Bool = false,
         modifyPopoverOrderId: String? = nil,
         modifyPriceText: String = "",
         modifyQuantityText: String = "",
@@ -412,7 +410,6 @@ public struct PortfolioWorkspaceState: Sendable, Hashable, Codable {
         self.selectedCell = selectedCell
         self.activeCellEdit = activeCellEdit
         self.pendingModificationsByOrderId = pendingModificationsByOrderId
-        self.isCancelAllArmed = isCancelAllArmed
         self.modifyPopoverOrderId = modifyPopoverOrderId
         self.modifyPriceText = modifyPriceText
         self.modifyQuantityText = modifyQuantityText
@@ -652,8 +649,6 @@ public struct PortfolioOrdersTabViewModel: Sendable, Hashable, Codable {
     public let cancellableOrderCount: Int
     public let canCancelAll: Bool
     public let cancelAllDisabledReason: String?
-    public let isCancelAllArmed: Bool
-    public let cancelAllArmedPromptText: String
 }
 
 /// Inline `Modify…` popover (`popover id: "portfolio.modify"`), driven by `PortfolioModifyFieldSpec` (`MODK`).
@@ -1079,7 +1074,6 @@ extension KeelStore {
             ["tab": String(describing: tab), "symbolFilter": symbolFilter]
         ); defer { act.end() }
         portfolioState.activeTab = tab
-        portfolioState.isCancelAllArmed = false
         if let symbolFilter {
             portfolioState.orderSymbolFilter = symbolFilter
         }
@@ -1696,36 +1690,6 @@ extension KeelStore {
         return act.said(openModifyOrderReview(orderId: orderId))
     }
 
-    /// Step 1 of two-step `Cancel All` on the `Orders` tab (`portfolio.js` `cancelAll`).
-    @discardableResult
-    public func armPortfolioCancelAll() -> Bool {
-        let act = LoggedAct(log, "arm-portfolio-cancel-all"); defer { act.end() }
-        guard tradeGate.isAllowed else { return act.no("tradeGate.isAllowed") }
-        let cancellable = effectiveOpenOrders.filter(isReachedByCancelAll)
-        guard !cancellable.isEmpty else { return act.no("!cancellable.isEmpty") }
-        portfolioState.activeTab = .orders
-        portfolioState.isCancelAllArmed = true
-        settlePreviewSelection()
-        notifyT16StateChanged()
-        return true
-    }
-
-    public func disarmPortfolioCancelAll() {
-        let act = LoggedAct(log, "disarm-portfolio-cancel-all"); defer { act.end() }
-        guard portfolioState.isCancelAllArmed else { act.no("portfolioState.isCancelAllArmed"); return }
-        portfolioState.isCancelAllArmed = false
-        notifyT16StateChanged()
-    }
-
-    /// Step 2 of two-step `Cancel All`: disarms the inline bar and raises the confirmation alert (`portfolio.js` `confirmAll`).
-    @discardableResult
-    public func confirmArmedPortfolioCancelAll() -> Bool {
-        let act = LoggedAct(log, "confirm-armed-portfolio-cancel-all"); defer { act.end() }
-        guard portfolioState.isCancelAllArmed else { return act.no("portfolioState.isCancelAllArmed") }
-        portfolioState.isCancelAllArmed = false
-        return act.said(askCancelAllOrders())
-    }
-
     /// What IBKR turned down today, without the ones that were cleared. IB calls a rejected order finished; one that stays on the
     /// open list as inactive is the same to the person.
     var rejectedOrdersToday: [CompletedOrder] {
@@ -1963,6 +1927,9 @@ extension KeelStore {
             && !OrderWaitingReason.hasChildHold(order.whyHeld)
     }
 
+    /// Whether Cancel All would reach an order: one that works and that Keel can cancel.
+    var canCancelAnyOrder: Bool { ordersOfCancelAll.contains(where: isReachedByCancelAll) }
+
     private static let emptyTotalFooterRow = PortfolioPositionsTableRowViewModel(
         id: "total-empty",
         kind: .totalFooter,
@@ -2012,9 +1979,7 @@ extension KeelStore {
         emptyText: "",
         cancellableOrderCount: 0,
         canCancelAll: false,
-        cancelAllDisabledReason: nil,
-        isCancelAllArmed: false,
-        cancelAllArmedPromptText: ""
+        cancelAllDisabledReason: nil
     )
 
     private static let emptyFilledTab = PortfolioFilledTabViewModel(
@@ -3189,6 +3154,7 @@ extension KeelStore {
         if row.isOption {
             let short = row.isLong ? nil : localizer.string("review.exercise.short")
             items.append(menuItem("exercise", row.id, localizer.string("portfolio.menu.exercise"), unless: noTrade ?? short))
+            if row.isLong { items.append(menuItem("lapse", row.id, localizer.string("portfolio.menu.doNotExercise"), unless: noTrade)) }
         }
         return items + [
             menuSeparator(2),
@@ -3535,22 +3501,17 @@ extension KeelStore {
         }
 
         let sortedDone = doneItems.sorted { $0.sortKey > $1.sortKey }.map(\.vm)
-        let cancellableCount = filteredWorking.filter(isReachedByCancelAll).count
-        // Cancel All is IB's cancel for the whole account, attached orders and those of other programs included. Both questions
-        // name that number, whatever symbol the list is filtered by.
-        let allWorkingCount = workingOrderCount
-        let canCancelAll = tradeGate.isAllowed && cancellableCount > 0
+        // Cancel All acts on the whole account, whatever symbol the list is filtered by. The button and the question count the same orders.
+        let allWorkingCount = ordersOfCancelAll.count
+        let canCancelAll = canCancelAnyOrder
         let cancelAllReason: String?
         if !tradeGate.isAllowed {
             cancelAllReason = tradeGate.reason
-        } else if cancellableCount == 0 {
-            cancelAllReason = localizer.string("portfolio.cancelAllNone")
+        } else if !canCancelAll {
+            cancelAllReason = localizer.string(workingOrderCount > 0 && allWorkingCount == 0 ? "review.cancelAlert.noneOfKeel" : "portfolio.cancelAllNone")
         } else {
             cancelAllReason = nil
         }
-        let armedPrompt = allWorkingCount == 1
-            ? localizer.string("portfolio.cancelAllArmOne")
-            : localizer.format("portfolio.cancelAllArmMany", allWorkingCount)
 
         let emptyOrdersText: String
         if let ordersHiddenText {
@@ -3568,11 +3529,9 @@ extension KeelStore {
             symbolFilter: filterSym,
             isEmpty: workingRows.isEmpty,
             emptyText: emptyOrdersText,
-            cancellableOrderCount: cancellableCount,
+            cancellableOrderCount: allWorkingCount,
             canCancelAll: canCancelAll,
-            cancelAllDisabledReason: cancelAllReason,
-            isCancelAllArmed: portfolioState.isCancelAllArmed,
-            cancelAllArmedPromptText: armedPrompt
+            cancelAllDisabledReason: cancelAllReason
         )
     }
 

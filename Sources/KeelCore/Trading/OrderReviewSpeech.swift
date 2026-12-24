@@ -21,6 +21,8 @@ public struct OrderReviewSpeech: Sendable, Hashable {
     public let refusal: String
     public let suggestion: String
     public let warnings: [String]
+    /// The lines of a closing order that change with every price, by what they are: told once, and not again at each tick (A87).
+    private let moving: [String: String]
 
     public init(_ review: OrderReviewViewModel) {
         let preview = review.preview
@@ -45,6 +47,13 @@ public struct OrderReviewSpeech: Sendable, Hashable {
         refusal = [preview.refusalText, preview.cannotSendText].compactMap(\.self).joined(separator: " ")
         suggestion = preview.suggestionText ?? ""
         warnings = review.warnings.map(\.text)
+        var moving: [String: String] = [:]
+        if review.kind == .close {
+            moving["sentence"] = review.sentence
+            for (index, note) in review.notes.enumerated() { moving["note \(index)"] = note }
+            for warning in review.warnings where OrderReviewViewModel.staysTickedWhilePricesMove(warning.id) { moving[warning.id] = warning.text }
+        }
+        self.moving = moving
     }
 
     /// Everything from top to bottom.
@@ -56,7 +65,7 @@ public struct OrderReviewSpeech: Sendable, Hashable {
 
     /// What was not said yet: the figures of IBKR's preview when they arrive, a refusal, a warning that came in between.
     public func news(since earlier: OrderReviewSpeech) -> [String] {
-        let said = Set(earlier.lines)
+        let said = Set(earlier.lines).union(moving.filter { earlier.moving[$0.key] != nil }.values)
         return lines.filter { !said.contains($0) }
     }
 

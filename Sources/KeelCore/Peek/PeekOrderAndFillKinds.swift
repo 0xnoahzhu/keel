@@ -36,7 +36,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         let companyName = context.instrument(sym)?.name ?? order.contract.name ?? sym
 
         let isOptionOrCombo = (order.contract.kind == .option || order.isCombo)
-        let mult = isOptionOrCombo ? order.contract.multiplier : 1
+        let mult = order.priceMultiplier
         let isBuy = (order.side == .buy)
         let sideWord = order.side.label
         let orderTone: PeekRailTone = isBuy ? .up : .down
@@ -79,54 +79,10 @@ public enum PeekOrderAndFillKinds: Sendable {
         let knownPlacedAt = context.orderPlacedAtById[order.id]
         let b5 = context.fiveMinuteBars(for: sym)
 
-        struct ApproachSample {
-            let timestamp: Date
-            let high: Double
-            let low: Double
-            let isDaily: Bool
-
-            init(_ bar: Bar) {
-                timestamp = bar.timestamp
-                high = bar.high
-                low = bar.low
-                isDaily = !bar.interval.isIntraday
-            }
-
-            init(price: Double, at moment: Date) {
-                timestamp = moment
-                high = price
-                low = price
-                isDaily = false
-            }
-        }
-
-        var approachSamples: [ApproachSample] = []
-        if let placedDate = knownPlacedAt {
-            if let first = b5.first, placedDate < first.timestamp {
-                let placedDay = EasternWallTime(date: placedDate).calendarDate
-                approachSamples = context.dailyBars(sym)
-                    .filter { PeekStageBuilder.calendarDate(of: $0) >= placedDay && $0.timestamp < first.timestamp }
-                    .map(ApproachSample.init)
-            }
-            approachSamples += b5.filter { $0.timestamp.addingTimeInterval(300) > placedDate }.map(ApproachSample.init)
-        } else {
-            approachSamples = b5.map(ApproachSample.init)
-        }
-
-        let fallbackSample = ApproachSample(price: lastPx, at: context.clock.timestamp)
-        let closestSample = approachSamples.reduce(approachSamples.first ?? fallbackSample) { best, candidate in
-            if waitsForLower {
-                return candidate.low < best.low ? candidate : best
-            } else {
-                return candidate.high > best.high ? candidate : best
-            }
-        }
-        let closestWall = EasternWallTime(date: closestSample.timestamp)
-        let closestPx = waitsForLower ? closestSample.low : closestSample.high
-        let closestGap = chartLevelPrice.map { abs(closestPx - $0) } ?? .nan
-        let closestAtPhrase: String = closestSample.isDaily
-            ? "on \(closestWall.calendarDate.shortLabel)"
-            : "at \(KeelFormat.timeOfDay(minute: closestWall.minuteOfDay))"
+        let closest = PeekClosestPrice.of(
+            order, placedAt: knownPlacedAt, waitsForLower: waitsForLower, fiveMinuteBars: b5, dailyBars: context.dailyBars(sym),
+            last: q.last, now: context.clock.timestamp, schedule: orderSchedule
+        )
 
         // Remaining active minutes today (`Can still fill today` meter)
         let tradeDate = context.clock.tradeDate
@@ -188,7 +144,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                     tone: orderTone,
                     label: "\(sideWord) \(typeWord) \u{00D7} \(KeelFormat.quantity(order.totalQuantity))",
                     line2: "\(PeekStageBuilder.awayText(price: px, from: lastPx)) \u{00B7} \(PeekPositionKinds.lowercaseFirst(desc.state))",
-                    line3: "closest \(KeelFormat.priceDistance(closestGap)) \(waitsForLower ? "above" : "below")",
+                    line3: closest.map { "closest \($0.distance(from: px))" },
                     span: orderSpan
                 )
             )
@@ -229,14 +185,14 @@ public enum PeekOrderAndFillKinds: Sendable {
                 )
             }
         }
-        if range == .oneDay, chartLevelPrice != nil, !closestSample.isDaily {
+        if range == .oneDay, chartLevelPrice != nil, let closest, !closest.isDaily {
             markers.append(
                 PeekStageMarkerSpec(
                     id: "mk-closest",
-                    moment: PeekStageMoment(timestamp: closestSample.timestamp),
-                    price: closestPx,
+                    moment: PeekStageMoment(timestamp: closest.moment),
+                    price: closest.price,
                     tone: .accent,
-                    label: "Closest \(KeelFormat.timeOfDay(minute: closestWall.minuteOfDay))"
+                    label: "Closest \(KeelFormat.timeOfDay(minute: EasternWallTime(date: closest.moment).minuteOfDay))"
                 )
             )
         }
@@ -412,16 +368,19 @@ public enum PeekOrderAndFillKinds: Sendable {
                     isWide: true
                 )
             )
-            let closestLabel = (knownPlacedAt != nil) ? "Closest since placed" : "Closest this trade date"
-            againstRows.append(
-                PeekStageBuilder.textFact(
-                    id: "da-near",
-                    label: closestLabel,
-                    value: KeelFormat.price(closestPx),
-                    note: "\(KeelFormat.priceDistance(closestGap)) \(waitsForLower ? "above" : "below") the \(priceKindWord), \(closestAtPhrase)",
-                    isWide: true
+            if let closest {
+                let wall = EasternWallTime(date: closest.moment)
+                let when = closest.isDaily ? "on \(wall.calendarDate.shortLabel)" : "at \(KeelFormat.timeOfDay(minute: wall.minuteOfDay))"
+                againstRows.append(
+                    PeekStageBuilder.textFact(
+                        id: "da-near",
+                        label: "Closest since placed",
+                        value: KeelFormat.price(closest.price),
+                        note: "\(closest.distance(from: px)) the \(priceKindWord), \(when)",
+                        isWide: true
+                    )
                 )
-            )
+            }
         }
         againstRows.append(
             PeekStageBuilder.rangeFact(
@@ -856,7 +815,9 @@ public enum PeekOrderAndFillKinds: Sendable {
             relativeMinuteET: replayRelativeMinute,
             symbol: sym
         )
-        let matchedOrderId = context.openOrders.first(where: { $0.orderId == execution.orderId })?.id
+        // An order that has ended is found among those of the day; a filled one has no row but its fills.
+        let matchedOrderId = context.openOrders.first { $0.isOrder(of: execution) }?.id
+            ?? context.completedOrders.first { $0.outcome != .filled && $0.order.isOrder(of: execution) }?.order.id
 
         let cmdBar = context.makeCommandBar(
             buttons: [

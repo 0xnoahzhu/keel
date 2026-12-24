@@ -921,7 +921,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             ? context.positions.first(where: { $0.contract.symbol == chartSym && $0.contract.kind != .option })
             : nil
         let workingOrdersOnSym = hasOwnSymbol
-            ? context.openOrders.filter { $0.contract.symbol == chartSym && $0.status.isWorking }
+            ? context.openOrders.filter { $0.contract.symbol == chartSym && $0.isOnShares && $0.status.isWorking }
             : []
 
         // What tells of an order is written from the order itself, in the user's language.

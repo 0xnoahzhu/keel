@@ -87,7 +87,6 @@
 /* Menu Items — Trade */
 "menu.item.buySymbol" = "Buy %@…";
 "menu.item.sellSymbol" = "Sell %@…";
-"menu.item.attachStopAndTarget" = "Add Stop and Target…";
 "menu.item.closePosition" = "Close Position…";
 "menu.item.cancelAllOrders" = "Cancel All Orders…";
 "menu.item.optionChain" = "Option Chain";
@@ -314,8 +313,6 @@
 "portfolio.action.modify" = "Modify…";
 "portfolio.action.cancel" = "Cancel…";
 "portfolio.cancelAllNone" = "No order can be cancelled.";
-"portfolio.cancelAllArmOne" = "Cancel 1 Order?";
-"portfolio.cancelAllArmMany" = "Cancel %d Orders?";
 "portfolio.modifyTitle" = "Modify %@";
 "portfolio.modifyMarketNote" = "The market sets this order’s price: only its quantity can change here.";
 "portfolio.modifyReviewFooter" = "Nothing changes at IBKR until you confirm in the review.";
@@ -1687,9 +1684,6 @@
 "review.title.close" = "Close Position";
 "review.title.combo" = "Review Combo";
 "review.title.exercise" = "Exercise Option";
-"review.cancels" = "This also cancels: %@";
-"review.cancelledShares" = "%@ (%@ shares)";
-"review.cancelledContracts" = "%@ (contracts: %@)";
 "review.realized" = "Realizes about %@ at this price (Keel estimate).";
 "review.bracket.both" = "Sent with it as attached orders, good till cancelled: %@ and %@. When one fills, the other is cancelled.";
 "review.bracket.one" = "Sent with it as an attached order, good till cancelled: %@.";
@@ -1918,7 +1912,6 @@
 "portfolio.hideQuickLookHint" = "Hide this hint";
 "portfolio.columnsEllipsis" = "Columns…";
 "portfolio.cancelAllEllipsis" = "Cancel All…";
-"portfolio.keep" = "Keep";
 "portfolio.onlyFilterChip" = "%@ only";
 "portfolio.showAllSymbolsOrdersTip" = "Show the orders of every symbol";
 "portfolio.action.addEllipsis" = "Add…";
@@ -4760,3 +4753,43 @@
 "notifications.fact.lapseLost" = "Not confirmed: the lapse of %@";
 "notifications.fact.exerciseLeft" = "IB Gateway was signed in to another account before IBKR had processed it, so Keel would not hear of a refusal. Before the expiry, look at IBKR whether it stands.";
 "review.exercise.sentBefore" = "An exercise or lapse of %@ of these contracts was already sent, and IBKR has not processed it yet. The position changes only then.";
+
+/* A87: closing, changing and telling. */
+"menu.item.addStop" = "Add Stop…";
+"menu.item.modifyStop" = "Modify Stop…";
+"portfolio.menu.doNotExercise" = "Do Not Exercise…";
+"review.changed" = "Changed at IBKR: %@, %@.";
+"review.refusedAsSent" = "IBKR refused the order";
+"review.numberTaken" = "IBKR knows another order with this number already. Review the order again: Keel takes a new number.";
+"review.close.earlier" = "earlier";
+"review.close.movedBid" = "The bid had fallen below the limit when Confirm was pressed. Nothing was cancelled and nothing sent. The limit has gone along: confirm again.";
+"review.close.movedAsk" = "The ask had risen above the limit when Confirm was pressed. Nothing was cancelled and nothing sent. The limit has gone along: confirm again.";
+"review.close.oldBid" = "The bid of %@ is from %@ and does not move: the limit does not follow the market.";
+"review.close.oldAsk" = "The ask of %@ is from %@ and does not move: the limit does not follow the market.";
+"review.close.delayedBid" = "IBKR sends delayed prices only. The bid of %@ came at %@ and is older than that: the limit does not follow the market.";
+"review.close.delayedAsk" = "IBKR sends delayed prices only. The ask of %@ came at %@ and is older than that: the limit does not follow the market.";
+"review.close.missingBid" = "IBKR sends no bid now: the limit does not follow the market.";
+"review.close.missingAsk" = "IBKR sends no ask now: the limit does not follow the market.";
+"review.close.beyondBid" = "The limit %@ is above the bid %@: the order will wait.";
+"review.close.beyondAsk" = "The limit %@ is below the ask %@: the order will wait.";
+"review.close.beyondStop" = "%@ is cancelled before it, and the position has no stop until it fills.";
+"review.sent.noStop" = "%@ was cancelled for it: the position has no stop until this order fills.";
+"review.sent.stillNoStop" = "%@ was cancelled for it before: the position has no stop.";
+"review.sent.waitsBid" = "It has not filled yet. The bid was %@ at %@.";
+"review.sent.waitsAsk" = "It has not filled yet. The ask was %@ at %@.";
+"review.sent.waits" = "It has not filled yet, and IBKR sends no price now.";
+"review.sent.changePrice" = "Change Price…";
+"notifications.fact.sample.partsDiffer" = "Stop or target of another size: %@";
+"notifications.fact.partsAfterFill" = "The order filled with %@, and its stop or target is for %@. Change its size, or it sells or buys more or less than the position.";
+"peek.fact.p.closingLeaves" = "Closing leaves %@ × %@ working: it was placed in another app.";
+"peek.fact.p.closingLeavesMany" = "Closing leaves %@ orders on %@ working: they were placed in other apps.";
+"peek.fact.p.closingCancelsSome" = "Closing cancels %@ of the %@ orders on %@: the rest was placed in another app.";
+"cancel.note.allDoneOne" = "Cancel All: 1 order cancelled.";
+"cancel.note.allDone" = "Cancel All: %@ orders cancelled.";
+"cancel.note.allFilledOne" = "One had filled already.";
+"cancel.note.allFilled" = "%@ had filled already.";
+"review.cancelAlert.more" = "and %@ more";
+"review.warning.cancelsMany" = "Closing cancels your %@ orders on %@:";
+"review.exercise.contracts" = "Contracts";
+"review.exercise.ofHeld" = "of %@ held";
+"review.exercise.noMoney" = "This takes %@, and your buying power is %@: IBKR may refuse the exercise, or sell positions to pay for it.";

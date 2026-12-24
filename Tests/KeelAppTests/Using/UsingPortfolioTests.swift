@@ -186,7 +186,9 @@ struct UsingPortfolioTests {
             #expect(await user.waits { user.store.liveOpenOrders.filter(\.status.isWorking).count == 6 })
             try await user.click("Orders 6")
             try await user.click("Cancel All…")
-            #expect(await user.waits { user.button("Cancel 6 Orders?").window != nil })
+            #expect(await user.nowSees("Cancel all 6 working orders?"))
+            let question = try #require(user.store.overlays.confirmationAlert?.message)
+            #expect(question.contains("Buy limit 170.00 \u{00D7} 10 NVDA\n") && question.contains("Sell stop limit 165.00 \u{00D7} 10 NVDA\n"), "\(question)")
         }
     }
 

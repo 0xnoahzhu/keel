@@ -286,6 +286,7 @@ public struct TradingPhrases: Sendable, Hashable {
         case .changeRefused: key = "notChanged"
         case .cancelRefused: key = "notCancelled"
         case .message: key = "message"
+        case .partsDiffer: key = "partsDiffer"
         }
         return t("notifications.fact.sample.\(key)", titleWithSize(of: draft, quantity: notice.quantity, quote: notice.quote))
     }

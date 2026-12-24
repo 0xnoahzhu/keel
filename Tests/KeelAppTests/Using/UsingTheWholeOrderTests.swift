@@ -125,7 +125,7 @@ struct UsingTheWholeOrderTests {
             try await user.chooses("Trade", "Close Position…")
             #expect(await user.nowSees(.kind(OrderReviewView.self)))
             let review = try #require(user.store.openedReview()?.review)
-            let note = try #require(review.speech.notes.first { $0.contains("172.00") })
+            let note = try #require(review.speech.warnings.first { $0.contains("172.00") })
             #expect(user.sight.things().contains { $0.name == note })
             #expect((user.controller.orderWindowSheetController.view.accessibilityValue() as? String)?.contains(note) == true)
         }

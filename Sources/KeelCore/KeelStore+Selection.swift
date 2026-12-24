@@ -5,7 +5,7 @@ import KeelStorage
 /// An order or a position that was selected when it left the account's lists.
 struct DepartedSelection {
     enum Thing {
-        case order(id: String, orderId: Int, clientId: Int)
+        case order(Order)
         /// Closed by a fill on this side.
         case position(closing: OrderSide)
     }
@@ -33,7 +33,7 @@ extension KeelStore {
             departedSelection = DepartedSelection(
                 selection: .order(id: id),
                 contract: order.contract,
-                thing: .order(id: id, orderId: order.orderId, clientId: order.clientId),
+                thing: .order(order),
                 leftAt: clock.now
             )
         }
@@ -68,12 +68,14 @@ extension KeelStore {
 
     private func whatBecame(of departed: DepartedSelection) -> (selection: WorkspaceSelection, isSettled: Bool)? {
         switch departed.thing {
-        case .order(let id, let orderId, let clientId):
-            let done = liveCompletedOrders.first { $0.order.id == id }
-            if let done, done.outcome != .filled { return (.cancelledOrder(id: id), true) }
-            // Orders of TWS share the number 0: the contract tells them apart as far as anything does.
+        case .order(let order):
+            let done = liveCompletedOrders.first { $0.order.id == order.id }
+            if let done, done.outcome != .filled { return (.cancelledOrder(id: order.id), true) }
+            // Orders of TWS share the number 0: without the number that IBKR keeps for good, the contract tells them apart as far as
+            // anything does.
             let last = newestFill {
-                $0.orderId == orderId && $0.clientId == clientId && (orderId != 0 || $0.contract.id == departed.contract.id)
+                order.isOrder(of: $0) || order.permId == nil && order.orderId == 0 && $0.orderId == 0 && $0.clientId == order.clientId
+                    && $0.contract.id == departed.contract.id
             }
             return last.map { (.fill(id: $0.id), false) }
         case .position(let closing):

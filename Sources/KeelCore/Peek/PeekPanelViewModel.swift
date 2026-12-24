@@ -2013,6 +2013,9 @@ extension KeelStore {
                 }
                 if let sym = vm.target.primarySymbol {
                     let side: OrderSide = (upper == "B") ? .buy : .sell
+                    if let option = previewedOption(vm.target) {
+                        return await openOrderTicket(for: option, side: side)
+                    }
                     _ = openOrderTicket(symbol: sym, side: side)
                     return true
                 }
@@ -2104,6 +2107,10 @@ extension KeelStore {
             return true
 
         case .addProtectiveStop(let symbol, let side, let quantity, let stopPrice):
+            // The same function as `Add Stop…` in the menu Trade, so both propose the same.
+            if let position = effectivePositions.first(where: { $0.contract.symbol == symbol && $0.contract.kind != .option && $0.quantity != 0 }) {
+                return act.said(await openProtectiveStopTicket(of: position))
+            }
             return openCustomPeekOrderDraft(
                 contract: market.knownContract(symbol),
                 rawSymbol: symbol,
@@ -2208,7 +2215,9 @@ extension KeelStore {
             selectPortfolioTab(.orders)
             if let orderId {
                 setPortfolioOrderSymbolFilter(nil)
-                setSelection(.order(id: orderId))
+                // One that has ended stands under Done today.
+                let hasEnded = !effectiveOpenOrders.contains { $0.id == orderId && $0.status.isWorking }
+                setSelection(hasEnded ? .cancelledOrder(id: orderId) : .order(id: orderId))
             } else {
                 setPortfolioOrderSymbolFilter(symbol)
             }

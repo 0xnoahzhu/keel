@@ -133,7 +133,7 @@ extension KeelStore {
     private func logWhatCannotBe() {
         let orders = liveOpenOrders + liveCompletedOrders.map(\.order)
         for order in orders where orderThreads.sentIds.contains(order.id) && order.comboLegs.isEmpty {
-            let fills = liveExecutions.filter { $0.orderId == order.orderId && $0.clientId == order.clientId }
+            let fills = liveExecutions.filter(order.isOrder(of:))
             let sum = fills.reduce(Decimal(0)) { $0 + $1.quantity }
             guard sum != order.filledQuantity else { continue }
             log.writeWhenChanged(.fault, "fills-differ", of: order.id, LogFields(contract: order.contract).with([

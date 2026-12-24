@@ -25,6 +25,8 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
     public var onToggleWarning: ((String) -> Void)?
     public var onSelectHoursFix: ((TradingHoursChoice) -> Void)?
     public var onUseSuggestedSize: (() -> Void)?
+    var onTypeContracts: ((String) -> Void)?
+    var onStepContracts: ((_ direction: Int, _ isLarge: Bool) -> Void)?
 
     /// Between two blocks of the review, and between two parts of the preview.
     private static let blockGap: CGFloat = 12
@@ -178,6 +180,16 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
             let ch = comboWell.preferredHeight
             comboWell.frame = CGRect(x: padX, y: y, width: contentW, height: ch)
             y += ch + Self.blockGap
+        }
+
+        // How many contracts are exercised (A87).
+        if let text = review.contractsText {
+            let row = rows.view("contracts") { ExerciseContractsView(theme: theme) }
+            row.field.onTextChanged = { [weak self] in self?.onTypeContracts?($0) }
+            row.field.onStep = { [weak self] in self?.onStepContracts?($0, $1) }
+            row.show(review, text: text)
+            row.frame = CGRect(x: padX, y: y, width: contentW, height: ExerciseContractsView.height)
+            y += ExerciseContractsView.height + Self.blockGap
         }
 
         // 6. Option Exercise / Lapse well
@@ -1069,7 +1081,7 @@ private final class ReviewWarningCardView: KeelFlippedView, KeelThemeable {
         let textW = max(60, width - 10 - textInset)
         let attrs = KeelTypography.attributes(style: .body, color: theme.text, lineBreakMode: .byWordWrapping)
         let box = (row.text as NSString).boundingRect(
-            with: CGSize(width: textW, height: 300),
+            with: CGSize(width: textW, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: attrs
         )

@@ -426,29 +426,9 @@ public final class PortfolioPageViewController: NSViewController {
             _ = self.store.openModifyOrderPopover(orderId: oid, anchor: anchor)
         }
         tableView.onAskCancelOrder = { [weak self] oid in
-            guard let self else { return }
-            _ = CancelOrderAlert.presentSingleOrderCancel(orderId: oid, in: self.store)
+            _ = self?.store.askCancelOrder(id: oid)
         }
-        tableView.onArmCancelAll = { [weak self] in
-            _ = self?.store.armPortfolioCancelAll()
-        }
-        tableView.onDisarmCancelAll = { [weak self] in
-            self?.store.disarmPortfolioCancelAll()
-        }
-        tableView.onConfirmArmedCancelAll = { [weak self] in
-            guard let self else { return }
-            let count = self.store.liveOpenOrders.filter { $0.status.isWorking }.count
-            self.store.disarmPortfolioCancelAll()
-            guard count > 0, self.store.tradeGate.isAllowed else {
-                _ = self.store.askCancelAllOrders()
-                return
-            }
-            let alert = CancelOrderAlert.makeCancelAllOverlay(
-                workingCount: count,
-                localizer: self.store.localizer
-            )
-            self.store.presentPortfolioConfirmationAlert(alert)
-        }
+        tableView.onAskCancelAll = { [weak self] in _ = self?.store.askCancelAllOrders() }
         tableView.onReviewPendingOrderModification = { [weak self] oid in
             _ = self?.store.openModifyOrderReview(orderId: oid)
         }
@@ -495,6 +475,11 @@ public final class PortfolioPageViewController: NSViewController {
         }
 
         // Inline feedback / Undo notes & Context Menu
+        tableView.isWaitingToClose = { [weak self] note in self?.store.orderToChange(from: note) != nil }
+        tableView.onChangeClosingPrice = { [weak self] note in
+            guard let store = self?.store, let id = store.orderToChange(from: note) else { return }
+            _ = store.openModifyOrderReview(orderId: id)
+        }
         tableView.onUndoInlineNote = { [weak self] area in
             guard let self else { return }
             let entryId = self.store.undoSnapshot.note(for: area)?.undoEntryId
@@ -647,7 +632,8 @@ public final class PortfolioPageViewController: NSViewController {
             let qty = isOption ? 1 : max(1, min(100, abs(pos.quantity.wholeShares)))
             _ = store.openPortfolioContractOrderTicket(contract: pos.contract, side: side, quantity: qty)
         case .close:
-            _ = store.openClosePositionReview(symbol: pos.contract.symbol)
+            // The contract of this row, never the shares or another option of the same underlying (A87).
+            Task { @MainActor [store] in _ = await store.openClosingReview(contractId: pos.contract.id) }
         case .options:
             Task { @MainActor [weak self] in
                 await self?.store.openOptionChain(of: pos.contract.symbol, at: pos.contract)
@@ -657,10 +643,13 @@ public final class PortfolioPageViewController: NSViewController {
             let gate = store.currentTradeGate(forSymbol: pos.contract.symbol)
             if gate.isAllowed {
                 // A21: the review of the exercise is the sheet for it.
-                Task { @MainActor [store] in _ = await store.openExerciseReview(pos.contract) }
+                Task { @MainActor [store] in await store.askToExercise(pos.contract, action: .exercise) }
             } else {
                 _ = store.openPortfolioContractOrderTicket(contract: pos.contract, side: .buy, quantity: 1)
             }
+        case .lapse:
+            guard isOption, pos.quantity > 0 else { return }
+            Task { @MainActor [store] in await store.askToExercise(pos.contract, action: .lapse) }
         case .addAlert:
             store.openAlertWindow(isOption ? .option(contractId: pos.contract.id) : .position(id: positionId))
         }
@@ -701,6 +690,7 @@ public final class PortfolioPageViewController: NSViewController {
         case "reduce": return position(.reduce)
         case "close": return position(.close)
         case "exercise": return position(.exercise)
+        case "lapse": return position(.lapse)
         case "chain": return position(.options)
         case "alert":
             return { [weak self] in
@@ -737,10 +727,7 @@ public final class PortfolioPageViewController: NSViewController {
                 _ = self.store.openModifyOrderPopover(orderId: id, anchor: anchor)
             }
         case "cancel":
-            return { [weak self] in
-                guard let self else { return }
-                _ = CancelOrderAlert.presentSingleOrderCancel(orderId: id, in: self.store)
-            }
+            return { [weak self] in _ = self?.store.askCancelOrder(id: id) }
         case "replay":
             guard let happenedAt = menu.happenedAt else { return nil }
             return { [weak self] in self?.replay(symbol, at: happenedAt) }

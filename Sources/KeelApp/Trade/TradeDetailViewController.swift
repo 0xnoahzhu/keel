@@ -259,7 +259,7 @@ public final class TradeDetailViewController: NSViewController {
             guard let row = popover.argument.flatMap({ activityView.row(id: $0) }) else { return }
             switch itemId {
             case "openNotification": openNotification(id: row.referenceId)
-            case "cancelOrder": _ = CancelOrderAlert.presentSingleOrderCancel(orderId: row.referenceId, in: store)
+            case "cancelOrder": _ = store.askCancelOrder(id: row.referenceId)
             default: replayMoment(of: row)
             }
         default:

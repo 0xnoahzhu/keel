@@ -134,7 +134,7 @@ public enum PeekPositionKinds: Sendable {
         let workingOrders = context.openOrders.filter { ord in
             ord.status.isWorking
                 && ord.contract.symbol == sym
-                && ord.contract.kind != .option
+                && ord.isOnShares
         }
         let firstOrder = workingOrders.first
         let priceAlerts = activePriceAlerts(for: sym, in: context.alerts)
@@ -424,23 +424,23 @@ public enum PeekPositionKinds: Sendable {
         let newsResult = PeekStageBuilder.buildNewsTab(symbol: sym, context: context)
 
         let exitSide: OrderSide = isLong ? .sell : .buy
-        let protectiveStop = workingOrders.first { $0.side == exitSide && $0.isProtectiveStopOrder }
+        let protectiveStop = ProtectiveStop.working(for: position, in: workingOrders, clientId: context.ownClientId)
         // A new stop starts two percent from the market. As long as there is no price, no stop is offered.
         var moreItems: [PeekMoreMenuItemViewModel] = []
-        let stopReference = isLong ? (q.bid ?? lastPx) * 0.98 : (q.ask ?? lastPx) * 1.02
+        let newStop = ProtectiveStop.proposedPrice(for: position, quote: q, last: lastPx)
         if let protectiveStop {
             moreItems.append(
                 PeekMoreMenuItemViewModel(
                     id: "more-stop", title: "Modify Stop\u{2026}", action: .modifyOrder(orderId: protectiveStop.id)
                 )
             )
-        } else if stopReference.isFinite, partReason == nil {
+        } else if let newStop, partReason == nil {
             moreItems.append(
                 PeekMoreMenuItemViewModel(
                     id: "more-stop",
                     title: "Add Stop\u{2026}",
                     action: .addProtectiveStop(
-                        symbol: sym, side: exitSide, quantity: wholeQty, stopPrice: (stopReference * 100.0).rounded() / 100.0
+                        symbol: sym, side: exitSide, quantity: wholeQty, stopPrice: newStop
                     )
                 )
             )
@@ -455,7 +455,15 @@ public enum PeekPositionKinds: Sendable {
 
         let exitOrders = workingOrders.filter { $0.side == exitSide }
         let footText: String
-        if exitOrders.count == 1, let single = exitOrders.first {
+        let staying = exitOrders.filter { !$0.isPlacedByKeel(clientId: context.ownClientId) }
+        if let other = staying.first {
+            // Keel cannot cancel what another program placed: the review of the closing says the same.
+            footText = staying.count < exitOrders.count
+                ? "Closing cancels \(exitOrders.count - staying.count) of the \(exitOrders.count) orders on \(sym): the rest was placed in another app."
+                : staying.count == 1
+                ? "Closing leaves \(orderTitle(other)) \u{00D7} \(KeelFormat.quantity(other.remainingQuantity)) working: it was placed in another app."
+                : "Closing leaves \(staying.count) orders on \(sym) working: they were placed in other apps."
+        } else if exitOrders.count == 1, let single = exitOrders.first {
             footText = "Closing cancels \(orderTitle(single)) \u{00D7} \(KeelFormat.quantity(single.remainingQuantity))."
         } else if exitOrders.count > 1 {
             let sideWord = exitSide == .sell ? "sell" : "buy"
@@ -472,7 +480,8 @@ public enum PeekPositionKinds: Sendable {
                 PeekCommandButtonViewModel(
                     id: "cmd-add",
                     title: "Add\u{2026}",
-                    keyCap: "B",
+                    // One letter, one side: B buys and S sells, also where a short position grows by selling.
+                    keyCap: isLong ? "B" : "S",
                     tooltip: "\(isLong ? "Buy more " : "Sell more ")\(sym) in the order window",
                     tooltipAlignment: .leading,
                     action: .addToPosition(symbol: sym, side: isLong ? .buy : .sell)
@@ -480,7 +489,7 @@ public enum PeekPositionKinds: Sendable {
                 PeekCommandButtonViewModel(
                     id: "cmd-reduce",
                     title: "Reduce\u{2026}",
-                    keyCap: "S",
+                    keyCap: isLong ? "S" : "B",
                     tooltip: "\(isLong ? "Sell part of the " : "Buy back part of the ")\(qtyStr) shares in the order window",
                     tooltipAlignment: .center,
                     action: .reducePosition(symbol: sym, side: exitSide, quantity: reduceQty),

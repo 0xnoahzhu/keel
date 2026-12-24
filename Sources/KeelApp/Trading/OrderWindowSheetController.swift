@@ -671,6 +671,15 @@ public final class OrderWindowSheetController: NSViewController {
             self?.reloadFromStore()
         }
 
+        reviewView.onTypeContracts = { [weak self] text in
+            self?.store.openedReview()?.typeContracts(text)
+            self?.reloadFromStore()
+        }
+        reviewView.onStepContracts = { [weak self] direction, isLarge in
+            self?.store.openedReview()?.stepContracts(direction, isLarge: isLarge)
+            self?.reloadFromStore()
+        }
+
         leftColumnView.onDropChange = { [weak self] in
             self?.mutateTicket { _ = $0.clear() }
         }

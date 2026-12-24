@@ -107,7 +107,9 @@ struct ClosingOrdersTests {
                 + "position when it fills. Cancel it there, for example in TWS or IBKR Mobile.")
             // It is not among those that go.
             #expect(review.previewRequest?.cancelsWorkingOrderIds == [own.id])
-            #expect(!review.warnings.contains { $0.id == "cancel-\(foreign.id)" || $0.id == "working" })
+            #expect(!review.warnings.contains { $0.id == "working" })
+            let goes = try #require(review.warnings.first { $0.id == OrderReviewViewModel.cancelledOrdersId })
+            #expect(goes.text == "Closing cancels your Sell limit 200.00 \u{00D7} 100 on NVDA.")
         }
         let chinese = try OrderReviewViewModel.close(
             environment: Fixture.environment(held: 600, language: .simplifiedChinese), workingOrders: [foreign, own]

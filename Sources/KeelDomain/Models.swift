@@ -231,7 +231,7 @@ public struct AlertedLevel: Sendable, Hashable, Codable {
 /// The order that a notification tells of, with all that its title and its text are written from.
 public struct OrderNotice: Sendable, Hashable, Codable {
     public enum News: String, Sendable, Hashable, Codable {
-        case placed, changed, cancelled, expired, changeRefused, rejected, notArrived, answerLost, cancelRefused, message
+        case placed, changed, cancelled, expired, changeRefused, rejected, notArrived, answerLost, cancelRefused, message, partsDiffer
     }
 
     public let news: News

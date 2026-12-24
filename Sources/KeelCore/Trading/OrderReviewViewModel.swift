@@ -153,11 +153,19 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     /// The order of a new order, a change or a closing order.
     public private(set) var ticket: OrderTicketViewModel?
     public let combo: ComboReviewSubject?
-    public let exercise: OptionExerciseRequest?
+    public private(set) var exercise: OptionExerciseRequest?
+    /// What was typed in the field for the number of contracts (`ExerciseOfSome.swift`).
+    var typedContracts: String?
     public private(set) var arming: ReviewArmingState
     /// The quote of now, for the list beside the chart. The order and its figures keep the one of the moment the sheet opened.
     private var liveQuote: Quote?
     private(set) var answer: PreviewAnswer = .asking
+    /// IBKR has seen this order and turned it down: that is no refused preview.
+    private var wasRefusedAsSent = false
+    /// What the limit of a closing order rests on, and whether Confirm came too late for the limit before (A87).
+    private var closingPrice: ClosingPrice?
+    private var hasMovedAtConfirm = false
+    private var isBeyondTheMarket = false
     /// The order left Keel and the connection broke before IBKR said a word: it may work already, so it is not offered again
     /// before the lists of the next connection were read.
     public private(set) var isAnswerUnknown = false
@@ -167,7 +175,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     private var isRefusalComplete = false
 
     /// The quote the order was written at; the warnings compare with it.
-    let quoteAtReview: Quote?
+    private(set) var quoteAtReview: Quote?
     let heldAtReview: Decimal
     /// Orders that go when a position is closed.
     private(set) var cancelledOrders: [Order]
@@ -211,6 +219,10 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         self.hasClosingOrder = hasClosingOrder
         self.hasAttachedOrders = hasAttachedOrders
         self.arming = ReviewArmingState(warnings: [], previewPhase: .asking)
+        if kind == .close, let ticket {
+            closingPrice = ClosingPrice(side: ticket.draft.side, in: environment)
+            isBeyondTheMarket = Self.isBeyondTheMarket(ticket.draft, in: environment) ?? false
+        }
         restart()
     }
 
@@ -279,7 +291,11 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         draft.isClosingPosition = true
         draft.isTouched = true
         draft.note = closingReference
-        if let limitPrice, limitPrice.isFinite, limitPrice > 0 { draft.limitPrice = limitPrice }
+        if let limitPrice, limitPrice.isFinite, limitPrice > 0 {
+            draft.limitPrice = limitPrice
+        } else {
+            draft.proposedPrices = [.limit]
+        }
         let ticket = OrderTicketViewModel(draft: draft, environment: environment)
         return .success(closing(ticket, workingOrders: workingOrders, clientId: clientId))
     }
@@ -409,6 +425,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     /// its tick.
     private mutating func restart() {
         isRefusalComplete = false
+        wasRefusedAsSent = false
         let ticked = Set(arming.warnings.filter { arming.tickedWarningIds.contains($0.id) })
         let warnings = makeWarnings()
         answer = kind == .exercise ? .notNeeded : .asking
@@ -418,6 +435,20 @@ public struct OrderReviewViewModel: Sendable, Hashable {
             previewPhase: kind == .exercise ? .ready : .asking,
             tradingBlockedReason: environment.gate.isAllowed ? nil : environment.gate.reason
         )
+    }
+
+    /// The number in the field changed. `nil`: it cannot be sent, and the review stays with the last good one.
+    mutating func reviewExercise(of quantity: Int?) {
+        guard let former = exercise else { return }
+        let stale = arming.problems.first { $0 == t("review.stale.position", phrases.contractLabel(environment.contract)) }
+        if let quantity {
+            exercise = OptionExerciseRequest(
+                accountId: former.accountId, contract: former.contract, action: former.action, quantity: quantity,
+                overrideAutomaticAction: former.overrideAutomaticAction
+            )
+        }
+        restart()
+        arming.problems = [stale, contractsProblem].compactMap(\.self)
     }
 
     /// What IBKR is asked to preview; nil for an exercise.
@@ -441,8 +472,46 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         liveQuote = newEnvironment.quote
         environment.localizer = newEnvironment.localizer
         arming.tradingBlockedReason = environment.gate.isAllowed ? nil : environment.gate.reason
-        arming.problems = staleReason(held: newEnvironment.heldQuantity, workingOrders: workingOrders).map { [$0] } ?? []
+        arming.problems = [staleReason(held: newEnvironment.heldQuantity, workingOrders: workingOrders), contractsProblem].compactMap(\.self)
         if let workingOrders { compare(with: workingOrders) }
+        followTheMarket(in: newEnvironment)
+    }
+
+    /// The limit that Keel proposed for a closing order goes along with the market. A price the user set stays, and so does one whose
+    /// quote stands still; the lines above the preview say what is to be said about it.
+    private mutating func followTheMarket(in newEnvironment: OrderTicketEnvironment) {
+        guard kind == .close, !arming.isSending, !isAnswerUnknown, var followed = ticket else { return }
+        let price = ClosingPrice(side: followed.draft.side, in: newEnvironment)
+        if case .live = price, followed.draft.orderType == "LMT", followed.draft.follows(.limit) {
+            var draft = followed.draft
+            draft.limitPrice = OrderDraft.defaultLimitPrice(
+                side: draft.side, quote: newEnvironment.quote, contract: draft.contract, rule: newEnvironment.priceIncrementRule
+            ) ?? draft.limitPrice
+            followed.receive(newEnvironment, isUnderReview: true)
+            followed.receive(draft: draft)
+        }
+        let isBeyond = Self.isBeyondTheMarket(followed.draft, in: newEnvironment) ?? false
+        guard followed.draft.limitPrice != ticket?.draft.limitPrice || price != closingPrice || isBeyond != isBeyondTheMarket else { return }
+        if followed.draft.limitPrice != ticket?.draft.limitPrice { quoteAtReview = newEnvironment.quote }
+        ticket = followed
+        closingPrice = price
+        isBeyondTheMarket = isBeyond
+        // The same words with another price keep their tick: a line that has to be ticked anew at every price could never be.
+        let ticked = arming.warnings.filter { arming.tickedWarningIds.contains($0.id) }
+        let warnings = makeWarnings() + arming.warnings.filter { $0.id == Self.previewWarningId }
+        arming.warnings = warnings
+        arming.tickedWarningIds = Set(warnings.filter { warning in
+            ticked.contains(warning) || Self.staysTickedWhilePricesMove(warning.id) && ticked.contains { $0.id == warning.id }
+        }.map(\.id))
+    }
+
+    /// Confirm was pressed at a limit that the market has left since the sheet was drawn. `true`: nothing may be sent now, and the
+    /// review says why. A limit whose waiting was ticked goes out as it stands.
+    mutating func holdBackClosing(_ newEnvironment: OrderTicketEnvironment, workingOrders: [Order]) -> Bool {
+        guard kind == .close, let before = ticket?.draft, Self.isBeyondTheMarket(before, in: newEnvironment) == true else { return false }
+        hasMovedAtConfirm = before.follows(.limit)
+        receive(newEnvironment, workingOrders: workingOrders)
+        return ticket?.draft.limitPrice != before.limitPrice || !arming.isArmed
     }
 
     /// Orders come and go while the review is open, also from other programs. One that can fill beside this order gets its line, with
@@ -575,6 +644,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         guard let error = error as? BrokerError else { return localizer.string("review.refused") }
         switch error {
         case .orderNotFound: return localizer.string("review.stale.order")
+        case .orderRejected(103?, _): return localizer.string("review.numberTaken")
         case .orderRejected(_, let reason): return localizer.format("review.rejected", withoutStop(reason))
         case .changeRefused(_, _, let reason): return localizer.format("review.fact.changeRefused", withoutStop(reason))
         case .closeStopped(let blocking, let reason, let cancelled):
@@ -584,9 +654,10 @@ public struct OrderReviewViewModel: Sendable, Hashable {
                 : reason.map { localizer.format("review.fact.closeStoppedBecause", name, withoutStop(phrases.text($0))) }
                     ?? localizer.format("review.fact.closeStopped", name)
             return cancelled.isEmpty ? why : sentences([why, cancelledBefore(cancelled, phrases: phrases)], localizer)
-        case .closeRefused(_, let reason, let cancelled):
+        case .closeRefused(let code, let reason, let cancelled):
             return sentences(
-                [localizer.format("review.rejected", withoutStop(reason)), cancelledBefore(cancelled, phrases: phrases)], localizer
+                [message(for: BrokerError.orderRejected(code: code, reason: reason), phrases: phrases), cancelledBefore(cancelled, phrases: phrases)],
+                localizer
             )
         case .closeNotSent(let why, let cancelled):
             return sentences([message(for: why, phrases: phrases), cancelledBefore(cancelled, phrases: phrases)], localizer)
@@ -698,6 +769,9 @@ public struct OrderReviewViewModel: Sendable, Hashable {
             cancelledBeforeAnswer = cancelled
         case .changeRefused, .changeUnconfirmed:
             isRefusalComplete = true
+        case .orderRejected, .closeRefused:
+            wasRefusedAsSent = true
+            isRefusalComplete = true
         default:
             break
         }
@@ -712,8 +786,12 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         refuse(OrderPreviewRefusal(code: nil, text: Self.sentences(texts, environment.localizer)))
     }
 
-    /// `"Sent to IBKR: Sell 600 NVDA, stop 172.00, …"`.
-    public var sentText: String { t("review.sent", sentence) }
+    /// `"Sent to IBKR: Sell 600 NVDA, stop 172.00, …"`; a change is told as one, with the old and the new value.
+    public var sentText: String {
+        guard kind == .modify, let order = ticket?.modifiedOrder, !changes.isEmpty else { return t("review.sent", sentence) }
+        let what = changes.map { "\($0.label) \($0.before) \u{2192} \($0.after)" }.joined(separator: ", ")
+        return t("review.changed", Self.name(of: order, phrases: phrases), what)
+    }
 
     public enum KeyOutcome: Sendable, Hashable {
         case ignored, confirm, cancel
@@ -754,12 +832,15 @@ extension OrderReviewViewModel {
             if let working = workingOrdersWarning(draft, hasShortWarning: warnings.contains { $0.id == "short" }) {
                 warnings.append(working)
             }
-            return kind == .close ? closingBlocks(draft) + warnings + ordersElsewhereWarning : warnings
+            guard kind == .close else { return warnings }
+            let price = closingPrice.map { closingPriceLines(draft, $0, moved: hasMovedAtConfirm, isBeyond: isBeyondTheMarket) } ?? []
+            let others = warnings.filter { !$0.id.hasPrefix("cancel-") }
+            return closingBlocks(draft) + cancelledOrdersWarning + price + others + ordersElsewhereWarning
         case .combo:
             return comboWarnings
         case .exercise:
-            guard environment.isLive else { return exerciseWarnings }
-            return exerciseWarnings + [ReviewWarning(id: "live", text: phrases.text(OrderDescriber.liveAccountWarning), mustTick: true)]
+            guard environment.isLive else { return exerciseWarnings + moneyForSharesWarning }
+            return exerciseWarnings + moneyForSharesWarning + [ReviewWarning(id: "live", text: phrases.text(OrderDescriber.liveAccountWarning), mustTick: true)]
         }
     }
 
@@ -811,18 +892,23 @@ extension OrderReviewViewModel {
         localizer.list(orders.map { "\(title(of: $0)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity))" })
     }
 
-    /// The same warning in the user's words. A cancelled order is named from the order itself.
+    /// The orders that go for the closing order, all in one line to tick (A87, REH-O33): the protective stops first.
+    private var cancelledOrdersWarning: [ReviewWarning] {
+        guard let first = cancelledOrders.first else { return [] }
+        let contract = phrases.contractLabel(first.contract)
+        let isStop = { (order: Order) in order.side == self.reviewedDraft?.side && order.isProtectiveStopOrder }
+        let named = (cancelledOrders.filter(isStop) + cancelledOrders.filter { !isStop($0) }).map { names(of: [$0]) }
+        let text = named.count == 1
+            ? t("review.warning.cancels", title(of: first), KeelFormat.quantity(first.remainingQuantity), contract)
+            : t("review.warning.cancelsMany", KeelFormat.integer(named.count), contract) + "\n" + named.joined(separator: "\n")
+        return [ReviewWarning(id: Self.cancelledOrdersId, text: text, mustTick: true)]
+    }
+
+    static let cancelledOrdersId = "cancels"
+
+    /// The same warning in the user's words.
     private func translated(_ warning: ReviewWarning) -> ReviewWarning {
-        var text = phrases.text(warning.text)
-        if let order = cancelledOrders.first(where: { warning.id == "cancel-\($0.id)" }) {
-            text = t(
-                "review.warning.cancels",
-                title(of: order),
-                KeelFormat.quantity(order.remainingQuantity),
-                phrases.contractLabel(order.contract)
-            )
-        }
-        return ReviewWarning(id: warning.id, text: text, mustTick: warning.mustTick, isBlocking: warning.isBlocking)
+        ReviewWarning(id: warning.id, text: phrases.text(warning.text), mustTick: warning.mustTick, isBlocking: warning.isBlocking)
     }
 
     private func title(of order: Order) -> String {
@@ -964,12 +1050,6 @@ extension OrderReviewViewModel {
             notes.append(ticket?.withStopLimitNote(attached) ?? attached)
         }
         if kind == .place, let outcome = outcomeText { notes.append(outcome) }
-        if !cancelledOrders.isEmpty {
-            notes.append(t("review.cancels", localizer.list(cancelledOrders.map { order in
-                let key = order.contract.kind == .option ? "review.cancelledContracts" : "review.cancelledShares"
-                return t(key, title(of: order), KeelFormat.quantity(order.remainingQuantity))
-            })))
-        }
         if let realized = realizedPnL {
             notes.append(t("review.realized", KeelFormat.usd(realized, signed: true)))
         }
@@ -1170,7 +1250,10 @@ extension OrderReviewViewModel {
             }
         }
         return OrderReviewPreviewSection(
-            caption: answer == .estimated ? t("review.preview.comboCaption") : environment.previewName,
+            caption: wasRefusedAsSent ? t("review.refusedAsSent")
+                : answer == .estimated ? t("review.preview.comboCaption")
+                // IBKR gives no preview of an exercise: what stands there is Keel's own.
+                : answer == .notNeeded ? t("phrase.estimate") : environment.previewName,
             askingText: answer == .asking ? t("review.preview.asking") : nil,
             marginHeads: marginRows.isEmpty ? [] : ["before", "change", "after"].map { t("review.preview.\($0)") },
             marginRows: marginRows,

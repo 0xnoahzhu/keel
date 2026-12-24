@@ -1345,6 +1345,8 @@ public struct OrderExecution: Sendable, Hashable, Codable, Identifiable {
     public let realizedPnL: Double?
     public let isLiquidation: Bool
     public let pendingPriceRevision: Bool
+    /// IBKR's own number of the order this fill belongs to, the same in every program (A87).
+    public internal(set) var permId: Int?
 
     public init(
         id: String? = nil,
@@ -1393,6 +1395,13 @@ public struct OrderExecution: Sendable, Hashable, Codable, Identifiable {
         self.pendingPriceRevision = pendingPriceRevision
     }
 
+    /// The same fill with IBKR's own number of its order; 0 is none.
+    public func withPermId(_ number: Int?) -> OrderExecution {
+        var copy = self
+        copy.permId = number == 0 ? nil : number
+        return copy
+    }
+
     public var sessionKind: SessionKind? {
         session.flatMap(SessionKind.init(rawValue:))
     }
@@ -1431,6 +1440,7 @@ public struct OrderExecution: Sendable, Hashable, Codable, Identifiable {
             isLiquidation: try container.decodeIfPresent(Bool.self, forKey: .isLiquidation) ?? false,
             pendingPriceRevision: try container.decodeIfPresent(Bool.self, forKey: .pendingPriceRevision) ?? false
         )
+        permId = try container.decodeIfPresent(Int.self, forKey: .permId)
     }
 }
 

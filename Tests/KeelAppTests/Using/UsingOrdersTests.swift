@@ -127,13 +127,13 @@ struct UsingOrdersTests {
         }
     }
 
-    @Test("O4: Add Stop and Target… is for the selected position, not the last symbol of Trade")
+    @Test("O4: Modify Stop… is for the selected position, not the last symbol of Trade: NVDA has a stop at work")
     func attachesToSelectedPosition() async throws {
         try await AppUser.opensKeel { user in
             try await user.hasLookedAtMetaAndSelectsNvidia()
-            try await user.chooses("Trade", "Add Stop and Target…")
-            #expect(await user.waits { user.draft != nil })
-            #expect(user.draft?.contract.symbol == "NVDA")
+            try await user.chooses("Trade", "Modify Stop…")
+            #expect(await user.waits { user.store.orderInChange != nil })
+            #expect(user.store.orderInChange?.id == "o1")
         }
     }
 
@@ -176,19 +176,19 @@ struct UsingOrdersTests {
         }
     }
 
-    @Test("S15, O12: Add Stop and Target… proposes a stop 3 % away, good till cancelled, for the whole position")
+    @Test("S15, O12: Add Stop… proposes a stop 2 % from the bid as the preview does, good till cancelled, for the whole position")
     func protectiveStop() async throws {
         try await AppUser.opensKeel { user in
-            try await user.click(.row("NVDA", in: PortfolioTableView.self))
-            let last = try #require(user.last("NVDA"))
-            try await user.chooses("Trade", "Add Stop and Target…")
-            #expect(await user.nowSees("Sell NVDA"))
+            try await user.click(.row("MSFT", in: PortfolioTableView.self))
+            let bid = try #require(user.store.quote(for: Contract.stock("MSFT"))?.bid)
+            try await user.chooses("Trade", "Add Stop…")
+            #expect(await user.nowSees("Sell MSFT"))
             let draft = try #require(user.draft)
             let stop = try #require(draft.stopPrice)
             #expect(draft.side == .sell)
-            #expect(draft.quantity == 600)
+            #expect(draft.quantity == 120)
             #expect(draft.tif == .gtc)
-            #expect(abs(stop / last - 0.97) < 0.003)
+            #expect(abs(stop / bid - 0.98) < 0.0005)
         }
     }
 
@@ -757,9 +757,9 @@ struct UsingOrdersTests {
             try await user.clicksTab("orders")
             try await user.click(.row("AMD", in: PortfolioTableView.self))
             try await user.click("Cancel All…")
-            #expect(await user.waits { user.button("Cancel 4 Orders?").window != nil })
+            #expect(await user.nowSees("Cancel all 4 working orders?"))
             await user.press(.escape)
-            #expect(await user.waits { user.button("Cancel 4 Orders?").window == nil && user.button("Cancel All…").window != nil })
+            #expect(await user.nowMisses("Cancel all 4 working orders?"))
             #expect(user.store.selection != nil)
             #expect(user.store.liveOpenOrders.filter(\.status.isWorking).count == 4)
         }

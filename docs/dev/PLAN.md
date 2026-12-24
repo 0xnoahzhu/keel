@@ -1580,6 +1580,7 @@ The most serious faults that the final audit (`docs/dev/reviews/AUDIT-1.md`) and
 
 - **Not yours:** the wording of both languages as a whole (`A81`), orders after Confirm and unknown answers (`A83`), the order window itself (`A88`), the tables and History (`A89`).
 - **Tests:** one for each point, with the real window for 1, 2, 3, 5 and 11, and an account that holds shares and two options of one stock, a short position and an order of another program.
+17. Decided at 21:46, after the first session: `B` and `S`, as keys and in the menu Trade, name and trade the contract of the selected row, an option's too (`Buy NVDA Jan 15 200 Call…`), as the row's own buttons and the preview do. With nothing selected, or on Trade and Charts, they are the symbol in sight as before. The order window then opens with that contract; for a short position the letters keep their meaning (B buys back, S sells more).
 
 ### A88 The Order Window and What Orders Are Called (`ui`, after `A72`, `A74`)
 From `AUDIT-1.md` and `REHEARSAL-1.md`; look at each in the code first.

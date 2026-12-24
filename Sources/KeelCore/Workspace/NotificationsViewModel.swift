@@ -956,7 +956,9 @@ public final class NotificationsViewModel {
     private func rejectedOrder(for item: NotificationItem) -> Order? {
         guard item.kind == .reject else { return nil }
         if let id = item.facts.first(where: { $0.label == KeelStore.orderIdFact })?.value {
-            return store.liveCompletedOrders.first { $0.outcome == .rejected && String($0.order.orderId) == id }?.order
+            return store.liveCompletedOrders.first {
+                $0.outcome == .rejected && String($0.order.orderId) == id && (item.symbol == nil || $0.order.contract.symbol == item.symbol)
+            }?.order
         }
         return store.liveCompletedOrders.first { completed in
             completed.outcome == .rejected

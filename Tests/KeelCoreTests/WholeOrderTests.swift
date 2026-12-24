@@ -211,10 +211,10 @@ struct WholeOrderTests {
         let environment = try Fixture.environment(held: 600)
         let stop = try Fixture.workingOrder()
         var review = try OrderReviewViewModel.close(environment: environment, workingOrders: [stop]).get()
-        #expect(review.notes.contains { $0.contains("Sell stop 172.00") })
+        #expect(review.warnings.contains { $0.text.contains("Sell stop 172.00") })
         review.receive(environment, workingOrders: [])
-        #expect(!review.notes.contains { $0.contains("Sell stop 172.00") })
-        #expect(!review.warnings.contains { $0.id == "cancel-\(stop.id)" })
+        #expect(!review.warnings.contains { $0.text.contains("Sell stop 172.00") })
+        #expect(!review.warnings.contains { $0.id == OrderReviewViewModel.cancelledOrdersId })
         #expect(review.previewRequest?.cancelsWorkingOrderIds.isEmpty == true)
     }
 

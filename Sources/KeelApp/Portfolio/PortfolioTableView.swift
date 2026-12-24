@@ -57,8 +57,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             symbolFilterChip.theme = theme
             columnsButton.theme = theme
             cancelAllButton.theme = theme
-            keepOrdersButton.theme = theme
-            confirmCancelAllButton.theme = theme
             replayTagView.theme = theme
             ordersNoteBarView?.theme = theme
             columnsNoteBarView?.theme = theme
@@ -104,9 +102,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     public var onJumpToSymbolOrders: ((_ symbol: String, _ primaryOrderId: String?) -> Void)?
     public var onOpenModifyOrderPopover: ((_ orderId: String, _ anchorInSelf: CGRect) -> Void)?
     public var onAskCancelOrder: ((String) -> Void)?
-    public var onArmCancelAll: (() -> Void)?
-    public var onDisarmCancelAll: (() -> Void)?
-    public var onConfirmArmedCancelAll: (() -> Void)?
+    public var onAskCancelAll: (() -> Void)?
     public var onReviewPendingOrderModification: ((String) -> Void)?
     public var onDropPendingOrderModification: ((String) -> Void)?
     public var onResumeDraft: ((String) -> Void)?
@@ -124,6 +120,9 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
 
     // Notes & Context Menus
     public var onUndoInlineNote: ((UndoArea) -> Void)?
+    /// Whether a note is about a closing order that has not filled; its button is `Change Price…` (A87).
+    var isWaitingToClose: ((InlineNote) -> Bool)?
+    var onChangeClosingPrice: ((InlineNote) -> Void)?
     public var onDismissInlineNote: ((UndoArea) -> Void)?
     /// The menu of a row. The page does what is chosen, for the rows and for the tiles of the gallery alike.
     var onRowMenu: ((_ menu: PortfolioItemMenu, _ pointInSelf: CGPoint) -> Void)?
@@ -134,6 +133,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         case close
         case options
         case exercise
+        case lapse
         case addAlert
     }
 
@@ -170,8 +170,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     let replayTagView: KeelTagView
     private let columnsButton: KeelButton
     private let cancelAllButton: KeelButton
-    private let keepOrdersButton: KeelButton
-    private let confirmCancelAllButton: KeelButton
 
     private var ordersNoteBarView: KeelNoteBarView?
     private var columnsNoteBarView: KeelNoteBarView?
@@ -267,18 +265,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         self.cancelAllButton = KeelButton(
             title: localizer.string("portfolio.cancelAllEllipsis"),
             role: .standard,
-            size: .small,
-            theme: theme
-        )
-        self.keepOrdersButton = KeelButton(
-            title: localizer.string("portfolio.keep"),
-            role: .standard,
-            size: .small,
-            theme: theme
-        )
-        self.confirmCancelAllButton = KeelButton(
-            title: "",
-            role: .destructive,
             size: .small,
             theme: theme
         )
@@ -415,8 +401,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         addSubview(replayTagView)
         addSubview(columnsButton)
         addSubview(cancelAllButton)
-        addSubview(keepOrdersButton)
-        addSubview(confirmCancelAllButton)
 
         tabBar.onSelectTab = { [weak self] raw in
             if let tab = PortfolioTabId(rawValue: raw) {
@@ -435,16 +419,13 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             guard let self else { return }
             self.onToggleColumnsPopover?(self.columnsButton.frame)
         }
-        cancelAllButton.onAction = { [weak self] in self?.onArmCancelAll?() }
-        keepOrdersButton.onAction = { [weak self] in self?.onDisarmCancelAll?() }
-        confirmCancelAllButton.onAction = { [weak self] in self?.onConfirmArmedCancelAll?() }
+        cancelAllButton.onAction = { [weak self] in self?.onAskCancelAll?() }
     }
 
     private func syncLocalizedControls() {
         setAccessibilityLabel(localizer.string("portfolio.a11yTables"))
         columnsButton.title = localizer.string("portfolio.columnsEllipsis")
         cancelAllButton.title = localizer.string("portfolio.cancelAllEllipsis")
-        keepOrdersButton.title = localizer.string("portfolio.keep")
     }
 
     private func syncFromViewModel() {
@@ -485,13 +466,9 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         columnsButton.isEnabled = vm.positionsTab.isColumnsButtonEnabled
         columnsButton.disabledReason = vm.positionsTab.columnsButtonDisabledReason
 
-        let showArmedCancelAll = (tab == .orders && vm.ordersTab.isCancelAllArmed)
-        cancelAllButton.isHidden = (tab != .orders || showArmedCancelAll)
+        cancelAllButton.isHidden = (tab != .orders)
         cancelAllButton.isEnabled = vm.ordersTab.canCancelAll
         cancelAllButton.disabledReason = vm.ordersTab.cancelAllDisabledReason
-        keepOrdersButton.isHidden = !showArmedCancelAll
-        confirmCancelAllButton.isHidden = !showArmedCancelAll
-        confirmCancelAllButton.title = vm.ordersTab.cancelAllArmedPromptText
 
         // Sync inline feedback / Undo note bars (`orders` and `columns`)
         let effectiveOrdersNote = localFeedbackNote ?? (showsStoreInlineNotes ? vm.ordersInlineNote : nil)
@@ -561,12 +538,14 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             text: note.text,
             tone: tone,
             undoTitle: note.undoLabel != nil ? localizer.string("phrase.undo") : nil,
+            actionTitle: isWaitingToClose?(note) == true ? localizer.string("review.sent.changePrice") : nil,
             dismissAccessibilityLabel: localizer.string("a11y.dismiss"),
             showsDismissButton: true
         )
         if let former {
             former.model = model
             former.theme = theme
+            former.onAction = { [weak self] in self?.onChangeClosingPrice?(note) }
             return former
         }
         let bar = KeelNoteBarView(
@@ -582,6 +561,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
                 }
             }
         )
+        bar.onAction = { [weak self] in self?.onChangeClosingPrice?(note) }
         addSubview(bar)
         return bar
     }
@@ -1143,7 +1123,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         frozenFrame = nil
         for (control, gap) in [
             (assetFilterSegment, 8), (symbolFilterChip, 8), (columnsButton, 8),
-            (cancelAllButton, 8), (keepOrdersButton, 6), (confirmCancelAllButton, 8)
+            (cancelAllButton, 8)
         ] as [(NSView, CGFloat)] where !control.isHidden {
             let s = control.intrinsicContentSize
             // The first row ends before the buttons of the page.

@@ -87,6 +87,13 @@ public final class OrderReviewSession {
         update(in: round) { $0.receive(environment, workingOrders: workingOrders) }
     }
 
+    /// See `OrderReviewViewModel.holdBackClosing`.
+    func holdBackClosing(_ environment: OrderTicketEnvironment, workingOrders: [Order]) -> Bool {
+        var isHeldBack = false
+        update(in: round) { isHeldBack = $0.holdBackClosing(environment, workingOrders: workingOrders) }
+        return isHeldBack
+    }
+
     public func toggleWarning(_ id: String) {
         update(in: round) { $0.toggleWarning(id) }
     }
@@ -94,6 +101,11 @@ public final class OrderReviewSession {
     /// Repairs a refused order with other trading hours and asks again.
     public func useHours(_ choice: TradingHoursChoice) {
         guard outcome == nil, review.useHours(choice) else { return }
+        start()
+    }
+
+    func changeContracts(_ change: (inout OrderReviewViewModel) -> Bool) {
+        guard outcome == nil, change(&review) else { return }
         start()
     }
 
@@ -167,16 +179,17 @@ public enum CancelOrderAlerts {
         )
     }
 
-    /// `staying`: the orders of other programs that this does not reach.
-    public static func all(count: Int, staying: Int = 0, localizer: Localizer) -> ConfirmationAlertOverlay {
-        ConfirmationAlertOverlay(
+    /// `staying`: the orders of other programs that this does not reach. `orders`: the names of those that it does.
+    public static func all(count: Int, staying: Int = 0, orders: [String] = [], localizer: Localizer) -> ConfirmationAlertOverlay {
+        let whatHappens = staying == 0 ? localizer.string("review.cancelAlert.allMessage")
+            : staying == 1 ? localizer.string("review.cancelAlert.ownMessageOne")
+            : localizer.format("review.cancelAlert.ownMessage", KeelFormat.integer(staying))
+        return ConfirmationAlertOverlay(
             kind: .cancelAllOrders,
             title: count == 1
                 ? localizer.string(staying > 0 ? "review.cancelAlert.ownTitleOne" : "review.cancelAlert.allTitleOne")
                 : localizer.format(staying > 0 ? "review.cancelAlert.ownTitle" : "review.cancelAlert.allTitle", KeelFormat.integer(count)),
-            message: staying == 0 ? localizer.string("review.cancelAlert.allMessage")
-                : staying == 1 ? localizer.string("review.cancelAlert.ownMessageOne")
-                : localizer.format("review.cancelAlert.ownMessage", KeelFormat.integer(staying)),
+            message: orders.isEmpty ? whatHappens : "\(orders.joined(separator: "\n"))\n\n\(whatHappens)",
             buttons: [
                 AlertButtonSpec(
                     id: "keep",

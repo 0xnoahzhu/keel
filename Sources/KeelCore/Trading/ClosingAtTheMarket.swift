@@ -1,0 +1,188 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+
+// A closing order follows the market until Confirm (A87, REH-O1): while its review is open the limit is the bid of this moment, the
+// ask when buying back. It stands still where the price does, and the review says of when that price is.
+
+/// What the price of a closing order rests on.
+enum ClosingPrice: Sendable, Hashable {
+    /// The market's side moves.
+    case live(Double)
+    /// It came at this time and does not move: the connection is lost, or IBKR sends the last known price only.
+    case old(Double, since: Date?)
+    case delayed(Double, since: Date?)
+    case missing
+
+    /// `side` is that of the closing order: a sale goes to the bid, buying back to the ask.
+    init(side: OrderSide, in environment: OrderTicketEnvironment) {
+        let quote = environment.quote
+        guard let quote, let price = side == .sell ? quote.bid : quote.ask, price.isFinite, price > 0 else {
+            self = .missing
+            return
+        }
+        if quote.feedKind == .delayed || quote.feedKind == .delayedFrozen {
+            self = .delayed(price, since: environment.quoteTime)
+        } else if quote.feedKind == .frozen || environment.frozenSince != nil {
+            self = .old(price, since: environment.quoteTime)
+        } else {
+            self = .live(price)
+        }
+    }
+
+    var price: Double? {
+        switch self {
+        case .live(let price), .old(let price, _), .delayed(let price, _): price
+        case .missing: nil
+        }
+    }
+}
+
+extension OrderReviewViewModel {
+    /// The lines whose words change with every price although they say the same: their tick stays.
+    static func staysTickedWhilePricesMove(_ id: String) -> Bool {
+        !(id.hasPrefix("closing-") || [cancelledOrdersId, "working", "elsewhere", "short"].contains(id))
+    }
+
+    /// Whether the limit of a closing order lies beyond the market's side of now, so that it would wait instead of filling. `nil` when
+    /// there is no price to compare it with.
+    static func isBeyondTheMarket(_ draft: OrderDraft, in environment: OrderTicketEnvironment) -> Bool? {
+        guard draft.orderType == "LMT", let limit = draft.limitPrice,
+              case .live(let price) = ClosingPrice(side: draft.side, in: environment) else { return nil }
+        let reach = OrderPriceGrid.snap(price, contract: draft.contract, rule: environment.priceIncrementRule)
+        return draft.side == .sell ? limit > reach + 1e-9 : limit < reach - 1e-9
+    }
+
+    /// What the review of a closing order says about its price: nothing while the limit follows the market.
+    func closingPriceLines(_ draft: OrderDraft, _ price: ClosingPrice, moved: Bool, isBeyond: Bool) -> [ReviewWarning] {
+        let localizer = environment.localizer
+        let phrases = environment.phrases
+        guard draft.orderType == "LMT" else { return [] }
+        let side = draft.side == .sell ? "Bid" : "Ask"
+        func text(_ key: String, _ arguments: String...) -> String { localizer.format("review.close.\(key)\(side)", arguments: arguments) }
+        func time(_ moment: Date?) -> String {
+            moment.map { localizer.format("ticket.when.time", KeelFormat.timeOfDay(minute: EasternWallTime(date: $0).minuteOfDay)) }
+                ?? localizer.string("review.close.earlier")
+        }
+        var lines: [ReviewWarning] = []
+        if moved { lines.append(ReviewWarning(id: "moved", text: text("moved"), mustTick: false)) }
+        switch price {
+        case .live: break
+        case .old(let price, let since):
+            lines.append(ReviewWarning(id: "price", text: text("old", phrases.price(price), time(since)), mustTick: false))
+        case .delayed(let price, let since):
+            lines.append(ReviewWarning(id: "price", text: text("delayed", phrases.price(price), time(since)), mustTick: false))
+        case .missing:
+            lines.append(ReviewWarning(id: "price", text: text("missing"), mustTick: false))
+        }
+        if isBeyond, let limit = draft.limitPrice, let market = price.price {
+            let stops = protection(among: cancelledOrders, of: draft)
+            var words = text("beyond", phrases.price(limit), phrases.price(market))
+            if !stops.isEmpty {
+                words = phrases.together(
+                    [words, localizer.format("review.close.beyondStop", Self.names(of: stops, phrases: phrases))],
+                    isFullWidth: localizer.language == .simplifiedChinese
+                )
+            }
+            lines.append(ReviewWarning(id: "beyond", text: words, mustTick: true))
+        }
+        return lines
+    }
+
+    /// The stops that go for the closing order, unless one of another program stays.
+    private func protection(among orders: [Order], of draft: OrderDraft) -> [Order] {
+        guard !ordersElsewhere.contains(where: { $0.side == draft.side && $0.isProtectiveStopOrder }) else { return [] }
+        return orders.filter { $0.side == draft.side && $0.isProtectiveStopOrder }
+    }
+
+    /// `Sell stop 173.29 × 596, Sell limit 200.00 × 25`.
+    static func names(of orders: [Order], phrases: TradingPhrases) -> String {
+        orders.map {
+            "\(phrases.title(of: OrderTicketViewModel.draft(for: $0), quote: nil)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity))"
+        }.joined(separator: ", ")
+    }
+}
+
+extension KeelStore {
+    /// What the review of an order is worked out from, with the time its price came.
+    func reviewEnvironment(for contract: Contract) -> OrderTicketEnvironment? {
+        var environment = orderTicketEnvironment(for: contract)
+        if case .ready(_, let asOf) = market.quote(contract) { environment?.quoteTime = asOf }
+        return environment
+    }
+
+    /// Confirm of a closing order whose limit the market has left since it was drawn: nothing is cancelled and nothing sent. The review
+    /// goes to the price of now and says so. `false` when it can be sent as it stands.
+    func holdsBackClosing(_ session: OrderReviewSession) -> Bool {
+        guard session.review.kind == .close, session.review.footer.isConfirmEnabled,
+              let environment = reviewEnvironment(for: session.review.environment.contract) else { return false }
+        return session.holdBackClosing(environment, workingOrders: liveOpenOrders)
+    }
+}
+
+// MARK: - After the Sending
+
+extension KeelStore {
+    /// How long a closing order may work before the note says that it has not filled.
+    static let patienceWithClosing: Duration = .seconds(10)
+
+    /// The note about an order that has just gone out: what it began with, and for a closing order which stops went for it. When the
+    /// order has not filled after ten seconds, the note says so.
+    func followClosing(id: String, sentence: String) async {
+        guard let opening = undoSnapshot.note(for: Self.orderNotes)?.text else { return }
+        let order = (liveOpenOrders + liveCompletedOrders.map(\.order)).first { $0.id == id }
+        let replaced = trading.replacedOrders[id] ?? []
+        let isClosing = !replaced.isEmpty || order?.orderRef == OrderReviewViewModel.closingReference
+        trading.sentNote = SentOrderNote(
+            orderId: id, sentence: sentence, opening: opening,
+            stopsGone: isClosing ? order.flatMap { stopsGone(for: $0, among: replaced) } : nil
+        )
+        guard isClosing, let note = trading.sentNote else { return }
+        await post(note)
+        let clock = clock
+        Task { @MainActor [weak self] in
+            guard (try? await clock.sleep(for: Self.patienceWithClosing)) != nil else { return }
+            await self?.tellClosingWaits(id: id)
+        }
+    }
+
+    /// The stops that were cancelled for a closing order; `nil` when none was, or when another stop goes on working.
+    private func stopsGone(for order: Order, among replaced: [Order]) -> String? {
+        func isStop(_ other: Order) -> Bool {
+            other.id != order.id && other.contract.id == order.contract.id && other.side == order.side && other.isProtectiveStopOrder
+        }
+        let stops = replaced.filter(isStop)
+        guard !stops.isEmpty, !liveOpenOrders.contains(where: { $0.status.isWorking && isStop($0) }) else { return nil }
+        return OrderReviewViewModel.names(of: stops, phrases: TradingPhrases(localizer: localizer, now: clock.now))
+    }
+
+    private func tellClosingWaits(id: String) async {
+        guard var note = trading.sentNote, note.orderId == id, note.fate == .working,
+              undoSnapshot.note(for: Self.orderNotes)?.text == note.text(localizer),
+              let order = liveOpenOrders.first(where: { $0.id == id && $0.status.isWorking }) else { return }
+        var phrases = TradingPhrases(localizer: localizer, now: clock.now)
+        phrases.isOption = order.contract.kind == .option
+        let quote = quote(for: order.contract)
+        let side = order.side == .sell ? "Bid" : "Ask"
+        if let price = order.side == .sell ? quote?.bid : quote?.ask, price > 0 {
+            let time = localizer.format("ticket.when.time", KeelFormat.timeOfDay(minute: EasternWallTime(date: clock.now).minuteOfDay))
+            note.wait(localizer.format("review.sent.waits\(side)", arguments: [phrases.price(price), time]))
+        } else {
+            note.wait(localizer.string("review.sent.waits"))
+        }
+        trading.sentNote = note
+        await post(note)
+    }
+
+    private func post(_ note: SentOrderNote) async {
+        await undoStack.postNote(in: Self.orderNotes, text: note.text(localizer), kind: note.kind)
+        await refreshTradingNotes()
+    }
+
+    /// The order whose price the note on show offers to change; its button is `Change Price…`.
+    public func orderToChange(from note: InlineNote?) -> String? {
+        guard let note, note.area == Self.orderNotes, let sent = trading.sentNote, sent.waiting != nil, sent.fate == .working,
+              note.text == sent.text(localizer) else { return nil }
+        return sent.orderId
+    }
+}

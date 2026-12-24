@@ -300,7 +300,7 @@ struct PortfolioPageTests {
         await store.shutdown()
     }
 
-    @Test("ModifyOrderPopover transitions to Review, two-step Cancel All arms cleanly, and CancelOrderAlert has zero default Return button (R5)")
+    @Test("ModifyOrderPopover transitions to Review, Cancel All… asks once, and CancelOrderAlert has zero default Return button (R5)")
     func modifyOrderPopoverAndCancelOrderAlertNoDefaultReturn() async throws {
         OffscreenRenderer.prepareHeadlessApplication()
         let clock = TestClock()
@@ -340,7 +340,7 @@ struct PortfolioPageTests {
         _ = await store.handleEscape()
 
         // 2. Single-order `CancelOrderAlert` has NO default Return button (`LIQUID-GLASS-RULES.md` R5)
-        #expect(CancelOrderAlert.presentSingleOrderCancel(orderId: "o1", in: store) == true)
+        #expect(store.askCancelOrder(id: "o1"))
         let singleOverlay = try #require(store.overlays.confirmationAlert)
         #expect(singleOverlay.message.contains("Sell 600 NVDA, stop 172.00"))
         #expect(singleOverlay.message.contains("It may still fill until IBKR confirms the cancel."))
@@ -375,10 +375,8 @@ struct PortfolioPageTests {
         #expect(store.overlays.confirmationAlert == nil)
         #expect(await store.broker.openOrders().contains(where: { $0.id == "o1" }))
 
-        // 3. Two-step Cancel All arms inline bar, then presents CancelAll alert with zero `.default` button
-        pvc.tableView.onArmCancelAll?()
-        #expect(pvc.viewModel.ordersTab.isCancelAllArmed == true)
-        pvc.tableView.onConfirmArmedCancelAll?()
+        // 3. Cancel All… presents its one question at once, with zero `.default` button
+        pvc.tableView.onAskCancelAll?()
         let cancelAllOverlay = try #require(store.overlays.confirmationAlert)
         #expect(cancelAllOverlay.kind == .cancelAllOrders)
         #expect(cancelAllOverlay.buttons.allSatisfy { $0.role != .default })

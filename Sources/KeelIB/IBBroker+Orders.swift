@@ -106,7 +106,7 @@ extension IBBroker {
         if old == nil { fillOrder.append(key) }
         // A fill from before the connection opened is no news, and neither is the correction of one the app has. IB counts in seconds.
         let isNews = moment.addingTimeInterval(1) > firstLoad && (isLoaded || outage != nil)
-        fills[key] = Fill(execution: execution, correction: correction, isPublished: old?.isPublished ?? !isNews, told: old?.told)
+        fills[key] = Fill(execution: execution.withPermId(Int(wire.permId)), correction: correction, isPublished: old?.isPublished ?? !isNews, told: old?.told)
         if fills[key]?.isPublished == false {
             later(.fill(key), after: configuration.commissionSeconds)
         } else if old != nil {
@@ -130,7 +130,7 @@ extension IBBroker {
             log.write(.order, "commission-not-taken", ["execId": report.execId, "knowsTheFill": fills[key] != nil, "currency": report.currency])
             return
         }
-        fills[key]?.execution = execution
+        fills[key]?.execution = execution.withPermId(fill.execution.permId)
         publishFill(key)
         later(.positions)
     }
@@ -695,6 +695,7 @@ extension IBBroker {
     private func tellNotice(_ error: IBClassifiedError, about orderId: String) {
         guard let number = account?.accountId else { return }
         made("a notice", of: error, order: orderId)
+        registry.hear(Self.words(Self.refusal(error)), on: orderId, at: clock.now, book: book)
         hub.publish(.orderNotice(
             accountId: number, orderId: orderId, code: error.code, message: error.message, timestamp: clock.now
         ))
@@ -938,7 +939,7 @@ extension IBBroker {
                 }
             }
             if let entry = registry["order-\(ids[0])"], entry.finished?.outcome == .rejected {
-                let reason = entry.rejectReason ?? "IBKR gave no reason"
+                let reason = entry.rejectReason ?? entry.lastNotice ?? "IBKR gave no reason"
                 // The words that were kept are the reason unless IB sent one with the order.
                 let code = words.flatMap { Self.words(Self.refusal($0)) == reason ? $0.code : nil }
                 for id in ids.dropFirst() { registry.forget("order-\(id)") }

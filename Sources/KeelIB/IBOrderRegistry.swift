@@ -20,6 +20,8 @@ struct IBOrderRegistry {
         var averageFillPrice: Double?
         var whyHeld: String?
         var rejectReason: String?
+        /// The last words IB sent about it that were no refusal. When it ends as inactive without a reason, they are the reason.
+        var lastNotice: String?
         /// Why it was cancelled, in IB's words, when a message said so.
         var cancelReason: String?
         /// Sent, and without an answer in time: what is said of its end for as long as IB has never named it.
@@ -174,6 +176,20 @@ struct IBOrderRegistry {
     mutating func note(rejection: String? = nil, cancellation: String? = nil, on id: String) {
         if let rejection { entries[id]?.rejectReason = rejection }
         if let cancellation { entries[id]?.cancelReason = cancellation }
+    }
+
+    /// Words of IB about an order that are no refusal by themselves. They can come after the order came back inactive: then they are
+    /// what is known of the reason, as long as nobody was told of its end.
+    mutating func hear(_ words: String, on id: String, at now: Date, book: IBContractBook) {
+        guard var entry = entries[id], !words.isEmpty else { return }
+        entry.lastNotice = words
+        guard entry.status == .inactive, let ended = entry.finished, entry.rejectReason == nil, !entry.isEndPublished else {
+            entries[id] = entry
+            return
+        }
+        cause = "words of IB"
+        entry.finished = nil
+        _ = store(&entry, book: book, now: ended.completedAt ?? now)
     }
 
     /// Orders without an answer count from now on as missing when the lists do not have them. With `orderIds` only these: another one
@@ -405,7 +421,8 @@ struct IBOrderRegistry {
             context: IBOrderMapper.Context(
                 id: entry.id, accountId: accountId, orderId: entry.orderId, clientId: entry.clientId, status: entry.status,
                 filled: entry.filled, averageFillPrice: entry.averageFillPrice, whyHeld: entry.whyHeld,
-                knownTotal: entry.order?.totalQuantity, rejectReason: entry.rejectReason
+                knownTotal: entry.order?.totalQuantity,
+                rejectReason: entry.rejectReason ?? (entry.status == .inactive ? entry.lastNotice : nil)
             ),
             book: book
         )
@@ -430,7 +447,7 @@ struct IBOrderRegistry {
     private func endWords(of entry: Entry) -> String {
         switch entry.status {
         case .filled: return "Filled Size: \(IBOrderMapper.quantity(entry.filled) ?? entry.order?.filledQuantity ?? 0)"
-        case .inactive: return entry.rejectReason ?? "Rejected"
+        case .inactive: return entry.rejectReason ?? entry.lastNotice ?? "Rejected"
         default:
             let isLost = entry.isUnanswered && !entry.isKnownToIB
             return entry.cancelReason ?? (isLost ? "IBKR does not know this order. It may never have arrived." : "Cancelled")

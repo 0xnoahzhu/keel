@@ -1555,7 +1555,7 @@ extension KeelStore {
                     )
                 )
             }
-            for ord in effectiveOpenOrders where ord.contract.symbol == symbol && ord.contract.kind != .option && ord.status.isWorking {
+            for ord in effectiveOpenOrders where ord.contract.symbol == symbol && ord.isOnShares && ord.status.isWorking {
                 if let px = ord.relevantStopPrice ?? ord.relevantTriggerPrice ?? ord.relevantLimitPrice, px > 0.0 {
                     let sideWord = localizer.string(ord.side == .buy ? "trade.buy" : "trade.sell")
                     rawItems.append(

@@ -1289,7 +1289,9 @@ struct OrderReviewTests {
         await session.confirm()
         #expect(session.outcome == nil)
         #expect(session.review.preview.refusalText == "Rejected by IBKR: The contract is not available for short sale.")
-        #expect(session.review.preview.cannotSendText == "This order cannot be sent.")
+        // It was sent, and IBKR refused it: no preview that says it cannot be sent (REH-O8).
+        #expect(session.review.preview.caption == "IBKR refused the order")
+        #expect(session.review.preview.cannotSendText == nil)
         #expect(!session.review.footer.isConfirmEnabled)
         #expect(session.review.footer.isCancelEnabled)
     }
@@ -1660,13 +1662,13 @@ struct OrderReviewTests {
         #expect(review.kind == .close)
         #expect(review.title == "Close Position")
         #expect(review.sentence.hasPrefix("Sell 600 NVDA, limit 184.10"))
+        // What it cancels stands in the line to tick, and only there (A87, REH-O33).
         #expect(review.notes == [
-            "This also cancels: Sell stop 172.00 (600 shares)",
             "Realizes about +$4,740.00 at this price (Keel estimate)."
         ])
         // The cancel must be ticked; closing is no short sale.
         let ids = review.warnings.map(\.id)
-        #expect(ids.contains("cancel-\(stop.id)"))
+        #expect(ids.contains(OrderReviewViewModel.cancelledOrdersId))
         #expect(!ids.contains("short"))
         #expect(review.warnings.first?.text == "Closing cancels your Sell stop 172.00 \u{00D7} 600 on NVDA.")
         let request = try #require(review.previewRequest)

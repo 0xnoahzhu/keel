@@ -143,7 +143,7 @@ extension IBBroker {
                     timestamp: old.timestamp, session: old.session, tradeDayOffset: old.tradeDayOffset, commission: old.commission,
                     realizedPnL: old.realizedPnL, isLiquidation: old.isLiquidation, pendingPriceRevision: old.pendingPriceRevision
                   ) else { continue }
-            fills[key]?.execution = execution
+            fills[key]?.execution = execution.withPermId(old.permId)
         }
         return true
     }

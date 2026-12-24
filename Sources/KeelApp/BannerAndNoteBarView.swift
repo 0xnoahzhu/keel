@@ -146,6 +146,7 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
                     ? "exclamationmark.triangle"
                     : (resolvedNote.kind == .error ? "xmark.octagon" : nil),
                 undoTitle: resolvedNote.canUndo ? store.phraseBook.undo : nil,
+                actionTitle: store.orderToChange(from: resolvedNote).map { _ in store.localizer.string("review.sent.changePrice") },
                 dismissAccessibilityLabel: store.accessibilityLabels.dismissButtonLabel()
             )
             let entryId = resolvedNote.undoEntryId
@@ -183,6 +184,10 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
                 )
                 addSubview(nb)
                 noteBarView = nb
+            }
+            noteBarView?.onAction = { [weak self] in
+                guard let store = self?.store, let id = store.orderToChange(from: resolvedNote) else { return }
+                _ = store.openModifyOrderReview(orderId: id)
             }
         } else {
             activeNoteArea = nil

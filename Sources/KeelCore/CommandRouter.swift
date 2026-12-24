@@ -467,6 +467,8 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
     public var redoLabel: String?
     public var hasPositionForSymbol: Bool
     public var hasWorkingOrders: Bool
+    /// A stop works for the position that the menu Trade acts on.
+    public var hasStopForPosition: Bool
     public var isLocked: Bool
     public var tradeGate: TradeActionGate
     /// Whether `Copy` has a selected row to copy. While text is being edited the text field answers instead.
@@ -514,6 +516,7 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
         redoLabel: String? = nil,
         hasPositionForSymbol: Bool = true,
         hasWorkingOrders: Bool = true,
+        hasStopForPosition: Bool = false,
         isLocked: Bool = false,
         tradeGate: TradeActionGate = .allowed,
         canCopySelection: Bool = true,
@@ -558,6 +561,7 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
         self.redoLabel = redoLabel
         self.hasPositionForSymbol = hasPositionForSymbol
         self.hasWorkingOrders = hasWorkingOrders
+        self.hasStopForPosition = hasStopForPosition
         self.isLocked = isLocked
         self.tradeGate = tradeGate
         self.canCopySelection = canCopySelection
@@ -581,8 +585,6 @@ public struct EscapeStackSnapshot: Sendable, Hashable, Codable {
     public var isPeekMoreMenuOpen: Bool
     public var isPeekOpen: Bool
     public var hasSelection: Bool
-    /// `Cancel All\u{2026}` stands there as a question.
-    public var asksToCancelAll: Bool
 
     public init(
         hasTooltip: Bool = false,
@@ -598,8 +600,7 @@ public struct EscapeStackSnapshot: Sendable, Hashable, Codable {
         isReplayPlaying: Bool = false,
         isPeekMoreMenuOpen: Bool = false,
         isPeekOpen: Bool = false,
-        hasSelection: Bool = false,
-        asksToCancelAll: Bool = false
+        hasSelection: Bool = false
     ) {
         self.hasTooltip = hasTooltip
         self.hasOpenMenuOrContextMenu = hasOpenMenuOrContextMenu
@@ -615,7 +616,6 @@ public struct EscapeStackSnapshot: Sendable, Hashable, Codable {
         self.isPeekMoreMenuOpen = isPeekMoreMenuOpen
         self.isPeekOpen = isPeekOpen
         self.hasSelection = hasSelection
-        self.asksToCancelAll = asksToCancelAll
     }
 }
 
@@ -631,7 +631,6 @@ public enum EscapeOutcome: Sendable, Hashable, Codable {
     case closedAuxiliaryWindow(id: String)
     case blurredTextField
     case clearedTransientTool(id: String)
-    case keptOrders
     case stoppedReplayPlayback
     case closedPeekMoreMenu
     case closedPeekPanel
@@ -1078,7 +1077,7 @@ public enum CommandRouter: Sendable {
                 .separator,
                 .item(MenuCommandItem(
                     id: .stopTarget,
-                    title: L.string("menu.item.attachStopAndTarget"),
+                    title: L.string(state.hasStopForPosition ? "menu.item.modifyStop" : "menu.item.addStop"),
                     isEnabled: state.hasPositionForSymbol && state.isTradeSymbolTradable
                 )),
                 .item(MenuCommandItem(
@@ -1354,9 +1353,6 @@ public enum CommandRouter: Sendable {
         }
         if let toolId = stack.activeTransientToolId {
             return .clearedTransientTool(id: toolId)
-        }
-        if stack.asksToCancelAll {
-            return .keptOrders
         }
         if stack.isReplayPlaying {
             return .stoppedReplayPlayback

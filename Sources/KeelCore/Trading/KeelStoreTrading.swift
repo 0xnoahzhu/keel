@@ -505,41 +505,22 @@ extension KeelStore {
         return true
     }
 
-    /// The position that `Close Position…` and `Attach Stop and Target…` act on: the one whose row is selected, else that of
+    /// The position that `Close Position…` and `Add Stop…` act on: the one whose row is selected, else that of
     /// the symbol which the menu names. Nil: the menu dims both.
     public var positionForTradeMenu: Position? {
         let held = effectivePositions.filter { $0.quantity != 0 }
         if case .position(let id)? = selection, let selected = held.first(where: { $0.id == id }) { return selected }
+        // The row of an order or a fill of an option names its contract too: never the shares, and never another option.
+        if let contract = optionOfSelectedRow { return held.first { $0.contract.id == contract.id } }
         return heldPosition(ofSymbol: effectiveTradeSymbol, in: held)
     }
 
-    /// The shares held of a symbol, else the first option on it.
+    /// The shares held of a symbol. A symbol names no option: which of them is meant only a contract can say (A87).
     private func heldPosition(ofSymbol symbol: String, in held: [Position]) -> Position? {
-        held.first { $0.contract.symbol == symbol && $0.contract.kind != .option } ?? held.first { $0.contract.symbol == symbol }
+        held.first { $0.contract.symbol == symbol && $0.contract.kind != .option }
     }
 
-    /// `Attach Stop and Target…`: a stop 3 % beyond the market that stays until it is cancelled, for all that is held
-    /// (`chrome.js`, `stopTarget`). It takes the place of a draft of the same contract, which undo brings back.
-    func openProtectiveStopTicket() async -> Bool {
-        let act = LoggedAct(log, "open-protective-stop-ticket"); defer { act.end() }
-        guard let position = positionForTradeMenu, let environment = orderTicketEnvironment(for: position.contract) else { return act.no("let position = positionForTradeMenu, let environment = orderTicketEnvironment(for: posi...") }
-        let isLong = position.quantity > 0
-        let last = environment.quote?.last.flatMap { $0 > 0 ? $0 : nil }
-        return await openOrderTicket(draft: OrderDraft(
-            contract: position.contract,
-            side: isLong ? .sell : .buy,
-            orderType: "STP",
-            quantity: abs(position.quantity.wholeShares),
-            riskDollars: settings.riskPerTrade(in: shownAccount),
-            stopPrice: last.map {
-                OrderPriceGrid.snap($0 * (isLong ? 0.97 : 1.03), contract: position.contract, rule: environment.priceIncrementRule)
-            },
-            tif: .gtc,
-            isTouched: true
-        ), reviews: false)
-    }
-
-    /// Reviews the closing of the position in a symbol. True when the review opened, or when a note says why it cannot.
+    /// Reviews the closing of the shares of a symbol, where nothing but a symbol is known. True when the review opened, or when a note says why it cannot.
     @discardableResult
     public func openClosePositionReview(symbol: String) -> Bool {
         let act = LoggedAct(log, "open-close-position-review", ["symbol": symbol]); defer { act.end() }
@@ -550,7 +531,7 @@ extension KeelStore {
     }
 
     private func reviewClosing(of position: Position) {
-        guard let environment = orderTicketEnvironment(for: position.contract) else { return }
+        guard let environment = reviewEnvironment(for: position.contract) else { return }
         switch OrderReviewViewModel.close(
             environment: environment, workingOrders: liveOpenOrders, clientId: gatewayInfo?.clientId ?? 0
         ) {
@@ -620,6 +601,8 @@ extension KeelStore {
             },
             send: { [weak self] submission in
                 guard let self else { throw CancellationError() }
+                // The limit of a closing order has followed the market since the sheet opened.
+                let review = self.trading.review?.review.kind == .close ? self.trading.review?.review ?? review : review
                 let draft = review.kind == .place ? self.trading.review?.review.ticket?.draft ?? review.ticket?.draft : nil
                 let sentAt = self.clock.now
                 let contractId = review.environment.contract.id
@@ -703,11 +686,12 @@ extension KeelStore {
             if !session.review.arming.isSending { endReview() }
             return
         }
-        if var environment = orderTicketEnvironment(for: session.review.environment.contract) {
+        if var environment = reviewEnvironment(for: session.review.environment.contract) {
             if !session.review.arming.isSending, environment.gate.isAllowed, let reason = reasonToWait(for: environment.contract) {
                 environment.gate = TradeActionGate(isAllowed: false, reason: reason)
             }
             session.receive(environment, workingOrders: liveOpenOrders)
+            if session.review.kind == .close, overlays.sheet?.id == Self.orderWindowSheetId, !session.review.arming.isSending { keepDraftOfReview() }
         }
     }
 
@@ -775,6 +759,10 @@ extension KeelStore {
         }
         // Another order of this contract may have left since the last look.
         if trading.onTheirWay[session.review.environment.contract.id] != nil { refreshReview() }
+        if holdsBackClosing(session) {
+            log.write(.do, "confirm-review", ["result": "refused", "why": "the market has left the limit of the closing order"])
+            return
+        }
         let canSend = session.outcome == nil && session.review.footer.isConfirmEnabled
         let why = canSend ? nil : session.review.footer.statusText
         if canSend {
@@ -997,9 +985,14 @@ extension KeelStore {
     /// The row of the order that a notification names, as long as Orders has one.
     func rowOfOrder(named item: NotificationItem) -> WorkspaceSelection? {
         guard let id = item.facts.first(where: { $0.label == Self.orderIdFact })?.value else { return nil }
-        if let open = effectiveOpenOrders.first(where: { String($0.orderId) == id && $0.status.isWorking }) { return .order(id: open.id) }
+        // Another program can have given its order the same number: the symbol counts too, and Keel's own order comes first.
+        func isNamed(_ order: Order) -> Bool {
+            String(order.orderId) == id && (item.symbol == nil || order.contract.symbol == item.symbol)
+        }
+        func first(_ orders: [Order]) -> Order? { orders.first { $0.isPlacedByKeel(clientId: gatewayInfo?.clientId ?? 0) } ?? orders.first }
+        if let open = first(effectiveOpenOrders.filter { isNamed($0) && $0.status.isWorking }) { return .order(id: open.id) }
         let done = effectiveCompletedOrders.filter { $0.outcome == .cancelled || $0.outcome == .expired } + rejectedOrdersToday
-        return done.first { String($0.order.orderId) == id }.map { .cancelledOrder(id: $0.order.id) }
+        return first(done.map(\.order).filter(isNamed)).map { .cancelledOrder(id: $0.id) }
     }
 
     /// An order that IBKR took off the list without a fill. IBKR may say it more than once; the entry has the order's own id.

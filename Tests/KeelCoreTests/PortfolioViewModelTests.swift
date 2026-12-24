@@ -279,7 +279,7 @@ struct PortfolioViewModelTests {
 
     // MARK: - 4. `MODK` Across All 18 Order Types, Modify Popover -> Review, Two-Step Cancel All, T23 Cancelled, & Gallery
 
-    @Test("MODK covers all 18 order types, Modify popover routes to Review, Cancel All is two-step, Cancelled is today-only, and Gallery walks")
+    @Test("MODK covers all 18 order types, Modify popover routes to Review, Cancel All asks once, Cancelled is today-only, and Gallery walks")
     @MainActor
     func modkMappingTwoStepCancelAllTodayOnlyCancelledAndGallery() async throws {
         let clock = TestClock()
@@ -338,11 +338,8 @@ struct PortfolioViewModelTests {
         #expect(brokerOrdStillUnchanged.totalQuantity == originalQty)
         _ = await store.handleEscape() // closes Order Review
 
-        // Two-step Cancel All: Step 1 arms inline, Step 2 raises modal alert with no .default button.
-        #expect(store.armPortfolioCancelAll() == true)
-        #expect(store.portfolioState.isCancelAllArmed == true)
-        #expect(store.confirmArmedPortfolioCancelAll() == true)
-        #expect(store.portfolioState.isCancelAllArmed == false)
+        // Cancel All asks once, in a modal alert with no .default button.
+        #expect(store.askCancelAllOrders())
         let cancelAlert = try #require(store.overlays.confirmationAlert)
         #expect(cancelAlert.kind == .cancelAllOrders)
         #expect(cancelAlert.buttons.contains(where: { $0.role == .default }) == false)
