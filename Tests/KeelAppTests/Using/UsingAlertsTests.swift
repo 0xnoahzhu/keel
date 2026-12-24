@@ -97,11 +97,21 @@ struct UsingAlertsTests {
         }
     }
 
+    @MainActor private static func stripCard(in view: NSView?) -> MarketStripReorderView? {
+        guard let view else { return nil }
+        if let strip = view as? MarketStripReorderView { return strip }
+        return view.subviews.lazy.compactMap { stripCard(in: $0) }.first
+    }
+
     @Test("S9: a chip of the market strip is dragged to another place in Settings while the market moves")
     func dragsChip() async throws {
         try await AppUser.opensKeel { user in
-            try await user.click("Edit market strip")
+            await user.press(",", .command)
             await user.turns(to: try #require(await user.opensWindow("settings")))
+            // The card stands below the fold of the pane.
+            let card = try #require(Self.stripCard(in: user.window.contentView))
+            card.scrollToVisible(card.bounds)
+            await user.settle()
             let strip = try #require(user.sight.views(of: MarketStripReorderView.self).first as? MarketStripReorderView)
             let before = user.store.settings.marketStripSymbols
             try await user.holdMouse(on: .view(strip.chipViews[0]))

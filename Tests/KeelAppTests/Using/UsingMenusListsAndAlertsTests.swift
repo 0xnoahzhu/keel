@@ -21,7 +21,8 @@ struct UsingMenusListsAndAlertsTests {
         try await AppUser.opensKeel { user in
             let strip = try strip(user)
             @MainActor func cells() -> [NSAccessibilityElement] { (strip.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement } }
-            #expect(strip.accessibilityChildren()?.contains { ($0 as? KeelButton) === strip.editButton } == true)
+            // What the strip shows is chosen in Settings and nowhere else: it has no button (the owner, 2026-12-24).
+            #expect(strip.subviews.isEmpty && strip.accessibilityChildren()?.count == strip.cellRects.count)
             let first = cells()
             #expect(first.count == strip.cellRects.count && !first.isEmpty)
             for (cell, item) in zip(first, strip.viewModel.items) {

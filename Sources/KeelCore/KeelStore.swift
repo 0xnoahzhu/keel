@@ -2204,11 +2204,6 @@ public final class KeelStore {
         await selectSymbol(targetSymbol, page: .trade, tradeSubView: .chart)
     }
 
-    public func openMarketStripSettings() {
-        let act = LoggedAct(log, "open-market-strip-settings"); defer { act.end() }
-        openSettings(pane: .general, focusTarget: "strip")
-    }
-
     public func setShowMarketStrip(_ show: Bool) async throws(StorageError) {
         let act = LoggedAct(log, "set-show-market-strip", ["show": show], canThrow: true); defer { act.end() }
         let updated = try await settingsStore.setShowMarketStrip(show)

@@ -205,7 +205,6 @@
 "strip.etfTag" = "ETF";
 "strip.closedTag" = "已收盘";
 "strip.delayedTag" = "延时";
-"strip.edit" = "编辑";
 "strip.color.red" = "红色";
 "strip.color.green" = "绿色";
 "strip.frozenTooltip" = "自 %@ 起价格已冻结：未连接到 IB Gateway";
@@ -249,7 +248,6 @@
 "a11y.lockKeel" = "锁定 Keel";
 "a11y.searchField" = "搜索代码或公司";
 "a11y.marketStrip" = "大盘条";
-"a11y.marketStripEdit" = "编辑大盘条";
 "a11y.marketStripChip" = "%@，第 %d 个，共 %d 个。拖动或按 Command-左箭头键或 Command-右箭头键移动，按 Delete 键移除。";
 "a11y.replayTimelineLive" = "交易日回放时间轴，实时，%@，%@";
 "a11y.replayTimelineReplaying" = "交易日回放时间轴，正在回放 %@，%@";

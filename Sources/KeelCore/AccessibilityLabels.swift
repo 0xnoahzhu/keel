@@ -97,10 +97,6 @@ public struct AccessibilityLabels: Sendable, Hashable {
         localizer.string("a11y.marketStrip")
     }
 
-    public func marketStripEditLabel() -> String {
-        localizer.string("a11y.marketStripEdit")
-    }
-
     /// Accessibility announcement for a draggable Market Strip chip in `Settings › General › Market Strip` (`settings.js` line 73).
     public func marketStripChipLabel(symbol: String, zeroBasedIndex: Int, totalCount: Int) -> String {
         localizer.format(

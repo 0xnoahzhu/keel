@@ -16,7 +16,7 @@ There is no light/dark switch button: by default the appearance follows macOS; w
 The second row is the market strip (on every page): SPX / NDX / RUT / VIX / US 10-year Treasury, showing only the symbol, the last value and the change, updated live (the sentence of explanation on the right has been removed); a rise in VIX shows in red (fear is rising)
 • The day's mini chart is off by default: at launch each line costs one historical data request, which competes with the charts for IB's allowance of 60 requests per 10 minutes; when you want it, turn it on in Settings › General › Market strip › Mini chart (once on, the day's chart appears beside it; the dashed line is the previous close)
 • After the cash indices close (overnight, pre-market and after-hours) they change automatically to the matching futures ES / NQ / RTY, so the overnight market can be seen with 23-hour trading too
-• A click on any of them opens it in Trade; Edit on the right goes to Settings › General › Market strip, where you can change which ones show (at most 8), hide the whole strip, or turn on the mini chart
+• A click on any of them opens it in Trade; Settings › General › Market strip is the place where you change which ones show (at most 8), hide the whole strip, or turn on the mini chart (the Edit button at the right end of the strip, which led there, was removed at the owner's word on 2026-12-24)
 
 Notifications (the bell; reference: Tape's notification panel):
 • The number on the bell is the unread count; it turns red when something is urgent (lost connection, rejected order, an option at risk of assignment)

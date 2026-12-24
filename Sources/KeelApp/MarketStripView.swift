@@ -4,17 +4,16 @@ import KeelDomain
 import KeelUI
 
 /// `28 pt` read-only Market Index Strip (`SPX`, `NDX`, `RUT`, `VIX`, night `SPY/QQQ/IWM` ETF proxies, inverse red `VIX`,
-/// optional `36 × 14` mini-chart, `Frozen` offline tag, and `Edit` shortcut to Settings; `FEATURE-SPEC.md` §1 & §9.1, `strip.html`, `strip.css`).
+/// optional `36 × 14` mini-chart and `Frozen` offline tag; `FEATURE-SPEC.md` §1 & §9.1, `strip.html`, `strip.css`).
+/// What it shows is chosen in Settings, General and nowhere else: it has no button of its own (the owner, 2026-12-24).
 @MainActor
 public final class MarketStripView: KeelFlippedView, KeelThemeable {
     public static let barHeight: CGFloat = 28.0
 
     public let store: KeelStore
-    public let editButton: KeelButton
 
     public var theme: KeelTheme {
         didSet {
-            editButton.theme = theme
             needsLayout = true
             needsDisplay = true
         }
@@ -33,22 +32,10 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
         self.theme = theme
         let vm = store.marketStrip
         self.viewModel = vm
-        self.editButton = KeelButton(
-            title: vm.editButtonTitle,
-            role: .plain,
-            size: .mini,
-            accessibilityTitle: store.accessibilityLabels.marketStripEditLabel(),
-            theme: theme
-        )
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(vm.accessibilityLabel)
-
-        editButton.onAction = { [weak self] in
-            self?.store.openMarketStripSettings()
-        }
-        addSubview(editButton)
 
         observerToken = store.addObserver(isVisible: { [weak store] in
             guard let store else { return false }
@@ -70,8 +57,6 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
 
     public func reloadFromStore() {
         viewModel = store.marketStrip
-        editButton.title = viewModel.editButtonTitle
-        editButton.accessibilityTitle = store.accessibilityLabels.marketStripEditLabel()
         setAccessibilityLabel(viewModel.accessibilityLabel)
         // The cells are drawn: VoiceOver hears from the strip itself which prices stand still.
         setAccessibilityValue(viewModel.isFrozen ? viewModel.frozenTooltip : viewModel.items.filter(\.isFrozen).map(\.accessibilityLabel).joined(separator: "\n"))
@@ -101,16 +86,7 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
 
     override public func layout() {
         super.layout()
-        let editSize = editButton.intrinsicContentSize
-        let editX = max(8, bounds.width - editSize.width - 12)
-        editButton.frame = CGRect(
-            x: editX,
-            y: (bounds.height - editSize.height) * 0.5,
-            width: editSize.width,
-            height: editSize.height
-        )
-
-        var rightLimit = editX - 8
+        var rightLimit = bounds.width - 8
         if let text = viewModel.frozenText {
             let fzModel = KeelTagModel(text: text, tone: .warning, isCompact: false)
             let fzSize = KeelTagView.measuredSize(for: fzModel)
@@ -137,7 +113,7 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    /// The cells are drawn: each is a button of its own for VoiceOver, in the order they stand, and `Edit` after them.
+    /// The cells are drawn: each is a button of its own for VoiceOver, in the order they stand.
     override public func accessibilityChildren() -> [Any]? {
         guard viewModel.isVisible else { return [] }
         layoutSubtreeIfNeeded()
@@ -150,7 +126,7 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
             )
             element.setAccessibilityHelp(item.tooltip)
             return element
-        } + [editButton]
+        }
     }
 
     override public func updateTrackingAreas() {
@@ -275,7 +251,7 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
             cursorX += lastW + 6
 
             let chgW = KeelTypography.measureSingleLine(item.formattedChangePercent, font: numFont).width
-            // A first cell that is squeezed gives up its percentage instead of running under `Edit`.
+            // A first cell that is squeezed gives up its percentage instead of running out of its cell.
             guard cursorX + chgW <= cellRect.maxX else { continue }
             KeelTypography.drawSingleLine(
                 item.formattedChangePercent,

@@ -104,7 +104,6 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
     public let frozenTooltip: String?
     /// What stands at the end of the strip while its prices stand still or do not come.
     public var frozenText: String?
-    public let editButtonTitle: String
     public let accessibilityLabel: String
 
     public init(
@@ -114,7 +113,6 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
         items: [MarketStripItemViewModel],
         isFrozen: Bool,
         frozenTooltip: String?,
-        editButtonTitle: String,
         accessibilityLabel: String
     ) {
         self.isVisible = isVisible
@@ -123,7 +121,6 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
         self.items = items
         self.isFrozen = isFrozen
         self.frozenTooltip = frozenTooltip
-        self.editButtonTitle = editButtonTitle
         self.accessibilityLabel = accessibilityLabel
     }
 
@@ -153,7 +150,6 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
                 items: [],
                 isFrozen: false,
                 frozenTooltip: nil,
-                editButtonTitle: localizer.string("strip.edit"),
                 accessibilityLabel: a11y.marketStripLabel()
             )
         }
@@ -297,7 +293,6 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
             isFrozen: isFrozen || sharedWhy != nil || noPricesSince != nil,
             frozenTooltip: sharedWhy.map { localizer.sentence($0, now: timestamp) } ?? frozenTip
                 ?? noPricesSince.map { localizer.format("strip.noPrices.help", PhraseBook.easternClockLabel(for: $0)) },
-            editButtonTitle: localizer.string("strip.edit"),
             accessibilityLabel: [a11y.marketStripLabel(), sharedWhy.map(localizer.words)].compactMap(\.self).joined(separator: ", ")
         )
         built.frozenText = endText
