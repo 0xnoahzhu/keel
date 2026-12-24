@@ -20,6 +20,25 @@ chk "the app knows no code of IB but GatewayMarket (rule 12)" 'import +(KeelWire
 n=$(grep -rnE 'lock[?!]?\.open\(\)' Sources | grep -v '^Sources/KeelIB/IBClient.swift:'; grep -rnE 'admitsLiveAccounts' Sources | grep -vE '^Sources/KeelIB/IBClient.swift:[0-9]+:( *package var admitsLiveAccounts = false$|.*configuration\.admitsLiveAccounts \|\|)')
 if [ -n "$n" ]; then echo "FAIL only IBClient opens the lock, and only tests let a live account in (rule 1)"; print -r -- "$n" | head -5; fail=1; else echo "ok   only IBClient opens the lock, and only tests let a live account in (rule 1)"; fi
 chk "no Keychain (rule 21)" 'import +([a-z]+ +)?Security|"Security"|SecItem[A-Z]|SecKey[A-Z]|SecKeychain|SecCertificate|SecIdentity|SecPKCS12|kSec[A-Z]|URLCredentialStorage' Sources Tests Package.swift
+# A join of two steps can leave the marks of a conflict in a file. In a language file the reader skips every text between them without a word.
+n=$(git grep --untracked -nE '^(<<<<<<<|=======|>>>>>>>|[|]{7})( |$)' -- Sources Tests docs/dev Package.swift | head -5)
+if [ -n "$n" ]; then echo "FAIL no mark of a conflict is left"; print -r -- "$n"; fail=1; else echo "ok   no mark of a conflict is left"; fi
+n=$(python3 - <<'PY'
+import json, re, subprocess
+keys = {}
+for lang in ("en", "zh-Hans"):
+    path = f"Sources/KeelCore/Resources/{lang}.lproj/Localizable.strings"
+    written = re.findall(r'^"((?:[^"\\]|\\.)+)"\s*=', open(path, encoding="utf8").read(), re.M)
+    twice = sorted({k for k in written if written.count(k) > 1}) if len(set(written)) != len(written) else []
+    read = json.loads(subprocess.run(["plutil", "-convert", "json", "-o", "-", path], capture_output=True, text=True).stdout or "{}")
+    for k in twice[:5]: print(f"{lang}: {k} stands twice")
+    lost = [k for k in written if k not in read]
+    if lost: print(f"{lang}: {len(lost)} texts are not read, the first one is {lost[0]}")
+    keys[lang] = set(written)
+for k in sorted(keys["en"] ^ keys["zh-Hans"])[:5]: print(f"{k} stands in one language only")
+PY
+)
+if [ -n "$n" ]; then echo "FAIL every text stands once and is read, in both languages (rule 16)"; print -r -- "$n" | head -8; fail=1; else echo "ok   every text stands once and is read, in both languages (rule 16)"; fi
 chk "no storyboard or xib (rule 14)" '\.(storyboard|xib)"' Package.swift
 chk "system fonts only from KeelTypography (rule 14)" 'NSFont\.([a-zA-Z]*[sS]ystemFont|preferredFont|userFont|userFixedPitchFont)' --exclude=KeelTypography.swift Sources
 n=$(git ls-files -z --cached --others --exclude-standard | python3 -c '
