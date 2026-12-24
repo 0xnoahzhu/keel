@@ -140,6 +140,7 @@ A108	fix(app): let previews of notices say what happened and a replay know its p
 A109	fix(app): count held legs, stops and halts in what an order says before it leaves	logic
 A110	fix(core): let the candles in sight go on after every outage	logic
 A111	fix(app): mend the words and small things that the proof by hand has found	ui
+A112	feat(app): open with IB Gateway alone and connect as soon as the address is typed	ui
 A23	refactor(app): take out the mirrored layout of the languages that are gone	ui
 A10	feat(app): complete both languages, accessibility, and the consistency pass	ui
 A11	feat(app): finalize Keel.app packaging, layered icon pipeline, and bundle checks	ui

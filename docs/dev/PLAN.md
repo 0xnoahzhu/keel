@@ -1943,6 +1943,20 @@ From `reviews/PROOF-1.md`, "What Became of an Order, Previews, History, Replay",
 
 - **Tests:** one for each point; the real window in Chinese where a text was cut or English.
 
+### A112 One Market: IB Gateway (`core`, after `A62`, `A107`)
+The owner, 2026-12-24, looking at Settings, Connection: "And take everything about the demo out of the settings; I see that Connection has a Demo." Keel is a client of IB Gateway and of nothing else. The simulated market stays in the code for tests, for pictures and for hidden copies; a person never comes into it.
+
+1. **Settings, Connection** has no choice of a market and no word of a demo. It has `Host`, `Port`, `Client ID`, `Reconnect automatically`, one line about the connection, `View only in Keel`, then what IB Gateway says of itself and the group of the data, as they are now.
+2. **Keel always opens with IB Gateway.** Nothing in a file and nothing in the window leads into the simulated market. It is opened by the parameters of a test, by `--snapshot`, and by a word in the environment that counts only beside `KEEL_HAND`, as the words of a rehearsal do; `docs/dev/hand/open.sh` gives it, and opens the same copies as before with the same words.
+3. **`gateway.json` of an earlier Keel** is read whatever its `market` says: host, port, client number and `View only in Keel` count. A file without a market is written; `real.py` and `rehearse.py` of the hidden hand follow. Nothing that a person typed is lost.
+4. **Without an address** the window opens at once with what Keel has itself (lists, imported trades, finished candles) and without a price. Nothing is tried and nothing is written as an attempt. The banner of `G04` says `Not connected.` and `Type the host and the port of your IB Gateway.`, with the one button `Connection Settings...`, which opens that pane with the keyboard in `Host`. `Reconnect` and the like are dimmed with this as their reason. The empty pages say what they say before a first connection.
+5. **With the address complete Keel connects at once**, without being opened again. When one of the fields is changed while Keel is connected, the line says that Keel is still connected to the former address, and its button `Connect` ends this connection and begins the other one; the account follows the login as after every outage. `Takes effect when Keel opens again.` and the button that quits are gone from this pane, also for the client number.
+6. **Reset Keel** ends in the state of point 4, reading only.
+7. No sentence that a person can meet speaks of a demo market: the files for another Mac (`markets.import.alerts`, `markets.export.alerts`), the line at the first connection (`markets.alerts.*`), the help of the account, History. The alerts that somebody made in the simulated market of an earlier Keel stay in its folder and never sound with real prices (`H03` stays); nothing in the folder of a person is deleted.
+8. `View only in Keel` is on until somebody turns it off, as now.
+
+- **Tests:** the first start of a new person from the empty window to the first price over the mock gateway, with the keyboard only; each earlier form of `gateway.json`; host typed before port and port before host; an address changed while connected, and changed back; a wrong address, then the right one; Reset Keel; the switch `Reconnect automatically` off; that no file and no setting opens the simulated market; both languages. Every suite that chose the market in Settings is changed to the new pane, none is dropped without another in its place.
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 
 ### 3.1 `design/docs/FEATURE-SPEC.md` and Core Design Specifications
