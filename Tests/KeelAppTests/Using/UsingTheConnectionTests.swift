@@ -17,13 +17,14 @@ struct UsingTheConnectionTests {
         private(set) var reconnects: [Bool] = []
         func setReadOnly(_ isOn: Bool) {}
         func use(_ place: GatewayPlace) { ports.append(place.port) }
+        func leaveConnection() {}
         func setAutoReconnect(_ isOn: Bool) { reconnects.append(isOn) }
     }
 
     private nonisolated static let languages: [AppLanguageChoice] = [.english, .simplifiedChinese]
 
     private func run(_ control: Place = Place(), isReadOnly: Bool = false) -> GatewayRun {
-        GatewayRun(choice: GatewayChoice(market: .gateway, host: "gateway.example", port: 4_321, isReadOnly: isReadOnly), control: control)
+        GatewayRun(choice: GatewayChoice(host: "gateway.example", port: 4_321, isReadOnly: isReadOnly), control: control)
     }
 
     private func settings(_ language: AppLanguageChoice) -> KeelSettings {

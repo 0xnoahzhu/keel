@@ -40,6 +40,7 @@ public struct SnapshotContext {
 private struct GatewayOfPictures: BrokerGatewayControl {
     func setReadOnly(_ isOn: Bool) async {}
     func use(_ place: GatewayPlace) async throws {}
+    func leaveConnection() async {}
     func setAutoReconnect(_ isOn: Bool) async {}
 }
 
@@ -55,6 +56,8 @@ public struct SnapshotCase: Sendable {
     public let gateway: SimulatedBroker.GatewayMishap?
     /// The store has no knobs of a simulated market, as with IB Gateway: what it shows belongs to the folder of Keel.
     public let isLikeGateway: Bool
+    /// Somebody has typed where IB Gateway is; without it nothing connects (`A112`).
+    public let hasAddress: Bool
     /// The simulated market keeps its alerts apart, as in the app.
     public let keepsMarketsApart: Bool
     public let prepare: @MainActor @Sendable (SnapshotContext) async throws -> Void
@@ -66,6 +69,7 @@ public struct SnapshotCase: Sendable {
         longExpiry: LongExpiry? = nil,
         gateway: SimulatedBroker.GatewayMishap? = nil,
         isLikeGateway: Bool = false,
+        hasAddress: Bool = true,
         keepsMarketsApart: Bool = false,
         prepare: @escaping @MainActor @Sendable (SnapshotContext) async throws -> Void = { _ in }
     ) {
@@ -75,6 +79,7 @@ public struct SnapshotCase: Sendable {
         self.longExpiry = longExpiry
         self.gateway = gateway
         self.isLikeGateway = isLikeGateway
+        self.hasAddress = hasAddress
         self.keepsMarketsApart = keepsMarketsApart
         self.prepare = prepare
     }
@@ -228,7 +233,10 @@ public enum SnapshotHarness {
             waitsForFirstAnswers: true,
             keepsMarketsApart: snapshotCase.keepsMarketsApart,
             gateway: snapshotCase.isLikeGateway
-                ? GatewayRun(choice: GatewayChoice(market: .gateway, host: broker.host, port: 4_002, isReadOnly: false), control: GatewayOfPictures()) : GatewayRun()
+                ? GatewayRun(
+                    choice: snapshotCase.hasAddress ? GatewayChoice(host: broker.host, port: 4_002, isReadOnly: false) : GatewayChoice(),
+                    control: GatewayOfPictures()
+                ) : GatewayRun()
         )
         defer {
             try? FileManager.default.removeItem(at: tempDir)
@@ -238,6 +246,8 @@ public enum SnapshotHarness {
             await broker.meetConnections(with: gateway)
             await store.open()
             await store.connect()
+        } else if !snapshotCase.hasAddress {
+            await store.open()
         } else {
             try await store.start()
         }

@@ -2,8 +2,8 @@
 # open.sh NAME [new] [chinese] [long] [trouble] [away|slow|silent|euro|servers]: opens a hidden copy of the app with a data folder of its own; "new" begins with an
 # empty one, "long" opens the test market whose NVDA expiry of Jan 15 has 165 strikes, "trouble" the day on which IBKR refuses cancels.
 # away, slow, silent, euro, servers: a start without a connection (README.md).
-# open.sh mock-NAME rehearse [orders] [at 2026-12-22T10:30] [new] [chinese] [noprices|delayed|noprofit|readonly|live|two|euro|old|shut|adjusted]: on a mock gateway
-# behind a socket of this Mac, reading only without the word orders (README.md, "The rehearsal").
+# open.sh mock-NAME rehearse [orders] [at 2026-12-22T10:30] [new] [chinese] [noprices|delayed|noprofit|readonly|live|two|euro|old|shut|adjusted] [untyped]: on a mock gateway
+# behind a socket of this Mac, reading only without the word orders (README.md, "The rehearsal"). untyped: nobody has typed its address yet.
 # open.sh real-NAME gateway [chinese]: on the IB Gateway that the person at this Mac has set in Keel, reading only (README.md). Coordinator only.
 H=${0:A:h:h:h:h}/.build/hand; n=$1; F=$H/run/$n; shift
 real=0; [[ " $* " == *" gateway "* ]] && real=1
@@ -11,7 +11,7 @@ if (( real )) || [[ $n == real-* ]]; then
   [[ $n =~ '^real-[A-Za-z0-9]+$' ]] && (( real )) || { print "a copy on a real IB Gateway is called real-NAME and is opened with the word gateway; no other copy is"; exit 1 }
   for w in $@; do [[ $w == (gateway|chinese) ]] || { print "gateway goes only with chinese"; exit 1 }; done
 fi
-rehearse=0; at=; W=()   # W: what is different with the mock gateway
+rehearse=0; untyped=0; at=; W=()   # W: what is different with the mock gateway
 if [[ " $* " == *" rehearse "* ]]; then
   rehearse=1
   [[ $n =~ '^mock-[A-Za-z0-9-]+$' ]] || { print "a copy for a rehearsal is called mock-NAME"; exit 1 }
@@ -20,6 +20,7 @@ if [[ " $* " == *" rehearse "* ]]; then
     case $a[1] in
       rehearse|orders|new|chinese) set -- "$@" $a[1];;
       at) at=${a[2]:-}; [[ $at =~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?$' ]] || { print "at which moment? 2026-12-22T10:30, New York time"; exit 1 }; shift a;;
+      untyped) untyped=1;;
       noprices|delayed|noprofit|readonly|live|two|euro|old|shut|adjusted) W+=($a[1]);;
       *) print "rehearse does not go with $a[1]"; exit 1;;
     esac
@@ -50,9 +51,11 @@ if (( rehearse )); then
   for i in {1..240}; do [[ -f $F/gateway.port ]] && break; kill -0 $G 2>/dev/null || break; sleep 0.25; done
   [[ -f $F/gateway.port ]] || { print "the mock gateway did not start"; head -5 $F/gateway.log; exit 1 }
   P=("${(@f)$(<$F/gateway.port)}"); may=read; [[ " $* " == *" orders "* ]] && may=orders
-  python3 -I ${0:A:h}/rehearse.py gateway $F/home $P[1] $may || exit 1
-elif [[ $n == mock-* ]]; then python3 -I ${0:A:h}/rehearse.py simulated $F/home || exit 1; fi
-M=(); (( real )) && M=(--env KEEL_READ_ONLY=1 --env KEEL_HAND_REAL=1); [[ " $* " == *" long "* ]] && M+=(--env KEEL_TEST_MARKET=long-expiry)
+  if (( untyped )); then print "nobody has typed its address: 127.0.0.1, port $P[1]"
+  else python3 -I ${0:A:h}/rehearse.py gateway $F/home $P[1] $may || exit 1; fi
+fi
+M=(); (( real || rehearse )) || M=(--env KEEL_TEST_SIMULATED=1)   # Keel opens with IB Gateway; only this word opens the simulated market (A112)
+(( real )) && M=(--env KEEL_READ_ONLY=1 --env KEEL_HAND_REAL=1); [[ " $* " == *" long "* ]] && M+=(--env KEEL_TEST_MARKET=long-expiry)
 if (( rehearse )); then
   if [[ $may == orders ]]; then M+=(--env "KEEL_TEST_REHEARSAL=$P[1] orders"); else M+=(--env KEEL_TEST_REHEARSAL=$P[1] --env KEEL_READ_ONLY=1); fi
   (( $#P > 1 )) && [[ -n $P[2] ]] && M+=(--env KEEL_TEST_CLOCK=$P[2])

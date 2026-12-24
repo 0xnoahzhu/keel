@@ -18,7 +18,7 @@ struct TheConnectionSaidRightTests {
         let clock = TestClock()
         let broker = SimulatedBroker(clock: clock)
         let run = GatewayRun(
-            choice: GatewayChoice(market: .gateway, host: "gateway.example", port: 4_321, isReadOnly: isReadOnly), control: Places.shared
+            choice: GatewayChoice(host: "gateway.example", port: 4_321, isReadOnly: isReadOnly), control: Places.shared
         )
         let (store, root) = try await KeelStore.makeInMemoryTestStore(
             clock: clock, broker: broker, initialSettings: settings, gatewayRun: run, isLikeGateway: true
@@ -294,5 +294,6 @@ private actor Places: BrokerGatewayControl {
     static let shared = Places()
     func setReadOnly(_ isOn: Bool) {}
     func use(_ place: GatewayPlace) {}
+    func leaveConnection() {}
     func setAutoReconnect(_ isOn: Bool) {}
 }

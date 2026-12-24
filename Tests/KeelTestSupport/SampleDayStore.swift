@@ -44,13 +44,14 @@ extension KeelStore {
 extension GatewayRun {
     /// A run that works with IB Gateway, for a store over the simulated broker: its switches are there, and nothing stands behind them.
     public static let likeGateway = GatewayRun(
-        choice: GatewayChoice(market: .gateway, host: "gateway.example", port: 4_002, isReadOnly: false), control: SilentGatewayControl()
+        choice: GatewayChoice(host: "gateway.example", port: 4_002, isReadOnly: false), control: SilentGatewayControl()
     )
 }
 
 private struct SilentGatewayControl: BrokerGatewayControl {
     func setReadOnly(_ isOn: Bool) async {}
     func use(_ place: GatewayPlace) async throws {}
+    func leaveConnection() async {}
     func setAutoReconnect(_ isOn: Bool) async {}
 }
 

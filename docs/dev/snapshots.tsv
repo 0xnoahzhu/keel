@@ -293,7 +293,6 @@ A62	account-login-changed-order-kept
 A62	order-demo
 A62	settings-connection-signed-in
 A62	settings-connection-refused
-A62	settings-connection-demo
 A62	history-account-menu
 A62	history-other-account-line
 A77	-
@@ -327,3 +326,7 @@ A108	-
 A107	-
 A102	-
 A104	-
+A112	settings-connection-gateway
+A112	settings-connection-no-address
+A112	start-no-address
+A112	start-local-network

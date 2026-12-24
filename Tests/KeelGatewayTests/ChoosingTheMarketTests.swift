@@ -39,7 +39,7 @@ private final class AppOverMockGateway {
     func written() async throws -> GatewayChoice { try await DiskStore(rootDirectory: root).loadGatewayChoice() }
 
     static func choice(port: Int = port, isReadOnly: Bool = true, clientId: Int = 41) -> GatewayChoice {
-        GatewayChoice(market: .gateway, host: host, port: port, clientId: clientId, isReadOnly: isReadOnly)
+        GatewayChoice(host: host, port: port, clientId: clientId, isReadOnly: isReadOnly)
     }
 
     /// Opens Keel, lets `work` look at it, and quits it the ordinary way.
@@ -107,7 +107,7 @@ private func comes(_ what: String, _ isTrue: () async -> Bool, sourceLocation: S
     }
 }
 
-@Suite("H02: the person chooses the market", .serialized, .timeLimit(.minutes(3)))
+@Suite("H02: the person says where IB Gateway is", .serialized, .timeLimit(.minutes(3)))
 @MainActor
 struct ChoosingTheMarketTests {
     private func rig(_ work: (AppOverMockGateway) async throws -> Void) async throws {
@@ -151,35 +151,70 @@ struct ChoosingTheMarketTests {
         )
     }
 
-    @Test("Nothing chosen: the simulated market. The address typed, Keel opened again: the Gateway, and nothing invented")
-    func typedAndOpenedAgain() async throws {
+    private func banner(_ store: KeelStore) -> (title: String, body: String, after: String, button: String)? {
+        guard case .lost(_, _, let title, let body, let after, let button, _)? = store.connectionBanner else { return nil }
+        return (title, body, after, button)
+    }
+
+    private func connects(_ store: KeelStore) async {
+        await comes("connected, and the account is here") { store.connectionState.isConnected && !store.isAwaitingFirstConnection && !store.livePositions.isEmpty }
+    }
+
+    @Test("A112: a new person: nothing is tried without an address, one half of it is not enough, and with the other Keel connects", arguments: [true, false])
+    func typedByANewPerson(_ hostFirst: Bool) async throws {
         try await rig { rig in
             try await rig.opens { app, store in
-                #expect(store.simulationControl != nil && !store.isOnGateway && !store.isReadOnlyAPI && store.tradeGate.isAllowed)
+                #expect(store.isOnGateway && store.simulationControl == nil && !store.isDemo)
+                #expect(store.lacksGatewayAddress && store.firstConnection == .withoutAddress && store.readOnlyReasons == [.keel])
+                let line = try #require(banner(store))
+                #expect(line == ("Not connected.", "Type the host and the port of your IB Gateway.", "", ""))
+                let reconnect = try #require(CommandRouter.menus(for: store.commandMenuState(), localizer: store.localizer)
+                    .flatMap(\.entries).compactMap { if case .item(let item) = $0 { item } else { nil } }.first { $0.id == .reconnect })
+                #expect(!reconnect.isEnabled && reconnect.disabledReason == line.body)
+                // Neither the command, nor the switch, nor time tries anything.
+                await store.reconnectNow()
+                try await store.changeSetting(.autoReconnect(false))
+                try await store.changeSetting(.autoReconnect(true))
+                let start = rig.clock.now
+                await comes("a minute later") { rig.clock.now.timeIntervalSince(start) > 60 }
+                #expect(store.firstConnection == .withoutAddress && store.firstConnectionDesk.number == 0)
+                #expect(store.notificationEntries.isEmpty)
+
                 let model = try settings(app)
-                #expect(rows(model)["gateway.host"] == nil && rows(model)["market.waits"] == nil)
-                await model.perform(.market(.gateway))
-                #expect(rows(model)["market.noAddress"]?.help?.contains("Type the host") == true)
-                #expect(rows(model)["market.waits"] == nil, "Without an address the next start is the same one.")
-                await types(AppOverMockGateway.host, in: .gatewayHost, model)
-                await types("70000", in: .gatewayPort, model)
-                #expect(store.gatewayChoice.port == nil)
-                await types(String(AppOverMockGateway.port), in: .gatewayPort, model)
-                #expect(rows(model)["market.waits"]?.label == "Takes effect when Keel opens again.")
-                #expect(!store.isOnGateway && store.tradeGate.isAllowed, "This run goes on as it is.")
-                var quits = 0
-                store.quitKeel = { quits += 1 }
-                await model.perform(.quit)
-                #expect(quits == 1)
+                #expect(rows(model)["gateway.signedIn"]?.label == line.title && rows(model)["gateway.signedIn"]?.help == line.body)
+                let host = { await types(AppOverMockGateway.host, in: .gatewayHost, model) }
+                let port = {
+                    await types("70000", in: .gatewayPort, model)
+                    #expect(store.gatewayChoice.port == nil)
+                    await types(String(AppOverMockGateway.port), in: .gatewayPort, model)
+                }
+                if hostFirst { await host() } else { await port() }
+                #expect(store.firstConnection == .withoutAddress && banner(store)?.body == line.body)
+                let written = try await rig.written()
+                #expect(written.place == nil && written == store.gatewayChoice, "Typed by halves it is kept too.")
+                if hostFirst { await port() } else { await host() }
+                await connects(store)
+                #expect(!store.livePositions.isEmpty && store.shownAccount?.mode == .paper && store.gatewayInfo?.clientId == 41)
+                #expect(rows(model)["gateway.former"] == nil && store.readOnlyReasons == [.keel])
             }
-            #expect(await rig.gateway.requests.isEmpty)
+            try await rig.opens { _, store in await connects(store) }
+        }
+    }
+
+    @Test("A112: with Reconnect automatically off the whole address is tried once")
+    func withoutTheSwitch() async throws {
+        try await rig { rig in
+            await rig.gateway.failConnections(with: .connectionRefused("not open yet"))
             try await rig.opens { app, store in
-                #expect(store.isOnGateway && store.simulationControl == nil)
-                await comes("connected") { store.connectionState.isConnected }
-                #expect(store.gatewayInfo?.clientId == 41 && store.shownAccount?.mode == .paper)
-                #expect(store.readOnlyReasons == [.keel])
                 let model = try settings(app)
-                #expect(rows(model)["market.waits"] == nil)
+                await model.perform(.autoReconnect(false))
+                await types(AppOverMockGateway.host, in: .gatewayHost, model)
+                await types(String(AppOverMockGateway.port), in: .gatewayPort, model)
+                await comes("refused") { store.firstConnection == .refused(.gatewayProblem(.refused)) }
+                #expect(banner(store)?.after == "" && banner(store)?.button == "Connect" && store.firstConnectionDesk.retry == nil)
+                await rig.gateway.failConnections(with: nil)
+                await store.reconnectNow()
+                #expect(store.connectionState.isConnected)
             }
         }
     }
@@ -191,19 +226,131 @@ struct ChoosingTheMarketTests {
             try await rig.opens { app, store in
                 #expect(store.isAwaitingFirstConnection && store.firstConnection != .connecting)
                 #expect(store.firstConnectionSentence == store.sentence(for: .refused))
-                guard case .lost(_, _, let title, let body, let after, let button, _)? = store.connectionBanner else {
-                    Issue.record("There is no banner")
-                    return
-                }
-                #expect(title == "Not connected." && body.hasPrefix("IB Gateway refused the connection.") && after == "Keel keeps trying." && button == "Connect")
+                let line = try #require(banner(store))
+                #expect(line.title == "Not connected." && line.body.hasPrefix("IB Gateway refused the connection.") && line.after == "Keel keeps trying." && line.button == "Connect")
                 let model = try settings(app)
                 await types(String(AppOverMockGateway.port), in: .gatewayPort, model)
-                #expect(rows(model)["market.waits"] == nil)
-                await comes("connected by itself") { store.connectionState.isConnected }
-                await types("4322", in: .gatewayPort, model)
-                #expect(rows(model)["market.waits"] != nil && store.connectionState.isConnected, "It holds until Keel opens again.")
+                await connects(store)
+                #expect(try await rig.written().port == AppOverMockGateway.port)
             }
-            #expect(try await rig.written().port == 4322)
+        }
+    }
+
+    @Test("A112: an address changed while connected: Keel stays until Connect is pressed, says what is wrong with the other one, and goes on trying; changed back, it is as before")
+    func changedWhileConnected() async throws {
+        try await rig { rig in
+            try await rig.write(AppOverMockGateway.choice())
+            try await rig.opens { app, store in
+                await connects(store)
+                let model = try settings(app), account = store.shownAccount
+                @MainActor func former() -> SettingsRow? { rows(model)["gateway.former"] }
+                for (field, other, before) in [(SettingsField.gatewayPort, "4322", "4321"), (.gatewayClientId, "50", "41"), (.gatewayHost, "elsewhere.example", AppOverMockGateway.host)] {
+                    await types(other, in: field, model)
+                    #expect(former()?.label == "Keel is still connected to the former address." && rows(model)["gateway.signedIn"] == nil)
+                    #expect(store.connectionState.isConnected && store.connectionState.accountId == account)
+                    await types(before, in: field, model)
+                    #expect(former() == nil && rows(model)["gateway.signedIn"]?.label == "Signed in to")
+                }
+                #expect(store.lastDisconnectedAt == nil, "The connection never ended.")
+
+                await types("4322", in: .gatewayPort, model)
+                guard case .button(let button)? = former()?.control else { Issue.record("There is no button"); return }
+                #expect(button.title == "Connect" && button.command == .connect && button.offReason == nil)
+                await model.perform(button.command)
+                #expect(!store.connectionState.isConnected && former() == nil)
+                await comes("the reason") { banner(store)?.body.hasPrefix("IB Gateway refused the connection.") == true }
+                #expect(banner(store)?.after == "Keel keeps trying.")
+                let tries = store.gatewayDesk.attempt
+                await comes("tried again by itself") { store.gatewayDesk.attempt > tries + 1 }
+
+                await types("4321", in: .gatewayPort, model)
+                await connects(store)
+                #expect(store.shownAccount == account && !store.livePositions.isEmpty && store.gatewayDesk.retry == nil)
+                await comes("the outage is over") { store.activeOutageNotificationId == nil }
+            }
+        }
+    }
+
+    @Test("A112: IB Gateway waits for IBKR, and another address is typed: Keel leaves it for the other one at once", arguments: [true, false])
+    func whileIBKRIsAway(_ fromTheStart: Bool) async throws {
+        try await rig { rig in
+            try await rig.write(AppOverMockGateway.choice())
+            if fromTheStart { await rig.gateway.loseServer() }
+            try await rig.opens { app, store in
+                if fromTheStart {
+                    await comes("IBKR is away") { store.isWithoutServersFromStart }
+                } else {
+                    await connects(store)
+                    await rig.gateway.loseServer()
+                    await comes("IBKR is away") { store.areServersAway }
+                }
+                let model = try settings(app)
+                await types("4322", in: .gatewayPort, model)
+                await comes("the other one was tried") { banner(store)?.body.hasPrefix("IB Gateway refused the connection.") == true }
+                await rig.gateway.restoreServer(keepingData: true)
+                await types("4321", in: .gatewayPort, model)
+                await connects(store)
+            }
+        }
+    }
+
+    @Test("A112: Connect makes the other connection at once, with another client number, and the account is the one of the login there")
+    func anotherLogin() async throws {
+        try await rig { rig in
+            try await rig.write(AppOverMockGateway.choice())
+            try await rig.opens { app, store in
+                await connects(store)
+                let model = try settings(app), before = store.shownAccount
+                await types("50", in: .gatewayClientId, model)
+                await rig.gateway.setAccountsList("DU0000042")
+                // Pressed twice: the second one does not end what the first one makes.
+                async let first: Void = model.perform(.connect)
+                async let second: Void = model.perform(.connect)
+                _ = await (first, second)
+                await comes("at the other one") { store.connectionState.isConnected && store.gatewayInfo?.clientId == 50 }
+                #expect(store.shownAccount?.text == "DU0000042" && store.shownAccount != before && rows(model)["gateway.former"] == nil)
+                #expect(await rig.gateway.requests(named: "StartApiRequest").count == 2, "One connection before, one after.")
+            }
+        }
+    }
+
+    @Test("A112: no file and no word alone opens the simulated market; only a copy of the hidden hand can ask for it")
+    func neverSimulated() async throws {
+        try await rig { rig in
+            let disk = try DiskStore(rootDirectory: rig.root)
+            try FileManager.default.createDirectory(at: disk.configDirectory, withIntermediateDirectories: true)
+            let text = #"{"schemaVersion":1,"market":"simulated","host":"gateway.example","port":4321,"clientId":41,"isReadOnly":true}"#
+            try Data(text.utf8).write(to: disk.gatewayChoiceFileURL)
+            rig.environment = ["KEEL_TEST_SIMULATED": "1"]
+            try await rig.opens { _, store in
+                #expect(store.isOnGateway && store.simulationControl == nil)
+                await connects(store)
+            }
+        }
+        #expect(!AppDelegate.opensSimulatedMarket(by: [:]) && !AppDelegate.opensSimulatedMarket(by: ["KEEL_HAND": "/hand"]))
+        #expect(!AppDelegate.opensSimulatedMarket(by: ["KEEL_TEST_SIMULATED": "1", "KEEL_HAND": ""]))
+        #expect(AppDelegate.opensSimulatedMarket(by: ["KEEL_TEST_SIMULATED": "1", "KEEL_HAND": "/hand"]))
+        for word in ["KEEL_HAND_REAL", "KEEL_TEST_REHEARSAL"] {
+            #expect(!AppDelegate.opensSimulatedMarket(by: ["KEEL_TEST_SIMULATED": "1", "KEEL_HAND": "/hand", word: "1"]))
+        }
+    }
+
+    @Test("A112: until macOS is answered about the local network, the line says that it may be asking, and Keel goes on by itself")
+    func localNetwork() async throws {
+        try await rig { rig in
+            try await rig.write(AppOverMockGateway.choice())
+            await rig.gateway.failConnections(with: .noWay)
+            try await rig.opens { app, store in
+                await comes("the first refusal") { store.firstConnection == .refused(.gatewayProblem(.localNetwork)) }
+                let line = try #require(banner(store)), model = try settings(app)
+                #expect(line.body.hasPrefix("macOS may be asking") && line.after == "Keel keeps trying.")
+                let inSettings = try #require(rows(model)["gateway.signedIn"]?.help)
+                #expect(inSettings.hasPrefix("macOS may be asking") && inSettings.contains("Privacy & Security"))
+                #expect(line.body.count < 100, "It is one line beside two buttons, and Keel keeps trying stands behind it.")
+                for text in [line.body, inSettings] { #expect(!text.contains("host") && !text.contains("port")) }
+                await rig.gateway.failConnections(with: nil)
+                await connects(store)
+            }
         }
     }
 
@@ -317,27 +464,37 @@ struct ChoosingTheMarketTests {
                 try await holds("after Settings")
                 let isReset = try await resets(store)
                 #expect(isReset)
-                await store.reconnectNow()
-                await comes("connected again") { store.connectionState.isConnected }
+                await types(AppOverMockGateway.host, in: .gatewayHost, model)
+                await types(String(AppOverMockGateway.port), in: .gatewayPort, model)
+                await connects(store)
                 try await holds("after Reset Keel")
             }
-            #expect(try await rig.written() == GatewayChoice(), "Reset Keel took the file along.")
         }
     }
 
-    @Test("After Reset Keel this run views only, whatever it did before")
+    @Test("After Reset Keel nobody has typed an address, nothing is tried, and Keel views only, whatever it did before")
     func resetShutsIt() async throws {
         try await rig { rig in
             try await rig.write(AppOverMockGateway.choice(isReadOnly: false))
-            try await rig.opens { _, store in
+            try await rig.opens { app, store in
                 await comes("connected") { store.connectionState.isConnected }
                 #expect(store.tradeGate.isAllowed)
                 let isReset = try await resets(store)
                 #expect(isReset)
                 guard case .lost(let since, _, let title, _, _, let button, _)? = store.connectionBanner else { Issue.record("There is no banner"); return }
-                #expect(title == "Not connected." && since.isEmpty && button == "Connect", "Nothing was lost.")
+                #expect(title == "Not connected." && since.isEmpty && button.isEmpty, "Nothing was lost.")
+                #expect(store.lacksGatewayAddress && store.firstConnection == .withoutAddress && store.gatewayChoice == GatewayChoice())
+                #expect(try await rig.written() == GatewayChoice(), "Reset Keel took the file along.")
+                let asked = await rig.gateway.requests(named: "StartApiRequest").count, start = rig.clock.now
+                #expect(asked == 1)
                 await store.reconnectNow()
-                await comes("connected again") { store.connectionState.isConnected }
+                await comes("a minute later") { rig.clock.now.timeIntervalSince(start) > 60 }
+                #expect(await rig.gateway.requests(named: "StartApiRequest").count == asked)
+                #expect(!store.connectionState.isConnected && store.livePositions.isEmpty)
+                let model = try settings(app)
+                await types(AppOverMockGateway.host, in: .gatewayHost, model)
+                await types(String(AppOverMockGateway.port), in: .gatewayPort, model)
+                await connects(store)
                 #expect(store.readOnlyReasons == [.keel])
                 await #expect(throws: BrokerError.self) { try await store.broker.placeOrder(try buy(store)) }
                 #expect(await rig.changes() == [])
@@ -345,20 +502,38 @@ struct ChoosingTheMarketTests {
         }
     }
 
-    @Test("A damaged file: the simulated market, and a notification names it")
+    @Test("A112: Reset Keel while Keel is still trying: the former address is not tried any more")
+    func resetWhileTrying() async throws {
+        try await rig { rig in
+            try await rig.write(AppOverMockGateway.choice())
+            await rig.gateway.failConnections(with: .connectionRefused("not open yet"))
+            try await rig.opens { _, store in
+                await comes("refused, and tried again later") { store.firstConnectionDesk.retry != nil }
+                let isReset = try await resets(store)
+                #expect(isReset)
+                await rig.gateway.failConnections(with: nil)
+                let start = rig.clock.now
+                await comes("two minutes later") { rig.clock.now.timeIntervalSince(start) > 120 }
+                #expect(store.firstConnection == .withoutAddress && !store.connectionState.isConnected)
+                #expect(await rig.gateway.requests(named: "StartApiRequest").isEmpty)
+            }
+        }
+    }
+
+    @Test("A damaged file: no address, and a notification names it")
     func damagedFile() async throws {
         try await rig { rig in
             let disk = try DiskStore(rootDirectory: rig.root)
             try FileManager.default.createDirectory(at: disk.configDirectory, withIntermediateDirectories: true)
             try Data("{ \"host\": \"gateway.example\"".utf8).write(to: disk.gatewayChoiceFileURL)
             try await rig.opens { _, store in
-                #expect(!store.isOnGateway && store.gatewayChoice == GatewayChoice())
+                #expect(store.lacksGatewayAddress && store.gatewayChoice == GatewayChoice())
                 #expect(store.notificationEntries.contains { "\($0)".contains("gateway.json") })
             }
         }
     }
 
-    @Test("A run without a window reads the choice only when a test hands in a Gateway")
+    @Test("A run without a window reads the address only when a test hands in a Gateway")
     func snapshots() async throws {
         try await rig { rig in
             try await rig.write(AppOverMockGateway.choice())
@@ -388,7 +563,7 @@ struct ChoosingTheMarketTests {
         }
     }
 
-    @Test("The log names the market, the causes and the attempts, and never the address")
+    @Test("The log names the causes and the attempts, and never the address")
     func theLog() async throws {
         try await rig { rig in
             let folder = rig.root.appendingPathComponent("logs", isDirectory: true)
@@ -408,7 +583,7 @@ struct ChoosingTheMarketTests {
             for file in try FileManager.default.subpathsOfDirectory(atPath: folder.path(percentEncoded: false)) {
                 all += (try? String(contentsOf: folder.appendingPathComponent(file), encoding: .utf8)) ?? ""
             }
-            for word in ["refused", "unknownName", "viewOnly", "waitsForNextStart"] { #expect(all.contains(word), "\(word)") }
+            for word in ["refused", "unknownName", "viewOnly", "isConnectedToFormer"] { #expect(all.contains(word), "\(word)") }
             // The port stands in it (`LOG.md`), the address does not.
             #expect(!all.contains("example"), "\(all.split(separator: "\n").filter { $0.contains("example") }.prefix(3))")
         }

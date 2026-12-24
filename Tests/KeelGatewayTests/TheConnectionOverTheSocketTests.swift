@@ -35,7 +35,7 @@ struct TheConnectionOverTheSocketTests {
         let listener = try await SocketListener(.gateway(gateway, atMost: 65_536))
         let life = Task { while (try? await Task.sleep(for: .milliseconds(100))) != nil { await gateway.live() } }
         try await DiskStore(rootDirectory: root).saveGatewayChoice(
-            GatewayChoice(market: .gateway, host: SocketListener.host, port: port ?? listener.port, isReadOnly: true)
+            GatewayChoice(host: SocketListener.host, port: port ?? listener.port, isReadOnly: true)
         )
         let words = ["KEEL_HAND": "/hand", "KEEL_TEST_REHEARSAL": "\(listener.port)", "KEEL_TEST_CLOCK": Rehearsal.word(for: start), "KEEL_READ_ONLY": "1"]
         let app = AppDelegate(
@@ -68,7 +68,7 @@ struct TheConnectionOverTheSocketTests {
             #expect(store.firstConnectionSentence != store.sentence(for: .refused))
             await comes("connected") { store.connectionState.isConnected }
             await comes("the account") { store.shownAccount?.mode == .paper }
-            #expect(!store.gatewayWaitsForNextStart)
+            #expect(!store.isConnectedToFormerAddress)
         }
     }
 

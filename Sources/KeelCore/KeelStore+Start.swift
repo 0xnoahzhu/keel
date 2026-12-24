@@ -10,7 +10,9 @@ import KeelStorage
 
 /// Where the first connection of this run is, as long as none has stood.
 public enum FirstConnection: Sendable, Hashable {
-    /// After Reset Keel: the person connects.
+    /// Nobody has typed where IB Gateway is: nothing is tried (`A112`).
+    case withoutAddress
+    /// After Reset Keel in the simulated market: the person connects.
     case afterReset
     case connecting
     /// It did not stand, and why.
@@ -57,7 +59,7 @@ extension KeelStore {
     public func open() async {
         guard !isStarted else { return }
         await logged("kept-files") { await loadKept() }
-        firstConnectionDesk.state = .connecting
+        firstConnectionDesk.state = lacksGatewayAddress ? .withoutAddress : .connecting
         await beginWithoutConnection()
     }
 
@@ -66,7 +68,7 @@ extension KeelStore {
     /// The first connection. Returns when it stands or is refused; after a refusal Keel goes on trying by itself. Pressed once more while one
     /// is on its way, it begins anew.
     public func connect() async {
-        guard isStarted, isAwaitingFirstConnection, !firstConnectionDesk.isTakingOver else { return }
+        guard isStarted, isAwaitingFirstConnection, !firstConnectionDesk.isTakingOver, !lacksGatewayAddress else { return }
         let wasAsking = firstConnectionDesk.isAsking
         firstConnectionDesk.endAttempt()
         let number = firstConnectionDesk.number
@@ -93,7 +95,7 @@ extension KeelStore {
             try await broker.connect()
             guard number == firstConnectionDesk.number else {
                 // Keel was quit or reset meanwhile, and nobody wants this one.
-                if !isStarted || firstConnectionDesk.state == .afterReset { await broker.disconnect() }
+                if !isStarted || firstConnectionDesk.state == .afterReset || firstConnectionDesk.state == .withoutAddress { await broker.disconnect() }
                 return
             }
             firstConnectionDesk.isAsking = false
@@ -154,6 +156,13 @@ extension KeelStore {
     var firstConnectionBanner: ConnectionBannerState? {
         guard let state = firstConnectionDesk.state else { return nil }
         if state == .afterReset { return nil }
+        // There is nothing to connect to yet: the one button leads to where the address is typed.
+        if state == .withoutAddress {
+            return .lost(
+                sinceTimeText: "", attempt: 1, title: localizer.string("start.notConnected"), body: gatewayAddressAsked, attemptSubtitle: "",
+                reconnectButtonTitle: "", settingsButtonTitle: phraseBook.connectionSettings
+            )
+        }
         if let banner = marketsBanner { return banner }
         // IBKR's servers come back by themselves: there is nothing to press (`A99`).
         if state == .refused(Self.serversAway) {
@@ -181,6 +190,7 @@ extension KeelStore {
     func firstConnectionSentence(isInSettings: Bool) -> String? {
         switch firstConnectionDesk.state {
         case nil: nil
+        case .withoutAddress: gatewayAddressAsked
         case .afterReset: localizer.string("phrase.afterReset")
         case .connecting: localizer.string("start.connecting")
         case .refused(.notConnected): localizer.string("start.noAnswer")

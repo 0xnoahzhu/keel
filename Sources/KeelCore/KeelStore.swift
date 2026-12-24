@@ -587,10 +587,8 @@ public final class KeelStore {
 
     // MARK: - The Account on Show (`KeelStore+Account.swift`)
 
-    /// The market the person chose, and Keel's own switch to view only (`KeelStore+Gateway.swift`).
+    /// Where the person's IB Gateway is, and Keel's own switch to view only (`KeelStore+Gateway.swift`).
     var gatewayDesk: GatewayDesk
-    /// Quits the app the ordinary way; the app sets it.
-    public var quitKeel: (() -> Void)?
 
     /// The account whose data stand in Keel: the one IB Gateway named, or the person picked. `nil` until the first connection.
     public private(set) var shownAccount: AccountNumber?
@@ -900,6 +898,7 @@ public final class KeelStore {
             await stopAlertWatch()
         }
         firstConnectionDesk.endAttempt()
+        gatewayDesk.endRetry()
         outageDesk.endTasks()
         abortActiveReviewForShutdown()
         collectedFlushTask?.cancel()
@@ -938,8 +937,9 @@ public final class KeelStore {
 
         connectionState = .disconnected
         lastDisconnectedAt = clock.now
-        isAwaitingConnectionAfterReset = true
-        firstConnectionDesk.state = .afterReset
+        // Reset Keel took the address of IB Gateway along: with the next one Keel connects by itself (`A112`).
+        isAwaitingConnectionAfterReset = !isOnGateway
+        firstConnectionDesk.state = isOnGateway ? .withoutAddress : .afterReset
         firstConnectionDesk.place = nil
         accountDesk = AccountDesk()
         shownAccount = nil
@@ -1387,6 +1387,7 @@ public final class KeelStore {
             isQuickLookPossible: isPreviewPossible,
             isReplaying: replayEngine.isReplaying,
             isConnected: connectionState.isConnected,
+            whyNoReconnect: lacksGatewayAddress ? gatewayAddressAsked : nil,
             isReadOnlyAPI: isReadOnlyAPI,
             holdPrices: holdPrices,
             isSidebarVisible: isSidebarVisible,
@@ -4925,7 +4926,7 @@ public final class KeelStore {
         } else if simulationControl != nil {
             await setSimulatedConnection(up: true)
         } else {
-            await tryToReconnect { await act.attempt("connect") { try await broker.connect() } != nil }
+            await connectAgain(act)
         }
     }
 
@@ -4938,7 +4939,6 @@ public final class KeelStore {
         let updated: KeelSettings
         switch change {
         // H02: these stand in a file of their own and leave no note with Undo.
-        case .market(let value): return act.said(await changeGateway(.market(value))) ? act.done() : ()
         case .viewOnly(let value): return act.said(await changeGateway(.viewOnly(value))) ? act.done() : ()
         case .theme(let value): updated = try await settingsStore.setTheme(value)
         case .launchPage(let value): updated = try await settingsStore.setLaunchPage(value)

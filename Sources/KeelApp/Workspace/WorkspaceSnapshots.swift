@@ -54,19 +54,24 @@ public enum WorkspaceSnapshots {
         SnapshotCase(name: "settings-connection") { ctx in
             ctx.store.openSettings(pane: .connection)
         },
-        // H02: an IB Gateway is chosen, and counts when Keel opens again.
-        SnapshotCase(name: "settings-connection-gateway") { ctx in
+        // A112: another address was typed while Keel is connected, and nobody has typed one yet.
+        SnapshotCase(name: "settings-connection-gateway", isLikeGateway: true) { ctx in
             ctx.store.openSettings(pane: .connection)
-            for change in [GatewayChange.market(.gateway), .host("gateway.example"), .port(4321)] { await ctx.store.changeGateway(change) }
+            for change in [GatewayChange.host("gateway.example"), .port(4321)] { await ctx.store.changeGateway(change) }
         },
-        // A62: what IB Gateway is signed in to, why there is no connection, and Keel's own market.
+        SnapshotCase(name: "settings-connection-no-address", hasDemoContent: false, isLikeGateway: true, hasAddress: false) { ctx in
+            ctx.store.openSettings(pane: .connection, focusTarget: SettingsViewModel.gatewayHostFocusTarget)
+        },
+        SnapshotCase(name: "start-no-address", hasDemoContent: false, isLikeGateway: true, hasAddress: false) { _ in },
+        // macOS asks whether Keel may use the local network, and nobody has answered yet.
+        SnapshotCase(name: "start-local-network", hasDemoContent: false, gateway: .refuses(.gatewayProblem(.localNetwork)), isLikeGateway: true) { ctx in
+            ctx.store.openSettings(pane: .connection)
+        },
+        // A62: what IB Gateway is signed in to, and why there is no connection.
         SnapshotCase(name: "settings-connection-signed-in", isLikeGateway: true) { ctx in
             ctx.store.openSettings(pane: .connection)
         },
         SnapshotCase(name: "settings-connection-refused", gateway: .refuses(.gatewayProblem(.notPaper)), isLikeGateway: true) { ctx in
-            ctx.store.openSettings(pane: .connection)
-        },
-        SnapshotCase(name: "settings-connection-demo") { ctx in
             ctx.store.openSettings(pane: .connection)
         },
         SnapshotCase(name: "settings-connection-budget") { ctx in

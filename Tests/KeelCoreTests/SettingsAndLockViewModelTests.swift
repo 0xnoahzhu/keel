@@ -67,11 +67,11 @@ struct SettingsAndLockViewModelTests {
                 model.choosePane(pane)
                 #expect(model.title == model.panes.first { $0.isSelected }?.title)
                 for (place, change) in offeredChanges(of: model) {
-                    if case .market(let market) = change {
-                        // H02: it has a file of its own and counts at the next start; the line below it says so, not a note with Undo.
+                    if case .viewOnly(let isOn) = change {
+                        // H02: it has a file of its own, and leaves no note with Undo.
                         await model.perform(change)
-                        #expect(store.gatewayChoice.market == market && model.note == nil)
-                        await store.changeGateway(.market(.simulated))
+                        #expect(store.gatewayChoice.isReadOnly == isOn && model.note == nil)
+                        await store.changeGateway(.viewOnly(!isOn))
                         continue
                     }
                     let before = written(store)
@@ -91,7 +91,8 @@ struct SettingsAndLockViewModelTests {
             // Eight kinds in three channels without the fixed one, the alert defaults, and the two switches of macOS.
             #expect(tried[.notifications] == 23 + 12 + 2)
             #expect(tried[.privacyAndSecurity] == 5)
-            #expect(tried[.connection] == nil && tried[.dataBudget] == nil, "these two show what IB says")
+            #expect(tried[.connection] == 1, "Reconnect automatically")
+            #expect(tried[.dataBudget] == nil, "it shows what IB says")
         }
     }
 
@@ -164,7 +165,7 @@ struct SettingsAndLockViewModelTests {
         try await Support.withStore { store in
             let model = SettingsViewModel(store: store)
             if !isConnected { await store.setSimulatedConnection(up: false) }
-            for change in [GatewayChange.market(.gateway), .host("192.0.2.10"), .port(4321)] { await store.changeGateway(change) }
+            for change in [GatewayChange.host("192.0.2.10"), .port(4321)] { await store.changeGateway(change) }
             @MainActor func readPanes() -> [SettingsPane: [String: String]] {
                 var panes: [SettingsPane: [String: String]] = [:]
                 for pane in SettingsPane.allCases {
@@ -575,7 +576,7 @@ struct SettingsAndLockViewModelTests {
         @MainActor func login() throws -> SettingsRow { try #require(rows(model).first { $0.id == "gateway.signedIn" }) }
         #expect(try login().control == .login(SettingsLogin(modeText: "PAPER", isLive: false, numbers: CanonicalMarket.accountId.masked)))
         #expect(try login().label == "Signed in to" && login().help == "Live or paper follows the login of IB Gateway.")
-        #expect(rows(model).map(\.id).prefix(6) == ["market", "gateway.host", "gateway.port", "gateway.client", "gateway.reconnect", "gateway.signedIn"], "\(rows(model).map(\.id))")
+        #expect(rows(model).map(\.id).prefix(5) == ["gateway.host", "gateway.port", "gateway.client", "gateway.reconnect", "gateway.signedIn"], "\(rows(model).map(\.id))")
 
         await store.gatewaySignsIn(to: [CanonicalMarket.liveAccountId, "U0000042"])
         #expect(try login().control == .login(SettingsLogin(
@@ -596,20 +597,24 @@ struct SettingsAndLockViewModelTests {
         await store.shutdown()
     }
 
-    @Test("The four settings of the connection leave no note with Undo, and with Demo one sentence stands there and nothing of IB Gateway", arguments: SupportedLanguage.allCases)
-    func connectionPaneOfDemo(_ language: SupportedLanguage) async throws {
+    @Test("The settings of the connection leave no note with Undo, and nothing in the pane speaks of another market", arguments: SupportedLanguage.allCases)
+    func connectionPane(_ language: SupportedLanguage) async throws {
         try await Support.withStore { store in
             try await store.setLanguage(language == .english ? .english : .simplifiedChinese)
             let model = SettingsViewModel(store: store)
             model.choosePane(.connection)
-            #expect(rows(model).map(\.id) == ["market", "market.demo"], "\(rows(model).map(\.id))")
-            #expect(rows(model).last?.label == store.localizer.string("account.help.demo"))
+            let ids = ["gateway.host", "gateway.port", "gateway.client", "gateway.reconnect", "gateway.signedIn", "market.viewOnly"]
+            #expect(Array(rows(model).map(\.id).prefix(6)) == ids, "\(rows(model).map(\.id))")
+            // A112: neither a choice of a market nor a word of one.
+            for text in texts(of: model).filter({ $0.key != "gateway.signedIn value" }).values {
+                #expect(!text.lowercased().contains("demo") && !text.contains("\u{6F14}\u{793A}"), "\(text)")
+            }
             let undo = store.undoSnapshot.undoEntries.count, note = model.note
-            for change in [GatewayChange.market(.gateway), .host("gateway.example"), .port(4_001), .clientId(50)] {
+            for change in [GatewayChange.host("gateway.example"), .port(4_001), .clientId(50)] {
                 #expect(await store.changeGateway(change))
                 #expect(model.note == note && store.undoSnapshot.undoEntries.count == undo)
             }
-            #expect(rows(model).contains { $0.id == "market.waits" } && rows(model).contains { $0.id == "gateway.port" })
+            #expect(Array(rows(model).map(\.id).prefix(6)) == ids)
         }
     }
 

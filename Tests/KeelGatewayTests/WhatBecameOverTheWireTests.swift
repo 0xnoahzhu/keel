@@ -62,7 +62,7 @@ struct WhatBecameOverTheWireTests {
         let listener = try await SocketListener(.gateway(gateway, atMost: 65_536))
         let life = Task { while (try? await Task.sleep(for: .milliseconds(100))) != nil { await gateway.live() } }
         let disk = try DiskStore(rootDirectory: root)
-        try await disk.saveGatewayChoice(GatewayChoice(market: .gateway, host: SocketListener.host, port: listener.port, isReadOnly: false))
+        try await disk.saveGatewayChoice(GatewayChoice(host: SocketListener.host, port: listener.port, isReadOnly: false))
         let words = ["KEEL_HAND": "/hand", "KEEL_TEST_REHEARSAL": "\(listener.port) orders", "KEEL_TEST_CLOCK": Rehearsal.word(for: start)]
         var failure: (any Error)?
         do { try await days(root, words, gateway, disk) } catch { failure = error }

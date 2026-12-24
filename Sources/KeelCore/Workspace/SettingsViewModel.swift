@@ -32,8 +32,7 @@ public enum SettingChange: Sendable, Hashable {
     case hideBalances(Bool)
     // A94
     case autoReconnect(Bool)
-    // H02: which market, and Keel's own switch; both stand in `config/gateway.json`.
-    case market(GatewayChoice.Market)
+    // H02: Keel's own switch; it stands in `config/gateway.json`.
     case viewOnly(Bool)
 }
 
@@ -89,7 +88,8 @@ public enum SettingsCommand: String, Sendable, Hashable {
     case exportForMac
     case importFromMac
     case showLog
-    case quit
+    /// Leaves the former address of IB Gateway for the one that was typed (`A112`).
+    case connect
 }
 
 public struct SettingsButton: Sendable, Hashable {
@@ -337,6 +337,8 @@ public final class SettingsViewModel {
     public static let height: Double = 520
     public static let windowId = "settings"
     public static let stripFocusTarget = "strip"
+    /// The keyboard is in `Host` when the pane opens (`A112`).
+    public static let gatewayHostFocusTarget = "gateway.host"
     static let searchDelay: Duration = .milliseconds(LockSymbolList.searchDebounceMilliseconds)
 
     public let store: KeelStore
@@ -391,6 +393,12 @@ public final class SettingsViewModel {
     }
 
     public var title: String { store.phraseBook.settingsPaneTitle(pane) }
+
+    /// The row whose field has the keyboard when the pane opens; most openings ask for none.
+    public var rowForKeyboard: String? {
+        let asked = store.auxiliaryWindow(Self.windowId)?.focusTarget
+        return asked == Self.gatewayHostFocusTarget ? asked : nil
+    }
 
     public var panes: [SettingsPaneRow] {
         SettingsPane.allCases.map { pane in
@@ -1062,10 +1070,8 @@ public final class SettingsViewModel {
     private var connectionSections: [SettingsSection] {
         let info = store.gatewayInfo
         let isConnected = store.connectionState.isConnected
-        // The one of IB Gateway; Keel's own switch stands above, under Market.
+        // The one of IB Gateway; Keel's own switch stands above, under the address.
         let isReadOnly = store.readOnlyReasons.contains(.gateway)
-        // Demo has no IB Gateway to read from, neither the one that runs nor the one that comes next.
-        guard !store.isDemo, store.gatewayChoice.market == .gateway else { return [section("market", marketRows)] }
         var gateway: [SettingsRow] = []
         if let info {
             gateway.append(row(
@@ -1096,12 +1102,17 @@ public final class SettingsViewModel {
                 help: text(hasZone ? "gateway.restart.help" : "gateway.restart.help.asGiven", ["t": time])
             ))
         }
-        return [section("market", marketRows)] + (gateway.isEmpty ? [] : [section("gateway", gateway)]) + [section("data", dataRows(info, isConnected: isConnected))]
+        return [section("address", addressRows)] + (gateway.isEmpty ? [] : [section("gateway", gateway)]) + [section("data", dataRows(info, isConnected: isConnected))]
     }
 
     /// What IB Gateway is signed in to, or since when there is no connection and why.
     private var loginRow: SettingsRow {
         let follows = text("gateway.follows")
+        if store.lacksGatewayAddress {
+            return SettingsRow(
+                id: "gateway.signedIn", label: localizer.string("start.notConnected"), help: store.gatewayAddressAsked, control: .info("")
+            )
+        }
         if store.connectionState.isConnected, let shown = store.shownAccount {
             let numbers = store.accountsOfLogin.isEmpty ? [shown] : store.accountsOfLogin
             return row("gateway.signedIn", .login(SettingsLogin(
@@ -1125,48 +1136,29 @@ public final class SettingsViewModel {
         )
     }
 
-    /// What the person chooses (`H02`); the group below is what the connection of this run says.
-    private var marketRows: [SettingsRow] {
-        let choice = store.gatewayChoice
-        let isGateway = choice.market == .gateway
-        var rows = [row("market", .segments(options(
-            [GatewayChoice.Market.gateway, .simulated], selected: choice.market, title: { text("market.\($0.rawValue)") }
-        ) { .market($0) }))]
-        if !isGateway {
-            rows.append(SettingsRow(id: "market.demo", label: localizer.string("account.help.demo"), help: nil, control: .info("")))
+    /// Where IB Gateway is, and how Keel works with it (`H02`, `A112`); the group below is what the connection of this run says.
+    private var addressRows: [SettingsRow] {
+        var rows = [
+            gatewayField("gateway.host", .gatewayHost, help: text("gateway.host.help")),
+            gatewayField("gateway.port", .gatewayPort, help: text("gateway.port.help")),
+            gatewayField("gateway.client", .gatewayClientId, help: text("gateway.client.help")),
+            row("gateway.reconnect", toggle(settings.autoReconnect) { .autoReconnect($0) }, help: text("gateway.reconnect.help"))
+        ]
+        // One line, always in the same place: the login, or that Keel is still where it was before the address was changed.
+        if store.isConnectedToFormerAddress {
+            rows.append(SettingsRow(
+                id: "gateway.former", label: text("gateway.former"), help: text("gateway.follows"),
+                control: .button(SettingsButton(text: "", title: localizer.string("start.connect"), command: .connect, offReason: nil)),
+                roomFor: loginRow.help, isRoomWide: true
+            ))
         } else {
-            rows += [
-                gatewayField("gateway.host", .gatewayHost, help: text("gateway.host.help")),
-                gatewayField("gateway.port", .gatewayPort, help: text("gateway.port.help")),
-                gatewayField("gateway.client", .gatewayClientId, help: text("gateway.client.help")),
-                row("gateway.reconnect", toggle(settings.autoReconnect) { .autoReconnect($0) }, help: text("gateway.reconnect.help"))
-            ]
-        }
-        // One line, always in the same place: the login, or that what was typed counts at the next start.
-        if store.gatewayWaitsForNextStart {
-            rows.append(SettingsRow(
-                id: "market.waits", label: text("market.waits"), help: isGateway ? text("gateway.follows") : nil,
-                control: .button(SettingsButton(text: "", title: localizer.string("menu.item.quit"), command: .quit, offReason: nil)),
-                roomFor: !isGateway ? nil : store.isDemo ? text("market.noAddress") : loginRow.help,
-                isRoomWide: store.isDemo || store.connectionState.isConnected
-            ))
-        } else if isGateway, store.isDemo {
-            rows.append(SettingsRow(
-                id: "market.noAddress", label: localizer.string("start.notConnected"), help: text("market.noAddress"), control: .info("")
-            ))
-        } else if isGateway {
             rows.append(loginRow)
         }
-        // Also when the next start is in the demo market: until then the switch holds for this run.
-        if isGateway || store.isOnGateway {
-            rows += [
-                row("market.viewOnly", .toggle(SettingsToggle(
-                    isOn: choice.isReadOnly || store.isForcedToRead,
-                    change: store.isForcedToRead ? nil : .viewOnly(!choice.isReadOnly),
-                    offReason: store.isForcedToRead ? text("market.viewOnly.forced") : nil
-                )), help: text(store.isForcedToRead ? "market.viewOnly.forced" : "market.viewOnly.help"))
-            ]
-        }
+        rows.append(row("market.viewOnly", .toggle(SettingsToggle(
+            isOn: store.gatewayChoice.isReadOnly || store.isForcedToRead,
+            change: store.isForcedToRead ? nil : .viewOnly(!store.gatewayChoice.isReadOnly),
+            offReason: store.isForcedToRead ? text("market.viewOnly.forced") : nil
+        )), help: text(store.isForcedToRead ? "market.viewOnly.forced" : "market.viewOnly.help")))
         if store.isGatewayChoiceUnsaved {
             rows.append(row("market.unsaved", .statement, help: text("market.unsaved.help")))
         }
@@ -1225,9 +1217,7 @@ public final class SettingsViewModel {
             await store.log.attempt("clear the candles") { try await store.market.candles?.clear() }
             candleSizeAsked = nil
             await countCandles()
-        case .quit:
-            store.log.write(.do, "quit-for-the-market", ["result": store.quitKeel == nil ? "refused" : "done"])
-            store.quitKeel?()
+        case .connect: await store.connectToTypedAddress()
         case .exportForMac: store.anotherMac.openExport()
         case .importFromMac: store.anotherMac.chooseFile()
         case .showLog:

@@ -74,7 +74,7 @@ public final class SettingsWindowController: NSWindowController {
             // H02
             let choice: GatewayChoice
             let isChoiceUnsaved: Bool
-            let choiceWaits: Bool
+            let isAtFormerAddress: Bool
             let firstConnection: FirstConnection?
         }
         var lastStoreKey: SettingsStoreKey?
@@ -100,7 +100,7 @@ public final class SettingsWindowController: NSWindowController {
                 login: s.accountDesk.login,
                 choice: s.gatewayChoice,
                 isChoiceUnsaved: s.isGatewayChoiceUnsaved,
-                choiceWaits: s.gatewayWaitsForNextStart,
+                isAtFormerAddress: s.isConnectedToFormerAddress,
                 firstConnection: s.firstConnection
             )
             guard key != lastStoreKey else { return }
@@ -239,7 +239,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         scrollView.documentView = formDocumentView
         addSubview(scrollView)
         // Up and Down walk the panes, Tab goes to the controls. Every change builds the pane anew; its field keeps the keyboard.
-        takesKeyboard(first: { [weak self] in self })
+        takesKeyboard(first: { [weak self] in self?.fieldAskedFor ?? self })
     }
 
     @available(*, unavailable)
@@ -248,6 +248,21 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
     }
 
     override var acceptsFirstResponder: Bool { true }
+
+    /// The row that whoever opened the pane wants the keyboard in, once (`A112`).
+    private var rowGivenKeyboard: String?
+
+    private var fieldAskedFor: NSView? {
+        guard let row = viewModel.rowForKeyboard else { return nil }
+        return sectionViews.values.lazy.compactMap { ($0 as? SettingsRowsGroupCardView)?.control(ofRow: row) }.first
+    }
+
+    private func giveKeyboardToRowAskedFor() {
+        let asked = viewModel.rowForKeyboard
+        guard asked != rowGivenKeyboard else { return }
+        rowGivenKeyboard = asked
+        fieldAskedFor?.takeKeyboard()
+    }
 
     func scrollToBottom() {
         layoutSubtreeIfNeeded()
@@ -331,6 +346,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
 
         // 4. Sync `Change PIN…` sheet
         syncChangePinSheet()
+        giveKeyboardToRowAskedFor()
 
         needsDisplay = true
     }
@@ -1028,6 +1044,8 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
     }
 
     private var rowControls: [RowLayoutEntry] = []
+
+    func control(ofRow id: String) -> NSView? { rowControls.first { $0.row.id == id }?.primaryView }
 
     init(
         rows: [SettingsRow],

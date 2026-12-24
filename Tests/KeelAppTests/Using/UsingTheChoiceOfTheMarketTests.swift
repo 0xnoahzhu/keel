@@ -13,17 +13,19 @@ private actor StandInGateway: BrokerGatewayControl {
     private(set) var switches: [Bool] = []
     private(set) var places: [GatewayPlace] = []
     private(set) var reconnects: [Bool] = []
+    private(set) var leaves = 0
 
     func setReadOnly(_ isOn: Bool) { switches.append(isOn) }
     func use(_ place: GatewayPlace) { places.append(place) }
+    func leaveConnection() { leaves += 1 }
     func setAutoReconnect(_ isOn: Bool) { reconnects.append(isOn) }
 }
 
-/// H02 in the real window: the person types the address of an IB Gateway, and everything that sends is dimmed until they let it.
-@Suite("Using the app: the choice of the market", .serialized, .timeLimit(.minutes(5)))
+/// H02 and A112 in the real window: the person types the address of an IB Gateway, and everything that sends is dimmed until they let it.
+@Suite("Using the app: the address of IB Gateway", .serialized, .timeLimit(.minutes(5)))
 @MainActor
 struct UsingTheChoiceOfTheMarketTests {
-    private static let onGateway = GatewayChoice(market: .gateway, host: "gateway.example", port: 4321)
+    private static let onGateway = GatewayChoice(host: "gateway.example", port: 4321)
 
     private func opensConnection(_ user: AppUser) async throws {
         user.store.openSettings(pane: .connection)
@@ -56,17 +58,48 @@ struct UsingTheChoiceOfTheMarketTests {
         await user.settle()
     }
 
-    @Test("IB Gateway is chosen and its address typed: it is kept, the note says when it counts, and Quit Keel stands beside it")
-    func typing() async throws {
-        try await AppUser.opensKeel { user in
+    @Test("A112: a new person, with the keyboard only: the button of the line opens the pane in Host, and with the port Keel connects", arguments: [
+        AppLanguageChoice.english, .simplifiedChinese
+    ])
+    func typing(_ language: AppLanguageChoice) async throws {
+        var settings = KeelSettings()
+        settings.language = language
+        let gateway = StandInGateway()
+        try await AppUser.opensKeel(settings: settings, gateway: .slow(.zero), run: GatewayRun(control: gateway), likeGateway: true) { user in
+            let store = user.store, words = store.localizer
+            await store.connect()
+            #expect(store.firstConnection == .withoutAddress && store.livePositions.isEmpty)
+            #expect(await user.nowSees(.named(words.string("start.notConnected"))))
+            guard case .lost(_, _, _, let body, _, _, _)? = store.connectionBanner else { Issue.record("There is no line"); return }
+            #expect(body == words.string("gateway.typeAddress"))
+            #expect(user.sight.views(of: KeelBannerView.self).flatMap { user.sight.views(of: KeelButton.self, in: $0) }.count == 1)
+            for _ in 0..<80 where user.keyboardOwner.name != store.phraseBook.connectionSettings { await user.press(.tab) }
+            #expect(user.keyboardOwner.name == store.phraseBook.connectionSettings)
+            await user.press(.space)
+            await user.turns(to: try #require(await user.opensWindow("settings")))
+            await user.settle()
+            #expect(store.auxiliaryWindow("settings")?.settingsPane == .connection)
+            await user.type("gateway.example")
+            await user.press(.tab)
+            #expect(await user.waits { store.gatewayChoice.host == "gateway.example" }, "It was typed into Host.")
+            #expect(await gateway.places.isEmpty && store.firstConnection == .withoutAddress)
+            await user.type("4321")
+            await user.press(.return)
+            #expect(await user.waits { store.connectionState.isConnected })
+            #expect(await gateway.places == [GatewayPlace(host: "gateway.example", port: 4321, clientId: 41)])
+            #expect(await user.waits { store.livePositions.count == 8 && !reads(words.string("gateway.typeAddress"), user) })
+            #expect(await store.diskStore.loadGatewayChoice() == store.gatewayChoice)
+            for word in ["Demo", "demo", "\u{6F14}\u{793A}"] {
+                #expect(!(user.window.contentView?.spokenElements ?? []).contains { $0.accessibilityLabel()?.contains(word) == true || $0.accessibilityHelp()?.contains(word) == true })
+            }
+        }
+    }
+
+    @Test("What is typed wrong stays with its reason, Esc puts the old value back, and another address waits for Connect")
+    func wrongAndOther() async throws {
+        let gateway = StandInGateway()
+        try await AppUser.opensKeel(run: GatewayRun(choice: Self.onGateway, control: gateway), likeGateway: true) { user in
             try await opensConnection(user)
-            #expect(user.sight.views(of: KeelTextField.self).isEmpty, "The demo market has no address.")
-            try await user.click("IB Gateway")
-            #expect(await user.waits { user.store.gatewayChoice.market == .gateway })
-            #expect(await user.nowMisses("Quit Keel"), "Without an address nothing changes at the next start.")
-            try await types("gateway.example", into: "Host", user)
-            try await types("4321", into: "Port", user)
-            #expect(await user.waits { user.store.gatewayChoice.place == GatewayPlace(host: "gateway.example", port: 4321, clientId: 41) })
             // A port behind the name is not taken, and the line below says what is.
             try await user.click(.view(try field("Host", user)))
             await user.type(":4321")
@@ -84,17 +117,15 @@ struct UsingTheChoiceOfTheMarketTests {
             #expect(try field("Client ID", user).text == "0")
             await user.press(.escape)
             #expect(await user.waits { (try? field("Client ID", user))?.text == "41" })
-            #expect(await user.waits { reads("Takes effect when Keel opens again.", user) })
-            var quits = 0
-            user.store.quitKeel = { quits += 1 }
-            try await user.click(user.button("Quit Keel"))
-            #expect(await user.waits { quits == 1 })
-            #expect(await user.store.diskStore.loadGatewayChoice() == user.store.gatewayChoice)
-            #expect(user.store.tradeGate.isAllowed, "The market of this run stays as it is.")
 
-            try await user.click("Demo")
-            #expect(await user.waits { !reads("Takes effect when Keel opens again.", user) })
-            #expect(user.sight.views(of: KeelTextField.self).isEmpty)
+            try await types("50", into: "Client ID", user)
+            #expect(await user.waits { reads("Keel is still connected to the former address.", user) })
+            #expect(await user.nowMisses("Quit Keel"))
+            #expect(await gateway.places.isEmpty && user.store.connectionState.isConnected)
+            try await user.click(user.button("Connect"))
+            #expect(await user.waits { !reads("Keel is still connected to the former address.", user) && reads("Signed in to PAPER \(CanonicalMarket.accountId.masked)", user) })
+            #expect(await gateway.leaves == 1)
+            #expect(await gateway.places == [GatewayPlace(host: "gateway.example", port: 4321, clientId: 50)])
         }
     }
 
@@ -112,10 +143,10 @@ struct UsingTheChoiceOfTheMarketTests {
             }
             let before = try places()
             try await types("5432", into: "Port", user)
-            #expect(await user.waits { reads("Takes effect when Keel opens again.", user) })
+            #expect(await user.waits { reads("Keel is still connected to the former address.", user) })
             #expect(!reads("Signed in to PAPER \(CanonicalMarket.accountId.masked)", user))
             #expect(try places() == before)
-            #expect(await user.nowMisses("Undo"), "It counts at the next start, and typing it back is enough.")
+            #expect(await user.nowMisses("Undo"), "Typing it back is enough.")
             try await types("4321", into: "Port", user)
             #expect(await user.waits { reads("Signed in to PAPER \(CanonicalMarket.accountId.masked)", user) })
             #expect(try places() == before)
@@ -127,36 +158,28 @@ struct UsingTheChoiceOfTheMarketTests {
         }
     }
 
-    @Test("The note is as high as the line it stands for in both languages and with small and large text, also before there is an address", arguments: [
+    @Test("The note is as high as the line it stands for in both languages and with small and large text", arguments: [
         AppLanguageChoice.english, .simplifiedChinese
     ], TextSizeChoice.allCases)
     func nothingMovesAnywhere(_ language: AppLanguageChoice, _ size: TextSizeChoice) async throws {
         var settings = KeelSettings()
         (settings.language, settings.textSize) = (language, size)
-        for hasAddress in [true, false] {
-            let run = hasAddress ? GatewayRun(choice: Self.onGateway, control: StandInGateway()) : nil
-            try await AppUser.opensKeel(settings: settings, run: run, likeGateway: hasAddress) { user in
-                try await opensConnection(user)
-                let words = user.store.localizer
-                if !hasAddress { await user.store.changeGateway(.market(.gateway)) }
-                await user.settle()
-                @MainActor func place() throws -> CGRect {
-                    let toggle = try viewOnly(user)
-                    return toggle.convert(toggle.bounds, to: nil)
-                }
-                let before = try place()
-                if !hasAddress {
-                    #expect(reads(words.string("settings.market.noAddress"), user))
-                    try await types("gateway.example", into: words.string("settings.gateway.host"), user)
-                }
-                try await types("5432", into: words.string("settings.gateway.port"), user)
-                #expect(await user.waits { reads(words.string("settings.market.waits"), user) })
-                #expect(try place() == before, "\(hasAddress)")
+        try await AppUser.opensKeel(settings: settings, run: GatewayRun(choice: Self.onGateway, control: StandInGateway()), likeGateway: true) { user in
+            try await opensConnection(user)
+            let words = user.store.localizer
+            await user.settle()
+            @MainActor func place() throws -> CGRect {
+                let toggle = try viewOnly(user)
+                return toggle.convert(toggle.bounds, to: nil)
             }
+            let before = try place()
+            try await types("5432", into: words.string("settings.gateway.port"), user)
+            #expect(await user.waits { reads(words.string("settings.gateway.former"), user) })
+            #expect(try place() == before)
         }
     }
 
-    @Test("Quit Keel is pressed inside a task: what macOS runs then can wait for other tasks")
+    @Test("Quit is asked for inside a task: what macOS runs then can wait for other tasks")
     func quitting() async {
         // As `terminate` does it: a loop of its own that goes on until the last writes are done.
         @MainActor final class Quit { var isDone = false; var hasReturned = false }
@@ -185,18 +208,6 @@ struct UsingTheChoiceOfTheMarketTests {
             try await user.click(.view(toggle))
             #expect(await user.waits { !user.store.tradeGate.isAllowed && toggle.isOn })
             #expect(await gateway.switches == [false, true])
-            // The next start is to be in the simulated market: in this run the switch still holds, and still stands there.
-            try await user.click("Demo")
-            #expect(await user.waits { user.store.gatewayChoice.market == .simulated && user.sight.views(of: KeelTextField.self).isEmpty })
-            #expect(!user.store.tradeGate.isAllowed)
-            let still = try viewOnly(user)
-            try await user.click(.view(still))
-            #expect(await user.waits { user.store.tradeGate.isAllowed })
-            try await user.click(.view(still))
-            #expect(await user.waits { !user.store.tradeGate.isAllowed })
-            #expect(await gateway.switches == [false, true, false, true])
-            try await user.click("IB Gateway")
-            #expect(await user.waits { user.store.gatewayChoice.market == .gateway })
             // A change from elsewhere is seen in the open window.
             await user.store.changeGateway(.clientId(50))
             #expect(await user.waits { (try? field("Client ID", user))?.text == "50" })
@@ -206,7 +217,7 @@ struct UsingTheChoiceOfTheMarketTests {
             try await opensConnection(user)
             #expect(try !viewOnly(user).isEnabled)
             #expect(await user.waits { reads("This copy was opened for reading only.", user) })
-            #expect(await gateway.switches == [false, true, false, true])
+            #expect(await gateway.switches == [false, true])
         }
     }
 
@@ -252,7 +263,7 @@ struct UsingTheChoiceOfTheMarketTests {
     func picture() async throws {
         @MainActor func picture(host: String, port: Int) async throws -> (pixels: Data, field: CGRect, whole: CGRect) {
             var result: (Data, CGRect, CGRect)?
-            try await AppUser.opensKeel(run: GatewayRun(choice: GatewayChoice(market: .gateway, host: host, port: port)), likeGateway: true) { user in
+            try await AppUser.opensKeel(run: GatewayRun(choice: GatewayChoice(host: host, port: port)), likeGateway: true) { user in
                 try await opensConnection(user)
                 let content = try #require(user.window.contentView)
                 let shown = try field("Host", user)

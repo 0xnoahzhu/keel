@@ -38,7 +38,7 @@ def the_key(choice, name, pattern):
 
 def prepare(person, home):
     choice = read(person)
-    choice[the_key(choice, 'market', '^market$')] = 'gateway'
+    choice.pop('market', None)   # an earlier Keel wrote one; since A112 there is only IB Gateway
     choice[the_key(choice, 'client number', 'client')] = CLIENT
     choice[the_key(choice, 'switch for reading only', 'read.?only|view.?only')] = True
     place = os.path.join(home, PLACE)

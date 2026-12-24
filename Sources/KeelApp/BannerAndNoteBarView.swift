@@ -192,7 +192,8 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
                 }
             },
             onOpenConnectionSettings: { [weak self] in
-                self?.store.openSettings(pane: .connection)
+                guard let store = self?.store else { return }
+                store.openSettings(pane: .connection, focusTarget: store.lacksGatewayAddress ? SettingsViewModel.gatewayHostFocusTarget : nil)
             }
         )
         view.onDismiss = { [weak self, weak view] in

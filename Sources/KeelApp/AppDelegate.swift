@@ -43,6 +43,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         environment["KEEL_READ_ONLY"] == "1" || environment["KEEL_HAND"] != nil && Rehearsal(environment: environment)?.maySend != true
     }
 
+    /// A copy of the hidden hand on the sample day (`PLAN.md` A112).
+    private let opensSimulatedMarket: Bool
+
+    /// `KEEL_TEST_SIMULATED=1` counts only beside `KEEL_HAND`, and never in a copy that was opened for a Gateway, real or mock.
+    static func opensSimulatedMarket(by environment: [String: String]) -> Bool {
+        environment["KEEL_TEST_SIMULATED"] == "1" && environment["KEEL_HAND"]?.isEmpty == false
+            && environment["KEEL_HAND_REAL"] == nil && environment["KEEL_TEST_REHEARSAL"] == nil
+    }
+
     /// Says that the folder of Keel cannot be used, and why. Keel ends when it returns.
     private let tellOfFolder: (@MainActor (NSAlert) -> Void)?
 
@@ -86,6 +95,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         customGateway = gateway
         customGatewayBroker = gatewayBroker
         isForcedToRead = Self.isForcedToRead(by: environment)
+        opensSimulatedMarket = Self.opensSimulatedMarket(by: environment)
         rehearsal = Rehearsal(environment: environment)
         self.tellOfFolder = tellOfFolder
         super.init()
@@ -113,18 +123,20 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let gateway: GatewayRun
     }
 
-    /// The one place that chooses the broker: that of the IB Gateway which the person chose, or the simulated one on its sample day
-    /// (Friday, Dec 4, 2026, from 1:52 PM ET). Never both in one run. Snapshots and runs without a window do not read the choice.
+    /// The one place that chooses the broker. A person always gets the one of IB Gateway, also before they have typed where it is
+    /// (`PLAN.md` A112). The simulated one on its sample day (Friday, Dec 4, 2026, from 1:52 PM ET) is for snapshots, for runs without a
+    /// window and for the copies of the hidden hand; no file is asked about it.
     private func chooseMarket(_ disk: DiskStore, minutes: LastMinutes?) async -> Market {
-        let readsChoice = !isHeadless || customGatewayBroker != nil
-        let choice = readsChoice ? await disk.loadGatewayChoice() : GatewayChoice()
-        guard let place = choice.gatewayAtStart else { return simulatedMarket(choice) }
+        if isHeadless ? customGatewayBroker == nil : opensSimulatedMarket { return simulatedMarket() }
+        let choice = await disk.loadGatewayChoice()
+        // Without a whole address it is a place that cannot be connected to; the store does not try either.
+        let place = choice.place ?? GatewayPlace(host: "", port: 0, clientId: choice.clientId)
         let clock = customClock ?? rehearsal?.clock ?? SystemClock()
         let log = logWriter?.log ?? .silent
-        log.learn(.gateway(place.host))
+        if !choice.host.isEmpty { log.learn(.gateway(choice.host)) }
         log.setBroker(.paper)
         log.setKeelClock(clock)
-        log.write(.gateway, "market", ["market": "gateway", "viewOnly": choice.isReadOnly, "forced": isForcedToRead])
+        log.write(.gateway, "market", ["market": "gateway", "hasAddress": choice.place != nil, "viewOnly": choice.isReadOnly, "forced": isForcedToRead])
         // The file of the settings is read by the store; of it, only this has to be known now.
         let autoReconnect = (try? await disk.readJSON(KeelSettings.self, at: disk.settingsFileURL))??.autoReconnect ?? true
         let make = customGatewayBroker ?? { [rehearsal] place, isReadOnly, isForced, autoReconnect, clock, log in
@@ -140,12 +152,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
-    private func simulatedMarket(_ choice: GatewayChoice) -> Market {
+    private func simulatedMarket() -> Market {
         let clock = customClock ?? (isHeadless ? TestClock() : SampleDayClock(startDate: TestClock.canonicalNow))
         let log = logWriter?.log ?? .silent
         log.setBroker(.simulated)
         log.setKeelClock(clock)
-        if !choice.host.isEmpty { log.learn(.gateway(choice.host)) }
         log.write(.gateway, "market", ["market": "simulated"])
         // The hidden hand may ask for a test market; without its word it is the sample day.
         let testMarket = LongExpiry.named(ProcessInfo.processInfo.environment["KEEL_TEST_MARKET"])
@@ -153,7 +164,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         gatewayMishap = customGateway ?? .named(ProcessInfo.processInfo.environment["KEEL_TEST_GATEWAY"])
         return Market(
             broker: broker.logged(by: log, clock: clock), simulationControl: broker, clock: clock, firstStart: DemoContent.sampleDay,
-            gateway: GatewayRun(choice: choice, isForced: isForcedToRead)
+            gateway: GatewayRun(isForced: isForcedToRead)
         )
     }
 
@@ -204,7 +215,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         if !isHeadless {
             let name = Host.current().localizedName ?? "Mac"
             builtStore.anotherMac.macName = { name }
-            builtStore.quitKeel = { Self.outsideOfTasks { NSApplication.shared.terminate(nil) } }
         }
         builtStore.anotherMac.askForFile = { [weak winCtrl] in await AnotherMacSheet.askForFile(over: winCtrl?.window) }
 

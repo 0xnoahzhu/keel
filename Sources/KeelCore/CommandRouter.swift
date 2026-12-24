@@ -439,6 +439,8 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
     public var isQuickLookPossible: Bool
     public var isReplaying: Bool
     public var isConnected: Bool
+    /// Why there is nothing to connect to: nobody has typed an address (`A112`).
+    public var whyNoReconnect: String?
     public var isReadOnlyAPI: Bool
     public var holdPrices: Bool
     public var isSidebarVisible: Bool
@@ -490,6 +492,7 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
         isQuickLookPossible: Bool = true,
         isReplaying: Bool = false,
         isConnected: Bool = true,
+        whyNoReconnect: String? = nil,
         isReadOnlyAPI: Bool = false,
         holdPrices: Bool = false,
         isSidebarVisible: Bool = true,
@@ -536,6 +539,7 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
         self.isQuickLookPossible = isQuickLookPossible
         self.isReplaying = isReplaying
         self.isConnected = isConnected
+        self.whyNoReconnect = whyNoReconnect
         self.isReadOnlyAPI = isReadOnlyAPI
         self.holdPrices = holdPrices
         self.isSidebarVisible = isSidebarVisible
@@ -1140,7 +1144,8 @@ public enum CommandRouter: Sendable {
                 .item(MenuCommandItem(
                     id: .reconnect,
                     title: L.string("menu.item.reconnect"),
-                    isEnabled: !state.isConnected
+                    isEnabled: !state.isConnected && state.whyNoReconnect == nil,
+                    disabledReason: state.whyNoReconnect
                 ))
             ])
         )

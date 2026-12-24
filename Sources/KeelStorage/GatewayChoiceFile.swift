@@ -1,19 +1,13 @@
 import Foundation
 import KeelDomain
 
-/// Which market the person chose, and where their IB Gateway is (`PLAN.md` H02). It never goes into a log, an export or an error.
+/// Where the person's IB Gateway is, and Keel's own switch (`PLAN.md` H02, A112). It never goes into a log, an export or an error.
 public struct GatewayChoice: Sendable, Hashable {
-    public enum Market: String, Sendable, Hashable, Codable, CaseIterable {
-        case simulated
-        case gateway
-    }
-
     /// 0 belongs to TWS and 7 to another program of the person; 42 is that of a copy for a trial.
     public static let firstClientId = 41
     public static let portRange = 1...65_535
     public static let clientIdRange = 1...999
 
-    public var market: Market
     /// Empty as long as nobody has typed one.
     public var host: String
     public var port: Int?
@@ -22,9 +16,8 @@ public struct GatewayChoice: Sendable, Hashable {
     public var isReadOnly: Bool
 
     public init(
-        market: Market = .simulated, host: String = "", port: Int? = nil, clientId: Int = Self.firstClientId, isReadOnly: Bool = true
+        host: String = "", port: Int? = nil, clientId: Int = Self.firstClientId, isReadOnly: Bool = true
     ) {
-        self.market = market
         self.host = host
         self.port = port
         self.clientId = clientId
@@ -36,9 +29,6 @@ public struct GatewayChoice: Sendable, Hashable {
         guard !host.isEmpty, let port else { return nil }
         return GatewayPlace(host: host, port: port, clientId: clientId)
     }
-
-    /// The Gateway to open Keel with: `nil` means the simulated market.
-    public var gatewayAtStart: GatewayPlace? { market == .gateway ? place : nil }
 
     /// A name or a number as it is typed, without the spaces around it. `nil` for what is no address: a link, two words, a port behind it.
     public static func host(typed text: String) -> String? {
@@ -62,23 +52,22 @@ public struct GatewayChoice: Sendable, Hashable {
 
 extension GatewayChoice: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     /// Without the address, however it comes into a text.
-    public var description: String { "\(market.rawValue), \(place == nil ? "no address" : "an address"), \(isReadOnly ? "reading only" : "may send")" }
+    public var description: String { "\(place == nil ? "no address" : "an address"), \(isReadOnly ? "reading only" : "may send")" }
     public var debugDescription: String { description }
     public var customMirror: Mirror { Mirror(self, children: []) }
 }
 
 extension GatewayChoice: Codable {
-    /// The number of the form of `config/gateway.json`.
-    static let form = 1
+    /// The number of the form of `config/gateway.json`. The first one also said which market Keel opens with (`market`): that is not read any more.
+    static let form = 2
 
     private enum CodingKeys: String, CodingKey {
-        case form = "schemaVersion", market, host, port, clientId, isReadOnly
+        case form = "schemaVersion", host, port, clientId, isReadOnly
     }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(Self.form, forKey: .form)
-        try container.encode(market, forKey: .market)
         try container.encode(host, forKey: .host)
         try container.encodeIfPresent(port, forKey: .port)
         try container.encode(clientId, forKey: .clientId)
@@ -91,8 +80,7 @@ extension GatewayChoice: Codable {
         func refuse(_ key: CodingKeys) -> DecodingError {
             .dataCorruptedError(forKey: key, in: container, debugDescription: "It is not possible.")
         }
-        guard try container.decode(Int.self, forKey: .form) >= Self.form else { throw refuse(.form) }
-        market = try container.decode(Market.self, forKey: .market)
+        guard try container.decode(Int.self, forKey: .form) >= 1 else { throw refuse(.form) }
         host = try container.decode(String.self, forKey: .host)
         guard host.isEmpty || Self.host(typed: host) == host else { throw refuse(.host) }
         port = try container.decodeIfPresent(Int.self, forKey: .port)
@@ -107,8 +95,8 @@ extension DiskStore {
     /// `config/gateway.json`; Reset Keel deletes it together with the folder.
     public nonisolated var gatewayChoiceFileURL: URL { configDirectory.appendingPathComponent("gateway.json", isDirectory: false) }
 
-    /// Before the store is built. A missing file means the simulated market; so does a damaged one, which is put aside and named, and of
-    /// which nothing is taken.
+    /// Before the store is built. A missing file means that nobody has typed an address yet; so does a damaged one, which is put aside and
+    /// named, and of which nothing is taken.
     public func loadGatewayChoice() -> GatewayChoice {
         let kept = try? readKept(
             GatewayChoice.self, at: gatewayChoiceFileURL, defaults: GatewayChoice(), newestVersion: GatewayChoice.form, takesParts: false

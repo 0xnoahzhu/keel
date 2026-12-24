@@ -61,6 +61,13 @@ extension IBBroker: BrokerGatewayControl {
         hub.publish(.gatewayInfoUpdated(makeGatewayInfo()))
     }
 
+    public func leaveConnection() async {
+        guard connection.isConnected || outage != nil else { return }
+        log.write(.gateway, "left-for-another-address")
+        if connection.isConnected { connectionLost(isTransport: true, at: clock.now) }
+        await endConnection()
+    }
+
     // MARK: - Looking for it again
 
     /// Off: an attempt that is on its way ends as it will, and no other one follows. On in the middle of an outage: Keel looks again.

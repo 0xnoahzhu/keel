@@ -62,6 +62,9 @@ public protocol BrokerGatewayControl: Sendable {
     func setReadOnly(_ isOn: Bool) async
     /// Another place for the next attempt. Only while there is no connection.
     func use(_ place: GatewayPlace) async throws
+    /// Ends the connection that stands, because the person goes to another address (`A112`). It is an outage like any other: the next
+    /// connection ends it and says what was missed. Nobody looks for this one again.
+    func leaveConnection() async
     /// Whether Keel looks for a lost connection by itself (`A94`). It counts at once.
     func setAutoReconnect(_ isOn: Bool) async
 }

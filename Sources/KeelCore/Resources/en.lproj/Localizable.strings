@@ -3985,22 +3985,16 @@
 "log.stopped.other" = "Keel works on, but what it does now is missing in the log.";
 
 /* H03 */
-"markets.alerts.title" = "The alerts of the demo market stay there.";
-"markets.alerts.text" = "With IB Gateway you begin without alerts. Your lists, settings and imported trades are here.";
+"markets.alerts.title" = "You begin without alerts.";
+"markets.alerts.text" = "Alerts that were made earlier with invented prices never sound. Your lists, settings and imported trades are here.";
 "markets.disk.text" = "Keel could not put its files in order, so it does not connect to IB Gateway. Nothing was lost. %@";
-"markets.import.alerts" = "Keel watches the alerts of this file from the next start with IB Gateway, not in the demo market.";
-"markets.export.alerts" = "The alerts of the demo market are not in it either.";
+"markets.import.alerts" = "Keel watches the alerts of this file only with IB Gateway.";
+"markets.export.alerts" = "Alerts that were made with invented prices are not in it either.";
 
 /* H02: the choice of the market, Keel's own switch, and why there is no connection */
-"settings.group.market" = "Market";
-"settings.market" = "Keel works with";
-"settings.market.simulated" = "Demo";
-"settings.market.gateway" = "IB Gateway";
-"settings.market.noAddress" = "Type the host and the port of your IB Gateway. Without them Keel opens with the demo market.";
 "settings.market.viewOnly" = "View only in Keel";
 "settings.market.viewOnly.help" = "While this is on, Keel sends, changes and cancels no orders. It takes effect at once.";
 "settings.market.viewOnly.forced" = "This copy was opened for reading only.";
-"settings.market.waits" = "Takes effect when Keel opens again.";
 "settings.market.unsaved" = "Keel could not save this change.";
 "settings.market.unsaved.help" = "The next time Keel opens, it uses what was saved before. Check that this Mac has free space.";
 "phrase.gateViewOnly.keel" = "Keel is set to view only. To send, change or cancel orders, turn off View only in Keel in Settings › Connection.";
@@ -4010,7 +4004,7 @@
 "gateway.problem.refused" = "IB Gateway refused the connection. Check that it is open, and the port in Settings.";
 "gateway.problem.noAnswer" = "IB Gateway did not answer in time. If its own window asks whether to accept the connection, accept it there.";
 "gateway.problem.unknownName" = "No computer with this host name was found. Check the host in Settings.";
-"gateway.problem.localNetwork" = "IB Gateway cannot be reached. Allow Keel in System Settings › Privacy & Security › Local Network, and check the network.";
+"gateway.problem.localNetwork" = "macOS may be asking about the local network: click Allow. Otherwise check the network.";
 "gateway.problem.endedAtOnce" = "IB Gateway ended the connection at once. Check that it allows this Mac to connect, in its API settings.";
 "gateway.problem.namedNoAccount" = "IB Gateway named no account. Check that it is signed in.";
 "gateway.problem.clientNumberInUse" = "Another program is connected to IB Gateway under client ID %@. Close it, or give Keel another number in Settings.";
@@ -4580,7 +4574,7 @@
 "settings.gateway.signedIn" = "Signed in to";
 "settings.gateway.follows" = "Live or paper follows the login of IB Gateway.";
 "history.otherAccount" = "Trades of %1$@. IB Gateway is signed in to %2$@.";
-"history.otherAccount.demo" = "Trades of %@. Keel works with the demo market now.";
+"history.otherAccount.demo" = "Trades of %@. Keel works with invented prices now.";
 "history.otherAccount.notConnected" = "Trades of %@. IB Gateway is not connected.";
 "history.tile.held.otherAccount" = "Not known: IB Gateway is not signed in to this account";
 "review.preview.demo.warning" = "Preview: %@";
@@ -5172,3 +5166,9 @@
 "peek.fact.d.netMid" = "Mid of the legs";
 "peek.fact.d.netBidAsk" = "Bid × ask of the legs";
 "peek.fact.d.netFrom" = "Limit from the mid";
+
+/* A112 */
+"gateway.typeAddress" = "Type the host and the port of your IB Gateway.";
+"settings.group.address" = "IB Gateway";
+"settings.gateway.former" = "Keel is still connected to the former address.";
+"gateway.problem.localNetwork.here" = "macOS may be asking whether Keel may use your local network: click Allow. If it asks nothing, check the network, and Local Network in System Settings › Privacy & Security.";

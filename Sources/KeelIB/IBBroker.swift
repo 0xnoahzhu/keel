@@ -391,7 +391,7 @@ public actor IBBroker: KeelBroker {
     }
 
     /// When nobody asked for the end, what was lost before it is still an outage, and the next connection that stands ends it.
-    private func endConnection(isWanted: Bool = false) async {
+    func endConnection(isWanted: Bool = false) async {
         unfinishedOutage = isWanted ? nil : outage ?? unfinishedOutage
         loadNumber += 1
         reconnector?.cancel()
@@ -618,7 +618,7 @@ public actor IBBroker: KeelBroker {
 
     // MARK: - Losing and finding the connection
 
-    private func connectionLost(isTransport: Bool, at lostAt: Date) {
+    func connectionLost(isTransport: Bool, at lostAt: Date) {
         // Lost again before the last recovery was through: it is the same outage, but maybe of the other kind.
         outage = Outage(
             lostAt: outage?.lostAt ?? lostAt, attempts: outage?.attempts ?? 0, isTransport: isTransport,

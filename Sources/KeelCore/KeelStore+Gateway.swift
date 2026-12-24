@@ -2,10 +2,11 @@ import Foundation
 import KeelDomain
 import KeelStorage
 
-// The person chooses the market (`PLAN.md` H02): the simulated one, or an IB Gateway at an address that they type. What they chose stands in
-// `config/gateway.json` and counts when Keel opens. Beside it stands Keel's own switch to view only.
+// Keel is a client of IB Gateway (`PLAN.md` H02, A112). The person types where it is; that stands in `config/gateway.json`, beside Keel's own
+// switch to view only, and Keel connects as soon as the address is whole. The simulated market is opened by tests, pictures and hidden copies
+// alone: nothing in a file and nothing in the window leads there.
 
-/// How this run was opened: what the person had chosen, and what only a real Gateway has.
+/// How this run was opened: what the person had typed, and what only a real Gateway has.
 public struct GatewayRun: Sendable {
     public let choice: GatewayChoice
     /// `nil` in the simulated market.
@@ -22,7 +23,6 @@ public struct GatewayRun: Sendable {
 
 /// One thing changed in Settings > Connection.
 public enum GatewayChange: Sendable, Hashable {
-    case market(GatewayChoice.Market)
     case host(String)
     case port(Int)
     case clientId(Int)
@@ -31,7 +31,6 @@ public enum GatewayChange: Sendable, Hashable {
     /// For the log: never the address.
     var nameInLog: String {
         switch self {
-        case .market(let market): "market \(market.rawValue)"
         case .host: "host"
         case .port: "port"
         case .clientId: "client number"
@@ -42,7 +41,6 @@ public enum GatewayChange: Sendable, Hashable {
     func applied(to choice: GatewayChoice) -> GatewayChoice {
         var next = choice
         switch self {
-        case .market(let market): next.market = market
         case .host(let host): next.host = host
         case .port(let port): next.port = port
         case .clientId(let clientId): next.clientId = clientId
@@ -63,28 +61,41 @@ struct GatewayDesk {
     var isUnsaved = false
     /// The changes go one after the other: each begins with what the one before it left.
     var lastChange: Task<Bool, Never>?
+    /// Keel looks for a Gateway again that refused a connection which was not the first one. A lost one is looked for by the broker.
+    var retry: Task<Void, Never>?
+    var refusals = 0
+    /// `Connect` for another address was pressed and is on its way there.
+    var isLeaving = false
+    /// Every such attempt has a number; one that is not the latest any more changes nothing.
+    var attempt = 0
 
     init(_ run: GatewayRun) {
         choice = run.choice
         control = run.control
         isForced = run.isForced
-        placeInUse = run.control == nil ? nil : run.choice.gatewayAtStart
+        placeInUse = run.control == nil ? nil : run.choice.place
+    }
+
+    mutating func endRetry() {
+        retry?.cancel()
+        retry = nil
     }
 }
 
 extension KeelStore {
-    /// What Settings shows, and what the next start goes by.
+    /// What Settings shows, and what the next attempt goes by.
     public var gatewayChoice: GatewayChoice { gatewayDesk.choice }
     /// This run works with an IB Gateway and not with the simulated market.
     public var isOnGateway: Bool { gatewayDesk.control != nil }
     public var isForcedToRead: Bool { gatewayDesk.isForced }
     public var isGatewayChoiceUnsaved: Bool { gatewayDesk.isUnsaved }
 
-    /// The choice is another one than this run was opened with.
-    public var gatewayWaitsForNextStart: Bool {
-        let next = gatewayDesk.choice.gatewayAtStart
-        return isOnGateway ? next != gatewayDesk.placeInUse : next != nil
-    }
+    /// Nobody has typed a whole address yet: nothing is tried, and this is the reason.
+    public var lacksGatewayAddress: Bool { isOnGateway && gatewayDesk.choice.place == nil }
+    public var gatewayAddressAsked: String { localizer.string("gateway.typeAddress") }
+
+    /// Another address was typed while a connection stands: that one goes on until the person presses `Connect`.
+    public var isConnectedToFormerAddress: Bool { hasOtherPlace && connectionState.isConnected }
 
     // MARK: - Reading Only
 
@@ -123,8 +134,8 @@ extension KeelStore {
 
     // MARK: - Changing It
 
-    /// Writes one change, and lets it count: the switch at once, an address at the next attempt while there is no connection, everything else
-    /// when Keel opens again. `false` when it was refused or not written.
+    /// Writes one change, and lets it count: the switch at once, an address at once while there is no connection. While one stands, the other
+    /// address waits for `connectToTypedAddress`. `false` when it was refused or not written.
     @discardableResult
     public func changeGateway(_ change: GatewayChange) async -> Bool {
         let act = LoggedAct(log, "change-gateway", ["change": change.nameInLog]); defer { act.end() }
@@ -144,7 +155,7 @@ extension KeelStore {
         guard next != gatewayDesk.choice || gatewayDesk.isUnsaved else { return true }
         // Before it stands anywhere: from here on the log writes a word instead of it.
         if !next.host.isEmpty { log.learn(.gateway(next.host)) }
-        let isWritten = await log.attempt("keep the choice of the market") { try await diskStore.saveGatewayChoice(next) } != nil
+        let isWritten = await log.attempt("keep the address of IB Gateway") { try await diskStore.saveGatewayChoice(next) } != nil
         gatewayDesk.isUnsaved = !isWritten
         // Only one thing counts without being written: that Keel sends nothing any more.
         guard isWritten || change == .viewOnly(true) else {
@@ -157,8 +168,8 @@ extension KeelStore {
         gatewayDesk.choice = next
         bumpVersion()
         log.write(.gateway, "choice", [
-            "market": next.market.rawValue, "hasAddress": next.place != nil, "viewOnly": next.isReadOnly, "isWritten": isWritten,
-            "waitsForNextStart": gatewayWaitsForNextStart
+            "hasAddress": next.place != nil, "viewOnly": next.isReadOnly, "isWritten": isWritten,
+            "isConnectedToFormer": isConnectedToFormerAddress
         ])
         if next.isReadOnly != last.isReadOnly, isOnGateway, isStarted, !isAwaitingFirstConnection { await flushBrokerEvents() }
         if next.place != last.place { await useNewPlace() }
@@ -166,16 +177,16 @@ extension KeelStore {
         return isWritten
     }
 
-    /// Another address, while this run has no connection: the next attempt takes it. One that is on its way begins anew.
+    /// Another address, while there is no connection: Keel tries it at once. An attempt that is on its way begins anew.
     private func useNewPlace() async {
         guard hasOtherPlace, !connectionState.isConnected, !firstConnectionDesk.isTakingOver else { return }
         if firstConnectionDesk.isAsking {
             firstConnectionDesk.endAttempt()
             await broker.disconnect()
         }
+        // IB Gateway is there and waits for IBKR: it is left for the other one, or nothing would be tried.
+        if areServersAway { await gatewayDesk.control?.leaveConnection() } else if isWithoutServersFromStart { await broker.disconnect() }
         await takeTypedPlace()
-        // After Reset Keel the person connects.
-        guard !isAwaitingConnectionAfterReset, firstConnectionDesk.state != .afterReset else { return }
         // What was refused was the other place: nothing of it is said of this one, not for a moment.
         if isAwaitingFirstConnection { firstConnectionDesk.state = .connecting }
         Task { [weak self] in await self?.reconnectNow() }
@@ -183,14 +194,62 @@ extension KeelStore {
 
     /// Another place was typed than the one this run looks at.
     private var hasOtherPlace: Bool {
-        gatewayDesk.control != nil && gatewayDesk.choice.gatewayAtStart.map { $0 != gatewayDesk.placeInUse } == true
+        gatewayDesk.control != nil && gatewayDesk.choice.place.map { $0 != gatewayDesk.placeInUse } == true
     }
 
     /// Every attempt goes to the place that stands in Settings, also when it was typed at a moment that could not take it.
     func takeTypedPlace() async {
-        guard hasOtherPlace, let control = gatewayDesk.control, let place = gatewayDesk.choice.gatewayAtStart else { return }
+        guard hasOtherPlace, let control = gatewayDesk.control, let place = gatewayDesk.choice.place else { return }
         let isTaken: Void? = await log.attempt("use the new address") { try await control.use(place) }
         if isTaken != nil { gatewayDesk.placeInUse = place }
+    }
+
+    /// `Connect` in Settings: ends the connection to the former address and makes the one to the address that was typed. What follows is an
+    /// outage like any other: the account is the one of the login there, and what was missed is said.
+    public func connectToTypedAddress() async {
+        let act = LoggedAct(log, "connect-to-typed-address"); defer { act.end() }
+        guard isConnectedToFormerAddress, !gatewayDesk.isLeaving, let control = gatewayDesk.control else { act.no("there is no other address"); return }
+        // Pressed twice, the second one must not end the connection that the first one makes.
+        gatewayDesk.isLeaving = true
+        await control.leaveConnection()
+        await takeTypedPlace()
+        await flushBrokerEvents()
+        gatewayDesk.isLeaving = false
+        await connectAgain(act)
+    }
+
+    /// An attempt that is not the first of this run. The broker looks by itself for a connection that it lost; when it has given that up, or
+    /// never had one at this address, Keel tries again here.
+    func connectAgain(_ act: LoggedAct) async {
+        gatewayDesk.refusals = 0
+        gatewayDesk.endRetry()
+        await tryToReconnect { await askAgain(act) }
+    }
+
+    private func askAgain(_ act: LoggedAct?) async -> Bool {
+        gatewayDesk.attempt += 1
+        let number = gatewayDesk.attempt
+        do {
+            try await broker.connect()
+            return true
+        } catch {
+            act?.no("it was refused")
+            log.failed("connect", error)
+            let isGivenUp = await broker.connectionState() == .disconnected
+            guard isGivenUp, number == gatewayDesk.attempt, isStarted, !isAwaitingFirstConnection, settings.autoReconnect, gatewayDesk.retry == nil,
+                  Self.isWorthAnotherAttempt((error as? BrokerError) ?? .notConnected) else { return false }
+            let pause = Self.connectionPauses[min(gatewayDesk.refusals, Self.connectionPauses.count - 1)]
+            gatewayDesk.refusals += 1
+            gatewayDesk.retry = Task { [weak self, clock] in
+                do { try await clock.sleep(for: .seconds(pause)) } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                self.gatewayDesk.retry = nil
+                guard self.isStarted, !self.connectionState.isConnected else { return }
+                _ = await self.askAgain(nil)
+                self.notifyT16StateChanged()
+            }
+            return false
+        }
     }
 
     // MARK: - Reconnect Automatically
@@ -200,7 +259,15 @@ extension KeelStore {
         let isOn = settings.autoReconnect
         // Pressed twice in a row, the last word counts.
         if let control = gatewayDesk.control { Task { [weak self] in if let self { await control.setAutoReconnect(self.settings.autoReconnect) } } }
-        guard case .refused(let error) = firstConnectionDesk.state else { return }
+        guard case .refused(let error) = firstConnectionDesk.state else {
+            guard isOnGateway, !isAwaitingFirstConnection, connectionState == .disconnected else { return }
+            if !isOn {
+                gatewayDesk.endRetry()
+            } else if gatewayDesk.retry == nil, gatewayInfo?.problem?.isFinal != true {
+                Task { [weak self] in await self?.reconnectNow() }
+            }
+            return
+        }
         if !isOn {
             firstConnectionDesk.retry?.cancel()
             firstConnectionDesk.retry = nil
@@ -212,9 +279,10 @@ extension KeelStore {
     /// Somebody looks for a lost connection: Keel, or the invented market, which has no such switch.
     var isLookingForConnection: Bool { !isOnGateway || settings.autoReconnect }
 
-    /// Reset Keel has deleted the file: the next start is in the simulated market, and until then this run reads only.
+    /// Reset Keel has deleted the file: nobody has typed an address, and Keel reads only.
     func forgetGatewayChoice() async {
         gatewayDesk.choice = GatewayChoice()
+        gatewayDesk.placeInUse = nil
         gatewayDesk.isUnsaved = false
         await gatewayDesk.control?.setReadOnly(true)
     }
@@ -224,9 +292,9 @@ extension KeelStore {
     /// One sentence for each reason, in the language of the person.
     public func sentence(for problem: GatewayProblem) -> String { sentence(for: problem, isInSettings: false) }
 
-    /// In Settings itself no sentence sends anybody to Settings.
+    /// In Settings itself no sentence sends anybody to Settings, and there is room to say where macOS keeps its switch.
     func sentence(for problem: GatewayProblem, isInSettings: Bool) -> String {
-        let hasOwnWords = [.refused, .unknownName, .clientNumberInUse].contains(problem)
+        let hasOwnWords = [.refused, .unknownName, .clientNumberInUse, .localNetwork].contains(problem)
         let key = "gateway.problem.\(problem)" + (isInSettings && hasOwnWords ? ".here" : "")
         guard problem == .clientNumberInUse else { return localizer.string(key) }
         return localizer.format(key, String(gatewayDesk.placeInUse?.clientId ?? gatewayDesk.choice.clientId))
@@ -257,7 +325,8 @@ extension KeelStore {
             attempt: 1,
             title: since.map(phraseBook.lostConnection(since:)) ?? localizer.string("start.notConnected"),
             body: gatewayInfo?.problem.map(sentence) ?? phraseBook.ordersStayLive,
-            attemptSubtitle: "",
+            attemptSubtitle: outageDesk.ownTry == .running ? localizer.string("start.connecting")
+                : gatewayDesk.retry != nil ? localizer.string("start.triesAgain") : "",
             reconnectButtonTitle: phraseBook.reconnectNow,
             settingsButtonTitle: phraseBook.connectionSettings
         )

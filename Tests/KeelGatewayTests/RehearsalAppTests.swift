@@ -56,7 +56,7 @@ struct RehearsalAppTests {
         let listener = try await SocketListener(.gateway(gateway, atMost: 65_536))
         let life = Task { while (try? await Task.sleep(for: .milliseconds(100))) != nil { await gateway.live() } }
         try await DiskStore(rootDirectory: root).saveGatewayChoice(
-            GatewayChoice(market: .gateway, host: SocketListener.host, port: listener.port, isReadOnly: !orders)
+            GatewayChoice(host: SocketListener.host, port: listener.port, isReadOnly: !orders)
         )
         var words = ["KEEL_HAND": "/hand", "KEEL_TEST_REHEARSAL": "\(listener.port)\(orders ? " orders" : "")", "KEEL_TEST_CLOCK": Rehearsal.word(for: start)]
         if !orders { words["KEEL_READ_ONLY"] = "1" }
@@ -198,7 +198,7 @@ struct RehearsalAppTests {
         let listener = try await SocketListener(.gateway(gateway, atMost: 65_536))
         let life = Task { while (try? await Task.sleep(for: .milliseconds(100))) != nil { await gateway.live() } }
         let disk = try DiskStore(rootDirectory: root)
-        try await disk.saveGatewayChoice(GatewayChoice(market: .gateway, host: SocketListener.host, port: listener.port, isReadOnly: false))
+        try await disk.saveGatewayChoice(GatewayChoice(host: SocketListener.host, port: listener.port, isReadOnly: false))
         let words = ["KEEL_HAND": "/hand", "KEEL_TEST_REHEARSAL": "\(listener.port) orders", "KEEL_TEST_CLOCK": Rehearsal.word(for: start)]
 
         let first = app(root: root, words: words)
@@ -244,7 +244,7 @@ struct RehearsalAppTests {
         let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a77-clock")
         defer { try? FileManager.default.removeItem(at: root) }
         try await DiskStore(rootDirectory: root).saveGatewayChoice(
-            GatewayChoice(market: .gateway, host: SocketListener.host, port: try await SocketListener.freePort())
+            GatewayChoice(host: SocketListener.host, port: try await SocketListener.freePort())
         )
         for words in [["KEEL_HAND": "/hand"], ["KEEL_TEST_REHEARSAL": "50123"]] {
             let app = app(root: root, words: words.merging(["KEEL_TEST_CLOCK": "2027-03-01T10:30"]) { $1 })

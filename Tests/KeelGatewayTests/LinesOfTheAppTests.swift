@@ -45,7 +45,7 @@ struct LinesOfTheAppTests {
         let listener = try await SocketListener(.gateway(gateway, atMost: 65_536))
         let life = Task { while (try? await Task.sleep(for: .milliseconds(100))) != nil { await gateway.live() } }
         try await DiskStore(rootDirectory: root).saveGatewayChoice(
-            GatewayChoice(market: .gateway, host: SocketListener.host, port: listener.port, isReadOnly: !orders)
+            GatewayChoice(host: SocketListener.host, port: listener.port, isReadOnly: !orders)
         )
         var words = ["KEEL_HAND": "/hand", "KEEL_TEST_REHEARSAL": "\(listener.port)\(orders ? " orders" : "")", "KEEL_TEST_CLOCK": Rehearsal.word(for: start)]
         if !orders { words["KEEL_READ_ONLY"] = "1" }
